@@ -10,6 +10,7 @@
 .
 ├── AGENTS.md            작업 메뉴얼 (pstack 체크리스트, 머지 게이트, RSI 루프)
 ├── decisions.tsv        결정 원장
+├── 메모.md              제품 개선 아이디어 공용 메모 (에이전트 누구나 즉시 추가)
 ├── docs/                문서 보관
 │   ├── REQUEST_TO_ASTRA.md   설계 제작 요청서
 │   ├── spec/            확정 스펙과 컨텍스트 맵
