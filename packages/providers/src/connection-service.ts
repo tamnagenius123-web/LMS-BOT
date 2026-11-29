@@ -52,7 +52,7 @@ export interface ValidationCheckPort {
   check(connection: ProviderConnection, secret: string): Promise<ValidationCheckResult | null>;
 }
 
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "speech"];
+const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription"];
 
 interface CheckSpec {
   url: string;
@@ -127,7 +127,12 @@ export function documentedValidationChecks(http: typeof fetch = fetch): Validati
             capabilities: {
               generation: "verified",
               decider: ids.has(PINNED_DECIDER_MODEL) ? "verified" : "unavailable",
-              speech: ids.has(SELECTED_STT_MODEL) ? "verified" : "unavailable",
+              // The model list observes the pinned lecture profile
+              // (lecture-stt) exactly. General transcription is not
+              // observed by this check — the chat model list does not
+              // distinguish transcription models — so it keeps whatever
+              // observation it already had rather than gaining one.
+              "lecture-stt": ids.has(SELECTED_STT_MODEL) ? "verified" : "unavailable",
             },
             detail: "OpenRouter key check and model list observed",
           };

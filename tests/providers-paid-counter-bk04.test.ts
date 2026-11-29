@@ -20,12 +20,12 @@ function setup(options: { capUSD?: number; staleAfterMs?: number; subBudgetsUSD?
 }
 const gen = { route: "generation" as const, connectionId: "conn-openai", credentialVersion: 1 };
 const genSwitched = { route: "generation" as const, connectionId: "conn-openai-2", credentialVersion: 1 };
-const speech = { route: "speech" as const, connectionId: "conn-openrouter", credentialVersion: 3 };
+const lectureStt = { route: "lecture-stt" as const, connectionId: "conn-openrouter", credentialVersion: 3 };
 
 test("route sub-budgets must partition the daily cap, never multiply it", () => {
   const { open } = setup({ capUSD: 5 });
   assert.throws(() => new SqlitePaidCounter(nodeSqlitePort().sql, "t", () => DAY,
-    { capUSD: 5, subBudgetsUSD: { generation: 3, speech: 3 } }), budgetWait);
+    { capUSD: 5, subBudgetsUSD: { generation: 3, "lecture-stt": 3 } }), budgetWait);
   assert.throws(() => new SqlitePaidCounter(nodeSqlitePort().sql, "t", () => DAY,
     { capUSD: 5, subBudgetsUSD: { generation: 6 } }), budgetWait);
   assert.throws(() => new SqlitePaidCounter(nodeSqlitePort().sql, "t", () => DAY,
@@ -37,17 +37,37 @@ test("route sub-budgets must partition the daily cap, never multiply it", () => 
 
 test("a routed call refuses when its route has no sub-budget configured", async () => {
   const { open } = setup({ subBudgetsUSD: { generation: 2 } });
-  await assert.rejects(open().runRouted(speech, 0.5, async () => ({ value: "x", accountedUSD: 0.1 })), budgetWait);
+  await assert.rejects(open().runRouted(lectureStt, 0.5, async () => ({ value: "x", accountedUSD: 0.1 })), budgetWait);
+});
+
+const transcription = { route: "transcription" as const, connectionId: "conn-openai", credentialVersion: 1 };
+
+test("the transcription route joins the same partition — opening it does not raise the cap", async () => {
+  // A partition that funds general transcription alongside generation
+  // and the pinned lecture route sums inside the cap: accepted.
+  const { open } = setup({
+    capUSD: 5, subBudgetsUSD: { generation: 2, "lecture-stt": 2, transcription: 1 },
+  });
+  assert.equal(await open().runRouted(transcription, 0.5, async () => ({ value: "t", accountedUSD: 0.5 })), "t");
+  // The same three routes with transcription funded ON TOP of a full
+  // partition (2 + 2 + 2 > 5) multiply the cap: the constructor refuses.
+  assert.throws(() => new SqlitePaidCounter(nodeSqlitePort().sql, "t", () => DAY,
+    { capUSD: 5, subBudgetsUSD: { generation: 2, "lecture-stt": 2, transcription: 2 } }), budgetWait);
+  // And a counter whose partition does not name transcription refuses
+  // a transcription call outright instead of spending unbudgeted.
+  const { open: openWithout } = setup({ subBudgetsUSD: { generation: 2, "lecture-stt": 2 } });
+  await assert.rejects(
+    openWithout().runRouted(transcription, 0.5, async () => ({ value: "x", accountedUSD: 0.1 })), budgetWait);
 });
 
 test("a route sub-budget binds independently of the remaining total", async () => {
-  const { open } = setup({ subBudgetsUSD: { generation: 1, speech: 2 } });
+  const { open } = setup({ subBudgetsUSD: { generation: 1, "lecture-stt": 2 } });
   assert.equal(await open().runRouted(gen, 0.6, async () => ({ value: "a", accountedUSD: 0.6 })), "a");
   // Total still has 4.40 of room, but the generation partition is spent.
   await assert.rejects(open().runRouted(gen, 0.5, async () => ({ value: "b", accountedUSD: 0 })), budgetWait);
-  // The speech partition is untouched.
-  assert.equal(await open().runRouted(speech, 0.5, async () => ({ value: "c", accountedUSD: 0.5 })), "c");
-  assert.deepEqual(open().routeUsage(DAY), { generation: 0.6, speech: 0.5 });
+  // The lecture-stt partition is untouched.
+  assert.equal(await open().runRouted(lectureStt, 0.5, async () => ({ value: "c", accountedUSD: 0.5 })), "c");
+  assert.deepEqual(open().routeUsage(DAY), { generation: 0.6, "lecture-stt": 0.5 });
 });
 
 test("switching connections mid-day never resets the counter or the route partition", async () => {
@@ -60,15 +80,15 @@ test("switching connections mid-day never resets the counter or the route partit
 });
 
 test("a settled routed call writes a receipt: payer, connection, native units, status", async () => {
-  const { open } = setup({ subBudgetsUSD: { speech: 2 } });
-  await open().runRouted(speech, 0.02, async () => ({
+  const { open } = setup({ subBudgetsUSD: { "lecture-stt": 2 } });
+  await open().runRouted(lectureStt, 0.02, async () => ({
     value: "ok", accountedUSD: 0.011, native: { amount: 601, unit: "seconds" },
   }));
   const receipts = open().receipts(DAY);
   assert.equal(receipts.length, 1);
   const r = receipts[0]!;
   assert.equal(r.payer, "user");
-  assert.equal(r.route, "speech");
+  assert.equal(r.route, "lecture-stt");
   assert.equal(r.connectionId, "conn-openrouter");
   assert.equal(r.credentialVersion, 3);
   assert.equal(r.boundUSD, 0.02);
@@ -90,10 +110,10 @@ test("an unknown outcome keeps the full bound in total and route, receipt marked
 });
 
 test("an unaccountable charge freezes the day and its route; the receipt stays unknown", async () => {
-  const { open } = setup({ subBudgetsUSD: { generation: 2, speech: 1 } });
+  const { open } = setup({ subBudgetsUSD: { generation: 2, "lecture-stt": 1 } });
   await assert.rejects(open().runRouted(gen, 0.5, async () => ({ value: "x", accountedUSD: Number.NaN })), budgetWait);
   assert.equal(open().receipts(DAY)[0]!.status, "unknown");
-  await assert.rejects(open().runRouted(speech, 0.1, async () => ({ value: "y", accountedUSD: 0 })), budgetWait);
+  await assert.rejects(open().runRouted(lectureStt, 0.1, async () => ({ value: "y", accountedUSD: 0 })), budgetWait);
 });
 
 test("an overrun records the actual charge, freezes the route for the day, and recovers next day", async () => {
