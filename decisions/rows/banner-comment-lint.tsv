@@ -1,0 +1,1 @@
+2026-11-30 02:33 KST	packages 아래 주석에 Design source: 또는 (unit ID) 배너가 있으면 테스트가 실패한다	그 배너가 packages에서 반복됐고, 지운 뒤에 같은 문장이 다시 복사되었다. 테스트가 패키지 트리를 읽어 막는다. apps/web는 열린 PR #65가 connections.ts를 잡고 있어 범위 밖이다	pstack no-comments	tests/no-banner-comments.test.ts 1/1; tsc --noEmit clean (node v22.23.4)
