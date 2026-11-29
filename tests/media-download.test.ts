@@ -64,12 +64,19 @@ const stubPorts = (over: Partial<Ports> = {}): Ports => {
     ...over };
 };
 
-function setup(ports: Ports = stubPorts()) {
+// A clock that advances on every read, like production: a constant `now`
+// makes a re-offered revision byte-identical and hides revision-identity bugs.
+const advancingClock = (): (() => string) => {
+  let at = Date.now();
+  return () => new Date(at += 1000).toISOString();
+};
+
+function setup(ports: Ports = stubPorts(), clock: () => string = () => NOW) {
   const objects = new MemoryObjectStore();
   const vault = new VaultStore(objects);
   const workdir = mkdtempSync(join(tmpdir(), "lms-u36-"));
   const store = new MediaDownloadStore({ vault, objects, download: ports.download, probe: ports.probe,
-    workdir, now: () => NOW, release: "test" });
+    workdir, now: clock, release: "test" });
   const prepare = prepareDownloadAction(store);
   const complete = completeDownloadAction(store);
   const records: AuditRecord[] = [];
@@ -181,6 +188,36 @@ test("complete with tampered staged bytes fails: no original is committed, the f
   const stored = await h.vault.readHead("tenant-a", result.value.bundle.artifactId);
   assert.equal(stored?.state, "failed");
   assert.deepEqual(stored?.data, result.value.detail);
+});
+
+test("complete re-run is one revision; an outcome returning to an earlier state is a new revision on the head", async () => {
+  const h = setup(stubPorts(), advancingClock());
+  const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
+  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  const input: CompleteDownloadInput = { tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: prepared.value.prepare };
+  const first = await h.runComplete(input, "req-c1");
+  const rerun = await h.runComplete({ ...input, runId: "run-2" }, "req-c2");
+  assert.ok(first.ok && first.value.status === "completed");
+  assert.ok(rerun.ok && rerun.value.status === "completed");
+  assert.deepEqual(rerun.value.bundle, first.value.bundle);
+  const artifactId = first.value.bundle.artifactId;
+  assert.equal((await h.vault.readHeadEntry("tenant-a", artifactId))!.sequence, 0);
+  // verified → tampered (failed) → restored (verified again): three revisions, head verified.
+  await h.objects.put(prepared.value.detail.objectKey, new TextEncoder().encode("tampered bytes"));
+  const failed = await h.runComplete(input, "req-c3");
+  assert.ok(failed.ok && failed.value.status === "failed");
+  await h.objects.put(prepared.value.detail.objectKey, FIXTURE_BYTES);
+  const restored = await h.runComplete(input, "req-c4");
+  assert.ok(restored.ok, restored.ok ? "" : restored.reason);
+  assert.equal(restored.value.status, "completed");
+  assert.deepEqual(restored.value.detail, first.value.detail);
+  const head = await h.vault.readHeadEntry("tenant-a", artifactId);
+  assert.equal(head!.sequence, 2);
+  assert.equal(head!.artifact.revisionId, restored.value.bundle.revisionId);
+  assert.notEqual(restored.value.bundle.revisionId, first.value.bundle.revisionId);
+  assert.equal((await h.vault.readRevision(first.value.bundle))?.state, "partial");
+  assert.equal((await h.vault.readRevision(failed.value.bundle))?.state, "failed");
 });
 
 test("complete records capability_absent honestly when ffprobe is unavailable", async () => {

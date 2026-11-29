@@ -82,7 +82,14 @@ const stubPorts = (over: Partial<AudioPorts> = {}): AudioPorts => {
     ...over };
 };
 
-function setup(ports: AudioPorts, chunkSeconds?: number) {
+// A clock that advances on every read, like production: a constant `now`
+// makes a re-offered revision byte-identical and hides revision-identity bugs.
+const advancingClock = (): (() => string) => {
+  let at = Date.now();
+  return () => new Date(at += 1000).toISOString();
+};
+
+function setup(ports: AudioPorts, chunkSeconds?: number, clock: () => string = () => NOW) {
   const objects = new MemoryObjectStore();
   const vault = new VaultStore(objects);
   const workdir = mkdtempSync(join(tmpdir(), "lms-u37-"));
@@ -90,9 +97,9 @@ function setup(ports: AudioPorts, chunkSeconds?: number) {
   const downloads = new MediaDownloadStore({ vault, objects,
     download: { download: async (_url, dest) => { writeFileSync(dest, bytesBox.current); } },
     probe: { probeFile: async () => ({ status: "ok", durationSeconds: 3, formatName: "mov,mp4" }) },
-    workdir, now: () => NOW, release: "test" });
+    workdir, now: clock, release: "test" });
   const audio = new MediaAudioStore({ vault, objects, commands: ports.commands, probe: ports.probe,
-    workdir, now: () => NOW, release: "test", ...(chunkSeconds !== undefined ? { chunkSeconds } : {}) });
+    workdir, now: clock, release: "test", ...(chunkSeconds !== undefined ? { chunkSeconds } : {}) });
   const prepare = prepareDownloadAction(downloads);
   const complete = completeDownloadAction(downloads);
   const extract = extractAudioAction(audio);
@@ -130,7 +137,7 @@ function setup(ports: AudioPorts, chunkSeconds?: number) {
       throw new Error("fixture complete did not complete");
     return completed.value.bundle;
   };
-  return { objects, vault, records, completedBundle, runExtract };
+  return { objects, vault, records, completedBundle, runComplete, runExtract };
 }
 const extractInput = (bundle: ArtifactRef): ExtractAudioInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle });
@@ -238,6 +245,29 @@ test("extraction is idempotent: a re-run returns the same bundle revision and ru
   assert.deepEqual(second.value.detail, first.value.detail);
   assert.equal(ports.calls.extract, 1);
   assert.equal(ports.calls.chunk, first.value.detail.audio?.chunks.length);
+});
+
+test("re-running complete after audio extraction is a no-op: the audio head stays, the committed bundle is returned", async () => {
+  const ports = stubPorts();
+  const h = setup(ports, undefined, advancingClock());
+  const bundleRef = await h.completedBundle(new TextEncoder().encode("synthetic original bytes"));
+  const extracted = await h.runExtract(extractInput(bundleRef), "req-e1");
+  assert.ok(extracted.ok && extracted.value.status === "extracted");
+  const prepare = (await h.vault.readRevision(bundleRef))!.inputRefs[0]!;
+  const again = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-2", prepare }, "req-c2");
+  assert.ok(again.ok, again.ok ? "" : again.reason);
+  assert.equal(again.value.status, "completed");
+  assert.deepEqual(again.value.bundle, bundleRef);
+  // The head still carries the audio — the re-run neither threw nor rolled it back.
+  const head = await h.vault.readHeadEntry("tenant-a", bundleRef.artifactId);
+  assert.equal(head!.sequence, 1);
+  assert.equal(head!.artifact.revisionId, extracted.value.bundle.revisionId);
+  assert.notEqual((head!.artifact.data as MediaBundleData).audio, null);
+  // And the bundle it returned still leads to that audio without extracting again.
+  const reExtract = await h.runExtract(extractInput(again.value.bundle), "req-e2");
+  assert.ok(reExtract.ok && reExtract.value.status === "extracted");
+  assert.deepEqual(reExtract.value.bundle, extracted.value.bundle);
+  assert.equal(ports.calls.extract, 1);
 });
 
 test("capability_absent is recorded on the bundle when ffmpeg is unavailable", async () => {

@@ -48,14 +48,21 @@ async function storeItem(vault: VaultStore, raw: RawItem): Promise<ArtifactRef> 
     producer: { pluginId: "lms-watch", version: "1.0.0", runId: "fixture", release: "test" },
     inputRefs: [], evidenceRefs: [], data: raw };
   await vault.putArtifact(artifact);
-  await vault.commitHead(ref, null);
+  await vault.commitHead(ref, (await vault.readHead(ref.tenantId, ref.artifactId))?.revisionId ?? null);
   return ref;
 }
 
-function setup(resolver: VideoResolverPort = commonsVideoResolver) {
+// A clock that advances on every read, like production: a constant `now`
+// makes a re-offered revision byte-identical and hides revision-identity bugs.
+const advancingClock = (): (() => string) => {
+  let at = Date.now();
+  return () => new Date(at += 1000).toISOString();
+};
+
+function setup(resolver: VideoResolverPort = commonsVideoResolver, clock: () => string = () => NOW) {
   const vault = new VaultStore(new MemoryObjectStore());
   const store = new VideoResolutionStore({ vault, items: vaultItemSource(vault), resolver,
-    now: () => NOW, release: "test" });
+    now: clock, release: "test" });
   const action = resolveVideoAction(store);
   const records: AuditRecord[] = [];
   const audit = { record: async (r: AuditRecord) => { records.push(r); return null; }, complete: async () => {} };
@@ -155,6 +162,32 @@ test("cross-tenant dispatch is denied; a foreign item ref fails exact-shape vali
   assert.equal(isResolveVideoInput({ ...input, item: { ...input.item, tenantId: "tenant-b" } }), false);
   assert.equal(isResolveVideoInput({ ...input, extra: 1 }), false);
   assert.equal(isResolveVideoInput({ ...input, runId: "" }), false);
+});
+
+test("resolving item revision A, then B, then A again advances the head each time; an exact re-run does not", async () => {
+  const h = setup(commonsVideoResolver, advancingClock());
+  const atA = await h.input(item());
+  const atB = await h.input(item({ body: EMBED_ONLY_BODY }));
+  const a1 = await h.run(atA, "req-a1");
+  const b = await h.run(atB, "req-b");
+  const a2 = await h.run(atA, "req-a2");
+  assert.ok(a1.ok && a1.value.status === "resolved");
+  assert.ok(b.ok && b.value.status === "unresolved");
+  assert.ok(a2.ok, a2.ok ? "" : a2.reason);
+  assert.ok(a2.value.status === "resolved");
+  assert.deepEqual(a2.value.detail, a1.value.detail);
+  assert.equal(new Set([a1.value.resolution, b.value.resolution, a2.value.resolution].map(r => r.revisionId)).size, 3);
+  const artifactId = a1.value.resolution.artifactId;
+  const head = await h.vault.readHeadEntry("tenant-a", artifactId);
+  assert.equal(head!.sequence, 2);
+  assert.equal(head!.artifact.revisionId, a2.value.resolution.revisionId);
+  assert.equal(head!.artifact.state, "complete");
+  assert.equal((await h.vault.readRevision(a1.value.resolution))?.state, "complete");
+  assert.equal((await h.vault.readRevision(b.value.resolution))?.state, "partial");
+  const a3 = await h.run({ ...atA, runId: "run-2" }, "req-a3");
+  assert.ok(a3.ok && a3.value.status === "resolved");
+  assert.deepEqual(a3.value.resolution, a2.value.resolution);
+  assert.equal((await h.vault.readHeadEntry("tenant-a", artifactId))!.sequence, 2);
 });
 
 test("the resolver is a port: an injected resolver's outcome is what gets stored", async () => {

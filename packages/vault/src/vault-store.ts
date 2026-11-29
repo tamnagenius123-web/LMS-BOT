@@ -19,6 +19,15 @@ export type CommitResult =
 // the head advances, which gives projections an order to guard on.
 export interface HeadEntry { artifact: Artifact<unknown>; sequence: number }
 
+// putArtifact's refusal: the revision key already holds other bytes. It names
+// the stored artifact's contentHash so a publisher can tell its own earlier,
+// interrupted attempt (same content, another observedAt) from a collision.
+export class RevisionStoredError extends Error {
+  constructor(key: string, readonly storedContentHash: string | null) {
+    super(`immutable revision already stored: ${key}`);
+  }
+}
+
 interface Manifest {
   tenantId: string; artifactId: string; revisionId: string;
   parentRevisionId: string | null; sequence: number;
@@ -56,7 +65,9 @@ export class VaultStore {
     // Atomic create-if-absent: of two racing writers exactly one stores its bytes.
     if (await this.objects.putIfMatch(key, body, null)) return ref;
     const existing = await this.objects.get(key);
-    if (!existing || !sameBytes(existing.body, body)) throw new Error(`immutable revision already stored: ${key}`);
+    if (!existing) throw new RevisionStoredError(key, null);
+    if (!sameBytes(existing.body, body))
+      throw new RevisionStoredError(key, (JSON.parse(decode(existing.body)) as Artifact<unknown>).contentHash);
     return ref;
   }
 
