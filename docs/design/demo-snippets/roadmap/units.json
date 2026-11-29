@@ -1,7 +1,7 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 23,
+ "revision": 24,
  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87).",
  "units": [
   {
@@ -1177,7 +1177,7 @@
   {
    "unit_id": "VX01",
    "version": "0.13.0",
-   "title": "Voice contracts: authenticated session/turn, interruption, tool intent, usage and terminal receipt types (packages/contracts/src/voice.ts)",
+   "title": "Recording and transcription session contracts: tenant binding, consent, chunk manifest and terminal receipts (packages/contracts/src/voice.ts)",
    "predecessors": [
     "BA02",
     "BA03.2",
@@ -1191,14 +1191,20 @@
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Contract definitions only; serialized fixtures carry no provider key and imply no tool authority. Predecessor B02 covers the merged B02 contracts baseline.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): recording/transcription contracts replace the GPT-Live session/turn contracts. Contract definitions only; serialized fixtures carry no provider key and imply no tool authority. Predecessor B02 covers the merged B02 contracts baseline.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
    "unit_id": "VX02",
    "version": "0.13.0",
-   "title": "Voice web surface: microphone consent/start/stop, duplex playback, turn display and barge-in/cancel (apps/web/src/voice/)",
+   "title": "In-site recording surface: microphone consent/start/stop, recording status, live transcript display and pause UX (apps/web/src/voice/)",
    "predecessors": [
     "VX01"
    ],
@@ -1210,61 +1216,73 @@
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); stop releases capture and interruption discards obsolete audio without reporting backend work cancelled before acknowledgement.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): microphone recording controls and rolling transcript display replace the duplex voice surface; there is no duplex playback or barge-in. Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); stop releases capture and interruption discards obsolete audio without reporting backend work cancelled before acknowledgement.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
    "unit_id": "VX03",
    "version": "0.13.0",
-   "title": "Voice accounting slot: one slot in the existing paid counter reserves the full verified billable exposure before session creation, releases the ordinary busy latch and settles cumulative usage idempotently",
+   "title": "Recording transcription accounting: per-chunk MAI accounting through the existing paid counter; no GPT-Live session exposure slot",
    "predecessors": [
     "VX01",
     "BA03.2",
     "B02"
    ],
    "lane": "gateway/providers",
-   "state": "blocked_source",
+   "state": "unclaimed",
    "claim": null,
-   "block": {
-    "state": "blocked_source",
-    "reason": "Paid voice admission is blocked on an ORIGINALS_FIELDS blank: the pre-creation maximum billable exposure for paid GPT-Live is unverified, so no paid session may be created (RUNTIME_24X7_ADDENDUM section 8.3; audit section 4.3)."
-   },
+   "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Terra/STT calls use only the remaining balance; an unknown create/close retains the slot and debit. Predecessor B02 covers merged B02.6. Contract and synthetic accounting paths do not lift the paid-creation block.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): per-chunk MAI accounting through the existing SqlitePaidCounter (packages/vault). The former GPT-Live exposure-slot scope and its blocked_source state are superseded — the rescope removes the pre-creation exposure premise entirely; chunk reservations settle idempotently and unknown outcomes keep the reservation, per the counter's existing semantics.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
    "unit_id": "VX04",
    "version": "0.13.0",
-   "title": "GPT-Live adapter and voice broker: verified WebRTC setup, client delegation, trusted sideband and normalized events (packages/providers/src/live.ts, workers/gateway/src/voice-broker.ts)",
+   "title": "Rolling MAI transcription: bounded-chunk transcription through the landed OpenRouter speech adapter (packages/providers/src/openrouter-speech.ts); no GPT-Live session creation",
    "predecessors": [
     "VX01",
     "VX03"
    ],
    "lane": "providers/gateway",
-   "state": "blocked_source",
+   "state": "unclaimed",
    "claim": null,
-   "block": {
-    "state": "blocked_source",
-    "reason": "The live GPT-Live path depends on VX03's verified pre-creation maximum billable exposure, an unfilled ORIGINALS_FIELDS blank; paid session creation stays disabled (audit section 4.3)."
-   },
+   "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Fake transport covers out-of-order events, failed setup and close acknowledgement; no permanent key reaches the UI and unsupported capability fields stay blank rather than invented.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): rolling chunked transcription (initial window 30s with 2s overlap — an inferred starting configuration to be measured, not an established streaming capability) through the already-landed adapter behind guardedSpeechPort. The former GPT-Live adapter/broker scope and its blocked_source state are superseded. Transcript fragments are derived artifacts; the original recording stays authoritative.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
    "unit_id": "VX05",
    "version": "0.13.0",
-   "title": "Voice dispatch: transcript-bound intents through the Decider (Perplexity pplx-decider-v1.3, DECIDER_SKILL.md)/coordinator into existing authenticated actions (workers/gateway/src/voice-dispatch.ts)",
+   "title": "Transcript-to-draft and dictation handoff: speech content cannot dispatch arbitrary tools or create grants",
    "predecessors": [
     "VX01",
     "BA02",
@@ -1279,14 +1297,20 @@
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "A speech model's tool text cannot widen scope; a duplicate intent dispatches once and the actual action result is read back before any verbal completion.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): the handoff consumes transcripts/dictation as draft input; it is not a voice-command dispatch path. A speech model's tool text cannot widen scope; a duplicate intent dispatches once and the actual action result is read back before any verbal completion.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
    "unit_id": "VX06",
    "version": "0.13.0",
-   "title": "Voice lifecycle: controller reconnect, interruption and close/drain in a separate helper, reusing task cancellation semantics",
+   "title": "Recording lifecycle: reconnect, chunk reconciliation, pause, stop and drain",
    "predecessors": [
     "VX02",
     "VX03",
@@ -1301,30 +1325,39 @@
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Connection loss is not proof of provider termination or of cancelled school work; terminal session/operation states are read back with unknown outcomes preserved.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): the lifecycle governs recording sessions and their chunks. Connection loss is not proof of provider termination or of cancelled school work; terminal session/operation states are read back with unknown outcomes preserved.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
    "unit_id": "VX07",
    "version": "0.13.0",
-   "title": "Voice integration proof: synthetic duplex request, interruption, one bounded action and final usage readback (tests/voice-integration.test.ts)",
+   "title": "Recording integration proof: recording, rolling transcription, interruption and accounting on the two real accounts (owner and contributor)",
    "predecessors": [
     "VX06"
    ],
    "lane": "integration",
-   "state": "blocked_source",
+   "state": "unclaimed",
    "claim": null,
-   "block": {
-    "state": "blocked_source",
-    "reason": "Paid live voice evidence stays not_run until the GPT-Live maximum billable exposure is bounded and verified (ORIGINALS_FIELDS blank); synthetic proof alone does not complete this unit (audit section 4.3)."
-   },
+   "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "BA15 is a conditional predecessor for the live-browser demonstration only, not a mechanical predecessor (audit section 4.2). UI audio state, the action artifact and accounting are shown separately; browser acceptance is never relabelled as voice acceptance.",
-   "evidence": [],
+   "implementationScope": "RESCOPED (ASTRA_ROUND3_DELTA section 3.2): the proof target is the recording pipeline on the two real accounts; its blocked_source state is superseded with the rescope — sequencing behind VX06 and the v0.5.0 live slice is a scheduling fact, not a source blank. BA15 is a conditional predecessor for the live-browser demonstration only, not a mechanical predecessor (audit section 4.2). UI audio state, the action artifact and accounting are shown separately; browser acceptance is never relabelled as voice acceptance.",
+   "evidence": [
+    {
+     "kind": "rescope",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Scope replaced per the round-3 delta: VX is a recording + rolling MAI transcription system; paid GPT-Live admission is rejected (section 3.1) and no GPT-Live session may be created."
+    }
+   ],
    "followUps": []
   },
   {
@@ -1374,18 +1407,22 @@
     "RAG-01"
    ],
    "lane": "providers",
-   "state": "blocked_source",
+   "state": "unclaimed",
    "claim": null,
-   "block": {
-    "state": "blocked_source",
-    "reason": "Hosted-primary conformance is unverified: whether the selected OpenRouter Qwen3-Embedding-8B endpoint honors 1,024-dimensional output and the intended query/document preprocessing is an open empirical blank (memo section 9), and the university gateway's embedding capability (model identity, usage, payer/pricing contract) is unverified (memo section 3.3). This unit's completion evidence is that conformance, so it registers blocked, never ready."
-   },
+   "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "While blocked: profile records, counter wiring design and the lexical fallback path may be drafted, but no profile may be marked conformant and no hosted-primary claim may be made. All embedding spend rides the single SqlitePaidCounter (packages/providers) per RAG_SUPPLEMENT section 2.",
-   "evidence": [],
+   "implementationScope": "Conformance established for the first profile (OpenRouter Qwen3-Embedding-8B at 1,024 dimensions) by the section-4 synthetic probe; see evidence. Per ASTRA_ROUND3_DELTA section 4.7, BAZE embedding is a separately unverified optional profile and is outside this unit's scope and blockers. All embedding spend rides the single SqlitePaidCounter (packages/vault) per ROUND2_SUPPLEMENT section 0. The probe is a conformance check on synthetic input, not a quality benchmark and not live-course evidence.",
+   "evidence": [
+    {
+     "kind": "conformance_probe",
+     "date": "2026-11-29",
+     "ref": "rag03-probe-2026-11-29-01 (receipt held with the round-3 harvest originals; raw response private, never committed)",
+     "note": "Exactly one synthetic request per ASTRA_ROUND3_DELTA section 4: dimensional conformance PASS (6 vectors, all exactly 1,024 dimensions, finite, unit-normalized) and semantic conformance PASS (D1 first, cosine 0.8916; order D1 > D2 > D4 > D3 > D5). Settled US$0.00000499 for 499 reported tokens, exactly the $0.01/M profile rate; request id gen-emb-1795961665-7bexOyJeOWmaBXzo6Wa2. Deviations recorded in the receipt: provider not pinned (Nebius served; rate matched the profile exactly, verified post-hoc) and the probe ran outside the product counter, so the section-4.5 reservation-settlement condition is N/A by construction."
+    }
+   ],
    "followUps": []
   },
   {
@@ -1621,21 +1658,25 @@
    "title": "SSU BAZE adapter: catalog allowlist, rate and credit normalization, no Jev fallback",
    "predecessors": [
     "BK03",
-    "BK04"
+    "BK04",
+    "BK09.2"
    ],
    "lane": "providers",
-   "state": "blocked_source",
+   "state": "unclaimed",
    "claim": null,
-   "block": {
-    "state": "blocked_source",
-    "reason": "BAZE product-use permission for third-party server-side use of each student's own key and the SSU account pricing/credit profile are unverified (workshop credit formula conflicts with current general pricing docs); adapter and fake-transport construction are not blocked, product-call admission is (ROUND2_SUPPLEMENT section 6)."
-   },
+   "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Entitlement and price observations are recorded separately. The workshop credit formula is a conditional account profile, not a universal conversion. Jev is a different model and never substitutes for the pinned Decider.",
-   "evidence": [],
+   "implementationScope": "Entitlement and price observations are recorded separately. The workshop credit formula is a conditional account profile, not a universal conversion. Jev is a different model and never substitutes for the pinned Decider. Unblocked by the round-3 landing (ROUND3_SUPPLEMENT section 4): the product-use/pricing-mechanism blank was answered by BAZE_GATEWAY_EVIDENCE.md (PR #85) and memo section 5.3. Scope note, not a blocker: the exact arithmetic order for credit_conversion_rate/payment_fee_rate is open (memo section 5.2); the adapter records billing fields and treats deducted_credit as authoritative until it resolves.",
+   "evidence": [
+    {
+     "kind": "evidence_filed",
+     "ref": "docs/design/BAZE_GATEWAY_EVIDENCE.md",
+     "note": "Product-use and pricing-mechanism evidence landed via PR #85 (no product-use prohibition found in the inspected console/docs; measured USD-list to daily-FX credit rule, no minimum charge). Unblocked per ASTRA_ROUND3_DELTA section 5.3; pricing-profile predecessor BK09.2 added."
+    }
+   ],
    "followUps": []
   },
   {
@@ -1705,6 +1746,57 @@
    "followUps": []
   },
   {
+   "unit_id": "BK09.1",
+   "version": "0.7.0",
+   "title": "BAZE model-card pricing sampling: sample and version model-card prices from GET /v1/gateway/models/ as pricing-profile snapshots",
+   "predecessors": [
+    "BK03",
+    "BK04"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Memo label 'BK05.1' in ASTRA_ROUND3_DELTA sections 5.2-5.3 and 9; registered as BK09.1 because board BK05.1 is the merged connection/status API (PR #97) and BK05.2 is the Connections UI (ROUND3_SUPPLEMENT section 4). Measured rule only (USD list price, daily FX, no minimum charge; BAZE_GATEWAY_EVIDENCE.md); the workshop formula stays rejected and no local conversion formula is invented.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md sections 5.2-5.3",
+     "note": "Registered by the round-3 landing under fresh ID BK09.1 (numbering collision recorded in ROUND3_SUPPLEMENT section 4)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "BK09.2",
+   "version": "0.7.0",
+   "title": "BAZE versioned account pricing profile: BAZEAccountPricingProfile with daily FX, conversion and fee snapshots validated against actual billing receipts",
+   "predecessors": [
+    "BK09.1"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Memo label 'BK05.2' in ASTRA_ROUND3_DELTA sections 5.2-5.3 and 9; registered as BK09.2 (ROUND3_SUPPLEMENT section 4). Scope note, not a blocker: the exact unit/rounding order for applying credit_conversion_rate and payment_fee_rate is an open arithmetic blank (memo sections 5.2/10); until it resolves, the profile records billing fields but claims no independent local settlement equivalence — the gateway-reported deducted_credit stays authoritative.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md sections 5.2-5.3",
+     "note": "Registered by the round-3 landing under fresh ID BK09.2 (numbering collision recorded in ROUND3_SUPPLEMENT section 4)."
+    }
+   ],
+   "followUps": []
+  },
+  {
    "unit_id": "FC01",
    "version": "0.8.0",
    "title": "Cloudflare facets evaluation (optional, after BA15): fixture-only child facet proving isolation, cancellation, restart and mediated calls",
@@ -1744,8 +1836,14 @@
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Created only if an actual standalone-caption requirement is established; it is not a MAI fallback and never a second lecture-transcription purchase. Voice identity/metering and BYOK binding (BK04) precede it.",
-   "evidence": [],
+   "implementationScope": "Created only if an actual standalone-caption requirement is established; it is not a MAI fallback and never a second lecture-transcription purchase. Voice identity/metering and BYOK binding (BK04) precede it. CLOSED (ASTRA_ROUND3_DELTA section 3.2): superseded by the rolling-transcription requirement in VX04; kept as blocked_source only because the board has no closed state (ROUND3_SUPPLEMENT section 3).",
+   "evidence": [
+    {
+     "kind": "closed",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md section 3.2",
+     "note": "Closed/superseded per ROUND3 section 3.2: the rolling-MAI-transcription requirement (VX04) supersedes this conditional GPT-Live caption line. The board has no closed state; the unit stays blocked_source with this closure note (flagged in ROUND3_AUDIT F-3)."
+    }
+   ],
    "followUps": []
   },
   {
@@ -2386,12 +2484,43 @@
    "followUps": []
   },
   {
+   "unit_id": "IG00",
+   "version": "0.13.0",
+   "title": "INORI source reconciliation and canonical grade document: INORI_GRADE_SOURCE.md filed from the inspected hallaon-ocg source (S/A/B/C/D/F ladder, R1-R7, grade/kind distinction, B/D provisional labels)",
+   "predecessors": [
+    "MY01"
+   ],
+   "lane": "contracts",
+   "state": "merged",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": 90
+   },
+   "implementationScope": "File-landing scope only, satisfied by PR #90 (filing) and PR #93 (byte-identical restore after the merge-tree defect). The section 2.5/2.6 assessment procedure of ASTRA_ROUND3_DELTA is IG01/IG02 scope, not this unit. Source blobs verified against live hallaon-ocg on 2026-11-29: skill_grade_map.py 1808c47809009de9420db5e2a2628256e171c65a, core_skill_grade.py 308bfa7de89b14f9749b01c9e9ac0f259416590c.",
+   "evidence": [
+    {
+     "kind": "source_filed",
+     "ref": "docs/design/INORI_GRADE_SOURCE.md",
+     "note": "Filed by PR #90 (2026-11-29); dropped by a one-sided merge-tree defect and restored byte-identical by PR #93; present on main (blob 754a420293170076f7fd36602180021916e923ae)."
+    },
+    {
+     "kind": "source_verified",
+     "ref": "hallaon-ocg .claude/plugins/kimi-implementer/kimi_impl/skill_grade_map.py + core_skill_grade.py",
+     "note": "Blob hashes cited by ASTRA_ROUND3_DELTA section 1.1 verified against the live repository on 2026-11-29."
+    }
+   ],
+   "followUps": []
+  },
+  {
    "unit_id": "IG01",
    "version": "0.13.0",
    "title": "INORI grade catalog and assessment contracts with visible canonical blanks",
    "predecessors": [
     "PK01",
-    "MY01"
+    "MY01",
+    "IG00"
    ],
    "lane": "contracts",
    "state": "unclaimed",
@@ -2407,6 +2536,11 @@
      "kind": "source_filed",
      "ref": "docs/design/INORI_GRADE_SOURCE.md",
      "note": "INORI grade taxonomy filed from hallaon-ocg (skill_grade_map.py + core_skill_grade.py) on 2026-11-29; B/D definitions remain provisional interpolations per the source."
+    },
+    {
+     "kind": "design",
+     "ref": "docs/design/ASTRA_ROUND3_DELTA.md sections 2.5-2.8",
+     "note": "IG00 added as predecessor per the round-3 delta; the assessment procedure (five measurements; generalized grade computation, labelled an adaptation by the memo) is this unit's contract scope together with IG02's evaluator."
     }
    ],
    "followUps": []
@@ -2586,6 +2720,227 @@
     "pr": null
    },
    "implementationScope": "Report measured scope and counts (recall, citation correctness, wrong-course retrieval, tokens, cost, latency) instead of assumed benefit; no percentage saving is claimed before these trials.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "GW01",
+   "version": "0.12.0",
+   "title": "Google Workspace connection: user-initiated Google OAuth, per-user connection record, scope-specific consent, token ciphertext in UserSecretDO; revocation invalidates future calls",
+   "predecessors": [
+    "BK01",
+    "BA01"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "No client-supplied tenant identity; no provider key or OAuth token in prompts or logs (ASTRA_ROUND3_DELTA section 6.1). Registered by the round-3 landing.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "GW02",
+   "version": "0.12.0",
+   "title": "Drive recording export/import: user-selected recording uploaded as its exact immutable revision to a user-selected Drive folder, Drive file ID and hash association stored; no automatic sharing or public links",
+   "predecessors": [
+    "GW01"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Memo section 6.5 also names U40 as a predecessor; U40 is not a registered board unit, so it is recorded here as a condition, not a mechanical predecessor (ROUND3_SUPPLEMENT section 6): the export source is the recording artifact produced by the rescoped VX recording units. A Drive-origin recording may be imported only as an explicit source artifact. Upload is a user-authorized external write, never an implicit side effect of starting a recording.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "GW03",
+   "version": "0.12.0",
+   "title": "Gmail professor-context reader: user-selected professor threads only, source-linked announcement/date candidates with original message IDs, timestamps and source hashes",
+   "predecessors": [
+    "GW01",
+    "U43"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "No whole-inbox ingestion by default. A Gmail message is evidence of what the sender wrote, not proof of a confirmed LMS announcement (memo section 6.1).",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "GW04",
+   "version": "0.12.0",
+   "title": "Professor email drafts: Gmail draft creation bound to the exact body hash and recipient; edit, discard and regenerate; no messages.send exposed to the agent",
+   "predecessors": [
+    "GW01",
+    "GW03"
+   ],
+   "lane": "gateway",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Draft-only authority. The OAuth token's residual scope may be broader than draft creation; the action gateway exposes draft operations only and never supplies a send capability, and that distinction stays explicit (memo section 6.1).",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "GW05",
+   "version": "0.12.0",
+   "title": "Google Calendar registration: validated CalendarCandidate records mapped to Calendar events with stable idempotency keys, user-enabled sync and phone-side readback",
+   "predecessors": [
+    "GW01",
+    "U44"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "First synchronization shows the exact proposed event mapping; conflicting dates or uncertain cancellations remain proposals; cancellation updates the corresponding event state, never a broad calendar deletion (memo section 6.1).",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "GW06",
+   "version": "0.12.0",
+   "title": "Workspace integration proof: Drive upload, selected Gmail thread readback, professor draft creation, Calendar event creation with phone visibility, revocation and cross-tenant rejection",
+   "predecessors": [
+    "GW02",
+    "GW03",
+    "GW04",
+    "GW05"
+   ],
+   "lane": "integration",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": null,
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "HZ01",
+   "version": "0.13.0",
+   "title": "Humanizer contract and semantic-preservation tests: a separate transformation stage over an existing user-visible draft, with meaning-preservation report and unresolved claims",
+   "predecessors": [
+    "U49",
+    "MY01"
+   ],
+   "lane": "contracts",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "The humanizer never replaces the study-page, notice-digest or assignment-draft generators; it may not invent personal experiences or factual claims, remove required citations or qualifications, or change deadlines/course facts (memo section 6.2).",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "HZ02",
+   "version": "0.13.0",
+   "title": "Independent humanizer engine: new immutable HumanizedDraft revision carrying original and new draft hashes, transformation version, applied style-profile revision and user acceptance/rejection",
+   "predecessors": [
+    "HZ01",
+    "VS02"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": null,
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "HZ03",
+   "version": "0.13.0",
+   "title": "Humanizer integration: study-page and professor-email draft flows consume the humanizer stage without replacing their generators",
+   "predecessors": [
+    "HZ02",
+    "GW04",
+    "U49"
+   ],
+   "lane": "integration",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": null,
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "VS01",
+   "version": "0.13.0",
+   "title": "Speech-style evidence extraction: formality, sentence rhythm, endings, connectors, hedging and lexical preferences from user-selected own text, opted-in own transcripts and draft corrections",
+   "predecessors": [
+    "VX04",
+    "MY01"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "No inference of personality, mental health, emotion, identity or biometric voice characteristics (memo section 6.3). Predecessor VX04 is the rescoped rolling-transcription unit (ROUND3_SUPPLEMENT section 3).",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "VS02",
+   "version": "0.13.0",
+   "title": "Speech-style profile: proposed SpeechStyleProfile with per-feature examples, published to the Neural Wiki only as a user-approved exact revision, with revoke, reset and delete",
+   "predecessors": [
+    "VS01"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": null,
    "evidence": [],
    "followUps": []
   }
