@@ -7,8 +7,13 @@ import { optionB } from "./options/b/index.js";
 import { optionC } from "./options/c/index.js";
 import { optionD } from "./options/d/index.js";
 
+import { isPreview, mountStudentLive } from "./student-live.js";
 import { mountConnections } from "./connections-shell.js";
 
-boot({ fixtures: demoFixtures, options: [optionA, optionB, optionC, optionD], baseCss, readback: readReadback(document) });
+if (isPreview(new URL(location.href))) {
+  boot({ fixtures: demoFixtures, options: [optionA, optionB, optionC, optionD], baseCss, readback: readReadback(document) });
 
-mountConnections(document);
+  mountConnections(document);
+} else {
+  mountStudentLive(document);
+}
