@@ -9,6 +9,11 @@ export function nodeSqlitePort(location = ":memory:"): { sql: SqlPort; close(): 
   const sql: SqlPort = {
     run: (statement, ...values) => { db.prepare(statement).run(...values); },
     rows: (statement, ...values) => db.prepare(statement).all(...values) as Record<string, unknown>[],
+    transaction: operation => {
+      db.exec("BEGIN IMMEDIATE");
+      try { const result = operation(); db.exec("COMMIT"); return result; }
+      catch (error) { db.exec("ROLLBACK"); throw error; }
+    },
   };
   return { sql, close: () => db.close() };
 }
