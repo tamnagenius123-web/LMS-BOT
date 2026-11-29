@@ -442,7 +442,7 @@ export class NoticeDigestStore {
         return segment ? { ...c, segmentIndex: segment.index } : c;
       });
     }
-    const data: NoticeDateDigestData = { source: artifactRef(input.source), sourceKind,
+    const data: NoticeDateDigestData = { source: artifactRef(input.source), sourceKind, sourceStatus: "complete",
       itemId, courseKey, referenceInstant, referenceBasis, candidates };
     const ref = await this.publish(input, stored, data, segments);
     return { status: "extracted", digest: ref, detail: data };

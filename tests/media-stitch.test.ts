@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expectNotStatus, expectOk } from "./expect.js";
+import { expectNotStatus, expectOk, expectStatus } from "./expect.js";
 import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
 import type { MediaBundleData } from "../packages/contracts/src/media.js";
@@ -11,6 +11,7 @@ import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { hashValue } from "../packages/core/src/collection.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { NoticeDigestStore } from "../workers/digest/src/notice-digest.js";
 import {
   isStitchTranscriptInput, MediaStitchStore, stitchTranscriptAction,
 } from "../workers/media/src/stitch.js";
@@ -55,10 +56,32 @@ function setup() {
     await vault.commitHead(ref, null);
     return ref;
   };
+  // The lineage U35/U36 store above a bundle: collected item → resolution
+  // → download prepare, each naming its parent in inputRefs. `occurredAt`
+  // is the collected item's own recorded occurrence time, when it has one.
+  const publishLineage = async (occurredAt: string | null): Promise<{ item: ArtifactRef; prepare: ArtifactRef }> => {
+    const link = (artifactId: string, kind: string, inputRefs: ArtifactRef[], data: unknown,
+      extra: Partial<Artifact<unknown>> = {}): Promise<ArtifactRef> =>
+      publish({ schemaVersion: "1", tenantId: "tenant-a", artifactId, revisionId: `rev-${kind}`, kind,
+        courseKey: COURSE, observedAt: NOW, contentHash: `rev-${kind}`,
+        provenance: { state: "derived", method: "fixture" }, state: "complete",
+        producer: { pluginId: "fixture", version: "0.1.0", runId: "fixture", release: "test" },
+        inputRefs, evidenceRefs: [], data, ...extra });
+    // modifiedAt is deliberately a different day: it must never be read as the lecture's time.
+    const item = await link("raw/src/item-1", "RawItem", [], { itemId: "item-1", modifiedAt: "2026-11-27T09:00:00+09:00",
+      kind: "video", tenantId: "tenant-a", sourceId: "src", courseKey: COURSE, body: "fixture", title: "fixture",
+      sourceLocator: "fixture://item-1", bodyFetched: true, attachments: [] },
+      { provenance: { state: "original", sourceLocator: "fixture://item-1" },
+        ...(occurredAt ? { sourceOccurredAt: occurredAt } : {}) });
+    const resolution = await link(`video-resolution/${COURSE}/item-1`, "VideoResolution", [item], {});
+    const prepare = await link(`download-prepare/${COURSE}/item-1`, "DownloadPrepare", [resolution], {});
+    return { item, prepare };
+  };
   // A U37-shaped bundle: verified original + extracted audio with chunks.
-  const bundleWithChunks = async (): Promise<{ bundle: ArtifactRef; chunks: readonly ArtifactRef[] }> => {
+  const bundleWithChunks = async (parent?: ArtifactRef, ranges: readonly { index: number; startSeconds: number; endSeconds: number }[] = RANGES):
+  Promise<{ bundle: ArtifactRef; chunks: readonly ArtifactRef[] }> => {
     const chunkRefs: ArtifactRef[] = [];
-    for (const range of RANGES) {
+    for (const range of ranges) {
       const data = { itemId: "item-1", courseKey: COURSE, contentId: "SYNVID001",
         index: range.index, startSeconds: range.startSeconds, endSeconds: range.endSeconds,
         objectKey: `media-bytes/tenant-a/fixture-chunk-${range.index}`, sha256: `fixture-sha-${range.index}`, byteSize: 100 + range.index };
@@ -77,7 +100,7 @@ function setup() {
       audio: { objectKey: "media-bytes/tenant-a/fixture-audio", sha256: "fixture-sha-audio",
         byteSize: 2048, durationSeconds: 61.5, formatName: "mp3", probe: "ok",
         settings: { channels: 1, sampleRateHz: 16000, bitrateKbps: 64, format: "mp3" },
-        chunks: RANGES.map((range, i) => ({ index: range.index, startSeconds: range.startSeconds,
+        chunks: ranges.map((range, i) => ({ index: range.index, startSeconds: range.startSeconds,
           endSeconds: range.endSeconds, chunk: chunkRefs[i]!,
           objectKey: `media-bytes/tenant-a/fixture-chunk-${range.index}`,
           sha256: `fixture-sha-${range.index}`, byteSize: 100 + range.index })) },
@@ -89,7 +112,7 @@ function setup() {
       observedAt: NOW, contentHash,
       provenance: { state: "derived", method: "fixed-command audio extraction (F3-R4)" }, state: "partial",
       producer: { pluginId: "media-audio", version: "0.1.0", runId: "fixture", release: "test" },
-      inputRefs: [], evidenceRefs: [], data });
+      inputRefs: parent ? [parent] : [], evidenceRefs: [], data });
     return { bundle: ref, chunks: chunkRefs };
   };
   // A U38-shaped chunk transcript: inputRefs [chunk, bundle], revision =
@@ -111,7 +134,8 @@ function setup() {
       producer: { pluginId: "media-transcribe", version: "0.1.0", runId: "fixture", release: "test" },
       inputRefs: [chunkOverride ?? chunk, bundle], evidenceRefs: [], data });
   };
-  return { vault, records, run, bundleWithChunks, publishResult };
+  const digest = new NoticeDigestStore({ vault, now: () => NOW, release: "test" });
+  return { vault, records, run, bundleWithChunks, publishLineage, publishResult, digest };
 }
 const input = (bundle: ArtifactRef): StitchTranscriptInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle });
@@ -134,7 +158,12 @@ test("stitching joins chunk texts verbatim in order, re-bases word times to lect
   assert.deepEqual(detail.segments.map(s => [s.index, s.startSeconds, s.endSeconds]),
     [[0, 0, 30], [1, 30, 60], [2, 60, 61.5]]);
   // Word times are re-based: chunk-relative 1–1.5 s in chunk 1 is 31–31.5 s in the lecture.
-  assert.deepEqual(detail.segments[0]!.words, [{ text: "fixture", start: 0, end: 0.5 }]);
+  // A word that lines up with the chunk text also carries its character span.
+  assert.deepEqual(detail.segments[0]!.words, [{ text: "fixture", start: 0, end: 0.5, span: { start: 0, end: 7 } }]);
+  assert.deepEqual(detail.completeness, { expected: 3, present: [0, 1, 2], missing: [] });
+  assert.deepEqual(detail.wordTimeFlags, []);
+  // This fixture bundle has no lineage to a collected item: no occurrence time is invented.
+  assert.equal(detail.occurrence, null);
   assert.deepEqual(detail.segments[1]!.words,
     [{ text: "middle", start: 31, end: 31.5, speaker: "fixture-speaker" }]);
   // Each segment names the exact chunk and result revisions it came from.
@@ -168,6 +197,12 @@ test("red: a missing chunk transcript keeps the transcript partial and names the
   // chunk contributes no fabricated text.
   assert.equal(detail.text, "fixture transcript 0\n\nfixture transcript 2");
   assert.deepEqual(detail.segments.map(s => s.index), [0, 2]);
+  assert.deepEqual(detail.completeness, { expected: 3, present: [0, 2], missing: [1] });
+  // A consumer sees the difference: the digest of a partial transcript is itself partial.
+  const digested = await h.digest.extract({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", source: result.value.transcript });
+  expectStatus(digested, "extracted");
+  assert.equal(digested.detail.sourceStatus, "partial");
+  assert.equal((await h.vault.readRevision(digested.digest))?.state, "partial");
   // The gap names the exact lecture range left uncovered.
   assert.equal(detail.gaps.length, 1);
   assert.equal(detail.gaps[0]!.index, 1);
@@ -269,4 +304,85 @@ test("cross-tenant dispatch is denied and malformed inputs fail exact-shape vali
   const { runId: _dropped, ...missingRun } = good;
   assert.equal(isStitchTranscriptInput(missingRun), false);
   assert.equal(isStitchTranscriptInput({ ...good, bundle: { tenantId: "tenant-a", artifactId: "x" } }), false);
+});
+
+// The lecture was given on Monday 2026-11-23 (KST); the stitch runs on the 29th (NOW).
+const SPOKEN: FixtureChunk = { index: 0, text: "과제는 내일까지 제출하세요.", words: [
+  { text: "과제는", start: 1, end: 1.5 }, { text: "내일까지", start: 2, end: 2.6 }, { text: "제출하세요.", start: 2.7, end: 3.2 }] };
+async function stitchAndDigest(occurredAt: string | null) {
+  const h = setup();
+  const { item, prepare } = await h.publishLineage(occurredAt);
+  const { bundle, chunks } = await h.bundleWithChunks(prepare);
+  for (const fixture of [SPOKEN, FIXTURE_TEXTS[1]!, FIXTURE_TEXTS[2]!]) await h.publishResult(bundle, chunks[fixture.index]!, fixture);
+  const result = await h.run(input(bundle), "req-o1");
+  expectOk(result); expectNotStatus(result.value, "refused");
+  assert.equal(result.value.status, "complete");
+  const stored = await h.vault.readRevision(result.value.transcript);
+  const digested = await h.digest.extract({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", source: result.value.transcript });
+  expectStatus(digested, "extracted");
+  const evidence = (await h.vault.readRevision(digested.digest))!.evidenceRefs;
+  return { item, detail: result.value.detail, stored, digest: digested.detail, evidence };
+}
+
+test("end to end: 내일까지 제출 in a lecture given on a known date resolves to that date + 1 day, anchored to the spoken word", async () => {
+  const occurredAt = "2026-11-23T10:00:00+09:00";
+  const { item, detail, stored, digest, evidence } = await stitchAndDigest(occurredAt);
+  // The occurrence time is the collected item's own, traceable to its exact revision.
+  assert.equal(stored?.sourceOccurredAt, occurredAt);
+  assert.deepEqual(detail.occurrence, { occurredAt, basis: "item-source-occurred-at", item });
+  assert.equal(digest.referenceBasis, "source-occurred-at");
+  assert.equal(digest.sourceStatus, "complete");
+  assert.deepEqual(digest.candidates.map(c => [c.text, c.status, c.basis, c.date]),
+    [["내일", "resolved", "relative", "2026-11-24"]]);
+  // The time anchor is the word containing the phrase (2–2.6 s), not the whole chunk [0, 30).
+  assert.deepEqual(evidence.filter(r => r.anchor.kind === "time").map(r => r.anchor),
+    [{ kind: "time", startSeconds: 2, endSeconds: 2.6 }]);
+});
+
+test("end to end: without a recorded occurrence time the same transcript leaves 내일 unresolved — never the edit or stitch time", async () => {
+  const { detail, stored, digest } = await stitchAndDigest(null);
+  assert.equal(stored?.sourceOccurredAt, undefined);
+  assert.equal(detail.occurrence, null);
+  assert.equal(digest.referenceBasis, "observed-at");
+  assert.deepEqual(digest.candidates.map(c => [c.text, c.status, c.date]), [["내일", "unresolved", null]]);
+  assert.match(digest.candidates[0]!.reason ?? "", /occurrence time/);
+});
+
+test("word times outside their chunk are clamped or left out, counted, and the index stays monotonic", async () => {
+  const h = setup();
+  const { bundle, chunks } = await h.bundleWithChunks();
+  await h.publishResult(bundle, chunks[0]!, FIXTURE_TEXTS[0]!);
+  await h.publishResult(bundle, chunks[1]!, FIXTURE_TEXTS[1]!);
+  // Chunk 2 covers [60, 61.5): relative times must lie in [0, 1.5].
+  await h.publishResult(bundle, chunks[2]!, { index: 2, text: "fixture transcript 2", words: [
+    { text: "before", start: -2, end: -1 },       // wholly before the chunk: left out
+    { text: "edge", start: -0.2, end: 0.3 },      // straddles the start: clamped
+    { text: "inside", start: 0.5, end: 0.9 },
+    { text: "backwards", start: 0.4, end: 0.6 },  // starts before the previous word: left out
+    { text: "far", start: 45, end: 50 },          // wholly past the chunk end: left out
+    { text: "tail", start: 1.2, end: 2 },         // straddles the end: clamped
+  ] });
+  const result = await h.run(input(bundle), "req-b1");
+  expectOk(result); expectNotStatus(result.value, "refused");
+  assert.equal(result.value.status, "complete");
+  const detail = result.value.detail;
+  assert.deepEqual(detail.segments[2]!.words.map(w => [w.text, w.start, w.end]),
+    [["edge", 60, 60.3], ["inside", 60.5, 60.9], ["tail", 61.2, 61.5]]);
+  assert.deepEqual(detail.wordTimeFlags, [{ index: 2, clamped: 2, rejected: 3 }]);
+  assert.equal(detail.text.endsWith("fixture transcript 2"), true); // the verbatim text is untouched
+  let last = 0;
+  for (const segment of detail.segments) for (const word of segment.words) {
+    assert.ok(word.start >= last && word.end >= word.start, `non-monotonic word ${word.text}`);
+    assert.ok(word.start >= segment.startSeconds && word.end <= segment.endSeconds, `word outside its chunk: ${word.text}`);
+    last = word.start;
+  }
+});
+
+test("a bundle whose chunk ranges overlap or run backwards is refused — no index is built over it", async () => {
+  const h = setup();
+  const { bundle } = await h.bundleWithChunks(undefined,
+    [{ index: 0, startSeconds: 0, endSeconds: 30 }, { index: 1, startSeconds: 20, endSeconds: 50 }]);
+  const result = await h.run(input(bundle), "req-r1");
+  expectOk(result); expectStatus(result.value, "refused");
+  assert.match(result.value.reason, /chunk ranges/);
 });

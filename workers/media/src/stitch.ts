@@ -88,7 +88,10 @@ export class MediaStitchStore {
     const data: TranscriptData = { itemId: detail.itemId, courseKey: detail.courseKey,
       contentId: detail.contentId, status,
       text: segments.map(segment => segment.text).join("\n\n"),
-      segments, gaps, accountedUSD: gaps.length === 0 ? accountedUSD : null };
+      segments, gaps, accountedUSD: gaps.length === 0 ? accountedUSD : null,
+      completeness: { expected: chunks.length, present: segments.map(segment => segment.index),
+        missing: gaps.map(gap => gap.index) },
+      occurrence: null, wordTimeFlags: [] };
     const ref = await this.publish(input, stored, data, inputRefs);
     return { status, transcript: ref, detail: data };
   }
