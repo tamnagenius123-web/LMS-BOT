@@ -10,6 +10,13 @@ export async function hashValue(value: unknown): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(v => v.toString(16).padStart(2, "0")).join("");
 }
+// Revision identity (DESIGN §4.1): a revision is its content AT a position on the chain,
+// so the ID is the hash of (parent revision, content hash). Content returning to an
+// earlier state is then a new revision on the current head — the vault binds a revision
+// to its first parent and never re-binds it — while re-offering the same content under
+// the same parent is the same revision.
+export const revisionIdOf = (parentRevisionId: string | null, contentHash: string): Promise<string> =>
+  hashValue([parentRevisionId, contentHash]);
 const uniqueRefs = (refs: readonly ArtifactRef[]): ArtifactRef[] => [...new Map(refs.map(r => [refKey(r), r])).values()];
 const emptySnapshot = (): CourseSnapshot => ({ cursor: null, seenIds: [], dailyBudget: null,
   discoveredIds: [], bodyFetchedIds: [], paginationComplete: false, artifactRefs: [], newRevisionRefs: [],
@@ -91,16 +98,21 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
         bodies.add(raw.itemId);
         const contentHash = await hashValue([raw.itemId, raw.modifiedAt, raw.kind, raw.title, raw.body,
           raw.sourceLocator, raw.weekKey ?? null, raw.attachments.map(a => [a.name, a.sourceLocator])]);
+        // The item's ledger entries are its revision chain. The body is unchanged exactly
+        // when the latest entry is this content minted on its own parent; anything else —
+        // a body returning to an earlier state included — is a new revision on the latest.
+        const chain = state!.seenIds.filter(r => r.itemId === raw.itemId).map(r => r.revisionId);
+        const latest = chain.at(-1) ?? null;
+        const seen = latest !== null && latest === await revisionIdOf(chain.at(-2) ?? null, contentHash);
         const artifact: Artifact<RawItem> = {
           schemaVersion: "1", tenantId: target.tenantId,
           artifactId: `raw/${encodeURIComponent(target.sourceId)}/${encodeURIComponent(raw.itemId)}`,
-          revisionId: contentHash, kind: "RawItem", courseKey: target.courseKey,
+          revisionId: seen ? latest : await revisionIdOf(latest, contentHash), kind: "RawItem", courseKey: target.courseKey,
           ...(raw.weekKey ? { weekKey: raw.weekKey } : {}), observedAt: ports.now(), contentHash,
           provenance: { state: "original", sourceLocator: raw.sourceLocator }, state: "complete",
           producer: { pluginId: "lms-watch", version: "1.0.0", runId: input.roundId, release: ports.release },
           inputRefs: [], evidenceRefs: [], data: raw,
         };
-        const seen = state!.seenIds.some(r => r.itemId === raw.itemId && r.revisionId === artifact.revisionId);
         if (!seen) {
           if (await ports.store.commitRaw(target, artifact)) fresh.push(artifactRef(artifact));
           state = { ...state!, seenIds: [...state!.seenIds, { itemId: raw.itemId, revisionId: artifact.revisionId }] };

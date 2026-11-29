@@ -54,10 +54,17 @@ const SYNC: TimetableSyncInput = { tenantId: "tenant-a", userId: "user-a", syncI
   capture: { sourceLocator: "usaint:timetable:synthetic-fixture", records: RECORDS }, mappings: MAPPINGS };
 const key = (code: string, section: string): string => courseKeyOf(TERM, code, section);
 
-function setup() {
+// A clock that advances on every read, like production: a constant `now`
+// makes a re-offered revision byte-identical and hides revision-identity bugs.
+const advancingClock = (): (() => string) => {
+  let at = Date.now();
+  return () => new Date(at += 1000).toISOString();
+};
+
+function setup(clock: () => string = () => NOW) {
   const { sql, close } = nodeSqlitePort();
   const vault = new VaultStore(new MemoryObjectStore());
-  const store = new TimetableStore(vault, { now: () => NOW, release: "test" });
+  const store = new TimetableStore(vault, { now: clock, release: "test" });
   return { sql, close, vault, store, audit: new SqliteAudit(sql), now: () => NOW };
 }
 function dispatch<I, O>(s: ReturnType<typeof setup>, auth: AuthContext,
@@ -143,6 +150,69 @@ test("re-running the same sync is a no-op; a changed capture advances the head r
     assert.equal(read.status, "found");
     if (read.status === "found")
       assert.equal(read.timetable.courses.find(c => c.courseKey === key("SYN-102", "01"))!.meetings.length, 2);
+  } finally { s.close(); }
+});
+
+test("a timetable returning to an earlier state (A → B → A) is a new revision on top of the head", async () => {
+  const s = setup(advancingClock());
+  try {
+    const moved: TimetableSyncInput = { ...SYNC, syncId: "sync-b", capture: { ...SYNC.capture, records:
+      RECORDS.map(r => r.courseCode === "SYN-102" ? { ...r, meetings: [{ dayOfWeek: "thu" as const, periodText: "1-2", room: "R-999" }] } : r) } };
+    const a1 = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-a1", SYNC);
+    const b = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-b", moved);
+    const a2 = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-a2", { ...SYNC, syncId: "sync-a2" });
+    assert.ok(a1.ok && b.ok);
+    assert.ok(a2.ok, a2.ok ? "" : a2.reason);
+    // The head is A's content again, as a third revision — never the old revision re-bound.
+    const artifactId = `timetable/user-a/${TERM}`;
+    const head = await s.vault.readHeadEntry("tenant-a", artifactId);
+    assert.equal(head!.sequence, 2);
+    assert.equal(head!.artifact.revisionId, a2.value.timetable.revisionId);
+    assert.equal(new Set([a1, b, a2].map(r => r.value.timetable.revisionId)).size, 3);
+    const read = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(read.status === "found");
+    assert.deepEqual(read.timetable.capture.records, RECORDS);
+    // Both earlier revisions stay readable as history.
+    assert.deepEqual(((await s.vault.readRevision(a1.value.timetable))!.data as typeof read.timetable).capture.records, RECORDS);
+    assert.deepEqual(((await s.vault.readRevision(b.value.timetable))!.data as typeof read.timetable).capture.records,
+      moved.capture.records);
+    // Re-running the exact same sync against that head commits nothing.
+    const a3 = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-a3", { ...SYNC, syncId: "sync-a3" });
+    assert.ok(a3.ok);
+    assert.deepEqual([a3.value.timetable, a3.value.bindings], [a2.value.timetable, a2.value.bindings]);
+    assert.equal((await s.vault.readHeadEntry("tenant-a", artifactId))!.sequence, 2);
+  } finally { s.close(); }
+});
+
+test("dropping a course and re-adding it, or adding then removing a mapping, keeps syncing", async () => {
+  const s = setup(advancingClock());
+  try {
+    const sync = (requestId: string, over: Partial<TimetableSyncInput>) =>
+      dispatch(s, AUTH, timetableSyncAction(s.store), requestId, { ...SYNC, syncId: requestId, ...over });
+    const full = await sync("req-1", {});
+    const dropped = await sync("req-2", { capture: { ...SYNC.capture,
+      records: RECORDS.filter(r => r.courseCode !== "SYN-102") } });
+    const readded = await sync("req-3", {});
+    assert.ok(full.ok && dropped.ok);
+    assert.ok(readded.ok, readded.ok ? "" : readded.reason);
+    assert.equal(dropped.value.targets.length, 1);
+    assert.deepEqual(readded.value.targets, full.value.targets);
+    // A mapping observed once and then gone: the timetable head does not move, the bindings head does.
+    const extra: CourseMappingRecord = { term: TERM, courseCode: "SYN-201", section: "01", service: "canvas", sourceId: "canvas-syn-201" };
+    const mapped = await sync("req-4", { mappings: [...MAPPINGS, extra] });
+    const unmapped = await sync("req-5", {});
+    assert.ok(mapped.ok);
+    assert.ok(unmapped.ok, unmapped.ok ? "" : unmapped.reason);
+    assert.equal(mapped.value.targets.length, 3);
+    assert.deepEqual(unmapped.value.targets, full.value.targets);
+    assert.deepEqual(unmapped.value.timetable, readded.value.timetable);
+    assert.equal((await s.vault.readHeadEntry("tenant-a", `timetable/user-a/${TERM}`))!.sequence, 2);
+    const bindings = await s.vault.readHeadEntry("tenant-a", `bindings/user-a/${TERM}`);
+    assert.equal(bindings!.sequence, 4);
+    assert.equal(bindings!.artifact.revisionId, unmapped.value.bindings.revisionId);
+    const read = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(read.status === "found");
+    assert.equal(read.bindings.filter(x => x.status === "bound").length, 2);
   } finally { s.close(); }
 });
 
