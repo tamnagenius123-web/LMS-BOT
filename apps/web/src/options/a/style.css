@@ -19,7 +19,7 @@
   --lms-accent: var(--lime); --lms-accent-ink: var(--lime-ink); --lms-mark: var(--lime-soft); --lms-font: var(--f-ui);
 }
 :root[data-theme="dark"] { --lms-mark: #3a4410; }
-@media (max-width: 760px) { :root { --lms-switcher-lift: 64px; } }
+@media (max-width: 760px) { :root { --lms-switcher-lift: 64px; } html:has(#v-board.on) { --lms-switcher-lift: 124px; } } /* clear the tab bar; on the board also the tool dock */
 html:has(.apanel.open) .lms-switcher { right: 376px; }
 @media (max-width: 760px) { html:has(.apanel.open) .lms-switcher, html:has(#drop-curtain) .lms-switcher { display: none; } }
 :root[data-motion="reduced"] .spin, :root[data-motion="reduced"] .shimmer, :root[data-motion="reduced"] .think.working .orb,
