@@ -1,8 +1,8 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 5,
-  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3).",
+  "revision": 6,
+  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0).",
   "units": [
     {
       "unit_id": "B00",
@@ -428,21 +428,46 @@
       "followUps": []
     },
     {
-      "unit_id": "BA07",
-      "title": "Decider facade over the existing DecisionPort (packages/core/src/decider.ts): backend pinned to Perplexity perplexity/pplx-decider-v1.3 via the OpenRouter Decisions API (DECIDER_SKILL.md), candidate schema, code-composed rationale, effort/cost/latency configuration",
+      "unit_id": "BA07.1",
+      "title": "Native Perplexity Decider adapter: pinned perplexity/pplx-decider-v1.3 via OpenRouter Decisions API, pin and response-validation fixtures",
       "predecessors": [
-        "BA01",
-        "B02"
+        "BK03",
+        "BK04"
       ],
       "lane": "providers",
-      "state": "unclaimed",
+      "state": "blocked_source",
       "claim": null,
-      "block": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Exact-route conformance for the pinned Decider (perplexity/pplx-decider-v1.3 via OpenRouter Decisions API, POST /api/alpha/decisions) is unverified; the unsuffixed page's redirect to :free is an observation only and confers no entitlement (ROUND2_SUPPLEMENT section 3)."
+      },
       "observation": {
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "2-12 registered choices; a single safe candidate is handled by code without a model call and must not be treated as a validation error (audit section 1-5). Predecessor B02 covers merged B02.6. Backend basis corrected 2026-11-29: the Decider behind DecisionPort is Perplexity pplx-decider-v1.3 (decisions.tsv 2026-11-29 20:17 KST; DECIDER_SKILL.md) — the earlier Terra-adapter reading is superseded and no chat-model adapter may be substituted for the Decider.",
+      "implementationScope": "Replaces the adapter half of the former BA07 unit. No Terra Responses prompts, reasoning.effort, output-token allowance or Terra pricing arithmetic; rationale is an application-written selection summary, never invented model prose.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA07.2",
+      "title": "Decider core facade and browser integration over the existing DecisionPort (packages/core/src/decider.ts)",
+      "predecessors": [
+        "BA07.1",
+        "BA01"
+      ],
+      "lane": "core",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Exact-route conformance for the pinned Decider (perplexity/pplx-decider-v1.3 via OpenRouter Decisions API, POST /api/alpha/decisions) is unverified; the unsuffixed page's redirect to :free is an observation only and confers no entitlement (ROUND2_SUPPLEMENT section 3)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Replaces the facade half of the former BA07 unit. Missing-route behavior: ambiguous branches become a user choice or browser takeover and the UI states the Decider is unavailable; no chat-model substitution.",
       "evidence": [],
       "followUps": []
     },
@@ -455,7 +480,7 @@
         "BA04.2",
         "BA05",
         "BA06",
-        "BA07"
+        "BA07.2"
       ],
       "lane": "collector/core",
       "state": "unclaimed",
@@ -800,7 +825,7 @@
       "title": "Learner snapshot: frozen session/source/entry/overlay references and bounded Decider context; UserRuntimeDO pins the reference (packages/core/src/learner-snapshot.ts)",
       "predecessors": [
         "MY05.1",
-        "BA07"
+        "BA07.2"
       ],
       "lane": "core",
       "state": "unclaimed",
@@ -1107,7 +1132,7 @@
         "VX01",
         "BA02",
         "BA03.2",
-        "BA07"
+        "BA07.2"
       ],
       "lane": "gateway/core",
       "state": "unclaimed",
@@ -1312,6 +1337,941 @@
         "pr": null
       },
       "implementationScope": "Confirm tuning cannot change model/profile, provider/payer, price/cap, source eligibility, deletion or grounding rules. Per-evaluation RSI spend bounds (USD 0.25 per evaluation, 2 per day, inside the USD 5/day cap) stand unchanged (RAG_SUPPLEMENT section 6).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK01",
+      "title": "ProviderConnection contract and route registry: capability matrix per connection, missing-route refusal (packages/contracts/src/provider-connection.ts)",
+      "predecessors": [],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Additive ProviderId identity for BAZE and a distinct ChatGPT connection kind extend the existing union (openai|anthropic|openrouter, packages/contracts/src/model.ts) without falsifying a BAZE call as a direct OpenAI call. Predecessor condition, not a mechanical predecessor: PRODUCTION_PLAN U22/U22a composition work (unregistered plan numbers, ROUND2_SUPPLEMENT section 8).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK02",
+      "title": "Provider credential envelopes: typed provider payloads in U18 envelope storage under UserSecretDO, versioned and revocable (packages/vault)",
+      "predecessors": [
+        "BK01",
+        "U18"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Reuse the U18 cryptographic mechanism with an explicit typed provider payload; never a provider key disguised as a school password. Transplant, old-version and cross-user reads fail; readback is ciphertext-only.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK03",
+      "title": "Tenant-bound provider factories: generation and STT dispatch through the user's chosen connection (packages/providers)",
+      "predecessors": [
+        "BK02",
+        "U19"
+      ],
+      "lane": "providers",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Provider revocation does not erase unrelated SSU sessions. BK03 does not depend on the new BA07 adapter.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK04",
+      "title": "BYOK metering: extend the existing paid counter and receipt sidecar for payer, native units and route sub-budgets",
+      "predecessors": [
+        "BK01",
+        "BA03.2"
+      ],
+      "lane": "gateway/providers",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "The existing counter is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0); extend it, never create a second counter. Switching keys never resets the counter or double-charges; unknown outcomes stay reserved. Predecessor condition, not a mechanical predecessor: PRODUCTION_PLAN U26 (unregistered plan number).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK05.1",
+      "title": "Connection and status API: validation without inference, route switching, reconnect and capability-gap readback",
+      "predecessors": [
+        "BK03",
+        "BK04"
+      ],
+      "lane": "gateway",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Validation uses documented non-generation account/model checks where supported; a missing validation permission shows the capability as unverified instead of proving the key invalid.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK05.2",
+      "title": "Connections UI: per-route selection (generation, decision, transcription, voice) with visible capability gaps",
+      "predecessors": [
+        "BK05.1"
+      ],
+      "lane": "UI",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Missing capabilities are shown before dependent work starts; switching updates the next-call route revision while in-flight calls keep their receipt identity.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK06",
+      "title": "SSU BAZE adapter: catalog allowlist, rate and credit normalization, no Jev fallback",
+      "predecessors": [
+        "BK03",
+        "BK04"
+      ],
+      "lane": "providers",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "BAZE product-use permission for third-party server-side use of each student's own key and the SSU account pricing/credit profile are unverified (workshop credit formula conflicts with current general pricing docs); adapter and fake-transport construction are not blocked, product-call admission is (ROUND2_SUPPLEMENT section 6)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Entitlement and price observations are recorded separately. The workshop credit formula is a conditional account profile, not a universal conversion. Jev is a different model and never substitutes for the pinned Decider.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK07.1",
+      "title": "Official ChatGPT connection lifecycle: registered redirect/consent flow, token handling, renewal and revocation",
+      "predecessors": [
+        "BK02",
+        "BK03",
+        "BK04"
+      ],
+      "lane": "vault/providers",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Official 'Sign in with ChatGPT' integration capabilities are unverified: program registration, granted scopes/endpoints, renewal and quota evidence are outstanding inputs (DELTA memo sections 2/5)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "No password/cookie collection or reverse-engineered relay. Anthropic stays API-key-only; OpenRouter stays key plus credits.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK07.2",
+      "title": "Capability-limited ChatGPT model adapter: only officially granted integration capabilities are exposed",
+      "predecessors": [
+        "BK07.1"
+      ],
+      "lane": "providers",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Official 'Sign in with ChatGPT' integration capabilities are unverified: program registration, granted scopes/endpoints, renewal and quota evidence are outstanding inputs (DELTA memo sections 2/5)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Capabilities the official integration does not grant stay visibly unavailable; mandatory receipt/usage fields are never fabricated to satisfy the port.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BK08",
+      "title": "BYOK isolation proof: revoked key/consent, credit exhaustion and reconnect behavior across the enabled connection matrix",
+      "predecessors": [
+        "BK03",
+        "BK04"
+      ],
+      "lane": "integration",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Scope is the enabled matrix only; blocked routes (BAZE product calls, ChatGPT) join the matrix when their blockers clear. No operator-key fallback or implicit subsidy anywhere.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FC01",
+      "title": "Cloudflare facets evaluation (optional, after BA15): fixture-only child facet proving isolation, cancellation, restart and mediated calls",
+      "predecessors": [
+        "BA15"
+      ],
+      "lane": "runtime",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Cloudflare facets general availability is unverified — the memo records no public evidence that facets are generally available; the demo path stays on plain Durable Objects (DELTA memo section 1.1)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Deferred option, not a demo-path unit. No second scheduler, secret owner or paid allowance is introduced.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX08",
+      "title": "Standalone live captions (conditional): gpt-live-transcribe as a user-supplied live-caption route with its own explicit usage display",
+      "predecessors": [
+        "BK04"
+      ],
+      "lane": "gateway/providers",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "No standalone live-caption/dictation requirement has been established; the selected GPT-Live session already emits transcript fragments and the lecture path stays on MAI (DELTA memo section 1.3)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Created only if an actual standalone-caption requirement is established; it is not a MAI fallback and never a second lecture-transcription purchase. Voice identity/metering and BYOK binding (BK04) precede it.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "PK01",
+      "title": "Python tool/skill manifest contracts: cell, tool and skill schemas with effect declarations (packages/contracts/src/tool-artifact.ts, python.ts)",
+      "predecessors": [
+        "BK01",
+        "BA01"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Unknown effects, stale epochs and malformed refs are rejected. Reuse ArtifactRef, EvidenceRef and existing action types.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "PK02",
+      "title": "Python kernel attachment: pinned image and PythonKernelDO lifecycle in a separate container, sequential cell protocol",
+      "predecessors": [
+        "PK01",
+        "BA03.2"
+      ],
+      "lane": "runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Variables persist between cells in the same living kernel; durable artifacts live in the vault, process memory does not. The kernel is an execution attachment, not a sixth Worker (ROUND2_SUPPLEMENT section 13). Upstream Prime warns its kernel is not a security sandbox; isolation comes from the container boundary and the gateway.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "PK03",
+      "title": "Trusted external-tool bridge for Python: scoped egress through the action gateway only",
+      "predecessors": [
+        "PK01",
+        "BA03.2",
+        "BK03",
+        "BK04"
+      ],
+      "lane": "gateway/runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Denied egress, cross-user requests and forged identity cause zero external dispatch. Generated Python never shares the browser computer's filesystem.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "PK04.1",
+      "title": "Immutable tool/skill package registry and loader: digest and ABI-checked bundles in the tenant vault",
+      "predecessors": [
+        "PK01",
+        "MY02.2"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Digest/ABI mismatch and self-activation are rejected. Group label MY02 in the memo resolves to its final child MY02.2.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "PK04.2",
+      "title": "Typed Python SDK and bounded discovery: discover, describe, call, read_artifact, propose_artifact, spawn",
+      "predecessors": [
+        "PK03",
+        "PK04.1"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "One model-facing python.exec tool plus selected help only; do not promise zero tool-related prompt tokens. MCP calls still produce gateway audit.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "PK05",
+      "title": "End-to-end kernel proof: one pure source-processing skill plus one authorized read wrapper",
+      "predecessors": [
+        "PK02",
+        "PK03",
+        "PK04.2"
+      ],
+      "lane": "integration",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Large data stays in the kernel; exact refs and readback survive restart via validated data and approved package revisions only.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "TR01",
+      "title": "Refinable artifact proposals: small tool/skill diff proposals from evidence, no direct activation",
+      "predecessors": [
+        "PK05",
+        "RI01",
+        "RI02"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Prohibited manifest edits and shared-code edits are rejected. This unit exists because the RSI scope now covers per-user Python tool artifacts and coupled skill docs (decisions row, 2026-11-29).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "TR02",
+      "title": "Isolated protected probe runner for artifact candidates",
+      "predecessors": [
+        "TR01",
+        "RI03"
+      ],
+      "lane": "evaluation",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Deceptive stdout, skipped source bodies and increased capability fail independent checks. The evaluator stays independent of the proposal rationale (PRIME memo section 1).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "TR03",
+      "title": "Per-user bundle activation, reset and rollback: compare-and-swap of the active bundle reference",
+      "predecessors": [
+        "TR02",
+        "RI04",
+        "IG03"
+      ],
+      "lane": "core",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Activation is grade-aware and consumes the IG03 runtime grade-policy seam, which waits on the canonical INORI blank (ROUND2_SUPPLEMENT section 10). Canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and revision) is an unfilled blank; grades stay 'Ungraded — INORI definition pending' (gradeId: null) and no taxonomy may be invented (LEAN memo section 3.1; ROUND2_SUPPLEMENT section 10)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Activation pins the evaluated base, image, registry, model and evidence revisions; the evaluated hash must match dispatch and another user's pointer stays unchanged.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FO01",
+      "title": "Foundry ontology contracts: source-owned, application-owned and derived object/link types with ownership rules",
+      "predecessors": [
+        "MY01",
+        "MY02.2"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Invalid source IDs and dangling links are refused. A saved note can say what the learner believes; it cannot overwrite an LMS deadline or an original transcript.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FO02",
+      "title": "Operational lineage projection: run, decision, action, outcome and evidence trail over the connected graph",
+      "predecessors": [
+        "FO01",
+        "BA03.2"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Reindex preserves owned state; unknown external outcomes stay unknown. A decision probability is not a verified outcome.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FB01",
+      "title": "Implicit-feedback ingestion: client aggregation into typed, minimized signals",
+      "predecessors": [
+        "MY01",
+        "BA02"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Raw keys, coordinates, text and credential-surface events are never emitted. Implicit feedback removes the explicit-item trigger requirement, not the requirement to authorize actions.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FB02",
+      "title": "Feedback consent, retention, opt-out and reset",
+      "predecessors": [
+        "FB01",
+        "MY03.2",
+        "MY04"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Deletion removes learning eligibility and prevents old-event replay. Group range MY03-MY04 in the memo resolves to MY03.2 and MY04.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "EX01",
+      "title": "Experiment assignment and exposure registry for implicit-feedback A/B optimization",
+      "predecessors": [
+        "FB02",
+        "FO02",
+        "RI01"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Retry and reload cannot switch arms or multiply exposures.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "EX02",
+      "title": "Experiment scorecard, provisional promotion and kill/revert",
+      "predecessors": [
+        "EX01",
+        "RI03",
+        "RI04"
+      ],
+      "lane": "evaluation",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Better dwell alone cannot win; kill on authorization/source/budget violation, duplicate effect, explicit revert or reproducible regression. Population learning is post-demo and separately consented.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "AU01",
+      "title": "Automation proposals: repeated manual behavior becomes a proposal requiring exact confirmation",
+      "predecessors": [
+        "FO01",
+        "MY03.2",
+        "MY04"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Repeated manual behavior alone schedules nothing; personal claims and new automations require confirmation (PRIME memo section 6.3).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "AU02",
+      "title": "Automation registration: scheduler and gateway binding with revocation",
+      "predecessors": [
+        "AU01",
+        "EX02",
+        "BA14"
+      ],
+      "lane": "gateway/runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Changed scope needs a new confirmation; one live branch executes.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM01.1",
+      "title": "Pinned Lean project and claim/source schema: an intentionally unfinished proof cannot report checked",
+      "predecessors": [],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Toolchain pin is Lean v4.19.0 and execution stays with the existing delegation (decisions row, 2026-11-29 20:29 KST); this registration does not reassign it (ROUND2_SUPPLEMENT section 11). Predecessor condition: current contracts.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM01.2",
+      "title": "Formal trace and abstraction schema with exact fixed-point arithmetic",
+      "predecessors": [
+        "FM01.1",
+        "BK04"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Unknown events and invalid unit conversions are rejected; an independent replay sample reads back.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM02",
+      "title": "Action, audit and current-authority lemmas with TypeScript trace conformance",
+      "predecessors": [
+        "FM01.2",
+        "BA03.2"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Stale grants, forged Decider output and prohibited submission fail. Proofs establish recorded process compliance, not model understanding.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM03.1",
+      "title": "Budget reference model: fixed-point counter normalization, rollover and cap-reduction cases",
+      "predecessors": [
+        "FM01.2",
+        "BK04"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Floating-boundary, duplicate-settle, rollover and cap-reduction-with-carried-exposure cases read back against the vault counter semantics.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM03.2",
+      "title": "Exposure lemmas and conformance: concurrent, unknown and reserved voice cases",
+      "predecessors": [
+        "FM02",
+        "FM03.1"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "A nonempty allowed trace must exist; unknown outcomes retain exposure.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM04.1",
+      "title": "Memory and ownership eligibility lemmas",
+      "predecessors": [
+        "FM01.2",
+        "MY03.2",
+        "MY04",
+        "MY05.2",
+        "MY06",
+        "FO01"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Source reindex cannot overwrite learner state or elevate hypotheses. Memo range MY03-MY06 resolves to MY03.2, MY04, MY05.2, MY06.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM04.2",
+      "title": "Deletion non-resurrection traces and lemmas",
+      "predecessors": [
+        "FM04.1",
+        "SR04",
+        "MY09"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Old projections, provider prefixes and queued jobs cannot reuse deleted material; restore reconciles the monotone deletion registry first.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM05",
+      "title": "Promotion and non-expansion lemmas for grade-aware artifact activation",
+      "predecessors": [
+        "FM02",
+        "FM04.1",
+        "TR02",
+        "IG03"
+      ],
+      "lane": "formal",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Promotion lemmas quantify over the IG03 grade-policy seam, which waits on the canonical INORI blank (ROUND2_SUPPLEMENT section 10). Canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and revision) is an unfilled blank; grades stay 'Ungraded — INORI definition pending' (gradeId: null) and no taxonomy may be invented (LEAN memo section 3.1; ROUND2_SUPPLEMENT section 10)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Mutated bundles, stale fixtures, self-awarded grades and widened capability are refused; a grade can narrow a grant, never create one.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "FM06",
+      "title": "Optional exact-index refinement for sparse retrieval, otherwise bounded eligible-pack lemmas and an explicit recall benchmark",
+      "predecessors": [
+        "SR03",
+        "SR04",
+        "FM04.1"
+      ],
+      "lane": "formal",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Optional and last: heuristic learned relevance is judged by measured recall, not a fabricated equivalence proof.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "IG01",
+      "title": "INORI grade catalog and assessment contracts with visible canonical blanks",
+      "predecessors": [
+        "PK01",
+        "MY01"
+      ],
+      "lane": "contracts",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and revision) is an unfilled blank; grades stay 'Ungraded — INORI definition pending' (gradeId: null) and no taxonomy may be invented (LEAN memo section 3.1; ROUND2_SUPPLEMENT section 10)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Unknown grade IDs cannot be activated as canonical. Lifecycle, grade assessment and execution grant stay three separate records.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "IG02",
+      "title": "Trusted grade evidence evaluator and invalidation",
+      "predecessors": [
+        "IG01",
+        "TR02"
+      ],
+      "lane": "evaluation",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and revision) is an unfilled blank; grades stay 'Ungraded — INORI definition pending' (gradeId: null) and no taxonomy may be invented (LEAN memo section 3.1; ROUND2_SUPPLEMENT section 10)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Synthetic and live evidence remain distinguishable. Canonical grade mapping waits only on the source.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "IG03",
+      "title": "Runtime grade-policy intersection: effective capability is grant, policy, declared capability and grade restrictions intersected",
+      "predecessors": [
+        "IG02",
+        "RI04",
+        "PK03"
+      ],
+      "lane": "core",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and revision) is an unfilled blank; grades stay 'Ungraded — INORI definition pending' (gradeId: null) and no taxonomy may be invented (LEAN memo section 3.1; ROUND2_SUPPLEMENT section 10)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Changed code/hash/revocation cannot reuse old eligibility. TR03 consumes this seam; IG03 depends on TR02 (not TR03), so there is no cycle.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "IG04",
+      "title": "My memory/skills grade readback: grade or pending label, evidence and reset controls",
+      "predecessors": [
+        "IG03",
+        "MY04"
+      ],
+      "lane": "UI",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and revision) is an unfilled blank; grades stay 'Ungraded — INORI definition pending' (gradeId: null) and no taxonomy may be invented (LEAN memo section 3.1; ROUND2_SUPPLEMENT section 10)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Shows the pending-definition state ('Ungraded — INORI definition pending') until the canonical catalog lands.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "SR01",
+      "title": "Sparse-retrieval contracts: anchors, blocks and retrieval receipts",
+      "predecessors": [
+        "MY01"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Source refs cannot become personal confirmation. Retrieval does not silently capture new facts.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "SR02",
+      "title": "Tenant-scoped incremental block and FTS index over committed episodes",
+      "predecessors": [
+        "SR01",
+        "MY06"
+      ],
+      "lane": "study",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "A distant relevant episode is discoverable without loading all bodies; derived synopses are retrieval hints, never confirmed learner facts.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "SR03",
+      "title": "Sparse selection planner: deterministic presets with an optional native-Decider bundle choice",
+      "predecessors": [
+        "SR02",
+        "MY05.2"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "The no-OpenRouter path works and false IDs fail. Condition, not a mechanical predecessor: the optional Decider bundle choice consumes BA07.2 when its conformance blocker clears.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "SR04",
+      "title": "Retrieval admission: token and coverage budgets, snapshot pins and deletion invalidation",
+      "predecessors": [
+        "SR03",
+        "MY09"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Actual requests exclude deleted and stale content; drop whole optional blocks before clipping an assertion or its citation.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "SR05",
+      "title": "Paired retrieval regression evaluation and consumer readback",
+      "predecessors": [
+        "SR04",
+        "MY10"
+      ],
+      "lane": "evaluation",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Report measured scope and counts (recall, citation correctness, wrong-course retrieval, tokens, cost, latency) instead of assumed benefit; no percentage saving is claimed before these trials.",
       "evidence": [],
       "followUps": []
     }
