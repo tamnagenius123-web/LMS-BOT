@@ -38,6 +38,8 @@ for (const claim of registry.claims) {
   assert.equal(typeof claim.proof === "string", claim.status === "model-checked", claim.id);
   if (formalized) {
     assert.equal(claim.statement, challenges[claim.id], claim.id);
+    const module = claim.statement.split(".").slice(0, -1).join("/");
+    assert.equal(claim.model, `formal/${module}.lean`, claim.id);
     if (claim.status === "model-checked") {
       assert.match(claim.proof, /^LmsBot(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/);
       assert.ok(claim.proof.endsWith("." + claim.id), "unexpected proof name: " + claim.id);
