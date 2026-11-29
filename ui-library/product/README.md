@@ -17,7 +17,7 @@ Open `index.html` (the demo flow map) in a browser. It needs no build step. Font
 | `screens/settings.html` | Connection, takeover, keys (state only), usage, quiet attendance, gateway log (7 states) |
 | `assets/` | Three generated spot illustrations; prompts and provenance in `assets/PROMPTS.md` |
 | `screenshots/` | Every state at 1440×900, one phone shot per screen at 390 @2×, dark mode for home and study |
-| `tests/contrast.test.mjs` | WCAG contrast of 46 token pairs (light + dark) |
+| `tests/contrast.test.mjs` | WCAG contrast of 58 token pairs (light + dark) |
 | `tests/screens.test.mjs` | Opens every screen × state in Chromium and checks that each variant renders, statuses are labeled, no credential value is in the DOM, there are no errors, and the page fits 390px. `--shots` refreshes the screenshots. |
 
 All data is synthetic. Nothing here connects to an LMS, submits, takes attendance or writes a calendar.

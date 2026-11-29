@@ -105,7 +105,7 @@ Summary of what changed and why (details inline in the file):
 | Shape & elevation | Card radius 16 → 8; card shadows → hairlines; shadow only on overlays | A dense status surface. Elevation means "on top", not decoration. |
 | Motion | LottieFiles durations kept; reveal, bounce and Apple easing dropped; `+ --dur-status`, `--dur-ambient`; stagger 60 → 40ms | No hero reveals, no bouncing status. Six-to-ten-row lists finish inside 400ms. |
 
-**Contrast, measured, not asserted:** `node ui-library/product/tests/contrast.test.mjs` checks 46 token pairs (light + dark) against 4.5:1 for text and 3:1 for glyphs. The first run failed one pair (dark `--on-brand` on `--brand-solid`, 4.30:1). I fixed the token (`#7b63f0` → `#6a50e6`, now 5.38:1) and also corrected six ratio comments that had been estimates. All 46 now pass.
+**Contrast, measured, not asserted:** `node ui-library/product/tests/contrast.test.mjs` checks 46 token pairs (light + dark) against 4.5:1 for text and 3:1 for glyphs. The first run failed one pair (dark `--on-brand` on `--brand-solid`, 4.30:1). I fixed the token (`#7b63f0` → `#6a50e6`, now 5.38:1) and also corrected six ratio comments that had been estimates. All 46 now pass. Review follow-up: the marker legend labels sat below 4.5:1 on the marker fills, so the legend now uses `--ink-2`, three fills were adjusted, and the test covers text on marker fills (58 pairs, all pass).
 
 ---
 

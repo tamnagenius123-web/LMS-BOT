@@ -41,6 +41,9 @@ const pairs = [
   ["--bad-fg", "--bad-bg", 4.5], ["--bad-fg", "--surface", 4.5], ["--bad-solid", "--surface", 3],
   ["--info-fg", "--info-bg", 4.5], ["--info-fg", "--surface", 4.5],
   ["--paper-ink", "--paper", 4.5], ["--paper-meta", "--paper", 4.5],
+  // study markers: body text (--ink) and the marker legend labels (.mk-legend → --ink-2) sit on the fills
+  ["--ink", "--mk-core", 4.5], ["--ink", "--mk-vocab", 4.5], ["--ink", "--mk-evid", 4.5],
+  ["--ink-2", "--mk-core", 4.5], ["--ink-2", "--mk-vocab", 4.5], ["--ink-2", "--mk-evid", 4.5],
   ["--course-1", "--surface", 3], ["--course-2", "--surface", 3], ["--course-3", "--surface", 3],
   ["--course-4", "--surface", 3], ["--course-5", "--surface", 3], ["--course-6", "--surface", 3],
 ];
