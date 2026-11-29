@@ -1,20 +1,20 @@
 {
-  "generated_from": "units.json revision 69 + GitHub PR merged_at timeline",
-  "units_revision": 69,
-  "total_units": 153,
+  "generated_from": "units.json revision 73 + GitHub PR merged_at timeline",
+  "units_revision": 73,
+  "total_units": 158,
   "states": {
-    "merged": 58,
-    "claimed": 10,
-    "unclaimed": 76,
+    "merged": 59,
+    "claimed": 11,
+    "unclaimed": 79,
     "blocked_source": 9
   },
-  "merged_units_on_curve": 58,
+  "merged_units_on_curve": 59,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-11-30T02:33:57+09:00",
-  "merged_prs_total": 184,
+  "last_unit_merge_kst": "2026-11-30T02:38:53+09:00",
+  "merged_prs_total": 192,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T02:35:19+09:00",
+  "last_pr_merge_kst": "2026-11-30T02:42:25+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -27,10 +27,10 @@
     "11-29 23:00": 22,
     "11-30 00:00": 29,
     "11-30 01:00": 13,
-    "11-30 02:00": 33
+    "11-30 02:00": 41
   },
   "pr_peak_hour_kst": "11-30 02:00",
-  "pr_peak_count": 33,
+  "pr_peak_count": 41,
   "longest_flat_stretch": {
     "minutes": 90.5,
     "from_unit": "U61",
@@ -41,8 +41,8 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 88,
-      "descendants_not_merged": 74
+      "descendants_total": 93,
+      "descendants_not_merged": 78
     },
     "MY01": {
       "state": "merged",
@@ -51,16 +51,16 @@
     }
   },
   "ready_to_start": [
+    "BA16",
     "FM07",
     "GW06",
     "PK02",
-    "PK04.2",
     "RAG-01",
     "SK01",
     "SK11",
     "TF01",
     "VX02",
-    "VX03"
+    "VX04"
   ],
   "blocked_clusters": {
     "Live SSU observation blanks": 3,
@@ -116,11 +116,11 @@
       }
     },
     "0.6.0": {
-      "total": 10,
+      "total": 15,
       "states": {
         "merged": 3,
         "claimed": 1,
-        "unclaimed": 5,
+        "unclaimed": 10,
         "blocked_source": 1
       }
     },
@@ -149,8 +149,8 @@
     "0.13.0": {
       "total": 19,
       "states": {
-        "merged": 4,
-        "unclaimed": 14,
+        "merged": 5,
+        "unclaimed": 13,
         "blocked_source": 1
       }
     },
@@ -165,7 +165,8 @@
       "total": 8,
       "states": {
         "merged": 3,
-        "unclaimed": 5
+        "unclaimed": 4,
+        "claimed": 1
       }
     },
     "0.12.0": {
@@ -201,7 +202,7 @@
     "0.13.0",
     "1.0.0"
   ],
-  "version_edges": 326,
+  "version_edges": 334,
   "version_order_violations": 0,
   "cross_version_flows": [
     {
