@@ -1,0 +1,177 @@
+// Shared dialogs every option uses: 자료 추가 (paste a notice or lecture note), 원문 보기 (source with the
+// evidence span highlighted at its original offsets), and 자료함 / 자료 읽기 (paged library, dates that need
+// review, reading units with read progress after publishing). Markup lives in index.html; options style the
+// stable class hooks (.lms-dialog, .lms-field, .lms-btn, mark.lms-mark, .lms-mat__…).
+import type { Actions, MaterialInput, MaterialView, SourceRef, ViewModel } from "./types.js";
+
+const PAGE = 20;
+export interface Dialogs { openAdd(): void; openMaterial(id: string | null): void; openSource(ref: SourceRef): void; refresh(): void }
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+function btn(label: string, click: () => void, cls = "lms-link"): HTMLButtonElement {
+  const b = el("button", cls, label);
+  b.type = "button"; b.addEventListener("click", click);
+  return b;
+}
+function need<T extends Element>(root: ParentNode, sel: string): T {
+  const found = root.querySelector<T>(sel);
+  if (!found) throw new Error("Missing element " + sel);
+  return found;
+}
+
+export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions): Dialogs {
+  const add = need<HTMLDialogElement>(doc, "#lms-add-dialog"), form = need<HTMLFormElement>(add, "form");
+  const source = need<HTMLDialogElement>(doc, "#lms-source-dialog");
+  const material = need<HTMLDialogElement>(doc, "#lms-material-dialog"), matBody = need<HTMLElement>(material, ".lms-dialog__body");
+  const matTitle = need<HTMLElement>(material, ".lms-dialog__title");
+  let openId: string | null = null, page = 1, returnFocus: HTMLElement | null = null;
+
+  const show = (d: HTMLDialogElement) => {
+    returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    if (!d.open) d.showModal();
+  };
+  for (const d of [add, source, material]) {
+    d.addEventListener("close", () => { if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); });
+    d.addEventListener("click", e => { if (e.target === d) d.close(); });
+  }
+  for (const closer of doc.querySelectorAll<HTMLElement>("[data-lms-close]")) closer.addEventListener("click", () => closer.closest("dialog")?.close());
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    const values = new FormData(form), field = (key: string) => String(values.get(key) ?? "");
+    const input: MaterialInput = { course: field("course"), title: field("title"), kind: field("kind") as MaterialInput["kind"], body: field("body"), sourceDate: field("sourceDate") };
+    const error = need<HTMLElement>(form, ".lms-form__error");
+    try {
+      const { id } = getActions().materials.add(input);
+      form.reset(); error.textContent = ""; add.close();
+      openMaterial(id);
+    } catch (e) { error.textContent = e instanceof Error ? e.message : "자료를 읽을 수 없습니다."; }
+  });
+
+  function openSource(ref: SourceRef) {
+    const meta = need<HTMLElement>(source, ".lms-source__meta"), text = need<HTMLElement>(source, ".lms-source__text"), note = need<HTMLElement>(source, ".lms-source__note");
+    let body = "", start: number | undefined, end: number | undefined, label = "", why = "";
+    if ("sourceId" in ref) {
+      const s = getModel().sources[ref.sourceId];
+      if (!s) return;
+      const span = ref.span ?? s.highlight;
+      body = s.body; start = span?.start; end = span?.end; label = s.title + " · " + s.label; why = s.note ?? "";
+    } else {
+      const m = getModel().materials.find(x => x.id === ref.materialId);
+      if (!m) return;
+      body = m.material.body; start = ref.start; end = ref.end; label = m.material.course + " · " + m.material.title;
+    }
+    text.replaceChildren();
+    let mark: HTMLElement | null = null;
+    if (start !== undefined && end !== undefined) {
+      mark = el("mark", "lms-mark", body.slice(start, end));
+      text.append(doc.createTextNode(body.slice(0, start)), mark, doc.createTextNode(body.slice(end)));
+    } else text.textContent = body;
+    meta.textContent = label; note.textContent = why; note.hidden = !why;
+    show(source);
+    mark?.scrollIntoView({ block: "nearest" });
+  }
+
+  function progress(m: MaterialView): HTMLElement {
+    const line = el("div", "lms-mat__progress"), bar = el("progress");
+    bar.max = m.analysis.units.length || 1;
+    const tally = m.analysis.units.filter(u => m.read.includes(u.id)).length;
+    bar.value = tally; bar.setAttribute("aria-label", "읽음 진도");
+    line.append(bar, el("span", "", `${tally} / ${m.analysis.units.length} 문단 읽음`));
+    return line;
+  }
+  function pager(count: number, host: HTMLElement) {
+    if (count <= PAGE) return;
+    const line = el("div", "lms-pager");
+    const prev = btn("← 이전", () => { page--; render(); }), next = btn("다음 →", () => { page++; render(); });
+    prev.disabled = page === 1; next.disabled = page * PAGE >= count;
+    line.append(prev, el("span", "lms-pager__n", `${page} / ${Math.ceil(count / PAGE)}`), next);
+    host.append(line);
+  }
+  function library() {
+    const items = getModel().materials;
+    matTitle.textContent = "자료함";
+    const head = el("div", "lms-mat__head");
+    head.append(el("p", "lms-dialog__note", "이 브라우저에 저장한 공지와 강의노트예요. 데모 데이터와 섞이지 않아요."),
+      btn("＋ 자료 추가", () => { material.close(); openAdd(); }, "lms-btn lms-btn--primary"));
+    const list = el("div", "lms-mat__list");
+    if (!items.length) list.append(el("p", "lms-empty", "저장한 자료가 없습니다. ‘자료 추가’에서 첫 공지나 강의노트를 붙여넣으세요."));
+    for (const m of items.slice((page - 1) * PAGE, page * PAGE)) {
+      const row = el("article", "lms-mat__item"), block = el("div");
+      block.append(btn(m.material.title, () => openMaterial(m.id), "lms-mat__title"),
+        el("small", "", `${m.material.course} · ${m.material.kind === "notice" ? "공지" : "강의노트·전사"} · ${m.published ? "복습본 게시됨" : "복습 초안"} · 날짜 ${m.analysis.dates.length}`));
+      row.append(block, btn("삭제", () => getActions().materials.remove(m.id), "lms-btn lms-btn--ghost lms-mat__delete"));
+      list.append(row);
+    }
+    matBody.replaceChildren(head, list);
+    pager(items.length, matBody);
+  }
+  function reader(m: MaterialView) {
+    matTitle.textContent = m.material.title;
+    const meta = el("p", "lms-dialog__note", `직접 추가한 자료 · ${m.material.course} · ${m.material.kind === "notice" ? "공지" : "강의노트·전사"}${m.material.sourceDate ? " · " + m.material.sourceDate : ""}`);
+    const back = btn("← 자료함", () => { openId = null; page = 1; render(); }, "lms-link");
+    const dates = el("section", "lms-mat__dates");
+    dates.append(el("h3", "", `일정 ${m.analysis.dates.length}건`));
+    if (!m.analysis.dates.length) dates.append(el("p", "lms-empty", "이 원문에서 날짜 표현을 찾지 못했습니다."));
+    const start = (page - 1) * PAGE;
+    for (const d of m.analysis.dates.slice(start, start + PAGE)) {
+      const row = el("article", "lms-mat__date"), top = el("div", "lms-mat__date-top");
+      const range = d.date ? d.date + (d.endDate ? " ~ " + d.endDate : "") : "날짜 미정";
+      top.append(el("strong", "lms-num", range + (d.time ? " " + d.time : "")));
+      if (d.needsReview) top.append(el("span", "lms-badge lms-badge--review", "확인 필요"));
+      const unit = m.analysis.units.find(u => u.start <= d.start && u.end >= d.end);
+      row.append(top, el("p", "lms-mat__text", unit?.text ?? d.text));
+      if (d.reason) row.append(el("p", "lms-dialog__note", d.reason));
+      row.append(btn("날짜 근거 보기 ↗", () => openSource({ materialId: m.id, start: d.start, end: d.end })));
+      dates.append(row);
+    }
+    const study = el("section", "lms-mat__units");
+    study.append(el("h3", "", "원문 복습"));
+    if (m.published) study.append(progress(m));
+    else {
+      const bar = el("div", "lms-mat__publish");
+      bar.append(el("p", "lms-dialog__note", "복습 초안 · 원문을 확인한 뒤 개인 자료함에 게시하면 읽음 진도를 기록할 수 있습니다."),
+        btn("이 버전 게시", () => getActions().materials.publish(m.id), "lms-btn"));
+      study.append(bar);
+    }
+    m.analysis.units.slice(start, start + PAGE).forEach((u, i) => {
+      const row = el("article", "lms-mat__unit"), top = el("div", "lms-mat__unit-top"), n = start + i + 1;
+      top.append(el("span", "lms-num", "문단 " + String(n).padStart(2, "0")));
+      if (m.published) {
+        const label = el("label", "lms-read"), check = el("input");
+        check.type = "checkbox"; check.checked = m.read.includes(u.id); check.setAttribute("aria-label", `문단 ${n} 읽음`);
+        check.addEventListener("change", () => {
+          getActions().materials.setRead(m.id, u.id, check.checked);
+          announce(`문단 ${n}` + (check.checked ? " 읽음" : " 읽음 취소"));
+        });
+        label.append(check, "읽음"); top.append(label);
+      }
+      row.append(top, el("p", "lms-mat__text", u.text), btn("원문 위치 ↗", () => openSource({ materialId: m.id, start: u.start, end: u.end })));
+      study.append(row);
+    });
+    matBody.replaceChildren(back, meta, dates, study);
+    pager(Math.max(m.analysis.units.length, m.analysis.dates.length), matBody);
+  }
+  function announce(message: string) { const a = doc.querySelector("#lms-announce"); if (a) a.textContent = message; }
+  function render() {
+    const m = openId ? getModel().materials.find(x => x.id === openId) : undefined;
+    if (openId && !m) openId = null;
+    if (m) reader(m); else library();
+  }
+  function openMaterial(id: string | null) { openId = id; page = 1; render(); show(material); }
+  function openAdd() { show(add); form.querySelector<HTMLInputElement>("input")?.focus(); }
+  return {
+    openAdd, openMaterial, openSource,
+    refresh() {
+      if (!material.open) return;
+      const focused = doc.activeElement?.getAttribute("aria-label");
+      render();
+      if (focused) material.querySelector<HTMLElement>(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
+    },
+  };
+}
