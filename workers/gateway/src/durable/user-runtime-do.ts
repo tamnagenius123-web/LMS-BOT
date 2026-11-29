@@ -1,0 +1,194 @@
+import { browserTaskSchema, type BrowserTask } from "../../../../packages/contracts/src/browser.js";
+import type { AuditCompletion, AuditEntry, AuditRecord } from "../../../../packages/contracts/src/gateway.js";
+import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
+import type { SqlPort } from "../../../../packages/vault/src/sql.js";
+import type { BrowserAuthEnv } from "../browser-auth.js";
+import { doSqlPort, type DoStorageLike } from "./do-sql.js";
+import { TaskScheduleStore } from "./task-schedule-store.js";
+import { UserRuntimeAdmission } from "./user-runtime.js";
+import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
+import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
+
+const digestPattern = /^[0-9a-f]{64}$/;
+
+// APP_SESSIONS implementor. Rows are keyed by the SHA-256 hex digest of
+// the session cookie value; the stored JSON is the session record the
+// browser-task handler validates on every read.
+export class AppSessionStore {
+  constructor(private readonly sql: SqlPort) {
+    sql.run(
+      "CREATE TABLE IF NOT EXISTS app_sessions (digest TEXT PRIMARY KEY, session_json TEXT NOT NULL) STRICT",
+    );
+  }
+
+  async readSession(digest: string): Promise<unknown> {
+    const [row] = this.sql.rows("SELECT session_json FROM app_sessions WHERE digest = ?", digest);
+    return row === undefined ? null : (JSON.parse(row.session_json as string) as unknown);
+  }
+
+  async putSession(digest: string, session: unknown): Promise<void> {
+    if (!digestPattern.test(digest)) {
+      throw new TypeError("session key must be a lowercase SHA-256 hex digest");
+    }
+    this.sql.run(
+      `INSERT INTO app_sessions (digest, session_json) VALUES (?, ?)
+       ON CONFLICT(digest) DO UPDATE SET session_json = excluded.session_json`,
+      digest,
+      JSON.stringify(session),
+    );
+  }
+}
+
+// BROWSER_TASKS implementor. A task is readable only under the exact
+// tenant, user, parent run and task id it was stored with.
+export class BrowserTaskStore {
+  constructor(private readonly sql: SqlPort) {
+    sql.run(
+      `CREATE TABLE IF NOT EXISTS browser_tasks (
+        tenant_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        parent_run_id TEXT NOT NULL,
+        task_id TEXT NOT NULL,
+        task_json TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, user_id, parent_run_id, task_id)
+      ) STRICT`,
+    );
+  }
+
+  async readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
+    const [row] = this.sql.rows(
+      `SELECT task_json FROM browser_tasks
+       WHERE tenant_id = ? AND user_id = ? AND parent_run_id = ? AND task_id = ?`,
+      tenantId,
+      userId,
+      parentRunId,
+      taskId,
+    );
+    return row === undefined ? null : (JSON.parse(row.task_json as string) as unknown);
+  }
+
+  async putTask(task: BrowserTask): Promise<void> {
+    const parsed = browserTaskSchema.parse(task);
+    this.sql.run(
+      `INSERT INTO browser_tasks (tenant_id, user_id, parent_run_id, task_id, task_json) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(tenant_id, user_id, parent_run_id, task_id) DO UPDATE SET task_json = excluded.task_json`,
+      parsed.tenantId,
+      parsed.userId,
+      parsed.parentRunId,
+      parsed.taskId,
+      JSON.stringify(parsed),
+    );
+  }
+}
+
+export interface UserRuntimeStateLike {
+  storage: DoStorageLike;
+}
+
+// The gateway state object. One instance holds the session store, the
+// browser task store, the persistent audit and per-owner admission over
+// a single DO SQLite database, so a browser task is admitted only after
+// its audit row and its stored task live in the same durable place.
+// Tenancy is logical: every row carries its tenant and user scope.
+export class UserRuntimeDO {
+  private readonly sql: SqlPort;
+  private readonly sessions: AppSessionStore;
+  private readonly tasks: BrowserTaskStore;
+  private readonly audit: SqliteAudit;
+  private readonly admissions = new Map<string, UserRuntimeAdmission>();
+  private readonly schedules: TaskScheduleStore;
+
+  constructor(state: UserRuntimeStateLike) {
+    this.sql = doSqlPort(state.storage);
+    this.sessions = new AppSessionStore(this.sql);
+    this.tasks = new BrowserTaskStore(this.sql);
+    this.audit = new SqliteAudit(this.sql);
+    this.schedules = new TaskScheduleStore(this.sql);
+  }
+
+  async fetch(): Promise<Response> {
+    return Response.json({ ok: false, error: { code: "rpc_only" } }, { status: 404 });
+  }
+
+  readSession(digest: string): Promise<unknown> {
+    return this.sessions.readSession(digest);
+  }
+
+  putSession(digest: string, session: unknown): Promise<void> {
+    return this.sessions.putSession(digest, session);
+  }
+
+  readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
+    return this.tasks.readTask(tenantId, userId, parentRunId, taskId);
+  }
+
+  putTask(task: BrowserTask): Promise<void> {
+    return this.tasks.putTask(task);
+  }
+
+  async admit(task: BrowserTask): Promise<void> {
+    this.admissionFor(task).admit(task);
+  }
+
+  recordAudit(record: AuditRecord): Promise<AuditEntry | null> {
+    return this.audit.record(record);
+  }
+
+  completeAudit(tenantId: string, requestId: string, completion: AuditCompletion): Promise<void> {
+    return this.audit.complete(tenantId, requestId, completion);
+  }
+
+  schedule(tenantId: string, envelope: TaskEnvelope): ScheduleView {
+    return this.schedules.schedule(tenantId, envelope);
+  }
+
+  recordStage(tenantId: string, envelope: TaskEnvelope, stageId: string, outcome: "succeeded" | "failed"): ScheduleView {
+    return this.schedules.record(tenantId, envelope, stageId, outcome);
+  }
+
+  private admissionFor(task: BrowserTask): UserRuntimeAdmission {
+    const key = task.tenantId + "\n" + task.userId;
+    let admission = this.admissions.get(key);
+    if (admission === undefined) {
+      admission = new UserRuntimeAdmission(this.sql, { tenantId: task.tenantId, userId: task.userId });
+      this.admissions.set(key, admission);
+    }
+    return admission;
+  }
+}
+
+export interface UserRuntimeStubLike {
+  readSession(digest: string): Promise<unknown>;
+  putSession(digest: string, session: unknown): Promise<void>;
+  readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown>;
+  putTask(task: BrowserTask): Promise<void>;
+  admit(task: BrowserTask): Promise<void>;
+  recordAudit(record: AuditRecord): Promise<AuditEntry | null>;
+  completeAudit(tenantId: string, requestId: string, completion: AuditCompletion): Promise<void>;
+}
+
+export interface UserRuntimeNamespaceLike {
+  idFromName(name: string): unknown;
+  get(id: unknown): UserRuntimeStubLike;
+}
+
+// Builds the full BrowserAuthEnv from the state-object namespace, so the
+// deployed gateway resolves sessions, tasks, admission and audit from
+// the durable object instead of failing closed with 503.
+export function runtimeBrowserEnv(
+  namespace: UserRuntimeNamespaceLike,
+  instanceName = "gateway",
+): Required<BrowserAuthEnv> {
+  const stub = namespace.get(namespace.idFromName(instanceName));
+  return {
+    APP_SESSIONS: { readSession: (digest) => stub.readSession(digest) },
+    BROWSER_TASKS: {
+      readTask: (tenantId, userId, parentRunId, taskId) => stub.readTask(tenantId, userId, parentRunId, taskId),
+    },
+    BROWSER_ADMISSION: { admit: (task) => stub.admit(task) },
+    BROWSER_AUDIT: {
+      record: (record) => stub.recordAudit(record),
+      complete: (tenantId, requestId, completion) => stub.completeAudit(tenantId, requestId, completion),
+    },
+  };
+}

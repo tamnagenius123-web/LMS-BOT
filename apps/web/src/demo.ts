@@ -89,17 +89,23 @@ function study(d: DemoReadback) {
 export function renderDemo(root: HTMLElement, data?: DemoReadback | null) {
   root.classList.add("lms-readback");
   const intro = el("header","","section-intro");
-  intro.append(el("span","합성 자료 · U61","source-type"),el("h2","수집 시연","section-title"),
-    el("p","가상 계정과 예시 과목으로 수집·전사·게시를 실행한 뒤, 저장소에서 다시 읽은 결과입니다.","subtle"));
   root.append(intro);
   let d: DemoReadback | null = data ?? null;
   if (data === undefined) {
     const raw = document.querySelector("#demo-readback")?.textContent;
     try { d = JSON.parse(raw || "null") as DemoReadback | null; } catch { /* Missing readback has its own empty state. */ }
   }
-  if (d?.schemaVersion !== 1 || d.source !== "u61-synthetic") {
+  if (d?.schemaVersion !== 1 || (d.source !== "u61-synthetic" && d.source !== "live")) {
+    intro.append(el("h2","수집 시연","section-title"));
     root.append(el("p","이 빌드에 시연 기록이 포함되지 않았습니다.","empty")); return;
   }
+  const live = d.source === "live";
+  intro.append(
+    el("span", live ? "실시간" : "오프라인 데모 · U61", "source-type"),
+    el("h2","수집 시연","section-title"),
+    el("p", live
+      ? "게이트웨이에서 읽은 수집·전사·게시 결과입니다."
+      : "오프라인 데모입니다. 실시간 수집 결과가 아닙니다.","subtle"));
   const result = d;
   const controls = el("div","","trace-nav"); controls.setAttribute("role","group"); controls.setAttribute("aria-label","수집 시연 단계");
   const detail = el("div","","trace-body"); detail.id = "trace-page";

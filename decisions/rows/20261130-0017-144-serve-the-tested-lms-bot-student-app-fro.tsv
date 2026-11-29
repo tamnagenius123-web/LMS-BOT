@@ -1,0 +1,1 @@
+2026-11-30 00:17 KST	Serve the tested LMS-BOT student app from the existing gateway root	The existing Worker health/API surface does not serve apps/web; build public synthetic HTML and bundle at deploy while leaving every API route unchanged	dots	tests/gateway-web-serving.test.ts; workers/gateway/build.mjs

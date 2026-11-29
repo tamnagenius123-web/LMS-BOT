@@ -52,6 +52,7 @@ test("an immutable revision cannot be overwritten with different bytes", async (
   await assert.rejects(
     store.putArtifact(artifact("tenant-a", "art-1", "rev-1", "tampered")),
     /immutable/);
+  assert.equal(await store.readHead("tenant-a", "art-1"), null);
 });
 
 test("committing a revision that was never stored is an error, not a commit", async () => {

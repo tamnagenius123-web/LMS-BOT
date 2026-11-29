@@ -1,0 +1,1 @@
+2026-11-29 17:25 KST	B02.1 잔여 배선: workers/ 5종(gateway·collector·media·digest·study)과 apps/web 골격 배선 — 각 package.json·tsconfig·wrangler 예시(바인딩 비움)·health 엔트리, gateway만 core dispatchAction까지 실배선해 타입으로 증명. 루트 tsconfig include에 workers/**·apps/**를 더해 CI 타입체크가 실제로 닿게 함. 배포·실바인딩·비밀은 범위 밖	BUILD_DRAFT B02.1 단위 실행 — muse 레인 H	PR (muse 레인 H)	workers/, apps/web/, tsconfig.json

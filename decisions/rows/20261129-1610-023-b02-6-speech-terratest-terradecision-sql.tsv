@@ -1,0 +1,1 @@
+2026-11-29 16:10 KST	B02.6: speech 계약 동일본 채택 + TerraTest/TerraDecision 어댑터 + SQLite paid counter($5/일 하드캡, 결과 불명 시 바운드 유지 — DESIGN §7.4). 실호출 1회 검증: gpt-6.1-terra, $0.000075	BUILD_DRAFT B02.6 단위 실행 — muse 레인 E	PR (muse 레인 E, PR #8 위에 스택)	packages/contracts/, packages/providers/, packages/vault/

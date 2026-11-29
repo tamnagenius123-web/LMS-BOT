@@ -6,8 +6,10 @@
 
 - `src/core/` — 데이터·상태·저장·모션·옵션 전환. 계약 타입은 `src/core/types.ts` 한 곳에서만 정의한다.
 - `src/options/<id>/` — 화면 옵션 a–d. 옵션은 `ctx.model`을 읽고 `ctx.actions`로만 상태를 바꾼다. 옵션 작성자는 자기 폴더만 고친다.
-  - a 「드롭」, b 「스튜디오」, c 「크롬」, d 「놀이터」: 시안 A·B·C·D 이식. 기본값은 심사 평균 1위인 c (WEB_ARCHITECTURE.md '옵션 a–d')
+  - a 「드롭」, b 「스튜디오」, c 「크롬」, d 「놀이터」: 시안 A·B·C·D 이식. 기본값 c는 소유자 결정(PR #160)이고 심사 평균 1위와도 같다 (WEB_ARCHITECTURE.md '옵션 a–d')
 - `index.html`, `build.mjs`, `src/main.ts`, `src/core/**`, `scripts/check.mjs`는 한 번에 한 작성자만 고친다 (AGENTS.md의 핫 파일 규칙).
+
+워크스페이스(옵션 a–d)는 합성 데이터 미리보기라 `?mode=preview`(또는 `file:`로 열 때)에서만 뜬다. 일반 주소는 학생 계정의 실제 시간표 화면(`src/student-live.ts`, LIVE-01B)을 연다.
 
 옵션은 이 순서로 정해진다: `?ui=a|b|c|d` → 저장된 선택(`lms-bot.v1.ui`) → 기본값 `c`. 오른쪽 아래 옵션 칩에서 새로고침 없이 바꿀 수 있고, 같은 칩에 '모션 줄이기'와 '검토 상태'도 있다.
 

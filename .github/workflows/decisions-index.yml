@@ -1,0 +1,171 @@
+name: decisions-index
+# Keeps decisions.tsv — the generated index of decisions/rows/ — current.
+#
+# decisions/rows/ is the ledger's source of truth (C-1, ratified
+# 2026-11-30): one .tsv file per decision. decisions.tsv is derived by
+# scripts/decisions-index.py and must never be edited by hand. When a
+# row file lands on main, this workflow regenerates the index and keeps
+# the regeneration in a standing PR, merged once ci+policy go green —
+# the roadmap-telemetry pattern, for the same reason: AGENTS.md forbids
+# direct pushes to main, and the merge gate is ci+policy green for
+# every change.
+#
+# Fail-closed: the generator refuses to overwrite the index while any
+# row in it has no source file in decisions/rows/ (an ORPHAN). If that
+# ever happens, this workflow goes red and opens no PR — the orphan is
+# recorded as a row file first, never silently dropped.
+#
+# Before the migration lands (decisions.tsv has no GENERATED banner),
+# the regenerate job is a no-op: the legacy ledger is not this bot's to
+# rewrite.
+#
+# Token note: if the repo secret TELEMETRY_TOKEN (a PAT) exists, it is
+# used so the regeneration PR triggers ci/policy and can be merged by
+# this workflow once green. With only the default GITHUB_TOKEN, GitHub
+# suppresses workflow runs for bot-created PRs, so the PR is left open
+# for the next agent to merge once checks have been triggered.
+on:
+  push:
+    branches: [main]
+    paths:
+      - decisions/rows/**
+  pull_request:
+    branches: [main]
+    paths:
+      - decisions.tsv
+      - decisions/README.md
+      - scripts/decisions-index.py
+      - ci/policy/test_decisions_index.py
+      - .github/workflows/decisions-index.yml
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: decisions-index
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          # Judge the PR's own tree, not the merge result: on a moving
+          # main the merge result can hold row files this PR predates,
+          # which would read as a stale index rather than a wrong one.
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Generator self-test (round-trip and failure cases)
+        run: python3 scripts/decisions-index.py --self-test
+      - name: Index is current
+        run: python3 scripts/decisions-index.py --check
+  regenerate:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          token: ${{ secrets.TELEMETRY_TOKEN || secrets.GITHUB_TOKEN }}
+          fetch-depth: 0
+      - name: Regenerate the decisions index
+        run: |
+          if ! head -1 decisions.tsv | grep -q '^# GENERATED'; then
+            echo "legacy ledger form: index generation is not active yet"
+            exit 0
+          fi
+          python3 scripts/decisions-index.py
+      - name: Open the regeneration PR and merge it if the gate goes green
+        env:
+          GH_TOKEN: ${{ secrets.TELEMETRY_TOKEN || secrets.GITHUB_TOKEN }}
+        run: |
+          set -uo pipefail
+          GEN_PATHS="decisions.tsv"
+          if [ -z "$(git status --porcelain -- $GEN_PATHS)" ]; then
+            echo "decisions index already current; nothing to regenerate"
+            exit 0
+          fi
+          branch="decisions/index-regeneration"
+          # A still-open regeneration PR is superseded: this run's output
+          # is built from newer main. Close it and recreate the branch
+          # from main — no force-push anywhere.
+          open_pr="$(gh pr list --head "$branch" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$open_pr" ]; then
+            gh pr close "$open_pr" --comment "Superseded by a newer regeneration run from current main." --delete-branch || true
+          fi
+          git push origin --delete "$branch" 2>/dev/null || true
+          git switch -C "$branch"
+          git add -- $GEN_PATHS
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "chore(decisions): regenerate decisions.tsv index [generated]"
+          git push --set-upstream origin "$branch"
+          pr_number="$(gh pr create \
+            --title "chore(decisions): regenerate decisions.tsv index [generated]" \
+            --body "## Blast radius
+          Generated index only: decisions.tsv, regenerated from decisions/rows/ by scripts/decisions-index.py. No row file, code, contract, or board data is touched — the row files are the source of truth and are inputs, never outputs — so no recorded decision changes; only the derived index catches up.
+
+          ## Verification
+          Regenerated by \`scripts/decisions-index.py\` in the decisions-index workflow. The generator refuses to run while any index row lacks a source file in decisions/rows/, so this PR's existence proves no orphan row was dropped.")"
+          echo "opened regeneration PR $pr_number"
+          # Merge the regeneration PR inside this run, with the two
+          # roadmap-telemetry race fixes: wait until check runs exist
+          # for the PR head before watching them, and on a bounced merge
+          # (base moved) regenerate from fresh main and retry — bounded
+          # at 3 merge attempts.
+          wait_for_checks() {
+            local sha="$1" total=""
+            for attempt in $(seq 1 20); do
+              total="$(gh api "repos/${{ github.repository }}/commits/$sha/check-runs" --jq '.total_count' 2>/dev/null || echo 0)"
+              if [ "${total:-0}" -gt 0 ]; then return 0; fi
+              sleep 15
+            done
+            return 1
+          }
+          merged=""
+          for merge_try in 1 2 3; do
+            head_sha="$(gh pr view "$pr_number" --json headRefOid --jq '.headRefOid')"
+            if ! wait_for_checks "$head_sha"; then
+              echo "no checks appeared for PR $pr_number; leaving it open"
+              break
+            fi
+            if ! timeout 1200 gh pr checks "$pr_number" --watch --interval 20; then
+              echo "checks for PR $pr_number did not complete green; leaving it open"
+              break
+            fi
+            if gh pr merge "$pr_number" --merge --delete-branch; then
+              merged=1
+              echo "regeneration PR merged"
+              break
+            fi
+            if [ "$merge_try" -eq 3 ]; then break; fi
+            echo "merge of PR $pr_number bounced (attempt $merge_try of 3); regenerating from fresh main"
+            gh pr close "$pr_number" --comment "Merge bounced on a moved base; regenerating from fresh main in the same run." --delete-branch || true
+            git push origin --delete "$branch" 2>/dev/null || true
+            git fetch origin main
+            git switch -C "$branch" origin/main
+            python3 scripts/decisions-index.py
+            if [ -z "$(git status --porcelain -- $GEN_PATHS)" ]; then
+              echo "decisions index already current on fresh main; nothing to merge"
+              merged=1
+              break
+            fi
+            git add -- $GEN_PATHS
+            git -c user.name="github-actions[bot]" \
+                -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+                commit -m "chore(decisions): regenerate decisions.tsv index [generated]"
+            git push --set-upstream origin "$branch"
+            pr_number="$(gh pr create \
+              --title "chore(decisions): regenerate decisions.tsv index [generated]" \
+              --body "## Blast radius
+          Generated index only: decisions.tsv, regenerated from decisions/rows/ by scripts/decisions-index.py. No row file, code, contract, or board data is touched — the row files are the source of truth and are inputs, never outputs — so no recorded decision changes; only the derived index catches up.
+
+          ## Verification
+          Regenerated by \`scripts/decisions-index.py\` in the decisions-index workflow. The generator refuses to run while any index row lacks a source file in decisions/rows/, so this PR's existence proves no orphan row was dropped.")"
+            echo "opened replacement regeneration PR $pr_number"
+          done
+          if [ -z "$merged" ]; then
+            echo "regeneration PR could not be merged in this run; leaving the latest one open"
+          fi

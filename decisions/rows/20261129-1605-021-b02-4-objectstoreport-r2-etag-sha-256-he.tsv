@@ -1,0 +1,1 @@
+2026-11-29 16:05 KST	B02.4: 아티팩트 저장 어댑터 — ObjectStorePort(R2형, etag=SHA-256) + head CAS 게시 규칙(미커밋 리비전은 모든 읽기 경로에서 불가시) + SQLite 투영·재구축. 상류 참조 파일이 없어 계약+DESIGN §4.1로 신규 설계	BUILD_DRAFT B02.4 단위 실행 — muse 레인 D	PR (muse 레인 D, PR #7 위에 스택)	packages/vault/

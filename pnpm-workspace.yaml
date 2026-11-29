@@ -4,3 +4,12 @@ packages:
   - "apps/*"
 allowBuilds:
   esbuild: true
+# kordoc (SK08.2) optional native engines: OCR (onnxruntime-node, tokenizers), image/PDF
+# rasterizing (sharp, pdfium) and QR (zxing-wasm). None can run in a Worker isolate, and
+# installing them would add ~430 MB to every CI install. Text/table parsing does not use them.
+ignoredOptionalDependencies:
+  - "@huggingface/tokenizers"
+  - "@hyzyla/pdfium"
+  - onnxruntime-node
+  - sharp
+  - zxing-wasm

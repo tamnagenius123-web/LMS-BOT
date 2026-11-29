@@ -3,13 +3,6 @@ import { browserRefSchema } from "./browser.js";
 import { artifactRefSchema } from "./tool-artifact.js";
 
 // Python cell contracts (PK01).
-// Design source: LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH §2.2 (persistence,
-// bounds, recovery) and §3 (the one model-facing tool,
-// `python.exec(cell, expectedKernelEpoch)`).
-//
-// The model supplies only the cell and the epoch it believes is live. Tenant,
-// user, task and kernel identity come from trusted kernel state
-// (PythonKernelDO, PK02); a cell cannot name its own authority.
 
 const ref = browserRefSchema;
 const epoch = z.number().int().nonnegative();

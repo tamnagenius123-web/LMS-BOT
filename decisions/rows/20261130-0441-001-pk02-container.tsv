@@ -1,0 +1,1 @@
+2026-11-30 04:41 KST	PK02.2: a kernel container starts only on the pinned image digest	The lifecycle is stopped, starting, ready, or destroyed, and this slice does not launch a process	cursor grok builder (b60b)	units.json PK02.2; packages/core/src/kernel-container.ts; tests/kernel-container.test.ts

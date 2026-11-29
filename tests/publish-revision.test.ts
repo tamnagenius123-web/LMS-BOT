@@ -21,7 +21,7 @@ const draft = (text: string, runId = "run-1"): RevisionDraft<{ text: string }> =
 // Fails the first write whose key starts with `prefix`, then behaves normally.
 const failingOnce = (inner: ObjectStorePort, prefix: string, message: string): ObjectStorePort => {
   let armed = true;
-  return { get: key => inner.get(key), put: (key, body) => inner.put(key, body), list: p => inner.list(p),
+  return { get: key => inner.get(key), put: (key, body) => inner.put(key, body), list: p => inner.list(p), delete: key => inner.delete(key),
     putIfMatch: async (key, body, expected) => {
       if (armed && key.startsWith(prefix)) { armed = false; throw new Error(message); }
       return inner.putIfMatch(key, body, expected);

@@ -1,10 +1,5 @@
 import type { CredentialRef } from "./credentials.js";
 
-// Service-scoped session handles for account access (F1, unit U19).
-// One stored credential set is shared by the school systems, but sessions are
-// kept separate per system (F1-R8): "lms" and "usaint" are the session records
-// DESIGN §6.1 names, and "canvas" is separate because Canvas sits on its own
-// domain and needs its own additional login (F1-R7).
 export type SessionService = "lms" | "usaint" | "canvas";
 
 // A SessionRef names one session slot: the (tenant, user, service) triple a

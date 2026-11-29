@@ -153,6 +153,6 @@ function openConnections(returnFocus?: HTMLElement): void {
 export function readReadback(doc: Document): DemoReadback | null {
   try {
     const d = JSON.parse(doc.querySelector("#demo-readback")?.textContent || "null") as DemoReadback | null;
-    return d?.schemaVersion === 1 && d.source === "u61-synthetic" ? d : null;
+    return d?.schemaVersion === 1 && (d.source === "u61-synthetic" || d.source === "live") ? d : null;
   } catch { return null; }
 }

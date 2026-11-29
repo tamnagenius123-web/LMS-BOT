@@ -133,7 +133,7 @@ async function run(option, view, width, variant) {
   const q = new URLSearchParams({ ui: option, drop: "0" });
   if (variant === "dark") q.set("theme", "dark");
   if (variant === "auth") q.set("state", "auth");
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?${q}#${view}`, { waitUntil: "load" });
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&${q}#${view}`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(variant === "reduced" ? 900 : 1400);
   const name = `${option}-${view}-${width}${variant ? "-" + variant : ""}`;
@@ -166,7 +166,7 @@ async function connections(option, width) {
   const page = await ctx.newPage(), errors = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
   page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?ui=${option}&drop=0#today`, { waitUntil: "load" });
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&ui=${option}&drop=0#today`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1200);
   // Tags the first on-screen match with data-check-hit (an off-canvas or hidden panel's copy does not count).

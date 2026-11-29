@@ -9,28 +9,6 @@ import { hashValue } from "../../core/src/collection.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
-// Google Calendar synchronization (unit GW05). Design source:
-// ASTRA_ROUND3_DELTA §6.1 (GW05), contract in
-// contracts/workspace-calendar.ts. The service is bound to one
-// (tenant, user) at construction and draws its access token only from
-// GW01's leaseAccessToken("calendar") — no other token surface.
-//
-// Mapping rules, mechanical over U44's statuses:
-// - confirmed → create/patch the remote event; unchanged content is a
-//   no-op, so re-syncing never duplicates;
-// - proposed → a plan proposal, never written (conflicting dates,
-//   unresolved expressions, and uncertain cancellations stay the
-//   user's decision);
-// - cancelled → the linked remote event's state becomes "cancelled"
-//   via patch. The port has no delete, so nothing here can remove a
-//   calendar event, broadly or otherwise.
-// Identity: the remote event id is derived deterministically from
-// U44's stable eventKey, and the key travels in the event's private
-// extended properties, so an insert whose link write was lost is found
-// by key on the next sync and adopted instead of duplicated.
-// The first sync writes nothing until the user approves the exact
-// proposed mapping (plan) that sync returns.
-
 export type CalendarSyncRefusalCode = "sync_not_enabled";
 
 export class CalendarSyncRefusal extends Error {
@@ -124,8 +102,6 @@ export class WorkspaceCalendarSyncService {
     return { settings: this.loadSettings(), links: this.loadLinks() };
   }
 
-  // The exact proposed mapping for a set of internal events, computed
-  // locally from the links — no token lease, no remote call, no write.
   async preview(events: readonly CalendarEventData[]): Promise<CalendarSyncPlan> {
     return this.plan(events, new Map());
   }
@@ -181,8 +157,6 @@ export class WorkspaceCalendarSyncService {
       status: remote.status, contentHash: remote.extendedProperties.private.lmsBotContentHash };
   }
 
-  // Builds the plan. `probe`, when given (sync only), lets a would-be
-  // create discover a remote event that already carries the key.
   private async plan(events: readonly CalendarEventData[], adopted: Map<string, string>,
     probe?: (data: CalendarEventData, body: GoogleCalendarEventBody, hash: string) =>
       Promise<{ id: string } | null>): Promise<CalendarSyncPlan> {

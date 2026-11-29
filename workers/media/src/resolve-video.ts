@@ -1,4 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
@@ -208,14 +208,10 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-// Exact shape only, like every registration: an unknown key is a refusal, not
-// something to ignore. The item ref must belong to the input's own tenant —
-// a ref naming another tenant is a shape failure here, before any read.
 export function isResolveVideoInput(value: unknown): value is ResolveVideoInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "item"]));
   if (!input || !text(input.tenantId) || !text(input.userId) || !text(input.runId)) return false;
-  const item = hasShape(input.item, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!item && text(item.artifactId) && text(item.revisionId) && item.tenantId === input.tenantId;
+  return sameTenantRef(input.item, input.tenantId);
 }
 
 const manifest: PluginManifest = {
