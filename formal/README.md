@@ -22,9 +22,21 @@ The TypeScript paths in each entry identify contracts or decisions constrained b
 
 ## SQLite budget replay
 
-CI feeds the same synthetic requests to the production SQLite counter and the Lean accounting transitions. The fixture records expected outcomes, exposure at dispatch, exposure after the call and frozen state. All amounts are multiples of USD 0.25, which both SQLite and NanoUSD can represent exactly. The replay also checks two known differences:
+Trace v1 records one synthetic tenant, user, task, starting day and cap. Each ordered `paid.call` carries its day, attempt ID, bound and actual charge. A null charge leaves the full bound outstanding. The TypeScript reader and Lean independently parse the same JSON. Both require decimal strings for money and convert USD (up to nine fractional digits) or integer NanoUSD to exact NanoUSD. Both reject unknown events, unsupported units, sub-NanoUSD inputs and backwards days. [Trace contract](../packages/contracts/src/formal-trace.ts)
+
+CI compares both evaluators with fixture expectations for the outcome, exposure at dispatch, final exposure and frozen state. The SQLite counter receives only amounts that can be represented exactly in its USD REAL column. A separate exact-integer case exercises 9,007,199,254,740,993 NanoUSD in the TypeScript reader and the Lean model. The SQLite replay also measures two known differences.
 
 - Repeating a settled caller attempt starts another reservation in SQLite. The Lean ledger recognizes the attempt ID and refuses it.
 - After midnight, SQLite admits work into a fresh daily bucket. Lean carries unresolved prior-day reservations into the new day's exposure.
 
 If the counter closes a gap, update its fixture expectation and scope label alongside the fix. The comparison covers sequential counter calls. It does not exercise gateway authorization, concurrent reservations or independent receipt delivery. See [the replay inputs](../tests/formal-conformance/budget-traces.json).
+
+### FM03.1 counter boundaries
+
+The formal CI runner also opens a real SQLite database and compares the following observations with the pinned Lean budget model. The readback converts a stored binary64 value to its exact lower and upper whole NanoUSD bounds. For example, stored USD 0.1 falls between 100,000,000 and 100,000,001 NanoUSD. [Comparison runner](../tests/formal-conformance/budget-boundaries.ts)
+
+| Case | Lean model | SQLite counter |
+| --- | --- | --- |
+| USD 0.1 settled, then a USD 0.2 reservation under a USD 0.3 cap | The second admission reaches exactly 300,000,000 NanoUSD. | The second admission is refused before dispatch. |
+| USD 2 outstanding at rollover, database reopened with a USD 1 configured cap | The prior hold carries over. The lower cap freezes new admission. | The prior receipt becomes unknown. The new day admits a USD 0.125 call and refuses a USD 1.125 request before dispatch. |
+| Late receipt on the original reservation | Settlement releases the carried hold. An identical duplicate leaves one receipt. A different amount on that receipt is refused. | The original callback settles one prior-day receipt and preserves the new day's USD 0.125 usage. The public counter accepts completion through that callback and has no independent receipt-redelivery entry point. |

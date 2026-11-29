@@ -30,7 +30,8 @@ Field conventions (all features):
 - **Evidence:** architect — session-state and fault types (`reauth_required`, `source_required`) first; red — expired-session fixture silently returning empty content (must not happen); green — expiry surfaces `reauth_required`, takeover resumes after an authenticated probe; readback — after takeover, a verified read-only authenticated page succeeds in that same user's session.
 - **Blast radius / ledger:** consumers are all collection units (F2–F5); `decisions.tsv` row required.
 - **Est. changed lines:** `________` (target 150–350; BUILD_DRAFT names the likely split U19.1 handle/probe state → U19.2 takeover + verified continuation if the diff exceeds the limit).
-- **Command:** `command: ________` · `status: not-yet-defined` — planned proof entrypoint `tests/contracts/U19.test.ts` (planned, not existing); readback command `________`.
+- **U19.2 synthetic acceptance:** Run `node --import tsx --test --test-name-pattern U19.2 tests/collection.test.ts tests/sessions.test.ts`. An expired session pauses collection. An automatic retry performs no read. A peer's valid handle and a same-user handle still on the login page both fail to resume. After simulated human login, the collector reads and stores the expected private fixture body through that user's renewed Canvas session.
+- **Interrupted login:** The second case holds one admitted synthetic login attempt open, then loses its completion write. Redelivering the same request during and after the interruption produces one dispatch in total. The school response and renderer are synthetic; the session store, Canvas adapter, collector, action gateway and SQLite audit execute locally.
 - **Completion predicate:** the readback succeeds, and the failure fixtures for stall/unknown-outcome show no automatic repeat submit.
 
 ## Feature tasks beyond the demo path
