@@ -48,12 +48,11 @@ mark.lms-mark { background: transparent; color: var(--ink-hi); box-shadow: inset
 
 /* ---------- Hangul never under 12px (core check) ---------- */
 .orig, .dl-ev .kind, .wire-label .okc, .card-item .src, .tray-item .src, .mm-g .dow, .ad, .ghost-lab button, .ghost-bar button,
-.ap-map .sub, .andor, .wire-label .one button, .wb-item .one button, .lms-badge, .dl-pin { font-size: 12px; }
+.ap-map .sub, .andor, .wire-label .one button, .wb-item .one button, .lms-badge, .dl-pin, .ai-tag { font-size: 12px; }
 
 /* ---------- elements the port added (were inline or new) ---------- */
 .b-root { display: contents; }
 .demo-tag { margin-left: 10px; padding: 2px 8px; border-radius: 999px; font: 500 12px/1.4 var(--f-ui); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
-@media (max-width: 1100px) { .demo-tag { display: none; } }
 .b-float { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
 .b-float > * { pointer-events: auto; }
 .b-float .slash { pointer-events: auto; }
@@ -214,3 +213,69 @@ button.pin svg { width: 14px; height: 14px; color: var(--muted); }
 .cc-meta .why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cc-meta .unk { flex: none; color: var(--ink); }
 .ad:not(.changed):not(.vid):not(.ghost):not(.off-ad):not(.mat-ad):not(.cand-ad) { background: var(--card-2); color: var(--ink-soft); cursor: pointer; }
+
+/* ---------- fixes from the 9b25550 verify round (V-DEF-08/09/10, V-12) ---------- */
+/* V-DEF-08 · the top bar is opaque at every width: scrolled text never ghosts behind 오늘 (judges: 390 bars opaque) */
+.topbar { background: var(--panel); }
+/* V-DEF-09 · 하나씩 walks the steps: the current step's 유지 / 되돌리기 also sit in the review bar, and the camera
+   brings that step (or all of them, when they fit) into the free part of the canvas */
+.rv-step { display: inline-flex; gap: 6px; }
+.rv-step[hidden], .review-bar.one-mode [data-rv="one"] { display: none; }
+.wb-item.step-cur, .wb-frame.step-cur, .wire-label.step-cur { outline: 2px solid var(--lime-line); outline-offset: 4px; }
+@media (max-width: 760px) {
+  /* a left:50% box shrinks to half the board: give the bar the phone's width, words on one line, buttons below */
+  .review-bar { width: calc(100vw - 16px); row-gap: 8px; padding: 10px; }
+  .review-bar .rv-t { flex: 1 1 calc(100% - 40px); line-height: 1.35; }
+  /* V-DEF-10 · the think pill drops under the board name and zoom, and never runs past the screen edge */
+  .wb-top-r .agent-room-slot { position: absolute; right: 0; top: 44px; width: max-content; max-width: calc(100vw - 16px); }
+  .wb-top-r .think { max-width: 100%; min-width: 0; }
+  .wb-top-r .think .lblbox { min-width: 0; }
+  .wb-top-r .think .lbl { overflow: hidden; text-overflow: ellipsis; }
+  /* the review bar is the board's decision moment: the option chip steps aside until it is decided (as for sheets) */
+  html:has(#reviewBar:not([hidden])) .lms-switcher { display: none; }
+}
+/* V-12 · the synthetic-data label is visible at every width (owner decision: demo data is labelled '데모 데이터');
+   on a phone it sits under the view name, so the bar keeps its controls */
+/* the bar never squeezes a chip into wrapped letters: items keep their width, and the 다음 수업 chip (also in 오늘's
+   rail and 캘린더) gives way first — below 960px, or while the think pill is up below 1180px */
+.topbar .crumb, .top-r > * { flex: none; }
+.agent-status, .next-chip { white-space: nowrap; }
+@media (max-width: 1180px) { .topbar .crumb-d { display: none; } .top-r:has(.agent-slot:not(:empty)) .next-chip { display: none; } }
+@media (max-width: 960px) { .topbar .next-chip { display: none; } }
+/* below 900px the board and ⌘K carry their own think pill; the bar keeps the status chip, whose word already
+   says 작업 중 while core works (a retry) */
+@media (max-width: 900px) { .topbar .agent-slot { display: none; } }
+@media (max-width: 760px) {
+  .crumb { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .crumb .demo-tag { margin: 0; padding: 0; box-shadow: none; font: 500 12px/1 var(--f-ui); }
+}
+
+/* ---------- mascot: one per screen, in the agent status chip (docs/design/ui/v3/mascot/README.md) ---------- */
+/* the chip says the status in words (core mascot.word); the sticker only accompanies it, peeking over the pill */
+.agent-status { gap: 6px; padding-left: 3px; }
+.agent-status .b-mascot { width: 28px; height: 28px; margin: -4px 0 -4px -2px; }
+/* on the light graphite the white sticker edge needs a hairline, like a sticker on paper */
+:root[data-theme="light"] .agent-status .b-mascot { filter: drop-shadow(0 0 .6px rgba(13,14,16,.55)) drop-shadow(0 1px 1px rgba(13,14,16,.12)); }
+.agent-status .as-l { color: var(--muted); }
+.agent-status .ap-state { color: var(--ink); font-weight: 600; }
+.agent-status[data-pose="waiting-you"] .ap-state { color: var(--need-text); }
+.topbar .agent-slot:empty { display: none; }
+@media (max-width: 760px) {
+  .agent-status { padding: 0 10px 0 2px; }
+  .agent-status .b-mascot { width: 26px; height: 26px; }
+}
+
+/* ---------- 연결: the sidebar account row, the agent panel and ⌘K open core's Connections dialog ---------- */
+.acc-conn { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 7px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); font: 600 12px/1 var(--f-ui); color: var(--ink-soft); flex: none; }
+.acc-conn svg { width: 12px; height: 12px; }
+.account:hover .acc-conn { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.account .sess { margin-left: 0; }
+/* rail (보드 default): the account row folds to its 연결 mark, so the entry stays one click away */
+.app.rail-mode .account .av { display: none; }
+.app.rail-mode .acc-conn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; margin: 0; border-radius: 8px; }
+.app.rail-mode .acc-conn span { display: none; }
+.app.rail-mode .acc-conn svg { width: 15px; height: 15px; }
+.ap-conn { display: flex; align-items: center; gap: 10px; }
+.ap-conn-t { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink-soft); }
+.ap-conn .btn { margin-left: auto; }
+.ap-conn .btn svg { width: 13px; height: 13px; }

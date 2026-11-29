@@ -422,8 +422,8 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
   };
   function renderFleet(vm: ViewModel, animate: boolean) {
     const order = sorted(vm), needsN = order.filter(c => c.tone === "need").length + vm.fleet.subWorkers.filter(s => { const st = subState(vm, s); return st === "waiting" || st === "review"; }).length;
-    const card = (o: { id: string; course?: string; name: string; model?: string; task: string; st: string; foot: string; extra?: string; lit?: boolean }) => {
-      const [cls, word] = ST_PILL[o.st] ?? ST_PILL.queued!;
+    const card = (o: { id: string; course?: string; name: string; model?: string; task: string; st: string; word?: string; foot: string; extra?: string; lit?: boolean }) => {
+      const [cls, own] = ST_PILL[o.st] ?? ST_PILL.queued!, word = o.word ?? own;
       return `<article class="agent-card${o.lit ? " lit" : ""}${o.st === "waiting" ? " need" : ""}" data-fid="${o.id}" ${o.course ? `data-course="${o.course}"` : ""}>
         <h4><span class="ac-n">${o.course ? sw(app, o.course) : `<svg class="ac-mark" aria-hidden="true"><use href="#i-agent"/></svg>`}${esc(o.name)}</span><span class="status ${cls}">${word}</span></h4>
         ${o.model ? `<p class="model">${esc(o.model)}</p>` : ""}<p class="task">${esc(o.task)}</p><div class="foot"><span>${o.foot}</span></div>${o.extra ?? ""}</article>`;
@@ -433,7 +433,9 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
         <div class="fleet-col">${card({ id: "run", name: `run ${vm.run.id}`, model: vm.run.window, task: vm.run.task, st: runState(vm), foot: `<b>US${esc(vm.run.cost)}</b> · ${esc(vm.run.duration)}`, lit: true })}<p class="mono dim fl-note">부분 성공을 숨기지 않아요 · 못 읽은 과목은 0이 아니라 모름</p></div>
         <div class="fleet-col" id="flWorkers">${order.map(c => card({ id: "w-" + c.id, course: c.id, name: c.name, task: c.caption || c.next, st: courseState(c), foot: `${esc(c.cost)} · ${esc(c.collectedAt)}`,
           extra: c.status === "awaiting-auth" ? `<button class="btn plate sm answer" type="button" data-act="takeover">이어받기 ${ICON("arrow")}</button>` : c.status === "failed" ? `<button class="btn quiet sm answer" type="button" data-retry="${c.id}">${ICON("retry")}다시</button>` : "" })).join("")}</div>
-        <div class="fleet-col" id="flSubs">${vm.fleet.subWorkers.map(s => card({ id: "s-" + s.id, course: s.parent, name: s.name, task: s.detail, st: subState(vm, s), foot: esc(s.time),
+        <div class="fleet-col" id="flSubs">${vm.fleet.subWorkers.map(s => card({ id: "s-" + s.id, course: s.parent, name: s.name, task: s.detail, st: subState(vm, s),
+          // a parked or scheduled sub-worker speaks the core's word (대기 · 인증 대기 · 예약됨), never one of ours
+          word: subState(vm, s) === "scheduled" ? esc(s.word) : undefined, foot: esc(s.time),
           extra: s.action && s.status === "wait" && vm.run.handoff.phase === "waiting" ? `<button class="btn plate sm answer" type="button" data-act="takeover">${esc(s.action)} ${ICON("arrow")}</button>` : s.status === "review" ? `<button class="btn quiet sm answer" type="button" data-go-study>검토하기 ${ICON("arrow")}</button>` : "" })).join("")}</div>
       </div><div class="fleet-gantt" id="fleetGantt"></div>`;
     $("[data-go-study]")?.addEventListener("click", () => app.go("notes", "study"));

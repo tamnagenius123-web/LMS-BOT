@@ -4,10 +4,13 @@
 // core proposal, draws its wires and drops its sticky as one ghost batch → 모두 수락 / 하나씩 / 거절, ⌘Z per turn.
 import type { BoardArrowView, BoardFrame, BoardItem, BoardItemView, BoardOp, Change, ProposalView, ViewModel } from "../../core/types.js";
 import { cname, quietly, sw, type AppB, type ViewMod } from "./app.js";
-import { $, $$, AgentCursor, anim, clamp, closest, draw, E, enter, esc, ICON, lerp, must, reduced, sleep, svgEl, thinkPill, toast, undoToast } from "./kit.js";
+import { $, $$, AgentCursor, anim, clamp, closest, draw, E, enter, esc, ICON, lerp, must, onControl, reduced, sleep, svgEl, thinkPill, toast, undoToast } from "./kit.js";
 
 const W: Record<BoardItem["type"], number> = { card: 232, note: 232, sticky: 184, text: 220 };
 const COLORS = ["mint", "peach", "lilac", "sky", "lemon", "rose"] as const;
+/** 정리 맡기기 timing (ms): click → review bar within `budget` (judges: ≤ 4.5s), each cursor move ≤ 800ms.
+ *  `hide` is the cursor's exit fade (kit AgentCursor.hide). */
+const T = { budget: 3600, read: 280, click: 50, settle: 50, hide: 200 } as const;
 type Undo = { ops: BoardOp[] } | { turn: number };
 type Pt = { x: number; y: number };
 
@@ -22,6 +25,7 @@ export function boardHTML(): string {
       <button class="btn quiet sm" type="button" data-bact="reset">초기화</button></div>
     <div class="sel-bar" id="selBar" hidden><button class="sb-agent" type="button" data-sel="tidy">${ICON("agent")}정리 맡기기</button><button type="button" data-sel="quiz">퀴즈</button><button type="button" data-sel="note">노트로 만들기</button><button type="button" data-sel="del">지우기</button></div>
     <div class="review-bar" id="reviewBar" hidden><span class="rv-orb">${ICON("agent")}</span><span class="rv-t" id="reviewText"></span>
+      <span class="rv-step" id="rvStep" hidden><button class="btn lime sm" type="button" data-rv="keep">유지</button><button class="btn quiet sm" type="button" data-rv="drop">되돌리기</button></span>
       <button class="btn lime sm" type="button" data-rv="accept">모두 수락 <kbd>↵</kbd></button><button class="btn quiet sm" type="button" data-rv="one">하나씩</button><button class="btn quiet sm" type="button" data-rv="reject">거절 <kbd>Esc</kbd></button></div>
     <div class="toolbar" id="toolbar" role="toolbar" aria-label="보드 도구">
       <button type="button" data-tool="select" class="on" aria-label="선택 V">${ICON("cursor")}<kbd>V</kbd></button><button type="button" data-tool="hand" aria-label="손 H">${ICON("hand")}<kbd>H</kbd></button><span class="tb-sep"></span>
@@ -531,38 +535,39 @@ export function initBoard(app: AppB): ViewMod {
     tp = thinkPill(must("#wbThink"), "보드 읽는 중"); app.setAgent(true, "보드 정리 중");
     cur = worldCursor(); cur.x = (vp.clientWidth - cam.x) / cam.z + 20; cur.y = -cam.y / cam.z + 40; cur.place(); cur.show();
     must("#selBar").hidden = true;
-    await sleep(reduced() ? 0 : 360);
-    const moves = m().board.items.filter(it => it.pending && it.movedFrom);
+    const moves = m().board.items.filter(it => it.pending && it.movedFrom), frs = m().board.frames.filter(f => f.pending);
+    const arrs = m().board.arrows.filter(x => x.pending), adds = m().board.items.filter(x => x.pending && !x.movedFrom);
+    // the judges' budget (tidy ≤ 4.5s, one move ≤ 800ms): every move gets an equal share of what the beats leave
+    const beats = T.read + moves.length * (T.click + T.settle) + arrs.length * T.settle + T.hide;
+    cur.maxDur = clamp((T.budget - beats) / Math.max(1, moves.length * 2 + frs.length + arrs.length + adds.length), 200, 800);
+    await sleep(reduced() ? 0 : T.read);
     tp.set(`묶는 중 · ${moves.length}개 옮길게요`);
     for (const it of moves) {
       const n = world.querySelector<HTMLElement>(`.wb-item[data-id="${CSS.escape(it.id)}"]`), from = it.movedFrom!;
       if (!n) continue;
       const gxo = n.offsetWidth - 18, gyo = 22;
       await cur.moveTo(from.x + gxo, from.y + gyo, null, 0.8);
-      cur.click(); await sleep(yielded ? 20 : 90);
+      cur.click(); await sleep(yielded ? 20 : T.click);
       n.classList.add("lifted", "agent-carry"); n.dataset.drag = "1";
       await cur.moveTo(it.x + gxo, it.y + gyo, { el: n, ox: -gxo, oy: -gyo, r0: rot(it), r1: rot(it) });
       holdAt.delete(it.id); delete n.dataset.drag; n.classList.remove("lifted", "agent-carry");
       n.style.transform = tf(it);
       if (!reduced()) n.animate([{ transform: tf(it, " scale(1.03)") }, { transform: tf(it) }], { duration: 420, easing: E.settle });
       renderWiresLive(); updateFrameCounts();
-      await sleep(yielded ? 10 : 90);
+      await sleep(yielded ? 10 : T.settle);
     }
-    const fr = m().board.frames.filter(f => f.pending);
-    if (fr.length) {
+    if (frs.length) {
       tp.set("묶음 칸 만드는 중");
-      for (const f of fr) { await cur.moveTo(f.x + 20, f.y + 20, null, 0.9); hidden.delete(f.id); render(); const n = $(`.wb-frame[data-id="${CSS.escape(f.id)}"]`, world); if (n) anim(n, [{ opacity: 0, clipPath: "inset(0 100% 100% 0 round 14px)" }, { opacity: 1, clipPath: "inset(-4px -4px -4px -4px round 14px)" }], { dur: 420, fill: "none" }); }
+      for (const f of frs) { await cur.moveTo(f.x + 20, f.y + 20, null, 0.9); hidden.delete(f.id); render(); const n = $(`.wb-frame[data-id="${CSS.escape(f.id)}"]`, world); if (n) anim(n, [{ opacity: 0, clipPath: "inset(0 100% 100% 0 round 14px)" }, { opacity: 1, clipPath: "inset(-4px -4px -4px -4px round 14px)" }], { dur: 420, fill: "none" }); }
     }
     tp.set("연결 긋는 중");
-    for (const a of m().board.arrows.filter(x => x.pending)) {
-      const b = box(a.from);
-      if (b) await cur.moveTo(b.x + b.w - 8, b.y + b.h / 2, null, 0.8);
+    for (const a of arrs) { // the wire draws out of its source card while the cursor travels to its head
       hidden.delete(a.id); renderWires([a.id]);
       const g = wirePath(a); if (g) await cur.moveTo(g.p2[0]!, g.p2[1]!, null, 0.9);
-      await sleep(yielded ? 10 : 90);
+      await sleep(yielded ? 10 : T.settle);
     }
     tp.set("스티키 남기는 중");
-    for (const it of m().board.items.filter(x => x.pending && !x.movedFrom)) {
+    for (const it of adds) {
       await cur.moveTo(it.x + 40, it.y + 30, null, 0.9);
       hidden.delete(it.id); render();
       const n = world.querySelector(`.wb-item[data-id="${CSS.escape(it.id)}"]`);
@@ -570,9 +575,12 @@ export function initBoard(app: AppB): ViewMod {
     }
     await cur.hide();
     hidden.clear(); holdAt.clear();
-    tp.done(`정리 완료 · ${p.summary}`);
+    tp.done(`제안 준비됨 · ${p.summary}`); // still a proposal until the student accepts (never '완료' while pending)
     app.setAgent(false); running = null;
     render();
+    // the run was started from a button that still holds focus: ↵ on it would start a run again, so focus moves to
+    // 모두 수락 (its ↵ hint stays true); Tab reaches 하나씩 and 거절, and Enter on those does what they say
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest("#toolbar, #selBar")) $<HTMLElement>('#reviewBar [data-rv="accept"]')?.focus({ preventScroll: true });
     life.timeout(() => { if (!pendingProposal()) must("#wbThink").innerHTML = ""; }, 2600);
   }
   async function quiz(q?: string) {
@@ -590,7 +598,12 @@ export function initBoard(app: AppB): ViewMod {
   function renderReview() {
     const p = pendingProposal(), bar = must("#reviewBar");
     if (!p) { if (!bar.hidden) { anim(bar, [{ opacity: 1 }, { opacity: 0, transform: "translate(-50%, 8px)" }], { dur: 200 }).finished.then(() => { bar.hidden = true; }, () => { bar.hidden = true; }); } oneByOne = false; return; }
-    must("#reviewText").textContent = oneByOne ? "하나씩: 각 제안에서 유지 / 되돌리기" : `${p.title} · ${p.summary} 제안`;
+    const step = oneByOne ? p.steps.find(x => x.status === "pending") ?? null : null, rs = must("#rvStep"), acc = must('[data-rv="accept"]', bar);
+    must("#reviewText").textContent = step ? `하나씩 ${p.steps.indexOf(step) + 1}/${p.steps.length} · ${step.label}` : `${p.title} · ${p.summary} 제안`;
+    rs.hidden = !step; bar.classList.toggle("one-mode", !!step);
+    $$<HTMLElement>("[data-rv]", rs).forEach(b => { b.dataset.step = step?.id ?? ""; });
+    acc.classList.toggle("lime", !step); acc.classList.toggle("quiet", !!step);
+    if (step) life.frame(() => showStep(step.id));
     if (bar.hidden && !running) { bar.hidden = false; anim(bar, [{ opacity: 0, transform: "translate(-50%, 12px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], { dur: 350, ease: E.sheet }); }
   }
   function acceptAll() {
@@ -614,21 +627,58 @@ export function initBoard(app: AppB): ViewMod {
     if (m().undo?.proposalId === p.id) { undoStack.push({ turn: p.turn }); toast("나머지 제안을 거절했어요 · 유지한 것은 ⌘Z로 한 번에 되돌려요"); }
     else toast("제안을 거절했어요 · 보드는 그대로예요");
   }
+  function decideStep(step: string, keep: boolean) {
+    const p = pendingProposal();
+    if (!p || !step) return;
+    const before = positions();
+    if (keep) ctx.actions.agent.accept(p.id, step); else ctx.actions.agent.reject(p.id, step);
+    animateMoves(before);
+    if (!pendingProposal()) { if (m().undo?.proposalId === p.id) undoStack.push({ turn: p.turn }); toast("하나씩 확인을 끝냈어요"); }
+  }
+  /** 하나씩: pan (never zoom, so text stays ≥ 12px) until every pending step's 유지 / 되돌리기 sits inside the free
+   *  part of the canvas — below the board chrome, above the review bar and toolbar, clear of the option chip. When
+   *  they do not all fit (a phone), the current step's card, frame or wire label comes into view instead; a frame
+   *  larger than that area shows its control corner. */
+  function showStep(stepId: string) {
+    const ctl = world.querySelector<HTMLElement>(`[data-keep="${CSS.escape(stepId)}"]`)?.closest<HTMLElement>(".one");
+    const node = ctl?.closest<HTMLElement>(".wb-item, .wb-frame, .wire-label");
+    if (!ctl || !node) return;
+    for (const n of $$(".step-cur", world)) if (n !== node) n.classList.toggle("step-cur", false);
+    node.classList.add("step-cur");
+    const chrome = [must(".wb-top-r", wb), $<HTMLElement>("#wbThink .think", wb)].map(n => n?.getBoundingClientRect().bottom ?? 0); // the phone's pill drops below the zoom
+    const v = vp.getBoundingClientRect(), top = Math.max(v.top, ...chrome) + 12;
+    const covers = [reviewBar, must("#toolbar"), document.querySelector<HTMLElement>(".lms-switcher__toggle")].map(n => n?.getBoundingClientRect()).filter((r): r is DOMRect => !!r && r.width > 0);
+    const bottom = Math.min(v.bottom, ...covers.map(r => r.top)) - 12, left = v.left + 12, right = v.right - 12;
+    const union = (rs: DOMRect[]) => ({ left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)), right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom)) });
+    const all = union($$(".one", world).map(n => n.getBoundingClientRect()));
+    const fitsAll = all.right - all.left <= right - left && all.bottom - all.top <= bottom - top;
+    const a = fitsAll ? all : node.getBoundingClientRect(), c = fitsAll ? all : ctl.getBoundingClientRect();
+    const fit = (lo: number, hi: number, n0: number, n1: number, c0: number, c1: number) => {
+      if (n1 - n0 <= hi - lo) return n0 < lo ? lo - n0 : n1 > hi ? hi - n1 : 0; // the whole entity fits: minimal pan
+      return c1 > hi ? hi - c1 : c0 < lo ? lo - c0 : 0; // too big: keep its control in view
+    };
+    const dx = fit(left, right, a.left, a.right, c.left, c.right), dy = fit(top, bottom, a.top, a.bottom, c.top, c.bottom);
+    if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+    const from = { ...cam }, to = { x: cam.x + dx, y: cam.y + dy, z: cam.z };
+    camTouched = true;
+    if (reduced()) { cam = to; applyCam(); return; }
+    const t0 = performance.now();
+    const step = (t: number) => { const k = Math.min(1, (t - t0) / 360), e = 1 - Math.pow(1 - k, 3); cam = { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e), z: cam.z }; applyCam(); if (k < 1) life.frame(step); };
+    life.frame(step);
+  }
   life.on(reviewBar, "click", e => {
     const b = closest<HTMLElement>(e, "[data-rv]");
     if (!b) return;
     if (b.dataset.rv === "accept") acceptAll();
     else if (b.dataset.rv === "reject") rejectAll();
-    else { oneByOne = true; render(); }
+    else if (b.dataset.rv === "keep" || b.dataset.rv === "drop") decideStep(b.dataset.step ?? "", b.dataset.rv === "keep");
+    else { oneByOne = true; render(); $<HTMLElement>('#rvStep [data-rv="keep"]')?.focus({ preventScroll: true }); }
   });
   life.on(world, "click", e => {
-    const k = closest<HTMLElement>(e, "[data-keep]"), d = closest<HTMLElement>(e, "[data-drop]"), p = pendingProposal();
-    if ((k || d) && p) {
+    const k = closest<HTMLElement>(e, "[data-keep]"), d = closest<HTMLElement>(e, "[data-drop]");
+    if (k || d) {
       e.stopPropagation();
-      const step = (k ?? d)!.dataset.keep ?? (k ?? d)!.dataset.drop ?? "", before = positions();
-      if (k) ctx.actions.agent.accept(p.id, step); else ctx.actions.agent.reject(p.id, step);
-      animateMoves(before);
-      if (!pendingProposal()) { if (m().undo?.proposalId === p.id) undoStack.push({ turn: p.turn }); toast("하나씩 확인을 끝냈어요"); }
+      decideStep((k ?? d)!.dataset.keep ?? (k ?? d)!.dataset.drop ?? "", !!k);
       return;
     }
     const s = closest<HTMLElement>(e, "[data-src]");
@@ -683,7 +733,8 @@ export function initBoard(app: AppB): ViewMod {
       const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey, pend = !!pendingProposal();
       if (mod && e.key === "Enter") { e.preventDefault(); void tidy(); return true; }
       if (mod && k === "z") { e.preventDefault(); undo(); return true; }
-      if (pend && e.key === "Enter") { e.preventDefault(); acceptAll(); return true; }
+      // ↵ accepts only from the canvas: a focused 거절 / 하나씩 / tool button gets its own Enter (judge item 8)
+      if (pend && e.key === "Enter" && !onControl(e)) { e.preventDefault(); acceptAll(); return true; }
       if (pend && e.key === "Escape") { e.preventDefault(); rejectAll(); return true; }
       if (mod && (k === "=" || k === "+")) { e.preventDefault(); zoomAt(1.2, vp.clientWidth / 2, vp.clientHeight / 2); return true; }
       if (mod && k === "-") { e.preventDefault(); zoomAt(1 / 1.2, vp.clientWidth / 2, vp.clientHeight / 2); return true; }

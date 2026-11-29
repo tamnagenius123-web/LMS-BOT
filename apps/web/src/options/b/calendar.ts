@@ -105,15 +105,17 @@ export function initCalendar(app: AppB): ViewMod {
 
   // ---------- plan Gantt ----------
   interface Bar { row: PlanRowView & { kind: "task" | "milestone" }; lane: number; r: number }
+  /** One task per row; a milestone shares its dependency's row. An agent suggestion's label (제안 · … · 수락)
+   *  gets the row under its dashed bar, so it never covers the ◆ deadline that follows the bar (V-DEF-11). */
   function planLayout(vm: ViewModel) {
-    const lanes: { label: string; courseId: string; bars: Bar[]; rows: number }[] = [];
+    const lanes: { label: string; courseId: string; bars: Bar[]; rows: number; next: number }[] = [];
     for (const row of vm.plan.rows) {
-      if (row.kind === "group") { lanes.push({ label: row.label, courseId: "", bars: [], rows: 1 }); continue; }
-      const lane = lanes[lanes.length - 1] ?? (lanes.push({ label: "", courseId: "", bars: [], rows: 1 }), lanes[0]!);
+      if (row.kind === "group") { lanes.push({ label: row.label, courseId: "", bars: [], rows: 1, next: 0 }); continue; }
+      const lane = lanes[lanes.length - 1] ?? (lanes.push({ label: "", courseId: "", bars: [], rows: 1, next: 0 }), lanes[0]!);
       lane.courseId ||= row.courseId;
-      const tasks = lane.bars.filter(b => b.row.kind === "task").length;
-      const r = row.kind === "task" ? tasks : Math.max(0, lane.bars.find(b => row.deps.includes(b.row.id))?.r ?? 0);
-      lane.bars.push({ row, lane: lanes.length - 1, r }); lane.rows = Math.max(lane.rows, r + 1);
+      const r = row.kind === "task" ? lane.next : Math.max(0, lane.bars.find(b => row.deps.includes(b.row.id))?.r ?? 0);
+      if (row.kind === "task") lane.next += row.who === "agent" ? 2 : 1;
+      lane.bars.push({ row, lane: lanes.length - 1, r }); lane.rows = Math.max(lane.rows, r + 1, lane.next);
     }
     return lanes;
   }
@@ -142,7 +144,7 @@ export function initCalendar(app: AppB): ViewMod {
         const t = b.row, x = t.start * COLW + 3, w = t.span * COLW - 6;
         if (t.who === "agent") {
           n.className = "bar ghost-bar"; n.dataset.id = t.id; n.style.cssText = `left:${x}px;top:${top}px;width:${w}px`; body.append(n);
-          const lab = document.createElement("div"); lab.className = "ghost-lab"; lab.style.cssText = `left:${x + w + 8}px;top:${top}px`;
+          const lab = document.createElement("div"); lab.className = "ghost-lab"; lab.style.cssText = `left:${x}px;top:${top + ROWH - 8}px`;
           lab.innerHTML = `${ICON("agent")}<span>제안 · ${esc(t.name)}</span><span class="gl-d">파생 · 근거 퀴즈 3 공지</span><button type="button" data-gh="ok">수락</button>`;
           body.append(lab); continue;
         }

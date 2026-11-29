@@ -4,7 +4,7 @@
 // reader for materials the student added (date lines marked from analyzeMaterial offsets, read marks).
 import type { Block, BlockView, Change, MaterialView, NoteOp, NotePageView, ViewModel } from "../../core/types.js";
 import { cname, quietly, sw, type AppB, type ViewMod } from "./app.js";
-import { $, $$, anim, closest, E, enter, esc, evidenceHTML, flip, ICON, must, reduced, sleep, thinkPill, toast, undoToast } from "./kit.js";
+import { $, $$, anim, closest, E, enter, esc, evidenceHTML, flip, ICON, must, onControl, reduced, sleep, thinkPill, toast, undoToast } from "./kit.js";
 
 type AIKind = "note-summary" | "note-quiz" | "note-continue";
 const SLASH: { t: Block["type"] | "ai"; n: string; k: string; ic: string; agent?: boolean }[] = [
@@ -457,7 +457,7 @@ export function initNotes(app: AppB): ViewMod {
         return false;
       }
       const pend = p?.blocks.find(b => b.type === "ai" && b.pending);
-      if (pend && e.key === "Enter") { e.preventDefault(); decide(pend.id, true); return true; }
+      if (pend && e.key === "Enter" && !onControl(e)) { e.preventDefault(); decide(pend.id, true); return true; }
       if (pend && e.key === "Escape") { e.preventDefault(); decide(pend.id, false); return true; }
       return false;
     },
