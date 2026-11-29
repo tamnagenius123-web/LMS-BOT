@@ -9,7 +9,8 @@ DESIGN owner `lms-knowledge` (pages, publication, progress, graph projection) ma
 | Page builder (`study-page-builder` plugin) | `workers/study/src/build-page.ts` | Evidence pack → `StudyPageDraft` (content + source map + integrity results); high effort for outline/final assembly, medium for bounded unit writers (DESIGN §7.2; REFERENCE_SUPPLEMENT via BUILD_DRAFT U49) |
 | Publication | `workers/study/src/publish.ts` | Exact-revision publish through the vault head/index protocol (DESIGN §4.1): commit = head-pointer advancement; SQLite projection rebuildable |
 | Progress | `packages/vault/src/progress.ts` | `page_progress` in SQLite by tenant/page/stable unit/item ID; header total computed from the current page structure |
-| Graph view | `apps/web/` over knowledge projection (`nodes`/`edges`) | Nodes open actual artifacts/units; edge provenance (observed/inferred/confirmed) displayed |
+| Graph view | `apps/web/` (ledger `src/workers/web/ui/graph.tsx`, graph half of U52) over the `nodes`/`edges` projection materialized by U17 (`002-timetable-collection`) | Nodes open actual artifacts/units; edge provenance (observed/inferred/confirmed) displayed |
+| Integrity validator | `workers/study/` (ledger `plugins/study-page-builder/validate.ts`, U50) | `StudyPageDraft` → integrity report; broken anchors and missing required units fail |
 
 ## Entry / output states
 
@@ -38,6 +39,7 @@ DESIGN owner `lms-knowledge` (pages, publication, progress, graph projection) ma
 ## Dependencies
 
 - F2–F4 supply the evidence (items, transcripts, mapping, calendar links). B02.4 (storage/publication adapters) and B02.6 (paid broker) are enabling units.
+- Beyond the demo path (PRODUCTION_PLAN §5 ledger IDs): **U52** graph view (predecessors U17, U44 — the projection it reads is produced by U17, not by this feature) and **U50** full integrity checks (predecessors U49, Source).
 - Demo-path units: **U49** (one source-faithful study draft) and **U51** (publish + progress) — demo units 13–14 of 14. The minimal integrity checks of the wider U50 backlog are folded into U49; U51's likely splits are U51.1 exact-revision publication → U51.2 SQLite progress → U51.3 frontend reload/readback (BUILD_DRAFT §3).
 
 ## Readback plan

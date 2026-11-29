@@ -2,7 +2,7 @@
 
 - **Directory:** `.specify/specs/005-study-pages/`
 - **Status:** specification only. Nothing in this directory claims implementation or live verification.
-- **Primary sources:** `docs/spec/SPEC_DRAFT_v2.md` §1 item 5, §4 F5, §3; `docs/design/DESIGN.md` §3.1 (`study-page-builder`), §4, §8; `docs/design/ORIGINALS_FIELDS.md` §5.
+- **Primary sources:** `docs/spec/SPEC_DRAFT_v2.md` §1 item 5, §4 F5, §3, §5; `docs/design/DESIGN.md` §3.1 (`study-page-builder`), §4, §7.4, §8; `docs/design/ORIGINALS_FIELDS.md` §5.
 - **Labels:** Said = explicit owner statement/decision; Implied = necessary consequence of supplied context; Inferred = estimate, with basis and overturn condition.
 
 ## Requirements
@@ -20,6 +20,7 @@
 | F5-R9 | Reading progress is persisted and reflected: per-unit read checks plus self-test and checkpoint checks are summed into the page header's progress counter. **Source conflict (kept visible):** the skill original says progress is kept in browser storage; the school.md canonical standard says a server DB (`read_progress`). The design resolves the demo to server-side SQLite (DESIGN §4.1 `page_progress`; BUILD_DRAFT U51) — that is the design's resolution, not a fact from the skill. | ORIGINALS_FIELDS §5 (conflict flagged there) | Said (persistence + counter); storage location = design resolution of a recorded conflict | After marking one item read and reloading, the header counter and the item state agree, served from the server store. | Progress that exists only in one browser and vanishes on reload from the server → fail (under the design resolution). |
 | F5-R10 | A shared copy is produced as a separate static build without saved progress, and the user is told in advance that progress does not travel with the shared copy. | ORIGINALS_FIELDS §5 | Said | The shared export contains no progress records and carries that notice. | A shared export silently carrying (or silently dropping) progress → fail. |
 | F5-R11 | The knowledge-graph view's nodes open the actual source or study unit; model-proposed concept links are visibly marked as inferred. | DESIGN §4, §8; SPEC §2 (graph view is an implied demo value, not a requirement headline) | Implied | A graph node click resolves to a real artifact revision or study unit; inferred edges are labeled. | A node that opens nothing, or an inferred link presented as observed → fail. |
+| F5-R12 | Paid page-generation calls (outline, unit writers, final assembly) are admitted under the shared per-user daily cap and metered as defined in F3-R15; every dispatch passes the audited action gate of F1-R13. Neither is redefined here. | SPEC §5 ("전사·요약 비용 계측과 상한", "감사 로그"); DESIGN §7.4, §2.4; BUILD_DRAFT §4 U49 ("calls still traverse the single paid broker") | Said / Inferred exactly as labelled in F3-R15; Implied as in F1-R13 | Generation calls traverse the single paid broker; usage is recorded per call. | A generation call dispatched outside the broker, or past the cap → fail. |
 
 ## Acceptance criteria (checkable)
 
