@@ -39,7 +39,7 @@
 
 | Gap | Value | Blocks |
 |---|---|---|
-| Per-course Canvas course IDs | `________` (only the direct course URL 48584, a Modern Poetry supplementary lecture, appears in the originals) | Live binding of real courses; synthetic timetables exercise the chain meanwhile |
+| Per-course Canvas course IDs | `________` (only a direct course URL for a Modern Poetry supplementary lecture appears in the originals; its value is recorded locally — not filed in repo) | Live binding of real courses; synthetic timetables exercise the chain meanwhile |
 | Per-operation cookie/API route matrix | `________` | Which operations may use which route; collection stays observation-backed per operation |
 | Exact timetable period values | `________` (come from capture, per BUILD_DRAFT U29; the owner-supplied weekly pattern in ORIGINALS_FIELDS §6 is a reference, not a hardcoded live timetable) | Live meeting occurrences |
 

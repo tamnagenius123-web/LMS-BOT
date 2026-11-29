@@ -139,8 +139,8 @@ test("a course selection reads only the explicitly configured sender addresses f
   const s = setup();
   try {
     await connectGmail(s);
-    const ctx = await s.reader.read({ kind: "course", courseKey: "2150034801", senderAddresses: [PROF] });
-    assert.deepEqual(s.gmail.courseCalls, [{ courseKey: "2150034801", senderAddresses: [PROF] }]);
+    const ctx = await s.reader.read({ kind: "course", courseKey: "2150000001", senderAddresses: [PROF] });
+    assert.deepEqual(s.gmail.courseCalls, [{ courseKey: "2150000001", senderAddresses: [PROF] }]);
     assert.deepEqual(s.gmail.threadCalls, []);
     assert.deepEqual(ctx.messages.map(m => m.messageId), ["msg-1", "msg-2"]);
   } finally { s.close(); }
@@ -152,7 +152,7 @@ test("an empty selection is refused before any lease or Gmail call", async () =>
     await connectGmail(s);
     for (const selection of [
       { kind: "threads", threadIds: [] },
-      { kind: "course", courseKey: "2150034801", senderAddresses: [] },
+      { kind: "course", courseKey: "2150000001", senderAddresses: [] },
     ] as const) {
       await assert.rejects(s.reader.read(selection),
         (e: unknown) => e instanceof GmailContextRefusal && e.code === "empty_selection");
