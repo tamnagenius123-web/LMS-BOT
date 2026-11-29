@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import type { ActionRegistration, AuthContext } from "../packages/contracts/src/gateway.js";
 import type { CredentialMaterial, CredentialRef } from "../packages/contracts/src/credentials.js";
-import type { SessionIssueOutput, SessionRef } from "../packages/contracts/src/sessions.js";
+import type { SessionIssueInput, SessionIssueOutput, SessionRef } from "../packages/contracts/src/sessions.js";
 import {
   CredentialVault, credentialRevokeAction, credentialStoreAction, masterKeyFromBase64,
 } from "../packages/vault/src/credentials.js";
@@ -37,6 +37,43 @@ function dispatch<I, O>(s: ReturnType<typeof setup>, auth: AuthContext,
   return dispatchAction(auth, { actionId: action.id, pluginId: "sessions", tenantId: auth.tenantId,
     requestId, resourceRefs: [], input }, action, s.audit, s.now);
 }
+
+test("U19.2 synthetic: stalled login submit and lost completion both refuse a duplicate click", { timeout: 5000 }, async t => {
+  const s = setup();
+  t.after(s.close);
+  s.vault.store(CRED, MATERIAL);
+  const registration = sessionIssueAction(s.store);
+  let clicks = 0;
+  let began!: () => void, finish!: () => void;
+  const started = new Promise<void>(resolve => { began = resolve; });
+  const renderer = new Promise<void>(resolve => { finish = resolve; });
+  const syntheticSubmit = { ...registration, id: "sessions.synthetic-login-submit", execute: async (input: SessionIssueInput) => {
+    clicks++;
+    began();
+    await renderer;
+    return registration.execute(input);
+  } };
+  // Admission is durable. Simulate a lost completion write after the external action already ran.
+  const interrupted = {
+    record: s.audit.record.bind(s.audit),
+    complete: async () => { throw new Error("synthetic completion unavailable"); },
+  };
+  const attempt = () => dispatchAction(AUTH, { tenantId: AUTH.tenantId, pluginId: "sessions",
+    requestId: "fixture-login-attempt", actionId: syntheticSubmit.id, resourceRefs: [],
+    input: { ...SREF, credentialId: CRED.credentialId } }, syntheticSubmit, interrupted, s.now);
+  const pending = attempt();
+  try {
+    await started;
+    const stalled = await attempt();
+    assert.ok(!stalled.ok && stalled.code === "request_conflict");
+    assert.equal(clicks, 1);
+  } finally { finish(); }
+  const unknown = await pending;
+  assert.ok(!unknown.ok && unknown.code === "audit_unavailable");
+  const retried = await attempt();
+  assert.ok(!retried.ok && retried.code === "request_conflict");
+  assert.equal(clicks, 1);
+});
 function dispatchCred<I, O>(s: ReturnType<typeof setup>,
   action: ActionRegistration<I, O>, requestId: string, input: I) {
   return dispatchAction(AUTH, { actionId: action.id, pluginId: "credentials", tenantId: AUTH.tenantId,

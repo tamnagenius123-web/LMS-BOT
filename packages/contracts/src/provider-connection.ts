@@ -15,14 +15,19 @@ import type { ProviderId } from "./model.js";
 
 // How the credential was obtained. "chatgpt-sign-in" is the official
 // OAuth consent flow only — no password/cookie collection, no relay.
-export type CredentialKind = "api-key" | "chatgpt-sign-in";
+// "google-oauth" (GW01) is the user's Google consent flow for Workspace
+// (Drive/Gmail/Calendar) — likewise OAuth tokens only, and it pairs
+// exclusively with the "google" provider identity.
+export type CredentialKind = "api-key" | "chatgpt-sign-in" | "google-oauth";
 
 // One row of the capability matrix: a provider route plus a credential
 // kind. ChatGPT sign-in is its own kind even though its result provider
-// remains OpenAI.
+// remains OpenAI. "google-workspace" is a connection kind that serves
+// none of the three model-route capabilities (see the matrix below);
+// its capabilities are Workspace scopes, tracked by the GW01 contract.
 export type ConnectionKind =
   | "openai-api-key" | "anthropic-api-key" | "openrouter-api-key"
-  | "ssu-baze-api-key" | "chatgpt-sign-in";
+  | "ssu-baze-api-key" | "chatgpt-sign-in" | "google-workspace";
 
 // The three port families a connection can be asked to serve.
 export type RouteCapability = "generation" | "decider" | "speech";
@@ -70,16 +75,26 @@ export const CONNECTION_CAPABILITIES: Readonly<
   "openrouter-api-key": { generation: "supported", decider: "supported", speech: "supported" },
   "ssu-baze-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
   "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", speech: "unsupported" },
+  // Workspace connections serve Drive/Gmail/Calendar scopes, never a
+  // model route: every capability is unsupported, so route resolution
+  // refuses missing_route instead of borrowing a model provider's route.
+  "google-workspace": { generation: "unsupported", decider: "unsupported", speech: "unsupported" },
 };
 
 // ChatGPT sign-in exists only for OpenAI; every other provider paired
-// with that credential kind is not a connection kind at all.
+// with that credential kind is not a connection kind at all. Google
+// Workspace likewise pairs only its own OAuth kind with its own
+// provider identity, in both directions.
 export function connectionKindOf(
   provider: ProviderId, credentialKind: CredentialKind,
 ): ConnectionKind | null {
   if (credentialKind === "chatgpt-sign-in") {
     return provider === "openai" ? "chatgpt-sign-in" : null;
   }
+  if (credentialKind === "google-oauth") {
+    return provider === "google" ? "google-workspace" : null;
+  }
+  if (provider === "google") return null;
   return `${provider}-api-key`;
 }
 
