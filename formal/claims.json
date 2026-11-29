@@ -38,7 +38,8 @@
       "modelDependencies": {"formal/LmsBot/ActionTrace.lean": "448a0b9a2bd7e79f8c52382ade3942b669d4469fbf1e5bdecb7e509a0bd110de"},
       "assumptions": ["Authenticated admissions and receipts, serialized per-student dispatch, a trusted Asia/Seoul admission day, and conservatively rounded exact operation/route price bounds. Unknown bounds refuse dispatch. Overruns are recorded and freeze further admissions. External effects and invoice attribution are outside the model."],
       "implementation": ["packages/core/src/action-gateway.ts", "packages/vault/src/paid-counter.ts"],
-      "conformance": "not-run"
+      "conformance": "observed-budget-subset-with-gaps",
+      "fixture": "tests/formal-conformance/budget-traces.json"
     },
     {
       "id": "indexed_retrieval_refines_reference",
