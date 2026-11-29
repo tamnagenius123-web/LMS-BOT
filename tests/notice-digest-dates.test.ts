@@ -132,6 +132,7 @@ test("5. a transcript stored without sourceOccurredAt never resolves 내일 agai
   const text = "과제는 내일까지입니다. 시험은 12월 24일입니다.";
   const data: TranscriptData = { itemId: "item-1", courseKey: "2099-1/SYN-101/01", contentId: "SYNVID001",
     status: "complete", text, gaps: [], accountedUSD: 0.1,
+    completeness: { expected: 1, present: [0], missing: [] }, occurrence: null, wordTimeFlags: [],
     segments: [{ index: 0, chunk: dummy("audio-chunk/x/0"), result: dummy("chunk-transcript/x/0"),
       startSeconds: 0, endSeconds: 30, text, words: [], accountedUSD: 0.1 }] };
   const contentHash = await hashValue(data);

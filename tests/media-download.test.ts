@@ -248,6 +248,71 @@ test("complete fails the bundle when the probe cannot read a duration", async ()
   assert.equal(stored?.state, "failed");
 });
 
+test("a download killed at its time limit is timed_out: nothing is staged, and the next run downloads again", async () => {
+  let slow = true;
+  const ports = stubPorts();
+  const fast = ports.download;
+  ports.download = { download: async (url, dest) => {
+    if (!slow) return fast.download(url, dest);
+    ports.calls.download += 1;
+    return { status: "timed_out", timeoutMs: 1_800_000 };
+  } };
+  const h = setup(ports);
+  const input = await h.prepareInput();
+  const first = await h.runPrepare(input, "req-p1");
+  expectOk(first); expectStatus(first.value, "timed_out");
+  assert.equal(first.value.timeoutMs, 1_800_000);
+  assert.match(first.value.reason, /^timed_out: .*1800 s/);
+  assert.equal(await h.vault.readHead("tenant-a", `download-prepare/${COURSE}/item-1`), null);
+  assert.deepEqual(await h.objects.list("media-bytes/"), []);
+  slow = false;
+  const second = await h.runPrepare(input, "req-p2");
+  expectOk(second); expectStatus(second.value, "prepared");
+  assert.equal(h.ports.calls.download, 2);
+});
+
+test("a staging that failed validation is not reused: the re-run downloads again and records why", async () => {
+  // The first response is an HTML 200 (a login page); the probe reads no duration from it.
+  const html = new TextEncoder().encode("<html><body>login required</body></html>");
+  const htmlSha = createHash("sha256").update(html).digest("hex");
+  const served: Uint8Array[] = [html, html, FIXTURE_BYTES];
+  const calls = { download: 0, probe: 0 };
+  const h = setup({ calls,
+    download: { download: async (_url, dest) => { writeFileSync(dest, served[calls.download++] ?? FIXTURE_BYTES); } },
+    probe: { probeFile: async path => readFileSync(path)[0] === 0x3c
+      ? { status: "unreadable", reason: "no readable duration in probe output" }
+      : { status: "ok", durationSeconds: 61.5, formatName: "mov,mp4,m4a" } } }, advancingClock());
+  const input = await h.prepareInput();
+  const pass = async (n: number) => {
+    const prepared = await h.runPrepare(input, `req-p${n}`);
+    expectOk(prepared); expectStatus(prepared.value, "prepared");
+    const completed = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: `run-${n}`,
+      prepare: prepared.value.prepare }, `req-c${n}`);
+    expectOk(completed);
+    return { prepared: prepared.value, completed: completed.value };
+  };
+  const first = await pass(1);
+  expectStatus(first.completed, "failed");
+  assert.equal(first.prepared.detail.rejectedStaging, undefined);
+  // Re-run while the source still serves HTML: fetched again, and the record names the rejection.
+  const second = await pass(2);
+  assert.equal(calls.download, 2);
+  expectStatus(second.completed, "failed");
+  assert.deepEqual(second.prepared.detail.rejectedStaging, { sha256: htmlSha, reason: first.completed.reason });
+  // Re-run once the source serves media: fetched again, verified, and the reason stays on the record.
+  const third = await pass(3);
+  assert.equal(calls.download, 3);
+  expectStatus(third.completed, "completed");
+  assert.equal(third.prepared.detail.sha256, FIXTURE_SHA);
+  assert.deepEqual(third.prepared.detail.rejectedStaging, second.prepared.detail.rejectedStaging);
+  assert.equal(third.completed.detail.original?.sha256, FIXTURE_SHA);
+  // A verified staging is reused again: no further download.
+  const fourth = await pass(4);
+  assert.equal(calls.download, 3);
+  assert.deepEqual(fourth.prepared.prepare, third.prepared.prepare);
+  assert.deepEqual(fourth.completed.bundle, third.completed.bundle);
+});
+
 test("cross-tenant dispatch is denied; foreign refs fail exact-shape validation", async () => {
   const h = setup();
   const input = await h.prepareInput();

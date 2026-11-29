@@ -122,8 +122,34 @@ export interface TranscriptSegment {
   index: number; chunk: ArtifactRef; result: ArtifactRef;
   startSeconds: number; endSeconds: number;
   text: string;
-  words: readonly { text: string; start: number; end: number; speaker?: string }[];
+  words: readonly TranscriptWord[];
   accountedUSD: number;
+}
+
+// One word of the timestamp index, in lecture offsets. The index is
+// monotonic by construction: every word lies inside its chunk's range
+// and starts no earlier than the word before it. A provider time that
+// breaks that is never passed through — it is clamped to the chunk range
+// or the word is left out of the index, and either is counted in
+// `TranscriptData.wordTimeFlags` (the verbatim text is never touched).
+// `span` is the word's character range in `TranscriptData.text`, present
+// only when the word list lines up with the chunk text in order.
+export interface TranscriptWord {
+  text: string; start: number; end: number; speaker?: string;
+  span?: { start: number; end: number };
+}
+// Per-chunk count of provider word times that did not fit the chunk.
+// Only chunks with a non-zero count are listed.
+export interface TranscriptWordTimeFlag { index: number; clamped: number; rejected: number }
+
+// When the lecture itself occurred, and where that was read from. The
+// only accepted source is the collected item's own recorded occurrence
+// time (the RawItem artifact's `sourceOccurredAt`), reached through the
+// bundle's revision lineage. The item's `modifiedAt` is its last LMS
+// edit, not the lecture, and stitch/processing time is never used: with
+// no recorded occurrence this is null and relative dates stay unresolved.
+export interface TranscriptOccurrence {
+  occurredAt: string; basis: "item-source-occurred-at"; item: ArtifactRef;
 }
 
 // One chunk range the transcript does not cover, with the reason. The
@@ -142,6 +168,12 @@ export interface TranscriptData {
   segments: readonly TranscriptSegment[];
   gaps: readonly TranscriptGap[];
   accountedUSD: number | null;
+  // Which of the bundle's chunk indices this transcript covers. A
+  // consumer must read `missing` (or `status`) before treating the text
+  // as the whole lecture.
+  completeness: { expected: number; present: readonly number[]; missing: readonly number[] };
+  occurrence: TranscriptOccurrence | null;
+  wordTimeFlags: readonly TranscriptWordTimeFlag[];
 }
 
 export interface StitchTranscriptInput {

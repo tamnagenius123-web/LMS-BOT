@@ -4,8 +4,9 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { expectOk } from "./expect.js";
 import { delimiter, join } from "node:path";
-import { dispatchCommand, probeTools } from "../packages/runtime/src/dispatcher.js";
+import { DEFAULT_TIMEOUT_MS, dispatchCommand, MAX_TIMEOUT_MS, probeTools } from "../packages/runtime/src/dispatcher.js";
 import { StageRunner, type StageStep } from "../packages/runtime/src/stages.js";
 import { BrowserHandleRegistry, dispatchBrowserOpen } from "../packages/runtime/src/browser.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
@@ -121,6 +122,33 @@ test("dispatcher reports a missing bundled tool as capability-absent, never fake
     assert.deepEqual(result, { ok: false, code: "capability_absent", tool,
       reason: `bundled tool is not installed in this runtime: ${tool}` });
   }
+});
+
+test("dispatcher: the time limit is per call and bounded, and a run killed at it is timed_out, not an exit code", async t => {
+  assert.equal(DEFAULT_TIMEOUT_MS, 60_000);
+  for (const timeoutMs of [0, -1, 1.5, Number.NaN, MAX_TIMEOUT_MS + 1]) {
+    const refused = await dispatchCommand({ sandbox: SANDBOX, command: "ffmpeg", args: ["-version"], timeoutMs });
+    assert.equal(refused.ok, false);
+    assert.equal(refused.ok || refused.code, "invalid_arguments", `timeoutMs ${timeoutMs}`);
+  }
+  if (!probeTools().find(s => s.tool === "ffmpeg")?.present) {
+    assert.equal((await dispatchCommand({ sandbox: SANDBOX, command: "ffmpeg", args: ["-version"], timeoutMs: 100 })).ok, false);
+    t.skip("ffmpeg is not installed here: the timed-out run did not run");
+    return;
+  }
+  // A FIFO nobody writes to: ffmpeg blocks opening its input until it is killed.
+  const fifo = join(SCRATCH, "never.fifo");
+  execFileSync("mkfifo", [fifo]);
+  const started = Date.now();
+  const killed = await dispatchCommand({ sandbox: SANDBOX, command: "ffmpeg", timeoutMs: 300,
+    args: ["-y", "-i", fifo, "-vn", "timeout-out.mp3"] });
+  assert.deepEqual(killed, { ok: false, code: "timed_out", tool: "ffmpeg", timeoutMs: 300,
+    reason: "ffmpeg was killed at its 300 ms time limit" });
+  assert.ok(Date.now() - started < 10_000, "the run ended at its own limit, not the 60 s default");
+  // A caller-chosen longer limit lets a normal run finish with its exit code.
+  const finished = await dispatchCommand({ sandbox: SANDBOX, command: "ffmpeg", args: ["-version"], timeoutMs: 120_000 });
+  expectOk(finished);
+  assert.equal(finished.exitCode, 0);
 });
 
 function mediaSteps(): StageStep[] {
