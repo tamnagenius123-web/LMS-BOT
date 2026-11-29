@@ -56,14 +56,27 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
-interface ActionEnvelope { requestId: string; tenantId: string; userId: string; input: unknown }
+interface ActionEnvelope {
+  requestId: string; tenantId: string; userId: string; input: unknown;
+  actionId?: string; pluginId?: string;
+}
 
 function isEnvelope(body: unknown): body is ActionEnvelope {
   if (typeof body !== "object" || body === null) return false;
   const b = body as Record<string, unknown>;
   return typeof b.requestId === "string" && typeof b.tenantId === "string"
-    && typeof b.userId === "string" && "input" in b;
+    && typeof b.userId === "string" && "input" in b
+    && (b.actionId === undefined || typeof b.actionId === "string")
+    && (b.pluginId === undefined || typeof b.pluginId === "string");
 }
+
+// The gateway-local action registry. Ping is the only gateway-local
+// action; domain actions live in their workers and are reached over the
+// service bindings (DP01). An envelope without actionId keeps the
+// legacy ping behavior.
+const gatewayActions = new Map<string, ActionRegistration<PingInput, PingOutput>>([
+  [pingAction.id, pingAction],
+]);
 
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
@@ -81,6 +94,9 @@ export default {
       const audit = env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT;
       if (!audit)
         return json({ ok: false, code: "action_unavailable", reason: "the gateway audit store is not configured" }, 503);
+      const action = body.actionId ? gatewayActions.get(body.actionId) : pingAction;
+      if (!action)
+        return json({ ok: false, code: "unknown_action", reason: `no action registered as ${body.actionId}` }, 404);
       // The gateway requires a non-empty capability set (core registry rule),
       // so the liveness action declares read-source and this entrypoint grants
       // exactly that. Real capability grants arrive with the auth hand-off unit;
@@ -89,9 +105,9 @@ export default {
       // Input arrives as untyped JSON; the gateway's validateInput runs before
       // anything reads it, so the cast only satisfies the generic signature.
       const result = await dispatchAction(auth, {
-        actionId: pingAction.id, pluginId: manifest.id, tenantId: body.tenantId,
+        actionId: action.id, pluginId: body.pluginId ?? manifest.id, tenantId: body.tenantId,
         requestId: body.requestId, resourceRefs: [], input: body.input as PingInput,
-      }, pingAction, audit, now);
+      }, action, audit, now);
       return json(result, result.ok ? 200 : 403);
     }
     return json({ worker: "gateway", status: "not_found" }, 404);
