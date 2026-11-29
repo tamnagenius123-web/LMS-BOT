@@ -24,6 +24,12 @@ class Policy(unittest.TestCase):
             for blob in (HEADER, ROW, HEADER + ROW.replace("Z", ""), HEADER + ROW.replace("because", "")):
                 self.assertTrue(check(BODY, [path], HEADER, blob))
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW.replace("because", "edited") + ROW))
+        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER, HEADER, added_rows=[ROW]), [])
+        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW, added_rows=[KST_ROW]), [])
+        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER))
+        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER, added_rows=["nope\n"]))
+        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER, added_rows=[ROW], row_files_ok=False))
+        self.assertTrue(check(BODY, ["docs/example.md"], HEADER + ROW, HEADER))
 
     def test_entrypoint_runs_base_checker_on_exact_head(self):
         entry = Path(__file__).with_name("bootstrap.py").resolve()
