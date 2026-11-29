@@ -209,6 +209,23 @@ test("switching the voice route is the transcription switch — one shared speec
   } finally { s.close(); }
 });
 
+test("a Google Workspace connection (GW01) is listed but never offered as a model route", () => {
+  const s = setup();
+  try {
+    const conn = connection({
+      connectionId: "conn-google-1", provider: "google", credentialKind: "google-oauth", secretRef: "conn-google-1",
+    });
+    s.service.registerConnection(conn);
+    const view = connectionsView(s.service.statusReadback(TENANT, USER));
+    const card = view.connections.find(c => c.connectionId === conn.connectionId);
+    assert.equal(card?.label, "Google · Google 로그인");
+    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported"]);
+    for (const r of view.routes) {
+      assert.equal(r.candidates.find(c => c.connectionId === conn.connectionId)?.selectable, false);
+    }
+  } finally { s.close(); }
+});
+
 test("the view model never carries secret material, even when the vault holds the key", async () => {
   const s = setup();
   try {

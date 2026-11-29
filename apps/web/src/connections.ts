@@ -51,6 +51,7 @@ const CAPABILITY_LABELS: Record<RouteCapability, string> = {
 };
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   openai: "OpenAI", anthropic: "Anthropic", openrouter: "OpenRouter", "ssu-baze": "SSU BAZE",
+  google: "Google",
 };
 const STATUS_LABELS: Record<ConnectionStatus, string> = {
   active: "사용 중", paused: "일시 중지", reauth_required: "재인증 필요", disabled: "연결 해제됨",
@@ -63,7 +64,8 @@ const EFFECTIVE_LABELS: Record<CapabilityReadback["effective"], string> = {
 };
 
 export function connectionLabel(connection: ProviderConnection): string {
-  const kind = connection.credentialKind === "chatgpt-sign-in" ? "ChatGPT 로그인" : "API 키";
+  const kind = connection.credentialKind === "chatgpt-sign-in" ? "ChatGPT 로그인"
+    : connection.credentialKind === "google-oauth" ? "Google 로그인" : "API 키";
   return `${PROVIDER_LABELS[connection.provider]} · ${kind}`;
 }
 

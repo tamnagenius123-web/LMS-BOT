@@ -20,6 +20,7 @@ const conn = (
 
 const KINDS: readonly ConnectionKind[] = [
   "openai-api-key", "anthropic-api-key", "openrouter-api-key", "ssu-baze-api-key", "chatgpt-sign-in",
+  "google-workspace",
 ];
 const CAPS: readonly RouteCapability[] = ["generation", "decider", "speech"];
 
@@ -32,6 +33,8 @@ test("capability matrix matches the BYOK memo table for every connection kind", 
     "openrouter-api-key": { generation: "supported", decider: "supported", speech: "supported" },
     "ssu-baze-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
     "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", speech: "unsupported" },
+    // GW01: Workspace serves scopes, not model routes — all unsupported.
+    "google-workspace": { generation: "unsupported", decider: "unsupported", speech: "unsupported" },
   };
   assert.deepEqual(Object.keys(CONNECTION_CAPABILITIES).sort(), [...KINDS].sort());
   for (const kind of KINDS) {
@@ -50,6 +53,11 @@ test("connection kind derives from provider + credential kind; chatgpt is openai
   assert.equal(connectionKindOf("anthropic", "chatgpt-sign-in"), null);
   assert.equal(connectionKindOf("openrouter", "chatgpt-sign-in"), null);
   assert.equal(connectionKindOf("ssu-baze", "chatgpt-sign-in"), null);
+  // GW01: google-oauth pairs only with the google provider, both ways.
+  assert.equal(connectionKindOf("google", "google-oauth"), "google-workspace");
+  assert.equal(connectionKindOf("openai", "google-oauth"), null);
+  assert.equal(connectionKindOf("google", "api-key"), null);
+  assert.equal(connectionKindOf("google", "chatgpt-sign-in"), null);
 });
 
 test("generation resolves for every api-key connection, under its own provider identity", () => {
