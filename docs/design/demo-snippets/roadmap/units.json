@@ -1,20 +1,20 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 0,
-  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. Initial logical-unit seed, not the full 71-unit ledger or execution evidence. Expand B01/B02 into child cards before coding; preserve all required runtime inputs in that expansion.",
+  "revision": 1,
+  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision).",
   "units": [
     {
       "unit_id": "B00",
       "title": "Source and revised-spec reconciliation",
       "predecessors": [],
       "lane": "A",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 1,
+        "pr": 2
       }
     },
     {
@@ -24,12 +24,12 @@
         "B00"
       ],
       "lane": "A",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 2,
+        "pr": 3
       }
     },
     {
@@ -39,12 +39,12 @@
         "B01"
       ],
       "lane": "A",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 3,
+        "pr": 12
       }
     },
     {
@@ -54,12 +54,12 @@
         "B02"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 4,
+        "pr": 11
       }
     },
     {
@@ -69,12 +69,12 @@
         "U18"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 5,
+        "pr": 13
       }
     },
     {
@@ -84,12 +84,12 @@
         "U19"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 6,
+        "pr": 14
       }
     },
     {
@@ -99,12 +99,12 @@
         "U29"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 7,
+        "pr": 15
       }
     },
     {
@@ -114,12 +114,12 @@
         "U30"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 8,
+        "pr": 16
       }
     },
     {
@@ -129,12 +129,12 @@
         "U31"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 9,
+        "pr": 17
       }
     },
     {
@@ -144,12 +144,12 @@
         "U35"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 10,
+        "pr": 18
       }
     },
     {
@@ -159,12 +159,12 @@
         "U36"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 11,
+        "pr": 19
       }
     },
     {
@@ -174,12 +174,12 @@
         "U37"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 12,
+        "pr": 20
       }
     },
     {
@@ -189,12 +189,12 @@
         "U38"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 13,
+        "pr": 21
       }
     },
     {
@@ -204,12 +204,12 @@
         "U39"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 14,
+        "pr": 22
       }
     },
     {
@@ -219,12 +219,12 @@
         "U43"
       ],
       "lane": "D",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 15,
+        "pr": 23
       }
     },
     {
@@ -234,12 +234,12 @@
         "U44"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 16,
+        "pr": 26
       }
     },
     {
@@ -249,12 +249,12 @@
         "U49"
       ],
       "lane": "D",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 17,
+        "pr": 29
       }
     },
     {
@@ -264,12 +264,12 @@
         "U51"
       ],
       "lane": "A/D",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 18,
+        "pr": 32
       }
     }
   ]
