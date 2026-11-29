@@ -29,8 +29,8 @@ export const MAI_TRANSCRIBE_PRICING = {
 // rounding for any chunk of ~10 s or longer; settlement still replaces the
 // bound with the actual per-chunk `usage.cost` the endpoint returns (the
 // originals' accounting), so the headroom costs nothing when prices hold.
-export const MAI_TRANSCRIBE_UPPER_USD_PER_SECOND =
-  MAI_TRANSCRIBE_PRICING.usdPer1000Minutes / 1000 / 60 * 1.1;
+const LIST_USD_PER_SECOND = MAI_TRANSCRIBE_PRICING.usdPer1000Minutes / 1000 / 60;
+export const MAI_TRANSCRIBE_UPPER_USD_PER_SECOND = LIST_USD_PER_SECOND * 1.1;
 
 // The evaluated speech profile (ORIGINALS_FIELDS §4/§8): diarization on,
 // word timestamps on, cleaned text, language hint optional (default auto).
@@ -90,10 +90,16 @@ const BACKOFF_MS: readonly number[] = [250, 1000];
 // else that is not a success (5xx, timeouts, transport errors) has an unknown billing outcome.
 const NOT_CHARGED: readonly number[] = [400, 401, 403, 404, 422, 429];
 
+// 600 s of the extraction format (mono 64 kbps MP3, ORIGINALS_FIELDS §4) is
+// 4.8 MB; anything above this is not a chunk the bound was reserved for.
+export const MAX_CHUNK_AUDIO_BYTES = 8 * 1024 * 1024;
+
 export interface OpenRouterSpeechOptions {
   // ISO-639-1 language hint (e.g. "ko", "en"); omitted = auto-detect, the
   // profile default. A hint is composition configuration, not profile data.
   language?: string;
+  // Clock for the price-validity window; composition leaves it unset.
+  now?: () => Date;
 }
 
 // SpeechPort for exactly one model. The gate has already matched the caller's
@@ -109,6 +115,19 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
   async transcribe(chunk: SpeechChunk, profile: SpeechProfile): Promise<SpeechResult> {
     if (chunk.tenantId !== this.tenantId || profile.provider !== "openrouter" || profile.model !== MAI_TRANSCRIBE_MODEL)
       throw new SpeechNotCharged("invalid_input", "adapter serves only the verified OpenRouter MAI-Transcribe-2 profile for its tenant");
+    // DESIGN §7.4: a price that is no longer verified is unavailable, so the
+    // run waits instead of spending on it. The recorded rate is a launch
+    // price; past its last day (KST, ahead of the provider's clock) a new
+    // dated revision must be recorded before anything is sent.
+    const today = (this.options.now?.() ?? new Date()).toLocaleDateString("en-CA", { timeZone: "Asia/Seoul" });
+    if (today > MAI_TRANSCRIBE_PRICING.launchThrough)
+      throw new SpeechNotCharged("budget_wait", `speech price verified only through ${MAI_TRANSCRIBE_PRICING.launchThrough}; re-verify and record a new pricing revision`);
+    // The endpoint bills whole seconds, the gate reserves duration × bound
+    // rate. A short fractional chunk (a recording's tail) can round above
+    // its reservation; sending it would pay, lose the transcript and freeze
+    // the day, so it is refused before any audio moves.
+    if (Math.ceil(chunk.durationSeconds) * LIST_USD_PER_SECOND > chunk.durationSeconds * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND)
+      throw new SpeechNotCharged("invalid_input", "chunk too short for its reserved bound to cover whole-second billing");
     // Nothing has been sent yet, so a failure here is a definite non-charge. The key vault's own error
     // text is not repeated (it is not this module's to log).
     let key: string;
@@ -120,6 +139,8 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
       throw new SpeechNotCharged("invalid_input",
         `chunk audio unavailable; nothing was sent: ${fault instanceof Error ? fault.message : String(fault)}`);
     }
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_CHUNK_AUDIO_BYTES)
+      throw new SpeechNotCharged("invalid_input", `chunk audio is empty or above ${MAX_CHUNK_AUDIO_BYTES} bytes; nothing was sent`);
     // The proven client's request shape (stt.py): base64 audio in
     // input_audio, word-level timestamps, and the diarization + clean-style
     // options inside the provider options envelope.
@@ -160,10 +181,12 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
     // Settlement is the endpoint's own per-chunk charge (usage.cost), the
     // originals' accounting method. When the response carries no usable cost
     // the charge is unknown: NaN makes the shared counter keep the full bound
-    // and freeze the day (DESIGN §7.4) instead of inventing a number.
+    // and freeze the day (DESIGN §7.4) instead of inventing a number. A zero
+    // is not a usable cost either: this route is paid per second, so a
+    // zero would release the whole reservation on an unaccounted charge.
     const usage = result.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
       ? result.usage as Record<string, unknown> : {};
-    const accountedUSD = typeof usage.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0
+    const accountedUSD = typeof usage.cost === "number" && Number.isFinite(usage.cost) && usage.cost > 0
       ? usage.cost : Number.NaN;
     if (typeof result.text !== "string")
       throw new ModelFault("invalid_output", "missing transcript text");
@@ -171,7 +194,7 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
     // so the meter settles the actual amount and the dispatch layer fails the chunk (ORIGINALS_FIELDS §4)
     // and bounds its retries. Throwing here would keep the bound and let every later pass pay again.
     if (!result.text.trim()) return { chunk, text: "", words: [], accountedUSD, providerRequestId };
-    if (!Array.isArray(result.words))
+    if (!Array.isArray(result.words) || result.words.length === 0)
       throw new ModelFault("invalid_output", "word timestamps requested but no words returned");
     const words = result.words.map(entry => {
       const word = object(entry);
@@ -179,6 +202,11 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
       if (typeof text !== "string" || typeof word.start !== "number" || !Number.isFinite(word.start)
         || typeof word.end !== "number" || !Number.isFinite(word.end))
         throw new ModelFault("invalid_output", "malformed word timestamp entry");
+      // Stored offsets are chunk-relative seconds (U39 adds the chunk
+      // offset). Another unit or base lands outside the chunk; 1 s of slack
+      // covers encoder padding at the cut.
+      if (word.start < 0 || word.end < word.start || word.end > chunk.durationSeconds + 1)
+        throw new ModelFault("invalid_output", "word timestamp outside the chunk");
       // The endpoint labels speakers numerically; the contract carries the
       // label as a string.
       const speaker = typeof word.speaker === "string" ? word.speaker
