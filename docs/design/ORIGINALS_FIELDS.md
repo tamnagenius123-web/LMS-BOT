@@ -1,0 +1,134 @@
+# ORIGINALS_FIELDS.md — LMS-BOT design blanks, filled from the original workflow artifacts
+
+Extraction date: 2026-11-29. Purpose: answer the visible blanks in `design/astra-original/DESIGN.md` §1.2 (and the source-dependent details in §1.1) from the four originals the design named. Organized by the design's own §1.2 rows.
+
+Sources read in full:
+- `~/AGENTS.md` (LMS conventions)
+- `~/workspace/scripts/lms_video_pipeline.sh`
+- `~/workspace/custom-skills/study-page-builder/SKILL.md` + its referenced asset `references/case-notes.md`
+- `~/memory/topics/school.md`
+
+Marking: **[measured]** = the source itself records it as 실측 (actually observed/run, with a date). **[convention]** = a standing rule/instruction recorded in the source. **STILL BLANK** = the field is not present in any of the four originals; nothing has been invented to fill it.
+
+Tallies count sub-fields at the granularity the design lists them: **21 resolved / 11 still blank / 1 source conflict**.
+
+---
+
+## 1. Unified-login origins/selectors, student-ID transform, smartID success probe
+Design §1.2 row 1; §1.1 asks `~/AGENTS.md` for "exact unified-login route/selectors, smartID completion signals". Source: `~/AGENTS.md`.
+
+- **Login route — RESOLVED [convention, owner instruction].** Login goes only through the LMS main page's '통합 로그인' (integrated login) link. The SSO gateway direct path (xn-sso) is banned: it returned auth failed repeatedly even with the stored password (2026-10-05, **[measured]**, 4 failures).
+- **Student-ID transform — RESOLVED [measured / owner-confirmed 2026-11-08].** The login ID is the student number **20223178**. The Secure Vault's stored ssu.ac.kr username is in the form `jmss6070@soongsil.ac`, and autofill puts that in the ID field — that value is **not** the login ID; the ID field must be replaced with the student number.
+- **smartID submit behavior — RESOLVED as failure signals [measured].** On the smartID page (smartid.ssu.ac.kr), clicking '로그인' killed the browser renderer (froze/died) 3 times (2026-10-14). With student number + stored password, one click followed by a 15-second wait produced neither navigation nor an error (2026-11-08). Therefore: whether a submit was processed is **unknown every time**; repeated clicking is prohibited.
+- **Fallback — RESOLVED [convention].** When automated submit stalls, the user logs in personally (browser takeover). This is the measured-working path, not an exception.
+- **Canvas second login — RESOLVED [measured].** Course pages on canvas.ssu.ac.kr are a separate domain from the LMS mypage session and require one additional smartID integrated login (user performs it).
+- **Literal CSS/DOM selectors — STILL BLANK.** No original records selector strings for the integrated-login link, the ID/password fields, or the login button. The originals specify the route and the field-value rule only.
+- **Positive smartID success probe — STILL BLANK.** No original records a success element/URL pattern for completed login. The originals supply only negative signals (no navigation after 15 s; renderer death on submit).
+
+Subtotal: 2 resolved / 2 blank.
+
+## 2. Attendance action sequence and authoritative marker selector
+Design §1.2 row 2 (evidence: `~/AGENTS.md` + `school.md` attendance-correction evidence). Sources: `~/memory/topics/school.md`, `~/AGENTS.md`.
+
+- **Action sequence — RESOLVED [convention from measured use, school.md].** Play the online lecture video to completion → click the learning-status check bar (학습 상태 확인 바) at the bottom → the progress rate (%) is displayed; on a pass, 100% and the '출석' (attendance) mark appear.
+- **Authoritative marker rule — RESOLVED [owner correction, 2026-10-01, school.md].** The attendance criterion is **whether the item is marked '출석'**, **not** whether the progress rate reached 100%. ("출석 확인 기준은 100% 도달 여부가 아니라 출석으로 표시되는지 여부다.") This is the attendance-correction evidence the design asked for, and it matches the spec's domain invariant.
+- **Literal marker DOM selector — STILL BLANK.** No original records a selector for the '출석' mark; the rule is defined on the displayed text/state, not on a DOM path.
+
+Subtotal: 2 resolved / 1 blank.
+
+## 3. LearningX content-ID/CDN rules, Canvas cookie/API/attachment route matrix
+Design §1.2 row 3. Source: `~/AGENTS.md` (all entries **[measured]**).
+
+- **LearningX content-ID rule — RESOLVED [measured 2026-10-24].** The LearningX player screen embeds an iframe `commons.ssu.ac.kr/em/<content_id>`; the content_id is taken from the module item viewer's iframe src.
+- **Video CDN pattern — RESOLVED [measured 2026-10-24].** `ssuin-object.commonscdn.com/ssu-contents/contents31/ssu1000001/<content_id>/contents/media_files/mobile/ssmovie.mp4` downloads **without a token** (HTTP 200, video/mp4). The tenant path `contents31/ssu1000001` was verified via the embed page's thumbnail path; the embed HTML itself is fetchable with curl.
+- **PDF original pattern — RESOLVED [measured 2026-10-30].** `https://commons.ssu.ac.kr/contents31/ssu1000001/<content_id>/contents/web_files/original.pdf` opens without auth (HTTP 200, application/pdf); verified on 3 downloads with page counts checked.
+- **Old-LMS pattern — RESOLVED [measured 2026-10-05].** Legacy LMS (lms.ssu.ac.kr) content is a tokenless MP4 at the fixed CDN path `ssuin-object.commonscdn.com/ssu-contents/.../contents/media_files/mobile/ssmovie.mp4` (address confirmed via DevTools; 8 Bond Analysis videos downloaded by curl).
+- **Canvas token caveat — RESOLVED [measured].** Canvas LearningX uses one-time launch tokens, so guessing the old-LMS path does not work; the Commons content-ID route above is the working path.
+- **Attachment route — RESOLVED [measured 2026-11-08].** Attachments with no embed (xlsx, zip) cannot be downloaded inside the module-item iframe. Route: open the item as a top-level page via the Canvas API's **sessionless_launch**, then download from the file row. Requires the separate canvas.ssu.ac.kr smartID login (see §1). 6 files were obtained this way.
+- **EverLec case — RESOLVED [measured 2026-10-14].** A supplementary lecture on the EverLec player was downloaded and transcribed (37 min, 443 MB MP4) after the user logged in personally and supplied the direct course URL (48584).
+- **Cookie/API route matrix — STILL BLANK.** The originals record the path patterns and the sessionless_launch procedure above, but no per-operation cookie/API matrix exists in them.
+
+Subtotal: 4 resolved / 1 blank.
+
+## 4. Downloader / audio / STT chunk, overlap and stitch options
+Design §1.2 row 4. Source: `~/workspace/scripts/lms_video_pipeline.sh` (script header states it consolidates the workflow actually used for Bond Analysis, Modern Poetry, and Utopia; school.md records a 13-recording batch run through it, total $1.27 — **[measured]** usage).
+
+- **Media-resolution (extraction) patterns — RESOLVED.** `--extract-url <HTML file>` mode extracts, from page HTML: URLs matching `\.(mp4|m3u8|mpd)(\?|$)`; `src="..."` of iframe/embed/source tags; and ID-like keys matching `(content_?id|vod_?id|media_?id)["' :=]+[A-Za-z0-9_-]{4,}`. The normal starting point is a media URL confirmed in browser DevTools, or a local file (`--file`).
+- **Downloader rules — RESOLVED.** URLs containing `m3u8`/`playlist`/`manifest` → yt-dlp: `-f "bv*+ba/b" --merge-output-format mp4 --no-playlist`, fixed UA `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36`, optional `--cookies <file>` / `--referer <url>`. Direct files → curl `-L --fail` with the same UA, `-b` cookies, `-e` referer. Input is validated with ffprobe (a duration must be readable, else abort).
+- **Audio settings — RESOLVED.** ffmpeg: `-vn -ac 1 -ar 16000 -b:a 64k` → mono 16 kHz 64 kbps MP3.
+- **Chunk size — RESOLVED.** Default **600 s (10 min)**, overridable with `--chunk-sec`. Chunks are cut with `-acodec copy` (stream copy) at exact offsets.
+- **Overlap — RESOLVED: none.** Overlap is **0 s**; chunks are hard-cut at 600 s boundaries with no cross-fade or repeated audio.
+- **STT call settings (speech profile) — RESOLVED.** Per chunk, the OpenRouter STT wrapper `~/workspace/skills/openrouter/bin/stt.py` is called with `--format mp3 --diarization --word-timestamps --transcribe-style clean`; `--language <ko|en>` is passed only when specified (default auto). A 3-second sleep separates chunk calls.
+- **Stitch rule — RESOLVED.** Assembly reads each chunk JSON in order: if `segments` exist, segment texts are joined with newlines inside the chunk; otherwise the top-level `text` is used. Chunks are joined with a blank line (`\n\n`). **An empty chunk aborts the whole assembly** (hard failure, no silent skip).
+- **Resume rule — RESOLVED.** Existing video file, existing chunk JSONs, and an existing final transcript are each skipped; a run resumes from the first missing piece.
+- **Cost accounting — RESOLVED.** Each chunk JSON's `usage.cost` is logged per chunk (`costs_<name>.log`) and summed into `total_cost_<name>.txt`.
+- **STT model ID — STILL BLANK.** The script delegates to the stt.py wrapper and never names the underlying STT model.
+
+Subtotal: 6 resolved / 1 blank.
+
+## 5. Study-page unit schema, dale-ui rules, progress/integrity procedures
+Design §1.2 row 5. Sources: `~/workspace/custom-skills/study-page-builder/SKILL.md`, its referenced asset `references/case-notes.md`, and the canonical-format record in `~/memory/topics/school.md`.
+
+- **Unit schema — RESOLVED [convention, SKILL.md §4].** The body is a repetition of units; every unit keeps the order: header → intro cue → body stream → summary → read check. Every unit carries a stable identifier and a source locator (paragraph ID, lecture number, slide page) in the body so it can be re-checked against the original.
+  - Case-note values (사례 1): header = English scene name + Korean unit name side by side, range notation on the right, no decorative numbering; cue box = 1–2 questions to think about before reading; body stream = (text chunk, Korean paraphrase, margin-note row) repeated, margin notes aligned beside their own chunk; summary strip = one-line summary + argument chain + exam-point list; read check at the unit's end.
+  - Measured canonical format (school.md, the fx-forward-2 standard the archive was built to): cue question → body with source attribution → professor-explanation margin note quoting the transcript verbatim → one-line core → confirmation-question toggle → read check.
+- **dale-ui rules — RESOLVED [convention, SKILL.md §3 + case-notes].** Base is fixed to dale-ui: Pretendard body text, JetBrains Mono for code/numbers, `word-break: keep-all`, line-height ≈ 1.7, semantic tokens only (no raw hex/px sprawl). Tones are exactly 6: neutral (slate family), brand (violet family), success, warning, danger, info; colors are used as per-tone pairs (appBg, bg, bgSolid, fg, border). Spacing scale: 0, 2, 4, 8, 12, 16, 20, 24, 32, 36, 40, 48. Radii: xs 2px, sm 4px, md 8px, lg 16px, full (pill). Border widths 0.5px–2px. Professor-badge tone mapping: exam-announced = danger, important emphasis = warning, memorize instruction = brand, similar emphasis = info.
+- **Marker system — RESOLVED [convention, case-notes].** One marker = exactly one meaning across the whole page. Yellow highlighter = core sentence (≤3 sentences/unit, only sentences matching the professor's own core-sentence list); pink highlighter = memorization vocabulary (≤3 per chunk, bold text + tap Popover for the meaning); blue highlighter = evidence/examples (≤3 per unit, one representative); red wavy underline = professor-emphasized phrase (only where the notes record emphasis, never guessed); red circle = the unit's representative keyword (≤1/unit); red star = exam point (≤2/unit, placed in the margin with a text label); margin bracket = long key passage (≥4 lines); margin question mark = interpretation dispute; professor-commentary block = margin note visually separated by background tone, badge, and serif type. Total highlighter coverage of English body text ≤ 15%. No marker may carry meaning by color alone.
+- **Layout / modes — RESOLVED [convention].** Desktop: 200px table-of-contents rail / body column max 660px / 300px margin column; tablet 2 columns; mobile 1 column with margin notes collapsed directly under their chunk (Collapsible; notes containing exam points still show the star in the collapsed header). Display-mode toggles (e.g., alternating / English-only / Korean-only) are part of the design. Prohibitions: no hover-only essential information, no double scroll, no large hero/decorative intro (first screen is TOC + body), no handwriting fonts in body/commentary, no scroll-linked animation or parallax, no decorative colors/emoji beyond the marker system, no ungrounded markers.
+- **Progress procedure — RESOLVED, WITH A SOURCE CONFLICT (see below).** Progress state is persisted and reflected in the header: self-test answer checks and checkpoint checks are summed into the top progress counter together with per-unit read checks (SKILL.md §4; case-notes 사례 2 records a section addition raising the total counter 27 → 34, verified). A shared copy is produced as a separate static build **without** saved progress, and the user is told in advance that progress does not travel with the shared copy.
+- **Integrity procedure — RESOLVED [convention, SKILL.md §5].** After building, counts are reconciled against the originals: number of content chunks, self-test items, and checkpoints must match (사례 2 measured example: 600/600 chunks, 57/57 self-test items, 27 checkpoints). Rendering is eyeballed at both desktop and mobile widths (title line counts, badge overlap, marker alignment). Anything not verified is reported as a limitation, never written as verified. Items with no source basis are left empty and reported as empty; professor interpretation and own interpretation are labeled separately from the start; where analysis diverges, the most defensible answer is the main answer and the ambiguity itself is marked in the body.
+- **⚠ CONFLICT — progress storage location.** SKILL.md §4 says progress state is kept in **browser storage** ("진도 상태를 브라우저 저장소에 남긴다"). school.md's fx-forward canonical standard says progress is a **server DB** (`read_progress` + `getProgress`/`setRead`). The two originals disagree; this extraction does not reconcile them. (The design's own architecture — server execution with `page_progress` in SQLite — matches the school.md standard, but that is the design's choice, not a fact from SKILL.md.)
+
+Subtotal: 4 resolved / 0 blank, 1 conflict flagged.
+
+## 6. Timetable/course-ID bindings and attendance-correction examples
+Design §1.2 row 6. Source: `~/memory/topics/school.md` (+ one item in `~/AGENTS.md`).
+
+- **Timetable bindings — RESOLVED [owner-supplied 2026-11-03, school.md].** 2026-2 semester, 7 courses: 비전채플, 영어문장분석, 영어의미분석, 영어커리어디자인, 유토피아, 채권분석론, 현대영미시. Weekly pattern: Mon — 채권분석론, 영어문장분석; Tue — 유토피아, 영어의미분석, 현대영미시, 영어문장분석, 비전채플; Wed — 채권분석론, 유토피아; Thu — 현대영미시, 영어의미분석, 영어커리어디자인; Fri — no classes.
+- **Attendance-correction example — RESOLVED.** The 2026-10-01 owner correction recorded in school.md (progress-rate 100% is not the criterion; the '출석' mark is) is the concrete correction example; see §2 above.
+- **Course-ID bindings — STILL BLANK (one partial exception).** The four originals do not record per-course Canvas course IDs. The only course number appearing in them is the direct course URL **48584** for a Modern Poetry supplementary lecture in `~/AGENTS.md`. No other course-ID binding may be sourced from these originals.
+
+Subtotal: 2 resolved / 1 blank.
+
+## 7. Specific "DeepSeek harness" source and revision
+Design §1.2 row 7.
+
+- **STILL BLANK.** None of the four originals mentions a DeepSeek harness source or revision. Per the design itself, this field requires an owner-provided locator; it cannot be filled from the workflow originals.
+
+Subtotal: 0 resolved / 1 blank.
+
+## 8. Concrete model IDs, speech profile, supported settings and pricing revision
+Design §1.2 row 8.
+
+- **Speech profile / supported settings — RESOLVED** via §4: diarization on, word timestamps on, transcribe style "clean", language hint optional (ko/en, default auto), chunked at 600 s with per-chunk cost read from `usage.cost`.
+- **Concrete model IDs — STILL BLANK.** The pipeline script names only the wrapper (`stt.py`), not a model. (Note: `~/AGENTS.md`'s OpenRouter section concerns ElevenLabs **TTS** via a different client — it is not evidence for the STT model and must not be used to fill this field.)
+- **Pricing revision — STILL BLANK.** The originals record the accounting method (sum of per-chunk `usage.cost`; one measured batch total of $1.27 for 13 recordings) but no price list or pricing revision.
+
+Subtotal: 1 resolved / 2 blank.
+
+## 9. smartID interaction expiry and browser-idle limit
+Design §1.2 row 9. Source: `~/AGENTS.md`.
+
+- **Measured observations — recorded, but they are not settings.** One click + 15 s wait → no navigation, no error (2026-11-08); submit click → renderer death, reproduced 3× (2026-10-14). These establish that the automated smartID interaction effectively does not complete and that takeover is the working path.
+- **Numeric expiry / idle limit — STILL BLANK.** No original states an interaction expiry or a browser-idle limit. The 15 s figure is an observation of non-response, not a configured timeout, and must not be promoted into one.
+
+Subtotal: 0 resolved / 2 blank.
+
+---
+
+## Summary
+
+| Design §1.2 row | Resolved | Still blank |
+|---|---|---|
+| 1. Login origins/selectors, ID transform, success probe | 2 | 2 (literal selectors; positive success probe) |
+| 2. Attendance sequence + marker | 2 | 1 (literal marker DOM selector) |
+| 3. LearningX/CDN + Canvas routes | 4 | 1 (cookie/API route matrix) |
+| 4. Downloader/audio/STT chunk·overlap·stitch | 6 | 1 (STT model ID) |
+| 5. Study-page schema, dale-ui, progress/integrity | 4 | 0 — but 1 conflict (progress storage) |
+| 6. Timetable/course-ID + attendance correction | 2 | 1 (per-course Canvas IDs) |
+| 7. DeepSeek harness source/revision | 0 | 1 |
+| 8. Model IDs, speech profile, pricing | 1 | 2 (model IDs; pricing revision) |
+| 9. smartID expiry / idle limit | 0 | 2 |
+| **Total** | **21** | **11** |
+
+Conflicts between sources: **1** — progress storage location (SKILL.md: browser storage vs school.md canonical standard: server DB `read_progress`).
