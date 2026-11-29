@@ -176,7 +176,7 @@ for (const name of SCREENS.filter((s) => !only || s === only)) {
         return !w || !new RegExp(w).test(c.textContent.replace(/\s+/g, " "));
       }).map((c) => `${c.dataset.courseS}:“${c.textContent.trim().slice(0, 16)}”`);
       const shell = !!document.body.dataset.page;
-      const wireCells = document.querySelectorAll(".wire [data-course-s]").length;
+      const wireCells = document.querySelectorAll(".wire .wire-cell[data-course-s]").length;
       const pw = [...document.querySelectorAll("input[type=password]")].filter((i) => i.value || i.getAttribute("value")).length;
       const text = document.documentElement.outerHTML + document.body.innerText + [...document.querySelectorAll("input, textarea")].map((i) => i.value).join(" ");
       const keyLike = new RegExp(secret).test(text);

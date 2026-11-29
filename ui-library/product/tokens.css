@@ -1,157 +1,221 @@
-/* LMS-BOT — final product tokens (v1, 2026-12)
-   Starts from ui-library/css/tokens.css. Structure follows the study-page standard
-   (dale-ui: six tones × five roles, fixed spacing/radius scales) so the app shell and
-   study pages are one system. Rationale per value: docs/design/ui/UI_DESIGN.md §3.
-   Legend in comments:  kept = unchanged from library · Δ = changed · + = added.
-   Motion values come from references/timing-easing-tables.md (LottieFiles, MIT). */
+/* LMS-BOT — tokens v2 「조간」 (docs/design/ui/ART_DIRECTION.md §2–3)
+   Every collection round prints a newspaper for one student. Newsprint plus one live color.
+   One line of reason per value. Legend:  Δ = changed from v1 product/tokens.css · + = added · kept = unchanged.
+   Sources (ui-library/awesome-design-md/design-md/<name>/DESIGN.md):
+     CL claude · AJ aljazeera · WD wired · NW nerdwallet · TV theverge · LN linear.app · IBM ibm · CU cursor
+   LIB = ui-library/css/tokens.css (motion from references/timing-easing-tables.md, LottieFiles, MIT).
+
+   Color rule (enforced by tests/screens.test.mjs §10): a hue appears only when it reports a state.
+     --live  red   = needs you now (awaiting-auth, takeover, budget wait). Nothing else, ever.
+     --fail  gold  = a course failed this round, and data that is stale because of it.
+     --ok    green = collected. The quietest state: thin glyph and +n, never a fill.
+     --video blue  = the claim came from a lecture video, not an LMS post.
+   Cancellation has no hue: hatch, strikethrough and an ink stamp. Course identity has no hue either (v1 --course-* removed).
+   Page files must not write hex values; they use these tokens. */
 
 :root {
   color-scheme: light;
 
-  /* ── Neutral (slate) — dale-ui neutral family ───────────────────────────── */
-  --canvas:      #f5f6f8; /* Δ was #f4f1ea warm paper: warmth now means "source text" only (see --paper) */
-  --surface:     #ffffff; /* Δ was #fffcf7: true white keeps status tints readable against cards */
-  --surface-2:   #eef0f3; /* Δ was #f7f3eb: sunken rows/hover in the slate family */
-  --line:        #e1e4e9; /* Δ was #ddd6c8: hairline borders replace shadows on cards */
-  --line-strong: #c9ced6; /* Δ was #c9c2b4: input and divider emphasis, same slate hue */
-  --ink:         #161a22; /* Δ was #171914: slate ink, 16.1:1 on canvas */
-  --ink-2:       #3f4652; /* Δ was --ink-soft #3d433c: secondary text, renamed to a ladder */
-  --ink-3:       #5f6673; /* Δ was --muted #6a7168: meta text held ≥ 5:1 on canvas for 12px Korean */
+  /* ── Paper ───────────────────────────────────────────────────────────── */
+  --paper:    #f5f0e8; /* Δ was --canvas #f5f6f8 slate · CL surface-soft: the newsprint page */
+  --stock:    #faf9f5; /* + CL canvas: brighter clipping stock — 원문 (what the source said) is printed on it */
+  --screen:   #efe9de; /* + CL surface-card: tint screen — boxes the agent wrote (derived: 오늘의 요약, 알립니다 body) */
+  --screen-2: #e8e0d2; /* + CL surface-cream-strong: hatch base, pressed rows, skeleton bones */
+  --ink:      #141413; /* Δ was #161a22 · CL ink: warm ink sits on cream; 16.3:1 on paper */
+  --ink-2:    #3d3d3a; /* Δ was #3f4652 · CL body: running text, 9.6:1 */
+  --ink-3:    #5f5d57; /* Δ was #5f6673 · between CL muted #6c6a64 and AJ slate #595959: ≥ 5:1 on every stock for 12px Korean */
+  --hair:     #d6cfc2; /* Δ was --line #e1e4e9 · AJ hairline #d8d8d8 warmed for newsprint: story-row dividers */
+  --hair-2:   #bfb6a6; /* + stronger hairline: input edges, dashed 후보 boxes on paper */
+  --rule:     var(--ink); /* + AJ "1px ink bottom rules", WD Level-2 "2px solid ink": column rules and the double rule */
+  --paper-out: var(--paper); /* + the page paper resolved here at the root, so a dark room (film sprocket holes) can still show it */
 
-  /* ── Tone pairs: appBg · bg · solid · fg · border (dale-ui roles) ───────── */
-  /* brand (violet) — "where you are": selection, focus ring, links, brand mark. Not buttons. */
-  --brand-app:    #f6f5fe; /* + page tint for brand-owned surfaces (onboarding) */
-  --brand-bg:     #eeebfd; /* + selected nav row / chip */
-  --brand-solid:  #5b3fd6; /* Δ was --accent #1b4f47 green: a green brand collides with "collected" */
-  --brand-fg:     #4b30c0; /* + brand text/links on white, 8.5:1 */
-  --brand-border: #cbc2f6; /* + selected outline */
-  --on-brand:     #ffffff; /* + text on --brand-solid, 6.7:1 */
-  --action:       var(--ink);     /* kept library --cta (#1a1c19 → ink): the action layer is monochrome, so color stays free for state */
-  --on-action:    var(--surface); /* kept, text on --action */
+  /* ── Live red: needs you, and nothing else ──────────────────────────── */
+  --live:     #c31833; /* + AJ live-red, "the color of 'happening now' and nothing else" — 속보 band, auth cell, stall belt */
+  --on-live:  #ffffff; /* + text on the live fill, 6.0:1 */
+  --live-ink: #a3142b; /* + live red darkened for text and glyphs on paper, 6.9:1 (the fill itself is 5.3:1) */
+  --live-press: #ef5a6f; /* + live red lightened for text on the dark press room, 5.4:1 on --press-0 (the fill stays --live) */
 
-  /* success — "collected", "confirmed". Quiet by rule: never a full-bleed fill */
-  --ok-app:    #f2faf5; /* + */
-  --ok-bg:     #e3f4ea; /* Δ was --ok-soft #d9f0e1: lighter so a healthy list stays quiet */
-  --ok-solid:  #1e7f47; /* Δ was --ok #1f7a45: marginally brighter glyph fill */
-  --ok-fg:     #186a3b; /* + text on --ok-bg, 5.8:1 */
-  --ok-border: #b4dcc3; /* + */
+  /* ── State hues ───────────────────────────────────────────────────────── */
+  --fail:     #dba200; /* + AJ gold: failed-course fill and rule; ink ✕ on it 8.1:1 */
+  --fail-ink: #7a5200; /* + AJ gold darkened for text, 6.1:1 on paper */
+  --fail-bg:  #f6e7bd; /* + gold tint for the failed ticker cell and 알립니다, fail-ink on it 5.6:1 */
+  --on-fail:  #141413; /* + ✕ glyph and text on the gold fill, in both editions (8.1:1) */
+  --fail-press: #dba200; /* + gold already reads on black, 7.8:1 on --press-0 */
+  --ok:       #006642; /* Δ was --ok-fg #186a3b · NW primary-deep: collected glyph and +n, 6.2:1 */
+  --ok-press: #4fb487; /* + NW primary lightened for the press room, 7.0:1 on --press-0 */
+  --video:    #3860be; /* Δ was --info-solid #1f66c9 · TV Deep Link Blue: video-sourced ▶, 5.2:1 on paper; white on it 5.9:1 */
+  --on-video: #ffffff; /* + timecode chip text */
+  --video-bg: #e3e9f6; /* + 후보 box tint for video-only claims, video on it 4.8:1 */
+  --video-press: #8eaaf0; /* + Deep Link Blue lightened for the film frame and press room, 7.8:1 */
 
-  /* warning — "needs you": awaiting-auth, takeover, budget wait. The only loud tone */
-  --warn-app:     #fffaf0; /* + */
-  --warn-bg:      #fff1d6; /* Δ was --warn-soft #f8e6c8: more yellow, separates from paper */
-  --warn-solid:   #f2a81d; /* + loud block fill for awaiting-auth; carries dark text, not white */
-  --on-warn:      #1d1400; /* + text on --warn-solid, 9.0:1 */
-  --warn-fg:      #8a4f00; /* Δ was --warn #9a5b12: 5.9:1 on --warn-bg at 13px */
-  --warn-border:  #f0cf87; /* + */
+  /* ── Marks ───────────────────────────────────────────────────────────── */
+  --hatch: repeating-linear-gradient(135deg, rgb(20 20 19 / .34) 0 1.5px, transparent 1.5px 7px); /* Δ was --cancel-hatch slate: cancellation is a pattern, re-inked */
+  --mk-core:  #fff0a3; /* kept: study-page "core sentence" yellow; in the paper it marks the phrase a judgment rests on */
+  --mk-vocab: #ffdde9; /* kept: 별책부록 only — memorization vocabulary */
+  --mk-evid:  #d9e7ff; /* kept: 별책부록 only — evidence / example */
+  --mk-red:   #c8382b; /* kept: 별책부록 only — exam star and wavy underline, always with a text label; never on newsprint */
 
-  /* danger — failed collection, overdue, exam-announced (study marker) */
-  --bad-app:    #fff6f5; /* + */
-  --bad-bg:     #fde7e5; /* Δ was --danger-soft #f8d7d4: softer so a failed row is visible, not alarming */
-  --bad-solid:  #c8382b; /* Δ was --danger #b42318: glyph fill; text uses --bad-fg */
-  --bad-fg:     #a52a1f; /* + 6.0:1 on --bad-bg */
-  --bad-border: #f3bdb7; /* + */
+  /* ── 윤전실 (press room) and colophon: a dark room with an elevation ladder ── */
+  --press-0: #181715; /* + CL surface-dark: the room itself and the colophon */
+  --press-1: #1f1e1b; /* + CL surface-dark-soft: lane rows (LN surface-1 step) */
+  --press-2: #252320; /* + CL surface-dark-elevated: press cards, board cells (LN surface-2 step) */
+  --press-3: #2e2c28; /* + one more LN step (+~4% L): finished stage segments, hover */
+  --press-hair:   #2a2826; /* + LN hairline discipline, warmed: lane dividers */
+  --press-hair-2: #3d3a35; /* + LN hairline-strong, warmed: segment outlines, axis ticks */
+  --on-press:   #faf9f5; /* + CL on-dark: 17:1 */
+  --on-press-2: #a09d96; /* + CL on-dark-soft: secondary text, ≥ 5.1:1 on every press step */
 
-  /* info — derived/candidate, comparison pending, video-sourced */
-  --info-app:    #f3f7fe; /* + */
-  --info-bg:     #e5eefc; /* Δ was --info-soft #dce6fb */
-  --info-solid:  #1f66c9; /* Δ was --info #2157c5: hue moved toward 213° to stay apart from brand violet */
-  --info-fg:     #1b54a6; /* + 6.3:1 on --info-bg */
-  --info-border: #bcd1f2; /* + */
+  /* ── Type: five families, five voices (ART_DIRECTION §2) ──────────────── */
+  --f-display: "Song Myung", "Noto Serif KR", serif; /* + 지면 가구: nameplate, section heads, day heads, stamps, index numerals. Never content */
+  --f-head:  "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; /* + 견출: headlines the agent writes, 800–900 */
+  --f-sans:  var(--f-head); /* Δ was --font-sans (same face): the agent's sentences and UI, 400–600 */
+  --f-serif: "Noto Serif KR", "Nanum Myeongjo", Georgia, serif; /* Δ was --font-serif: 원문, what the LMS or professor said */
+  --f-mono:  "JetBrains Mono", ui-monospace, Menlo, monospace; /* Δ was --font-mono (Hangul fallback removed: mono never carries Korean) */
+  --f-num:   var(--f-head); /* + big numerals (D-day, ears, box scores, press board): Pretendard 800, chosen once (Instrument Serif dropped, judges read its D as finance) */
+  --w-head: 800;  /* + headline weight; 900 is reserved for the 속보 headline and the live badge (AJ label-black) */
+  --tr-head: -0.03em;   /* + headline tracking (ART_DIRECTION §2) */
+  --tr-body: -0.011em;  /* kept from LIB base.css */
 
-  /* ── Provenance surfaces (DESIGN §4.2: original / derived / user-confirmed) ── */
-  --paper:      #fbf6ea; /* + "original" clipping surface: the only warm color, so warm = the source said it */
-  --paper-line: #e6dbc1; /* + clipping edge */
-  --paper-ink:  #2a2418; /* + serif source text, 14.3:1 on --paper */
-  --paper-meta: #6a5d40; /* + source line (LMS 공지 · rev · time), 6.0:1 on --paper */
+  --t-nameplate: clamp(84px, 9.2vw, 136px); /* + 제호 on 1면 (LIB h1.hero-title scaled to a nameplate) */
+  --t-breaking:  clamp(32px, 3.4vw, 50px);  /* + 속보 headline: the largest action text on the page (test §11) */
+  --t-lead:      clamp(44px, 5.2vw, 76px);  /* + lead headline when there is no 속보 (TV whisper vs shout) */
+  --t-lead-sub:  clamp(30px, 3vw, 44px);    /* + lead headline when 속보 exists: always below --t-breaking */
+  --t-sec:  44px;  /* + Song Myung section heads between double rules (LIB .typo h3, scaled) */
+  --t-eb:   26px;  /* + Song Myung eyebrow label (AJ section-eyebrow 24px, +2 for Hangul) */
+  --t-h2:   30px;  /* + large story headline */
+  --t-h3:   24px;  /* + story headline (AJ headline-md 24/700/1.3) */
+  --t-h4:   18px;  /* + index rows and brief headlines (AJ headline-sm 18/700/1.35) */
+  --t-deck: 19px;  /* + deck under a headline (WD body-serif-lg size, set in sans for the agent) */
+  --t-read: 18px;  /* Δ was --text-read 17px: 원문 clippings in serif read at 18 */
+  --t-body: 15.5px; /* Δ was --text-md 15px: agent body */
+  --t-sm:   14px;  /* + secondary body, notes */
+  --t-meta: 13px;  /* Δ was --text-sm: bylines, meta */
+  --t-min:  12px;  /* Δ was --text-xs: the floor for any Korean text, enforced by test §9 */
+  --lh-tight: 1.15; --lh-head: 1.28; --lh-body: 1.65; --lh-read: 1.75; --lh-meta: 1.5; /* + body ≥ 1.6, reading 1.75 (§2) */
 
-  /* ── Course identity — 3px stripe / 8px swatch only, never a block fill ──── */
-  --course-1: #0f8b8d; /* Δ replaces --mint fill: fills competed with status tints */
-  --course-2: #5867a8; /* Δ replaces --sky */
-  --course-3: #7c8a2e; /* Δ replaces --lemon */
-  --course-4: #c0527a; /* Δ replaces --peach */
-  --course-5: #a2743a; /* Δ replaces --lilac */
-  --course-6: #7d4f9a; /* + sixth course in the demo timetable */
+  /* ── Space (AJ 2…30 ladder + WD 32/48) ───────────────────────────────── */
+  --s-2: 2px; --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-20: 20px; /* kept dale-ui scale */
+  --s-24: 24px; --s-32: 32px; --s-40: 40px; --s-48: 48px; --s-64: 64px;       /* + 64 for section breaks below the fold */
 
-  /* ── Calendar marks ─────────────────────────────────────────────────────── */
-  --cancel-hatch: repeating-linear-gradient(135deg, #d5d9e0 0 1.5px, transparent 1.5px 7px); /* + cancellation = pattern, not hue */
+  /* ── Grid and furniture (ART_DIRECTION §4) ───────────────────────────── */
+  --page-max: 1440px; /* + broadsheet width */
+  --gutter:   40px;   /* + 40px side gutters on desktop (16px under 720px, set in ui.css) */
+  --col-gap:  28px;   /* + space on each side of a 1px column rule */
+  --rail-l:   288px;  /* + 1면 left rail (front index, editor's note) */
+  --rail-r:   328px;  /* + 1면 right rail (마감 시세, 알립니다) */
+  --rule-w:   1px;    /* + column rule */
+  --rule-thick: 3px;  /* + the thick half of the double rule (3px + 1px) */
+  --target:   44px;   /* kept: touch target */
+  --tabbar-h: 60px;   /* + mobile bottom tab bar */
 
-  /* ── Study markers (study-page-builder marker system; one marker = one meaning) ── */
-  --mk-core:  #fff0a3; /* + yellow highlighter = professor's core sentence (≤3/unit) */
-  --mk-vocab: #ffdde9; /* + pink highlighter = memorization vocabulary (≤3/chunk) */
-  --mk-evid:  #d9e7ff; /* + blue highlighter = evidence / example (≤3/unit) */
-  --mk-red:   #c8382b; /* + red wavy underline · keyword circle · exam star, always with a text label */
+  /* ── Shape: square newsprint ─────────────────────────────────────────── */
+  --r-box: 0px;    /* Δ was --r-md 8px · WD rounded.none: boxes, buttons, inputs are square */
+  --r-badge: 2px;  /* + AJ rounded.xs: badges and tags only */
+  --shadow-overlay: 0 18px 48px -18px rgb(20 20 19 / .45), 0 0 0 1px rgb(20 20 19 / .08); /* kept idea: shadows on overlays only (dialog, popover) */
 
-  /* ── Type ───────────────────────────────────────────────────────────────── */
-  --font-sans:  "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; /* Δ was IBM Plex Sans first: dale-ui body face, Hangul-native */
-  --font-serif: "Noto Serif KR", "MaruBuri", "Iowan Old Style", Georgia, serif; /* Δ Korean serif first: serif = the source's voice */
-  --font-mono:  "JetBrains Mono", "Pretendard Variable", Pretendard, ui-monospace, Menlo, monospace; /* Δ dale-ui mono for times/timecodes/counts/hashes; Hangul falls back to Pretendard, not a CJK monospace */
+  /* ── Motion (LIB tokens ← timing-easing-tables.md) ───────────────────── */
+  --dur-micro: 100ms; --dur-button: 150ms; --dur-icon: 200ms; /* kept: micro / button / icon bands */
+  --dur-card: 280ms; --dur-modal: 350ms; --dur-page: 500ms;   /* kept: card / modal / page bands */
+  --dur-reveal: 900ms;   /* kept LIB: the lead photo opens with the clip reveal (§6) */
+  --dur-ambient: 1600ms; /* kept: live dot, orb breathing, belts (ambient band) */
+  --stagger: 40ms;       /* kept: wire cells split-flap in (micro cascade 20–40ms, total < 500ms) */
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1); /* kept MD3 Emphasized: entrances */
+  --ease-exit:  cubic-bezier(0.3, 0, 1, 1);      /* kept MD3 Accelerate: exits */
+  --ease-move:  cubic-bezier(0.2, 0, 0, 1);      /* kept MD3 Standard: on-screen */
+  --ease-float: cubic-bezier(0.4, 0, 0.2, 1);    /* kept Gentle float: ambient loops */
 
-  --text-xs: 12px;   --lh-xs: 1.45;  /* + meta, receipts */
-  --text-sm: 13px;   --lh-sm: 1.5;   /* + secondary rows */
-  --text-md: 15px;   --lh-md: 1.55;  /* kept 15px body from base.css */
-  --text-read: 17px; --lh-read: 1.75; /* + reading measure for clippings and study body (dale-ui ≈1.7) */
-  --text-lg: 20px;   --lh-lg: 1.35;  /* + section titles */
-  --text-xl: 24px;   --lh-xl: 1.3;   /* + page titles */
-  --text-2xl: 30px;  --lh-2xl: 1.25; /* + study page title only; no display/hero sizes */
-  --tracking: -0.011em; /* kept from base.css */
-
-  /* ── Spacing — dale-ui scale exactly ────────────────────────────────────── */
-  --s-2: 2px; --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-20: 20px;
-  --s-24: 24px; --s-32: 32px; --s-36: 36px; --s-40: 40px; --s-48: 48px;
-  /* Δ library --space-8 72px dropped: no marketing sections in the product */
-
-  /* ── Shape ──────────────────────────────────────────────────────────────── */
-  --r-xs: 2px;    /* + marker underlines, hatch caps */
-  --r-sm: 4px;    /* + status chips read as stamps, not pills */
-  --r-md: 8px;    /* Δ was --radius-sm 10px / cards 16px: tighter cards for a dense status surface */
-  --r-lg: 16px;   /* kept for dialogs and the takeover frame only */
-  --r-full: 999px; /* kept */
-  --bw: 1px; --bw-strong: 2px; /* + dale-ui caps border width at 2px; status is never a thick bar */
-
-  /* ── Elevation — overlays only ──────────────────────────────────────────── */
-  --shadow-overlay: 0 16px 40px -16px rgb(22 26 34 / 0.32), 0 0 0 1px rgb(22 26 34 / 0.06); /* Δ replaces --shadow on cards */
-  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand-solid); /* + one focus treatment everywhere */
-
-  /* ── Layout ─────────────────────────────────────────────────────────────── */
-  --sidebar-w: 232px;  /* Δ was 260px: course list needs name + glyph, not a marketing nav */
-  --content-max: 1120px; /* Δ was .main 1180px */
-  --aside-w: 320px;    /* + home right rail */
-  --toc-w: 200px; --read-max: 660px; --margin-w: 300px; /* + dale-ui study layout, verbatim */
-  --row-h: 40px;       /* + list row min height */
-  --target: 44px;      /* + touch target, from dots-seed */
-
-  /* ── Motion (LottieFiles tables) ────────────────────────────────────────── */
-  --dur-micro: 100ms; --dur-button: 150ms; --dur-icon: 200ms; /* kept */
-  --dur-card: 280ms; --dur-modal: 350ms; --dur-page: 500ms;   /* kept */
-  --dur-status: 280ms;  /* + status swaps (verifying → collected) use card timing */
-  --dur-ambient: 1600ms; /* + running pulse; table "ambient" band */
-  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1); /* kept */
-  --ease-exit: cubic-bezier(0.3, 0, 1, 1);       /* kept */
-  --ease-move: cubic-bezier(0.2, 0, 0, 1);       /* kept */
-  --ease-float: cubic-bezier(0.4, 0, 0.2, 1);    /* kept */
-  /* Δ dropped --dur-reveal, --ease-bounce, --ease-apple: no hero reveals or bouncing status */
-  --stagger: 40ms; /* Δ was 60ms: lists of 6–10 rows finish inside 400ms */
+  /* ── 별책부록 stock: dale-ui (study-page-builder), namespaced --du-* ──────
+     The supplement is printed on different paper. These are the v1 values verbatim (they came from dale-ui);
+     [data-stock="dale"] below rebinds the paper tokens onto them so shared components follow the stock. */
+  --du-canvas: #f5f6f8; --du-surface: #ffffff; --du-surface-2: #eef0f3; /* kept v1 slate neutral */
+  --du-line: #e1e4e9; --du-line-strong: #c9ced6;                          /* kept v1 */
+  --du-ink: #161a22; --du-ink-2: #3f4652; --du-ink-3: #5f6673;            /* kept v1 slate ink ladder */
+  --du-brand-app: #f6f5fe; --du-brand-bg: #eeebfd; --du-brand-solid: #5b3fd6; --du-brand-fg: #4b30c0; --du-brand-border: #cbc2f6; --du-on-brand: #ffffff; /* kept v1 violet brand */
+  --du-ok-bg: #e3f4ea; --du-ok-solid: #1e7f47; --du-ok-fg: #186a3b; --du-ok-border: #b4dcc3;           /* kept v1 success pair */
+  --du-warn-bg: #fff1d6; --du-warn-solid: #f2a81d; --du-on-warn: #1d1400; --du-warn-fg: #8a4f00; --du-warn-border: #f0cf87; /* kept v1 warning pair (professor emphasis) */
+  --du-bad-bg: #fde7e5; --du-bad-solid: #c8382b; --du-bad-fg: #a52a1f; --du-bad-border: #f3bdb7;       /* kept v1 danger pair (exam) */
+  --du-info-bg: #e5eefc; --du-info-solid: #1f66c9; --du-info-fg: #1b54a6; --du-info-border: #bcd1f2;   /* kept v1 info pair */
+  --du-paper: #fbf6ea; --du-paper-line: #e6dbc1; --du-paper-ink: #2a2418; --du-paper-meta: #6a5d40;   /* kept v1 original-quote surface */
+  --du-r-sm: 4px; --du-r-md: 8px; --du-r-lg: 16px; /* kept dale-ui radii */
+  --du-toc-w: 200px; --du-read-max: 660px; --du-margin-w: 300px; /* kept dale-ui study layout 200/660/300 (DESIGN §8) */
 }
 
+/* ── 야간판 (night edition): warm-black paper, cream ink; live red stays live red ── */
 [data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #0f1216; --surface: #161a20; --surface-2: #1c2129;
-  --line: #2a303a; --line-strong: #3a414d;
-  --ink: #eceef2; --ink-2: #c2c8d2; --ink-3: #9098a5;
-  --brand-app: #18152b; --brand-bg: #241d47; --brand-solid: #6a50e6; --brand-fg: #b3a6ff; --brand-border: #3d3375; --on-brand: #ffffff;
-  --ok-app: #0f1c15; --ok-bg: #12301f; --ok-solid: #2f9d5d; --ok-fg: #6fd39a; --ok-border: #24553a;
-  --warn-app: #1d170a; --warn-bg: #33260a; --warn-solid: #f2a81d; --on-warn: #1d1400; --warn-fg: #f2c15f; --warn-border: #5c4513;
-  --bad-app: #1f1110; --bad-bg: #3a1714; --bad-solid: #e0533f; --bad-fg: #f59a90; --bad-border: #6a2a24;
-  --info-app: #0f1726; --info-bg: #142540; --info-solid: #3d82e6; --info-fg: #8fb6f5; --info-border: #27426e;
-  --paper: #221e15; --paper-line: #3a3323; --paper-ink: #ece3cd; --paper-meta: #b3a684;
-  --cancel-hatch: repeating-linear-gradient(135deg, #3a414d 0 1.5px, transparent 1.5px 7px);
-  --mk-core: #5a4c0f; --mk-vocab: #4d1e30; --mk-evid: #1b2f4f; --mk-red: #f0705f;
-  --shadow-overlay: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.06);
+  --paper:    #1b1a18; /* + warm black between CL surface-dark and surface-dark-soft */
+  --stock:    #23221f; /* + clipping stock one step up */
+  --screen:   #262420; /* + agent tint screen */
+  --screen-2: #2e2c28; /* + hatch base, skeleton bones */
+  --ink:      #efe9de; /* + cream ink (CL surface-card as text), 14.4:1 */
+  --ink-2:    #cfc8bb; /* + 10.5:1 */
+  --ink-3:    #a29d93; /* + ≥ 5.1:1 on every dark stock */
+  --hair:     #3b3833; /* + */
+  --hair-2:   #57524a; /* + */
+  --live:     #c31833; /* kept: the fill does not move (white on it 6.0:1) */
+  --live-ink: #f0727f; /* + live text on warm black, 6.1:1 */
+  --live-press: #f0727f; /* + same on the deeper press room, 6.8:1 */
+  --fail:     #dba200; /* kept */
+  --fail-ink: #e8b730; /* + gold text on dark, 9.3:1 */
+  --fail-bg:  #3a2e10; /* + gold tint, fail-ink on it 7.1:1 */
+  --ok:       #5cc08f; /* + 7.8:1 */
+  --ok-press: #5cc08f; /* + */
+  --video:    #8eaaf0; /* + 7.6:1; on it, dark text */
+  --on-video: #141413; /* + chip text on light blue */
+  --video-bg: #1f2a44; /* + video on it 6.2:1 */
+  --video-press: #8eaaf0; /* + */
+  --mk-core:  #5a4c0f; /* kept v1 dark marker values */
+  --mk-vocab: #4d1e30; --mk-evid: #1b2f4f; --mk-red: #f0705f; /* kept v1 */
+  --hatch: repeating-linear-gradient(135deg, rgb(239 233 222 / .26) 0 1.5px, transparent 1.5px 7px); /* + cream hatch */
+  --press-0: #100f0e; /* + the press room sits one step below the night paper */
+  --press-1: #171614; /* + */
+  --press-2: #1e1d1a; /* + */
+  --press-3: #282622; /* + */
+  --press-hair: #24221f; --press-hair-2: #3a3733; /* + */
+  --on-press: #faf9f5; --on-press-2: #a09d96; /* kept */
+  --shadow-overlay: 0 18px 48px -12px rgb(0 0 0 / .75), 0 0 0 1px rgb(255 255 255 / .06); /* + */
+  /* 별책부록 at night: v1 dark values verbatim */
+  --du-canvas: #0f1216; --du-surface: #161a20; --du-surface-2: #1c2129; --du-line: #2a303a; --du-line-strong: #3a414d;
+  --du-ink: #eceef2; --du-ink-2: #c2c8d2; --du-ink-3: #9098a5;
+  --du-brand-app: #18152b; --du-brand-bg: #241d47; --du-brand-solid: #6a50e6; --du-brand-fg: #b3a6ff; --du-brand-border: #3d3375; --du-on-brand: #ffffff;
+  --du-ok-bg: #12301f; --du-ok-solid: #2f9d5d; --du-ok-fg: #6fd39a; --du-ok-border: #24553a;
+  --du-warn-bg: #33260a; --du-warn-solid: #f2a81d; --du-on-warn: #1d1400; --du-warn-fg: #f2c15f; --du-warn-border: #5c4513;
+  --du-bad-bg: #3a1714; --du-bad-solid: #e0533f; --du-bad-fg: #f59a90; --du-bad-border: #6a2a24;
+  --du-info-bg: #142540; --du-info-solid: #3d82e6; --du-info-fg: #8fb6f5; --du-info-border: #27426e;
+  --du-paper: #221e15; --du-paper-line: #3a3323; --du-paper-ink: #ece3cd; --du-paper-meta: #b3a684;
+}
+
+/* ── The dark room: 윤전실, the colophon and film frames print on the press ladder ──
+   Inside these, the paper tokens point at the press ladder, so a component written once with --paper/--ink/--hair
+   (pipeline, belt, notes, buttons, tags) works on newsprint and in the dark room alike.
+   --live-ink is written as a value here, never aliased from --live (test §10 forbids aliasing live red). */
+[data-room="press"], .pressroom, .colophon, .film {
+  --paper: var(--press-0); --stock: var(--press-2); --screen: var(--press-1); --screen-2: var(--press-3);
+  --ink: var(--on-press); --ink-2: var(--on-press); --ink-3: var(--on-press-2);
+  --hair: var(--press-hair); --hair-2: var(--press-hair-2); --rule: var(--press-hair-2);
+  --ok: var(--ok-press); --fail-ink: var(--fail-press); --fail-bg: var(--press-2); --video: var(--video-press); --on-video: #141413;
+  --live-ink: #ef5a6f; /* = --live-press */
+  --mk-core: #5a4c0f; /* the night marker: cream ink on it 7.0:1 (a light marker under cream ink would vanish) */
+  --hatch: repeating-linear-gradient(135deg, rgb(250 249 245 / .22) 0 1.5px, transparent 1.5px 7px);
+}
+[data-theme="dark"] :is([data-room="press"], .pressroom, .colophon, .film) { --live-ink: #f0727f; /* = 야간판 --live-press */ }
+
+/* ── Stock switch: 별책부록 is printed on dale-ui paper (ART_DIRECTION §1, DESIGN §8) ──
+   Put data-stock="dale" on the supplement's root. Shared components (buttons, tabs, notes, clippings, dialogs,
+   skeletons) then render on the dale stock without page overrides. Live red does not move. */
+[data-stock="dale"] {
+  --paper: var(--du-canvas); --stock: var(--du-surface); --screen: var(--du-surface-2); --screen-2: var(--du-line);
+  --ink: var(--du-ink); --ink-2: var(--du-ink-2); --ink-3: var(--du-ink-3);
+  --hair: var(--du-line); --hair-2: var(--du-line-strong); --rule: var(--du-line-strong);
+  --ok: var(--du-ok-fg); --fail-ink: var(--du-bad-fg); --fail-bg: var(--du-bad-bg); --fail: var(--du-bad-solid);
+  --video: var(--du-info-fg); --video-bg: var(--du-info-bg);
+  --r-box: var(--du-r-md); --r-badge: var(--du-r-sm);
+  --f-display: var(--f-sans); /* Song Myung is newsprint furniture; the supplement sets heads in Pretendard */
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
-    --dur-micro: 1ms; --dur-button: 1ms; --dur-icon: 1ms; --dur-card: 1ms;
-    --dur-modal: 1ms; --dur-page: 1ms; --dur-status: 1ms; --dur-ambient: 0ms; --stagger: 0ms;
+    --dur-micro: 1ms; --dur-button: 1ms; --dur-icon: 1ms; --dur-card: 1ms; --dur-modal: 1ms; --dur-page: 1ms;
+    --dur-reveal: 1ms; --dur-ambient: 0ms; --stagger: 0ms;
   }
 }
