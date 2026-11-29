@@ -1,0 +1,264 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
+import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
+import type {
+  CompleteDownloadInput, DownloadPort, MediaProbePort, PrepareDownloadInput, VideoResolution,
+} from "../packages/contracts/src/media.js";
+import { dispatchAction } from "../packages/core/src/action-gateway.js";
+import { hashValue } from "../packages/core/src/collection.js";
+import { dispatchCommand, probeTools } from "../packages/runtime/src/dispatcher.js";
+import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import {
+  completeDownloadAction, curlDownloadPort, ffprobeMediaProbe, isCompleteDownloadInput,
+  isPrepareDownloadInput, MediaDownloadStore, prepareDownloadAction,
+} from "../workers/media/src/download.js";
+
+// Synthetic fixtures only — no real content IDs, tenant paths, course
+// identifiers, or network access. The download port is a stub writing local
+// bytes; the one real-port test at the end uses a file:// fixture.
+const NOW = "2026-11-29T00:00:00Z";
+const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };
+const COURSE = "2099-1/SYN-101/01";
+const SOURCE_URL = "https://ssuin-object.commonscdn.com/ssu-contents/contents99/ssu9999999/SYNVID001/contents/media_files/mobile/ssmovie.mp4";
+const FIXTURE_BYTES = new TextEncoder().encode("synthetic lecture bytes — not a real video");
+const FIXTURE_SHA = createHash("sha256").update(FIXTURE_BYTES).digest("hex");
+
+const resolution = (over: Partial<VideoResolution> = {}): VideoResolution => ({
+  itemId: "item-1", courseKey: COURSE, status: "resolved",
+  contentId: "SYNVID001", tenantPath: "contents99/ssu9999999", sourceUrl: SOURCE_URL,
+  candidates: [{ contentId: "SYNVID001", tenantPath: "contents99/ssu9999999", url: SOURCE_URL,
+    evidence: [{ kind: "commons-embed", matched: "https://commons.ssu.ac.kr/em/SYNVID001" }] }],
+  evidence: [{ kind: "commons-embed", matched: "https://commons.ssu.ac.kr/em/SYNVID001" }],
+  reason: null, ...over,
+});
+
+async function storeResolution(vault: VaultStore, detail: VideoResolution): Promise<ArtifactRef> {
+  const contentHash = await hashValue(detail);
+  const ref: ArtifactRef = { tenantId: "tenant-a",
+    artifactId: `video-resolution/${detail.courseKey}/${detail.itemId}`, revisionId: contentHash };
+  const artifact: Artifact<VideoResolution> = { schemaVersion: "1", ...ref, kind: "VideoResolution",
+    courseKey: detail.courseKey, observedAt: NOW, contentHash,
+    provenance: { state: "derived", method: "commons video resolution (F3-R2)" },
+    state: detail.status === "resolved" ? "complete" : "partial",
+    producer: { pluginId: "media-resolve", version: "0.1.0", runId: "fixture", release: "test" },
+    inputRefs: [], evidenceRefs: [], data: detail };
+  await vault.putArtifact(artifact);
+  await vault.commitHead(ref, null);
+  return ref;
+}
+
+interface Ports { download: DownloadPort; probe: MediaProbePort; calls: { download: number; probe: number } }
+const stubPorts = (over: Partial<Ports> = {}): Ports => {
+  const calls = { download: 0, probe: 0 };
+  return { calls,
+    download: { download: async (_url, destPath) => { calls.download += 1; writeFileSync(destPath, FIXTURE_BYTES); } },
+    probe: { probeFile: async () => { calls.probe += 1; return { status: "ok", durationSeconds: 61.5, formatName: "mov,mp4,m4a" }; } },
+    ...over };
+};
+
+function setup(ports: Ports = stubPorts()) {
+  const objects = new MemoryObjectStore();
+  const vault = new VaultStore(objects);
+  const workdir = mkdtempSync(join(tmpdir(), "lms-u36-"));
+  const store = new MediaDownloadStore({ vault, objects, download: ports.download, probe: ports.probe,
+    workdir, now: () => NOW, release: "test" });
+  const prepare = prepareDownloadAction(store);
+  const complete = completeDownloadAction(store);
+  const records: AuditRecord[] = [];
+  const audit = { record: async (r: AuditRecord) => { records.push(r); return null; }, complete: async () => {} };
+  const runPrepare = (input: PrepareDownloadInput, requestId: string, auth: AuthContext = AUTH) =>
+    dispatchAction(auth, { tenantId: input.tenantId, pluginId: "media-download", actionId: prepare.id,
+      requestId, resourceRefs: [input.resolution], input }, prepare, audit, () => NOW);
+  const runComplete = (input: CompleteDownloadInput, requestId: string, auth: AuthContext = AUTH) =>
+    dispatchAction(auth, { tenantId: input.tenantId, pluginId: "media-download", actionId: complete.id,
+      requestId, resourceRefs: [input.prepare], input }, complete, audit, () => NOW);
+  const prepareInput = async (detail: VideoResolution = resolution()): Promise<PrepareDownloadInput> =>
+    ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", resolution: await storeResolution(vault, detail) });
+  return { objects, vault, ports, records, runPrepare, runComplete, prepareInput };
+}
+
+test("prepare downloads through the port, stages content-addressed bytes, and stores the size+hash record", async () => {
+  const h = setup();
+  const result = await h.runPrepare(await h.prepareInput(), "req-p1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "prepared"); if (result.value.status !== "prepared") return;
+  const detail = result.value.detail;
+  assert.equal(detail.sourceUrl, SOURCE_URL);
+  assert.equal(detail.contentId, "SYNVID001");
+  assert.equal(detail.byteSize, FIXTURE_BYTES.length);
+  assert.equal(detail.sha256, FIXTURE_SHA);
+  assert.equal(h.ports.calls.download, 1);
+  // The staged object is exactly the downloaded bytes, addressed by their hash.
+  const staged = await h.objects.get(detail.objectKey);
+  assert.ok(staged);
+  assert.equal(staged.etag, FIXTURE_SHA);
+  assert.deepEqual(staged.body, FIXTURE_BYTES);
+  // Readback: the committed prepare head carries the same record, derived
+  // from the resolution revision.
+  const stored = await h.vault.readHead("tenant-a", result.value.prepare.artifactId);
+  assert.ok(stored);
+  assert.equal(stored.kind, "DownloadPrepare");
+  assert.equal(stored.state, "partial");
+  assert.deepEqual(stored.data, detail);
+  assert.deepEqual(stored.inputRefs, [(await h.prepareInput()).resolution]);
+});
+
+test("prepare refuses unresolved and conflict resolutions without downloading or storing", async () => {
+  const h = setup();
+  const unresolved = await h.runPrepare(await h.prepareInput(resolution({ itemId: "item-2",
+    status: "unresolved", sourceUrl: null, reason: "tenant path not confirmed" })), "req-u1");
+  assert.equal(unresolved.ok, true); if (!unresolved.ok) return;
+  assert.equal(unresolved.value.status, "refused");
+  const conflict = await h.runPrepare(await h.prepareInput(resolution({ itemId: "item-3",
+    status: "conflict", sourceUrl: null, reason: "multiple tenant paths" })), "req-u2");
+  assert.equal(conflict.ok, true); if (!conflict.ok) return;
+  assert.equal(conflict.value.status, "refused");
+  assert.equal(h.ports.calls.download, 0);
+  const heads = await h.vault.listHeads("tenant-a");
+  assert.deepEqual(heads.map(r => r.artifactId).filter(id => id.startsWith("download-prepare")), []);
+});
+
+test("prepare is idempotent: a re-run reuses the staged bytes and returns the same revision", async () => {
+  const h = setup();
+  const input = await h.prepareInput();
+  const first = await h.runPrepare(input, "req-p1");
+  const second = await h.runPrepare(input, "req-p2");
+  assert.equal(first.ok && second.ok, true); if (!first.ok || !second.ok) return;
+  if (first.value.status !== "prepared" || second.value.status !== "prepared") return assert.fail("prepared");
+  assert.deepEqual(second.value.prepare, first.value.prepare);
+  assert.deepEqual(second.value.detail, first.value.detail);
+  assert.equal(h.ports.calls.download, 1);
+});
+
+test("complete verifies the staged bytes and commits the MediaBundle original", async () => {
+  const h = setup();
+  const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
+  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  const input: CompleteDownloadInput = { tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: prepared.value.prepare };
+  const result = await h.runComplete(input, "req-c1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "completed"); if (result.value.status !== "completed") return;
+  const detail = result.value.detail;
+  assert.equal(detail.failure, null);
+  assert.deepEqual(detail.original, { objectKey: prepared.value.detail.objectKey, sha256: FIXTURE_SHA,
+    byteSize: FIXTURE_BYTES.length, durationSeconds: 61.5, formatName: "mov,mp4,m4a", probe: "ok" });
+  // Readback: the bundle head is partial (audio/transcript land in later
+  // units — a partial file set is never presented complete, F3-R1) and its
+  // input chain names the exact prepare revision.
+  const stored = await h.vault.readHead("tenant-a", result.value.bundle.artifactId);
+  assert.ok(stored);
+  assert.equal(stored.kind, "MediaBundle");
+  assert.equal(stored.state, "partial");
+  assert.deepEqual(stored.data, detail);
+  assert.deepEqual(stored.inputRefs, [prepared.value.prepare]);
+  // Idempotent: completing again returns the same bundle revision.
+  const again = await h.runComplete(input, "req-c2");
+  assert.equal(again.ok, true); if (!again.ok || again.value.status !== "completed") return;
+  assert.deepEqual(again.value.bundle, result.value.bundle);
+});
+
+test("complete with tampered staged bytes fails: no original is committed, the failure state is stored", async () => {
+  const h = setup();
+  const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
+  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  await h.objects.put(prepared.value.detail.objectKey, new TextEncoder().encode("tampered bytes"));
+  const result = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: prepared.value.prepare }, "req-c1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "failed"); if (result.value.status !== "failed") return;
+  assert.match(result.value.reason, /hash/);
+  assert.equal(result.value.detail.original, null);
+  assert.match(result.value.detail.failure ?? "", /hash/);
+  const stored = await h.vault.readHead("tenant-a", result.value.bundle.artifactId);
+  assert.equal(stored?.state, "failed");
+  assert.deepEqual(stored?.data, result.value.detail);
+});
+
+test("complete records capability_absent honestly when ffprobe is unavailable", async () => {
+  const ports = stubPorts({ probe: { probeFile: async () => ({ status: "capability_absent", tool: "ffprobe" }) } });
+  const h = setup(ports);
+  const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
+  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  const result = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: prepared.value.prepare }, "req-c1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "completed") return;
+  assert.equal(result.value.detail.original?.probe, "capability_absent");
+  assert.equal(result.value.detail.original?.durationSeconds, null);
+  assert.equal(result.value.detail.original?.sha256, FIXTURE_SHA);
+});
+
+test("complete fails the bundle when the probe cannot read a duration", async () => {
+  const ports = stubPorts({ probe: { probeFile: async () => ({ status: "unreadable", reason: "no duration in probe output" }) } });
+  const h = setup(ports);
+  const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
+  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  const result = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: prepared.value.prepare }, "req-c1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "failed"); if (result.value.status !== "failed") return;
+  assert.match(result.value.reason, /duration/);
+  const stored = await h.vault.readHead("tenant-a", result.value.bundle.artifactId);
+  assert.equal(stored?.state, "failed");
+});
+
+test("cross-tenant dispatch is denied; foreign refs fail exact-shape validation", async () => {
+  const h = setup();
+  const input = await h.prepareInput();
+  const foreign: PrepareDownloadInput = { ...input, tenantId: "tenant-b",
+    resolution: { ...input.resolution, tenantId: "tenant-b" } };
+  const denied = await h.runPrepare(foreign, "req-x");
+  assert.equal(denied.ok, false);
+  assert.equal(h.records.at(-1)!.outcome, "denied");
+  assert.equal(h.ports.calls.download, 0);
+  assert.equal(isPrepareDownloadInput(input), true);
+  assert.equal(isPrepareDownloadInput({ ...input, resolution: { ...input.resolution, tenantId: "tenant-b" } }), false);
+  assert.equal(isPrepareDownloadInput({ ...input, extra: 1 }), false);
+  assert.equal(isCompleteDownloadInput({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: input.resolution }), true);
+  assert.equal(isCompleteDownloadInput({ tenantId: "tenant-a", userId: "user-a", runId: "",
+    prepare: input.resolution }), false);
+});
+
+test("real ports: curl downloads a local file:// fixture and ffprobe reads its duration", async () => {
+  // The production ports run the fixed runtime commands. Where a bundled
+  // tool is absent the honest assertion is the capability-absent contract;
+  // the round-trip itself runs where the tools exist (this VM, the runtime
+  // image).
+  const tools = probeTools();
+  const present = (name: string): boolean => tools.find(t => t.tool === name)?.present ?? false;
+  if (!present("ffmpeg") || !present("ffprobe") || !present("curl")) {
+    const probe = ffprobeMediaProbe("tenant-a");
+    assert.deepEqual(await probe.probeFile("/nonexistent.mp4"),
+      { status: "capability_absent", tool: "ffprobe" });
+    return;
+  }
+  const dir = mkdtempSync(join(tmpdir(), "lms-u36-real-"));
+  const clip = join(dir, "clip.mp4");
+  const made = await dispatchCommand({ tenantId: "tenant-a", command: "ffmpeg",
+    args: ["-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=128x96:rate=10", clip] });
+  assert.ok(made.ok && made.exitCode === 0);
+  const clipBytes = readFileSync(clip);
+  const clipSha = createHash("sha256").update(clipBytes).digest("hex");
+  const ports: Ports = { calls: { download: 0, probe: 0 },
+    download: curlDownloadPort("tenant-a"), probe: ffprobeMediaProbe("tenant-a") };
+  const h = setup(ports);
+  const input = await h.prepareInput(resolution({ sourceUrl: pathToFileURL(clip).href }));
+  const prepared = await h.runPrepare(input, "req-p1");
+  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  assert.equal(prepared.value.detail.sha256, clipSha);
+  assert.equal(prepared.value.detail.byteSize, clipBytes.length);
+  const completed = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
+    prepare: prepared.value.prepare }, "req-c1");
+  assert.equal(completed.ok, true); if (!completed.ok || completed.value.status !== "completed") return;
+  assert.equal(completed.value.detail.original?.probe, "ok");
+  const duration = completed.value.detail.original?.durationSeconds ?? 0;
+  assert.ok(duration > 1.5 && duration < 2.5, `duration ${duration}`);
+});

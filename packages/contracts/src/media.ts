@@ -65,3 +65,68 @@ export interface ResolveVideoInput {
 export type ResolveVideoOutput =
   | { status: "resolved" | "unresolved" | "conflict"; resolution: ArtifactRef; detail: VideoResolution }
   | { status: "skipped"; reason: string };
+
+// Download (F3, unit U36): a resolved source is fetched in two steps so a
+// crash or a bad transfer never becomes a committed original. Prepare runs
+// the download and records exactly what arrived (size + SHA-256) with the
+// bytes staged under a content-addressed object key. Complete re-reads the
+// staged bytes, verifies them against that record, probes the result, and
+// only then commits the MediaBundle. The measured rules (F3-R3;
+// ORIGINALS_FIELDS §4): a direct file goes through curl with the fixed UA,
+// school cookies are not forwarded to the tokenless CDN by default, and the
+// file is validated by ffprobe before anything continues.
+
+// The prepare record: what was staged, from which resolved source.
+export interface DownloadPrepareData {
+  itemId: string; courseKey: string;
+  contentId: string; tenantPath: string; sourceUrl: string;
+  objectKey: string; byteSize: number; sha256: string;
+}
+
+export interface PrepareDownloadInput {
+  tenantId: string; userId: string; runId: string; resolution: ArtifactRef;
+}
+// `refused` is a conclusion, not an error: only a `resolved` resolution may
+// be downloaded, and an unresolved/conflict one is named, never fetched.
+export type PrepareDownloadOutput =
+  | { status: "prepared"; prepare: ArtifactRef; detail: DownloadPrepareData }
+  | { status: "refused"; reason: string };
+
+// The network is a port: production downloads through the runtime's fixed
+// curl command; tests substitute a local fixture writer. A rejected promise
+// is a transport failure — no bytes are staged from it.
+export interface DownloadPort { download(url: string, destPath: string): Promise<void> }
+
+// What a probe of the staged file concludes. `capability_absent` is its own
+// outcome, never a fabricated duration: the tool is not in this runtime.
+export type ProbeOutcome =
+  | { status: "ok"; durationSeconds: number; formatName: string | null }
+  | { status: "capability_absent"; tool: string }
+  | { status: "unreadable"; reason: string };
+export interface MediaProbePort { probeFile(path: string): Promise<ProbeOutcome> }
+
+// The bundle's original-video part. `durationSeconds` is null exactly when
+// the probe could not run (probe: "capability_absent"); a probe that ran
+// and found no readable duration fails the completion instead (F3-R3).
+export interface MediaOriginal {
+  objectKey: string; sha256: string; byteSize: number;
+  durationSeconds: number | null; formatName: string | null;
+  probe: "ok" | "capability_absent";
+}
+
+// The stored bundle record at this stage: the original only. Audio and
+// transcript parts land in later units, so a bundle here is partial by
+// construction (F3-R1). On a failed verification `original` is null and
+// `failure` names why — the failure state is stored, the bytes are not
+// committed as an original.
+export interface MediaBundleData {
+  itemId: string; courseKey: string; contentId: string;
+  original: MediaOriginal | null; failure: string | null;
+}
+
+export interface CompleteDownloadInput {
+  tenantId: string; userId: string; runId: string; prepare: ArtifactRef;
+}
+export type CompleteDownloadOutput =
+  | { status: "completed"; bundle: ArtifactRef; detail: MediaBundleData }
+  | { status: "failed"; bundle: ArtifactRef; detail: MediaBundleData; reason: string };
