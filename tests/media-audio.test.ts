@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,7 +13,7 @@ import type {
 } from "../packages/contracts/src/media.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { hashValue } from "../packages/core/src/collection.js";
-import { dispatchCommand, probeTools } from "../packages/runtime/src/dispatcher.js";
+import { probeTools } from "../packages/runtime/src/dispatcher.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import {
@@ -31,6 +32,9 @@ const NOW = "2026-11-29T00:00:00Z";
 const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };
 const COURSE = "2099-1/SYN-101/01";
 const SOURCE_URL = "https://ssuin-object.commonscdn.com/ssu-contents/contents99/ssu9999999/SYNVID001/contents/media_files/mobile/ssmovie.mp4";
+// The production ports may touch only this scratch directory (no media hosts are needed here).
+const SCRATCH = mkdtempSync(join(tmpdir(), "lms-u37-"));
+const SANDBOX = { scratchDir: SCRATCH, allowedHosts: [] };
 const FFMPEG_PRESENT = probeTools().find(t => t.tool === "ffmpeg")?.present ?? false;
 const FFPROBE_PRESENT = probeTools().find(t => t.tool === "ffprobe")?.present ?? false;
 
@@ -45,14 +49,14 @@ const resolution = (): VideoResolution => ({
 
 // A tiny synthetic clip made by ffmpeg itself: testsrc video plus, unless
 // `audio` is false, a 440 Hz sine — the silent fixture is the red case.
+// Run directly: a lavfi source is outside the dispatcher's ffmpeg shape.
 async function makeClip(audio: boolean, seconds: number): Promise<Uint8Array> {
   const dir = mkdtempSync(join(tmpdir(), "lms-u37-clip-"));
   const path = join(dir, "clip.mp4");
   const args = ["-y", "-f", "lavfi", "-i", `testsrc=duration=${seconds}:size=128x96:rate=10`];
   if (audio) args.push("-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}`, "-shortest");
   args.push(path);
-  const made = await dispatchCommand({ tenantId: "tenant-a", command: "ffmpeg", args });
-  assert.ok(made.ok && made.exitCode === 0, "fixture clip generation failed");
+  execFileSync("ffmpeg", args, { stdio: "ignore" });
   return new Uint8Array(readFileSync(path));
 }
 
@@ -60,8 +64,8 @@ interface AudioPorts { commands: AudioCommandPort; probe: AudioProbePort;
   calls: { extract: number; chunk: number; probe: number } }
 const countingRealPorts = (): AudioPorts => {
   const calls = { extract: 0, chunk: 0, probe: 0 };
-  const realCommands = ffmpegAudioCommands("tenant-a");
-  const realProbe = ffprobeAudioProbe("tenant-a");
+  const realCommands = ffmpegAudioCommands(SANDBOX);
+  const realProbe = ffprobeAudioProbe(SANDBOX);
   return { calls,
     commands: {
       extract: async (i, o) => { calls.extract += 1; return realCommands.extract(i, o); },
@@ -84,7 +88,7 @@ const stubPorts = (over: Partial<AudioPorts> = {}): AudioPorts => {
 function setup(ports: AudioPorts, chunkSeconds?: number) {
   const objects = new MemoryObjectStore();
   const vault = new VaultStore(objects);
-  const workdir = mkdtempSync(join(tmpdir(), "lms-u37-"));
+  const workdir = mkdtempSync(join(SCRATCH, "run-"));
   const bytesBox: { current: Uint8Array } = { current: new Uint8Array() };
   const downloads = new MediaDownloadStore({ vault, objects,
     download: { download: async (_url, dest) => { writeFileSync(dest, bytesBox.current); } },
@@ -138,7 +142,7 @@ test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into off
   if (!FFMPEG_PRESENT || !FFPROBE_PRESENT) {
     // Where the bundled tools are absent the honest contract is
     // capability_absent from the production port — never a fabricated run.
-    assert.deepEqual(await ffmpegAudioCommands("tenant-a").extract("in.bin", "out.mp3"),
+    assert.deepEqual(await ffmpegAudioCommands(SANDBOX).extract("in.bin", "out.mp3"),
       { status: "capability_absent", tool: "ffmpeg" });
     return;
   }
@@ -163,10 +167,10 @@ test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into off
   assert.ok(audioObject);
   assert.equal(audioObject.etag, detail.audio.sha256);
   assert.equal(audioObject.body.length, detail.audio.byteSize);
-  const probeDir = mkdtempSync(join(tmpdir(), "lms-u37-probe-"));
+  const probeDir = mkdtempSync(join(SCRATCH, "probe-"));
   const probePath = join(probeDir, "audio.mp3");
   writeFileSync(probePath, audioObject.body);
-  const probed = await ffprobeAudioProbe("tenant-a").probeAudio(probePath);
+  const probed = await ffprobeAudioProbe(SANDBOX).probeAudio(probePath);
   assert.equal(probed.status, "ok"); if (probed.status !== "ok") return;
   assert.equal(probed.channels, 1);
   assert.equal(probed.sampleRateHz, 16000);
@@ -201,7 +205,7 @@ test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into off
 
 test("red: a silent video fixture is not reported as extracted — the failure is stored", async () => {
   if (!FFMPEG_PRESENT) {
-    assert.deepEqual(await ffmpegAudioCommands("tenant-a").extract("in.bin", "out.mp3"),
+    assert.deepEqual(await ffmpegAudioCommands(SANDBOX).extract("in.bin", "out.mp3"),
       { status: "capability_absent", tool: "ffmpeg" });
     return;
   }

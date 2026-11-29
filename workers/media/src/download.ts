@@ -11,6 +11,7 @@ import type {
   VideoResolution,
 } from "../../../packages/contracts/src/media.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import type { CommandSandbox } from "../../../packages/contracts/src/runtime.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
@@ -40,10 +41,12 @@ const mediaObjectKey = (tenantId: string, sha256: string): string =>
   `media-bytes/${encodeURIComponent(tenantId)}/${sha256}`;
 
 // Production download port: the runtime's fixed `fetch` (curl) command and
-// nothing else — no shell, no cookie forwarding, the measured UA.
-export const curlDownloadPort = (tenantId: string): DownloadPort => ({
+// nothing else — no shell, no cookie forwarding, the measured UA. The sandbox
+// names the scratch directory (the store's workdir) and the media hosts the
+// deployment allows; any other URL or destination is refused by the dispatcher.
+export const curlDownloadPort = (sandbox: CommandSandbox): DownloadPort => ({
   async download(url: string, destPath: string): Promise<void> {
-    const result = await dispatchCommand({ tenantId, command: "fetch",
+    const result = await dispatchCommand({ sandbox, command: "fetch",
       args: ["-L", "--fail", "-A", FIXED_UA, "-o", destPath, url] });
     if (!result.ok) throw new Error(`download unavailable (${result.code}): ${result.reason}`);
     if (result.exitCode !== 0)
@@ -53,9 +56,9 @@ export const curlDownloadPort = (tenantId: string): DownloadPort => ({
 
 // Production probe port: the runtime's fixed ffprobe command. An absent
 // ffprobe is capability_absent — reported, never replaced by a guess.
-export const ffprobeMediaProbe = (tenantId: string): MediaProbePort => ({
+export const ffprobeMediaProbe = (sandbox: CommandSandbox): MediaProbePort => ({
   async probeFile(path: string) {
-    const result = await dispatchCommand({ tenantId, command: "ffprobe",
+    const result = await dispatchCommand({ sandbox, command: "ffprobe",
       args: ["-v", "error", "-show_entries", "format=duration,format_name", "-of", "json", path] });
     if (!result.ok) {
       if (result.code === "capability_absent") return { status: "capability_absent", tool: "ffprobe" };

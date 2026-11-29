@@ -4,6 +4,7 @@ import { nodeSqlitePort } from "../../vault/src/node-sqlite.js";
 import { SqliteAudit } from "../../vault/src/sql-audit.js";
 import { BrowserHandleRegistry } from "./browser.js";
 import { StageRunner } from "./stages.js";
+import { tmpdir } from "node:os";
 import { dispatchCommand, probeTools } from "./dispatcher.js";
 
 // Runtime entrypoint (B02.5): boot the per-user Node runtime — vault-backed
@@ -21,7 +22,8 @@ void stages; void registry; void audit; // wired for the orchestrator's stage ca
 
 const tools = probeTools();
 console.log(`runtime ready: ${tools.map(t => `${t.tool}=${t.present ? "present" : "absent"}`).join(" ")}`);
-const probe = await dispatchCommand({ tenantId: "synthetic", command: "ffprobe", args: ["-version"] });
+const probe = await dispatchCommand({ command: "ffprobe", args: ["-version"],
+  sandbox: { scratchDir: tmpdir(), allowedHosts: [] } });
 console.log(`synthetic dispatch ffprobe -version: ${probe.ok ? `exit ${probe.exitCode}` : probe.code}`);
 close();
 process.exitCode = probe.ok && probe.exitCode === 0 ? 0 : 1;
