@@ -1,14 +1,15 @@
 import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
-import { ModelFault } from "../../../packages/contracts/src/model.js";
+import { ModelFault, PaidCallActive } from "../../../packages/contracts/src/model.js";
 import type { MediaBundleData } from "../../../packages/contracts/src/media.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type {
-  ChunkDispatchState, ChunkTranscriptData, SpeechChunk, SpeechPort, SpeechProfile,
+  ChunkDispatchState, ChunkTranscriptData, MeteredSpeechPort, MeteredSpeechResult, SpeechChunk, SpeechProfile,
   TranscribeChunksInput, TranscribeChunksOutput,
 } from "../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { isGuardedSpeechPort } from "../../../packages/providers/src/speech-gate.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Metered chunk STT dispatch (F3, unit U38): the media chain's fourth
@@ -24,20 +25,35 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 // the gate with `speech_provider_required` and the pass reports exactly
 // that, dispatching nothing.
 //
-// Resume is the measured rule (F3-R5): a chunk whose stored result
-// matches its exact chunk revision is skipped — never re-dispatched,
-// never re-billed. A chunk the provider refused stores no result, so a
-// later pass retries exactly that chunk. At the daily cap the pass stops
-// as `waiting_budget` with the undispatched chunks left `pending`; an
-// unknown billing outcome surfaces the same way, because the counter
-// keeps that chunk's full bound and freezes the day — no result is
-// claimed for a chunk whose charge is unknown.
+// Resume is the measured rule (F3-R5): a chunk whose stored non-empty
+// result matches its exact chunk revision is skipped — never
+// re-dispatched, never re-billed. A chunk the provider refused stores no
+// result, so a later pass retries exactly that chunk. At the daily cap
+// the pass stops as `waiting_budget` with the undispatched chunks left
+// `pending`; an unknown billing outcome surfaces the same way, because
+// the counter keeps that chunk's full bound and freezes the day — no
+// result is claimed for a chunk whose charge is unknown.
+//
+// Billing correctness: a result that was paid for is stored before
+// anything else is decided about it. An overrun (known charge above the
+// bound) stores the result and then stops the pass; an empty transcript
+// FAILS the chunk (ORIGINALS_FIELDS §4) but its paid attempt is stored
+// with empty text, so the charge stays tracked and later passes retry it
+// at most MAX_EMPTY_ATTEMPTS times in total. Consecutive failures back
+// off and then stop the pass (DESIGN §7.3) with the rest `pending`.
 
 export const INTER_CHUNK_SPACING_MS = 3000; // ORIGINALS_FIELDS §4 (measured pipeline)
+// DESIGN §7.3 bounded backoff: the wait before the dispatch that follows the n-th consecutive failure.
+// One more failure than there are waits stops the pass, so an outage costs at most that many bounds.
+export const FAILURE_BACKOFF_MS: readonly number[] = [30_000];
+// Paid dispatches allowed for one chunk that keeps returning an empty transcript (first try + one retry).
+export const MAX_EMPTY_ATTEMPTS = 2;
 
 export interface MediaTranscribeDeps {
   vault: VaultStore;
-  speech: SpeechPort; // production: guardedSpeechPort(inner, sharedCounter, verified)
+  // Only guardedSpeechPort(inner, sharedCounter, verified) produces this type: an unmetered port
+  // does not typecheck here, and a cast is refused when the store is constructed.
+  speech: MeteredSpeechPort;
   now(): string; release: string;
   // The measured 3-second spacing between chunk requests, behind a seam
   // so tests record it instead of waiting it out.
@@ -50,7 +66,10 @@ const sameRef = (a: ArtifactRef, b: ArtifactRef): boolean =>
   a.tenantId === b.tenantId && a.artifactId === b.artifactId && a.revisionId === b.revisionId;
 
 export class MediaTranscribeStore {
-  constructor(private readonly deps: MediaTranscribeDeps) {}
+  constructor(private readonly deps: MediaTranscribeDeps) {
+    if (!isGuardedSpeechPort(deps.speech))
+      throw new Error("media-transcribe requires the guarded, metered speech port (guardedSpeechPort)");
+  }
 
   async transcribe(input: TranscribeChunksInput): Promise<TranscribeChunksOutput> {
     const stored = await this.deps.vault.readRevision(input.bundle) as Artifact<MediaBundleData> | null;
@@ -65,56 +84,89 @@ export class MediaTranscribeStore {
         reason: "bundle audio has no stored chunks — its duration was never measured, so there is nothing to dispatch" };
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const states: ChunkDispatchState[] = [];
+    const push = (index: number, status: ChunkDispatchState["status"], result: ArtifactRef | null,
+      accountedUSD: number | null, reason: string | null) => { states.push({ index, status, result, accountedUSD, reason }); };
     let accountedUSD = 0;
     let dispatched = false;
-    let budgetReason: string | null = null;
+    let failures = 0; // consecutive failed dispatches in this pass
+    let stop: { status: "waiting_budget" | "waiting_paid_call" | "partial"; reason: string } | null = null;
     const chunks = [...detail.audio.chunks].sort((a, b) => a.index - b.index);
     for (const chunkRef of chunks) {
-      if (budgetReason !== null) {
-        states.push({ index: chunkRef.index, status: "pending", result: null, accountedUSD: null, reason: null });
+      if (stop !== null) {
+        push(chunkRef.index, "pending", null, null, `not dispatched: ${stop.reason}`);
         continue;
       }
-      // Resume: a stored result matching this exact chunk revision is
-      // reused — the chunk is not dispatched or billed again (F3-R5).
+      // Resume: a stored non-empty result matching this exact chunk
+      // revision is reused — not dispatched or billed again (F3-R5). A
+      // stored empty attempt is retried until its attempts are used up.
       const head = await this.deps.vault.readHeadEntry(input.tenantId, resultArtifactId(detail, chunkRef.index));
-      if (head && head.artifact.inputRefs.some(ref => sameRef(ref, chunkRef.chunk))) {
-        states.push({ index: chunkRef.index, status: "skipped",
-          result: artifactRef(head.artifact), accountedUSD: null, reason: null });
+      const prior = head && head.artifact.inputRefs.some(ref => sameRef(ref, chunkRef.chunk))
+        ? { ref: artifactRef(head.artifact), data: head.artifact.data as ChunkTranscriptData } : null;
+      const priorAttempts = prior ? prior.data.attempts ?? 1 : 0;
+      if (prior && prior.data.text.trim() !== "") {
+        push(chunkRef.index, "skipped", prior.ref, null, null);
         continue;
       }
-      if (dispatched) await sleep(INTER_CHUNK_SPACING_MS);
+      if (prior && priorAttempts >= MAX_EMPTY_ATTEMPTS) {
+        push(chunkRef.index, "failed", prior.ref, null,
+          `empty transcript after ${priorAttempts} paid attempts; not dispatched again`);
+        continue;
+      }
+      if (dispatched) await sleep(failures > 0 ? FAILURE_BACKOFF_MS[failures - 1]! : INTER_CHUNK_SPACING_MS);
       dispatched = true;
       const chunk: SpeechChunk = { tenantId: input.tenantId, recording: artifactRef(input.bundle),
         index: chunkRef.index, offsetSeconds: chunkRef.startSeconds,
         durationSeconds: chunkRef.endSeconds - chunkRef.startSeconds, audio: chunkRef.chunk };
-      let result;
+      let result: MeteredSpeechResult;
       try {
         result = await this.deps.speech.transcribe(chunk, input.profile);
       } catch (error) {
         if (error instanceof ModelFault && error.code === "speech_provider_required")
           return { status: "speech_provider_required", reason: error.message };
         if (error instanceof ModelFault && error.code === "budget_wait") {
-          budgetReason = error.message;
-          states.push({ index: chunkRef.index, status: "pending", result: null, accountedUSD: null, reason: null });
+          stop = error instanceof PaidCallActive
+            ? { status: "waiting_paid_call", reason: "another paid call holds the meter (or a crashed one has not gone stale yet); the daily cap is not exhausted" }
+            : { status: "waiting_budget", reason: error.message };
+          push(chunkRef.index, "pending", null, null, `not dispatched: ${stop.reason}`);
           continue;
         }
-        states.push({ index: chunkRef.index, status: "failed", result: null, accountedUSD: null,
-          reason: error instanceof Error ? error.message : String(error) });
+        const reason = error instanceof Error ? error.message : String(error);
+        push(chunkRef.index, "failed", null, null, reason);
+        failures += 1;
+        // Invalid credentials are not an availability failure (DESIGN §7.3): stop at once.
+        if (error instanceof ModelFault && error.code === "reauth_required")
+          stop = { status: "partial", reason: `provider credentials were refused (${reason})` };
+        else if (failures > FAILURE_BACKOFF_MS.length)
+          stop = { status: "partial", reason: `${failures} consecutive chunk failures (last: ${reason})` };
         continue;
       }
+      // The result was paid for: store it first, whatever is decided next.
+      const empty = result.text.trim() === "";
+      const attempts = priorAttempts + 1;
       const data: ChunkTranscriptData = { chunk: chunkRef.chunk, index: chunkRef.index,
         offsetSeconds: chunkRef.startSeconds, durationSeconds: chunk.durationSeconds,
-        text: result.text, words: result.words, profileId: input.profile.id,
-        providerRequestId: result.providerRequestId, accountedUSD: result.accountedUSD };
-      const ref = await this.publish(input, stored, chunkRef.chunk, data);
+        text: empty ? "" : result.text, words: empty ? [] : result.words, profileId: input.profile.id,
+        providerRequestId: result.providerRequestId,
+        accountedUSD: (prior?.data.accountedUSD ?? 0) + result.accountedUSD,
+        ...(attempts > 1 ? { attempts } : {}) };
+      const ref = await this.publish(input, stored, chunkRef.chunk, data, empty ? "failed" : "complete");
       accountedUSD += result.accountedUSD;
-      states.push({ index: chunkRef.index, status: "completed",
-        result: ref, accountedUSD: result.accountedUSD, reason: null });
+      if (empty) {
+        push(chunkRef.index, "failed", ref, result.accountedUSD,
+          `provider returned an empty transcript (paid attempt ${attempts} of ${MAX_EMPTY_ATTEMPTS}); charge accounted`);
+        failures += 1;
+        if (failures > FAILURE_BACKOFF_MS.length)
+          stop = { status: "partial", reason: `${failures} consecutive chunk failures (last: empty transcript)` };
+      } else {
+        push(chunkRef.index, "completed", ref, result.accountedUSD, null);
+        failures = 0;
+      }
+      if (result.budgetStop !== null) stop = { status: "waiting_budget", reason: result.budgetStop };
     }
     const bundle = artifactRef(stored);
-    if (budgetReason !== null)
-      return { status: "waiting_budget", bundle, chunks: states, accountedUSD, reason: budgetReason };
-    if (states.some(state => state.status === "failed"))
+    if (stop !== null && stop.status !== "partial")
+      return { status: stop.status, bundle, chunks: states, accountedUSD, reason: stop.reason };
+    if (stop !== null || states.some(state => state.status === "failed"))
       return { status: "partial", bundle, chunks: states, accountedUSD };
     return { status: "completed", bundle, chunks: states, accountedUSD };
   }
@@ -123,7 +175,7 @@ export class MediaTranscribeStore {
   // re-publishing an unchanged result is a no-op returning the committed
   // ref, and a changed outcome advances the head on the same chain.
   private async publish(input: TranscribeChunksInput, bundle: Artifact<MediaBundleData>,
-    chunk: ArtifactRef, data: ChunkTranscriptData): Promise<ArtifactRef> {
+    chunk: ArtifactRef, data: ChunkTranscriptData, state: "complete" | "failed"): Promise<ArtifactRef> {
     const contentHash = await hashValue(data);
     const ref: ArtifactRef = { tenantId: input.tenantId,
       artifactId: resultArtifactId(bundle.data, data.index), revisionId: contentHash };
@@ -132,7 +184,7 @@ export class MediaTranscribeStore {
     const artifact: Artifact<unknown> = { schemaVersion: "1", ...ref, kind: "ChunkTranscript",
       courseKey: bundle.data.courseKey, ...(bundle.weekKey ? { weekKey: bundle.weekKey } : {}),
       observedAt: this.deps.now(), contentHash,
-      provenance: { state: "derived", method: "metered chunk STT dispatch (F3-R5)" }, state: "complete",
+      provenance: { state: "derived", method: "metered chunk STT dispatch (F3-R5)" }, state,
       producer: { pluginId: "media-transcribe", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: [chunk, artifactRef(input.bundle)], evidenceRefs: [], data };
     try { await this.deps.vault.putArtifact(artifact); }

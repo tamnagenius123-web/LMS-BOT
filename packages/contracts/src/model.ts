@@ -30,3 +30,8 @@ export class ModelFault extends Error {
   constructor(public readonly code: "invalid_input" | "reauth_required" | "provider_failed" |
     "invalid_output" | "budget_wait" | "speech_provider_required", message: string) { super(message); }
 }
+// The meter refused because another paid call holds the reservation — not because the cap is spent.
+// Still a `budget_wait` (nothing may be dispatched), but a caller can report the two apart.
+export class PaidCallActive extends ModelFault {
+  constructor() { super("budget_wait", "paid call active"); }
+}
