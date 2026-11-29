@@ -323,6 +323,10 @@
         "unit_id": {
           "$ref": "#/$defs/id"
         },
+        "version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+        },
         "title": {
           "type": "string",
           "minLength": 1
