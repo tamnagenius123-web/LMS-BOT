@@ -2031,7 +2031,7 @@
    "block": null,
    "observation": {
     "sequence": 0,
-    "pr": null
+    "pr": 231
    },
    "implementationScope": "One model-facing python.exec tool plus selected help only; do not promise zero tool-related prompt tokens. MCP calls still produce gateway audit.",
    "evidence": [
