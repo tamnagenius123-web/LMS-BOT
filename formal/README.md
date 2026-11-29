@@ -22,7 +22,9 @@ The TypeScript paths in each entry identify contracts or decisions constrained b
 
 ## SQLite budget replay
 
-CI feeds the same synthetic requests to the production SQLite counter and the Lean accounting transitions. The fixture records expected outcomes, exposure at dispatch, exposure after the call and frozen state. All amounts are multiples of USD 0.25, which both SQLite and NanoUSD can represent exactly. The replay also checks two known differences:
+Trace v1 records one synthetic tenant, user, task, starting day and cap. Each ordered `paid.call` carries its day, attempt ID, bound and actual charge. A null charge leaves the full bound outstanding. The TypeScript reader and Lean independently parse the same JSON. Both require decimal strings for money and convert USD (up to nine fractional digits) or integer NanoUSD to exact NanoUSD. Both reject unknown events, unsupported units, sub-NanoUSD inputs and backwards days. [Trace contract](../packages/contracts/src/formal-trace.ts)
+
+CI compares both evaluators with fixture expectations for the outcome, exposure at dispatch, final exposure and frozen state. The SQLite counter receives only amounts that can be represented exactly in its USD REAL column. A separate exact-integer case exercises 9,007,199,254,740,993 NanoUSD in the TypeScript reader and the Lean model. The SQLite replay also measures two known differences.
 
 - Repeating a settled caller attempt starts another reservation in SQLite. The Lean ledger recognizes the attempt ID and refuses it.
 - After midnight, SQLite admits work into a fresh daily bucket. Lean carries unresolved prior-day reservations into the new day's exposure.
