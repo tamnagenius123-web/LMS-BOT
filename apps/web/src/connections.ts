@@ -20,12 +20,16 @@ import type {
 // (ProviderConnection is nonsecret metadata by contract; the API key
 // itself never leaves the BK02 vault, so nothing here can render it).
 //
-// Route mapping: the registry knows three capabilities (BK01). The
-// surface shows the memo's four routes; "voice" is served by the
-// transcription (speech) route since the round-3 rescope (recording +
-// rolling MAI transcription, GPT-Live admission rejected, VX08
-// closed), so voice mirrors the speech selection and is not an
-// independent switch — one shared selection, shown in both rows.
+// Route mapping: the registry knows four capabilities (BK01, split
+// 2026-11-30). The surface shows the memo's four routes. lecture-stt is
+// not one of them: it is the pinned lecture profile (selected model,
+// OpenRouter connection only), so there is no connection choice to
+// offer for it. The 전사 route is the general transcription capability
+// — the connection the user picks for dictation and transcription jobs
+// — and "voice" mirrors its selection, since voice input is
+// transcription work (round-3 rescope: recording + rolling MAI
+// transcription, GPT-Live admission rejected, VX08 closed) and is not
+// an independent switch — one shared selection, shown in both rows.
 
 export type UiRouteId = "generation" | "decision" | "transcription" | "voice";
 
@@ -42,12 +46,12 @@ export interface UiRouteDef {
 export const UI_ROUTES: readonly UiRouteDef[] = [
   { id: "generation", label: "생성", capability: "generation", sharedWith: null, switchable: true },
   { id: "decision", label: "결정", capability: "decider", sharedWith: null, switchable: true },
-  { id: "transcription", label: "전사", capability: "speech", sharedWith: null, switchable: true },
-  { id: "voice", label: "음성", capability: "speech", sharedWith: "transcription", switchable: false },
+  { id: "transcription", label: "전사", capability: "transcription", sharedWith: null, switchable: true },
+  { id: "voice", label: "음성", capability: "transcription", sharedWith: "transcription", switchable: false },
 ];
 
 const CAPABILITY_LABELS: Record<RouteCapability, string> = {
-  generation: "생성", decider: "결정", speech: "전사",
+  generation: "생성", decider: "결정", "lecture-stt": "강의 전사", transcription: "전사",
 };
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   openai: "OpenAI", anthropic: "Anthropic", openrouter: "OpenRouter", "ssu-baze": "SSU BAZE",
@@ -186,7 +190,7 @@ export type LocalSwitchResult =
   | { status: "switched"; readback: ConnectionStatusReadback }
   | { status: "refused"; code: RouteRefusalCode | "unknown_connection"; reason: string };
 
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "speech"];
+const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription"];
 
 function supportRank(connection: ProviderConnection, capability: RouteCapability): number {
   const kind = connectionKindOf(connection.provider, connection.credentialKind);
@@ -220,7 +224,7 @@ function computeGaps(connections: ProviderConnection[]): ConnectionStatusReadbac
 // keep their receipt identity), and on success the selection moves and
 // the target's route revision bumps, which is the revision the next
 // call freezes. Switching the voice route is the transcription switch:
-// they are one shared speech selection.
+// they are one shared transcription selection.
 export function applyLocalSwitch(
   readback: ConnectionStatusReadback, routeId: UiRouteId, connectionId: string,
 ): LocalSwitchResult {
@@ -269,7 +273,7 @@ export function demoConnectionReadback(): ConnectionStatusReadback {
     {
       ...base, connectionId: "demo-openrouter", provider: "openrouter", credentialKind: "api-key",
       secretRef: "demo-openrouter", credentialVersion: 1, status: "active",
-      capabilityObservations: { generation: "verified", decider: "verified", speech: "verified" },
+      capabilityObservations: { generation: "verified", decider: "verified", "lecture-stt": "verified", transcription: "verified" },
       routeRevision: 3,
     },
     {

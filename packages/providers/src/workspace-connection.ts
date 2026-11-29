@@ -9,32 +9,6 @@ import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 
-// Google Workspace connection service (unit GW01). Design source:
-// ASTRA_ROUND3_DELTA §6.1 (GW01) over BK01's connection registry and
-// BK02's credential envelopes.
-//
-// The service is bound to one (tenant, user) at construction — the
-// server-side session's identity, exactly as BK03's factory is bound.
-// No method accepts a tenant or user from the caller, so a client
-// cannot supply or spoof the identity a token is stored or leased
-// under. There is one Google connection per user; its tokens live only
-// in the BK02 envelope (kind "google-workspace", kind-bound AAD), and
-// the record kept here is nonsecret: status, granted scopes, the
-// credential version, and the access token's expiry.
-//
-// The lifecycle: beginConnect issues a scope-specific consent (a state
-// nonce the callback must echo); completeConnect exchanges the code
-// through the GoogleOAuthPort, refuses a grant wider than the consent,
-// seals the tokens, and activates the record; leaseAccessToken is the
-// only surface future Workspace calls (GW02–GW05) draw tokens from,
-// and it refreshes an expired access token through the vault's
-// rotation; revoke asks Google to revoke, deletes the envelope and its
-// version counter, and disables the record — after revocation every
-// lease refuses, and any BK02-pinned read of the old version reports
-// absence. No real Google app is registered by this unit and no real
-// sign-in happens here: the port is the seam, driven in tests by a
-// synthetic implementation.
-
 export type WorkspaceRefusalCode =
   | "no_connection" // no workspace connection for this tenant/user
   | "consent_not_found" // unknown or already-consumed consent
@@ -81,10 +55,6 @@ export class WorkspaceConnectionService {
       metadata TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id, consent_id))`);
   }
 
-  // Starts a consent for exactly the requested scopes. The returned
-  // state nonce must come back with the callback; the scope URIs are
-  // what the consent screen asks Google for. Nothing is stored in the
-  // vault until the consent completes.
   beginConnect(requestedScopes: readonly WorkspaceScope[]): BeginConnectResult {
     const scopes = WORKSPACE_SCOPES.filter(s => requestedScopes.includes(s));
     if (!scopes.length)
@@ -101,10 +71,6 @@ export class WorkspaceConnectionService {
     return { consent, scopeUris: scopes.map(s => WORKSPACE_SCOPE_URIS[s]) };
   }
 
-  // Completes a consent: verifies the state nonce, consumes the
-  // consent, exchanges the code, and seals the resulting tokens under
-  // the next BK02 version. A grant wider than the consent is refused
-  // before anything is stored — the recorded consent is the ceiling.
   async completeConnect(consentId: string, state: string, code: string): Promise<WorkspaceConnectionRecord> {
     const consent = this.loadConsent(consentId);
     if (!consent)
@@ -148,10 +114,6 @@ export class WorkspaceConnectionService {
     };
   }
 
-  // The token surface for future Workspace calls. The access token is
-  // read from the BK02 envelope pinned to the record's credential
-  // version; an expired token is refreshed through the port and the
-  // refresh is sealed as a rotation before the new token is leased.
   async leaseAccessToken(scope: WorkspaceScope): Promise<AccessTokenLease> {
     const record = this.mustLoad();
     if (record.status === "disabled")
@@ -185,16 +147,8 @@ export class WorkspaceConnectionService {
     return { accessToken: grant.accessToken, credentialVersion, expiresAt };
   }
 
-  // Revocation invalidates future calls: Google is asked to revoke the
-  // current access token (best effort — an unreachable Google must not
-  // keep a local token alive), the BK02 envelope and its version
-  // counter are deleted, and the record is disabled with its scopes
-  // cleared. Reconnecting is a fresh consent (beginConnect), never a
-  // resurrection of the revoked envelope.
   async revoke(): Promise<WorkspaceRevokeOutput> {
     const record = this.loadRecord();
-    // Absent = nothing left to revoke: no record, or a record already
-    // disabled by an earlier revocation (its envelope is long gone).
     if (!record || record.status === "disabled") return { status: "absent" };
     let payload: ProviderCredentialPayload | null = null;
     try { payload = this.deps.credentials.retrieve(this.ref()); } catch { payload = null; }
@@ -220,10 +174,6 @@ export class WorkspaceConnectionService {
     return record;
   }
 
-  // Reads the envelope pinned to the record's version. Absence or a
-  // rotation past the pin means the credential this record names no
-  // longer exists: the connection is marked reauth_required and the
-  // lease refuses, rather than serving some other version's token.
   private pinnedPayload(record: WorkspaceConnectionRecord): GoogleOAuthPayload {
     let payload: ProviderCredentialPayload | null;
     try {

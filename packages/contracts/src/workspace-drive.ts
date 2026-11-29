@@ -1,22 +1,6 @@
 import type { ArtifactRef } from "./artifacts.js";
 
 // Google Drive recording export/import contract (GW02).
-// Design source: ASTRA_ROUND3_DELTA §6.1 (GW02) over GW01's Workspace
-// connection, with ROUND3_SUPPLEMENT §6 (U40 is a condition, not a board
-// predecessor: the export source is a stored recording revision).
-// - The user chooses the recording and the destination folder; an upload
-//   happens only when the user asks for it, never as a side effect of
-//   starting a recording.
-// - The exact immutable recording revision is uploaded: its bytes are
-//   read from the object store and must match the revision's sha256.
-// - The Drive file id and hash are stored as an association.
-// - Sharing is unrepresentable: the port has no permissions or link
-//   operation, the same way GW05's calendar port has no delete.
-// - A Drive file enters LMS-BOT only through an explicit import, as an
-//   original source artifact whose bytes match Drive's own checksum.
-
-// One immutable recording revision, as the producer stored it (the
-// MediaOriginal shape: object key plus content hash and size).
 export interface RecordingRevision {
   recording: ArtifactRef;
   objectKey: string;

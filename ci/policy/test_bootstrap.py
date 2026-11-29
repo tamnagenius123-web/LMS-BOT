@@ -5,18 +5,30 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from bootstrap import check
+from bootstrap import check, generate_index
 
 BODY = "## Blast radius\nGateway contract; synthetic tests."
 HEADER = "시각\t결정\t이유\t주체\t근거\n"
 ROW = "2026-11-29T00:00Z\tfixture\tbecause\tfixture\tchecks\n"
 KST_ROW = "2026-11-29 15:34 KST\tfixture\tbecause\tfixture\tchecks\n"
+GEN_ROW_A = "2026-11-30 01:00 KST\t결정 A\t이유\t주체\t근거"
+GEN_ROW_B = "2026-11-30 02:00 KST\t결정 B\t이유\t주체\t근거"
+GEN_FILES = {"20261130-0100-001-a.tsv": GEN_ROW_A, "20261130-0200-002-b.tsv": GEN_ROW_B}
+GENERATED = generate_index(GEN_FILES)
+GENERATED_TEXTS = {name: line + "\n" for name, line in GEN_FILES.items()}
 
 class Policy(unittest.TestCase):
     def test_structural_cases(self):
+        # Legacy era: tsv append, row-file-only, and mixed recording all pass.
         self.assertEqual(check(BODY, ["workers/gateway/src/index.ts"], HEADER, HEADER + ROW), [])
         self.assertEqual(check(BODY, ["docs/example.md"], "", ""), [])
         self.assertEqual(check(BODY, ["packages/a.ts"], HEADER + KST_ROW, HEADER + KST_ROW + ROW + KST_ROW), [])
+        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER, HEADER,
+                               head_row_files={"note.tsv": ROW}), [])
+        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW,
+                               base_row_files={"note.tsv": ROW},
+                               head_row_files={"note.tsv": ROW, "more.tsv": KST_ROW}), [])
+        # Malformed appends and history edits fail.
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER + KST_ROW.replace(" KST", "")))
         for body in ("", "## Blast radius\n## Other\ntext", "```md\n"+BODY+"\n```", "<!--\n"+BODY+"\n-->"):
             self.assertTrue(check(body, [], "", ""))
@@ -24,12 +36,46 @@ class Policy(unittest.TestCase):
             for blob in (HEADER, ROW, HEADER + ROW.replace("Z", ""), HEADER + ROW.replace("because", "")):
                 self.assertTrue(check(BODY, [path], HEADER, blob))
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW.replace("because", "edited") + ROW))
-        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER, HEADER, added_rows=[ROW]), [])
-        self.assertEqual(check(BODY, ["packages/a.ts"], HEADER + ROW, HEADER + ROW, added_rows=[KST_ROW]), [])
+        # A code change with no recorded decision fails; so do bad row files.
         self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER))
-        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER, added_rows=["nope\n"]))
-        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER, added_rows=[ROW], row_files_ok=False))
+        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER, head_row_files={"note.tsv": "nope\n"}))
+        self.assertTrue(check(BODY, ["packages/a.ts"], HEADER, HEADER,
+                              head_row_files={"note.tsv": ROW + KST_ROW}))
         self.assertTrue(check(BODY, ["docs/example.md"], HEADER + ROW, HEADER))
+        # Deleting a row file loses history even when decisions.tsv is untouched.
+        self.assertTrue(check(BODY, ["docs/example.md"], HEADER + ROW, HEADER + ROW,
+                              base_row_files={"note.tsv": KST_ROW}, head_row_files={}))
+
+    def test_generated_era(self):
+        # The migration shape: legacy base, generated head whose row files
+        # carry every base row (plus new ones) passes with no code change.
+        legacy = HEADER + GEN_ROW_A + "\n"
+        self.assertEqual(check(BODY, ["docs/example.md"], legacy, GENERATED,
+                               head_row_files=GENERATED_TEXTS), [])
+        # A code change in the generated era records its decision as a row file.
+        more = dict(GEN_FILES)
+        more["20261130-0300-003-c.tsv"] = "2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거"
+        self.assertEqual(check(BODY, ["packages/a.ts"], GENERATED, generate_index(more),
+                               base_row_files=GENERATED_TEXTS,
+                               head_row_files={k: v + "\n" for k, v in more.items()}), [])
+        # Hand-editing the generated index fails: it equals neither a legacy
+        # append nor the generated index of the row files.
+        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED,
+                              GENERATED.replace("결정 A", "결정 A (edited)"),
+                              base_row_files=GENERATED_TEXTS, head_row_files=GENERATED_TEXTS))
+        # An orphan row appended to the generated index fails the same way.
+        orphan = "2026-11-30 04:00 KST\t고아\t이유\t주체\t근거\n"
+        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, GENERATED + orphan,
+                              base_row_files=GENERATED_TEXTS, head_row_files=GENERATED_TEXTS))
+        # New row files in the generated era must follow the naming scheme.
+        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, GENERATED,
+                              base_row_files=GENERATED_TEXTS,
+                              head_row_files={**GENERATED_TEXTS, "loose.tsv": orphan}))
+        # Dropping a row file (and regenerating to match) still loses history.
+        shrunk = {"20261130-0200-002-b.tsv": GEN_ROW_B}
+        self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, generate_index(shrunk),
+                              base_row_files=GENERATED_TEXTS,
+                              head_row_files={k: v + "\n" for k, v in shrunk.items()}))
 
     def test_entrypoint_runs_base_checker_on_exact_head(self):
         entry = Path(__file__).with_name("bootstrap.py").resolve()

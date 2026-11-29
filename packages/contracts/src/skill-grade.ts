@@ -4,14 +4,6 @@ import { browserRefSchema } from "./browser.js";
 import { artifactRefSchema } from "./tool-artifact.js";
 
 // INORI grade catalog and assessment contracts (IG01).
-// Design source: ASTRA_ROUND3_DELTA §2.1–2.7 with ROUND3_SUPPLEMENT §1/§10,
-// the filed taxonomy INORI_GRADE_SOURCE.md (IG00), and
-// LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH §3.
-//
-// Three records stay separate (§2.7): lifecycle lives on the tool/skill
-// manifest, the execution grant lives with the gateway, and this module
-// holds only the grade assessment. An assessment carries no lifecycle or
-// grant field, so a high grade cannot be read as authority.
 
 const ref = browserRefSchema;
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);

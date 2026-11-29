@@ -1,3 +1,15 @@
+---
+type: Architecture
+title: "LMS-BOT demo implementation architecture"
+description: "Implementation architecture for the demo: five Workers, gateway, Markdown vault and SQLite index."
+tags: [architecture, baseline]
+x-lms-profile: "1"
+x-lms-id: lms.design.architecture
+x-lms-status: draft
+x-lms-relations:
+  - {kind: implements, target: lms.design.core}
+---
+
 # ARCHITECTURE.md — LMS-BOT demo implementation architecture
 
 **Status:** implementation architecture, 2026-11-29, Asia/Seoul. The revised baselines govern. This document describes the system to build; it does not claim that Workers, R2, a live school session, or a paid provider integration have been deployed. The separately verified snippet package exercises selected contracts locally.
@@ -97,6 +109,8 @@ Long media/browser operations return a fixed `ExecutionPlan` with input referenc
 
 **Out of scope here:** denied-egress enforcement as a separate hardening project, hostile third-party plugin isolation, detailed resource fencing generations, key rotation, passkeys and multi-region release coordination. Tenant checks, encrypted secrets, fixed commands and audit remain because the demo already depends on them.
 
+> **Supplement — 2026-11-30 (addition to §2, from the Astra Round 4 design delta):** Round 4 adds orchestration modules inside the Gateway's existing `UserRuntimeDO` and the `packages/core` execution boundary: the task/stage contracts (OR01), the durable task DAG scheduler (OR02), retry/recovery and effect reconciliation (OR03), and stage receipts (OR04). No sixth Worker is created: the five Workers execute operations; they do not independently schedule, spend, or own the same user's state. The five deployments and four DO classes above are retained unchanged. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§0, 5.1, 7.3; audit check 1.
+
 ## 3. One complete collection round and its downstream handoff
 
 The first input is the current normalized timetable and explicitly resolved course bindings. Freeze the ordered target set; a course-title match alone is insufficient. Each target names tenant, course, source and service.
@@ -180,6 +194,8 @@ Use one normal publish/readback test and one idempotent rerun for the demo. The 
 Every artifact/claim has `original`, `derived` or `user-confirmed` provenance. Every graph edge separately records `observed`, `inferred` or `confirmed`. Neither a user confirmation nor a model-generated link mutates the captured original. Retrieve course/week packs using exact revision references, then verify that cited anchors trace to an original member. A missing/cyclic/cross-course reference fails source attribution.
 
 A calendar candidate can cite a transcript time span and a notice revision; the transcript cites its original recording. Study-unit links open those artifacts. Concept links inferred by the model remain visibly inferred. No vector database or external memory engine is added. For this specimen, use sources explicitly assigned to the selected week. A course-wide material without that scope stays outside the pack until its scoped-view adapter is implemented with U46/U47; do not relabel the original to satisfy the checker.
+
+> **Supplement — 2026-11-30 (addition to §4, from the Astra Round 4 design delta):** The commit protocol of §4.3 extends to task artifacts: every task stage emits a receipt (stage, timing, intervention, cost, outcome — Round 4 unit OR04), and task outputs are committed as progressive immutable revisions under the same parent-manifest and conditional-head discipline as §4.3, so a first usable draft and its later refinements are successive committed revisions, never in-place edits. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§7.2 (OR04), 7.3; audit check 5.
 
 ## 5. Providers, deterministic routing and the test cap
 

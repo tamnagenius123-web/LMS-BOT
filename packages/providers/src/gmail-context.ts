@@ -7,28 +7,6 @@ import { hashValue } from "../../core/src/collection.js";
 import { extractDateCandidates } from "../../../workers/digest/src/notice-digest.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
-// Gmail professor-context reader (unit GW03). Design source:
-// ASTRA_ROUND3_DELTA §6.1 (GW03) over GW01's connection and U43's
-// candidate contracts.
-//
-// The reader's identity is the GW01 service's construction binding
-// (tenant, user from the server-side session); no method accepts a
-// tenant or user from the caller. The only token surface is GW01's
-// leaseAccessToken("gmail-read") — a scope the user never granted, a
-// revoked connection, or no connection at all refuses there, before
-// any Gmail call, and the refusal propagates unchanged.
-//
-// A read is bounded by its selection, structurally: the GmailReadPort
-// seam has no list-all or inbox-search method, so the whole inbox
-// cannot be ingested through this reader. For each message read, the
-// reader keeps a source record (original message ID, thread, sender,
-// subject, send timestamp, and a source hash over the canonical
-// fields) and extracts U43 date candidates from the body with the
-// message's own send time as the reference instant. Every record
-// carries the epistemic status "sender-statement-unconfirmed": a
-// message is evidence of what the sender wrote, never proof of a
-// confirmed LMS announcement, and nothing here promotes it.
-
 export type GmailContextRefusalCode = "empty_selection";
 
 export class GmailContextRefusal extends Error {
@@ -60,8 +38,6 @@ export class GmailProfessorContextReader {
       ? (await Promise.all(selection.threadIds.map(id => this.deps.gmail.readThread(lease.accessToken, id)))).flat()
       : await this.deps.gmail.readCourseMessages(lease.accessToken, selection.courseKey, selection.senderAddresses);
 
-    // A message reachable through two selected threads is one source,
-    // recorded once, in first-seen order.
     const seen = new Set<string>();
     const distinct: GmailMessage[] = [];
     for (const message of fetched) {
@@ -81,9 +57,7 @@ export class GmailProfessorContextReader {
         subject: message.subject, sentAt: message.sentAt, sourceHash,
         epistemicStatus: GMAIL_EPISTEMIC_STATUS,
       });
-      // U43's deterministic pass over the body; the message's send
-      // time is its own occurrence time, so relative expressions
-      // ("내일까지") anchor to when the professor wrote, not to now.
+      // Relative dates anchor to when the message was sent, not to processing time.
       for (const candidate of extractDateCandidates(message.body, message.sentAt, true))
         dateCandidates.push({
           messageId: message.messageId, sourceHash,

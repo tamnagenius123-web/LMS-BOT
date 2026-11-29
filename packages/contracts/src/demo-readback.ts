@@ -4,10 +4,12 @@ import type { TranscriptData, TranscriptSegment } from "./speech.js";
 import type { StudyBodyBlock } from "./study.js";
 import type { TimetableMeeting } from "./timetable.js";
 
-/** Public fields from the in-process U61 synthetic scenario. */
+export type DemoReadbackSource = "u61-synthetic" | "live";
+
+/** Public fields from the demo readback. `u61-synthetic` is the offline fixture; `live` is a gateway read. */
 export interface DemoReadback {
   schemaVersion: 1;
-  source: "u61-synthetic";
+  source: DemoReadbackSource;
   access: { credentialStored: boolean; sessionValid: boolean };
   collection: {
     status: CollectionSnapshot["status"];
@@ -28,4 +30,10 @@ export interface DemoReadback {
     units: { id: string; title: string; blocks: Pick<StudyBodyBlock, "kind" | "text">[] }[];
   };
   progress: { readUnitIds: string[]; totalUnits: number; fraction: number };
+}
+
+export function isDemoReadback(value: unknown): value is DemoReadback {
+  if (!value || typeof value !== "object") return false;
+  const readback = value as DemoReadback;
+  return readback.schemaVersion === 1 && (readback.source === "u61-synthetic" || readback.source === "live");
 }

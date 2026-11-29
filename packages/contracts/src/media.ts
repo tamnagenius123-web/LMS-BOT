@@ -1,18 +1,6 @@
 import type { Artifact, ArtifactRef } from "./artifacts.js";
 import type { RawItem } from "./collection.js";
 
-// Video source resolution (F3, unit U35): a captured viewer item goes in, a
-// stored VideoResolution comes out. A resolution is a claim about where the
-// lecture's playable source lives, so every candidate carries the evidence it
-// was derived from — the exact URL text observed in the item body. Nothing is
-// resolved by guessing a URL pattern the sources do not document: the only
-// route the originals state (F3-R2, ORIGINALS_FIELDS §3) is the Commons one —
-// content_id from the `commons.ssu.ac.kr/em/<content_id>` embed, tenant path
-// confirmed from a Commons thumbnail/URL for the same content, and the
-// documented Commons CDN MP4 pattern. The old-LMS fixed path is not a
-// universal Canvas rule and is never applied here.
-
-// One observed URL in the item body, classified by the role it played.
 export interface ResolutionEvidence {
   kind: "commons-embed" | "commons-thumbnail" | "direct-media-url";
   matched: string; // the exact URL text observed in the body
@@ -66,17 +54,6 @@ export type ResolveVideoOutput =
   | { status: "resolved" | "unresolved" | "conflict"; resolution: ArtifactRef; detail: VideoResolution }
   | { status: "skipped"; reason: string };
 
-// Download (F3, unit U36): a resolved source is fetched in two steps so a
-// crash or a bad transfer never becomes a committed original. Prepare runs
-// the download and records exactly what arrived (size + SHA-256) with the
-// bytes staged under a content-addressed object key. Complete re-reads the
-// staged bytes, verifies them against that record, probes the result, and
-// only then commits the MediaBundle. The measured rules (F3-R3;
-// ORIGINALS_FIELDS §4): a direct file goes through curl with the fixed UA,
-// school cookies are not forwarded to the tokenless CDN by default, and the
-// file is validated by ffprobe before anything continues.
-
-// The prepare record: what was staged, from which resolved source.
 export interface DownloadPrepareData {
   itemId: string; courseKey: string;
   contentId: string; tenantPath: string; sourceUrl: string;
@@ -141,16 +118,6 @@ export type CompleteDownloadOutput =
   | { status: "completed"; bundle: ArtifactRef; detail: MediaBundleData }
   | { status: "failed"; bundle: ArtifactRef; detail: MediaBundleData; reason: string };
 
-// Audio extraction (F3, unit U37): the bundle's verified original is turned
-// into the measured MP3 (F3-R4: ffmpeg `-vn -ac 1 -ar 16000 -b:a 64k` —
-// mono, 16 kHz, 64 kbps) through the runtime's fixed ffmpeg command, probed
-// back, and cut into the transcription chunks of F3-R5 (600-second hard
-// cuts, 0-second overlap, offsets preserved) so U38 dispatches stored
-// chunks instead of re-cutting. The extraction settings are retained on the
-// bundle itself, and every chunk is its own artifact pointing back at the
-// bundle revision it was cut from.
-
-// The measured settings (F3-R4), recorded verbatim on the bundle.
 export interface MediaAudioSettings {
   channels: number; sampleRateHz: number; bitrateKbps: number; format: string;
 }

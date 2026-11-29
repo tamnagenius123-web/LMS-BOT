@@ -1,0 +1,1 @@
+2026-11-30 02:28 KST	LIVE-01B: separate student workspace from preview data	A normal URL reads the scoped service or displays a truthful state; preview requires explicit opt-in	dots	tests/web-student-live.test.ts

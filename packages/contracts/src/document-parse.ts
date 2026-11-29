@@ -2,20 +2,6 @@ import { refKey, type ArtifactRef } from "./artifacts.js";
 import type { SparseLeaf } from "./sparse-retrieval.js";
 
 // Document parsing contracts (SK08.1). Contracts only; no parser lands here.
-// Design source: units.json SK08.1 scope (registered by PR #150 from
-// STUDENT_SKILL_LISTUP.md §5 and §7), binding to SR01's sparse-retrieval
-// leaf shape (packages/contracts/src/sparse-retrieval.ts).
-//
-// The port takes one user-supplied document (an upload or a collected
-// course file) and returns Markdown plus structured blocks. The block
-// fields are adapted at this boundary from kordoc's IRBlock (MIT,
-// chrisryugj/kordoc src/types.ts at a5e11c9: type, text, level,
-// pageNumber). There is no second canonical block model: each block's
-// location is an SR01 `source` leaf that cites the original document
-// revision, so retrieval consumes parsed text exactly like any other
-// source leaf. The receipt records what was parsed (source hash), by what
-// (parser id and version), and how well (fidelity flags), so a downstream
-// skill can refuse or warn instead of silently using a degraded parse.
 
 export const DOCUMENT_FILE_TYPES = ["hwpx", "hwp", "hwp3", "hwpml", "pdf", "docx", "xlsx", "xls", "pptx", "image"] as const;
 export type DocumentFileType = typeof DOCUMENT_FILE_TYPES[number];
