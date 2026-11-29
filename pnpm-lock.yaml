@@ -32,6 +32,8 @@ importers:
 
   packages/core: {}
 
+  packages/providers: {}
+
   packages/vault: {}
 
 packages:
