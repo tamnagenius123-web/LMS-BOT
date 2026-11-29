@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { expectOk, expectStatus } from "./expect.js";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -13,7 +14,7 @@ import type {
 } from "../packages/contracts/src/media.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { hashValue } from "../packages/core/src/collection.js";
-import { dispatchCommand, probeTools } from "../packages/runtime/src/dispatcher.js";
+import { probeTools } from "../packages/runtime/src/dispatcher.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import {
@@ -23,7 +24,7 @@ import {
 
 // Synthetic fixtures only — no real content IDs, tenant paths, course
 // identifiers, or network access. The download port is a stub writing local
-// bytes; the one real-port test at the end uses a file:// fixture.
+// bytes; the one real-port test at the end checks the production ports locally.
 const NOW = "2026-11-29T00:00:00Z";
 const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };
 const COURSE = "2099-1/SYN-101/01";
@@ -71,10 +72,10 @@ const advancingClock = (): (() => string) => {
   return () => new Date(at += 1000).toISOString();
 };
 
-function setup(ports: Ports = stubPorts(), clock: () => string = () => NOW) {
+function setup(ports: Ports = stubPorts(), clock: () => string = () => NOW, scratch = tmpdir()) {
   const objects = new MemoryObjectStore();
   const vault = new VaultStore(objects);
-  const workdir = mkdtempSync(join(tmpdir(), "lms-u36-"));
+  const workdir = mkdtempSync(join(scratch, "lms-u36-"));
   const store = new MediaDownloadStore({ vault, objects, download: ports.download, probe: ports.probe,
     workdir, now: clock, release: "test" });
   const prepare = prepareDownloadAction(store);
@@ -265,31 +266,39 @@ test("cross-tenant dispatch is denied; foreign refs fail exact-shape validation"
     prepare: input.resolution }), false);
 });
 
-test("real ports: curl downloads a local file:// fixture and ffprobe reads its duration", async t => {
+test("real ports: curl refuses any source outside the allow-list and ffprobe reads a staged file's duration", async t => {
   // The production ports run the fixed runtime commands. Where a bundled
   // tool is absent the honest assertion is the capability-absent contract;
   // the round-trip itself runs where the tools exist (this VM, the runtime
   // image).
+  const scratch = mkdtempSync(join(tmpdir(), "lms-u36-real-"));
+  const sandbox = { scratchDir: scratch, allowedHosts: ["ssuin-object.commonscdn.com"] };
   const tools = probeTools();
   const present = (name: string): boolean => tools.find(t => t.tool === name)?.present ?? false;
   if (!present("ffmpeg") || !present("ffprobe") || !present("curl")) {
-    const probe = ffprobeMediaProbe("tenant-a");
-    assert.deepEqual(await probe.probeFile("/nonexistent.mp4"),
+    const probe = ffprobeMediaProbe(sandbox);
+    assert.deepEqual(await probe.probeFile(join(scratch, "nonexistent.mp4")),
       { status: "capability_absent", tool: "ffprobe" });
     t.skip("ffmpeg/ffprobe/curl are not all installed here: the real download round-trip did not run");
     return;
   }
-  const dir = mkdtempSync(join(tmpdir(), "lms-u36-real-"));
-  const clip = join(dir, "clip.mp4");
-  const made = await dispatchCommand({ tenantId: "tenant-a", command: "ffmpeg",
-    args: ["-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=128x96:rate=10", clip] });
-  assert.ok(made.ok && made.exitCode === 0);
+  const clip = join(scratch, "clip.mp4");
+  // Fixture generation runs ffmpeg directly: a lavfi source is outside the dispatcher's shape.
+  execFileSync("ffmpeg", ["-y", "-f", "lavfi", "-i", "testsrc=duration=2:size=128x96:rate=10", clip], { stdio: "ignore" });
   const clipBytes = readFileSync(clip);
   const clipSha = createHash("sha256").update(clipBytes).digest("hex");
+  // The download port fetches nothing but an allow-listed https source into the scratch directory:
+  // a local file URL (the old fixture route), plain http, and another host are refused before curl runs.
+  const real = curlDownloadPort(sandbox);
+  for (const url of [pathToFileURL(clip).href, "file:///proc/self/environ",
+    "http://ssuin-object.commonscdn.com/a.mp4", "https://other.example.test/a.mp4"])
+    await assert.rejects(real.download(url, join(scratch, "download.bin")), /download unavailable \(invalid_arguments\)/);
+  await assert.rejects(real.download(SOURCE_URL, join(tmpdir(), "lms-u36-outside.bin")), /invalid_arguments/);
+  assert.equal(existsSync(join(scratch, "download.bin")), false);
   const ports: Ports = { calls: { download: 0, probe: 0 },
-    download: curlDownloadPort("tenant-a"), probe: ffprobeMediaProbe("tenant-a") };
-  const h = setup(ports);
-  const input = await h.prepareInput(resolution({ sourceUrl: pathToFileURL(clip).href }));
+    download: { download: async (_url, destPath) => { writeFileSync(destPath, clipBytes); } }, probe: ffprobeMediaProbe(sandbox) };
+  const h = setup(ports, () => NOW, scratch);
+  const input = await h.prepareInput(resolution());
   const prepared = await h.runPrepare(input, "req-p1");
   expectOk(prepared); expectStatus(prepared.value, "prepared");
   assert.equal(prepared.value.detail.sha256, clipSha);

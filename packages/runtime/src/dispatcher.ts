@@ -1,12 +1,40 @@
 import { execFile, spawnSync } from "node:child_process";
+import { lstatSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import type { CommandSandbox } from "../../contracts/src/runtime.js";
 
 // Fixed command dispatcher (DESIGN §2, B02.5): the per-user Node runtime runs
 // only this bundled command set. Commands are named, never shell strings —
 // execution goes through execFile with shell:false and an argument array, so
 // a shell payload has no interpreter to reach. Unknown names refuse; a tool
 // whose binary is absent reports capability_absent instead of faking a run.
-const COMMAND_TO_TOOL: Readonly<Record<string, string>> = {
-  fetch: "curl", "yt-dlp": "yt-dlp", ffmpeg: "ffmpeg", ffprobe: "ffprobe",
+//
+// A fixed binary is not a fixed capability (DESIGN §2.2): each command also
+// has a fixed argument shape. Only the listed options are accepted; a URL
+// must be https on an allow-listed host, a path must resolve inside the
+// caller's scratch directory, and anything else is refused, not passed on.
+type ValueKind = "word" | "text" | "in" | "out" | "url";
+interface CommandShape {
+  tool: string;
+  prefix: readonly string[]; // fixed leading arguments the caller cannot remove
+  options: Readonly<Record<string, ValueKind | "flag">>;
+  positional: ValueKind | null; // at most one
+  endOfOptions: boolean; // the tool honours `--`, so the positional goes behind it
+}
+const COMMANDS: Readonly<Record<string, CommandShape>> = {
+  // Redirects stay https-only and bounded; -q keeps curl from reading a config file.
+  fetch: { tool: "curl", prefix: ["-q", "--globoff", "--proto", "=https", "--proto-redir", "=https", "--max-redirs", "5"],
+    options: { "--version": "flag", "-L": "flag", "--fail": "flag", "-A": "text", "-o": "out" },
+    positional: "url", endOfOptions: true },
+  // No caller downloads through yt-dlp yet, so nothing but the version probe is in its shape.
+  "yt-dlp": { tool: "yt-dlp", prefix: ["--ignore-config"], options: { "--version": "flag" }, positional: null, endOfOptions: true },
+  ffmpeg: { tool: "ffmpeg", prefix: ["-nostdin", "-protocol_whitelist", "file"],
+    options: { "-version": "flag", "-y": "flag", "-vn": "flag", "-i": "in", "-ss": "word", "-t": "word",
+      "-ac": "word", "-ar": "word", "-b:a": "word", "-frames:v": "word" },
+    positional: "out", endOfOptions: false },
+  ffprobe: { tool: "ffprobe", prefix: ["-protocol_whitelist", "file"],
+    options: { "-version": "flag", "-v": "word", "-show_entries": "word", "-of": "word" },
+    positional: "in", endOfOptions: false },
 };
 const TOOL_BINARIES: Readonly<Record<string, readonly string[]>> = {
   curl: ["curl"], "yt-dlp": ["yt-dlp"], ffmpeg: ["ffmpeg"], ffprobe: ["ffprobe"],
@@ -33,24 +61,72 @@ export type DispatchResult =
   | { ok: true; exitCode: number; stdout: string; stderr: string }
   | { ok: false; code: "unknown_command" | "invalid_arguments" | "capability_absent"; reason: string; tool?: string };
 
+// The checked form of one value, or null when it is outside the sandbox. A path
+// comes back absolute, so a tool can never read it as an option or a protocol.
+function checkedValue(kind: ValueKind, value: string, root: string, sandbox: CommandSandbox): string | null {
+  if (kind === "word") return /^[A-Za-z0-9][A-Za-z0-9_.:=,+-]*$/.test(value) ? value : null;
+  if (kind === "text") return /^[^-\x00-\x1f][^\x00-\x1f]*$/.test(value) ? value : null;
+  if (kind === "url") {
+    if (!URL.canParse(value)) return null;
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port
+      && sandbox.allowedHosts.includes(url.hostname) ? url.href : null;
+  }
+  try {
+    // Symlinks are resolved before the containment check; a final symlink is refused outright.
+    const candidate = resolve(root, value);
+    const real = join(realpathSync(dirname(candidate)), basename(candidate));
+    const inside = relative(root, real);
+    if (!inside || inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return null;
+    return lstatSync(real, { throwIfNoEntry: false })?.isSymbolicLink() ? null : real;
+  } catch { return null; }
+}
+
+// The argument vector the tool will run with, or null when the request is outside the command's shape.
+function shapedArguments(shape: CommandShape, args: readonly string[], root: string, sandbox: CommandSandbox): string[] | null {
+  const head = [...shape.prefix], seen = new Set<string>();
+  let positional: string | null = null;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const option = Object.hasOwn(shape.options, arg) ? shape.options[arg]! : null;
+    if (option === "flag") { head.push(arg); continue; }
+    const kind = option ?? shape.positional;
+    const value = option ? args[++i] : arg;
+    if (kind === null || value === undefined || seen.has(arg) || (!option && (arg.startsWith("-") || positional !== null))) return null;
+    const checked = checkedValue(kind, value, root, sandbox);
+    if (checked === null) return null;
+    if (option) { seen.add(arg); head.push(arg, checked); }
+    else if (shape.endOfOptions) positional = checked;
+    else { positional = checked; head.push(checked); }
+  }
+  return shape.endOfOptions && positional !== null ? [...head, "--", positional] : head;
+}
+
 export async function dispatchCommand(request: {
-  tenantId: string; command: string; args: unknown;
+  command: string; args: unknown; sandbox: CommandSandbox;
 }): Promise<DispatchResult> {
-  const tool = COMMAND_TO_TOOL[request.command];
-  if (!tool) return { ok: false, code: "unknown_command", reason: `command not in the fixed runtime bundle: ${request.command}` };
+  const shape = Object.hasOwn(COMMANDS, request.command) ? COMMANDS[request.command]! : null;
+  if (!shape) return { ok: false, code: "unknown_command", reason: `command not in the fixed runtime bundle: ${request.command}` };
   if (!Array.isArray(request.args) || request.args.some(a => typeof a !== "string" || a.includes("\0"))) {
     return { ok: false, code: "invalid_arguments", reason: "arguments must be an array of NUL-free strings; shell strings are not accepted" };
   }
-  const status = probeTools().find(t => t.tool === tool)!;
+  let scratch: string | null = null;
+  try { scratch = realpathSync(request.sandbox.scratchDir); } catch { /* no scratch directory: nothing can be shaped */ }
+  const args = scratch === null ? null : shapedArguments(shape, request.args as string[], scratch, request.sandbox);
+  // The reason never echoes an argument: a refused URL or path may itself be sensitive.
+  if (scratch === null || !args) return { ok: false, code: "invalid_arguments",
+    reason: `arguments are outside the fixed ${request.command} shape (listed options, allow-listed https URL, scratch-directory paths)` };
+  const status = probeTools().find(t => t.tool === shape.tool)!;
   if (!status.present || !status.binary) {
-    return { ok: false, code: "capability_absent", tool, reason: `bundled tool is not installed in this runtime: ${tool}` };
+    return { ok: false, code: "capability_absent", tool: shape.tool, reason: `bundled tool is not installed in this runtime: ${shape.tool}` };
   }
-  const args = request.args as string[];
-  return new Promise(resolve => {
-    execFile(status.binary!, args, { shell: false, timeout: 60_000, maxBuffer: 8 * 1024 * 1024 },
+  return new Promise(resolvePromise => {
+    // Minimal environment: the child sees no deployment secret, only what the tool needs to start.
+    execFile(status.binary!, args, { shell: false, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, cwd: scratch,
+      env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: scratch, LANG: "C" } },
       (error, stdout, stderr) => {
         const exitCode = error ? (typeof error.code === "number" ? error.code : 1) : 0;
-        resolve({ ok: true, exitCode, stdout: String(stdout), stderr: String(stderr) });
+        resolvePromise({ ok: true, exitCode, stdout: String(stdout), stderr: String(stderr) });
       });
   });
 }

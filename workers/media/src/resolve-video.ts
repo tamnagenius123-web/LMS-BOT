@@ -226,6 +226,6 @@ const manifest: PluginManifest = {
 };
 export function resolveVideoAction(store: VideoResolutionStore): ActionRegistration<ResolveVideoInput, ResolveVideoOutput> {
   return { id: "media-resolve.resolve", manifest, capabilities: manifest.capabilities,
-    validateInput: isResolveVideoInput, inputTenant: input => input.tenantId,
+    validateInput: isResolveVideoInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.resolve(input) };
 }

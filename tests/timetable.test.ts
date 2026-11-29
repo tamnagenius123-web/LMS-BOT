@@ -230,8 +230,16 @@ test("cross-tenant sync is denied before execution and recorded; another user's 
     assert.match(String(rows[0]!.reason), /tenant/);
     const legit = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-1", SYNC);
     assert.ok(legit.ok);
-    // Storage is keyed per user: user-b's read under the same tenant finds nothing.
-    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-b", term: TERM }), { status: "absent" });
+    // Same tenant, different user: the gateway refuses user-b reading user-a's
+    // timetable or replacing it with an empty sync (F1-R10).
+    const peer: AuthContext = { ...AUTH, userId: "user-b" };
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await dispatch(s, peer, timetableReadAction(s.store), "req-x-2",
+      { tenantId: "tenant-a", userId: "user-a", term: TERM }), refused);
+    assert.deepEqual(await dispatch(s, peer, timetableSyncAction(s.store), "req-x-3",
+      { ...SYNC, syncId: "sync-x", capture: { ...SYNC.capture, records: [] }, mappings: [] }), refused);
+    const kept = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(kept.status === "found" && kept.timetable.courses.length > 0);
   } finally { s.close(); }
 });
 

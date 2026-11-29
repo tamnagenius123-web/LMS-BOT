@@ -219,3 +219,58 @@ test("an admitted request whose outcome was never recorded is not executed again
     assert.equal(executions, 1);
   } finally { close(); }
 });
+
+test("user binding: an input naming another user of the same tenant is refused, declared or not", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executions = 0;
+    const undeclared = echoAction(() => { executions++; });
+    const declared = { ...undeclared, inputUser: (input: EchoInput & { owner?: string }) => input.owner ?? "" };
+    const auth = authFor("tenant-a", "user-b", ["read-source"]);
+    const send = (action: typeof undeclared, requestId: string, extra: object) => dispatchAction(auth,
+      { ...requestFor("tenant-a", requestId), input: { tenantId: "tenant-a", value: "hello", ...extra } }, action, audit, now);
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await send(declared, "req-u1", { owner: "user-a" }), refused);
+    assert.deepEqual(await send(undeclared, "req-u2", { userId: "user-a" }), refused); // undeclared fails closed
+    assert.equal(executions, 0);
+    assert.equal((await send(declared, "req-u3", { owner: "user-b" })).ok, true);
+    assert.equal((await send(undeclared, "req-u4", { userId: "user-b" })).ok, true);
+    assert.deepEqual(sql.rows("SELECT reason FROM action_audit ORDER BY id").map(r => r.reason),
+      ["user mismatch", "user mismatch", "allowed", "allowed"]);
+  } finally { close(); }
+});
+
+test("declared secret fields are redacted from the audit row; a non-replayable action always re-executes", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executions = 0;
+    const base = echoAction(() => { executions++; });
+    const secretive: ActionRegistration<EchoInput, { echoed: string; inner: { token: string } }> = { ...base,
+      secretInput: ["value"], secretResult: ["inner.token", "missing.path"],
+      execute: async input => { executions++; return { echoed: "public", inner: { token: `tok-${input.value}` } }; } };
+    const auth = authFor("tenant-a", "user-a", ["read-source"]);
+    const first = await dispatchAction(auth, requestFor("tenant-a", "req-s1"), secretive, audit, now);
+    assert.deepEqual(first, { ok: true, value: { echoed: "public", inner: { token: "tok-hello" } } }); // the caller still gets it
+    const row = sql.rows("SELECT request_hash, result_json FROM action_audit")[0]!;
+    assert.deepEqual(JSON.parse(String(row.result_json)), { ok: true, value: { echoed: "public", inner: { token: "[redacted]" } } });
+    const other = { ...requestFor("tenant-a", "req-s2"), input: { tenantId: "tenant-a", value: "different" } };
+    await dispatchAction(auth, other, secretive, audit, now);
+    assert.equal(sql.rows("SELECT request_hash FROM action_audit WHERE request_id = 'req-s2'")[0]!.request_hash, row.request_hash);
+    const replay = await dispatchAction(auth, requestFor("tenant-a", "req-s1"), secretive, audit, now);
+    assert.equal(replay.ok, false);
+    if (!replay.ok) assert.equal(replay.code, "request_conflict");
+    assert.equal(executions, 2);
+    // Non-replayable: the same request id runs again and returns the fresh value, on one audit row.
+    let counter = 0;
+    const reader = { ...base, nonReplayable: true, execute: async () => ({ echoed: String(++counter) }) };
+    assert.deepEqual(await dispatchAction(auth, requestFor("tenant-a", "req-r1"), reader, audit, now), { ok: true, value: { echoed: "1" } });
+    assert.deepEqual(await dispatchAction(auth, requestFor("tenant-a", "req-r1"), reader, audit, now), { ok: true, value: { echoed: "2" } });
+    assert.equal(sql.rows("SELECT COUNT(*) AS n FROM action_audit WHERE request_id = 'req-r1'")[0]!.n, 1);
+    // A request id is still bound to one request: a different payload under it conflicts.
+    const changed = await dispatchAction(auth, { ...requestFor("tenant-a", "req-r1"), input: { tenantId: "tenant-a", value: "x" } }, reader, audit, now);
+    assert.equal(changed.ok, false);
+    if (!changed.ok) assert.equal(changed.code, "request_conflict");
+  } finally { close(); }
+});

@@ -9,6 +9,7 @@ import type {
   AudioChunkData, AudioCommandPort, AudioProbePort, AudioRunOutcome, ExtractAudioInput,
   ExtractAudioOutput, MediaAudio, MediaAudioChunkRef, MediaAudioSettings, MediaBundleData,
 } from "../../../packages/contracts/src/media.js";
+import type { CommandSandbox } from "../../../packages/contracts/src/runtime.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
@@ -38,9 +39,9 @@ const mediaObjectKey = (tenantId: string, sha256: string): string =>
 
 // Production command port: the runtime's fixed `ffmpeg` command and
 // nothing else — argument arrays through the dispatcher, never a shell.
-export const ffmpegAudioCommands = (tenantId: string): AudioCommandPort => {
+export const ffmpegAudioCommands = (sandbox: CommandSandbox): AudioCommandPort => {
   const run = async (args: string[]): Promise<AudioRunOutcome> => {
-    const result = await dispatchCommand({ tenantId, command: "ffmpeg", args });
+    const result = await dispatchCommand({ sandbox, command: "ffmpeg", args });
     if (!result.ok) {
       if (result.code === "capability_absent") return { status: "capability_absent", tool: "ffmpeg" };
       return { status: "failed", reason: `ffmpeg dispatch refused (${result.code}): ${result.reason}` };
@@ -61,9 +62,9 @@ export const ffmpegAudioCommands = (tenantId: string): AudioCommandPort => {
 
 // Production probe port: the runtime's fixed ffprobe command. An absent
 // ffprobe is capability_absent — reported, never replaced by a guess.
-export const ffprobeAudioProbe = (tenantId: string): AudioProbePort => ({
+export const ffprobeAudioProbe = (sandbox: CommandSandbox): AudioProbePort => ({
   async probeAudio(path: string) {
-    const result = await dispatchCommand({ tenantId, command: "ffprobe",
+    const result = await dispatchCommand({ sandbox, command: "ffprobe",
       args: ["-v", "error", "-show_entries",
         "stream=codec_type,channels,sample_rate:format=duration,format_name", "-of", "json", path] });
     if (!result.ok) {
@@ -253,6 +254,6 @@ const manifest: PluginManifest = {
 };
 export function extractAudioAction(store: MediaAudioStore): ActionRegistration<ExtractAudioInput, ExtractAudioOutput> {
   return { id: "media-audio.extract", manifest, capabilities: manifest.capabilities,
-    validateInput: isExtractAudioInput, inputTenant: input => input.tenantId,
+    validateInput: isExtractAudioInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.extract(input) };
 }

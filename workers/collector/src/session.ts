@@ -24,9 +24,9 @@ import type { SqlPort } from "../../../packages/vault/src/sql.js";
 // silently as valid (F1-R6) — and no background sweep is needed for that.
 //
 // Entrypoints construct action inputs from the authenticated context (the
-// U18 pattern): the gateway refuses an input naming another tenant, and the
-// (tenant, user, service) storage keying means a handle presented under a
-// different user finds no row.
+// U18 pattern): the gateway refuses an input naming another tenant or
+// another user (inputTenant/inputUser), and the (tenant, user, service)
+// storage keying means a handle presented under a different user finds no row.
 
 export interface SessionPolicy {
   // Session handle time-to-live in milliseconds. Deployment policy only —
@@ -176,7 +176,8 @@ const refOf = (input: SessionRef): SessionRef =>
 
 export function sessionIssueAction(store: SessionStore): ActionRegistration<SessionIssueInput, SessionIssueOutput> {
   return { id: "sessions.issue", manifest, capabilities: manifest.capabilities,
-    validateInput: isSessionIssueInput, inputTenant: input => input.tenantId,
+    validateInput: isSessionIssueInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    secretResult: ["handle"],
     execute: async input => {
       const issued = store.issue(refOf(input), input.credentialId);
       return issued !== null
@@ -186,12 +187,13 @@ export function sessionIssueAction(store: SessionStore): ActionRegistration<Sess
 }
 export function sessionValidateAction(store: SessionStore): ActionRegistration<SessionValidateInput, SessionValidateOutput> {
   return { id: "sessions.validate", manifest, capabilities: manifest.capabilities,
-    validateInput: isSessionValidateInput, inputTenant: input => input.tenantId,
+    validateInput: isSessionValidateInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
     execute: async input => store.validate(refOf(input), input.handle) };
 }
 export function sessionRevokeAction(store: SessionStore): ActionRegistration<SessionRevokeInput, SessionRevokeOutput> {
   return { id: "sessions.revoke", manifest, capabilities: manifest.capabilities,
-    validateInput: isSessionRevokeInput, inputTenant: input => input.tenantId,
+    validateInput: isSessionRevokeInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: async input => store.revoke(refOf(input), input.handle)
       ? { status: "revoked" as const } : { status: "absent" as const } };
 }
