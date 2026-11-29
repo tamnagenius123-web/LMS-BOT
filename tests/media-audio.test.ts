@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk, expectStatus } from "./expect.js";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -134,12 +135,13 @@ function setup(ports: AudioPorts, chunkSeconds?: number) {
 const extractInput = (bundle: ArtifactRef): ExtractAudioInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle });
 
-test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into offset chunks", async () => {
+test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into offset chunks", async t => {
   if (!FFMPEG_PRESENT || !FFPROBE_PRESENT) {
     // Where the bundled tools are absent the honest contract is
     // capability_absent from the production port — never a fabricated run.
     assert.deepEqual(await ffmpegAudioCommands("tenant-a").extract("in.bin", "out.mp3"),
       { status: "capability_absent", tool: "ffmpeg" });
+    t.skip("ffmpeg/ffprobe are not installed here: the real round-trip did not run");
     return;
   }
   const ports = countingRealPorts();
@@ -147,8 +149,8 @@ test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into off
   const clip = await makeClip(true, 3);
   const bundleRef = await h.completedBundle(clip);
   const result = await h.runExtract(extractInput(bundleRef), "req-e1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "extracted"); if (result.value.status !== "extracted") return;
+  expectOk(result);
+  expectStatus(result.value, "extracted");
   const detail: MediaBundleData = result.value.detail;
   assert.equal(detail.failure, null);
   assert.ok(detail.original);
@@ -167,7 +169,7 @@ test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into off
   const probePath = join(probeDir, "audio.mp3");
   writeFileSync(probePath, audioObject.body);
   const probed = await ffprobeAudioProbe("tenant-a").probeAudio(probePath);
-  assert.equal(probed.status, "ok"); if (probed.status !== "ok") return;
+  expectStatus(probed, "ok");
   assert.equal(probed.channels, 1);
   assert.equal(probed.sampleRateHz, 16000);
   // Chunks: 2-second policy over ~3 s → two chunks covering [0,2) and
@@ -199,18 +201,19 @@ test("real round-trip: a tiny clip extracts to mono 16 kHz MP3 and cuts into off
   assert.deepEqual(originalObject?.body, clip);
 });
 
-test("red: a silent video fixture is not reported as extracted — the failure is stored", async () => {
+test("red: a silent video fixture is not reported as extracted — the failure is stored", async t => {
   if (!FFMPEG_PRESENT) {
     assert.deepEqual(await ffmpegAudioCommands("tenant-a").extract("in.bin", "out.mp3"),
       { status: "capability_absent", tool: "ffmpeg" });
+    t.skip("ffmpeg is not installed here: the silent-video extraction did not run");
     return;
   }
   const ports = countingRealPorts();
   const h = setup(ports, 2);
   const bundleRef = await h.completedBundle(await makeClip(false, 2));
   const result = await h.runExtract(extractInput(bundleRef), "req-e1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "failed"); if (result.value.status !== "failed") return;
+  expectOk(result);
+  expectStatus(result.value, "failed");
   assert.equal(result.value.detail.audio, null);
   assert.ok(result.value.detail.original, "the verified original stays on the failed record");
   assert.match(result.value.reason, /ffmpeg|audio/i);
@@ -219,15 +222,18 @@ test("red: a silent video fixture is not reported as extracted — the failure i
   assert.deepEqual(stored?.data, result.value.detail);
 });
 
-test("extraction is idempotent: a re-run returns the same bundle revision and runs nothing", async () => {
-  if (!FFMPEG_PRESENT || !FFPROBE_PRESENT) return;
+test("extraction is idempotent: a re-run returns the same bundle revision and runs nothing", async t => {
+  if (!FFMPEG_PRESENT || !FFPROBE_PRESENT) {
+    t.skip("ffmpeg/ffprobe are not installed here: the idempotent re-run did not run");
+    return;
+  }
   const ports = countingRealPorts();
   const h = setup(ports, 2);
   const bundleRef = await h.completedBundle(await makeClip(true, 3));
   const first = await h.runExtract(extractInput(bundleRef), "req-e1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status !== "extracted") return;
+  expectOk(first); expectStatus(first.value, "extracted");
   const second = await h.runExtract(extractInput(bundleRef), "req-e2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status !== "extracted") return;
+  expectOk(second); expectStatus(second.value, "extracted");
   assert.deepEqual(second.value.bundle, first.value.bundle);
   assert.deepEqual(second.value.detail, first.value.detail);
   assert.equal(ports.calls.extract, 1);
@@ -242,8 +248,8 @@ test("capability_absent is recorded on the bundle when ffmpeg is unavailable", a
   const h = setup(ports);
   const bundleRef = await h.completedBundle(new TextEncoder().encode("synthetic original bytes"));
   const result = await h.runExtract(extractInput(bundleRef), "req-e1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "capability_absent"); if (result.value.status !== "capability_absent") return;
+  expectOk(result);
+  expectStatus(result.value, "capability_absent");
   assert.equal(result.value.tool, "ffmpeg");
   assert.equal(result.value.detail.audio, null);
   assert.match(result.value.detail.failure ?? "", /capability_absent/);
@@ -256,7 +262,7 @@ test("a probe that cannot run still stores the audio, with null duration and no 
   const h = setup(ports);
   const bundleRef = await h.completedBundle(new TextEncoder().encode("synthetic original bytes"));
   const result = await h.runExtract(extractInput(bundleRef), "req-e1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "extracted") return;
+  expectOk(result); expectStatus(result.value, "extracted");
   assert.equal(result.value.detail.audio?.probe, "capability_absent");
   assert.equal(result.value.detail.audio?.durationSeconds, null);
   assert.deepEqual(result.value.detail.audio?.chunks, []);
@@ -269,8 +275,8 @@ test("extracted audio that violates the measured settings fails the stage visibl
   const h = setup(ports);
   const bundleRef = await h.completedBundle(new TextEncoder().encode("synthetic original bytes"));
   const result = await h.runExtract(extractInput(bundleRef), "req-e1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "failed"); if (result.value.status !== "failed") return;
+  expectOk(result);
+  expectStatus(result.value, "failed");
   assert.match(result.value.reason, /16000|mono|settings/i);
   assert.equal(result.value.detail.audio, null);
 });
@@ -291,7 +297,7 @@ test("a bundle without a verified original is refused, and nothing runs", async 
   const ref = { ...failedRef, revisionId: contentHash };
   await h.vault.commitHead(ref, null);
   const result = await h.runExtract(extractInput(ref), "req-e1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "refused");
   assert.equal(ports.calls.extract, 0);
 });

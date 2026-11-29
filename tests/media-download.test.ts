@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk, expectStatus } from "./expect.js";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -87,8 +88,8 @@ function setup(ports: Ports = stubPorts()) {
 test("prepare downloads through the port, stages content-addressed bytes, and stores the size+hash record", async () => {
   const h = setup();
   const result = await h.runPrepare(await h.prepareInput(), "req-p1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "prepared"); if (result.value.status !== "prepared") return;
+  expectOk(result);
+  expectStatus(result.value, "prepared");
   const detail = result.value.detail;
   assert.equal(detail.sourceUrl, SOURCE_URL);
   assert.equal(detail.contentId, "SYNVID001");
@@ -114,11 +115,11 @@ test("prepare refuses unresolved and conflict resolutions without downloading or
   const h = setup();
   const unresolved = await h.runPrepare(await h.prepareInput(resolution({ itemId: "item-2",
     status: "unresolved", sourceUrl: null, reason: "tenant path not confirmed" })), "req-u1");
-  assert.equal(unresolved.ok, true); if (!unresolved.ok) return;
+  expectOk(unresolved);
   assert.equal(unresolved.value.status, "refused");
   const conflict = await h.runPrepare(await h.prepareInput(resolution({ itemId: "item-3",
     status: "conflict", sourceUrl: null, reason: "multiple tenant paths" })), "req-u2");
-  assert.equal(conflict.ok, true); if (!conflict.ok) return;
+  expectOk(conflict);
   assert.equal(conflict.value.status, "refused");
   assert.equal(h.ports.calls.download, 0);
   const heads = await h.vault.listHeads("tenant-a");
@@ -130,8 +131,8 @@ test("prepare is idempotent: a re-run reuses the staged bytes and returns the sa
   const input = await h.prepareInput();
   const first = await h.runPrepare(input, "req-p1");
   const second = await h.runPrepare(input, "req-p2");
-  assert.equal(first.ok && second.ok, true); if (!first.ok || !second.ok) return;
-  if (first.value.status !== "prepared" || second.value.status !== "prepared") return assert.fail("prepared");
+  expectOk(first); expectOk(second);
+  expectStatus(first.value, "prepared"); expectStatus(second.value, "prepared");
   assert.deepEqual(second.value.prepare, first.value.prepare);
   assert.deepEqual(second.value.detail, first.value.detail);
   assert.equal(h.ports.calls.download, 1);
@@ -140,12 +141,12 @@ test("prepare is idempotent: a re-run reuses the staged bytes and returns the sa
 test("complete verifies the staged bytes and commits the MediaBundle original", async () => {
   const h = setup();
   const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
-  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  expectOk(prepared); expectStatus(prepared.value, "prepared");
   const input: CompleteDownloadInput = { tenantId: "tenant-a", userId: "user-a", runId: "run-1",
     prepare: prepared.value.prepare };
   const result = await h.runComplete(input, "req-c1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "completed"); if (result.value.status !== "completed") return;
+  expectOk(result);
+  expectStatus(result.value, "completed");
   const detail = result.value.detail;
   assert.equal(detail.failure, null);
   assert.deepEqual(detail.original, { objectKey: prepared.value.detail.objectKey, sha256: FIXTURE_SHA,
@@ -161,19 +162,19 @@ test("complete verifies the staged bytes and commits the MediaBundle original", 
   assert.deepEqual(stored.inputRefs, [prepared.value.prepare]);
   // Idempotent: completing again returns the same bundle revision.
   const again = await h.runComplete(input, "req-c2");
-  assert.equal(again.ok, true); if (!again.ok || again.value.status !== "completed") return;
+  expectOk(again); expectStatus(again.value, "completed");
   assert.deepEqual(again.value.bundle, result.value.bundle);
 });
 
 test("complete with tampered staged bytes fails: no original is committed, the failure state is stored", async () => {
   const h = setup();
   const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
-  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  expectOk(prepared); expectStatus(prepared.value, "prepared");
   await h.objects.put(prepared.value.detail.objectKey, new TextEncoder().encode("tampered bytes"));
   const result = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
     prepare: prepared.value.prepare }, "req-c1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "failed"); if (result.value.status !== "failed") return;
+  expectOk(result);
+  expectStatus(result.value, "failed");
   assert.match(result.value.reason, /hash/);
   assert.equal(result.value.detail.original, null);
   assert.match(result.value.detail.failure ?? "", /hash/);
@@ -186,10 +187,10 @@ test("complete records capability_absent honestly when ffprobe is unavailable", 
   const ports = stubPorts({ probe: { probeFile: async () => ({ status: "capability_absent", tool: "ffprobe" }) } });
   const h = setup(ports);
   const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
-  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  expectOk(prepared); expectStatus(prepared.value, "prepared");
   const result = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
     prepare: prepared.value.prepare }, "req-c1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "completed") return;
+  expectOk(result); expectStatus(result.value, "completed");
   assert.equal(result.value.detail.original?.probe, "capability_absent");
   assert.equal(result.value.detail.original?.durationSeconds, null);
   assert.equal(result.value.detail.original?.sha256, FIXTURE_SHA);
@@ -199,11 +200,11 @@ test("complete fails the bundle when the probe cannot read a duration", async ()
   const ports = stubPorts({ probe: { probeFile: async () => ({ status: "unreadable", reason: "no duration in probe output" }) } });
   const h = setup(ports);
   const prepared = await h.runPrepare(await h.prepareInput(), "req-p1");
-  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  expectOk(prepared); expectStatus(prepared.value, "prepared");
   const result = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
     prepare: prepared.value.prepare }, "req-c1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  assert.equal(result.value.status, "failed"); if (result.value.status !== "failed") return;
+  expectOk(result);
+  expectStatus(result.value, "failed");
   assert.match(result.value.reason, /duration/);
   const stored = await h.vault.readHead("tenant-a", result.value.bundle.artifactId);
   assert.equal(stored?.state, "failed");
@@ -227,7 +228,7 @@ test("cross-tenant dispatch is denied; foreign refs fail exact-shape validation"
     prepare: input.resolution }), false);
 });
 
-test("real ports: curl downloads a local file:// fixture and ffprobe reads its duration", async () => {
+test("real ports: curl downloads a local file:// fixture and ffprobe reads its duration", async t => {
   // The production ports run the fixed runtime commands. Where a bundled
   // tool is absent the honest assertion is the capability-absent contract;
   // the round-trip itself runs where the tools exist (this VM, the runtime
@@ -238,6 +239,7 @@ test("real ports: curl downloads a local file:// fixture and ffprobe reads its d
     const probe = ffprobeMediaProbe("tenant-a");
     assert.deepEqual(await probe.probeFile("/nonexistent.mp4"),
       { status: "capability_absent", tool: "ffprobe" });
+    t.skip("ffmpeg/ffprobe/curl are not all installed here: the real download round-trip did not run");
     return;
   }
   const dir = mkdtempSync(join(tmpdir(), "lms-u36-real-"));
@@ -252,12 +254,12 @@ test("real ports: curl downloads a local file:// fixture and ffprobe reads its d
   const h = setup(ports);
   const input = await h.prepareInput(resolution({ sourceUrl: pathToFileURL(clip).href }));
   const prepared = await h.runPrepare(input, "req-p1");
-  assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared") return;
+  expectOk(prepared); expectStatus(prepared.value, "prepared");
   assert.equal(prepared.value.detail.sha256, clipSha);
   assert.equal(prepared.value.detail.byteSize, clipBytes.length);
   const completed = await h.runComplete({ tenantId: "tenant-a", userId: "user-a", runId: "run-1",
     prepare: prepared.value.prepare }, "req-c1");
-  assert.equal(completed.ok, true); if (!completed.ok || completed.value.status !== "completed") return;
+  expectOk(completed); expectStatus(completed.value, "completed");
   assert.equal(completed.value.detail.original?.probe, "ok");
   const duration = completed.value.detail.original?.durationSeconds ?? 0;
   assert.ok(duration > 1.5 && duration < 2.5, `duration ${duration}`);

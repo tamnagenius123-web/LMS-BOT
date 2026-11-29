@@ -30,13 +30,21 @@ test("dispatcher refuses unknown commands and shell-string payloads by construct
   if (!nul.ok) assert.equal(nul.code, "invalid_arguments");
 });
 
-test("dispatcher reports a missing bundled tool as capability-absent, never fakes it", async () => {
-  const missing = probeTools().find(t => !t.present);
-  assert.ok(missing, "this environment lacks at least one bundled tool (yt-dlp/browser)");
-  if (missing.tool === "yt-dlp") {
-    const result = await dispatchCommand({ tenantId: TENANT, command: "yt-dlp", args: ["--version"] });
-    assert.deepEqual(result, { ok: false, code: "capability_absent", tool: "yt-dlp",
-      reason: "bundled tool is not installed in this runtime: yt-dlp" });
+test("dispatcher reports a missing bundled tool as capability-absent, never fakes it", async t => {
+  // Every dispatchable command whose tool is absent here must report
+  // capability_absent. Where all of them are installed the contract cannot be
+  // observed, and the test says so as a skip instead of passing empty.
+  const tools = probeTools();
+  const dispatchable = [["fetch", "curl"], ["yt-dlp", "yt-dlp"], ["ffmpeg", "ffmpeg"], ["ffprobe", "ffprobe"]] as const;
+  const absent = dispatchable.filter(([, tool]) => !tools.find(s => s.tool === tool)?.present);
+  if (absent.length === 0) {
+    t.skip("every dispatchable bundled tool is installed here: capability_absent cannot be observed");
+    return;
+  }
+  for (const [command, tool] of absent) {
+    const result = await dispatchCommand({ tenantId: TENANT, command, args: ["--version"] });
+    assert.deepEqual(result, { ok: false, code: "capability_absent", tool,
+      reason: `bundled tool is not installed in this runtime: ${tool}` });
   }
 });
 
@@ -67,7 +75,7 @@ function mediaSteps(): StageStep[] {
   ];
 }
 
-test("stage: synthetic media round-trip, stopped mid-way and resumed from its vault reference", async () => {
+test("stage: synthetic media round-trip, stopped mid-way and resumed from its vault reference", async t => {
   // The round-trip needs the bundled media tools. Where they are absent the
   // honest assertion is the capability-absent contract (same rule as the
   // dispatcher test above); the round-trip itself runs where the tools exist,
@@ -77,6 +85,7 @@ test("stage: synthetic media round-trip, stopped mid-way and resumed from its va
     const absent = await dispatchCommand({ tenantId: TENANT, command: missingMedia, args: ["-version"] });
     assert.deepEqual(absent, { ok: false, code: "capability_absent", tool: missingMedia,
       reason: `bundled tool is not installed in this runtime: ${missingMedia}` });
+    t.skip(`${missingMedia} is not installed here: the media round-trip did not run`);
     return;
   }
   const vault = new VaultStore(new MemoryObjectStore());
