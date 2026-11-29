@@ -1,0 +1,1 @@
+2026-11-30 02:59 KST	SK02: citations are formatted only from retrieved paper metadata	A missing author or year is a marked gap, and a highlight cannot supply an author the source did not carry	cursor grok builder (b60b)	docs/design/STUDENT_SKILL_LISTUP.md sections 1.7 and 7; packages/core/src/citations.ts; tests/citations.test.ts
