@@ -3715,6 +3715,83 @@
    "implementationScope": "Live-verification prerequisite (owner directive, 2026-11-30 02:25 KST). ROADMAP_VERSIONS v0.5.0 work item 4: the web readback shows the live slice's real output instead of synthetic fixtures. Today apps/web performs zero network calls and its readback is hard-pinned to source: 'u61-synthetic' (gap audit EMPTY inventory), so even after the live slice runs there is no surface that shows it. This unit replaces the synthetic readback path with live reads through the gateway (the BA17-wired surfaces over the DP01 bindings): the demo readback renders the live slice's collected course, transcript and study page for the signed-in owner account, and the synthetic fixture path remains available only as an explicitly labeled offline demo fallback, never presented as live output. Predecessors are the surfaces it reads: U61 (the synthetic readback it replaces), BA17 (gateway live wiring) and DP01 (bindings). Implementation belongs to the live-slice stage with the owner's session; this registration records the requirement and its place in the ladder. No part of this unit runs against a live account by itself.",
    "evidence": [],
    "followUps": []
+  },
+  {
+   "unit_id": "U33",
+   "version": "0.6.0",
+   "title": "Attendance reading: AttendanceStatus type (literal marker, observed time, provenance evidence) and marker reader — never a progress-rate substitute; unconfirmed when the marker is unobserved",
+   "predecessors": [
+    "BA11"
+   ],
+   "lane": "browser/runtime",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Spec-only until measured (SPEC_DRAFT_v2 section 4 F3; .specify/specs/003-lecture-review/spec.md F3-R9–F3-R14; task card U33 in .specify/specs/003-lecture-review/tasks.md). The type and the reader contract land first: AttendanceStatus carries the observed literal attendance marker, the observation time and provenance evidence; a progress rate is never substituted for the marker, and an unobserved marker yields unconfirmed, never a guessed state. The literal DOM selectors and the live reading path are NOT specified — the task cards leave them blank, the same source blanks BA11 owns — so the live selector binding waits on BA11 source observation, while the type, contract and fixture-level reader proceed independently. Live-verification prerequisite: U34's re-read verification and U33a's notifications both consume this type, and the live slice cannot verify attendance without it.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "SPEC_DRAFT_v2.md section 4 (F3) and section 6 decision 1; .specify/specs/003-lecture-review/tasks.md U33",
+     "note": "Registered by owner decision 2026-11-30 02:42 KST (list-up audit Q1 answered: register; authorization semantics option (c) recorded on U34)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "U33a",
+   "version": "0.6.0",
+   "title": "Attendance notification: per-window idempotent reminders and receipts over U33 AttendanceStatus and U44 CalendarEvent inputs",
+   "predecessors": [
+    "U33",
+    "U44"
+   ],
+   "lane": "browser/runtime",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Spec-only until U33 lands (task card U33a, .specify/specs/003-lecture-review/tasks.md). Reminder and receipt types over two inputs only: U33's AttendanceStatus and U44's CalendarEvent. Notification is idempotent — at most one reminder per attendance window — and a receipt records what was shown and when. This unit never executes attendance and never changes LMS state; execution is U34 only, and under a marker mismatch or an ambiguous state U34 stops and asks rather than notifying-and-proceeding.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": ".specify/specs/003-lecture-review/tasks.md U33a; SPEC_DRAFT_v2.md section 4 (F3)",
+     "note": "Registered by owner decision 2026-11-30 02:42 KST (list-up audit Q1 answered: register; authorization semantics option (c) recorded on U34)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "U34",
+   "version": "0.6.0",
+   "title": "Attendance execution: quiet direct online attendance under a per-course/semester opt-in (owner semantics (c)) — pre-dispatch verification, the F3-R10 play-to-end and check sequence, U33 re-read recording, stop-and-ask on marker mismatch or ambiguous state",
+   "predecessors": [
+    "U33",
+    "BA04.2"
+   ],
+   "lane": "browser/runtime",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Spec-only until the browser runtime can execute (task card U34; SPEC_DRAFT_v2 section 6 decision 1 — direct online attendance when enabled, not foregrounded — reconciled with section 5's write-approval rule by owner decision 2026-11-30 02:42 KST, option (c)). Authorization semantics, recorded exactly: the user opts in once per course/semester; after that the bot performs quiet direct attendance on its own; when the attendance marker disagrees with expectation or the observed state is ambiguous, it stops and asks for that execution. Types: AttendanceAttempt and the opt-in record (course/semester/action scope, version, expiry, revocation). Immediately before dispatch the executor re-verifies opt-in, session, current state and lease; it then runs the F3-R10 measured sequence (play to the end, then click the learning-status check bar), re-reads the result through U33 and records the attempt with its evidence. Attendance is a write action against the LMS and stays quiet — it is not surfaced as a headline feature. No submission capability exists in this unit in any form.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "SPEC_DRAFT_v2.md section 6 decision 1 and section 5; .specify/specs/003-lecture-review/spec.md F3-R10; tasks.md U34",
+     "note": "Registered by owner decision 2026-11-30 02:42 KST (list-up audit Q1 answered: register; authorization semantics option (c) recorded on U34)."
+    }
+   ],
+   "followUps": []
   }
  ]
 }
