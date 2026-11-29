@@ -21,6 +21,8 @@ interface Manifest {
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (body: Uint8Array): string => new TextDecoder().decode(body);
+const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
+  a.length === b.length && a.every((byte, i) => byte === b[i]);
 const objectKey = (r: ArtifactRef): string => `obj/${r.tenantId}/${r.artifactId}/${r.revisionId}`;
 const manifestKey = (r: ArtifactRef): string => `manifest/${r.tenantId}/${r.artifactId}/${r.revisionId}`;
 const headKey = (tenantId: string, artifactId: string): string => `head/${tenantId}/${artifactId}`;
@@ -36,9 +38,7 @@ export class VaultStore {
     const body = encode(JSON.stringify(artifact));
     const existing = await this.objects.get(key);
     if (existing) {
-      const identical = existing.body.length === body.length
-        && existing.body.every((byte, i) => byte === body[i]);
-      if (!identical) throw new Error(`immutable revision already stored: ${key}`);
+      if (!sameBytes(existing.body, body)) throw new Error(`immutable revision already stored: ${key}`);
       return ref;
     }
     await this.objects.put(key, body);
@@ -57,11 +57,24 @@ export class VaultStore {
 
     const stored = await this.objects.get(objectKey(ref));
     const artifact = JSON.parse(decode(stored!.body)) as Artifact<unknown>;
-    const manifest: Manifest = {
+    const manifest = encode(JSON.stringify({
       tenantId: ref.tenantId, artifactId: ref.artifactId, revisionId: ref.revisionId,
       parentRevisionId: expectedRevisionId, contentHash: artifact.contentHash,
-    };
-    await this.objects.put(manifestKey(ref), encode(JSON.stringify(manifest)));
+    } satisfies Manifest));
+    // Manifests are write-once: a revision is bound to the first parent it was
+    // offered under, so a committed manifest can never be rewritten and the
+    // parent chain can never loop. Re-offering the same parent is a no-op.
+    if (!(await this.objects.putIfMatch(manifestKey(ref), manifest, null))) {
+      const bound = await this.objects.get(manifestKey(ref));
+      if (!bound || !sameBytes(bound.body, manifest)) {
+        const nowRevisionId = await this.headRevision(ref.tenantId, ref.artifactId);
+        if (nowRevisionId === ref.revisionId) return { status: "already-committed", ref };
+        if (nowRevisionId !== expectedRevisionId) return { status: "conflict", currentRevisionId: nowRevisionId };
+        // Fail closed: the head is where the caller expects, but this revision
+        // already belongs under another parent. The caller must mint a new revision.
+        throw new Error(`revision is bound to a different parent: ${ref.artifactId}/${ref.revisionId}`);
+      }
+    }
 
     const swapped = await this.objects.putIfMatch(key, encode(ref.revisionId), head?.etag ?? null);
     if (swapped) return { status: "committed", ref };
@@ -81,7 +94,11 @@ export class VaultStore {
 
   async readRevision(ref: ArtifactRef): Promise<Artifact<unknown> | null> {
     let cursor = await this.headRevision(ref.tenantId, ref.artifactId);
+    const visited = new Set<string>();
     while (cursor !== null) {
+      // Write-once manifests cannot loop; a loop means the store was corrupted out of band.
+      if (visited.has(cursor)) throw new Error(`cyclic manifest chain: ${ref.artifactId}/${cursor}`);
+      visited.add(cursor);
       if (cursor === ref.revisionId) return this.readObject(ref);
       const manifest = await this.objects.get(manifestKey({ ...ref, revisionId: cursor }));
       if (!manifest) return null;

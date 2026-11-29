@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
-import type { Artifact } from "../packages/contracts/src/artifacts.js";
+import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
+import { gatedStore } from "./gated-store.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
 const NOW = "2026-11-29T00:00:00Z";
@@ -103,4 +104,61 @@ test("two writers racing on one expected head: exactly one commits", async () =>
   assert.equal(
     await writerA.readRevision({ tenantId: "tenant-a", artifactId: "art-1", revisionId: loser.revisionId }),
     null);
+});
+
+const ref = (a: ArtifactRef): ArtifactRef =>
+  ({ tenantId: a.tenantId, artifactId: a.artifactId, revisionId: a.revisionId });
+const raw = (value: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(value));
+
+test("a committed revision cannot be re-committed under another parent", async () => {
+  const store = new VaultStore(new MemoryObjectStore());
+  const a0 = artifact("tenant-a", "art-1", "rev-0", "body-0");
+  const a1 = artifact("tenant-a", "art-1", "rev-1", "body-1");
+  await store.putArtifact(a0);
+  await store.putArtifact(a1);
+  await store.commitHead(ref(a0), null);
+  await store.commitHead(ref(a1), "rev-0");
+  // rev-0 is bound to parent null; committing it on top of rev-1 would make the chain a cycle.
+  await assert.rejects(store.commitHead(ref(a0), "rev-1"), /different parent/);
+  assert.deepEqual(await store.readHead("tenant-a", "art-1"), a1);
+  assert.deepEqual(await store.readRevision(ref(a0)), a0);
+  assert.equal(await store.readRevision({ tenantId: "tenant-a", artifactId: "art-1", revisionId: "rev-unknown" }), null);
+});
+
+test("a stale committer cannot rewrite the manifest of a committed revision", async () => {
+  const objects = new MemoryObjectStore();
+  const store = new VaultStore(objects);
+  const a0 = artifact("tenant-a", "art-1", "rev-0", "body-0");
+  const a1 = artifact("tenant-a", "art-1", "rev-1", "body-1");
+  const ax = artifact("tenant-a", "art-1", "rev-x", "body-x");
+  for (const a of [a0, a1, ax]) await store.putArtifact(a);
+  await store.commitHead(ref(a0), null);
+
+  // The stale writer passes the head check (head = rev-0) and stalls before its manifest write.
+  const gate = gatedStore(objects, (op, key) => op === "write" && key.startsWith("manifest/"));
+  const stale = new VaultStore(gate.port).commitHead(ref(ax), "rev-0");
+  await gate.reached;
+  assert.equal((await store.commitHead(ref(a1), "rev-0")).status, "committed");
+  assert.equal((await store.commitHead(ref(ax), "rev-1")).status, "committed");
+  assert.deepEqual(await store.readRevision(ref(a1)), a1);
+  gate.release();
+
+  assert.equal((await stale).status, "already-committed");
+  assert.deepEqual(await store.readRevision(ref(a1)), a1);
+  assert.deepEqual(await store.readHead("tenant-a", "art-1"), ax);
+});
+
+test("readRevision terminates on a cyclic manifest chain", async () => {
+  const objects = new MemoryObjectStore();
+  const store = new VaultStore(objects);
+  const a0 = artifact("tenant-a", "art-1", "rev-0", "body-0");
+  await store.putArtifact(a0);
+  await store.commitHead(ref(a0), null);
+  // Corrupt the store out of band: rev-0 -> rev-1 -> rev-0.
+  const link = (revisionId: string, parentRevisionId: string): unknown =>
+    ({ tenantId: "tenant-a", artifactId: "art-1", revisionId, parentRevisionId, sequence: 1, contentHash: "h", objectDigest: "d" });
+  await objects.put("manifest/tenant-a/art-1/rev-0", raw(link("rev-0", "rev-1")));
+  await objects.put("manifest/tenant-a/art-1/rev-1", raw(link("rev-1", "rev-0")));
+  await assert.rejects(
+    store.readRevision({ tenantId: "tenant-a", artifactId: "art-1", revisionId: "rev-unknown" }), /cyclic/);
 });
