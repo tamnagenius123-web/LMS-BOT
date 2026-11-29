@@ -42,7 +42,7 @@
 - [x] 공개 주소 — `*.workers.dev`로 확정. 서브도메인은 기존 `tamnagenius123`.
 - [ ] knowledge 서비스와 컨테이너 호스트 단위 (설계 U05–U07) — 없어서 첫 배포는 5 Worker의 health 수준 데모로 한정해 실행했다 (2026-11-29, 전 워커 /health 200).
 - [ ] GitHub Actions 배포 워크플로 파일 자체 (이 준비에는 미포함 — 배포 승인과 함께 별도 단위).
-- [ ] web 빌드 배선 (Vite — DESIGN §2 추론 결정) + 후계 UI 구현 (CONTRACT_CLAUDE_UI.md 기준; PR #6 「조간」은 폐기·종료됨 — 랜딩 단계는 없다).
+- [x] web 빌드 배선 + 후계 UI 구현 — Vite 전제는 채택되지 않았고 `apps/web/build.mjs`(esbuild)로 배선됐으며, gateway 서빙(PR #144)과 4옵션 UI 출시(PR #160, 운영 기본값 c)까지 랜딩됐다 (2026-11-30 확인). PR #6 「조간」의 폐기·종료는 그대로다.
 
 ## 7. 이 준비가 하지 않은 것
 
