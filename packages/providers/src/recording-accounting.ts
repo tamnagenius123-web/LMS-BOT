@@ -2,10 +2,11 @@ import type { PaidAttemptResult } from "../../vault/src/paid-counter.js";
 import type { SqlitePaidCounter } from "../../vault/src/paid-counter.js";
 
 // Recording-chunk accounting (VX03). Each committed chunk reserves its
-// duration bound on the existing speech counter and settles the known
-// charge once. A replay of that revision does not transcribe again.
-// An unknown provider result leaves the reservation. There is no
-// GPT-Live session slot.
+// duration bound on the existing paid counter under the lecture-stt
+// route — the chunks are transcribed by the pinned MAI route (BK01
+// lecture-stt) — and settles the known charge once. A replay of that
+// revision does not transcribe again. An unknown provider result leaves
+// the reservation. There is no GPT-Live session slot.
 
 const LIVE = new Set(["liveSessionId", "turns", "turnId", "toolIntent", "gptLive", "exposureSlot"]);
 
@@ -49,7 +50,7 @@ export async function accountRecordingChunk<T>(
     chunk.chunkRevision, chunk.index, chunk.durationSeconds, chunk.upperUSDPerSecond, chunk.connectionId,
   ]);
   return counter.runRoutedAttempt({
-    route: "speech",
+    route: "lecture-stt",
     connectionId: chunk.connectionId,
     credentialVersion: 1,
     attemptId,
