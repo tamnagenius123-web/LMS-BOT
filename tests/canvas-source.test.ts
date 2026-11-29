@@ -6,12 +6,14 @@ import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { CollectionPorts, CollectionRound, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
   RawItem, SourceSyncState } from "../packages/contracts/src/collection.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
-import { CollectionError } from "../packages/core/src/collection.js";
+import { CollectionError, collectRound, diffRounds } from "../packages/core/src/collection.js";
 import { lmsWatchAction } from "../packages/core/src/plugins/lms-watch.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
-import { createCanvasSource, type CanvasBodyOutcome, type CanvasFetchPort, type CanvasPageOutcome }
+import { classifyCanvasResponse, createCanvasSource, type CanvasFetchPort, type CanvasRawResponse }
   from "../workers/collector/src/canvas-source.js";
+import { CONTENT_URL, LOGIN_HTML, LOGIN_URL, RULES, json, rawOf, type CanvasBodyOutcome, type CanvasPageOutcome }
+  from "./canvas-raw.js";
 
 // U30: the Canvas inventory source behind CollectionPort. Synthetic fixtures
 // only — the fixture fetch port stands in for the live Canvas routes, which
@@ -25,23 +27,23 @@ const bodyOutcome = (t: CourseTarget, h: ItemHeader, text = `Full body of ${h.it
     body: text, sourceLocator: `fixture://${t.sourceId}/${h.itemId}`, attachments: [] } });
 
 class FixtureFetch implements CanvasFetchPort {
-  pages = new Map<string, CanvasPageOutcome>(); bodies = new Map<string, CanvasBodyOutcome>();
+  pages = new Map<string, CanvasPageOutcome | CanvasRawResponse>(); bodies = new Map<string, CanvasBodyOutcome>();
   pageCalls: (string | null)[] = []; bodyCalls: string[] = [];
-  page(t: CourseTarget, cursor: string | null, outcome: CanvasPageOutcome): this {
+  page(t: CourseTarget, cursor: string | null, outcome: CanvasPageOutcome | CanvasRawResponse): this {
     this.pages.set(`${t.sourceId}|${cursor ?? ""}`, outcome); return this;
   }
   body(itemId: string, outcome: CanvasBodyOutcome): this { this.bodies.set(itemId, outcome); return this; }
-  async fetchPage(t: CourseTarget, cursor: string | null): Promise<CanvasPageOutcome> {
+  async fetchPage(t: CourseTarget, cursor: string | null): Promise<CanvasRawResponse> {
     this.pageCalls.push(cursor);
     const outcome = this.pages.get(`${t.sourceId}|${cursor ?? ""}`);
     if (!outcome) throw new Error(`unscripted page: ${t.sourceId} @ ${cursor}`);
-    return outcome;
+    return typeof outcome.status === "number" ? outcome as CanvasRawResponse : rawOf(outcome as CanvasPageOutcome);
   }
-  async fetchBody(_t: CourseTarget, h: ItemHeader): Promise<CanvasBodyOutcome> {
+  async fetchBody(_t: CourseTarget, h: ItemHeader): Promise<CanvasRawResponse> {
     this.bodyCalls.push(h.itemId);
     const outcome = this.bodies.get(h.itemId);
     if (!outcome) throw new Error(`unscripted body: ${h.itemId}`);
-    return outcome;
+    return rawOf(outcome);
   }
 }
 
@@ -81,7 +83,7 @@ class FixtureStore implements CollectionStore {
 }
 
 function ports(fetch: FixtureFetch, store = new FixtureStore()): CollectionPorts & { store: FixtureStore } {
-  return { source: createCanvasSource(fetch), store, now, release: "synthetic-release",
+  return { source: createCanvasSource(fetch, RULES), store, now, release: "synthetic-release",
     limits: { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 4 } };
 }
 const round = (id: string, t = target()): CollectionRound =>
@@ -102,7 +104,7 @@ test("canvas source maps outcomes to the contract: pages pass through, bodies ar
   const t = target(), fetch = new FixtureFetch();
   fetch.page(t, null, { status: "ok", items: [header("a")], nextCursor: "p2" });
   fetch.body("a", bodyOutcome(t, header("a")));
-  const source = createCanvasSource(fetch);
+  const source = createCanvasSource(fetch, RULES);
   assert.deepEqual(await source.list(t, null), { items: [header("a")], nextCursor: "p2" });
   const raw = await source.body(t, header("a"));
   assert.equal(raw.bodyFetched, true); assert.equal(raw.body, "Full body of a");
@@ -227,4 +229,66 @@ test("cross-tenant dispatch is denied at the gateway and reads no source pages",
     const rows = sql.rows("SELECT outcome, reason FROM action_audit WHERE request_id = 'req-inv-6'");
     assert.equal(rows[0]!.outcome, "denied");
   } finally { close(); }
+});
+
+// ---- RAW responses: what the fetch port really returns, classified by the adapter ----
+const raw = (over: Partial<CanvasRawResponse>): CanvasRawResponse =>
+  ({ status: 200, finalUrl: CONTENT_URL, contentType: "application/json", body: "{}", ...over });
+
+test("raw responses are classified at the adapter boundary: only a positive content response is content", () => {
+  const cases: [string, Partial<CanvasRawResponse>, string][] = [
+    ["a JSON listing from the content host", {}, "content"],
+    ["a 200 HTML login page served on the content host", { contentType: "text/html", body: LOGIN_HTML }, "auth-required"],
+    ["a login marker inside an otherwise well-typed 200", { body: `{"html":"${"synthetic-login-form"}"}` }, "auth-required"],
+    ["a redirect that ended on the login host", { finalUrl: LOGIN_URL, contentType: "text/html", body: "" }, "auth-required"],
+    ["the login host answering with JSON", { finalUrl: LOGIN_URL }, "auth-required"],
+    ["a 401", { status: 401, body: "" }, "auth-required"],
+    ["a 200 HTML page with no login marker", { contentType: "text/html", body: "<html></html>" }, "unavailable"],
+    ["a response with no content type", { contentType: null }, "unavailable"],
+    ["an unfollowed redirect", { status: 302, body: "" }, "unavailable"],
+    ["a 403 with no auth shape", { status: 403 }, "unavailable"],
+    ["a server error", { status: 503 }, "unavailable"],
+    ["a redirect to an unknown host", { finalUrl: "https://elsewhere.synthetic.test/" }, "unavailable"],
+    ["an unparsable final URL", { finalUrl: "not a url" }, "unavailable"],
+  ];
+  for (const [name, over, expected] of cases) assert.equal(classifyCanvasResponse(raw(over), RULES), expected, name);
+});
+
+test("a login page or an undecodable 200 where a listing was expected never empties the course; a real empty listing does", async () => {
+  const t = target(), fetch = new FixtureFetch();
+  fetch.page(t, null, { status: "ok", items: [header("n1"), header("n2")], nextCursor: null });
+  fetch.body("n1", bodyOutcome(t, header("n1"))); fetch.body("n2", bodyOutcome(t, header("n2")));
+  const p = ports(fetch);
+  const full = await collectRound(round("raw-1"), p);
+  assert.deepEqual(full.data.results[0]!.snapshot.completeScanIds, ["n1", "n2"]);
+  const notListings: [string, CanvasRawResponse, string, string][] = [
+    ["raw-login", raw({ contentType: "text/html", body: LOGIN_HTML }), "awaiting-auth", "reauth_required"],
+    ["raw-redirect", raw({ finalUrl: LOGIN_URL, contentType: "text/html", body: "" }), "awaiting-auth", "reauth_required"],
+    ["raw-html", raw({ contentType: "text/html", body: "<html><ul></ul></html>" }), "failed", "source_unavailable"],
+    ["raw-shape", raw({ body: "{\"error\":\"synthetic\"}" }), "failed", "invalid_output"], // typed as content, not a listing
+    ["raw-empty-body", raw({ body: "" }), "failed", "invalid_output"],
+  ];
+  for (const [roundId, response, status, fault] of notListings) {
+    fetch.page(t, null, response);
+    const result = await collectRound(round(roundId), p);
+    const course = result.data.results[0]!;
+    assert.deepEqual([course.status, course.fault, course.snapshot.completeScanIds], [status, fault, null], roundId);
+    const diff = diffRounds(full.data, result.data);
+    assert.deepEqual([diff.courses[0]!.added, diff.courses[0]!.removed, diff.totals.removed], [[], null, null], roundId);
+  }
+  // Only a response positively identified as a complete, successful listing grounds removals.
+  fetch.page(t, null, json({ items: [], nextCursor: null }));
+  const emptied = await collectRound(round("raw-emptied"), p);
+  assert.equal(emptied.data.results[0]!.status, "collected");
+  assert.deepEqual(diffRounds(full.data, emptied.data).courses[0]!.removed, ["n1", "n2"]);
+});
+
+test("a login page where an item body was expected is awaiting-auth; nothing is stored for that item", async () => {
+  const t = target(), fetch = new FixtureFetch();
+  fetch.page(t, null, { status: "ok", items: [header("n1")], nextCursor: null });
+  fetch.fetchBody = async () => raw({ contentType: "text/html", body: LOGIN_HTML });
+  const p = ports(fetch);
+  const result = await collectRound(round("raw-body"), p);
+  assert.deepEqual([result.data.results[0]!.status, result.data.results[0]!.fault], ["awaiting-auth", "reauth_required"]);
+  assert.equal(p.store.raw.size, 0);
 });

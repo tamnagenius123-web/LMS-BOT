@@ -9,6 +9,7 @@ import type { CollectionPort, CollectionSnapshot, CollectionStore, CourseTarget,
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { CollectionError } from "../packages/core/src/collection.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
+import { RULES, rawOf } from "./canvas-raw.js";
 import { fanoutAction, isFanoutInput, type FanoutInput, type FanoutPolicy } from "../workers/collector/src/fanout.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
@@ -104,15 +105,15 @@ test("fan-out over the U30 canvas source collects every bound course; first diff
   const fetchPort: CanvasFetchPort = {
     fetchPage: async t => {
       const course = world.get(t.courseKey)!;
-      return { status: "ok", items: course.pages[0]!.map(headerOf), nextCursor: null };
+      return rawOf({ status: "ok", items: course.pages[0]!.map(headerOf), nextCursor: null });
     },
     fetchBody: async (t, h) => {
       const item = world.get(t.courseKey)!.pages.flat().find(i => i.itemId === h.itemId)!;
-      return { status: "ok", item: { itemId: item.itemId, modifiedAt: now(), kind: "notice",
-        title: "Fixture", body: item.body, sourceLocator: `fixture://${t.sourceId}/${item.itemId}`, attachments: [] } };
+      return rawOf({ status: "ok", item: { itemId: item.itemId, modifiedAt: now(), kind: "notice",
+        title: "Fixture", body: item.body, sourceLocator: `fixture://${t.sourceId}/${item.itemId}`, attachments: [] } });
     },
   };
-  const h = harness(world, POLICY, createCanvasSource(fetchPort));
+  const h = harness(world, POLICY, createCanvasSource(fetchPort, RULES));
   const result = await h.run(h.input("r1", [target("c1"), target("c2")]), "req-1");
   expectOk(result);
   assert.equal(result.value.snapshot.data.status, "collected");
