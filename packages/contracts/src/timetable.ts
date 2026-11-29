@@ -1,12 +1,6 @@
 import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
 import type { CourseTarget } from "./collection.js";
 
-// Timetable import and course binding (F2, unit U29). The timetable side is a
-// captured u-Saint timetable response; the binding side is a set of observed
-// mapping records. Neither side is probed live in this unit — both arrive as
-// inputs, and the per-course Canvas course IDs stay blank in the originals
-// (ORIGINALS_FIELDS §6), so a sourceId exists here only when a mapping record
-// supplies it. Nothing is inferred from a course title (F2-R8).
 
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 

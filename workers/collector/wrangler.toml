@@ -2,5 +2,5 @@ name = "lms-bot-collector"
 main = "src/index.ts"
 compatibility_date = "2026-11-29"
 
-# Skeleton only: no bindings, routes, or secrets are declared here.
-# Real bindings land with the deployment unit.
+# No bindings yet: this worker's bindings land with its entrypoint
+# composition (DP02). The gateway-side declarations are in DP01.

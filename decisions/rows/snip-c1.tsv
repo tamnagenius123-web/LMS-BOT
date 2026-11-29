@@ -1,0 +1,1 @@
+2026-11-30 03:01 KST	Land the C1 Decider facade (facade only, no native adapter or conformance claim)	Draft audited SOUND against live model.ts and provider-connection.ts; failures fall closed to user choice; BA07.2 conformance stays blocked	muse (snippets-landing lane)	Astra snippet commission AUDIT.md sections 2, 4; packages/core/src/decider.ts; tests/decider-facade.test.ts 2/2
