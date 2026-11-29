@@ -8,6 +8,8 @@ export interface ActionRequest<I> {
 }
 export interface ActionRegistration<I, O> {
   id: string; manifest: PluginManifest; capabilities: readonly Capability[];
+  // Runtime shape check for request input, which arrives as untyped JSON; the gateway runs it before anything else reads input.
+  validateInput(input: unknown): input is I;
   inputTenant(input: I): string;
   execute(input: I): Promise<O>;
 }

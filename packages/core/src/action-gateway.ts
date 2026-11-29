@@ -20,6 +20,7 @@ export async function dispatchAction<I, O>(
   let reason = "allowed", requestHash = "";
   try {
     if (request.actionId !== action.id || request.pluginId !== action.manifest.id) reason = "unregistered action";
+    else if (!action.validateInput(request.input)) reason = "invalid action input";
     else if (!auth.tenantId || request.tenantId !== auth.tenantId || action.inputTenant(request.input) !== auth.tenantId
       || request.resourceRefs.some(r => r.tenantId !== auth.tenantId)) reason = "tenant mismatch";
     else if (!exactCapabilities(action.manifest.capabilities, action.capabilities)

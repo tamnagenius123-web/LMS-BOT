@@ -5,7 +5,7 @@ import type { ActionRegistration } from "../../contracts/src/gateway.js";
 // Contract names a bundled manifest may reference (DESIGN §3: the registry rejects
 // unknown schemas and capabilities). A new contract type joins this set in the same
 // unit that adds it to packages/contracts.
-export const KNOWN_CONTRACTS: ReadonlySet<string> = new Set(["CourseBinding", "RawItem", "CollectionSnapshot"]);
+export const KNOWN_CONTRACTS: ReadonlySet<string> = new Set(["CollectionRound", "RawItem", "CollectionSnapshot"]);
 
 export function validateManifest(manifest: PluginManifest): void {
   if (!manifest.id || !manifest.version || manifest.contractVersion !== "1")
@@ -29,8 +29,8 @@ export function exactCapabilities(declared: readonly Capability[], registered: r
 // its tools and dispatches them through the same gateway; it adds no second
 // registry and no second audit path.
 export class StaticPluginRegistry {
-  private readonly actions = new Map<string, ActionRegistration<never, unknown>>();
-  constructor(registrations: readonly ActionRegistration<never, unknown>[]) {
+  private readonly actions = new Map<string, ActionRegistration<unknown, unknown>>();
+  constructor(registrations: readonly ActionRegistration<unknown, unknown>[]) {
     for (const registration of registrations) {
       validateManifest(registration.manifest);
       if (!exactCapabilities(registration.manifest.capabilities, registration.capabilities))
@@ -39,10 +39,12 @@ export class StaticPluginRegistry {
       this.actions.set(registration.id, registration);
     }
   }
-  resolveAction<I, O>(actionId: string): ActionRegistration<I, O> {
+  // Input is `unknown` on purpose: the registry cannot know a caller's types, and the
+  // gateway proves the shape with the registration's own validateInput before dispatch.
+  resolveAction(actionId: string): ActionRegistration<unknown, unknown> {
     const registration = this.actions.get(actionId);
     if (!registration) throw new Error("unregistered action");
-    return registration as unknown as ActionRegistration<I, O>;
+    return registration;
   }
   manifests(): readonly PluginManifest[] {
     return [...this.actions.values()].map(r => r.manifest);

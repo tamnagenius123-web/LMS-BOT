@@ -12,7 +12,7 @@ const now = (): string => NOW;
 
 const manifest: PluginManifest = {
   id: "echo-plugin", version: "1.0.0", contractVersion: "1",
-  inputs: ["CourseBinding"], outputs: ["RawItem"], capabilities: ["read-source"],
+  inputs: ["CollectionRound"], outputs: ["RawItem"], capabilities: ["read-source"],
   stages: { run: { kind: "code" } },
 };
 interface EchoInput { tenantId: string; value: string }
@@ -21,6 +21,7 @@ interface EchoOutput { echoed: string }
 function echoAction(onExecute?: () => void): ActionRegistration<EchoInput, EchoOutput> {
   return {
     id: "echo-plugin.run", manifest, capabilities: ["read-source"],
+    validateInput: (input): input is EchoInput => typeof input === "object" && input !== null,
     inputTenant: input => input.tenantId,
     execute: async input => { onExecute?.(); return { echoed: input.value }; },
   };
