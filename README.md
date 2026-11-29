@@ -51,5 +51,5 @@
 ## 상태
 
 - 스펙: 확정 (docs/spec/)
-- 설계: 제작 중 — 산출물이 도착하면 docs/design/에 올라간다
+- 설계: 확정 — docs/design/ (감사 개정본, 원본은 docs/design/original/)
 - 코드: 아직 없음. 구조만 먼저 세웠다
