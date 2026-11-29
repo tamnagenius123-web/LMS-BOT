@@ -10,7 +10,7 @@ Sources read in full:
 
 Marking: **[measured]** = the source itself records it as 실측 (actually observed/run, with a date). **[convention]** = a standing rule/instruction recorded in the source. **STILL BLANK** = the field is not present in any of the four originals; nothing has been invented to fill it.
 
-Tallies count sub-fields at the granularity the design lists them: **21 resolved / 11 still blank / 1 source conflict**.
+Tallies count sub-fields at the granularity the design lists them: **21 resolved / 9 still blank / 1 source conflict**.
 
 ---
 
@@ -101,8 +101,8 @@ Subtotal: 0 resolved / 1 blank.
 Design §1.2 row 8.
 
 - **Speech profile / supported settings — RESOLVED** via §4: diarization on, word timestamps on, transcribe style "clean", language hint optional (ko/en, default auto), chunked at 600 s with per-chunk cost read from `usage.cost`.
-- **Concrete model IDs — STILL BLANK.** The pipeline script names only the wrapper (`stt.py`), not a model. (Note: `~/AGENTS.md`'s OpenRouter section concerns ElevenLabs **TTS** via a different client — it is not evidence for the STT model and must not be used to fill this field.)
-- **Pricing revision — STILL BLANK.** The originals record the accounting method (sum of per-chunk `usage.cost`; one measured batch total of $1.27 for 13 recordings) but no price list or pricing revision.
+- **Concrete model IDs — RESOLVED (owner decision, 2026-11-29).** STT: `microsoft/mai-transcribe-2` via OpenRouter `POST /api/v1/audio/transcriptions`. This is also the measured default of the owner's own transcription client (`stt.py --model` default) — the model behind the semester's lecture transcriptions — so the decision adopts the proven route rather than a new one. Decision tier: OpenAI Terra (GPT-6.1), already measured live in B02.6; the browser-agent decision loop adopts the same tier (owner decision, 2026-11-29).
+- **Pricing revision — RESOLVED for STT (2026-11-29).** MAI-Transcribe-2 lists at $1.67 per 1,000 minutes ($0.10 per audio hour) on Artificial Analysis, read 2026-11-29; it is a launch price through 2026-12-31 and the post-launch price is unannounced — re-check before any scale-up. Accuracy evidence: AA-WER 2.04% (AA Index v2.2, non-streaming, English audio) — Korean performance rests on the owner's measured pipeline use, not on this benchmark. Accounting stays as recorded in the originals (sum of per-chunk `usage.cost`).
 
 Subtotal: 1 resolved / 2 blank.
 
