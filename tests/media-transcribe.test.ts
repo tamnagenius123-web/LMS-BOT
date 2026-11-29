@@ -11,8 +11,9 @@ import type {
   AudioCommandPort, AudioProbePort, CompleteDownloadInput, ExtractAudioInput,
   MediaBundleData, PrepareDownloadInput, VideoResolution,
 } from "../packages/contracts/src/media.js";
+import { SpeechNotCharged } from "../packages/contracts/src/speech.js";
 import type {
-  ChunkTranscriptData, SpeechPort, SpeechProfile, TranscribeChunksInput, VerifiedSpeechProfile,
+  ChunkTranscriptData, MeteredSpeechPort, SpeechPort, SpeechProfile, TranscribeChunksInput, VerifiedSpeechProfile,
 } from "../packages/contracts/src/speech.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { hashValue } from "../packages/core/src/collection.js";
@@ -57,12 +58,17 @@ const resolution = (): VideoResolution => ({
 interface InnerOptions {
   fail?: ReadonlySet<number>; badAccounted?: ReadonlySet<number>;
   empty?: ReadonlySet<number>; overrun?: ReadonlySet<number>;
+  notCharged?: ReadonlySet<number>; reauth?: ReadonlySet<number>;
 }
 function fixtureSpeech(options: InnerOptions = {}): { port: SpeechPort; calls: number[] } {
   const calls: number[] = [];
   const port: SpeechPort = {
     async transcribe(chunk) {
       calls.push(chunk.index);
+      if (options.reauth?.has(chunk.index))
+        throw new SpeechNotCharged("reauth_required", "fixture HTTP 401");
+      if (options.notCharged?.has(chunk.index))
+        throw new SpeechNotCharged("provider_failed", "fixture HTTP 429");
       if (options.fail?.has(chunk.index))
         throw new ModelFault("provider_failed", `fixture transport failure on chunk ${chunk.index}`);
       const empty = options.empty?.has(chunk.index) ?? false;
@@ -406,4 +412,58 @@ test("consecutive provider failures back off, then stop the pass with the rest p
   const done = await h.makeRun(up.port, VERIFIED).run(input(bundleRef), "req-t2");
   expectOk(done); expectStatus(done.value, "completed");
   assert.deepEqual(up.calls, [0, 1, 2]);
+});
+
+test("definite non-charges release their bounds; the pass still stops after the bounded run of failures", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const limited = fixtureSpeech({ notCharged: new Set([0, 1, 2]) });
+  const stopped = await h.makeRun(limited.port, VERIFIED).run(input(bundleRef), "req-t1");
+  expectOk(stopped); expectStatus(stopped.value, "partial");
+  assert.deepEqual(stopped.value.chunks.map(c => c.status), ["failed", "failed", "pending"]);
+  assert.deepEqual(limited.calls, [0, 1]);
+  const row = h.counterRow()!;
+  assert.equal(Number(row.used), 0);
+  assert.equal(Number(row.busy), 0);
+  assert.equal(Number(row.frozen), 0);
+});
+
+test("refused credentials stop the pass at once: no further chunk is dispatched and nothing stays debited", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const denied = fixtureSpeech({ reauth: new Set([0, 1, 2]) });
+  const stopped = await h.makeRun(denied.port, VERIFIED).run(input(bundleRef), "req-t1");
+  expectOk(stopped); expectStatus(stopped.value, "partial");
+  assert.deepEqual(stopped.value.chunks.map(c => c.status), ["failed", "pending", "pending"]);
+  assert.match(stopped.value.chunks[1]!.reason ?? "", /credentials/);
+  assert.deepEqual(denied.calls, [0]);
+  assert.equal(Number(h.counterRow()!.used), 0);
+});
+
+test("a held reservation is reported as waiting_paid_call, not as an exhausted budget", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech();
+  const { run } = h.makeRun(inner.port, VERIFIED);
+  // A hung paid call from another worker: the reservation is open and not yet stale.
+  h.sql.run("INSERT INTO paid_counter(tenant,day,used,busy,frozen,overrun,reservation,bound,since) VALUES(?,?,?,1,0,0,?,?,?)",
+    "tenant-a", h.clock.day, 0.3, "fixture-hung-call", 0.3, Date.now());
+  const waiting = await run(input(bundleRef), "req-t1");
+  expectOk(waiting); expectStatus(waiting.value, "waiting_paid_call");
+  assert.deepEqual(waiting.value.chunks.map(c => c.status), ["pending", "pending", "pending"]);
+  assert.match(waiting.value.reason, /not exhausted/);
+  assert.deepEqual(inner.calls, []);
+  assert.ok(approx(Number(h.counterRow()!.used), 0.3));
+});
+
+test("the dispatch store accepts only the guarded port: a raw port fails the type check and construction", () => {
+  const h = setup();
+  const raw = fixtureSpeech();
+  // @ts-expect-error a raw SpeechPort is not a MeteredSpeechPort — only guardedSpeechPort produces one
+  assert.throws(() => new MediaTranscribeStore({ vault: h.vault, speech: raw.port, now: () => NOW, release: "test" }),
+    /guarded, metered speech port/);
+  // A cast gets past the compiler but not the constructor.
+  assert.throws(() => new MediaTranscribeStore({ vault: h.vault, speech: raw.port as unknown as MeteredSpeechPort,
+    now: () => NOW, release: "test" }), /guarded, metered speech port/);
+  assert.deepEqual(raw.calls, []);
 });
