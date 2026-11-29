@@ -6,6 +6,7 @@ import { ArtifactProjection } from "../packages/vault/src/sqlite-projection.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { SqlPort } from "../packages/vault/src/sql.js";
+import { gatedStore } from "./gated-store.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
 const NOW = "2026-11-29T00:00:00Z";
@@ -87,5 +88,65 @@ test("rebuild replays committed heads and reproduces identical rows", async () =
     await projection.rebuild(store, "tenant-a");
     await projection.rebuild(store, "tenant-b");
     assert.deepEqual(snapshot(projection, sql), before);
+  } finally { close(); }
+});
+
+test("a slow projectHead that read an older head cannot overwrite a newer row", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const objects = new MemoryObjectStore();
+    const store = new VaultStore(objects);
+    const projection = new ArtifactProjection(sql);
+    await committed(store, artifact("tenant-a", "art-1", "rev-0", "course-1"), null);
+
+    // The slow projector has read head = rev-0 and stalls fetching the body.
+    const gate = gatedStore(objects, (op, key) => op === "get" && key === "obj/tenant-a/art-1/rev-0");
+    const slow = projection.projectHead(new VaultStore(gate.port), "tenant-a", "art-1");
+    await gate.reached;
+    await committed(store, artifact("tenant-a", "art-1", "rev-1", "course-1"), "rev-0");
+    await projection.projectHead(store, "tenant-a", "art-1");
+    gate.release();
+    await slow;
+    assert.equal(projection.readBack("tenant-a", "art-1")?.revisionId, "rev-1");
+  } finally { close(); }
+});
+
+test("a slow rebuild keeps rows projected while it was reading", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const objects = new MemoryObjectStore();
+    const store = new VaultStore(objects);
+    const projection = new ArtifactProjection(sql);
+    await committed(store, artifact("tenant-a", "art-1", "rev-0", "course-1"), null);
+
+    const gate = gatedStore(objects, (op, key) => op === "get" && key === "obj/tenant-a/art-1/rev-0");
+    const slow = projection.rebuild(new VaultStore(gate.port), "tenant-a");
+    await gate.reached;
+    await committed(store, artifact("tenant-a", "art-1", "rev-1", "course-1"), "rev-0");
+    await committed(store, artifact("tenant-a", "art-2", "rev-1", "course-1"), null);
+    await projection.projectHead(store, "tenant-a", "art-1");
+    await projection.projectHead(store, "tenant-a", "art-2");
+    gate.release();
+    await slow;
+    assert.equal(projection.readBack("tenant-a", "art-1")?.revisionId, "rev-1");
+    assert.equal(projection.readBack("tenant-a", "art-2")?.revisionId, "rev-1");
+  } finally { close(); }
+});
+
+test("rebuild repairs rows that claim more than the store has committed", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const store = new VaultStore(new MemoryObjectStore());
+    const projection = new ArtifactProjection(sql);
+    await committed(store, artifact("tenant-a", "art-1", "rev-1", "course-1"), null);
+    await projection.rebuild(store, "tenant-a");
+    const before = snapshot(projection, sql);
+    // A row ahead of the real head, and a row for an artifact with no head at all.
+    sql.run("UPDATE artifact_index SET revision_id = 'bogus', head_sequence = 99");
+    sql.run("INSERT INTO artifact_index SELECT tenant_id, 'art-ghost', revision_id, kind, course_key, week_key,"
+      + " state, content_hash, observed_at, head_sequence FROM artifact_index");
+    await projection.rebuild(store, "tenant-a");
+    assert.deepEqual(snapshot(projection, sql), before);
+    assert.equal(projection.readBack("tenant-a", "art-1")?.headSequence, 0);
   } finally { close(); }
 });
