@@ -257,8 +257,7 @@ export class StudyPageBuildStore {
       state: status,
       producer: { pluginId: "study-page-builder", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: input.members.map(artifactRef), evidenceRefs: [...evidenceRefs.values()], data };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored; commitHead decides */ }
+    await this.deps.vault.putArtifact(artifact);
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
       if (current?.artifact.revisionId === contentHash) return ref;
