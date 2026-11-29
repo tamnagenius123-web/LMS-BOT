@@ -1,5 +1,5 @@
-import { CAPABILITIES } from "../../contracts/src/plugin.js";
 import type { ActionRegistration, ActionRequest, AuditPort, AuthContext, GatewayResult } from "../../contracts/src/gateway.js";
+import { exactCapabilities } from "./plugin-registry.js";
 
 // The single action gateway (DESIGN §2.4): every plugin execution passes this gate.
 // The audit record commits BEFORE dispatch; a refusal is recorded with its reason and
@@ -13,8 +13,8 @@ export async function dispatchAction<I, O>(
     if (request.actionId !== action.id || request.pluginId !== action.manifest.id) reason = "unregistered action";
     else if (!auth.tenantId || request.tenantId !== auth.tenantId || action.inputTenant(request.input) !== auth.tenantId
       || request.resourceRefs.some(r => r.tenantId !== auth.tenantId)) reason = "tenant mismatch";
-    else if ([...action.capabilities, ...action.manifest.capabilities].some(c => !CAPABILITIES.includes(c))
-      || action.capabilities.some(c => !action.manifest.capabilities.includes(c) || !auth.enabledCapabilities.includes(c)))
+    else if (!exactCapabilities(action.manifest.capabilities, action.capabilities)
+      || action.manifest.capabilities.some(c => !auth.enabledCapabilities.includes(c)))
       reason = "capability denied";
   } catch { reason = "invalid action input"; }
   try {

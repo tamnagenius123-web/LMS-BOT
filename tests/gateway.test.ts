@@ -119,3 +119,26 @@ test("unregistered action id is denied and recorded", async () => {
     assert.equal(sql.rows("SELECT outcome FROM action_audit")[0]!.outcome, "denied");
   } finally { close(); }
 });
+
+test("fails closed when registered capabilities do not match the manifest, or none are declared", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executed = false;
+    const attendance: PluginManifest = { ...manifest, capabilities: ["execute-attendance"] };
+    // Manifest declares execute-attendance but the registration claims to need nothing.
+    const hollow = { ...echoAction(() => { executed = true; }), manifest: attendance, capabilities: [] };
+    const first = await dispatchAction(authFor("tenant-a", "user-a", []), requestFor("tenant-a", "req-7"), hollow, audit, now);
+    assert.equal(first.ok, false);
+    if (!first.ok) { assert.equal(first.code, "permission_denied"); assert.match(first.reason, /capability/); }
+    // Even a user holding the capability is refused: the registration itself is inconsistent.
+    const second = await dispatchAction(authFor("tenant-a", "user-a", ["execute-attendance"]),
+      requestFor("tenant-a", "req-8"), hollow, audit, now);
+    assert.equal(second.ok, false);
+    const bare = { ...echoAction(() => { executed = true; }), manifest: { ...manifest, capabilities: [] }, capabilities: [] };
+    const third = await dispatchAction(authFor("tenant-a", "user-a", ["read-source"]), requestFor("tenant-a", "req-9"), bare, audit, now);
+    assert.equal(third.ok, false);
+    assert.equal(executed, false);
+    assert.deepEqual(sql.rows("SELECT outcome FROM action_audit").map(r => r.outcome), ["denied", "denied", "denied"]);
+  } finally { close(); }
+});

@@ -1,5 +1,5 @@
 import { CAPABILITIES } from "../../contracts/src/plugin.js";
-import type { PluginManifest } from "../../contracts/src/plugin.js";
+import type { Capability, PluginManifest } from "../../contracts/src/plugin.js";
 import type { ActionRegistration } from "../../contracts/src/gateway.js";
 
 // Contract names a bundled manifest may reference (DESIGN §3: the registry rejects
@@ -16,6 +16,14 @@ export function validateManifest(manifest: PluginManifest): void {
     throw new Error("unknown capability in manifest");
 }
 
+// A registration must require exactly what its manifest declares, and declare something:
+// a registration that drops a declared capability would otherwise dispatch for a user
+// who never enabled it. Design does not settle capability-less actions; refused (fail closed).
+export function exactCapabilities(declared: readonly Capability[], registered: readonly Capability[]): boolean {
+  return declared.length > 0 && declared.length === registered.length && new Set(declared).size === declared.length
+    && declared.every(c => CAPABILITIES.includes(c) && registered.includes(c));
+}
+
 // Static bundled registry: no runtime fetching or evaluation of third-party plugin
 // code. B02.3.3 seam — an MCP transport lists exactly these registered actions as
 // its tools and dispatches them through the same gateway; it adds no second
@@ -25,8 +33,8 @@ export class StaticPluginRegistry {
   constructor(registrations: readonly ActionRegistration<never, unknown>[]) {
     for (const registration of registrations) {
       validateManifest(registration.manifest);
-      if (registration.capabilities.some(c => !registration.manifest.capabilities.includes(c)))
-        throw new Error("registration capability outside its manifest");
+      if (!exactCapabilities(registration.manifest.capabilities, registration.capabilities))
+        throw new Error("registration capabilities must equal its manifest's non-empty capability set");
       if (this.actions.has(registration.id)) throw new Error("duplicate action registration");
       this.actions.set(registration.id, registration);
     }

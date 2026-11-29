@@ -70,7 +70,16 @@ test("registry rejects a registration whose capabilities exceed its manifest", (
   const base = lmsWatchAction(ports);
   const inflated: ActionRegistration<CollectionRound, Artifact<CollectionSnapshot>> =
     { ...base, capabilities: [...base.capabilities, "publish-study-page"] };
-  assert.throws(() => new StaticPluginRegistry([inflated]), /outside its manifest/);
+  assert.throws(() => new StaticPluginRegistry([inflated]), /capabilities must equal/);
+});
+
+test("registry rejects a registration that drops capabilities its manifest declares", () => {
+  const base = lmsWatchAction(syntheticPorts([]));
+  const attendance: PluginManifest = { ...base.manifest, capabilities: ["execute-attendance"] };
+  assert.throws(() => new StaticPluginRegistry([{ ...base, manifest: attendance, capabilities: [] }]), /capabilities must equal/);
+  assert.throws(() => new StaticPluginRegistry([{ ...base, capabilities: ["read-source"] }]), /capabilities must equal/);
+  assert.throws(() => new StaticPluginRegistry([{ ...base, manifest: { ...base.manifest, capabilities: [] }, capabilities: [] }]),
+    /capabilities must equal/);
 });
 
 test("LangGraph runs lms-watch through the gateway and SQLite audit, reading back the snapshot", async () => {
