@@ -1,4 +1,4 @@
-import { artifactRef, assertEvidencePack, refKey } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef, assertEvidencePack, refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import { ModelFault, ROUTES } from "../../../packages/contracts/src/model.js";
@@ -462,16 +462,12 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 export function isBuildStudyPageInput(value: unknown): value is BuildStudyPageInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "courseKey", "weekKey", "members"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
     && text(input.courseKey) && text(input.weekKey)
     && Array.isArray(input.members) && input.members.length <= 64
-    && input.members.every(m => isOwnRef(m, input.tenantId));
+    && input.members.every(m => sameTenantRef(m, input.tenantId));
 }
 
 const manifest: PluginManifest = {

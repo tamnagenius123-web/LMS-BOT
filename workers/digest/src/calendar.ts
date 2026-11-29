@@ -1,4 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type {
   ApplyCalendarInput, ApplyCalendarOutput, CalendarEventChange, CalendarEventData,
@@ -242,22 +242,15 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-// Exact shape only, like every registration: an unknown key is a refusal.
-// A named ref must belong to the input's own tenant — a ref naming
-// another tenant is a shape failure here, before any read.
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 export function isApplyCalendarInput(value: unknown): value is ApplyCalendarInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "digest", "timetable"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
-    && isOwnRef(input.digest, input.tenantId)
-    && (input.timetable === undefined || isOwnRef(input.timetable, input.tenantId));
+    && sameTenantRef(input.digest, input.tenantId)
+    && (input.timetable === undefined || sameTenantRef(input.timetable, input.tenantId));
 }
 export function isReadCalendarEventInput(value: unknown): value is ReadCalendarEventInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "event"]));
-  return !!input && text(input.tenantId) && text(input.userId) && isOwnRef(input.event, input.tenantId);
+  return !!input && text(input.tenantId) && text(input.userId) && sameTenantRef(input.event, input.tenantId);
 }
 
 const manifest: PluginManifest = {

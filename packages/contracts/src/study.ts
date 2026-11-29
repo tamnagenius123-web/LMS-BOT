@@ -1,45 +1,6 @@
 import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
 import type { TaskKind } from "./model.js";
 
-// Study-page draft generation (F5, unit U49): the F5 chain's first unit.
-// A course/week scoped evidence pack (contracts/artifacts.ts EvidencePack:
-// collected items, transcripts, and their derived links, all revision-
-// pinned) is refined into one StudyPageDraft. Generation is model work, so
-// every paid call traverses the single paid broker of B02.6 — the
-// providers ModelPort, whose adapter admits each call under the shared
-// per-user daily counter before dispatch (F5-R12, defined once in
-// F3-R15) — at the DESIGN §7.2 routes: high effort for the outline and
-// the final assembly, medium for the bounded unit writers (contracts/
-// model.ts ROUTES: study-outline / study-unit / study-final).
-//
-// The draft is source-faithful or it is failed — never quietly both:
-// - Every unit follows the study-page-builder order (F5-R2): header →
-//   intro cue → body stream → summary → read check, carries a stable ID,
-//   and every body block carries a source locator and an evidence ref
-//   into the pack.
-// - Professor quotations and professor interpretation stay verbatim:
-//   the builder re-reads the cited source text and compares, it does
-//   not trust the model's claim of a quote (F5-R6). Generated
-//   interpretation is a distinct block kind from the first block on.
-// - Markers obey F5-R4's type/count rules, and the two professor-list
-//   markers (yellow core sentence, red-wavy emphasis) exist only when
-//   the pack itself carries the professor's list — absent list, absent
-//   markers; markers are never invented (F5-R5).
-// - Integrity is reconciled in code after assembly (F5-R7): content
-//   chunks, self-test items, and checkpoints are counted expected vs
-//   actual, and every violation is recorded on the draft. The desktop/
-//   mobile rendering check belongs to the web surface (U51), so here it
-//   is recorded as not verified — a limitation, never a verification.
-// Any integrity violation leaves the artifact in state "failed" with the
-// violations on it; a clean draft is state "draft" and nothing more.
-// There is deliberately no publish field, confirmation, or state beyond
-// draft/failed anywhere in this unit: publication is U51, bound to the
-// user's confirmation of an exact revision (F5-R8).
-
-// The pack member (kind "ProfessorList", an original supplied with the
-// course materials) that carries the professor's own core-sentence and
-// emphasis lists. It is evidence for markers, not a content chunk: it is
-// excluded from unit assignment and from the chunk counts.
 export interface ProfessorListData {
   coreSentences: readonly string[];
   emphasizedPhrases: readonly string[];
@@ -148,40 +109,6 @@ export type BuildStudyPageOutput =
   | { status: "waiting_budget"; reason: string }
   | { status: "refused"; reason: string };
 
-// Approved publication and read progress (F5, unit U51): the F5 chain's
-// second unit. Publication is the confirm-then-publish flow of F5-R8:
-// the agent produces a draft (U49), the user confirms that exact
-// revision, and only that revision may publish — there is no
-// publish-on-generate and no other path to a published page. A draft
-// publishes only when its stored state is a clean draft (integrity
-// passed in U49) AND the render check U49 deferred runs here and
-// passes: U49 recorded rendering as "not-verified" because the check
-// belongs to the publication surface, so this unit performs it as a
-// deterministic render-to-structure pass — every unit and body block
-// of the draft present in the rendered structure, in draft order. It
-// is a structural completeness check, honestly named; it is not a
-// browser render and claims nothing about pixels (the dale-ui visual
-// check of F5-R3 stays with the web surface).
-//
-// A publication is an artifact on its own chain per course/week,
-// committed through the vault head protocol like every other unit.
-// Re-publishing the same draft revision is a no-op returning the
-// existing publication; publishing a newer draft revision supersedes
-// the prior publication, whose revision stays readable on the chain
-// and whose `supersedesRevision` successor names it.
-//
-// Read progress (F5-R9) is stored server-side (the design's resolution
-// of the recorded storage conflict: server SQLite, DESIGN §4.1) as one
-// mark per (tenant, user, publication revision, unit). Marks bind to
-// the exact publication revision: a superseding publication starts
-// with no marks, and the superseded revision's marks stay readable
-// under its own revision — progress never silently carries over. The
-// header fraction is computed from the stored marks against the
-// published revision's unit structure: marked units / total units.
-
-// The render check recorded on a publication: what the render-to-
-// structure pass found. `units`/`blocks` are the counts present in the
-// rendered structure, in draft order — the numbers the check verified.
 export interface StudyRenderingCheck {
   status: "verified";
   method: "render-to-structure";

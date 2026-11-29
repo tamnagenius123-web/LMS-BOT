@@ -6,6 +6,7 @@ import { parseFormalBudgetTrace, type FormalBudgetTrace } from "../../packages/c
 import { ModelFault } from "../../packages/contracts/src/model.js";
 import { nodeSqlitePort } from "../../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../../packages/vault/src/paid-counter.js";
+import { requireListedGap } from "./budget-gap.js";
 import { exactTrace, invalidTraces } from "./trace-controls.js";
 
 type Outcome = "settled" | "refused" | "unknown" | "overrun";
@@ -99,15 +100,11 @@ for (const [i, sample] of fixture.scenarios.entries()) {
     const label = sample.name + ", call " + (j + 1);
     assert.deepEqual(modeled[j], call.lean, "Lean: " + label);
     assert.deepEqual(actual[j], call.sqlite ?? call.lean, "SQLite: " + label);
-    if (call.sqlite) {
-      assert.ok(call.gap);
-      assert.notDeepEqual(actual[j], modeled[j], label);
+    const kind = requireListedGap(label, modeled[j], actual[j], call.gap);
+    if (kind === "listed") {
       console.log("Observed difference: " + label + ". " + call.gap);
       differences++;
-    } else {
-      assert.deepEqual(actual[j], modeled[j], label);
-      agreements++;
-    }
+    } else agreements++;
   }
 }
 assert.ok(agreements > 0 && differences > 0, "the observed-with-gaps label requires both matches and differences");

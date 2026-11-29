@@ -1,33 +1,6 @@
 // Foundry ontology contracts (FO01): the connected graph's object and
 // link types, grouped by state ownership, with the validation rules every
 // surface (UI, voice, Python, browser, MCP) applies identically.
-// Design source: LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md §5 (PRIME),
-// with ROUND2_SUPPLEMENT.md taking precedence where they differ.
-// Dispositions adapted, per PRIME §5.1: HelixDB/helix-foundry's
-// source-scoped drafts validated against source IDs; gura105/
-// operational-ontology's small declared object/link/action model (its
-// self-declared identity and unscoped audit are NOT adopted — refs here
-// are tenant-scoped); semantica's frozen, provenance-filtered views
-// (FO02 builds the lineage projection over these contracts).
-//
-// Three ownership classes (PRIME §5.2):
-// - source: facts owned by the originating system (LMS/Canvas). They are
-//   identified by an exact source ID and can be replaced only by a newer
-//   revision of the same source object — never overwritten by learner or
-//   derived material. A saved note can say what the learner believes; it
-//   cannot overwrite an LMS deadline or an original transcript.
-// - application: user/application-owned state (Neural Wiki entries,
-//   notebooks, confirmed automations) and immutable operational
-//   artifacts (tool/skill revisions, evaluations, experiments, runs and
-//   their receipts/outcomes).
-// - derived: proposed material (summaries, concept links, inferred
-//   learner interpretations). It points to evidence through links;
-//   provenance and confirmation govern its consumption (MY01, FO02).
-//
-// Schema and link definitions live here, in released code. Agent-
-// generated ontology changes are bounded instance/link proposals
-// validated against this registry — never new types or capabilities.
-// This module is contracts only: no storage, no projection (FO02).
 
 export type OntologyOwnership = "source" | "application" | "derived";
 
