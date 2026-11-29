@@ -29,3 +29,7 @@
 - 최적화 픽스처를 LMS-BOT 레포에 PR할지
 - 인증 뒤 실측을 위해 vault 자격증명을 이 에이전트에 쓸지 (쓸 때도 로그·산출물에 비밀을 남기지 않아야 함)
 - Cloudflare 배포, 모델/STT 과금, 실계정 회귀
+
+## Pass 2 (2026-11-29, after demo path landing)
+
+A follow-up review against `main` `150cba0f` is in `docs/design/audit/GROK_LOGIC_OPTIMIZATION_REVIEW.md`. That pass maps the proposals above to landed units, records synthetic test benches (not live), and refreshes the unauthenticated public GETs. It does not change product code and does not claim live verification.
