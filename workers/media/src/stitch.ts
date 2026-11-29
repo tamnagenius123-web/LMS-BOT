@@ -150,6 +150,6 @@ const manifest: PluginManifest = {
 };
 export function stitchTranscriptAction(store: MediaStitchStore): ActionRegistration<StitchTranscriptInput, StitchTranscriptOutput> {
   return { id: "media-stitch.stitch", manifest, capabilities: manifest.capabilities,
-    validateInput: isStitchTranscriptInput, inputTenant: input => input.tenantId,
+    validateInput: isStitchTranscriptInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.stitch(input) };
 }

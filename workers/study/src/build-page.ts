@@ -485,6 +485,6 @@ const manifest: PluginManifest = {
 export function buildStudyPageAction(store: StudyPageBuildStore):
   ActionRegistration<BuildStudyPageInput, BuildStudyPageOutput> {
   return { id: "study-page-builder.build", manifest, capabilities: manifest.capabilities,
-    validateInput: isBuildStudyPageInput, inputTenant: input => input.tenantId,
+    validateInput: isBuildStudyPageInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.build(input) };
 }

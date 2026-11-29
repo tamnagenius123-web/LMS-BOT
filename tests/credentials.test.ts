@@ -106,10 +106,16 @@ test("cross-tenant dispatch is denied before execution and recorded; cross-user 
     assert.equal(rows[0]!.outcome, "denied");
     assert.match(String(rows[0]!.reason), /tenant/);
     assert.equal(rows[0]!.tenant_id, "tenant-b");
-    // Same tenant, different user: the storage scope finds no row.
+    // Same tenant, different user: the gateway refuses user-b naming user-a's
+    // credential before the vault is read, overwritten, or revoked (F1-R10).
     s.vault.store(REF, MATERIAL);
-    assert.equal(s.vault.retrieve({ ...REF, userId: "user-b" }), null);
-    assert.equal(s.vault.retrieve({ ...REF, tenantId: "tenant-b" }), null);
+    const peer: AuthContext = { tenantId: "tenant-a", userId: "user-b", enabledCapabilities: ["write-internal"] };
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await dispatch(s, peer, credentialGetAction(s.vault), "req-x-2", { ...REF }), refused);
+    assert.deepEqual(await dispatch(s, peer, credentialStoreAction(s.vault), "req-x-3",
+      { ...REF, material: { loginId: "20220000", password: "synthetic-other" } }), refused);
+    assert.deepEqual(await dispatch(s, peer, credentialRevokeAction(s.vault), "req-x-4", { ...REF }), refused);
+    assert.deepEqual(s.vault.retrieve(REF), MATERIAL);
   } finally { s.close(); }
 });
 

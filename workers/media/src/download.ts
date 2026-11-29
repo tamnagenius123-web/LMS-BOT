@@ -236,11 +236,11 @@ const manifest: PluginManifest = {
 };
 export function prepareDownloadAction(store: MediaDownloadStore): ActionRegistration<PrepareDownloadInput, PrepareDownloadOutput> {
   return { id: "media-download.prepare", manifest, capabilities: manifest.capabilities,
-    validateInput: isPrepareDownloadInput, inputTenant: input => input.tenantId,
+    validateInput: isPrepareDownloadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.prepare(input) };
 }
 export function completeDownloadAction(store: MediaDownloadStore): ActionRegistration<CompleteDownloadInput, CompleteDownloadOutput> {
   return { id: "media-download.complete", manifest, capabilities: manifest.capabilities,
-    validateInput: isCompleteDownloadInput, inputTenant: input => input.tenantId,
+    validateInput: isCompleteDownloadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.complete(input) };
 }

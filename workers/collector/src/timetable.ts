@@ -179,11 +179,11 @@ const manifest: PluginManifest = {
 };
 export function timetableSyncAction(store: TimetableStore): ActionRegistration<TimetableSyncInput, TimetableSyncOutput> {
   return { id: "timetable-sync.sync", manifest, capabilities: manifest.capabilities,
-    validateInput: isTimetableSyncInput, inputTenant: input => input.tenantId,
+    validateInput: isTimetableSyncInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.sync(input) };
 }
 export function timetableReadAction(store: TimetableStore): ActionRegistration<TimetableReadInput, TimetableReadOutput> {
   return { id: "timetable-sync.read", manifest, capabilities: manifest.capabilities,
-    validateInput: isTimetableReadInput, inputTenant: input => input.tenantId,
+    validateInput: isTimetableReadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.read(input) };
 }

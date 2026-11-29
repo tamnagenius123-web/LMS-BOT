@@ -219,3 +219,24 @@ test("an admitted request whose outcome was never recorded is not executed again
     assert.equal(executions, 1);
   } finally { close(); }
 });
+
+test("user binding: an input naming another user of the same tenant is refused, declared or not", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executions = 0;
+    const undeclared = echoAction(() => { executions++; });
+    const declared = { ...undeclared, inputUser: (input: EchoInput & { owner?: string }) => input.owner ?? "" };
+    const auth = authFor("tenant-a", "user-b", ["read-source"]);
+    const send = (action: typeof undeclared, requestId: string, extra: object) => dispatchAction(auth,
+      { ...requestFor("tenant-a", requestId), input: { tenantId: "tenant-a", value: "hello", ...extra } }, action, audit, now);
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await send(declared, "req-u1", { owner: "user-a" }), refused);
+    assert.deepEqual(await send(undeclared, "req-u2", { userId: "user-a" }), refused); // undeclared fails closed
+    assert.equal(executions, 0);
+    assert.equal((await send(declared, "req-u3", { owner: "user-b" })).ok, true);
+    assert.equal((await send(undeclared, "req-u4", { userId: "user-b" })).ok, true);
+    assert.deepEqual(sql.rows("SELECT reason FROM action_audit ORDER BY id").map(r => r.reason),
+      ["user mismatch", "user mismatch", "allowed", "allowed"]);
+  } finally { close(); }
+});

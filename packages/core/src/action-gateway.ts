@@ -8,6 +8,13 @@ function failureLabel(error: unknown): string {
   return "code" in error && typeof error.code === "string" ? `${error.name}/${error.code}` : error.name;
 }
 
+// User binding (F1-R10): the declared input user, or — undeclared — the input's own userId field.
+function namesOtherUser<I, O>(action: ActionRegistration<I, O>, input: I, userId: string): boolean {
+  if (action.inputUser) return action.inputUser(input) !== userId;
+  return typeof input === "object" && input !== null && Object.hasOwn(input, "userId")
+    && (input as { userId?: unknown }).userId !== userId;
+}
+
 // The single action gateway (DESIGN §2.4): every plugin execution passes this gate.
 // The audit record commits BEFORE dispatch; a refusal is recorded with its reason and
 // dispatch never happens without a committed audit row. That row is unique per
@@ -23,6 +30,7 @@ export async function dispatchAction<I, O>(
     else if (!action.validateInput(request.input)) reason = "invalid action input";
     else if (!auth.tenantId || request.tenantId !== auth.tenantId || action.inputTenant(request.input) !== auth.tenantId
       || request.resourceRefs.some(r => r.tenantId !== auth.tenantId)) reason = "tenant mismatch";
+    else if (!auth.userId || namesOtherUser(action, request.input, auth.userId)) reason = "user mismatch";
     else if (!exactCapabilities(action.manifest.capabilities, action.capabilities)
       || action.manifest.capabilities.some(c => !auth.enabledCapabilities.includes(c)))
       reason = "capability denied";

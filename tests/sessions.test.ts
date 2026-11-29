@@ -163,10 +163,18 @@ test("cross-tenant dispatch is denied before execution and recorded; cross-user 
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.outcome, "denied");
     assert.match(String(rows[0]!.reason), /tenant/);
-    // Same tenant, different user: the handle is scoped to user-a's slot.
+    // Same tenant, different user: the gateway refuses user-b acting on user-a's
+    // slot — no issue into it, no validation of or revoke against its handle (F1-R10).
     const got = await issued(s);
-    assert.deepEqual(s.store.validate({ ...SREF, userId: "user-b" }, got.handle), { status: "unknown" });
-    assert.deepEqual(s.store.validate({ ...SREF, tenantId: "tenant-b" }, got.handle), { status: "unknown" });
+    const peer: AuthContext = { tenantId: "tenant-a", userId: "user-b", enabledCapabilities: ["write-internal"] };
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await dispatch(s, peer, sessionIssueAction(s.store), "req-x-2",
+      { ...SREF, credentialId: CRED.credentialId }), refused);
+    assert.deepEqual(await dispatch(s, peer, sessionValidateAction(s.store), "req-x-3",
+      { ...SREF, handle: got.handle }), refused);
+    assert.deepEqual(await dispatch(s, peer, sessionRevokeAction(s.store), "req-x-4",
+      { ...SREF, handle: got.handle }), refused);
+    assert.deepEqual(s.store.validate(SREF, got.handle), { status: "valid", expiresAt: got.expiresAt });
   } finally { s.close(); }
 });
 

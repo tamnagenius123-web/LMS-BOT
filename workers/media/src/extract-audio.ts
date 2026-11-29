@@ -266,6 +266,6 @@ const manifest: PluginManifest = {
 };
 export function extractAudioAction(store: MediaAudioStore): ActionRegistration<ExtractAudioInput, ExtractAudioOutput> {
   return { id: "media-audio.extract", manifest, capabilities: manifest.capabilities,
-    validateInput: isExtractAudioInput, inputTenant: input => input.tenantId,
+    validateInput: isExtractAudioInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.extract(input) };
 }

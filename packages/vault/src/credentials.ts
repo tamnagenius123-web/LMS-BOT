@@ -21,8 +21,9 @@ import type { SqlPort } from "./sql.js";
 //
 // Entrypoints construct action inputs from the authenticated context (the
 // runtime browser-handle pattern): the gateway refuses an input naming
-// another tenant, and the storage keying plus AAD binding below mean a
-// mis-scoped read finds no row and could not decrypt one anyway.
+// another tenant or another user (inputTenant/inputUser), and the storage
+// keying plus AAD binding below mean a mis-scoped read finds no row and
+// could not decrypt one anyway.
 
 export class CredentialVaultError extends Error {
   readonly code: string;
@@ -231,12 +232,12 @@ const refOf = (input: CredentialRef): CredentialRef =>
 
 export function credentialStoreAction(vault: CredentialVault): ActionRegistration<CredentialStoreInput, CredentialStoreOutput> {
   return { id: "credentials.store", manifest, capabilities: manifest.capabilities,
-    validateInput: isCredentialStoreInput, inputTenant: input => input.tenantId,
+    validateInput: isCredentialStoreInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: async input => { const ref = refOf(input); vault.store(ref, input.material); return { ref }; } };
 }
 export function credentialGetAction(vault: CredentialVault): ActionRegistration<CredentialGetInput, CredentialGetOutput> {
   return { id: "credentials.get", manifest, capabilities: manifest.capabilities,
-    validateInput: isCredentialGetInput, inputTenant: input => input.tenantId,
+    validateInput: isCredentialGetInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: async input => {
       const lease = vault.lease(refOf(input));
       return lease !== null ? { status: "leased" as const, lease } : { status: "absent" as const };
@@ -244,6 +245,6 @@ export function credentialGetAction(vault: CredentialVault): ActionRegistration<
 }
 export function credentialRevokeAction(vault: CredentialVault): ActionRegistration<CredentialRevokeInput, CredentialRevokeOutput> {
   return { id: "credentials.revoke", manifest, capabilities: manifest.capabilities,
-    validateInput: isCredentialRevokeInput, inputTenant: input => input.tenantId,
+    validateInput: isCredentialRevokeInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: async input => vault.revoke(refOf(input)) ? { status: "revoked" as const } : { status: "absent" as const } };
 }
