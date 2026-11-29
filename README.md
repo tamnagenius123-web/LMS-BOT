@@ -90,17 +90,20 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 
 ## 로드맵 진행 상황
 
-로드맵 118단위를 v0.1.0부터 v1.0.0까지의 버전 사다리로 재배치했다 — 단계별 단위 목록·완료 기준·업그레이드 노트는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)가 정본이고, 단위별 버전은 units.json의 `version` 필드에 있다. **MVP 경계는 v0.5.0**이다: 데모 경로 단위(v0.1.0–v0.4.0)는 전부 머지됐지만, 기준(SPEC_DRAFT_v2 §0 — 데모 경로가 *실제로 돌아가는 것*)상 MVP는 그 경로가 라이브로 도는 첫 버전이라 아직 열려 있다. 남은 게이트는 웹 통합(PR #65·시안 B), 배포 2단계(바인딩·비밀 — 소유자 별도 승인 필요), 소유자 계정 라이브 슬라이스, U61 라이브 교체다.
+로드맵 단위를 v0.1.0부터 v1.0.0까지의 버전 사다리로 재배치했다 — 단계별 단위 목록·완료 기준·업그레이드 노트는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)가 정본이고, 단위별 버전은 units.json의 `version` 필드에 있다. **MVP 경계는 v0.5.0**이다: 데모 경로 구간은 v0.1.0–v0.4.0이고, 기준(SPEC_DRAFT_v2 §0 — 데모 경로가 *실제로 돌아가는 것*)상 MVP는 그 경로가 라이브로 도는 첫 버전이라 아직 열려 있다. 남은 게이트는 웹 통합(PR #65·시안 B), 배포 2단계(바인딩·비밀 — 소유자 별도 승인 필요), 소유자 계정 라이브 슬라이스, U61 라이브 교체다.
 
+<!-- roadmap-telemetry:start -->
 ![로드맵 번업 — 누적 머지 단위](docs/design/roadmap-progress/burn-up.svg)
 
-현재(2026-11-29 저녁 기준): **118단위 중 merged 22 · claimed 6 · unclaimed 70 · blocked_source 20.** 오늘 하루 PR 77건이 머지됐고(시간당 최대 18건, 19시대), 단위 완료는 16:42–21:44 KST에 몰려 있다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — 다시 실행하면 최신 상태로 재생성된다.
+현재(units.json revision 35 기준, 자동 생성): **134단위 중 merged 43 · claimed 5 · unclaimed 77 · blocked_source 9.** 지금까지 PR 107건이 머지됐고(시간대별 최대 20건, 23:00), 단위 완료 구간은 16:42–23:57 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
 
 병목도 같은 데이터에서 읽은 값이다.
 
-- **가장 긴 정체 구간 90.5분** (18:52→20:22 KST, U61 완료 후 BA01 기록 동기화까지) — 설계·감사 국면에서는 단위 완료가 멈춘다.
-- **BA02 간선**: 미착수 단위 96개 중 **75개가 BA02의 후손**이다. BA02가 머지되기 전에는 브라우저 런타임 줄기가 열리지 않는다 (Codex 레인에 발행됨).
-- **MY01 간선**: 후손 **52개**가 대기 중이고, 선행은 전부 머지돼 착수만 남았다. 지금 바로 시작 가능한 단위는 BA02·BK02·MY01·PK01 네 개뿐이다.
-- **blocked_source 20개**는 빈칸별로 묶인다: INORI 등급 정본 6 · 라이브 SSU 실측 3 · GPT-Live 최대 과금 노출 3 · Decider 경로 적합성 2 · ChatGPT 로그인 역량 2 · 임베딩 적합성 1 · BAZE 가격 프로파일 1 · facets GA 1 · 라이브 캡션 요구사항 1.
+- **가장 긴 정체 구간 90.5분** (18:52→20:22 KST, U61 완료 후 BA01 완료까지) — 설계·감사 국면에서는 단위 완료가 멈춘다.
+- **BA02 간선**: 머지 완료 — 후손 81개 중 6개가 머지됐고 75개가 남았다.
+- **MY01 간선**: 머지 완료 — 후손 58개 중 6개가 머지됐고 52개가 남았다.
+- 지금 바로 시작 가능한 단위 10개: BA03.1 · BK05.2 · BK06 · FB01 · GW02 · GW04 · HZ01 · MY03.1 · PK01 · RAG-01 (선행 단위가 전부 머지된 미선점 단위).
+- **blocked_source 9개**는 빈칸별로 묶인다: Live SSU observation blanks 3 · Decider exact-route conformance 2 · 'Sign in with ChatGPT' capabilities 2 · Cloudflare facets GA 1 · Live-caption requirement unestablished 1.
 
 자세한 버전별 노트와 병목 근거는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)의 텔레메트리 절에 있다.
+<!-- roadmap-telemetry:end -->
