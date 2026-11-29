@@ -105,14 +105,15 @@ export function shellHTML(app: AppA): string {
 /** The word tag's sticker tone per pose: the word itself always comes from core (ViewModel.mascot.word). */
 const WORD_TONE: Record<MascotPose, string> = { "waiting-you": "need", reading: "run", done: "ok", sleepy: "ok", oops: "fail", "idle-wave": "line" };
 
-/** What the account line may claim about the school session, from what this run actually shows (BA10 wording:
- *  uncertain never renders as confirmed). Valid only when this run read at least one course. */
+/** What the account line may claim about the school session: core's run.session decides (valid only after a
+ *  fresh collection), this only words it (BA10: uncertain never renders as confirmed). */
 function sessionLine(m: ViewModel): ["wait" | "ok" | "unknown", string] {
-  if (m.run.handoff.phase === "verifying") return ["wait", "로그인 확인 중"];
-  if (m.needs.some(x => x.key === "login")) return ["wait", "세션 이어받기 필요"];
-  if (m.run.phase === "failed") return ["unknown", "세션 모름 · 학교 서버 응답 없음"];
-  if (m.run.collected > 0) return ["ok", "세션 유효"];
-  return ["unknown", m.loading || m.run.phase === "collecting" ? "수집 중 · 세션 확인 중" : "세션 모름"];
+  switch (m.run.session.state) {
+    case "valid": return ["ok", "세션 유효"];
+    case "expired": return ["wait", "세션 이어받기 필요"];
+    case "checking": return ["wait", m.run.handoff.phase === "verifying" ? "로그인 확인 중" : "수집 중 · 세션 확인 중"];
+    case "unknown": return ["unknown", m.run.phase === "failed" ? "세션 모름 · 학교 서버 응답 없음" : "세션 모름"];
+  }
 }
 
 type StartVT = (cb: () => void) => { ready: Promise<void>; finished: Promise<void> };

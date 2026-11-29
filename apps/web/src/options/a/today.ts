@@ -461,7 +461,8 @@ export function initToday(app: AppA) {
     const btn = $<HTMLButtonElement>("#tko-done", sheet.wrap), probe = $("#tko-probe", sheet.wrap);
     if (h.phase === "verifying" && btn && probe) {
       btn.disabled = true; btn.textContent = "서버에서 확인 중…";
-      probe.innerHTML = `<span class="probe"><span style="color:var(--ok)">${icon("check")}LMS</span><span><svg class="ico spin"><use href="#i-refresh"/></svg>Canvas 확인 중…</span></span>`;
+      // Core is still verifying: neither session is confirmed yet (BA10: uncertain never renders as done).
+      probe.innerHTML = `<span class="probe"><span><svg class="ico spin"><use href="#i-refresh"/></svg>LMS 확인 중…</span><span><svg class="ico spin"><use href="#i-refresh"/></svg>Canvas 확인 중…</span></span>`;
     }
     if (h.phase === "resumed" && probe) probe.innerHTML = `<span class="probe"><span style="color:var(--ok)">${icon("check")}LMS</span><span style="color:var(--ok)">${icon("check")}Canvas</span></span>`;
   }

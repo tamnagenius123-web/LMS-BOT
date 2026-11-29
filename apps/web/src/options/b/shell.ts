@@ -100,15 +100,17 @@ export function shellHTML(): string {
 
 export interface Shell { paint(): void; show(view: ViewId, sub: string | null, first: boolean): void; moveNavInd(): void }
 
-/** The school session, as far as the run knows it. When every course failed (the school server did not answer)
- *  the session is unknown, never '유효' (BA10: uncertain never renders as confirmed). */
+/** The school session as core's run.session states it (valid only after a fresh collection); this only words it
+ *  (BA10: uncertain never renders as confirmed). */
 function sessionLine(vm: ViewModel): string {
-  const ph = vm.run.handoff.phase;
-  if (vm.run.phase === "failed") return "세션 모름 · 학교 서버 응답 없음";
-  if (vm.review === "auth" && ph !== "resumed") return "학교 세션 만료 · 확인 필요";
-  return ph === "waiting" || ph === "verifying" ? "세션 1개 확인 필요" : "세션 모두 유효";
+  switch (vm.run.session.state) {
+    case "valid": return "세션 모두 유효";
+    case "expired": return vm.review === "auth" || vm.run.handoff.scope === "all" ? "학교 세션 만료 · 확인 필요" : "세션 1개 확인 필요";
+    case "checking": return vm.run.handoff.phase === "verifying" ? "로그인 확인 중" : "수집 중 · 세션 확인 중";
+    case "unknown": return vm.run.phase === "failed" ? "세션 모름 · 학교 서버 응답 없음" : "세션 모름";
+  }
 }
-const sessionOk = (vm: ViewModel) => vm.run.phase !== "failed" && !(vm.run.handoff.phase === "waiting" || vm.run.handoff.phase === "verifying");
+const sessionOk = (vm: ViewModel) => vm.run.session.state === "valid";
 
 export function initShell(app: AppB): Shell {
   const { ctx, life } = app, m = () => app.m(), root = document.documentElement;

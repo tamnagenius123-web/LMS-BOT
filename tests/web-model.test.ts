@@ -163,8 +163,8 @@ test("finished-run figures appear only where they were measured: no time or cost
   assert.equal(vm({}, "empty").run.duration, demoFixtures.run.duration);
 });
 
-test("a parked sub-worker drops its story detail: no '10:00 자동 재시도 예약' while its course is queued or waits for auth", () => {
-  for (const review of ["loading", "auth"] as ReviewState[]) {
+test("a parked sub-worker drops its story detail: no '10:00 자동 재시도 예약' while its course is queued, waits for auth or the school server did not answer", () => {
+  for (const review of ["loading", "auth", "error"] as ReviewState[]) {
     const m = vm({}, review), fm = m.fleet.subWorkers.find(w => w.id === "s-fm")!;
     assert.equal(fm.status, "scheduled");
     assert.doesNotMatch(fm.detail, /10:00|예약/, review);

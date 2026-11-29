@@ -74,9 +74,10 @@ export function summarizeRun(courses: CourseView[]) {
   return { counts, collected, total, phase, verdict, ratio: `${collected}/${total}` };
 }
 
-/** A sub-worker is never further along than its course: the fixture story holds only while the course is in
- *  its story status; otherwise a collected course finishes its waiting workers and any other state parks them. */
-function subWorkerView(w: SubWorkerFixture, f: DemoFixtures, course: CourseView | undefined, confirmed: boolean): SubWorkerFixture {
+/** A sub-worker is never further along than its course: the fixture story holds only in the live story while the
+ *  course is in its story status; otherwise a collected course finishes its waiting workers and any other state
+ *  parks them (in ?state=error a failed course is the school server's silence, not the story's retry plan). */
+function subWorkerView(w: SubWorkerFixture, f: DemoFixtures, course: CourseView | undefined, confirmed: boolean, live: boolean): SubWorkerFixture {
   const story = f.courses.find(c => c.id === w.parent)?.status;
   if (!course) return w;
   if (course.status === "collected") {
@@ -84,7 +85,7 @@ function subWorkerView(w: SubWorkerFixture, f: DemoFixtures, course: CourseView 
       return { ...w, status: "done", word: "완료", time: story === "awaiting-auth" ? `재개 ${f.today.resumedTime}` : course.collectedAt.slice(0, 5), action: null };
     return w.status === "review" && confirmed ? { ...w, status: "done", word: "확인함", action: null } : w;
   }
-  if (course.status === story) return w;
+  if (live && course.status === story) return w;
   // Parked: the story detail (e.g. '10:00 자동 재시도 예약') belongs to the live story, not to this state.
   return { ...w, status: "scheduled", word: course.statusWord, detail: `과목 ${course.statusWord} · 시작 전`, time: course.caption, action: null };
 }
@@ -312,7 +313,7 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
       allDay: f.week.allDay,
     },
     candidates: f.candidates.map(c => ({ ...c, confirmed: s.candidates[c.id] ?? null, nodate: c.options.length === 0 })),
-    fleet: { subWorkers: f.subWorkers.map(w => subWorkerView(w, f, byId.get(w.parent), s.study.confirmedHash === f.study.draftHash)) },
+    fleet: { subWorkers: f.subWorkers.map(w => subWorkerView(w, f, byId.get(w.parent), s.study.confirmedHash === f.study.draftHash, s.review === "live")) },
     tools: f.tools,
     activity: [...turns.map(t => ({ time: t.time, text: t.label, turn: t.turn, undone: t.undone })), ...activityFor(f, s, run).map(a => ({ ...a, turn: null, undone: false }))],
     usage: f.usage,

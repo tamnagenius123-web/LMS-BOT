@@ -150,7 +150,7 @@ export function initOverlays(app: AppC) {
         <div class="ap-sec"><h3>학교 계정</h3><div class="cred">${I.lock}<span><b>암호화 저장됨</b> · 값은 표시하지 않음</span></div><p class="t-cap muted ap-note">데모는 실제 계정과 연결되지 않아요. 로그인은 학교 사이트에서만 해요.</p></div>
         <div class="ap-sec"><h3>세션</h3>
           <div class="sess-row"><span class="grow">LMS</span>${tag(sess)}</div>
-          <div class="sess-row"><span class="grow">유세인트 시간표</span>${tag(silent ? { tone: "unknown", word: "확인 못 함" } : { tone: "ok", word: "유효" })}</div>
+          <div class="sess-row"><span class="grow">유세인트 시간표</span>${tag(silent ? { tone: "unknown", word: "확인 못 함" } : vm.run.session.state === "valid" ? { tone: "ok", word: "유효" } : { tone: "unknown", word: "확인 전" })}</div>
           ${silent ? '<p class="t-cap muted ap-note">학교 서버가 응답하지 않아 이번 수집으로는 세션을 확인하지 못했어요.</p>' : ""}
           <button class="btn-link ap-conn-link" type="button" data-c-conn data-lms-connections>연결 창에서 경로와 세션 보기</button></div>
         <div class="ap-sec"><h3>에이전트가 할 수 있는 것</h3><div class="tool-map"><div class="tool-col">
