@@ -158,3 +158,18 @@ test("an explicit import stores the Drive file as an original source whose bytes
     fresh.close();
   } finally { s.close(); }
 });
+
+test("an imported recording is committed: readable as the head, and a later re-import replays it", async () => {
+  const s = await setup();
+  try {
+    const { link } = await s.service.exportRecording(request());
+    const imported = await s.service.importRecording(link.driveFileId);
+    const vault = new VaultStore(s.objects);
+    assert.deepEqual(await vault.readHead(TENANT, imported.artifactId), imported);
+    let clock = 1_800_000_000_000;
+    const later = new WorkspaceDriveService(TENANT, "user-a", nodeSqlitePort().sql, {
+      workspace: s.workspace, drive: s.drive, objects: s.objects, vault, now: () => clock++,
+    });
+    assert.deepEqual(await later.importRecording(link.driveFileId), imported);
+  } finally { s.close(); }
+});
