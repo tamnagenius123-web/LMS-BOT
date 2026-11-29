@@ -1,0 +1,1 @@
+2026-11-30 04:33 KST	AR04: a manifest is checked against the tree that was read back	A missing path, a different hash, or a source the manifest does not cover is reported	cursor grok builder (b60b)	docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 AR04; packages/core/src/artifact-verify.ts; tests/artifact-verify.test.ts
