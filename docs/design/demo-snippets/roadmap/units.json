@@ -3792,6 +3792,56 @@
     }
    ],
    "followUps": []
+  },
+  {
+   "unit_id": "U41",
+   "version": "0.12.0",
+   "title": "Highlight candidate selection contracts: time-bound highlight candidates over transcript evidence with an injected selection policy (packages/contracts/src/highlights.ts)",
+   "predecessors": [
+    "U39"
+   ],
+   "lane": "contracts",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Contracts only (SK08.1 pattern). The candidate layer for key-segment selection (spec-only inventory A2/U41): candidates carry transcript time anchors (EvidenceRef) and evidence-bound signals; selectHighlights enforces media bounds, transcript-anchor containment and policy-output membership, and refuses typed otherwise. The selection policy itself - signal taxonomy, weights, ranking, diversity, count/duration limits, tie-breaking - is SPEC-UNDECIDED and injected, never hardcoded; professor emphasis, slide transitions and exam mentions are not encoded. Frame extraction / screenshot binding is U42 and is not part of this unit. Registered under the Astra snippet commission audit (2026-11-30): the commission's section A items carried REGISTRATION REQUIRED BEFORE PR.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "Astra snippet commission (harvest SNIPPETS_ANSWER.md section 1; AUDIT.md sections 1 and 4, PM records 2026-11-30)",
+     "note": "Draft audited SOUND against the live artifacts.ts EvidenceRef contract before registration; identifier scan zero hits."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "U45",
+   "version": "0.12.0",
+   "title": "Video-only notice comparison contracts: transcript-announced dates compared against a complete LMS notice snapshot, tagged video-only as of the snapshot time (packages/contracts/src/lecture-notice-comparison.ts)",
+   "predecessors": [
+    "U43"
+   ],
+   "lane": "contracts",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Contracts only (SK08.1 pattern). Deterministic comparison over already-extracted date candidates (U43 supplies the transcript side; the LMS snapshot side is an input): matched, video_only_as_of (carrying the snapshot's observedAt), or comparison_pending. An incomplete snapshot can never produce video_only_as_of, and completeness is an input, never inferred from an empty result. SPEC-UNDECIDED: date normalization and time zones; duplicate candidate precedence; completeness criteria beyond the boolean; ambiguous relative dates; date-only vs date+event identity equality. Registered under the Astra snippet commission audit (2026-11-30): the commission's section A items carried REGISTRATION REQUIRED BEFORE PR.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "Astra snippet commission (harvest SNIPPETS_ANSWER.md section 2; AUDIT.md sections 1 and 4, PM records 2026-11-30)",
+     "note": "Draft audited SOUND against the live board (U43 merged) before registration; identifier scan zero hits."
+    }
+   ],
+   "followUps": []
   }
  ]
 }
