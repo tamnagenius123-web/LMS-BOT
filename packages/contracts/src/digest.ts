@@ -68,6 +68,10 @@ export interface NoticeDateDigestData {
   source: ArtifactRef;
   sourceKind: "notice" | "transcript";
   itemId: string; courseKey: string;
+  // "partial" when the source is a transcript with missing chunks: the
+  // candidates cover only the chunks present, so their absence proves
+  // nothing. The digest artifact's own state is then "partial" too.
+  sourceStatus: "complete" | "partial";
   // The instant relative expressions were resolved against, and which
   // recorded time of the source it came from. Both null only when the
   // source carried no usable time at all.
