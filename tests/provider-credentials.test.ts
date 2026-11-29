@@ -19,9 +19,10 @@ const PAYLOADS: readonly ProviderCredentialPayload[] = [
   { kind: "openrouter-api-key", apiKey: "sk-synthetic-openrouter-0003" },
   { kind: "ssu-baze-api-key", apiKey: "baze-synthetic-0004" },
   { kind: "chatgpt-sign-in", accessToken: "oauth-access-synthetic-0005", refreshToken: "oauth-refresh-synthetic-0006" },
+  { kind: "google-workspace", accessToken: "oauth-access-synthetic-0007", refreshToken: "oauth-refresh-synthetic-0008" },
 ];
 const secretStrings = (p: ProviderCredentialPayload): string[] =>
-  p.kind === "chatgpt-sign-in" ? [p.accessToken, p.refreshToken!] : [p.apiKey];
+  "apiKey" in p ? [p.apiKey] : [p.accessToken, p.refreshToken!];
 
 function setup(key = KEY_A, keyVersion = "test-v1") {
   const { sql, close } = nodeSqlitePort();
