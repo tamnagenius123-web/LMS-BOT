@@ -28,6 +28,8 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  apps/web: {}
+
   packages/contracts: {}
 
   packages/core: {}
@@ -37,6 +39,16 @@ importers:
   packages/runtime: {}
 
   packages/vault: {}
+
+  workers/collector: {}
+
+  workers/digest: {}
+
+  workers/gateway: {}
+
+  workers/media: {}
+
+  workers/study: {}
 
 packages:
 

@@ -1,0 +1,6 @@
+name = "lms-bot-gateway"
+main = "src/index.ts"
+compatibility_date = "2026-11-29"
+
+# Skeleton only: no bindings, routes, or secrets are declared here.
+# Real bindings land with the deployment unit.

@@ -17,6 +17,8 @@
   },
   "include": [
     "packages/**/*.ts",
+    "workers/**/*.ts",
+    "apps/**/*.ts",
     "tests/**/*.ts"
   ]
 }
