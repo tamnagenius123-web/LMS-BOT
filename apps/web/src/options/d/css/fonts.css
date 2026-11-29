@@ -1,0 +1,31 @@
+/* Type system D · 놀이터 — faces are binding (v3/type/css/fonts-d.css), rules copied from noonnu.
+   Browsers only download a face when text that uses it is laid out, so Heejoy (stickies)
+   arrives with the board and the display face with the first hero. */
+
+/* noonnu #1974 춤추는사람들 VF — https://noonnu.cc/font_page/1974 · custom axis DANC 0–100 */
+@font-face {
+  font-family: 'DancingPeoples-Dance-VF';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2610082345@dancingpeoples-dance-vf/dancingpeoples-dance-vf/DancingPeoples-Dance-VF.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+/* noonnu #694 프리텐다드 Variable — https://noonnu.cc/font_page/694 */
+@font-face {
+  font-family: 'PretendardVariable';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611030106@font-variable-694/variable-694/PretendardVariable.woff2') format('woff2');
+  font-weight: 45 930;
+  font-display: swap;
+}
+/* noonnu #2003 히조이 — https://noonnu.cc/font_page/2003 · two weights only: 600 = student, 300 = agent ghost */
+@font-face {
+  font-family: 'Heejoy';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611080015@heejoy-thin/heejoy-thin/HEEJOY-SemiBold.woff2') format('woff2');
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Heejoy';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611080015@heejoy-thin/heejoy-thin/HEEJOY-Light.woff2') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+}

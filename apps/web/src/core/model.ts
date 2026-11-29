@@ -5,7 +5,7 @@ import { applyBoardOp, applyNoteOp } from "./actions.js";
 import type {
   AppState, BlockView, BoardDoc, BoardView, CourseFixture, CourseStatus, CourseView, DemoFixtures, DemoReadback,
   InboxItemView, MaterialAnalysis, MaterialRecord, NeedView, NoteDoc, NotePageView, PendingMark, Source, StageMark,
-  StatusTone, ViewModel,
+  StatusTone, SubWorkerFixture, ViewModel,
 } from "./types.js";
 
 export const STATUS_LABEL: Record<CourseStatus, { word: string; tone: StatusTone }> = {
@@ -69,6 +69,20 @@ export function summarizeRun(courses: CourseView[]) {
     : "partial";
   const verdict = { complete: "완료", failed: "실패", stopped: "멈춤", collecting: "수집 중", partial: "부분 성공" }[phase];
   return { counts, collected, total, phase, verdict, ratio: `${collected}/${total}` };
+}
+
+/** A sub-worker is never further along than its course: the fixture story holds only while the course is in
+ *  its story status; otherwise a collected course finishes its waiting workers and any other state parks them. */
+function subWorkerView(w: SubWorkerFixture, f: DemoFixtures, course: CourseView | undefined, confirmed: boolean): SubWorkerFixture {
+  const story = f.courses.find(c => c.id === w.parent)?.status;
+  if (!course) return w;
+  if (course.status === "collected") {
+    if (w.status === "wait" || w.status === "scheduled")
+      return { ...w, status: "done", word: "완료", time: story === "awaiting-auth" ? `재개 ${f.today.resumedTime}` : course.collectedAt.slice(0, 5), action: null };
+    return w.status === "review" && confirmed ? { ...w, status: "done", word: "확인함", action: null } : w;
+  }
+  if (course.status === story) return w;
+  return { ...w, status: "scheduled", word: course.statusWord, time: course.caption, action: null };
 }
 
 export function sourceOf(f: DemoFixtures, id: string): Source {
@@ -146,6 +160,7 @@ export function buildViewModel({ fixtures: f, state: s, analyses, readback }: Mo
     if (s.study.confirmedHash !== f.study.draftHash) needs.push({ ...need("need-draft"), rank: 0, wait: null });
     if (!s.candidates["c1"]) needs.push({ ...need("need-candidate"), rank: 0, wait: null });
   }
+  if (s.review === "error") needs.push({ ...need("need-retry"), rank: 0, wait: null });
   needs.forEach((n, i) => (n.rank = i + 1));
 
   const handoffCourses = s.review === "auth" ? f.courses.map(c => c.id) : f.courses.filter(c => c.status === "awaiting-auth").map(c => c.id);
@@ -193,7 +208,9 @@ export function buildViewModel({ fixtures: f, state: s, analyses, readback }: Mo
     clock: { iso: f.today.iso, dateLabel: f.today.dateLabel, weekLabel: f.today.weekLabel, time,
       stamp: `${f.today.weekLabel} · 12/3(목) ${time} KST`, dayIndex: day },
     run: {
-      id: f.run.id, label: f.run.label, window: f.run.window, duration: f.run.duration, cost: f.run.cost, budget: f.run.budget, task: f.run.task,
+      // A run still collecting has no final figures yet: never show the finished run's duration and cost.
+      id: f.run.id, label: f.run.label, window: f.run.window, budget: f.run.budget, task: f.run.task,
+      duration: loading ? "진행 중" : f.run.duration, cost: loading ? "$—" : f.run.cost,
       ...run, stale, staleAt: stale ? f.today.stale : null, unknown, summary,
       handoff: {
         phase: handoffPhase, scope: s.review === "auth" ? "all" : "course", courseIds: handoffCourses,
@@ -229,7 +246,7 @@ export function buildViewModel({ fixtures: f, state: s, analyses, readback }: Mo
       allDay: f.week.allDay,
     },
     candidates: f.candidates.map(c => ({ ...c, confirmed: s.candidates[c.id] ?? null, nodate: c.options.length === 0 })),
-    fleet: { subWorkers: f.subWorkers.map(w => w.parent === "ta" && resumed ? { ...w, status: "done", word: "완료", time: `재개 ${f.today.resumedTime}`, action: null } : w) },
+    fleet: { subWorkers: f.subWorkers.map(w => subWorkerView(w, f, byId.get(w.parent), s.study.confirmedHash === f.study.draftHash)) },
     tools: f.tools,
     activity: [...turns.map(t => ({ time: t.time, text: t.label, turn: t.turn, undone: t.undone })), ...f.activity.map(a => ({ ...a, turn: null, undone: false }))],
     usage: f.usage,

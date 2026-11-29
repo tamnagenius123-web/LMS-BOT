@@ -56,7 +56,10 @@ export function initBoard(app: AppA) {
   function cardInner(it: BoardItemView) {
     if (it.type === "sticky") return `<div class="inner" style="--rot:${it.rot}deg">${esc(it.text)}<span class="by">${it.pending ? `<span class="drv"><i></i>파생 · 근거 2</span>` : it.by === "agent" ? "에이전트 · 수락함" : "나"}</span></div>`;
     if (it.type === "text") return `<div class="inner" style="--rot:0deg">${esc(it.text)}<span class="by">나</span></div>`;
-    if (it.type === "note") return `<div class="inner"><div class="ne-top"><span class="ne-ic">탄</span><b style="font-size:14px">${esc(it.title)}</b></div><ul>${it.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul><p class="src">노트 · 경제학 기초 · 초안</p></div>`;
+    if (it.type === "note") {
+      const pg = app.page(it.noteId), glyph = (it.title.split(" · ").pop() ?? it.title).trim().charAt(0);
+      return `<div class="inner"><div class="ne-top"><span class="ne-ic">${esc(glyph)}</span><b style="font-size:14px">${esc(it.title)}</b></div><ul>${it.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul><p class="src">노트 · ${esc(pg?.course.name ?? "")} · 초안</p></div>`;
+    }
     const c = app.course(it.courseId), agent = it.by === "agent";
     const wave = Array.from({ length: 26 }, (_, i) => `<i style="height:${4 + ((i * 37) % 11)}px"></i>`).join("");
     return `<div class="inner">
@@ -133,9 +136,11 @@ export function initBoard(app: AppA) {
     const r = canvas.getBoundingClientRect(); if (!r.width) return;
     const phone = innerWidth <= 760, pad = phone ? 12 : 32, top = 76, bot = 96;
     B.z = clamp(Math.min((r.width - pad * 2) / (x1 - x0), (r.height - top - bot) / (y1 - y0)), 0.35, 0.9);
-    if (phone) { B.z = clamp((r.width - pad * 2) / 600, 0.5, 0.8); x0 = 36; }
+    // The board opens at a readable 100% on the first frame at every width (fitting the whole world gave 76% at
+    // 1440 and 61% on phones: 7–10px card text). Pan, pinch or ⌘± to move; 1 / the fit button for the overview.
+    const f = board().frames[0];
+    if (f) { B.z = 1; x0 = f.x; y0 = f.y - 40; }
     B.x = pad - x0 * B.z; B.y = top - y0 * B.z; applyView(); drawArrows();
-    void x1; void y1;
   }
   function animateView(tx: number, ty: number, tz: number) {
     if (reduced()) { B.x = tx; B.y = ty; B.z = tz; applyView(); return; }
@@ -152,6 +157,17 @@ export function initBoard(app: AppA) {
     return { x: p.x, y: p.y, w: f?.offsetWidth ?? 0, h: f?.offsetHeight ?? 0 };
   }
   type Box = NonNullable<ReturnType<typeof box>>;
+  const hits = (a: Box, b: Box, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap;
+  /** World boxes of the placed items (live positions while something moves). */
+  const itemBoxes = (exceptId: string | null = null) => board().items.flatMap(it => { if (it.id === exceptId) return []; const b = box(it.id); return b ? [b] : []; });
+  let RING: [number, number][] | null = null;
+  /** Nearest spot on the 8px grid where a w×h item clears every item by 8px (searched outward, ≤480px). */
+  function freeSpot(x: number, y: number, w: number, h: number, exceptId: string | null = null) {
+    const rs = itemBoxes(exceptId);
+    if (!RING) { const r: [number, number][] = []; for (let i = -60; i <= 60; i++) for (let j = -60; j <= 60; j++) r.push([i * 8, j * 8]); RING = r.sort((a, b) => Math.hypot(...a) - Math.hypot(...b)); }
+    for (const [dx, dy] of RING) { const c = { x: x + dx, y: y + dy, w, h }; if (!rs.some(r => hits(c, r, 8))) return { x: c.x, y: c.y }; }
+    return { x, y };
+  }
   function arrowD(a: Box, b: Box) {
     const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }, bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 }, dx = bc.x - ac.x, dy = bc.y - ac.y;
     const [p, q, o]: [[number, number], [number, number], "h" | "v"] = Math.abs(dx) > Math.abs(dy) * 0.8
@@ -162,11 +178,22 @@ export function initBoard(app: AppA) {
     const c2 = o === "h" ? [q[0] - Math.sign(q[0] - p[0]) * k, q[1]] : [q[0], q[1] - Math.sign(q[1] - p[1]) * k];
     const ang = Math.atan2(q[1] - c2[1]!, q[0] - c2[0]!);
     const mid = { x: (p[0] + 3 * c1[0]! + 3 * c2[0]! + q[0]) / 8, y: (p[1] + 3 * c1[1]! + 3 * c2[1]! + q[1]) / 8 };
-    return { d: `M${p[0]},${p[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${q[0]},${q[1]}`, end: q, ang, mid };
+    const at = (t: number) => { const u = 1 - t; return { x: u * u * u * p[0] + 3 * u * u * t * c1[0]! + 3 * u * t * t * c2[0]! + t * t * t * q[0], y: u * u * u * p[1] + 3 * u * u * t * c1[1]! + 3 * u * t * t * c2[1]! + t * t * t * q[1] }; };
+    return { d: `M${p[0]},${p[1]} C${c1[0]},${c1[1]} ${c2[0]},${c2[1]} ${q[0]},${q[1]}`, end: q, ang, mid, at };
   }
+  /** A label's centre: on the arrow if a free stretch exists, else pushed off it along the normal; never over a card. */
+  function labelSpot(g: ReturnType<typeof arrowD>, w: number, h: number, avoid: Box[]) {
+    const free = (c: { x: number; y: number }) => !avoid.some(r => hits({ x: c.x - w / 2, y: c.y - h / 2, w, h }, r, 4));
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) { const c = g.at(t); if (free(c)) return c; }
+    const a = g.at(0.46), b = g.at(0.54), len = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
+    for (let d = 16; d <= 200; d += 12) for (const sg of [1, -1]) { const c = { x: g.mid.x + nx * d * sg, y: g.mid.y + ny * d * sg }; if (free(c)) return c; }
+    return g.mid;
+  }
+  const labelSize = new Map<string, { w: number; h: number }>();
   function drawArrows(animateIds: string[] = []) {
     svg.innerHTML = ""; $$(".alab", world).forEach(l => l.remove());
     svg.setAttribute("width", "4000"); svg.setAttribute("height", "3000");
+    const avoid = itemBoxes();
     for (const ar of board().arrows) {
       const a = box(ar.from), b = box(ar.to); if (!a || !b) continue;
       const g = arrowD(a, b), ghost = !!ar.pending, play = animateIds.includes(ar.id) && !reduced();
@@ -185,7 +212,12 @@ export function initBoard(app: AppA) {
       if (ar.label) {
         const l = document.createElement("span"); l.className = "alab" + (ghost ? " ghost" : ""); l.dataset.arrow = ar.id;
         l.innerHTML = (ghost || ar.by === "agent" ? `<span class="drv"><i></i>파생</span>` : "") + esc(ar.label);
-        l.style.left = g.mid.x + "px"; l.style.top = g.mid.y + "px"; world.append(l);
+        world.append(l);
+        const key = l.className + l.innerHTML;
+        let sz = labelSize.get(key); if (!sz) { sz = { w: l.offsetWidth, h: l.offsetHeight }; labelSize.set(key, sz); }
+        const c = labelSpot(g, sz.w, sz.h, avoid);
+        l.style.left = c.x + "px"; l.style.top = c.y + "px";
+        avoid.push({ x: c.x - sz.w / 2, y: c.y - sz.h / 2, w: sz.w, h: sz.h });
         if (play) anim(l, [{ opacity: 0, transform: "translate(-50%,-50%) scale(.9)" }, { opacity: 1, transform: "translate(-50%,-50%)" }], { dur: 240, delay: 340, ease: E.snap });
       }
     }
@@ -312,7 +344,8 @@ export function initBoard(app: AppA) {
         await done(anim(ghost, [{ transform: ghost.style.transform }, { transform: `translate(${tr.left}px, ${tr.top}px) scale(${tr.width / 264})` }], { dur: 280, ease: E.io, fill: "forwards" }));
         ghost.remove(); void flip(sibs, () => {}); return;
       }
-      const w = hot ? { x: hot.x, y: hot.y } : (() => { const p = toWorld(g.x, g.y); return { x: Math.round(p.x / 8) * 8, y: Math.round(p.y / 8) * 8 }; })();
+      const gi = ghost.querySelector<HTMLElement>(".inner"), cw = gi?.offsetWidth ?? 240, ch = gi?.offsetHeight ?? 180;
+      const w = hot ? { x: hot.x, y: hot.y } : (() => { const p = toWorld(g.x, g.y); return freeSpot(Math.round(p.x / 8) * 8, Math.round(p.y / 8) * 8, cw, ch); })();
       const { pending: _p, movedFrom: _m, ...item } = { ...card, x: w.x, y: w.y };
       apply({ op: "add-item", item });
       render();
@@ -359,7 +392,31 @@ export function initBoard(app: AppA) {
   }
   function setTool(t: string) { B.tool = t; $$("#toolbar .tb").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tool === t))); canvas.classList.toggle("tool-h", t === "h"); }
   let arrowFrom: string | null = null, space = false;
+  // Two-finger pinch on touch screens: the world point under the starting midpoint stays under the fingers.
+  // Tracked in the capture phase so a second finger stops the one-finger pan/drag before it starts.
+  const touches = new Map<number, { x: number; y: number }>();
+  let pinch: { d0: number; z0: number; wx: number; wy: number } | null = null, pinchSeen = false;
   canvas.addEventListener("pointerdown", e => {
+    if (e.pointerType !== "touch") return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size !== 2) return;
+    const [a, b] = [...touches.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    const w = toWorld((a.x + b.x) / 2, (a.y + b.y) / 2);
+    pinch = { d0: Math.max(24, Math.hypot(a.x - b.x, a.y - b.y)), z0: B.z, wx: w.x, wy: w.y }; pinchSeen = true;
+    $$(".selbar", canvas).forEach(s => s.remove());
+  }, true);
+  canvas.addEventListener("pointermove", e => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch || touches.size < 2) return;
+    const [a, b] = [...touches.values()] as [{ x: number; y: number }, { x: number; y: number }], r = canvas.getBoundingClientRect();
+    B.z = clamp(pinch.z0 * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d0, 0.3, 2);
+    B.x = (a.x + b.x) / 2 - r.left - pinch.wx * B.z; B.y = (a.y + b.y) / 2 - r.top - pinch.wy * B.z; applyView(); drawArrows();
+  }, true);
+  const touchEnd = (e: PointerEvent) => { if (!touches.delete(e.pointerId)) return; if (touches.size < 2) pinch = null; if (!touches.size) pinchSeen = false; };
+  life.on(window, "pointerup", touchEnd, true); life.on(window, "pointercancel", touchEnd, true);
+  canvas.addEventListener("pointerdown", e => {
+    if (touches.size > 1) return; // second finger: pinch, not a pan or a drag
     if (closest(e, ".src-btn")) return;
     if (e.button === 1 || B.tool === "h" || space || (e.pointerType === "touch" && !closest(e, ".bitem[data-id]"))) { pan(e); return; }
     if (B.running) B.running.yieldNow();
@@ -452,8 +509,9 @@ export function initBoard(app: AppA) {
   }
   function pan(e: PointerEvent) {
     const x0 = e.clientX, y0 = e.clientY, bx = B.x, by = B.y; canvas.classList.add("panning");
-    canvas.setPointerCapture(e.pointerId);
-    const move = (ev: PointerEvent) => { B.x = bx + ev.clientX - x0; B.y = by + ev.clientY - y0; applyView(); };
+    try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
+    // once a pinch has started, the remaining finger does not resume this pan (it would jump to the old baseline)
+    const move = (ev: PointerEvent) => { if (pinchSeen) return; B.x = bx + ev.clientX - x0; B.y = by + ev.clientY - y0; applyView(); };
     const up = () => { canvas.removeEventListener("pointermove", move); canvas.removeEventListener("pointerup", up); if (!space) canvas.classList.remove("panning"); };
     canvas.addEventListener("pointermove", move); canvas.addEventListener("pointerup", up);
   }
@@ -503,7 +561,7 @@ export function initBoard(app: AppA) {
     newFrames.forEach(id => { const f = $(`.frame[data-frame="${id}"]`, world); if (f) f.style.visibility = "hidden"; });
     newItems.forEach(id => { const e = elOf(id); if (e) e.style.visibility = "hidden"; });
     svg.style.visibility = "hidden"; $$(".alab", world).forEach(l => (l.style.visibility = "hidden"));
-    await sleep(reduced() ? 0 : 360);
+    await sleep(reduced() ? 0 : 240);
     const moves = p.steps.filter(s => s.op.op === "move");
     pill.set(`묶는 중 · ${moves.length}개 옮길게요`);
     for (const [i, step] of moves.entries()) {
@@ -511,7 +569,7 @@ export function initBoard(app: AppA) {
       if (op.op !== "move" || !("x" in op)) continue;
       const el = elOf(op.id), from = step.from; if (!el || !from) continue;
       const w = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 200;
-      await cursor.moveTo(from.x + w - 8, from.y + 18, null, 0.8);
+      await cursor.moveTo(from.x + w - 8, from.y + 18, null, 0.6);
       cursor.click();
       if (i === moves.length - 1) for (const fid of newFrames) {
         const fe = $(`.frame[data-frame="${fid}"]`, world); if (!fe) continue;
@@ -519,34 +577,35 @@ export function initBoard(app: AppA) {
         anim($(".inner", fe), [{ clipPath: "inset(0 100% 100% 0 round 18px)" }, { clipPath: "inset(0 0 0 0 round 18px)" }], { dur: 420 });
         anim($(".ftitle", fe), [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "none" }], { dur: M.snap, ease: E.snap, delay: 200 });
       }
-      if (!reduced() && !yielded) await done(el.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${from.x}px, ${from.y}px) scale(1.03)` }], { duration: 90, fill: "forwards" }));
+      if (!reduced() && !yielded) await done(el.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${from.x}px, ${from.y}px) scale(1.03)` }], { duration: 70, fill: "forwards" }));
       el.classList.add("lifted");
-      await cursor.moveTo(op.x + w - 8, op.y + 18, { el, ox: -(w - 8), oy: -18, r0: 0, r1: 0 });
+      await cursor.moveTo(op.x + w - 8, op.y + 18, { el, ox: -(w - 8), oy: -18, r0: 0, r1: 0 }, 0.85);
       el.getAnimations().forEach(a => a.cancel());
       el.style.transform = `translate(${op.x}px, ${op.y}px)`; live.delete(el);
       if (!reduced() && !yielded) anim(el, [{ transform: `translate(${op.x}px, ${op.y}px) scale(1.03)` }, { transform: `translate(${op.x}px, ${op.y}px)` }], { dur: M.settle, ease: E.settle, fill: "none" });
       el.classList.remove("lifted");
       markSlots();
-      await sleep(reduced() || yielded ? 0 : M.agentBeat);
+      await sleep(reduced() || yielded ? 0 : 40);
     }
     newFrames.forEach(id => { const f = $(`.frame[data-frame="${id}"]`, world); if (f) f.style.visibility = ""; });
     pill.set("연결 긋는 중");
     const target = board().frames.find(f => f.slots.length);
-    if (target) await cursor.moveTo(target.x + 120, target.y + 200, null, 0.8);
+    if (target) await cursor.moveTo(target.x + 120, target.y + 200, null, 0.6);
     svg.style.visibility = ""; drawArrows(newArrows);
-    await sleep(reduced() ? 0 : 460);
+    await sleep(reduced() ? 0 : 380);
     for (const id of newItems) {
       const gel = elOf(id); if (!gel) continue;
       gel.style.visibility = "";
       const it = itemById(id), rot = it?.type === "sticky" ? it.rot : 0;
       anim(gel.firstElementChild, [{ transform: `rotate(${rot}deg) scale(.82)`, opacity: 0 }, { transform: `rotate(${rot}deg) scale(1)`, opacity: 1 }], { dur: M.snap, ease: E.snap });
     }
-    await sleep(reduced() ? 0 : 300);
+    await sleep(reduced() ? 0 : 200);
     void cursor.hide();
-    pill.done(`정리 완료 · ${moves.length}개 이동, 화살표 ${newArrows.length}`);
+    // still a proposal: nothing is done until the student accepts it (BA10 wording)
+    pill.done(`제안 준비됨 · ${moves.length}개 이동, 화살표 ${newArrows.length} — 확인을 기다려요`);
     B.running = null;
     showReview(app.m().proposals.find(x => x.id === p.id));
-    setTimeout(() => void pill.close(), 2200);
+    life.timeout(() => void pill.close(), 2600);
     app.log("보드 정리 제안 · " + p.summary);
   }
   function showReview(p: ProposalView | undefined) {
@@ -597,7 +656,7 @@ export function initBoard(app: AppA) {
       const it = s.op.item, el = elOf(it.id);
       if (el) anim(el, [{ transform: `translate(${it.x}px, ${it.y - 30}px) rotate(${[-2, 1.6, -1.2][i] ?? 0}deg)`, opacity: 0, offset: 0 }, { opacity: 1, offset: 0.22 }, { transform: `translate(${it.x}px, ${it.y}px)`, opacity: 1 }], { dur: M.settle, delay: i * 60, ease: E.settle, fill: "backwards" });
     });
-    setTimeout(() => fit(), 260);
+    life.timeout(() => fit(), 260);
     app.log("연습문제 카드 제안 · " + p.summary);
   }
 

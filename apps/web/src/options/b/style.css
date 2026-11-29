@@ -141,7 +141,6 @@ button.orig { background: transparent; }
 .ad.mat-ad.review { box-shadow: inset 0 0 0 1px var(--warn-c, #ff8a5c); }
 .ad-cell { display: flex; flex-direction: column; gap: 3px; }
 .gl-d { opacity: .7; font-weight: 500; }
-.pg-days small { margin-left: 3px; font: 500 12px/1 var(--f-ui); }
 
 /* courses */
 .hub-empty { padding: 28px 4px; }
@@ -161,3 +160,57 @@ button.pin svg { width: 14px; height: 14px; color: var(--muted); }
 .cand-f > .dim { white-space: nowrap; }
 .src-l.mono { font: 400 12px/1.5 var(--f-mono); }
 .wire-label .one button, .wb-item .one button { white-space: nowrap; }
+
+/* ---------- fixes from the port critique (B3–B12, B21) ---------- */
+/* B3 · the option chip stays graphite in the dark theme, so the core's lime '옵션' kicker sits on dark (decision 6) */
+:root:not([data-theme="light"]) .lms-switcher__toggle { background: var(--card-3); color: var(--ink); box-shadow: 0 8px 24px -10px rgba(0,0,0,.6), inset 0 0 0 1px var(--line-strong); }
+/* B6 · phones: one action in the needs band; the rest of the queue is a '+N' link on the chip row (band ≤ 160px) */
+.needs-more-m { display: none; }
+@media (max-width: 760px) {
+  .needs .needs-act .needs-q { display: none; }
+  .needs-more-m { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--card-3); color: var(--ink); font: 600 12px/1 var(--f-mono); cursor: pointer; flex: none; }
+  .needs-act .btn.go { height: 40px; }
+}
+/* B5 · phones open 캘린더 on the week itself; filters and date candidates follow below it */
+@media (max-width: 760px) {
+  .cal-main { order: -1; }
+  .cal-side { border-bottom: 0; border-top: 1px solid var(--line-soft); }
+}
+/* B20 · the morning drop's numeral beat: a cropped lime plate, ink numeral, above the curtain */
+.drop-num { position: fixed; z-index: 95; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--lime); color: #0a0b0d; pointer-events: none; transform-origin: 50% 50%; will-change: transform; }
+.drop-num span { font-family: var(--f-num); font-weight: 300; font-size: 1.22em; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+/* B19 · the course hub's section tabs jump to sections that exist (no dead role=tab) */
+.hub-tabs button[aria-pressed="true"] { background: var(--card-3); color: var(--ink-hi); box-shadow: inset 0 1px 0 var(--hl); }
+.hub-tabs button { cursor: pointer; }
+/* the inbox heading never breaks; its count line ellipsizes instead */
+.inbox > .sec-head h2 { white-space: nowrap; flex: none; }
+#inboxCount { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* B8 · the phone tab bar is opaque; page text never shows through its labels */
+.tabbar { background: var(--side); }
+/* B9 · the composer bar is a flow row under the textarea (ui-library's gantt `.bar` made it absolute) */
+.ap-composer .bar { position: static; height: auto; padding: 0; border: 0; border-radius: 0; background: none; cursor: default; user-select: auto; margin-top: 2px; }
+/* B10 · the board's agent button never wraps; with the panel open it keeps only the icon + key */
+.toolbar .tb-agent, .toolbar .tb-agent span { white-space: nowrap; }
+.app.panel-open .toolbar .tb-agent span { display: none; }
+:root[data-view="board"] .toasts { bottom: 84px; }
+@media (max-width: 760px) { :root[data-view="board"] .toasts { bottom: calc(140px + env(safe-area-inset-bottom)); } }
+/* B13 · a wire label in a gap narrower than itself folds to its mark (the 유지/되돌리기 pair stays) */
+.wire-label.tight { padding: 4px; gap: 4px; }
+.wire-label.tight > span:not(.one), .wire-label.tight > .okc { display: none; }
+.wire-label.tight:hover, .wire-label.tight:focus-visible { z-index: 8; }
+.wire-label.tight:hover > span:not(.one), .wire-label.tight:focus-visible > span:not(.one) { display: inline; }
+/* B11 · light theme: lime is a fill only — thin lines use the ink line token */
+:root[data-theme="light"] .agent-card.lit { border-color: var(--lime-line); box-shadow: inset 0 1px 0 var(--lime-line); }
+:root[data-theme="light"] .row.fresh { box-shadow: inset 2px 0 0 var(--lime-line); }
+/* B12 · a link pushed past its deadline is a warning, not a failure: the alert red stays with 필요해요 */
+#pgWires path.broken { stroke: var(--warn-c, #ff8a5c); }
+:root[data-theme="light"] #pgWires path.broken { stroke: #b4540f; }
+.pg-body .plan-bar.outside { overflow: visible; }
+.pg-body .plan-bar.outside .pfill { border-radius: 6px; }
+.pg-body .plan-bar.outside .bt { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); overflow: visible; color: var(--ink-soft); }
+.pg-body .plan-bar.outside.flip .bt { left: auto; right: calc(100% + 6px); }
+/* B21 · the error-state chip keeps 모름 visible; only the reason ellipsizes */
+.cc-meta { display: flex; justify-content: flex-end; min-width: 0; gap: 3px; }
+.cc-meta .why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-meta .unk { flex: none; color: var(--ink); }
+.ad:not(.changed):not(.vid):not(.ghost):not(.off-ad):not(.mat-ad):not(.cand-ad) { background: var(--card-2); color: var(--ink-soft); cursor: pointer; }

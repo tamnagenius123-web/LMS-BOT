@@ -13,8 +13,9 @@ test("option resolution: ?ui wins, then the stored choice, then the default", ()
   assert.equal(resolveOption("?ui=C", null), "c");
   assert.equal(resolveOption("?ui=z", "b"), "b");
   assert.equal(resolveOption("", "d"), "d");
-  assert.equal(resolveOption("", "x"), "a");
-  assert.equal(resolveOption("", null), "a");
+  // Default = the trial with the best average overall score across the three judges (C 7.67 · A 7.5 · D 7.33 · B 6.17).
+  assert.equal(resolveOption("", "x"), "c");
+  assert.equal(resolveOption("", null), "c");
   assert.deepEqual(resolveRoute("#notes/study"), { view: "notes", sub: "study" });
   assert.deepEqual(resolveRoute("#nowhere"), { view: "today", sub: null });
 });
@@ -157,4 +158,17 @@ test("motion tokens stay inside the brief: springs bounce ≤ 0.15, stagger tota
   }
   assert.equal(spring(0.4, 400).bounce, 0.15);
   assert.ok(STAGGER.cap < 500);
+});
+
+test("the activity log names a partly accepted agent turn as partial, not as the whole proposal", () => {
+  const s0 = initialState(f);
+  const p = buildProposal(s0, f, { kind: "board-arrange" }, 1, "09:41")!;
+  const one = acceptProposal({ ...s0, proposals: [p] }, p.id, p.steps[0]!.id, "09:42");
+  const rest = rejectProposal(one, p.id, undefined);
+  const label = rest.turns.find(t => t.proposalId === p.id)?.label ?? "";
+  assert.match(label, /일부/);
+  assert.match(label, new RegExp(`1/${p.steps.length}`));
+  assert.doesNotMatch(label, new RegExp(p.summary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "the full summary is not claimed");
+  const all = acceptProposal({ ...s0, proposals: [p] }, p.id, undefined, "09:42");
+  assert.equal(all.turns[0]?.label, `${p.title} 수락 · ${p.summary}`);
 });

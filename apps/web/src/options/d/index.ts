@@ -1,24 +1,64 @@
-// Placeholder until trial D 「놀이터」 is ported here (only src/options/d/ belongs to that author).
+// Option D 「놀이터」 — trial D (bright playful studio) ported onto the core contract: a light Pretendard work
+// surface where the streetwear energy sits in four places only (the DANC-axis hero with a lime sticker on the
+// count, Heejoy stickies whose weight shows who wrote them, the lime agent eye, the dark agents room).
+// Reads ctx.model only, changes state only through ctx.actions, and tears every global listener down on unmount.
 import css from "./style.css";
 import type { AppContext, OptionUI } from "../../core/types.js";
+import { createApp, type AppD, type Owner } from "./app.js";
+import { initBoard } from "./board.js";
+import { initCalendar } from "./calendar.js";
+import { initCourses } from "./courses.js";
+import { $, setRoot } from "./kit.js";
+import { initNotes } from "./notes.js";
+import { initShell, shellHTML } from "./shell.js";
+import { initToday } from "./today.js";
 
-let stop: (() => void) | null = null;
+let current: { app: AppD; off: () => void } | null = null;
+
+/** The morning drop plays once per tab session (keyed by date); ?drop=1 always, ?drop=0 or a review state never. */
+function shouldDrop(): boolean {
+  const q = new URLSearchParams(location.search);
+  if (q.get("drop") === "1") return true;
+  if (q.get("drop") === "0" || q.has("state")) return false;
+  try {
+    const key = "lms-bot.v1.d.drop", today = new Date().toISOString().slice(0, 10);
+    if (sessionStorage.getItem(key) === today) return false;
+    sessionStorage.setItem(key, today);
+    return true;
+  } catch { return false; }
+}
 
 export const optionD: OptionUI = {
   id: "d", name: "놀이터", css,
   mount(root: HTMLElement, ctx: AppContext) {
-    const main = document.createElement("main");
-    main.className = "ph";
-    const paint = () => {
-      const m = ctx.model;
-      main.innerHTML = `<p class="ph-kicker">옵션 D · 놀이터</p><h1>옵션 D 이식 중</h1>
-        <p>시안 D를 실제 앱으로 옮기는 중이에요. 그동안 오른쪽 아래에서 다른 옵션을 고를 수 있어요.</p>
-        <p class="ph-meta">${m.demoLabel} · ${m.clock.stamp} · ${m.run.label} ${m.run.verdict} ${m.run.ratio} · 화면 #${ctx.route.view}</p>`;
-    };
-    paint();
-    const offModel = ctx.subscribe(paint), offRoute = ctx.onRoute(paint);
-    stop = () => { offModel(); offRoute(); };
-    root.append(main);
+    const app = createApp(ctx);
+    setRoot(root);
+    root.innerHTML = shellHTML();
+    const shell = initShell(app);
+    app.views = { today: initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app) };
+    const offModel = ctx.subscribe((m, c) => {
+      const origin: Owner | null = app.origin;
+      try { shell.change(m, c); } catch (e) { console.error(e); }
+      for (const [key, mod] of Object.entries(app.views)) {
+        try { mod?.change(m, c, origin === key); } catch (e) { console.error(e); }
+      }
+    });
+    const offRoute = ctx.onRoute(r => shell.show(r.view, r.sub, false));
+    shell.paint();
+    shell.show(ctx.route.view, ctx.route.sub, true);
+    requestAnimationFrame(shell.moveInd);
+    void document.fonts?.ready.then(() => shell.moveInd());
+    if (ctx.route.view === "today" && shouldDrop()) app.life.timeout(() => app.today.drop(false), 80);
+    current = { app, off: () => { offModel(); offRoute(); } };
   },
-  unmount() { stop?.(); stop = null; },
+  unmount() {
+    if (!current) return;
+    const { app, off } = current;
+    off();
+    app.life.dispose();
+    for (const el of [$("#d-app")]) el?.getAnimations({ subtree: true }).forEach(a => { try { a.cancel(); } catch { /* gone */ } });
+    delete document.body.dataset.view;
+    document.documentElement.classList.remove("dropping", "theme-vt", "vt-back");
+    current = null;
+  },
 };

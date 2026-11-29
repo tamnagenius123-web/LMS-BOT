@@ -98,3 +98,32 @@ test("agent proposals show as pending ghosts until decided", () => {
   assert.ok(m.board.frames.some(f => f.id === "fa" && f.pending));
   assert.equal(m.proposals[0]?.pending, p.steps.length);
 });
+
+test("an all-failed run still puts a need first, and a run in progress shows no final duration or cost", () => {
+  const error = vm({}, "error");
+  assert.equal(error.needs[0]?.key, "retry", "six failed courses are the top need, not 'nothing needed' (v1 inverted severity)");
+  assert.deepEqual(error.needs[0]?.target, { kind: "view", view: "courses" });
+  assert.deepEqual(error.needs[0]?.courseIds, demoFixtures.courses.map(c => c.id));
+  assert.equal(vm().needs.some(n => n.key === "retry"), false, "the live story has one failed course, not a stopped run");
+
+  const loading = vm({}, "loading");
+  assert.notEqual(loading.run.duration, demoFixtures.run.duration);
+  assert.notEqual(loading.run.cost, demoFixtures.run.cost);
+  assert.equal(vm().run.duration, demoFixtures.run.duration);
+});
+
+test("sub-workers never claim more than their course: a queued, failed or waiting course has no finished workers", () => {
+  for (const review of ["loading", "error", "auth"] as ReviewState[]) {
+    const m = vm({}, review);
+    for (const w of m.fleet.subWorkers) {
+      const course = m.courses.find(c => c.id === w.parent)!;
+      if (course.status !== "collected") assert.notEqual(w.status, "done", `${review}: ${w.name} under ${course.statusWord}`);
+      if (course.status !== "collected" && course.status !== "awaiting-auth") assert.equal(w.action, null, `${review}: ${w.name} offers no action`);
+    }
+  }
+  const resumed = vm({ handoff: "resumed" }, "auth");
+  assert.ok(resumed.fleet.subWorkers.filter(w => resumed.courses.find(c => c.id === w.parent)?.status === "collected").every(w => w.status !== "wait"));
+  assert.deepEqual(vm().fleet.subWorkers, demoFixtures.subWorkers, "the live story keeps the fixture workers");
+  const empty = vm({}, "empty");
+  assert.ok(empty.fleet.subWorkers.every(w => w.status === "done" || w.status === "review"), "오늘 끝: nothing scheduled or waiting");
+});

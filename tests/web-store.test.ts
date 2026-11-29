@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyBoardOp, initialState } from "../apps/web/src/core/actions.js";
+import { applyBoardOp, DEFAULT_OPTION, initialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
 import {
   createStore, LEGACY_PREFIX, loadState, migrateLegacy, persist, PREFIX, saveRecord, syncFromStorage, WARN_CORRUPT, WARN_WRITE, type StorageLike,
@@ -61,7 +61,7 @@ test("a storage that throws warns, reports failure, and leaves the app usable", 
   const blocked = createStore(null, w => warnings.push(w));
   assert.equal(blocked.available, false);
   assert.equal(blocked.get("ui"), null);
-  assert.equal(loadState(blocked, initialState(demoFixtures), w => warnings.push(w)).prefs.option, "a");
+  assert.equal(loadState(blocked, initialState(demoFixtures), w => warnings.push(w)).prefs.option, DEFAULT_OPTION, "blocked storage falls back to the default option");
 });
 
 test("malformed values keep their keys, warn once, and fall back to the seed", () => {

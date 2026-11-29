@@ -1,7 +1,292 @@
-/* Placeholder look for option D until the trial is ported: one card on a tinted page. */
-body { margin: 0; min-height: 100vh; background: var(--lms-field); color: var(--lms-fg); font: 400 16px/1.6 var(--lms-font); word-break: keep-all; }
-.ph { box-sizing: border-box; max-width: 640px; margin: 72px auto 120px; padding: 40px 32px; border: 1px solid var(--lms-line); border-radius: 20px; background: var(--lms-bg); }
-.ph h1 { margin: 8px 0 16px; font-size: 32px; letter-spacing: -.02em; }
-.ph-kicker { display: inline-block; margin: 0; padding: 4px 10px; border-radius: 999px; background: var(--lms-accent); color: var(--lms-accent-ink); font-size: 13px; font-weight: 700; }
-.ph-meta { color: var(--lms-soft); font-size: 13px; font-variant-numeric: tabular-nums; }
-@media (max-width: 680px) { .ph { margin: 24px 16px 96px; padding: 28px 20px; } }
+/* Option D 「놀이터」. The UI library loads unmodified straight from ui-library/ (no copies), then the trial's own
+   stylesheets (css/, copied from trial D in the same order) restyle it. The block below carries what the port
+   changed: core hooks in D's palette, the shared motion tokens, the judges' must-fixes, and the elements the
+   port added (materials, slots, per-step accept chips, review bar steps). */
+@import "../../../../../ui-library/css/tokens.css";
+@import "../../../../../ui-library/css/components.css";
+@import "./css/fonts.css";
+@import "./css/d.css";
+@import "./css/views.css";
+@import "./css/board.css";
+@import "./css/notes.css";
+@import "./css/calendar.css";
+@import "./css/more.css";
+
+/* ---------- port: shared motion tokens (exits ease-out; springs bounce ≤ .15) and core hooks in D's palette ---------- */
+:root {
+  --ease-out: var(--lms-ease-out); --ease-in: var(--lms-ease-out); --ease-sheet: var(--lms-ease-sheet);
+  --spring-settle: var(--lms-spring-settle); --spring-snap: var(--lms-spring-snap); --spring-success: var(--lms-spring-snap);
+  --lms-bg: var(--surface); --lms-fg: var(--ink); --lms-soft: var(--muted); --lms-line: var(--line); --lms-field: var(--field);
+  --lms-accent: var(--volt); --lms-accent-ink: var(--volt-ink); --lms-mark: var(--p-lemon); --lms-warn: var(--fail); --lms-font: var(--f-ui);
+}
+:root[data-theme="dark"] { --lms-mark: #4a4416; }
+:root[data-motion="reduced"] .think.working .lbl, :root[data-motion="reduced"] .working .orb-s, :root[data-motion="reduced"] .chip.spinning .i,
+:root[data-motion="reduced"] .tl-agent.working .orb-s, :root[data-motion="reduced"] .item.fresh { animation: none !important; }
+@media (max-width: 720px) {
+  :root { --lms-switcher-lift: 64px; }
+  html[data-option="d"]:has(.view[data-view="board"]:not([hidden])) { --lms-switcher-lift: 122px; }
+  html:has(#d-panel:not([hidden])) .lms-switcher, html.dropping .lms-switcher, html:has(#d-sheet:not([hidden])) .lms-switcher { display: none; }
+}
+html:has(#d-panel:not([hidden])) .lms-switcher { right: 388px; }
+/* lime is filled with ink, or sits on dark — never lime text on a light pill (owner decision 6) */
+.lms-switcher__toggle { background: #17171a; color: #f2f2ee; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .45), 0 0 0 1px rgba(255, 255, 255, .1); }
+.lms-switcher .lms-switcher__kicker { color: var(--volt); opacity: 1; }
+
+/* ---------- dark: the agent eye keeps an ink pupil; ink text on every lime fill ---------- */
+:root[data-theme="dark"] .orb-s, :root[data-theme="dark"] .orb { box-shadow: inset 0 0 0 1.25px #17171a; }
+:root[data-theme="dark"] .orb-s::after, :root[data-theme="dark"] .orb::after { background: #17171a; }
+.ghost-tx::after { color: var(--volt-ink); }
+.tabbar a[aria-current="page"] .i { color: var(--volt-ink); }
+:root[data-theme="dark"] .tl-agent kbd { color: var(--volt-ink); background: rgba(255, 255, 255, .55); border-color: rgba(23, 23, 26, .25); }
+html.dropping .lms-switcher { visibility: hidden; }
+
+/* ---------- must-fix: a solid top bar (scrolled content never ghosts under it) and an opaque phone tab bar ---------- */
+.top { background: color-mix(in srgb, var(--canvas) 95%, transparent); -webkit-backdrop-filter: blur(10px) saturate(1.3); backdrop-filter: blur(10px) saturate(1.3); }
+.tabbar { background: color-mix(in srgb, var(--surface) 97%, transparent); }
+.toast { max-width: calc(100vw - 24px); white-space: normal; }
+blockquote.quote { margin-left: 0; margin-right: 0; }
+.ws-text .ln { white-space: normal; overflow-wrap: anywhere; }
+.toast .tx { min-width: 0; }
+
+/* ---------- shell additions ---------- */
+.side-top { display: flex; align-items: center; }
+.brand { padding: 0 6px; }
+.pins .pin-b { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border-radius: 8px; font-size: 13px; font-weight: 520; color: var(--ink-soft); white-space: nowrap; text-align: left; }
+.pins .pin-b:hover { background: color-mix(in srgb, var(--surface) 60%, transparent); color: var(--ink); }
+.pins .pin-n { margin-left: auto; font-size: 12px; color: var(--muted); }
+.app.is-rail .acct .acct-t, .app.is-rail .side-top .rail-toggle { display: none; }
+.app.is-rail .pins .pin-b { justify-content: center; padding: 0; }
+.acct-t { min-width: 0; }
+.demo-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; border: 1px dashed var(--line-strong); color: var(--muted); font-size: 12px; font-weight: 650; white-space: nowrap; }
+.pn-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.pn-tool { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border-radius: 8px; background: var(--ok-soft); color: var(--ok); font-size: 12px; font-weight: 650; }
+.pn-tool small { font-size: 12px; font-weight: 500; color: var(--muted); }
+.pn-tool.deny { background: var(--field); color: var(--ink-soft); }
+.pn-use { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+.pn-note { margin: 6px 8px 0; }
+.pn-row.undone b { text-decoration: line-through; color: var(--muted); }
+.pn-readback { font-size: 13px; }
+.pn-readback .section-intro { display: none; }
+.composer .cbar { display: flex; align-items: center; gap: 6px; }
+.composer .cbar .grow { flex: 1; }
+.composer .send { display: grid; place-items: center; }
+
+/* ---------- 오늘 additions ---------- */
+.nd-trace li { white-space: normal; }
+.it-sum > span:last-child { min-width: 0; }
+.rcard.mats .sec-h .lnk { align-self: center; }
+.mat-empty { margin: 0; }
+.mat-l { display: flex; flex-direction: column; gap: 12px; }
+.mat-i { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.mat-i:first-child { border-top: 0; padding-top: 0; }
+.mat-h { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.mat-d { display: flex; gap: 6px; }
+.mat-i .quote { font-size: 13px; }
+.mat-a { display: flex; gap: 6px; flex-wrap: wrap; }
+.fl-card.waitlit { background: var(--volt); color: var(--volt-ink); border-color: var(--volt-deep); }
+.fl-card.waitlit h4, .fl-card.waitlit .model { color: var(--volt-ink); }
+.fl-card.waitlit .status { background: var(--volt-ink); color: var(--volt); border: 0; }
+.fl-card.waitlit .btn.volt { background: var(--volt-ink); color: var(--volt); border-color: var(--volt-ink); }
+.room .g-lane:nth-child(n) { height: auto; min-height: 46px; }
+.room .fl-card.sub { height: auto; min-height: 46px; }
+.room .fl-card.sub .model { white-space: normal; }
+.room .bar.g-bar.tight { padding: 0 5px; }
+.room .bar.g-bar.tight .i { display: none; }
+.room .g-lane:nth-child(n) .g-bar { top: 12px; }
+.room .g-lane.sub:nth-child(n) .g-bar { top: 8px; }
+.room .g-lane.sub .g-unknown { top: 14px; }
+.tl-ev .ev-note { padding: 0; border: 0; background: none; color: var(--ci); text-align: left; font: inherit; font-size: 12px; font-weight: 500; text-decoration: underline; text-underline-offset: 2px; text-decoration-color: color-mix(in srgb, var(--ci) 40%, transparent); }
+.tl-ev span.ev-note { text-decoration: none; }
+.dl-n { font-size: 48px; }
+.tl-off { margin: 10px 0 0; }
+
+/* ---------- 보드 additions ---------- */
+.wf.ghost { border-style: dashed; border-color: var(--ink-soft); background: color-mix(in srgb, var(--volt-soft) 50%, transparent); }
+.wf.drawing { border-style: dashed; border-color: var(--me); }
+.wf-sub { color: var(--muted); white-space: nowrap; }
+.wf-t .drv { height: 20px; }
+.wf-slot { position: absolute; height: 168px; border: 1.5px dashed var(--line-strong); border-radius: 14px; display: grid; place-items: center; color: var(--faint); font-size: 13px; font-weight: 600; pointer-events: none; }
+.wf.target .wf-slot { border-color: var(--ink); color: var(--ink-soft); background: color-mix(in srgb, var(--volt-soft) 70%, transparent); }
+.wtrail { position: absolute; border: 1.5px dashed var(--line-strong); border-radius: 14px; pointer-events: none; transition: opacity var(--m-quick); }
+.wl-lab button { pointer-events: auto; display: inline-grid; place-items: center; height: 22px; min-width: 22px; padding: 0 5px; border-radius: 99px; font-size: 12px; font-weight: 700; }
+.wl-lab .wl-ok { background: var(--volt); color: var(--volt-ink); }
+.wl-lab .wl-no { background: var(--field); color: var(--ink-soft); }
+.wl-lab .wl-src { background: var(--ink); color: var(--canvas); padding: 0 7px; }
+.wl-lab .wl-t { overflow: hidden; text-overflow: ellipsis; }
+.wn-open { align-self: flex-start; margin-top: 2px; }
+.wcard .src button { color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; }
+/* semantic zoom. Below 100% the board's small text grows with --inv (= 1/zoom, set by the camera) so it reads at
+   least 12px on screen (titles 13px); below 85% (.mid) body lines, the 원문 label text and most of the video art step
+   aside so cards keep about their height. The 원문 chip and the 본문 button stay at every zoom: the source is always
+   one tap away. */
+.wb-world .wc-k, .wb-world .src, .wb-world .src-k, .wb-world .drv, .wb-world .wf-sub, .wb-world .wf-n, .wb-world .tcb, .wb-world .wl-lab, .wb-world .wl-lab button { font-size: calc(12px * var(--inv, 1)); }
+.wb-world .wc-title { font-size: max(15px, calc(13px * var(--inv, 1))); }
+.wb-world .wcard.k-quiz .wc-title { font-size: max(14px, calc(12.5px * var(--inv, 1))); }
+.wb-world .wc-body, .wb-world .wf-slot, .wb-world .wn-open { font-size: max(13px, calc(12px * var(--inv, 1))); }
+.wb-world .drv { height: calc(22px * var(--inv, 1)); }
+.wb-world .src .src-k { height: calc(18px * var(--inv, 1)); }
+.wb-world .wl-lab { max-width: calc(300px * var(--inv, 1)); }
+.wb-world .wl-lab button { height: calc(22px * var(--inv, 1)); min-width: calc(22px * var(--inv, 1)); }
+.wb-world .wcard.ghost-moved::after, .wb-world .wsticky.ghost-moved::after { font-size: calc(12px * var(--inv, 1)); line-height: 1.5; }
+.wb-world.mid .wc-body, .wb-world.mid .wc-sl, .wb-world.mid .wn-lines { display: none; }
+.wb-world.mid .wc-frame { height: 64px; }
+.wb-world.far .wc-title { font-size: calc(12.5px * var(--inv, 1)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* 하나씩: a compact list docked beside the canvas (the camera refits to leave it room); rows light their target */
+.wb-review.one { left: auto; right: 12px; top: 64px; bottom: auto; transform: none; width: 348px; max-height: calc(100% - 64px - 96px); flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 10px; padding: 12px; white-space: normal; }
+.wb-review .rv-h { display: flex; align-items: center; gap: 8px; }
+.wb-review .rv-steps { list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.rv-step { display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 6px 6px 6px 10px; border-radius: 10px; background: var(--field); font-size: 13px; font-weight: 600; line-height: 1.35; }
+.rv-step:hover, .rv-step:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.rv-step .rv-l { flex: 1; min-width: 0; }
+.rv-step .btn.sm { height: 28px; min-width: 28px; padding: 0 8px; flex: none; }
+.wb-review .rv-f { display: flex; gap: 6px; }
+.wb-review .rv-f .btn { flex: 1; }
+.wcard.rv-hl, .wsticky.rv-hl, .wf.rv-hl, .wl-lab.rv-hl { outline: 2.5px solid var(--volt-deep); outline-offset: 4px; }
+.wl.rv-hl { stroke: var(--ink); stroke-width: 3.5; }
+.wb-world.listing .wl-lab.ghost { display: none; }
+@media (max-width: 720px) { .wb-review.one { left: 8px; right: 8px; top: auto; bottom: 70px; width: auto; max-height: 48%; } }
+.tray-e { margin: 4px; }
+.tray-it { position: relative; }
+
+/* ---------- 노트 additions ---------- */
+.nt-i .nt-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nt-i .nt-p { margin-left: auto; font-size: 12px; color: var(--muted); }
+.nt-add { color: var(--muted); }
+/* one 자료 추가 at a time: while the notes tree (with its own 자료 추가 row) is on screen, the sidebar keeps only 자료함 */
+body[data-view="notes"] .side .pin-b[data-mat-add] { display: none; }
+.blocks-col { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.n-linked .bpage { margin-top: 6px; }
+.bc-em { grid-column: 2; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ai-src { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-src .chip { cursor: pointer; }
+.ghost-tx::after { white-space: nowrap; display: inline-block; }
+/* touch screens get real ✓ / ✕ for the inline suggestion instead of the Tab · Esc hint */
+.gt-acts { display: none; }
+@media (max-width: 720px), (pointer: coarse) {
+  .ghost-tx::after { display: none; }
+  .gt-acts { display: inline-flex; gap: 6px; margin-left: 8px; vertical-align: middle; }
+  .gt-b { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 99px; background: var(--field); color: var(--ink-soft); font-size: 14px; font-weight: 700; box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .gt-b.ok { background: var(--volt); color: var(--volt-ink); box-shadow: none; }
+}
+/* reduced motion: the agent eye's pupil jumps instead of gliding */
+:root[data-motion="reduced"] .orb-s::after, :root[data-motion="reduced"] .orb::after { transition: none; }
+@media (prefers-reduced-motion: reduce) { .orb-s::after, .orb::after { transition: none; } }
+.blk.pending .bh { visibility: hidden; }
+.n-missing { padding: 48px; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.mat-doc .mat-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.mat-sec { margin: 8px 0 0; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mat-date.review { border-left-color: var(--need); }
+.mat-units .mat-u { cursor: pointer; }
+.mat-u .bin { display: flex; gap: 8px; align-items: flex-start; }
+.mat-u.read .bt { color: var(--muted); }
+.st-btns { display: flex; gap: 6px; }
+.u-check > .t-cap { flex: 1; }
+.unit.qs .u-check { margin-top: 8px; }
+
+/* ---------- 캘린더 additions ---------- */
+.cal-nav { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.cal-cands-m { display: none; }
+.pin { border: 0; font-family: inherit; }
+button.pin { cursor: pointer; }
+.pin.note { background: var(--field); color: var(--ink-soft); }
+.pin.vid { background: var(--ink); color: var(--canvas); }
+.pin.vid .i { fill: currentColor; stroke: none; width: 11px; height: 11px; }
+.pin.old { background: var(--surface); color: var(--muted); text-decoration: line-through; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.pin.mat { background: var(--p-lilac); color: var(--p-lilac-ink); }
+.pin.mat.review { background: transparent; color: var(--ink-soft); box-shadow: inset 0 0 0 1.5px var(--ink-soft); }
+.pin.hidden-c { opacity: .15; }
+.event.ev.study { background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--ink); }
+/* a 1-hour study block has room for two lines: the badge folds into a corner icon instead of a clipped third line */
+.event.ev.short .ev-st.drvb { position: absolute; top: 5px; right: 6px; }
+.event.ev.short .ev-st.drvb .t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.event.ev.short.study b { padding-right: 18px; }
+.event.ev.unknown { background: color-mix(in srgb, var(--c) 55%, var(--surface)); }
+.mp.mat { background: var(--p-lilac); }
+.cs-sec h4 .lnk { margin-left: auto; }
+.cs-cands { display: flex; flex-direction: column; gap: 8px; }
+.cand.nodate { border-style: dotted; cursor: default; }
+.cand .quote { font-size: 13px; }
+.mat-row { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 8px 10px; margin-bottom: 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); text-align: left; font: inherit; color: inherit; }
+.mat-row:hover { border-color: var(--line-strong); box-shadow: var(--sh-card); }
+.mat-row.review { border-style: dashed; }
+.mat-row-h { display: flex; align-items: center; gap: 6px; justify-content: space-between; font-size: 13px; }
+.mat-row .quote { font-size: 12px; }
+.mat-row small { font-size: 12px; color: var(--muted); }
+.ev-pop .ev-note { margin: 8px 0 0; }
+.ev-pop .ev-acts { display: flex; gap: 6px; margin-top: 12px; flex-wrap: wrap; }
+.ev-pop .ev-acts .btn.quiet { margin-left: auto; }
+.src-pop .src { margin-top: 8px; }
+@media (max-width: 1100px) {
+  .cal-cands-m { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+  .cal-cands-m .cand { cursor: default; }
+}
+
+/* ---------- 과목 additions ---------- */
+.mat-h { margin-top: 18px; align-items: center; flex-wrap: wrap; }
+.mat-h .sp { flex: 1; }
+.mat-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.mat-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); text-decoration: none; }
+.mat-card:hover { box-shadow: var(--sh-card); border-color: var(--line-strong); }
+.hub-ov .rcard { max-width: 640px; }
+.pipe4 .p-run { background: var(--volt-soft); }
+.nrow .kind { align-self: flex-start; margin-bottom: 4px; }
+.row-act { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+/* ---------- core dialogs (자료 추가 · 원문 보기 · 자료함) in D's voice ---------- */
+.lms-dialog { border-radius: 20px; background: var(--surface); color: var(--ink); font-family: var(--f-ui); box-shadow: var(--sh-pop); }
+.lms-dialog::backdrop { background: rgba(23, 23, 26, .32); }
+:root[data-theme="dark"] .lms-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+.lms-dialog__title { font-size: 18px; font-weight: 760; letter-spacing: -0.02em; }
+.lms-dialog__close { border-radius: 10px; background: var(--field); color: var(--ink-soft); }
+.lms-field { font-weight: 650; color: var(--ink-soft); }
+.lms-field input, .lms-field select, .lms-field textarea { border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); font-family: var(--f-ui); }
+.lms-field input:focus, .lms-field select:focus, .lms-field textarea:focus { outline: 2px solid var(--me); outline-offset: 1px; border-color: transparent; }
+.lms-btn { height: 36px; min-height: 36px; border-radius: 10px; border: 1px solid var(--ink); background: var(--ink); color: var(--canvas); font: 600 14px/1 var(--f-ui); letter-spacing: -0.008em; }
+.lms-btn--primary { background: var(--volt); color: var(--volt-ink); border-color: var(--volt-deep); }
+.lms-btn--ghost { background: var(--surface); color: var(--ink); border-color: var(--line-strong); box-shadow: none; }
+.lms-source__text { border-radius: 12px; background: var(--field); border-left: 2px solid var(--ink); font-size: 14px; line-height: 1.65; }
+mark.lms-mark { background: var(--p-lemon); color: inherit; box-shadow: none; border-radius: 3px; }
+:root[data-theme="dark"] mark.lms-mark { background: #4a4416; }
+.lms-badge--review { background: var(--ink); color: var(--canvas); }
+.lms-mat__item { border-top-color: var(--line); }
+.lms-switcher__toggle { font-family: var(--f-ui); }
+
+/* ---------- phone ---------- */
+@media (max-width: 720px) {
+  .demo-chip { height: 22px; padding: 0 7px; }
+  .top .think .lbl, .top .think .el { display: none; }
+  .top .think { padding: 0 8px; }
+  .ghost-tx::after { display: none; }
+  .wf-slot { display: none; }
+  .tl-ev .ev-note { white-space: normal; }
+  .rv-step { white-space: normal; height: auto; min-height: 32px; }
+  .mat-h .sp { display: none; }
+  /* the hero meta wraps on a phone: the flex gap separates its parts, so no '·' is left dangling at a line end */
+  .id-sub .sep { display: none; }
+  .strip-count { display: none !important; }
+  /* the phone week scrolls a day at a time, each day snapping to the edge of the sticky time gutter */
+  .wk { scroll-snap-type: x proximity; scroll-padding-left: 44px; }
+  /* the rows are as wide as their seven days, so the sticky gutter's containing block never runs out mid-scroll */
+  .wk-head, .wk-all, .wk-grid { grid-template-columns: 44px repeat(7, 110px); width: max-content; min-width: 100%; }
+  .wk-gut .now-chip { right: auto; left: 1px; padding: 2px 3px; letter-spacing: -0.02em; }
+  .wk-grid > .col { scroll-snap-align: start; }
+}
+@media (max-width: 400px) {
+  .top .crumb { min-width: 0; overflow: hidden; }
+  .demo-chip { overflow: hidden; text-overflow: ellipsis; max-width: 128px; }
+}
+
+/* plan: a one-day agent bar keeps only 수락 inside and hangs its name outside; edge deadlines flip their label */
+.bar.pbar.ghost.narrow { overflow: visible; justify-content: center; padding: 0 4px; z-index: 4; }
+.bar.pbar .pb-out { position: absolute; left: calc(100% + 18px); top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: var(--ri); font-size: 12px; font-weight: 650; pointer-events: none; }
+.bar.pbar .pb-out .orb-s { width: 12px; height: 12px; }
+.ms.flip small { position: absolute; right: -6px; top: 19px; }
+#d-cal-seg button { white-space: nowrap; }
+@media (max-width: 720px) {
+  .pl-grid { grid-template-columns: 104px minmax(0, 1fr); }
+  .pl-lane { padding: 12px 10px; gap: 6px; }
+  .pl-lane b { font-size: 12px; word-break: keep-all; }
+  .plan .gantt-head { flex-wrap: wrap; row-gap: 4px; padding: 12px 14px; }
+  .plan .gantt-head b, .plan .pl-legend { white-space: nowrap; }
+  .plan .gantt-head > .muted { order: 3; flex-basis: 100%; }
+}

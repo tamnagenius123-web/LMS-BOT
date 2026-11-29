@@ -76,11 +76,11 @@ export function shellHTML(app: AppA): string {
       <span class="logo m-only" style="padding:0"><span class="logo-mark" aria-hidden="true"></span></span>
       <span class="where"><span id="where-date"></span> <span class="muted d-only">· <span id="where-week"></span> ·</span> <span class="t-num" id="clock"></span></span>
       <span class="nextc d-only" id="nextc"></span>
-      <span class="demo-chip d-only" title="실제 계정과 연결되지 않은 합성 데이터예요">${esc(m.demoLabel)}</span>
+      <span class="demo-chip" title="${esc(m.demoLabel)} · 실제 계정과 연결되지 않은 합성 데이터예요" aria-label="${esc(m.demoLabel)}"><span class="dl-full" aria-hidden="true">${esc(m.demoLabel)}</span><span class="dl-short" aria-hidden="true">데모</span></span>
       <span class="sp"></span>
       <button class="ibtn m-only" data-cmdk type="button" aria-label="찾기·실행">${icon("search")}</button>
       <button class="ibtn m-only" data-mat-add type="button" aria-label="자료 추가">${icon("plus")}</button>
-      <span id="top-think"><button class="think agent-btn" type="button" data-apanel aria-label="에이전트 패널 열기 (⌘J)"><span class="orb" aria-hidden="true"></span><span class="lblbox"><span class="lbl">에이전트 · 대기</span></span><kbd class="d-only" style="background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);color:inherit">⌘J</kbd></button></span>
+      <span id="top-think"><button class="think agent-btn" type="button" data-apanel aria-label="에이전트 패널 열기 (⌘J)"><span class="orb" aria-hidden="true"></span><span class="lblbox"><span class="lbl">에이전트<span class="d-only"> · 대기</span></span></span><kbd class="d-only" style="background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);color:inherit">⌘J</kbd></button></span>
       <button class="ibtn" id="theme-btn" type="button" aria-label="테마 전환">${icon("moon")}</button>
     </header>
     <main class="views" id="views">

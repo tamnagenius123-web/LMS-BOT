@@ -7,11 +7,17 @@ import { $, $$, anim, caretWipe, clamp, closest, decode, draw, E, enter, esc, ev
 
 const KIND_CLS: Record<string, string> = { 휴강: "off", 영상에서만: "video", 마감: "due", 복습: "review" };
 const STAGE_NAMES = ["로그인", "목록", "본문", "요약"];
+/** Fleet status pills. Every pill reads the real ViewModel status; only the scrub replay paints a past state. */
+const ST_PILL: Record<string, [string, string]> = { running: ["", "<i class='spin'></i>실행 중"], done: ["done", ICON("check") + "완료"], waiting: ["auth", ICON("lock") + "필요해요"], failed: ["fail", ICON("x") + "실패"], queued: ["wait", "대기"], review: ["wait", "확인 필요"], scheduled: ["wait", "예약됨"], partial: ["wait", "부분 성공"], stopped: ["auth", ICON("lock") + "멈춤"] };
+const courseState = (c: CourseView) => c.status === "collected" ? "done" : c.status === "awaiting-auth" ? "waiting" : c.status === "failed" ? "failed" : c.status === "queued" || c.status === "awaiting-budget" ? "queued" : "running";
+/** The lead run card: a partial or stopped run is never '실행 중' and never '완료'. */
+const RUN_STATE: Record<ViewModel["run"]["phase"], string> = { partial: "partial", stopped: "stopped", collecting: "running", complete: "done", failed: "failed" };
+const paintPill = (el: Element | null, st: string) => { if (!el) return; const [cls, word] = ST_PILL[st] ?? ST_PILL.queued!; el.className = `status ${cls}`; el.innerHTML = word; };
 
 export function todayHTML(): string {
   return `<div class="today-top">
       <div class="ident" id="ident"></div>
-      <article class="needs" id="needs" aria-live="polite"></article>
+      <article class="needs" id="needs" data-lms-region="needs" aria-live="polite"></article>
       <div class="strip-wrap" id="stripWrap">
         <div class="strip-head"><span class="sec">과목별 수집</span><span class="mono dim">6과목 · 필요해요 먼저</span><span class="grow"></span><span class="mono dim" id="stripVerdict"></span>
           <button class="btn quiet sm" type="button" data-tact="fleet" id="fleetBtn" aria-expanded="false">${ICON("expand")}펼치기 <kbd>F</kbd></button></div>
@@ -78,17 +84,18 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     const collapsed = card.classList.contains("collapsed");
     card.innerHTML = `<span class="needs-rule" aria-hidden="true"></span>
       <div class="needs-main"><div class="needs-top" data-short="${esc(n.title)}"><span class="needs-chip" id="needsChip">${login && ph === "verifying" ? "확인 중" : esc(n.chip)}</span>
-        <span class="needs-course">${n.courseIds.length === 1 ? sw(app, n.courseIds[0]!) : ""}<span>${esc(courseLabel)}</span></span><span class="needs-trail mono">${esc(n.meta)}</span></div>
+        <span class="needs-course">${n.courseIds.length === 1 ? sw(app, n.courseIds[0]!) : ""}<span>${esc(courseLabel)}</span></span><span class="needs-trail mono">${esc(n.meta)}</span>${vm.needs.length > 1 ? `<button class="needs-more-m" type="button" data-act="needs-queue" aria-label="확인할 것 ${vm.needs.length - 1}개 더 보기">+${vm.needs.length - 1}</button>` : ""}</div>
         <h2 class="needs-title">${esc(n.title)}</h2><p class="needs-why">${esc(n.why)} <span class="dim">· ${esc(n.consequence)}</span></p></div>
       ${login && n.wait ? `<div class="needs-wait"><span class="ticker wait-t" id="waitTicker"></span><small>${esc(vm.run.handoff.since)}부터 대기</small></div>` : ""}
       <div class="needs-act"><button class="btn plate go" type="button" data-need="${n.id}" ${login && ph === "verifying" ? "disabled" : ""}>${login && ph === "verifying" ? "서버가 확인 중…" : esc(n.primary)} ${ICON("arrow")}</button>
-        <button class="btn quiet" type="button" data-act="needs-queue">${vm.needs.length > 1 ? `+${vm.needs.length - 1} 확인할 것` : "대기열 보기"}</button></div>
+        <button class="btn quiet needs-q" type="button" data-act="needs-queue">${vm.needs.length > 1 ? `+${vm.needs.length - 1} 확인할 것` : "대기열 보기"}</button></div>
       <button class="icon-btn needs-collapse" type="button" data-tact="needs-collapse" aria-label="${collapsed ? "펼치기" : "접기"}" aria-expanded="${!collapsed}">${ICON("chevu")}</button>`;
     if (n.wait) setTicker($("#waitTicker"), n.wait, false);
   }
   function chipMeta(c: CourseView) {
     if (c.status === "collected") return c.newCount ? `<b>+${c.newCount}</b> 새 항목` : "새 항목 0";
-    return esc(c.status === "awaiting-auth" ? "로그인에서 멈춤" : c.status === "failed" ? "본문에서 멈춤" : c.caption);
+    const t = c.status === "awaiting-auth" ? "로그인에서 멈춤" : c.caption;
+    return /모름$/.test(t) ? `<span class="why">${esc(t.replace(/\s*·?\s*모름$/, ""))}</span><span class="unk">· 모름</span>` : `<span class="why">${esc(t)}</span>`;
   }
   const chipHTML = (c: CourseView) => `<button class="cchip${c.tone === "need" ? " need" : ""}${S.filter === c.id ? " pressed" : ""}" type="button" role="listitem" data-course="${c.id}" aria-label="${esc(c.name)} ${esc(c.statusWord)}">
       <span class="cc-name">${sw(app, c.id)}<span>${esc(c.name)}</span></span>${statusHTML(c)}<span class="cc-meta">${chipMeta(c)}</span>${pipeHTML(c)}</button>`;
@@ -117,7 +124,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
   function renderRows(vm: ViewModel) {
     const items = visible(vm), left = vm.inbox.length, rows = must("#rows");
     rows.innerHTML = vm.loading ? `<p class="loading-row dim">${esc(vm.run.summary)}</p>` : items.map(rowHTML).join("");
-    must("#inboxCount").textContent = S.filter ? `${cname(app, S.filter)} · ${items.length}건 · 필터 해제는 칩을 다시 눌러요` : vm.run.stale ? `${left}건 · ${esc(vm.clock.stamp)} · 어제 수집 기준` : `${left}건 · 어제 21:40 이후`;
+    must("#inboxCount").textContent = S.filter ? `${cname(app, S.filter)} · ${items.length}건 · 필터 해제는 칩을 다시 눌러요` : vm.run.stale ? `${left}건 · 어제 수집 기준` : `${left}건 · ${vm.run.label} 기준`;
     const doneEl = must("#doneState");
     doneEl.hidden = left > 0 || vm.loading;
     rows.hidden = (left === 0 && !vm.loading);
@@ -281,15 +288,23 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     if (scroll) rows[S.cur]?.scrollIntoView({ block: "nearest" });
   }
   type Verb = "board" | "note" | "cal" | "seen";
-  const DEST = { board: "보드 ‘기말 지도’에 올렸어요", note: "강의 노트에 원문 줄과 함께 붙였어요", cal: "캘린더에서 날짜를 정해요", seen: "봤어요로 넘겼어요" };
+  const DEST = { board: "보드에 올렸어요", note: "강의 노트에 원문 줄과 함께 붙였어요", seen: "봤어요로 넘겼어요" };
   function act(ids: string[], what: Verb) {
     const rows = ids.map(id => $(`#rows .row[data-id="${id}"]`)).filter((r): r is HTMLElement => !!r);
     if (!rows.length) return;
+    if (what === "cal") {
+      // no state changes here (core has no inbox → calendar action), so nothing flies and no nav count is bumped:
+      // 캘린더 opens on the matching date candidate, where the student decides the date
+      const it = m().inbox.find(x => x.id === ids[0]), cand = m().candidates.find(c => c.sourceId === it?.source.id && !c.confirmed);
+      app.focusCand = cand?.id ?? null;
+      anim(rows[0], [{ transform: "none" }, { transform: "translateX(6px)" }, { transform: "none" }], { dur: 200 });
+      life.timeout(() => app.go("calendar"), reduced() ? 0 : 180);
+      return;
+    }
     rows.forEach((row, i) => {
       if (what === "seen") anim(row, [{ transform: "none", opacity: 1 }, { transform: "translateX(-24px)", opacity: 0 }], { dur: 200 });
-      else { anim(row, [{ opacity: 1 }, { opacity: 0 }], { dur: 120, ease: "linear" }); app.fly(row, what === "board" ? "board" : what === "note" ? "notes" : "calendar", i); }
+      else { anim(row, [{ opacity: 1 }, { opacity: 0 }], { dur: 120, ease: "linear" }); app.fly(row, what === "board" ? "board" : "notes", i); }
     });
-    if (what === "cal") { life.timeout(() => app.go("calendar"), reduced() ? 0 : 560); return; }
     life.timeout(() => {
       const undo: (() => void)[] = [];
       flipKeyed(must("#rows"), ".row", "data-key", () => {
@@ -302,7 +317,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
       S.sel.clear();
       const run = () => { flipKeyed(must("#rows"), ".row", "data-key", () => undo.forEach(f => f())); lastUndo = null; };
       lastUndo = run;
-      undoToast(`${ids.length > 1 ? ids.length + "건을 " : ""}${DEST[what]}`, run, { key: "⌘Z" });
+      undoToast(`${ids.length > 1 ? ids.length + "건을 " : ""}${what === "board" ? `보드 ‘${esc(m().board.title)}’에 올렸어요` : DEST[what]}`, run, { key: "⌘Z" });
       if (!m().inbox.length && !S.filter) caretWipe($(".done-h"), { dur: 600, delay: 120 });
     }, reduced() ? 0 : 200);
   }
@@ -397,10 +412,16 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
   }
 
   // ---------- Fleet tree (F) + run Gantt ----------
-  const ST_PILL: Record<string, [string, string]> = { running: ["", "<i class='spin'></i>실행 중"], done: ["done", ICON("check") + "완료"], waiting: ["auth", ICON("lock") + "필요해요"], failed: ["fail", ICON("x") + "실패"], queued: ["wait", "대기"], review: ["wait", "확인 필요"], scheduled: ["wait", "예약됨"] };
-  const courseState = (c: CourseView) => c.status === "collected" ? "done" : c.status === "awaiting-auth" ? "waiting" : c.status === "failed" ? "failed" : c.status === "queued" || c.status === "awaiting-budget" ? "queued" : "running";
+  const runState = (vm: ViewModel) => RUN_STATE[vm.run.phase];
+  /** A sub-worker never reads further along than its parent course: while the parent is still collecting,
+   *  waiting or failed, a fixture '완료' or '확인 필요' shows the parent's real state instead. */
+  const subState = (vm: ViewModel, s: ViewModel["fleet"]["subWorkers"][number]) => {
+    const parent = vm.courses.find(c => c.id === s.parent), ps = parent ? courseState(parent) : "queued";
+    if (s.status === "wait") return ps; // a hand-off step is exactly as far along as its course
+    return ps !== "done" && (s.status === "done" || s.status === "review") ? ps : s.status;
+  };
   function renderFleet(vm: ViewModel, animate: boolean) {
-    const order = sorted(vm), needsN = order.filter(c => c.tone === "need").length + vm.fleet.subWorkers.filter(s => s.status === "wait" || s.status === "review").length;
+    const order = sorted(vm), needsN = order.filter(c => c.tone === "need").length + vm.fleet.subWorkers.filter(s => { const st = subState(vm, s); return st === "waiting" || st === "review"; }).length;
     const card = (o: { id: string; course?: string; name: string; model?: string; task: string; st: string; foot: string; extra?: string; lit?: boolean }) => {
       const [cls, word] = ST_PILL[o.st] ?? ST_PILL.queued!;
       return `<article class="agent-card${o.lit ? " lit" : ""}${o.st === "waiting" ? " need" : ""}" data-fid="${o.id}" ${o.course ? `data-course="${o.course}"` : ""}>
@@ -409,10 +430,10 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     };
     must("#fleetRoom").innerHTML = `<div class="fleet-bar"><span class="fb-l"><span class="sec">에이전트 방</span><span>${esc(vm.run.label)}의 워커들</span></span><span class="mono">워커 ${vm.courses.length} · 하위 ${vm.fleet.subWorkers.length} · 필요해요 ${needsN} · <b>US${esc(vm.run.cost)}</b></span></div>
       <div class="fleet-tree" id="fleetTree"><svg class="fl-wires" id="flWires" aria-hidden="true"></svg>
-        <div class="fleet-col">${card({ id: "run", name: `run ${vm.run.id}`, model: vm.run.window, task: vm.run.task, st: vm.run.phase === "complete" ? "done" : "running", foot: `<b>US${esc(vm.run.cost)}</b> · ${esc(vm.run.duration)}`, lit: true })}<p class="mono dim fl-note">부분 성공을 숨기지 않아요 · 못 읽은 과목은 0이 아니라 모름</p></div>
+        <div class="fleet-col">${card({ id: "run", name: `run ${vm.run.id}`, model: vm.run.window, task: vm.run.task, st: runState(vm), foot: `<b>US${esc(vm.run.cost)}</b> · ${esc(vm.run.duration)}`, lit: true })}<p class="mono dim fl-note">부분 성공을 숨기지 않아요 · 못 읽은 과목은 0이 아니라 모름</p></div>
         <div class="fleet-col" id="flWorkers">${order.map(c => card({ id: "w-" + c.id, course: c.id, name: c.name, task: c.caption || c.next, st: courseState(c), foot: `${esc(c.cost)} · ${esc(c.collectedAt)}`,
           extra: c.status === "awaiting-auth" ? `<button class="btn plate sm answer" type="button" data-act="takeover">이어받기 ${ICON("arrow")}</button>` : c.status === "failed" ? `<button class="btn quiet sm answer" type="button" data-retry="${c.id}">${ICON("retry")}다시</button>` : "" })).join("")}</div>
-        <div class="fleet-col" id="flSubs">${vm.fleet.subWorkers.map(s => card({ id: "s-" + s.id, course: s.parent, name: s.name, task: s.detail, st: s.status === "wait" ? (vm.courses.find(c => c.id === s.parent)?.status === "collected" ? "done" : "waiting") : s.status, foot: esc(s.time),
+        <div class="fleet-col" id="flSubs">${vm.fleet.subWorkers.map(s => card({ id: "s-" + s.id, course: s.parent, name: s.name, task: s.detail, st: subState(vm, s), foot: esc(s.time),
           extra: s.action && s.status === "wait" && vm.run.handoff.phase === "waiting" ? `<button class="btn plate sm answer" type="button" data-act="takeover">${esc(s.action)} ${ICON("arrow")}</button>` : s.status === "review" ? `<button class="btn quiet sm answer" type="button" data-go-study>검토하기 ${ICON("arrow")}</button>` : "" })).join("")}</div>
       </div><div class="fleet-gantt" id="fleetGantt"></div>`;
     $("[data-go-study]")?.addEventListener("click", () => app.go("notes", "study"));
@@ -498,9 +519,35 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     $$(".t-rail > *").forEach((r, i) => enter(r, { y: 14, delay: 600 + i * 60 }));
     anim($(".needs-rule"), [{ transform: "scaleY(0)" }, { transform: "none" }], { dur: 240, delay: 560 });
     life.timeout(() => { pulseNeeds(); restLine(true); }, 1080);
-    const skip = () => { view.getAnimations({ subtree: true }).concat(panel.getAnimations(), cur.getAnimations()).forEach(a => { try { a.finish(); } catch { /* infinite */ } }); cur.style.opacity = "0"; };
+    const beat = numeralBeat();
+    const skip = () => { view.getAnimations({ subtree: true }).concat(panel.getAnimations(), cur.getAnimations()).forEach(a => { try { a.finish(); } catch { /* infinite */ } }); cur.style.opacity = "0"; beat(); };
     life.on(window, "keydown", skip, { capture: true, once: true });
     life.on(window, "pointerdown", skip, { capture: true, once: true });
+  }
+  /** B20 · the drop's one signature beat (≤ 720ms): today's count as a cropped lime plate with a black numeral,
+   *  big over the opening panel, settling into the hero's ticker. Lime is the fill and the numeral is ink, so it
+   *  holds in both themes (decision 6). Returns a finisher for the skip handler. */
+  function numeralBeat(): () => void {
+    const tk = $("#newTicker"), vm = m();
+    if (!tk || vm.loading || vm.run.stale || vm.review === "error") return () => undefined;
+    const r = tk.getBoundingClientRect(), fs = parseFloat(getComputedStyle(tk).fontSize) || 50;
+    const plate = document.createElement("div");
+    plate.className = "drop-num"; plate.setAttribute("aria-hidden", "true");
+    plate.style.cssText = `left:${r.left - 6}px;top:${r.top + r.height * .06}px;width:${r.width + 12}px;height:${r.height * .88}px;font-size:${fs}px`;
+    plate.innerHTML = `<span>${esc(String(vm.inboxTotal))}</span>`;
+    app.root.append(plate);
+    tk.style.opacity = "0";
+    const S = clamp((innerHeight * .46) / r.height, 2.2, 6), dx = innerWidth / 2 - (r.left + r.width / 2), dy = innerHeight * .46 - (r.top + r.height / 2);
+    let over = false;
+    const finish = () => { if (over) return; over = true; plate.remove(); tk.style.opacity = ""; setTicker(tk, String(m().inboxTotal), false); };
+    anim(plate, [{ transform: `translate(${dx}px, ${dy}px) scale(${S})`, borderRadius: "2px" }, { transform: "none", borderRadius: "6px" }], { dur: 560, delay: 160, ease: E.out, fill: "backwards" })
+      .finished.then(() => {
+        if (over) return;
+        setTicker(tk, String(m().inboxTotal), false); tk.style.opacity = "";
+        anim(plate, [{ opacity: 1 }, { opacity: 0 }], { dur: 140, ease: "linear" }).finished.then(finish, finish);
+      }, finish);
+    life.add(finish);
+    return finish;
   }
   async function handoffEntrance() {
     if (reduced()) { restLine(); return; }
@@ -577,9 +624,9 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
 export function renderRunGantt(app: AppB, host: HTMLElement) {
   const vm = app.m(), T = 120, lanes = [...vm.courses].sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
   const secs = (t: string) => { const [, mi, s] = t.split(":").map(Number); return ((mi ?? 30) - 30) * 60 + (s ?? 0); };
-  const start = secs(vm.run.window.split("–")[0] ?? "07:30:12");
+  const [w0 = "", w1 = ""] = vm.run.window.split("–"), start = secs(w0), runEnd = Math.min(T, secs(w1));
   const segs = (c: CourseView): [number, number, string][] => {
-    const end = Math.max(start + 20, Math.min(T, secs(c.collectedAt.length > 8 ? "07:31:48" : c.collectedAt))), step = (end - start) / 4;
+    const end = Math.max(start + 20, Math.min(T, c.collectedAt.length > 8 ? runEnd : secs(c.collectedAt))), step = (end - start) / 4;
     return c.stages.map((s, i): [number, number, string] => [start + i * step, start + (i + 1) * step, s]).filter(x => x[2] !== "none");
   };
   host.innerHTML = `<div class="gantt runGantt"><div class="gantt-head rg-head"><span class="rg-l"><span class="sec">수집 기록</span><span class="mono dim">${esc(vm.run.window)} · run ${esc(vm.run.id)}</span></span><span class="dim rg-r">기록은 바꿀 수 없어요 · 시간선을 끌면 그 시각의 상태를 다시 봐요</span></div>
@@ -604,26 +651,30 @@ export function renderRunGantt(app: AppB, host: HTMLElement) {
       if (!nx) return;
       svgEl("path", { d: `M${b.offsetLeft + b.offsetWidth},${b.offsetTop + 11} L${nx.offsetLeft},${b.offsetTop + 11}`, "data-a": `${b.dataset.lane}-${b.dataset.si}` }, svg);
     });
-    setNow(108);
+    setNow(nowAt, false);
   };
-  const setNow = (s: number) => {
+  let nowAt = runEnd;
+  /** Moves the scrub line. Only a drag (`replay`) repaints the fleet pills, and only with a past state:
+   *  before a course's end it reads '실행 중', after it the course's real status — never a made-up '완료'. */
+  const setNow = (s: number, replay: boolean) => {
+    nowAt = s;
     const W = chart.clientWidth - 20;
     now.style.left = 10 + (s / T) * W + "px";
     const sec = Math.round(s);
     must("b", now).textContent = `07:${String(30 + Math.floor(sec / 60)).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
+    if (!replay) return;
     lanes.forEach(c => {
-      const sg = segs(c), end = sg.length ? sg[sg.length - 1]![1] : 0, last = sg[sg.length - 1]?.[2];
-      const st = s >= end ? (last === "fail" ? ["fail", ICON("x") + "실패"] : last === "wait" ? ["auth", ICON("lock") + "필요해요"] : ["done", ICON("check") + "완료"]) : ["", "<i class='spin'></i>실행 중"];
-      const pillEl = $(`#fleetTree #flWorkers .agent-card[data-course="${c.id}"] .status`);
-      if (pillEl) { pillEl.className = `status ${st[0]}`; pillEl.innerHTML = st[1]!; }
+      const sg = segs(c), end = sg.length ? sg[sg.length - 1]![1] : 0, real = courseState(c);
+      paintPill($(`#fleetTree #flWorkers .agent-card[data-course="${c.id}"] .status`), s >= end || real === "queued" ? real : "running");
     });
   };
+  const restore = () => lanes.forEach(c => paintPill($(`#fleetTree #flWorkers .agent-card[data-course="${c.id}"] .status`), courseState(c)));
   app.life.frame(place);
   now.addEventListener("pointerdown", e => {
     now.setPointerCapture(e.pointerId);
-    const mv = (ev: PointerEvent) => { const r = chart.getBoundingClientRect(); setNow(clamp((ev.clientX - r.left - 10) / (r.width - 20) * T, 0, T)); };
-    const up = () => { now.removeEventListener("pointermove", mv); now.removeEventListener("pointerup", up); };
-    now.addEventListener("pointermove", mv); now.addEventListener("pointerup", up);
+    const mv = (ev: PointerEvent) => { const r = chart.getBoundingClientRect(); setNow(clamp((ev.clientX - r.left - 10) / (r.width - 20) * T, 0, T), true); };
+    const up = () => { now.removeEventListener("pointermove", mv); now.removeEventListener("pointerup", up); now.removeEventListener("pointercancel", up); restore(); setNow(runEnd, false); };
+    now.addEventListener("pointermove", mv); now.addEventListener("pointerup", up); now.addEventListener("pointercancel", up);
   });
   chart.addEventListener("pointerover", e => {
     const b = (e.target as Element).closest<HTMLElement>(".bar"), g = must(".runGantt", host);

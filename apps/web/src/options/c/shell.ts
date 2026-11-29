@@ -3,7 +3,7 @@
 // hash router (#today …), the theme spread (M10), the 모션 줄이기 toggle and global keys (⌘K, ⌘J, G-chords, ⌘Z).
 import type { ViewId, ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
-import { $, $$, anim, closest, cState, E, esc, glyph, I, must, ORDER, reduced } from "./kit.js";
+import { $, $$, anim, closest, cState, E, esc, glyph, I, must, ORDER, reduced, viewTransition } from "./kit.js";
 
 export const VIEWS: ViewId[] = ["today", "board", "notes", "calendar", "courses"];
 const TITLES: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목" };
@@ -30,7 +30,8 @@ export function shellHTML(): string {
         <a href="#notes/lec13"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 1.5h4l2 2v7H3z"/></svg><span class="grow" id="c-pin-note"></span></a>
         <button type="button" data-mat-lib><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 3.5h9v7h-9zM3.5 1.5h5"/></svg><span class="grow">내 자료함</span><span class="t-mono muted" id="c-mat-n"></span></button>
       </div></div>
-      <div><div class="side-h" id="c-side-h"></div><div class="side-list" id="c-side-courses"></div></div>
+      <div><div class="side-h" id="c-side-h"></div><div class="side-list" id="c-side-courses"></div>
+        <div class="side-list side-sum"><a href="#courses"><span class="grow" id="c-side-sum"></span>${I.arrow}</a></div></div>
       <div class="side-foot">
         <button class="need-pill" id="c-need-pill" type="button" aria-label="필요해요 큐 열기"><span class="dot"></span><span class="lbl">필요해요</span><span class="count" id="c-need-count"></span></button>
         <button class="acct" type="button" id="c-acct" title="연결 (세션 · 권한)"><span class="avatar-px">하<span class="sess" id="c-sess"></span></span><span class="who"><b>하린</b><span id="c-acct-sub"></span></span></button>
@@ -46,7 +47,7 @@ export function shellHTML(): string {
         <div class="crumb"><b id="c-crumb"></b><span class="t-mono ks" id="c-stamp"></span><span class="demo-chip" id="c-demo"></span></div>
         <div class="top-r">
           <a class="next-chip" id="c-next" href="#calendar"></a>
-          <button class="think" id="c-think" type="button" aria-label="에이전트 패널 열기 (⌘J)"><span class="orb" id="c-think-orb"></span><span class="lbl" id="c-think-lbl"></span><span class="t-mono" id="c-think-t"></span></button>
+          <button class="think" id="c-think" type="button" aria-label="에이전트 패널 열기 (⌘J)"><span class="orb" id="c-think-orb"></span><span class="lbl" id="c-think-lbl"></span><span class="lbl-s" id="c-think-s"></span><span class="t-mono" id="c-think-t"></span></button>
           <button class="icon-btn" id="c-top-search" type="button" aria-label="찾기 (⌘K)">${I.search}</button>
         </div>
       </header>
@@ -65,14 +66,15 @@ export function shellHTML(): string {
 }
 
 /** What the agent is doing right now, from the model (never a made-up transcription). */
-export function agentNow(m: ViewModel): { label: string; t: string; working: boolean } {
+/** `short` is the phone label: the pill never shows a bare number without saying what it counts. */
+export function agentNow(m: ViewModel): { label: string; short: string; t: string; working: boolean } {
   const hand = m.run.handoff.phase, busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
-  if (m.loading) return { label: "수집 중 · 끝난 과목부터", t: m.run.ratio, working: true };
-  if (hand === "verifying") return { label: "확인 중 · 로그인 세션", t: m.run.ratio, working: true };
-  if (busy) return { label: `${busy.statusWord} · ${busy.name}`, t: m.run.ratio, working: true };
-  if (hand === "waiting") return { label: "기다리는 중 · 로그인", t: m.run.handoff.wait, working: false };
-  if (m.proposals.some(p => p.pending)) return { label: "제안 확인 대기", t: String(m.proposals.reduce((n, p) => n + p.pending, 0)), working: false };
-  return { label: "쉬는 중", t: "다음 07:30", working: false };
+  if (m.loading) return { label: "수집 중 · 끝난 과목부터", short: "수집", t: m.run.ratio, working: true };
+  if (hand === "verifying") return { label: "확인 중 · 로그인 세션", short: "확인", t: m.run.ratio, working: true };
+  if (busy) return { label: `${busy.statusWord} · ${busy.name}`, short: busy.statusWord, t: m.run.ratio, working: true };
+  if (hand === "waiting") return { label: "기다리는 중 · 로그인", short: "로그인 대기", t: m.run.handoff.wait, working: false };
+  if (m.proposals.some(p => p.pending)) return { label: "제안 확인 대기", short: "제안", t: String(m.proposals.reduce((n, p) => n + p.pending, 0)), working: false };
+  return { label: "쉬는 중", short: "", t: "다음 07:30", working: false };
 }
 
 export function initShell(app: AppC) {
@@ -88,6 +90,7 @@ export function initShell(app: AppC) {
   function apply(view: ViewId, sub: string | null) {
     $$(".view").forEach(s => s.classList.toggle("on", s.dataset.view === view));
     must("#c-app").classList.toggle("is-rail", view === "board");
+    must("#c-app").classList.toggle("is-today", view === "today"); // 오늘 already shows every course in its strip
     must("#c-crumb").textContent = TITLES[view];
     document.title = `${TITLES[view]} · LMS-BOT`;
     app.view = view;
@@ -97,8 +100,7 @@ export function initShell(app: AppC) {
   }
   /** Route changes cross-fade through a view transition (trial core.js), never under reduced motion. */
   function show(view: ViewId, sub: string | null, instant = false) {
-    const vt = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition;
-    if (!instant && view !== app.view && vt && !reduced()) vt.call(document, () => apply(view, sub));
+    if (!instant && view !== app.view) viewTransition(() => apply(view, sub));
     else apply(view, sub);
   }
 
@@ -111,6 +113,7 @@ export function initShell(app: AppC) {
     const mat = must("#c-mat-n"); mat.textContent = m.materials.length ? String(m.materials.length) : "";
     must("#c-side-h").textContent = `과목 · ${m.run.label}`;
     const list = [...m.courses].sort((a, b) => ORDER[cState(a)] - ORDER[cState(b)]);
+    must("#c-side-sum").textContent = `${m.courses.length}과목 · 과목 보기`;
     must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(c.statusWord)}">${glyph(cState(c))}</span></a>`).join("");
     const q = m.needs.length;
     must("#c-need-count").textContent = String(q); must("#c-tab-need").textContent = String(q);
@@ -126,7 +129,7 @@ export function initShell(app: AppC) {
     nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
     nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
     const now = agentNow(m);
-    must("#c-think-lbl").textContent = now.label; must("#c-think-t").textContent = now.t;
+    must("#c-think-lbl").textContent = now.label; must("#c-think-s").textContent = now.short; must("#c-think-t").textContent = now.t;
     must("#c-think-orb").classList.toggle("working", now.working);
     const rb = must("#c-reduce-btn"); rb.setAttribute("aria-pressed", String(m.prefs.motion === "reduced"));
   }
@@ -134,16 +137,15 @@ export function initShell(app: AppC) {
   // M10 · the new theme spreads as a circle from the pressed button (View Transition).
   function setTheme(from: HTMLElement) {
     const next = ctx.ui.theme() === "dark" ? "light" : "dark";
-    const vtDoc = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void> } };
     const applyTheme = () => ctx.actions.prefs.setTheme(next);
-    if (!vtDoc.startViewTransition || reduced()) { applyTheme(); return; }
     const r = from.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     html.classList.add("c-vt-theme");
-    const vt = vtDoc.startViewTransition.call(document, applyTheme);
-    vt.ready.then(() => {
+    const vt = viewTransition(applyTheme);
+    if (!vt) { html.classList.remove("c-vt-theme"); }
+    else vt.ready.then(() => {
       html.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] }, { duration: 520, easing: E.out, pseudoElement: "::view-transition-new(root)" })
-        .finished.finally(() => html.classList.remove("c-vt-theme"));
+        .finished.catch(() => undefined).finally(() => html.classList.remove("c-vt-theme"));
     }, () => html.classList.remove("c-vt-theme"));
     const rays = $("#c-theme-ic .rays");
     anim(rays, [{ transform: "rotate(0) scale(1)", transformOrigin: "8px 8px" }, { transform: "rotate(90deg) scale(.4)", transformOrigin: "8px 8px" }, { transform: "rotate(180deg) scale(1)", transformOrigin: "8px 8px" }], { dur: 420 });

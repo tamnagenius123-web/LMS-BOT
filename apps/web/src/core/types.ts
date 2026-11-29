@@ -70,7 +70,8 @@ export interface InboxFixture {
   /** Arrives only after the login hand-off resumes collection. */
   afterResume: boolean;
 }
-export type NeedKey = "login" | "budget" | "draft" | "candidate";
+/** `retry`: the whole run stopped (every course failed); it is the top need, never an empty queue. */
+export type NeedKey = "login" | "budget" | "draft" | "candidate" | "retry";
 export interface NeedFixture {
   id: string; key: NeedKey; chip: string; title: string; meta: string;
   why: string; consequence: string; primary: string; target: Target; courseIds: string[];

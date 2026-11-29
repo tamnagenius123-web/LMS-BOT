@@ -6,7 +6,7 @@
 // Every change is a ctx.actions.board / ctx.actions.agent call; the student's own ops keep an undo stack of inverses.
 import type { BoardArrowView, BoardFrameView, BoardItem, BoardItemView, BoardOp, Change, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, wait } from "./kit.js";
+import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, srcParts, wait } from "./kit.js";
 
 type Pt = { x: number; y: number };
 const SWATCHES: Swatch[] = ["mint", "lemon", "sky", "rose", "lilac", "peach"];
@@ -32,6 +32,7 @@ export function initBoard(app: AppC): ViewMod {
   let tool = "v", sel = new Set<string>(), arrowFrom: string | null = null, spaceDown = false;
   let busy = false, yieldFast = false, alive = true, fitted = false, trayClosed = false, built = false;
   let choreo: { pid: string; shown: Set<string> } | null = null;
+  let pinch: { d0: number; z0: number } | null = null;
   const undo: BoardOp[] = [];
   const seenProps = new Set<string>();
   let vp: HTMLElement, world: HTMLElement, svg: SVGGElement, cursor: HTMLElement;
@@ -61,12 +62,12 @@ export function initBoard(app: AppC): ViewMod {
         <div class="wb-name"><span class="ic"></span><span class="t-section" id="c-wb-title"></span><span class="t-cap" id="c-wb-sub"></span></div>
         <div class="presence" title="지금 이 보드에 있는 사람"><span class="p me">하</span><span class="p ag"><span class="orb" id="c-wb-orb"></span></span></div>
         <div class="r">
-          <button class="btn btn-acc" id="c-wb-tidy" type="button"><span class="orb orb-ic"></span>정리 맡기기 <kbd class="kbd-acc">⌘↵</kbd></button>
+          <button class="btn btn-acc" id="c-wb-tidy" type="button"><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>
           <div class="zoom"><button class="zout" type="button" aria-label="축소" data-z="-1">−</button><button class="num" id="c-wb-zoom" type="button" title="1 = 화면에 맞추기">100%</button><button class="zin" type="button" aria-label="확대" data-z="1">+</button></div>
           <button class="btn btn-ghost" type="button" id="c-wb-export">내보내기</button>
         </div>
       </header>
-      <aside class="wb-tray" id="c-wb-tray" aria-label="수집함"><div class="tray-h"><span class="t-section">수집함</span><span class="t-mono muted">오늘</span><button class="icon-btn r" id="c-tray-x" type="button" aria-label="수집함 접기">${I.x}</button></div>
+      <aside class="wb-tray" id="c-wb-tray" aria-label="수집함"><div class="tray-h"><span class="t-section">수집함</span><span class="t-cap muted">오늘</span><button class="icon-btn r" id="c-tray-x" type="button" aria-label="수집함 접기">${I.x}</button></div>
         <div class="tray-sub">끌어서 보드에 놓으면 원문 줄이 같이 와요</div><div class="tray-list" id="c-tray-list"></div></aside>
       <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" hidden>수집함</button>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
@@ -106,7 +107,7 @@ export function initBoard(app: AppC): ViewMod {
       return `<div class="card-top"><span class="tag line">노트</span><span class="t-cap">${esc(page?.course.name ?? "")}</span>${chip}<span class="sw"></span></div><h4>${esc(it.title)}</h4><a class="np" href="#notes/${esc(it.noteId)}"><b>노트 임베드</b>${it.lines.map(esc).join(" · ")}</a>${propActs(it)}`;
     }
     const c = m().courses.find(x => x.id === it.courseId), k = cardKind(it);
-    const src = `<div class="src"><b>원문</b>${it.sourceLabel.replace(/^원문 · /, "").split(" · ").map(esc).join('<span class="sep">·</span>')}${it.sourceId ? `<span class="sep">·</span><button type="button" data-src="${esc(it.sourceId)}">본문</button>` : ""}</div>`;
+    const src = `<div class="src"><b>원문</b>${srcParts(it.sourceLabel.replace(/^원문 · /, ""))}${it.sourceId ? `<span class="sep">·</span><button type="button" data-src="${esc(it.sourceId)}">본문</button>` : ""}</div>`;
     const top = `<div class="card-top"><span class="tag ${k === "seg" ? "dashed" : "line"}">${k === "seg" ? I.play : ""}${esc(it.kind)}</span><span class="t-cap">${esc(c?.name ?? "")}</span>${chip}<span class="sw"></span></div>`;
     if (k === "seg") return `${top}<h4>${esc(it.title)}</h4><div class="wave">${Array.from({ length: 34 }, (_, i) => `<i class="${i > 10 && i < 22 ? "on" : ""}" style="height:${4 + Math.round(Math.abs(Math.sin(i * 1.7)) * 14 + (i % 3) * 2)}px"></i>`).join("")}</div><p><span class="num">▶ ${esc(it.timecode ?? "")}</span> · ${esc(it.body)}</p>${src}${propActs(it)}`;
     return `${top}<h4>${esc(it.title)}</h4>${it.body ? `<p>${esc(it.body)}</p>` : ""}${src}${propActs(it)}`;
@@ -119,7 +120,7 @@ export function initBoard(app: AppC): ViewMod {
   const transformOf = (it: Pt & { type: string; rot?: number }, p: Pt = it) => `translate(${p.x}px, ${p.y}px) rotate(${it.type === "sticky" ? it.rot ?? 0 : 0}deg)`;
   /** Reconciles the DOM with core's projected board: keeps nodes (and focus) where it can, FLIPs moved ones. */
   function sync(o: { animate?: boolean } = {}) {
-    if (!built) return;
+    if (!built || !alive) return; // a choreography still awaiting a timer may land after unmount
     const b = B();
     must("#c-wb-title").textContent = b.title;
     must("#c-wb-sub").textContent = `${b.subtitle} · 저장됨`;
@@ -171,7 +172,7 @@ export function initBoard(app: AppC): ViewMod {
     const sig = JSON.stringify([f.title, f.sub, f.pending]);
     if (el.dataset.sig !== sig) {
       el.dataset.sig = sig;
-      el.innerHTML = `<div class="frame-t"><span class="t-section">${esc(f.title)}</span><span class="t-mono">${esc(f.sub)}</span>${f.pending ? `<span class="agent-chip"><span class="orb"></span>에이전트 제안</span><span class="fr-acts"><button class="y" type="button" data-accept="${esc(f.pending.proposalId)}" data-step="${esc(f.pending.stepId)}" aria-label="프레임 수락">${I.ok}</button><button type="button" data-reject="${esc(f.pending.proposalId)}" data-step="${esc(f.pending.stepId)}" aria-label="프레임 거절">${I.x}</button></span>` : ""}</div>`;
+      el.innerHTML = `<div class="frame-t"><span class="t-section">${esc(f.title)}</span><span class="${/[가-힣]/.test(f.sub) ? "t-cap muted" : "t-mono"}">${esc(f.sub)}</span>${f.pending ? `<span class="agent-chip"><span class="orb"></span>에이전트 제안</span><span class="fr-acts"><button class="y" type="button" data-accept="${esc(f.pending.proposalId)}" data-step="${esc(f.pending.stepId)}" aria-label="프레임 수락">${I.ok}</button><button type="button" data-reject="${esc(f.pending.proposalId)}" data-step="${esc(f.pending.stepId)}" aria-label="프레임 거절">${I.x}</button></span>` : ""}</div>`;
     }
   }
 
@@ -254,19 +255,46 @@ export function initBoard(app: AppC): ViewMod {
     const wx = (px - view.x) / view.z, wy = (py - view.y) / view.z;
     view.z = z; view.x = px - wx * z; view.y = py - wy * z; applyView();
   }
-  function fit(animated: boolean) {
-    const b = B();
-    const boxes = [...b.items.map(i => { const s = sizeOf(i.id); return [i.x, i.y, i.x + s.w, i.y + s.h]; }), ...b.frames.map(f => [f.x, f.y - 40, f.x + f.w, f.y + f.h])];
-    if (!boxes.length) return;
-    const minx = Math.min(...boxes.map(a => a[0] ?? 0)), miny = Math.min(...boxes.map(a => a[1] ?? 0)), maxx = Math.max(...boxes.map(a => a[2] ?? 0)), maxy = Math.max(...boxes.map(a => a[3] ?? 0));
-    const r = vp.getBoundingClientRect(), trayW = innerWidth > 760 && !trayClosed ? 292 : 0, top = innerWidth > 760 ? 64 : 56;
-    const aw = r.width - trayW - 48, ah = r.height - top - (innerWidth > 760 ? 90 : 150);
-    if (aw < 50 || ah < 50) return;
-    const z = clamp(Math.min(aw / (maxx - minx), ah / (maxy - miny)), 0.3, 1);
-    const to = { z, x: trayW + 24 + (aw - (maxx - minx) * z) / 2 - minx * z, y: top + 14 + (ah - (maxy - miny) * z) / 2 - miny * z };
-    if (!animated || reduced()) { Object.assign(view, to); applyView(); return; }
+  type Box = { minx: number; miny: number; maxx: number; maxy: number };
+  /** Bounding box of world rectangles ([x1, y1, x2, y2]); null when there are none. */
+  function boxOf(rects: number[][]): Box | null {
+    if (!rects.length) return null;
+    return { minx: Math.min(...rects.map(a => a[0] ?? 0)), miny: Math.min(...rects.map(a => a[1] ?? 0)), maxx: Math.max(...rects.map(a => a[2] ?? 0)), maxy: Math.max(...rects.map(a => a[3] ?? 0)) };
+  }
+  const worldBox = () => boxOf([...B().items.map(i => { const s = sizeOf(i.id); return [i.x, i.y, i.x + s.w, i.y + s.h]; }), ...B().frames.map(f => [f.x, f.y - 40, f.x + f.w, f.y + f.h])]);
+  /** The part of the canvas left free by the header, the 수집함 tray and the tool dock (+ review bar on phones). */
+  function area() {
+    const r = vp.getBoundingClientRect(), phone = innerWidth <= 760, trayW = !phone && !trayClosed ? 292 : 0, top = phone ? 56 : 64;
+    return { phone, left: trayW + (phone ? 12 : 24), top: top + 14, w: r.width - trayW - (phone ? 24 : 48), h: r.height - top - (phone ? 150 : 90) };
+  }
+  function goView(to: { x: number; y: number; z: number }, animated: boolean): Promise<void> {
+    if (!animated || reduced()) { Object.assign(view, to); applyView(); return Promise.resolve(); }
     const from = { ...view };
-    void tween(420, ez.io, t => { view.x = from.x + (to.x - from.x) * t; view.y = from.y + (to.y - from.y) * t; view.z = from.z + (to.z - from.z) * t; applyView(); });
+    return tween(420, ez.io, t => { view.x = from.x + (to.x - from.x) * t; view.y = from.y + (to.y - from.y) * t; view.z = from.z + (to.z - from.z) * t; applyView(); });
+  }
+  /** Centres a world box in the free area at zoom z (or pins its top-left when it is larger than the area). */
+  function frameBox(b: Box, z: number) {
+    const a = area(), w = (b.maxx - b.minx) * z, hh = (b.maxy - b.miny) * z;
+    return { z, x: w <= a.w ? a.left + (a.w - w) / 2 - b.minx * z : a.left - b.minx * z, y: hh <= a.h ? a.top + (a.h - hh) / 2 - b.miny * z : a.top - b.miny * z };
+  }
+  /** The readable floor for views the app opens by itself; only the student's own zoom goes below it. */
+  const READABLE = 1;
+  /** 1 / the zoom number: fit the whole board, an explicit choice that may go down to 30%. */
+  function fit(animated: boolean) {
+    const b = worldBox(), a = area(); if (!b || a.w < 50 || a.h < 50) return;
+    void goView(frameBox(b, clamp(Math.min(a.w / (b.maxx - b.minx), a.h / (b.maxy - b.miny)), 0.3, 1)), animated);
+  }
+  /** The opening view is readable first: no board text renders under 12px (its smallest label is 12px at 100%).
+   *  Desktop fits the whole board only at 100% and otherwise anchors on the active frame; phones open on it at 100%. */
+  function home() {
+    const b = worldBox(), a = area(), f = B().frames.find(x => !x.pending); if (!b || a.w < 50 || a.h < 50) return;
+    if (a.phone && f) { void goView({ z: 1, x: a.left - f.x, y: a.top - (f.y - 40) }, false); return; }
+    void goView(frameBox(b, READABLE), false);
+  }
+  /** Brings a set of world rectangles into view without zooming out past the readable floor. */
+  function reveal(rects: number[][]): Promise<void> {
+    const b = boxOf(rects), a = area(); if (!b || a.w < 50 || a.h < 50) return Promise.resolve();
+    return goView(frameBox(b, READABLE), true);
   }
   const toWorld = (cx: number, cy: number): Pt => { const r = vp.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; };
   const toScreen = (wx: number, wy: number): Pt => { const r = vp.getBoundingClientRect(); return { x: r.left + view.x + wx * view.z, y: r.top + view.y + wy * view.z }; };
@@ -367,7 +395,24 @@ export function initBoard(app: AppC): ViewMod {
 
   // ---------- canvas pointer: pan, marquee, tools ----------
   function bindCanvas() {
+    // Two-finger pinch zooms around the midpoint (phones). Tracked in the capture phase so a finger that lands on a
+    // card still counts; while a pinch is on, the one-finger pan below stands still.
+    const fingers = new Map<number, Pt>();
+    const pair = () => { const [a, b] = [...fingers.values()]; return a && b ? { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null; };
     vp.addEventListener("pointerdown", e => {
+      if (e.pointerType !== "touch") return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = pair(); if (fingers.size === 2 && p) pinch = { d0: p.d, z0: view.z };
+    }, true);
+    vp.addEventListener("pointermove", e => {
+      if (!fingers.has(e.pointerId)) return;
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      const p = pair(); if (pinch && p) zoomAt(pinch.z0 * p.d / pinch.d0, p.x, p.y);
+    }, true);
+    const lift = (e: PointerEvent) => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; };
+    vp.addEventListener("pointerup", lift, true); vp.addEventListener("pointercancel", lift, true);
+    vp.addEventListener("pointerdown", e => {
+      if (pinch) return;
       if (closest(e, ".wb-item, .wlabel, .frame-t button")) return;
       if (busy) yieldFast = true;
       const panMode = tool === "h" || spaceDown || e.button === 1 || e.pointerType === "touch";
@@ -377,9 +422,13 @@ export function initBoard(app: AppC): ViewMod {
       if (panMode) {
         vp.classList.add("panning");
         const s = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
-        const mv = (ev: PointerEvent) => { view.x = s.vx + ev.clientX - s.x; view.y = s.vy + ev.clientY - s.y; applyView(); };
-        const up = () => { vp.classList.remove("panning"); vp.removeEventListener("pointermove", mv); vp.removeEventListener("pointerup", up); };
-        vp.addEventListener("pointermove", mv); vp.addEventListener("pointerup", up);
+        const mv = (ev: PointerEvent) => {
+          if (ev.pointerId !== e.pointerId) return;
+          if (pinch) { Object.assign(s, { x: ev.clientX, y: ev.clientY, vx: view.x, vy: view.y }); return; } // resume panning from here after the pinch
+          view.x = s.vx + ev.clientX - s.x; view.y = s.vy + ev.clientY - s.y; applyView();
+        };
+        const up = (ev: PointerEvent) => { if (ev.pointerId !== e.pointerId) return; vp.classList.remove("panning"); vp.removeEventListener("pointermove", mv); vp.removeEventListener("pointerup", up); vp.removeEventListener("pointercancel", up); };
+        vp.addEventListener("pointermove", mv); vp.addEventListener("pointerup", up); vp.addEventListener("pointercancel", up);
         return;
       }
       const wb = must("#c-wb"), r0 = wb.getBoundingClientRect(), sx = e.clientX, sy = e.clientY;
@@ -473,7 +522,7 @@ export function initBoard(app: AppC): ViewMod {
     const tray = B().tray;
     l.innerHTML = tray.length ? tray.map(({ item: x, placed }) => {
       const c = m().courses.find(cc => cc.id === x.courseId);
-      return `<div class="titem c-${c?.swatch ?? "mint"} ${placed ? "on-board" : ""}" data-tid="${esc(x.id)}" tabindex="0" role="button" aria-label="${esc(x.title)} — ${placed ? "보드에 있음" : "보드로 끌기"}"><span class="tag ${x.kind === "영상에서만" ? "dashed" : "line"}">${esc(x.kind)}</span> <span class="t-cap muted">${esc(c?.name ?? "")}${placed ? " · 보드에 있음" : ""}</span><b>${esc(x.title)}</b><div class="src"><b>원문</b>${x.source.label.split(" · ").map(esc).join('<span class="sep">·</span>')}</div></div>`;
+      return `<div class="titem c-${c?.swatch ?? "mint"} ${placed ? "on-board" : ""}" data-tid="${esc(x.id)}" tabindex="0" role="button" aria-label="${esc(x.title)} — ${placed ? "보드에 있음" : "보드로 끌기"}"><span class="tag ${x.kind === "영상에서만" ? "dashed" : "line"}">${esc(x.kind)}</span> <span class="t-cap muted">${esc(c?.name ?? "")}${placed ? " · 보드에 있음" : ""}</span><b>${esc(x.title)}</b><div class="src"><b>원문</b>${srcParts(x.source.label)}</div></div>`;
     }).join("") : '<p class="t-cap muted tray-empty">오늘 온 것이 아직 없어요.</p>';
   }
   function cardFor(id: string, at: Pt): BoardItem | null {
@@ -563,12 +612,12 @@ export function initBoard(app: AppC): ViewMod {
       if (carry) { const tilt = Math.sin(Math.PI * t) * 4 * Math.sign(x - sx || 1); carry.el.style.transform = `translate(${px - carry.ox}px, ${py - carry.oy}px) rotate(${tilt}deg) scale(1.03)`; drawLinks(new Set([carry.id])); }
     });
   }
-  async function ring() { anim($(".ring", cursor), [{ opacity: 0.9, transform: "scale(.4)" }, { opacity: 0, transform: "scale(1.4)" }], { dur: 300 }); await wait(yieldFast ? 30 : 100); }
+  async function ring() { anim($(".ring", cursor), [{ opacity: 0.9, transform: "scale(.4)" }, { opacity: 0, transform: "scale(1.4)" }], { dur: 300 }); await wait(yieldFast ? 20 : 50); }
   async function carryCard(id: string, from: Pt, to: Pt) {
     const el = elOf(id); if (!el || !choreo) return;
-    await arcTo(from.x + 40, from.y + 24, 0.6); await ring();
-    el.classList.add("drag"); await wait(yieldFast ? 20 : 60);
-    await arcTo(to.x + 40, to.y + 24, 0.85, { id, el, ox: 40, oy: 24 });
+    await arcTo(from.x + 40, from.y + 24, 0.5); await ring();
+    el.classList.add("drag"); await wait(yieldFast ? 10 : 30);
+    await arcTo(to.x + 40, to.y + 24, 0.7, { id, el, ox: 40, oy: 24 });
     const it = itemById(id);
     el.classList.remove("drag");
     choreo.shown.add(id);
@@ -577,19 +626,20 @@ export function initBoard(app: AppC): ViewMod {
     anim(el, [{ transform: fromT }, { transform: toT }], { dur: 530, ease: E.settle });
     const g = world.querySelector<HTMLElement>(`[data-ghost="${CSS.escape(id)}"]`); if (g) { g.hidden = false; anim(g, [{ opacity: 0 }, { opacity: 1 }], { dur: 200 }); }
     drawLinks(new Set([id]));
-    await wait(yieldFast ? 20 : 60);
+    await wait(yieldFast ? 10 : 20);
   }
-  /** Plays the arrival of a proposal: cursor-carried moves, frame clip-reveal, arrows drawing, stickies and cards dropping. */
+  /** Plays the arrival of a proposal: cursor-carried moves, frame clip-reveal, arrows drawing, stickies and cards dropping.
+   *  Budget: the whole tidy reaches its review bar in ≤ 4.5s, each cursor move ≤ 800ms, and any pointerdown speeds it up. */
   async function choreograph(p: ProposalView) {
     choreo = { pid: p.id, shown: new Set() }; busy = true; yieldFast = false;
     sync();
     $("#c-wb-orb")?.classList.add("working");
-    if (reduced()) { choreo = null; sync(); $("#c-wb-orb")?.classList.remove("working"); busy = false; return; }
+    if (reduced()) { choreo = null; sync(); $("#c-wb-orb")?.classList.remove("working"); busy = false; canvasFocus(); return; }
     const vr = vp.getBoundingClientRect(), start = toWorld(vr.right + 30, vr.top + vr.height * 0.45);
     cursor.hidden = false; setCur(start.x, start.y);
     anim(cursor, [{ opacity: 0 }, { opacity: 1 }], { dur: 200 });
     const moves = p.steps.filter(s => s.status === "pending" && s.op.op === "move" && s.from);
-    if (moves.length) { think("보드 읽는 중"); await wait(yieldFast ? 40 : 240); think(`묶는 중 · ${moves.length}개 옮길게요`); }
+    if (moves.length) { think("보드 읽는 중"); await wait(yieldFast ? 40 : 160); think(`묶는 중 · ${moves.length}개 옮길게요`); }
     else think("카드 쓰는 중");
     for (const s of moves) { if (!alive || choreo?.pid !== p.id) break; if (s.op.op === "move" && "id" in s.op && s.from) await carryCard(s.op.id, s.from, { x: s.op.x, y: s.op.y }); }
     for (const s of p.steps) {
@@ -600,28 +650,35 @@ export function initBoard(app: AppC): ViewMod {
         const fe = world.querySelector(`[data-frame="${CSS.escape(op.frame.id)}"]`);
         anim(fe, [{ clipPath: "inset(0 0 100% 0 round 16px)" }, { clipPath: "inset(-48px -4px -4px -4px round 16px)" }], { dur: 420, ease: E.reveal, fill: "backwards" });
         anim(fe?.querySelector(".frame-t"), [{ transform: "scale(.8)", opacity: 0 }, { transform: "scale(1)", opacity: 1 }], { dur: 490, delay: 200, ease: E.snap, fill: "backwards" });
-        await wait(yieldFast ? 40 : 300);
+        await wait(yieldFast ? 30 : 160); // the clip-reveal keeps running under the arrows that follow
       } else if (op.op === "connect") {
         think("연결 그리는 중");
         const a = posOf(op.arrow.from), b = posOf(op.arrow.to);
-        if (a && b) await arcTo((a.x + b.x) / 2 + 120, (a.y + b.y) / 2 + 40, 0.5);
+        if (a && b) await arcTo((a.x + b.x) / 2 + 120, (a.y + b.y) / 2 + 40, 0.4);
         choreo.shown.add(op.arrow.id); drawLinks(); drawIn(op.arrow.id);
-        await wait(yieldFast ? 30 : 240);
+        await wait(yieldFast ? 20 : 120);
       } else if (op.op === "add-item") {
-        await arcTo(op.item.x + 40, op.item.y + 20, 0.6); await ring();
+        await arcTo(op.item.x + 40, op.item.y + 20, 0.5); await ring();
         choreo.shown.add(op.item.id); sync();
         const el = elOf(op.item.id);
         if (el) anim(el, [{ transform: el.style.transform + " translateY(-30px) rotate(-3deg)", opacity: 0 }, { transform: el.style.transform, opacity: 1 }], { dur: 530, ease: E.settle, fill: "backwards" });
-        await wait(yieldFast ? 20 : 80);
+        await wait(yieldFast ? 10 : 40);
       }
     }
+    if (!alive) return;
     think(`제안 준비됨 · ${p.summary}`);
     const out = toWorld(vr.right + 40, vr.top + 60);
-    await tween(200, ez.out, t => setCur(cur.x + (out.x - cur.x) * t, cur.y + (out.y - cur.y) * t));
+    await tween(160, ez.out, t => setCur(cur.x + (out.x - cur.x) * t, cur.y + (out.y - cur.y) * t));
     cursor.hidden = true; busy = false; choreo = null;
     $("#c-wb-orb")?.classList.remove("working");
     sync();
+    canvasFocus();
     life.timeout(() => think("", false), 1400);
+  }
+  /** The review bar's ↵ / Esc read from the canvas: focus goes back to it when the request came from the 정리 button. */
+  function canvasFocus() {
+    const fe = document.activeElement;
+    if (app.view === "board" && (!fe || fe === document.body || fe.id === "c-wb-tidy" || fe.id === "c-wb-ask")) vp.focus({ preventScroll: true });
   }
   async function tidy() {
     if (busy || app.view !== "board") return;
@@ -645,7 +702,7 @@ export function initBoard(app: AppC): ViewMod {
     if (r.dataset.sig === sig && !r.hidden) return;
     const fresh = r.hidden; r.dataset.sig = sig; r.hidden = false; r.dataset.pid = p.id;
     const srcN = new Set(p.steps.map(s => s.sourceId).filter(Boolean)).size;
-    r.innerHTML = `<span class="orb"></span><span class="tx">에이전트 제안 · ${esc(p.summary)}<span class="t-mono">근거 ${srcN} · 남은 ${p.pending}</span></span><button class="btn btn-ghost btn-sm more" type="button" data-rv="one">하나씩</button><button class="btn btn-ghost btn-sm" type="button" data-rv="no">거절 <kbd>Esc</kbd></button><button class="btn btn-acc btn-sm" type="button" data-rv="yes">모두 수락 <kbd>↵</kbd></button><button class="mini" type="button" data-rv="min" aria-label="제안 바 접기" aria-expanded="true">${I.down}</button>`;
+    r.innerHTML = `<span class="orb"></span><span class="tx">에이전트 제안 · ${esc(p.summary)}<span class="t-mono">근거 ${srcN} · 남은 ${p.pending}</span></span><button class="btn btn-ghost btn-sm more" type="button" data-rv="one">하나씩</button><button class="btn btn-ghost btn-sm" type="button" data-rv="no">거절 <kbd>Esc</kbd></button><button class="btn btn-acc btn-sm" type="button" data-rv="yes">모두 수락 <kbd>↵</kbd></button><button class="rv-min" type="button" data-rv="min" aria-label="제안 바 접기" aria-expanded="true">${I.down}</button>`;
     r.dataset.n = "제안 확인하기";
     if (fresh) anim(r, [{ opacity: 0, transform: "translate(-50%, 12px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], { dur: 350, ease: E.sheet });
   }
@@ -698,9 +755,11 @@ export function initBoard(app: AppC): ViewMod {
     if (mod && e.key === "-") { e.preventDefault(); zoomAt(view.z / 1.2); return; }
     if (mod && e.key.toLowerCase() === "z" && !typing && !e.defaultPrevented) { const inv = undo.pop(); if (inv) { e.preventDefault(); ctx.actions.board.apply(inv); } return; }
     if (typing || mod || e.altKey) { if (e.key === "Escape" && typing) (e.target as HTMLElement).blur(); return; }
-    const p = boardProp();
-    if (p && !busy && e.key === "Enter") { e.preventDefault(); acceptAll(); return; }
-    if (p && !busy && e.key === "Escape") { e.preventDefault(); rejectAll(); return; }
+    // ↵ / Esc decide the whole proposal only from the canvas or the page: on a focused control (거절, a per-step ✕,
+    // a card) the key belongs to that control, so Enter on 거절 can never accept everything.
+    const p = boardProp(), onControl = !!closest(e, "button, a[href], summary, [role='button'], [tabindex]:not(#c-wb-vp)");
+    if (p && !busy && !onControl && e.key === "Enter") { e.preventDefault(); acceptAll(); return; }
+    if (p && !busy && !onControl && e.key === "Escape") { e.preventDefault(); rejectAll(); return; }
     if (e.key === "Escape") { setSel([]); setTool("v"); return; }
     const k = e.key.toLowerCase();
     if (k.length === 1 && "vhstaf".includes(k)) setTool(k);
@@ -723,7 +782,12 @@ export function initBoard(app: AppC): ViewMod {
     for (const p of m().proposals) {
       if (!p.kind.startsWith("board") || seenProps.has(p.id)) continue;
       seenProps.add(p.id);
-      if (p.pending && !busy) { void choreograph(p).then(() => { if (p.kind === "board-quiz") fit(true); }); return true; }
+      if (!p.pending || busy) continue;
+      // quiz cards land below the frames: bring their spot into view first (no zoom-out past the readable floor)
+      const spots = p.kind === "board-quiz" ? p.steps.flatMap(s => s.op.op === "add-item" && "item" in s.op ? [[s.op.item.x, s.op.item.y, s.op.item.x + 264, s.op.item.y + 170]] : []) : [];
+      busy = true;
+      void (spots.length ? reveal(spots) : Promise.resolve()).then(() => { busy = false; return choreograph(p); });
+      return true;
     }
     return false;
   }
@@ -731,7 +795,7 @@ export function initBoard(app: AppC): ViewMod {
     show(_sub, first) {
       if (!built) { shell(); sync(); }
       else sync();
-      if (first || !fitted) { requestAnimationFrame(() => { fit(false); fitted = true; drawLinks(); if (!arrivals()) renderReview(); }); }
+      if (first || !fitted) { requestAnimationFrame(() => { home(); fitted = true; drawLinks(); if (!arrivals()) renderReview(); }); }
       else if (!arrivals()) renderReview();
     },
     onChange(_vm: ViewModel, c: Change) {

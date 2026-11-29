@@ -24,7 +24,7 @@ export function initToday(app: AppA) {
       </div>
       <div class="receipt" id="receipt"></div>
     </div>
-    <div id="needs-slot"></div>
+    <div id="needs-slot" data-lms-region="needs"></div>
     <div class="strip-wrap" id="strip-wrap">
       <div class="fleet-head">${icon("fleet")}<span class="t-section">수집 플릿</span><span class="meta" id="fleet-meta"></span><span class="sp"></span>
         <button class="btn btn-sm btn-lime" id="fleet-close" type="button">접기 <kbd style="background:rgba(13,14,16,.08);box-shadow:none;color:inherit">F</kbd></button></div>
@@ -85,7 +85,8 @@ export function initToday(app: AppA) {
   // ---------------- band 2: needs-you ----------------
   function whyHTML(q: NeedView) {
     const h = m().run.handoff;
-    const wait = q.key === "login" && q.wait ? ` · ${esc(h.since)}부터 <b class="t-num" id="wait">${esc(h.wait)}</b> 대기` : "";
+    // the wait clause is its own span: phones drop it here and show the compact .needs-wait in the chip row instead
+    const wait = q.key === "login" && q.wait ? `<span class="why-wait"> · ${esc(h.since)}부터 <b class="t-num" id="wait">${esc(h.wait)}</b> 대기</span>` : "";
     return `${esc(q.why)}${wait}`;
   }
   function renderNeeds() {
@@ -99,9 +100,9 @@ export function initToday(app: AppA) {
     }
     slot.innerHTML = `<section class="needs${verifying ? " state-check" : ""}" id="needs" aria-live="polite" data-key="${q.key}">
       <div style="min-width:0">
-        <div class="needs-top"><span class="tag need needs-chip"><span class="pulse"></span>${verifying ? "확인 중" : esc(q.chip)}</span><span class="t-cap">${esc(q.meta)}</span></div>
-        <h1 class="t-hero" id="needs-title">${esc(q.title)}</h1>
-        <p class="needs-why">${whyHTML(q)}</p>
+        <div class="needs-top"><span class="tag need needs-chip"><span class="pulse"></span>${verifying ? "확인 중" : esc(q.chip)}</span><span class="t-cap">${esc(q.meta)}</span>${q.key === "login" && q.wait ? `<span class="needs-wait"><b class="t-num">${esc(m().run.handoff.wait)}</b> 대기</span>` : ""}</div>
+        <h1 class="needs-title" id="needs-title" title="${esc(q.title)}">${esc(q.title)}</h1>
+        <p class="needs-why" title="${esc(q.consequence)}">${whyHTML(q)}</p>
         <p class="needs-cons t-cap">${esc(q.consequence)}</p>
       </div>
       <div class="needs-act">

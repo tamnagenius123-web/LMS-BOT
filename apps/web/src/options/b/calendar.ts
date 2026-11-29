@@ -71,7 +71,9 @@ export function initCalendar(app: AppB): ViewMod {
     if (e.state === "study") return `<div class="event mine" style="top:${top}px;height:${h}px" data-ev="${e.id}" data-course="${e.courseId}" tabindex="0"><b>${esc(e.title)}</b><small>${hm(e.start)}–${hm(e.end)} · 내 일정</small></div>`;
     const cls = e.state === "cancelled" ? " off" : e.state === "unknown" ? " auth" : "";
     const tag = e.state === "cancelled" ? `<span class="kind off">휴강</span>` : e.state === "unknown" ? `<span class="status auth">${ICON("lock")}확인 전</span>` : "";
-    const sub = e.state === "cancelled" ? "공지 본문 · 보강 미정" : e.sourceId && m().run.handoff.phase === "resumed" && e.courseId === "ta" ? "정보관 304로 변경" : c?.room ?? "";
+    // today's classes carry the model's own note (e.g. the room change read after the hand-off resumed)
+    const vm = m(), cl = vm.week.days[e.day]?.today ? vm.classes.find(x => x.courseId === e.courseId && Math.abs(x.start - e.start) < .01) : undefined;
+    const sub = e.state === "cancelled" ? "공지 본문 · 보강 미정" : cl?.note ? cl.note.split(" · ").slice(1).join(" · ") || (c?.room ?? "") : c?.room ?? "";
     return `<div class="event ev-c${cls}" style="top:${top}px;height:${h}px;--ev-c:${cvar(app, e.courseId)}" data-ev="${e.id}" data-course="${e.courseId}" tabindex="0"><b class="t">${esc(e.title)}</b><small>${hm(e.start)}–${hm(e.end)} · ${esc(sub)}</small>${tag}</div>`;
   }
   function adHTML(a: AllDayFixture) {
@@ -122,7 +124,7 @@ export function initCalendar(app: AppB): ViewMod {
       <div class="gantt-head pg-head"><span class="sec">플랜</span><span class="dim">막대를 끌면 앞뒤 단계가 같이 보여요 · ◆ LMS 마감은 원문에서 와서 잠겨 있어요</span><span class="grow"></span><span class="mono dim" id="planMsg"></span></div>
       <div class="pg-wrap"><div class="pg-lanes">${lanes.map(l => `<div class="pg-lane" style="height:${laneH(l.rows)}px">${sw(app, l.courseId)}<b>${esc(l.label.split(" · ").pop() ?? l.label)}</b><small>${esc(cname(app, l.courseId))}</small></div>`).join("")}</div>
         <div class="pg-chart" id="pgChart" style="width:${N * COLW}px">
-          <div class="pg-days">${vm.plan.days.map((d, i) => `<span class="${i === vm.plan.todayIndex ? "is-today" : ""}${vm.plan.dows[i] === "토" || vm.plan.dows[i] === "일" ? " wkend" : ""}" style="left:${i * COLW}px;width:${COLW}px">${i === 0 ? "11/" : d === "1" ? "12/" : ""}${esc(d)}<small>${esc(vm.plan.dows[i])}</small></span>`).join("")}</div>
+          <div class="pg-days">${vm.plan.days.map((d, i) => `<span class="${i === vm.plan.todayIndex ? "is-today" : ""}${vm.plan.dows[i] === "토" || vm.plan.dows[i] === "일" ? " wkend" : ""}" style="left:${i * COLW}px;width:${COLW}px" title="${esc(vm.plan.dows[i])}">${Number(d) > 20 ? "11" : "12"}/${esc(d)}</span>`).join("")}</div>
           <div class="pg-body" style="height:${total}px">${vm.plan.days.map((_, i) => `<i class="pg-col${vm.plan.dows[i] === "토" || vm.plan.dows[i] === "일" ? " wkend" : ""}" style="left:${i * COLW}px;width:${COLW}px"></i>`).join("")}
             ${lanes.map((_, i) => `<i class="pg-sep" style="top:${lanes.slice(0, i).reduce((a, l) => a + laneH(l.rows), 0)}px"></i>`).join("")}<svg class="g-wires" id="pgWires" aria-hidden="true"></svg>
             <div class="today" style="left:${(vm.plan.todayIndex + hours(vm.clock.time) / 24) * COLW}px"><b>오늘 ${esc(vm.clock.time)}</b></div></div></div></div>
@@ -144,15 +146,29 @@ export function initCalendar(app: AppB): ViewMod {
           lab.innerHTML = `${ICON("agent")}<span>제안 · ${esc(t.name)}</span><span class="gl-d">파생 · 근거 퀴즈 3 공지</span><button type="button" data-gh="ok">수락</button>`;
           body.append(lab); continue;
         }
-        n.className = "bar plan-bar" + (w < 56 ? " short" : "") + (w < 120 ? " nopct" : ""); n.dataset.id = t.id; n.tabIndex = 0;
+        n.className = "bar plan-bar" + (w < 120 ? " nopct" : ""); n.dataset.id = t.id; n.tabIndex = 0;
         n.style.cssText = `left:${x}px;top:${top}px;width:${w}px;--c:${cvar(app, t.courseId)}`;
-        n.setAttribute("aria-label", `${t.name} · ←→로 하루씩 옮기기`);
+        n.setAttribute("aria-label", `${t.name} · ←→로 하루씩 옮기기`); n.title = t.name;
         n.innerHTML = `<span class="bt">${esc(t.name)}</span><span class="pct mono">${Math.round(t.progress * 100)}%</span><span class="pfill" style="width:${t.progress * 100}%"></span>`;
         body.append(n);
       }
       top0 += laneH(l.rows);
     }
+    labelOutside(body);
     planWires(vm);
+  }
+  /** A name that does not fit its bar goes outside it — never cut mid-word — on the side where nothing else
+   *  sits in the same row (a milestone right after a short bar pushes its name to the left). */
+  function labelOutside(body: HTMLElement) {
+    const things = $$(".plan-bar, .ms, .ghost-bar, .ghost-lab", body);
+    for (const n of $$(".plan-bar", body)) {
+      const bt = n.querySelector<HTMLElement>(".bt");
+      if (!bt || bt.scrollWidth <= bt.clientWidth + 1) continue;
+      n.classList.add("outside", "nopct");
+      const lw = bt.offsetWidth + 8, L = n.offsetLeft, R = L + n.offsetWidth;
+      const hit = (a: number, b: number) => things.some(o => o !== n && Math.abs(o.offsetTop - n.offsetTop) < 4 && o.offsetLeft < b && o.offsetLeft + o.offsetWidth > a);
+      if (hit(R, R + lw) && !hit(L - lw, L) && L - lw >= 0) n.classList.add("flip");
+    }
   }
   function chain(vm: ViewModel, id: string) {
     const rows = vm.plan.rows.filter((r): r is PlanRowView & { kind: "task" | "milestone" } => r.kind !== "group"), pre = new Set<string>(), post = new Set<string>();
@@ -186,7 +202,7 @@ export function initCalendar(app: AppB): ViewMod {
   function render() {
     const vm = m();
     cal.innerHTML = `${sideHTML(vm)}<section class="cal-main"><header class="cal-h"><div><h2 class="cal-title">${esc(vm.week.label)}</h2><span class="mono dim">2026-2학기 · ${esc(vm.clock.weekLabel.replace("2학기 ", ""))} · 시간표와 공지에서 만든 일정</span></div><span class="grow"></span>
-        <div class="tabs" role="tablist"><button role="tab" type="button" aria-selected="${mode === "week"}" data-cv="week">주</button><button role="tab" type="button" aria-selected="false" disabled title="데모에서는 주·플랜만">월</button><button role="tab" type="button" aria-selected="${mode === "plan"}" data-cv="plan">플랜</button></div></header>
+        <div class="tabs" role="tablist"><button role="tab" type="button" aria-selected="${mode === "week"}" data-cv="week">주</button><button role="tab" type="button" aria-selected="${mode === "plan"}" data-cv="plan">플랜</button></div></header>
       <div class="cal-body" id="calBody">${mode === "plan" ? planHTML(vm) : weekHTML(vm)}</div></section><div popover id="evPop" class="ev-pop"></div>`;
     if (mode === "plan") life.frame(() => placeBars(m()));
   }
@@ -321,7 +337,16 @@ export function initCalendar(app: AppB): ViewMod {
   }
 
   return {
-    enter(sub) { mode = sub === "plan" ? "plan" : "week"; render(); },
+    enter(sub) {
+      mode = sub === "plan" ? "plan" : "week"; render();
+      const id = app.focusCand; app.focusCand = null;
+      const c = id ? $<HTMLElement>(`.cand[data-cand="${CSS.escape(id)}"]`, cal) : null;
+      if (!c) return;
+      life.frame(() => {
+        c.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "center" }); c.focus({ preventScroll: true });
+        anim(c, [{ boxShadow: "0 0 0 0 var(--lime-line)" }, { boxShadow: "0 0 0 6px transparent" }], { dur: 720, delay: 200, fill: "none" });
+      });
+    },
     onChange(vm: ViewModel, c: Change) {
       if (app.quiet || app.view !== "calendar") return;
       if (c.scopes.length === 0 && mode === "plan") { placeBars(vm); return; }

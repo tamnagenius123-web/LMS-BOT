@@ -9,7 +9,7 @@ import type {
 export const OPTION_IDS: readonly OptionId[] = ["a", "b", "c", "d"];
 export const VIEW_IDS: readonly ViewId[] = ["today", "board", "notes", "calendar", "courses"];
 export const REVIEW_STATES: readonly ReviewState[] = ["live", "auth", "empty", "loading", "error"];
-export const DEFAULT_OPTION: OptionId = "a";
+export const DEFAULT_OPTION: OptionId = "c";
 
 const isOption = (v: string | null | undefined): v is OptionId => !!v && (OPTION_IDS as readonly string[]).includes(v);
 
@@ -218,7 +218,13 @@ function applyStepTo(state: AppState, step: ProposalStep): { state: AppState; in
   const op = step.op as NoteOp, inverse = invertNoteOp(state.notes, op);
   return { state: { ...state, notes: applyNoteOp(state.notes, op) }, inverse: inverse && { target: "notes", op: inverse } };
 }
-function settle(state: AppState, proposalId: string, decide: (s: ProposalStep) => ProposalStep["status"], label: string, time: string): AppState {
+/** The activity-log line for an agent turn: the full summary only when every step was accepted. */
+function turnLabel(p: Proposal, steps: ProposalStep[]): string {
+  const ok = steps.filter(s => s.status === "accepted").length, no = steps.filter(s => s.status === "rejected").length;
+  if (ok === steps.length) return `${p.title} 수락 · ${p.summary}`;
+  return `${p.title} 일부 수락 · ${ok}/${steps.length}단계${no ? ` · 거절 ${no}` : ""}`;
+}
+function settle(state: AppState, proposalId: string, decide: (s: ProposalStep) => ProposalStep["status"], time: string): AppState {
   const p = state.proposals.find(x => x.id === proposalId);
   if (!p) return state;
   let next = state;
@@ -236,19 +242,16 @@ function settle(state: AppState, proposalId: string, decide: (s: ProposalStep) =
   const open = steps.some(s => s.status === "pending");
   const proposals = open ? next.proposals.map(x => x.id === p.id ? { ...p, steps } : x) : next.proposals.filter(x => x.id !== p.id);
   let turns = next.turns;
-  if (inverses.length) {
-    const existing = turns.find(t => t.proposalId === p.id);
-    turns = existing ? turns.map(t => t === existing ? { ...t, inverses: [...t.inverses, ...inverses] } : t)
-      : [...turns, { turn: p.turn, proposalId: p.id, label, time, inverses, undone: false }];
-  }
+  const existing = turns.find(t => t.proposalId === p.id), label = turnLabel(p, steps);
+  if (existing) turns = turns.map(t => t === existing ? { ...t, label, inverses: [...t.inverses, ...inverses] } : t);
+  else if (inverses.length) turns = [...turns, { turn: p.turn, proposalId: p.id, label, time, inverses, undone: false }];
   return { ...next, proposals, turns, decided: open || next.decided.includes(p.id) ? next.decided : [...next.decided, p.id] };
 }
 export function acceptProposal(state: AppState, proposalId: string, stepId: string | undefined, time: string): AppState {
-  const p = state.proposals.find(x => x.id === proposalId);
-  return settle(state, proposalId, s => (!stepId || s.id === stepId ? "accepted" : "pending"), p ? `${p.title} 수락 · ${p.summary}` : "", time);
+  return settle(state, proposalId, s => (!stepId || s.id === stepId ? "accepted" : "pending"), time);
 }
 export function rejectProposal(state: AppState, proposalId: string, stepId: string | undefined): AppState {
-  return settle(state, proposalId, s => (!stepId || s.id === stepId ? "rejected" : "pending"), "", "");
+  return settle(state, proposalId, s => (!stepId || s.id === stepId ? "rejected" : "pending"), "");
 }
 /** Undo one accepted agent turn as a unit; later student edits to other entities survive. */
 export function undoTurn(state: AppState, turn: number): AppState | null {

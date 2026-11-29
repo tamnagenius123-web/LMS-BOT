@@ -5,6 +5,8 @@
   --lms-accent: #d4ff3f; --lms-accent-ink: #0d0e10; --lms-mark: #f1ffb8; --lms-warn: #8a3b12;
   --lms-font: "Pretendard Variable", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
   --lms-switcher-lift: 0px;
+  /* The chooser chip: an option with its own chip colours remaps these instead of restyling the classes. */
+  --lms-switcher-bg: var(--lms-fg); --lms-switcher-fg: var(--lms-bg);
 }
 :root[data-theme="dark"] {
   --lms-bg: #16171a; --lms-fg: #f1f1ed; --lms-soft: #a6a8ae; --lms-line: #2c2d32; --lms-field: #1f2024; --lms-mark: #3a4410;
@@ -79,11 +81,11 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-switcher { position: fixed; z-index: 2147482000; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--lms-switcher-lift));
   display: grid; justify-items: end; gap: 8px; font: 600 13px/1.4 var(--lms-font); color: var(--lms-fg); }
 .lms-switcher__toggle { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer;
-  background: var(--lms-fg); color: var(--lms-bg); font: inherit; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .45);
+  background: var(--lms-switcher-bg); color: var(--lms-switcher-fg); font: inherit; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .45);
   transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
 .lms-switcher__toggle:active { transform: scale(var(--lms-press-scale, .97)); }
-.lms-switcher__kicker { color: var(--lms-accent); font-weight: 800; }
-:root[data-theme="light"] .lms-switcher__kicker { color: inherit; opacity: .7; }
+/* No lime text on the chip in either theme (owner decision 6: lime is a fill with black ink, or text on dark only). */
+.lms-switcher__kicker { color: inherit; opacity: .7; font-weight: 800; }
 .lms-switcher__panel { width: 260px; padding: 14px; border-radius: 16px; background: var(--lms-bg); box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .4), 0 0 0 1px var(--lms-line); }
 .lms-switcher__panel[hidden] { display: none; }
 .lms-switcher.is-open .lms-switcher__panel { animation: lms-pop var(--lms-dur-popover, 200ms) var(--lms-ease-out, ease-out); }

@@ -39,12 +39,3 @@
   font-weight: normal;
   font-display: swap;
 }
-/* DERIVED (not noonnu): #1994 LevelUp Bold Italic subset to the fixed tag vocabulary (77 glyphs + ASCII punctuation and space, 845 KB → ~7 KB,
-   fontTools subset of the jsdelivr file, tools/tagchars.txt). Anything outside the range falls through to the CDN face above. */
-@font-face {
-  font-family: 'LevelUpTag';
-  src: url('../fonts/levelup-tags.woff2') format('woff2');
-  font-weight: 700;
-  font-display: swap;
-  unicode-range: U+0020,U+0021,U+0022,U+0023,U+0024,U+0025,U+0026,U+0027,U+0028,U+0029,U+002A,U+002B,U+002C,U+002D,U+002E,U+002F,U+0030,U+0031,U+0032,U+0033,U+0034,U+0035,U+0036,U+0037,U+0038,U+0039,U+003A,U+003B,U+003C,U+003D,U+003E,U+003F,U+0040,U+00B7,U+2713,U+AC00,U+AC10,U+AC15,U+AC1C,U+AC70,U+ACF5,U+ADF8,U+ADFC,U+AE08,U+AE30,U+B0A0,U+B0B4,U+B0C4,U+B178,U+B298,U+B300,U+B3C4,U+B428,U+B4DC,U+B85C,U+B9C8,U+B9CC,U+BA54,U+BAA8,U+BB38,U+BC1B,U+BCF4,U+BCF5,U+C0C1,U+C0C8,U+C0DD,U+C11C,U+C218,U+C2B5,U+C2E4,U+C5B4,U+C5D0,U+C601,U+C624,U+C694,U+C6D0,U+C758,U+C774,U+C778,U+C7AC,U+C804,U+C815,U+C911,U+C988,U+C99D,U+C9C0,U+C9D1,U+C9DC,U+D034,U+D2B8,U+D30C,U+D328,U+D544,U+D55C,U+D574,U+D655,U+D6C4,U+D734;
-}

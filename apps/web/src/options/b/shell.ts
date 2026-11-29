@@ -51,7 +51,7 @@ export function shellHTML(): string {
       <div class="side-sec" id="sidePins"></div>
       <div class="side-sec" id="sideMats"></div>
       <div class="side-foot">
-        <button class="needs-pill" type="button" data-act="needs-queue" aria-label="필요해요 대기열"><i class="np-dot" aria-hidden="true"></i><span>필요해요</span><b class="np-count num" id="needsCount"></b><span class="np-top" id="needsTop"></span></button>
+        <button class="needs-pill" type="button" data-act="needs-first" aria-label="필요해요 · 첫 번째 할 일"><i class="np-dot" aria-hidden="true"></i><span>필요해요</span><b class="np-count num" id="needsCount"></b><span class="np-top" id="needsTop"></span></button>
         <button class="account" type="button" data-act="panel" aria-label="계정 · 연결"><span class="av" aria-hidden="true">하</span><span class="acc-t"><b>하린</b><small id="sessLine"></small></span><i class="sess" id="sessDot" aria-hidden="true"></i></button>
       </div>
     </aside>
@@ -202,13 +202,15 @@ export function initShell(app: AppB): Shell {
   app.retry = courseId => {
     const name = cname(app, courseId), tp = app.setAgent(true, `${name}만 다시`);
     ctx.actions.run.retry(courseId);
-    const off = ctx.subscribe((vm, c) => {
-      if (c.source !== "effect" || course(app, courseId)?.status === "collecting") return;
+    const off = ctx.subscribe((vm, ch) => {
+      const c = course(app, courseId);
+      if (ch.source !== "effect" || c?.status === "collecting") return;
       off();
-      tp?.done("본문 열기 실패 · 자료 없음");
+      // the outcome is the model's: caption and the scheduled retry come from the course and its sub-worker
+      const next = vm.fleet.subWorkers.find(s => s.parent === courseId && s.status === "scheduled")?.detail, ok = c?.status === "collected";
+      tp?.done(ok ? "다시 모았어요" : "다시 멈췄어요");
       life.timeout(() => app.setAgent(false), 900);
-      toast(`${esc(name)}: 본문 단계에서 다시 멈췄어요 · 10:00에 자동으로 다시 볼게요`);
-      void vm;
+      toast(ok ? `${esc(name)}: 다시 모았어요` : `${esc(name)}: ${esc(c?.caption || "다시 멈췄어요")}${next ? ` · ${esc(next)}` : ""}`);
     });
     life.add(off);
   };
@@ -356,6 +358,11 @@ export function initShell(app: AppB): Shell {
     return [
       { g: "최근", t: vm.board.title, s: "보드", ic: "board", k: "", run: () => app.go("board") },
       { g: "최근", t: vm.notes.pages["lec13"]?.title ?? "강의 노트", s: "노트", ic: "notes", k: "", run: () => app.go("notes", "lec13") },
+      // the agent group sits right under 최근, so the first ↓ from an empty ⌘K reaches it (judge note on trial B)
+      { g: "에이전트에게 묻기", t: "퀴즈 3 범위로 연습문제 3개 만들어 줘", ic: "agent", k: "↵", agent: "quiz" },
+      { g: "에이전트에게 묻기", t: `${vm.board.title} 보드 정리 맡기기`, ic: "agent", k: "⌘↵", agent: "tidy" },
+      { g: "에이전트에게 묻기", t: "13주차 노트 요약해 줘", ic: "agent", k: "", agent: "note" },
+      { g: "에이전트에게 묻기", t: "쪽지시험 날짜 후보 보여 줘", ic: "agent", k: "", agent: "date" },
       ...(["today", "board", "notes", "calendar", "courses"] as ViewId[]).map((v, i): Cmd => ({ g: "이동", t: VIEW_NAME[v], ic: NAV[i]![1], k: NAV[i]![2], run: () => app.go(v) })),
       { g: "실행", t: "자료 추가 · 공지나 강의노트 붙여넣기", ic: "plus", k: "", run: () => ctx.actions.materials.openAdd() },
       { g: "실행", t: "자료함 열기", s: `${vm.materials.length}개`, ic: "notes", k: "", run: () => ctx.actions.materials.open("") },
@@ -363,10 +370,6 @@ export function initShell(app: AppB): Shell {
       ...failed.map((c): Cmd => ({ g: "실행", t: `다시 수집 · ${c.name}만`, ic: "retry", k: "", run: () => app.retry(c.id) })),
       { g: "실행", t: "테마 바꾸기", ic: "sun", k: "", run: () => toggleTheme($(".theme-btn")) },
       { g: "실행", t: vm.prefs.motion === "reduced" ? "모션 줄이기 끄기" : "모션 줄이기", ic: "pause", k: "", run: toggleMotion },
-      { g: "에이전트에게 묻기", t: "퀴즈 3 범위로 연습문제 3개 만들어 줘", ic: "agent", k: "↵", agent: "quiz" },
-      { g: "에이전트에게 묻기", t: `${vm.board.title} 보드 정리 맡기기`, ic: "agent", k: "⌘↵", agent: "tidy" },
-      { g: "에이전트에게 묻기", t: "13주차 노트 요약해 줘", ic: "agent", k: "", agent: "note" },
-      { g: "에이전트에게 묻기", t: "쪽지시험 날짜 후보 보여 줘", ic: "agent", k: "", agent: "date" },
     ];
   }
   function cmdList(q: string): Cmd[] {
@@ -454,6 +457,7 @@ export function initShell(app: AppB): Shell {
     else if (a === "takeover-close") closeTakeover();
     else if (a === "takeover-done") ctx.actions.run.confirmLogin();
     else if (a === "needs-queue") app.togglePanel(true);
+    else if (a === "needs-first") { const n = m().needs[0]; if (n) actNeed(n.id, b); else app.togglePanel(true); }
     else if (a === "mat-add") ctx.actions.materials.openAdd();
     else if (a === "mat-lib") ctx.actions.materials.open("");
     else if (a === "rail") { userRail = !must("#b-app").classList.contains("rail-mode"); must("#b-app").classList.toggle("rail-mode", userRail); life.timeout(moveNavInd, 300); }

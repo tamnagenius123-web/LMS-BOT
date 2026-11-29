@@ -1,5 +1,5 @@
 /* ---------- 보드 (infinite graph-paper canvas) ---------- */
-#v-board { overflow: hidden; }
+#v-board { overflow: hidden; scrollbar-gutter: auto; } /* the canvas never scrolls: no reserved 15px gutter strip */
 .wb { position: absolute; inset: 0; overflow: hidden; background: var(--paper); }
 .wb-vp { position: absolute; inset: 0; overflow: hidden; cursor: default; touch-action: none;
   background-color: var(--paper);
@@ -26,8 +26,9 @@
 .card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
 .card-top .t-cap { flex: 1; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wcard h4 { margin: 0 0 4px; font-size: 15px; line-height: 1.38; font-weight: 700; letter-spacing: -0.012em; }
-.wcard p { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-soft); }
-.wcard .src { font-size: 12px; white-space: normal; }
+/* body and 원문 line one step up from the trial: the board opens at 90% (80% on phones), so they still read at ≥ 11px */
+.wcard p { margin: 0 0 10px; font-size: 14px; line-height: 1.5; color: var(--ink-soft); }
+.wcard .src { font-size: 13px; white-space: normal; }
 .wcard .quote { margin: 0 0 10px; padding: 8px 10px; border-radius: 8px; background: var(--field); font-size: 13px; line-height: 1.5; }
 .wcard .wave { display: flex; gap: 2px; align-items: center; height: 22px; margin: 2px 0 8px; }
 .wcard .wave i { width: 3px; border-radius: 1px; background: var(--ink); opacity: .75; }
@@ -169,17 +170,31 @@
 
 @media (max-width: 760px) {
   .wb-tray { display: none; }
-  .wb-head { height: 56px; padding: 0 10px; }
-  .wb-name .t-cap, .wb-head .r .btn-ghost, .zoom .zin, .zoom .zout { display: none; }
+  /* phone header: name · 정리 · a visible zoom pill (− % +), so the student is never stuck at one zoom */
+  .wb-head { height: 56px; padding: 0 10px; gap: 8px; }
+  .wb-name { height: 36px; padding: 0 10px 0 8px; gap: 8px; min-width: 0; overflow: hidden; }
+  .wb-name .t-section { font-size: 18px; }
+  .wb-name .t-cap, .wb-head .r .btn-ghost, .presence, #c-wb-tidy kbd { display: none; }
+  .wb-head .r { gap: 6px; }
+  #c-wb-tidy { padding: 0 10px; }
+  .zoom button { width: 30px; }
+  .zoom .num { width: 44px; }
   .wb-tools { bottom: 76px; max-width: calc(100vw - 20px); overflow-x: auto; }
   .wb-tools .tb { width: 36px; height: 36px; }
   .wb-tools .tb kbd { display: none; }
-  .wb-review { bottom: 136px; max-width: calc(100vw - 20px); }
-  .wb-review .tx .t-mono, .wb-review .more { display: none; }
+  /* review bar: two rows inside the screen — the summary on one line, then 하나씩 · 거절 · 모두 수락 as equal targets */
+  .wb-review { bottom: 136px; width: calc(100vw - 24px); max-width: 520px; flex-wrap: wrap; white-space: normal; gap: 8px; padding: 10px 10px 10px 12px; }
+  .wb-review .tx { flex: 1 1 calc(100% - 64px); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .wb-review .tx .t-mono, .wb-review kbd { display: none; }
+  .wb-review .rv-min { order: 1; }
+  .wb-review .btn { order: 2; flex: 1 1 0; justify-content: center; height: 36px; }
+  .wb-review.min { width: auto; }
 }
+@media (max-width: 400px) { #c-wb-tidy .long { display: none; } }
 .wlabel { width: max-content; }
 .titem .src { font-size: 12px; }
-.wb-review .mini { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: inherit; opacity: .7; }
-.wb-review .mini:hover { opacity: 1; background: rgba(255,255,255,.1); }
+.wb-review .rv-min { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: inherit; opacity: .7; }
+.wb-review .rv-min:hover { opacity: 1; background: rgba(255,255,255,.1); }
+.wb-review .rv-min svg { width: 12px; height: 12px; }
 .wb-review.min .tx, .wb-review.min .btn { display: none; }
 .wb-review.min::after { content: attr(data-n); font-size: 13px; font-weight: 700; padding-right: 6px; }

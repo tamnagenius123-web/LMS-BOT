@@ -42,7 +42,6 @@ html:has(.apanel.open) .lms-switcher { right: 376px; }
   color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
 .drop-replay { padding: 0; border: 0; background: none; color: inherit; cursor: pointer; text-align: left; } /* font comes from .t-section */
 .needs-cons { margin: 4px 0 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 760px) { .needs-cons { white-space: normal; } }
 .subw-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--room-muted); }
 .subw-meta .btn { background: var(--room-ink); color: var(--room); }
 .agent-card.lit-card { background: var(--lime); color: var(--lime-ink); box-shadow: none; }
@@ -80,3 +79,55 @@ html:has(.apanel.open) .lms-switcher { right: 376px; }
 #drop-curtain .dc-numbox { position: relative; height: min(34vw, 360px); overflow: hidden; margin-top: 12px; }
 #dc-num { position: absolute; right: 40px; bottom: 0; font: 1000 min(40vw, 440px)/.78 var(--f-ui); letter-spacing: -.06em; margin-bottom: calc(min(40vw, 440px) * -0.17); color: #d4ff3f; }
 @media (max-width: 760px) { #drop-curtain .dc-kick { left: 16px; top: 20px; } #drop-curtain .dc-body { padding: 0 16px; } }
+
+/* ---------- needs band: a UI sentence, not a poster (≤160px at every width) ----------
+   Partial Sans stays on the 「지금 필요해요」 chip and the section titles; the message itself is Wanted Sans. */
+.needs .needs-title { margin: 0; font-family: var(--f-ui); font-weight: 850; font-size: 30px; line-height: 1.16; letter-spacing: -.025em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: keep-all; }
+.needs-wait { display: none; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.needs-wait b { color: var(--ink); font-weight: 800; }
+@media (max-width: 760px) {
+  .needs { padding: 12px 12px 12px 16px; gap: 10px; }
+  .needs .needs-title { font-size: 20px; line-height: 1.25; letter-spacing: -.02em; }
+  .needs-why { white-space: nowrap; margin-top: 4px; }
+  .needs-why .why-wait, .needs-cons { display: none; }
+  .needs-top .needs-wait { display: inline; }
+}
+
+/* ---------- chrome: opaque bars (page text must not ghost through), content padded above the tab bar ---------- */
+.topbar { background: var(--canvas); }
+@media (max-width: 760px) {
+  .tabbar { background: var(--surface); }
+  .views { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
+}
+
+/* ---------- demo label stays visible on phones (compact '데모'; full label in title/aria-label) ---------- */
+.demo-chip .dl-short { display: none; }
+@media (max-width: 760px) {
+  .topbar .demo-chip { height: 22px; padding: 0 7px; }
+  .demo-chip .dl-full { display: none; }
+  .demo-chip .dl-short { display: inline; }
+}
+
+/* ---------- dark theme: the lemon sticky keeps light paper like the other stickies (its ink is fixed dark) ---------- */
+:root[data-theme="dark"] .sticky.c-lemon:not(.ghost) .inner { background: #fff1a6; }
+
+/* ---------- board toasts sit above the tool dock and the review bar instead of covering them ---------- */
+html:has(#v-board.on) .toasts { bottom: 148px; }
+@media (max-width: 760px) { html:has(#v-board.on) .toasts { bottom: calc(196px + env(safe-area-inset-bottom)); } }
+
+/* ---------- calendar head: 오늘 ‹ › never wrap apart; phones open the week on today ---------- */
+.c-nav { display: flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
+@media (max-width: 760px) {
+  .c-head { gap: 2px 8px; flex-wrap: wrap; }
+  .c-head h1 { flex: 1 1 0; min-width: 0; font-size: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-head .sp { display: none; }
+  .c-head .c-nav { order: 2; }
+  .c-head .c-sub { order: 3; flex-basis: 100%; }
+  .legend { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -4px -12px 12px; padding: 0 12px 2px; }
+  .legend::-webkit-scrollbar { display: none; }
+  .legend span { flex: none; }
+  /* the time gutter stays put while the days scroll sideways */
+  .week .hd:first-child, .week .ad.lab, .week .time { position: sticky; left: 0; z-index: 4; background: var(--surface); }
+  .week .hd:first-child { z-index: 5; }
+}

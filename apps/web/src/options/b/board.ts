@@ -119,9 +119,28 @@ export function initBoard(app: AppB): ViewMod {
     const c1 = h ? [p1[0]! + s * k, p1[1]!] : [p1[0]!, p1[1]! + s * k], c2 = h ? [p2[0]! - s * k, p2[1]!] : [p2[0]!, p2[1]! - s * k];
     const wob = a.by === "student" ? 6 : 0; // hand-drawn wobble on the student's own wires
     return { d: `M${p1[0]},${p1[1]} C${c1[0]! + wob},${c1[1]! - wob} ${c2[0]! - wob},${c2[1]! + wob} ${p2[0]},${p2[1]}`, p2, ang: Math.atan2(p2[1]! - c2[1]!, p2[0]! - c2[0]!) * 180 / Math.PI,
-      mid: [(p1[0]! + 3 * c1[0]! + 3 * c2[0]! + p2[0]!) / 8, (p1[1]! + 3 * c1[1]! + 3 * c2[1]! + p2[1]!) / 8], side: !h };
+      pts: [p1, c1, c2, p2] as number[][] };
   }
-  const labelTf = (g: NonNullable<ReturnType<typeof wirePath>>) => g.side ? `translate(${g.mid[0]! + 12}px, ${g.mid[1]}px) translate(0, -50%)` : `translate(${g.mid[0]}px, ${g.mid[1]}px) translate(-50%, -50%)`;
+  const bez = (P: number[][], t: number): [number, number] => {
+    const u = 1 - t, at = (k: number) => u * u * u * P[0]![k]! + 3 * u * u * t * P[1]![k]! + 3 * u * t * t * P[2]![k]! + t * t * t * P[3]![k]!;
+    return [at(0), at(1)];
+  };
+  /** B13 · a wire label sits on the curve where it covers no card: it walks t = .5 → .3/.7, then one row off
+   *  the curve either side. When the wire runs through a gap narrower than the label, the label folds to its
+   *  agent mark on the midpoint (`tight`; the words come back on hover/focus and stay in its title). */
+  function labelTf(g: NonNullable<ReturnType<typeof wirePath>>, lb: HTMLElement) {
+    lb.classList.remove("tight");
+    const w = lb.offsetWidth || 180, h = lb.offsetHeight || 26, pad = 6;
+    const boxes = items().filter(i => !hidden.has(i.id)).map(i => box(i.id)).filter((b): b is NonNullable<ReturnType<typeof box>> => !!b);
+    const free = (x: number, y: number) => !boxes.some(b => b.x < x + w / 2 + pad && b.x + b.w > x - w / 2 - pad && b.y < y + h / 2 + pad && b.y + b.h > y - h / 2 - pad);
+    for (let step = 0; step <= 1; step++) for (const t of [.5, .4, .6, .3, .7]) {
+      const [x, y] = bez(g.pts, t);
+      for (const [dx, dy] of step ? [[0, -(h + 4)], [0, h + 4]] : [[0, 0], [w * .6 + 8, 0], [-w * .6 - 8, 0]]) if (free(x + dx!, y + dy!)) return `translate(${Math.round(x + dx! - w / 2)}px, ${Math.round(y + dy! - h / 2)}px)`;
+    }
+    lb.classList.add("tight");
+    const [x, y] = bez(g.pts, .5), tw = lb.offsetWidth || 26, th = lb.offsetHeight || 26;
+    return `translate(${Math.round(x - tw / 2)}px, ${Math.round(y - th / 2)}px)`;
+  }
   function renderWires(animIds: string[] = []) {
     wires.innerHTML = "<defs></defs>";
     $$(".wire-label", world).forEach(n => n.remove());
@@ -135,10 +154,10 @@ export function initBoard(app: AppB): ViewMod {
       svgEl("path", { d: "M-9,-5 L0,0 L-9,5" }, head);
       let lb: HTMLElement | null = null;
       if (a.label) {
-        lb = document.createElement("div"); lb.className = "wire-label" + (a.pending ? " pending" : ""); lb.dataset.id = a.id; lb.style.transform = labelTf(g);
+        lb = document.createElement("div"); lb.className = "wire-label" + (a.pending ? " pending" : ""); lb.dataset.id = a.id; lb.title = a.label; lb.tabIndex = 0;
         lb.innerHTML = `${ICON("agent")}<span>${esc(a.label)}</span>${a.pending ? "" : `<b class="okc">${ICON("check")}확정</b>`}${oneByOne && a.pending ? `<span class="one"><button type="button" data-keep="${a.pending.stepId}">유지</button><button type="button" data-drop="${a.pending.stepId}">되돌리기</button></span>` : ""}`;
         if (a.sourceId) lb.dataset.src = a.sourceId;
-        world.append(lb);
+        world.append(lb); lb.style.transform = labelTf(g, lb);
       }
       if (animIds.includes(a.id) && !reduced()) {
         if (a.pending) { // dashed: reveal through a mask that draws
@@ -159,7 +178,7 @@ export function initBoard(app: AppB): ViewMod {
       const g = wirePath(a), p = $(`path.wire[data-id="${CSS.escape(a.id)}"]`, wires);
       if (!g || !p) continue;
       p.setAttribute("d", g.d); p.nextElementSibling?.setAttribute("transform", `translate(${g.p2[0]},${g.p2[1]}) rotate(${g.ang})`);
-      const lb = $(`.wire-label[data-id="${CSS.escape(a.id)}"]`, world); if (lb) lb.style.transform = labelTf(g);
+      const lb = $(`.wire-label[data-id="${CSS.escape(a.id)}"]`, world); if (lb) lb.style.transform = labelTf(g, lb);
     }
   }
   function animateMoves(before: Map<string, Pt>) {
@@ -187,7 +206,13 @@ export function initBoard(app: AppB): ViewMod {
     const x0 = Math.min(...pts.map(p => p[0]!)), y0 = Math.min(...pts.map(p => p[1]!)), x1 = Math.max(...pts.map(p => p[2]!)), y1 = Math.max(...pts.map(p => p[3]!));
     const VW = vp.clientWidth, VH = vp.clientHeight, pad = 40, z = clamp(Math.min((VW - pad * 2) / (x1 - x0), (VH - pad * 2 - 70) / (y1 - y0)), 0.35, 1);
     let to = { x: (VW - (x1 - x0) * z) / 2 - x0 * z, y: Math.max(pad + 30, (VH - 70 - (y1 - y0) * z) / 2 + 20) - y0 * z, z };
-    if (VW < 600) to = { z: 0.62, x: 12 - x0 * 0.62, y: 70 - y0 * 0.62 }; // phone: start on the first frame, pan for the rest
+    const f0 = b.frames[0], fx = f0?.x ?? x0, fy = f0?.y ?? y0;
+    if (!animate && z < 1) { // opening view: a readable 100% on the first frame at every width (fit-all gave 91% and 11px labels)
+      to = VW < 600 ? { z: 1, x: 12 - fx, y: 64 - fy } : { z: 1, x: pad - fx, y: pad + 30 - fy };
+    } else if (VW < 600) { // phone overview: stay readable (≥ 90%) on the first frame; pinch or pan for the rest
+      const fz = clamp((VW - 24) / (f0?.w ?? VW), 0.9, 1);
+      to = { z: fz, x: 12 - fx * fz, y: 64 - fy * fz };
+    }
     if (!animate || reduced()) { cam = to; applyCam(); return; }
     const from = { ...cam }, t0 = performance.now();
     const step = (t: number) => { const k = Math.min(1, (t - t0) / 420), e = 1 - Math.pow(1 - k, 3); cam = { x: lerp(from.x, to.x, e), y: lerp(from.y, to.y, e), z: lerp(from.z, to.z, e) }; applyCam(); if (k < 1) life.frame(step); };
@@ -216,8 +241,29 @@ export function initBoard(app: AppB): ViewMod {
     const end = (ev: PointerEvent) => { el.removeEventListener("pointermove", mv); el.removeEventListener("pointerup", end); el.removeEventListener("pointercancel", end); up(ev); };
     el.addEventListener("pointermove", mv); el.addEventListener("pointerup", end); el.addEventListener("pointercancel", end);
   };
+  // two-finger pinch: zoom around the fingers' midpoint; a running one-finger pan re-bases when it ends
+  const touches = new Map<number, Pt>();
+  let pinch: { d: number } | null = null, pinchGen = 0;
+  const spread = () => { const [a, b] = [...touches.values()]; return a && b ? { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } : null; };
+  life.on(vp, "pointerdown", e => {
+    if (e.pointerType !== "touch") return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const s = touches.size === 2 ? spread() : null;
+    if (s) { pinch = { d: s.d }; pinchGen++; }
+  }, { capture: true });
+  life.on(vp, "pointermove", e => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const s = pinch ? spread() : null;
+    if (!pinch || !s) return;
+    const r = vp.getBoundingClientRect();
+    zoomAt(s.d / pinch.d, s.x - r.left, s.y - r.top); pinch.d = s.d;
+  });
+  const touchEnd = (e: PointerEvent) => { if (!touches.delete(e.pointerId)) return; if (touches.size < 2 && pinch) { pinch = null; pinchGen++; } };
+  life.on(window, "pointerup", touchEnd); life.on(window, "pointercancel", touchEnd);
   life.on(vp, "pointerdown", e => {
     running?.yield();
+    if (e.pointerType === "touch" && touches.size > 1) return; // the second finger belongs to the pinch
     const t = e.target as Element, itemEl = t.closest<HTMLElement>(".wb-item");
     if (e.button === 1 || tool === "hand" || spaceDown || (e.pointerType === "touch" && !itemEl)) { pan(e); return; }
     if (t.closest("[contenteditable='true']") && itemEl?.classList.contains("selected") && t === document.activeElement) return;
@@ -229,9 +275,13 @@ export function initBoard(app: AppB): ViewMod {
     marquee(e);
   });
   function pan(e: PointerEvent) {
-    const x0 = e.clientX, y0 = e.clientY, c0 = { ...cam };
+    let x0 = e.clientX, y0 = e.clientY, c0 = { ...cam }, gen = pinchGen;
     vp.classList.add("panning");
-    capture(e, vp, ev => { cam.x = c0.x + ev.clientX - x0; cam.y = c0.y + ev.clientY - y0; camTouched = true; applyCam(); }, () => { if (!spaceDown) vp.classList.remove("panning"); });
+    capture(e, vp, ev => {
+      if (pinch) return;
+      if (gen !== pinchGen) { gen = pinchGen; x0 = ev.clientX; y0 = ev.clientY; c0 = { ...cam }; return; } // a pinch just ended: re-base
+      cam.x = c0.x + ev.clientX - x0; cam.y = c0.y + ev.clientY - y0; camTouched = true; applyCam();
+    }, () => { if (!spaceDown) vp.classList.remove("panning"); });
   }
   function itemDrag(e: PointerEvent, node: HTMLElement) {
     const id = node.dataset.id ?? "", it = byId(id);
@@ -241,7 +291,8 @@ export function initBoard(app: AppB): ViewMod {
     if (!sel.has(id)) { sel = new Set([id]); markSel(); }
     const group = [...sel].map(byId).filter((g): g is BoardItemView => !!g && !g.pending);
     const start = group.map(g => ({ g, x: g.x, y: g.y, n: world.querySelector<HTMLElement>(`.wb-item[data-id="${CSS.escape(g.id)}"]`)! })).filter(s => s.n);
-    const x0 = e.clientX, y0 = e.clientY; let moved = false, vx = 0, lastX = e.clientX, tilt = 0, lift = 1, raf = 0, dx = 0, dy = 0;
+    const x0 = e.clientX, y0 = e.clientY, gen = pinchGen; let moved = false, vx = 0, lastX = e.clientX, tilt = 0, lift = 1, raf = 0, dx = 0, dy = 0;
+    const pinched = () => !!pinch || gen !== pinchGen; // a second finger turned this touch into a pinch: the card stays put
     start.forEach(s => { s.n.classList.add("lifted"); s.n.dataset.drag = "1"; holdAt.set(s.g.id, { x: s.x, y: s.y }); });
     const frame = () => {
       tilt = lerp(tilt, clamp(vx * 0.05, -6, 6), 0.2); lift = lerp(lift, 1.04, 0.35); vx *= 0.85;
@@ -251,11 +302,13 @@ export function initBoard(app: AppB): ViewMod {
     raf = requestAnimationFrame(frame);
     life.add(() => cancelAnimationFrame(raf));
     capture(e, node, ev => {
+      if (pinched()) { dx = dy = vx = 0; moved = false; return; }
       dx = (ev.clientX - x0) / cam.z; dy = (ev.clientY - y0) / cam.z;
       if (!moved && Math.hypot(dx, dy) > 2) moved = true;
       vx = ev.clientX - lastX; lastX = ev.clientX;
     }, () => {
       cancelAnimationFrame(raf);
+      if (pinched()) { dx = dy = 0; moved = false; }
       const ops: (BoardOp | null)[] = [];
       start.forEach(s => {
         s.n.classList.remove("lifted"); delete s.n.dataset.drag; holdAt.delete(s.g.id);
@@ -358,15 +411,22 @@ export function initBoard(app: AppB): ViewMod {
     push([apply({ op: "remove", ids })]); sel.clear();
     toast("지웠어요 · 학생이 지운 것이에요 (에이전트는 묻지 않고 지우지 않아요) · ⌘Z");
   }
+  /** ⌘Z: the newest entry of this board's own stack; an agent turn already undone elsewhere (toast, panel) is
+   *  skipped. With an empty stack it falls back to the core's latest undoable board turn (e.g. after a reload). */
   function undo() {
     if (pendingProposal()) { rejectAll(); return; }
-    const u = undoStack.pop();
-    if (!u) { toast("되돌릴 게 없어요"); return; }
     const before = positions();
-    if ("turn" in u) { ctx.actions.agent.undo(u.turn); toast("에이전트 실행 한 번을 통째로 되돌렸어요"); }
-    else for (const op of [...u.ops].reverse()) ctx.actions.board.apply(op);
-    animateMoves(before);
+    for (let u = undoStack.pop(); u; u = undoStack.pop()) {
+      if (!("turn" in u)) { for (const op of [...u.ops].reverse()) ctx.actions.board.apply(op); animateMoves(before); return; }
+      if (ctx.actions.agent.undo(u.turn)) { toast("에이전트 실행 한 번을 통째로 되돌렸어요"); animateMoves(before); return; }
+    }
+    const last = boardTurn();
+    if (last && ctx.actions.agent.undo(last.turn)) { toast("에이전트 실행 한 번을 통째로 되돌렸어요"); animateMoves(before); return; }
+    toast("되돌릴 게 없어요");
   }
+  /** The core's latest undoable agent turn, when it changed this board. */
+  const boardTurn = () => { const u = m().undo; return u && !u.undone && u.inverses.some(i => i.target === "board") ? u : null; };
+  const canUndoAgent = () => undoStack.some(u => "turn" in u) || !!boardTurn();
 
   // ---------- 수집함 tray + M2 magnetic drag ----------
   function renderTray(vm: ViewModel) {
@@ -459,17 +519,17 @@ export function initBoard(app: AppB): ViewMod {
     if (running) return;
     if (pendingProposal()) { flashReview(); return; }
     sel.clear(); markSel();
+    let yielded = false, cur: AgentCursor | null = null, tp: ReturnType<typeof thinkPill> | null = null;
+    running = { yield() { if (yielded) return; yielded = true; cur?.hurry(); tp?.set("양보할게요 · 마저 놓는 중"); } };
     const p = quietly(app, () => ctx.actions.agent.propose({ kind: "board-arrange" }));
-    if (!p) { toast(m().board.frames.some(f => f.by === "agent") ? "이미 정리한 보드예요 · ⌘Z로 그 실행을 되돌릴 수 있어요" : "정리할 카드가 보드에 없어요"); render(); return; }
+    if (!p) { running = null; toast(m().board.frames.some(f => f.by === "agent") ? (canUndoAgent() ? "이미 정리한 보드예요 · ⌘Z로 그 실행을 되돌릴 수 있어요" : "이미 정리한 보드예요 · ‘초기화’로 처음 상태로 돌릴 수 있어요") : "정리할 카드가 보드에 없어요"); render(); return; }
     // hold every pending entity where it was; the cursor releases them one by one
     const vm = m();
     vm.board.items.forEach(it => { if (it.pending && it.movedFrom) holdAt.set(it.id, it.movedFrom); else if (it.pending) hidden.add(it.id); });
     vm.board.frames.forEach(f => f.pending && hidden.add(f.id)); vm.board.arrows.forEach(a => a.pending && hidden.add(a.id));
     render();
-    const tp = thinkPill(must("#wbThink"), "보드 읽는 중"); app.setAgent(true, "보드 정리 중");
-    const cur = worldCursor(); cur.x = (vp.clientWidth - cam.x) / cam.z + 20; cur.y = -cam.y / cam.z + 40; cur.place(); cur.show();
-    let yielded = false;
-    running = { yield() { if (yielded) return; yielded = true; cur.hurry(); tp.set("양보할게요 · 마저 놓는 중"); } };
+    tp = thinkPill(must("#wbThink"), "보드 읽는 중"); app.setAgent(true, "보드 정리 중");
+    cur = worldCursor(); cur.x = (vp.clientWidth - cam.x) / cam.z + 20; cur.y = -cam.y / cam.z + 40; cur.place(); cur.show();
     must("#selBar").hidden = true;
     await sleep(reduced() ? 0 : 360);
     const moves = m().board.items.filter(it => it.pending && it.movedFrom);
@@ -536,9 +596,13 @@ export function initBoard(app: AppB): ViewMod {
   function acceptAll() {
     const p = pendingProposal();
     if (!p) return;
-    ctx.actions.agent.accept(p.id); undoStack.push({ turn: p.turn }); must("#wbThink").innerHTML = "";
+    const entry: Undo = { turn: p.turn };
+    ctx.actions.agent.accept(p.id); undoStack.push(entry); must("#wbThink").innerHTML = "";
     $$(".wire.agent.ok", wires).forEach(x => anim(x, [{ opacity: .4 }, { opacity: 1 }], { dur: 280 }));
-    undoToast("제안을 수락했어요 · 한 번에 되돌릴 수 있어요", () => { const before = positions(); ctx.actions.agent.undo(p.turn); animateMoves(before); }, { agent: true, key: "⌘Z" });
+    undoToast("제안을 수락했어요 · 한 번에 되돌릴 수 있어요", () => {
+      const i = undoStack.indexOf(entry); if (i >= 0) undoStack.splice(i, 1);
+      const before = positions(); ctx.actions.agent.undo(p.turn); animateMoves(before);
+    }, { agent: true, key: "⌘Z" });
   }
   function rejectAll() {
     const p = pendingProposal();
@@ -546,7 +610,9 @@ export function initBoard(app: AppB): ViewMod {
     const before = new Map(m().board.items.map(i => [i.id, { x: i.x, y: i.y }]));
     ctx.actions.agent.reject(p.id); must("#wbThink").innerHTML = "";
     animateMoves(before);
-    toast("제안을 거절했어요 · 보드는 그대로예요");
+    // 하나씩 → some steps kept, the rest rejected: the kept part is still one agent turn ⌘Z can undo
+    if (m().undo?.proposalId === p.id) { undoStack.push({ turn: p.turn }); toast("나머지 제안을 거절했어요 · 유지한 것은 ⌘Z로 한 번에 되돌려요"); }
+    else toast("제안을 거절했어요 · 보드는 그대로예요");
   }
   life.on(reviewBar, "click", e => {
     const b = closest<HTMLElement>(e, "[data-rv]");
