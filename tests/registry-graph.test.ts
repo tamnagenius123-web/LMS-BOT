@@ -98,15 +98,19 @@ test("LangGraph runs lms-watch through the gateway and SQLite audit, reading bac
     const auth = { tenantId: "synthetic-a", userId: "presenter", enabledCapabilities: action.capabilities };
     const input: CollectionRound = { tenantId: auth.tenantId, roundId: "round-1", day: "2026-11-29",
       targetCourses: [{ tenantId: auth.tenantId, courseKey: "c1", sourceId: "canvas/c1", service: "canvas" }] };
-    const graph = actionGraph(auth, action, new SqliteAudit(sql), ports.now, new MemorySaver());
-    const config = { configurable: { thread_id: "synthetic-a:round-1" } };
-    const output = await graph.invoke({ request: { actionId: "lms-watch.collect", pluginId: "lms-watch",
-      tenantId: auth.tenantId, requestId: "round-1", resourceRefs: [], input } }, config);
-    assert.equal(output.result?.ok, true);
+    const audit = new SqliteAudit(sql), saver = new MemorySaver();
+    const graph = actionGraph(auth, action, audit, ports.now, saver);
+    const result = await graph.invoke({ actionId: "lms-watch.collect", pluginId: "lms-watch",
+      tenantId: auth.tenantId, requestId: "round-1", resourceRefs: [], input }, "round-1");
+    assert.equal(result.ok, true);
     assert.equal(reads, 1);
     assert.equal(snapshots[0]!.data.status, "collected");
-    const checkpoint = await graph.getState(config);
-    assert.deepEqual(checkpoint.values.result, output.result);
+    assert.deepEqual(await graph.stored("round-1"), result);
+    // Cross-tenant: the same saver and the same thread name under tenant B's auth see nothing of tenant A.
+    const other = actionGraph({ ...auth, tenantId: "synthetic-b", userId: "other" }, action, audit, ports.now, saver);
+    assert.equal(await other.stored("round-1"), undefined);
+    assert.equal(await other.stored(JSON.stringify(["synthetic-a", "round-1"])), undefined);
+    assert.deepEqual(await graph.stored("round-1"), result);
     assert.equal(sql.rows("SELECT COUNT(*) AS n FROM action_audit")[0]!.n, 1);
   } finally { close(); }
 });
