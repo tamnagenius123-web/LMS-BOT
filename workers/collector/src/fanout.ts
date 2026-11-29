@@ -45,7 +45,10 @@ export interface FanoutInput extends CollectionRound {
   // CollectionRound.previousRoundId: that field is a continuation link (retry /
   // resume of the same round — core re-runs only the unfinished courses), while
   // a periodic fresh scan is a new round that still wants its changes measured
-  // against the last one. Defaults to previousRoundId when omitted.
+  // against the last one. Defaults to previousRoundId when omitted. With neither,
+  // the round claims to be the first for its course set; that claim is checked
+  // against the stored seen-ID ledgers, and a later round without a baseline is
+  // refused rather than reported as "everything is new".
   diffBaselineRoundId?: string;
 }
 export interface FanoutOutput { snapshot: Artifact<CollectionSnapshot>; diff: RoundDiff }
@@ -91,14 +94,33 @@ export function fanoutAction(deps: FanoutDeps): ActionRegistration<FanoutInput, 
       const { userId: _userId, diffBaselineRoundId, ...round } = input;
       const ports = { source: deps.source, store: deps.store, now: deps.now,
         release: deps.release, limits: policy };
-      const snapshot = await collectRound(round, ports);
       // The diff is a readback over stored snapshots: the baseline round is loaded
       // through the same tenant-scoped store path collectRound itself trusts,
-      // never from request bytes.
+      // never from request bytes — and before this round is collected and saved,
+      // so a baseline problem costs no source read and can never compare a round
+      // with itself.
       const baselineId = diffBaselineRoundId ?? input.previousRoundId;
-      const prior = baselineId !== undefined
-        ? await deps.store.loadSnapshot(input.tenantId, baselineId) : null;
-      return { snapshot, diff: diffRounds(prior?.data ?? null, snapshot.data) };
+      if (baselineId === input.roundId)
+        throw new Error("diff baseline must be an earlier round, not the round being collected");
+      let prior: CollectionSnapshot | null = null;
+      if (baselineId !== undefined) {
+        const stored = await deps.store.loadSnapshot(input.tenantId, baselineId);
+        if (!stored || stored.tenantId !== input.tenantId || stored.data.roundId !== baselineId)
+          throw new Error("diff baseline round is not stored for this tenant");
+        prior = stored.data;
+      } else {
+        // No baseline is right only for a first round. A course that already has a
+        // seen-ID ledger has been collected before: its baseline is missing, not absent.
+        // (A foreign target is skipped here; collectRound refuses it below. An unreadable
+        // state is left to the course itself, which then reports not-diffable.)
+        for (const target of input.targetCourses.filter(t => t.tenantId === input.tenantId)) {
+          const state = await deps.store.load(target, input.day).catch(() => null);
+          if (state?.seenIds.length)
+            throw new Error("diff baseline missing: this course set was collected before, name diffBaselineRoundId");
+        }
+      }
+      const snapshot = await collectRound(round, ports);
+      return { snapshot, diff: diffRounds(prior, snapshot.data) };
     },
   };
 }
