@@ -1,20 +1,4 @@
 // Google Calendar synchronization contract (GW05).
-// Design source: ASTRA_ROUND3_DELTA §6.1 (GW05) over GW01's Workspace
-// connection and U44's internal calendar. U44's CalendarEventData is
-// the validated input record: its status already encodes what the user
-// has confirmed (confirmed), what is still open (proposed — unresolved,
-// flagged, or slot-conflicting), and what the source retracted
-// (cancelled). This unit maps those records to Google Calendar events
-// under three hard boundaries from the design:
-// - a stable event key plus an idempotency key derived from it, so a
-//   re-sync can never create a duplicate remote event;
-// - the first synchronization surfaces the exact proposed mapping and
-//   writes nothing until the user approves that mapping;
-// - a cancellation updates the corresponding remote event's state —
-//   there is deliberately no delete operation on the port at all, so a
-//   broad calendar deletion is unrepresentable here.
-// The port is the Google-facing seam, driven in tests by a synthetic
-// in-memory implementation; no real calendar is written by this unit.
 
 import type { CalendarEventData } from "./digest.js";
 

@@ -11,6 +11,7 @@ test('a board-only or docs-only diff skips Lean and ffmpeg', () => {
     ['docs/design/demo-snippets/roadmap/units.json'],
     ['docs/design/audit/PSTACK_REVIEW.md'],
     ['README.md'],
+    ['decisions/rows/selector-comment.tsv'],
   ]) {
     assert.equal(needsLean(files, registry), false, files[0]);
     assert.equal(needsFfmpeg(files, smoke), false, files[0]);

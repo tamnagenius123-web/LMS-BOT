@@ -1,0 +1,1 @@
+2026-11-30 02:33 KST	PK03: Python reaches the network only through the action gateway	A cross-user call, a forged session, a direct URL, or a host filesystem path produces no dispatch	cursor grok builder (b60b)	LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md PK03; packages/core/src/python-bridge.ts; tests/python-bridge.test.ts

@@ -100,7 +100,11 @@ export class TenantProviderFactory {
   }
 
   speechPort(connection: ProviderConnection): MeteredSpeechPort {
-    this.bind(connection, "speech");
+    // The speech port is the lecture-stt dispatch: it serves only the
+    // pinned MAI profile (BK01). General transcription has no adapter
+    // yet — a resolved transcription route refuses in its own unit with
+    // adapter_unavailable rather than being substituted by this port.
+    this.bind(connection, "lecture-stt");
     if (connection.provider === "openrouter" && connection.credentialKind === "api-key")
       return guardedSpeechPort(
         new OpenRouterSpeechAdapter(this.tenantId, connection.secretRef,
@@ -108,7 +112,7 @@ export class TenantProviderFactory {
           this.deps.speechOptions),
         this.deps.meter, VERIFIED_SPEECH_PROFILES);
     throw new ProviderFactoryRefusal("adapter_unavailable",
-      `no speech adapter has landed for connection kind ${connectionKindOf(connection.provider, connection.credentialKind)}; no other route is substituted`);
+      `no lecture-stt adapter has landed for connection kind ${connectionKindOf(connection.provider, connection.credentialKind)}; no other route is substituted`);
   }
 
   private bind(connection: ProviderConnection, capability: RouteCapability): void {

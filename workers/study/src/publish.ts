@@ -1,4 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
@@ -249,32 +249,25 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-// Exact shape only, like every registration: an unknown key is a refusal.
-// A named ref must belong to the input's own tenant — a ref naming
-// another tenant is a shape failure here, before any read.
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 export function isPublishStudyPageInput(value: unknown): value is PublishStudyPageInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "draft", "approver"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
-    && text(input.approver) && isOwnRef(input.draft, input.tenantId);
+    && text(input.approver) && sameTenantRef(input.draft, input.tenantId);
 }
 export function isReadPublicationInput(value: unknown): value is ReadPublicationInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "publication"]));
   return !!input && text(input.tenantId) && text(input.userId)
-    && isOwnRef(input.publication, input.tenantId);
+    && sameTenantRef(input.publication, input.tenantId);
 }
 export function isMarkStudyUnitReadInput(value: unknown): value is MarkStudyUnitReadInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "publication", "unitId"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
-    && text(input.unitId) && isOwnRef(input.publication, input.tenantId);
+    && text(input.unitId) && sameTenantRef(input.publication, input.tenantId);
 }
 export function isReadStudyProgressInput(value: unknown): value is ReadStudyProgressInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "publication"]));
   return !!input && text(input.tenantId) && text(input.userId)
-    && isOwnRef(input.publication, input.tenantId);
+    && sameTenantRef(input.publication, input.tenantId);
 }
 
 const manifest: PluginManifest = {

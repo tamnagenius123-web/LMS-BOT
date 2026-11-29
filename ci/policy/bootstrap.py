@@ -1,4 +1,22 @@
-"""Structure checker: runs from the trusted base checkout and reads the candidate as Git data only."""
+"""Structure checker: runs from the trusted base checkout and reads the candidate as Git data only.
+
+Decision-ledger rules (C-1, ratified 2026-11-30): decisions are recorded
+as row files under decisions/rows/ (one stamped five-field row each);
+decisions.tsv is a generated index of those files. The checker is
+transition-aware so both ledger eras validate:
+
+  * history is a multiset of recorded rows and may only grow — a row
+    present at the base (in decisions.tsv, in decisions/rows/, or, for a
+    generated index, in the row files it indexes) must still be present
+    at the head. Editing or deleting a recorded row fails here, however
+    it is disguised;
+  * a changed decisions.tsv is valid only as a legacy append (the base
+    text is a prefix, new rows are well-formed) or as exactly the
+    generated index of the head's row files;
+  * once the index is in generated form, a newly added row file must use
+    the YYYYMMDD-HHMM-NNN-slug.tsv naming scheme;
+  * a code change must record at least one new decision row.
+"""
 import csv
 import io
 import json
@@ -7,13 +25,22 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 
 HEADER = ["시각", "결정", "이유", "주체", "근거"]
+HEADER_LINE = "\t".join(HEADER)
+GENERATED_LINES = [
+    "# GENERATED — do not edit by hand. Source of truth: decisions/rows/ (one .tsv file per decision).",
+    "# Regenerate: python3 scripts/decisions-index.py — format and write rules: decisions/README.md.",
+]
 CODE_SUFFIX = re.compile(r"\.(?:[cm]?[jt]sx?|py|sh|bash|sql|css|html|wasm)$", re.I)
 CODE_ROOTS = ("src/", "apps/", "workers/", "packages/", "plugins/", "migrations/")
 ROW_FILE = re.compile(r"decisions/rows/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.tsv$")
+NEW_ROW_FILE = re.compile(r"decisions/rows/\d{8}-\d{4}-\d{3}-[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.tsv$")
 # ISO 8601 with an explicit offset, or the ledger's existing "YYYY-MM-DD HH:MM KST" form.
 STAMP = re.compile(r"\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)| \d\d:\d\d KST)")
+KST_STAMP = re.compile(r"(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) KST")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
 
@@ -69,28 +96,109 @@ def appended_rows(before, after):
         return None
     return extra
 
-def fragment_texts(texts):
-    rows = []
-    for text in texts:
-        lines = text.splitlines()
-        if len(lines) != 1 or not row_ok(lines[0]):
-            return None
-        rows.append(lines[0])
-    return rows
+def stamp_key(stamp):
+    m = KST_STAMP.fullmatch(stamp)
+    if m:
+        return tuple(int(x) for x in m.groups())
+    try:
+        dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return (9999, 12, 31, 23, 59)
+    if dt.tzinfo is None:
+        return (9999, 12, 31, 23, 59)
+    k = dt.astimezone(timezone(timedelta(hours=9)))
+    return (k.year, k.month, k.day, k.hour, k.minute)
 
-def check(body, paths, before, after, added_rows=(), row_files_ok=True):
+def sequence_of(name):
+    m = re.search(r"-(\d{3})-", name)
+    return int(m.group(1)) if m else 0
+
+def generate_index(row_lines):
+    """row_lines: {basename: row line} -> canonical decisions.tsv text."""
+    def key(item):
+        name, line = item
+        return (stamp_key(line.split("\t", 1)[0]), sequence_of(name), name)
+    lines = list(GENERATED_LINES) + [HEADER_LINE]
+    lines += [line for _, line in sorted(row_lines.items(), key=key)]
+    return "\n".join(lines) + "\n"
+
+def is_generated(text):
+    return text.startswith(GENERATED_LINES[0])
+
+def tsv_rows(text):
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines) and lines[i].startswith("#"):
+        i += 1
+    if i >= len(lines) or lines[i].split("\t") != HEADER:
+        return None
+    return [line for line in lines[i + 1:] if line.strip()]
+
+def decisions_of(tsv_text, row_lines):
+    """The recorded decisions at one commit, as a multiset of row lines.
+
+    Legacy form: rows live in decisions.tsv plus any row files.
+    Generated form: decisions.tsv only indexes the row files, so the
+    row files alone are the record (counting both would double-count).
+    """
+    rows = tsv_rows(tsv_text)
+    if rows is None:
+        return None
+    if is_generated(tsv_text):
+        return Counter(row_lines.values())
+    return Counter(rows) + Counter(row_lines.values())
+
+def parse_row_files(files, strict):
+    rows, invalid = {}, []
+    for name, text in files.items():
+        lines = text.splitlines()
+        if len(lines) == 1 and row_ok(lines[0]):
+            rows[name] = lines[0]
+        elif strict:
+            invalid.append(name)
+    return rows, invalid
+
+def check(body, paths, before, after, base_row_files=None, head_row_files=None):
     errors = []
     if not blast_radius(body):
         errors.append("missing nonempty ## Blast radius")
-    extra = appended_rows(before, after) if any(map(code_path, paths)) or before != after else []
-    frags = fragment_texts(added_rows)
-    if any(map(code_path, paths)) or before != after or added_rows or not row_files_ok:
-        if extra is None:
-            errors.append("decisions.tsv must preserve header/history and append a row")
-        elif frags is None or not row_files_ok:
-            errors.append("invalid decisions/rows file (one stamped five-field row, add only)")
-        elif any(map(code_path, paths)) and not extra and not frags:
-            errors.append("decisions.tsv must preserve header/history and append a row")
+    base_row_files = dict(base_row_files or {})
+    head_row_files = dict(head_row_files or {})
+    has_code = any(map(code_path, paths))
+    ledger_active = (has_code or before != after or base_row_files or head_row_files
+                     or any(p == "decisions.tsv" or p.startswith("decisions/") for p in paths))
+    if not ledger_active:
+        return errors
+    head_rows, invalid = parse_row_files(head_row_files, strict=True)
+    for name in invalid:
+        errors.append("invalid decisions/rows file (one stamped five-field row): decisions/rows/" + name)
+    for name in head_row_files:
+        if not ROW_FILE.fullmatch("decisions/rows/" + name):
+            errors.append("invalid decisions/rows file name: decisions/rows/" + name)
+    base_rows, _ = parse_row_files(base_row_files, strict=False)
+    if is_generated(after):
+        for name in head_row_files:
+            if name not in base_row_files and not NEW_ROW_FILE.fullmatch("decisions/rows/" + name):
+                errors.append("new decisions/rows file must be named "
+                              "YYYYMMDD-HHMM-NNN-slug.tsv: decisions/rows/" + name)
+    base_dec = decisions_of(before, base_rows)
+    head_dec = decisions_of(after, head_rows)
+    if base_dec is None or head_dec is None:
+        errors.append("decisions.tsv must keep its column header (시각/결정/이유/주체/근거)")
+        return errors
+    lost = base_dec - head_dec
+    if lost:
+        errors.append("decision history lost: %d recorded row(s) missing at head"
+                      % sum(lost.values()))
+    if before != after:
+        legacy = appended_rows(before, after) is not None
+        generated = after == generate_index(head_rows)
+        if not legacy and not generated:
+            errors.append("decisions.tsv must preserve header/history and append a row, "
+                          "or equal the generated index of decisions/rows/")
+    if has_code and not (head_dec - base_dec):
+        errors.append("code change must record a decision "
+                      "(add a decisions/rows file, or append decisions.tsv)")
     return errors
 
 def git(*args):
@@ -98,6 +206,14 @@ def git(*args):
         ["git", "--no-optional-locks", "--no-replace-objects", *args],
         check=True, capture_output=True,
     ).stdout
+
+def row_files_at(sha):
+    out = git("ls-tree", "-r", "--name-only", "-z", sha, "--", "decisions/rows").decode()
+    files = {}
+    for path in out.split("\0"):
+        if path:
+            files[path[len("decisions/rows/"):]] = git("show", sha + ":" + path).decode()
+    return files
 
 def main():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
@@ -121,19 +237,13 @@ def main():
     entries = list(zip(fields[0::2], fields[1::2]))
     paths = [path for _, path in entries]
     before = after = ""
-    added_rows = []
-    row_files_ok = True
-    if any(map(code_path, paths)) or any(path == "decisions.tsv" or path.startswith("decisions/rows/") for _, path in entries):
+    base_row_files = head_row_files = {}
+    if any(map(code_path, paths)) or any(path == "decisions.tsv" or path.startswith("decisions/") for _, path in entries):
         before = git("show", base + ":decisions.tsv").decode()
         after = git("show", head + ":decisions.tsv").decode()
-    for status, path in entries:
-        if not path.startswith("decisions/rows/"):
-            continue
-        if status != "A" or not ROW_FILE.fullmatch(path):
-            row_files_ok = False
-            continue
-        added_rows.append(git("show", head + ":" + path).decode())
-    errs = check(pr.get("body") or "", paths, before, after, added_rows, row_files_ok)
+        base_row_files = row_files_at(base)
+        head_row_files = row_files_at(head)
+    errs = check(pr.get("body") or "", paths, before, after, base_row_files, head_row_files)
     print(json.dumps(dict(checkerSource="base", checkerSha=base,
                           base=base, head=head, pr=event["number"], findings=errs)))
     return int(bool(errs))

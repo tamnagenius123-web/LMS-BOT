@@ -37,24 +37,6 @@ export function usableSpeechProfile(p: SpeechProfile): boolean {
   return p.evaluated && !!p.model && !!p.pricingRevision && p.diarization && p.wordTimestamps && p.cleanedText;
 }
 
-// Metered chunk transcription (F3, unit U38): a bundle's stored AudioChunks
-// (U37) are dispatched in order through the guarded speech port — the gate
-// verifies the requested profile against the server-held evaluated list
-// before any audio moves, and the shared paid meter reserves the chunk's
-// conservative bound, dispatches, and settles the actual charge (F3-R15).
-// This unit is the dispatch machinery only: no provider adapter, model ID,
-// or price list is defined here. The evaluated live profile now exists —
-// `microsoft/mai-transcribe-2` via OpenRouter, implemented in
-// packages/providers/src/openrouter-speech.ts (ORIGINALS_FIELDS §8; chunk
-// reserve bound $0.01837). The gate still refuses any profile that is not
-// on the server-held evaluated list with `speech_provider_required`, and
-// nothing is sent — the pass reports that state instead of changing provider.
-
-// The stored result of one dispatched chunk: the transcript text with its
-// source offset and the settled usage, revision-linked to the chunk
-// artifact it transcribed. Its existence is the resume marker (F3-R5): a
-// re-run skips a chunk that already has a result matching its exact chunk
-// revision, so a completed chunk is never dispatched — or billed — twice.
 export interface ChunkTranscriptData {
   chunk: ArtifactRef; index: number; offsetSeconds: number; durationSeconds: number;
   text: string; words: SpeechResult["words"];
@@ -98,28 +80,6 @@ export type TranscribeChunksOutput =
   | { status: "speech_provider_required"; reason: string }
   | { status: "refused"; reason: string };
 
-// Transcript stitching and timestamp index (F3, unit U39): the bundle's
-// chunk transcripts (U38) are joined into one Transcript artifact under
-// the measured assembly rule (F3-R6): chunk texts verbatim, in chunk
-// order, chunks separated by a blank line; relative word times converted
-// to lecture offsets by adding the chunk's offset. The pipeline cuts
-// chunks at 600-second hard cuts with 0-second overlap (F3-R5), so no
-// overlap-dedup logic exists here. The raw chunk results stay in their
-// own artifacts — the transcript references the exact revisions it
-// consumed and transforms nothing but the timestamps: no summarizing,
-// no correcting, no rewriting (the owner's verbatim-transcript rule).
-//
-// A chunk with no usable stored result — never dispatched, failed, or
-// an empty text (an empty chunk aborts final assembly, F3-R6) — is a
-// gap: the transcript stays `partial`, the gap's lecture range is named
-// in the index, and no text is fabricated for it. A transcript is
-// `complete` only when every chunk of the bundle contributed. Chunk
-// usage is summed over the chunks present; while any chunk is missing
-// the total is unknown and `accountedUSD` is null — never zero.
-
-// One transcribed chunk's span in the stitched transcript: its verbatim
-// text, its lecture-offset range, its words re-based to lecture offsets,
-// and the exact chunk and result revisions it came from.
 export interface TranscriptSegment {
   index: number; chunk: ArtifactRef; result: ArtifactRef;
   startSeconds: number; endSeconds: number;

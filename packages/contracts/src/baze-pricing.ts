@@ -1,24 +1,4 @@
 // BAZE model-card pricing snapshot contract (BK09.1).
-// Design source: ASTRA_ROUND3_DELTA §§5.2–5.3 (memo labels "BK05.1/BK05.2",
-// registered as BK09.1/BK09.2 per ROUND3_SUPPLEMENT §4) over the measured
-// rule in BAZE_GATEWAY_EVIDENCE.md: model-card prices come from
-// GET /v1/gateway/models/, the base is the provider's USD list price,
-// conversion uses a daily-updated FX rate, deduction is to 4 decimal
-// places with no minimum charge, and the gateway-reported
-// `deducted_credit` stays authoritative for settlement.
-//
-// This contract is the SAMPLING side only: verbatim model-card samples
-// plus the catalog revision they were taken from. The versioned account
-// pricing profile (BK09.2) consumes these snapshots; nothing here
-// converts currency, applies conversion/fee rates, or claims local
-// settlement equivalence — and the rejected workshop formula
-// (5 credits base + USD×1000 per 1M tokens) appears nowhere.
-
-// One sampled model card. Prices are the card's own USD list prices per
-// `perTokens` tokens, preserved verbatim. A card without a usable USD
-// price block is still sampled, with `priced: false` and null prices —
-// an unpriced card is evidence, not an error. A zero price is a priced
-// free model, distinct from a missing price.
 export interface BazeModelCardSample {
   modelId: string;
   priced: boolean;
@@ -74,6 +54,20 @@ export interface BazePricingSnapshot {
 // paymentFeeRate is an open arithmetic blank (§5.2), so no local
 // settlement equivalence is claimed and `settlementField` names the
 // gateway-reported value that stays authoritative: `deducted_credit`.
+// Pinned catalog revision (BK09.2): a profile's
+// `modelCatalogRevision` must name the pinned revision unless a
+// re-pin row supersedes it. The pin is
+// d7defae3f674ec55f4e10bef3baeddce1c0f7a935efd7ff574153120db6f2286
+// — the 2026-11-30 full re-measurement (per-model detail records
+// for all 145 ids; sha256 of the sampler's canonical JSON over
+// the records sorted by model id; 85 models carry a pricing
+// block, 69 carry complete USD input+output cards, 60 carry
+// none). It supersedes the list-response revisions b6e62d9b… and
+// ef0641d8…. Re-pin cadence: re-measure monthly, and immediately
+// whenever a routing decision depends on exact catalog
+// membership; a re-pin updates this note and BK10's
+// BAZE_CATALOG_REVISION (packages/contracts/src/model-routing.ts)
+// together in one PR with a decisions.tsv row.
 export interface BazeAccountPricingProfile {
   profileId: string;
   profileVersion: number;
