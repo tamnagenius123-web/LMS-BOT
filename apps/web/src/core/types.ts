@@ -103,7 +103,7 @@ export type BoardOp =
   | { op: "add-item"; item: BoardItem }
   | { op: "add-frame"; frame: BoardFrame }
   | { op: "connect"; arrow: BoardArrow }
-  | { op: "remove"; id: string }
+  | { op: "remove"; ids: string[] }
   | { op: "restore"; items: BoardItem[]; arrows: BoardArrow[]; frames: BoardFrame[] }
   | { op: "update-item"; id: string; text?: string; color?: Swatch; title?: string }
   | { op: "update-frame"; id: string; title?: string; w?: number; h?: number };
@@ -327,7 +327,15 @@ export interface Actions {
     reject(proposalId: string, stepId?: string): void;
     undo(turn: number): boolean;
   };
-  materials: { openAdd(): void; open(id: string): void; remove(id: string): void };
+  materials: {
+    openAdd(): void;
+    open(id: string): void;
+    /** Validates with analyzeMaterial (throws its Korean message) and stores the record. */
+    add(input: MaterialInput): { id: string; saved: boolean };
+    setRead(id: string, unitId: string, read: boolean): void;
+    publish(id: string): void;
+    remove(id: string): void;
+  };
   openSource(ref: SourceRef): void;
   prefs: { setOption(id: OptionId): void; setTheme(theme: ThemePref): void; setMotion(motion: MotionPref): void };
   setReview(state: ReviewState): void;
