@@ -12,8 +12,10 @@ const DAY = "2026-11-29";
 const vault: KeyVaultPort = { async resolve() { return "synthetic-test-key"; } };
 
 interface RecordedCall { path: string; body: Record<string, unknown> }
-function fakeTransport(options: { count?: number; text?: string; gate?: Promise<void> } = {}) {
+// `failures` are HTTP statuses the paid endpoint answers, in order, before it succeeds.
+function fakeTransport(options: { count?: number; text?: string; gate?: Promise<void>; failures?: number[] } = {}) {
   const calls: RecordedCall[] = [];
+  const failures = [...(options.failures ?? [])];
   const http: typeof fetch = async (input, init) => {
     const url = String(input);
     const path = url.replace("https://api.openai.com/v1/", "");
@@ -23,6 +25,8 @@ function fakeTransport(options: { count?: number; text?: string; gate?: Promise<
       return new Response(JSON.stringify({ input_tokens: options.count ?? 10 }), { status: 200 });
     if (path === "responses") {
       if (options.gate) await options.gate;
+      const failure = failures.shift();
+      if (failure) return new Response("{}", { status: failure });
       return new Response(JSON.stringify({
         id: "resp-fixture-1", status: "completed", model: TERRA_MODEL,
         output: [{ type: "message", content: [{ type: "output_text", text: options.text ?? "fixture answer" }] }],
@@ -37,8 +41,8 @@ function freshCounter() {
   const { sql } = nodeSqlitePort();
   return new SqlitePaidCounter(sql, "tenant-a", () => DAY);
 }
-function adapter(http: typeof fetch, meter = freshCounter()) {
-  return new TerraTestAdapter("tenant-a", "owner-openai", vault, meter, http);
+function adapter(http: typeof fetch, meter = freshCounter(), sleeps: number[] = []) {
+  return new TerraTestAdapter("tenant-a", "owner-openai", vault, meter, http, async ms => { sleeps.push(ms); });
 }
 const request = (over: Partial<ModelRequest> = {}): ModelRequest => ({
   tenantId: "tenant-a", requestId: "req-1", task: "daily-chat", effort: "low",
@@ -109,6 +113,36 @@ test("a failed call releases the lock but keeps the conservative debit (DESIGN Â
   // 2.00 kept + 3.50 new bound exceeds the cap, while 2.00 + 3.00 exactly fits.
   await assert.rejects(counter.run(3.5, async () => ({ value: "x", accountedUSD: 0 })), isFault("budget_wait"));
   assert.equal(await counter.run(3, async () => ({ value: "y", accountedUSD: 0 })), "y");
+});
+
+test("a rate limit is retried with bounded backoff and then succeeds", async () => {
+  const fake = fakeTransport({ failures: [429, 429] }), sleeps: number[] = [];
+  assert.equal((await adapter(fake.http, freshCounter(), sleeps).generate(request())).text, "fixture answer");
+  assert.equal(fake.paidCalls(), 3);
+  assert.deepEqual(sleeps, [250, 1000]);
+});
+
+test("a persistent rate limit gives up after the bounded retries and releases the reservation", async () => {
+  const fake = fakeTransport({ failures: [429, 429, 429, 429] }), counter = freshCounter();
+  await assert.rejects(adapter(fake.http, counter).generate(request({ maxOutputTokens: 4096 })), isFault("provider_failed"));
+  assert.equal(fake.paidCalls(), 3);
+  // The provider definitely did not charge, so the whole daily budget is still available.
+  assert.equal(await counter.run(5, async () => ({ value: "full", accountedUSD: 0 })), "full");
+});
+
+test("a rejected credential is not retried and releases the reservation", async () => {
+  const fake = fakeTransport({ failures: [401] }), counter = freshCounter(), sleeps: number[] = [];
+  await assert.rejects(adapter(fake.http, counter, sleeps).generate(request()), isFault("reauth_required"));
+  assert.equal(fake.paidCalls(), 1);
+  assert.deepEqual(sleeps, []);
+  assert.equal(await counter.run(5, async () => ({ value: "full", accountedUSD: 0 })), "full");
+});
+
+test("a server error has an unknown billing outcome: no retry, and the bound stays debited", async () => {
+  const fake = fakeTransport({ failures: [500] }), counter = freshCounter();
+  await assert.rejects(adapter(fake.http, counter).generate(request()), isFault("provider_failed"));
+  assert.equal(fake.paidCalls(), 1);
+  await assert.rejects(counter.run(5, async () => ({ value: "full", accountedUSD: 0 })), isFault("budget_wait"));
 });
 
 test("two concurrent generations for one user serialize through the shared counter", async () => {

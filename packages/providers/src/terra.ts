@@ -15,11 +15,18 @@ const integer = (v: unknown): number => {
 };
 const charge = (input: number, output: number): number =>
   Math.ceil((input * TERRA_PRICING.inputUpperPerMillion + output * TERRA_PRICING.outputPerMillion)) / 1_000_000;
+// Statuses where the provider rejected the request before doing billable work. Anything else that is
+// not a success (5xx, timeouts, transport errors) has an unknown billing outcome and keeps its debit.
+const NOT_CHARGED: readonly number[] = [400, 401, 403, 404, 422, 429];
+class NotCharged extends ModelFault {}
+// DESIGN §7.3: only a rate limit is retried, a bounded number of times, same model and effort.
+const BACKOFF_MS: readonly number[] = [250, 1000];
 
 export class TerraTestAdapter implements ModelPort {
   constructor(private readonly tenantId: string, private readonly keyRef: string,
     private readonly vault: KeyVaultPort, private readonly meter: PaidMeter,
-    private readonly http: typeof fetch = fetch) {}
+    private readonly http: typeof fetch = fetch,
+    private readonly sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {}
   async generate(r: ModelRequest): Promise<ModelResult> {
     if (r.tenantId !== this.tenantId || !Object.hasOwn(ROUTES, r.task)
       || !["low", "medium", "high"].includes(r.effort) || ROUTES[r.task] !== r.effort || !r.requestId
@@ -29,12 +36,18 @@ export class TerraTestAdapter implements ModelPort {
     const key = await this.vault.resolve(this.tenantId, this.keyRef, "openai");
     const post = async (path: string, payload: object): Promise<Record<string, unknown>> => {
       let response: Response;
-      try {
-        response = await this.http(`https://api.openai.com/v1/${path}`, { method: "POST",
-          headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-          body: JSON.stringify(payload), signal: AbortSignal.timeout(120_000) });
-      } catch { throw new ModelFault("provider_failed", "transport outcome unknown; no automatic retry"); }
-      if (!response.ok) throw new ModelFault(response.status === 401 ? "reauth_required" : "provider_failed", `OpenAI HTTP ${response.status}`);
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          response = await this.http(`https://api.openai.com/v1/${path}`, { method: "POST",
+            headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+            body: JSON.stringify(payload), signal: AbortSignal.timeout(120_000) });
+        } catch { throw new ModelFault("provider_failed", "transport outcome unknown; no automatic retry"); }
+        const wait = response.status === 429 ? BACKOFF_MS[attempt] : undefined;
+        if (wait === undefined) break;
+        await this.sleep(wait);
+      }
+      if (!response.ok) throw new (NOT_CHARGED.includes(response.status) ? NotCharged : ModelFault)(
+        response.status === 401 ? "reauth_required" : "provider_failed", `OpenAI HTTP ${response.status}`);
       let parsed: unknown;
       try { parsed = await response.json(); }
       catch { throw new ModelFault("invalid_output", "invalid provider JSON"); }
@@ -44,9 +57,16 @@ export class TerraTestAdapter implements ModelPort {
     // Count the exact request first; do not estimate tokens from characters or use a client supplied cost.
     const count = integer((await post("responses/input_tokens", input)).input_tokens);
     if (count > 24_000) throw new ModelFault("invalid_input", "demo input token limit exceeded");
-    return this.meter.run(charge(count, r.maxOutputTokens), async () => {
-      const result = await post("responses", { ...input, reasoning: { effort: r.effort },
-        max_output_tokens: r.maxOutputTokens, store: false, tools: [], service_tier: "default" });
+    const settled = await this.meter.run<ModelResult | NotCharged>(charge(count, r.maxOutputTokens), async () => {
+      let result: Record<string, unknown>;
+      try {
+        result = await post("responses", { ...input, reasoning: { effort: r.effort },
+          max_output_tokens: r.maxOutputTokens, store: false, tools: [], service_tier: "default" });
+      } catch (fault) {
+        // A definite non-charge settles at $0 so the reservation is released; the fault is rethrown below.
+        if (fault instanceof NotCharged) return { accountedUSD: 0, value: fault };
+        throw fault;
+      }
       if (result.status !== "completed" || result.error || typeof result.id !== "string")
         throw new ModelFault("provider_failed", "response did not complete");
       if (result.model !== TERRA_MODEL)
@@ -70,6 +90,8 @@ export class TerraTestAdapter implements ModelPort {
       return { accountedUSD, value: { provider: "openai", model: TERRA_MODEL, effort: r.effort, text,
         receipt: { providerRequestId: result.id, inputTokens, outputTokens, accountedUSD, accounting: "conservative-upper-bound" } } };
     });
+    if (settled instanceof NotCharged) throw settled;
+    return settled;
   }
 }
 
