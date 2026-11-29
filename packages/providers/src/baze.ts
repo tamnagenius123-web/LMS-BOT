@@ -10,48 +10,6 @@ import {
 import type { MeteredNative, PaidCallContext } from "../../vault/src/paid-counter.js";
 import { validateBazeBillingReceipt } from "./baze-pricing.js";
 
-// SSU BAZE gateway adapter (unit BK06). Design sources:
-// ASTRA_ROUND3_DELTA §5, ROUND3_SUPPLEMENT §4, BAZE_GATEWAY_EVIDENCE.md,
-// LMS_BOT_DELTA_BYOK_DECIDER_MEMO §4. The adapter serves generation for
-// one ssu-baze connection through the user's OWN gateway key (read from
-// the BK02 envelope by BK03's scoped KeyVaultPort — never a shared or
-// operator key, never an implicit subsidy), for exactly one catalog
-// model, under four hard boundaries:
-//
-// - Catalog allowlist: a model is dispatchable only while a current
-//   BK09.2 pricing profile covers it. Profiles bind priced samples of
-//   the gateway's LLM catalog (BK09.1), so surfaces the gateway does
-//   not sell through this API — unlimited models, Super Agent — can
-//   never acquire a profile and stay excluded by construction.
-// - Credit normalization without invention: settlement is the gateway's
-//   own reported billing. `deducted_credit` is authoritative and is
-//   recorded as the native usage beside the gateway-reported `cost_usd`
-//   used for USD accounting. No charge is ever recomputed from cost
-//   and rates: the exact application order of credit_conversion_rate /
-//   payment_fee_rate is an open arithmetic blank (§5.2), so this module
-//   claims no local settlement equivalence, and the rejected workshop
-//   formula (5 credits base + USD×1000 per 1M tokens) appears nowhere.
-// - Rate limit by construction: every dispatch first takes a slot from
-//   a per-member limiter enforcing the documented 120 requests / 60 s;
-//   a full window refuses before anything is sent. There are no
-//   automatic retries, so one generate() is at most one gateway request.
-// - No Jev fallback: this is a ModelPort only. There is deliberately no
-//   DecisionPort here — the Decider stays the pinned Perplexity model
-//   via OpenRouter (BK01), and Jev is a different model that never
-//   substitutes for it or for a missing generation route.
-//
-// Entitlement and price observations stay separate (registered scope):
-// the profile's price snapshot feeds only the admission bound and the
-// BK09.2 field-agreement validation; what the user is actually charged
-// is whatever the gateway reports for the call.
-//
-// The gateway's per-model effort parameter is not in the measured
-// evidence, so none is invented: `effort` keeps its ROUTES discipline
-// (the request's effort must match its task's route) and no effort
-// field is sent. A response without a readable billing block has an
-// unknown charge outcome: the fault propagates inside the metered call
-// and the reservation's full bound stays debited (DESIGN §7.4).
-
 export const BAZE_CHAT_URL = "https://factchat-cloud.mindlogic.ai/v1/gateway/chat/completions";
 
 // The current BK09.2 pricing profile for one model, or null when the
