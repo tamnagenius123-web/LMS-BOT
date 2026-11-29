@@ -164,12 +164,13 @@ export const WORKER_TASK_PROFILES: readonly WorkerTaskProfile[] = [
 // - OpenAI: Terra = gpt-6.1-terra (the Terra tier confirmed on the
 //   owner's key), medium effort. AA measures GPT-6.1 Terra (Medium)
 //   at II 38.11 (retrieved 2026-11-30).
-// - Anthropic: Sonnet = claude-sonnet-5, medium effort. AA publishes
-//   no Intelligence Index for Claude Sonnet 5 on any effort variant
-//   (its measured Sonnet-family flagship is claude-sonnet-5-5, II
-//   54.73 at max effort, registered in this catalog); the default
-//   therefore records its at-effort AA index as unmeasured rather
-//   than borrowing the 5.5 number.
+// - Anthropic: Sonnet = claude-sonnet-5-5, medium effort (owner
+//   clarification 2026-11-30 00:15 KST: "Sonnet" in the directive
+//   means the 5.5 model, and likewise "Opus" means
+//   claude-opus-5-5). AA measures Claude Sonnet 5.5 at II 54.73 for
+//   its Max variant (registered in this catalog); no medium-effort
+//   measurement is recorded, so the default records its at-effort
+//   AA index as unmeasured rather than borrowing the max number.
 export interface ChatSessionDefault {
   route: RoutingRoute;
   modelId: string;
@@ -184,7 +185,7 @@ export const CHAT_SESSION_DEFAULTS: readonly ChatSessionDefault[] = [
     aaIntelligenceIndexAtEffort: 38.11, aaVariantAtEffort: "GPT-6.1 Terra (Medium)",
   },
   {
-    route: "anthropic-api-key", modelId: "claude-sonnet-5", effort: "medium",
+    route: "anthropic-api-key", modelId: "claude-sonnet-5-5", effort: "medium",
     aaIntelligenceIndexAtEffort: null, aaVariantAtEffort: null,
   },
 ];
