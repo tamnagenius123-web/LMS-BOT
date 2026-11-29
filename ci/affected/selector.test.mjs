@@ -15,10 +15,18 @@ test('reachable suites and changed suites are selected once, with an independent
 
 test('delete, rename, unknown, workflow, toolchain and formal changes widen to all', () => {
   for (const row of [
-    ['D', 'README.md'], ['R100', 'README.md'], ['M', 'docs/unclassified.md'],
+    ['D', 'README.md'], ['R100', 'README.md'], ['M', 'tools/unclassified.txt'],
     ['M', '.github/workflows/policy.yml'], ['M', 'pnpm-lock.yaml'], ['M', 'formal/LmsBot/Budget.lean'],
   ]) assert.deepEqual(pick(row), { label: 'ALL', files: suites, total: 2 });
   assert.equal(choose(suites, [['M', consumer]], () => { throw new Error('missing graph'); }).label, 'ALL');
+});
+
+test('a docs page or the roadmap board alone stays on the smoke suite', () => {
+  for (const path of [
+    'docs/design/audit/PSTACK_REVIEW.md',
+    'docs/design/demo-snippets/roadmap/units.json',
+  ]) assert.deepEqual(pick(['M', path]), { label: 'SMOKE', files: [suites[0]], total: 2 });
+  assert.equal(pick(['M', 'docs/design/audit/PSTACK_REVIEW.md'], ['M', consumer]).label, 'SELECTED');
 });
 
 test('only a documented nonruntime change may use the baseline smoke suite', () => {
