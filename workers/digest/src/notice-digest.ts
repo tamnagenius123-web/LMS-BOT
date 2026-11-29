@@ -149,13 +149,14 @@ const candidate = (text: string, start: number, end: number,
   ({ text: text.slice(start, end), span: { start, end }, segmentIndex: null, ...fields });
 const unresolved = (reason: string, weekday: string | null = null):
   Omit<DateCandidate, "text" | "span" | "segmentIndex"> =>
-  ({ status: "unresolved", basis: null, date: null, endDate: null, time: null, weekday, reason });
+  ({ status: "unresolved", basis: null, date: null, endDate: null, time: null, weekday, reason, flags: [] });
 
 // The pure extraction pass: fixed rules over the text, relative forms
 // resolved against the reference instant (an ISO string) when one is
 // given. Exported for direct testing; the store below is the only
 // production caller.
-export function extractDateCandidates(text: string, referenceInstant: string | null): DateCandidate[] {
+export function extractDateCandidates(text: string, referenceInstant: string | null,
+  relativeAnchored = true): DateCandidate[] {
   const ref = referenceDateOf(referenceInstant);
   const found: DateCandidate[] = [];
 
@@ -180,7 +181,7 @@ export function extractDateCandidates(text: string, referenceInstant: string | n
         found.push(candidate(text, a.start, end, unresolved("the period's end precedes its start")));
       else found.push(candidate(text, a.start, end, { status: "resolved",
         basis: a.year !== null ? "absolute" : "inferred",
-        date: isoDate(from.date), endDate: isoDate(to.date), time: null, weekday: null, reason: null }));
+        date: isoDate(from.date), endDate: isoDate(to.date), time: null, weekday: null, reason: null, flags: [] }));
       continue;
     }
     consumed.add(i);
@@ -201,7 +202,7 @@ export function extractDateCandidates(text: string, referenceInstant: string | n
       continue;
     }
     found.push(candidate(text, a.start, timed.end, { status: "resolved", basis: resolved.basis,
-      date: isoDate(resolved.date), endDate: null, time: timed.time, weekday: named.weekday, reason: null }));
+      date: isoDate(resolved.date), endDate: null, time: timed.time, weekday: named.weekday, reason: null, flags: [] }));
   }
 
   // Relative day words and N일 후/전, resolved against the reference.
@@ -213,7 +214,7 @@ export function extractDateCandidates(text: string, referenceInstant: string | n
       return;
     }
     found.push(candidate(text, start, timed.end, { status: "resolved", basis: "relative",
-      date: isoDate(addDays(ref, offset)), endDate: null, time: timed.time, weekday: null, reason: null }));
+      date: isoDate(addDays(ref, offset)), endDate: null, time: timed.time, weekday: null, reason: null, flags: [] }));
   };
   const DAY_WORDS: Readonly<Record<string, number>> =
     { "오늘": 0, "내일": 1, "모레": 2, "글피": 3, "어제": -1, "그저께": -2, "그제": -2 };
@@ -236,7 +237,7 @@ export function extractDateCandidates(text: string, referenceInstant: string | n
     const base = m[1] === "이번" ? monday : addDays(monday, 7);
     const date = addDays(base, WEEKDAYS.indexOf(m[2]! as typeof WEEKDAYS[number]));
     found.push(candidate(text, start, timed.end, { status: "resolved", basis: "relative",
-      date: isoDate(date), endDate: null, time: timed.time, weekday: m[2]!, reason: null }));
+      date: isoDate(date), endDate: null, time: timed.time, weekday: m[2]!, reason: null, flags: [] }));
   }
   // A week named without a weekday, and expressions with no calendar
   // anchor at all, stay unresolved candidates (F4-R9).
