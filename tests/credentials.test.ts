@@ -177,3 +177,30 @@ test("key source rejects missing and malformed master keys", () => {
     assert.throws(() => vault.store(REF, MATERIAL), CredentialVaultError);
   } finally { close(); }
 });
+
+test("audit rows cannot test password guesses: the request hash ignores the password and replays are refused", async () => {
+  const s = setup();
+  try {
+    const store = (requestId: string, password: string) => dispatch(s, AUTH, credentialStoreAction(s.vault), requestId,
+      { ...REF, material: { loginId: MATERIAL.loginId, password } });
+    assert.equal((await store("req-h-1", MATERIAL.password)).ok, true);
+    assert.equal((await store("req-h-2", "synthetic-other-pw")).ok, true);
+    // Two stores differing only in the password hash alike, so the hash confirms no guess —
+    // including after revoke, when the audit row is all that remains.
+    const hashes = s.sql.rows("SELECT request_hash FROM action_audit ORDER BY id").map(r => r.request_hash);
+    assert.equal(hashes[0], hashes[1]);
+    // The hash can no longer tell a retransmission from a changed password, so a replay fails closed.
+    const replay = await store("req-h-1", MATERIAL.password);
+    assert.equal(replay.ok, false);
+    if (!replay.ok) assert.equal(replay.code, "request_conflict");
+    assert.deepEqual(s.vault.retrieve(REF), { loginId: MATERIAL.loginId, password: "synthetic-other-pw" });
+    // The lease is a bearer value too: redacted at rest, never re-served.
+    const get = () => dispatch(s, AUTH, credentialGetAction(s.vault), "req-h-3", { ...REF });
+    const got = await get();
+    if (!got.ok || got.value.status !== "leased") assert.fail("expected a lease");
+    assert.ok(!JSON.stringify(s.sql.rows("SELECT * FROM action_audit")).includes(got.value.lease));
+    const again = await get();
+    assert.equal(again.ok, false);
+    if (!again.ok) assert.equal(again.code, "request_conflict");
+  } finally { s.close(); }
+});

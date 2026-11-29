@@ -177,6 +177,7 @@ const refOf = (input: SessionRef): SessionRef =>
 export function sessionIssueAction(store: SessionStore): ActionRegistration<SessionIssueInput, SessionIssueOutput> {
   return { id: "sessions.issue", manifest, capabilities: manifest.capabilities,
     validateInput: isSessionIssueInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    secretResult: ["handle"],
     execute: async input => {
       const issued = store.issue(refOf(input), input.credentialId);
       return issued !== null
@@ -187,6 +188,7 @@ export function sessionIssueAction(store: SessionStore): ActionRegistration<Sess
 export function sessionValidateAction(store: SessionStore): ActionRegistration<SessionValidateInput, SessionValidateOutput> {
   return { id: "sessions.validate", manifest, capabilities: manifest.capabilities,
     validateInput: isSessionValidateInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
     execute: async input => store.validate(refOf(input), input.handle) };
 }
 export function sessionRevokeAction(store: SessionStore): ActionRegistration<SessionRevokeInput, SessionRevokeOutput> {

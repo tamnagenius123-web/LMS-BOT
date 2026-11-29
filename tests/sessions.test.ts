@@ -206,3 +206,29 @@ test("invalid inputs are refused by validateInput and recorded as denials", asyn
     assert.equal(denied, cases.length);
   } finally { s.close(); }
 });
+
+test("audit never holds the issued handle, an issue replay is refused, and validate is never answered from a stored row", async () => {
+  const s = setup();
+  try {
+    s.vault.store(CRED, MATERIAL);
+    const issue = () => dispatch(s, AUTH, sessionIssueAction(s.store), "req-issue-fixed",
+      { ...SREF, credentialId: CRED.credentialId });
+    const first = await issue();
+    if (!first.ok || first.value.status !== "issued") assert.fail("expected an issued handle");
+    const handle = first.value.handle;
+    // F1-R13: the stored outcome keeps the shape but not the bearer handle.
+    const stored = JSON.parse(String(s.sql.rows("SELECT result_json FROM action_audit")[0]!.result_json));
+    assert.deepEqual(stored, { ok: true, value: { status: "issued", handle: "[redacted]", expiresAt: first.value.expiresAt } });
+    // A replay neither re-discloses the handle nor issues another one.
+    const replay = await issue();
+    assert.equal(replay.ok, false);
+    if (!replay.ok) assert.equal(replay.code, "request_conflict");
+    assert.deepEqual(s.store.validate(SREF, handle), { status: "valid", expiresAt: first.value.expiresAt });
+    // A reused validate request id observes the current state, not the stored one.
+    const validate = () => dispatch(s, AUTH, sessionValidateAction(s.store), "req-val-fixed", { ...SREF, handle });
+    assert.deepEqual(await validate(), { ok: true, value: { status: "valid", expiresAt: first.value.expiresAt } });
+    assert.equal(s.store.revoke(SREF, handle), true);
+    assert.deepEqual(await validate(), { ok: true, value: { status: "revoked" } });
+    assert.ok(!JSON.stringify(s.sql.rows("SELECT * FROM action_audit")).includes(handle));
+  } finally { s.close(); }
+});

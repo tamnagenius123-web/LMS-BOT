@@ -15,6 +15,15 @@ export interface ActionRegistration<I, O> {
   // user. Every action whose input carries a userId declares it; an undeclared action is still
   // held to the input's own `userId` field, so forgetting the declaration fails closed.
   inputUser?(input: I): string;
+  // Secret fields, as dotted paths (F1-R13). secretInput paths are left out of the audit request
+  // hash, so the hash cannot be used to test guesses; secretResult paths (relative to the output)
+  // are redacted from the stored outcome. An action declaring either is never answered from its
+  // stored row: a replayed request id is refused and the caller sends a new request.
+  secretInput?: readonly string[];
+  secretResult?: readonly string[];
+  // Read/validation actions: a reused request id is executed again instead of being answered
+  // from the stored outcome, which may no longer be true.
+  nonReplayable?: boolean;
   execute(input: I): Promise<O>;
 }
 export interface AuditRecord {

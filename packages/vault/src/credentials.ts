@@ -233,11 +233,13 @@ const refOf = (input: CredentialRef): CredentialRef =>
 export function credentialStoreAction(vault: CredentialVault): ActionRegistration<CredentialStoreInput, CredentialStoreOutput> {
   return { id: "credentials.store", manifest, capabilities: manifest.capabilities,
     validateInput: isCredentialStoreInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    secretInput: ["material.password"],
     execute: async input => { const ref = refOf(input); vault.store(ref, input.material); return { ref }; } };
 }
 export function credentialGetAction(vault: CredentialVault): ActionRegistration<CredentialGetInput, CredentialGetOutput> {
   return { id: "credentials.get", manifest, capabilities: manifest.capabilities,
     validateInput: isCredentialGetInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    secretResult: ["lease"],
     execute: async input => {
       const lease = vault.lease(refOf(input));
       return lease !== null ? { status: "leased" as const, lease } : { status: "absent" as const };

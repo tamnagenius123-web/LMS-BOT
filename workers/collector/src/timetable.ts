@@ -185,5 +185,6 @@ export function timetableSyncAction(store: TimetableStore): ActionRegistration<T
 export function timetableReadAction(store: TimetableStore): ActionRegistration<TimetableReadInput, TimetableReadOutput> {
   return { id: "timetable-sync.read", manifest, capabilities: manifest.capabilities,
     validateInput: isTimetableReadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
     execute: input => store.read(input) };
 }
