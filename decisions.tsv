@@ -13,3 +13,4 @@
 2026-11-29 15:34 KST	Pi CLI 빌드는 누적 US$20 선에서만 허용한다	빌드 비용 상한을 소유자가 명시 (OpenAI 크레딧은 2026-12-12 만료분이라 그 안의 별도 상한)	소유자 결정	빌드 레인 공통
 2026-11-29 15:55 KST	B02.2: demo-snippets 계약 5종을 packages/contracts로 채택 (타입체크·테스트 2/2, any 0)	BUILD_DRAFT B02.2 단위 실행 — muse 레인 B	PR (muse 레인 B)	packages/contracts/
 2026-11-29 16:01 KST	B02.3.1/.2: 액션 게이트웨이+SQLite 감사(AuditPort, node:sqlite 무의존)+정적 레지스트리+LangGraph 실행 채택. B02.3.3 MCP 전송은 이음새만 문서화하고 후속으로 분리	BUILD_DRAFT B02.3 단위 실행 — muse 레인 C	PR (muse 레인 C, PR #4 위에 스택)	packages/core/, packages/vault/
+2026-11-29 16:05 KST	B02.4: 아티팩트 저장 어댑터 — ObjectStorePort(R2형, etag=SHA-256) + head CAS 게시 규칙(미커밋 리비전은 모든 읽기 경로에서 불가시) + SQLite 투영·재구축. 상류 참조 파일이 없어 계약+DESIGN §4.1로 신규 설계	BUILD_DRAFT B02.4 단위 실행 — muse 레인 D	PR (muse 레인 D, PR #7 위에 스택)	packages/vault/
