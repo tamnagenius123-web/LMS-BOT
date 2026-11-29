@@ -10,7 +10,7 @@ Sources read in full:
 
 Marking: **[measured]** = the source itself records it as 실측 (actually observed/run, with a date). **[convention]** = a standing rule/instruction recorded in the source. **STILL BLANK** = the field is not present in any of the four originals; nothing has been invented to fill it.
 
-Tallies count sub-fields at the granularity the design lists them: **23 resolved / 9 still blank / 1 source conflict** (reconciled 2026-11-29 — this header previously read 21/9 against a Summary of 21/11; see the reconciliation note in the Summary).
+Tallies count sub-fields at the granularity the design lists them: **24 resolved / 8 still blank / 1 source conflict** (reconciled 2026-11-29 — this header previously read 21/9 against a Summary of 21/11; the live-session measurement of 2026-11-29 then resolved the §1 success probe, 23/9 → 24/8; see the reconciliation notes in the Summary).
 
 ---
 
@@ -22,10 +22,11 @@ Design §1.2 row 1; §1.1 asks `~/AGENTS.md` for "exact unified-login route/sele
 - **smartID submit behavior — RESOLVED as failure signals [measured].** On the smartID page (smartid.ssu.ac.kr), clicking '로그인' killed the browser renderer (froze/died) 3 times (2026-10-14). With student number + stored password, one click followed by a 15-second wait produced neither navigation nor an error (2026-11-08). Therefore: whether a submit was processed is **unknown every time**; repeated clicking is prohibited.
 - **Fallback — RESOLVED [convention].** When automated submit stalls, the user logs in personally (browser takeover). This is the measured-working path, not an exception.
 - **Canvas second login — RESOLVED [measured].** Course pages on canvas.ssu.ac.kr are a separate domain from the LMS mypage session and require one additional smartID integrated login (user performs it).
+- **Canvas entry via mypage link — route-dependent [measured 2026-11-29, live owner session].** Entering through the mypage's '과목 홈 바로가기' link carried the session straight into Canvas (courses/49677) with **no second smartID login demanded**; the Canvas header showed the same account ('장민성(3178)'). The 2026-11-08 second-login measurement stands for its entry context — treat the requirement as route-dependent, not absolute.
 - **Literal CSS/DOM selectors — STILL BLANK.** No original records selector strings for the integrated-login link, the ID/password fields, or the login button. The originals specify the route and the field-value rule only.
-- **Positive smartID success probe — STILL BLANK.** No original records a success element/URL pattern for completed login. The originals supply only negative signals (no navigation after 15 s; renderer death on submit).
+- **Positive smartID success probe — RESOLVED [measured 2026-11-29, live owner session].** After the owner completed the smartID submit by takeover, the browser landed on **https://lms.ssu.ac.kr/** with these logged-in-only signals: a user button **'장민성(3178)'** at top-right; top menus '마이페이지', '공지사항', '시설/공간예약', '챗봇', '모바일수강'; the '통합 로그인' link no longer present. The mypage (**https://lms.ssu.ac.kr/mypage**) shows the '나의 과목' course list and the notice '※ 30분 단위로 데이터가 갱신됩니다. (성능 최적화)'. The probe is URL + displayed-text based; literal CSS selector strings remain blank (previous entry).
 
-Subtotal: 2 resolved / 2 blank.
+Subtotal: 3 resolved / 1 blank.
 
 ## 2. Attendance action sequence and authoritative marker selector
 Design §1.2 row 2 (evidence: `~/AGENTS.md` + `school.md` attendance-correction evidence). Sources: `~/memory/topics/school.md`, `~/AGENTS.md`.
@@ -33,6 +34,7 @@ Design §1.2 row 2 (evidence: `~/AGENTS.md` + `school.md` attendance-correction 
 - **Action sequence — RESOLVED [convention from measured use, school.md].** Play the online lecture video to completion → click the learning-status check bar (학습 상태 확인 바) at the bottom → the progress rate (%) is displayed; on a pass, 100% and the '출석' (attendance) mark appear.
 - **Authoritative marker rule — RESOLVED [owner correction, 2026-10-01, school.md].** The attendance criterion is **whether the item is marked '출석'**, **not** whether the progress rate reached 100%. ("출석 확인 기준은 100% 도달 여부가 아니라 출석으로 표시되는지 여부다.") This is the attendance-correction evidence the design asked for, and it matches the spec's domain invariant.
 - **Literal marker DOM selector — STILL BLANK.** No original records a selector for the '출석' mark; the rule is defined on the displayed text/state, not on a DOM path.
+- **Displayed marker forms — MEASURED 2026-11-29 (live owner session), Canvas 출결현황 tool** (`canvas.ssu.ac.kr/courses/49677/external_tools/73`; columns 주차·차시·수업일·강의제목·강의유형·출결상태·상세보기; summary line '총 학습요소 수 30 | 출석 20 | 유고결석 1 | 지각 0 | 결석 8 | 미결 1'): **출석** = green filled circle ● + text '출석'; **결석** = red ✕ + text '결석'; **유고결석** = green hollow circle ○ + text '유고결석'; **미결** = the status cell is empty (the word '미결' appears only in the summary counts, not in the row); **지각** row form NOT observed (this course has 0 지각 rows). Separately, the 대면수업출결 tool (`/external_tools/79`, '출결 체크') shows per-class '출결 확인' buttons and no status labels. A literal DOM selector string was not captured; the forms above are the displayed text/symbol pairs.
 
 Subtotal: 2 resolved / 1 blank.
 
@@ -47,6 +49,7 @@ Design §1.2 row 3. Source: `~/AGENTS.md` (all entries **[measured]**).
 - **Attachment route — RESOLVED [measured 2026-11-08].** Attachments with no embed (xlsx, zip) cannot be downloaded inside the module-item iframe. Route: open the item as a top-level page via the Canvas API's **sessionless_launch**, then download from the file row. Requires the separate canvas.ssu.ac.kr smartID login (see §1). 6 files were obtained this way.
 - **EverLec case — RESOLVED [measured 2026-10-14].** A supplementary lecture on the EverLec player was downloaded and transcribed (37 min, 443 MB MP4) after the user logged in personally and supplied the direct course URL (48584).
 - **Cookie/API route matrix — STILL BLANK.** The originals record the path patterns and the sessionless_launch procedure above, but no per-operation cookie/API matrix exists in them.
+- **Course-entry route — MEASURED 2026-11-29 (live owner session).** Mypage '과목 홈 바로가기' → `https://canvas.ssu.ac.kr/courses/<canvas_id>`; attendance tools hang off the same course path: `/external_tools/73` (출결현황) and `/external_tools/79` (대면수업출결). Cookie domains were not observable from the browser UI, so the cookie half of the matrix remains blank.
 
 Subtotal: 4 resolved / 1 blank.
 
@@ -86,7 +89,7 @@ Design §1.2 row 6. Source: `~/memory/topics/school.md` (+ one item in `~/AGENTS
 
 - **Timetable bindings — RESOLVED [owner-supplied 2026-11-03, school.md].** 2026-2 semester, 7 courses: 비전채플, 영어문장분석, 영어의미분석, 영어커리어디자인, 유토피아, 채권분석론, 현대영미시. Weekly pattern: Mon — 채권분석론, 영어문장분석; Tue — 유토피아, 영어의미분석, 현대영미시, 영어문장분석, 비전채플; Wed — 채권분석론, 유토피아; Thu — 현대영미시, 영어의미분석, 영어커리어디자인; Fri — no classes.
 - **Attendance-correction example — RESOLVED.** The 2026-10-01 owner correction recorded in school.md (progress-rate 100% is not the criterion; the '출석' mark is) is the concrete correction example; see §2 above.
-- **Course-ID bindings — STILL BLANK (one partial exception).** The four originals do not record per-course Canvas course IDs. The only course number appearing in them is the direct course URL **48584** for a Modern Poetry supplementary lecture in `~/AGENTS.md`. No other course-ID binding may be sourced from these originals.
+- **Course-ID bindings — STILL BLANK (partial exceptions).** The four originals do not record per-course Canvas course IDs. The only course number appearing in them is the direct course URL **48584** for a Modern Poetry supplementary lecture in `~/AGENTS.md`. **Measured 2026-11-29 (live owner session):** 채권분석론 Canvas course ID = **49677** (its LMS-side code is 2150628401 — the two ID systems differ). The mypage also records the LMS-side codes for all seven 2026-2 courses: 비전채플 2150101506, 영어문장분석 2150607401, 영어의미분석 2150034801, 영어커리어디자인 2150170401, 유토피아 2150529501, 채권분석론 2150628401, 현대영미시 2150170101. These are LMS codes, **not** Canvas IDs; the other six Canvas IDs remain blank.
 
 Subtotal: 2 resolved / 1 blank.
 
@@ -111,7 +114,7 @@ Subtotal: 1 resolved / 2 blank.
 Design §1.2 row 9. Source: `~/AGENTS.md`.
 
 - **Measured observations — recorded, but they are not settings.** One click + 15 s wait → no navigation, no error (2026-11-08); submit click → renderer death, reproduced 3× (2026-10-14). These establish that the automated smartID interaction effectively does not complete and that takeover is the working path.
-- **Numeric expiry / idle limit — STILL BLANK.** No original states an interaction expiry or a browser-idle limit. The 15 s figure is an observation of non-response, not a configured timeout, and must not be promoted into one.
+- **Numeric expiry / idle limit — STILL BLANK.** No original states an interaction expiry or a browser-idle limit. The 15 s figure is an observation of non-response, not a configured timeout, and must not be promoted into one. (2026-11-29 live session addendum: no idle/timeout notice appeared across the LMS mypage → Canvas course → attendance pages, ~21:16–21:20 KST; that is an absence of observation, not a limit.)
 
 Subtotal: 0 resolved / 2 blank.
 
@@ -121,7 +124,7 @@ Subtotal: 0 resolved / 2 blank.
 
 | Design §1.2 row | Resolved | Still blank |
 |---|---|---|
-| 1. Login origins/selectors, ID transform, success probe | 2 | 2 (literal selectors; positive success probe) |
+| 1. Login origins/selectors, ID transform, success probe | 3 | 1 (literal selectors) |
 | 2. Attendance sequence + marker | 2 | 1 (literal marker DOM selector) |
 | 3. LearningX/CDN + Canvas routes | 4 | 1 (cookie/API route matrix) |
 | 4. Downloader/audio/STT chunk·overlap·stitch | 7 | 0 — STT model ID resolved in §8 (PR #34) |
@@ -130,8 +133,10 @@ Subtotal: 0 resolved / 2 blank.
 | 7. DeepSeek harness source/revision | 0 | 1 |
 | 8. Model IDs, speech profile, pricing | 2 | 1 (pricing revision — post-launch price unannounced) |
 | 9. smartID expiry / idle limit | 0 | 2 |
-| **Total** | **23** | **9** |
+| **Total** | **24** | **8** |
 
 **Reconciliation (2026-11-29):** this table previously totalled 21 resolved / 11 blank while the header claimed 21/9. PR #34 resolved the model-ID fields (§4's STT model ID and §8's concrete model IDs — the same field at two granularities, counted once in the totals). The table now sums to the canonical **23 resolved / 9 blank** (ADDENDA_SUPPLEMENT §0). Row 8's remaining blank is the pricing revision: the STT launch price is recorded in §8, but the post-launch price is unannounced, so the revision stays tracked as open.
+
+**Live-session addendum (2026-11-29, owner session, browser-measured):** the §1 positive success probe is resolved (24/8). Partial fills that do not change the counts: §2 displayed attendance marker forms (●/✕/○ + text; 미결 = empty cell; 지각 row form unobserved), §3 course-entry route (cookie domains still blank), §6 채권분석론 Canvas ID 49677 (other six still blank). Still fully blank: literal CSS/DOM selector strings, the DeepSeek harness locator (§7), numeric smartID expiry/idle (§9).
 
 Conflicts between sources: **1** — progress storage location (SKILL.md: browser storage vs school.md canonical standard: server DB `read_progress`).
