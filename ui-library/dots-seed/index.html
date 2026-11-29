@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LMS-BOT · UI 샘플</title>
+<link rel="stylesheet" href="ui.css">
+<main>
+  <header><p class="eyebrow">LMS-BOT / UI REFERENCE</p><h1>오늘의 수업</h1><p>일정 변경, 제출 기한, 복습을 한눈에.</p></header>
+  <aside class="notice" aria-labelledby="notice">
+    <h2 id="notice">휴강 · 데이터 분석 입문</h2>
+    <p>12월 3일 10:30 수업은 쉬어요. 보강 일정은 아직 없어요.</p>
+    <details><summary>근거 보기</summary><p>합성 교수 공지 · 12월 1일 09:10 KST</p></details>
+  </aside>
+  <div class="grid">
+    <section class="panel" aria-labelledby="tasks">
+      <h2 id="tasks">다가오는 제출</h2>
+      <div class="controls" role="group" aria-label="과제 필터">
+        <button type="button" id="all" aria-pressed="true">전체</button>
+        <button type="button" id="pending" aria-pressed="false">미제출</button>
+      </div>
+      <ul class="collection">
+        <li><h3>금융시장론 · 독서노트</h3><time datetime="2026-12-04T23:59:00+09:00">12월 4일 23:59 KST</time><span class="tag due">미제출</span></li>
+        <li id="submitted"><h3>텍스트 분석 · 실습 2</h3><time datetime="2026-12-02T18:00:00+09:00">12월 2일 18:00 KST</time><span class="tag">제출함</span></li>
+      </ul>
+      <p id="filter-status" class="muted" role="status">과제 2건</p>
+    </section>
+    <section class="panel" aria-labelledby="review">
+      <h2 id="review">강의 복습 준비</h2>
+      <p>경제학 기초 · 8주차</p>
+      <ol class="steps">
+        <li>강의 자료 확인 완료</li>
+        <li aria-current="step">전사 중</li>
+        <li>복습 페이지 미생성</li>
+      </ol>
+      <label for="progress">전사 진행: 60%</label>
+      <progress id="progress" value="60" max="100">60%</progress>
+      <details><summary>영상에서 발견한 일정 후보</summary><p>18:42 · “다음 주 금요일” (합성 전사). 정확한 날짜 미확인. 캘린더에 반영하지 않음.</p></details>
+    </section>
+  </div>
+  <footer>합성 데이터 · 실제 LMS 연결·제출·캘린더 쓰기 없음</footer>
+</main>
+<script>
+const all = document.getElementById('all');
+const pending = document.getElementById('pending');
+function filter(onlyPending) {
+  all.setAttribute('aria-pressed', String(!onlyPending));
+  pending.setAttribute('aria-pressed', String(onlyPending));
+  document.getElementById('submitted').hidden = onlyPending;
+  document.getElementById('filter-status').textContent = onlyPending ? '미제출 과제 1건' : '과제 2건';
+}
+all.addEventListener('click', () => filter(false));
+pending.addEventListener('click', () => filter(true));
+</script>
+</html>

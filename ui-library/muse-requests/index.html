@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="workspace" content="muse-requests">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LMS-BOT · UI 레퍼런스 확장 (muse-requests)</title>
+<link rel="stylesheet" href="styles.css">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="banner"><p>합성 데이터 · 실제 LMS 연결·제출·출석 실행·캘린더 쓰기 없음. 이 폴더는 GitHub PR이 아니라 로컬 프로토타입입니다.</p></div>
+<header class="site-header">
+  <p class="eyebrow">LMS-BOT / MUSE-REQUESTS</p>
+  <h1>도메인 화면 레퍼런스</h1>
+  <p class="lede">dots 시드의 토큰을 유지한 채, 스펙·설계에 나오는 화면 계약을 코드로 복원한 확장입니다. 출처는 USWDS 카탈로그의 패턴 이름과 LMS-BOT 문서이며, X 좋아요 수집물과는 별도입니다.</p>
+  <ul class="site-nav">
+    <li><a href="#alerts">확정·후보</a></li>
+    <li><a href="#assignments">과제</a></li>
+    <li><a href="#calendar">캘린더</a></li>
+    <li><a href="#fanout">수집 합류</a></li>
+    <li><a href="#attendance">출석</a></li>
+    <li><a href="#evidence">근거</a></li>
+    <li><a href="#takeover">접속 중단</a></li>
+    <li><a href="#approvals">승인 게이트</a></li>
+    <li><a href="#tenancy">격리</a></li>
+    <li><a href="screens/login-takeover.html">로그인 동선</a></li>
+    <li><a href="screens/study-unit.html">스터디 단위</a></li>
+    <li><a href="../dots-seed/index.html">dots 시드</a></li>
+  </ul>
+</header>
+<main id="main">
+
+  <section class="section" id="alerts" aria-labelledby="alerts-h">
+    <h2 id="alerts-h">확정 휴강과 미확인 후보를 섞지 않기</h2>
+    <p>USWDS Alert / Site alert 패턴. 확정 공지는 경고 알림으로, 영상에서만 들은 문장은 후보로 남기고 캘린더 확정으로 승격하지 않습니다.</p>
+    <div class="grid">
+      <aside class="alert warn" aria-labelledby="notice-ok">
+        <h3 id="notice-ok">휴강 · 데이터 분석 입문</h3>
+        <p>12월 3일 10:30 수업은 쉬어요. 보강 일정은 아직 없어요.</p>
+        <p><span class="tag confirmed">확정</span><span class="tag original">원본 공지</span></p>
+        <details><summary>근거 보기</summary><p>합성 교수 공지 · 개정 2026-12-01 09:10 KST · 본문에서 휴강 확인. 제목만으로 판정하지 않음.</p></details>
+      </aside>
+      <aside class="alert info" aria-labelledby="notice-cand">
+        <h3 id="notice-cand">일정 후보 · 경제학 기초</h3>
+        <p>전사 18:42에 “다음 주 금요일”이라는 말이 있어요. 정확한 날짜는 아직 몰라요.</p>
+        <p><span class="tag candidate">후보</span><span class="tag derived">파생</span><span class="tag video-only">영상에서만</span></p>
+        <details><summary>근거 보기</summary><p>합성 전사 8주차, 18:42. LMS 공지 스냅샷과 대조 전이라 캘린더에 올리지 않음.</p></details>
+      </aside>
+    </div>
+  </section>
+
+  <section class="section" id="assignments" aria-labelledby="tasks-h">
+    <h2 id="tasks-h">기한·상태가 있는 과제 목록</h2>
+    <p>USWDS Collection + Button group. 선택 상태는 색뿐 아니라 <code>aria-pressed</code>로 표시합니다. 제출 확정 버튼은 없습니다.</p>
+    <section class="panel" aria-labelledby="tasks">
+      <h3 id="tasks">다가오는 제출</h3>
+      <div class="controls" role="group" aria-label="과제 필터">
+        <button type="button" data-filter="all" aria-pressed="true">전체</button>
+        <button type="button" data-filter="pending" aria-pressed="false">미제출</button>
+        <button type="button" data-filter="overdue" aria-pressed="false">기한 지남</button>
+      </div>
+      <ul class="collection" id="task-list">
+        <li data-status="pending overdue"><h3>금융시장론 · 독서노트</h3><time datetime="2026-11-28T23:59:00+09:00">11월 28일 23:59 KST</time><span class="tag overdue">기한 지남</span><span class="tag due">미제출</span></li>
+        <li data-status="pending"><h3>텍스트 분석 · 실습 2</h3><time datetime="2026-12-04T23:59:00+09:00">12월 4일 23:59 KST</time><span class="tag due">미제출</span></li>
+        <li data-status="submitted"><h3>경제학 기초 · 퀴즈 3</h3><time datetime="2026-12-02T18:00:00+09:00">12월 2일 18:00 KST</time><span class="tag ok">제출함</span></li>
+      </ul>
+      <p id="filter-status" class="muted" role="status">과제 3건</p>
+      <p class="field-note">초안 내보내기와 원본 제출 링크만 제공합니다. 에이전트가 대신 제출하지 않습니다.</p>
+      <div class="btn-row">
+        <button type="button" id="export-draft">초안 복사</button>
+        <a class="btn" href="#approvals">원본 제출 링크로 이동 (샘플)</a>
+      </div>
+      <p id="export-status" class="muted" role="status"></p>
+    </section>
+  </section>
+
+  <section class="section" id="review" aria-labelledby="review-h">
+    <h2 id="review-h">복습 준비와 측정 가능한 진행만</h2>
+    <p>USWDS Process list. 전사의 수치는 실제로 알 때만 progress로 표시합니다.</p>
+    <div class="grid">
+      <section class="panel">
+        <h3>경제학 기초 · 8주차</h3>
+        <ol class="steps">
+          <li>강의 자료 확인 완료</li>
+          <li aria-current="step">전사 중</li>
+          <li>복습 페이지 미생성</li>
+        </ol>
+        <label for="progress">전사 진행: 60% (2/5 청크, 합성)</label>
+        <progress id="progress" value="60" max="100">60%</progress>
+      </section>
+      <section class="panel">
+        <h3>현대시 읽기 · 보강 영상</h3>
+        <ol class="steps">
+          <li>영상 파일 확인 완료</li>
+          <li aria-current="step">전사 대기</li>
+          <li>복습 페이지 미생성</li>
+        </ol>
+        <p class="muted">진행률을 모릅니다. 알 수 없는 측정치에는 퍼센트를 붙이지 않습니다.</p>
+      </section>
+    </div>
+  </section>
+
+  <section class="section" id="calendar" aria-labelledby="cal-h">
+    <h2 id="cal-h">서비스 캘린더: 확정과 후보를 한 화면에</h2>
+    <p>USWDS Collection / Tag. 모델 출력은 먼저 후보입니다. 모호한 날짜는 제안으로 남고, 영상-only 태그는 그때의 공지 스냅샷 기준입니다.</p>
+    <section class="panel">
+      <ul class="collection">
+        <li>
+          <h3>12월 3일 10:30 · 데이터 분석 입문</h3>
+          <span class="tag confirmed">확정 휴강</span>
+          <p>원본 공지 본문이 이 회차만 취소합니다. 시간표 원본은 유지합니다.</p>
+        </li>
+        <li>
+          <h3>날짜 미확정 · 경제학 기초</h3>
+          <span class="tag candidate">후보</span><span class="tag video-only">영상에서만</span>
+          <p>“다음 주 금요일” (전사 18:42). 캘린더 날짜로 올리지 않음.</p>
+        </li>
+        <li>
+          <h3>공지 대조 보류 · 금융시장론</h3>
+          <span class="tag pending">comparison_pending</span>
+          <p>한 과목 공지 본문 수집이 실패해서, 없음까지 단정하지 않습니다.</p>
+        </li>
+      </ul>
+    </section>
+  </section>
+
+  <section class="section" id="fanout" aria-labelledby="fan-h">
+    <h2 id="fan-h">과목별 수집 합류 — 부분 성공을 숨기지 않기</h2>
+    <p>Cursor Swarm의 완료 계약에서 가져온 화면: 과목마다 성공·인증 대기·실패를 반환하고, 한 과목의 타임아웃이 나머지를 막지 않되 전체 성공으로 보이지 않게 합니다.</p>
+    <section class="panel">
+      <p>수집 시각 2026-11-29 14:20 KST · 대상 과목 4개 고정</p>
+      <ul class="collection">
+        <li class="course-row"><strong>데이터 분석 입문</strong> <span class="tag ok">수집 성공</span> <span class="muted">공지 2 · 과제 1</span></li>
+        <li class="course-row"><strong>경제학 기초</strong> <span class="tag ok">수집 성공</span> <span class="muted">공지 0 · 과제 2</span></li>
+        <li class="course-row"><strong>금융시장론</strong> <span class="tag fail">실패</span> <span class="muted">본문 가져오기 실패 · 이 과목만 재시도</span></li>
+        <li class="course-row"><strong>텍스트 분석</strong> <span class="tag wait">인증 대기</span> <span class="muted">세션 만료 · 사용자 인수 필요</span></li>
+      </ul>
+      <p role="status" class="muted">부분 성공: 4과목 중 2성공 · 1실패 · 1인증 대기. 전체 완료가 아닙니다.</p>
+    </section>
+  </section>
+
+  <section class="section" id="attendance" aria-labelledby="att-h">
+    <h2 id="att-h">출석은 진도율이 아니라 ‘출석’ 표시</h2>
+    <p>같은 진도 100%라도 권위 표시가 다르면 결과가 다릅니다. 실행 기능은 설정·이력에만 두고 히어로로 쓰지 않습니다.</p>
+    <div class="grid">
+      <section class="panel">
+        <h3>온라인 강의 A</h3>
+        <p>진도율 100%</p>
+        <p><span class="tag ok">출석</span> 권위 표시가 ‘출석’이므로 출석으로 판정합니다.</p>
+      </section>
+      <section class="panel">
+        <h3>온라인 강의 B</h3>
+        <p>진도율 100%</p>
+        <p><span class="tag fail">출석 아님</span> 진도만으로는 출석이 아닙니다. 표시를 다시 읽습니다.</p>
+      </section>
+    </div>
+    <p class="field-note">리마인드는 읽기만으로 동작합니다. 대신 출석 처리에는 과목·학기·동작 범위의 동의와 실행 직전 재확인이 필요합니다. 이 샘플은 실행하지 않습니다.</p>
+  </section>
+
+  <section class="section" id="evidence" aria-labelledby="ev-h">
+    <h2 id="ev-h">원본 · 파생 · 사용자 확정</h2>
+    <p>OpenHuman에서 가져온 계약: 세 상태를 섞어 보여주지 않고, 과목·주차 근거 묶음은 타임코드와 공지 개정까지 따라갑니다.</p>
+    <section class="panel">
+      <ol class="steps">
+        <li><span class="tag original">원본</span> 강의 영상 18:42, 합성 전사: “다음 주 금요일은 쉬고…”</li>
+        <li><span class="tag derived">파생</span> 일정 후보 ‘다음 주 금요일’. 날짜 미확정. 캘린더 미반영.</li>
+        <li><span class="tag confirmed">사용자 확정</span> 아직 없음. 확정 전에는 서비스 일정으로 승격하지 않음.</li>
+      </ol>
+      <details open>
+        <summary>근거 묶음 추적</summary>
+        <p>과목 경제학 기초 · 8주차 → 전사 span 18:40–18:48 → 공지 revision 없음 → 상태 후보. 묶음 밖 문장은 출처 있는 주장으로 표시하지 않습니다.</p>
+      </details>
+    </section>
+  </section>
+
+  <section class="section" id="takeover" aria-labelledby="tk-h">
+    <h2 id="tk-h">재인증과 인수(takeover)</h2>
+    <p>로그인 자동 제출이 멈추면 같은 서버 세션을 사용자가 이어 받습니다. UI의 “완료”만으로는 인증 증거가 아닙니다.</p>
+    <div class="grid">
+      <aside class="alert warn">
+        <h3>재인증이 필요합니다</h3>
+        <p>텍스트 분석 세션이 만료됐어요. 자동 로그인은 이미 한 번 시도했고, 지금은 직접 로그인을 기다립니다.</p>
+        <p class="muted">상태: <code>reauth_required</code> · 만료 2026-11-29 15:20 KST (합성)</p>
+        <button type="button">직접 로그인 이어받기</button>
+      </aside>
+      <aside class="alert pending">
+        <h3>아직 인증을 확인하지 못했어요</h3>
+        <p>화면에는 완료로 보였지만, 서비스가 LMS 로그인 상태를 따로 확인하기 전입니다. 수집을 재개하지 않습니다.</p>
+      </aside>
+    </div>
+  </section>
+
+  <section class="section" id="approvals" aria-labelledby="ap-h">
+    <h2 id="ap-h">쓰기 승인: 초안 해시가 같아야 합니다</h2>
+    <p>스터디 페이지 게시는 사용자가 본 초안 해시에만 유효합니다. 과제는 초안 복사와 원본 링크만 있고 제출 실행기는 없습니다.</p>
+    <section class="panel">
+      <p>초안 <code class="hash" id="draft-hash">sha256:c0ffee00…demo</code> · 과목 경제학 기초 · 8주차</p>
+      <div class="btn-row">
+        <button type="button" id="open-approve">이 초안 게시 승인</button>
+        <button type="button" id="mutate-draft">초안이 바뀐 뒤 승인 시도</button>
+      </div>
+      <p id="approve-status" role="status" class="muted">아직 게시하지 않았습니다.</p>
+    </section>
+    <dialog id="approve-dialog" aria-labelledby="dlg-h">
+      <h3 id="dlg-h">이 초안을 게시할까요?</h3>
+      <p>승인하는 대상은 지금 보고 있는 해시뿐입니다. 바뀐 초안은 다시 확인해야 합니다.</p>
+      <p><code class="hash" id="dlg-hash"></code></p>
+      <div class="btn-row">
+        <button type="button" class="btn primary" id="confirm-approve">게시 승인</button>
+        <button type="button" id="cancel-approve">취소</button>
+      </div>
+    </dialog>
+  </section>
+
+  <section class="section" id="tenancy" aria-labelledby="ten-h">
+    <h2 id="ten-h">합성 두 사용자 교차 접근 차단</h2>
+    <p>OpenBot 게이트웨이 계약의 데모 화면. 한 계정 제품이어도 교차 접근 1건은 막히는 모습을 보여 줍니다. 실제 계정 전환이 아닙니다.</p>
+    <div class="switcher">
+      <span>지금 세션:</span>
+      <button type="button" id="user-a" aria-pressed="true">사용자 A</button>
+      <button type="button" id="user-b" aria-pressed="false">사용자 B</button>
+    </div>
+    <div id="tenant-a" class="panel">
+      <h3>사용자 A의 캘린더</h3>
+      <p>12월 3일 휴강 · 데이터 분석 입문</p>
+    </div>
+    <div id="tenant-b" class="panel hidden">
+      <h3>사용자 B의 캘린더</h3>
+      <p>12월 4일 과제 · 전공 글쓰기</p>
+    </div>
+    <div id="tenant-block" class="blocked hidden" role="alert">
+      <strong>도구 경계에서 차단했습니다.</strong>
+      <p>사용자 B의 세션으로 사용자 A의 산출물을 읽으려는 요청은 UI가 아니라 게이트웨이에서 거절됩니다. 이 샘플은 거절 상태를 보여 줄 뿐입니다.</p>
+    </div>
+    <div class="btn-row" style="margin-top:1rem">
+      <button type="button" id="try-cross">상대 사용자 자료 요청 (데모)</button>
+    </div>
+  </section>
+
+  <section class="section" id="budget" aria-labelledby="bud-h">
+    <h2 id="bud-h">일일 비용 상한</h2>
+    <aside class="alert info">
+      <h3 id="bud-h">오늘 모델·STT 사용량</h3>
+      <p>합성 수치: US$3.20 / US$5.00. 상한에 닿으면 새 전사를 막습니다. 실제 결제·키 사용은 이 페이지에서 하지 않습니다.</p>
+      <progress value="64" max="100">64%</progress>
+    </aside>
+  </section>
+
+</main>
+<footer class="site-footer">
+  <p>로컬 경로: <code>/workspace/lms-bot-ui-library/muse-requests/</code>. 시드 원문과 라이선스 메모는 <a href="SOURCES.md">SOURCES.md</a>를 보세요.</p>
+</footer>
+<script src="app.js"></script>
+</html>
