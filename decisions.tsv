@@ -10,3 +10,5 @@
 2026-11-29 14:54 KST	빌드 역할 배정: 빌드 초안·코드 스니펫·아키텍처는 6 Pro, UI 설계는 Claude(소유자가 직접 배정), 기존 로직 최적화·실브라우징 테스트는 grok, 스펙·조율은 muse	각자의 실행 환경과 강점에 맞춘 소유자 배정	소유자 결정	워크룸 공지
 2026-11-29 15:19 KST	PLAYBOOK·COLLABORATION을 정본으로 main에 반영한다 (dots 검증: 패치 적용·바이트 대조·문서 계약 8/8; 자동 세대 차단은 workflow 설치 후 과제로 분리)	dots 검증이 끝났고 소유자의 정리·승인 조건이 충족됐다	검증 완료 (dots)	PLAYBOOK.md, COLLABORATION.md
 2026-11-29 15:29 KST	6 Pro 빌드 산출물(BUILD_DRAFT·SNIPPETS·ARCHITECTURE + 실행 패키지 29파일)을 docs/design/에 반영하고 로컬 재현 검증함 (설치·타입체크·테스트 23/23)	빌드 착수의 입력으로 확정하기 위해	회수·검증 (muse)	docs/design/BUILD_DRAFT.md 외
+2026-11-29T15:47:00+09:00	B01.1 초기 CI와 policy를 별도 실행하고 최초 설치 예외를 명시	후보 실행과 보호된 base 검사를 분리하고 설치 전후 증거를 혼동하지 않기 위해	dots	ci/policy/test_bootstrap.py
+2026-11-29 16:40 KST	policy를 base 검사기 실행 하나로 줄이고(최초 설치용 head 실행 제거) 원장 시각은 ISO와 기존 "KST" 표기를 모두 받는다	최초 설치 전용 워크플로가 main에 남으면 이후 모든 PR의 policy가 실패하고, 열린 PR들의 원장 행이 기존 표기를 쓰고 있어서	검토 반영 (claude)	ci/policy/test_bootstrap.py
