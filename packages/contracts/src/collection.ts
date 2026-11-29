@@ -29,7 +29,9 @@ export interface CollectionSnapshot {
 }
 export interface CollectionRound {
   tenantId: string; roundId: string; day: string; targetCourses: readonly CourseTarget[];
-  previous?: Artifact<CollectionSnapshot>; // Gateway loads this by scoped stored reference; never accept client artifact bytes.
+  // Names a round already stored for tenantId. collectRound loads it through CollectionStore.loadSnapshot;
+  // the request never carries snapshot bytes, so a client cannot assert what was collected.
+  previousRoundId?: string;
   // resume-auth is supplied by the verified takeover-completion endpoint, never automatic retry.
   mode?: "retry-failed" | "resume-auth"; resumeCourseKeys?: readonly string[];
 }
@@ -46,6 +48,8 @@ export interface CollectionStore {
   checkpointCursor(target: CourseTarget, cursor: string | null): Promise<void>;
   // Storage rechecks tenant ownership/existence of every input/evidence reference before writing.
   saveSnapshot(snapshot: Artifact<CollectionSnapshot>): Promise<void>;
+  // Latest stored snapshot of that round within that tenant only; null when the tenant has none.
+  loadSnapshot(tenantId: string, roundId: string): Promise<Artifact<CollectionSnapshot> | null>;
 }
 export interface CollectionPorts {
   source: CollectionPort; store: CollectionStore; now(): string; release: string;

@@ -51,7 +51,7 @@ const pack: EvidencePack = {
 // its llm stage is typed by ReasoningEffort from the model contract.
 const manifest: PluginManifest = {
   id: "lms-watch", version: "0.1.0", contractVersion: "1",
-  inputs: ["CourseBinding"], outputs: ["CollectionSnapshot"],
+  inputs: ["CollectionRound"], outputs: ["CollectionSnapshot"],
   capabilities: ["read-source"],
   stages: { collect: { kind: "code" }, summarize: { kind: "llm", effort: "medium" } },
 };
