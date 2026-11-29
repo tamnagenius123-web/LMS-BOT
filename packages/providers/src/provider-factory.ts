@@ -10,6 +10,10 @@ import type { ProviderCredentialVault } from "../../vault/src/provider-credentia
 import { credentialSecretOf } from "../../contracts/src/provider-credentials.js";
 import { TerraTestAdapter } from "./terra.js";
 import {
+  BazeGatewayAdapter, BazeRateLimiter, type BazeProfilePort, type BazeRoutedMeter,
+} from "./baze.js";
+import type { BazeReceiptValidation } from "../../contracts/src/baze-pricing.js";
+import {
   OpenRouterSpeechAdapter, VERIFIED_SPEECH_PROFILES,
   type OpenRouterSpeechOptions, type SpeechAudioPort,
 } from "./openrouter-speech.js";
@@ -58,24 +62,68 @@ export interface TenantProviderFactoryDeps {
   http?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   speechOptions?: OpenRouterSpeechOptions;
+  // BK06 composition binding for the BAZE route: the one catalog model
+  // the route serves and the profile source for the bound connection's
+  // own account. Absent, the BAZE route refuses adapter_unavailable —
+  // the adapter never guesses a model or a price profile.
+  baze?: {
+    modelId: string;
+    profiles: BazeProfilePort;
+    onBillingDrift?: (validation: BazeReceiptValidation) => void;
+  };
+}
+
+// The routed slice of the shared counter (BK04), detected structurally:
+// SqlitePaidCounter carries runRouted; a plain PaidMeter does not, and a
+// BAZE call without it could not record its native credit usage.
+function routedMeterOf(meter: PaidMeter): BazeRoutedMeter | null {
+  const candidate = meter as PaidMeter & Partial<BazeRoutedMeter>;
+  return typeof candidate.runRouted === "function" ? candidate as BazeRoutedMeter : null;
 }
 
 export class TenantProviderFactory {
+  // One rate limiter per BAZE connection (one member account), shared
+  // across every adapter instance this factory binds for it — the
+  // documented 120/60 s limit is per member, not per port instance.
+  private readonly bazeLimiters = new Map<string, BazeRateLimiter>();
+
   constructor(
     private readonly tenantId: string,
     private readonly userId: string,
     private readonly deps: TenantProviderFactoryDeps,
   ) {}
 
-  // Generation through the chosen connection. Only the OpenAI API-key
-  // route has a landed generation adapter (TerraTestAdapter); every
-  // other resolved route refuses `adapter_unavailable` until its own
-  // adapter unit lands (BAZE is BK06; ChatGPT is BK07.2).
+  // Generation through the chosen connection. Landed adapters: the
+  // OpenAI API-key route (TerraTestAdapter) and the SSU BAZE route
+  // (BK06, BazeGatewayAdapter); every other resolved route refuses
+  // `adapter_unavailable` until its own adapter unit lands (ChatGPT is
+  // BK07.2).
   modelPort(connection: ProviderConnection): ModelPort {
     this.bind(connection, "generation");
     if (connection.provider === "openai" && connection.credentialKind === "api-key")
       return new TerraTestAdapter(this.tenantId, connection.secretRef,
         this.keyVaultFor(connection), this.deps.meter, this.deps.http, this.deps.sleep);
+    if (connection.provider === "ssu-baze" && connection.credentialKind === "api-key") {
+      if (!this.deps.baze)
+        throw new ProviderFactoryRefusal("adapter_unavailable",
+          "the BAZE adapter (BK06) needs the composition root to bind a catalog model and its BK09.2 pricing profiles; none configured, and no other route is substituted");
+      const routed = routedMeterOf(this.deps.meter);
+      if (!routed)
+        throw new ProviderFactoryRefusal("adapter_unavailable",
+          "BAZE dispatch requires the routed paid meter (BK04) so credit usage is recorded natively; the injected meter has no runRouted");
+      let limiter = this.bazeLimiters.get(connection.connectionId);
+      if (!limiter) {
+        limiter = new BazeRateLimiter();
+        this.bazeLimiters.set(connection.connectionId, limiter);
+      }
+      return new BazeGatewayAdapter(this.tenantId, connection.secretRef,
+        this.keyVaultFor(connection), routed, this.deps.http, {
+          modelId: this.deps.baze.modelId, profiles: this.deps.baze.profiles,
+          rateLimiter: limiter, connectionId: connection.connectionId,
+          credentialVersion: connection.credentialVersion,
+          onBillingDrift: this.deps.baze.onBillingDrift,
+        });
+    }
     throw new ProviderFactoryRefusal("adapter_unavailable",
       `no generation adapter has landed for connection kind ${connectionKindOf(connection.provider, connection.credentialKind)}; no other route is substituted`);
   }
