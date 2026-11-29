@@ -1,0 +1,75 @@
+// Option B 「스튜디오」 — the object every view module shares: the core context, the lifecycle, course lookups,
+// and the shell services (agent pill, takeover sheet, panel, ⌘K, fly-to-nav) that shell.ts fills in.
+import type { AppContext, Change, CourseView, StageMark, StatusTone, ViewId, ViewModel } from "../../core/types.js";
+import { ICON, type Life, type ThinkPill } from "./kit.js";
+
+export interface ViewMod {
+  /** Called when the view becomes visible (and on a sub-route change). */
+  enter(sub: string | null): void;
+  onChange(m: ViewModel, c: Change): void;
+  /** View-level keyboard; return true when handled. */
+  key?(e: KeyboardEvent): boolean;
+  /** Called when another view takes over. */
+  leave?(): void;
+  dispose?(): void;
+}
+/** Agent entry points one view owns and the shell (⌘K, panel) triggers. */
+export interface AgentHooks {
+  tidy?(): void;
+  quiz?(q?: string): void;
+  noteAI?(kind: "note-summary" | "note-quiz" | "note-continue"): void;
+}
+export interface AppB {
+  ctx: AppContext;
+  life: Life;
+  root: HTMLElement;
+  m(): ViewModel;
+  view: ViewId;
+  sub: string | null;
+  /** True while this option applies its own edit, so views skip the re-render it would trigger. */
+  quiet: boolean;
+  mods: Partial<Record<ViewId, ViewMod>>;
+  hooks: AgentHooks;
+  go(view: ViewId, sub?: string | null): void;
+  setAgent(on: boolean, label?: string): ThinkPill | null;
+  openTakeover(from?: HTMLElement | null): void;
+  togglePanel(force?: boolean): void;
+  openCmd(from?: HTMLElement | null): void;
+  /** Ghost of a row flying into a nav destination; bumps that destination's count. */
+  fly(from: HTMLElement, dest: ViewId, i?: number): void;
+  /** Re-collect one course (core retries; the pill and toast are the shell's). */
+  retry(courseId: string): void;
+}
+
+export function createApp(ctx: AppContext, root: HTMLElement, life: Life): AppB {
+  const noop = () => undefined;
+  return {
+    ctx, life, root, m: () => ctx.model, view: ctx.route.view, sub: ctx.route.sub, quiet: false, mods: {}, hooks: {},
+    go: (v, s = null) => ctx.go(v, s), setAgent: () => null, openTakeover: noop, togglePanel: noop, openCmd: noop, fly: noop, retry: noop,
+  };
+}
+/** Run an own edit without re-rendering the surface that made it. */
+export function quietly<T>(app: AppB, fn: () => T): T {
+  app.quiet = true;
+  try { return fn(); } finally { app.quiet = false; }
+}
+
+// ---------- course vocabulary ----------
+export const course = (app: AppB, id: string): CourseView | undefined => app.m().courses.find(c => c.id === id);
+export const cname = (app: AppB, id: string) => course(app, id)?.name ?? "";
+export const cvar = (app: AppB, id: string) => `var(--c-${course(app, id)?.swatch ?? "mint"})`;
+export const sw = (app: AppB, id: string) => `<i class="sw" style="--c:${cvar(app, id)}"></i>`;
+/** The one .status component (done / auth / fail / wait / running) used on the strip, cards and fleet. */
+export const STATUS_CLS: Record<StatusTone, string> = { ok: "done", need: "auth", fail: "fail", run: "", queue: "wait" };
+export function statusHTML(c: CourseView): string {
+  const glyph = c.tone === "run" ? `<i class="spin"></i>` : c.tone === "ok" ? ICON("check") : c.tone === "need" ? ICON("lock") : c.tone === "fail" ? ICON("x") : "";
+  return `<span class="status ${STATUS_CLS[c.tone]}">${glyph}${c.statusWord}</span>`;
+}
+export const PIPE: Record<StageMark, string> = { done: "ok", wait: "need", fail: "fail", run: "run", none: "" };
+export const pipeHTML = (c: CourseView) => `<span class="cc-pipe" aria-hidden="true">${c.stages.map(s => `<i class="${PIPE[s]}"></i>`).join("")}</span>`;
+/** Status order for the strip: needs-you first, then failures, then running, then collected. */
+export const TONE_ORDER: Record<StatusTone, number> = { need: 0, fail: 1, run: 2, queue: 3, ok: 4 };
+export const VIEW_NAME: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목" };
+/** "13.5" → "13:30" */
+export const hm = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
+export const hours = (t: string) => { const [h, m] = t.split(":").map(Number); return (h ?? 0) + (m ?? 0) / 60; };
