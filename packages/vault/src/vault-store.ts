@@ -14,9 +14,15 @@ export type CommitResult =
   | { status: "already-committed"; ref: ArtifactRef }
   | { status: "conflict"; currentRevisionId: string | null };
 
+// A committed head: the artifact plus its position on the parent chain.
+// sequence is 0 for the first commit and parent + 1 after; it only grows as
+// the head advances, which gives projections an order to guard on.
+export interface HeadEntry { artifact: Artifact<unknown>; sequence: number }
+
 interface Manifest {
   tenantId: string; artifactId: string; revisionId: string;
-  parentRevisionId: string | null; contentHash: string;
+  parentRevisionId: string | null; sequence: number;
+  contentHash: string; objectDigest: string; // objectDigest: SHA-256 of the stored bytes
 }
 
 const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -31,6 +37,9 @@ const part = (component: string): string => {
   return encodeURIComponent(component);
 };
 const scope = (tenantId: string, artifactId: string): string => `${part(tenantId)}/${part(artifactId)}`;
+const sha256Hex = async (body: Uint8Array): Promise<string> =>
+  [...new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(body)))]
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
 const objectKey = (r: ArtifactRef): string => `obj/${scope(r.tenantId, r.artifactId)}/${part(r.revisionId)}`;
 const manifestKey = (r: ArtifactRef): string => `manifest/${scope(r.tenantId, r.artifactId)}/${part(r.revisionId)}`;
 const headKey = (tenantId: string, artifactId: string): string => `head/${scope(tenantId, artifactId)}`;
@@ -52,20 +61,21 @@ export class VaultStore {
   }
 
   async commitHead(ref: ArtifactRef, expectedRevisionId: string | null): Promise<CommitResult> {
-    if (!(await this.objects.get(objectKey(ref)))) {
-      throw new Error(`cannot commit unstored revision: ${ref.artifactId}/${ref.revisionId}`);
-    }
+    const stored = await this.objects.get(objectKey(ref));
+    if (!stored) throw new Error(`cannot commit unstored revision: ${ref.artifactId}/${ref.revisionId}`);
     const key = headKey(ref.tenantId, ref.artifactId);
     const head = await this.objects.get(key);
     const currentRevisionId = head ? decode(head.body) : null;
     if (currentRevisionId === ref.revisionId) return { status: "already-committed", ref };
     if (currentRevisionId !== expectedRevisionId) return { status: "conflict", currentRevisionId };
 
-    const stored = await this.objects.get(objectKey(ref));
-    const artifact = JSON.parse(decode(stored!.body)) as Artifact<unknown>;
+    const parent = expectedRevisionId === null
+      ? null : await this.readManifest({ ...ref, revisionId: expectedRevisionId });
     const manifest = encode(JSON.stringify({
       tenantId: ref.tenantId, artifactId: ref.artifactId, revisionId: ref.revisionId,
-      parentRevisionId: expectedRevisionId, contentHash: artifact.contentHash,
+      parentRevisionId: expectedRevisionId, sequence: parent ? parent.sequence + 1 : 0,
+      contentHash: (JSON.parse(decode(stored.body)) as Artifact<unknown>).contentHash,
+      objectDigest: await sha256Hex(stored.body),
     } satisfies Manifest));
     // Manifests are write-once: a revision is bound to the first parent it was
     // offered under, so a committed manifest can never be rewritten and the
@@ -93,9 +103,14 @@ export class VaultStore {
   }
 
   async readHead(tenantId: string, artifactId: string): Promise<Artifact<unknown> | null> {
-    const head = await this.objects.get(headKey(tenantId, artifactId));
-    if (!head) return null;
-    return this.readObject({ tenantId, artifactId, revisionId: decode(head.body) });
+    return (await this.readHeadEntry(tenantId, artifactId))?.artifact ?? null;
+  }
+
+  async readHeadEntry(tenantId: string, artifactId: string): Promise<HeadEntry | null> {
+    const revisionId = await this.headRevision(tenantId, artifactId);
+    if (revisionId === null) return null;
+    const ref = { tenantId, artifactId, revisionId };
+    return this.readCommitted(ref, await this.readManifest(ref));
   }
 
   async readRevision(ref: ArtifactRef): Promise<Artifact<unknown> | null> {
@@ -105,10 +120,9 @@ export class VaultStore {
       // Write-once manifests cannot loop; a loop means the store was corrupted out of band.
       if (visited.has(cursor)) throw new Error(`cyclic manifest chain: ${ref.artifactId}/${cursor}`);
       visited.add(cursor);
-      if (cursor === ref.revisionId) return this.readObject(ref);
-      const manifest = await this.objects.get(manifestKey({ ...ref, revisionId: cursor }));
-      if (!manifest) return null;
-      cursor = (JSON.parse(decode(manifest.body)) as Manifest).parentRevisionId;
+      const manifest = await this.readManifest({ ...ref, revisionId: cursor });
+      if (cursor === ref.revisionId) return (await this.readCommitted(ref, manifest)).artifact;
+      cursor = manifest.parentRevisionId;
     }
     return null;
   }
@@ -128,8 +142,21 @@ export class VaultStore {
     return head ? decode(head.body) : null;
   }
 
-  private async readObject(ref: ArtifactRef): Promise<Artifact<unknown> | null> {
+  // Every committed revision has a manifest (it is written before the head
+  // can name the revision), so a missing one is corruption: fail closed.
+  private async readManifest(ref: ArtifactRef): Promise<Manifest> {
+    const stored = await this.objects.get(manifestKey(ref));
+    if (!stored) throw new Error(`integrity: committed revision has no manifest: ${ref.artifactId}/${ref.revisionId}`);
+    return JSON.parse(decode(stored.body)) as Manifest;
+  }
+
+  // Reconcile by hash (DESIGN §4.1): the bytes served for a committed revision
+  // must be the bytes its manifest was written for.
+  private async readCommitted(ref: ArtifactRef, manifest: Manifest): Promise<HeadEntry> {
     const stored = await this.objects.get(objectKey(ref));
-    return stored ? (JSON.parse(decode(stored.body)) as Artifact<unknown>) : null;
+    if (!stored || (await sha256Hex(stored.body)) !== manifest.objectDigest) {
+      throw new Error(`integrity: stored bytes do not match the manifest: ${ref.artifactId}/${ref.revisionId}`);
+    }
+    return { artifact: JSON.parse(decode(stored.body)) as Artifact<unknown>, sequence: manifest.sequence };
   }
 }

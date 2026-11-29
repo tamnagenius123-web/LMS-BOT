@@ -197,3 +197,20 @@ test("concurrent writes of different bytes for one revision: exactly one is stor
   const winner = results[0]!.status === "fulfilled" ? first : second;
   assert.deepEqual(await store.readHead("tenant-a", "art-1"), winner);
 });
+
+test("committed reads verify the stored bytes against the manifest digest", async () => {
+  const objects = new MemoryObjectStore();
+  const store = new VaultStore(objects);
+  const a0 = artifact("tenant-a", "art-1", "rev-0", "body-0");
+  const a1 = artifact("tenant-a", "art-1", "rev-1", "body-1");
+  await store.putArtifact(a0);
+  await store.putArtifact(a1);
+  await store.commitHead(ref(a0), null);
+  await store.commitHead(ref(a1), "rev-0");
+  assert.deepEqual(await store.readHeadEntry("tenant-a", "art-1"), { artifact: a1, sequence: 1 });
+  // Bytes replaced out of band (not through the vault): reads fail closed instead of serving them.
+  await objects.put("obj/tenant-a/art-1/rev-1", raw({ ...a1, data: "tampered" }));
+  await objects.put("obj/tenant-a/art-1/rev-0", raw({ ...a0, data: "tampered" }));
+  await assert.rejects(store.readHead("tenant-a", "art-1"), /integrity/);
+  await assert.rejects(store.readRevision(ref(a0)), /integrity/);
+});
