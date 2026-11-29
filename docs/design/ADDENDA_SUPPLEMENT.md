@@ -5,7 +5,7 @@ GPT-6 Pro 추가 설계 5종(BROWSER_AGENT_DESIGN_ADDENDUM BA-2 · RUNTIME_24X7_
 ## 0. 핀 갱신
 
 - 추가분 5종의 레포 관찰은 `5ce66f422ba7`(U49 머지 시점) 기준이다. 이 랜딩의 기준 main은 `2ea83d49dc47`이며, 그 사이 데모 경로 15단위 전부(PR #11–#32)와 PR #28·#30·#31·#35(dots 하드닝), #33(units.json), #34(결정·ORIGINALS_FIELDS §8), #38(U38 실형태), #40(CF 배포 준비), 그리고 dots의 후속 정정 PR들이 머지됐다. 이 보충 노트의 정정은 그 전부에 대해 유효하다. 현행 스위트는 266/266이다(이 랜딩 트리에서 로컬 실측).
-- 추가분이 인용하는 ORIGINALS_FIELDS는 PR #34 이전 판본(21 resolved / 11 blank)이다. **현행 판본은 23 resolved / 9 blank**이며, 추가분의 수치는 현행 판본으로 읽는다.
+- 추가분이 인용하는 ORIGINALS_FIELDS는 PR #34 이전 판본(21 resolved / 11 blank)이다. **현행 판본은 24 resolved / 8 blank (소스 충돌 1건)**이며, 추가분의 수치는 현행 판본으로 읽는다.
 
 ## 1. STT — ST01 재범위화 (감사 §3-1, BLOCKER 해소)
 
