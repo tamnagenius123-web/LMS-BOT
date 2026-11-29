@@ -6,7 +6,7 @@
 import type { BoardItem, BoardItemView, BoardOp, BoardView, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import {
-  $, $$, anim, cc, clamp, closest, distanceScale, done, draw, E, esc, h, icon, must, orb, reduced, svgEl, toast, wait,
+  $, $$, anim, cc, clamp, closest, distanceScale, done, draw, E, enterActivates, esc, h, icon, must, orb, reduced, svgEl, toast, wait,
 } from "./kit.js";
 
 type Rect = { x: number; y: number; w: number; h: number };
@@ -16,7 +16,7 @@ const COLORS: Swatch[] = ["lemon", "rose", "sky", "mint", "lilac", "peach"];
 export function initBoard(app: AppD): ViewMod {
   const { ctx, life } = app;
   let host: HTMLElement, wb: HTMLElement, world: HTMLElement, links: SVGSVGElement;
-  let cam = { x: 40, y: 20, z: 0.86 };
+  let cam = { x: 40, y: 20, z: 1 };
   let tool = "v";
   const sel = new Set<string>();
   const undo: BoardOp[][] = [];
@@ -141,26 +141,30 @@ export function initBoard(app: AppD): ViewMod {
     const [x0, y0] = toWorld(r.left + padL, r.top + 60), [x1, y1] = toWorld(r.right - padR, r.bottom - 90);
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
-  function labelSpot(pts: [number, number][], ra: Rect, rb: Rect, w: number, hh: number, vis: Rect, lr?: Map<string, Rect>): [number, number] {
+  function labelSpot(pts: [number, number][], ra: Rect, rb: Rect, w: number, hh: number, vis: Rect, lr?: Map<string, Rect>, placed: Rect[] = []): [number, number] {
     const [p0, p1, p2, p3] = pts;
     if (!p0 || !p1 || !p2 || !p3) return [0, 0];
     const at = (t: number, i: 0 | 1) => { const u = 1 - t; return u * u * u * p0[i] + 3 * u * u * t * p1[i] + 3 * u * t * t * p2[i] + t * t * t * p3[i]; };
     const tan = (t: number, i: 0 | 1) => { const u = 1 - t; return 3 * u * u * (p1[i] - p0[i]) + 6 * u * t * (p2[i] - p1[i]) + 3 * t * t * (p3[i] - p2[i]); };
-    const blockers = B().items.map(i => lr?.get(i.id) ?? rect(i.id)).filter((r): r is Rect => !!r)
-      .concat(B().frames.map(f => ({ x: f.x, y: f.y - 24, w: Math.min(f.w, (nodeOf(f.id)?.querySelector<HTMLElement>(".wf-t")?.offsetWidth ?? 300) + 24), h: 44 }))); // frame title chips too
+    // a sticky is tilted (±3°), so its painted corners reach a few px past its box
+    const tilt = (r: Rect, sticky: boolean): Rect => sticky ? { x: r.x - 6, y: r.y - 8, w: r.w + 12, h: r.h + 16 } : r;
+    const blockers = B().items.map(i => { const r = lr?.get(i.id) ?? rect(i.id); return r && tilt(r, i.type === "sticky"); }).filter((r): r is Rect => !!r)
+      .concat(B().frames.map(f => ({ x: f.x, y: f.y - 24, w: Math.min(f.w, (nodeOf(f.id)?.querySelector<HTMLElement>(".wf-t")?.offsetWidth ?? 300) + 24), h: 44 }))) // frame title chips too
+      .concat(placed); // and the labels already placed in this pass
     const seen = (cx: number, cy: number) => Math.max(0, Math.min(cx + w / 2, vis.x + vis.w) - Math.max(cx - w / 2, vis.x)) * Math.max(0, Math.min(cy + hh / 2, vis.y + vis.h) - Math.max(cy - hh / 2, vis.y));
     const cost = (cx: number, cy: number) => blockers.reduce((sum, r) => {
       const ox = Math.min(cx + w / 2, r.x + r.w + 6) - Math.max(cx - w / 2, r.x - 6), oy = Math.min(cy + hh / 2, r.y + r.h + 6) - Math.max(cy - hh / 2, r.y - 6);
       return ox > 0 && oy > 0 ? sum + ox * oy : sum;
     }, w * hh - seen(cx, cy)); // a pill half under the tray is as bad as one over a card
     const cands: [number, number][] = [];
-    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
+    for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82]) {
       const x = at(t, 0), y = at(t, 1), tx = tan(t, 0), ty = tan(t, 1), l = Math.hypot(tx, ty) || 1, nx = -ty / l, ny = tx / l;
-      for (const off of [0, hh, -hh, hh * 2, -hh * 2]) cands.push([x + nx * off, y + ny * off]);
+      for (const off of [0, hh, -hh, hh * 2, -hh * 2, hh * 3, -hh * 3]) cands.push([x + nx * off, y + ny * off]);
     }
     const mx = (Math.max(ra.x, rb.x) + Math.min(ra.x + ra.w, rb.x + rb.w)) / 2;
     cands.push([mx, Math.min(ra.y, rb.y) - hh / 2 - 12], [mx, Math.max(ra.y + ra.h, rb.y + rb.h) + hh / 2 + 12]);
-    for (const r of [rb, ra]) cands.push([r.x + r.w / 2, r.y + r.h + hh / 2 + 10], [r.x + r.w / 2, r.y - hh / 2 - 10]);
+    // beside each end card too: above, below, and with the pill's edge on the card's left or right edge
+    for (const r of [rb, ra]) for (const cy of [r.y + r.h + hh / 2 + 12, r.y - hh / 2 - 12]) cands.push([r.x + r.w / 2, cy], [r.x + w / 2, cy], [r.x + r.w - w / 2, cy]);
     let best = cands[0] ?? [0, 0], bc = Infinity;
     for (const c of cands) { const k = cost(c[0], c[1]); if (k < bc) { bc = k; best = c; if (k === 0) break; } }
     return best;
@@ -173,7 +177,7 @@ export function initBoard(app: AppD): ViewMod {
   function drawLinks(live = false) {
     if (!links) return;
     const lr = live ? liveRects() : undefined;
-    const seen = new Set<string>();
+    const seen = new Set<string>(), placed: Rect[] = [];
     let vis: Rect | null = null;
     for (const a of B().arrows) {
       const p = linkPath(a.from, a.to, a.by === "agent", lr);
@@ -188,11 +192,15 @@ export function initBoard(app: AppD): ViewMod {
         if (!lab) { lab = h(`<div class="wl-lab" data-l="${esc(a.id)}"></div>`); world.appendChild(lab); }
         const html = `<span class="drv ${a.pending ? "ghost" : ""}">${orb()}${a.pending ? "제안" : "확정"}</span><span class="wl-t">${esc(a.label)}</span>${a.sourceId ? `<button type="button" class="wl-src" data-src="${esc(a.sourceId)}" aria-label="근거 원문">원문</button>` : ""}${a.pending ? `<button type="button" class="wl-ok" data-step-ok="${esc(a.pending.stepId)}" aria-label="이 연결 수락">✓</button><button type="button" class="wl-no" data-step-no="${esc(a.pending.stepId)}" aria-label="이 연결 거절">✕</button>` : ""}`;
         if (lab.dataset.html !== html) { lab.innerHTML = html; lab.dataset.html = html; }
-        if (lab.dataset.k !== html + lastInv) { lab.dataset.k = html + lastInv; lab.dataset.w = String(lab.offsetWidth); lab.dataset.h = String(lab.offsetHeight); }
-        vis ??= visibleWorld();
-        const [lx, ly] = labelSpot(p.pts, p.ra, p.rb, Number(lab.dataset.w) || 200, Number(lab.dataset.h) || 30, vis, lr);
-        lab.style.left = lx + "px"; lab.style.top = ly + "px";
+        // the state class goes on before measuring: a pending label inside the 하나씩 list is display:none, and a size
+        // read there (0 → a 200px guess) once cached put the accepted, wider label over the cards it joins
         lab.classList.toggle("ghost", !!a.pending);
+        if (lab.dataset.k !== html + lastInv && lab.offsetWidth > 0) { lab.dataset.k = html + lastInv; lab.dataset.w = String(lab.offsetWidth); lab.dataset.h = String(lab.offsetHeight); }
+        vis ??= visibleWorld();
+        const lw = Number(lab.dataset.w) || 200, lh = Number(lab.dataset.h) || 30;
+        const [lx, ly] = labelSpot(p.pts, p.ra, p.rb, lw, lh, vis, lr, placed);
+        lab.style.left = lx + "px"; lab.style.top = ly + "px";
+        if (getComputedStyle(lab).display !== "none") placed.push({ x: lx - lw / 2, y: ly - lh / 2, w: lw, h: lh });
       } else lab?.remove();
     }
     $$<SVGPathElement>("path.wl", links).forEach(p => { if (!seen.has(p.dataset.l ?? "") && !p.classList.contains("drawing")) p.remove(); });
@@ -249,6 +257,16 @@ export function initBoard(app: AppD): ViewMod {
     const padL = must("#d-tray", host).classList.contains("closed") || phone ? 24 : 312, padT = phone ? 64 : 80, padB = phone ? 76 : 100;
     const z = clamp(Math.min((r.width - padL - padR) / (x1 - x0), (r.height - padT - padB) / (y1 - y0)), phone ? 0.5 : 0.45, 1);
     camTo({ z, x: padL + (r.width - padL - padR - (x1 - x0) * z) / 2 - x0 * z, y: padT + Math.max(0, (r.height - padT - padB - (y1 - y0) * z) / 2) - y0 * z }, animate);
+  }
+  /** The first frame (WEB_ARCHITECTURE '네 옵션이 같이 따르는 것'): 100%, never a fit-all. The board's top-left corner
+   *  sits just right of the tray; on a phone the active frame (f1, the first one) starts at the left edge. Fitting
+   *  everything stays the student's choice (1, the zoom pill). */
+  function openAt100() {
+    const phone = innerWidth < 720, fs = B().frames, f1 = fs[0];
+    const xs = [...fs.map(f => f.x), ...B().items.map(i => i.x)], ys = [...fs.map(f => f.y - 32), ...B().items.map(i => i.y)];
+    const x0 = phone && f1 ? f1.x : xs.length ? Math.min(...xs) : 0, y0 = phone && f1 ? f1.y - 32 : ys.length ? Math.min(...ys) : 0;
+    const padL = phone || must("#d-tray", host).classList.contains("closed") ? 16 : 320, padT = phone ? 60 : 72;
+    camTo({ z: 1, x: padL - x0, y: padT - y0 }, false);
   }
   const toWorld = (cx: number, cy: number): [number, number] => { const r = wb.getBoundingClientRect(); return [(cx - r.left - cam.x) / cam.z, (cy - r.top - cam.y) / cam.z]; };
   const snap8 = (v: number) => Math.round(v / 8) * 8;
@@ -343,7 +361,8 @@ export function initBoard(app: AppD): ViewMod {
     if (mod && e.key.toLowerCase() === "z" && !typing) { e.preventDefault(); doUndo(); return; }
     if (typing) return;
     const rv = !must("#d-review", host).hidden && pendingProposal();
-    if (rv && e.key === "Enter") { e.preventDefault(); acceptAll(); return; }
+    // ↵ = 모두 수락 only from the canvas itself: on a focused 거절, ✕ or 원문 the key presses that control instead
+    if (rv && e.key === "Enter" && !enterActivates(t)) { e.preventDefault(); acceptAll(); return; }
     if (rv && e.key === "Escape") { e.preventDefault(); void rejectAll(); return; }
     if (e.code === "Space") { spaceDown = true; wb.classList.add("panning"); e.preventDefault(); return; }
     if (mod || e.altKey) { if (e.key === "=" || e.key === "+") { e.preventDefault(); zoomAt(1.2, null, null, true); } if (e.key === "-") { e.preventDefault(); zoomAt(1 / 1.2, null, null, true); } return; }
@@ -751,7 +770,7 @@ export function initBoard(app: AppD): ViewMod {
     const r = $("#d-review", host);
     if (!r) return;
     const p = pendingProposal();
-    if (!p || busy) { r.hidden = true; r.classList.toggle("one", false); world.classList.toggle("listing", false); oneByOne = false; return; }
+    if (!p || busy) { r.hidden = true; r.classList.toggle("one", false); if (world.classList.contains("listing")) { world.classList.remove("listing"); queueLinks(); } oneByOne = false; return; }
     const n = counts(p.id);
     const parts = [n.move && `이동 ${n.move}`, n.frame && `프레임 ${n.frame}`, n.link && `연결 ${n.link}`, n.add && `${p.kind === "board-quiz" ? "카드" : "스티키"} ${n.add}`].filter(Boolean).join(" · ");
     const html = oneByOne
@@ -759,7 +778,8 @@ export function initBoard(app: AppD): ViewMod {
       : `${orb()}<span class="rv-t"><b>${parts} 제안</b><small>점선은 아직 제안이에요 · 수락 전에는 내 보드가 아니에요</small></span><button type="button" class="btn sm volt" data-rv="all">모두 수락 <kbd>↵</kbd></button><button type="button" class="btn sm ghost" data-rv="one">하나씩</button><button type="button" class="btn sm quiet" data-rv="no">거절 <kbd>Esc</kbd></button>`;
     if (r.dataset.html !== html) { r.innerHTML = html; r.dataset.html = html; }
     r.classList.toggle("one", oneByOne);
-    world.classList.toggle("listing", oneByOne); // the list carries each link's ✓ / ✕ and 원문, so the canvas pills step aside
+    // the list carries each link's ✓ / ✕ and 원문, so the canvas pills step aside; labels shown again are re-placed
+    if (world.classList.contains("listing") !== oneByOne) { world.classList.toggle("listing", oneByOne); queueLinks(); }
     r.hidden = false;
   }
   function flashReview() {
@@ -852,7 +872,7 @@ export function initBoard(app: AppD): ViewMod {
         <div class="wb-name"><button type="button" class="btn quiet sm icon" id="d-tray-btn" aria-label="수집함 열기/닫기" aria-expanded="true">${icon("board")}</button><h2 class="t-section">${esc(B().title)}</h2><span class="t-cap muted">${esc(B().subtitle.replace(/^보드 · /, ""))} · <span id="d-wb-count" class="num"></span></span></div>
         <div class="wb-right">
           <span class="avs"><span class="av me" title="나">하</span><span class="av ag" title="에이전트">${orb()}</span></span>
-          <div class="zoom"><button type="button" class="btn quiet sm icon" data-z="-" aria-label="축소">${icon("zout")}</button><button type="button" class="zp num" data-z="fit" title="맞춤 (1)" id="d-zp">86%</button><button type="button" class="btn quiet sm icon" data-z="+" aria-label="확대">${icon("zin")}</button></div>
+          <div class="zoom"><button type="button" class="btn quiet sm icon" data-z="-" aria-label="축소">${icon("zout")}</button><button type="button" class="zp num" data-z="fit" title="맞춤 (1)" id="d-zp">100%</button><button type="button" class="btn quiet sm icon" data-z="+" aria-label="확대">${icon("zin")}</button></div>
           <button type="button" class="btn sm ghost" id="exportBtn">${icon("share", "s")}내보내기</button>
         </div>
       </header>
@@ -906,7 +926,7 @@ export function initBoard(app: AppD): ViewMod {
     },
     show() {
       requestAnimationFrame(() => {
-        if (!fitted) { fitted = true; if (innerWidth < 720) fit(["f1"], false); else fit(null, false); }
+        if (!fitted) { fitted = true; openAt100(); }
         drawLinks(); landSent();
       });
     },

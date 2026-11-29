@@ -30,6 +30,8 @@ function shouldDrop(): boolean {
 
 export const optionD: OptionUI = {
   id: "d", name: "놀이터", css,
+  // D's own 연결 entries (sidebar account row, the agent panel's 연결 row, ⌘K) call ctx.ui.openConnections()
+  connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const app = createApp(ctx);
     setRoot(root);

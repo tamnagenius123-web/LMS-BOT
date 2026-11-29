@@ -6,7 +6,7 @@
 import type { Block, BlockType, NotePageView, ProposalKind, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import {
-  $, $$, anim, cc, closest, done, E, esc, h, icon, materialQuote, must, orb, quoteHtml, reduced, reel, srcLine, srcRef, toast, wait,
+  $, $$, anim, cc, closest, done, E, enterActivates, esc, h, icon, materialQuote, must, orb, quoteHtml, reduced, reel, srcLine, srcRef, toast, wait,
 } from "./kit.js";
 
 type Slash = [BlockType | "ai", string, string, string];
@@ -17,12 +17,17 @@ const SLASH: Slash[] = [
 ];
 const SEED_SOURCE: Partial<Record<BlockType, string>> = { clip: "n-ec-quiz", segment: "v-ec-13", textbook: "t-ec-142" };
 const GHOST_HINT = " 탄력성이 1보다 크면 ‘탄력적’이라고 해요.";
+/** A passed-on inline suggestion stays passed on after a reload (tab-scoped like the morning drop; the agent's
+ *  sentence itself is never stored). A blocked sessionStorage only forgets the choice at the next reload. */
+const GHOST_KEY = "lms-bot.v1.d.ghost-passed";
+function ghostPassed(): boolean { try { return sessionStorage.getItem(GHOST_KEY) === "1"; } catch { return false; } }
+function passGhost(): void { try { sessionStorage.setItem(GHOST_KEY, "1"); } catch { /* blocked: this mount still remembers */ } }
 
 export function initNotes(app: AppD): ViewMod {
   const { ctx, life } = app;
   let host: HTMLElement;
   let page = "";
-  let ghostDismissed = false;
+  let ghostDismissed = ghostPassed();
   const saveT = new Map<string, number>();
   const m = () => app.m();
   const cur = (): NotePageView | undefined => m().notes.pages[page];
@@ -159,7 +164,7 @@ export function initNotes(app: AppD): ViewMod {
   function acceptGhost(ghost: HTMLElement) {
     const t = ghost.parentElement?.closest<HTMLElement>("[contenteditable]:not([contenteditable='false'])");
     ghost.replaceWith(document.createTextNode(GHOST_HINT));
-    ghostDismissed = true;
+    ghostDismissed = true; passGhost();
     const b = t ? dataOf(t) : undefined;
     if (t && b) apply({ op: "update", noteId: page, blockId: b.id, patch: { text: ownText(t) } });
     toast("제안을 받아 썼어요 · 이제 내 문장이에요", { ms: 1800 });
@@ -167,7 +172,7 @@ export function initNotes(app: AppD): ViewMod {
   /** Esc, ✕ or simply typing on: the suggestion goes away and is never saved. */
   function dismissGhost(ghost: HTMLElement, said: boolean) {
     ghost.remove();
-    ghostDismissed = true;
+    ghostDismissed = true; passGhost();
     if (said) ctx.ui.announce("에이전트 제안을 거절했어요");
   }
   function onInput(e: Event) {
@@ -394,7 +399,8 @@ export function initNotes(app: AppD): ViewMod {
     if (t?.closest("[contenteditable='true'], input, textarea")) return;
     const g = $<HTMLElement>(".bai.ghost [data-ai='ok']", host);
     if (!g) return;
-    if (e.key === "Enter") { e.preventDefault(); void decideAi(g, true); }
+    // ↵ = 수락 only when no control has focus: on a focused 거절 (or any other button) Enter presses that button
+    if (e.key === "Enter" && !enterActivates(t)) { e.preventDefault(); void decideAi(g, true); }
     if (e.key === "Escape") { const no = g.parentElement?.querySelector<HTMLElement>("[data-ai='no']"); if (no) { e.preventDefault(); void decideAi(no, false); } }
   }
   // hovering 근거 highlights the blocks that cite the same originals

@@ -48,6 +48,29 @@ blockquote.quote { margin-left: 0; margin-right: 0; }
 .ws-text .ln { white-space: normal; overflow-wrap: anywhere; }
 .toast .tx { min-width: 0; }
 
+/* ---------- the mascot (one per screen) beside the agent's status chip ---------- */
+/* a sticker on the playground: tilted a little like D's stickies, never animated here (core plays the one entry) */
+.ms-unit, .ms-top { display: flex; align-items: center; gap: 8px; }
+.ms-unit .ms-img, .ms-top .ms-img { display: grid; place-items: center; flex: none; }
+.ms-unit .lms-mascot { width: 64px; height: 64px; rotate: -4deg; filter: drop-shadow(0 6px 10px rgba(23, 23, 26, .14)); }
+.ms-top .lms-mascot { width: 28px; height: 28px; filter: drop-shadow(0 1px 1.5px rgba(23, 23, 26, .28)); }
+.ms-txt { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.ms-txt small { font-size: 12px; line-height: 1; }
+.ms-top { height: 32px; padding: 0 4px 0 2px; }
+.ms-top .ms-txt { flex-direction: row; }
+.id-r { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+:root[data-theme="dark"] .ms-unit .lms-mascot { filter: drop-shadow(0 6px 12px rgba(0, 0, 0, .5)); }
+
+/* ---------- 연결: the sidebar account row opens main's Connections dialog; the session dot can stay open ---------- */
+.acct .acct-go { margin-left: auto; color: var(--muted); display: inline-flex; }
+.acct .av .sdot.open { background: var(--faint); }
+.app.is-rail .acct .acct-go { display: none; }
+.pn-conn .sdot { flex: none; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px; }
+.pn-conn .sdot:not(.need-badge) { background: var(--ok); }
+.pn-conn .sdot.open { background: var(--faint); }
+.pn-conn .sdot.need-badge { min-width: 0; padding: 0; }
+.pn-conn .btn { flex: none; }
+
 /* ---------- shell additions ---------- */
 .side-top { display: flex; align-items: center; }
 .brand { padding: 0 6px; }
@@ -92,6 +115,13 @@ blockquote.quote { margin-left: 0; margin-right: 0; }
 .room .fl-card.sub .model { white-space: normal; }
 .room .bar.g-bar.tight { padding: 0 5px; }
 .room .bar.g-bar.tight .i { display: none; }
+/* in progress is never drawn as done (BA10): a running stage shows the open arc, ✓ only once it has ended at the
+   scrubbed time, and no mark before it starts; a tight bar keeps the arc and drops only the ✓ */
+.bar.g-bar .gm-run, .bar.g-bar.live .gm-done, .bar.g-bar.future .gm-done { display: none; }
+.bar.g-bar.live .gm-run { display: inline-flex; }
+.room .bar.g-bar.live .gm-run .i { display: block; color: var(--volt); }
+.g-axis .g-ticks .g-nowlbl.in { right: auto; transform: translateX(-50%); color: var(--volt); font-weight: 700; }
+.g-now.in { right: auto; margin-left: -1px; }
 .room .g-lane:nth-child(n) .g-bar { top: 12px; }
 .room .g-lane.sub:nth-child(n) .g-bar { top: 8px; }
 .room .g-lane.sub .g-unknown { top: 14px; }
@@ -263,6 +293,11 @@ mark.lms-mark { background: var(--p-lemon); color: inherit; box-shadow: none; bo
   .mat-h .sp { display: none; }
   /* the hero meta wraps on a phone: the flex gap separates its parts, so no '·' is left dangling at a line end */
   .id-sub .sep { display: none; }
+  /* 오늘 on a phone: the mascot and its chip sit above the hero as one small row (the replay link stays desktop-only) */
+  .idrow .id-r { display: flex; order: -1; align-self: stretch; flex-direction: row; align-items: center; }
+  .idrow .id-r #d-replay { display: none; }
+  .ms-unit .lms-mascot { width: 40px; height: 40px; }
+  .ms-unit .ms-txt { flex-direction: row; align-items: center; gap: 6px; }
   .strip-count { display: none !important; }
   /* the phone week scrolls a day at a time, each day snapping to the edge of the sticky time gutter */
   .wk { scroll-snap-type: x proximity; scroll-padding-left: 44px; }

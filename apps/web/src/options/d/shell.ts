@@ -1,11 +1,28 @@
 // Option D shell: sidebar (rail on the board), top bar with the agent's think pill, the phone tab bar,
 // ⌘K command bar with a run preview, ⌘J agent panel, the login hand-off sheet and the route switch.
 // Ported from trial D index.html + js/boot.js + js/more.js; every state read is ctx.model, every change ctx.actions.
-import type { Change, ViewId, ViewModel } from "../../core/types.js";
+import { mascotEl, setMascot } from "../../core/mascot.js";
+import type { Change, MascotPose, ViewId, ViewModel } from "../../core/types.js";
 import type { AppD } from "./app.js";
 import {
   $, $$, anim, cc, closest, done, E, esc, h, icon, must, orb, reduced, reel, SUN, stChip, toast, toHours,
 } from "./kit.js";
+
+/** The school-session line under the account (and in the panel's 연결 row). It claims '유효' only when every
+ *  course that ran got past login; collecting, a hand-off being checked or a silent school server stay open. */
+function session(m: ViewModel): { line: string; dot: "ok" | "need" | "open" } {
+  const ho = m.run.handoff.phase;
+  if (ho === "waiting" || m.courses.some(c => c.status === "awaiting-auth")) return { line: "연결 · LMS 세션 만료", dot: "need" };
+  if (ho === "verifying") return { line: "연결 · 세션 확인 중", dot: "open" };
+  if (m.run.stale) return { line: "연결 · 학교 서버 응답 없음", dot: "open" };
+  if (m.loading || m.run.phase === "collecting" || m.courses.some(c => c.status === "collecting" || c.status === "queued")) return { line: "연결 · 수집 중 · 세션 확인 전", dot: "open" };
+  return { line: "연결 · 세션 유효", dot: "ok" };
+}
+/** The agent's status chip beside the mascot, in D's status-pill colours (the needs-you orange stays on its three selectors). */
+const MS_CHIP: Record<MascotPose, string> = { "waiting-you": "st-auth", reading: "st-run", done: "st-ok", sleepy: "st-ok", oops: "st-fail", "idle-wave": "st-wait" };
+/** Generic think-pill words; anything else (e.g. '연습문제 3장 제안') is the last agent turn and is left alone. */
+const IDLE = new Set(["에이전트 · 대기", "에이전트 · 수집 중"]);
+const idleThink = (m: ViewModel) => m.loading || m.run.phase === "collecting" ? "에이전트 · 수집 중" : "에이전트 · 대기";
 
 const NAV: [ViewId, string, string, string][] = [
   ["today", "오늘", "home", "G T"], ["board", "보드", "board", "G B"], ["notes", "노트", "note", "G N"],
@@ -41,9 +58,10 @@ export function shellHTML(): string {
     </div>
     <div class="grow"></div>
     <button type="button" class="needs-pill" id="d-needs-pill" aria-label="필요해요 대기열 열기"><span class="need-badge dot" aria-hidden="true"></span><span>필요해요</span><span class="need-badge" id="needsCount"></span></button>
-    <button type="button" class="acct" id="d-acct" aria-label="연결 상태 · 에이전트 패널 열기">
+    <button type="button" class="acct" id="d-acct" data-lms-connections aria-haspopup="dialog" aria-controls="lms-connections-dialog" title="연결 · LMS 세션 · 경로">
       <span class="av">하<span class="sdot" id="d-sess"></span></span>
       <span class="acct-t"><b>하린 · 경제학과</b><small id="d-acct-s"></small></span>
+      <span class="acct-go" aria-hidden="true">${icon("chev", "s")}</span>
     </button>
   </aside>
   <div class="main" id="d-main">
@@ -53,7 +71,8 @@ export function shellHTML(): string {
       <span class="demo-chip" id="d-demo"></span>
       <span class="sp"></span>
       <span class="next-chip" id="d-next" title="다음 수업"></span>
-      <button type="button" class="think" id="d-think" aria-label="에이전트 패널 열기 (⌘J)">${orb()}<span class="lbl" id="d-think-l">에이전트 · 대기</span><span class="el num" id="d-think-el" hidden></span></button>
+      <span class="ms-top" id="d-ms-top" hidden><span class="ms-img"></span><span class="ms-txt"><span class="sr">에이전트 상태</span><b class="chip ms-word"></b></span></span>
+      <button type="button" class="think" id="d-think" data-lms-connections-via aria-label="에이전트 패널 열기 (⌘J)">${orb()}<span class="lbl" id="d-think-l">에이전트 · 대기</span><span class="el num" id="d-think-el" hidden></span></button>
       <button type="button" class="btn quiet sm icon mob-only" id="d-open-cmd-m" aria-label="검색">${icon("search")}</button>
       <button type="button" class="btn quiet sm icon" id="d-theme" aria-label="테마 전환"></button>
     </header>
@@ -97,9 +116,12 @@ export function initShell(app: AppD): Shell {
     const cnt = must("#d-nav-count"); cnt.textContent = String(m.inbox.length); cnt.hidden = m.inbox.length === 0;
     must("#needsCount").textContent = String(m.needs.length);
     must("#d-needs-pill").hidden = m.needs.length === 0;
-    const waiting = m.run.handoff.phase === "waiting" || m.run.handoff.phase === "verifying";
-    must("#d-sess").className = waiting ? "sdot need-badge" : "sdot";
-    must("#d-acct-s").textContent = waiting ? "연결 · LMS 세션 만료" : m.run.stale ? "연결 · 학교 서버 응답 없음" : "연결 · 세션 유효";
+    const ss = session(m);
+    must("#d-sess").className = ss.dot === "need" ? "sdot need-badge" : ss.dot === "open" ? "sdot open" : "sdot";
+    must("#d-acct-s").textContent = ss.line;
+    must("#d-acct").setAttribute("aria-label", `${ss.line} · 연결 열기`);
+    const tl = $("#d-think-l");
+    if (tl && !must("#d-think").classList.contains("working") && IDLE.has(tl.textContent ?? "")) tl.textContent = idleThink(m);
     must("#d-demo").textContent = m.demoLabel;
     const lec = m.notes.pages[m.notes.defaultId];
     const lecCourse = lec ? m.courses.find(c => c.id === lec.courseId) : undefined;
@@ -131,6 +153,28 @@ export function initShell(app: AppD): Shell {
     ind.style.opacity = cur ? "1" : "0";
     if (cur) ind.style.transform = `translateY(${cur.offsetTop}px)`;
   }
+
+  // ---------- the mascot: one per screen, beside the agent's status chip (docs/design/ui/v3/mascot/README.md) ----------
+  // One image element, moved to the slot the screen has: 오늘's hero row (#d-ms-today, 64px, 40px on a phone), or on
+  // the other views the top bar next to the agent pill (#d-ms-top, 28px, desktop only: on a phone the bar has no room
+  // and those views show none). Its pose and chip word come from ctx.model.mascot; setMascot replays the one-time
+  // entry only when the pose changes, and moving it between slots does not.
+  let ms: HTMLImageElement | null = null;
+  app.placeMascot = () => {
+    const m = app.m(), today = app.view === "today", wide = innerWidth >= 720;
+    const top = must("#d-ms-top");
+    top.hidden = today || !wide;
+    const slot = today ? $<HTMLElement>("#d-ms-today") : wide ? top : null;
+    if (!slot) { ms?.remove(); return; }
+    if (!ms) ms = mascotEl(m.mascot, 64, { className: "d-ms" }); else setMascot(ms, m.mascot);
+    const holder = must(".ms-img", slot), word = must(".ms-word", slot);
+    if (ms.parentElement !== holder) holder.replaceChildren(ms);
+    if (word.textContent !== m.mascot.word) word.textContent = m.mascot.word;
+    word.className = `chip ms-word ${MS_CHIP[m.mascot.pose]}`;
+    slot.dataset.pose = m.mascot.pose;
+  };
+  let wideNow = innerWidth >= 720;
+  life.on(window, "resize", () => { if ((innerWidth >= 720) !== wideNow) { wideNow = !wideNow; app.placeMascot(); } });
 
   // ---------- think pill (library .think) ----------
   let t0 = 0, timer = 0;
@@ -168,6 +212,7 @@ export function initShell(app: AppD): Shell {
       crumb(); moveInd();
       if (!sameView) window.scrollTo(0, 0);
       mod?.show(sub, first);
+      app.placeMascot();
     };
     if (sameView || instant || reduced() || typeof document.startViewTransition !== "function") swap();
     else document.startViewTransition(swap);
@@ -193,7 +238,9 @@ export function initShell(app: AppD): Shell {
   life.on(must("#d-open-cmd"), "click", () => app.openCmd(must("#d-open-cmd"), false));
   life.on(must("#d-open-cmd-m"), "click", () => app.openCmd(must("#d-open-cmd-m"), false));
   life.on(must("#d-think"), "click", () => app.togglePanel());
-  life.on(must("#d-acct"), "click", () => app.togglePanel(true));
+  // 연결 (main's Connections dialog, docked into D through OptionUI.connectionsEntry): the account row in the sidebar,
+  // the 연결 row at the top of the agent panel (the phone's way in: ⌘J / the agent eye), and ⌘K '연결'
+  life.on(must("#d-acct"), "click", () => ctx.ui.openConnections());
   life.on(must("#d-needs-pill"), "click", () => app.togglePanel(true));
   life.on(must("#d-rail"), "click", () => { railPinned = !appEl.classList.contains("is-rail"); appEl.classList.toggle("is-rail", railPinned); });
   life.on(must("#d-theme"), "click", () => toggleTheme(must("#d-theme")));
@@ -262,6 +309,7 @@ export function initShell(app: AppD): Shell {
     ];
     if (m.run.handoff.phase === "waiting") out.push({ g: "실행", ic: "lock", label: "로그인 이어받기", sub: "필요해요", run: () => app.openTakeover() });
     out.push(
+      { g: "실행", ic: "link", label: "연결", sub: "LMS 세션 · 경로 · 권한", run: () => ctx.ui.openConnections() },
       { g: "실행", ic: "plus", label: "자료 추가", sub: "공지·강의노트 붙여넣기", run: () => ctx.actions.materials.openAdd() },
       { g: "실행", ic: "file", label: "자료함", sub: `${m.materials.length}개 · 이 브라우저에만`, run: () => ctx.actions.materials.open("") },
     );
@@ -353,9 +401,11 @@ export function initShell(app: AppD): Shell {
     const fleet = m.courses.map(c => `<div class="pn-row"><span class="sw ${cc(c)}"></span><div class="grow"><b>${esc(c.name)}</b><small>${esc(c.caption)}</small></div>${stChip(c)}</div>`).join("");
     const act = m.activity.map(a => `<div class="pn-row ${a.undone ? "undone" : ""}"><span class="num muted">${esc(a.time)}</span><div class="grow"><b>${esc(a.text)}</b>${a.undone ? "<small>되돌림</small>" : ""}</div>${a.turn !== null && !a.undone && m.undo?.turn === a.turn ? `<button type="button" class="btn sm quiet" data-undo="${a.turn}">${icon("undo", "s")}되돌리기</button>` : ""}</div>`).join("");
     const tools = m.tools.map(t => `<span class="pn-tool ${t.allowed ? "" : "deny"}">${icon(t.allowed ? "check" : "lock", "s")}${esc(t.name)}<small>${esc(t.detail)}</small></span>`).join("");
+    const ss = session(m), collecting = m.loading || m.run.phase === "collecting";
     p.innerHTML = `<div class="pn-h">${orb(working ? "working" : "")}<h3 class="t-section">에이전트</h3><button type="button" class="btn sm quiet icon" id="d-pn-x" aria-label="닫기">${icon("x")}</button></div>
       <div class="pn-body">
-        <section class="pn-s"><h5>지금</h5><div class="pn-row"><span class="think ${working ? "working" : ""}">${orb()}<span class="lbl">${working ? esc(must("#d-think-l").textContent) : "쉬는 중 · 다음 수집 내일 07:30"}</span></span></div></section>
+        <section class="pn-s pn-conn"><h5>연결</h5><div class="pn-row"><span class="sdot ${ss.dot === "need" ? "need-badge" : ss.dot === "open" ? "open" : ""}" aria-hidden="true"></span><div class="grow"><b>LMS · 학교 세션 · 경로</b><small>${esc(ss.line.replace(/^연결 · /, ""))}</small></div><button type="button" class="btn sm ghost" data-conn data-lms-connections aria-haspopup="dialog" aria-controls="lms-connections-dialog">${icon("link", "s")}연결 열기</button></div></section>
+        <section class="pn-s"><h5>지금</h5><div class="pn-row"><span class="think ${working ? "working" : ""}">${orb()}<span class="lbl">${working ? esc(must("#d-think-l").textContent) : collecting ? "07:30 수집 중 · 끝난 과목부터 보여줘요" : "쉬는 중 · 다음 수집 내일 07:30"}</span></span></div></section>
         <section class="pn-s" id="d-pn-needs"><h5>필요해요 <span class="need-badge">${m.needs.length}</span></h5>${needs || '<p class="t-cap muted">기다리는 것이 없어요</p>'}</section>
         <section class="pn-s"><h5>수집 · run ${esc(m.run.id)} · ${esc(m.run.verdict)} ${esc(m.run.ratio)}</h5>${fleet}<p class="t-cap muted pn-note">${esc(m.run.summary)}</p></section>
         <section class="pn-s"><h5>활동 · 실행 단위로 되돌리기</h5>${act}</section>
@@ -380,6 +430,7 @@ export function initShell(app: AppD): Shell {
     const b = closest<HTMLElement>(e, "button");
     if (!b) return;
     if (b.id === "d-pn-x") { app.togglePanel(false); return; }
+    if (b.dataset.conn !== undefined) { ctx.ui.openConnections(); return; }
     const need = b.dataset.need ? app.m().needs.find(n => n.id === b.dataset.need) : undefined;
     if (need) {
       app.togglePanel(false);
@@ -482,6 +533,7 @@ export function initShell(app: AppD): Shell {
 
   function change(m: ViewModel, c: Change) {
     paint();
+    app.placeMascot();
     if (c.scopes.includes("run") && m.run.handoff.phase === "resumed" && !must("#d-sheet").hidden) finishHandoff();
     if (c.scopes.includes("prefs")) must("#d-theme").innerHTML = ctx.ui.theme() === "dark" ? icon("moon") : SUN;
   }

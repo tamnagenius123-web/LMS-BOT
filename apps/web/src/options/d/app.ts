@@ -33,6 +33,8 @@ export interface AppD {
   openTakeover(): void;
   openCmd(origin: HTMLElement | null, viaKey: boolean): void;
   togglePanel(force?: boolean): void;
+  /** Puts the one mascot in the slot the current screen has (오늘's hero row or the top bar), following ctx.model.mascot. */
+  placeMascot(): void;
   views: Partial<Record<ViewId, ViewMod>>;
   today: { resume(): void; drop(force: boolean): void; toggleRoom(): void };
   board: { agent(kind: "board-arrange" | "board-quiz"): void };
@@ -56,7 +58,7 @@ export function createApp(ctx: AppContext): AppD {
       try { return fn(); } finally { app.origin = prev; }
     },
     go: (view, sub = null) => ctx.go(view, sub),
-    think: noop, openSource: sourceId => ctx.actions.openSource({ sourceId }), openTakeover: noop, openCmd: noop, togglePanel: noop,
+    think: noop, openSource: sourceId => ctx.actions.openSource({ sourceId }), openTakeover: noop, openCmd: noop, togglePanel: noop, placeMascot: noop,
     views: {},
     today: { resume: noop, drop: noop, toggleRoom: noop },
     board: { agent: noop },

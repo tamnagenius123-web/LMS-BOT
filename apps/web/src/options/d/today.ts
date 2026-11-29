@@ -173,34 +173,46 @@ export function initToday(app: AppD): ViewMod {
   const STAGE_NAMES = ["로그인", "목록", "본문", "요약"];
   const T1 = 150;
   const secs = (t: string) => { const [, mm, ss] = t.split(":"); return (Number(mm ?? 30) - 30) * 60 + Number(ss ?? 0); };
-  interface Lane { id: string; course: CourseView; sub: boolean; name: string; note: string; bars: { n: string; a: number; b: number; f: string }[]; wait?: string; unknown?: string; status: string }
+  /** Seconds into the 07:30 window for 'now' while the run is still going (?state=loading: 07:31); otherwise the
+   *  record is closed and 'now' sits past the break at the right edge. The scrubber never goes past now. */
+  function nowIn(vm: ViewModel): number | null {
+    if (!vm.loading && vm.run.phase !== "collecting") return null;
+    const [hh, mm] = vm.clock.time.split(":"), s = hh === "07" ? (Number(mm) - 30) * 60 : -1;
+    return s > 0 && s < T1 ? s : null;
+  }
+  const stamp = (t: number) => `07:${String(30 + Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  interface Lane { id: string; course: CourseView; sub: boolean; name: string; note: string; word: string; bars: { n: string; a: number; b: number; f: string }[]; wait?: string; unknown?: string; status: string }
   function lanes(vm: ViewModel): Lane[] {
-    const out: Lane[] = [];
+    const out: Lane[] = [], now = nowIn(vm);
     for (const c of vm.courses) {
       const end = c.status === "collected" ? Math.max(40, Math.min(110, secs(c.collectedAt))) : 70;
       const bars: Lane["bars"] = [];
       c.stages.forEach((s, i) => {
         if (s === "none") return;
         const a = 12 + ((end - 12) * i) / 4, b = 12 + ((end - 12) * (i + 1)) / 4;
-        bars.push({ n: STAGE_NAMES[i] ?? "", a, b: s === "wait" ? 41 : b, f: s === "fail" || s === "wait" ? "fail" : s === "run" ? "live" : "" });
+        // a stage still running reaches up to now: it has no end yet
+        bars.push({ n: STAGE_NAMES[i] ?? "", a, b: s === "wait" ? 41 : s === "run" && now !== null ? Math.max(b, now) : b, f: s === "fail" || s === "wait" ? "fail" : s === "run" ? "live" : "" });
       });
-      const ln: Lane = { id: c.id, course: c, sub: false, name: c.name, note: "", bars, status: c.status };
+      const ln: Lane = { id: c.id, course: c, sub: false, name: c.name, note: "", word: c.statusWord, bars, status: c.status };
       if (c.status === "awaiting-auth") ln.wait = vm.run.handoff.wait;
       if (c.status === "failed") ln.unknown = "새 항목 모름";
       out.push(ln);
       for (const w of vm.fleet.subWorkers.filter(x => x.parent === c.id)) {
         const sb: Lane["bars"] = w.status === "done" ? [{ n: w.name.split(" · ")[0] ?? w.name, a: end - 10, b: Math.min(T1 - 8, end + 38), f: "" }]
           : w.status === "review" ? [{ n: "복습 초안", a: Math.min(T1 - 40, end + 38), b: Math.min(T1 - 4, end + 70), f: "draft" }] : [];
-        out.push({ id: w.id, course: c, sub: true, name: w.name, note: `${w.detail} · ${w.time}`, bars: sb, status: w.status, unknown: w.status === "scheduled" ? "10:00 예약" : undefined });
+        // core parks a worker whose course is not where the story put it (status 'scheduled', the course's word):
+        // its fixture detail (e.g. a 10:00 retry) does not hold then, so the card shows only what core says
+        const parked = w.status === "scheduled" && w.word === c.statusWord;
+        out.push({ id: w.id, course: c, sub: true, name: w.name, note: parked ? w.time : `${w.detail} · ${w.time}`, word: w.word, bars: sb, status: w.status, unknown: w.status === "scheduled" ? w.word : undefined });
       }
     }
     return out;
   }
   function roomHTML(vm: ViewModel) {
-    const L = lanes(vm), x = (s: number) => (s / T1) * 100;
+    const L = lanes(vm), x = (s: number) => (s / T1) * 100, now = nowIn(vm), tEnd = now ?? T1;
     const cards = L.map(ln => {
       const c = ln.course;
-      const pill = ln.sub ? (ln.status === "review" ? '<span class="status st-draft">확인 필요</span>' : ln.status === "done" ? '<span class="status st-ok">완료</span>' : ln.status === "wait" ? '<span class="status s-need">필요해요</span>' : '<span class="status">예약됨</span>')
+      const pill = ln.sub ? (ln.status === "review" ? `<span class="status st-draft">${esc(ln.word)}</span>` : ln.status === "done" ? `<span class="status st-ok">${esc(ln.word)}</span>` : ln.status === "wait" ? `<span class="status s-need">${esc(ln.word)}</span>` : `<span class="status">${esc(ln.word)}</span>`)
         : c.status === "awaiting-auth" ? '<span class="status s-need">필요해요</span>' : c.status === "failed" ? '<span class="status fail">실패</span>' : c.status === "collected" ? '<span class="status done">수집됨</span>' : `<span class="status">${esc(c.statusWord)}</span>`;
       const line = ln.sub ? esc(ln.note) : c.status === "awaiting-auth" ? "세션 만료 · 자동 로그인 1회 · 멈춤" : c.status === "failed" ? "본문 단계에서 멈춤 · 새 항목 모름" : c.status === "collected" ? `새 항목 ${c.newCount ?? 0}건 · <span class="num">${esc(c.collectedAt)}</span>` : esc(c.caption);
       const act = !ln.sub && c.status === "awaiting-auth" ? '<button type="button" class="btn sm volt" data-act="takeover">이어받기</button>' : !ln.sub && c.status === "failed" ? `<button type="button" class="btn sm ghost" data-act="retry" data-course="${esc(c.id)}" title="이 과목만 다시">다시</button>` : "";
@@ -209,10 +221,14 @@ export function initToday(app: AppD): ViewMod {
         <h4><span class="fl-n">${ln.sub ? "" : '<span class="sw"></span>'}${esc(ln.name)}</span>${pill}</h4>
         <p class="model">${line}</p>${act}</article>`;
     }).join("");
-    const lanesHTML = L.map(ln => `<div class="g-lane ${ln.sub ? "sub" : ""}" data-lane="${esc(ln.id)}">${ln.bars.map((b, i) => `<span class="bar g-bar ${b.f}" data-lane="${esc(ln.id)}" data-i="${i}" data-a="${b.a}" data-b="${b.b}" style="left:${x(b.a)}%;width:calc(${x(b.b - b.a)}% - 3px)"><span>${b.f === "fail" ? icon("x", "s") : b.f === "draft" ? "" : icon("check", "s")}${esc(b.n)}</span></span>`).join("")}
+    // a stage bar carries both marks and CSS shows one: ✓ once the stage has ended at the scrubbed time, the in-progress
+    // arc while it runs (.live), none before it starts (.future); a failure keeps its ✕ and a draft has no mark
+    const mark = (f: string) => f === "fail" ? icon("x", "s") : f === "draft" ? "" : `<span class="gm-done">${icon("check", "s")}</span><span class="gm-run">${icon("spin", "s")}</span>`;
+    const lanesHTML = L.map(ln => `<div class="g-lane ${ln.sub ? "sub" : ""}" data-lane="${esc(ln.id)}">${ln.bars.map((b, i) => `<span class="bar g-bar ${b.f}" data-lane="${esc(ln.id)}" data-i="${i}" data-a="${b.a}" data-b="${b.b}"${b.f === "live" ? ' data-run="1"' : ""} style="left:${x(b.a)}%;width:calc(${x(b.b - b.a)}% - 3px)"><span>${mark(b.f)}${esc(b.n)}</span></span>`).join("")}
         ${ln.wait ? `<span class="g-wait" style="left:${x(58)}%"><span>${icon("lock", "s")}<b class="num">${esc(ln.wait)}</b> 대기 · 사람을 기다려요</span></span>` : ""}
         ${ln.unknown ? `<span class="g-unknown" style="left:${x(ln.sub ? 20 : 72)}%">${esc(ln.unknown)}</span>` : ""}</div>`).join("");
-    const ticks = [0, 30, 60, 90, 120].map(s => `<span class="num" style="left:${x(s)}%">07:${String(30 + Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}</span>`).join("");
+    const ticks = [0, 30, 60, 90, 120].filter(s => now === null || Math.abs(s - now) >= 20).map(s => `<span class="num" style="left:${x(s)}%">${stamp(s)}</span>`).join("")
+      + (now !== null ? `<span class="g-nowlbl in num" style="left:${x(now)}%">${esc(vm.clock.time)} 지금</span>` : "");
     const subs = vm.fleet.subWorkers.length;
     return `<section class="room" id="d-room" aria-label="에이전트 룸">
       <header class="room-h">
@@ -231,8 +247,8 @@ export function initToday(app: AppD): ViewMod {
           <div class="fl-kids">${cards}</div>
         </div>
         <div class="gantt g-room" id="d-groom">
-          <div class="g-axis"><div class="g-ticks">${ticks}</div><span class="g-break">⋯</span><span class="g-nowlbl num">${esc(vm.clock.time)} 지금</span></div>
-          <div class="g-chart" id="d-gchart">${lanesHTML}<span class="g-now"></span><div class="today g-scrub" id="d-gscrub" style="left:${x(T1)}%" role="slider" tabindex="0" aria-label="수집 시점 되감기" aria-valuemin="0" aria-valuemax="${T1}" aria-valuenow="${T1}"><b class="num" id="d-gscrub-t">07:32:30</b></div></div>
+          <div class="g-axis"><div class="g-ticks">${ticks}</div>${now === null ? `<span class="g-break">⋯</span><span class="g-nowlbl num">${esc(vm.clock.time)} 지금</span>` : ""}</div>
+          <div class="g-chart" id="d-gchart">${lanesHTML}<span class="g-now${now === null ? "" : " in"}"${now === null ? "" : ` style="left:${x(now)}%"`}></span><div class="today g-scrub" id="d-gscrub" style="left:${x(tEnd)}%" role="slider" tabindex="0" aria-label="수집 시점 되감기" aria-valuemin="0" aria-valuemax="${tEnd}" aria-valuenow="${tEnd}" aria-valuetext="${stamp(tEnd)}"><b class="num" id="d-gscrub-t">${stamp(tEnd)}</b></div></div>
           <p class="g-hint t-cap">스크러버를 끌면 그 시각의 상태를 다시 보여줘요 · 막대에 올리면 앞뒤 단계가 이어져 보여요 · 기록은 고칠 수 없어요</p>
         </div>
         <svg class="fl-wires" id="d-fl-wires" aria-hidden="true"></svg>
@@ -250,7 +266,10 @@ export function initToday(app: AppD): ViewMod {
             <h1 class="t-hero" id="d-hero" tabindex="-1">${heroHTML(vm)}</h1>
             <p class="id-sub t-label" id="d-idsub">${subHTML(vm)}</p>
           </div>
-          <div class="id-r"><button type="button" class="lnk" id="d-replay" title="모닝 드롭 다시 보기">${icon("retry", "s")}모닝 드롭</button></div>
+          <div class="id-r">
+            <div class="ms-unit" id="d-ms-today"><span class="ms-img"></span><span class="ms-txt"><small class="t-cap muted">에이전트</small><b class="chip ms-word"></b></span></div>
+            <button type="button" class="lnk" id="d-replay" title="모닝 드롭 다시 보기">${icon("retry", "s")}모닝 드롭</button>
+          </div>
         </header>
         <div id="d-needs-wrap" data-lms-region="needs">${n0 ? needHTML(n0, vm.needs) : ""}</div>
         <section class="strip" id="d-strip" aria-label="과목별 수집 상태">
@@ -281,6 +300,7 @@ export function initToday(app: AppD): ViewMod {
     renderRows(false);
     renderMissing();
     S.phase = vm.run.handoff.phase;
+    app.placeMascot(); // the hero row was rebuilt: the one mascot moves into its new slot
   }
   function renderHead() {
     const vm = m(), hero = must("#d-hero", host);
@@ -693,14 +713,14 @@ export function initToday(app: AppD): ViewMod {
     $$<HTMLElement>(`.g-bar[data-lane="${lane}"]`, room).forEach(b => { const j = Number(b.dataset.i); if (j < i) b.classList.add("pre"); if (j > i) b.classList.add("post"); });
   }
   function bindRoom() {
-    const scrub = must("#d-gscrub", host), chart = must("#d-gchart", host);
+    const scrub = must("#d-gscrub", host), chart = must("#d-gchart", host), tMax = nowIn(m()) ?? T1;
     let drag = false;
     const setT = (t: number) => {
-      t = Math.max(0, Math.min(T1, t));
+      t = Math.max(0, Math.min(tMax, t)); // the record ends at now: no scrubbing into a future it has not seen
       scrub.style.left = (t / T1) * 100 + "%";
-      scrub.setAttribute("aria-valuenow", String(Math.round(t)));
-      must("#d-gscrub-t", host).textContent = `07:${String(30 + Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
-      $$<HTMLElement>(".g-bar", host).forEach(b => { const a = Number(b.dataset.a), e = Number(b.dataset.b); b.classList.toggle("future", t < a); b.classList.toggle("live", t >= a && t < e); });
+      scrub.setAttribute("aria-valuenow", String(Math.round(t))); scrub.setAttribute("aria-valuetext", stamp(t));
+      must("#d-gscrub-t", host).textContent = stamp(t);
+      $$<HTMLElement>(".g-bar", host).forEach(b => { const a = Number(b.dataset.a), e = Number(b.dataset.b); b.classList.toggle("future", t < a); b.classList.toggle("live", t >= a && (t < e || b.dataset.run === "1")); });
       $$<HTMLElement>(".fl-card", host).forEach(card => {
         const bars = $$<HTMLElement>(`.g-bar[data-lane="${card.dataset.lane}"]`, host);
         card.classList.toggle("lit", bars.some(b => b.classList.contains("live")));
@@ -711,7 +731,7 @@ export function initToday(app: AppD): ViewMod {
     scrub.addEventListener("pointerdown", e => { drag = true; scrub.setPointerCapture(e.pointerId); scrub.classList.add("drag"); });
     scrub.addEventListener("pointermove", e => { if (drag) setT(fromX(e.clientX)); });
     scrub.addEventListener("pointerup", () => { drag = false; scrub.classList.remove("drag"); });
-    chart.addEventListener("dblclick", () => setT(T1));
+    chart.addEventListener("dblclick", () => setT(tMax));
     scrub.addEventListener("keydown", e => { const v = Number(scrub.getAttribute("aria-valuenow")); if (e.key === "ArrowLeft") setT(v - 5); if (e.key === "ArrowRight") setT(v + 5); });
   }
 

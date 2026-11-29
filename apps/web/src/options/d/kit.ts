@@ -20,6 +20,10 @@ export function closest<T extends Element = HTMLElement>(e: Event, sel: string):
   const t = e.target;
   return t instanceof Element ? t.closest<T>(sel) : null;
 }
+/** Enter on a focused control already means "press this control" (a 거절 button rejects, a ✕ rejects one step):
+ *  a view-wide Enter shortcut such as 모두 수락 must leave it to the control's own click. */
+export const enterActivates = (t: EventTarget | null) =>
+  t instanceof Element && !!t.closest("button, a[href], summary, select, [role='button'], [role='slider'], [role='option'], [role='checkbox'], [role='tab'], [role='menuitem']");
 export function h(html: string): HTMLElement {
   const t = document.createElement("template");
   t.innerHTML = html.trim();
