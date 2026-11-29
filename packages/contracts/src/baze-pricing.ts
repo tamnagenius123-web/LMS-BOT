@@ -54,6 +54,20 @@ export interface BazePricingSnapshot {
 // paymentFeeRate is an open arithmetic blank (§5.2), so no local
 // settlement equivalence is claimed and `settlementField` names the
 // gateway-reported value that stays authoritative: `deducted_credit`.
+// Pinned catalog revision (BK09.2): a profile's
+// `modelCatalogRevision` must name the pinned revision unless a
+// re-pin row supersedes it. The pin is
+// d7defae3f674ec55f4e10bef3baeddce1c0f7a935efd7ff574153120db6f2286
+// — the 2026-11-30 full re-measurement (per-model detail records
+// for all 145 ids; sha256 of the sampler's canonical JSON over
+// the records sorted by model id; 85 models carry a pricing
+// block, 69 carry complete USD input+output cards, 60 carry
+// none). It supersedes the list-response revisions b6e62d9b… and
+// ef0641d8…. Re-pin cadence: re-measure monthly, and immediately
+// whenever a routing decision depends on exact catalog
+// membership; a re-pin updates this note and BK10's
+// BAZE_CATALOG_REVISION (packages/contracts/src/model-routing.ts)
+// together in one PR with a decisions.tsv row.
 export interface BazeAccountPricingProfile {
   profileId: string;
   profileVersion: number;
