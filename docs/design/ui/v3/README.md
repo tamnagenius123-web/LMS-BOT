@@ -9,7 +9,7 @@
 | 시안 | 방향 | 디스플레이 / UI / 숫자 | 상태 |
 |---|---|---|---|
 | A | 드롭 (streetwear drop) | 파셜산스 (Partial Sans KR) / Wanted Sans Variable / Wanted Sans Variable at 1000 (same file) | [보기](trials/A/README.md) |
-| B | 스튜디오 (dark studio) | Y이드스트릿체 L/B / 아스타산스 Variable (Asta Sans) / 모노플렉스 KR (Monoplex KR) | 제작 중 |
+| B | 스튜디오 (dark studio) | Y이드스트릿체 L/B / 아스타산스 Variable (Asta Sans) / 모노플렉스 KR (Monoplex KR) | [보기](trials/B/README.md) |
 | C | 크롬 (Y2K digital) | 기후위기-한글 VF (Climate Crisis KR VF) / 수트 Variable (SUIT) / DEPARTURE_MONO | 제작 중 |
 | D | 놀이터 (bright playful studio) | 춤추는사람들 VF (Dancing Peoples) / 프리텐다드 Variable (Pretendard) / 춤추는사람들 VF at DANC 100 (tabular digits) | 제작 중 |
 
