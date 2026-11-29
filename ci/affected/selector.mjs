@@ -3,6 +3,11 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const prose = new Set(['README.md', 'AGENTS.md', 'PLAYBOOK.md', 'COLLABORATION.md', 'decisions.tsv']);
+const boardPath = 'docs/design/demo-snippets/roadmap/units.json';
+
+export function lightChange(path) {
+  return prose.has(path) || path === boardPath || (path.startsWith('docs/') && path.endsWith('.md'));
+}
 const smoke = 'tests/contracts.test.ts';
 const fullScope = /^(?:\.github\/|ci\/|formal\/|scripts\/ci\/|tests\/formal-conformance\/|packages\/contracts\/)|\.d\.[cm]?ts$|(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|wrangler\.toml|Dockerfile(?:\..*)?|[^/]*lock\.yaml)$/;
 const projectFile = /^(?:apps|workers|packages|tests)\//;
@@ -88,7 +93,7 @@ export function choose(suites, changes, loadGraph = importGraph) {
     const reachable = new Set([path]);
     for (const file of reachable) for (const importer of graph.get(file) ?? []) reachable.add(importer);
     const affected = suites.filter(file => reachable.has(file));
-    if (!affected.length && !(prose.has(path) && !graph.has(path))) return all();
+    if (!affected.length && !(lightChange(path) && !graph.has(path))) return all();
     for (const file of affected) selected.add(file);
   }
   if (!selected.size) return suites.includes(smoke) ? result('SMOKE', [smoke]) : all();
