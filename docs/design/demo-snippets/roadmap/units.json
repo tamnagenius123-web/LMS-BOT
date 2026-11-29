@@ -1,8 +1,8 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 108,
- "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured. Revision 62 registers the SK08.2 claim (lms-bot-opus-high, claude lane). Revision 64 registers the VX01 claim (cursor grok builder b60b). Revision 65 records VX01 merged (PR #196). Revision 66 registers the FO02 claim (cursor grok builder b60b). Revision 67 records FO02 merged (PR #213). Revision 68 registers the PK03 claim (cursor grok builder b60b). Revision 69 records PK03 merged (PR #220). Revision 71 registers the VX03 claim (cursor grok builder b60b). Revision 72 records VX03 merged (PR #227). Revision 73 registers the PK04.2 claim (cursor grok builder b60b). Revision 74 records PK04.2 merged (PR #231). Revision 75 registers the SK11 claim (cursor grok builder b60b). Revision 76 records SK11 merged (PR #238). Revision 78 registers the VX04 claim (cursor grok builder b60b). Revision 79 records VX04 merged (PR #247). Revision 80 registers the TF01 claim (cursor grok builder b60b). Revision 81 records TF01 merged (PR #255). Revision 82 registers the SK01 claim (cursor grok builder b60b). Revision 83 records SK01 merged (PR #263). Revision 84 records SK08.2 merged (PR #189). Revision 85 registers the SK02 claim (cursor grok builder b60b). Revision 86 records SK02 merged (PR #270). Revision 87 registers the SK10 claim (lms-bot-opus-high, claude lane). Revision 88 registers the VS01 claim (cursor grok builder b60b). Revision 89 records VS01 merged (PR #285). Revision 90 records SK10 merged (PR #298). Revision 91 registers the SK04 claim (lms-bot-opus-high, claude lane). Revision 93 records SK04 merged (PR #313). Revision 95 registers the SK05 claim (lms-bot-opus-high, claude lane). Revision 97 registers the SK12 claim (cursor grok builder b60b). Revision 98 records SK12 merged (PR #325). Revision 100 records SK05 merged (PR #338). Revision 101 registers the SK14 claim (lms-bot-opus-high, claude lane). Revision 102 registers the DP03 claim (cursor grok builder b60b). Revision 103 records SK14 merged (PR #346). Revision 104 registers the SK06 claim (lms-bot-opus-high, claude lane). Revision 105 records DP03 merged (PR #337). Revision 106 registers the SK07 claim (cursor grok builder b60b). Revision 107 records SK06 merged (PR #359). Revision 108 registers the SK09 claim (lms-bot-opus-high, claude lane).",
+ "revision": 109,
+ "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured. Revision 62 registers the SK08.2 claim (lms-bot-opus-high, claude lane). Revision 64 registers the VX01 claim (cursor grok builder b60b). Revision 65 records VX01 merged (PR #196). Revision 66 registers the FO02 claim (cursor grok builder b60b). Revision 67 records FO02 merged (PR #213). Revision 68 registers the PK03 claim (cursor grok builder b60b). Revision 69 records PK03 merged (PR #220). Revision 71 registers the VX03 claim (cursor grok builder b60b). Revision 72 records VX03 merged (PR #227). Revision 73 registers the PK04.2 claim (cursor grok builder b60b). Revision 74 records PK04.2 merged (PR #231). Revision 75 registers the SK11 claim (cursor grok builder b60b). Revision 76 records SK11 merged (PR #238). Revision 78 registers the VX04 claim (cursor grok builder b60b). Revision 79 records VX04 merged (PR #247). Revision 80 registers the TF01 claim (cursor grok builder b60b). Revision 81 records TF01 merged (PR #255). Revision 82 registers the SK01 claim (cursor grok builder b60b). Revision 83 records SK01 merged (PR #263). Revision 84 records SK08.2 merged (PR #189). Revision 85 registers the SK02 claim (cursor grok builder b60b). Revision 86 records SK02 merged (PR #270). Revision 87 registers the SK10 claim (lms-bot-opus-high, claude lane). Revision 88 registers the VS01 claim (cursor grok builder b60b). Revision 89 records VS01 merged (PR #285). Revision 90 records SK10 merged (PR #298). Revision 91 registers the SK04 claim (lms-bot-opus-high, claude lane). Revision 93 records SK04 merged (PR #313). Revision 95 registers the SK05 claim (lms-bot-opus-high, claude lane). Revision 97 registers the SK12 claim (cursor grok builder b60b). Revision 98 records SK12 merged (PR #325). Revision 100 records SK05 merged (PR #338). Revision 101 registers the SK14 claim (lms-bot-opus-high, claude lane). Revision 102 registers the DP03 claim (cursor grok builder b60b). Revision 103 records SK14 merged (PR #346). Revision 104 registers the SK06 claim (lms-bot-opus-high, claude lane). Revision 105 records DP03 merged (PR #337). Revision 106 registers the SK07 claim (cursor grok builder b60b). Revision 107 records SK06 merged (PR #359). Revision 108 registers the SK09 claim (lms-bot-opus-high, claude lane). Revision 109 (2026-11-30): Astra Round 4 registration — 17 units registered from docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 per the Round 4 audit landing plan: OR01-OR04 (v1.1.0), ER01-ER02 and MR01-MR02 (v1.2.0), AR04 (v1.3.0), IM01, PD01 and CA01 (v1.4.0), BE01-BE05 (v1.5.0). Version placements follow the delta section 7.1 ladder-extension proposal, pending owner confirmation of the extension. AR02 and AR03 are held for the tracker/OM answer (audit section 8); the delta's SK01/SK02 pair is not registered — those labels are merged student-skill units and the pair's naming is an open owner decision (SV01/SV02 proposed in the audit). AR04 is registered with predecessor OR04 only and PD01 with OR04/AR04: the AR02 edge and the bundle-unit edge are deferred and recorded in their implementationScope.",
  "units": [
   {
    "unit_id": "B00",
@@ -3870,6 +3870,460 @@
      "kind": "design",
      "ref": "Astra snippet commission (harvest SNIPPETS_ANSWER.md section 2; AUDIT.md sections 1 and 4, PM records 2026-11-30)",
      "note": "Draft audited SOUND against the live board (U43 merged) before registration; identifier scan zero hits."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "OR01",
+   "version": "1.1.0",
+   "title": "Typed task and stage contracts",
+   "predecessors": [
+    "B02",
+    "BA02"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Define TaskEnvelope, TaskStage, dependencies, task state, artifact contracts, deadlines, verification requirements and human gates.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "OR02",
+   "version": "1.1.0",
+   "title": "Durable task DAG scheduler",
+   "predecessors": [
+    "OR01",
+    "MY01",
+    "U19.2"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement scheduling inside UserRuntimeDO, including ready-node selection, dependency checks, task ordering, checkpointing, resumption and failure isolation.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "OR03",
+   "version": "1.1.0",
+   "title": "Retry, recovery and effect reconciliation",
+   "predecessors": [
+    "OR02",
+    "BA03.2",
+    "BK04"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement separate transport retry and external-effect retry semantics. Persist idempotency identities and reconcile uncertain external effects before retry.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "OR04",
+   "version": "1.1.0",
+   "title": "Task progress and stage receipts",
+   "predecessors": [
+    "OR02",
+    "OR03"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Emit stage, timing, intervention, cost and outcome receipts for every stage. Provide incremental progress and a final task receipt.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "ER01",
+   "version": "1.2.0",
+   "title": "Five-level thinking-budget contract",
+   "predecessors": [
+    "BK10",
+    "BK04"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Introduce the 8K/16K/64K/96K/128K budget schema, provider-effort compatibility and model-effective-effort reporting. Registering this unit registers the obligation to design the five-level effort policy: the delta contains no T2 body section (audit headline finding), so the policy itself is designed under this unit and ER02, and the DESIGN.md section 7.2 effort-table replacement stays held until it exists.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "ER02",
+   "version": "1.2.0",
+   "title": "Deterministic effort policy",
+   "predecessors": [
+    "ER01",
+    "OR01"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement base task budgets, evidence/stakes/failure escalation, hard-work classification and the flash-tier Max rule.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "MR01",
+   "version": "1.2.0",
+   "title": "Task-specific benchmark and model registry adapter",
+   "predecessors": [
+    "BK10",
+    "ER01"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Extend the existing registry consumer contract with benchmark identity, effort variant, model capability, modality and cost-profile fields.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "MR02",
+   "version": "1.2.0",
+   "title": "Model assignment and budget admission",
+   "predecessors": [
+    "MR01",
+    "ER02",
+    "BK04"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement cheapest-qualified selection, route availability checks, conservative cost estimates, counter reservation and settlement.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "AR04",
+   "version": "1.3.0",
+   "title": "Independent artifact verification",
+   "predecessors": [
+    "OR04"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement independent readback of repository trees and generated artifact manifests, hash checks, source-coverage verification and missing-artifact detection. Registered with predecessor OR04 only: the delta's AR02 predecessor is held with AR02's own registration (tracker/OM answer pending, audit section 8); the AR02 edge is added when AR02 registers.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "IM01",
+   "version": "1.4.0",
+   "title": "Image generation broker and accounting",
+   "predecessors": [
+    "BK04",
+    "BK09.1",
+    "BK10"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement the separate image port, BAZE image route capability, image usage receipts, budget reservation and settlement. Image charges settle from the actual BAZE image billing profile and receipt, never from a text-token price key, inside the same US$5/user/day ceiling (delta section 4.3).",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "PD01",
+   "version": "1.4.0",
+   "title": "Progressive delivery and quality gates",
+   "predecessors": [
+    "OR04",
+    "AR04"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement first-usable-draft milestones, asynchronous refinement, revision comparison and mandatory quality gates. Registered with predecessors OR04 and AR04 only: the delta's third predecessor (its own SK02, the assignment-artifact-bundle unit) is not registered — the SK01/SK02 labels are merged student-skill units on this board and the pair's naming is an open owner decision (SV01/SV02 proposed in the audit); the edge is added when that unit registers.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "CA01",
+   "version": "1.4.0",
+   "title": "Semester precomputation and cache lifecycle",
+   "predecessors": [
+    "OR02",
+    "RAG-01",
+    "RAG-02"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement tenant-scoped cache keys, source-revision invalidation, transcript/index reuse, house-format templates and preference projections.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "BE01",
+   "version": "1.5.0",
+   "title": "Durable Object and BrowserAuthEnv implementation",
+   "predecessors": [
+    "B02",
+    "BA02",
+    "OR02"
+   ],
+   "lane": "deployment",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement the four DO classes and the four BrowserAuthEnv ports. Add tenant binding, persistence, revocation and cross-tenant rejection.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "BE02",
+   "version": "1.5.0",
+   "title": "R2 vault and artifact commit/readback",
+   "predecessors": [
+    "BE01",
+    "U18",
+    "MY01"
+   ],
+   "lane": "deployment",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Bind the private R2 bucket, implement immutable object writes, content hashes, manifest publication, conditional readback and deletion.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "BE03",
+   "version": "1.5.0",
+   "title": "Gateway web serving",
+   "predecessors": [
+    "BE01",
+    "BE02"
+   ],
+   "lane": "deployment",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Connect the actual apps/web production build to Gateway static assets. Implement authenticated app routing, SPA fallback, API requests and asset revision handling.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "BE04",
+   "version": "1.5.0",
+   "title": "Deployment secrets and connection registration",
+   "predecessors": [
+    "BE01",
+    "BK01",
+    "BK04"
+   ],
+   "lane": "deployment",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement the service-secret inventory, trusted deployment registration, per-user credential storage and provider connection validation.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "BE05",
+   "version": "1.5.0",
+   "title": "Scenario integration acceptance",
+   "predecessors": [
+    "BE03",
+    "BE04",
+    "OR03",
+    "MR02",
+    "AR04",
+    "PD01",
+    "CA01"
+   ],
+   "lane": "deployment",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "pr": null,
+    "sequence": 0
+   },
+   "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Run the eight canonical scenarios of delta section 5 (A-H) using real backend bindings where authorized, and deterministic fixtures elsewhere.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
+     "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
     }
    ],
    "followUps": []
