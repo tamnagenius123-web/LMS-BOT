@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk } from "./expect.js";
 import { refKey } from "../packages/contracts/src/artifacts.js";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { AuditRecord } from "../packages/contracts/src/gateway.js";
@@ -113,7 +114,7 @@ test("fan-out over the U30 canvas source collects every bound course; first diff
   };
   const h = harness(world, POLICY, createCanvasSource(fetchPort));
   const result = await h.run(h.input("r1", [target("c1"), target("c2")]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.snapshot.data.status, "collected");
   assert.deepEqual(result.value.snapshot.data.results.map(r => r.target.courseKey), ["c1", "c2"]);
   assert.deepEqual(result.value.snapshot.data.results[0]!.snapshot.completeScanIds, ["i1", "i2"]);
@@ -137,7 +138,7 @@ test("second round diff classifies added, changed, and removed items exactly", a
   // A periodic re-scan is a fresh round (no continuation link); the last round is
   // named as the diff baseline instead.
   const result = await h.run(h.input("r2", targets, { diffBaselineRoundId: "r1" }), "req-2");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   const [d1, d2] = result.value.diff.courses;
   assert.deepEqual(d1!.added, []); assert.deepEqual(d1!.removed, []);
   assert.equal(d1!.changed.length, 1); assert.equal(d1!.changed[0]!.itemId, "i1");
@@ -147,7 +148,7 @@ test("second round diff classifies added, changed, and removed items exactly", a
   // A third round over the unchanged world is a no-op diff and commits nothing new.
   const rawBefore = h.store.raw.size;
   const third = await h.run(h.input("r3", targets, { diffBaselineRoundId: "r2" }), "req-3");
-  assert.equal(third.ok, true); if (!third.ok) return;
+  expectOk(third);
   assert.deepEqual(third.value.diff.totals, { added: 0, changed: 0, removed: 0 });
   assert.equal(h.store.raw.size, rawBefore);
 });
@@ -170,7 +171,7 @@ test("the injected policy cap is enforced: measured peaks stay within global and
   };
   const h = harness(world, { concurrency: 3, perService: { canvas: 1, learningx: 2 }, maxPages: 4 }, measured);
   const result = await h.run(h.input("pool", targets), "req-pool");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.snapshot.data.status, "collected");
   assert.equal(peak, 3); assert.equal(peaks.canvas, 1); assert.equal(peaks.learningx, 2);
   assert.deepEqual(result.value.snapshot.data.results.map(r => r.target.courseKey), ["a", "b", "c", "x", "y", "z"]);
@@ -185,7 +186,7 @@ test("a failing course is isolated: partial round, successes retained, retry rea
   const h = harness(world, POLICY, worldPort(world, t => { lists.push(t.courseKey); }));
   const targets = [target("ok"), target("broken"), target("auth")];
   const first = await h.run(h.input("r1", targets), "req-1");
-  assert.equal(first.ok, true); if (!first.ok) return;
+  expectOk(first);
   assert.deepEqual(first.value.snapshot.data.results.map(r => r.status), ["collected", "failed", "awaiting-auth"]);
   assert.equal(first.value.snapshot.data.status, "partial");
   assert.deepEqual(first.value.diff.courses[0]!.added, ["n1"]);
@@ -193,7 +194,7 @@ test("a failing course is isolated: partial round, successes retained, retry rea
   world.set("broken", onePage({ itemId: "b1", body: "later" }));
   lists.length = 0;
   const retry = await h.run(h.input("r2", targets, { previousRoundId: "r1" }), "req-2");
-  assert.equal(retry.ok, true); if (!retry.ok) return;
+  expectOk(retry);
   assert.deepEqual(lists, ["broken"]);
   assert.equal(retry.value.snapshot.data.status, "partial"); // auth course still awaiting
   assert.deepEqual(retry.value.diff.courses[1]!.added, ["b1"]);
@@ -215,7 +216,7 @@ test("a round that never completed a from-start scan claims no removals", async 
     ({ tenantId: "synthetic-a", userId: "presenter", roundId, day, targetCourses: [target("c1")], ...extra });
   const first = await dispatchAction(auth, { tenantId: "synthetic-a", pluginId: "lms-watch",
     actionId: narrow.id, requestId: "req-1", resourceRefs: [], input: input("r1") }, narrow, audit, now);
-  assert.equal(first.ok, true); if (!first.ok) return;
+  expectOk(first);
   assert.equal(first.value.snapshot.data.results[0]!.snapshot.paginationComplete, false);
   assert.equal(first.value.diff.courses[0]!.removed, null);
   // The first page's item disappears, but the resumed round only ever sees page two:
@@ -223,7 +224,7 @@ test("a round that never completed a from-start scan claims no removals", async 
   world.set("c1", { pages: [[], [{ itemId: "p2", body: "page two" }]] });
   const second = await dispatchAction(auth, { tenantId: "synthetic-a", pluginId: "lms-watch",
     actionId: wide.id, requestId: "req-2", resourceRefs: [], input: input("r2", { previousRoundId: "r1" }) }, wide, audit, now);
-  assert.equal(second.ok, true); if (!second.ok) return;
+  expectOk(second);
   assert.equal(second.value.snapshot.data.status, "collected");
   assert.equal(second.value.diff.courses[0]!.removed, null);
   assert.equal(second.value.diff.totals.removed, null);

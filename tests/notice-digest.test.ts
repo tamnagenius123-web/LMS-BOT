@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectNotStatus, expectOk } from "./expect.js";
 import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../packages/contracts/src/collection.js";
 import type {
@@ -94,7 +95,7 @@ test("a notice body yields resolved, relative, unresolved, and range candidates 
   const h = setup();
   const notice = await h.publishNotice(NOTICE_BODY);
   const result = await h.run(input(notice), "req-n1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   const detail: NoticeDateDigestData = result.value.detail;
   assert.equal(detail.sourceKind, "notice");
   assert.deepEqual(detail.source, notice);
@@ -153,7 +154,7 @@ test("a stated weekday that contradicts the resolved date leaves the candidate u
   // 2026-12-08 is a Tuesday, not the stated Monday.
   const notice = await h.publishNotice("기말 검사는 12월 8일(월)에 실시합니다.");
   const result = await h.run(input(notice), "req-n1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.detail.candidates.length, 1);
   const c = result.value.detail.candidates[0]!;
   assert.equal(c.status, "unresolved");
@@ -166,7 +167,7 @@ test("a notice without date expressions extracts zero candidates and still store
   const h = setup();
   const notice = await h.publishNotice("강의 자료를 업로드했습니다. 질문은 게시판에 남겨 주세요.");
   const result = await h.run(input(notice), "req-n1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.deepEqual(result.value.detail.candidates, []);
   const stored = await h.vault.readRevision(result.value.digest);
   assert.equal(stored?.kind, "NoticeDigest");
@@ -176,7 +177,7 @@ test("transcript candidates anchor to their segment's span and playback range", 
   const h = setup();
   const { ref, data } = await h.publishTranscript();
   const result = await h.run(input(ref), "req-t1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   const detail = result.value.detail;
   assert.equal(detail.sourceKind, "transcript");
   assert.equal(detail.referenceBasis, "source-occurred-at");
@@ -204,9 +205,9 @@ test("re-running extraction over the same source revision is a no-op returning t
   const h = setup();
   const notice = await h.publishNotice(NOTICE_BODY);
   const first = await h.run(input(notice), "req-n1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status === "refused") return;
+  expectOk(first); expectNotStatus(first.value, "refused");
   const second = await h.run(input(notice), "req-n2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status === "refused") return;
+  expectOk(second); expectNotStatus(second.value, "refused");
   assert.deepEqual(second.value.digest, first.value.digest);
   const head = await h.vault.readHeadEntry("tenant-a", first.value.digest.artifactId);
   assert.equal(head?.sequence, 0);
@@ -225,7 +226,7 @@ test("an unsupported source kind is refused", async () => {
     producer: { pluginId: "media-download", version: "0.1.0", runId: "fixture", release: "test" },
     inputRefs: [], evidenceRefs: [], data });
   const result = await h.run(input(ref), "req-n1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "refused");
 });
 
