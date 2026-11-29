@@ -107,6 +107,7 @@ check("4. relative words match as whole words; event-relative offsets and URLs n
   ["다음 주의사항을 확인하세요", []],
   ["내일까지 제출하세요", [{ text: "내일", date: "2026-11-26", basis: "relative" }]],
   ["시험 3일 전까지 제출", [{ text: "3일 전", unresolved: /시험/ }]],
+  ["마감은 3일 후입니다", [{ text: "3일 후", date: "2026-11-28", basis: "relative" }]],
   ["다음 주 수업은 휴강", [{ text: "다음 주", unresolved: /without a weekday/ }]],
   ["https://lms.example.test/board/2025.03.01/view?id=2024-11-05", []],
   ["자료: lms.example.test/board/2025.03.01/view?id=2024-11-05", []],
