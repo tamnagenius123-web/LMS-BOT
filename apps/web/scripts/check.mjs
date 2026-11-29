@@ -1,0 +1,142 @@
+#!/usr/bin/env node
+// Local visual check for apps/web (not in CI: needs Playwright + Chromium).
+//
+//   node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b,c,d] [--views today,board] [--port 8931] [--no-build]
+//
+// Builds dist/index.html, serves it on 127.0.0.1, and for every option × view renders 1440 and 390 (light),
+// 1440 dark (?theme=dark), today + calendar with ?state=auth at both widths, and today + board with
+// prefers-reduced-motion. Each render is checked for:
+//   console    no console errors or page errors
+//   hscroll    no horizontal scroll at 390px
+//   hangul     no visible Hangul text whose computed font-size is under 12px
+//   css        the option stylesheet really applies: the same page re-rendered with the option CSS disabled
+//              must differ by at least 2% of pixels (identical or near-identical renders FAIL)
+//   motion     under reduced motion no infinite animation is still running
+// Screenshots land in <screenshot-dir>/<option>-<view>-<width>[-dark|-auth|-reduced].png (+ -nocss.png),
+// the summary in <screenshot-dir>/report.json. Exit code 1 when any check fails.
+import { execFileSync, execSync } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { inflateSync } from "node:zlib";
+
+const args = process.argv.slice(2);
+const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
+const outDir = args.find(a => !a.startsWith("--") && !args[args.indexOf(a) - 1]?.startsWith("--"));
+if (!outDir) { console.error("usage: node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b] [--views today] [--port 8931] [--no-build]"); process.exit(2); }
+const OPTIONS = flag("options", "a,b,c,d").split(",");
+const VIEWS = flag("views", "today,board,notes,calendar,courses").split(",");
+const PORT = Number(flag("port", "8931"));
+const web = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const require = createRequire(import.meta.url);
+let playwright;
+try { playwright = require("playwright"); } catch { playwright = require(join(execSync("npm root -g").toString().trim(), "playwright")); }
+
+if (!args.includes("--no-build")) execFileSync(process.execPath, [join(web, "build.mjs")], { stdio: "inherit" });
+const html = await readFile(join(web, "dist/index.html"));
+const server = createServer((req, res) => {
+  if ((req.url ?? "/").split("?")[0].replace(/\/$/, "/index.html") === "/index.html") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(html); }
+  else { res.writeHead(404); res.end(); }
+});
+await new Promise(r => server.listen(PORT, "127.0.0.1", r));
+await mkdir(outDir, { recursive: true });
+
+// ---------- minimal PNG decode (8-bit RGB/RGBA, non-interlaced: what Chromium writes) ----------
+function decodePng(buf) {
+  let pos = 8, width = 0, height = 0, channels = 4; const idat = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos), type = buf.toString("ascii", pos + 4, pos + 8), data = buf.subarray(pos + 8, pos + 8 + len);
+    if (type === "IHDR") { width = data.readUInt32BE(0); height = data.readUInt32BE(4); channels = data[9] === 6 ? 4 : 3; }
+    else if (type === "IDAT") idat.push(data);
+    pos += 12 + len;
+  }
+  const raw = inflateSync(Buffer.concat(idat)), stride = width * channels, out = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y++) {
+    const f = raw[y * (stride + 1)], line = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+    for (let x = 0; x < stride; x++) {
+      const a = x >= channels ? out[y * stride + x - channels] : 0, b = y ? out[(y - 1) * stride + x] : 0, c = x >= channels && y ? out[(y - 1) * stride + x - channels] : 0;
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+      const pred = f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : f === 4 ? (pa <= pb && pa <= pc ? a : pb <= pc ? b : c) : 0;
+      out[y * stride + x] = (line[x] + pred) & 255;
+    }
+  }
+  return { width, height, channels, data: out };
+}
+function diffRatio(a, b) {
+  const A = decodePng(a), B = decodePng(b);
+  if (A.width !== B.width || A.height !== B.height) return 1;
+  let diff = 0;
+  for (let i = 0; i < A.width * A.height; i++) {
+    const o = i * A.channels, p = i * B.channels;
+    if (Math.abs(A.data[o] - B.data[p]) + Math.abs(A.data[o + 1] - B.data[p + 1]) + Math.abs(A.data[o + 2] - B.data[p + 2]) > 24) diff++;
+  }
+  return diff / (A.width * A.height);
+}
+
+// ---------- in-page probes ----------
+const probe = () => {
+  const hangul = /[가-힣]/, small = [];
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!hangul.test(n.textContent ?? "")) continue;
+    const el = n.parentElement; if (!el || el.closest(".lms-sr, .sr, script, style, noscript, template, [hidden], dialog:not([open])")) continue;
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+    if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0 || !r.width || !r.height) continue;
+    const fs = parseFloat(cs.fontSize);
+    if (fs < 12) small.push(`${fs}px «${(n.textContent ?? "").trim().slice(0, 24)}» <${el.tagName.toLowerCase()} class="${el.className}">`);
+  }
+  const loops = document.getAnimations().filter(a => a.playState === "running" && a.effect && a.effect.getComputedTiming().iterations === Infinity)
+    .map(a => (a.animationName ?? "waapi") + " on " + (a.effect.target?.className ?? a.effect.target?.tagName ?? "?"));
+  return { hscroll: document.documentElement.scrollWidth - window.innerWidth, small: [...new Set(small)].slice(0, 8), loops: [...new Set(loops)].slice(0, 8),
+    option: document.documentElement.dataset.option, css: document.querySelector("#lms-option-css")?.textContent?.length ?? 0 };
+};
+
+const browser = await playwright.chromium.launch();
+const results = [];
+async function run(option, view, width, variant) {
+  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: variant === "reduced" ? "reduce" : "no-preference" });
+  const page = await ctx.newPage(), errors = [];
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
+  page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
+  const q = new URLSearchParams({ ui: option, drop: "0" });
+  if (variant === "dark") q.set("theme", "dark");
+  if (variant === "auth") q.set("state", "auth");
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?${q}#${view}`, { waitUntil: "load" });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(variant === "reduced" ? 900 : 1400);
+  const name = `${option}-${view}-${width}${variant ? "-" + variant : ""}`;
+  const shot = await page.screenshot({ path: join(outDir, name + ".png") });
+  const p = await page.evaluate(probe);
+  const checks = { console: errors.length ? "FAIL" : "ok", hangul: p.small.length ? "FAIL" : "ok" };
+  if (width === 390) checks.hscroll = p.hscroll > 1 ? "FAIL" : "ok";
+  if (p.option !== option) checks.console = "FAIL";
+  let cssDiff = null;
+  if (!variant) {
+    await page.evaluate(() => { const s = document.querySelector("#lms-option-css"); if (s?.sheet) s.sheet.disabled = true; });
+    await page.waitForTimeout(150);
+    const bare = await page.screenshot({ path: join(outDir, name + "-nocss.png") });
+    cssDiff = diffRatio(shot, bare);
+    checks.css = p.css > 0 && cssDiff >= 0.02 ? "ok" : "FAIL";
+  }
+  if (variant === "reduced") checks.motion = p.loops.length ? "FAIL" : "ok";
+  const row = { name, checks, errors, small: p.small, loops: p.loops, hscroll: p.hscroll, cssDiff: cssDiff === null ? null : Math.round(cssDiff * 1000) / 10 };
+  results.push(row);
+  const bad = Object.entries(checks).filter(([, v]) => v === "FAIL").map(([k]) => k);
+  console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(30)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")}${cssDiff !== null ? ` cssΔ=${row.cssDiff}%` : ""}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), small: p.small.slice(0, 2), loops: p.loops.slice(0, 2), hscroll: p.hscroll }) : ""}`);
+  await ctx.close();
+}
+
+try {
+  for (const o of OPTIONS) {
+    for (const v of VIEWS) { await run(o, v, 1440, ""); await run(o, v, 390, ""); await run(o, v, 1440, "dark"); }
+    for (const v of VIEWS.filter(x => x === "today" || x === "calendar")) { await run(o, v, 1440, "auth"); await run(o, v, 390, "auth"); }
+    for (const v of VIEWS.filter(x => x === "today" || x === "board")) await run(o, v, 1440, "reduced");
+  }
+} finally { await browser.close(); server.close(); }
+const failed = results.filter(r => Object.values(r.checks).includes("FAIL"));
+await writeFile(join(outDir, "report.json"), JSON.stringify({ when: new Date().toISOString(), total: results.length, failed: failed.length, results }, null, 2));
+console.log(`\n${results.length - failed.length}/${results.length} renders clean · report ${join(outDir, "report.json")}`);
+process.exit(failed.length ? 1 : 0);
