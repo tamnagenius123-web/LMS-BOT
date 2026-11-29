@@ -46,6 +46,10 @@ for (const claim of registry.claims) {
     }
     assert.ok(claim.assumptions.length > 0, claim.id);
     assert.equal(hash(claim.model), claim.modelSha256, "pinned model/statement changed: " + claim.id);
+    const dependencies = claim.modelDependencies ?? {};
+    const required = claim.id === "governed_execution_preserves_exposure" ? ["formal/LmsBot/ActionTrace.lean"] : [];
+    assert.deepEqual(Object.keys(dependencies), required, "expected model dependencies for " + claim.id);
+    for (const [path, digest] of Object.entries(dependencies)) assert.equal(hash(path), digest, path);
     pairs.push(claim.statement, claim.proof ?? "-");
   }
 }

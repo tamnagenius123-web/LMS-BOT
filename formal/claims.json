@@ -30,7 +30,13 @@
     },
     {
       "id": "governed_execution_preserves_exposure",
-      "status": "proposed",
+      "status": "model-checked",
+      "statement": "LmsBot.Budget.GovernedExecutionPreservesExposure",
+      "proof": "LmsBot.Budget.governed_execution_preserves_exposure",
+      "model": "formal/LmsBot/Budget.lean",
+      "modelSha256": "e58a5cde2c0379cae0d97dfa98fffd555e49d9c966e1cd61feb3743b4b55ed1a",
+      "modelDependencies": {"formal/LmsBot/ActionTrace.lean": "448a0b9a2bd7e79f8c52382ade3942b669d4469fbf1e5bdecb7e509a0bd110de"},
+      "assumptions": ["Authenticated admissions and receipts, serialized per-student dispatch, a trusted Asia/Seoul admission day, and conservatively rounded exact operation/route price bounds. Unknown bounds refuse dispatch. Overruns are recorded and freeze further admissions. External effects and invoice attribution are outside the model."],
       "implementation": ["packages/core/src/action-gateway.ts", "packages/vault/src/paid-counter.ts"],
       "conformance": "not-run"
     },
