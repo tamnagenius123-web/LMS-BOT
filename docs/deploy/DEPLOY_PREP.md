@@ -47,3 +47,12 @@
 ## 7. 이 준비가 하지 않은 것
 
 이 준비 자체는 리소스 생성 0, 배포 0, 비밀 등록 0, DNS 변경 0이었다. 이후 첫 배포가 별도 단위로 실행됐다: Worker 5종 workers.dev 배포 (health 범위, 바인딩·비밀·D1/R2 없음), 전 워커 /health readback 200 — 기록은 decisions.tsv 2026-11-29 20:03 KST 행.
+
+## Token route (recorded 2026-11-29)
+
+The first deployment ran on a broad account token. The standing route is now narrow, purpose-split tokens (names and ids only — values live in the owner's secure store, never in this repo):
+
+- **Deploy token** — "LMS-BOT deploy (lms-bot workers only)", id `4b6da2ddfefa803c0c504a20fbe80fd2`. Scope: account-level Workers Scripts Read + Write only (2 permission groups; no billing, no token issuance, no DNS, no D1/KV). Proven 2026-11-29: a `wrangler deploy` of lms-bot-gateway succeeded with only this token and /health returned 200. Per-script-name scoping was rejected by the Workers services API ("No access to the specified service"), which is why the scope sits at account level for the Scripts groups.
+- **Contributor token** — "LMS-BOT contributors (lms-bot workers only)", id `52b1c709063d465738039b26da410534`. Scope: Read + Write on exactly the five lms-bot-* scripts. Issued for the contributor's deploys.
+- **Broad token** — "quiet-firefly-59e1" (~398 permission groups, incl. Billing Write and Account API Tokens Write) still exists on the account. Revoking it is an owner decision and has not been taken.
+- **Connector state** — the custom.cloudflare connector still authenticates with the broad token. Swapping it to the deploy token awaits the owner pasting the deploy-token value into the secure entry card (sent 2026-11-29). After the swap, connector-based D1/KV/token-admin operations stop working; Workers Scripts read/write (including the agent-workroom Worker) keeps working. Day-to-day Workroom and Socratic AI work does not use this token at all.
