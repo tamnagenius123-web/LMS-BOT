@@ -1,0 +1,157 @@
+/* LMS-BOT — final product tokens (v1, 2026-12)
+   Starts from ui-library/css/tokens.css. Structure follows the study-page standard
+   (dale-ui: six tones × five roles, fixed spacing/radius scales) so the app shell and
+   study pages are one system. Rationale per value: docs/design/ui/UI_DESIGN.md §3.
+   Legend in comments:  kept = unchanged from library · Δ = changed · + = added.
+   Motion values come from references/timing-easing-tables.md (LottieFiles, MIT). */
+
+:root {
+  color-scheme: light;
+
+  /* ── Neutral (slate) — dale-ui neutral family ───────────────────────────── */
+  --canvas:      #f5f6f8; /* Δ was #f4f1ea warm paper: warmth now means "source text" only (see --paper) */
+  --surface:     #ffffff; /* Δ was #fffcf7: true white keeps status tints readable against cards */
+  --surface-2:   #eef0f3; /* Δ was #f7f3eb: sunken rows/hover in the slate family */
+  --line:        #e1e4e9; /* Δ was #ddd6c8: hairline borders replace shadows on cards */
+  --line-strong: #c9ced6; /* Δ was #c9c2b4: input and divider emphasis, same slate hue */
+  --ink:         #161a22; /* Δ was #171914: slate ink, 16.1:1 on canvas */
+  --ink-2:       #3f4652; /* Δ was --ink-soft #3d433c: secondary text, renamed to a ladder */
+  --ink-3:       #5f6673; /* Δ was --muted #6a7168: meta text held ≥ 5:1 on canvas for 12px Korean */
+
+  /* ── Tone pairs: appBg · bg · solid · fg · border (dale-ui roles) ───────── */
+  /* brand (violet) — "where you are": selection, focus ring, links, brand mark. Not buttons. */
+  --brand-app:    #f6f5fe; /* + page tint for brand-owned surfaces (onboarding) */
+  --brand-bg:     #eeebfd; /* + selected nav row / chip */
+  --brand-solid:  #5b3fd6; /* Δ was --accent #1b4f47 green: a green brand collides with "collected" */
+  --brand-fg:     #4b30c0; /* + brand text/links on white, 8.5:1 */
+  --brand-border: #cbc2f6; /* + selected outline */
+  --on-brand:     #ffffff; /* + text on --brand-solid, 6.7:1 */
+  --action:       var(--ink);     /* kept library --cta (#1a1c19 → ink): the action layer is monochrome, so color stays free for state */
+  --on-action:    var(--surface); /* kept, text on --action */
+
+  /* success — "collected", "confirmed". Quiet by rule: never a full-bleed fill */
+  --ok-app:    #f2faf5; /* + */
+  --ok-bg:     #e3f4ea; /* Δ was --ok-soft #d9f0e1: lighter so a healthy list stays quiet */
+  --ok-solid:  #1e7f47; /* Δ was --ok #1f7a45: marginally brighter glyph fill */
+  --ok-fg:     #186a3b; /* + text on --ok-bg, 5.8:1 */
+  --ok-border: #b4dcc3; /* + */
+
+  /* warning — "needs you": awaiting-auth, takeover, budget wait. The only loud tone */
+  --warn-app:     #fffaf0; /* + */
+  --warn-bg:      #fff1d6; /* Δ was --warn-soft #f8e6c8: more yellow, separates from paper */
+  --warn-solid:   #f2a81d; /* + loud block fill for awaiting-auth; carries dark text, not white */
+  --on-warn:      #1d1400; /* + text on --warn-solid, 9.0:1 */
+  --warn-fg:      #8a4f00; /* Δ was --warn #9a5b12: 5.9:1 on --warn-bg at 13px */
+  --warn-border:  #f0cf87; /* + */
+
+  /* danger — failed collection, overdue, exam-announced (study marker) */
+  --bad-app:    #fff6f5; /* + */
+  --bad-bg:     #fde7e5; /* Δ was --danger-soft #f8d7d4: softer so a failed row is visible, not alarming */
+  --bad-solid:  #c8382b; /* Δ was --danger #b42318: glyph fill; text uses --bad-fg */
+  --bad-fg:     #a52a1f; /* + 6.0:1 on --bad-bg */
+  --bad-border: #f3bdb7; /* + */
+
+  /* info — derived/candidate, comparison pending, video-sourced */
+  --info-app:    #f3f7fe; /* + */
+  --info-bg:     #e5eefc; /* Δ was --info-soft #dce6fb */
+  --info-solid:  #1f66c9; /* Δ was --info #2157c5: hue moved toward 213° to stay apart from brand violet */
+  --info-fg:     #1b54a6; /* + 6.3:1 on --info-bg */
+  --info-border: #bcd1f2; /* + */
+
+  /* ── Provenance surfaces (DESIGN §4.2: original / derived / user-confirmed) ── */
+  --paper:      #fbf6ea; /* + "original" clipping surface: the only warm color, so warm = the source said it */
+  --paper-line: #e6dbc1; /* + clipping edge */
+  --paper-ink:  #2a2418; /* + serif source text, 14.3:1 on --paper */
+  --paper-meta: #6a5d40; /* + source line (LMS 공지 · rev · time), 6.0:1 on --paper */
+
+  /* ── Course identity — 3px stripe / 8px swatch only, never a block fill ──── */
+  --course-1: #0f8b8d; /* Δ replaces --mint fill: fills competed with status tints */
+  --course-2: #5867a8; /* Δ replaces --sky */
+  --course-3: #7c8a2e; /* Δ replaces --lemon */
+  --course-4: #c0527a; /* Δ replaces --peach */
+  --course-5: #a2743a; /* Δ replaces --lilac */
+  --course-6: #7d4f9a; /* + sixth course in the demo timetable */
+
+  /* ── Calendar marks ─────────────────────────────────────────────────────── */
+  --cancel-hatch: repeating-linear-gradient(135deg, #d5d9e0 0 1.5px, transparent 1.5px 7px); /* + cancellation = pattern, not hue */
+
+  /* ── Study markers (study-page-builder marker system; one marker = one meaning) ── */
+  --mk-core:  #fff0a3; /* + yellow highlighter = professor's core sentence (≤3/unit) */
+  --mk-vocab: #ffd9e6; /* + pink highlighter = memorization vocabulary (≤3/chunk) */
+  --mk-evid:  #d9e7ff; /* + blue highlighter = evidence / example (≤3/unit) */
+  --mk-red:   #c8382b; /* + red wavy underline · keyword circle · exam star, always with a text label */
+
+  /* ── Type ───────────────────────────────────────────────────────────────── */
+  --font-sans:  "Pretendard Variable", Pretendard, -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; /* Δ was IBM Plex Sans first: dale-ui body face, Hangul-native */
+  --font-serif: "Noto Serif KR", "MaruBuri", "Iowan Old Style", Georgia, serif; /* Δ Korean serif first: serif = the source's voice */
+  --font-mono:  "JetBrains Mono", "Pretendard Variable", Pretendard, ui-monospace, Menlo, monospace; /* Δ dale-ui mono for times/timecodes/counts/hashes; Hangul falls back to Pretendard, not a CJK monospace */
+
+  --text-xs: 12px;   --lh-xs: 1.45;  /* + meta, receipts */
+  --text-sm: 13px;   --lh-sm: 1.5;   /* + secondary rows */
+  --text-md: 15px;   --lh-md: 1.55;  /* kept 15px body from base.css */
+  --text-read: 17px; --lh-read: 1.75; /* + reading measure for clippings and study body (dale-ui ≈1.7) */
+  --text-lg: 20px;   --lh-lg: 1.35;  /* + section titles */
+  --text-xl: 24px;   --lh-xl: 1.3;   /* + page titles */
+  --text-2xl: 30px;  --lh-2xl: 1.25; /* + study page title only; no display/hero sizes */
+  --tracking: -0.011em; /* kept from base.css */
+
+  /* ── Spacing — dale-ui scale exactly ────────────────────────────────────── */
+  --s-2: 2px; --s-4: 4px; --s-8: 8px; --s-12: 12px; --s-16: 16px; --s-20: 20px;
+  --s-24: 24px; --s-32: 32px; --s-36: 36px; --s-40: 40px; --s-48: 48px;
+  /* Δ library --space-8 72px dropped: no marketing sections in the product */
+
+  /* ── Shape ──────────────────────────────────────────────────────────────── */
+  --r-xs: 2px;    /* + marker underlines, hatch caps */
+  --r-sm: 4px;    /* + status chips read as stamps, not pills */
+  --r-md: 8px;    /* Δ was --radius-sm 10px / cards 16px: tighter cards for a dense status surface */
+  --r-lg: 16px;   /* kept for dialogs and the takeover frame only */
+  --r-full: 999px; /* kept */
+  --bw: 1px; --bw-strong: 2px; /* + dale-ui caps border width at 2px; status is never a thick bar */
+
+  /* ── Elevation — overlays only ──────────────────────────────────────────── */
+  --shadow-overlay: 0 16px 40px -16px rgb(22 26 34 / 0.32), 0 0 0 1px rgb(22 26 34 / 0.06); /* Δ replaces --shadow on cards */
+  --focus-ring: 0 0 0 2px var(--surface), 0 0 0 4px var(--brand-solid); /* + one focus treatment everywhere */
+
+  /* ── Layout ─────────────────────────────────────────────────────────────── */
+  --sidebar-w: 232px;  /* Δ was 260px: course list needs name + glyph, not a marketing nav */
+  --content-max: 1120px; /* Δ was .main 1180px */
+  --aside-w: 320px;    /* + home right rail */
+  --toc-w: 200px; --read-max: 660px; --margin-w: 300px; /* + dale-ui study layout, verbatim */
+  --row-h: 40px;       /* + list row min height */
+  --target: 44px;      /* + touch target, from dots-seed */
+
+  /* ── Motion (LottieFiles tables) ────────────────────────────────────────── */
+  --dur-micro: 100ms; --dur-button: 150ms; --dur-icon: 200ms; /* kept */
+  --dur-card: 280ms; --dur-modal: 350ms; --dur-page: 500ms;   /* kept */
+  --dur-status: 280ms;  /* + status swaps (verifying → collected) use card timing */
+  --dur-ambient: 1600ms; /* + running pulse; table "ambient" band */
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1); /* kept */
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);       /* kept */
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);       /* kept */
+  --ease-float: cubic-bezier(0.4, 0, 0.2, 1);    /* kept */
+  /* Δ dropped --dur-reveal, --ease-bounce, --ease-apple: no hero reveals or bouncing status */
+  --stagger: 40ms; /* Δ was 60ms: lists of 6–10 rows finish inside 400ms */
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0f1216; --surface: #161a20; --surface-2: #1c2129;
+  --line: #2a303a; --line-strong: #3a414d;
+  --ink: #eceef2; --ink-2: #c2c8d2; --ink-3: #9098a5;
+  --brand-app: #18152b; --brand-bg: #241d47; --brand-solid: #6a50e6; --brand-fg: #b3a6ff; --brand-border: #3d3375; --on-brand: #ffffff;
+  --ok-app: #0f1c15; --ok-bg: #12301f; --ok-solid: #2f9d5d; --ok-fg: #6fd39a; --ok-border: #24553a;
+  --warn-app: #1d170a; --warn-bg: #33260a; --warn-solid: #f2a81d; --on-warn: #1d1400; --warn-fg: #f2c15f; --warn-border: #5c4513;
+  --bad-app: #1f1110; --bad-bg: #3a1714; --bad-solid: #e0533f; --bad-fg: #f59a90; --bad-border: #6a2a24;
+  --info-app: #0f1726; --info-bg: #142540; --info-solid: #3d82e6; --info-fg: #8fb6f5; --info-border: #27426e;
+  --paper: #221e15; --paper-line: #3a3323; --paper-ink: #ece3cd; --paper-meta: #b3a684;
+  --cancel-hatch: repeating-linear-gradient(135deg, #3a414d 0 1.5px, transparent 1.5px 7px);
+  --mk-core: #5a4c0f; --mk-vocab: #5a2438; --mk-evid: #1f3558; --mk-red: #f0705f;
+  --shadow-overlay: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.06);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 1ms; --dur-button: 1ms; --dur-icon: 1ms; --dur-card: 1ms;
+    --dur-modal: 1ms; --dur-page: 1ms; --dur-status: 1ms; --dur-ambient: 0ms; --stagger: 0ms;
+  }
+}
