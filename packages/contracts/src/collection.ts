@@ -17,6 +17,25 @@ export interface CourseSnapshot {
   cursor: string | null; seenIds: SourceSyncState["seenIds"]; dailyBudget: DailyBudgetSnapshot | null;
   discoveredIds: readonly string[]; bodyFetchedIds: readonly string[]; paginationComplete: boolean;
   artifactRefs: readonly ArtifactRef[]; newRevisionRefs: readonly ArtifactRef[];
+  // Item IDs listed by a scan that started at cursor null and completed pagination in this
+  // round — the course's current source contents as observed. Null whenever this round did
+  // not perform such a scan (partial, resumed mid-list, or carried over from an older round
+  // whose scan state is not this round's evidence): removal claims rest on this field only.
+  completeScanIds: readonly string[] | null;
+}
+// Round-over-round change classification for one course, derived from the two stored
+// snapshots alone (see diffRounds). `removed` is null when either round lacks a complete
+// from-start scan for the course: the diff never guesses a removal it cannot evidence.
+export interface CourseDiff {
+  courseKey: string;
+  added: readonly string[];
+  changed: readonly { itemId: string; fromRevisionId: string; toRevisionId: string }[];
+  removed: readonly string[] | null;
+}
+export interface RoundDiff {
+  roundId: string; previousRoundId?: string;
+  courses: readonly CourseDiff[];
+  totals: { added: number; changed: number; removed: number | null };
 }
 export type CollectionFault = "reauth_required" | "source_unavailable" | "request_budget_exhausted" | "invalid_output";
 export interface CourseResult {

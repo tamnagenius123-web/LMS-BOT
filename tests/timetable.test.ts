@@ -1,0 +1,191 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { dispatchAction } from "../packages/core/src/action-gateway.js";
+import type { ActionRegistration, AuthContext } from "../packages/contracts/src/gateway.js";
+import type {
+  CourseMappingRecord, TimetableRecord, TimetableSyncInput,
+} from "../packages/contracts/src/timetable.js";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
+import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import {
+  TimetableStore, bindCourses, courseKeyOf, isTimetableSyncInput, normalizeTimetable,
+  timetableReadAction, timetableSyncAction,
+} from "../workers/collector/src/timetable.js";
+
+// Synthetic fixtures only — no real term, course, or Canvas ID values. The
+// per-course Canvas IDs are blank in the originals (ORIGINALS_FIELDS §6);
+// every sourceId below is an invented fixture label, not a measured binding.
+const NOW = "2026-11-29T00:00:00Z";
+const TERM = "2099-1";
+const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };
+
+const RECORDS: readonly TimetableRecord[] = [
+  { courseCode: "SYN-101", title: "Synthetic Alpha", section: "01", meetings: [
+    { dayOfWeek: "wed", periodText: "3-4", room: "R-101" }, { dayOfWeek: "mon", periodText: "3-4", room: "R-101" }] },
+  // Duplicate capture row for the same identity: one meeting repeats exactly, one is new.
+  { courseCode: "SYN-101", title: "Synthetic Alpha", section: "01", meetings: [
+    { dayOfWeek: "wed", periodText: "3-4", room: "R-101" }, { dayOfWeek: "fri", periodText: "5-6", room: "R-102" }] },
+  { courseCode: "SYN-102", title: "Synthetic Beta", section: "01", meetings: [
+    { dayOfWeek: "tue", periodText: "1-2", room: "R-202" }] },
+  // Same title as SYN-101, different course: a title must never bind it.
+  { courseCode: "SYN-201", title: "Synthetic Alpha", section: "01", meetings: [
+    { dayOfWeek: "thu", periodText: "5-6", room: "R-303" }] },
+  { courseCode: "SYN-202", title: "Synthetic Gamma", section: "01", meetings: [
+    { dayOfWeek: "mon", periodText: "7-8", room: "R-404" }] },
+  { courseCode: "SYN-202", title: "Synthetic Gamma", section: "02", meetings: [
+    { dayOfWeek: "tue", periodText: "7-8", room: "R-404" }] },
+  { courseCode: "SYN-303", title: "Synthetic Delta", section: "01", meetings: [
+    { dayOfWeek: "fri", periodText: "1-2", room: "R-505" }] },
+];
+const MAPPINGS: readonly CourseMappingRecord[] = [
+  { term: TERM, courseCode: "SYN-101", section: "01", service: "canvas", sourceId: "canvas-syn-101" },
+  { term: TERM, courseCode: "SYN-102", section: "01", service: "learningx", sourceId: "lx-syn-102" },
+  // Section not captured: a candidate for both SYN-202 sections, binding neither.
+  { term: TERM, courseCode: "SYN-202", section: null, service: "canvas", sourceId: "canvas-syn-202" },
+  // Two exact mappings that disagree: a conflict, not a choice.
+  { term: TERM, courseCode: "SYN-303", section: "01", service: "canvas", sourceId: "canvas-syn-303-a" },
+  { term: TERM, courseCode: "SYN-303", section: "01", service: "learningx", sourceId: "lx-syn-303-b" },
+  // Another term's mapping must not leak into this term's binding.
+  { term: "2099-2", courseCode: "SYN-101", section: "01", service: "learningx", sourceId: "lx-other-term" },
+];
+const SYNC: TimetableSyncInput = { tenantId: "tenant-a", userId: "user-a", syncId: "sync-1", term: TERM,
+  capture: { sourceLocator: "usaint:timetable:synthetic-fixture", records: RECORDS }, mappings: MAPPINGS };
+const key = (code: string, section: string): string => courseKeyOf(TERM, code, section);
+
+function setup() {
+  const { sql, close } = nodeSqlitePort();
+  const vault = new VaultStore(new MemoryObjectStore());
+  const store = new TimetableStore(vault, { now: () => NOW, release: "test" });
+  return { sql, close, vault, store, audit: new SqliteAudit(sql), now: () => NOW };
+}
+function dispatch<I, O>(s: ReturnType<typeof setup>, auth: AuthContext,
+  action: ActionRegistration<I, O>, requestId: string, input: I) {
+  return dispatchAction(auth, { actionId: action.id, pluginId: "timetable-sync", tenantId: auth.tenantId,
+    requestId, resourceRefs: [], input }, action, s.audit, s.now);
+}
+
+test("sync binds by term/section/source identity, never by title; readback opens the original capture", async () => {
+  const s = setup();
+  try {
+    const result = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-1", SYNC);
+    assert.ok(result.ok);
+    assert.deepEqual(result.value.targets, [
+      { tenantId: "tenant-a", courseKey: key("SYN-101", "01"), sourceId: "canvas-syn-101", service: "canvas" },
+      { tenantId: "tenant-a", courseKey: key("SYN-102", "01"), sourceId: "lx-syn-102", service: "learningx" },
+    ]);
+    assert.deepEqual(result.value.unresolved, [
+      { courseKey: key("SYN-201", "01"), reason: "no mapping observed for this course" },
+      { courseKey: key("SYN-202", "01"), reason: "no mapping names this section" },
+      { courseKey: key("SYN-202", "02"), reason: "no mapping names this section" },
+      { courseKey: key("SYN-303", "01"), reason: "conflicting mappings for this section" },
+    ]);
+    const read = await dispatch(s, AUTH, timetableReadAction(s.store), "req-read-1",
+      { tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(read.ok && read.value.status === "found");
+    // The duplicate capture rows merged: three meetings, weekday order, the exact duplicate gone.
+    const alpha = read.value.timetable.courses.find(c => c.courseKey === key("SYN-101", "01"))!;
+    assert.deepEqual(alpha.meetings, [
+      { dayOfWeek: "mon", periodText: "3-4", room: "R-101" },
+      { dayOfWeek: "wed", periodText: "3-4", room: "R-101" },
+      { dayOfWeek: "fri", periodText: "5-6", room: "R-102" },
+    ]);
+    // The stored normalized timetable still opens its original capture, verbatim.
+    assert.deepEqual(read.value.timetable.capture.records, RECORDS);
+    assert.equal(read.value.timetable.capture.sourceLocator, "usaint:timetable:synthetic-fixture");
+    const bindings = new Map(read.value.bindings.map(b => [b.status === "bound" ? b.target.courseKey : b.courseKey, b]));
+    assert.equal(bindings.size, 6);
+    // The duplicate-title course stayed unresolved with no candidates — its title twin's mapping did not leak.
+    const twin = bindings.get(key("SYN-201", "01"))!;
+    assert.equal(twin.status, "unresolved");
+    if (twin.status === "unresolved") assert.deepEqual(twin.candidates, []);
+    const gamma = bindings.get(key("SYN-202", "01"))!;
+    assert.equal(gamma.status, "unresolved");
+    if (gamma.status === "unresolved")
+      assert.deepEqual(gamma.candidates, [{ tenantId: "tenant-a", courseKey: key("SYN-202", "01"), sourceId: "canvas-syn-202", service: "canvas" }]);
+    const delta = bindings.get(key("SYN-303", "01"))!;
+    assert.equal(delta.status, "unresolved");
+    if (delta.status === "unresolved") assert.equal(delta.candidates.length, 2);
+    // Every binding's evidence source is the committed timetable revision.
+    for (const b of read.value.bindings) assert.deepEqual(b.source, { ...result.value.timetable, anchor: { kind: "body" } });
+  } finally { s.close(); }
+});
+
+test("a section-exact mapping binds only its own section (pure binding rules)", () => {
+  const courses = normalizeTimetable(TERM, RECORDS.filter(r => r.courseCode === "SYN-202"));
+  const source = { tenantId: "tenant-a", artifactId: "timetable/user-a/2099-1", revisionId: "r0", anchor: { kind: "body" } } as const;
+  const bindings = bindCourses("tenant-a", TERM, courses,
+    [{ term: TERM, courseCode: "SYN-202", section: "02", service: "canvas", sourceId: "canvas-syn-202-02" }], source);
+  assert.equal(bindings[0]!.status, "unresolved");
+  assert.equal(bindings[1]!.status, "bound");
+  if (bindings[1]!.status === "bound") assert.equal(bindings[1]!.target.sourceId, "canvas-syn-202-02");
+});
+
+test("re-running the same sync is a no-op; a changed capture advances the head revision", async () => {
+  const s = setup();
+  try {
+    const first = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-1", SYNC);
+    const again = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-2", { ...SYNC, syncId: "sync-2" });
+    assert.ok(first.ok && again.ok);
+    assert.deepEqual(again.value.timetable, first.value.timetable);
+    assert.deepEqual(again.value.bindings, first.value.bindings);
+    const entry = await s.vault.readHeadEntry("tenant-a", `timetable/user-a/${TERM}`);
+    assert.equal(entry!.sequence, 0); // no new revision was committed by the re-run
+    const changed: TimetableSyncInput = { ...SYNC, syncId: "sync-3", capture: { ...SYNC.capture, records:
+      RECORDS.map(r => r.courseCode === "SYN-102"
+        ? { ...r, meetings: [...r.meetings, { dayOfWeek: "thu" as const, periodText: "1-2", room: "R-202" }] } : r) } };
+    const third = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-3", changed);
+    assert.ok(third.ok);
+    assert.notEqual(third.value.timetable.revisionId, first.value.timetable.revisionId);
+    assert.equal((await s.vault.readHeadEntry("tenant-a", `timetable/user-a/${TERM}`))!.sequence, 1);
+    const read = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.equal(read.status, "found");
+    if (read.status === "found")
+      assert.equal(read.timetable.courses.find(c => c.courseKey === key("SYN-102", "01"))!.meetings.length, 2);
+  } finally { s.close(); }
+});
+
+test("cross-tenant sync is denied before execution and recorded; another user's read is absent", async () => {
+  const s = setup();
+  try {
+    const intruder: AuthContext = { tenantId: "tenant-b", userId: "user-b", enabledCapabilities: ["read-source", "write-internal"] };
+    const denied = await dispatch(s, intruder, timetableSyncAction(s.store), "req-x-1", SYNC);
+    assert.equal(denied.ok, false);
+    if (!denied.ok) assert.equal(denied.code, "permission_denied");
+    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM }), { status: "absent" });
+    const rows = s.sql.rows("SELECT outcome, reason FROM action_audit");
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0]!.outcome, "denied");
+    assert.match(String(rows[0]!.reason), /tenant/);
+    const legit = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-1", SYNC);
+    assert.ok(legit.ok);
+    // Storage is keyed per user: user-b's read under the same tenant finds nothing.
+    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-b", term: TERM }), { status: "absent" });
+  } finally { s.close(); }
+});
+
+test("invalid inputs are refused by validateInput and recorded as denials", async () => {
+  const s = setup();
+  try {
+    const badRecord = { ...RECORDS[0]!, room: "R-101" }; // unknown key on a record
+    const badWeekday = { ...RECORDS[0]!, meetings: [{ dayOfWeek: "funday", periodText: "1-2", room: "R-1" }] };
+    const badSection = { term: TERM, courseCode: "SYN-101", section: 1, service: "canvas", sourceId: "x" };
+    const cases: unknown[] = [
+      { ...SYNC, capture: { ...SYNC.capture, records: [badRecord] } },
+      { ...SYNC, capture: { ...SYNC.capture, records: [badWeekday] } },
+      { ...SYNC, mappings: [badSection] },
+      { ...SYNC, capture: { ...SYNC.capture, records: [{ ...RECORDS[0]!, courseCode: "" }] } },
+      { ...SYNC, mappings: "not-an-array" },
+    ];
+    for (const [i, input] of cases.entries()) {
+      assert.equal(isTimetableSyncInput(input), false, `case ${i}`);
+      const result = await dispatch(s, AUTH, timetableSyncAction(s.store), `req-bad-${i}`, input as TimetableSyncInput);
+      assert.equal(result.ok, false);
+      if (!result.ok) { assert.equal(result.code, "permission_denied"); assert.match(result.reason, /invalid/); }
+    }
+    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM }), { status: "absent" });
+    const denied = s.sql.rows("SELECT COUNT(*) AS n FROM action_audit WHERE outcome = 'denied'")[0]!.n;
+    assert.equal(denied, cases.length);
+  } finally { s.close(); }
+});
