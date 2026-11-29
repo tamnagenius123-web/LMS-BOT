@@ -7,4 +7,8 @@ import { optionB } from "./options/b/index.js";
 import { optionC } from "./options/c/index.js";
 import { optionD } from "./options/d/index.js";
 
+import { mountConnections } from "./connections-shell.js";
+
 boot({ fixtures: demoFixtures, options: [optionA, optionB, optionC, optionD], baseCss, readback: readReadback(document) });
+
+mountConnections(document);

@@ -13,9 +13,15 @@ test("option resolution: ?ui wins, then the stored choice, then the default", ()
   assert.equal(resolveOption("?ui=C", null), "c");
   assert.equal(resolveOption("?ui=z", "b"), "b");
   assert.equal(resolveOption("", "d"), "d");
-  // Default = the trial with the best average overall score across the three judges (C 7.67 · A 7.5 · D 7.33 · B 6.17).
+  // Default c: owner direction (decisions.tsv 2026-11-30 00:41 KST, PR #160), which also matches the best judge average (C 7.67 · A 7.5 · D 7.33 · B 6.17).
   assert.equal(resolveOption("", "x"), "c");
   assert.equal(resolveOption("", null), "c");
+  assert.equal(resolveOption("?ui=z", null), "c");
+  for (const option of ["a", "b", "c", "d"] as const) {
+    assert.equal(resolveOption(`?ui=${option}`, "b"), option);
+    assert.equal(resolveOption("", option), option);
+  }
+  assert.equal(resolveOption("", null, "b"), "b");
   assert.deepEqual(resolveRoute("#notes/study"), { view: "notes", sub: "study" });
   assert.deepEqual(resolveRoute("#nowhere"), { view: "today", sub: null });
 });

@@ -9,6 +9,15 @@
 <body>
   <div id="app" class="lms-app"><noscript>LMS-BOT을 쓰려면 브라우저의 JavaScript를 켜 주세요.</noscript></div>
 
+  <nav aria-label="워크스페이스 설정"><button type="button" id="lms-open-connections" class="lms-btn lms-btn--ghost" aria-haspopup="dialog" aria-controls="lms-connections-dialog" hidden>연결</button></nav>
+  <dialog id="lms-connections-dialog" class="lms-dialog" aria-labelledby="lms-connections-heading">
+    <div class="lms-dialog__head"><h2 class="lms-dialog__title" id="lms-connections-heading">연결</h2>
+      <form method="dialog"><button class="lms-dialog__close" aria-label="닫기" autofocus>×</button></form></div>
+    <p class="lms-dialog__note">데모 데이터 · 이 미리보기 안에서만 경로를 바꿉니다.</p>
+    <p id="lms-connections-status" role="status" tabindex="-1"></p>
+    <div id="lms-connections-content"></div>
+  </dialog>
+
   <dialog id="lms-add-dialog" class="lms-dialog" data-dialog="add" aria-labelledby="lms-add-heading">
     <div class="lms-dialog__head"><h2 class="lms-dialog__title" id="lms-add-heading">자료 추가</h2><button type="button" class="lms-dialog__close" aria-label="닫기" data-lms-close>×</button></div>
     <form class="lms-form" novalidate>

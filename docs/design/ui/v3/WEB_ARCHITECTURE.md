@@ -108,7 +108,7 @@ tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts   DOM 없는 cor
 | **c** | **크롬 (기본값)** | C | 기후위기-한글 VF / SUIT Variable / DEPARTURE_MONO + 갈무리11(숫자·라틴만) | **7.67** |
 | d | 놀이터 | D | 춤추는사람들 VF / Pretendard Variable / 춤추는사람들 DANC 100 | 7.33 |
 
-**기본값 c.** 계약이 정한 대로 심사 결과로 골랐다.
+**기본값 c.** 운영 기본값 c는 소유자 결정이다 (`decisions.tsv` 2026-11-30 00:41 KST 행, PR #160). 계약이 정한 심사 결과도 같은 답을 냈다. A·B·D는 옵션 칩과 `?ui=`로 계속 쓸 수 있다.
 - 3인 평균 overall은 C 7.67 (7.5 · 7.5 · 8), A 7.5 (8 · 7 · 7.5), D 7.33 (7 · 8 · 7), B 6.17 (6.5 · 6.5 · 5.5)이다. 원문은 [`JUDGING.md`](JUDGING.md)에 있다.
 - JUDGING.md는 C를 기본값으로 쓸 조건을 달았다: 픽셀 서체는 숫자와 LCD 패널에만 둔다. 통합 단위에서 이 조건을 맞췄다.
   - c의 갈무리11 `@font-face`에 `unicode-range`(라틴·숫자·기호)를 걸었다. 그래서 한글은 같은 서체 스택의 다음 서체인 SUIT로 그려진다.
@@ -216,7 +216,7 @@ core 요청 가운데 이번 통합에 넣지 않은 것이다. 근거는 `decis
 **후속 단위.** 저장 스키마, 계약, 제품 결정 가운데 하나 이상이 필요하다.
 - `notes.create`와 페이지 단위 NoteOp. 지금 store는 fixture 노트 id만 읽는다. c의 '새 페이지'와 d의 '+'가 이것을 기다린다.
 - 보드 시점과 옵션별 UI 상태의 저장.
-- `settings` 경로 (D의 설정·연결 화면 이식). 세 심사위원이 모두 요청했다.
+- `settings` 경로 (D의 설정 화면 이식). 세 심사위원이 모두 요청했다. 연결 화면은 main의 BK05.2 Connections 대화상자(`src/connections-shell.ts`, 옵션 호스트 밖에서 `index.html`의 '연결' 버튼으로 연다)가 이미 맡는다. 옵션 안의 설정 화면이 생기면 이 대화상자를 거기서 열게 한다.
 - `plan.rejectAgent`, 캘린더 학습 블록 수락·제거.
 - 수락한 에이전트 턴을 새로고침 뒤에도 보존하기.
 - 과목별 단계 시각과 인계 확인 진행 (BA10 이벤트가 필요하다).
