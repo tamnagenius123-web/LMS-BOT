@@ -19,7 +19,8 @@
   --lms-accent: var(--lime); --lms-accent-ink: var(--lime-ink); --lms-mark: var(--lime-soft); --lms-font: var(--f-ui);
 }
 :root[data-theme="dark"] { --lms-mark: #3a4410; }
-@media (max-width: 760px) { :root { --lms-switcher-lift: 64px; } html:has(#v-board.on) { --lms-switcher-lift: 124px; } } /* clear the tab bar; on the board also the tool dock */
+@media (max-width: 760px) { :root { --lms-switcher-lift: 64px; } html:has(#v-board.on) { --lms-switcher-lift: 124px; } /* clear the tab bar; on the board also the tool dock */
+  html:has(#v-board.on .review) { --lms-switcher-lift: 152px; } } /* …and the two-row review bar that replaces the dock while a proposal waits */
 html:has(.apanel.open) .lms-switcher { right: 376px; }
 @media (max-width: 760px) { html:has(.apanel.open) .lms-switcher, html:has(#drop-curtain) .lms-switcher { display: none; } }
 :root[data-motion="reduced"] .spin, :root[data-motion="reduced"] .shimmer, :root[data-motion="reduced"] .think.working .orb,
@@ -100,6 +101,8 @@ html:has(.apanel.open) .lms-switcher { right: 376px; }
   .tabbar { background: var(--surface); }
   .views { padding-bottom: calc(60px + env(safe-area-inset-bottom)); }
 }
+/* the phone top bar is 13px too wide for a 360px screen: tighter gaps below 380px keep every control on screen */
+@media (max-width: 379px) { .topbar { gap: 4px; padding: 0 6px 0 12px; } }
 
 /* ---------- demo label stays visible on phones (compact '데모'; full label in title/aria-label) ---------- */
 .demo-chip .dl-short { display: none; }
@@ -114,7 +117,9 @@ html:has(.apanel.open) .lms-switcher { right: 376px; }
 
 /* ---------- board toasts sit above the tool dock and the review bar instead of covering them ---------- */
 html:has(#v-board.on) .toasts { bottom: 148px; }
-@media (max-width: 760px) { html:has(#v-board.on) .toasts { bottom: calc(196px + env(safe-area-inset-bottom)); } }
+@media (max-width: 760px) { .toast { white-space: normal; max-width: calc(100vw - 24px); } /* long toasts wrap instead of running off a phone */
+  html:has(#v-board.on) .toasts { bottom: calc(196px + env(safe-area-inset-bottom)); }
+  html:has(#v-board.on .review) .toasts { bottom: calc(224px + env(safe-area-inset-bottom)); } }
 
 /* ---------- calendar head: 오늘 ‹ › never wrap apart; phones open the week on today ---------- */
 .c-nav { display: flex; align-items: center; gap: 4px; flex: none; white-space: nowrap; }
@@ -131,3 +136,31 @@ html:has(#v-board.on) .toasts { bottom: 148px; }
   .week .hd:first-child, .week .ad.lab, .week .time { position: sticky; left: 0; z-index: 4; background: var(--surface); }
   .week .hd:first-child { z-index: 5; }
 }
+
+/* ---------- mascot: one sticker per screen, always beside a status word (docs/design/ui/v3/mascot/README.md) ----------
+   Placed by shell.ts placeMascot(). A's stickers sit a little crooked, like the sticker tags; no loop, only core's entry. */
+#app-a .lms-mascot { max-width: none; }
+.agent-btn .a-mslot { display: inline-flex; flex: none; margin: -5px -4px -11px -14px; }
+.agent-btn .a-mslot:empty { display: none; }
+.agent-btn .lms-mascot { width: 40px; height: 40px; rotate: -8deg; filter: drop-shadow(0 2px 3px rgba(13, 14, 16, .28)); }
+.agent-btn:has(.lms-mascot) .orb { display: none; }
+.ident-agent, .done-agent { display: none; }
+.done-agent:has(.lms-mascot) { display: flex; align-items: center; gap: 6px; margin-bottom: -2px; }
+.done-agent .lms-mascot { width: 96px; height: 96px; rotate: -4deg; }
+.done-agent .tag { margin-top: -28px; }
+@media (max-width: 760px) {
+  .ident { grid-template-columns: minmax(0, 1fr) auto; }
+  .ident > :first-child { grid-column: 1 / -1; }
+  .ident-agent:has(.lms-mascot) { display: flex; align-items: center; gap: 4px; justify-self: end; }
+  .ident-agent .lms-mascot { width: 44px; height: 44px; margin: -10px -2px -8px 0; rotate: 5deg; }
+  .done-agent .lms-mascot { width: 80px; height: 80px; }
+}
+
+/* ---------- 연결 entry (sidebar account → main's Connections dialog) ---------- */
+.acct-txt { min-width: 0; flex: 1; }
+.acct-go { display: inline-flex; align-items: center; gap: 2px; flex: none; height: 24px; padding: 0 4px 0 8px; border-radius: 999px;
+  font-size: 12px; font-weight: 700; color: var(--ink-soft); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.acct-go .ico { width: 12px; height: 12px; }
+.acct:hover .acct-go { color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.acct[data-session="unknown"] .avatar::after { background: var(--side-bg); box-shadow: 0 0 0 2px var(--side-bg), inset 0 0 0 2px var(--muted); }
+

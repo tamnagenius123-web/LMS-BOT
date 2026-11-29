@@ -23,6 +23,7 @@ export function initToday(app: AppA) {
         <div class="ident-sub" id="ident-sub"></div>
       </div>
       <div class="receipt" id="receipt"></div>
+      <div class="ident-agent" data-mascot-slot="ident"><span class="tag" data-mascot-word></span></div>
     </div>
     <div id="needs-slot" data-lms-region="needs"></div>
     <div class="strip-wrap" id="strip-wrap">
@@ -284,7 +285,8 @@ export function initToday(app: AppA) {
     const box = must("#inbox"), items = visibleItems();
     let html = items.map(rowHTML).join("");
     if (vm.loading) html = `<div class="done-state"><span class="t-hero">수집 중</span><p>07:30 수집이 진행 중이에요. 끝난 과목부터 여기에 올라와요.</p></div>`;
-    else if (!vm.inbox.length) html = `<div class="done-state"><span class="t-hero">오늘 끝</span><p>${vm.inboxTotal ? "새로 온 것을 모두 정리했어요." : "새로 온 것이 없어요."} 다음 수집은 내일 07:30이에요.</p><button class="btn btn-ghost btn-sm" type="button" data-go-board>보드 열기</button></div>`;
+    // nothing new and nothing waiting on anyone: the quiet day gets the mascot (bigger, beside its word tag)
+    else if (!vm.inbox.length) html = `<div class="done-state">${vm.needs.length ? "" : `<div class="done-agent" data-mascot-slot="empty"><span class="tag" data-mascot-word></span></div>`}<span class="t-hero">오늘 끝</span><p>${vm.inboxTotal ? "새로 온 것을 모두 정리했어요." : "새로 온 것이 없어요."} 다음 수집은 내일 07:30이에요.</p><button class="btn btn-ghost btn-sm" type="button" data-go-board>보드 열기</button></div>`;
     else if (!items.length) html = `<div class="done-state"><p>${S.course ? esc(app.course(S.course).name) + "에서 " : ""}이 필터에 맞는 새 항목이 없어요.</p><button class="btn btn-ghost btn-sm" type="button" id="clear-filter">필터 지우기</button></div>`;
     const unknown = vm.run.unknown;
     if (!vm.loading && vm.inbox.length && unknown.length) {
@@ -300,6 +302,7 @@ export function initToday(app: AppA) {
     if (animateRows && !reduced()) $$(".row", box).forEach((r, i) => anim(r, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: i * 30 }));
     wireSwipe();
     S.inboxIds = vm.inbox.map(i => i.id).join();
+    app.mascot.place(); // the empty-state slot may have just appeared or gone
   }
   function markSel(scroll = true) {
     const rows = $$("#inbox .row");

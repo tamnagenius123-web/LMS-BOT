@@ -117,7 +117,8 @@
 .review { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 14; display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 12px; border-radius: 14px;
   background: var(--ink); color: var(--surface); box-shadow: var(--sh-pop); font-size: 13px; font-weight: 600; white-space: nowrap; }
 :root[data-theme="dark"] .review { background: #f3f3ef; color: #0d0e10; }
-.review .orb { width: 14px; height: 14px; }
+.review .rv-msg, .review .rv-acts { display: flex; align-items: center; gap: 10px; }
+.review .orb { width: 14px; height: 14px; flex: none; }
 .review b { font-weight: 800; }
 .review .btn { height: 32px; }
 .review .btn-ghost { background: transparent; color: inherit; border-color: rgba(255,255,255,.25); }
@@ -496,7 +497,16 @@
   .zoomer .zfit, .zoomer .zex { display: none; }
   .toolbar { bottom: 12px; }
   .tb { width: 40px; height: 42px; } .tb small { display: none; }
-  .review { top: auto; bottom: 74px; font-size: 12px; max-width: calc(100% - 16px); overflow-x: auto; }
+  /* the review bar takes the tool dock's place: message on one row, the three decisions sharing the full width below
+     (all on screen and tappable down to 320px); the dock comes back once the proposal is decided */
+  .review { top: auto; left: 8px; right: 8px; bottom: 12px; transform: none; display: grid; gap: 8px; padding: 10px 10px 10px 12px;
+    font-size: 12px; white-space: normal; }
+  .review .rv-msg { align-items: flex-start; gap: 8px; line-height: 1.4; min-width: 0; }
+  .review .rv-msg .orb { margin-top: 1px; }
+  .review .rv-acts { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }
+  .review .btn { height: 40px; justify-content: center; padding: 0 8px; min-width: 0; }
+  .review kbd { display: none; }
+  .bview:has(.review) .toolbar { display: none; }
   /* notes */
   .nview { grid-template-columns: 1fr; }
   .ntree { display: none; }

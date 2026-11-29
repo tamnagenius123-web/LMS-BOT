@@ -491,7 +491,13 @@ export function initBoard(app: AppA) {
     if ((e.metaKey || e.ctrlKey) && k === "-") { e.preventDefault(); zoomAt(B.z / 1.2, ...centre()); return; }
     if ((e.metaKey || e.ctrlKey) && k === "z") { e.preventDefault(); undo(); return; }
     if (e.metaKey || e.ctrlKey || e.altKey) return;
-    if (p && e.key === "Enter") { e.preventDefault(); acceptAll(p); return; }
+    // While the agent is still placing its proposal a key is the student taking over: it stops the agent and nothing
+    // else, so the review bar comes up and the next key decides.
+    if (B.running && (e.key === "Enter" || e.key === "Escape")) { e.preventDefault(); B.running.yieldNow(); return; }
+    // ↵ accepts the whole proposal only from the board itself. On a focused control (되돌리기, 하나씩, a card, a tool)
+    // Enter belongs to that control: accepting there would apply what the student was about to refuse.
+    const onControl = !!t && t !== canvas && !!t.closest("button, a[href], summary, [role='button'], [role='checkbox'], [tabindex]:not(#canvas)");
+    if (p && e.key === "Enter" && !onControl) { e.preventDefault(); acceptAll(p); return; }
     if (p && e.key === "Escape") { e.preventDefault(); void rejectAll(p); return; }
     if (e.key === "Escape") { select([]); arrowFrom = null; setTool("v"); return; }
     if ("vhstaf".includes(k) && k.length === 1) { setTool(k); return; }
@@ -550,8 +556,20 @@ export function initBoard(app: AppA) {
     const pill = thinkPill(must("#b-think"), "보드 읽는 중");
     const cursor = new AgentCursor(world, (canvas.clientWidth - B.x) / B.z + 40, -B.y / B.z + 40);
     cursor.show();
-    let yielded = false;
-    B.running = { yieldNow() { if (yielded) return; yielded = true; cursor.yielded = true; pill.set("손대셨네요 · 남은 것만 빠르게"); } };
+    // The student's press wins at once (JUDGING: 학생이 누르면 즉시 양보한다). The cursor freezes where it was caught,
+    // every pause resolves, the in-flight reveals jump to their end and the rest of the proposal lands on its spot
+    // without being carried. Nothing is accepted: the same proposal waits for 모두 수락 / 하나씩 / 되돌리기.
+    let yielded = false, wake: (() => void) | null = null;
+    const flights = new Set<Animation>();
+    const track = (a: Animation | null) => { if (a) { flights.add(a); void done(a).then(() => flights.delete(a)); } return a; };
+    const pause = (ms: number) => yielded || reduced() || !ms ? Promise.resolve()
+      : new Promise<void>(r => { const id = setTimeout(() => { wake = null; r(); }, ms); wake = () => { clearTimeout(id); wake = null; r(); }; });
+    B.running = { yieldNow() {
+      if (yielded) return;
+      yielded = true; cursor.stop(); wake?.();
+      for (const a of flights) { try { a.finish(); } catch { /* infinite or gone */ } }
+      pill.set("손대셨네요 · 멈추고 제안만 남겨요");
+    } };
     // draw the projected board but keep moved cards where they were; the cursor carries them
     render(); hideReview(true);
     for (const [id, pos] of before) { const el = elOf(id); if (el && (itemById(id)?.x !== pos.x || itemById(id)?.y !== pos.y)) { el.style.transform = `translate(${pos.x}px, ${pos.y}px)`; live.set(el, pos); } }
@@ -561,62 +579,77 @@ export function initBoard(app: AppA) {
     newFrames.forEach(id => { const f = $(`.frame[data-frame="${id}"]`, world); if (f) f.style.visibility = "hidden"; });
     newItems.forEach(id => { const e = elOf(id); if (e) e.style.visibility = "hidden"; });
     svg.style.visibility = "hidden"; $$(".alab", world).forEach(l => (l.style.visibility = "hidden"));
-    await sleep(reduced() ? 0 : 240);
-    const moves = p.steps.filter(s => s.op.op === "move");
-    pill.set(`묶는 중 · ${moves.length}개 옮길게요`);
-    for (const [i, step] of moves.entries()) {
-      const op = step.op;
-      if (op.op !== "move" || !("x" in op)) continue;
-      const el = elOf(op.id), from = step.from; if (!el || !from) continue;
-      const w = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 200;
-      await cursor.moveTo(from.x + w - 8, from.y + 18, null, 0.6);
-      cursor.click();
-      if (i === moves.length - 1) for (const fid of newFrames) {
-        const fe = $(`.frame[data-frame="${fid}"]`, world); if (!fe) continue;
-        fe.style.visibility = "";
-        anim($(".inner", fe), [{ clipPath: "inset(0 100% 100% 0 round 18px)" }, { clipPath: "inset(0 0 0 0 round 18px)" }], { dur: 420 });
-        anim($(".ftitle", fe), [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "none" }], { dur: M.snap, ease: E.snap, delay: 200 });
-      }
-      if (!reduced() && !yielded) await done(el.animate([{ transform: `translate(${from.x}px, ${from.y}px)` }, { transform: `translate(${from.x}px, ${from.y}px) scale(1.03)` }], { duration: 70, fill: "forwards" }));
-      el.classList.add("lifted");
-      await cursor.moveTo(op.x + w - 8, op.y + 18, { el, ox: -(w - 8), oy: -18, r0: 0, r1: 0 }, 0.85);
+    const showFrames = (play: boolean) => newFrames.forEach(fid => {
+      const fe = $(`.frame[data-frame="${fid}"]`, world); if (!fe || !fe.style.visibility) return;
+      fe.style.visibility = "";
+      if (!play) return;
+      track(anim($(".inner", fe), [{ clipPath: "inset(0 100% 100% 0 round 18px)" }, { clipPath: "inset(0 0 0 0 round 18px)" }], { dur: 420 }));
+      track(anim($(".ftitle", fe), [{ opacity: 0, transform: "scale(.82)" }, { opacity: 1, transform: "none" }], { dur: M.snap, ease: E.snap, delay: 200 }));
+    });
+    /** A move's card on its proposed spot (idempotent: the loop and the yield path both call it). */
+    const land = (id: string, x: number, y: number, settle: boolean) => {
+      const el = elOf(id); if (!el) return;
       el.getAnimations().forEach(a => a.cancel());
-      el.style.transform = `translate(${op.x}px, ${op.y}px)`; live.delete(el);
-      if (!reduced() && !yielded) anim(el, [{ transform: `translate(${op.x}px, ${op.y}px) scale(1.03)` }, { transform: `translate(${op.x}px, ${op.y}px)` }], { dur: M.settle, ease: E.settle, fill: "none" });
-      el.classList.remove("lifted");
+      el.style.transform = `translate(${x}px, ${y}px)`; live.delete(el); el.classList.remove("lifted");
+      if (settle && !reduced()) track(anim(el, [{ transform: `translate(${x}px, ${y}px) scale(1.03)` }, { transform: `translate(${x}px, ${y}px)` }], { dur: M.settle, ease: E.settle, fill: "none" }));
+    };
+    await pause(240);
+    const moves = p.steps.flatMap(s => s.op.op === "move" && "x" in s.op && s.from ? [{ id: s.op.id, x: s.op.x, y: s.op.y, from: s.from }] : []);
+    if (!yielded) pill.set(`묶는 중 · ${moves.length}개 옮길게요`);
+    for (const [i, mv] of moves.entries()) {
+      if (yielded) break;
+      const el = elOf(mv.id); if (!el) continue;
+      const w = (el.firstElementChild as HTMLElement | null)?.offsetWidth ?? 200;
+      await cursor.moveTo(mv.from.x + w - 8, mv.from.y + 18, null, 0.6);
+      if (yielded) break;
+      cursor.click();
+      if (i === moves.length - 1) showFrames(true);
+      if (!reduced()) await done(track(el.animate([{ transform: `translate(${mv.from.x}px, ${mv.from.y}px)` }, { transform: `translate(${mv.from.x}px, ${mv.from.y}px) scale(1.03)` }], { duration: 70, fill: "forwards" })));
+      if (yielded) break;
+      el.classList.add("lifted");
+      await cursor.moveTo(mv.x + w - 8, mv.y + 18, { el, ox: -(w - 8), oy: -18, r0: 0, r1: 0 }, 0.85);
+      land(mv.id, mv.x, mv.y, !yielded);
       markSlots();
-      await sleep(reduced() || yielded ? 0 : 40);
+      await pause(40);
     }
-    newFrames.forEach(id => { const f = $(`.frame[data-frame="${id}"]`, world); if (f) f.style.visibility = ""; });
-    pill.set("연결 긋는 중");
-    const target = board().frames.find(f => f.slots.length);
-    if (target) await cursor.moveTo(target.x + 120, target.y + 200, null, 0.6);
-    svg.style.visibility = ""; drawArrows(newArrows);
-    await sleep(reduced() ? 0 : 380);
+    // Whatever the cursor did not carry (all of it after a press) lands now, still as a ghost proposal.
+    for (const mv of moves) { const el = elOf(mv.id); if (el && el.style.transform !== `translate(${mv.x}px, ${mv.y}px)`) land(mv.id, mv.x, mv.y, false); }
+    markSlots(); showFrames(false);
+    if (!yielded) {
+      pill.set("연결 긋는 중");
+      const target = board().frames.find(f => f.slots.length);
+      if (target) await cursor.moveTo(target.x + 120, target.y + 200, null, 0.6);
+    }
+    svg.style.visibility = ""; drawArrows(yielded ? [] : newArrows);
+    await pause(380);
     for (const id of newItems) {
       const gel = elOf(id); if (!gel) continue;
       gel.style.visibility = "";
       const it = itemById(id), rot = it?.type === "sticky" ? it.rot : 0;
-      anim(gel.firstElementChild, [{ transform: `rotate(${rot}deg) scale(.82)`, opacity: 0 }, { transform: `rotate(${rot}deg) scale(1)`, opacity: 1 }], { dur: M.snap, ease: E.snap });
+      if (!yielded) track(anim(gel.firstElementChild, [{ transform: `rotate(${rot}deg) scale(.82)`, opacity: 0 }, { transform: `rotate(${rot}deg) scale(1)`, opacity: 1 }], { dur: M.snap, ease: E.snap }));
     }
-    await sleep(reduced() ? 0 : 200);
-    void cursor.hide();
+    await pause(200);
+    void (yielded ? cursor.vanish() : cursor.hide());
     // still a proposal: nothing is done until the student accepts it (BA10 wording)
     pill.done(`제안 준비됨 · ${moves.length}개 이동, 화살표 ${newArrows.length} — 확인을 기다려요`);
     B.running = null;
-    showReview(app.m().proposals.find(x => x.id === p.id));
+    // A key pressed during the run only yields, so the proposal is still pending here; re-read it from core anyway.
+    const cur = pendingProposal(); if (cur) showReview(cur);
     life.timeout(() => void pill.close(), 2600);
     app.log("보드 정리 제안 · " + p.summary);
   }
   function showReview(p: ProposalView | undefined) {
     if (!p) return;
     const existing = $(".review", canvas);
-    const html = `<span class="orb"></span><span>에이전트 제안 · ${esc(p.summary)}${p.accepted ? ` · 수락 ${p.accepted}` : ""}</span><button class="btn btn-lime btn-sm" type="button" data-r="all">모두 수락 <kbd>↵</kbd></button><button class="btn btn-ghost btn-sm" type="button" data-r="one">하나씩</button><button class="btn btn-ghost btn-sm" type="button" data-r="no">되돌리기 <kbd>Esc</kbd></button>`;
+    // Message and actions are two groups: one row on desktop, two rows on phones (the actions then share the full
+    // width, so all three stay on screen down to 320px).
+    const html = `<span class="rv-msg"><span class="orb"></span><span>에이전트 제안 · ${esc(p.summary)}${p.accepted ? ` · 수락 ${p.accepted}` : ""}</span></span><span class="rv-acts"><button class="btn btn-lime btn-sm" type="button" data-r="all">모두 수락 <kbd>↵</kbd></button><button class="btn btn-ghost btn-sm" type="button" data-r="one">하나씩</button><button class="btn btn-ghost btn-sm" type="button" data-r="no">되돌리기 <kbd>Esc</kbd></button></span>`;
     if (existing) { existing.innerHTML = html; existing.dataset.p = p.id; return; }
     const bar = document.createElement("div"); bar.className = "review"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "에이전트 제안 검토"); bar.dataset.p = p.id;
     bar.innerHTML = html;
     canvas.append(bar);
-    anim(bar, [{ opacity: 0, transform: "translate(-50%, 8px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], { dur: 280, ease: E.sheet });
+    // `translate`, not `transform`: the bar's centring transform (desktop) or its full-width placement (phone) stays CSS's.
+    anim(bar, [{ opacity: 0, translate: "0 8px" }, { opacity: 1, translate: "0 0" }], { dur: 280, ease: E.sheet });
     bar.onclick = e => {
       const b = closest(e, "[data-r]"), cur = app.m().proposals.find(x => x.id === bar.dataset.p); if (!b || !cur) return;
       if (b.dataset.r === "all") acceptAll(cur); else if (b.dataset.r === "no") void rejectAll(cur); else acceptOne(cur);
