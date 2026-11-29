@@ -32,9 +32,49 @@ export function changesSince(base) {
   return changes;
 }
 
+function commentSpans(source) {
+  const spans = [];
+  let i = 0;
+  while (i < source.length) {
+    const c = source[i];
+    const next = source[i + 1];
+    if (c === '"' || c === "'" || c === '`') {
+      const quote = c;
+      i++;
+      while (i < source.length) {
+        if (source[i] === '\\') { i += 2; continue; }
+        if (source[i] === quote) { i++; break; }
+        i++;
+      }
+      continue;
+    }
+    if (c === '/' && next === '/') {
+      const start = i;
+      i += 2;
+      while (i < source.length && source[i] !== '\n') i++;
+      spans.push([start, i]);
+      continue;
+    }
+    if (c === '/' && next === '*') {
+      const start = i;
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i++;
+      i = Math.min(source.length, i + 2);
+      spans.push([start, i]);
+      continue;
+    }
+    i++;
+  }
+  return spans;
+}
+
 export function unresolvedImport(source) {
   // Only a single literal is statically resolved; even a leading literal can be concatenated.
+  // Matches inside comments are prose. A comment between the keyword and the parenthesis is still code.
+  const hidden = commentSpans(source);
+  const inComment = (index) => hidden.some(([start, end]) => index >= start && index < end);
   for (const call of source.matchAll(/\b(?:import|require)\s*(\(|\/[*/])/g)) {
+    if (inComment(call.index)) continue;
     const argument = source.slice(call.index + call[0].length);
     if (call[1] !== '(' || !/^\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*\)/.test(argument)) return true;
   }

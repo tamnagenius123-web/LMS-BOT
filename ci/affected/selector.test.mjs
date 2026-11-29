@@ -53,6 +53,14 @@ test('a literal prefix or comment cannot hide an unresolved dynamic import', () 
   assert.equal(unresolvedImport('require /* fixture */ (target)'), true);
 });
 
+test('prose in a comment is not a dynamic import', () => {
+  const header = '// Drive recording export/import (unit GW02). Design source:';
+  assert.equal(unresolvedImport(header), false);
+  assert.equal(unresolvedImport('/* export/import (unit GW02) */\nexport const ready = true;\n'), false);
+  assert.equal(unresolvedImport(header + "\nimport('./a.js');"), false);
+  assert.equal(unresolvedImport(header + "\nimport('./' + name);"), true);
+});
+
 test('missing, failed, empty or skipped suite evidence cannot claim a pass', () => {
   const row = { file: suites[0], success: true, passed: 1, skipped: 0 };
   assert.doesNotThrow(() => completed([suites[0]], [row]));
