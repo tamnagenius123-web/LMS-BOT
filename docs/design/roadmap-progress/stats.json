@@ -1,20 +1,20 @@
 {
-  "generated_from": "units.json revision 75 + GitHub PR merged_at timeline",
-  "units_revision": 75,
+  "generated_from": "units.json revision 77 + GitHub PR merged_at timeline",
+  "units_revision": 77,
   "total_units": 158,
   "states": {
-    "merged": 60,
-    "claimed": 11,
-    "unclaimed": 78,
+    "merged": 62,
+    "claimed": 10,
+    "unclaimed": 77,
     "blocked_source": 9
   },
-  "merged_units_on_curve": 60,
+  "merged_units_on_curve": 62,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-11-30T02:42:25+09:00",
-  "merged_prs_total": 197,
+  "last_unit_merge_kst": "2026-11-30T02:48:36+09:00",
+  "merged_prs_total": 201,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T02:46:20+09:00",
+  "last_pr_merge_kst": "2026-11-30T02:48:36+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -27,10 +27,10 @@
     "11-29 23:00": 22,
     "11-30 00:00": 29,
     "11-30 01:00": 13,
-    "11-30 02:00": 46
+    "11-30 02:00": 50
   },
   "pr_peak_hour_kst": "11-30 02:00",
-  "pr_peak_count": 46,
+  "pr_peak_count": 50,
   "longest_flat_stretch": {
     "minutes": 90.5,
     "from_unit": "U61",
@@ -42,16 +42,17 @@
     "BA02": {
       "state": "merged",
       "descendants_total": 93,
-      "descendants_not_merged": 77
+      "descendants_not_merged": 76
     },
     "MY01": {
       "state": "merged",
       "descendants_total": 71,
-      "descendants_not_merged": 59
+      "descendants_not_merged": 58
     }
   },
   "ready_to_start": [
-    "BA16",
+    "BA17",
+    "DP01",
     "FM07",
     "GW06",
     "PK02",
@@ -117,9 +118,9 @@
     "0.6.0": {
       "total": 15,
       "states": {
-        "merged": 3,
+        "merged": 4,
         "claimed": 1,
-        "unclaimed": 10,
+        "unclaimed": 9,
         "blocked_source": 1
       }
     },
@@ -170,8 +171,8 @@
     "0.12.0": {
       "total": 31,
       "states": {
-        "merged": 8,
-        "claimed": 4,
+        "merged": 9,
+        "claimed": 3,
         "unclaimed": 19
       }
     },
