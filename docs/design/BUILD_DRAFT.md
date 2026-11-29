@@ -1,3 +1,16 @@
+---
+type: Build plan
+title: "The runnable LMS-BOT demo slice"
+description: "Builder-ready draft defining the demo slice, its work units and expected proofs."
+tags: [build, baseline]
+x-lms-profile: "1"
+x-lms-id: lms.design.build-draft
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.core}
+  - {kind: depends_on, target: lms.design.architecture}
+---
+
 # BUILD_DRAFT.md — the runnable LMS-BOT demo slice
 
 **Status:** builder-ready draft, 2026-11-29, Asia/Seoul. This document defines future work and expected proofs; it does not report implementation, tests, credential use or deployment. The revised attachments and the current commission supersede the older production design.
