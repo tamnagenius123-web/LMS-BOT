@@ -32,7 +32,9 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
   const review = resolveReview(location.search);
   const fresh = () => initialState(fixtures, {}, review);
   let state: AppState = { ...loadState(store, fresh(), warn), review };
-  state.prefs.option = resolveOption(location.search, store.get("ui"));
+  // Owner decision 2026-11-29: option B 「스튜디오」 is the site default; a stored
+  // user choice (store "ui") or ?ui= still wins over the fallback.
+  state.prefs.option = resolveOption(location.search, store.get("ui"), "b");
   for (const req of fixtures.initialProposals) {
     const id = `init-${req.kind}-${req.noteId ?? ""}`;
     if (state.decided.includes(id)) continue;
