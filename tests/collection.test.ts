@@ -8,6 +8,8 @@ import type { CollectionPorts, CollectionRound, CollectionSnapshot, CollectionSt
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { collectRound, CollectionError, reconcileResults } from "../packages/core/src/collection.js";
 import { lmsWatchAction } from "../packages/core/src/plugins/lms-watch.js";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 
 // Ported from docs/design/demo-snippets/tests/lms-watch.test.ts so the ported collection logic is covered.
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
@@ -77,15 +79,35 @@ test("gateway commits audit before dispatch; tenant/capability denials and audit
   const auth = { tenantId: "synthetic-a", userId: "presenter", enabledCapabilities: lmsWatchAction(ports).capabilities };
   const request = { tenantId: auth.tenantId, pluginId: "lms-watch", actionId: "lms-watch.collect",
     requestId: "request-1", resourceRefs: [], input: round("r1") };
-  const pending = dispatchAction(auth, request, lmsWatchAction(ports), { record: async r => { await wait; records.push(r); } }, now);
+  const complete = async (): Promise<void> => {};
+  const pending = dispatchAction(auth, request, lmsWatchAction(ports),
+    { record: async r => { await wait; records.push(r); return null; }, complete }, now);
   assert.equal(reads, 0); release(); assert.equal((await pending).ok, true); assert.equal(records[0]!.outcome, "allowed");
-  const audit = { record: async (r: AuditRecord) => { records.push(r); } };
+  const audit = { record: async (r: AuditRecord) => { records.push(r); return null; }, complete };
   const cross = await dispatchAction(auth, { ...request, tenantId: "synthetic-b" }, lmsWatchAction(ports), audit, now);
   assert.equal(cross.ok, false); assert.equal(records.at(-1)!.reason, "tenant mismatch");
   const denied = await dispatchAction({ ...auth, enabledCapabilities: [] }, request, lmsWatchAction(ports), audit, now);
   assert.equal(denied.ok, false); assert.equal(records.at(-1)!.outcome, "denied");
-  const unavailable = await dispatchAction(auth, request, lmsWatchAction(ports), { record: async () => { throw Error("fixture disk"); } }, now);
+  const unavailable = await dispatchAction(auth, request, lmsWatchAction(ports),
+    { record: async () => { throw Error("fixture disk"); }, complete }, now);
   assert.equal(unavailable.ok, false); assert.equal(reads, 1);
+});
+
+test("the same collection request dispatched twice reads the source once and saves one snapshot", async () => {
+  const ports = fixture(); let reads = 0;
+  ports.source.list = async () => { reads++; return { items: [], nextCursor: null }; };
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql), action = lmsWatchAction(ports);
+    const auth = { tenantId: "synthetic-a", userId: "presenter", enabledCapabilities: action.capabilities };
+    const request = { tenantId: auth.tenantId, pluginId: "lms-watch", actionId: "lms-watch.collect",
+      requestId: "request-1", resourceRefs: [], input: round("r1") };
+    const first = await dispatchAction(auth, request, action, audit, now);
+    const second = await dispatchAction(auth, request, action, audit, now);
+    assert.equal(first.ok, true); assert.deepEqual(second, first);
+    assert.equal(reads, 1); assert.equal(ports.store.snapshots.length, 1);
+    assert.equal(sql.rows("SELECT COUNT(*) AS n FROM action_audit")[0]!.n, 1);
+  } finally { close(); }
 });
 
 test("body precedes diff; same revision is idempotent, changed body creates an immutable revision; snapshot readback", async t => {
