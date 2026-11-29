@@ -52,7 +52,7 @@ export interface ValidationCheckPort {
   check(connection: ProviderConnection, secret: string): Promise<ValidationCheckResult | null>;
 }
 
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription"];
+const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
 
 interface CheckSpec {
   url: string;

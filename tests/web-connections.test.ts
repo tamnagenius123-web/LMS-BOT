@@ -127,7 +127,7 @@ test("a validated OpenRouter connection makes every route ready and voice mirror
     assert.ok(card);
     assert.equal(card.label, "OpenRouter · API 키");
     assert.deepEqual(card.capabilities.map(c => [c.capability, c.effective]),
-      [["generation", "ready"], ["decider", "ready"], ["lecture-stt", "ready"], ["transcription", "ready"]]);
+      [["generation", "ready"], ["decider", "ready"], ["lecture-stt", "ready"], ["transcription", "ready"], ["image", "unsupported"]]);
   } finally { s.close(); }
 });
 
@@ -223,7 +223,7 @@ test("a Google Workspace connection (GW01) is listed but never offered as a mode
     const view = connectionsView(s.service.statusReadback(TENANT, USER));
     const card = view.connections.find(c => c.connectionId === conn.connectionId);
     assert.equal(card?.label, "Google · Google 로그인");
-    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported", "unsupported"]);
+    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported", "unsupported", "unsupported"]);
     for (const r of view.routes) {
       assert.equal(r.candidates.find(c => c.connectionId === conn.connectionId)?.selectable, false);
     }
