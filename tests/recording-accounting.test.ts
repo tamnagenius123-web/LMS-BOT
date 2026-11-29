@@ -14,7 +14,7 @@ const chunk = {
 function open() {
   const { sql } = nodeSqlitePort();
   const counter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, {
-    capUSD: 5, subBudgetsUSD: { speech: 5 }, now: () => 1_000,
+    capUSD: 5, subBudgetsUSD: { "lecture-stt": 5 }, now: () => 1_000,
   });
   return counter;
 }
@@ -48,7 +48,7 @@ test("a chunk settles once, and the same revision does not transcribe or charge 
   const second = await accountRecordingChunk(counter, "tenant-a", chunk, transcribe);
   assert.equal(second.kind, "replayed");
   assert.equal(calls, 1);
-  assert.equal(counter.routeUsage(DAY).speech, 0.01);
+  assert.equal(counter.routeUsage(DAY)["lecture-stt"], 0.01);
   assert.equal(counter.receipts().length, 1);
 });
 
@@ -61,7 +61,7 @@ test("an unknown provider result keeps the reservation and a replay does not dis
   }), /unknown/);
   const receipt = counter.receipts()[0];
   assert.equal(receipt?.status, "unknown");
-  assert.equal(counter.routeUsage(DAY).speech, 30 * 0.0006);
+  assert.equal(counter.routeUsage(DAY)["lecture-stt"], 30 * 0.0006);
   const replay = await accountRecordingChunk(counter, "tenant-a", chunk, async () => {
     calls += 1;
     return { value: "late", accountedUSD: 0 };

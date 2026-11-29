@@ -4,3 +4,36 @@ compatibility_date = "2026-11-29"
 
 [build]
 command = "node build.mjs"
+
+# Bindings are declared by name ahead of the deployment stage (DP01).
+# The resources themselves (the R2 bucket, the Durable Object namespace,
+# the domain Workers) are created when the owner-gated deployment runs;
+# wrangler validates them at deploy time, not before.
+
+[[durable_objects.bindings]]
+name = "USER_RUNTIME"
+class_name = "UserRuntimeDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserRuntimeDO"]
+
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "lms-bot-vault"
+
+[[services]]
+binding = "COLLECTOR"
+service = "lms-bot-collector"
+
+[[services]]
+binding = "MEDIA"
+service = "lms-bot-media"
+
+[[services]]
+binding = "DIGEST"
+service = "lms-bot-digest"
+
+[[services]]
+binding = "STUDY"
+service = "lms-bot-study"
