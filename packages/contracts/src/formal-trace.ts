@@ -35,3 +35,25 @@ export function parseFormalBudgetTrace(raw: unknown) {
 }
 
 export type FormalBudgetTrace = ReturnType<typeof parseFormalBudgetTrace>;
+
+/** Exact boundaries of a binary64 USD observation, expressed in whole NanoUSD. */
+export function observedNanoUSDBounds(usd: number): { floor: bigint; ceiling: bigint } {
+  if (!Number.isFinite(usd) || usd < 0) throw new RangeError("expected finite nonnegative USD");
+  if (usd === 0) return { floor: 0n, ceiling: 0n };
+  const view = new DataView(new ArrayBuffer(8));
+  view.setFloat64(0, usd);
+  const bits = view.getBigUint64(0);
+  // Normal values have an implicit leading 1. Subnormal values use the
+  // smallest normal exponent and omit that leading bit.
+  const exponent = Number(bits >> 52n);
+  const fraction = bits & ((1n << 52n) - 1n);
+  const significand = exponent === 0 ? fraction : (1n << 52n) + fraction;
+  const power = (exponent === 0 ? 1 : exponent) - 1023 - 52;
+  const scaled = significand * 1000000000n;
+  if (power >= 0) {
+    const exact = scaled << BigInt(power);
+    return { floor: exact, ceiling: exact };
+  }
+  const denominator = 1n << BigInt(-power);
+  return { floor: scaled / denominator, ceiling: (scaled + denominator - 1n) / denominator };
+}
