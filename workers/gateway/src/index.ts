@@ -3,6 +3,7 @@ import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { handleBrowserTask } from "./browser-auth.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
+import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { runtimeBrowserEnv, type UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 
 // Gateway worker (README: 진입·라우팅, 공개 진입점, 인증 인계). The fetch
@@ -36,7 +37,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // The gateway's deployment environment: the browser-auth ports, the
 // USER_RUNTIME state-object namespace (DP01 declares the binding), and
 // an optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends BrowserAuthEnv {
+export interface GatewayEnv extends StudentOverviewEnv {
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   AUDIT?: AuditPort;
 }
@@ -83,6 +84,8 @@ export default {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
+    if (request.method === "GET" && url.pathname === "/api/student/overview")
+      return handleStudentOverview(request, env);
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
     if (request.method === "POST" && url.pathname === "/actions") {

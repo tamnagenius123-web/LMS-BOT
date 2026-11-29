@@ -23,13 +23,21 @@ export interface BrowserAuthEnv {
   BROWSER_AUDIT?: AuditPort;
 }
 
-function sessionCookie(request: Request): string | null {
+export function sessionCookie(request: Request): string | null {
   const prefix = "__Host-lms-session=";
   const entries = (request.headers.get("cookie") ?? "").split(";").map(part => part.trim())
     .filter(part => part.startsWith(prefix));
   if (entries.length !== 1) return null;
   const token = entries[0]!.slice(prefix.length);
   return /^[A-Za-z0-9_-]{32,128}$/.test(token) ? token : null;
+}
+
+export async function readAppSession(token: string, sessions: NonNullable<BrowserAuthEnv["APP_SESSIONS"]>) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+  const key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const session = sessionSchema.safeParse(await sessions.readSession(key));
+  if (!session.success || Date.parse(session.data.expiresAt) <= Date.now()) return null;
+  return session.data;
 }
 
 const now = () => new Date().toISOString();
@@ -46,12 +54,9 @@ export async function handleBrowserTask(request: Request, env: BrowserAuthEnv): 
     return failure(503, "browser_unavailable");
 
   try {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-    const key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-    const session = sessionSchema.safeParse(await APP_SESSIONS.readSession(key));
-    if (!session.success || Date.parse(session.data.expiresAt) <= Date.now())
-      return failure(401, "unauthenticated");
-    const { tenantId, userId, enabledCapabilities } = session.data;
+    const session = await readAppSession(token, APP_SESSIONS);
+    if (!session) return failure(401, "unauthenticated");
+    const { tenantId, userId, enabledCapabilities } = session;
     const body = requestSchema.safeParse(await request.json().catch(() => null));
     if (!body.success) return failure(400, "bad_request");
     const { requestId, runId, taskId, sourcePlanRef } = body.data;
