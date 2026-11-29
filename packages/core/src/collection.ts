@@ -10,6 +10,13 @@ export async function hashValue(value: unknown): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(value));
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(v => v.toString(16).padStart(2, "0")).join("");
 }
+// Revision identity (DESIGN §4.1): a revision is its content AT a position on the chain,
+// so the ID is the hash of (parent revision, content hash). Content returning to an
+// earlier state is then a new revision on the current head — the vault binds a revision
+// to its first parent and never re-binds it — while re-offering the same content under
+// the same parent is the same revision.
+export const revisionIdOf = (parentRevisionId: string | null, contentHash: string): Promise<string> =>
+  hashValue([parentRevisionId, contentHash]);
 const uniqueRefs = (refs: readonly ArtifactRef[]): ArtifactRef[] => [...new Map(refs.map(r => [refKey(r), r])).values()];
 const emptySnapshot = (): CourseSnapshot => ({ cursor: null, seenIds: [], dailyBudget: null,
   discoveredIds: [], bodyFetchedIds: [], paginationComplete: false, artifactRefs: [], newRevisionRefs: [],
