@@ -1,5 +1,19 @@
 # LMS-BOT formal verification
 
+## Lean 모델 검증 결과 · 2026-11-29
+
+Lean 4.19.0 커널로 이슈 #59의 우선순위 정리 세 개를 검증했다. `main`의 `10ca7c7`에서 `node scripts/ci/formal.mjs`를 재실행해 등록된 명제와 증명이 각각 일치함을 확인했다. 세 증명에서 사용한 공리는 모두 `propext`, `Quot.sound`였다. [검증 대상과 가정](https://github.com/tamnagenius123-web/LMS-BOT/blob/10ca7c7b955baa9fb3edc1b493cb3828b91c644c/formal/claims.json) · [해당 커밋의 CI 실행 기록](https://github.com/tamnagenius123-web/LMS-BOT/actions/runs/46263465914)
+
+| 정리 | 모델에서 확인한 속성 | 증명 PR |
+|---|---|---|
+| 학생 기억 | 삭제 후 예전 대화를 복원해도 이후 출력에서 삭제한 기억과 그 기억을 출처로 기록한 파생 항목이 제외된다. 학교 원본을 갱신해도 별도 학생 메모는 보존된다. | [#71](https://github.com/tamnagenius123-web/LMS-BOT/pull/71) |
+| 도구 승격·롤백 | 평가받은 버전을 승격하려면 서로 다른 세 작업에서 읽기 전용 검증을 통과해야 한다. 승격과 롤백은 권한과 학생 사실 기록을 보존하며, 롤백 전 대기 요청은 실행할 수 없다. | [#73](https://github.com/tamnagenius123-web/LMS-BOT/pull/73) |
+| 유료 작업 실행 | 같은 학생·작업·시도에 대한 선행 승인과 해당 경로의 비용 상한을 확인하고 예약한 뒤 실행한다. 전날의 미결 예약도 새날의 한도에 포함되며, 초과 청구가 확인되면 추가 예약을 막는다. | [#75](https://github.com/tamnagenius123-web/LMS-BOT/pull/75) |
+
+**제품 코드와의 대조 결과.** 같은 커밋에서 실제 SQLite 비용 카운터와 Lean 모델에 순차 호출 10건을 입력했다. 8건은 일치했다. 나머지 두 건에서 SQLite는 이미 정산한 시도를 다시 호출하면 새 예약을 만들었고, 날짜가 바뀌면 전날의 미결 금액을 이월하지 않았다. 학생 기억과 도구 승격의 TypeScript 구현은 아직 대조하지 않았다. 선택 과제인 검색 인덱스 정리는 보류 상태다. [비용 비교 PR과 재현 사례](https://github.com/tamnagenius123-web/LMS-BOT/pull/77)
+
+## Running the checks
+
 Install the repository's Node dependencies with `pnpm install --frozen-lockfile`, add the release in `formal/lean-toolchain` to PATH, and run `node scripts/ci/formal.mjs`. Linux CI verifies the Lean release archive checksum. Lake uses Lean Core/Std and the committed manifest.
 
 The ranked theorem index is [claims.json](claims.json). The research memo and its pin correction are identified by normalized UTF-8 SHA-256. A statement-only entry declares a proposition and may have executable examples. A model-checked entry additionally names a kernel-checked theorem of exactly that proposition. CI prints the checkout SHA, transitive axioms and status after replaying project declarations against Lean/Std. The allowed foundational axioms are `propext`, `Classical.choice` and `Quot.sound`.
