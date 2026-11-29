@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectNotStatus, expectOk } from "./expect.js";
 import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
 import type { MediaBundleData } from "../packages/contracts/src/media.js";
@@ -122,7 +123,7 @@ test("stitching joins chunk texts verbatim in order, re-bases word times to lect
   const results: ArtifactRef[] = [];
   for (const fixture of FIXTURE_TEXTS) results.push(await h.publishResult(bundle, chunks[fixture.index]!, fixture));
   const result = await h.run(input(bundle), "req-s1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.status, "complete");
   const detail = result.value.detail;
   // Verbatim join, chunks separated by a blank line (F3-R6) — no edits.
@@ -160,7 +161,7 @@ test("red: a missing chunk transcript keeps the transcript partial and names the
   await h.publishResult(bundle, chunks[0]!, FIXTURE_TEXTS[0]!);
   await h.publishResult(bundle, chunks[2]!, FIXTURE_TEXTS[2]!);
   const result = await h.run(input(bundle), "req-s1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.status, "partial");
   const detail: TranscriptData = result.value.detail;
   // The present chunks still assemble, verbatim and in order; the missing
@@ -187,7 +188,7 @@ test("an empty chunk transcript aborts complete assembly: the range is a gap and
   await h.publishResult(bundle, chunks[1]!, { ...FIXTURE_TEXTS[1]!, text: "" });
   await h.publishResult(bundle, chunks[2]!, FIXTURE_TEXTS[2]!);
   const result = await h.run(input(bundle), "req-s1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.status, "partial");
   assert.equal(result.value.detail.gaps.length, 1);
   assert.equal(result.value.detail.gaps[0]!.index, 1);
@@ -203,7 +204,7 @@ test("a result stored for a stale chunk revision does not count — the chunk is
   await h.publishResult(bundle, chunks[1]!, FIXTURE_TEXTS[1]!, staleChunk);
   await h.publishResult(bundle, chunks[2]!, FIXTURE_TEXTS[2]!);
   const result = await h.run(input(bundle), "req-s1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.status, "partial");
   assert.deepEqual(result.value.detail.gaps.map(g => g.index), [1]);
   assert.deepEqual(result.value.detail.segments.map(s => s.index), [0, 2]);
@@ -214,9 +215,9 @@ test("re-running the stitch over the same chunk results is a no-op returning the
   const { bundle, chunks } = await h.bundleWithChunks();
   for (const fixture of FIXTURE_TEXTS) await h.publishResult(bundle, chunks[fixture.index]!, fixture);
   const first = await h.run(input(bundle), "req-s1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status === "refused") return;
+  expectOk(first); expectNotStatus(first.value, "refused");
   const second = await h.run(input(bundle), "req-s2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status === "refused") return;
+  expectOk(second); expectNotStatus(second.value, "refused");
   assert.deepEqual(second.value.transcript, first.value.transcript);
   assert.deepEqual(second.value.detail, first.value.detail);
   const head = await h.vault.readHeadEntry("tenant-a", first.value.transcript.artifactId);
@@ -240,7 +241,7 @@ test("a bundle without extracted audio, or with no stored chunks, is refused", a
   const noAudio = await publishBundle({ itemId: "item-9", courseKey: COURSE, contentId: "SYNVID001",
     original: null, audio: null, failure: "staged bytes hash mismatch" });
   const refused1 = await h.run(input(noAudio), "req-s1");
-  assert.equal(refused1.ok, true); if (!refused1.ok) return;
+  expectOk(refused1);
   assert.equal(refused1.value.status, "refused");
   const noChunks = await publishBundle({ itemId: "item-8", courseKey: COURSE, contentId: "SYNVID001",
     original: { objectKey: "k", sha256: "s", byteSize: 1, durationSeconds: null, formatName: null, probe: "capability_absent" },
@@ -249,7 +250,7 @@ test("a bundle without extracted audio, or with no stored chunks, is refused", a
       chunks: [] },
     failure: null });
   const refused2 = await h.run(input(noChunks), "req-s2");
-  assert.equal(refused2.ok, true); if (!refused2.ok) return;
+  expectOk(refused2);
   assert.equal(refused2.value.status, "refused");
 });
 

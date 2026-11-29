@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectNotStatus, expectOk } from "./expect.js";
 import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../packages/contracts/src/collection.js";
 import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
@@ -70,8 +71,8 @@ test("a viewer item resolves from embed + thumbnail evidence; the stored artifac
   const h = setup();
   const input = await h.input(item());
   const result = await h.run(input, "req-1");
-  assert.equal(result.ok, true); if (!result.ok) return;
-  if (result.value.status === "skipped") return assert.fail("a video item must not be skipped");
+  expectOk(result);
+  expectNotStatus(result.value, "skipped");
   assert.equal(result.value.status, "resolved");
   const detail = result.value.detail;
   assert.equal(detail.contentId, "SYNVID001");
@@ -94,14 +95,14 @@ test("a viewer item resolves from embed + thumbnail evidence; the stored artifac
   assert.deepEqual(stored.data, detail);
   // Idempotent: re-running the same input returns the same revision.
   const again = await h.run(input, "req-2");
-  assert.equal(again.ok, true); if (!again.ok || again.value.status === "skipped") return;
+  expectOk(again); expectNotStatus(again.value, "skipped");
   assert.deepEqual(again.value.resolution, result.value.resolution);
 });
 
 test("no embed evidence resolves nothing: unresolved, no guessed URL, partial artifact", async () => {
   const h = setup();
   const result = await h.run(await h.input(item({ body: NO_EVIDENCE_BODY })), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "skipped") return;
+  expectOk(result); expectNotStatus(result.value, "skipped");
   assert.equal(result.value.status, "unresolved");
   assert.equal(result.value.detail.status, "unresolved");
   assert.equal(result.value.detail.sourceUrl, null);
@@ -113,7 +114,7 @@ test("no embed evidence resolves nothing: unresolved, no guessed URL, partial ar
 test("an embed without tenant-path confirmation stays unresolved and keeps its evidence", async () => {
   const h = setup();
   const result = await h.run(await h.input(item({ body: EMBED_ONLY_BODY })), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "skipped") return;
+  expectOk(result); expectNotStatus(result.value, "skipped");
   assert.equal(result.value.detail.status, "unresolved");
   assert.equal(result.value.detail.contentId, "SYNVID001");
   assert.equal(result.value.detail.tenantPath, null);
@@ -125,7 +126,7 @@ test("an embed without tenant-path confirmation stays unresolved and keeps its e
 test("embed and thumbnail naming different content ids is a conflict, never a pick", async () => {
   const h = setup();
   const result = await h.run(await h.input(item({ body: CONFLICT_BODY })), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "skipped") return;
+  expectOk(result); expectNotStatus(result.value, "skipped");
   assert.equal(result.value.detail.status, "conflict");
   assert.equal(result.value.detail.sourceUrl, null);
   assert.deepEqual(result.value.detail.candidates.map(c => c.contentId), ["SYNVID002"]);
@@ -136,7 +137,7 @@ test("embed and thumbnail naming different content ids is a conflict, never a pi
 test("a non-video item is explicitly skipped and stores no resolution", async () => {
   const h = setup();
   const result = await h.run(await h.input(item({ kind: "notice" })), "req-1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "skipped");
   const heads = await h.vault.listHeads("tenant-a");
   assert.deepEqual(heads.map(r => r.artifactId), ["raw-item/2099-1/SYN-101/01/item-1"]);
@@ -161,7 +162,7 @@ test("the resolver is a port: an injected resolver's outcome is what gets stored
     reason: "stub resolver declines", contentId: null, evidence: [] }) };
   const h = setup(stub);
   const result = await h.run(await h.input(item()), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "skipped") return;
+  expectOk(result); expectNotStatus(result.value, "skipped");
   const detail: VideoResolution = result.value.detail;
   assert.equal(detail.status, "unresolved");
   assert.equal(detail.reason, "stub resolver declines");
