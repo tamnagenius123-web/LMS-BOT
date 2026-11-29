@@ -1,7 +1,7 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 24,
+ "revision": 27,
  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87).",
  "units": [
   {
@@ -362,17 +362,23 @@
     "B02"
    ],
    "lane": "gateway",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 via issue #86 (codex lane)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
     "sequence": 0,
-    "pr": null
+    "pr": 107
    },
    "implementationScope": "Replaces request-JSON identity for the browser surface; another user's run/ref is rejected before any computer call. Predecessor B02 covers merged B02.3.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Verified app-session principal, server-owned run/task/source binding and audited browser handoff",
+     "outcome": "passed",
+     "evaluatedSha": "aa36effd0322bd4c3f04874dc78dadd5ec4d81aa",
+     "reference": "PR #107, tests/browser-auth.test.ts including SQLite denial and replay readback"
+    }
+   ],
    "followUps": []
   },
   {
@@ -1734,15 +1740,21 @@
     "BK04"
    ],
    "lane": "integration",
-   "state": "unclaimed",
+   "state": "merged",
    "claim": null,
    "block": null,
    "observation": {
     "sequence": 0,
-    "pr": null
+    "pr": 100
    },
    "implementationScope": "Scope is the enabled matrix only; blocked routes (BAZE product calls, ChatGPT) join the matrix when their blockers clear. No operator-key fallback or implicit subsidy anywhere.",
-   "evidence": [],
+   "evidence": [
+    {
+     "kind": "implementation",
+     "ref": "tests/byok-isolation-bk08.test.ts",
+     "note": "Integration proof over one shared store (BK02 ProviderCredentialVault + BK05.1 ConnectionService + BK03 TenantProviderFactory + BK04 SqlitePaidCounter): baseline dispatch carries only the user's own keys with payer=user receipts; revoked key refuses reauth_required before any send and meters nothing; disconnect refuses at both layers (connection_not_active on fresh metadata, reauth_required on stale) while the other connection keeps working; reconnect after a 401 validation rotates to credential version 2 and dispatches only the new key while a version-1 pin refuses; fixture-cap exhaustion refuses budget_wait before the billable call with no route borrowing or operator subsidy; tenant B is untouched by tenant A's revocation and spend. Tests: tests/byok-isolation-bk08.test.ts SELECTED 6/6, suite ALL 354/354, typecheck clean. No production code changed — the proof passed against the merged BK01-BK05.1 implementation as-is."
+    }
+   ],
    "followUps": []
   },
   {
@@ -2242,14 +2254,12 @@
     "BK04"
    ],
    "lane": "formal",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 via issue #59 (codex lane)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
     "sequence": 0,
-    "pr": null
+    "pr": 105
    },
    "implementationScope": "Unknown events and invalid unit conversions are rejected; an independent replay sample reads back.",
    "evidence": [
@@ -2265,6 +2275,12 @@
      "date": "2026-11-29",
      "pr": 77,
      "summary": "Independent replay: the same synthetic traces run through the Lean budget model and the production SQLite counter and are compared (8 of 10 observed calls match; 2 known differences recorded)."
+    },
+    {
+     "kind": "formal-replay",
+     "pr": 105,
+     "doc": "tests/formal-conformance/budget-traces.json",
+     "summary": "Version 1 wire replay: both readers reject 14 malformed traces and retain exact integer NanoUSD. The real SQLite counter matches 9 of 11 model calls; repeated attempts and prior-day unresolved exposure differ."
     }
    ],
    "followUps": []

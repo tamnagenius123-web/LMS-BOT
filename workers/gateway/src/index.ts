@@ -1,11 +1,12 @@
 import type { ActionRegistration, AuditEntry, AuditPort, AuditRecord, AuthContext } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { handleBrowserTask } from "./browser-auth.js";
+import type { BrowserAuthEnv } from "./browser-auth.js";
 
 // Gateway worker (README: 진입·라우팅, 공개 진입점, 인증 인계). Skeleton scope:
 // the fetch surface exists and the wiring reaches the single action gateway
-// (DESIGN §2.4) end to end. Authentication hand-off lands with its own unit;
-// the caller identity below still arrives in the request envelope.
+// (DESIGN §2.4) end to end. Only the legacy ping accepts identity in its envelope.
 // The audit port here is an in-memory placeholder for this entrypoint only —
 // the durable audit store is the vault SQLite adapter (Node runtime).
 
@@ -60,10 +61,12 @@ function isEnvelope(body: unknown): body is ActionEnvelope {
 }
 
 export default {
-  async fetch(request: Request): Promise<Response> {
+  async fetch(request: Request, env: BrowserAuthEnv = {}): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
+    if (request.method === "POST" && url.pathname === "/browser/tasks")
+      return handleBrowserTask(request, env);
     if (request.method === "POST" && url.pathname === "/actions") {
       let body: unknown;
       try { body = await request.json(); }
