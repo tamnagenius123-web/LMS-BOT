@@ -1,0 +1,290 @@
+// Option C 「크롬」 — overlays from trial C js/overlays.js: the ⌘K command bar (M7: opacity-only on the keyboard,
+// origin-aware from a button; the agent row thinks in place), the ⌘J agent panel (now · needs · fleet · activity
+// with per-turn undo · usage · 연결), and the login hand-off sheet (M6). The sheet never shows or collects a
+// credential: it explains, points at the school page and asks core to verify independently.
+import type { ViewModel } from "../../core/types.js";
+import type { AppC } from "./app.js";
+import { $, $$, anim, cState, closest, done, E, esc, exitAnim, I, must, reduced, statusTag, wait } from "./kit.js";
+import { agentNow } from "./shell.js";
+
+interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; run: (row: HTMLElement, label: string) => void }
+const ic = {
+  go: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  redo: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12.5 6.5A5 5 0 1 0 13 10" stroke-linecap="round"/><path d="M13 3v3.5H9.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  key: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>',
+  board: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="11" rx="2"/></svg>',
+  link: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" stroke-linecap="round"/></svg>',
+  orb: '<span class="orb orb-ic"></span>',
+};
+
+export function initOverlays(app: AppC) {
+  const { ctx, life } = app;
+  const m = () => app.m();
+
+  // ---------------- ⌘K ----------------
+  let cmd: HTMLElement | null = null, sel = 0, filtered: (Row & { i: number; free?: boolean })[] = [];
+  function rows(): Row[] {
+    const vm = m(), go = (v: Parameters<typeof ctx.go>[0], sub?: string) => () => ctx.go(v, sub ?? null);
+    const failed = vm.courses.find(c => c.status === "failed");
+    const out: Row[] = [
+      { g: "최근", ic: I.file, lb: vm.notes.pages["lec13"]?.title ?? "강의 노트", sub: "강의 노트", k: "↵", run: go("notes", "lec13") },
+      { g: "최근", ic: I.file, lb: vm.notes.pages[vm.study.noteId]?.title ?? "복습 노트", sub: `복습 노트 · ${vm.study.confirmed ? "확정" : "초안"}`, k: "↵", run: go("notes", "study") },
+      { g: "최근", ic: ic.board, lb: vm.board.title, sub: vm.board.subtitle, k: "↵", run: go("board") },
+      { g: "이동", ic: ic.go, lb: "오늘", k: "G T", run: go("today") },
+      { g: "이동", ic: ic.go, lb: "보드", k: "G B", run: go("board") },
+      { g: "이동", ic: ic.go, lb: "노트", k: "G N", run: go("notes") },
+      { g: "이동", ic: ic.go, lb: "캘린더", k: "G C", run: go("calendar") },
+      { g: "이동", ic: ic.go, lb: "과목", k: "G K", run: go("courses") },
+      { g: "실행", ic: I.plus, lb: "자료 추가", sub: "공지·강의노트 붙여넣기", k: "", run: () => ctx.actions.materials.openAdd() },
+      { g: "실행", ic: I.file, lb: "자료함", sub: `이 브라우저에 저장한 자료 ${vm.materials.length}`, k: "", run: () => ctx.actions.materials.open("") },
+      { g: "실행", ic: I.plus, lb: "새 스티키", sub: "보드", k: "S", run: () => { ctx.go("board"); life.timeout(() => app.cmds.addSticky?.(), 360); } },
+    ];
+    if (vm.run.handoff.phase === "waiting") out.push({ g: "실행", ic: ic.key, lb: "로그인 이어받기", sub: vm.courses.filter(c => c.status === "awaiting-auth").map(c => c.name).join(" · "), k: "L", run: () => app.overlays.takeover.open() });
+    if (failed) out.push({ g: "실행", ic: ic.redo, lb: "다시 수집", sub: `${failed.name}만`, k: "R", run: () => ctx.actions.run.retry(failed.id) });
+    out.push({ g: "실행", ic: ic.link, lb: "연결", sub: "세션 · 권한 · 사용량", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
+    out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "퀴즈 3 범위로 연습문제 3개 만들어 줘", sub: "보드에 카드로 · 제안", k: "⌘↵", run: (row, label) => void agentRun(row, label) });
+    out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "이 보드 주제별로 묶어 줘", sub: "보드 정리 · 제안", k: "", run: () => { close(); ctx.go("board"); life.timeout(() => app.cmds.tidy?.(), 480); } });
+    return out;
+  }
+  function open(o: { from?: HTMLElement | null; q?: string } = {}) {
+    if (cmd) return;
+    const scrim = must("#c-cmdk"); scrim.hidden = false;
+    scrim.innerHTML = `<div class="cmdk" role="dialog" aria-modal="true" aria-label="찾기 · 실행 · 묻기">
+      <div class="cmdk-in">${I.search}<input id="c-cmdk-q" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-controls="c-cmdk-list" value="${esc(o.q ?? "")}"><kbd>esc</kbd></div>
+      <div class="cmdk-list" id="c-cmdk-list" role="listbox"><div class="cmdk-hl" id="c-cmdk-hl"></div></div>
+      <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span><kbd>⌘↵</kbd> 에이전트에게</span><span class="cmdk-note">에이전트는 제출하지 않아요</span></div></div>`;
+    cmd = must(".cmdk", scrim);
+    if (!o.from) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: E.linear }); // keyboard: opacity only
+    else {
+      const r = o.from.getBoundingClientRect(), c = cmd.getBoundingClientRect();
+      cmd.style.transformOrigin = `${r.left + r.width / 2 - c.left}px ${r.top + r.height / 2 - c.top}px`;
+      anim(cmd, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { dur: 200, ease: E.sheet });
+      anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 200 });
+    }
+    const inp = must<HTMLInputElement>("#c-cmdk-q"); inp.focus();
+    inp.addEventListener("input", () => renderRows(true));
+    inp.addEventListener("keydown", keys);
+    scrim.addEventListener("pointerdown", e => { if (e.target === scrim) close(); });
+    renderRows(false);
+  }
+  function renderRows(animate: boolean) {
+    const list = $("#c-cmdk-list"), inp = $<HTMLInputElement>("#c-cmdk-q"); if (!list || !inp) return;
+    const q = inp.value.trim(), all = rows();
+    const before = new Map($$(".cmdk-row", list).map(r => [r.dataset.lb ?? "", r.getBoundingClientRect()]));
+    filtered = all.map((r, i) => ({ ...r, i })).filter(r => !q || r.agent || (r.lb + (r.sub ?? "")).includes(q));
+    // a free question becomes the first agent row; the tidy row only shows without a query
+    if (q) filtered = filtered.map(r => r.agent && r.k === "⌘↵" && q.length > 1 ? { ...r, lb: q, free: true } : r).filter(r => !(r.agent && r.k === ""));
+    let g = "", out = "";
+    filtered.forEach((r, k) => {
+      if (r.g !== g) { g = r.g; out += `<div class="cmdk-g">${esc(g)}</div>`; }
+      out += `<button class="cmdk-row" role="option" data-k="${k}" data-lb="${esc(r.lb)}" type="button"><span class="ic ${r.agent ? "agent" : ""}">${r.ic}</span><span class="lb">${esc(r.lb)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>${r.k ? `<kbd>${esc(r.k)}</kbd>` : ""}</button>`;
+      if (r.agent && k === filtered.findIndex(x => x.agent)) out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
+    });
+    list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + out;
+    $$(".cmdk-row", list).forEach(b => {
+      b.addEventListener("pointermove", () => setSel(Number(b.dataset.k)));
+      b.addEventListener("click", () => choose(Number(b.dataset.k)));
+    });
+    if (animate && !reduced()) $$(".cmdk-row", list).forEach(r => { const a = before.get(r.dataset.lb ?? ""); if (!a) return; const dy = a.top - r.getBoundingClientRect().top; if (Math.abs(dy) > 1) anim(r, [{ transform: `translateY(${dy}px)` }, { transform: "none" }], { dur: 280, ease: E.io }); });
+    const firstPlain = filtered.findIndex(r => !r.agent);
+    setSel(q && firstPlain >= 0 ? firstPlain : 0, true);
+  }
+  function setSel(k: number, instant = false) {
+    sel = Math.max(0, Math.min(k, filtered.length - 1));
+    const rs = $$(".cmdk-row"); rs.forEach((r, i) => r.setAttribute("aria-selected", String(i === sel)));
+    const r = rs[sel], hl = $("#c-cmdk-hl"); if (!r || !hl) return;
+    if (instant) hl.style.transition = "none";
+    hl.style.transform = `translateY(${r.offsetTop}px)`;
+    if (instant) { void hl.offsetWidth; hl.style.transition = ""; }
+    r.scrollIntoView({ block: "nearest" });
+  }
+  function keys(e: KeyboardEvent) {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "ArrowDown") { e.preventDefault(); setSel(sel + 1); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setSel(sel - 1); }
+    else if (e.key === "Enter") { e.preventDefault(); if (e.metaKey || e.ctrlKey) { const k = filtered.findIndex(r => r.agent); choose(k >= 0 ? k : sel); } else choose(sel); }
+  }
+  function choose(k: number) {
+    const r = filtered[k], row = $$(".cmdk-row")[k]; if (!r || !row) return;
+    if (r.agent) { r.run(row, r.lb); return; }
+    close(); r.run(row, r.lb);
+  }
+  function close() {
+    const scrim = $("#c-cmdk"); if (!cmd || !scrim) return; cmd = null;
+    void done(exitAnim(scrim, [{ opacity: 1 }, { opacity: 0 }], 200)).then(() => { scrim.hidden = true; scrim.innerHTML = ""; });
+  }
+  /** The agent row becomes a thinking pill in place → close → the proposal's cards drop onto the board. */
+  async function agentRun(row: HTMLElement, text: string) {
+    const inp = $<HTMLInputElement>("#c-cmdk-q"); if (inp) inp.disabled = true;
+    row.classList.add("thinking");
+    const lb = $(".lb", row); if (!lb) return;
+    const t0 = performance.now();
+    lb.innerHTML = `<span class="think-in"><span class="orb working"></span><span id="c-ar-l">퀴즈 3 공지 본문 읽는 중</span><span class="t-mono ar-t" id="c-ar-t">0:00</span></span>`;
+    anim($(".think-in", row), [{ clipPath: "inset(0 100% 0 0 round 14px)" }, { clipPath: "inset(0 0 0 0 round 14px)" }], { dur: 320 });
+    const tick = life.interval(() => { const el = $("#c-ar-t"); if (el) el.textContent = `0:0${Math.floor((performance.now() - t0) / 1000)}`; }, 250);
+    await wait(700); const l = $("#c-ar-l"); if (l) l.textContent = "전사 31:05에서 계산 문제 찾는 중";
+    await wait(700);
+    clearInterval(tick);
+    const p = ctx.actions.agent.propose({ kind: "board-quiz" });
+    const l2 = $("#c-ar-l"); if (l2) l2.textContent = p ? `보드에 카드 ${p.steps.length}장 제안함` : "이미 제안한 카드가 보드에 있어요";
+    app.log(`⌘K · “${text}” → ${p ? `보드 ‘${m().board.title}’에 제안 카드 ${p.steps.length}장 (근거 2)` : "이미 같은 제안이 있어요"}`);
+    await wait(380); close();
+    if (app.view !== "board") ctx.go("board");
+  }
+  app.overlays.cmdk = { open, close, isOpen: () => !!cmd };
+
+  // ---------------- ⌘J agent panel ----------------
+  let mode: "agent" | "conn" = "agent";
+  const panelEl = must("#c-apanel");
+  function panelHTML(vm: ViewModel): string {
+    const head = (title: string, sub: string, lead: string, other: string) => `<div class="ap-h">${lead}<b>${title}</b><span class="t-cap muted">${sub}</span><div class="r">${other}<button class="icon-btn" data-close aria-label="닫기" type="button">${I.x}</button></div></div>`;
+    if (mode === "conn") {
+      const login = vm.run.handoff.phase === "waiting" || vm.run.handoff.phase === "verifying";
+      return head("연결", "세션 · 권한 · 사용량", '<span class="avatar-px">하</span>', `<button class="icon-btn" data-pmode="agent" aria-label="에이전트 보기" title="에이전트" type="button">${ic.orb}</button>`) + `
+      <div class="ap-body">
+        <div class="ap-sec"><h3>학교 계정</h3><div class="cred">${I.lock}<span><b>암호화 저장됨</b> · 값은 표시하지 않음</span></div><p class="t-cap muted ap-note">데모는 실제 계정과 연결되지 않아요. 로그인은 학교 사이트에서만 해요.</p></div>
+        <div class="ap-sec"><h3>세션</h3>
+          <div class="sess-row"><span class="grow">LMS</span>${login ? statusTag("need", "만료 · 이어받기 필요") : statusTag("ok", "유효")}</div>
+          <div class="sess-row"><span class="grow">유세인트 시간표</span>${statusTag("ok", "유효")}</div></div>
+        <div class="ap-sec"><h3>에이전트가 할 수 있는 것</h3><div class="tool-map"><div class="tool-col">
+          ${vm.tools.map(t => `<div class="tool ${t.allowed ? "" : "none"}">${t.allowed ? "" : I.lock + " "}${esc(t.name)}<span class="sub tag ${t.allowed ? (t.detail === "제안만" ? "line" : "ok") : "ink"}">${t.allowed ? (t.detail === "제안만" ? "제안" : I.ok + "허용 · " + esc(t.detail)) : I.x + "금지 · 잠김"}</span></div>`).join("")}</div></div></div>
+        <div class="ap-sec"><h3>자동 규칙</h3><div class="rules">
+          <div class="rule"><span class="andor">언제</span><span class="token">공지 본문</span>에 <span class="token">휴강</span> → <span class="andor">그러면</span> 캘린더 수업을 휴강으로</div>
+          <div class="rule"><span class="andor">언제</span><span class="token">영상에서만</span> 나온 날짜 → <span class="andor">그러면</span> 후보로만 올리기</div></div></div>
+        <div class="ap-sec"><h3>화면</h3>
+          <label class="sess-row"><span class="grow">테마</span><select data-pref="theme">${(["system", "light", "dark"] as const).map(t => `<option value="${t}" ${vm.prefs.theme === t ? "selected" : ""}>${{ system: "시스템", light: "라이트", dark: "다크" }[t]}</option>`).join("")}</select></label>
+          <label class="sess-row"><span class="grow">모션 줄이기</span><input type="checkbox" data-pref="motion" ${vm.prefs.motion === "reduced" ? "checked" : ""}></label></div>
+      </div>`;
+    }
+    const now = agentNow(vm);
+    const steps = vm.fleet.subWorkers.map(w => `<div class="step ${w.status === "wait" || w.status === "review" ? "on" : ""}"><span class="st-glyph ${w.status === "done" ? "ok" : w.status === "wait" ? "need" : "run"}">${w.status === "done" ? I.ok : w.status === "wait" ? I.lock : w.status === "review" ? I.spark : I.wait}</span>${esc(w.name)} · ${esc(w.word)}<span class="t-mono">${esc(w.time)}</span></div>`).join("");
+    const acts = [...app.logs.map(l => ({ time: l.time, text: l.text, turn: null as number | null, undone: false })), ...vm.activity];
+    const u = vm.usage, left = (parseFloat(u.limit.replace(/[^0-9.]/g, "")) - parseFloat(u.spent.replace(/[^0-9.]/g, ""))).toFixed(2);
+    return head("에이전트", "이름 없는 일꾼 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-pmode="conn" aria-label="연결 보기" title="연결" type="button">${ic.link}</button>`) + `
+      <div class="ap-body">
+        <div class="ap-sec"><h3>지금</h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span><span class="t-mono">${esc(now.t)}</span></span><div class="steps">${steps}</div></div>
+        <div class="ap-sec"><h3>필요해요 <span class="t-mono">${vm.needs.length}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · 순위 로그인 > 한도 > 초안 > 후보</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">${n.key === "login" ? "이어받기" : n.key === "draft" ? "열기" : "고르기"}</button></div>`).join("") : '<p class="t-cap muted ap-note">기다리는 게 없어요.</p>'}</div>
+        <div class="ap-sec"><h3>수집 <span class="t-mono">run ${esc(vm.run.id)}</span></h3><div class="mini-fleet">${vm.courses.map(c => `<div class="mf c-${c.swatch}"><span class="sw"></span><span>${esc(c.name)}</span>${statusTag(cState(c), c.statusWord)}<span class="t-mono">${esc(c.collectedAt.slice(0, 5))}</span></div>`).join("")}</div></div>
+        <div class="ap-sec"><h3>활동 <span class="t-mono">턴마다 되돌리기</span></h3><div class="log">${acts.map(a => `<div class="log-row"><span class="t-mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn != null ? (a.undone ? '<span class="t-cap muted">되돌림</span>' : `<button class="btn-link" type="button" data-undo="${a.turn}">되돌리기</button>`) : "<span></span>"}</div>`).join("")}</div></div>
+        <div class="ap-sec"><h3>사용량 <span class="t-mono">하루 한도</span></h3><div class="big-cost">${esc(u.spent)} <small>/ ${esc(u.limit.replace(/^US\$/, ""))}</small></div><div class="meter">${u.parts.map((p, i) => `<span class="${i ? "b" : "a"}" style="width:${Math.round(p.fraction * 100)}%"></span>`).join("")}</div><div class="meter-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">US$${esc(p.amount)}</span></span>`).join("")}<span>남음 <span class="num">US$${left}</span></span></div></div>
+        <div class="ap-sec"><h3>수집 시연 <span class="t-mono">합성 기록</span></h3><details class="rb-wrap"><summary class="btn btn-ghost btn-xs">기록 펼치기</summary><div class="rb-host"></div></details></div>
+      </div>
+      <div class="ap-compose"><div class="composer"><textarea rows="2" placeholder="에이전트에게 이어서 묻기 — 예: 금융시장론 왜 실패했어?" aria-label="에이전트에게 묻기"></textarea><div class="bar"><span class="ci-chip"><span class="ci-dots"><b></b><b class="off"></b><b class="off"></b></span>읽기만 · 예상 <span class="num">US$0.01</span></span><span class="grow"></span><button class="send" type="button" aria-label="보내기">${I.arrow}</button></div></div></div>`;
+  }
+  function renderPanel() {
+    panelEl.innerHTML = panelHTML(m());
+    const rb = $<HTMLDetailsElement>(".rb-wrap", panelEl);
+    rb?.addEventListener("toggle", () => { const host = $(".rb-host", rb); if (rb.open && host && !host.childElementCount) ctx.ui.renderReadback(host); });
+  }
+  panelEl.addEventListener("click", e => {
+    if (closest(e, "[data-close]")) { toggle(false); return; }
+    const pm = closest(e, "[data-pmode]"); if (pm) { mode = pm.dataset.pmode === "conn" ? "conn" : "agent"; renderPanel(); return; }
+    const q = closest(e, "[data-q]");
+    if (q) { const n = m().needs.find(x => x.id === q.dataset.q); if (!n) return; if (n.target.kind === "handoff") app.overlays.takeover.open(); else if (n.target.kind === "view") ctx.go(n.target.view, n.target.sub ?? null); return; }
+    const un = closest(e, "[data-undo]");
+    if (un) { const ok = ctx.actions.agent.undo(Number(un.dataset.undo)); app.toast(ok ? "그 턴을 통째로 되돌렸어요" : "이미 되돌린 턴이에요", { mono: "턴 단위" }); return; }
+    if (closest(e, ".send")) {
+      const ta = $<HTMLTextAreaElement>("textarea", panelEl), text = ta?.value.trim(); if (!ta || !text) return;
+      const vm = m(), hit = vm.courses.find(c => text.includes(c.name.slice(0, 2)));
+      const w = hit && vm.fleet.subWorkers.find(x => x.parent === hit.id);
+      app.log(`질문 · “${text}” → ${hit ? `${hit.name} · ${hit.statusWord} · ${hit.caption}${w ? ` · ${w.name}: ${w.detail}` : ""}` : vm.run.summary}`);
+      ta.value = ""; renderPanel();
+    }
+  });
+  panelEl.addEventListener("change", e => {
+    const t = e.target;
+    if (t instanceof HTMLSelectElement && t.dataset.pref === "theme") ctx.actions.prefs.setTheme(t.value === "dark" ? "dark" : t.value === "light" ? "light" : "system");
+    if (t instanceof HTMLInputElement && t.dataset.pref === "motion") ctx.actions.prefs.setMotion(t.checked ? "reduced" : "system");
+  });
+  function toggle(force?: boolean, md?: "agent" | "conn") {
+    const appEl = must("#c-app"), openNow = force ?? !appEl.classList.contains("panel-open");
+    if (md) mode = md; else if (openNow && force == null) mode = "agent";
+    if (openNow) { renderPanel(); panelEl.inert = false; } else panelEl.inert = true;
+    appEl.classList.toggle("panel-open", openNow);
+    if (openNow) $$(".ap-sec", panelEl).forEach((s, i) => anim(s, [{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: 60 + i * 40, fill: "backwards" }));
+    life.timeout(() => window.dispatchEvent(new Event("resize")), 360);
+  }
+  app.overlays.panel = { toggle, isOpen: () => must("#c-app").classList.contains("panel-open"), refresh: () => { if (must("#c-app").classList.contains("panel-open")) renderPanel(); } };
+
+  // ---------------- login hand-off sheet (M6) ----------------
+  let sheet: HTMLElement | null = null, expT = 0, phaseSeen = "";
+  const mobile = () => innerWidth <= 760;
+  function scopeLabel(vm: ViewModel) {
+    const ids = vm.run.handoff.courseIds;
+    return vm.run.handoff.scope === "all" ? `${ids.length}과목 모두` : ids.map(id => vm.courses.find(c => c.id === id)?.name ?? id).join(" · ");
+  }
+  function openTk() {
+    const vm = m();
+    if (sheet || vm.run.handoff.phase === "resumed" || vm.run.handoff.phase === "none") return;
+    const scrim = must("#c-takeover"); scrim.hidden = false;
+    scrim.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="c-tk-h">
+      <div class="sheet-h"><span class="needs-chip">${I.lock}지금 필요해요</span><h2 id="c-tk-h">로그인 이어받기 · ${esc(scopeLabel(vm))}</h2><div class="r"><button class="icon-btn" data-tk-close aria-label="닫기 (멈춘 채로 두기)" type="button">${I.x}</button></div></div>
+      <div class="sheet-b">
+        <div class="steps3" id="c-tk-steps"></div>
+        <div class="expiry lcd"><span class="lcd-num" id="c-tk-exp">${esc(vm.run.handoff.expires)}</span><span class="cap">남은 시간</span><span class="grow">서버 브라우저가 열려 있는 동안만 로그인할 수 있어요. 시간이 지나면 브라우저를 닫고 수집은 멈춘 채로 둬요.</span></div>
+        <div class="browser"><div class="bbar"><i></i><i></i><i></i><span class="url">${I.lock}학교 통합 로그인 · 서버 브라우저 · 격리됨</span></div>
+          <div class="page"><div class="form" aria-hidden="true"><span class="gl"></span><span class="t-cap muted">학교 사이트 화면</span><span class="fld">아이디<span class="caret"></span></span><span class="fld">비밀번호</span><span class="sbtn"></span></div><span class="live tag ink"><span class="orb orb-mini"></span>실시간 화면 자리</span></div></div>
+        <div class="privacy"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.5 13 3.5v4c0 3-2.2 5.4-5 6.5-2.8-1.1-5-3.5-5-6.5v-4z"/><path d="M5.8 8 7.3 9.5 10.3 6.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span><b>입력은 학교 사이트로만 가요 · LMS-BOT은 입력값을 받거나 기록하지 않아요.</b><br>로그인이 끝나면 서버가 따로 세션을 확인해요. 이 화면의 ‘끝났어요’만으로는 재개하지 않아요.</span></div>
+        <div class="probe" id="c-tk-probe" hidden></div>
+      </div>
+      <div class="sheet-f"><span class="grow">${esc(vm.run.handoff.consequence)}</span><button class="btn btn-ghost" data-tk-close type="button">닫기</button><button class="btn" id="c-tk-done" type="button">로그인 끝났어요</button></div></div>`;
+    sheet = must(".sheet", scrim);
+    anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 200, ease: E.linear });
+    anim(sheet, [{ transform: mobile() ? "translateY(100%)" : "translateX(calc(100% + 24px))" }, { transform: "none" }], { dur: mobile() ? 500 : 350, ease: mobile() ? E.settle : E.sheet });
+    $$("[data-tk-close]", scrim).forEach(b => b.addEventListener("click", () => closeTk(true)));
+    scrim.onpointerdown = e => { if (e.target === scrim) closeTk(true); };
+    must("#c-tk-done").addEventListener("click", () => ctx.actions.run.confirmLogin());
+    const [mm, ss] = vm.run.handoff.expires.split(":").map(Number);
+    let s = (mm ?? 4) * 60 + (ss ?? 59);
+    expT = life.interval(() => { s--; const e = $("#c-tk-exp"); if (e) e.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; if (s <= 0) closeTk(true, true); }, 1000);
+    must("#c-tk-done").focus();
+    phaseSeen = ""; sync();
+    app.log(`이어받기 시트 열림 · ${scopeLabel(vm)} (서버 브라우저 ${vm.run.handoff.expires})`);
+  }
+  /** Follows core's hand-off phase: waiting → verifying (independent probe) → resumed. */
+  function sync() {
+    if (!sheet) return;
+    const vm = m(), ph = vm.run.handoff.phase;
+    const steps = $("#c-tk-steps");
+    if (steps) steps.innerHTML = vm.run.handoff.steps.map((x, i) => `${i ? "<span>→</span>" : ""}<span class="${x.state === "on" ? "on" : x.state === "done" ? "done" : ""}">${i + 1} ${esc(x.label)}</span>`).join("");
+    if (ph === phaseSeen) return;
+    phaseSeen = ph;
+    const pr = $("#c-tk-probe"), btn = $<HTMLButtonElement>("#c-tk-done");
+    if (ph === "verifying" && pr && btn) {
+      pr.hidden = false; btn.disabled = true; btn.textContent = "확인 중…";
+      pr.innerHTML = `<div class="p"><span class="grow">LMS 세션</span><span class="spin"></span></div><div class="p"><span class="grow">강의 영상 서버 세션</span><span class="t-cap muted">차례 기다리는 중</span></div>`;
+      $$(".p", pr).forEach((p, i) => anim(p, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: i * 60, fill: "backwards" }));
+      life.timeout(() => { const ps = $$(".p", pr); if (m().run.handoff.phase !== "verifying" || !ps[0] || !ps[1]) return; ps[0].innerHTML = `<span class="grow">LMS 세션</span>${statusTag("ok", "확인됨")}`; ps[1].innerHTML = '<span class="grow">강의 영상 서버 세션</span><span class="t-cap muted">확인 중…</span><span class="spin"></span>'; }, reduced() ? 100 : 650);
+    }
+    if (ph === "resumed" && pr && btn) {
+      pr.hidden = false;
+      pr.innerHTML = `<div class="p"><span class="grow">LMS 세션</span>${statusTag("ok", "확인됨")}</div><div class="p"><span class="grow">강의 영상 서버 세션</span>${statusTag("ok", "확인됨")}</div>`;
+      btn.textContent = "재개됨";
+      life.timeout(() => {
+        closeTk(false);
+        app.toast("재개됨 · 멈춘 지점부터 수집을 이어서 해요", { mono: "독립 확인 2/2" });
+        if (app.view !== "today") ctx.go("today");
+      }, reduced() ? 120 : 420);
+    }
+  }
+  function closeTk(paused: boolean, expired = false) {
+    clearInterval(expT);
+    const scrim = $("#c-takeover"); if (!sheet || !scrim) return;
+    const sh = sheet; sheet = null;
+    const a = exitAnim(sh, [{ transform: "none" }, { transform: mobile() ? "translateY(100%)" : "translateX(calc(100% + 24px))" }], 350);
+    exitAnim(scrim, [{ opacity: 1 }, { opacity: 0 }], 350);
+    void done(a).then(() => { scrim.hidden = true; scrim.innerHTML = ""; });
+    if (paused) app.toast(expired ? "시간이 지나 브라우저를 닫았어요 · 수집은 멈춘 채로 둬요" : "멈춘 채로 뒀어요 · 언제든 이어받을 수 있어요");
+  }
+  app.overlays.takeover = { open: openTk, close: closeTk, isOpen: () => !!sheet, sync };
+
+  life.on(window, "keydown", e => {
+    if (e.key !== "Escape" || document.querySelector("dialog[open]")) return;
+    if (sheet) closeTk(true);
+    else if (!cmd && must("#c-app").classList.contains("panel-open")) toggle(false);
+  });
+  return {
+    onChange() { sync(); if (app.overlays.panel.isOpen() && !document.activeElement?.closest(".ap-compose, select, input")) renderPanel(); },
+    dispose() { clearInterval(expT); },
+  };
+}
