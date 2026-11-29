@@ -1,0 +1,104 @@
+import type { Artifact } from "../../../packages/contracts/src/artifacts.js";
+import type { CollectionPort, CollectionRound, CollectionSnapshot, CollectionStore,
+  CourseTarget, RoundDiff } from "../../../packages/contracts/src/collection.js";
+import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
+import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
+import { collectRound, diffRounds } from "../../../packages/core/src/collection.js";
+import { isCollectionRound } from "../../../packages/core/src/plugins/lms-watch.js";
+
+// Bounded course fan-out (F2, unit U31): the entry point that runs one collection
+// round over a user's bound course set and returns the round-over-round diff
+// alongside the persisted snapshot.
+//
+// What already existed and is NOT reimplemented here: the deterministic worker
+// pool with global + per-service caps, per-course failure isolation, body-before-
+// diff, cursor checkpoints, retry-failed / resume-auth selection, and snapshot
+// reconciliation all live in packages/core/src/collection.ts (collectRound) and
+// are covered by tests/collection.test.ts. What was missing — and is this unit —
+// is (1) a gateway action that takes the bound target set as its input, injects
+// the fan-out policy as the pool limits, and dispatches through that engine, and
+// (2) the aggregated diff (diffRounds in core, fed by the completeScanIds each
+// course snapshot now records). No LLM planner participates in completion: the
+// round ends when the pool drains, and the snapshot accounts for every target.
+// The diff baseline is its own reference (diffBaselineRoundId): core's
+// previousRoundId means "continue that round", so a fresh periodic scan — a new
+// round with no continuation link — names the last round here instead.
+//
+// The policy is injected, never read from the request: a caller may ask for a
+// round but may not widen its own fan-out. F2-R10's initial default is three
+// concurrent course reads per user; per-service caps default to the same bound
+// (no separate measured limit exists yet), and maxPages bounds one course's
+// pagination so a looping source terminates as partial instead of forever.
+
+export interface FanoutPolicy {
+  concurrency: number;
+  perService: Record<CourseTarget["service"], number>;
+  maxPages: number;
+}
+export const DEFAULT_FANOUT_POLICY: FanoutPolicy = {
+  concurrency: 3, perService: { canvas: 3, learningx: 3 }, maxPages: 50,
+};
+
+export interface FanoutInput extends CollectionRound {
+  userId: string;
+  // The stored round the diff compares against. Deliberately separate from
+  // CollectionRound.previousRoundId: that field is a continuation link (retry /
+  // resume of the same round — core re-runs only the unfinished courses), while
+  // a periodic fresh scan is a new round that still wants its changes measured
+  // against the last one. Defaults to previousRoundId when omitted.
+  diffBaselineRoundId?: string;
+}
+export interface FanoutOutput { snapshot: Artifact<CollectionSnapshot>; diff: RoundDiff }
+export interface FanoutDeps {
+  source: CollectionPort; store: CollectionStore;
+  now(): string; release: string; policy: FanoutPolicy;
+}
+
+const FANOUT_KEYS: ReadonlySet<string> = new Set(
+  ["tenantId", "userId", "roundId", "day", "targetCourses", "previousRoundId", "mode", "resumeCourseKeys",
+    "diffBaselineRoundId"]);
+const fields = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+
+// Exact shape only, like every registration: the round portion must satisfy the
+// lms-watch validator unchanged, and no extra key (a client-supplied policy, a
+// forged snapshot) is ignored — it is a refusal.
+export function isFanoutInput(value: unknown): value is FanoutInput {
+  const input = fields(value);
+  if (!input || !Object.keys(input).every(key => FANOUT_KEYS.has(key)) || !text(input.userId)) return false;
+  if (input.diffBaselineRoundId !== undefined && !text(input.diffBaselineRoundId)) return false;
+  const { userId: _userId, diffBaselineRoundId: _baseline, ...round } = input;
+  return isCollectionRound(round);
+}
+
+const manifest: PluginManifest = {
+  id: "lms-watch", version: "1.0.0", contractVersion: "1",
+  inputs: ["CollectionRound"], outputs: ["CollectionSnapshot", "RoundDiff"],
+  capabilities: ["read-source", "write-internal"],
+  stages: { collect: { kind: "code" }, reconcile: { kind: "code" }, diff: { kind: "code" } },
+};
+
+export function fanoutAction(deps: FanoutDeps): ActionRegistration<FanoutInput, FanoutOutput> {
+  const { policy } = deps;
+  if ([policy.concurrency, policy.maxPages, ...Object.values(policy.perService)]
+    .some(n => !Number.isSafeInteger(n) || n < 1))
+    throw new Error("fan-out policy limits must be positive finite integers");
+  return {
+    id: "lms-watch.fanout", manifest, capabilities: manifest.capabilities,
+    validateInput: isFanoutInput, inputTenant: input => input.tenantId,
+    execute: async input => {
+      const { userId: _userId, diffBaselineRoundId, ...round } = input;
+      const ports = { source: deps.source, store: deps.store, now: deps.now,
+        release: deps.release, limits: policy };
+      const snapshot = await collectRound(round, ports);
+      // The diff is a readback over stored snapshots: the baseline round is loaded
+      // through the same tenant-scoped store path collectRound itself trusts,
+      // never from request bytes.
+      const baselineId = diffBaselineRoundId ?? input.previousRoundId;
+      const prior = baselineId !== undefined
+        ? await deps.store.loadSnapshot(input.tenantId, baselineId) : null;
+      return { snapshot, diff: diffRounds(prior?.data ?? null, snapshot.data) };
+    },
+  };
+}

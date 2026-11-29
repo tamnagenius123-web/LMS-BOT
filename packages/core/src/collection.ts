@@ -1,7 +1,7 @@
 import { artifactRef, refKey } from "../../contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef } from "../../contracts/src/artifacts.js";
-import type { CollectionFault, CollectionPorts, CollectionRound, CollectionSnapshot, CourseResult,
-  CourseSnapshot, CourseTarget, RawItem, SourceSyncState } from "../../contracts/src/collection.js";
+import type { CollectionFault, CollectionPorts, CollectionRound, CollectionSnapshot, CourseDiff, CourseResult,
+  CourseSnapshot, CourseTarget, RawItem, RoundDiff, SourceSyncState } from "../../contracts/src/collection.js";
 
 export class CollectionError extends Error {
   constructor(readonly code: CollectionFault) { super(code); }
@@ -12,7 +12,8 @@ export async function hashValue(value: unknown): Promise<string> {
 }
 const uniqueRefs = (refs: readonly ArtifactRef[]): ArtifactRef[] => [...new Map(refs.map(r => [refKey(r), r])).values()];
 const emptySnapshot = (): CourseSnapshot => ({ cursor: null, seenIds: [], dailyBudget: null,
-  discoveredIds: [], bodyFetchedIds: [], paginationComplete: false, artifactRefs: [], newRevisionRefs: [] });
+  discoveredIds: [], bodyFetchedIds: [], paginationComplete: false, artifactRefs: [], newRevisionRefs: [],
+  completeScanIds: null });
 const targetKey = (t: CourseTarget): string => JSON.stringify([t.tenantId, t.courseKey, t.sourceId, t.service]);
 export function reconcileResults(targets: readonly CourseTarget[], results: readonly CourseResult[]): CourseResult[] {
   return targets.map(target => {
@@ -20,6 +21,42 @@ export function reconcileResults(targets: readonly CourseTarget[], results: read
     return matches.length === 1 ? matches[0]! : { target, status: "failed", fault: "invalid_output", snapshot: emptySnapshot() };
   });
 }
+// Deterministic round-over-round diff from the two stored snapshots alone — no source
+// reads, no planner. Added/changed rest on the seen-ID revision ledger (an item enters it
+// exactly when a new revision commits, and its latest entry is its current revision), so
+// they are exact for every course, including ones this round carried over unchanged.
+// Removed rests only on complete from-start scans: it is the set difference of the two
+// rounds' observed current contents, and null when either side lacks such a scan —
+// a partial or resumed round never reports a removal it did not observe.
+const latestRevisions = (seenIds: CourseSnapshot["seenIds"]): Map<string, string> => {
+  const latest = new Map<string, string>();
+  for (const entry of seenIds) latest.set(entry.itemId, entry.revisionId);
+  return latest;
+};
+const byText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
+export function diffRounds(previous: CollectionSnapshot | null, current: CollectionSnapshot): RoundDiff {
+  const courses: CourseDiff[] = current.results.map(result => {
+    const prior = previous?.results.find(r => r.target.courseKey === result.target.courseKey);
+    const before = latestRevisions(prior?.snapshot.seenIds ?? []);
+    const after = latestRevisions(result.snapshot.seenIds);
+    const added = [...after.keys()].filter(itemId => !before.has(itemId)).sort(byText);
+    const changed = [...after.entries()]
+      .filter(([itemId, revisionId]) => before.has(itemId) && before.get(itemId) !== revisionId)
+      .map(([itemId, revisionId]) => ({ itemId, fromRevisionId: before.get(itemId)!, toRevisionId: revisionId }))
+      .sort((a, b) => byText(a.itemId, b.itemId));
+    const priorScan = prior?.snapshot.completeScanIds ?? null;
+    const currentScan = result.snapshot.completeScanIds;
+    const removed = priorScan !== null && currentScan !== null
+      ? priorScan.filter(itemId => !currentScan.includes(itemId)).sort(byText) : null;
+    return { courseKey: result.target.courseKey, added, changed, removed };
+  });
+  const removedKnown = courses.every(c => c.removed !== null);
+  return { roundId: current.roundId, ...(previous ? { previousRoundId: previous.roundId } : {}), courses,
+    totals: { added: courses.reduce((n, c) => n + c.added.length, 0),
+      changed: courses.reduce((n, c) => n + c.changed.length, 0),
+      removed: removedKnown ? courses.reduce((n, c) => n + c.removed!.length, 0) : null } };
+}
+
 async function collectCourse(target: CourseTarget, input: CollectionRound, ports: CollectionPorts,
   previous?: CourseResult): Promise<CourseResult> {
   let state: SourceSyncState | undefined, cursor: string | null = null, complete = false;
@@ -31,17 +68,20 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
     if (!budget) throw new CollectionError("request_budget_exhausted");
     state = { ...state!, dailyBudget: budget };
   };
+  const listed = new Set<string>();
+  let startCursor: string | null = null;
   try {
     state = await ports.store.load(target, input.day);
     if (state.tenantId !== target.tenantId || state.sourceId !== target.sourceId) throw new CollectionError("invalid_output");
     cursor = state.cursor;
+    startCursor = state.cursor;
     const visited = new Set<string | null>();
     for (let pageIndex = 0; pageIndex < ports.limits.maxPages; pageIndex++) {
       if (visited.has(cursor)) throw new CollectionError("invalid_output");
       visited.add(cursor);
       await take();
       const page = await ports.source.list(target, cursor);
-      for (const header of page.items) discovered.add(header.itemId);
+      for (const header of page.items) { discovered.add(header.itemId); listed.add(header.itemId); }
       for (const header of page.items) {
         await take();
         const raw = await ports.source.body(target, header); // Always fetch body BEFORE testing ID/revision.
@@ -77,7 +117,10 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
   return { target, status: complete ? "collected" : fault === "reauth_required" ? "awaiting-auth" : "failed",
     ...(fault ? { fault } : {}), snapshot: { cursor, seenIds: state?.seenIds ?? [], dailyBudget: state?.dailyBudget ?? null,
       discoveredIds: [...discovered], bodyFetchedIds: [...bodies], paginationComplete: complete,
-      artifactRefs: uniqueRefs(refs), newRevisionRefs: uniqueRefs(fresh) } };
+      artifactRefs: uniqueRefs(refs), newRevisionRefs: uniqueRefs(fresh),
+      // Only a scan that began at the start of the list and finished it evidences the
+      // course's current contents; a resumed or partial scan must not ground removals.
+      completeScanIds: complete && startCursor === null ? [...listed].sort() : null } };
 }
 
 async function coursePool(targets: readonly CourseTarget[], input: CollectionRound, ports: CollectionPorts,
