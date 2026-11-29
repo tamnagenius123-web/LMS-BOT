@@ -1825,7 +1825,7 @@
         {
           "kind": "implementation",
           "ref": "packages/providers/src/baze-pricing.ts",
-          "note": "Profile builder + receipt validator (contract in packages/contracts/src/baze-pricing.ts) landed via PR #114: buildBazeAccountPricingProfile binds one priced BK09.1 snapshot sample to daily FX/conversion/fee observations under a monotonic profileVersion; validateBazeBillingReceipt checks field agreement only — the arithmetic blank (exact credit_conversion_rate/payment_fee_rate application order) stays open, no local settlement is recomputed and deducted_credit stays authoritative. Tests: tests/baze-pricing-profile.test.ts SELECTED 8/8, ALL 416/416, typecheck clean."
+          "note": "Profile builder + receipt validator (contract in packages/contracts/src/baze-pricing.ts) landed via PR #114: buildBazeAccountPricingProfile binds one priced BK09.1 snapshot sample to daily FX/conversion/fee observations under a monotonic profileVersion; validateBazeBillingReceipt checks field agreement only \u2014 the arithmetic blank (exact credit_conversion_rate/payment_fee_rate application order) stays open, no local settlement is recomputed and deducted_credit stays authoritative. Tests: tests/baze-pricing-profile.test.ts SELECTED 8/8, ALL 416/416, typecheck clean."
         }
       ],
       "followUps": []
@@ -2783,12 +2783,12 @@
       },
       "implementationScope": "No client-supplied tenant identity; no provider key or OAuth token in prompts or logs (ASTRA_ROUND3_DELTA section 6.1). Registered by the round-3 landing.",
       "evidence": [
-        {
-          "kind": "implementation",
-          "ref": "packages/providers/src/workspace-connection.ts",
-          "note": "WorkspaceConnectionService (tenant/user bound at construction): scope-specific consent with state nonce and single-use completion, wider-grant refusal, tokens sealed in the BK02 envelope under the additive google-workspace payload kind (BK01 kind registered with all model routes unsupported), leaseAccessToken as the only token surface with expiry refresh via vault rotation, revoke deletes envelope+version and disables the record. Synthetic GoogleOAuthPort only - no real Google app, sign-in, or token. Tests: tests/workspace-connection.test.ts SELECTED 13/13, suite ALL 406/406, typecheck clean."
-        }
-      ],
+    {
+     "kind": "implementation",
+     "ref": "packages/providers/src/workspace-connection.ts",
+     "note": "WorkspaceConnectionService (tenant/user bound at construction): scope-specific consent with state nonce and single-use completion, wider-grant refusal, tokens sealed in the BK02 envelope under the additive google-workspace payload kind (BK01 kind registered with all model routes unsupported), leaseAccessToken as the only token surface with expiry refresh via vault rotation, revoke deletes envelope+version and disables the record. Synthetic GoogleOAuthPort only - no real Google app, sign-in, or token. Tests: tests/workspace-connection.test.ts SELECTED 13/13, suite ALL 406/406, typecheck clean."
+    }
+   ],
       "followUps": []
     },
     {
