@@ -21,7 +21,7 @@ node apps/web/build.mjs
 
 ## Live demo endpoints
 
-Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포됐다. 지금은 스켈레톤 진입점만 있는 health 범위 배포라 앱 UI는 없고, 각 주소는 JSON health 응답을 돌려준다. 바인딩·비밀은 아직 붙지 않았다.
+Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포됐다. 배포 2단계(PR #120)로 현행 main 코드가 재배포돼 gateway는 `/`에서 학생 웹 앱을 서빙하고 `POST /actions`·`POST /browser/tasks`를 받지만, 나머지 4종은 아직 health 진입점만 연다. 바인딩·비밀은 아직 붙지 않았다.
 
 - gateway — https://lms-bot-gateway.tamnagenius123.workers.dev/health
 - collector — https://lms-bot-collector.tamnagenius123.workers.dev/health
@@ -68,7 +68,7 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 ## 폴더별 규칙
 
 - **docs/** — 사람이 읽는 문서만. 설계 산출물은 `docs/design/`에 파일 그대로 보관하고, 스펙이 바뀌면 `docs/spec/`을 먼저 고친다.
-- **workers/** — 워커는 폴더 단위로 독립 배포된다. 워커끼리 직접 import하지 않는다 — 공유가 필요하면 `packages/`로 올린다. 워커 구성의 정본은 `docs/design/DESIGN.md`이며, 아래 워커 이름은 설계 확정 전 가안이다.
+- **workers/** — 워커는 폴더 단위로 독립 배포된다. 워커끼리 직접 import하지 않는다 — 공유가 필요하면 `packages/`로 올린다. 워커 구성의 정본은 `docs/design/DESIGN.md`이며, 워커 이름 5종은 확정돼 그대로 배포됐다.
 - **packages/contracts/** — 공유 타입은 여기서 한 번만 정의한다. 다른 패키지에서 재정의하지 않는다.
 - **ci/** — 정책 로직은 여기에, `.github/workflows/`에는 호출만. 정책을 바꿀 때도 같은 CI 게이트를 거친다.
 - **.specify/specs/** — 기능별 스펙이 구현의 입력이다. 스펙에 없는 기능을 임의로 만들지 않는다.
@@ -83,26 +83,26 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 
 - [DESIGN.md](docs/design/DESIGN.md) — 아키텍처 정본 (감사 개정본). 원본은 docs/design/original/에 보존.
 - [SPECKIT_PLAN.md](docs/design/SPECKIT_PLAN.md) · [PRODUCTION_PLAN.md](docs/design/PRODUCTION_PLAN.md) · [CI_PLAN.md](docs/design/CI_PLAN.md)
-- [BUILD_DRAFT.md](docs/design/BUILD_DRAFT.md) — 빌드 초안: 첫 빌더 순서(B00→B01→B02)와 데모 경로 14단위.
+- [BUILD_DRAFT.md](docs/design/BUILD_DRAFT.md) — 빌드 초안: 첫 빌더 순서(B00→B01→B02)와 데모 경로 15단위.
 - [ARCHITECTURE.md](docs/design/ARCHITECTURE.md) — 구현 아키텍처.
 - [SNIPPETS.md](docs/design/SNIPPETS.md) — 핵심 계약 코드 스니펫. 실행 패키지는 docs/design/demo-snippets/ (로컬 재현: 설치·타입체크·테스트 23/23 통과).
 - [REFERENCE_SUPPLEMENT.md](docs/design/REFERENCE_SUPPLEMENT.md) · [ORIGINALS_FIELDS.md](docs/design/ORIGINALS_FIELDS.md) · 감사 기록은 docs/design/audit/.
 
 ## 로드맵 진행 상황
 
-로드맵 단위를 v0.1.0부터 v1.0.0까지의 버전 사다리로 재배치했다 — 단계별 단위 목록·완료 기준·업그레이드 노트는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)가 정본이고, 단위별 버전은 units.json의 `version` 필드에 있다. **MVP 경계는 v0.5.0**이다: 데모 경로 구간은 v0.1.0–v0.4.0이고, 기준(SPEC_DRAFT_v2 §0 — 데모 경로가 *실제로 돌아가는 것*)상 MVP는 그 경로가 라이브로 도는 첫 버전이라 아직 열려 있다. 남은 게이트는 웹 통합(PR #65·시안 B), 배포 2단계(바인딩·비밀 — 소유자 별도 승인 필요), 소유자 계정 라이브 슬라이스, U61 라이브 교체다.
+로드맵 단위를 v0.1.0부터 v1.0.0까지의 버전 사다리로 재배치했다 — 단계별 단위 목록·완료 기준·업그레이드 노트는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)가 정본이고, 단위별 버전은 units.json의 `version` 필드에 있다. **MVP 경계는 v0.5.0**이다: 데모 경로 구간은 v0.1.0–v0.4.0이고, 기준(SPEC_DRAFT_v2 §0 — 데모 경로가 *실제로 돌아가는 것*)상 MVP는 그 경로가 라이브로 도는 첫 버전이라 아직 열려 있다. 남은 게이트는 소유자 계정 라이브 슬라이스와 U61 라이브 교체다 (웹 통합은 PR #160으로 랜딩·출시됐고, 배포 2단계는 소유자 승인 후 PR #120으로 실행됐다 — 바인딩·비밀·데이터 리소스는 코드가 바인딩하는 것이 없어 만들지 않았다).
 
 <!-- roadmap-telemetry:start -->
 ![로드맵 번업 — 누적 머지 단위](docs/design/roadmap-progress/burn-up.svg)
 
-현재(units.json revision 62 기준, 자동 생성): **153단위 중 merged 55 · claimed 9 · unclaimed 80 · blocked_source 9.** 지금까지 PR 154건이 머지됐고(시간대별 최대 29건, 11-30 00:00), 단위 완료 구간은 16:42–01:36 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
+현재(units.json revision 77 기준, 자동 생성): **158단위 중 merged 62 · claimed 10 · unclaimed 77 · blocked_source 9.** 지금까지 PR 201건이 머지됐고(시간대별 최대 50건, 11-30 02:00), 단위 완료 구간은 16:42–02:48 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
 
 병목도 같은 데이터에서 읽은 값이다.
 
 - **가장 긴 정체 구간 90.5분** (18:52→20:22 KST, U61 완료 후 BA01 완료까지) — 설계·감사 국면에서는 단위 완료가 멈춘다.
-- **BA02 간선**: 머지 완료 — 후손 88개 중 11개가 머지됐고 77개가 남았다.
-- **MY01 간선**: 머지 완료 — 후손 71개 중 10개가 머지됐고 61개가 남았다.
-- 지금 바로 시작 가능한 단위 11개: FM07 · FO02 · GW06 · PK02 · PK03 · RAG-01 · SK01 · SK08.3 · SK11 · TF01 · VX01 (선행 단위가 전부 머지된 미선점 단위).
+- **BA02 간선**: 머지 완료 — 후손 93개 중 17개가 머지됐고 76개가 남았다.
+- **MY01 간선**: 머지 완료 — 후손 71개 중 13개가 머지됐고 58개가 남았다.
+- 지금 바로 시작 가능한 단위 10개: BA17 · DP01 · FM07 · GW06 · PK02 · RAG-01 · SK01 · TF01 · VX02 · VX04 (선행 단위가 전부 머지된 미선점 단위).
 - **blocked_source 9개**는 빈칸별로 묶인다: Live SSU observation blanks 3 · Decider exact-route conformance 2 · 'Sign in with ChatGPT' capabilities 2 · Cloudflare facets GA 1 · Live-caption requirement unestablished 1.
 
 자세한 버전별 노트와 병목 근거는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)의 텔레메트리 절에 있다.

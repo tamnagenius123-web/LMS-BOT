@@ -11,24 +11,6 @@ import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 
-// Connection and status API (unit BK05.1). Design source:
-// LMS_BOT_DELTA_BYOK_DECIDER_MEMO §5 (API-key flow and failure states)
-// and §6 builder row BK05.1, over BK01's route registry, BK02's
-// credential envelopes and BK03's tenant binding. The service owns the
-// nonsecret connection metadata and the per-capability route selections;
-// secrets stay in the BK02 vault and are read only at validation time,
-// pinned to the connection's credential version.
-//
-// Validation without inference is the core rule: validation uses only
-// the documented non-generation account/model checks in
-// documentedValidationChecks below — it never buys inference to test a
-// key. A check that cannot run (the kind documents no check, the key
-// lacks the check's permission, the network fails) leaves the
-// capability "unverified": a missing validation permission does not
-// prove a valid key invalid. Only the documented check's own rejection
-// (401) is observed invalidity, and only an exhausted account quota
-// observed on the check pauses the route (memo §5 failure states).
-
 export type ConnectionServiceRefusalCode =
   | "unknown_connection" // no such connection for this tenant/user
   | "unknown_connection_kind" // provider/credential pairing that is not a connection kind
@@ -78,13 +60,8 @@ interface CheckSpec {
   covered: RouteCapability;
 }
 
-// The documented non-generation account/model checks, one per API-key
-// kind. Every URL here is a list/read endpoint from the provider's own
-// documentation; no generation, decision, or transcription endpoint
-// appears, and adding one would break the no-inference rule this unit
-// exists to enforce. ChatGPT sign-in has no such check in the contract
-// (its lifecycle is BK07.1), so it is absent and validation is
-// unverified by construction.
+// List/read endpoints only. A generation, decision, or transcription URL would spend money to test a key.
+// A kind with no entry stays unverified: there is no documented non-generation check to run.
 const SIMPLE_CHECKS: Partial<Record<ConnectionKind, CheckSpec>> = {
   "openai-api-key": {
     url: "https://api.openai.com/v1/models", covered: "generation",
@@ -236,9 +213,6 @@ export class ConnectionService {
       tenantId, userId).map(r => JSON.parse(String(r.metadata)) as ProviderConnection);
   }
 
-  // One validation run against the connection's pinned credential. The
-  // updated metadata is persisted and returned inside the report; the
-  // report's outcome is the only conclusion drawn (see the header).
   async validateConnection(tenantId: string, userId: string, connectionId: string): Promise<ValidationReport> {
     const connection = this.mustGet(tenantId, userId, connectionId);
     const ref = { tenantId, userId, connectionId };
@@ -291,11 +265,6 @@ export class ConnectionService {
     return { connectionId, outcome: "verified", connection: updated, detail: result.detail };
   }
 
-  // Route switching is a selection change, never a silent substitution:
-  // the target must resolve for the capability through BK01, or the
-  // refusal is returned and the existing selection is untouched. A
-  // successful switch bumps the selection revision and the target
-  // connection's route revision (the metadata's selection revision).
   switchRoute(tenantId: string, userId: string, capability: RouteCapability, connectionId: string): RouteSwitchResult {
     const connection = this.getConnection(tenantId, userId, connectionId);
     if (!connection)
@@ -313,11 +282,6 @@ export class ConnectionService {
     return { status: "switched", selection };
   }
 
-  // Reconnect (memo §5): a fresh credential is envelope-stored under the
-  // next version, the connection reactivates, and prior capability
-  // observations are discarded — nothing has been observed about the
-  // new credential yet. A payload of another kind is refused before
-  // anything is stored.
   reconnect(tenantId: string, userId: string, connectionId: string, payload: ProviderCredentialPayload): ProviderConnection {
     const connection = this.mustGet(tenantId, userId, connectionId);
     const kind = connectionKindOf(connection.provider, connection.credentialKind);
@@ -325,13 +289,11 @@ export class ConnectionService {
       throw new ConnectionServiceRefusal("credential_kind_mismatch",
         `stored payload kind ${payload.kind} does not match connection kind ${kind}`);
     const credentialVersion = this.deps.credentials.store({ tenantId, userId, connectionId }, payload);
+    // A new credential has no observations yet.
     return this.save({ ...connection, credentialVersion, status: "active", capabilityObservations: {} });
   }
 
-  // Local disconnect (memo §5): the envelope and its version are removed
-  // with the BK02 revocation, the connection is disabled, and route
-  // selections naming it are cleared. It does not claim to revoke the
-  // external key itself.
+  // Disables the local envelope and selections. The provider-side key is left as it is.
   disconnect(tenantId: string, userId: string, connectionId: string): ProviderConnection {
     const connection = this.mustGet(tenantId, userId, connectionId);
     this.deps.credentials.revoke({ tenantId, userId, connectionId });

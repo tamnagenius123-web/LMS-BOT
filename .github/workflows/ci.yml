@@ -24,7 +24,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
+      - name: Install workspace (frozen lockfile)
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm typecheck
+      - name: Decide which heavy checks this diff needs
+        id: heavy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node ci/affected/scope.mjs
       - name: Install ffmpeg (media tests run the real tools instead of skipping)
+        if: steps.heavy.outputs.ffmpeg == 'true'
         timeout-minutes: 4
         run: |
           # A stalled mirror must not eat the whole job: each attempt is bounded and retried.
@@ -36,11 +47,8 @@ jobs:
             echo "ffmpeg install attempt $attempt failed or timed out"
           done
           ffmpeg -version | head -1
-      - name: Install workspace (frozen lockfile)
-        run: corepack enable && pnpm install --frozen-lockfile
-      - name: Typecheck
-        run: pnpm typecheck
       - name: Install pinned Lean for the proof checks
+        if: steps.heavy.outputs.lean == 'true'
         run: |
           archive="$RUNNER_TEMP/lean-4.19.0-linux.tar.zst"
           curl --fail --location --silent --show-error --retry 2 -o "$archive" \
@@ -49,11 +57,12 @@ jobs:
           tar --zstd -xf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/lean-4.19.0-linux/bin" >> "$GITHUB_PATH"
       - name: Check registered Lean statements and proofs
+        if: steps.heavy.outputs.lean == 'true'
         run: node scripts/ci/formal.mjs
       - name: Build the gateway with the offline student app
         run: node workers/gateway/build.mjs
       - name: Test the affected-suite selector
-        run: node --test ci/affected/selector.test.mjs
+        run: node --test ci/affected/selector.test.mjs ci/affected/scope.test.mjs
       - name: Run product tests against the tested merge base (ALL on main)
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}

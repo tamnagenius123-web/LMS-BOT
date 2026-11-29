@@ -123,6 +123,8 @@ test("generation dispatches through the user's own BAZE connection; settlement i
     assert.equal(fake.calls[0]!.url, BAZE_CHAT_URL);
     assert.equal(fake.calls[0]!.authorization, `Bearer ${BAZE_KEY}`); // the user's own key only
     assert.equal(fake.calls[0]!.payload.model, CHAT_MODEL);
+    assert.equal("effort" in fake.calls[0]!.payload, false);
+    assert.deepEqual(Object.keys(fake.calls[0]!.payload).sort(), ["max_tokens", "messages", "model"]);
     const receipts = s.meter.receipts(DAY);
     assert.equal(receipts.length, 1);
     const r = receipts[0]!;

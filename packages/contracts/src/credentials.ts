@@ -1,8 +1,3 @@
-// Credential reference/handle types for account access (F1, unit U18).
-// A CredentialRef is the only handle callers hold: it names one stored
-// credential without carrying any secret material. Plaintext exists only as
-// CredentialMaterial at the store boundary and inside the vault's decrypt
-// path — never in a reference, an audit record, or a log line (F1-R1, F1-R12).
 export interface CredentialRef { tenantId: string; userId: string; credentialId: string }
 
 // The separately supplied school credential fields (F1 task card, U18 input).

@@ -4,14 +4,6 @@ import { browserRefSchema } from "./browser.js";
 import { CAPABILITIES, type Capability } from "./plugin.js";
 
 // Tool manifest and skill bundle contracts (PK01).
-// Design source: LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH §3 (ToolManifest,
-// SkillBundle) and §4 (lifecycle); ROUND2_SUPPLEMENT §9 (only per-user tool
-// artifacts and their coupled skill documents are refinable).
-//
-// A manifest is data about an immutable bundle, never authority. Its effects
-// name existing gateway actions and the capability each one is asked to use;
-// they are requests for a subset of a grant the gateway already holds. The
-// bridge (PK03) and registry (PK04.1) still decide the grant and activation.
 
 const ref = browserRefSchema;
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
