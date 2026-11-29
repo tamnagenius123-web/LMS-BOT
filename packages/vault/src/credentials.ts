@@ -68,7 +68,7 @@ const refKeyOf = (ref: CredentialRef): string => JSON.stringify([ref.tenantId, r
 const aad = (ref: CredentialRef, part: "wrap" | "payload"): Buffer =>
   Buffer.from(JSON.stringify([ref.tenantId, ref.userId, ref.credentialId, "v1", part]), "utf8");
 
-function seal(key: Uint8Array, aadBytes: Buffer, plaintext: Buffer): { nonce: Buffer; sealed: Buffer } {
+export function seal(key: Uint8Array, aadBytes: Buffer, plaintext: Buffer): { nonce: Buffer; sealed: Buffer } {
   const nonce = randomBytes(NONCE_BYTES);
   const cipher = createCipheriv("aes-256-gcm", key, nonce);
   cipher.setAAD(aadBytes);
@@ -76,7 +76,7 @@ function seal(key: Uint8Array, aadBytes: Buffer, plaintext: Buffer): { nonce: Bu
   return { nonce, sealed: Buffer.concat([body, cipher.getAuthTag()]) };
 }
 
-function openSealed(key: Uint8Array, aadBytes: Buffer, nonceB64: string, sealedB64: string): Buffer {
+export function openSealed(key: Uint8Array, aadBytes: Buffer, nonceB64: string, sealedB64: string): Buffer {
   try {
     const nonce = Buffer.from(nonceB64, "base64");
     const sealed = Buffer.from(sealedB64, "base64");
