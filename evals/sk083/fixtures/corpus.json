@@ -1,0 +1,39 @@
+[
+  {"file": "paired-structure.hwpx", "format": "hwpx", "sha256": "c093337eb0e4f4b5bcb2bb2a47510f2493d46a747faddda0c19ed4a626ed63db", "independent_form": true, "rows": 3, "cols": 3, "cells": [
+    {"row": 0, "col": 0, "rowSpan": 1, "colSpan": 2, "header": true, "text": "수강 과목"},
+    {"row": 0, "col": 2, "rowSpan": 1, "colSpan": 1, "header": true, "text": "일정"},
+    {"row": 1, "col": 0, "rowSpan": 1, "colSpan": 1, "header": false, "text": "영문학"},
+    {"row": 1, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "입문"},
+    {"row": 1, "col": 2, "rowSpan": 1, "colSpan": 1, "header": false, "text": "월요일"},
+    {"row": 2, "col": 0, "rowSpan": 1, "colSpan": 1, "header": false, "text": "금융학"},
+    {"row": 2, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "기초"},
+    {"row": 2, "col": 2, "rowSpan": 1, "colSpan": 1, "header": false, "text": "수요일"}
+  ]},
+  {"file": "assignment-complex.hwpx", "format": "hwpx", "sha256": "846c8b81fbfd045d817c2b9353ceef992cb892defc9a8fb2922436784d90b129", "independent_form": true, "rows": 4, "cols": 4, "cells": [
+    {"row": 0, "col": 0, "rowSpan": 2, "colSpan": 1, "header": true, "text": "구분"},
+    {"row": 0, "col": 1, "rowSpan": 1, "colSpan": 2, "header": true, "text": "평가 기준"},
+    {"row": 0, "col": 3, "rowSpan": 1, "colSpan": 1, "header": true, "text": "배점"},
+    {"row": 1, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "근거"},
+    {"row": 1, "col": 2, "rowSpan": 1, "colSpan": 1, "header": false, "text": "출처"},
+    {"row": 1, "col": 3, "rowSpan": 1, "colSpan": 1, "header": false, "text": ""},
+    {"row": 2, "col": 0, "rowSpan": 1, "colSpan": 1, "header": false, "text": "본문"},
+    {"row": 2, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "정확성"},
+    {"row": 2, "col": 2, "rowSpan": 2, "colSpan": 2, "header": false, "text": "공동 확인"},
+    {"row": 3, "col": 0, "rowSpan": 1, "colSpan": 1, "header": false, "text": "의견"},
+    {"row": 3, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "검토"}
+  ]},
+  {"file": "assignment-complex.hwp", "format": "hwp", "sha256": "a1a833949461f951f7d2e28823487f854f9705dcdeed53427c5182aca406d9b3", "independent_form": false, "rows": 4, "cols": 4, "cells": [
+    {"row": 0, "col": 0, "rowSpan": 2, "colSpan": 1, "header": true, "text": "구분"},
+    {"row": 0, "col": 1, "rowSpan": 1, "colSpan": 2, "header": true, "text": "평가 기준"},
+    {"row": 0, "col": 3, "rowSpan": 1, "colSpan": 1, "header": true, "text": "배점"},
+    {"row": 1, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "근거"},
+    {"row": 1, "col": 2, "rowSpan": 1, "colSpan": 1, "header": false, "text": "출처"},
+    {"row": 1, "col": 3, "rowSpan": 1, "colSpan": 1, "header": false, "text": ""},
+    {"row": 2, "col": 0, "rowSpan": 1, "colSpan": 1, "header": false, "text": "본문"},
+    {"row": 2, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "정확성"},
+    {"row": 2, "col": 2, "rowSpan": 2, "colSpan": 2, "header": false, "text": "공동 확인"},
+    {"row": 3, "col": 0, "rowSpan": 1, "colSpan": 1, "header": false, "text": "의견"},
+    {"row": 3, "col": 1, "rowSpan": 1, "colSpan": 1, "header": false, "text": "검토"}
+  ]},
+  {"file": "paired-image-only.pdf", "format": "pdf", "sha256": "ebbf7c14af7d8f01c5b6ee8bcc186f32124e0f2d9e5639e7ffff77f1a15b0439", "independent_form": false}
+]
