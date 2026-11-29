@@ -92,15 +92,15 @@ export function agentDetail(m: ViewModel): { text: string; t: string } {
   return { text: "쉬는 중 · 다음 07:30", t: "" };
 }
 
-/** The LMS session as far as this run knows it. A collected course in a fresh run is the only evidence that the session
- *  works; a run the school server never answered says nothing about it (확인 못 함, never 유효). */
+/** The LMS session as core's run.session states it (valid only after a fresh collection; a run the school server
+ *  never answered says nothing about it: 확인 못 함, never 유효). This only picks c's words and tones. */
 export function lmsSession(m: ViewModel): { tone: "ok" | "need" | "run" | "unknown"; word: string } {
-  const hand = m.run.handoff.phase;
-  if (hand === "waiting") return { tone: "need", word: "로그인 필요" };
-  if (hand === "verifying") return { tone: "run", word: "확인 중" };
-  if (m.run.collected > 0 && !m.run.stale) return { tone: "ok", word: "유효" };
-  if (m.loading || m.run.phase === "collecting") return { tone: "run", word: "확인 중" };
-  return { tone: "unknown", word: "확인 못 함" };
+  switch (m.run.session.state) {
+    case "valid": return { tone: "ok", word: "유효" };
+    case "expired": return { tone: "need", word: "로그인 필요" };
+    case "checking": return { tone: "run", word: "확인 중" };
+    case "unknown": return { tone: "unknown", word: "확인 못 함" };
+  }
 }
 /** The school server did not answer this run at all: no school session can be claimed valid. */
 export const schoolSilent = (m: ViewModel) => m.run.collected === 0 && m.run.counts.failed > 0 && m.run.handoff.phase === "none";

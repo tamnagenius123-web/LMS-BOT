@@ -24,8 +24,10 @@
 ```sh
 pnpm install
 node apps/web/build.mjs          # apps/web/dist/index.html 한 파일 (스크립트, 옵션 CSS 4벌, 수집 시연 readback 인라인)
-open apps/web/dist/index.html    # 파일로 바로 열린다. 서버가 필요 없다
+open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보기가 바로 뜬다. 서버가 필요 없다
 ```
+
+- 진입점은 main의 LIVE-01B를 따른다: 게이트웨이가 서빙하는 일반 주소는 학생 실제 시간표(`src/student-live.ts`)를 열고, 합성 데이터로 도는 이 워크스페이스(옵션 a–d)는 `?mode=preview` 또는 `file:`에서만 뜬다. 합성 데이터를 실제처럼 보이지 않게 하는 진실성 규칙이다 (결정 행 264).
 
 - 서체는 jsDelivr에서 받는다. 오프라인에서는 시스템 서체로 대체되고, 기능은 그대로다.
 - 빌드 결과는 약 1.60 MB다 (2026-11-30 04:10 KST 측정, 1,601,250 B). 마스코트 6장(256px WebP, data URL 약 80 KB)이 들어 있다.
@@ -146,7 +148,7 @@ tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test
   - 과목도 같다. 이번 수집이 끝내지 않은 과목(인증 대기·대기·수집 중, live 밖의 실패)의 `collectedAt`은 '', `cost`는 '$—'다. live 이야기 자체의 멈춤(텍스트 분석 07:30:58, 금융시장론 07:31:40)은 남는다.
 - 활동 기록은 검토 상태가 실제로 한 일만 적는다. live는 이야기의 기록을 쓰고, auth는 '학교 세션 만료 → … 6과목 인증 대기', error는 '학교 서버 응답 없음', loading은 '수집 시작', empty는 '완료 6/6'이다. 인계가 재개되면 '로그인 이어받기 → 재개 · 수집 n/6' 줄이 맨 위에 붙는다.
 - 하위 워커(`fleet.subWorkers`)는 자기 과목 상태를 넘지 않는다. 대기·실패·인증 대기 과목의 워커는 '완료'가 아니고, 액션도 없다. 멈춰 둔 워커는 이야기의 설명('10:00 자동 재시도 예약')을 버리고 '과목 {상태} · 시작 전'이라고 쓴다.
-- `run.session`은 학교 세션 상태다: `valid`(유효) · `expired`(로그인 필요) · `checking`(확인 중) · `unknown`(모름). 유효는 이번 수집이 한 과목이라도 새로 읽었을 때만이다. 인계 대기는 expired, 인계 확인·수집 중은 checking, 학교 서버가 응답하지 않으면 unknown이다. 옵션은 이 값을 자기 말로 옮긴다 (지금은 넷 다 아직 같은 규칙을 각자 셈한다. '남은 것' 참고).
+- `run.session`은 학교 세션 상태다: `valid`(유효) · `expired`(로그인 필요) · `checking`(확인 중) · `unknown`(모름). 유효는 이번 수집이 한 과목이라도 새로 읽었을 때만이다. 인계 대기는 expired, 인계 확인·수집 중은 checking, 학교 서버가 응답하지 않으면 unknown이다. 옵션은 이 값을 자기 말로만 옮기고 스스로 셈하지 않는다 (a `sessionLine`, b `sessionLine`·`sessionOk`, c `lmsSession`, d `session`이 모두 `run.session`을 switch한다).
 
 **에이전트 동작은 결정론 데모**다. BA10 이벤트가 생기면 같은 액션 자리에 연결한다.
 - 제안은 `model.proposals`로 보인다. 아직 결정되지 않은 단계는 보드 항목과 노트 블록에 `pending`으로 투영된다.
@@ -337,7 +339,6 @@ core 요청 가운데 이번 통합에 넣지 않은 것이다. 근거는 `decis
 - 수락한 에이전트 턴을 새로고침 뒤에도 보존하기.
 - 과목별 단계 시각과 인계 확인 진행, 세션별 확인 진행 (c 요청: LMS와 강의 영상 서버를 하나씩). BA10 이벤트가 필요하다.
 - 복습 노트 초안의 '아직 없음' 상태 (V-13). loading·auth·error에서도 07:32 초안이 확정할 수 있는 초안으로 보인다. core가 '이번 수집에서 초안이 만들어졌는가'를 내고 네 옵션이 빈 상태를 그려야 닫힌다. 한쪽만 고치면 화면은 그대로다.
-- 네 옵션이 `run.session`으로 갈아타기. 지금은 각자 같은 규칙을 셈한다 (a `sessionLine`, b `sessionLine`·`sessionOk`, c `lmsSession`·`schoolSilent`, d 세션 줄).
 - 새 제안 종류 (board-link·board-summarize).
 - 월 보기 데이터.
 - `BoardItemView` 크기와 `Block.body`.

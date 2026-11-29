@@ -8,15 +8,15 @@ import {
   $, $$, anim, cc, closest, done, E, esc, h, icon, must, orb, reduced, reel, SUN, stChip, toast, toHours,
 } from "./kit.js";
 
-/** The school-session line under the account (and in the panel's 연결 row). It claims '유효' only when every
- *  course that ran got past login; collecting, a hand-off being checked or a silent school server stay open. */
+/** The school-session line under the account (and in the panel's 연결 row), worded from core's run.session: '유효'
+ *  only after a fresh collection; collecting, a hand-off being checked or a silent school server stay open. */
 function session(m: ViewModel): { line: string; dot: "ok" | "need" | "open" } {
-  const ho = m.run.handoff.phase;
-  if (ho === "waiting" || m.courses.some(c => c.status === "awaiting-auth")) return { line: "연결 · LMS 세션 만료", dot: "need" };
-  if (ho === "verifying") return { line: "연결 · 세션 확인 중", dot: "open" };
-  if (m.run.stale) return { line: "연결 · 학교 서버 응답 없음", dot: "open" };
-  if (m.loading || m.run.phase === "collecting" || m.courses.some(c => c.status === "collecting" || c.status === "queued")) return { line: "연결 · 수집 중 · 세션 확인 전", dot: "open" };
-  return { line: "연결 · 세션 유효", dot: "ok" };
+  switch (m.run.session.state) {
+    case "valid": return { line: "연결 · 세션 유효", dot: "ok" };
+    case "expired": return { line: "연결 · LMS 세션 만료", dot: "need" };
+    case "checking": return { line: m.run.handoff.phase === "verifying" ? "연결 · 세션 확인 중" : "연결 · 수집 중 · 세션 확인 전", dot: "open" };
+    case "unknown": return { line: m.run.phase === "failed" || m.run.stale ? "연결 · 학교 서버 응답 없음" : "연결 · 세션 모름", dot: "open" };
+  }
 }
 /** The agent's status chip beside the mascot, in D's status-pill colours (the needs-you orange stays on its three selectors). */
 const MS_CHIP: Record<MascotPose, string> = { "waiting-you": "st-auth", reading: "st-run", done: "st-ok", sleepy: "st-ok", oops: "st-fail", "idle-wave": "st-wait" };
