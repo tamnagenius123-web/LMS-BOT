@@ -4,9 +4,9 @@
 
 작업 방식은 [AGENTS.md](AGENTS.md)가 정본이다 — 절차는 [PLAYBOOK.md](PLAYBOOK.md), 협업 규칙은 [COLLABORATION.md](COLLABORATION.md)를 본다. 머지 조건은 CI(`ci`·`policy`) green 단일, 결정은 [decisions.tsv](decisions.tsv)에 남긴다.
 
-## 학습조간 실행
+## 웹 데모 실행
 
-GitHub Actions의 성공한 `ci` 실행에서 `hakseup-jogan` 결과물을 내려받아 압축을 풀고 `index.html`을 열면 설치 없이 사용할 수 있다.
+GitHub Actions의 성공한 `ci` 실행에서 `lms-bot-web` 결과물을 내려받아 압축을 풀고 `index.html`을 열면 설치 없이 사용할 수 있다.
 
 저장소 루트에서 Node.js 24.22.3 이상(24.x)과 pnpm 11.25.0으로 다음 명령을 실행한다.
 
@@ -77,7 +77,7 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 
 - 스펙: 확정 (docs/spec/)
 - 설계: 확정 — docs/design/ (감사 개정본, 원본은 docs/design/original/)
-- 구현과 검증 범위는 위 학습조간 실행 방법과 [대회 시연 계획](docs/design/PRODUCTION_PLAN.md)을 참고한다.
+- 구현과 검증 범위는 위 웹 데모 실행 방법과 [대회 시연 계획](docs/design/PRODUCTION_PLAN.md)을 참고한다.
 
 ## 설계·빌드 문서 (docs/design/)
 

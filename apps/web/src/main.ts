@@ -8,7 +8,10 @@ const demo: RecordEntry = {
   material: { course: "자료구조", kind: "notice", sourceDate: "2026-11-29", title: "트리 순회와 기말 프로젝트",
     body: "트리의 전위·중위·후위 순회를 비교합니다. 같은 트리라도 노드를 방문하는 순서에 따라 다른 결과가 나옵니다.\n\n프로젝트 계획서는 2026년 12월 3일 오후 6시까지 제출하세요. 구현할 순회 방법과 선택 이유를 함께 적습니다.\n\n프로젝트 발표는 2026년 12월 10일에 진행합니다. 예시 트리 하나를 골라 각 순회의 방문 순서를 설명할 수 있도록 준비하세요." },
 };
-const prefix = "lms-bot.edition.v1.";
+const prefix = "lms-bot.v1.";
+// Keys written before 2026-11-29 use the retired 「조간」 prefix; they are migrated
+// on load (see the storage init below) so existing records and progress survive.
+const legacyPrefix = "lms-bot.edition.v1.";
 const records = new Map<string, RecordEntry>();
 const analyses = new Map<string, MaterialAnalysis>();
 const readMarks = new Map<string, Set<string>>();
@@ -63,6 +66,19 @@ function restoreRecord(id: string, value: string) {
 }
 try {
   storage = window.localStorage;
+  // One-time migration off the retired prefix: copy each legacy key to the new
+  // prefix when the new key is absent, then drop the legacy key. Idempotent —
+  // a second load finds no legacy keys.
+  for (let i = storage.length - 1; i >= 0; i--) {
+    const key = storage.key(i);
+    if (!key?.startsWith(legacyPrefix)) continue;
+    const next = prefix + key.slice(legacyPrefix.length);
+    if (storage.getItem(next) === null) {
+      const value = storage.getItem(key);
+      if (value !== null) storage.setItem(next, value);
+    }
+    storage.removeItem(key);
+  }
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i);
     if (!key?.startsWith(prefix + "record.")) continue;
@@ -106,7 +122,7 @@ function show(next: View) {
 }
 function provenance() {
   const row = element("div","dateline");
-  row.append(element("span","source-type",current.id === demo.id ? "예시 지면" : "직접 추가한 자료"),
+  row.append(element("span","source-type",current.id === demo.id ? "예시 자료" : "직접 추가한 자료"),
     element("span","",current.material.course),element("span","",current.material.kind === "notice" ? "공지" : "강의노트·전사"));
   if (current.material.sourceDate) row.append(element("span","",current.material.sourceDate));
   return row;
@@ -164,7 +180,7 @@ function progressInfo() {
 }
 function studyPanel(preview: boolean) {
   const units = analysis().units;
-  const wrap = panel("원문 복습",preview ? button("별책부록 열기 ↗",()=>show("study")) : undefined);
+  const wrap = panel("원문 복습",preview ? button("복습 열기 ↗",()=>show("study")) : undefined);
   const published = publications.has(current.id);
   let progress = progressInfo();
   if (published) wrap.append(progress);
@@ -236,7 +252,7 @@ function library() {
       render(); say("자료를 삭제했습니다.");
     },"trash")); wrap.append(row);
   }
-  content.append(heading,wrap,button("예시 지면 열기 ↗",()=>openRecord(demo),"link paper-shortcut"));
+  content.append(heading,wrap,button("예시 자료 열기 ↗",()=>openRecord(demo),"link paper-shortcut"));
 }
 function render() {
   content.replaceChildren();
@@ -248,7 +264,7 @@ function render() {
   else if (view === "demo") renderDemo(content);
   else if (view === "library") library();
   else if (view === "schedule") content.append(intro("편성표"),eventPanel(false));
-  else content.append(intro("별책부록"),studyPanel(false));
+  else content.append(intro("복습"),studyPanel(false));
 }
 for (const item of document.querySelectorAll<HTMLButtonElement>("[data-view]")) {
   item.addEventListener("click",()=>show(item.dataset.view as View));

@@ -380,6 +380,8 @@ For untyped input, `DecisionPort.choose({state, question:{type:"choice", choices
 
 > **Addendum revision (2026-11-29):** This choice interface is implemented by the component named **Decider** at `packages/core/src/decider.ts`, with the OpenAI Terra tier (`gpt-6.1-terra`) behind the injected `DecisionPort`. The interface shape above is unchanged; the BAZE gateway remains an unevaluated candidate behind the same port. See BROWSER_AGENT_DESIGN_ADDENDUM.md and ADDENDA_SUPPLEMENT.md §8.
 
+> **Correction (2026-11-29, later the same day):** the Terra-backend reading in the note above was superseded at 20:17 KST. The Decider's backend is Perplexity **`perplexity/pplx-decider-v1.3`** via the OpenRouter Decisions API; Terra remains a general model route only, and no chat-model route may be presented as the Decider. See DECIDER_SKILL.md §0 and the decisions.tsv row of 2026-11-29 20:17 KST.
+
 ### 7.3 Fallback and escalation
 
 Retry transient rate/availability errors with bounded backoff; then consider only pre-authorized candidates at the **same requested effort**, with required capabilities and acceptable data policy. Re-price before each attempt. Disable uncontrolled provider/model fallback inside OpenRouter; explicit routes must remain inside the same policy envelope. Do not retry invalid credentials as ordinary availability failures.

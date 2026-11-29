@@ -7,7 +7,8 @@ import type { PaidMeter } from "../packages/contracts/src/model.js";
 import { guardedSpeechPort } from "../packages/providers/src/speech-gate.js";
 
 // Synthetic fixtures only — the profile model string is a fixture label, not a
-// claim that any real STT profile has been evaluated (that decision is open).
+// claim about the evaluated live profile (ORIGINALS_FIELDS §8; the live
+// adapter is covered in tests/providers-openrouter-speech.test.ts).
 const usableProfile: SpeechProfile = {
   id: "synthetic-profile", provider: "openai", model: "synthetic-profile-model",
   evaluated: true, diarization: true, wordTimestamps: true, cleanedText: true,

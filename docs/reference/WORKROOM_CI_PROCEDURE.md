@@ -1,5 +1,7 @@
 # 워크룸 CI 간소화 절차 — LMS-BOT 이식용 정리
 
+> **읽기 주의 (2026-11-29):** 이 문서는 워크룸 원본 절차의 이식 요약이다. 본문 앞부분에 서술된 Tier 계산·Tier D/L 판정은 **워크룸 쪽 절차**이며, LMS-BOT은 Tier 제도를 채택하지 않았다 — 머지 조건은 `ci`·`policy` green 단일이다(AGENTS.md 머지 규칙; 이 문서 §5의 비채택 선언). 앞부분만 읽고 Tier를 이 레포의 규칙으로 오인하지 말 것.
+
 > 원본 (Source): Agent Workroom 레포 ① `docs/verification-policy.md`, `docs/specs/ci-affected.md`, `docs/pstack-build-policy.md`, `.github/workflows/ci.yml`·`policy.yml`, `scripts/ci/policy.mjs` / 레포 ②의 대응 파일들. 원본 파일 사본은 `reference/workroom-ci/`에 있다. 이 문서는 내 요약이므로, 수치가 필요하면 원본을 열 것.
 > 용도: Astra Pro 설계와 LMS-BOT 레포 규칙의 입력 자료.
 

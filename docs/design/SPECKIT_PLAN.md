@@ -43,6 +43,8 @@ Adoption proceeds in an isolated worktree. Record the initial commit; preserve t
 | Supplied repository `AGENTS.md` | Existing root `AGENTS.md`; do not create a second manual | Preserve the single RSI-governed work manual |
 | These four deliverables | `docs/design/DESIGN.md`, `docs/design/SPECKIT_PLAN.md`, `docs/design/PRODUCTION_PLAN.md`, `docs/design/CI_PLAN.md` | Give builders stable document names for all cross-references |
 
+> **Redirect (2026-11-29):** three destinations in this table were never created at the listed paths — do not look for them there. The owner's working-instruction addendum has no `docs/spec/OWNER_WORKING_INSTRUCTIONS.md` file; `plugin-and-routing.md` lives at `docs/design/plugin-and-routing.md`; the `subscription-auth.md` research is not a repo file (see `docs/REQUEST_TO_ASTRA.md` and DESIGN.md source S5). `docs/reference/` holds only `WORKROOM_CI_PROCEDURE.md`. The remaining rows of the table were realized as listed.
+
 The two CI bootstrap PRs in `CI_PLAN.md` establish checks before ordinary implementation. Spec Kit initialization does not authorize deployment, paid model calls, or production credential handling.
 
 ## 2. Pinned setup

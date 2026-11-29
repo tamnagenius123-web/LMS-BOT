@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ModelFault, ROUTES } from "../packages/contracts/src/model.js";
 import type { KeyVaultPort, ModelRequest } from "../packages/contracts/src/model.js";
-import { TERRA_MODEL, TerraDecisionAdapter, TerraTestAdapter } from "../packages/providers/src/terra.js";
+import { TERRA_MODEL, TerraTestAdapter } from "../packages/providers/src/terra.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 
@@ -158,25 +158,7 @@ test("two concurrent generations for one user serialize through the shared count
   assert.equal(fake.paidCalls(), 1);
 });
 
-test("decision adapter returns only a supplied choice ID, never free-form text", async () => {
-  const fake = fakeTransport({ text: '{"choiceId":"summarize","rationale":"the state asks for a summary"}' });
-  const decision = await new TerraDecisionAdapter(adapter(fake.http)).choose({
-    tenantId: "tenant-a", requestId: "req-d", state: { kind: "notice" }, question: "What next?",
-    choices: [{ id: "summarize", description: "Summarize it" }, { id: "clarify", description: "Ask first" }],
-  });
-  assert.equal(decision.choiceId, "summarize");
-  assert.equal(decision.rationale, "the state asks for a summary");
-});
-
-test("decision adapter rejects prose, unknown choices, and extra fields as invalid_output", async () => {
-  const choices = [{ id: "summarize", description: "Summarize it" }];
-  const base = { tenantId: "tenant-a", requestId: "req-d", state: null, question: "What next?", choices };
-  for (const text of [
-    "I think summarize is best",
-    '{"choiceId":"delete-everything","rationale":"why not"}',
-    '{"choiceId":"summarize","rationale":"ok","grant":true}',
-  ]) {
-    const fake = fakeTransport({ text });
-    await assert.rejects(new TerraDecisionAdapter(adapter(fake.http)).choose(base), isFault("invalid_output"));
-  }
-});
+// The DecisionPort tests that lived here covered TerraDecisionAdapter, removed
+// because a chat-model route must never stand in for the Decider
+// (docs/design/DECIDER_SKILL.md §0/§4). Decision behavior is specified against
+// the Perplexity-backed adapter when BA07 lands it.
