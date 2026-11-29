@@ -1,6 +1,7 @@
 import type { ActionRegistration, AuditPort, AuthContext, GatewayResult } from "../../contracts/src/gateway.js";
 import type { PluginManifest } from "../../contracts/src/plugin.js";
 import { dispatchAction } from "../../core/src/action-gateway.js";
+import { hashValue } from "../../core/src/collection.js";
 import { probeTools } from "./dispatcher.js";
 
 // Browser handles (B02.5 proof: "same-user browser handle stays scoped").
@@ -33,9 +34,21 @@ const manifest: PluginManifest = {
   stages: { open: { kind: "code" } },
 };
 
+const OPEN_KEYS: ReadonlySet<string> = new Set(["tenantId", "handleId", "url"]);
+const fields = (value: unknown): Record<string, unknown> | null =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+// Exact shape only, like every registration: an unknown key is a refusal, not something to ignore.
+export function isBrowserOpenInput(value: unknown): value is BrowserOpenInput {
+  const input = fields(value);
+  return !!input && Object.keys(input).every(key => OPEN_KEYS.has(key))
+    && text(input.tenantId) && text(input.handleId) && text(input.url);
+}
+
 export function browserOpenAction(): ActionRegistration<BrowserOpenInput, BrowserOpenOutput> {
   return {
     id: "runtime.browser-open", manifest, capabilities: ["read-source"],
+    validateInput: isBrowserOpenInput,
     inputTenant: input => input.tenantId,
     // Placeholder capability: validates the handle scope and reports whether a
     // browser binary exists for the session layer; real page sessions belong
@@ -56,8 +69,12 @@ export async function dispatchBrowserOpen(
   const owner = deps.registry.owner(request.handleId);
   if (!owner || owner.tenantId !== auth.tenantId || owner.userId !== auth.userId) {
     try {
+      // Same hash the gateway would commit for this request, so the denial row
+      // and a later dispatch of the same request id agree on the payload.
+      const requestHash = await hashValue(["runtime.browser-open", "runtime", auth.tenantId, [],
+        { tenantId: auth.tenantId, handleId: request.handleId, url: request.url }]);
       await deps.audit.record({ requestId: request.requestId, tenantId: auth.tenantId, userId: auth.userId,
-        actionId: "runtime.browser-open", pluginId: "runtime", outcome: "denied",
+        actionId: "runtime.browser-open", pluginId: "runtime", requestHash, outcome: "denied",
         reason: "browser handle not scoped to caller", recordedAt: deps.now() });
     } catch { return { ok: false, code: "audit_unavailable", reason: "dispatch requires committed audit" }; }
     return { ok: false, code: "permission_denied", reason: "browser handle not scoped to caller" };
