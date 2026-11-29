@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "toolchain": "leanprover/lean4:v4.19.0",
+  "sources": {
+    "docs/design/LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md": "9dad72ec8145ff2cd348acbb241c9e518d74684c3dbacc4733fcf3f0cec6882a",
+    "docs/design/ROUND2_SUPPLEMENT.md": "063eeb3235dd337daa602d67d075c9043de749caad9e3922ef36dfbc26acb379"
+  },
+  "claims": [
+    {
+      "id": "canonical_memory_consumption_safe",
+      "status": "model-checked",
+      "statement": "LmsBot.Memory.CanonicalMemoryConsumptionSafe",
+      "proof": "LmsBot.Memory.canonical_memory_consumption_safe",
+      "model": "formal/LmsBot/Memory.lean",
+      "modelSha256": "0f9ab73809b59eefdd3ccb1b9e610f04562bc2d53f980ebc8217cc590aa1ef62",
+      "assumptions": ["Authenticated principal and course scope, monotone time, authentic source revisions, complete declared provenance, and use of only the rechecked output."],
+      "implementation": ["packages/contracts/src/artifacts.ts", "packages/vault/src/vault-store.ts", "workers/study/src/publish.ts"],
+      "conformance": "not-run"
+    },
+    {
+      "id": "promotion_preserves_boundary",
+      "status": "model-checked",
+      "statement": "LmsBot.Promotion.PromotionPreservesBoundary",
+      "proof": "LmsBot.Promotion.promotion_preserves_boundary",
+      "model": "formal/LmsBot/Promotion.lean",
+      "modelSha256": "f4ab0190e319a338d26a4d66cecc97b40ee74b0c811add2888718878ba6af2b9",
+      "assumptions": ["Authenticated principals, evaluator receipts and task readbacks; hashes and policy revisions bind the complete relevant inputs. Approval is for one tenant, base, and protected configuration. Grade policy and empirical verdicts are supplied externally; this model assigns no official INORI grades."],
+      "implementation": ["packages/contracts/src/gateway.ts", "packages/core/src/plugin-registry.ts", "packages/core/src/action-gateway.ts"],
+      "conformance": "not-run"
+    },
+    {
+      "id": "governed_execution_preserves_exposure",
+      "status": "model-checked",
+      "statement": "LmsBot.Budget.GovernedExecutionPreservesExposure",
+      "proof": "LmsBot.Budget.governed_execution_preserves_exposure",
+      "model": "formal/LmsBot/Budget.lean",
+      "modelSha256": "e58a5cde2c0379cae0d97dfa98fffd555e49d9c966e1cd61feb3743b4b55ed1a",
+      "modelDependencies": {"formal/LmsBot/ActionTrace.lean": "448a0b9a2bd7e79f8c52382ade3942b669d4469fbf1e5bdecb7e509a0bd110de"},
+      "assumptions": ["Authenticated admissions and receipts, serialized per-student dispatch, a trusted Asia/Seoul admission day, and conservatively rounded exact operation/route price bounds. Unknown bounds refuse dispatch. Overruns are recorded and freeze further admissions. External effects and invoice attribution are outside the model."],
+      "implementation": ["packages/core/src/action-gateway.ts", "packages/vault/src/paid-counter.ts"],
+      "conformance": "observed-budget-subset-with-gaps",
+      "fixture": "tests/formal-conformance/budget-traces.json"
+    },
+    {
+      "id": "indexed_retrieval_refines_reference",
+      "status": "deferred-optional",
+      "implementation": [],
+      "conformance": "not-run"
+    }
+  ]
+}

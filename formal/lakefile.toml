@@ -1,0 +1,6 @@
+name = "lmsbot"
+version = "0.1.0"
+defaultTargets = ["LmsBot"]
+
+[[lean_lib]]
+name = "LmsBot"
