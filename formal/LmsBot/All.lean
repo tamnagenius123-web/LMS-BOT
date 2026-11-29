@@ -1,1 +1,1 @@
-import LmsBot.Memory
+import LmsBot.MemoryProof
