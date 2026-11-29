@@ -12,6 +12,7 @@
   "private": true,
   "scripts": {
     "test": "node --import tsx --test tests/*.test.ts",
+    "test:affected": "node ci/affected/run.mjs",
     "typecheck": "tsc --noEmit"
   },
   "type": "module",
