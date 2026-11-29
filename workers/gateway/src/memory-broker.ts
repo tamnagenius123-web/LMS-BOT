@@ -172,7 +172,13 @@ export class MemoryBroker {
       this.sql.run("UPDATE memory_proposals SET phase=?,result=?,proposal=NULL WHERE tenant=? AND user=? AND op=?",
         input.action, JSON.stringify(reply), ...key);
       return reply;
-    } catch (error) { if (error instanceof StaleLearnerRevision) return { status: 409 }; throw error; }
+    } catch (error) {
+      if (!(error instanceof StaleLearnerRevision)) throw error;
+      const reply: Reply = { status: 409, state: "stale" };
+      this.sql.run("UPDATE memory_proposals SET phase='stale',proposal=NULL,result=? WHERE tenant=? AND user=? AND op=? AND decision_hash=? AND result IS NULL",
+        JSON.stringify(reply), ...key, signature);
+      return JSON.parse(String(row()!.result)) as Reply;
+    }
   }
 }
 

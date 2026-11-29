@@ -162,3 +162,21 @@ test("a repeated decision recovers the same published revision after losing the 
   assert.equal(saved?.data.lifecycle, "confirmed");
   assert.equal((await f.send(decide)).data.ref.revisionId, saved?.revisionId);
 });
+
+test("a head race after decision reservation releases the episode and its pending slot", async t => {
+  const f = fixture(t);
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const publish = f.entries.publishEntry.bind(f.entries);
+  f.entries.publishEntry = async (draft, now, expected) => {
+    f.entries.publishEntry = publish;
+    const data = { ...candidate.data, statement: "Concurrent revision." };
+    await publish({ ...candidate, data, contentHash: await hashValue(data) }, now, candidate.revisionId);
+    return publish(draft, now, expected);
+  };
+  const { artifactId, revisionId, contentHash } = candidate;
+  const decision = { action: "keep", artifactId, revisionId, contentHash };
+  assert.equal((await f.send(decision)).status, 409);
+  assert.equal((await f.send(decision)).status, 409);
+  assert.equal(f.sql.rows("SELECT phase FROM memory_proposals")[0]?.phase, "stale");
+  assert.equal((await f.send({ ...f.capture, operationId: "replacement" })).status, 200);
+});
