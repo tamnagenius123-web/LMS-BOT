@@ -1,0 +1,31 @@
+import type { ArtifactRef } from "./artifacts.js";
+import type { Capability, PluginManifest } from "./plugin.js";
+// AuthContext is supplied by the authenticated Worker entrypoint, never request JSON.
+export interface AuthContext { tenantId: string; userId: string; enabledCapabilities: readonly Capability[] }
+export interface ActionRequest<I> {
+  actionId: string; pluginId: string; tenantId: string; requestId: string;
+  resourceRefs: readonly ArtifactRef[]; input: I;
+}
+export interface ActionRegistration<I, O> {
+  id: string; manifest: PluginManifest; capabilities: readonly Capability[];
+  // Runtime shape check for request input, which arrives as untyped JSON; the gateway runs it before anything else reads input.
+  validateInput(input: unknown): input is I;
+  inputTenant(input: I): string;
+  execute(input: I): Promise<O>;
+}
+export interface AuditRecord {
+  requestId: string; tenantId: string; userId: string; actionId: string; pluginId: string;
+  requestHash: string; // Hash of the request payload: a replay of requestId must carry the same one.
+  outcome: "allowed" | "denied"; reason: string; recordedAt: string;
+}
+export interface AuditCompletion { execution: "succeeded" | "failed"; resultJson: string; completedAt: string }
+export interface AuditEntry { record: AuditRecord; completion: AuditCompletion | null }
+export interface AuditPort {
+  // Commits the admission row, unique per (tenantId, requestId), before resolving. Resolves null when
+  // this call inserted it; on a replay it writes nothing and resolves the entry already stored.
+  record(record: AuditRecord): Promise<AuditEntry | null>;
+  // Stores the execution outcome on that row once; repeating it changes nothing.
+  complete(tenantId: string, requestId: string, completion: AuditCompletion): Promise<void>;
+}
+export type GatewayResult<O> = { ok: true; value: O }
+  | { ok: false; code: "permission_denied" | "audit_unavailable" | "execution_failed" | "request_conflict"; reason: string };
