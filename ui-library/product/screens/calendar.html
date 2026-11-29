@@ -71,6 +71,7 @@
                 </div>
                 <div class="wk-allday">
                   <span class="pin" data-kind="due" data-urgent data-when="ready indexing error auth"><i class="g g-due" aria-hidden="true"></i><time>18:00</time> 퀴즈 3</span>
+                  <span class="pin" data-src="video" id="cand1-pin" hidden><i class="g g-video" aria-hidden="true"></i>쪽지시험 · 내가 확정</span>
                 </div>
                 <div class="wk-allday"></div>
                 <div class="wk-allday"></div>
@@ -129,19 +130,20 @@
             </section>
 
             <section aria-labelledby="cand-h" data-when="ready indexing error auth">
-              <div class="sec-h"><h2 id="cand-h">날짜 후보</h2><span class="count">2 · 캘린더 밖에 둠</span></div>
+              <div class="sec-h"><h2 id="cand-h">날짜 후보</h2><span class="count" id="cand-count">2 · 캘린더 밖에 둠</span></div>
               <div class="tray">
-                <article class="cand">
-                  <div class="label" style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="proposed">후보</span><span class="st" data-tone="info"><i class="g g-video" aria-hidden="true"></i>영상에서만</span></div>
+                <article class="cand" id="cand1">
+                  <div class="label" style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="proposed" id="cand1-st">후보</span><span class="st" data-tone="info"><i class="g g-video" aria-hidden="true"></i>영상에서만</span></div>
                   <b>현대시 읽기 · 쪽지시험</b>
                   <blockquote class="clip" style="font-size:var(--text-sm)">다음 주 금요일에 쪽지시험 볼 거예요. 범위는 엘리엇까지.
                     <p class="from"><span>▶ 7주차 영상 <time>18:42</time></span></p></blockquote>
                   <p class="why">“다음 주”의 기준일(강의 날짜 또는 시청 날짜)이 모호해요. 공지 스냅샷 <time>12/03 07:30</time>에는 없어요.</p>
                   <fieldset style="border:0;padding:0;margin:0;display:flex;gap:12px;font-size:var(--text-sm)">
                     <legend class="sr">날짜 선택</legend>
-                    <label><input type="radio" name="d1" checked> 12/4(금)</label><label><input type="radio" name="d1"> 12/11(금)</label>
+                    <label><input type="radio" name="d1" value="12/4(금)" checked> 12/4(금)</label><label><input type="radio" name="d1" value="12/11(금)"> 12/11(금)</label>
                   </fieldset>
-                  <div style="display:flex;gap:8px"><button class="btn btn-primary" type="button">이 날짜로 확정</button><button class="btn btn-quiet" type="button">무시</button></div>
+                  <div style="display:flex;gap:8px" id="cand1-acts"><button class="btn btn-primary" type="button" id="cand1-confirm">이 날짜로 확정</button><button class="btn btn-quiet" type="button">무시</button></div>
+                  <p class="meta" id="cand1-done" role="status" hidden></p>
                 </article>
                 <article class="cand">
                   <div class="label" style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="proposed">후보</span><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span></div>
@@ -166,5 +168,23 @@
 </style>
 <script src="../states.js"></script>
 <script src="../shell.js"></script>
+<script>
+  // Demo path: confirming a candidate date is the user's decision, so the card turns into a confirmed
+  // event in place (calendar has no separate state variant for it). Mock only: nothing is sent or stored.
+  document.getElementById('cand1-confirm').addEventListener('click', () => {
+    const date = document.querySelector('input[name=d1]:checked').value;
+    const thisWeek = date.startsWith('12/4');
+    const st = document.getElementById('cand1-st');
+    st.dataset.tone = 'ok'; st.textContent = '확정 · ' + date;
+    document.querySelectorAll('input[name=d1]').forEach((i) => { i.disabled = true; });
+    document.getElementById('cand1-acts').hidden = true;
+    const done = document.getElementById('cand1-done');
+    done.textContent = thisWeek ? '내가 고른 날짜로 캘린더에 올렸어요. 근거는 위 영상 발언 그대로 남아 있어요.'
+      : '내가 고른 날짜로 확정했어요. 다음 주(12/7–12/13) 캘린더에 표시돼요.';
+    done.hidden = false;
+    document.getElementById('cand1-pin').hidden = !thisWeek;
+    document.getElementById('cand-count').textContent = '1 · 캘린더 밖에 둠';
+  });
+</script>
 </body>
 </html>

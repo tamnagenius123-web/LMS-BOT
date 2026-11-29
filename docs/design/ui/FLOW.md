@@ -61,4 +61,5 @@ Reading notes:
 
 - **Step ② branches on a measured fact, not a guess.** ORIGINALS_FIELDS §1 records automated smartID submit as effectively never completing, so the takeover branch is the expected path. U21, which builds the takeover bridge, is not in the listed demo chain. That gap is conflict C2 in `UI_DESIGN.md` §5.
 - **"재개됨" is drawn as a node but is a transition.** DESIGN §5 has no `resumed` state (conflict C1).
+- **The labelled arrows are clickable in the mock.** “저장하고 연결”, “로그인 끝났어요” (verifying moves on to resumed by itself), “게시 승인” and “이 날짜로 확정” advance the screen without the review bar. Nothing is sent or stored. Arrows without a button (running → ready, processing → ready) still need the review bar.
 - **Every arrow out of a needs-you state leads back into the flow.** Awaiting-auth returns to takeover, budget wait returns to processing, and a failed integrity check returns to draft regeneration. No state is a dead end on the demo path.

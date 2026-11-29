@@ -38,7 +38,7 @@
                 <li><span>스마트ID가 멈추면 직접 이어받기</span></li>
                 <li><span>로그인 확인 후 시간표에서 과목 가져오기</span></li>
               </ol>
-              <form class="field" onsubmit="return false" style="gap:var(--s-12)">
+              <form class="field" data-go="takeover" style="gap:var(--s-12)">
                 <div class="field"><label for="sid">학번</label><input id="sid" inputmode="numeric" autocomplete="off" required pattern="[0-9]{8}" placeholder="8자리 숫자">
                   <span class="hint">아이디 칸에는 이메일이 아니라 학번을 써요.</span></div>
                 <div class="field"><label for="pw">비밀번호</label><input id="pw" type="password" autocomplete="off" required></div>
@@ -63,7 +63,7 @@
           </div>
           <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap" data-when="takeover">
             <p class="meta">만료 시간은 설정값이 아직 정해지지 않았어요 (ORIGINALS_FIELDS §9 공란). 만료되면 브라우저를 닫고, 멈춘 작업은 그대로 둬요.</p>
-            <button class="btn btn-primary btn-lg" type="button">로그인 끝났어요</button>
+            <button class="btn btn-primary btn-lg" type="button" data-go="verifying" data-then="resumed">로그인 끝났어요</button>
           </div>
         </section>
 
@@ -81,7 +81,7 @@
           <div class="card rows">
             <div class="kv"><div><b>자격증명</b><span class="secret"><i class="g g-key" aria-hidden="true"></i>암호화 저장됨 · 11/29 저장 · 값은 표시하지 않음</span></div>
               <div class="acts"><button class="btn" type="button">다시 입력</button>
-                <button class="btn hold" type="button" data-done="삭제됨 · 세션도 끊었어요"><span class="fill"></span><span>길게 눌러 삭제</span></button></div></div>
+                <button class="btn hold" type="button" data-done="삭제됨 · 세션도 끊었어요"><span class="fill"></span><span class="hold-label">길게 눌러 삭제</span></button></div></div>
             <div class="kv"><div><b>LMS 세션</b><span class="meta">마지막 확인 <time>09:30</time></span></div>
               <span class="st" data-tone="ok" data-when="ready resumed"><i class="g g-ok" aria-hidden="true"></i>유효</span>
               <span class="st" data-tone="info" data-when="verifying"><i class="g g-verify" aria-hidden="true"></i>확인됨</span>
@@ -127,7 +127,7 @@
             <label class="kv"><div><b>새 공지·과제 수집</b><span class="meta">매일 <time>07:30</time> · 6과목</span></div><input class="switch" type="checkbox" checked></label>
             <label class="kv"><div><b>강의 영상 전사와 핵심 구간</b><span class="meta">새 영상이 올라오면 · 사용량 상한 안에서</span></div><input class="switch" type="checkbox" checked></label>
             <label class="kv"><div><b>날짜가 분명한 공지는 캘린더에 바로 반영</b><span class="meta">모호한 날짜는 항상 후보로 남아요</span></div><input class="switch" type="checkbox" checked></label>
-            <div class="kv"><div><b style="font-weight:500">온라인 출석 처리</b><span class="meta">꺼짐 · 켜려면 과목·학기별 동의가 필요해요. 판정은 LMS의 ‘출석’ 표시로만 해요. <a href="#">이력</a></span></div><input class="switch" type="checkbox" aria-label="온라인 출석 처리"></div>
+            <div class="kv"><div><b style="font-weight:500">온라인 출석 처리</b><span class="meta">꺼짐 · 켜려면 과목·학기별 동의가 필요해요. 판정은 LMS의 ‘출석’ 표시로만 해요. <a role="link" aria-disabled="true">이력</a></span></div><input class="switch" type="checkbox" aria-label="온라인 출석 처리"></div>
           </div>
         </section>
 
