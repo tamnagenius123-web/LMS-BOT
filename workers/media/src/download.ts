@@ -6,7 +6,7 @@ import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/arti
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type {
-  CompleteDownloadInput, CompleteDownloadOutput, DownloadPort, DownloadPrepareData,
+  CompleteDownloadInput, CompleteDownloadOutput, DownloadPort, DownloadPrepareData, DownloadTimedOut,
   MediaBundleData, MediaOriginal, MediaProbePort, PrepareDownloadInput, PrepareDownloadOutput,
   VideoResolution,
 } from "../../../packages/contracts/src/media.js";
@@ -45,10 +45,15 @@ const mediaObjectKey = (tenantId: string, sha256: string): string =>
 // nothing else — no shell, no cookie forwarding, the measured UA. The sandbox
 // names the scratch directory (the store's workdir) and the media hosts the
 // deployment allows; any other URL or destination is refused by the dispatcher.
-export const curlDownloadPort = (sandbox: CommandSandbox): DownloadPort => ({
-  async download(url: string, destPath: string): Promise<void> {
-    const result = await dispatchCommand({ sandbox, command: "fetch",
+// The transfer limit is chosen here, not left at the dispatcher's 60 s default:
+// the measured lecture original is 443 MB (ORIGINALS_FIELDS §3), which fits
+// 30 minutes down to ~250 kB/s. Bounded — a stalled transfer still ends.
+export const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+export const curlDownloadPort = (sandbox: CommandSandbox, timeoutMs: number = DOWNLOAD_TIMEOUT_MS): DownloadPort => ({
+  async download(url: string, destPath: string): Promise<void | DownloadTimedOut> {
+    const result = await dispatchCommand({ sandbox, command: "fetch", timeoutMs,
       args: ["-L", "--fail", "-A", FIXED_UA, "-o", destPath, url] });
+    if (!result.ok && result.code === "timed_out") return { status: "timed_out", timeoutMs: result.timeoutMs };
     if (!result.ok) throw new Error(`download unavailable (${result.code}): ${result.reason}`);
     if (result.exitCode !== 0)
       throw new Error(`download failed: curl exited ${result.exitCode}: ${result.stderr.trim().slice(0, 200)}`);
@@ -83,7 +88,7 @@ export interface MediaDownloadDeps {
   workdir: string; now(): string; release: string;
 }
 
-const prepareArtifactId = (d: VideoResolution): string => `download-prepare/${d.courseKey}/${d.itemId}`;
+const prepareArtifactId = (d: Pick<VideoResolution, "courseKey" | "itemId">): string => `download-prepare/${d.courseKey}/${d.itemId}`;
 const bundleArtifactId = (d: DownloadPrepareData): string => `media-bundle/${d.courseKey}/${d.itemId}`;
 
 export class MediaDownloadStore {
@@ -99,12 +104,17 @@ export class MediaDownloadStore {
         reason: `resolution is ${detail.status}${detail.reason ? `: ${detail.reason}` : ""} — only a resolved source may be downloaded` };
     const artifactId = prepareArtifactId(detail);
     // Resume rule (ORIGINALS_FIELDS §4): an existing valid staging for this
-    // exact source is reused — the re-run downloads nothing.
+    // exact source is reused — the re-run downloads nothing. A staging that
+    // completion already rejected is not valid: it is dropped from the chain
+    // and fetched again, or one bad response (a login page served as 200)
+    // would fail this item on every later run.
     const head = await this.deps.vault.readHeadEntry(input.tenantId, artifactId);
+    let rejectedStaging: DownloadPrepareData["rejectedStaging"];
     if (head) {
       const prev = head.artifact.data as DownloadPrepareData;
       if (prev.sourceUrl === detail.sourceUrl) {
-        const staged = await this.deps.objects.get(prev.objectKey);
+        rejectedStaging = await this.rejection(input.tenantId, prev);
+        const staged = rejectedStaging ? null : await this.deps.objects.get(prev.objectKey);
         if (staged && staged.etag === prev.sha256 && staged.body.length === prev.byteSize)
           return { status: "prepared", prepare: artifactRef(head.artifact), detail: prev };
       }
@@ -113,7 +123,9 @@ export class MediaDownloadStore {
     let bytes: Uint8Array;
     try {
       const dest = join(scratch, "download.bin");
-      await this.deps.download.download(detail.sourceUrl, dest);
+      const transfer = await this.deps.download.download(detail.sourceUrl, dest);
+      if (transfer) return { status: "timed_out", timeoutMs: transfer.timeoutMs,
+        reason: `timed_out: the download was killed at its ${transfer.timeoutMs / 1000} s limit — nothing was staged` };
       bytes = await readFile(dest);
     } finally { await rm(scratch, { recursive: true, force: true }); }
     const sha256 = sha256Hex(bytes);
@@ -125,7 +137,7 @@ export class MediaDownloadStore {
     }
     const data: DownloadPrepareData = { itemId: detail.itemId, courseKey: detail.courseKey,
       contentId: detail.contentId, tenantPath: detail.tenantPath, sourceUrl: detail.sourceUrl,
-      objectKey, byteSize: bytes.length, sha256 };
+      objectKey, byteSize: bytes.length, sha256, ...(rejectedStaging ? { rejectedStaging } : {}) };
     const ref = await this.publish({ tenantId: input.tenantId, artifactId, kind: "DownloadPrepare",
       courseKey: detail.courseKey, weekKey: stored.weekKey, state: "partial",
       method: "media download prepare (F3-R3)", data, inputRefs: [artifactRef(input.resolution)],
@@ -179,6 +191,17 @@ export class MediaDownloadStore {
     return failure
       ? { status: "failed", bundle: ref, detail: data, reason: failure }
       : { status: "completed", bundle: ref, detail: data };
+  }
+
+  // The staging `prev` names was rejected when the bundle head is a failed
+  // completion (no original) judged on those same bytes. The failed bundle
+  // keeps the reason; the next prepare record repeats it beside the new bytes.
+  private async rejection(tenantId: string, prev: DownloadPrepareData): Promise<DownloadPrepareData["rejectedStaging"]> {
+    const bundle = await this.deps.vault.readHead(tenantId, bundleArtifactId(prev)) as Artifact<MediaBundleData> | null;
+    if (!bundle || bundle.data.original || !bundle.data.failure) return undefined;
+    const builtOn = bundle.inputRefs.find(ref => ref.artifactId === prepareArtifactId(prev));
+    const judged = builtOn ? await this.deps.vault.readRevision(builtOn) as Artifact<DownloadPrepareData> | null : null;
+    return judged?.data.sha256 === prev.sha256 ? { sha256: prev.sha256, reason: bundle.data.failure } : undefined;
   }
 
   // Re-running a finished complete is a no-op. Later stages (U37 audio)

@@ -20,7 +20,7 @@ export const revisionIdOf = (parentRevisionId: string | null, contentHash: strin
 const uniqueRefs = (refs: readonly ArtifactRef[]): ArtifactRef[] => [...new Map(refs.map(r => [refKey(r), r])).values()];
 const emptySnapshot = (): CourseSnapshot => ({ cursor: null, seenIds: [], dailyBudget: null,
   discoveredIds: [], bodyFetchedIds: [], paginationComplete: false, artifactRefs: [], newRevisionRefs: [],
-  completeScanIds: null });
+  completeScanIds: null, seenIdsUnknown: true });
 const targetKey = (t: CourseTarget): string => JSON.stringify([t.tenantId, t.courseKey, t.sourceId, t.service]);
 export function reconcileResults(targets: readonly CourseTarget[], results: readonly CourseResult[]): CourseResult[] {
   return targets.map(target => {
@@ -44,6 +44,11 @@ const byText = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 export function diffRounds(previous: CollectionSnapshot | null, current: CollectionSnapshot): RoundDiff {
   const courses: CourseDiff[] = current.results.map(result => {
     const prior = previous?.results.find(r => r.target.courseKey === result.target.courseKey);
+    // A course whose ledger could not be read in either round is not diffable: comparing
+    // against an empty or carried-over ledger would report its whole history as added.
+    if (result.snapshot.seenIdsUnknown || prior?.snapshot.seenIdsUnknown)
+      return { courseKey: result.target.courseKey, added: [], changed: [], removed: null,
+        notDiffable: "sync-state-unavailable" };
     const before = latestRevisions(prior?.snapshot.seenIds ?? []);
     const after = latestRevisions(result.snapshot.seenIds);
     const added = [...after.keys()].filter(itemId => !before.has(itemId)).sort(byText);
@@ -78,8 +83,10 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
   const listed = new Set<string>();
   let startCursor: string | null = null;
   try {
-    state = await ports.store.load(target, input.day);
-    if (state.tenantId !== target.tenantId || state.sourceId !== target.sourceId) throw new CollectionError("invalid_output");
+    // Adopted only after its scope checks out: a foreign state's ledger is never recorded.
+    const loaded = await ports.store.load(target, input.day);
+    if (loaded.tenantId !== target.tenantId || loaded.sourceId !== target.sourceId) throw new CollectionError("invalid_output");
+    state = loaded;
     cursor = state.cursor;
     startCursor = state.cursor;
     const visited = new Set<string | null>();
@@ -124,10 +131,14 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
       cursor = page.nextCursor;
       if (cursor === null) { complete = true; break; } // Next fresh round scans from the beginning, applying seen revisions.
     }
-    if (!complete) throw new CollectionError("source_unavailable");
+    if (!complete) throw new CollectionError("page_limit_reached");
   } catch (error) { fault = error instanceof CollectionError ? error.code : "source_unavailable"; }
   return { target, status: complete ? "collected" : fault === "reauth_required" ? "awaiting-auth" : "failed",
-    ...(fault ? { fault } : {}), snapshot: { cursor, seenIds: state?.seenIds ?? [], dailyBudget: state?.dailyBudget ?? null,
+    ...(fault ? { fault } : {}), snapshot: { cursor,
+      // No readable state: carry the continued round's ledger forward and say so, rather
+      // than storing an empty ledger the next diff would read as "everything is new".
+      seenIds: state?.seenIds ?? previous?.snapshot.seenIds ?? [], ...(state ? {} : { seenIdsUnknown: true as const }),
+      dailyBudget: state?.dailyBudget ?? null,
       discoveredIds: [...discovered], bodyFetchedIds: [...bodies], paginationComplete: complete,
       artifactRefs: uniqueRefs(refs), newRevisionRefs: uniqueRefs(fresh),
       // Only a scan that began at the start of the list and finished it evidences the
@@ -160,10 +171,18 @@ async function coursePool(targets: readonly CourseTarget[], input: CollectionRou
 export async function collectRound(input: CollectionRound, ports: CollectionPorts): Promise<Artifact<CollectionSnapshot>> {
   if (!ports.release) throw new Error("trusted runtime release required");
   const targets = Object.freeze(input.targetCourses.map(t => Object.freeze({ ...t })));
-  if (!targets.length || targets.some(t => t.tenantId !== input.tenantId)
-    || new Set(targets.map(t => t.courseKey)).size !== targets.length
-    || new Set(targets.map(t => t.sourceId)).size !== targets.length)
-    throw new Error("fixed target set must have unique, tenant-owned courses/sources");
+  if (!targets.length || targets.some(t => t.tenantId !== input.tenantId))
+    throw new Error("fixed target set must be non-empty and tenant-owned");
+  // One bad binding fails only itself: targets sharing a courseKey or a sourceId (one
+  // sync state, two courses) are reported failed per course and never read; the rest run.
+  const shared = (key: (t: CourseTarget) => string): ((t: CourseTarget) => boolean) => {
+    const count = new Map<string, number>();
+    for (const t of targets) count.set(key(t), (count.get(key(t)) ?? 0) + 1);
+    return t => count.get(key(t))! > 1;
+  };
+  const sharedCourse = shared(t => t.courseKey), sharedSource = shared(t => t.sourceId);
+  const conflicted = targets.filter(t => sharedCourse(t) || sharedSource(t));
+  const runnable = targets.filter(t => !conflicted.includes(t));
   if ([ports.limits.concurrency, ports.limits.maxPages, ...Object.values(ports.limits.perService)]
     .some(n => !Number.isSafeInteger(n) || n < 1)) throw new Error("positive finite pool/page limits required");
   // The prior round is server-side state: loaded by reference inside the tenant scope, never taken from the request.
@@ -186,11 +205,14 @@ export async function collectRound(input: CollectionRound, ports: CollectionPort
     || [...resume].some(key => !old.some(r => r.target.courseKey === key && r.status === "awaiting-auth"))))
     throw new Error("auth resume must name prior awaiting-auth courses");
   if (input.mode !== "resume-auth" && resume.size) throw new Error("auth resume requires explicit user action");
-  const selected = prior ? targets.filter(t => input.mode === "resume-auth" ? resume.has(t.courseKey)
-    : old.find(r => targetKey(r.target) === targetKey(t))!.status === "failed") : targets;
+  const selected = prior ? runnable.filter(t => input.mode === "resume-auth" ? resume.has(t.courseKey)
+    : old.find(r => targetKey(r.target) === targetKey(t))!.status === "failed") : runnable;
   const changed = await coursePool(selected, input, ports, old);
   const selectedKeys = new Set(selected.map(targetKey));
-  const results = reconcileResults(targets, [...old.filter(r => !selectedKeys.has(targetKey(r.target))), ...changed]);
+  const refused: CourseResult[] = prior ? [] : conflicted.map(target =>
+    ({ target, status: "failed", fault: "conflicting_target", snapshot: emptySnapshot() }));
+  const results = reconcileResults(targets,
+    [...old.filter(r => !selectedKeys.has(targetKey(r.target))), ...changed, ...refused]);
   const status = results.every(r => r.status === "collected") ? "collected"
     : results.every(r => r.status === "awaiting-auth") ? "awaiting-auth"
     : results.every(r => r.status === "failed" && !r.snapshot.artifactRefs.length) ? "failed" : "partial";

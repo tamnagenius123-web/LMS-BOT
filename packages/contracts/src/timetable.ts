@@ -53,7 +53,12 @@ export interface Timetable {
 // candidates named — never bound by title similarity (F2-R1, F2-R8).
 export type CourseBinding =
   | { status: "bound"; term: string; section: string; target: CourseTarget; source: EvidenceRef }
-  | { status: "unresolved"; courseKey: string; candidates: readonly CourseTarget[]; reason: string; source: EvidenceRef };
+  | { status: "unresolved"; courseKey: string; candidates: readonly CourseTarget[]; reason: string; source: EvidenceRef;
+      // Set when the course is unwatched because its mappings contradict each other (as
+      // opposed to none being observed): the same section on two services, two sources on
+      // one service, or one source claimed by more than one section.
+      conflict?: BindingConflict };
+export type BindingConflict = "multiple-services" | "multiple-sources" | "shared-source";
 export interface CourseBindingSet { term: string; bindings: readonly CourseBinding[] }
 
 export interface TimetableSyncInput {
@@ -68,6 +73,9 @@ export interface TimetableSyncOutput {
   status: "synced"; timetable: ArtifactRef; bindings: ArtifactRef;
   targets: readonly CourseTarget[];
   unresolved: readonly { courseKey: string; reason: string }[];
+  // The unresolved courses that are unwatched because of a mapping conflict, with the
+  // contradicting candidates named — a conflict is a visible result, not a silent gap.
+  conflicts: readonly { courseKey: string; conflict: BindingConflict; candidates: readonly CourseTarget[] }[];
 }
 export interface TimetableReadInput { tenantId: string; userId: string; term: string }
 export type TimetableReadOutput =

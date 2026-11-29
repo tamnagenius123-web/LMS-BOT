@@ -81,6 +81,9 @@ export interface DownloadPrepareData {
   itemId: string; courseKey: string;
   contentId: string; tenantPath: string; sourceUrl: string;
   objectKey: string; byteSize: number; sha256: string;
+  // Present when this download replaced a staging that failed completion's
+  // validation (e.g. an HTML 200 instead of media): which bytes, and why.
+  rejectedStaging?: { sha256: string; reason: string };
 }
 
 export interface PrepareDownloadInput {
@@ -88,14 +91,20 @@ export interface PrepareDownloadInput {
 }
 // `refused` is a conclusion, not an error: only a `resolved` resolution may
 // be downloaded, and an unresolved/conflict one is named, never fetched.
+// `timed_out` is the transfer killed at its time limit: nothing is staged,
+// and a later run downloads again.
 export type PrepareDownloadOutput =
   | { status: "prepared"; prepare: ArtifactRef; detail: DownloadPrepareData }
-  | { status: "refused"; reason: string };
+  | { status: "refused"; reason: string }
+  | { status: "timed_out"; reason: string; timeoutMs: number };
 
 // The network is a port: production downloads through the runtime's fixed
-// curl command; tests substitute a local fixture writer. A rejected promise
-// is a transport failure — no bytes are staged from it.
-export interface DownloadPort { download(url: string, destPath: string): Promise<void> }
+// curl command; tests substitute a local fixture writer. Resolving with
+// nothing is a finished transfer; a rejected promise is a transport failure
+// and a `timed_out` outcome a transfer killed at its limit — no bytes are
+// staged from either.
+export interface DownloadTimedOut { status: "timed_out"; timeoutMs: number }
+export interface DownloadPort { download(url: string, destPath: string): Promise<void | DownloadTimedOut> }
 
 // What a probe of the staged file concludes. `capability_absent` is its own
 // outcome, never a fabricated duration: the tool is not in this runtime.
@@ -156,7 +165,8 @@ export interface MediaAudioChunkRef {
 // The bundle's extracted-audio part. `durationSeconds` is null exactly when
 // the audio probe could not run (probe: "capability_absent") — the same
 // honesty rule as MediaOriginal; chunk boundaries need a measured duration,
-// so the chunk list is empty in that case rather than guessed.
+// so the chunk list is empty in that case rather than guessed, and a later
+// run that can probe cuts the chunks from this stored audio.
 export interface MediaAudio {
   objectKey: string; sha256: string; byteSize: number;
   durationSeconds: number | null; formatName: string | null;
@@ -174,9 +184,11 @@ export interface AudioChunkData {
 
 // One fixed-command run's outcome. `capability_absent` is its own outcome:
 // the tool is not in this runtime, and no output is fabricated for it.
+// So is `timed_out`: the run was killed at its limit, not failed by the tool.
 export type AudioRunOutcome =
   | { status: "ok" }
   | { status: "capability_absent"; tool: string }
+  | { status: "timed_out"; tool: string; timeoutMs: number }
   | { status: "failed"; reason: string };
 // The fixed-command surface is a port: production runs ffmpeg through the
 // runtime dispatcher (argument arrays only, never a shell); tests
