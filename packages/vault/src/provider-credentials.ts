@@ -32,6 +32,9 @@ const KEY_BYTES = 32;
 const API_KEY_KINDS: ReadonlySet<string> = new Set([
   "openai-api-key", "anthropic-api-key", "openrouter-api-key", "ssu-baze-api-key",
 ]);
+// OAuth kinds carry access/refresh tokens, never a key: ChatGPT sign-in
+// (BK02) and Google Workspace (GW01) share the exact token shape.
+const OAUTH_KINDS: ReadonlySet<string> = new Set(["chatgpt-sign-in", "google-workspace"]);
 const refKeyOf = (ref: ProviderCredentialRef): string =>
   JSON.stringify([ref.tenantId, ref.userId, ref.connectionId]);
 const aad = (ref: ProviderCredentialRef, kind: ConnectionKind, credentialVersion: number, part: "wrap" | "payload"): Buffer =>
@@ -50,7 +53,7 @@ export function isProviderCredentialPayload(value: unknown): value is ProviderCr
   if (!p || typeof p.kind !== "string") return false;
   if (API_KEY_KINDS.has(p.kind))
     return Object.keys(p).every(key => key === "kind" || key === "apiKey") && text(p.apiKey);
-  if (p.kind === "chatgpt-sign-in")
+  if (OAUTH_KINDS.has(p.kind))
     return Object.keys(p).every(key => key === "kind" || key === "accessToken" || key === "refreshToken")
       && text(p.accessToken) && (p.refreshToken === undefined || text(p.refreshToken));
   return false;
@@ -59,7 +62,7 @@ export function isProviderCredentialPayload(value: unknown): value is ProviderCr
 function isEnvelope(value: unknown): value is StoredProviderEnvelope {
   const e = fields(value);
   return !!e && e.version === 1 && typeof e.keyVersion === "string"
-    && (API_KEY_KINDS.has(e.kind as string) || e.kind === "chatgpt-sign-in")
+    && (API_KEY_KINDS.has(e.kind as string) || OAUTH_KINDS.has(e.kind as string))
     && Number.isInteger(e.credentialVersion) && (e.credentialVersion as number) >= 1
     && typeof e.dekNonce === "string" && typeof e.wrappedDek === "string"
     && typeof e.payloadNonce === "string" && typeof e.ciphertext === "string";
