@@ -1,0 +1,154 @@
+/* LMS-BOT UI reference extension (muse-requests)
+   Tokens start from dots' seed (room msgs 425abba4) and add provenance/status tones.
+   Not dale-ui and not a final visual system. Pretendard/JetBrains Mono are not bundled.
+   USWDS is inspiration only — no USWDS class names, assets, or trademarks. */
+
+:root {
+  --canvas: #f2f6f5;
+  --surface: #fff;
+  --ink: #132d2a;
+  --muted: #425955;
+  --accent: #125647;
+  --border: #b6c8c2;
+  --warning: #703500;
+  --warm: #fff1d5;
+  --danger: #8b1e1e;
+  --danger-bg: #fdecea;
+  --info: #1e4a7a;
+  --info-bg: #e7f0fa;
+  --success: #0d5c3d;
+  --success-bg: #e3f2ec;
+  --candidate: #5a3d00;
+  --pending: #3b3b3b;
+  --pending-bg: #efefef;
+  --radius: 14px;
+  --gap: 1rem;
+  --font: system-ui, "Malgun Gothic", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Menlo, monospace;
+  --focus: #1e64ad;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 1rem/1.55 var(--font); }
+a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+.skip {
+  position: absolute; left: .75rem; top: -3rem; background: var(--surface);
+  padding: .5rem .75rem; border-radius: .5rem; z-index: 10;
+}
+.skip:focus { top: .75rem; }
+
+.site-header, main, .site-footer { width: min(68rem, calc(100% - 2rem)); margin-inline: auto; }
+.site-header { padding-block: 1.5rem 0.5rem; }
+.site-nav { display: flex; flex-wrap: wrap; gap: .4rem .75rem; margin: .75rem 0 0; padding: 0; list-style: none; }
+.site-nav a { display: inline-flex; min-height: 44px; align-items: center; }
+
+.eyebrow { color: var(--accent); letter-spacing: .12em; font-size: .75rem; font-weight: 700; margin: 0 0 .4rem; }
+h1, h2, h3, p { margin: 0 0 .55rem; }
+h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
+
+.lede, .muted, .site-footer { color: var(--muted); }
+.site-footer { margin-block: 2rem; font-size: .85rem; padding-bottom: 2rem; }
+
+.section { margin-block: 2rem; }
+.panel, .notice, .card, .alert {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--gap);
+  background: var(--surface);
+}
+.grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); }
+@media (max-width: 52rem) { .grid, .grid-3 { grid-template-columns: 1fr; } }
+
+.alert { border-inline-start: 5px solid var(--accent); }
+.alert.warn { background: var(--warm); border-inline-start-color: var(--warning); }
+.alert.info { background: var(--info-bg); border-inline-start-color: var(--info); }
+.alert.danger { background: var(--danger-bg); border-inline-start-color: var(--danger); }
+.alert.ok { background: var(--success-bg); border-inline-start-color: var(--success); }
+.alert.pending { background: var(--pending-bg); border-inline-start-color: var(--pending); }
+
+.controls, .btn-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+button, .btn {
+  min-height: 44px; padding: .45rem .75rem;
+  border: 1px solid var(--accent); border-radius: .5rem;
+  color: var(--accent); background: var(--surface);
+  font: inherit; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center;
+}
+button[aria-pressed="true"], .btn.primary {
+  background: var(--accent); color: var(--surface);
+}
+button[aria-pressed="true"][data-tone="warn"] { background: var(--warning); border-color: var(--warning); }
+button:disabled { opacity: .5; cursor: not-allowed; }
+@media (hover: hover) { button:hover:not(:disabled), summary:hover, .btn:hover { text-decoration: underline; } }
+
+.collection, .plain-list { padding: 0; list-style: none; margin: 0; }
+.collection li, .course-row {
+  padding-block: .7rem;
+  border-top: 1px solid var(--border);
+}
+.collection time, .when { color: var(--muted); display: inline-block; margin-inline-end: .4rem; }
+
+.tag {
+  display: inline-block; margin: .1rem .25rem .1rem 0;
+  padding: .1rem .45rem; border-radius: .4rem;
+  color: var(--accent); background: var(--success-bg); font-size: .83rem;
+}
+.tag.due, .tag.candidate { color: var(--warning); background: var(--warm); }
+.tag.overdue, .tag.fail, .tag.denied { color: var(--danger); background: var(--danger-bg); }
+.tag.wait, .tag.pending, .tag.derived { color: var(--info); background: var(--info-bg); }
+.tag.original { color: var(--ink); background: #e8eeec; }
+.tag.confirmed, .tag.ok { color: var(--success); background: var(--success-bg); }
+.tag.video-only { color: var(--info); background: var(--info-bg); }
+
+.steps { padding-inline-start: 1.5rem; }
+.steps [aria-current] { font-weight: 700; color: var(--accent); }
+progress { display: block; width: 100%; accent-color: var(--accent); margin-block: .25rem .8rem; }
+summary { cursor: pointer; min-height: 44px; padding-block: .5rem; }
+code, .hash { font-family: var(--mono); font-size: .9em; }
+
+.banner {
+  background: var(--info-bg); border-bottom: 1px solid var(--border);
+  padding: .6rem 0;
+}
+.banner p { width: min(68rem, calc(100% - 2rem)); margin: 0 auto; }
+
+.switcher { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+.hidden { display: none !important; }
+.blocked {
+  border: 1px dashed var(--danger);
+  background: var(--danger-bg);
+  padding: var(--gap);
+  border-radius: var(--radius);
+}
+
+label { display: block; margin: .4rem 0 .2rem; font-weight: 600; }
+input, textarea, select {
+  font: inherit; width: min(24rem, 100%);
+  min-height: 44px; padding: .4rem .6rem;
+  border: 1px solid var(--border); border-radius: .5rem; background: var(--surface); color: var(--ink);
+}
+.field-note { color: var(--muted); font-size: .85rem; margin: .25rem 0 .75rem; }
+
+.study {
+  display: grid;
+  grid-template-columns: 12rem minmax(0, 40rem) 16rem;
+  gap: var(--gap);
+}
+@media (max-width: 60rem) {
+  .study { grid-template-columns: 1fr; }
+  .study .margin { border-top: 1px solid var(--border); }
+}
+.cue { background: var(--info-bg); border-radius: var(--radius); padding: var(--gap); margin-bottom: 1rem; }
+.chunk { margin-bottom: 1rem; }
+.read-check { margin-top: 1rem; }
+.toc { position: sticky; top: .5rem; }
+
+dialog { border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; width: min(28rem, 92vw); }
+dialog::backdrop { background: rgba(19, 45, 42, .35); }
+
+.source-list { font-size: .9rem; }

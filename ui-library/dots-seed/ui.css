@@ -1,0 +1,34 @@
+:root {
+  --canvas: #f2f6f5; --surface: #fff; --ink: #132d2a; --muted: #425955;
+  --accent: #125647; --border: #b6c8c2; --warning: #703500; --warm: #fff1d5;
+  --radius: 14px; --gap: 1rem; --font: system-ui, "Malgun Gothic", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 1rem/1.55 var(--font); }
+main { width: min(62rem, calc(100% - 2rem)); margin: 2rem auto; }
+h1, h2, h3, p { margin: 0 0 .55rem; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); }
+h2 { font-size: 1.2rem; }
+h3 { font-size: 1rem; }
+.eyebrow { color: var(--accent); letter-spacing: .12em; font-size: .75rem; font-weight: 700; }
+.notice, .panel { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--gap); }
+.notice { margin-block: 1.25rem; background: var(--warm); border-inline-start: 5px solid var(--warning); }
+.grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--gap); }
+.panel { background: var(--surface); }
+.controls { display: flex; gap: .5rem; }
+button { min-height: 44px; padding: .45rem .75rem; border: 1px solid var(--accent); border-radius: .5rem; color: var(--accent); background: var(--surface); font: inherit; cursor: pointer; }
+button[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+@media (hover: hover) { button:hover, summary:hover { text-decoration: underline; } }
+:focus-visible { outline: 3px solid #1e64ad; outline-offset: 3px; }
+.collection { padding: 0; list-style: none; }
+.collection li { padding-block: .65rem; border-top: 1px solid var(--border); }
+.collection time { color: var(--muted); }
+.tag { display: inline-block; margin-inline-start: .3rem; padding: .1rem .45rem; border-radius: .4rem; color: var(--accent); background: #e3f2ec; font-size: .83rem; }
+.tag.due { color: var(--warning); background: var(--warm); }
+.steps { padding-inline-start: 1.5rem; }
+.steps [aria-current] { font-weight: 700; color: var(--accent); }
+progress { display: block; width: 100%; accent-color: var(--accent); margin-block: .25rem .8rem; }
+summary { cursor: pointer; min-height: 44px; padding-block: .5rem; }
+.muted, footer { color: var(--muted); }
+footer { margin-block: 1.25rem; font-size: .85rem; }
+@media (max-width: 44rem) { .grid { grid-template-columns: 1fr; } }

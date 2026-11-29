@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LMS-BOT UI library</title>
+  <link rel="stylesheet" href="css/tokens.css" />
+  <link rel="stylesheet" href="css/base.css" />
+  <link rel="stylesheet" href="css/components.css" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <nav class="lib-nav" aria-label="Library">
+      <div class="brand"><span class="brand-mark">L</span> LMS-BOT UI</div>
+      <p class="sub">Reference library from Ryan’s liked UI posts. Demo components are original unless marked official excerpt.</p>
+      <div class="group">Overview</div>
+      <a href="#intro">About this set</a>
+      <div class="group">Marketing &amp; chrome</div>
+      <a href="#hero">Hero + reveal</a>
+      <a href="#nav">Navigation</a>
+      <a href="#footer">Footers</a>
+      <a href="#cta">Buttons &amp; CTAs</a>
+      <div class="group">LMS surfaces</div>
+      <a href="#schedule">Class schedule</a>
+      <a href="#cards">Course cards</a>
+      <a href="#chat">Chat &amp; composer</a>
+      <a href="#forms">Forms</a>
+      <a href="#library">File library</a>
+      <a href="#metrics">Metrics board</a>
+      <div class="group">Planning &amp; agents</div>
+      <a href="#gantt">Course Gantt</a>
+      <a href="#fleet">Tutor fleet</a>
+      <a href="#tools">Tool access map</a>
+      <a href="#rules">Rule builder</a>
+      <a href="#flow">Learning path</a>
+      <a href="#pipeline">Pipeline belts</a>
+      <div class="group">Motion &amp; type</div>
+      <a href="#motion">Motion tokens</a>
+      <a href="#type">Typography</a>
+      <div class="theme-row">
+        <button type="button" data-theme-set="light">Light</button>
+        <button type="button" data-theme-set="dark">Dark</button>
+        <button type="button" data-theme-set="system">System</button>
+      </div>
+    </nav>
+
+    <main class="main" id="main">
+      <section id="intro">
+        <p class="kicker">LMS-BOT · November 2026</p>
+        <h1 class="hero-title">A UI code reference for a learning chatbot.</h1>
+        <p class="lede">Built from UI and design posts in the owner’s recent X likes (208 posts scanned). Official usage snippets are labeled. Everything else in this demo is an original implementation inspired by a post or library, not a copy of a vendor’s private or Pro source, and not a reproduction of photographic art.</p>
+      </section>
+
+      <section class="section" id="hero">
+        <p class="kicker">Landing</p>
+        <h2>Hero, logo row, floating tutor card</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Visual structure from <a href="https://x.com/uisabor/status/2126605560967831902">@uisabor</a> (“Can Claude Opus 5.5 create a website like this?”). Reveal motion is a stand-in for <a href="https://x.com/hrstwt/status/2117947212936392958">@hrstwt</a> “website reveal” (video only, no source link). Original LMS copy and CSS art — no third-party illustration reused.</p>
+        <p><button class="btn btn-ghost btn-sm" type="button" data-replay-reveal>Replay reveal</button></p>
+        <div class="reveal-wrap play">
+          <div class="hero">
+            <div class="hero-inner">
+              <h2>Your study agent for a calmer semester</h2>
+              <p>Get a recap when a lecture lands, a quiz when you stall, and a plan that fits the week you actually have.</p>
+              <div class="cta-row">
+                <a class="btn" href="#chat">Start for now</a>
+                <a class="btn btn-ghost" href="#cards" style="background:#fff;color:#123a6b;border-color:#fff">Browse courses</a>
+              </div>
+            </div>
+            <div class="spiral" aria-hidden="true"></div>
+            <div class="figure" aria-hidden="true"></div>
+            <div class="logo-row"><span>Campus LMS</span><span>GitHub</span><span>Notion</span><span>Calendar</span><span>Drive</span></div>
+            <div class="float-chat">
+              <div class="meta">Tutor · Physics 210</div>
+              <div class="bubble">You have a quiz Thursday. Want a 12-minute drill on Faraday’s law?</div>
+              <input aria-label="Message the tutor" placeholder="Write a question" />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="nav">
+        <p class="kicker">Chrome</p>
+        <h2>Top navigation</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Common patterns catalogued at <a href="https://navbar.gallery">navbar.gallery</a>, linked from <a href="https://x.com/himanshubuildss/status/2118769896591106302">@himanshubuildss</a>. Original markup.</p>
+        <div class="panel">
+          <div class="topnav">
+            <div class="logo"><span class="brand-mark" style="width:22px;height:22px;border-radius:6px;display:inline-grid;place-items:center;background:var(--accent);color:#fff;font-size:11px">L</span> LMS-BOT</div>
+            <nav aria-label="Marketing">
+              <a href="#cards">Courses</a>
+              <a href="#schedule">Schedule</a>
+              <a href="#chat">Tutor</a>
+              <a href="#intro">About</a>
+            </nav>
+            <div class="actions">
+              <a class="btn btn-ghost btn-sm" href="#forms">Log in</a>
+              <a class="btn btn-accent btn-sm" href="#forms">Sign up</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="footer">
+        <p class="kicker">Chrome</p>
+        <h2>Editorial footers</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Column + landscape layouts from <a href="https://x.com/yasirahmadnoori/status/2126375028581360073">@yasirahmadnoori</a> (and a second like, <a href="https://x.com/yasirahmadnoori/status/2123454858258743769">earlier post</a>). Also see <a href="https://footer.design">footer.design</a>. CSS dunes only — the original photographs were not copied.</p>
+        <div class="footer-editorial" style="margin-bottom:16px">
+          <div class="top">
+            <h3>Learn across every course.<br>Clear a concept in minutes.</h3>
+            <div class="cta-row">
+              <a class="btn btn-ghost btn-sm" style="color:#fff;border-color:#fff" href="#forms">Sign up</a>
+              <a class="btn btn-sm" style="background:#fff;color:#1d4f8c" href="#chat">Ask the tutor</a>
+            </div>
+          </div>
+          <div class="footer-cols">
+            <div><h4>Product</h4><a href="#chat">Tutor chat</a><a href="#schedule">Schedule</a><a href="#cards">Courses</a><a href="#gantt">Plans</a></div>
+            <div><h4>Study</h4><a href="#cards">Quizzes</a><a href="#library">Materials</a><a href="#metrics">Progress</a></div>
+            <div><h4>Campus</h4><a href="#fleet">Agent fleet</a><a href="#rules">Guardrails</a><a href="#forms">Access</a></div>
+            <div><h4>Company</h4><a href="#intro">About</a><a href="#type">Design notes</a><a href="#motion">Motion</a></div>
+          </div>
+          <div class="footer-dune" aria-hidden="true"></div>
+          <div class="footer-meta"><span>© 2026 LMS-BOT. Demo footer.</span><span>Original CSS landscape</span></div>
+        </div>
+        <div class="footer-airy">
+          <div class="row">
+            <div>
+              <strong>Currents</strong>
+              <p>Ships lessons to the edge of the week you have, so every session still loads fast.</p>
+            </div>
+            <div class="cols">
+              <div><strong>Product</strong><a href="#cards">Catalog</a><a href="#chat">Tutor</a><a href="#metrics">Insights</a></div>
+              <div><strong>Company</strong><a href="#intro">About</a><a href="#forms">Contact</a></div>
+              <div><strong>Resources</strong><a href="#motion">Motion</a><a href="#type">Type</a></div>
+            </div>
+          </div>
+          <div class="horizon" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <section class="section" id="cta">
+        <p class="kicker">Actions</p>
+        <h2>Buttons, hold-to-confirm, thinking state</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> CTA inventory idea from <a href="https://cta.gallery">cta.gallery</a> (via @himanshubuildss). Hold-to-confirm and thinking pill are original micro-interactions in the spirit of <a href="https://bencho.dev">bencho.dev</a> / <a href="https://x.com/cabralorenzo/status/2117714139699089845">@cabralorenzo</a> — not Bencho source.</p>
+        <div class="panel panel-pad" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center">
+          <button class="btn" type="button">Primary</button>
+          <button class="btn btn-accent" type="button">Accent</button>
+          <button class="btn btn-ghost" type="button">Ghost</button>
+          <button class="btn hold-btn" type="button"><span class="fill"></span><span>Hold to drop course</span></button>
+          <span class="think"><span class="orb" aria-hidden="true"></span> Tutor is thinking</span>
+        </div>
+      </section>
+
+      <section class="section" id="schedule">
+        <p class="kicker">LMS</p>
+        <h2>Class schedule dashboard</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Layout from <a href="https://x.com/uiuxjosh/status/2117322840060162172">@uiuxjosh</a> daily planner (school week, pastel blocks, mint sidebar). Original component and copy. Highly relevant to an LMS.</p>
+        <div class="panel dash">
+          <aside class="dash-side">
+            <div class="brand" style="margin:4px 8px 16px"><span class="brand-mark">L</span> Hall</div>
+            <button class="nav-item" type="button">Overview</button>
+            <button class="nav-item" type="button">Prep</button>
+            <button class="nav-item" type="button">Attendance</button>
+            <button class="nav-item" type="button">Exams</button>
+            <button class="nav-item active" type="button">Schedule</button>
+            <button class="nav-item" type="button">Students</button>
+            <button class="nav-item" type="button">Messages <span class="badge">2</span></button>
+            <button class="nav-item" type="button">Analytics</button>
+            <div class="who"><span class="avatar">AM</span><div>Amir · Teacher</div></div>
+          </aside>
+          <div class="dash-main">
+            <div class="cal-head">
+              <strong>01–07 January · Schedule</strong>
+              <div class="chips" role="group" aria-label="Subject filter">
+                <button class="chip" data-filter-chip="all" aria-pressed="true" type="button">All</button>
+                <button class="chip" data-filter-chip="math" aria-pressed="false" type="button">Math</button>
+                <button class="chip" data-filter-chip="art" aria-pressed="false" type="button">Art</button>
+                <button class="chip" data-filter-chip="physics" aria-pressed="false" type="button">Physics</button>
+                <button class="chip" data-filter-chip="sport" aria-pressed="false" type="button">Sport</button>
+              </div>
+            </div>
+            <div class="week" aria-label="Weekly timetable">
+              <div></div>
+              <div class="hd">Mon</div><div class="hd">Tue</div><div class="hd">Wed</div><div class="hd">Thu</div>
+              <div>
+                <div class="time">07:00</div><div class="time">09:00</div><div class="time">11:00</div><div class="time">13:00</div><div class="time">15:00</div>
+              </div>
+              <div class="col"></div>
+              <div class="col">
+                <div class="event ev-lilac" data-subject="math" style="top:24px;height:52px">Math exam<small>7:00 – 7:40</small></div>
+                <div class="event ev-sky" data-subject="art" style="top:80px;height:70px">Art exam<small>7:30 – 9:00</small></div>
+                <div class="event ev-peach" data-subject="sport" style="top:210px;height:80px">Sport exam<small>10:50 – 12:30</small></div>
+                <div class="now-line" style="top:150px" aria-hidden="true"><span></span></div>
+              </div>
+              <div class="col">
+                <div class="event ev-lemon" data-subject="physics" style="top:190px;height:70px">Physics quiz<small>10:00 – 10:40</small></div>
+              </div>
+              <div class="col">
+                <div class="event ev-lilac" data-subject="math" style="top:24px;height:52px">Math exam<small>7:00 – 7:40</small></div>
+                <div class="event ev-mint" data-subject="physics" style="top:110px;height:86px">Computer lab<small>8:30 – 9:50</small></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="cards">
+        <p class="kicker">LMS</p>
+        <h2>Course cards and progress</h2>
+        <p class="source"><span class="tag">Original for LMS-BOT</span> Soft stacked cards also nod to the second frame in the @uiuxjosh post. Progress motion uses the MIT timing tables in <code>references/</code>.</p>
+        <div class="grid-3">
+          <article class="panel course-card">
+            <span class="tag">In progress</span>
+            <h3>Physics 210 · Electromagnetism</h3>
+            <p class="hint">12 of 18 lessons · quiz on Thursday</p>
+            <div class="progress" data-value="67" aria-label="67% complete"><span></span></div>
+          </article>
+          <article class="panel course-card">
+            <span class="tag">New</span>
+            <h3>Design systems for the web</h3>
+            <p class="hint">0 of 9 lessons · starts Monday</p>
+            <div class="progress" data-value="8" aria-label="8% complete"><span></span></div>
+          </article>
+          <article class="panel course-card">
+            <span class="tag">Done</span>
+            <h3>Intro to motion for UI</h3>
+            <p class="hint">9 of 9 lessons · certificate ready</p>
+            <div class="progress" data-value="100" aria-label="100% complete"><span></span></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section" id="chat">
+        <p class="kicker">LMS-BOT</p>
+        <h2>Chat bubbles and composer</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Composer chrome and the CI status chip from <a href="https://x.com/pitus_/status/2117270206464631028">@pitus_</a> “Generative UI #6 – CI checks” (video only). Chat transcript is original LMS-BOT UI.</p>
+        <div class="panel panel-pad">
+          <div class="chat" id="chat-log">
+            <div class="msg">
+              <div class="avatar">봇</div>
+              <div class="bubble">좋은 아침이에요. 목요일 물리학 퀴즈를 12분 드릴로 준비할까요, 아니면 오답 노트부터 볼까요?</div>
+            </div>
+            <div class="msg me">
+              <div class="avatar">나</div>
+              <div class="bubble">드릴이요. 패러데이 법칙만.</div>
+            </div>
+            <div class="msg">
+              <div class="avatar">봇</div>
+              <div class="bubble">좋아요. 폐회로를 지나는 자속이 변하면 유도 기전력이 생깁니다. 첫 문제: 코일을 두 배로 빠르게 당기면 유도 기전력은?</div>
+            </div>
+          </div>
+          <div class="composer-wrap" style="margin-top:16px">
+            <div class="ci-chip" title="Sample CI chip, from the liked Generative UI post">
+              Create PR
+              <span class="plus">+482</span>
+              <span class="minus">−37</span>
+              <span class="ci-dots" aria-label="4 passed, 1 failed"><b></b><b></b><b></b><b></b><b class="fail"></b></span>
+            </div>
+            <form class="composer" id="composer">
+              <textarea name="q" rows="2" placeholder="Ask anything, or type / for skills" aria-label="Message"></textarea>
+              <div class="bar">
+                <button class="btn btn-ghost btn-sm" type="button">+</button>
+                <span class="chip">physics-210</span>
+                <span class="chip">Local</span>
+                <span class="grow"></span>
+                <button class="send" type="submit" aria-label="Send">↑</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="forms">
+        <p class="kicker">LMS</p>
+        <h2>Enrollment form</h2>
+        <p class="source"><span class="tag">Original</span> Uses platform features promoted by <a href="https://github.com/GoogleChrome/modern-web-guidance">GoogleChrome/modern-web-guidance</a> (Apache-2.0), liked via <a href="https://x.com/DeepTechTR/status/2120646729687265589">@DeepTechTR</a>: <code>:user-invalid</code> and the Popover API. This is not a copy of a guidance file.</p>
+        <div class="panel panel-pad" style="max-width:480px">
+          <form>
+            <div class="field">
+              <label for="email">Campus email</label>
+              <input id="email" type="email" required placeholder="you@university.edu" />
+              <span class="error">Enter a valid email.</span>
+            </div>
+            <div class="field">
+              <label for="course">Course code</label>
+              <input id="course" required minlength="5" placeholder="PHYS210" />
+              <span class="error">Use a course code of at least 5 characters.</span>
+            </div>
+            <div class="field">
+              <label for="note">Note to instructor
+                <button class="help-btn" type="button" popovertarget="help-note">Why we ask</button>
+              </label>
+              <div id="help-note" popover>The tutor uses this to tone the first recap. It stays on campus systems.</div>
+              <textarea id="note" rows="3" placeholder="I want to catch up on week 4."></textarea>
+            </div>
+            <button class="btn btn-accent" type="submit">Request access</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="section" id="library">
+        <p class="kicker">LMS</p>
+        <h2>Dark file library</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Density, rail, folders and file table from <a href="https://x.com/seanaiux/status/2116888150866018436">@seanaiux</a> “This is what a clean dashboard looks like.” Original markup for course materials.</p>
+        <div class="panel library">
+          <div class="rail">
+            <button class="plus" type="button" aria-label="New">+</button>
+            <button class="active" type="button" aria-label="Home">⌂</button>
+            <button type="button" aria-label="Search">⌕</button>
+            <button type="button" aria-label="Grid">▦</button>
+            <button type="button" aria-label="Files">☰</button>
+          </div>
+          <div class="tree">
+            <strong>Library</strong>
+            <input type="search" placeholder="Search" aria-label="Search files" />
+            <button class="active" type="button">General <span>34</span></button>
+            <button type="button">Onboarding <span>12</span></button>
+            <button type="button">Lectures <span>8</span></button>
+            <button type="button">Labs <span>5</span></button>
+          </div>
+          <div class="files">
+            <div class="folder-row">
+              <div class="folder"><h4>Onboarding</h4><p>12 files</p></div>
+              <div class="folder"><h4>Lectures</h4><p>8 files</p></div>
+              <div class="folder"><h4>Labs</h4><p>5 files</p></div>
+            </div>
+            <table class="file-table">
+              <thead><tr><th>Name</th><th>Added by</th><th>Size</th></tr></thead>
+              <tbody>
+                <tr><td>Week-04-Faraday.pdf</td><td>Mia Chen</td><td>4.2 MB</td></tr>
+                <tr><td>Lab-Rubric.docx</td><td>Anton Weiss</td><td>380 KB</td></tr>
+                <tr><td>Syllabus-2026.pdf</td><td>Kevin Doyle</td><td>96 KB</td></tr>
+                <tr><td>Problem-Set-3.xlsx</td><td>Sara Lind</td><td>220 KB</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="metrics">
+        <p class="kicker">LMS</p>
+        <h2>Metrics board</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Dark KPI strip and product-in-hero treatment from the later frames in the <a href="https://x.com/uisabor/status/2126605560967831902">@uisabor</a> set. Numbers are sample LMS data.</p>
+        <div class="panel board">
+          <div class="tabs-line"><span class="on">Overview</span><span>Quizzes</span><span>Attendance</span><span>Forum</span></div>
+          <div class="kpi">
+            <div><div class="hint">Active learners</div><div class="val" style="font-family:var(--serif);font-size:28px">1,270</div><div class="delta">+4%</div><div class="bars"><i style="height:40%"></i><i style="height:55%"></i><i style="height:48%"></i><i style="height:70%"></i><i style="height:90%"></i><i style="height:76%"></i><i style="height:82%"></i></div></div>
+            <div><div class="hint">Quiz average</div><div class="val" style="font-family:var(--serif);font-size:28px">81.4</div><div class="delta">+2.1</div></div>
+            <div><div class="hint">Tutor threads</div><div class="val" style="font-family:var(--serif);font-size:28px">548</div><div class="delta down" style="color:#f0a39c">−3%</div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="gantt">
+        <p class="kicker">Planning</p>
+        <h2>Course Gantt</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> <span class="tag pro">Arc Pro</span> Visual language and public API ideas from <a href="https://uiarc.dev/components/screens/gantt-timeline">Arc UI Gantt</a>, liked via <a href="https://x.com/eliakuratli/status/2118356180452159719">@eliakuratli</a>. This demo is an original, smaller implementation. Official Gantt source is Pro and is not included. A public usage excerpt lives in <code>react/official-usage/</code>. Free Arc items are MIT: <code>npx shadcn@latest add @uiarc/button</code>.</p>
+        <div class="panel gantt">
+          <div class="gantt-head">
+            <strong>Semester plan · 25% done</strong>
+            <span class="hint" style="color:#9a958b">Drag a bar · Day / Week / Month</span>
+          </div>
+          <div class="gantt-grid">
+            <div class="gantt-lanes">
+              <div class="group">Foundation</div>
+              <div class="lane">Vectors &amp; fields</div>
+              <div class="lane">Induction labs</div>
+              <div class="group">Build</div>
+              <div class="lane">Midterm</div>
+              <div class="lane">Project</div>
+            </div>
+            <div class="gantt-chart" style="height:220px">
+              <div class="gantt-days"><span>3</span><span>10</span><span>17</span><span>24</span><span>1</span><span>8</span><span>15</span><span>22</span><span>29</span><span>6</span><span>13</span><span>20</span></div>
+              <div class="today" style="left:260px"><b>Today</b></div>
+              <div class="bar" data-draggable style="top:44px;left:16px;width:200px">Vectors · 70%</div>
+              <div class="bar" data-draggable style="top:76px;left:180px;width:220px">Labs · 35%</div>
+              <div class="bar" data-draggable style="top:140px;left:300px;width:80px">Midterm</div>
+              <div class="bar" data-draggable style="top:172px;left:400px;width:240px">Project · 0%</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="fleet">
+        <p class="kicker">Agents</p>
+        <h2>Tutor fleet</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> <span class="tag pro">affectUI Pro</span> Card + tree overview from <a href="https://www.affectui.com/components/agent-fleet">affectUI Agent Fleet</a>, liked via <a href="https://x.com/flohoeller/status/2117239965352427754">@flohoeller</a>. Original LMS implementation. Pro source is not in this repo. Official usage excerpt in <code>react/official-usage/</code>. Free affectUI items are MIT: <a href="https://github.com/flohoeller/affectui">flohoeller/affectui</a>.</p>
+        <div class="panel panel-pad">
+          <div class="fleet-bar"><strong>Fleet</strong><span>4 tutors / 3 running / 1 needs you · sample cost $1.14</span></div>
+          <div class="fleet">
+            <div>
+              <article class="agent-card">
+                <h4>Lead tutor <span class="status">Running</span></h4>
+                <p class="model">Physics 210</p>
+                <p>Prepare Thursday’s quiz and flag anyone behind on labs.</p>
+              </article>
+              <article class="agent-card" style="margin-top:10px">
+                <h4>Librarian <span class="status done">Done</span></h4>
+                <p class="model">Materials</p>
+                <p>Three papers on induction are in the library.</p>
+              </article>
+            </div>
+            <div class="sub-col">
+              <article class="agent-card">
+                <h4>Quiz writer <span class="status">Running</span></h4>
+                <p class="model">Sub-agent</p>
+                <p>Drafting 8 items · 6m</p>
+              </article>
+              <article class="agent-card">
+                <h4>Coach <span class="status wait">Needs you</span></h4>
+                <p class="model">Sub-agent</p>
+                <p>Approve extra office hours for lab 3?</p>
+                <button class="btn btn-sm btn-accent" type="button">Answer</button>
+              </article>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="tools">
+        <p class="kicker">Agents</p>
+        <h2>Tool access map</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> <span class="tag pro">affectUI Pro</span> Center agent with reachable tools from <a href="https://www.affectui.com/components/tool-access-map">affectUI Tool Access Map</a>, liked via <a href="https://x.com/flohoeller/status/2118057282915176655">@flohoeller</a>. Original implementation; Pro source not included.</p>
+        <div class="panel panel-pad">
+          <div class="tabs" role="tablist" aria-label="Agents">
+            <button type="button" data-agent-tab="tutor" aria-selected="true">Tutor</button>
+            <button type="button" data-agent-tab="grader" aria-selected="false">Grader</button>
+            <button type="button" data-agent-tab="librarian" aria-selected="false">Librarian</button>
+            <button type="button" data-agent-tab="coach" aria-selected="false">Coach</button>
+          </div>
+          <div class="tool-map">
+            <div class="tool-col">
+              <div class="tool">LMS gradebook<div class="sub">Last call 520ms</div></div>
+              <div class="tool">Calendar<div class="sub">Failed · retry</div></div>
+              <div class="tool">Campus Drive<div class="sub">Last call 1.2s</div></div>
+            </div>
+            <div class="center-agent">
+              <div class="status">Running</div>
+              <h3 id="map-agent-name" style="margin:8px 0 4px">Tutor</h3>
+              <p id="map-agent-task" class="hint">Explain Faraday’s law with a short quiz</p>
+            </div>
+            <div class="tool-col">
+              <div class="tool">Web search<div class="sub">Not used yet</div></div>
+              <div class="tool none">Billing<div class="sub">No access</div></div>
+              <div class="tool none">HR<div class="sub">No access</div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="rules">
+        <p class="kicker">Agents</p>
+        <h2>Guardrail rule builder</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> When / then grouped conditions from <a href="https://x.com/HeyAnantJ/status/2116917836086186436">@HeyAnantJ</a> “Rule builder for your ai agents” (video only, no source). Original LMS rules.</p>
+        <div class="panel panel-pad rules">
+          <strong>When a tutor wants to post a grade</strong>
+          <div class="rule">
+            <span class="andor">If</span>
+            Course is
+            <select aria-label="Course"><option>PHYS210</option><option>DS101</option></select>
+            and score is any of
+            <span class="token">&lt; 40%</span>
+            <span class="token">incomplete</span>
+            <input data-token-input size="10" placeholder="add" aria-label="Add token" />
+            <button class="btn btn-ghost btn-sm" type="button" data-add-token>+</button>
+          </div>
+          <div class="rule">
+            <span class="andor">And</span>
+            Branch is
+            <select aria-label="Condition"><option>Equal to</option><option>Not</option></select>
+            <span class="token">published</span>
+          </div>
+          <strong>Then</strong>
+          <div class="rule">Ask for approval from <span class="token">instructor</span> and notify <span class="token">#grades</span></div>
+          <div class="rule">Otherwise allow and log to the audit trail</div>
+        </div>
+      </section>
+
+      <section class="section" id="flow">
+        <p class="kicker">Learning path</p>
+        <h2>Automation-style path</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Canvas + inspector feel from <a href="https://x.com/jubayer6910/status/2116538180187123969">@jubayer6910</a> “automation flow builder” (photo only). Original LMS path.</p>
+        <div class="panel flow">
+          <div class="node"><h4>Trigger · Lecture published</h4><p>48 times this term</p></div>
+          <div class="vbar"></div>
+          <div class="node"><h4>Wait 2 hours</h4><p>Let the recording settle</p></div>
+          <div class="vbar"></div>
+          <div class="node active"><h4>Tutor message</h4><p>Recap + 3 questions · 62% opened</p></div>
+          <div class="vbar"></div>
+          <div class="node"><h4>If quiz &lt; 70%</h4><p>Offer office hours</p></div>
+        </div>
+      </section>
+
+      <section class="section" id="pipeline">
+        <p class="kicker">Learning path</p>
+        <h2>Belt connectors</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Conveyor-like connectors from <a href="https://x.com/elianiva_/status/2117214395390709855">@elianiva_</a> (video of quorum.elianiva.com). Original, simplified belts — not their product source.</p>
+        <div class="panel panel-pad pipeline">
+          <div class="pipe-card"><strong>Learners</strong><p class="hint">1,270 active · 20/s</p></div>
+          <div class="belt" aria-hidden="true"></div>
+          <div class="pipe-card"><strong>Tutor runtime</strong><p class="hint">Load 11% · 14ms</p></div>
+          <div class="belt" aria-hidden="true"></div>
+          <div class="pipe-card"><strong>Grade store</strong><p class="hint">28% · p99 57ms</p></div>
+        </div>
+      </section>
+
+      <section class="section" id="motion">
+        <p class="kicker">Motion</p>
+        <h2>Timing and easing tokens</h2>
+        <p class="source"><span class="tag official">Official table (MIT)</span> Copied from <a href="https://github.com/LottieFiles/motion-design-skill">LottieFiles/motion-design-skill</a>, liked via <a href="https://x.com/okapi_fukugyo/status/2122626196949311747">@okapi_fukugyo</a>. Full table: <code>references/timing-easing-tables.md</code>. CSS variables in <code>css/tokens.css</code> encode those values. Related links from the same post include Motion, GSAP, Lottie, Remotion, and Three.js (see README).</p>
+        <div class="panel panel-pad">
+          <table class="file-table" style="color:inherit">
+            <thead><tr><th>Token</th><th>Value</th><th>Use</th></tr></thead>
+            <tbody>
+              <tr><td><code>--dur-button</code></td><td>150ms</td><td>Button / toggle</td></tr>
+              <tr><td><code>--dur-card</code></td><td>280ms</td><td>Card enter</td></tr>
+              <tr><td><code>--dur-reveal</code></td><td>900ms</td><td>Dramatic reveal</td></tr>
+              <tr><td><code>--ease-enter</code></td><td>cubic-bezier(0.05, 0.7, 0.1, 1)</td><td>MD3 Emphasized</td></tr>
+              <tr><td><code>--ease-exit</code></td><td>cubic-bezier(0.3, 0, 1, 1)</td><td>MD3 Accelerate</td></tr>
+              <tr><td><code>--ease-move</code></td><td>cubic-bezier(0.2, 0, 0, 1)</td><td>On-screen / snappy</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="section" id="type">
+        <p class="kicker">Type</p>
+        <h2>Quiet typography</h2>
+        <p class="source"><span class="tag inspired">Inspired</span> Restraint and wide measure from <a href="https://iansilber.com/">iansilber.com</a>, liked via <a href="https://x.com/cmchelsimehta/status/2120479069271884172">@cmchelsimehta</a>. This block is original and is not a recreation of that site’s content or identity.</p>
+        <div class="typo">
+          <h3>Less chrome, more of the sentence a student actually needs.</h3>
+          <p>The tutor should feel like a careful page, not a dashboard shouting for attention. Type carries the hierarchy before color does.</p>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script src="js/demo.js"></script>
+</body>
+</html>
