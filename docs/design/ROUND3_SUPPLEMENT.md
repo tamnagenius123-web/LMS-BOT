@@ -2,7 +2,7 @@
 
 **일자:** 2026-11-29 (KST). **대상 원본 (불변 보존):** `ASTRA_ROUND3_DELTA.md` (Astra Pro 설계 세션 델타, sha256 `21c9698edd56045179879790a2d172e3788739757e8dd1409fb41b72f7880fc9`). 원본은 고치지 않는다. 이 노트와 원본이 충돌하면 **이 노트가 이긴다.**
 **감사:** ROUND3_AUDIT (BLOCKER 2 · FIX 7 · NOTE 7). BLOCKER는 전부 이 노트와 이 랜딩의 units 수술로 해소했다.
-**기준선:** 원본의 자체 readback은 units.json revision 16이다. 현행 main은 revision 20 (`af695a6c`)이며, 이 랜딩으로 **revision 22 · 132단위**가 된다. 원본 §1.4의 ROADMAP_VERSIONS.md (revision 11 생성본) 지적은 그대로 유효하다.
+**기준선:** 원본의 자체 readback은 units.json revision 16이다. 이 랜딩의 기반 main은 revision 22 (`0de49fed`)이며, 이 랜딩으로 **revision 23 · 134단위**가 된다. 원본 §1.4의 ROADMAP_VERSIONS.md (revision 11 생성본) 지적은 그대로 유효하다.
 
 ## 0. 랜딩 집계
 - 신규 등록 14개: IG00 (merged) · BK09.1 · BK09.2 · GW01–GW06 (v0.12.0) · HZ01–HZ03 · VS01–VS02 (v0.13.0).
