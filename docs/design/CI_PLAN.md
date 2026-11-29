@@ -96,6 +96,8 @@ Jobs are `prepare`, `static`, `docs`, `tests`, and `ci`:
 4. **tests:** depend on `prepare`; finalize selection before execution. Run fixed fixtures, deterministic clocks/IDs and mocked provider/SSU boundaries. Include local Worker/storage integration tests and bounded browser/media fixtures where selected. Never depend on live student credentials or paid model calls. If the merger's manual main-green check (§7) found the base main failed, the candidate runs ALL instead of its prepared subset and records the reason.
 5. **ci:** `if: always()`; require successful preparation, static checks and selected tests. Permit docs skips only if preparation explicitly marked them nonapplicable. Failure or cancellation of a dependency fails this aggregate; an absent selection artifact cannot produce green.
 
+> **Addendum revision (2026-11-29):** In job 2 above, "all seven Workers" reads as the **five** physical Workers that exist (gateway/collector/media/digest/study); the knowledge service and container artifact are deferred design items with no package to compile. See ADDENDA_SUPPLEMENT.md §3.
+
 Upload selection, test reports, build digest and evidence summaries even on failure where possible. Runner summaries state exactly what ran. Secret-free CI verifies deterministic contracts and replay behavior; live SSU login, actual video retrieval and model quality require separately labeled release evidence.
 
 The executable dependency order is `prepare -> tests -> ci`; `static` and `docs` may run alongside `tests` after preparation and must finish before `ci`. `pnpm test:affected --base <SHA>` is the local convenience interface; CI's executor consumes the immutable final selection manifest and verifies its hash before running.

@@ -22,6 +22,8 @@ The constitution in `SPECKIT_PLAN.md` (derived from `AGENTS.md`) governs this pl
 
 **[Inferred—production choices]** Adopt DESIGN's seven-Worker split and per-user Node runtime, prove feasibility before multiplying dependent code, and use synthetic CI followed by separately authorized live verification. These are design choices, not claims of owner-specified topology or already working infrastructure. A failing feasibility observation triggers a replacement design and ledger correction before dependent implementation expands.
 
+> **Addendum revision (2026-11-29):** The "seven-Worker split" above is superseded as the physical topology: the governing split is the five Workers (gateway/collector/media/digest/study); the knowledge service and per-user container host are deferred design items with no packages in the repository, and U55's "seven Worker bundles" reads accordingly. The five skeleton Workers are deployed live on workers.dev at health scope (2026-11-29). See ADDENDA_SUPPLEMENT.md §3.
+
 ### 1.1 Explicit free/creative zones
 
 | Free/creative zone | Agent may decide autonomously | Bounds and reason |
@@ -208,6 +210,8 @@ The roadmap is data, not a picture. `roadmap/units.json` is generated from the �
 Unit state is driven by CI events: `unclaimed → claimed → pr_open → ci_running → merged`. The non-CI states `blocked_source` and `blocked_authorization` (§2) are set manually in the data file; the graph never invents a state CI cannot observe.
 
 **Ready** = every predecessor is `merged` and the unit is `unclaimed`. An agent claiming a ready unit is the division-of-labor act; this mechanizes the §1.1 ready-unit free zone. Every PR must carry its unit ID — that link is what makes CI events addressable to roadmap nodes. On each merge, a bot regenerates the graph view and commits it with `[skip ci]` in the commit message, so regeneration cannot retrigger CI.
+
+> **Addendum revision (2026-11-29):** Status since this plan's revision: the §1.2 demo path is **complete — 15/15 units merged** (PR #11–#32). The post-demo branches from the landed roadmap addendum (BA, ST, VX, MY, RI) are registered in units.json revisions 2–3. Units that depend on still-blank ORIGINALS_FIELDS items — BA11 (measured part), BA12.1, BA15, and VX03/VX04/VX07 (paid GPT-Live admission) — are registered **blocked** and stay blocked until their blanks close. See ADDENDA_SUPPLEMENT.md §2 and §7.
 
 ## 6. Evidence required for every unit
 

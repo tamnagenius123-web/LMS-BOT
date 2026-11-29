@@ -100,9 +100,13 @@ The supplied repository `AGENTS.md` is not the first file in that table. The ori
 
 Every filled blank records the source hash/date, observed fact, resulting decision and its reason. Do not “resolve” a blank by copying this design's estimate into the source field.
 
+> **Addendum revision (2026-11-29):** The speech row of this table is closed. The STT provider is `microsoft/mai-transcribe-2` via OpenRouter (owner decision, PR #34); the adapter is merged behind the speech gate (PR #38) with a live-call verification, and the chunk reserve bound is $0.01837 (list price $0.0167 + 10% headroom for whole-second billing) — U38 paid dispatch is no longer configuration-blocked on the provider. Separately, `ORIGINALS_FIELDS.md` now stands at **23 resolved / 9 blank**; any 21 resolved / 11 blank figures are superseded. See ADDENDA_SUPPLEMENT.md §0–§1.
+
 ## 2. Runtime and repository layout
 
 **Inferred decision:** TypeScript monorepo, pnpm, Vite/React frontend, seven Workers, per-user Node execution containers, private R2 objects, and SQLite-backed Durable Objects. The shared language reduces contract duplication; the Node container gives browser/media processes and LangGraph one recoverable tenant execution host; Workers provide narrow service boundaries; private R2 holds large immutable content and SQLite holds transactional state/indexes. LangGraph runs inside the user's container; it does not depend on a complete LangChain installation fitting the Workers runtime. Cloudflare documents explicitly named containers controlled by Durable Objects, and object-private transactional SQLite [E1, E2]. U05–07 must prove this composition before its dependent implementation expands.
+
+> **Addendum revision (2026-11-29):** The governing physical split is **five Workers** — gateway, collector, media, digest, study — per the landed addenda. The seven owners in §2.1 are the logical ownership map: the knowledge service (`lms-knowledge`) and the per-user container host are **deferred design items with no package in the repository**, and their ownership is aggregated into the gateway module meanwhile. The five skeleton Workers are deployed live on workers.dev at health scope (2026-11-29). See ADDENDA_SUPPLEMENT.md §3.
 
 | Path | Responsibility |
 |---|---|
@@ -374,6 +378,8 @@ Typed plugin stages route without a classifier call. Length changes chunking and
 
 For untyped input, `DecisionPort.choose({state, question:{type:"choice", choices}})` returns `{choiceId, rationale}`. State is a minimal sanitized task description; choices are an allowed set such as chat, summarize, study-page, material-map, assignment-draft, clarify. The core maps the selected choice to the table and validates permissions/budget. The model cannot invent an operation, authorize a write, or assign itself a new effort. Invalid/ambiguous output leads to one bounded same-effort repair or clarification, never a high-effort catch-all. The rationale is a short decision explanation, not stored hidden reasoning. Jev compatibility is the interface pattern; the school gateway is not a release dependency.
 
+> **Addendum revision (2026-11-29):** This choice interface is implemented by the component named **Decider** at `packages/core/src/decider.ts`, with the OpenAI Terra tier (`gpt-6.1-terra`) behind the injected `DecisionPort`. The interface shape above is unchanged; the BAZE gateway remains an unevaluated candidate behind the same port. See BROWSER_AGENT_DESIGN_ADDENDUM.md and ADDENDA_SUPPLEMENT.md §8.
+
 ### 7.3 Fallback and escalation
 
 Retry transient rate/availability errors with bounded backoff; then consider only pre-authorized candidates at the **same requested effort**, with required capabilities and acceptable data policy. Re-price before each attempt. Disable uncontrolled provider/model fallback inside OpenRouter; explicit routes must remain inside the same policy envelope. Do not retry invalid credentials as ordinary availability failures.
@@ -383,6 +389,8 @@ A schema/evidence failure permits a bounded same-effort correction. Further fail
 ### 7.4 Hard budget admission
 
 **Inferred decision on §6-2:** enforce a hard daily cap because parallel workers, retries and fallback can all spend before an after-the-fact notification is read. Before each classifier, generation, retry, fallback or STT dispatch, check the user's daily cap against a per-user usage counter in `UserRuntimeDO`: dispatch only while recorded usage plus the request's conservative maximum stays within the cap, and settle the actual usage afterward. This decides the enforcement mechanism; it does not invent or authorize the amount of money the user will spend.
+
+> **Addendum revision (2026-11-29):** The canonical paid counter is the merged **`SqlitePaidCounter` in `packages/providers`** (B02.6). The "per-user usage counter in `UserRuntimeDO`" wording above is superseded at the path level: UserRuntimeDO pins and references the counter at execution time; it does not own a separate counter. The single-counter semantics (serialized admission; an unknown outcome keeps the full bound against the cap) are unchanged. See ADDENDA_SUPPLEMENT.md §4.
 
 A request whose price is unavailable, or whose billing outcome is uncertain, counts against the cap until its actual usage is known; if the cap cannot be evaluated, the run waits as `waiting_budget` rather than spending on an estimated zero. Record overruns and stop new spending if actual charges exceed the estimate. Reservation ledgers, integer currency-unit accounting, local-day buckets and rollover reconciliation are production billing machinery and out of demo scope.
 
@@ -430,6 +438,8 @@ Improvement loop: record candidate/adopted bundle hashes, observations and rejec
 5. Apply backward-compatible storage expansions, deploy provider/domain services, then orchestrator/container, then web, because consumers must not invoke a new contract before its provider exists. Paused runs resume from their checkpoints on the current image (§3). Provision initial service bindings as an idempotent resource graph; cyclic bindings are resource creation, not permission for synchronous call cycles.
 6. Publish a release-available record only after all seven health/version checks and readbacks pass. Each tenant switches its active image at cutover; paused runs resume from checkpoints (§3). Independent Worker git deployments must not activate incompatible mixtures, because deployment of one bundle does not prove the seven-service application is compatible.
 7. On failure, stop activation/new dispatch and restore the prior compatible Worker/container release. Code rollback does not undo data migrations. Demo-period migrations are expand-only; with no production data, no separately reviewed forward-repair/backup plan is required.
+
+> **Addendum revision (2026-11-29):** In step 6 above, "all seven health/version checks" reads as **five** — the physical Workers that exist (see the §2 addendum note). See ADDENDA_SUPPLEMENT.md §3.
 
 Retain sanitized traces keyed by tenant-pseudonym/run/call, duration, source revision, model usage, failure category and release. Keep prompts/source bodies out of ordinary logs. User-facing states include reauthentication, partial sync, indexing, pending comparison and budget wait; none is silently converted to success.
 
@@ -491,6 +501,8 @@ These are explicit questions for the point at which the named action becomes nec
 | Which private channel and test account are authorized for the original workflow artifacts and later SSU live verification? | Supply only the necessary originals privately and produce sanitized public fixtures; never paste passwords or cookies into a document | Keep §1.2 blanks and live-source acceptance open, while unrelated implementation proceeds |
 
 **Owner answers (2026-11-29, recorded in SPEC §6-8/§6-9):** (1) Cloudflare account/environment — the owner's own account; the service is not a production system yet, so test-level provisioning is sufficient. (2) Per-user daily model/STT amount — a test-scale cap of **US$5 per user per day** (set by Muse under the owner's delegation; adjustable). (3) Private channel and test account for the original workflow artifacts — arranged by Muse: original fields are supplied via `docs/design/ORIGINALS_FIELDS.md`, regression fixtures are synthetic, and any live-account regression uses only the owner's own account through vault-held credentials, never committed. **Test execution:** tests run on the owner's OpenAI API key (held in the vault) with the **Terra** model tier, which the owner judges sufficient for testing; the daily cap above is spent from that key's credit.
+
+> **Addendum revision (2026-11-29):** The US$5/user/day cap's scope now also covers **voice (GPT-Live) usage and RSI evaluation spend**, in addition to model and STT spend. The amount is unchanged, and all covered spend draws on the same single counter. See ADDENDA_SUPPLEMENT.md §4.
 
 The plugin-distribution, Jev and cost-enforcement questions from SPEC §6-2 are answered by D01–D03. Reopen only on their stated disconfirming evidence or an actual owner change; do not repeatedly ask for already confirmed scope/provider decisions.
 
