@@ -10,6 +10,9 @@ import { collectRound, CollectionError, diffRounds, reconcileResults } from "../
 import { lmsWatchAction } from "../packages/core/src/plugins/lms-watch.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { SessionStore } from "../workers/collector/src/session.js";
+import { createCanvasSource } from "../workers/collector/src/canvas-source.js";
+import { RULES, rawOf } from "./canvas-raw.js";
 
 // Ported from docs/design/demo-snippets/tests/lms-watch.test.ts so the ported collection logic is covered.
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
@@ -71,6 +74,60 @@ function fixture(store = new SyntheticStore()): CollectionPorts & { store: Synth
     source: { list: async () => ({ items: [header()], nextCursor: null }), body: async (t, h) => body(t, h) } };
 }
 const round = (id: string, targets = [target("c1")]) => ({ tenantId: "synthetic-a", roundId: id, day, targetCourses: targets });
+
+test("U19.2 synthetic: expiry pauses collection; the same user's authenticated Canvas read resumes it", async t => {
+  const { sql, close } = nodeSqlitePort();
+  t.after(close);
+  let clock = 0;
+  const slot = { tenantId: "synthetic-a", userId: "learner-a", service: "canvas" } as const;
+  const sessions = new SessionStore(sql, { ttlMs: 10 }, { fingerprint: () => "fixture-fingerprint" }, () => clock);
+  const expired = sessions.issue(slot, "fixture-login")!;
+  clock = 10;
+  assert.equal(sessions.validate(slot, expired.handle).status, "expired");
+  const ports = fixture();
+  let presented = expired.handle;
+  // The fixture owns the external browser's authenticated state separately from the local handle.
+  const signedIn = new Set<string>([presented]);
+  const reads: string[] = [];
+  const authenticated = () => sessions.validate(slot, presented).status === "valid" && signedIn.has(presented);
+  ports.source = createCanvasSource({
+    async fetchPage() {
+      reads.push("GET list");
+      return authenticated() ? rawOf({ status: "ok", items: [header("private-item")], nextCursor: null })
+        : rawOf({ status: "auth-required" });
+    },
+    async fetchBody(course, item) {
+      reads.push("GET body");
+      return authenticated() ? rawOf({ status: "ok", item: body(course, item, "private fixture content") })
+        : rawOf({ status: "auth-required" });
+    },
+  }, RULES);
+  const first = await collectRound(round("expired"), ports);
+  assert.equal(first.data.results[0]!.fault, "reauth_required");
+  assert.equal(first.data.status, "awaiting-auth");
+  const automatic = await collectRound({ ...round("retry"), previousRoundId: "expired" }, ports);
+  assert.equal(automatic.data.status, "awaiting-auth");
+  assert.deepEqual(reads, ["GET list"]);
+
+  const resume = (id: string, previousRoundId: string) => collectRound({
+    ...round(id), previousRoundId, mode: "resume-auth", resumeCourseKeys: ["c1"],
+  }, ports);
+  const peer = sessions.issue({ ...slot, userId: "learner-b" }, "peer-login")!;
+  presented = peer.handle;
+  signedIn.add(peer.handle);
+  assert.equal((await resume("peer", "retry")).data.results[0]!.fault, "reauth_required");
+
+  const renewed = sessions.issue(slot, "fixture-login")!;
+  presented = renewed.handle;
+  assert.equal((await resume("ui-done", "peer")).data.status, "awaiting-auth");
+  assert.equal(ports.store.raw.size, 0);
+  signedIn.add(renewed.handle); // The human completed the simulated school login in this session.
+  const resumed = await resume("verified", "ui-done");
+  assert.equal(resumed.data.status, "collected");
+  assert.deepEqual(reads, ["GET list", "GET list", "GET list", "GET list", "GET body"]);
+  const stored = ports.store.raw.get(refKey(resumed.data.results[0]!.snapshot.artifactRefs[0]!));
+  assert.equal(stored?.data.body, "private fixture content");
+});
 
 test("gateway commits audit before dispatch; tenant/capability denials and audit failure cause no source reads", async () => {
   const ports = fixture(); let reads = 0, release!: () => void;
