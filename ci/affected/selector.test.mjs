@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changesSince, choose, completed, enumerate, importGraph } from './selector.mjs';
+import { changesSince, choose, completed, enumerate, importGraph, unresolvedImport } from './selector.mjs';
 
 const suites = ['tests/contracts.test.ts', 'tests/projection.test.ts'];
 const consumer = 'packages/vault/src/projection.ts';
@@ -37,6 +37,12 @@ test('the installed compiler resolves real product dependencies and the reviewed
   assert.ok(selected.files.includes('tests/media-stitch.test.ts'));
   assert.ok(choose(registered, [['M', 'tests/live-terra-check.ts']], () => realGraph)
     .files.includes('tests/providers-live-guard.test.ts'));
+});
+
+test('a literal prefix or comment cannot hide an unresolved dynamic import', () => {
+  assert.equal(unresolvedImport("import('./a.js')"), false);
+  assert.equal(unresolvedImport("import('./' + suffix)"), true);
+  assert.equal(unresolvedImport('require /* fixture */ (target)'), true);
 });
 
 test('missing, failed, empty or skipped suite evidence cannot claim a pass', () => {

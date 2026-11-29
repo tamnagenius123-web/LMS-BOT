@@ -27,6 +27,15 @@ export function changesSince(base) {
   return changes;
 }
 
+export function unresolvedImport(source) {
+  // Only a single literal is statically resolved; even a leading literal can be concatenated.
+  for (const call of source.matchAll(/\b(?:import|require)\s*(\(|\/[*/])/g)) {
+    const argument = source.slice(call.index + call[0].length);
+    if (call[1] !== '(' || !/^\s*(?:"[^"\\\n]*"|'[^'\\\n]*')\s*\)/.test(argument)) return true;
+  }
+  return false;
+}
+
 export function importGraph() {
   // The pinned compiler resolves .js specifiers to their NodeNext .ts sources, including type imports.
   const report = execFileSync(process.execPath, ['node_modules/typescript/bin/tsc', '--explainFiles',
@@ -40,7 +49,7 @@ export function importGraph() {
       if (projectFile.test(source)) {
         graph.set(source, new Set());
         const content = readFileSync(source, 'utf8');
-        if (/\b(?:import|require)\s*\(\s*[^'"\s]/.test(content)) {
+        if (unresolvedImport(content)) {
           throw new Error('unresolved dynamic dependency in ' + source);
         }
         for (const path of prose) {
