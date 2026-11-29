@@ -18,6 +18,7 @@ await build({
     contents: `
       import gateway from "./src/index.ts";
       import { withStudentWeb } from "./src/web-serving.ts";
+      export { UserRuntimeDO } from "./src/durable/user-runtime-do.ts";
       const compressed = Uint8Array.from(atob(${JSON.stringify(payload)}), c => c.charCodeAt(0));
       export default withStudentWeb(gateway, () =>
         new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"))
