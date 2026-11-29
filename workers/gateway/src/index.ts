@@ -2,7 +2,7 @@ import type { ActionRegistration, AuditEntry, AuditPort, AuditRecord, AuthContex
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { handleBrowserTask } from "./browser-auth.js";
-import type { BrowserAuthEnv } from "./browser-auth.js";
+import { handleStudentOverview, type GatewayEnv } from "./student-overview.js";
 
 // Gateway worker (README: 진입·라우팅, 공개 진입점, 인증 인계). Skeleton scope:
 // the fetch surface exists and the wiring reaches the single action gateway
@@ -61,10 +61,12 @@ function isEnvelope(body: unknown): body is ActionEnvelope {
 }
 
 export default {
-  async fetch(request: Request, env: BrowserAuthEnv = {}): Promise<Response> {
+  async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
+    if (request.method === "GET" && url.pathname === "/api/student/overview")
+      return handleStudentOverview(request, env);
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, env);
     if (request.method === "POST" && url.pathname === "/actions") {
