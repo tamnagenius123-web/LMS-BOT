@@ -1,20 +1,20 @@
 {
-  "generated_from": "units.json revision 63 + GitHub PR merged_at timeline",
-  "units_revision": 63,
+  "generated_from": "units.json revision 64 + GitHub PR merged_at timeline",
+  "units_revision": 64,
   "total_units": 153,
   "states": {
     "merged": 55,
-    "claimed": 10,
-    "unclaimed": 79,
+    "claimed": 11,
+    "unclaimed": 78,
     "blocked_source": 9
   },
   "merged_units_on_curve": 55,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-11-30T01:36:36+09:00",
-  "merged_prs_total": 157,
+  "merged_prs_total": 167,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T02:10:07+09:00",
+  "last_pr_merge_kst": "2026-11-30T02:26:20+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -27,7 +27,7 @@
     "11-29 23:00": 22,
     "11-30 00:00": 29,
     "11-30 01:00": 13,
-    "11-30 02:00": 6
+    "11-30 02:00": 16
   },
   "pr_peak_hour_kst": "11-30 00:00",
   "pr_peak_count": 29,
@@ -59,8 +59,7 @@
     "RAG-01",
     "SK01",
     "SK11",
-    "TF01",
-    "VX01"
+    "TF01"
   ],
   "blocked_clusters": {
     "Live SSU observation blanks": 3,
@@ -149,7 +148,8 @@
     "0.13.0": {
       "total": 19,
       "states": {
-        "unclaimed": 15,
+        "claimed": 1,
+        "unclaimed": 14,
         "blocked_source": 1,
         "merged": 3
       }
