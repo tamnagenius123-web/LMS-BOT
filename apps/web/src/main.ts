@@ -9,15 +9,20 @@ import { optionC } from "./options/c/index.js";
 import { optionD } from "./options/d/index.js";
 
 import { mountConnections } from "./connections-shell.js";
+import { isPreview, mountStudentLive } from "./student-live.js";
 
-void (async () => {
-  const gateway = document.querySelector('meta[name="lms-gateway"]')?.getAttribute("content") ?? null;
-  const resolved = await resolveReadback(gateway, readReadback(document), async url => {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error("live readback failed");
-    return response.json() as unknown;
-  });
-  boot({ fixtures: demoFixtures, options: [optionA, optionB, optionC, optionD], baseCss, readback: resolved.readback });
-})();
+if (isPreview(new URL(location.href))) {
+  void (async () => {
+    const gateway = document.querySelector('meta[name="lms-gateway"]')?.getAttribute("content") ?? null;
+    const resolved = await resolveReadback(gateway, readReadback(document), async url => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("live readback failed");
+      return response.json() as unknown;
+    });
+    boot({ fixtures: demoFixtures, options: [optionA, optionB, optionC, optionD], baseCss, readback: resolved.readback });
+  })();
 
-mountConnections(document);
+  mountConnections(document);
+} else {
+  mountStudentLive(document);
+}
