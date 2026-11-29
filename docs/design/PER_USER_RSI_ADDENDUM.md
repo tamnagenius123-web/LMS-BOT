@@ -91,6 +91,8 @@ Every hint/recipe ID must already be in the release's bundled registry and valid
 
 Do not edit raw credential/profile contents, attendance markers, source diff logic, immutable originals, compiled manifests, executable skills, AGENTS.md, CI, shared routing defaults or other users' state.
 
+> **Supplement — 2026-11-30 (addition to §3, from the Astra Round 4 design delta):** The exclusion is stated explicitly for the routing layer: **provider routing, effort budgets, benchmark thresholds, model selection and paid-counter policy are excluded from RSI promotion.** They are not part of the allowed patch surface, are not eligible as probe candidates, and never change through the propose → probe → compose → promote loop; they change only through normal code/design work recorded as decisions. This makes explicit what the table above already implies (model/provider choice, effort ceilings, the daily cap, prices and evaluator rules are "may never tune"); Round 4 §7.3 records this exclusion as a correction to this addendum. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §7.3; audit landing plan.
+
 ### 3.1 Harness^2 correspondence
 
 The named reference has **Task-level recursion** (Propose–Probe–Compose) and **Harnessing-level recursion** (persistent improvement context and lessons), with fixed model weights. The browser's observe/act/readback cycle is execution; it is not itself the improvement loop. [H1; DESIGN §9]

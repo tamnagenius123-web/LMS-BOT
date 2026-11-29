@@ -8,7 +8,8 @@ export type ReasoningEffort = "low" | "medium" | "high";
 export type ProviderId = "openai" | "anthropic" | "openrouter" | "ssu-baze" | "google";
 export type TaskKind = "daily-chat" | "route-choice" | "notice-extract" | "study-outline" | "study-unit" | "study-final"
   | "paper-translate" | "figure-explain" // SK10
-  | "summary-notes"; // SK04
+  | "summary-notes" // SK04
+  | "exam-prep"; // SK05
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface ModelRequest {
   tenantId: string; requestId: string; task: TaskKind; effort: ReasoningEffort;
@@ -34,6 +35,7 @@ export const ROUTES: Readonly<Record<TaskKind, ReasoningEffort>> = {
   "daily-chat": "low", "route-choice": "low", "notice-extract": "medium",
   "study-outline": "high", "study-unit": "medium", "study-final": "high",
   "paper-translate": "medium", "figure-explain": "medium", "summary-notes": "medium",
+  "exam-prep": "medium",
 };
 export class ModelFault extends Error {
   constructor(public readonly code: "invalid_input" | "reauth_required" | "provider_failed" |
