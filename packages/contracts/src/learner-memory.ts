@@ -4,29 +4,6 @@ import {
 
 // Learner-memory contracts (MY01): the Neural Wiki entry/revision/evidence,
 // proposal/confirmation, snapshot and deletion contracts.
-// Design source: LEARNER_MEMORY_ADDENDUM.md (LM-1) §§2–4, with
-// ADDENDA_SUPPLEMENT.md taking precedence where they differ.
-//
-// The Neural Wiki is the canonical learner layer. USER.md and MEMORY.md
-// are bounded projections generated from confirmed entries — projections,
-// never sources. A memory body is a versioned artifact with kind
-// "learner-entry" whose stable entryId equals its artifact ID (LM-1
-// §3.1); ArtifactRef / EvidenceRef / Provenance are reused from
-// artifacts.ts, not redefined. This module is contracts only: no
-// storage, no broker, no Durable Object (MY02.1, MY03.1 build on it).
-//
-// Two separations are enforced by construction:
-// - A confirmed state exists only with exact user evidence: the
-//   confirmation binds the exact revision and content hash, and must
-//   agree with the artifact's user-confirmed provenance. Silence, an
-//   interrupted turn, or an agent's confidence is not confirmation.
-// - Authority cannot be confused across tenants or across the
-//   source/learner line: every reference is a typed ref carrying its
-//   tenant, validators reject cross-tenant refs, and a learner entry
-//   can never pose as a course source (its artifact kind is fixed).
-// No field anywhere in this module carries a mastery percentage or a
-// numeric relation strength: hypotheses stay labelled, dated and
-// revisable instead of collapsing into a manufactured score (LM-1 §1).
 
 export type LearnerEntryKind =
   | "profile_attribute" | "preference" | "goal" | "saved_note"

@@ -1,23 +1,6 @@
 import type { ProviderId } from "./model.js";
 
 // ProviderConnection contract and route registry (BK01).
-// Design source: LMS_BOT_DELTA_BYOK_DECIDER_MEMO §§2–3, confirmed by
-// ROUND2_SUPPLEMENT §7. A user connection serves only the capabilities its
-// own matrix row grants: connecting one provider cannot confer capabilities
-// sold by another, and a missing capability stays visible as a typed
-// refusal — it never silently borrows another connection's route, the
-// operator's key, or a chat-prompt imitation of the Decider.
-//
-// This module is the contract only: nonsecret connection metadata, the
-// static capability matrix, and route resolution. Credential envelopes
-// (BK02), composition-root binding (BK03/BK04) and provider adapters
-// (BK05–BK07) build on it; no secret material ever appears here.
-
-// How the credential was obtained. "chatgpt-sign-in" is the official
-// OAuth consent flow only — no password/cookie collection, no relay.
-// "google-oauth" (GW01) is the user's Google consent flow for Workspace
-// (Drive/Gmail/Calendar) — likewise OAuth tokens only, and it pairs
-// exclusively with the "google" provider identity.
 export type CredentialKind = "api-key" | "chatgpt-sign-in" | "google-oauth";
 
 // One row of the capability matrix: a provider route plus a credential

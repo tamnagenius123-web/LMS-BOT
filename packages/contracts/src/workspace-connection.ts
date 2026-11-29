@@ -1,17 +1,4 @@
 // Google Workspace connection contract (GW01).
-// Design source: ASTRA_ROUND3_DELTA §6.1 (GW01) as landed by
-// ROUND3_SUPPLEMENT — user-initiated Google OAuth, a per-user connection
-// record, scope-specific consent, token ciphertext in UserSecretDO via
-// the BK02 envelope mechanism, and revocation that invalidates future
-// calls. Tenant identity is never client-supplied: the service is bound
-// to (tenant, user) at construction from the server-side session, the
-// same binding discipline as BK03's factory.
-//
-// This module is the contract only: the scope vocabulary, the nonsecret
-// connection/consent records, and the Google OAuth port. The port is
-// the seam where a registered Google OAuth app will later sit — this
-// unit registers no app and performs no real Google sign-in; tests
-// drive the lifecycle through a synthetic port implementation.
 
 export const GOOGLE_WORKSPACE_CONNECTION_ID = "google-workspace";
 
