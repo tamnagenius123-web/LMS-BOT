@@ -247,13 +247,13 @@ test("BK01 registry: google-workspace is a connection kind that serves no model 
   assert.equal(connectionKindOf("openai", "google-oauth"), null);
   assert.equal(connectionKindOf("google", "api-key"), null);
   assert.deepEqual(CONNECTION_CAPABILITIES["google-workspace"],
-    { generation: "unsupported", decider: "unsupported", speech: "unsupported" });
+    { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" });
   const conn: ProviderConnection = {
     connectionId: "google-workspace", tenantId: TENANT, userId: USER, provider: "google",
     credentialKind: "google-oauth", secretRef: "google-workspace", credentialVersion: 1,
     status: "active", capabilityObservations: {}, pricingRevision: null, routeRevision: 0,
   };
-  for (const capability of ["generation", "decider", "speech"] as const) {
+  for (const capability of ["generation", "decider", "lecture-stt", "transcription"] as const) {
     const r = resolveRoute(conn, capability);
     assert.equal(r.status, "refused");
     if (r.status === "refused") assert.equal(r.code, "missing_route");

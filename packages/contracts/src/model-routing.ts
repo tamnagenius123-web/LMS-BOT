@@ -20,14 +20,25 @@ import type { ReasoningEffort } from "./model.js";
 //
 // Sources, all retrieved 2026-11-30 (KST):
 // - BAZE prices: BK09.1's sampler (packages/providers/src/baze-pricing.ts)
-//   run over GET /v1/gateway/models/. BK09.1's filed live check
-//   (2026-11-29 23:32 KST) recorded catalog revision b6e62d9b… with
-//   85 priced cards; the re-read for this registry returns revision
-//   ef0641d8… — the same 145 model ids, 69 carrying complete USD
-//   input+output prices per 1M tokens (the remaining 76 cards carry no
-//   pricing block or an input-only block, so the sampler records them
-//   priced:false). This registry is built from the ef0641d8… sample and
-//   names that revision on every BAZE entry. BAZE settlement still
+//   over the gateway catalog. The pinned catalog revision
+//   (BAZE_CATALOG_REVISION) is the 2026-11-30 full re-measurement:
+//   per-model DETAIL records (GET /v1/gateway/models/{id}) for all
+//   145 model ids, hashed as the sha256 of the sampler's canonical
+//   JSON over the detail records sorted by model id. Measured
+//   counts: 145 models — 85 carry a pricing block, 69 carry
+//   complete USD input+output price cards per 1M tokens (this
+//   registry's priced set), and 60 carry no pricing block (all
+//   audio, image and video models). Every BAZE entry below was
+//   re-verified against this snapshot: ids, priced flags and
+//   prices match exactly. This pin supersedes the two earlier
+//   list-response revisions, b6e62d9b… (BK09.1's filed sample) and
+//   ef0641d8… (this registry's original sample): their counts
+//   disagreed definitionally (the list view embeds pricing only
+//   for llm models) and the catalog composition has since moved.
+//   Re-pin cadence: re-measure monthly, and immediately whenever
+//   a routing decision depends on exact catalog membership; a
+//   re-pin updates this constant and the BK09.2 contract note in
+//   one PR with a decisions.tsv row. BAZE settlement still
 //   follows BK09.2: the gateway-reported `deducted_credit` is
 //   authoritative; the card prices here are the routing layer's
 //   efficiency input, not a settlement claim.
@@ -90,9 +101,11 @@ export interface ModelCatalogEntry {
   aa: AaEvidence | null;
 }
 
-// The catalog revision every BAZE entry in this registry was sampled
-// from (BK09.1 sampler output, retrieved 2026-11-30).
-export const BAZE_CATALOG_REVISION = "ef0641d8c770d042c3d4b3838c9cc9c5262e67439085764eebda28568af4db87";
+// The pinned catalog revision: the 2026-11-30 full detail-record
+// measurement (see Sources above for its definition, the measured
+// counts and the re-pin cadence). Every BAZE entry in this
+// registry carries this revision in its price basis.
+export const BAZE_CATALOG_REVISION = "d7defae3f674ec55f4e10bef3baeddce1c0f7a935efd7ff574153120db6f2286";
 
 // The comparison key for price efficiency: USD per 1M input tokens plus
 // USD per 1M output tokens. A single transparent sum, stated here so
@@ -300,10 +313,12 @@ export function assignForWorkerTask(
   return { profile, result: assignModel(catalog, profile.tier) };
 }
 
-// The routable model catalog. BAZE entries are generated from the
-// BK09.1 sampler snapshot at BAZE_CATALOG_REVISION (145 models: 69
-// priced, 76 catalogued-but-unpriced); direct-route and OpenRouter
-// entries follow. See the header for sources and the AA-variant rule.
+// The routable model catalog. BAZE entries stand at the pinned
+// BAZE_CATALOG_REVISION snapshot (145 models: 69 with complete
+// price cards, 76 without a complete card — of those, 16 carry a
+// partial pricing block and 60 carry none); direct-route and
+// OpenRouter entries follow. See the header for sources and the
+// AA-variant rule.
 export const MODEL_CATALOG: readonly ModelCatalogEntry[] = [
   { route: "ssu-baze", modelId: "bytedance/seedance-1-pro", priced: false, inputPriceUsdPerMillion: null, outputPriceUsdPerMillion: null,
     priceBasis: { kind: "baze-model-card", catalogRevision: BAZE_CATALOG_REVISION }, aa: null },

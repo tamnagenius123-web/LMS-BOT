@@ -6,14 +6,24 @@ export type CredentialKind = "api-key" | "chatgpt-sign-in" | "google-oauth";
 // One row of the capability matrix: a provider route plus a credential
 // kind. ChatGPT sign-in is its own kind even though its result provider
 // remains OpenAI. "google-workspace" is a connection kind that serves
-// none of the three model-route capabilities (see the matrix below);
+// none of the model-route capabilities (see the matrix below);
 // its capabilities are Workspace scopes, tracked by the GW01 contract.
 export type ConnectionKind =
   | "openai-api-key" | "anthropic-api-key" | "openrouter-api-key"
   | "ssu-baze-api-key" | "chatgpt-sign-in" | "google-workspace";
 
-// The three port families a connection can be asked to serve.
-export type RouteCapability = "generation" | "decider" | "speech";
+// The port families a connection can be asked to serve. Transcription
+// is two capabilities, not one (owner decision 2026-11-30, rules review
+// N-1): "lecture-stt" is the selected lecture STT profile — word
+// timestamps and diarization for the lecture pipeline (U39) — pinned to
+// SELECTED_STT_MODEL, which exists only on the OpenRouter surface, so
+// only that connection serves it. "transcription" is general
+// transcription (dictation, meeting notes, user-initiated jobs) on the
+// connection's OWN provider surface: an OpenAI key serves it with
+// OpenAI's own transcription models. Splitting the two keeps the BK01
+// invariant exact — a connection never borrows another provider's
+// capability — without erasing a capability the provider actually sells.
+export type RouteCapability = "generation" | "decider" | "lecture-stt" | "transcription";
 
 // "granted-only": the route exists only to the extent an official
 // integration grant is observed on the connection (ChatGPT generation).
@@ -53,15 +63,18 @@ export interface ProviderConnection {
 export const CONNECTION_CAPABILITIES: Readonly<
   Record<ConnectionKind, Readonly<Record<RouteCapability, CapabilitySupport>>>
 > = {
-  "openai-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
-  "anthropic-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
-  "openrouter-api-key": { generation: "supported", decider: "supported", speech: "supported" },
-  "ssu-baze-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
-  "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", speech: "unsupported" },
+  "openai-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "supported" },
+  "anthropic-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
+  "openrouter-api-key": { generation: "supported", decider: "supported", "lecture-stt": "supported", transcription: "supported" },
+  // The BAZE gateway catalog lists STT models but exposes no callable
+  // transcription endpoint or price for them (measured 2026-11-30), so
+  // transcription stays unsupported here until a route actually exists.
+  "ssu-baze-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
+  "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
   // Workspace connections serve Drive/Gmail/Calendar scopes, never a
   // model route: every capability is unsupported, so route resolution
   // refuses missing_route instead of borrowing a model provider's route.
-  "google-workspace": { generation: "unsupported", decider: "unsupported", speech: "unsupported" },
+  "google-workspace": { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
 };
 
 // ChatGPT sign-in exists only for OpenAI; every other provider paired
@@ -85,9 +98,13 @@ export function connectionKindOf(
 // TypeSafe substitution. A pin change is a recorded decision-layer
 // change with conformance evidence, never an RSI edit.
 export const PINNED_DECIDER_MODEL = "perplexity/pplx-decider-v1.3";
-// The selected lecture STT model (ORIGINALS_FIELDS §8) — the same model
-// the implemented adapter names as MAI_TRANSCRIBE_MODEL in
-// packages/providers/src/openrouter-speech.ts.
+// The selected lecture STT model (ORIGINALS_FIELDS §8) — the lecture-stt
+// route's pin, and the same model the implemented adapter names as
+// MAI_TRANSCRIBE_MODEL in packages/providers/src/openrouter-speech.ts.
+// Serving lecture-stt with any other model first requires a recorded
+// decision with profile-conformance evidence (timestamps, diarization,
+// Korean accuracy); general transcription is a separate capability and
+// carries no pin.
 export const SELECTED_STT_MODEL = "microsoft/mai-transcribe-2";
 
 export type RouteRefusalCode =
@@ -100,8 +117,9 @@ export type RouteResolution =
   | {
       status: "resolved"; connectionId: string; kind: ConnectionKind;
       capability: RouteCapability; provider: ProviderId;
-      // Pinned model for decider/speech routes; null for generation,
-      // whose catalog model is chosen by the adapter units.
+      // Pinned model for decider/lecture-stt routes; null for generation
+      // and transcription, whose catalog model is chosen by the adapter
+      // units.
       modelPin: string | null; routeRevision: number;
     }
   | { status: "refused"; code: RouteRefusalCode; capability: RouteCapability; reason: string };
@@ -149,7 +167,7 @@ export function resolveRoute(
     status: "resolved", connectionId: connection.connectionId, kind, capability,
     provider: connection.provider,
     modelPin: capability === "decider" ? PINNED_DECIDER_MODEL
-      : capability === "speech" ? SELECTED_STT_MODEL : null,
+      : capability === "lecture-stt" ? SELECTED_STT_MODEL : null,
     routeRevision: connection.routeRevision,
   };
 }
