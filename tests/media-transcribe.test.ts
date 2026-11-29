@@ -32,8 +32,9 @@ import {
 
 // Synthetic fixtures only — no real content IDs, tenant paths, course
 // identifiers, network access, or paid calls. The speech profile, its
-// rate, and every transcript are fixture labels: no STT profile has been
-// evaluated yet (that owner decision is open), and the inner port is a
+// rate, and every transcript are fixture labels (the evaluated live
+// profile is recorded in ORIGINALS_FIELDS §8 and tested in
+// tests/providers-openrouter-speech.test.ts), and the inner port is a
 // local stub behind the real gate + the real shared paid counter.
 const NOW = "2026-11-29T00:00:00Z";
 const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };

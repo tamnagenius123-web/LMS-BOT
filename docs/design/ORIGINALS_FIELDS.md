@@ -10,7 +10,7 @@ Sources read in full:
 
 Marking: **[measured]** = the source itself records it as 실측 (actually observed/run, with a date). **[convention]** = a standing rule/instruction recorded in the source. **STILL BLANK** = the field is not present in any of the four originals; nothing has been invented to fill it.
 
-Tallies count sub-fields at the granularity the design lists them: **21 resolved / 9 still blank / 1 source conflict**.
+Tallies count sub-fields at the granularity the design lists them: **23 resolved / 9 still blank / 1 source conflict** (reconciled 2026-11-29 — this header previously read 21/9 against a Summary of 21/11; see the reconciliation note in the Summary).
 
 ---
 
@@ -62,7 +62,7 @@ Design §1.2 row 4. Source: `~/workspace/scripts/lms_video_pipeline.sh` (script 
 - **Stitch rule — RESOLVED.** Assembly reads each chunk JSON in order: if `segments` exist, segment texts are joined with newlines inside the chunk; otherwise the top-level `text` is used. Chunks are joined with a blank line (`\n\n`). **An empty chunk aborts the whole assembly** (hard failure, no silent skip).
 - **Resume rule — RESOLVED.** Existing video file, existing chunk JSONs, and an existing final transcript are each skipped; a run resumes from the first missing piece.
 - **Cost accounting — RESOLVED.** Each chunk JSON's `usage.cost` is logged per chunk (`costs_<name>.log`) and summed into `total_cost_<name>.txt`.
-- **STT model ID — STILL BLANK.** The script delegates to the stt.py wrapper and never names the underlying STT model.
+- **STT model ID — RESOLVED (2026-11-29, PR #34).** The script delegates to the stt.py wrapper and never names the underlying STT model; the model is fixed in §8: `microsoft/mai-transcribe-2` via OpenRouter. This entry and §8's model IDs are the same field listed at two granularities; the Summary counts it once.
 
 Subtotal: 6 resolved / 1 blank.
 
@@ -102,6 +102,7 @@ Design §1.2 row 8.
 
 - **Speech profile / supported settings — RESOLVED** via §4: diarization on, word timestamps on, transcribe style "clean", language hint optional (ko/en, default auto), chunked at 600 s with per-chunk cost read from `usage.cost`.
 - **Concrete model IDs — RESOLVED (owner decision, 2026-11-29).** STT: `microsoft/mai-transcribe-2` via OpenRouter `POST /api/v1/audio/transcriptions`. This is also the measured default of the owner's own transcription client (`stt.py --model` default) — the model behind the semester's lecture transcriptions — so the decision adopts the proven route rather than a new one. Decision tier: OpenAI Terra (GPT-6.1), already measured live in B02.6; the browser-agent decision loop adopts the same tier (owner decision, 2026-11-29).
+- **Decider correction (2026-11-29, 20:17 KST):** the preceding sentence is superseded for the Decider. The Decider's backend is Perplexity `perplexity/pplx-decider-v1.3` via the OpenRouter Decisions API (DECIDER_SKILL.md §0; decisions.tsv 2026-11-29 20:17 KST). Terra remains the general model/test tier only; it is not the Decider's backend.
 - **Pricing revision — RESOLVED for STT (2026-11-29).** MAI-Transcribe-2 lists at $1.67 per 1,000 minutes ($0.10 per audio hour) on Artificial Analysis, read 2026-11-29; it is a launch price through 2026-12-31 and the post-launch price is unannounced — re-check before any scale-up. Accuracy evidence: AA-WER 2.04% (AA Index v2.2, non-streaming, English audio) — Korean performance rests on the owner's measured pipeline use, not on this benchmark. Accounting stays as recorded in the originals (sum of per-chunk `usage.cost`).
 
 Subtotal: 1 resolved / 2 blank.
@@ -123,12 +124,14 @@ Subtotal: 0 resolved / 2 blank.
 | 1. Login origins/selectors, ID transform, success probe | 2 | 2 (literal selectors; positive success probe) |
 | 2. Attendance sequence + marker | 2 | 1 (literal marker DOM selector) |
 | 3. LearningX/CDN + Canvas routes | 4 | 1 (cookie/API route matrix) |
-| 4. Downloader/audio/STT chunk·overlap·stitch | 6 | 1 (STT model ID) |
+| 4. Downloader/audio/STT chunk·overlap·stitch | 7 | 0 — STT model ID resolved in §8 (PR #34) |
 | 5. Study-page schema, dale-ui, progress/integrity | 4 | 0 — but 1 conflict (progress storage) |
 | 6. Timetable/course-ID + attendance correction | 2 | 1 (per-course Canvas IDs) |
 | 7. DeepSeek harness source/revision | 0 | 1 |
-| 8. Model IDs, speech profile, pricing | 1 | 2 (model IDs; pricing revision) |
+| 8. Model IDs, speech profile, pricing | 2 | 1 (pricing revision — post-launch price unannounced) |
 | 9. smartID expiry / idle limit | 0 | 2 |
-| **Total** | **21** | **11** |
+| **Total** | **23** | **9** |
+
+**Reconciliation (2026-11-29):** this table previously totalled 21 resolved / 11 blank while the header claimed 21/9. PR #34 resolved the model-ID fields (§4's STT model ID and §8's concrete model IDs — the same field at two granularities, counted once in the totals). The table now sums to the canonical **23 resolved / 9 blank** (ADDENDA_SUPPLEMENT §0). Row 8's remaining blank is the pricing revision: the STT launch price is recorded in §8, but the post-launch price is unannounced, so the revision stays tracked as open.
 
 Conflicts between sources: **1** — progress storage location (SKILL.md: browser storage vs school.md canonical standard: server DB `read_progress`).

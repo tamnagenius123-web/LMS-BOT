@@ -1,3 +1,8 @@
+/* SUPERSEDED THEME — 「조간」 newspaper theme from the discarded PR #6 UI v2 plan.
+   The owner discarded the 「조간」 concept on 2026-11-29 (see decisions.tsv). This file
+   stays only as the current demo's styling until the successor UI lands under
+   docs/design/CONTRACT_CLAUDE_UI.md. Do not extend the newspaper identity
+   (masthead/지면/별책부록 metaphors, press illustration) into new surfaces. */
 :root{color-scheme:light;--paper:#f9f7f1;--ink:#242924;--muted:#585d55;--line:#c8c6b8;--soft:#eeeae0;--green:#235640;--serif:"Song Myung","Noto Serif KR","Nanum Myeongjo",Batang,Georgia,serif;--sans:Pretendard,"Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;--mono:"JetBrains Mono",Consolas,monospace}
 *{box-sizing:border-box}
 body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 var(--sans);word-break:keep-all;overflow-wrap:anywhere}

@@ -20,10 +20,12 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 // before any audio moves, and the meter reserves each chunk's
 // conservative bound (duration × upper rate), dispatches, and settles
 // the actual charge (F3-R15). This unit adds no second meter and no
-// provider adapter — the live STT profile (model ID, pricing) is an open
-// owner decision, so until one is verified every dispatch is refused by
-// the gate with `speech_provider_required` and the pass reports exactly
-// that, dispatching nothing.
+// provider adapter. The evaluated live profile is `microsoft/mai-transcribe-2`
+// via OpenRouter (packages/providers/src/openrouter-speech.ts;
+// ORIGINALS_FIELDS §8; chunk reserve bound $0.01837); a profile that is not
+// on the evaluated list is refused by the gate with
+// `speech_provider_required` and the pass reports exactly that,
+// dispatching nothing.
 //
 // Resume is the measured rule (F3-R5): a chunk whose stored non-empty
 // result matches its exact chunk revision is skipped — never

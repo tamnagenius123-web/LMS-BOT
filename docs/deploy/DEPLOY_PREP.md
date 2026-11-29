@@ -13,8 +13,8 @@
 | 대상 | 상태 |
 |---|---|
 | Workers 5종 (gateway·collector·media·digest·study) | 패키지 + `wrangler.toml` 골격 (name·main·compatibility_date만, 바인딩 없음). 진입점은 `/health` 수준 — collector는 세션·시간표·수집 모듈을 품지만 HTTP 표면은 health만 |
-| `apps/web` | 골격 (index.html + main.ts). 빌드·배포 배선 없음. UI 설계는 PR #6 (Draft, 「조간」 v2) 진행 중 |
-| 설계 목표 토폴로지 (DESIGN §2·§10) | 7개 서비스 — 위 5종 + knowledge(R2 vault·그래프 투영) + 유저별 Node 컨테이너 호스트(Durable Object 제어). knowledge와 컨테이너는 패키지 자체가 아직 없다 (U05–U07 타당성 단위 선행) |
+| `apps/web` | 골격 (index.html + main.ts). 빌드·배포 배선 없음. UI 기획이던 PR #6(「조간」 v2)은 소유자 결정으로 2026-11-29 폐기·종료됐다 — UI 정본은 docs/design/CONTRACT_CLAUDE_UI.md, 후계 방향은 같은 날 19:59 KST 소유자 결정(v3 워크스페이스) |
+| 설계 목표 토폴로지 (DESIGN §2·§10) | 7개 서비스 표기는 errata다 — 정본은 **5 Worker 분할**이며(ADDENDA_SUPPLEMENT §3, DESIGN §2 정정 노트), knowledge(R2 vault·그래프 투영)와 유저별 Node 컨테이너 호스트는 패키지가 없는 보류 설계 항목으로 게이트웨이 모듈에 집계된다 |
 
 ## 3. 배포 시점에 만들 리소스 (idempotent resource graph, DESIGN §10-5)
 
@@ -26,7 +26,7 @@
 ## 4. 비밀 (이름만 — 값은 wrangler secret / 볼트 경로로만)
 
 - 마스터 키 자료 (자격증명 envelope·세션 보호) — Worker secret.
-- `OPENAI_API_KEY` (테스트 실행·Decider Terra), `OPENROUTER_API_KEY` (STT) — 소유자 키, 볼트 보관본이 원본.
+- `OPENAI_API_KEY` (테스트 실행·일반 모델 경로 Terra), `OPENROUTER_API_KEY` (STT + Decider — Perplexity `perplexity/pplx-decider-v1.3`, OpenRouter Decisions API; DECIDER_SKILL §0) — 소유자 키, 볼트 보관본이 원본.
 - GitHub 배포 워크플로 자격증명 — 신뢰 워크플로(main push 소비)만. PR 코드에는 절대 닿지 않는다 (DESIGN §10-3).
 
 ## 5. 릴리스 흐름 (DESIGN §10 그대로)
@@ -34,7 +34,7 @@
 1. main push → 전체 결정적 스위트 + 릴리스 매니페스트 (Git SHA·계약 버전·번들 다이제스트).
 2. 신뢰 배포 워크플로가 그 실행을 검증하고 배포. 데모 범위: 스테이징 없음, main에서 직접.
 3. 순서: 저장소 확장(expand-only) → 제공자·도메인 서비스 → 오케스트레이터·컨테이너 → web.
-4. 7개 서비스 health·버전 readback 전부 통과한 뒤에만 release-available 기록. 실패 시 활성화 중단 + 이전 호환 릴리스 복원 (코드 롤백은 데이터 마이그레이션을 되돌리지 않음).
+4. 5개 Worker health·버전 readback 전부 통과한 뒤에만 release-available 기록. (7개 서비스 표기는 errata — ADDENDA_SUPPLEMENT §3.) 실패 시 활성화 중단 + 이전 호환 릴리스 복원 (코드 롤백은 데이터 마이그레이션을 되돌리지 않음).
 
 ## 6. 첫 배포 전에 남은 결정·작업
 
@@ -42,7 +42,7 @@
 - [x] 공개 주소 — `*.workers.dev`로 확정. 서브도메인은 기존 `tamnagenius123`.
 - [ ] knowledge 서비스와 컨테이너 호스트 단위 (설계 U05–U07) — 없어서 첫 배포는 5 Worker의 health 수준 데모로 한정해 실행했다 (2026-11-29, 전 워커 /health 200).
 - [ ] GitHub Actions 배포 워크플로 파일 자체 (이 준비에는 미포함 — 배포 승인과 함께 별도 단위).
-- [ ] web 빌드 배선 (Vite — DESIGN §2 추론 결정) + UI PR #6 랜딩.
+- [ ] web 빌드 배선 (Vite — DESIGN §2 추론 결정) + 후계 UI 구현 (CONTRACT_CLAUDE_UI.md 기준; PR #6 「조간」은 폐기·종료됨 — 랜딩 단계는 없다).
 
 ## 7. 이 준비가 하지 않은 것
 

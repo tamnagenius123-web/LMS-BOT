@@ -1,7 +1,7 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 3,
+  "revision": 4,
   "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3).",
   "units": [
     {
@@ -423,13 +423,13 @@
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "Contract and synthetic paths are buildable now; restore-success and takeover proof depend on the ORIGINALS_FIELDS section 3 required-storage-state matrix and stay open until BA11 evidence lands (audit section 4.3).",
+      "implementationScope": "Contract and synthetic paths are buildable now; restore-success and takeover proof depend on the ORIGINALS_FIELDS section 3 required-storage-state matrix and stay open until BA11 evidence lands (audit section 4.3). Partial-block annotation (ADDENDA_SUPPLEMENT §7): the proof part is blocked on BA11 evidence — do not read this unit as fully ready.",
       "evidence": [],
       "followUps": []
     },
     {
       "unit_id": "BA07",
-      "title": "Decider facade over the existing DecisionPort/Terra adapter (packages/core/src/decider.ts): pinned gpt-6.1-terra, candidate schema, short rationale, effort/cost/latency configuration",
+      "title": "Decider facade over the existing DecisionPort (packages/core/src/decider.ts): backend pinned to Perplexity perplexity/pplx-decider-v1.3 via the OpenRouter Decisions API (DECIDER_SKILL.md), candidate schema, code-composed rationale, effort/cost/latency configuration",
       "predecessors": [
         "BA01",
         "B02"
@@ -442,7 +442,7 @@
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "2-12 registered choices; a single safe candidate is handled by code without a model call and must not be treated as a validation error (audit section 1-5). Predecessor B02 covers merged B02.6.",
+      "implementationScope": "2-12 registered choices; a single safe candidate is handled by code without a model call and must not be treated as a validation error (audit section 1-5). Predecessor B02 covers merged B02.6. Backend basis corrected 2026-11-29: the Decider behind DecisionPort is Perplexity pplx-decider-v1.3 (decisions.tsv 2026-11-29 20:17 KST; DECIDER_SKILL.md) — the earlier Terra-adapter reading is superseded and no chat-model adapter may be substituted for the Decider.",
       "evidence": [],
       "followUps": []
     },
@@ -489,7 +489,7 @@
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "Contract and synthetic paths are buildable now; live takeover proof depends on the ORIGINALS_FIELDS blanks and stays open until BA11 evidence lands (audit section 4.3).",
+      "implementationScope": "Contract and synthetic paths are buildable now; live takeover proof depends on the ORIGINALS_FIELDS blanks and stays open until BA11 evidence lands (audit section 4.3). Partial-block annotation (ADDENDA_SUPPLEMENT §7): the live-proof part is blocked on BA11 evidence — do not read this unit as fully ready.",
       "evidence": [],
       "followUps": []
     },
@@ -509,7 +509,7 @@
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "Coordinate actual component paths with the PR #6 UI owner; waiting auth/budget/uncertain outcome must not render as complete.",
+      "implementationScope": "Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); waiting auth/budget/uncertain outcome must not render as complete.",
       "evidence": [],
       "followUps": []
     },
@@ -772,7 +772,7 @@
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "Coordinate actual component paths with the PR #6 UI owner; the surface distinguishes proposed, confirmed and derived records and shows truthful deletion readback.",
+      "implementationScope": "Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); the surface distinguishes proposed, confirmed and derived records and shows truthful deletion readback.",
       "evidence": [],
       "followUps": []
     },
@@ -959,7 +959,7 @@
     },
     {
       "unit_id": "RI02",
-      "title": "Tuning proposals: versioned allowed hint/observation/recipe candidates, fixed Terra Decider where needed (packages/core/src/learner-tuning-propose.ts)",
+      "title": "Tuning proposals: versioned allowed hint/observation/recipe candidates, fixed Decider (Perplexity pplx-decider-v1.3, DECIDER_SKILL.md) where needed (packages/core/src/learner-tuning-propose.ts)",
       "predecessors": [
         "RI01"
       ],
@@ -1051,7 +1051,7 @@
         "sequence": 0,
         "pr": null
       },
-      "implementationScope": "Coordinate actual component paths with the PR #6 UI owner; stop releases capture and interruption discards obsolete audio without reporting backend work cancelled before acknowledgement.",
+      "implementationScope": "Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); stop releases capture and interruption discards obsolete audio without reporting backend work cancelled before acknowledgement.",
       "evidence": [],
       "followUps": []
     },
@@ -1102,7 +1102,7 @@
     },
     {
       "unit_id": "VX05",
-      "title": "Voice dispatch: transcript-bound intents through the Terra Decider/coordinator into existing authenticated actions (workers/gateway/src/voice-dispatch.ts)",
+      "title": "Voice dispatch: transcript-bound intents through the Decider (Perplexity pplx-decider-v1.3, DECIDER_SKILL.md)/coordinator into existing authenticated actions (workers/gateway/src/voice-dispatch.ts)",
       "predecessors": [
         "VX01",
         "BA02",

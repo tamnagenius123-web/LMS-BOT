@@ -2,6 +2,8 @@
 
 **Status:** implementation architecture, 2026-11-29, Asia/Seoul. The revised baselines govern. This document describes the system to build; it does not claim that Workers, R2, a live school session, or a paid provider integration have been deployed. The separately verified snippet package exercises selected contracts locally.
 
+> **Errata (2026-11-29):** (1) The paid counter's canonical implementation is `SqlitePaidCounter` in **`packages/providers`** (B02.6) — its placement under `packages/vault/src/` in the table below is superseded at the path level (ADDENDA_SUPPLEMENT §4). (2) The US$5/user/day ceiling in §0 covers **voice (GPT-Live) usage and RSI evaluation spend** in addition to model/STT (decisions.tsv 2026-11-29 19:55 KST; ADDENDA_SUPPLEMENT §4). The amount and the single-counter semantics are unchanged.
+
 ## 0. Constitution and premises
 
 **[Said]** This is the competition demo prototype in SPEC §6-0. Implement the selected demo path, on the owner's Cloudflare account, through GitHub, with five Workers. Keep per-user server execution, LangGraph + LangChain, a Markdown vault and SQLite index, the API-key provider ports, and the US$5/user/day combined model/STT ceiling. Tests use the owner's vault-held OpenAI key and the owner's exact term **“Terra tier.”** Here that term identifies the test model profile; the reasoning controls remain only `low`, `medium`, and `high`. The merge rule is `ci` green + `policy` green + clean merge. [S1–S5]

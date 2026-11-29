@@ -483,6 +483,8 @@ export class SqliteAudit implements AuditPort {
 
 ### File: `packages/vault/src/paid-counter.ts`
 
+> Redirect (2026-11-29): the canonical implementation of this counter is `SqlitePaidCounter` in `packages/providers` (ADDENDA_SUPPLEMENT §4). The specimen below keeps the pre-move location it was adopted from; do not build against this path.
+
 ```typescript
 import { ModelFault } from "../../contracts/src/model.js";
 import type { Metered, PaidMeter } from "../../contracts/src/model.js";

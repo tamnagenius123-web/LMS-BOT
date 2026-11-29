@@ -43,10 +43,12 @@ export function usableSpeechProfile(p: SpeechProfile): boolean {
 // before any audio moves, and the shared paid meter reserves the chunk's
 // conservative bound, dispatches, and settles the actual charge (F3-R15).
 // This unit is the dispatch machinery only: no provider adapter, model ID,
-// or price list is defined here, because the live STT profile is an open
-// owner decision (spec source gaps). Until a verified profile exists the
-// gate refuses every dispatch with `speech_provider_required` and nothing
-// is sent — the pass reports that state instead of changing provider.
+// or price list is defined here. The evaluated live profile now exists —
+// `microsoft/mai-transcribe-2` via OpenRouter, implemented in
+// packages/providers/src/openrouter-speech.ts (ORIGINALS_FIELDS §8; chunk
+// reserve bound $0.01837). The gate still refuses any profile that is not
+// on the server-held evaluated list with `speech_provider_required`, and
+// nothing is sent — the pass reports that state instead of changing provider.
 
 // The stored result of one dispatched chunk: the transcript text with its
 // source offset and the settled usage, revision-linked to the chunk
