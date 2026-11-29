@@ -1,11 +1,12 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 11,
+  "revision": 12,
   "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged.",
   "units": [
     {
       "unit_id": "B00",
+      "version": "0.1.0",
       "title": "Source and revised-spec reconciliation",
       "predecessors": [],
       "lane": "A",
@@ -19,6 +20,7 @@
     },
     {
       "unit_id": "B01",
+      "version": "0.1.0",
       "title": "CI bootstrap and trusted-base cutover (split into child cards)",
       "predecessors": [
         "B00"
@@ -34,6 +36,7 @@
     },
     {
       "unit_id": "B02",
+      "version": "0.1.0",
       "title": "Minimal executable scaffold (split into child cards)",
       "predecessors": [
         "B01"
@@ -49,6 +52,7 @@
     },
     {
       "unit_id": "U18",
+      "version": "0.2.0",
       "title": "Encrypted credentials and revoke",
       "predecessors": [
         "B02"
@@ -64,6 +68,7 @@
     },
     {
       "unit_id": "U19",
+      "version": "0.2.0",
       "title": "Session handles and expiry",
       "predecessors": [
         "U18"
@@ -79,6 +84,7 @@
     },
     {
       "unit_id": "U29",
+      "version": "0.2.0",
       "title": "Timetable and Canvas course binding",
       "predecessors": [
         "U19"
@@ -94,6 +100,7 @@
     },
     {
       "unit_id": "U30",
+      "version": "0.2.0",
       "title": "Canvas pagination and full-body inventory",
       "predecessors": [
         "U29"
@@ -109,6 +116,7 @@
     },
     {
       "unit_id": "U31",
+      "version": "0.2.0",
       "title": "Bounded course fan-out and revision diff",
       "predecessors": [
         "U30"
@@ -124,6 +132,7 @@
     },
     {
       "unit_id": "U35",
+      "version": "0.3.0",
       "title": "Source-backed video resolution",
       "predecessors": [
         "U31"
@@ -139,6 +148,7 @@
     },
     {
       "unit_id": "U36",
+      "version": "0.3.0",
       "title": "Download prepare and complete",
       "predecessors": [
         "U35"
@@ -154,6 +164,7 @@
     },
     {
       "unit_id": "U37",
+      "version": "0.3.0",
       "title": "Fixed-command audio extraction",
       "predecessors": [
         "U36"
@@ -169,6 +180,7 @@
     },
     {
       "unit_id": "U38",
+      "version": "0.3.0",
       "title": "Metered STT chunk dispatch",
       "predecessors": [
         "U37"
@@ -184,6 +196,7 @@
     },
     {
       "unit_id": "U39",
+      "version": "0.3.0",
       "title": "Transcript stitching and timestamp index",
       "predecessors": [
         "U38"
@@ -199,6 +212,7 @@
     },
     {
       "unit_id": "U43",
+      "version": "0.4.0",
       "title": "Notice and date candidate extraction",
       "predecessors": [
         "U39"
@@ -214,6 +228,7 @@
     },
     {
       "unit_id": "U44",
+      "version": "0.4.0",
       "title": "Calendar update and cancellation",
       "predecessors": [
         "U43"
@@ -229,6 +244,7 @@
     },
     {
       "unit_id": "U49",
+      "version": "0.4.0",
       "title": "Study-page draft generation",
       "predecessors": [
         "U44"
@@ -244,6 +260,7 @@
     },
     {
       "unit_id": "U51",
+      "version": "0.4.0",
       "title": "Approved publication and read progress",
       "predecessors": [
         "U49"
@@ -259,6 +276,7 @@
     },
     {
       "unit_id": "U61",
+      "version": "0.4.0",
       "title": "Bounded demo-path synthetic readback (U61 subset)",
       "predecessors": [
         "U51"
@@ -274,6 +292,7 @@
     },
     {
       "unit_id": "BA01",
+      "version": "0.2.0",
       "title": "Browser-agent contracts: BrowserTask, BrowserObservation, BrowserCandidate, BrowserStepReceipt, BrowserProfileRef, TakeoverLease and internal BrowserPort (packages/contracts/src/browser.ts); RuntimeSlice (runtime.ts)",
       "predecessors": [
         "B02",
@@ -294,6 +313,7 @@
     },
     {
       "unit_id": "BA02",
+      "version": "0.6.0",
       "title": "Browser-task identity: verified app-session principal to scoped browser-task context (workers/gateway/src/browser-auth.ts)",
       "predecessors": [
         "BA01",
@@ -313,6 +333,7 @@
     },
     {
       "unit_id": "BA03.1",
+      "version": "0.6.0",
       "title": "Per-user browser task admission and durable status in UserRuntimeDO (workers/gateway/src/durable/user-runtime.ts)",
       "predecessors": [
         "BA01",
@@ -332,6 +353,7 @@
     },
     {
       "unit_id": "BA03.2",
+      "version": "0.6.0",
       "title": "Durable request/debit/receipt records behind the existing paid counter (SqlitePaidCounter, packages/providers)",
       "predecessors": [
         "BA03.1",
@@ -351,6 +373,7 @@
     },
     {
       "unit_id": "BA04.1",
+      "version": "0.6.0",
       "title": "Runtime computer service: typed scoped HTTP protocol, request admission, bounded status and health (packages/runtime/src/server.ts)",
       "predecessors": [
         "BA01",
@@ -373,6 +396,7 @@
     },
     {
       "unit_id": "BA04.2",
+      "version": "0.6.0",
       "title": "Runtime lifecycle wiring: run the admitted HTTP computer service instead of probe-and-exit (packages/runtime/src/main.ts)",
       "predecessors": [
         "BA04.1"
@@ -391,6 +415,7 @@
     },
     {
       "unit_id": "BA05",
+      "version": "0.6.0",
       "title": "Browser driver: pinned agent-browser backend, typed operation allowlist, structured observations and fresh-ref validation (packages/runtime/src/browser.ts, browser-driver.ts)",
       "predecessors": [
         "BA04.2"
@@ -409,6 +434,7 @@
     },
     {
       "unit_id": "BA06",
+      "version": "0.6.0",
       "title": "Portable auth state: encrypted supported browser auth state bound to user/service/credential version (packages/vault/src/browser-auth-state.ts); UserSecretDO remains the authority",
       "predecessors": [
         "BA05",
@@ -429,6 +455,7 @@
     },
     {
       "unit_id": "BA07.1",
+      "version": "0.7.0",
       "title": "Native Perplexity Decider adapter: pinned perplexity/pplx-decider-v1.3 via OpenRouter Decisions API, pin and response-validation fixtures",
       "predecessors": [
         "BK03",
@@ -451,6 +478,7 @@
     },
     {
       "unit_id": "BA07.2",
+      "version": "0.7.0",
       "title": "Decider core facade and browser integration over the existing DecisionPort (packages/core/src/decider.ts)",
       "predecessors": [
         "BA07.1",
@@ -473,6 +501,7 @@
     },
     {
       "unit_id": "BA08",
+      "version": "0.8.0",
       "title": "Browser graph: observe-decide-permit/ref validation-act-readback factory executed in Node (packages/core/src/browser-graph.ts); collector source plans and probes (workers/collector/src/browser-plan.ts)",
       "predecessors": [
         "BA03.2",
@@ -496,6 +525,7 @@
     },
     {
       "unit_id": "BA09",
+      "version": "0.6.0",
       "title": "Human takeover: authenticated same-session headed Chromium through private noVNC, driver drained before human control (workers/gateway/src/browser-takeover.ts)",
       "predecessors": [
         "BA02",
@@ -520,6 +550,7 @@
     },
     {
       "unit_id": "BA10",
+      "version": "0.6.0",
       "title": "Browser status/timeline/takeover web surface over typed backend events (apps/web)",
       "predecessors": [
         "BA01",
@@ -540,6 +571,7 @@
     },
     {
       "unit_id": "BA11",
+      "version": "0.6.0",
       "title": "SSU source observation: sanitized fixtures and source-register updates for login selectors/probes, u-Saint capture, Canvas bindings and the cookie/API route matrix",
       "predecessors": [],
       "lane": "source-observation lane",
@@ -559,6 +591,7 @@
     },
     {
       "unit_id": "BA12.1",
+      "version": "0.8.0",
       "title": "Session/API adapters: observed session fetch into the existing timetable flow and CanvasFetchPort (workers/collector/src/session-fetch.ts)",
       "predecessors": [
         "BA06",
@@ -583,6 +616,7 @@
     },
     {
       "unit_id": "BA12.2",
+      "version": "0.8.0",
       "title": "Browser fallback fetch: unsupported portions use the browser agent and return the existing source contract (workers/collector/src/browser-fetch.ts)",
       "predecessors": [
         "BA08",
@@ -604,6 +638,7 @@
     },
     {
       "unit_id": "BA13",
+      "version": "0.8.0",
       "title": "MCP registration and runtime broker: gateway/collector service bindings in the existing five Workers; lms-watch invokes a bounded internal BrowserPort child task",
       "predecessors": [
         "BA02",
@@ -628,6 +663,7 @@
     },
     {
       "unit_id": "BA14",
+      "version": "0.8.0",
       "title": "Browser scheduling: coalesced wakeups, bounded active slices/idle expiry and restart through the sole scheduler (workers/gateway/src/browser-schedule.ts)",
       "predecessors": [
         "BA03.2",
@@ -649,6 +685,7 @@
     },
     {
       "unit_id": "BA15",
+      "version": "0.8.0",
       "title": "Browser integration proof: one decision, takeover, restart, collected body and downstream artifact (tests/browser-integration.test.ts plus rehearsal instructions)",
       "predecessors": [
         "BA10",
@@ -673,6 +710,7 @@
     },
     {
       "unit_id": "ST01",
+      "version": "0.3.0",
       "title": "STT conformance evidence for the merged OpenRouter mai-transcribe-2 adapter: 600-second chunk, two-speaker diarization and Korean lecture audio",
       "predecessors": [
         "U37",
@@ -701,6 +739,7 @@
     },
     {
       "unit_id": "MY01",
+      "version": "0.9.0",
       "title": "Learner-memory contracts: notebook/source references, entry/revision/evidence, proposal/confirmation, snapshot and deletion contracts (packages/contracts/src/learner-memory.ts)",
       "predecessors": [
         "B02"
@@ -719,6 +758,7 @@
     },
     {
       "unit_id": "MY02.1",
+      "version": "0.9.0",
       "title": "Learner-memory storage: entry/revision publication through the existing R2 commit/head protocol and the UserKnowledgeDO SQLite projection (packages/vault/src/learner-memory/)",
       "predecessors": [
         "MY01",
@@ -738,6 +778,7 @@
     },
     {
       "unit_id": "MY02.2",
+      "version": "0.9.0",
       "title": "Learner graph repository: tenant learner edges, hypothesis revisions and source/assessment links over the graph/evidence store",
       "predecessors": [
         "MY02.1"
@@ -756,6 +797,7 @@
     },
     {
       "unit_id": "MY03.1",
+      "version": "0.9.0",
       "title": "Memory broker: capture proposal to exact-content approve/edit/reject through an authenticated user action (workers/gateway/src/memory-broker.ts)",
       "predecessors": [
         "MY02.2",
@@ -775,6 +817,7 @@
     },
     {
       "unit_id": "MY03.2",
+      "version": "0.9.0",
       "title": "Memory revision/delete coordinator: non-content deletion record, projection/FTS cleanup and reconciliation before restore",
       "predecessors": [
         "MY03.1"
@@ -793,6 +836,7 @@
     },
     {
       "unit_id": "MY04",
+      "version": "0.9.0",
       "title": "My memory web surface: pending exact text, read/edit/delete, evidence links and tuning reset controls (apps/web/src/memory/)",
       "predecessors": [
         "MY03.2"
@@ -811,6 +855,7 @@
     },
     {
       "unit_id": "MY05.1",
+      "version": "0.9.0",
       "title": "Readable projections: USER.md (at most 1,375 code points) and MEMORY.md (at most 2,200 code points) generated from confirmed content and current pointers (packages/vault/src/learner-memory/projections.ts)",
       "predecessors": [
         "MY02.2",
@@ -830,6 +875,7 @@
     },
     {
       "unit_id": "MY05.2",
+      "version": "0.9.0",
       "title": "Learner snapshot: frozen session/source/entry/overlay references and bounded Decider context; UserRuntimeDO pins the reference (packages/core/src/learner-snapshot.ts)",
       "predecessors": [
         "MY05.1",
@@ -849,6 +895,7 @@
     },
     {
       "unit_id": "MY06",
+      "version": "0.9.0",
       "title": "Episodic memory: permitted interaction text in SQLite FTS with bounded scoped retrieval and retention",
       "predecessors": [
         "MY02.2",
@@ -868,6 +915,7 @@
     },
     {
       "unit_id": "MY07.1",
+      "version": "0.9.0",
       "title": "Notebook source sets: source-set revisions and source-scoped retrieval in the vault/study ports",
       "predecessors": [
         "MY02.2"
@@ -886,6 +934,7 @@
     },
     {
       "unit_id": "MY07.2",
+      "version": "0.9.0",
       "title": "Notebook chat: source-grounded answers and saved cited notes (workers/study/src/notebook-chat.ts plus existing UI integration)",
       "predecessors": [
         "MY07.1",
@@ -905,6 +954,7 @@
     },
     {
       "unit_id": "MY08",
+      "version": "0.9.0",
       "title": "Learner adaptation plan: source-preserving study-page adaptation and one worked-example/concept-map alternative from confirmed learner context (workers/study/src/learner-plan.ts)",
       "predecessors": [
         "MY05.2",
@@ -926,6 +976,7 @@
     },
     {
       "unit_id": "MY09",
+      "version": "0.9.0",
       "title": "Assessment loop: versioned assessment/assistance event to proposed hypothesis to explicit confirmation or correction to a later snapshot",
       "predecessors": [
         "MY08",
@@ -946,6 +997,7 @@
     },
     {
       "unit_id": "MY10",
+      "version": "0.9.0",
       "title": "Learner-memory integration proof: propose, confirm, publish, snapshot, cited study, assessment, revised confirmed hypothesis and reuse (tests/learner-memory-integration.test.ts)",
       "predecessors": [
         "MY04",
@@ -971,6 +1023,7 @@
     },
     {
       "unit_id": "RI01",
+      "version": "0.9.0",
       "title": "Tuning records: verified examples and feedback under Neural Wiki authority (packages/contracts/src/learner-tuning.ts, packages/vault/src/learner-memory/tuning.ts)",
       "predecessors": [
         "BA01",
@@ -992,6 +1045,7 @@
     },
     {
       "unit_id": "RI02",
+      "version": "0.9.0",
       "title": "Tuning proposals: versioned allowed hint/observation/recipe candidates, fixed Decider (Perplexity pplx-decider-v1.3, DECIDER_SKILL.md) where needed (packages/core/src/learner-tuning-propose.ts)",
       "predecessors": [
         "RI01"
@@ -1010,6 +1064,7 @@
     },
     {
       "unit_id": "RI03",
+      "version": "0.9.0",
       "title": "Tuning evaluation: matched baseline/candidate fixtures, protected negatives and a declared objective (packages/core/src/learner-tuning-evaluate.ts)",
       "predecessors": [
         "RI01",
@@ -1030,6 +1085,7 @@
     },
     {
       "unit_id": "RI04",
+      "version": "0.9.0",
       "title": "Tuning activation: UserKnowledgeDO active/previous overlay, CAS activation and rollback; UserRuntimeDO pins references only (packages/vault/src/learner-memory/tuning-activation.ts)",
       "predecessors": [
         "RI03",
@@ -1052,6 +1108,7 @@
     },
     {
       "unit_id": "VX01",
+      "version": "0.13.0",
       "title": "Voice contracts: authenticated session/turn, interruption, tool intent, usage and terminal receipt types (packages/contracts/src/voice.ts)",
       "predecessors": [
         "BA02",
@@ -1072,6 +1129,7 @@
     },
     {
       "unit_id": "VX02",
+      "version": "0.13.0",
       "title": "Voice web surface: microphone consent/start/stop, duplex playback, turn display and barge-in/cancel (apps/web/src/voice/)",
       "predecessors": [
         "VX01"
@@ -1090,6 +1148,7 @@
     },
     {
       "unit_id": "VX03",
+      "version": "0.13.0",
       "title": "Voice accounting slot: one slot in the existing paid counter reserves the full verified billable exposure before session creation, releases the ordinary busy latch and settles cumulative usage idempotently",
       "predecessors": [
         "VX01",
@@ -1113,6 +1172,7 @@
     },
     {
       "unit_id": "VX04",
+      "version": "0.13.0",
       "title": "GPT-Live adapter and voice broker: verified WebRTC setup, client delegation, trusted sideband and normalized events (packages/providers/src/live.ts, workers/gateway/src/voice-broker.ts)",
       "predecessors": [
         "VX01",
@@ -1135,6 +1195,7 @@
     },
     {
       "unit_id": "VX05",
+      "version": "0.13.0",
       "title": "Voice dispatch: transcript-bound intents through the Decider (Perplexity pplx-decider-v1.3, DECIDER_SKILL.md)/coordinator into existing authenticated actions (workers/gateway/src/voice-dispatch.ts)",
       "predecessors": [
         "VX01",
@@ -1156,6 +1217,7 @@
     },
     {
       "unit_id": "VX06",
+      "version": "0.13.0",
       "title": "Voice lifecycle: controller reconnect, interruption and close/drain in a separate helper, reusing task cancellation semantics",
       "predecessors": [
         "VX02",
@@ -1177,6 +1239,7 @@
     },
     {
       "unit_id": "VX07",
+      "version": "0.13.0",
       "title": "Voice integration proof: synthetic duplex request, interruption, one bounded action and final usage readback (tests/voice-integration.test.ts)",
       "predecessors": [
         "VX06"
@@ -1198,6 +1261,7 @@
     },
     {
       "unit_id": "RAG-01",
+      "version": "0.10.0",
       "title": "Retrieval contracts and authority: corpus/profile/receipt contracts and eligibility across course evidence, Neural Wiki and episodes (packages/contracts/src/retrieval.ts)",
       "predecessors": [
         "B02",
@@ -1217,6 +1281,7 @@
     },
     {
       "unit_id": "RAG-02",
+      "version": "0.10.0",
       "title": "Korean source indexing: stable source spans, structure-aware chunks, deterministic headers, Korean lexical sidecar and exact fields (packages/vault/src/retrieval, packages/core/src/retrieval)",
       "predecessors": [
         "RAG-01"
@@ -1235,6 +1300,7 @@
     },
     {
       "unit_id": "RAG-03",
+      "version": "0.10.0",
       "title": "Embedding broker and meter: Qwen/OpenAI profiles, token/role/dimension conformance, same-counter microbatching and lexical fallback (packages/providers, workers/gateway/src/retrieval-broker.ts)",
       "predecessors": [
         "RAG-01"
@@ -1256,6 +1322,7 @@
     },
     {
       "unit_id": "RAG-04",
+      "version": "0.10.0",
       "title": "Vectorize lifecycle: tenant namespace wrapper, coverage/mutation state, shadow migration and deletion/restore reconciliation",
       "predecessors": [
         "RAG-02",
@@ -1275,6 +1342,7 @@
     },
     {
       "unit_id": "RAG-05",
+      "version": "0.10.0",
       "title": "Bounded hybrid retrieval: corpus-specific candidate quotas, rank fusion, protected evidence groups, anchors/neighbors/distant links and retrieval receipts (packages/core/src/retrieval)",
       "predecessors": [
         "RAG-02",
@@ -1294,6 +1362,7 @@
     },
     {
       "unit_id": "RAG-06",
+      "version": "0.10.0",
       "title": "Reranking and grounded generation: RerankPort/Decider experiment, token packer, claim-support map and source-checking in the study path",
       "predecessors": [
         "RAG-05"
@@ -1312,6 +1381,7 @@
     },
     {
       "unit_id": "RAG-07",
+      "version": "0.10.0",
       "title": "Protected Korean evaluation: 120-query corpus, deterministic fixtures and the hybrid/reranker comparison with cost and latency report",
       "predecessors": [
         "RAG-01",
@@ -1331,6 +1401,7 @@
     },
     {
       "unit_id": "RAG-08",
+      "version": "0.10.0",
       "title": "Bounded retrieval tuning and operations: wiki-owned retrieval presets, matched-input evaluation, rollback and stage token/cost observability",
       "predecessors": [
         "RAG-06",
@@ -1350,6 +1421,7 @@
     },
     {
       "unit_id": "BK01",
+      "version": "0.4.0",
       "title": "ProviderConnection contract and route registry: capability matrix per connection, missing-route refusal (packages/contracts/src/provider-connection.ts)",
       "predecessors": [],
       "lane": "contracts",
@@ -1366,6 +1438,7 @@
     },
     {
       "unit_id": "BK02",
+      "version": "0.7.0",
       "title": "Provider credential envelopes: typed provider payloads in U18 envelope storage under UserSecretDO, versioned and revocable (packages/vault)",
       "predecessors": [
         "BK01",
@@ -1385,6 +1458,7 @@
     },
     {
       "unit_id": "BK03",
+      "version": "0.7.0",
       "title": "Tenant-bound provider factories: generation and STT dispatch through the user's chosen connection (packages/providers)",
       "predecessors": [
         "BK02",
@@ -1404,6 +1478,7 @@
     },
     {
       "unit_id": "BK04",
+      "version": "0.7.0",
       "title": "BYOK metering: extend the existing paid counter and receipt sidecar for payer, native units and route sub-budgets",
       "predecessors": [
         "BK01",
@@ -1423,6 +1498,7 @@
     },
     {
       "unit_id": "BK05.1",
+      "version": "0.7.0",
       "title": "Connection and status API: validation without inference, route switching, reconnect and capability-gap readback",
       "predecessors": [
         "BK03",
@@ -1442,6 +1518,7 @@
     },
     {
       "unit_id": "BK05.2",
+      "version": "0.7.0",
       "title": "Connections UI: per-route selection (generation, decision, transcription, voice) with visible capability gaps",
       "predecessors": [
         "BK05.1"
@@ -1460,6 +1537,7 @@
     },
     {
       "unit_id": "BK06",
+      "version": "0.7.0",
       "title": "SSU BAZE adapter: catalog allowlist, rate and credit normalization, no Jev fallback",
       "predecessors": [
         "BK03",
@@ -1482,6 +1560,7 @@
     },
     {
       "unit_id": "BK07.1",
+      "version": "0.7.0",
       "title": "Official ChatGPT connection lifecycle: registered redirect/consent flow, token handling, renewal and revocation",
       "predecessors": [
         "BK02",
@@ -1505,6 +1584,7 @@
     },
     {
       "unit_id": "BK07.2",
+      "version": "0.7.0",
       "title": "Capability-limited ChatGPT model adapter: only officially granted integration capabilities are exposed",
       "predecessors": [
         "BK07.1"
@@ -1526,6 +1606,7 @@
     },
     {
       "unit_id": "BK08",
+      "version": "0.7.0",
       "title": "BYOK isolation proof: revoked key/consent, credit exhaustion and reconnect behavior across the enabled connection matrix",
       "predecessors": [
         "BK03",
@@ -1545,6 +1626,7 @@
     },
     {
       "unit_id": "FC01",
+      "version": "0.8.0",
       "title": "Cloudflare facets evaluation (optional, after BA15): fixture-only child facet proving isolation, cancellation, restart and mediated calls",
       "predecessors": [
         "BA15"
@@ -1566,6 +1648,7 @@
     },
     {
       "unit_id": "VX08",
+      "version": "0.13.0",
       "title": "Standalone live captions (conditional): gpt-live-transcribe as a user-supplied live-caption route with its own explicit usage display",
       "predecessors": [
         "BK04"
@@ -1587,6 +1670,7 @@
     },
     {
       "unit_id": "PK01",
+      "version": "0.11.0",
       "title": "Python tool/skill manifest contracts: cell, tool and skill schemas with effect declarations (packages/contracts/src/tool-artifact.ts, python.ts)",
       "predecessors": [
         "BK01",
@@ -1606,6 +1690,7 @@
     },
     {
       "unit_id": "PK02",
+      "version": "0.11.0",
       "title": "Python kernel attachment: pinned image and PythonKernelDO lifecycle in a separate container, sequential cell protocol",
       "predecessors": [
         "PK01",
@@ -1625,6 +1710,7 @@
     },
     {
       "unit_id": "PK03",
+      "version": "0.11.0",
       "title": "Trusted external-tool bridge for Python: scoped egress through the action gateway only",
       "predecessors": [
         "PK01",
@@ -1646,6 +1732,7 @@
     },
     {
       "unit_id": "PK04.1",
+      "version": "0.11.0",
       "title": "Immutable tool/skill package registry and loader: digest and ABI-checked bundles in the tenant vault",
       "predecessors": [
         "PK01",
@@ -1665,6 +1752,7 @@
     },
     {
       "unit_id": "PK04.2",
+      "version": "0.11.0",
       "title": "Typed Python SDK and bounded discovery: discover, describe, call, read_artifact, propose_artifact, spawn",
       "predecessors": [
         "PK03",
@@ -1684,6 +1772,7 @@
     },
     {
       "unit_id": "PK05",
+      "version": "0.11.0",
       "title": "End-to-end kernel proof: one pure source-processing skill plus one authorized read wrapper",
       "predecessors": [
         "PK02",
@@ -1704,6 +1793,7 @@
     },
     {
       "unit_id": "TR01",
+      "version": "0.11.0",
       "title": "Refinable artifact proposals: small tool/skill diff proposals from evidence, no direct activation",
       "predecessors": [
         "PK05",
@@ -1724,6 +1814,7 @@
     },
     {
       "unit_id": "TR02",
+      "version": "0.11.0",
       "title": "Isolated protected probe runner for artifact candidates",
       "predecessors": [
         "TR01",
@@ -1743,6 +1834,7 @@
     },
     {
       "unit_id": "TR03",
+      "version": "0.13.0",
       "title": "Per-user bundle activation, reset and rollback: compare-and-swap of the active bundle reference",
       "predecessors": [
         "TR02",
@@ -1766,6 +1858,7 @@
     },
     {
       "unit_id": "FO01",
+      "version": "0.12.0",
       "title": "Foundry ontology contracts: source-owned, application-owned and derived object/link types with ownership rules",
       "predecessors": [
         "MY01",
@@ -1785,6 +1878,7 @@
     },
     {
       "unit_id": "FO02",
+      "version": "0.12.0",
       "title": "Operational lineage projection: run, decision, action, outcome and evidence trail over the connected graph",
       "predecessors": [
         "FO01",
@@ -1804,6 +1898,7 @@
     },
     {
       "unit_id": "FB01",
+      "version": "0.12.0",
       "title": "Implicit-feedback ingestion: client aggregation into typed, minimized signals",
       "predecessors": [
         "MY01",
@@ -1823,6 +1918,7 @@
     },
     {
       "unit_id": "FB02",
+      "version": "0.12.0",
       "title": "Feedback consent, retention, opt-out and reset",
       "predecessors": [
         "FB01",
@@ -1843,6 +1939,7 @@
     },
     {
       "unit_id": "EX01",
+      "version": "0.12.0",
       "title": "Experiment assignment and exposure registry for implicit-feedback A/B optimization",
       "predecessors": [
         "FB02",
@@ -1863,6 +1960,7 @@
     },
     {
       "unit_id": "EX02",
+      "version": "0.12.0",
       "title": "Experiment scorecard, provisional promotion and kill/revert",
       "predecessors": [
         "EX01",
@@ -1883,6 +1981,7 @@
     },
     {
       "unit_id": "AU01",
+      "version": "0.12.0",
       "title": "Automation proposals: repeated manual behavior becomes a proposal requiring exact confirmation",
       "predecessors": [
         "FO01",
@@ -1903,6 +2002,7 @@
     },
     {
       "unit_id": "AU02",
+      "version": "0.12.0",
       "title": "Automation registration: scheduler and gateway binding with revocation",
       "predecessors": [
         "AU01",
@@ -1923,6 +2023,7 @@
     },
     {
       "unit_id": "FM01.1",
+      "version": "0.4.0",
       "title": "Pinned Lean project and claim/source schema: an intentionally unfinished proof cannot report checked",
       "predecessors": [],
       "lane": "formal",
@@ -1947,6 +2048,7 @@
     },
     {
       "unit_id": "FM01.2",
+      "version": "1.0.0",
       "title": "Formal trace and abstraction schema with exact fixed-point arithmetic",
       "predecessors": [
         "FM01.1",
@@ -1982,6 +2084,7 @@
     },
     {
       "unit_id": "FM02",
+      "version": "1.0.0",
       "title": "Action, audit and current-authority lemmas with TypeScript trace conformance",
       "predecessors": [
         "FM01.2",
@@ -2011,6 +2114,7 @@
     },
     {
       "unit_id": "FM03.1",
+      "version": "1.0.0",
       "title": "Budget reference model: fixed-point counter normalization, rollover and cap-reduction cases",
       "predecessors": [
         "FM01.2",
@@ -2046,6 +2150,7 @@
     },
     {
       "unit_id": "FM03.2",
+      "version": "1.0.0",
       "title": "Exposure lemmas and conformance: concurrent, unknown and reserved voice cases",
       "predecessors": [
         "FM02",
@@ -2075,6 +2180,7 @@
     },
     {
       "unit_id": "FM04.1",
+      "version": "1.0.0",
       "title": "Memory and ownership eligibility lemmas",
       "predecessors": [
         "FM01.2",
@@ -2108,6 +2214,7 @@
     },
     {
       "unit_id": "FM04.2",
+      "version": "1.0.0",
       "title": "Deletion non-resurrection traces and lemmas",
       "predecessors": [
         "FM04.1",
@@ -2138,6 +2245,7 @@
     },
     {
       "unit_id": "FM05",
+      "version": "1.0.0",
       "title": "Promotion and non-expansion lemmas for grade-aware artifact activation",
       "predecessors": [
         "FM02",
@@ -2162,6 +2270,7 @@
     },
     {
       "unit_id": "FM06",
+      "version": "1.0.0",
       "title": "Optional exact-index refinement for sparse retrieval, otherwise bounded eligible-pack lemmas and an explicit recall benchmark",
       "predecessors": [
         "SR03",
@@ -2182,6 +2291,7 @@
     },
     {
       "unit_id": "IG01",
+      "version": "0.13.0",
       "title": "INORI grade catalog and assessment contracts with visible canonical blanks",
       "predecessors": [
         "PK01",
@@ -2204,6 +2314,7 @@
     },
     {
       "unit_id": "IG02",
+      "version": "0.13.0",
       "title": "Trusted grade evidence evaluator and invalidation",
       "predecessors": [
         "IG01",
@@ -2226,6 +2337,7 @@
     },
     {
       "unit_id": "IG03",
+      "version": "0.13.0",
       "title": "Runtime grade-policy intersection: effective capability is grant, policy, declared capability and grade restrictions intersected",
       "predecessors": [
         "IG02",
@@ -2249,6 +2361,7 @@
     },
     {
       "unit_id": "IG04",
+      "version": "0.13.0",
       "title": "My memory/skills grade readback: grade or pending label, evidence and reset controls",
       "predecessors": [
         "IG03",
@@ -2271,6 +2384,7 @@
     },
     {
       "unit_id": "SR01",
+      "version": "0.10.0",
       "title": "Sparse-retrieval contracts: anchors, blocks and retrieval receipts",
       "predecessors": [
         "MY01"
@@ -2289,6 +2403,7 @@
     },
     {
       "unit_id": "SR02",
+      "version": "0.10.0",
       "title": "Tenant-scoped incremental block and FTS index over committed episodes",
       "predecessors": [
         "SR01",
@@ -2308,6 +2423,7 @@
     },
     {
       "unit_id": "SR03",
+      "version": "0.10.0",
       "title": "Sparse selection planner: deterministic presets with an optional native-Decider bundle choice",
       "predecessors": [
         "SR02",
@@ -2327,6 +2443,7 @@
     },
     {
       "unit_id": "SR04",
+      "version": "0.10.0",
       "title": "Retrieval admission: token and coverage budgets, snapshot pins and deletion invalidation",
       "predecessors": [
         "SR03",
@@ -2346,6 +2463,7 @@
     },
     {
       "unit_id": "SR05",
+      "version": "0.10.0",
       "title": "Paired retrieval regression evaluation and consumer readback",
       "predecessors": [
         "SR04",
