@@ -18,7 +18,7 @@ function shouldDrop(): boolean {
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;
   if (q.get("drop") === "0" || q.has("state")) return false;
-  // Once per day per viewer; a blocked sessionStorage just skips the drop.
+  // Once per tab session (keyed by date, so a tab left open replays it the next day); a blocked sessionStorage skips the drop.
   try {
     const key = "lms-bot.v1.a.drop", today = new Date().toISOString().slice(0, 10);
     if (sessionStorage.getItem(key) === today) return false;
