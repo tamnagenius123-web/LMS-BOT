@@ -13,17 +13,25 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Calendar apply (F4, unit U44): the deterministic internal calendar.
 // A digest revision (U43) is applied candidate by candidate, in the
-// digest's own span order, and each resolved candidate upserts the one
-// event that owns its stable key — the source item's digest chain plus
-// the candidate's ordinal — so re-applying a digest changes nothing
-// and a changed notice updates its events in place (F4-R10).
+// digest's own span order, and EVERY candidate upserts the one event
+// that owns its stable key — the source item's digest chain plus the
+// candidate's ordinal — so re-applying a digest changes nothing, a
+// changed notice updates its events in place (F4-R10), and no
+// candidate is dropped without a record.
 //
 // The state rules are the spec's, applied mechanically (F4-R2, F4-R9):
-// - unresolved candidates never become events;
-// - a resolved candidate confirms, unless another event already holds
-//   the same course + date + time slot — then it stays proposed with
-//   the holder named, and nothing is forced over the conflict;
-// - when the applied digest no longer resolves a candidate an event
+// the agent proposes, the user confirms.
+// - a candidate confirms only when nothing is left open: it is
+//   resolved, carries no flag, and its slot is free;
+// - an unresolved candidate, a flagged one (the text did not decide
+//   the day or the time), and one whose course + date + time slot is
+//   held by another confirmed event all stay "proposed" — the item the
+//   user confirms — with the open point named in `reason` and the
+//   candidate (flags, reason, source span) carried verbatim. A
+//   proposal holds no slot and is never promoted here;
+// - a period's event is its deadline: it sits on the period's END date
+//   with the end's time, and keeps the start as `periodStart`;
+// - when the applied digest no longer contains a candidate an event
 //   was applied from, the event is cancelled — a new revision with the
 //   reason recorded, never a deletion, so the confirmed history stays
 //   readable on the chain;
@@ -37,7 +45,7 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 // Occurrence linkage is read-only evidence work: when a timetable
 // revision is supplied, an event whose date falls on a meeting day of
 // its course links that exact occurrence (the timetable's own period
-// wording). The timetable artifact is never written by this unit, so a
+// wording); a period links the occurrence of its deadline day. The timetable artifact is never written by this unit, so a
 // cancellation marks the event and its occurrence — the original
 // timetable stays intact (F4-R2). Only the current head of a digest
 // chain may be applied: applying a stale revision over newer events
@@ -61,14 +69,33 @@ const eventKeyOf = (data: NoticeDateDigestData, candidateIndex: number): string 
   `${data.courseKey}#${data.itemId}#${candidateIndex}`;
 
 function occurrenceFor(timetable: Timetable | null, courseKey: string,
-  candidate: DateCandidate): CalendarOccurrence | null {
-  if (!timetable || candidate.date === null) return null;
+  date: string | null): CalendarOccurrence | null {
+  if (!timetable || date === null) return null;
   const course = timetable.courses.find(c => c.courseKey === courseKey);
   if (!course) return null;
-  const dayOfWeek = weekdayOf(candidate.date);
+  const dayOfWeek = weekdayOf(date);
   const meetings = course.meetings.filter(m => m.dayOfWeek === dayOfWeek)
     .map(m => ({ periodText: m.periodText, room: m.room }));
-  return meetings.length ? { courseKey, date: candidate.date, dayOfWeek, meetings } : null;
+  return meetings.length ? { courseKey, date, dayOfWeek, meetings } : null;
+}
+
+// Where a candidate's event sits. A period's deadline is its end, and
+// the candidate's time belongs to that end; an unresolved candidate
+// has no placement at all.
+type Placement = Pick<CalendarEventData, "date" | "time" | "periodStart">;
+function placementOf(c: DateCandidate): Placement {
+  if (c.status !== "resolved" || c.date === null) return { date: null, time: null, periodStart: null };
+  return c.endDate !== null ? { date: c.endDate, time: c.time, periodStart: c.date }
+    : { date: c.date, time: c.time, periodStart: null };
+}
+// What the candidate itself leaves open, or null when nothing is: the
+// reason its event must wait for the user instead of confirming.
+function openPointOf(c: DateCandidate): string | null {
+  if (c.status !== "resolved" || c.date === null)
+    return `the date expression is unresolved — ${c.reason ?? "no reason recorded"}; it stays a proposal with no date until the user confirms one (F4-R9)`;
+  if (c.flags.length)
+    return `the source text leaves this open (${c.flags.join(", ")}) — the placement is the candidate's reading, not a decision; the user confirms it (F4-R9)`;
+  return null;
 }
 
 // The parts of an event that decide whether a revision must advance:
@@ -77,7 +104,7 @@ function occurrenceFor(timetable: Timetable | null, courseKey: string,
 const eventContent = (d: CalendarEventData): unknown => ({
   eventKey: d.eventKey, status: d.status, reason: d.reason, courseKey: d.courseKey,
   itemId: d.itemId, candidateIndex: d.candidateIndex, candidate: d.candidate,
-  source: d.source, occurrence: d.occurrence,
+  date: d.date, time: d.time, periodStart: d.periodStart, source: d.source, occurrence: d.occurrence,
 });
 const sameContent = (a: CalendarEventData, b: CalendarEventData): boolean =>
   JSON.stringify(eventContent(a)) === JSON.stringify(eventContent(b));
@@ -121,12 +148,11 @@ export class CalendarStore {
       if (!art || art.kind !== "CalendarEvent") continue;
       const data = art.data as CalendarEventData;
       if (ref.artifactId.startsWith(prefix)) mine.set(data.candidateIndex, { ref, data });
-      else if (data.status === "confirmed" && data.candidate.time !== null)
-        slots.set(`${data.courseKey}|${data.candidate.date}|${data.candidate.time}`, data.eventKey);
+      else if (data.status === "confirmed" && data.time !== null)
+        slots.set(`${data.courseKey}|${data.date}|${data.time}`, data.eventKey);
     }
 
     const changes: CalendarEventChange[] = [];
-    const unresolvedSkipped: number[] = [];
     const seen = new Set<number>();
     const publish = async (data: CalendarEventData,
       change: CalendarEventChange["change"]): Promise<void> => {
@@ -137,39 +163,28 @@ export class CalendarStore {
     for (const [index, candidate] of digest.candidates.entries()) {
       seen.add(index);
       const prior = mine.get(index) ?? null;
-      if (candidate.status === "unresolved") {
-        unresolvedSkipped.push(index);
-        if (prior && prior.data.status !== "cancelled") {
-          await publish({ ...prior.data, status: "cancelled",
-            reason: "the candidate is no longer resolved in the applied source revision — its date expression no longer anchors to a calendar date",
-            digest: artifactRef(input.digest), supersedesRevision: prior.ref.revisionId }, "cancelled");
-        }
-        continue;
-      }
       const eventKey = eventKeyOf(digest, index);
-      let status: CalendarEventData["status"] = "confirmed";
-      let reason: string | null = null;
-      if (candidate.time !== null) {
-        const holder = slots.get(`${digest.courseKey}|${candidate.date}|${candidate.time}`);
-        if (holder !== undefined && holder !== eventKey) {
-          status = "proposed";
+      const placement = placementOf(candidate);
+      const slot = placement.time !== null ? `${digest.courseKey}|${placement.date}|${placement.time}` : null;
+      let reason = openPointOf(candidate);
+      if (reason === null && slot !== null) {
+        const holder = slots.get(slot);
+        if (holder !== undefined && holder !== eventKey)
           reason = `conflicts with confirmed event ${holder} for the same course, date, and time — conflicting dates stay proposed (F4-R9)`;
-        }
       }
+      const status: CalendarEventData["status"] = reason === null ? "confirmed" : "proposed";
       const next: CalendarEventData = { eventKey, status, reason,
         courseKey: digest.courseKey, itemId: digest.itemId, candidateIndex: index,
-        candidate, digest: artifactRef(input.digest), source: digest.source,
-        occurrence: occurrenceFor(timetable, digest.courseKey, candidate),
+        candidate, ...placement,
+        digest: artifactRef(input.digest), source: digest.source,
+        occurrence: occurrenceFor(timetable, digest.courseKey, placement.date),
         supersedesRevision: prior?.ref.revisionId ?? null };
       if (prior && sameContent(prior.data, next)) {
         changes.push({ eventKey, event: prior.ref, candidateIndex: index, change: "unchanged" });
       } else {
-        await publish(next,
-          !prior ? (status === "proposed" ? "proposed" : "created")
-            : status === "proposed" ? "proposed" : "updated");
+        await publish(next, status === "proposed" ? "proposed" : prior ? "updated" : "created");
       }
-      if (status === "confirmed" && candidate.time !== null)
-        slots.set(`${digest.courseKey}|${candidate.date}|${candidate.time}`, eventKey);
+      if (status === "confirmed" && slot !== null) slots.set(slot, eventKey);
     }
     // Events whose candidate is gone from the applied digest entirely:
     // the appointment's basis vanished with the notice change.
@@ -179,7 +194,7 @@ export class CalendarStore {
         reason: "the candidate no longer appears in the applied source revision — the notice change removed its date expression",
         digest: artifactRef(input.digest), supersedesRevision: prior.ref.revisionId }, "cancelled");
     }
-    return { status: "applied", digest: artifactRef(input.digest), changes, unresolvedSkipped };
+    return { status: "applied", digest: artifactRef(input.digest), changes };
   }
 
   async read(input: ReadCalendarEventInput): Promise<ReadCalendarEventOutput> {
