@@ -68,6 +68,17 @@ function mediaSteps(): StageStep[] {
 }
 
 test("stage: synthetic media round-trip, stopped mid-way and resumed from its vault reference", async () => {
+  // The round-trip needs the bundled media tools. Where they are absent the
+  // honest assertion is the capability-absent contract (same rule as the
+  // dispatcher test above); the round-trip itself runs where the tools exist,
+  // including the runtime image that bundles them.
+  const missingMedia = ["ffmpeg", "ffprobe"].find(name => !probeTools().find(t => t.tool === name)?.present);
+  if (missingMedia) {
+    const absent = await dispatchCommand({ tenantId: TENANT, command: missingMedia, args: ["-version"] });
+    assert.deepEqual(absent, { ok: false, code: "capability_absent", tool: missingMedia,
+      reason: `bundled tool is not installed in this runtime: ${missingMedia}` });
+    return;
+  }
   const vault = new VaultStore(new MemoryObjectStore());
   const workdir = mkdtempSync(join(tmpdir(), "lms-runtime-"));
   const def = { stageId: "media-demo", steps: mediaSteps() };
