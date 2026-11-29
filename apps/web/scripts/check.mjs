@@ -14,6 +14,14 @@
 //   css        the option stylesheet really applies: the same page re-rendered with the option CSS disabled
 //              must differ by at least 2% of pixels (identical or near-identical renders FAIL)
 //   motion     under reduced motion no infinite animation is still running
+//   mascot     exactly one visible mascot [data-lms-mascot] on 오늘 (default and ?state=auth), at most one on every
+//              other render (mascot README: one per screen; the status word beside it is the option's job)
+// Once per option and width (1440, 390) on 오늘, in a fresh page:
+//   connections  an option that docks main's floating 연결 button (html[data-connections="docked"]) must hide it and
+//              offer its own entry [data-lms-connections]; where none is on screen (a phone panel), the control marked
+//              [data-lms-connections-via] reveals it. A real mouse click on the entry (Playwright actionability: visible,
+//              not covered) must open #lms-connections-dialog, whose text rows must not overlap and whose buttons must
+//              hit-test to themselves; Escape closes it. Without docking the floating button must show and do the same.
 // Screenshots land in <screenshot-dir>/<option>-<view>-<width>[-dark|-auth|-reduced].png (+ -nocss.png),
 // the summary in <screenshot-dir>/report.json. Exit code 1 when any check fails.
 import { execFileSync, execSync } from "node:child_process";
@@ -106,8 +114,12 @@ const probe = () => {
   const loops = document.getAnimations().filter(a => a.playState === "running" && a.effect && a.effect.getComputedTiming().iterations === Infinity)
     .map(a => (a.animationName ?? "waapi") + " on " + (a.effect.target?.className ?? a.effect.target?.tagName ?? "?"));
   const band = document.querySelector('[data-lms-region="needs"]'), br = band?.getBoundingClientRect();
+  const mascots = [...document.querySelectorAll("[data-lms-mascot]")].filter(el => {
+    const cs = getComputedStyle(el), r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && Number(cs.opacity) > 0 && !el.closest("[hidden], dialog:not([open])");
+  }).length;
   return { hscroll: document.documentElement.scrollWidth - window.innerWidth, small: [...new Set(small)].slice(0, 8), loops: [...new Set(loops)].slice(0, 8),
-    needs: br && br.height ? Math.round(br.height) : null,
+    needs: br && br.height ? Math.round(br.height) : null, mascots,
     option: document.documentElement.dataset.option, css: document.querySelector("#lms-option-css")?.textContent?.length ?? 0 };
 };
 
@@ -129,6 +141,7 @@ async function run(option, view, width, variant) {
   const p = await page.evaluate(probe);
   const checks = { console: errors.length ? "FAIL" : "ok", hangul: p.small.length ? "FAIL" : "ok" };
   checks.hscroll = p.hscroll > 0 ? "FAIL" : "ok";
+  checks.mascot = (view === "today" && (!variant || variant === "auth") ? p.mascots === 1 : p.mascots <= 1) ? "ok" : "FAIL";
   if (view === "today" && (!variant || variant === "auth")) checks.needs = p.needs !== null && p.needs <= 160 ? "ok" : "FAIL";
   if (p.option !== option) checks.console = "FAIL";
   let cssDiff = null;
@@ -140,10 +153,71 @@ async function run(option, view, width, variant) {
     checks.css = p.css > 0 && cssDiff >= 0.02 ? "ok" : "FAIL";
   }
   if (variant === "reduced") checks.motion = p.loops.length ? "FAIL" : "ok";
-  const row = { name, checks, errors, small: p.small, loops: p.loops, hscroll: p.hscroll, needs: p.needs, cssDiff: cssDiff === null ? null : Math.round(cssDiff * 1000) / 10 };
+  const row = { name, checks, errors, small: p.small, loops: p.loops, hscroll: p.hscroll, needs: p.needs, mascots: p.mascots, cssDiff: cssDiff === null ? null : Math.round(cssDiff * 1000) / 10 };
   results.push(row);
   const bad = Object.entries(checks).filter(([, v]) => v === "FAIL").map(([k]) => k);
-  console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(30)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")}${cssDiff !== null ? ` cssΔ=${row.cssDiff}%` : ""}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), small: p.small.slice(0, 2), loops: p.loops.slice(0, 2), hscroll: p.hscroll, needs: p.needs }) : ""}`);
+  console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(30)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")}${cssDiff !== null ? ` cssΔ=${row.cssDiff}%` : ""}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), small: p.small.slice(0, 2), loops: p.loops.slice(0, 2), hscroll: p.hscroll, needs: p.needs, mascots: p.mascots }) : ""}`);
+  await ctx.close();
+}
+
+/** The 연결 entry path for one option at one width (see the header). */
+async function connections(option, width) {
+  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1 });
+  const page = await ctx.newPage(), errors = [];
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
+  page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?ui=${option}&drop=0#today`, { waitUntil: "load" });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(1200);
+  // Tags the first on-screen match with data-check-hit (an off-canvas or hidden panel's copy does not count).
+  const pick = sel => page.evaluate(s => {
+    document.querySelectorAll("[data-check-hit]").forEach(e => e.removeAttribute("data-check-hit"));
+    const hit = [...document.querySelectorAll(s)].find(el => {
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && cs.visibility !== "hidden" && Number(cs.opacity) > 0
+        && !el.closest("[hidden], [inert], [aria-hidden='true']");
+    });
+    hit?.setAttribute("data-check-hit", "");
+    return hit ? (hit.id ? "#" + hit.id : hit.tagName.toLowerCase() + "." + [...hit.classList].slice(0, 2).join(".")) : null;
+  }, sel);
+  const row = { name: `${option}-connections-${width}`, docked: false, floating: false, entry: null, via: null, opened: false, overlaps: null, unhit: null, closed: false, error: null };
+  try {
+    row.docked = await page.evaluate(() => document.documentElement.dataset.connections === "docked");
+    row.floating = await page.isVisible("#lms-open-connections");
+    if (row.docked) {
+      row.entry = await pick("[data-lms-connections]");
+      if (!row.entry) {
+        row.via = await pick("[data-lms-connections-via]");
+        if (row.via) { await page.click("[data-check-hit]", { timeout: 3000 }); await page.waitForTimeout(700); row.entry = await pick("[data-lms-connections]"); }
+      }
+      if (row.entry) await page.click("[data-check-hit]", { timeout: 3000 });
+    } else if (row.floating) { row.entry = "#lms-open-connections"; await page.click("#lms-open-connections", { timeout: 3000 }); }
+    await page.waitForTimeout(400);
+    const d = await page.evaluate(() => {
+      const dialog = document.querySelector("#lms-connections-dialog"), content = document.querySelector("#lms-connections-content");
+      if (!dialog?.open || !content) return { opened: false };
+      const leaves = [...content.querySelectorAll("*")].filter(e => !e.children.length && e.textContent.trim()).map(e => e.getBoundingClientRect());
+      let overlaps = 0;
+      for (let i = 0; i < leaves.length; i++) for (let j = i + 1; j < leaves.length; j++) {
+        const A = leaves[i], B = leaves[j];
+        if (Math.min(A.right, B.right) - Math.max(A.left, B.left) > 2 && Math.min(A.bottom, B.bottom) - Math.max(A.top, B.top) > 2) overlaps++;
+      }
+      let unhit = 0;
+      for (const b of content.querySelectorAll("button")) {
+        b.scrollIntoView({ block: "center" });
+        const r = b.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        if (!h || !(h === b || b.contains(h))) unhit++;
+      }
+      return { opened: content.children.length > 0, overlaps, unhit };
+    });
+    Object.assign(row, d);
+    if (row.opened) { await page.keyboard.press("Escape"); await page.waitForTimeout(300); row.closed = await page.evaluate(() => !document.querySelector("#lms-connections-dialog").open); }
+  } catch (e) { row.error = e.message.split("\n")[0].slice(0, 200); }
+  const ok = !row.error && row.opened && row.closed && row.overlaps === 0 && row.unhit === 0 && (row.docked ? !row.floating : row.floating);
+  const checks = { console: errors.length ? "FAIL" : "ok", connections: ok ? "ok" : "FAIL" };
+  results.push({ name: row.name, checks, errors, connections: row });
+  const bad = Object.values(checks).includes("FAIL");
+  console.log(`${bad ? "FAIL" : " ok "} ${row.name.padEnd(30)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")} ${JSON.stringify({ docked: row.docked, floating: row.floating, via: row.via, entry: row.entry, overlaps: row.overlaps, unhit: row.unhit, ...(bad ? { error: row.error, errors: errors.slice(0, 2) } : {}) })}`);
   await ctx.close();
 }
 
@@ -152,9 +226,10 @@ try {
     for (const v of VIEWS) { await run(o, v, 1440, ""); await run(o, v, 390, ""); await run(o, v, 1440, "dark"); }
     for (const v of VIEWS.filter(x => x === "today" || x === "calendar")) { await run(o, v, 1440, "auth"); await run(o, v, 390, "auth"); }
     for (const v of VIEWS.filter(x => x === "today" || x === "board")) await run(o, v, 1440, "reduced");
+    if (VIEWS.includes("today")) { await connections(o, 1440); await connections(o, 390); }
   }
 } finally { await browser.close(); server.close(); }
 const failed = results.filter(r => Object.values(r.checks).includes("FAIL"));
 await writeFile(join(outDir, "report.json"), JSON.stringify({ when: new Date().toISOString(), total: results.length, failed: failed.length, results }, null, 2));
-console.log(`\n${results.length - failed.length}/${results.length} renders clean · report ${join(outDir, "report.json")}`);
+console.log(`\n${results.length - failed.length}/${results.length} renders clean (${results.filter(r => r.connections).length} of them 연결 paths) · report ${join(outDir, "report.json")}`);
 process.exit(failed.length ? 1 : 0);
