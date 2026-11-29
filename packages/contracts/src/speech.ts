@@ -69,3 +69,58 @@ export type TranscribeChunksOutput =
   | { status: "waiting_budget"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number; reason: string }
   | { status: "speech_provider_required"; reason: string }
   | { status: "refused"; reason: string };
+
+// Transcript stitching and timestamp index (F3, unit U39): the bundle's
+// chunk transcripts (U38) are joined into one Transcript artifact under
+// the measured assembly rule (F3-R6): chunk texts verbatim, in chunk
+// order, chunks separated by a blank line; relative word times converted
+// to lecture offsets by adding the chunk's offset. The pipeline cuts
+// chunks at 600-second hard cuts with 0-second overlap (F3-R5), so no
+// overlap-dedup logic exists here. The raw chunk results stay in their
+// own artifacts — the transcript references the exact revisions it
+// consumed and transforms nothing but the timestamps: no summarizing,
+// no correcting, no rewriting (the owner's verbatim-transcript rule).
+//
+// A chunk with no usable stored result — never dispatched, failed, or
+// an empty text (an empty chunk aborts final assembly, F3-R6) — is a
+// gap: the transcript stays `partial`, the gap's lecture range is named
+// in the index, and no text is fabricated for it. A transcript is
+// `complete` only when every chunk of the bundle contributed. Chunk
+// usage is summed over the chunks present; while any chunk is missing
+// the total is unknown and `accountedUSD` is null — never zero.
+
+// One transcribed chunk's span in the stitched transcript: its verbatim
+// text, its lecture-offset range, its words re-based to lecture offsets,
+// and the exact chunk and result revisions it came from.
+export interface TranscriptSegment {
+  index: number; chunk: ArtifactRef; result: ArtifactRef;
+  startSeconds: number; endSeconds: number;
+  text: string;
+  words: readonly { text: string; start: number; end: number; speaker?: string }[];
+  accountedUSD: number;
+}
+
+// One chunk range the transcript does not cover, with the reason. The
+// index (segments + gaps, in chunk order) always spans the bundle's
+// whole chunk list, so a reader can see exactly what is missing.
+export interface TranscriptGap {
+  index: number; chunk: ArtifactRef;
+  startSeconds: number; endSeconds: number;
+  reason: string;
+}
+
+export interface TranscriptData {
+  itemId: string; courseKey: string; contentId: string;
+  status: "complete" | "partial";
+  text: string;
+  segments: readonly TranscriptSegment[];
+  gaps: readonly TranscriptGap[];
+  accountedUSD: number | null;
+}
+
+export interface StitchTranscriptInput {
+  tenantId: string; userId: string; runId: string; bundle: ArtifactRef;
+}
+export type StitchTranscriptOutput =
+  | { status: "complete" | "partial"; transcript: ArtifactRef; detail: TranscriptData }
+  | { status: "refused"; reason: string };
