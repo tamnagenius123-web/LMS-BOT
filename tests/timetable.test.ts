@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk, expectStatus } from "./expect.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import type { ActionRegistration, AuthContext } from "../packages/contracts/src/gateway.js";
 import type {
@@ -265,5 +266,60 @@ test("invalid inputs are refused by validateInput and recorded as denials", asyn
     assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM }), { status: "absent" });
     const denied = s.sql.rows("SELECT COUNT(*) AS n FROM action_audit WHERE outcome = 'denied'")[0]!.n;
     assert.equal(denied, cases.length);
+  } finally { s.close(); }
+});
+
+test("two sections bound to one source fail only themselves; every mapping conflict is named in the sync result", async () => {
+  const s = setup();
+  try {
+    const records: TimetableRecord[] = ["01", "02"].map(section =>
+      ({ courseCode: "SYN-401", title: "Synthetic Shared", section, meetings: [] }));
+    const mappings: CourseMappingRecord[] = ["01", "02"].map(section =>
+      ({ term: TERM, courseCode: "SYN-401", section, service: "canvas", sourceId: "canvas-syn-401" }));
+    const result = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-shared",
+      { ...SYNC, capture: { ...SYNC.capture, records: [...RECORDS, ...records] }, mappings: [...MAPPINGS, ...mappings] });
+    expectOk(result);
+    // The clean bindings are still watched: one bad binding does not unwatch the term.
+    assert.deepEqual(result.value.targets.map(t => t.courseKey), [key("SYN-101", "01"), key("SYN-102", "01")]);
+    const shared = (section: string) => ({ courseKey: key("SYN-401", section), conflict: "shared-source",
+      candidates: [{ tenantId: "tenant-a", courseKey: key("SYN-401", section), sourceId: "canvas-syn-401", service: "canvas" }] });
+    assert.deepEqual(result.value.conflicts, [
+      { courseKey: key("SYN-303", "01"), conflict: "multiple-services", candidates: [
+        { tenantId: "tenant-a", courseKey: key("SYN-303", "01"), sourceId: "canvas-syn-303-a", service: "canvas" },
+        { tenantId: "tenant-a", courseKey: key("SYN-303", "01"), sourceId: "lx-syn-303-b", service: "learningx" }] },
+      shared("01"), shared("02"),
+    ]);
+    assert.deepEqual(result.value.unresolved.filter(u => u.courseKey.includes("SYN-401")).map(u => u.reason),
+      ["source is bound to more than one section", "source is bound to more than one section"]);
+    assert.equal(new Set(result.value.targets.map(t => t.sourceId)).size, result.value.targets.length);
+  } finally { s.close(); }
+});
+
+test("composed keys escape their separator and normalise whitespace; plain keys keep their bytes", async () => {
+  assert.equal(courseKeyOf("2099-1", "SYN-101", "01"), "2099-1/SYN-101/01"); // existing stored keys do not move
+  assert.notEqual(courseKeyOf(TERM, "A/B", "C"), courseKeyOf(TERM, "A", "B/C"));
+  assert.notEqual(courseKeyOf(TERM, "A%2FB", "C"), courseKeyOf(TERM, "A/B", "C"));
+  assert.equal(courseKeyOf(TERM, " X1 ", "0\t1"), courseKeyOf(TERM, "X1", "0 1"));
+  const meeting = (room: string) => ({ dayOfWeek: "mon", periodText: "1-2", room } as const);
+  const courses = normalizeTimetable(TERM, [
+    { courseCode: "X1 ", title: "Synthetic", section: "01", meetings: [meeting("R-1")] },
+    { courseCode: "X1", title: "Synthetic", section: " 01", meetings: [meeting("R-2")] },
+    { courseCode: "A/B", title: "Slash one", section: "C", meetings: [] },
+    { courseCode: "A", title: "Slash two", section: "B/C", meetings: [] }]);
+  assert.deepEqual(courses.map(c => [c.courseCode, c.section, c.meetings.length]),
+    [["A/B", "C", 0], ["A", "B/C", 0], ["X1", "01", 2]]);
+  // A mapping captured with stray whitespace still binds the same course.
+  const source = { tenantId: "tenant-a", artifactId: "timetable/user-a/2099-1", revisionId: "r0", anchor: { kind: "body" } } as const;
+  const bound = bindCourses("tenant-a", TERM, courses.slice(2),
+    [{ term: ` ${TERM}`, courseCode: " X1", section: "01 ", service: "canvas", sourceId: "canvas-x1 " }], source);
+  expectStatus(bound[0]!, "bound");
+  assert.deepEqual([bound[0].target.sourceId, bound[0].target.courseKey], ["canvas-x1", courseKeyOf(TERM, "X1", "01")]);
+  assert.equal(isTimetableSyncInput({ ...SYNC, capture: { ...SYNC.capture, records: [{ ...RECORDS[0]!, section: "  " }] } }), false);
+  // A user ID or term containing the separator cannot address another user's term.
+  const s = setup();
+  try {
+    await s.store.sync({ ...SYNC, userId: "alice/x", term: "2099-1" });
+    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "alice", term: "x/2099-1" }), { status: "absent" });
+    expectStatus(await s.store.read({ tenantId: "tenant-a", userId: "alice/x", term: " 2099-1 " }), "found");
   } finally { s.close(); }
 });
