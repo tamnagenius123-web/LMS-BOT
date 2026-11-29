@@ -1,20 +1,20 @@
 {
-  "generated_from": "units.json revision 35 + GitHub PR merged_at timeline",
-  "units_revision": 35,
+  "generated_from": "units.json revision 36 + GitHub PR merged_at timeline",
+  "units_revision": 36,
   "total_units": 134,
   "states": {
     "merged": 43,
-    "unclaimed": 77,
+    "unclaimed": 76,
     "blocked_source": 9,
-    "claimed": 5
+    "claimed": 6
   },
   "merged_units_on_curve": 43,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-11-29T23:57:15+09:00",
-  "merged_prs_total": 107,
+  "merged_prs_total": 109,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-29T23:57:15+09:00",
+  "last_pr_merge_kst": "2026-11-29T23:59:48+09:00",
   "pr_merges_per_hour_kst": {
     "15:00": 1,
     "16:00": 5,
@@ -24,10 +24,10 @@
     "20:00": 12,
     "21:00": 16,
     "22:00": 12,
-    "23:00": 20
+    "23:00": 22
   },
   "pr_peak_hour_kst": "23:00",
-  "pr_peak_count": 20,
+  "pr_peak_count": 22,
   "longest_flat_stretch": {
     "minutes": 90.5,
     "from_unit": "U61",
@@ -56,7 +56,6 @@
     "GW04",
     "HZ01",
     "MY03.1",
-    "PK01",
     "RAG-01"
   ],
   "blocked_clusters": {
@@ -160,7 +159,8 @@
     "0.11.0": {
       "total": 8,
       "states": {
-        "unclaimed": 8
+        "claimed": 1,
+        "unclaimed": 7
       }
     },
     "0.12.0": {
