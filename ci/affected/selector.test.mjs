@@ -15,10 +15,18 @@ test('reachable suites and changed suites are selected once, with an independent
 
 test('delete, rename, unknown, workflow, toolchain and formal changes widen to all', () => {
   for (const row of [
-    ['D', 'README.md'], ['R100', 'README.md'], ['M', 'docs/unclassified.md'],
+    ['D', 'README.md'], ['R100', 'README.md'], ['M', 'tools/unclassified.txt'],
     ['M', '.github/workflows/policy.yml'], ['M', 'pnpm-lock.yaml'], ['M', 'formal/LmsBot/Budget.lean'],
   ]) assert.deepEqual(pick(row), { label: 'ALL', files: suites, total: 2 });
   assert.equal(choose(suites, [['M', consumer]], () => { throw new Error('missing graph'); }).label, 'ALL');
+});
+
+test('a docs page or the roadmap board alone stays on the smoke suite', () => {
+  for (const path of [
+    'docs/design/audit/PSTACK_REVIEW.md',
+    'docs/design/demo-snippets/roadmap/units.json',
+  ]) assert.deepEqual(pick(['M', path]), { label: 'SMOKE', files: [suites[0]], total: 2 });
+  assert.equal(pick(['M', 'docs/design/audit/PSTACK_REVIEW.md'], ['M', consumer]).label, 'SELECTED');
 });
 
 test('only a documented nonruntime change may use the baseline smoke suite', () => {
@@ -43,6 +51,14 @@ test('a literal prefix or comment cannot hide an unresolved dynamic import', () 
   assert.equal(unresolvedImport("import('./a.js')"), false);
   assert.equal(unresolvedImport("import('./' + suffix)"), true);
   assert.equal(unresolvedImport('require /* fixture */ (target)'), true);
+});
+
+test('prose in a comment is not a dynamic import', () => {
+  const header = '// Drive recording export/import (unit GW02). Design source:';
+  assert.equal(unresolvedImport(header), false);
+  assert.equal(unresolvedImport('/* export/import (unit GW02) */\nexport const ready = true;\n'), false);
+  assert.equal(unresolvedImport(header + "\nimport('./a.js');"), false);
+  assert.equal(unresolvedImport(header + "\nimport('./' + name);"), true);
 });
 
 test('missing, failed, empty or skipped suite evidence cannot claim a pass', () => {
