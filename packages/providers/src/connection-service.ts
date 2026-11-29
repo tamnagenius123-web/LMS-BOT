@@ -4,7 +4,9 @@ import {
   type CapabilityObservation, type ConnectionKind, type ProviderConnection,
   type RouteCapability, type RouteRefusalCode, type RouteResolution,
 } from "../../contracts/src/provider-connection.js";
-import type { ProviderCredentialPayload } from "../../contracts/src/provider-credentials.js";
+import {
+  credentialSecretOf, type ProviderCredentialPayload,
+} from "../../contracts/src/provider-credentials.js";
 import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
 import type { SqlPort } from "../../vault/src/sql.js";
@@ -260,7 +262,7 @@ export class ConnectionService {
         detail: "no credential stored for this connection; reconnect required",
       };
     }
-    const secret = payload.kind === "chatgpt-sign-in" ? payload.accessToken : payload.apiKey;
+    const secret = credentialSecretOf(payload);
     const result = await this.deps.checks.check(connection, secret);
     if (result === null) {
       return {
