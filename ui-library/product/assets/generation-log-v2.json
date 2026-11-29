@@ -1,0 +1,68 @@
+[
+  {
+    "file": "press-founding.png",
+    "model": "gpt-image-2",
+    "size": "1536x1024",
+    "quality": "medium",
+    "background": "opaque",
+    "usage": {
+      "input_tokens": 155,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 155
+      },
+      "output_tokens": 1372,
+      "output_tokens_details": {
+        "image_tokens": 1372,
+        "text_tokens": 0
+      },
+      "total_tokens": 1527
+    },
+    "created": 1795940232,
+    "prompt": "A small letterpress printing press on a desk, a fresh sheet of blank newsprint coming out of it, a student's pencil and an index card beside it. The first edition is about to be printed. Newspaper stipple engraving illustration in the hedcut tradition: made only of fine black ink dots and short engraved hatch lines, no outlines filled with flat color, no gray wash, no gradients, no text, no letters, no numbers, no logos, no mastheads. Pure white paper background (#ffffff) with nothing else behind the subject. Black ink only. Generous empty space; the subject sits centered and occupies about half of the canvas. Quiet, precise, editorial, like a small spot illustration printed in a serious Korean daily newspaper."
+  },
+  {
+    "file": "press-quiet.png",
+    "model": "gpt-image-2",
+    "size": "1024x1024",
+    "quality": "medium",
+    "background": "opaque",
+    "usage": {
+      "input_tokens": 144,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 144
+      },
+      "output_tokens": 1756,
+      "output_tokens_details": {
+        "image_tokens": 1756,
+        "text_tokens": 0
+      },
+      "total_tokens": 1900
+    },
+    "created": 1795940262,
+    "prompt": "A neatly folded morning newspaper lying on a table next to a cup of tea with a thin wisp of steam. Nothing urgent; a calm morning. Newspaper stipple engraving illustration in the hedcut tradition: made only of fine black ink dots and short engraved hatch lines, no outlines filled with flat color, no gray wash, no gradients, no text, no letters, no numbers, no logos, no mastheads. Pure white paper background (#ffffff) with nothing else behind the subject. Black ink only. Generous empty space; the subject sits centered and occupies about half of the canvas. Quiet, precise, editorial, like a small spot illustration printed in a serious Korean daily newspaper."
+  },
+  {
+    "file": "supplement-blank.png",
+    "model": "gpt-image-2",
+    "size": "1024x1024",
+    "quality": "medium",
+    "background": "opaque",
+    "usage": {
+      "input_tokens": 144,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 144
+      },
+      "output_tokens": 1756,
+      "output_tokens_details": {
+        "image_tokens": 1756,
+        "text_tokens": 0
+      },
+      "total_tokens": 1900
+    },
+    "created": 1795940312,
+    "prompt": "A thin stack of blank supplement pages tied with a string, with a reading lamp's soft circle of light falling on it. Waiting to be written. Newspaper stipple engraving illustration in the hedcut tradition: made only of fine black ink dots and short engraved hatch lines, no outlines filled with flat color, no gray wash, no gradients, no text, no letters, no numbers, no logos, no mastheads. Pure white paper background (#ffffff) with nothing else behind the subject. Black ink only. Generous empty space; the subject sits centered and occupies about half of the canvas. Quiet, precise, editorial, like a small spot illustration printed in a serious Korean daily newspaper."
+  }
+]

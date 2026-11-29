@@ -1,5 +1,32 @@
 # Generated assets — prompts and provenance
 
+## v2 — 「조간」 stipple illustrations (current)
+
+v2 prints the UI as a newspaper (`docs/design/ui/ART_DIRECTION.md`). A newspaper illustrates with engravings, not marker doodles, so the v2 spot art uses the hedcut / stipple-engraving tradition: black ink only, no accent color. Live red is reserved for "needs you", and an illustration never needs you.
+
+Generated 2026-11-29 with the OpenAI Images API (`gpt-image-2`, quality `medium`, background `opaque`), using the owner's test key from the session environment. The key is not written anywhere. The request log without the key is `generation-log-v2.json`. Output tokens: 1,372 + 1,756 + 1,756 = 4,884.
+
+Post-processing:
+- Downscaled with Lanczos to twice the display size: 960×640 and 400×400.
+- Converted to grayscale, since the art is ink only.
+- Every pixel above 236 set to pure white, so `mix-blend-mode: multiply` lays the ink straight onto the newsprint with no box.
+
+The originals are kept outside the repository.
+
+Style suffix appended to every subject:
+
+> Newspaper stipple engraving illustration in the hedcut tradition: made only of fine black ink dots and short engraved hatch lines, no outlines filled with flat color, no gray wash, no gradients, no text, no letters, no numbers, no logos, no mastheads. Pure white paper background (#ffffff) with nothing else behind the subject. Black ink only. Generous empty space; the subject sits centered and occupies about half of the canvas. Quiet, precise, editorial, like a small spot illustration printed in a serious Korean daily newspaper.
+
+| File | Size | Used in | Subject prompt |
+|---|---|---|---|
+| `press-founding.png` | 1536×1024 → 960×640 | 판권 (`settings.html`) first run, 창간 준비호 | A small letterpress printing press on a desk, a fresh sheet of blank newsprint coming out of it, a student's pencil and an index card beside it. The first edition is about to be printed. |
+| `press-quiet.png` | 1024×1024 → 400×400 | 1면 (`home.html`) empty state | A neatly folded morning newspaper lying on a table next to a cup of tea with a thin wisp of steam. Nothing urgent; a calm morning. |
+| `supplement-blank.png` | 1024×1024 → 400×400 | 별책부록 (`study.html`) empty state | A thin stack of blank supplement pages tied with a string, with a reading lamp's soft circle of light falling on it. Waiting to be written. |
+
+## v1 (superseded)
+
+The three v1 images below were made for the v1 slate UI. They are kept only while a page still references them. Their record follows unchanged.
+
 All three images were generated on 2026-11-29 with the OpenAI Images API (`gpt-image-2`, quality `medium`, background `opaque`), using the owner's test key from the session environment. The key is not written anywhere in this repository. The raw request log without the key, including token usage, is in `generation-log.json`.
 
 The first attempt asked for `background: "transparent"` and the API rejected it with HTTP 400 ("Transparent background is not supported for this model"). Nothing was generated or billed. The second attempt used a plain white background, and the CSS blends it away instead: `mix-blend-mode: multiply` on light surfaces, and an `invert + hue-rotate` filter in dark mode (`ui.css` `.empty img`).
