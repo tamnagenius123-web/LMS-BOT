@@ -23,10 +23,10 @@ import type { Weekday } from "./timetable.js";
 //   bare weekday have no calendar anchor; a stated weekday that
 //   contradicts the resolved date voids the resolution instead of
 //   picking a side.
-// - Relative expressions resolve only against a recorded reference
-//   instant taken from the source artifact itself (when it occurred,
-//   when the item was modified, or when it was observed — the basis is
-//   stored with the digest). Without one they stay unresolved.
+// - Relative expressions resolve only against the source's own
+//   occurrence time (when it occurred, or when the item was modified).
+//   The observed (processing) time fills in an unstated year but never
+//   anchors "내일": without an occurrence time they stay unresolved.
 
 // One date/period expression found in the source text. `date` is the
 // resolved calendar date (Asia/Seoul) as YYYY-MM-DD; a period carries
@@ -36,6 +36,17 @@ import type { Weekday } from "./timetable.js";
 // value was derived: "absolute" (fully stated in the text), "inferred"
 // (the year was filled in from the reference instant), or "relative"
 // (a relative expression resolved against the reference instant).
+// For a period, `date` is its start and `endDate` its end; the deadline
+// is the END, and `time` belongs to `endDate`.
+//
+// `flags` name what a resolved candidate still leaves open, so a reader
+// never mistakes a choice the text did not make for a stated fact:
+// - "midnight-day-ambiguous": 자정 / 밤 12시 / 24:00. Korean usage means
+//   either the start or the end of the stated day. `time` is "00:00" on
+//   the stated date (the earlier reading); the day is NOT decided.
+// - "time-unresolved": a time is attached but cannot be read without
+//   guessing (a bare "2시" is 02:00 or 14:00). `time` stays null.
+export type DateCandidateFlag = "midnight-day-ambiguous" | "time-unresolved";
 export interface DateCandidate {
   text: string;
   span: { start: number; end: number };
@@ -46,6 +57,7 @@ export interface DateCandidate {
   time: string | null;
   weekday: string | null;
   reason: string | null;
+  flags: readonly DateCandidateFlag[];
   // Transcript sources only: the index of the transcript segment whose
   // text contains this candidate's span, so the candidate also anchors
   // to a playback range. Null for notice sources and unmappable spans.
