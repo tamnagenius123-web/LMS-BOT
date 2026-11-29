@@ -83,24 +83,29 @@ export type ExtractDateCandidatesOutput =
   | { status: "extracted"; digest: ArtifactRef; detail: NoticeDateDigestData }
   | { status: "refused"; reason: string };
 
-// Calendar apply (F4, unit U44): the deterministic half that turns a
-// digest's resolved candidates into the service's internal calendar
-// events. The state vocabulary is the spec's (F4 plan: proposed /
-// confirmed / cancelled / superseded):
-// - A resolved candidate applies as a "confirmed" event, unless its
-//   date+time slot for the course is already held by a different
-//   confirmed event — conflicting dates stay "proposed" (F4-R9), with
-//   the holder named in `reason`; nothing is forced.
-// - An unresolved candidate never becomes an event (F4-R9).
+// Calendar apply (F4, unit U44): the deterministic half that turns
+// EVERY digest candidate into one internal calendar event — none is
+// dropped. The state vocabulary is the spec's (F4 plan: proposed /
+// confirmed / cancelled / superseded); the agent proposes, the user
+// confirms:
+// - A candidate applies as a "confirmed" event only when nothing is
+//   left open: it is resolved, carries no flag, and its date+time slot
+//   for the course is not held by a different confirmed event.
+// - Everything else is a "proposed" event — the item waiting for the
+//   user's confirmation — with the open point in `reason`: an
+//   unresolved candidate (no placement; a date is never fabricated,
+//   F4-R9), a flagged candidate (`candidate.flags` names what the text
+//   did not decide), or a slot conflict (the holder is named; nothing
+//   is forced).
 // - A changed notice supersedes the prior event revision: the same
 //   event key advances to a new revision whose `supersedesRevision`
 //   names the revision it replaces, instead of an unrelated duplicate
 //   appearing (F4-R10). The replaced revision stays readable on the
 //   chain — that chain is what "superseded" means here.
 // - Cancellation is a state transition, never a deletion: when a newer
-//   digest revision of the same source no longer resolves the candidate
-//   an event was applied from (the expression was removed, or it no
-//   longer anchors to a date), the event advances to a "cancelled"
+//   digest revision of the same source no longer contains the candidate
+//   an event was applied from (the expression was removed), the event
+//   advances to a "cancelled"
 //   revision with the reason recorded, and its earlier revisions stay
 //   readable. The cancellation lands on the event and its exact class
 //   occurrence; the timetable itself is never modified (F4-R2).
@@ -124,8 +129,8 @@ export interface CalendarOccurrence {
 export interface CalendarEventData {
   eventKey: string;
   status: CalendarEventStatus;
-  // Why the event is proposed or cancelled; null for a plain confirmed
-  // event and for a confirmed update.
+  // Why the event is proposed (what the user must confirm) or
+  // cancelled; null exactly when the event is confirmed.
   reason: string | null;
   courseKey: string; itemId: string;
   // The candidate's ordinal in its digest, and the candidate itself,
@@ -166,8 +171,9 @@ export interface ApplyCalendarInput {
 }
 export type ApplyCalendarOutput =
   | { status: "applied"; digest: ArtifactRef;
-      changes: readonly CalendarEventChange[];
-      unresolvedSkipped: readonly number[] }
+      // One entry per candidate of the digest, in candidate order,
+      // followed by cancellations of events whose candidate is gone.
+      changes: readonly CalendarEventChange[] }
   | { status: "refused"; reason: string };
 
 export interface ReadCalendarEventInput {

@@ -120,7 +120,6 @@ test("a resolved candidate publishes one confirmed event, linked to its exact oc
   expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.changes.length, 1);
   assert.equal(result.value.changes[0]!.change, "created");
-  assert.deepEqual(result.value.unresolvedSkipped, []);
   const eventRef = result.value.changes[0]!.event;
   // Readback through the read action: the event opens its source span
   // and its exact class occurrence (Dec 7 2026 is a Monday session).
@@ -200,7 +199,7 @@ test("a changed notice supersedes the prior event revision instead of duplicatin
   if (stale.value.status === "refused") assert.match(stale.value.reason, /not the current head/);
 });
 
-test("a candidate that disappears or stops resolving cancels its event — a state transition, with history kept", async () => {
+test("a candidate that disappears cancels its event, one that stops resolving falls back to proposed — history kept", async () => {
   const h = setup();
   const notice = await h.publishNotice("item-1", DEADLINE_BODY);
   const applied = await h.apply(applyInput(await h.extract(notice)), "req-a1");
@@ -229,7 +228,8 @@ test("a candidate that disappears or stops resolving cancels its event — a sta
   assert.deepEqual(again.value.changes, []);
 
   // Second item: the date expression survives but stops resolving
-  // (the stated weekday now contradicts the date) — same transition.
+  // (the stated weekday now contradicts the date): the confirmed event
+  // steps back to a proposal on the same chain, awaiting the user.
   const other = await h.publishNotice("item-2", DEADLINE_BODY);
   const applied2 = await h.apply(applyInput(await h.extract(other)), "req-b1");
   expectOk(applied2); expectNotStatus(applied2.value, "refused");
@@ -237,22 +237,12 @@ test("a candidate that disappears or stops resolving cancels its event — a sta
   const flipped = await h.apply(applyInput(await h.extract(otherV2)), "req-b2");
   expectOk(flipped); expectNotStatus(flipped.value, "refused");
   assert.equal(flipped.value.changes.length, 1);
-  assert.equal(flipped.value.changes[0]!.change, "cancelled");
-  assert.deepEqual(flipped.value.unresolvedSkipped, [0]);
+  assert.equal(flipped.value.changes[0]!.change, "proposed");
   const flippedData = (await h.vault.readRevision(flipped.value.changes[0]!.event))?.data as CalendarEventData;
-  assert.equal(flippedData.status, "cancelled");
-  assert.match(flippedData.reason ?? "", /no longer resolved/);
-});
-
-test("an unresolved candidate never becomes an event", async () => {
-  const h = setup();
-  const notice = await h.publishNotice("item-1", "자세한 일정은 다음 시간에 안내하겠습니다.");
-  const digest = await h.extract(notice);
-  const result = await h.apply(applyInput(digest), "req-a1");
-  expectOk(result); expectNotStatus(result.value, "refused");
-  assert.deepEqual(result.value.changes, []);
-  assert.deepEqual(result.value.unresolvedSkipped, [0]);
-  assert.equal((await h.eventHeads()).length, 0);
+  assert.equal(flippedData.status, "proposed");
+  assert.match(flippedData.reason ?? "", /unresolved/);
+  assert.equal(flippedData.date, null);
+  assert.equal(flippedData.supersedesRevision, applied2.value.changes[0]!.event.revisionId);
 });
 
 test("a conflicting date from another notice stays proposed and forces nothing", async () => {
@@ -315,6 +305,7 @@ test("a period puts the deadline event on its END date, with the end's time, and
     assert.equal(events.length, 1, body);
     const { detail } = events[0]!;
     assert.equal(detail.status, itemId === "item-1" ? "confirmed" : "proposed", body);
+    assert.match(detail.reason ?? "confirmed", itemId === "item-1" ? /^confirmed$/ : /conflicts with confirmed event .*item-1#0/, body);
     assert.deepEqual([detail.date, detail.time, detail.periodStart], ["2026-12-07", "23:59", "2026-11-30"], body);
     // The linked class occurrence is the deadline's day, not the start's.
     assert.equal(detail.occurrence?.date, "2026-12-07", body);
