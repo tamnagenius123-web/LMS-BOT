@@ -242,7 +242,8 @@ export interface RunView {
   handoff: HandoffView;
 }
 export type PendingMark = { proposalId: string; stepId: string } | null;
-export type BoardItemView = BoardItem & { pending: PendingMark; from: { x: number; y: number } | null };
+/** `movedFrom`: where a pending agent move picked the item up (draw the ghost path from here). */
+export type BoardItemView = BoardItem & { pending: PendingMark; movedFrom: { x: number; y: number } | null };
 export type BoardFrameView = BoardFrame & { pending: PendingMark };
 export type BoardArrowView = BoardArrow & { pending: PendingMark };
 export interface BoardView {
@@ -295,7 +296,7 @@ export interface ViewModel {
 export type Scope =
   | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review";
 export interface Change { scopes: Scope[]; source: "action" | "sync" | "effect" }
-export type SourceRef = { sourceId: string } | { materialId: string; start?: number; end?: number };
+export type SourceRef = { sourceId: string; span?: Span } | { materialId: string; start?: number; end?: number };
 
 export interface Actions {
   inbox: {

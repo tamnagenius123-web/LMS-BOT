@@ -1,0 +1,6 @@
+/* Placeholder look for option C until the trial is ported. */
+body { margin: 0; background: var(--lms-bg); color: var(--lms-fg); font: 400 16px/1.6 var(--lms-font); word-break: keep-all; }
+.ph { max-width: 640px; margin: 0 auto; padding: 96px 24px 120px; }
+.ph h1 { margin: 8px 0 16px; font-size: 32px; letter-spacing: -.02em; }
+.ph-kicker { display: inline-block; margin: 0; padding: 4px 10px; border-radius: 999px; background: var(--lms-accent); color: var(--lms-accent-ink); font-size: 13px; font-weight: 700; }
+.ph-meta { color: var(--lms-soft); font-size: 13px; font-variant-numeric: tabular-nums; }

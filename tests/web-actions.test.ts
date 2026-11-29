@@ -1,0 +1,153 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  acceptProposal, applyBoardOp, applyNoteOp, buildProposal, createActions, freeSlots, initialState, invertBoardOp, invertNoteOp,
+  rejectProposal, resolveOption, resolveRoute, undoTurn, type Effects,
+} from "../apps/web/src/core/actions.js";
+import { demoFixtures as f } from "../apps/web/src/core/fixtures.js";
+import { SPRING, STAGGER, spring } from "../apps/web/src/core/motion.js";
+import type { AppState, Block, BoardOp, NoteOp, Scope } from "../apps/web/src/core/types.js";
+
+test("option resolution: ?ui wins, then the stored choice, then the default", () => {
+  assert.equal(resolveOption("?ui=c", "b"), "c");
+  assert.equal(resolveOption("?ui=C", null), "c");
+  assert.equal(resolveOption("?ui=z", "b"), "b");
+  assert.equal(resolveOption("", "d"), "d");
+  assert.equal(resolveOption("", "x"), "a");
+  assert.equal(resolveOption("", null), "a");
+  assert.deepEqual(resolveRoute("#notes/study"), { view: "notes", sub: "study" });
+  assert.deepEqual(resolveRoute("#nowhere"), { view: "today", sub: null });
+});
+
+test("board ops: move, sticky, connect, frame and remove each undo through their inverse", () => {
+  const base = initialState(f).board;
+  const ops: BoardOp[] = [
+    { op: "move", id: "b1", x: 400, y: 400 },
+    { op: "add-item", item: { id: "sx", type: "sticky", x: 10, y: 10, color: "mint", rot: 1, text: "메모", by: "student" } },
+    { op: "connect", arrow: { id: "ax", from: "b1", to: "s2", label: "", sourceId: null, by: "student" } },
+    { op: "add-frame", frame: { id: "fx", x: 0, y: 900, w: 320, h: 240, title: "새 프레임", sub: "", slots: [], by: "student" } },
+    { op: "remove", ids: ["s1"] },
+    { op: "update-item", id: "s2", text: "고침", color: "rose" },
+  ];
+  let doc = base;
+  const inverses: BoardOp[] = [];
+  for (const op of ops) { inverses.push(invertBoardOp(doc, op)!); doc = applyBoardOp(doc, op); }
+  assert.equal(doc.items.find(i => i.id === "b1")?.x, 400);
+  assert.ok(doc.arrows.some(a => a.id === "ax") && !doc.arrows.some(a => a.from === "s1" || a.to === "s1"), "removing a card drops its arrows");
+  for (const inv of inverses.reverse()) doc = applyBoardOp(doc, inv);
+  assert.deepEqual(new Set(doc.items.map(i => JSON.stringify(i))), new Set(base.items.map(i => JSON.stringify(i))));
+  assert.deepEqual(new Set(doc.arrows.map(a => a.id)), new Set(base.arrows.map(a => a.id)));
+  assert.deepEqual(doc.frames, base.frames);
+  assert.equal(applyBoardOp(base, { op: "connect", arrow: { id: "bad", from: "b1", to: "missing", label: "", sourceId: null, by: "student" } }), base);
+  assert.deepEqual(freeSlots(base).map(s => [s.x, s.y]), [[656, 120], [920, 120], [656, 328], [920, 328]]);
+});
+
+test("note ops: a slash insert lands after its block, converts, moves and undoes", () => {
+  const notes = initialState(f).notes;
+  const block: Block = { id: "n9", type: "p", text: "", by: "student", provenance: "user-authored" };
+  const ops: NoteOp[] = [
+    { op: "insert", noteId: "lec13", afterId: "l2", block },
+    { op: "update", noteId: "lec13", blockId: "n9", patch: { type: "todo", text: "공식 외우기", checked: false } },
+    { op: "move", noteId: "lec13", blockId: "n9", index: 0 },
+    { op: "remove", noteId: "lec13", blockId: "l1" },
+  ];
+  let doc = notes;
+  const inverses: NoteOp[] = [];
+  for (const op of ops) { inverses.push(invertNoteOp(doc, op)!); doc = applyNoteOp(doc, op); if (op.op === "insert") {
+    const ids = doc["lec13"]!.blocks.map(b => b.id);
+    assert.equal(ids[ids.indexOf("l2") + 1], "n9");
+  } }
+  assert.deepEqual(doc["lec13"]!.blocks.slice(0, 2).map(b => [b.id, b.type]), [["n9", "todo"], ["l2", "h2"]]);
+  for (const inv of inverses.reverse()) doc = applyNoteOp(doc, inv);
+  assert.deepEqual(doc["lec13"]!.blocks, notes["lec13"]!.blocks);
+});
+
+test("agent proposals: accept all, one by one, reject, and undo a whole turn", () => {
+  const s0 = initialState(f);
+  const p = buildProposal(s0, f, { kind: "board-arrange" }, 1, "09:41")!;
+  assert.ok(p.steps.length >= 6);
+  const pending: AppState = { ...s0, proposals: [p] };
+  assert.equal(buildProposal(pending, f, { kind: "board-arrange" }, 2, "09:41"), null, "one pending arrangement at a time");
+
+  const all = acceptProposal(pending, p.id, undefined, "09:42");
+  assert.equal(all.proposals.length, 0);
+  assert.ok(all.board.frames.some(fr => fr.id === "fa") && all.board.arrows.some(a => a.id === "ag1"));
+  assert.deepEqual([all.board.items.find(i => i.id === "b2")?.x, all.decided], [656, [p.id]]);
+  const undone = undoTurn(all, p.turn)!;
+  assert.deepEqual(undone.board, s0.board);
+  assert.equal(undoTurn(undone, p.turn), null, "a turn undoes once");
+
+  const one = acceptProposal(pending, p.id, p.steps[0]!.id, "09:42");
+  assert.equal(one.proposals[0]?.steps.filter(x => x.status === "pending").length, p.steps.length - 1);
+  assert.equal(one.board.items.find(i => i.id === "b2")?.x, 656);
+  const rest = rejectProposal(one, p.id, undefined);
+  assert.equal(rest.proposals.length, 0);
+  assert.ok(!rest.board.frames.some(fr => fr.id === "fa"), "rejected steps never reach the board");
+  assert.deepEqual(undoTurn(rest, p.turn)!.board, s0.board);
+
+  const rejected = rejectProposal(pending, p.id, undefined);
+  assert.deepEqual([rejected.board, rejected.turns.length], [s0.board, 0]);
+
+  const note = buildProposal(s0, f, { kind: "note-summary", noteId: "lec13", afterBlockId: "h-ai" }, 3, "09:43")!;
+  const withNote = acceptProposal({ ...s0, proposals: [note] }, note.id, undefined, "09:43");
+  const blocks = withNote.notes["lec13"]!.blocks, ai = blocks.find(b => b.type === "ai")!;
+  assert.deepEqual([ai.by, ai.provenance, blocks[blocks.findIndex(b => b.id === "h-ai") + 1]?.id], ["agent", "derived", ai.id]);
+  assert.ok((ai.sourceIds ?? []).length > 0, "an AI block keeps its evidence");
+});
+
+function harness(extra: Partial<AppState> = {}) {
+  let state: AppState = { ...initialState(f), ...extra };
+  const log: Scope[][] = [], timers: (() => void)[] = [], said: string[] = [];
+  const fx: Effects = {
+    openAddMaterial() {}, openMaterial() {}, openSource() {}, announce: m => said.push(m), confirm: () => true,
+    later: (_ms, run) => timers.push(run), reducedMotion: () => false, setReviewUrl() {}, newId: () => "id1",
+    persistRecord: () => true, removeRecord: () => true,
+  };
+  const actions = createActions({ get state() { return state; }, fixtures: f, commit: (n, scopes) => { state = n; log.push(scopes); }, clock: () => "09:41" }, fx);
+  return { actions, get state() { return state; }, log, timers, said };
+}
+
+test("inbox triage places a card in the first free slot, clips into the course note, and records the verb", () => {
+  const h = harness();
+  assert.equal(h.actions.inbox.sendToBoard("i1"), "c-i1");
+  const card = h.state.board.items.find(i => i.id === "c-i1")!;
+  assert.deepEqual([card.x, card.y, h.state.inboxDone["i1"]], [656, 120, "board"]);
+  assert.equal(h.actions.inbox.sendToBoard("i1"), null, "idempotent");
+  assert.equal(h.actions.inbox.sendToNote("i2"), "lec13");
+  assert.ok(h.state.notes["lec13"]!.blocks.some(b => b.id === "clip-i2" && b.sourceIds?.[0] === "n-ec-quiz"));
+  h.actions.inbox.restore("i1");
+  assert.equal(h.state.inboxDone["i1"], undefined);
+});
+
+test("the login hand-off goes waiting → verifying → resumed through a deterministic check", () => {
+  const h = harness();
+  h.actions.run.confirmLogin();
+  assert.equal(h.state.handoff, "verifying");
+  h.timers.shift()!();
+  assert.equal(h.state.handoff, "resumed");
+  assert.match(h.said.at(-1) ?? "", /재개됨/);
+  assert.equal(h.actions.study.confirm("wrong-hash"), false);
+  assert.equal(h.actions.study.confirm(f.study.draftHash), true);
+  assert.equal(h.state.study.confirmedHash, f.study.draftHash);
+});
+
+test("materials: invalid input throws the existing Korean message; valid input is stored and announced", () => {
+  const h = harness();
+  assert.throws(() => h.actions.materials.add({ course: "", title: "t", kind: "notice", body: "본문" }), /과목명을 입력해 주세요/);
+  const r = h.actions.materials.add({ course: "자료구조", title: "안내", kind: "notice", body: "발표는 2026년 12월 10일입니다." });
+  assert.deepEqual([r, h.state.materials.length, h.said.at(-1)], [{ id: "id1", saved: true }, 1, "자료를 저장했습니다."]);
+  h.actions.materials.publish("id1");
+  h.actions.materials.setRead("id1", "p0", true);
+  assert.deepEqual([h.state.published, h.state.marks["id1"]], [["id1"], ["p0"]]);
+});
+
+test("motion tokens stay inside the brief: springs bounce ≤ 0.15, stagger total under 500ms", () => {
+  for (const s of Object.values(SPRING)) {
+    assert.ok(s.bounce <= 0.15 && s.duration >= 300 && s.duration <= 450);
+    const values = s.easing.slice("linear(".length, -1).split(",").map(Number);
+    assert.ok(Math.max(...values) < 1.02, "overshoot stays small");
+    assert.equal(values.at(-1), 1);
+  }
+  assert.equal(spring(0.4, 400).bounce, 0.15);
+  assert.ok(STAGGER.cap < 500);
+});
