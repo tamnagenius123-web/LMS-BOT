@@ -23,7 +23,7 @@ export type ConnectionKind =
 // OpenAI's own transcription models. Splitting the two keeps the BK01
 // invariant exact — a connection never borrows another provider's
 // capability — without erasing a capability the provider actually sells.
-export type RouteCapability = "generation" | "decider" | "lecture-stt" | "transcription";
+export type RouteCapability = "generation" | "decider" | "lecture-stt" | "transcription" | "image";
 
 // "granted-only": the route exists only to the extent an official
 // integration grant is observed on the connection (ChatGPT generation).
@@ -63,18 +63,19 @@ export interface ProviderConnection {
 export const CONNECTION_CAPABILITIES: Readonly<
   Record<ConnectionKind, Readonly<Record<RouteCapability, CapabilitySupport>>>
 > = {
-  "openai-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "supported" },
-  "anthropic-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
-  "openrouter-api-key": { generation: "supported", decider: "supported", "lecture-stt": "supported", transcription: "supported" },
+  "openai-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "supported", image: "unsupported" },
+  "anthropic-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
+  "openrouter-api-key": { generation: "supported", decider: "supported", "lecture-stt": "supported", transcription: "supported", image: "unsupported" },
   // The BAZE gateway catalog lists STT models but exposes no callable
   // transcription endpoint or price for them (measured 2026-11-30), so
   // transcription stays unsupported here until a route actually exists.
-  "ssu-baze-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
-  "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
+  // Image is the separate BAZE image route (Round 4 delta section 4.3).
+  "ssu-baze-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "supported" },
+  "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
   // Workspace connections serve Drive/Gmail/Calendar scopes, never a
   // model route: every capability is unsupported, so route resolution
   // refuses missing_route instead of borrowing a model provider's route.
-  "google-workspace": { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported" },
+  "google-workspace": { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
 };
 
 // ChatGPT sign-in exists only for OpenAI; every other provider paired
@@ -106,6 +107,9 @@ export const PINNED_DECIDER_MODEL = "perplexity/pplx-decider-v1.3";
 // Korean accuracy); general transcription is a separate capability and
 // carries no pin.
 export const SELECTED_STT_MODEL = "microsoft/mai-transcribe-2";
+// The live BAZE image route named in Round 4 delta section 4.3.
+// The BK10 catalog leaves it unpriced, so settlement never uses a text-token price.
+export const BAZE_IMAGE_MODEL = "gpt-image-2.5-sunburst";
 
 export type RouteRefusalCode =
   | "missing_route" // the connection kind cannot serve this capability, or was observed unavailable
@@ -167,7 +171,8 @@ export function resolveRoute(
     status: "resolved", connectionId: connection.connectionId, kind, capability,
     provider: connection.provider,
     modelPin: capability === "decider" ? PINNED_DECIDER_MODEL
-      : capability === "lecture-stt" ? SELECTED_STT_MODEL : null,
+      : capability === "lecture-stt" ? SELECTED_STT_MODEL
+      : capability === "image" ? BAZE_IMAGE_MODEL : null,
     routeRevision: connection.routeRevision,
   };
 }
