@@ -5,7 +5,7 @@
 import type { ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, I, must, reduced, statusTag, wait } from "./kit.js";
-import { agentNow } from "./shell.js";
+import { agentNow, lmsSession, schoolSilent } from "./shell.js";
 
 interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; run: (row: HTMLElement, label: string) => void }
 const ic = {
@@ -15,6 +15,7 @@ const ic = {
   board: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2" y="2.5" width="12" height="11" rx="2"/></svg>',
   link: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M6.5 9.5 9.5 6.5M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 0 1 4.5 9l1-1" stroke-linecap="round"/></svg>',
   orb: '<span class="orb orb-ic"></span>',
+  gear: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.7M8 12.5v1.7M1.8 8h1.7M12.5 8h1.7M3.6 3.6l1.2 1.2M11.2 11.2l1.2 1.2M3.6 12.4l1.2-1.2M11.2 4.8l1.2-1.2" stroke-linecap="round"/></svg>',
 };
 
 export function initOverlays(app: AppC) {
@@ -41,7 +42,8 @@ export function initOverlays(app: AppC) {
     ];
     if (vm.run.handoff.phase === "waiting") out.push({ g: "실행", ic: ic.key, lb: "로그인 이어받기", sub: vm.courses.filter(c => c.status === "awaiting-auth").map(c => c.name).join(" · "), k: "L", run: () => app.overlays.takeover.open() });
     if (failed) out.push({ g: "실행", ic: ic.redo, lb: "다시 수집", sub: `${failed.name}만`, k: "R", run: () => ctx.actions.run.retry(failed.id) });
-    out.push({ g: "실행", ic: ic.link, lb: "연결", sub: "세션 · 권한 · 사용량", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
+    out.push({ g: "실행", ic: ic.link, lb: "연결", sub: "LMS 연결 · 세션 · 경로", k: "", run: () => ctx.ui.openConnections() });
+    out.push({ g: "실행", ic: ic.gear, lb: "설정", sub: "세션 · 권한 · 화면", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
     out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "퀴즈 3 범위로 연습문제 3개 만들어 줘", sub: "보드에 카드로 · 제안", k: "⌘↵", run: (row, label) => void agentRun(row, label) });
     out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "이 보드 주제별로 묶어 줘", sub: "보드 정리 · 제안", k: "", run: () => { close(); ctx.go("board"); life.timeout(() => app.cmds.tidy?.(), 480); } });
     return out;
@@ -137,15 +139,20 @@ export function initOverlays(app: AppC) {
   let mode: "agent" | "conn" = "agent";
   const panelEl = must("#c-apanel");
   function panelHTML(vm: ViewModel): string {
-    const head = (title: string, sub: string, lead: string, other: string) => `<div class="ap-h">${lead}<b>${title}</b><span class="t-cap muted">${sub}</span><div class="r">${other}<button class="icon-btn" data-close aria-label="닫기" type="button">${I.x}</button></div></div>`;
+    // 연결 (main's Connections dialog) is one tap from either panel mode; c's own session/permission page is 설정.
+    const conn = `<button class="btn btn-ghost btn-xs ap-conn" type="button" data-c-conn data-lms-connections title="LMS 연결 · 세션 · 경로">${ic.link}연결</button>`;
+    const head = (title: string, sub: string, lead: string, other: string) => `<div class="ap-h">${lead}<b>${title}</b><span class="t-cap muted">${sub}</span><div class="r">${conn}${other}<button class="icon-btn" data-close aria-label="닫기" type="button">${I.x}</button></div></div>`;
     if (mode === "conn") {
-      const login = vm.run.handoff.phase === "waiting" || vm.run.handoff.phase === "verifying";
-      return head("연결", "세션 · 권한 · 사용량", '<span class="avatar-px">하</span>', `<button class="icon-btn" data-pmode="agent" aria-label="에이전트 보기" title="에이전트" type="button">${ic.orb}</button>`) + `
+      const sess = lmsSession(vm), silent = schoolSilent(vm);
+      const tag = (x: { tone: string; word: string }) => x.tone === "ok" ? statusTag("ok", x.word) : x.tone === "need" ? statusTag("need", `${x.word} · 이어받기`) : x.tone === "run" ? statusTag("run", x.word) : `<span class="tag line">${esc(x.word)}</span>`;
+      return head("설정", "세션 · 권한 · 화면", '<span class="avatar-px">하</span>', `<button class="icon-btn" data-pmode="agent" aria-label="에이전트 보기" title="에이전트" type="button">${ic.orb}</button>`) + `
       <div class="ap-body">
         <div class="ap-sec"><h3>학교 계정</h3><div class="cred">${I.lock}<span><b>암호화 저장됨</b> · 값은 표시하지 않음</span></div><p class="t-cap muted ap-note">데모는 실제 계정과 연결되지 않아요. 로그인은 학교 사이트에서만 해요.</p></div>
         <div class="ap-sec"><h3>세션</h3>
-          <div class="sess-row"><span class="grow">LMS</span>${login ? statusTag("need", "만료 · 이어받기 필요") : statusTag("ok", "유효")}</div>
-          <div class="sess-row"><span class="grow">유세인트 시간표</span>${statusTag("ok", "유효")}</div></div>
+          <div class="sess-row"><span class="grow">LMS</span>${tag(sess)}</div>
+          <div class="sess-row"><span class="grow">유세인트 시간표</span>${tag(silent ? { tone: "unknown", word: "확인 못 함" } : { tone: "ok", word: "유효" })}</div>
+          ${silent ? '<p class="t-cap muted ap-note">학교 서버가 응답하지 않아 이번 수집으로는 세션을 확인하지 못했어요.</p>' : ""}
+          <button class="btn-link ap-conn-link" type="button" data-c-conn data-lms-connections>연결 창에서 경로와 세션 보기</button></div>
         <div class="ap-sec"><h3>에이전트가 할 수 있는 것</h3><div class="tool-map"><div class="tool-col">
           ${vm.tools.map(t => `<div class="tool ${t.allowed ? "" : "none"}">${t.allowed ? "" : I.lock + " "}${esc(t.name)}<span class="sub tag ${t.allowed ? (t.detail === "제안만" ? "line" : "ok") : "ink"}">${t.allowed ? (t.detail === "제안만" ? "제안" : I.ok + "허용 · " + esc(t.detail)) : I.x + "금지 · 잠김"}</span></div>`).join("")}</div></div></div>
         <div class="ap-sec"><h3>자동 규칙</h3><div class="rules">
@@ -160,7 +167,7 @@ export function initOverlays(app: AppC) {
     const steps = vm.fleet.subWorkers.map(w => `<div class="step ${w.status === "wait" || w.status === "review" ? "on" : ""}"><span class="st-glyph ${w.status === "done" ? "ok" : w.status === "wait" ? "need" : "run"}">${w.status === "done" ? I.ok : w.status === "wait" ? I.lock : w.status === "review" ? I.spark : I.wait}</span>${esc(w.name)} · ${esc(w.word)}<span class="t-mono">${esc(w.time)}</span></div>`).join("");
     const acts = [...app.logs.map(l => ({ time: l.time, text: l.text, turn: null as number | null, undone: false })), ...vm.activity];
     const u = vm.usage, left = (parseFloat(u.limit.replace(/[^0-9.]/g, "")) - parseFloat(u.spent.replace(/[^0-9.]/g, ""))).toFixed(2);
-    return head("에이전트", "이름 없는 일꾼 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-pmode="conn" aria-label="연결 보기" title="연결" type="button">${ic.link}</button>`) + `
+    return head("에이전트", "이름 없는 일꾼 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-pmode="conn" aria-label="설정 보기" title="설정" type="button">${ic.gear}</button>`) + `
       <div class="ap-body">
         <div class="ap-sec"><h3>지금</h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span><span class="t-mono">${esc(now.t)}</span></span><div class="steps">${steps}</div></div>
         <div class="ap-sec"><h3>필요해요 <span class="t-mono">${vm.needs.length}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · 순위 로그인 > 한도 > 초안 > 후보</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">${n.key === "login" ? "이어받기" : n.key === "draft" ? "열기" : "고르기"}</button></div>`).join("") : '<p class="t-cap muted ap-note">기다리는 게 없어요.</p>'}</div>
@@ -252,9 +259,10 @@ export function initOverlays(app: AppC) {
     const pr = $("#c-tk-probe"), btn = $<HTMLButtonElement>("#c-tk-done");
     if (ph === "verifying" && pr && btn) {
       pr.hidden = false; btn.disabled = true; btn.textContent = "확인 중…";
-      pr.innerHTML = `<div class="p"><span class="grow">LMS 세션</span><span class="spin"></span></div><div class="p"><span class="grow">강의 영상 서버 세션</span><span class="t-cap muted">차례 기다리는 중</span></div>`;
+      // core reports one verifying phase for the whole probe, so both sessions read 확인 중 until it says resumed:
+      // a timer never decides that a session is confirmed (the UI's done is not proof).
+      pr.innerHTML = ["LMS 세션", "강의 영상 서버 세션"].map(n => `<div class="p"><span class="grow">${n}</span><span class="t-cap muted">서버 확인 중…</span><span class="spin"></span></div>`).join("");
       $$(".p", pr).forEach((p, i) => anim(p, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: i * 60, fill: "backwards" }));
-      life.timeout(() => { const ps = $$(".p", pr); if (m().run.handoff.phase !== "verifying" || !ps[0] || !ps[1]) return; ps[0].innerHTML = `<span class="grow">LMS 세션</span>${statusTag("ok", "확인됨")}`; ps[1].innerHTML = '<span class="grow">강의 영상 서버 세션</span><span class="t-cap muted">확인 중…</span><span class="spin"></span>'; }, reduced() ? 100 : 650);
     }
     if (ph === "resumed" && pr && btn) {
       pr.hidden = false;

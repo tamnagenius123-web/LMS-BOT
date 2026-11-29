@@ -353,6 +353,7 @@ html.full .main, html.full .views { overflow: visible; }
 html.full .view { position: relative; inset: auto; overflow: visible; }
 html.full .side { position: sticky; top: 0; height: 100dvh; align-self: start; }
 @media (max-width: 760px) { .tabbar a { font-size: 12px; } .sec-h { flex-wrap: wrap; } .sec-h .t-mono { white-space: normal; } }
-/* lime only on dark: chips/avatars that carry lime text sit on the LCD ink in both themes */
-.agent-chip, .avatar-px, .presence .p.me { background: var(--lcd); }
-[data-theme="dark"] .agent-chip, [data-theme="dark"] .avatar-px { box-shadow: inset 0 0 0 1px var(--line-strong); }
+/* lime only on dark (owner decision 6): every chip that carries lime text is declared on the LCD ink, which stays dark in
+   both themes (.avatar-px here, .agent-chip/.presence in board.css, .mini .td/.pin in calendar.css); dark adds a hairline */
+.avatar-px { background: var(--lcd); }
+[data-theme="dark"] :is(.agent-chip, .avatar-px, .mini .mg .td, .pin:not(.soft):not(.ghost-pin)) { box-shadow: inset 0 0 0 1px var(--line-strong); }

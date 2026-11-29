@@ -114,8 +114,7 @@ a.verb { text-decoration: none; }
 .orb-ic { width: 14px; height: 14px; border-radius: 50%; display: block; }
 .orb-dot { width: 8px; height: 8px; border-radius: 50%; }
 .kbd-acc, .btn-acc kbd { background: transparent; color: var(--acc-ink); border-color: rgba(10,12,18,.3); box-shadow: none; }
-/* the student's presence chip: lime initial on the LCD ink in both themes (board.css painted it on --ink, light in dark) */
-.presence .p.me { background: var(--lcd); color: var(--acc); }
+/* the student's presence chip: lime initial on the LCD ink in both themes (board.css), a hairline in dark */
 [data-theme="dark"] .presence .p.me { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .mh { fill: var(--ink); } .mhp { fill: var(--muted); }
 .tray-empty { padding: 8px 4px; }
@@ -200,12 +199,28 @@ a.verb { text-decoration: none; }
 .sess-row select { height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); padding: 0 6px; }
 .steps .step .t-mono { margin-left: auto; color: var(--muted); }
 
-.think .lbl-s { display: none; }
+/* ---------- the agent pill (top bar, every view): the one mascot per screen rides on its left end like a sticker on
+   chrome, core's status word (작업 중 · 나를 기다림 · 완료 · 부분 완료 · 오류) speaks first, the detail follows ---------- */
+#c-think { padding-left: 4px; gap: 7px; }
+#c-think .c-mascot { width: 34px; height: 34px; margin: -6px -2px; filter: drop-shadow(0 1px 0 rgba(10, 12, 18, .35)); }
+#c-think .word { font-weight: 800; color: var(--lcd-ink); }
+#c-think .lbl { color: color-mix(in srgb, var(--lcd-ink) 74%, transparent); font-weight: 550; }
+#c-think .lbl::before { content: "·"; margin-right: 7px; opacity: .6; }
+#c-think .t-mono:empty { display: none; }
+/* 연결 entries: the sidebar account row (a captioned avatar in the board rail), the ⌘J panel header and 설정 */
+.acct .rail-cap { display: none; }
+.app.is-rail .acct { flex-direction: column; gap: 4px; }
+.app.is-rail .acct .rail-cap { display: block; font-size: 12px; font-weight: 700; line-height: 1; color: var(--ink-soft); }
+.ap-h .r { align-items: center; }
+.ap-conn { gap: 5px; }
+.ap-conn svg { width: 13px; height: 13px; }
+.ap-conn-link { display: inline-block; margin-top: 6px; font-size: 13px; }
+/* the locked tool (과제 제출) keeps its lock glyph at glyph size */
+.tool > svg { width: 12px; height: 12px; flex: none; }
 @media (max-width: 760px) {
   .crumb .demo-chip { height: 20px; padding: 0 6px; }
   .think .lbl { display: none; }
-  .think .lbl-s { display: inline; }
-  .think .lbl-s:empty { display: none; }
+  #c-think .c-mascot { width: 30px; height: 30px; margin-block: -5px; }
   .rg-scale { padding-left: 96px; font-size: 12px; }
   .rg-scale span:nth-child(even) { display: none; }
   .mats-h .hint { display: none; }
@@ -237,6 +252,8 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .lms-mat__title { font-family: var(--f-ui); }
 .lms-num, .lms-mat__date-top strong { font-family: var(--f-num); font-weight: 400; }
 .lms-mat__publish { background: var(--field); border: 1px dashed var(--line-strong); border-radius: var(--r-md); }
+/* focus in core's dialogs and chooser reads in C's voice: ink ring + lime halo (a lime ring alone vanishes on white) */
+:is(.lms-dialog, .lms-switcher) :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--acc); }
 .lms-switcher__toggle { font-family: var(--f-ui); }
 .lms-switcher__kicker { font-family: var(--f-tag); }
 .lms-readback h2, .lms-readback h3 { font-family: var(--f-ui); }

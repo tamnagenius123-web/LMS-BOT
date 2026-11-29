@@ -1,7 +1,8 @@
 // Option C 「크롬」 — shell from trial C index.html + js/app.js + js/core.js router: sidebar with the sliding
 // nav pill, top bar with the now-stamp and the agent thinking pill, phone tab bar, view switching through the
 // hash router (#today …), the theme spread (M10), the 모션 줄이기 toggle and global keys (⌘K, ⌘J, G-chords, ⌘Z).
-import type { ViewId, ViewModel } from "../../core/types.js";
+import { mascotEl, setMascot } from "../../core/mascot.js";
+import type { NeedKey, ViewId, ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
 import { $, $$, anim, closest, cState, E, esc, glyph, I, must, ORDER, reduced, viewTransition } from "./kit.js";
 
@@ -34,7 +35,7 @@ export function shellHTML(): string {
         <div class="side-list side-sum"><a href="#courses"><span class="grow" id="c-side-sum"></span>${I.arrow}</a></div></div>
       <div class="side-foot">
         <button class="need-pill" id="c-need-pill" type="button" aria-label="필요해요 큐 열기"><span class="dot"></span><span class="lbl">필요해요</span><span class="count" id="c-need-count"></span></button>
-        <button class="acct" type="button" id="c-acct" title="연결 (세션 · 권한)"><span class="avatar-px">하<span class="sess" id="c-sess"></span></span><span class="who"><b>하린</b><span id="c-acct-sub"></span></span></button>
+        <button class="acct" type="button" id="c-acct" data-c-conn data-lms-connections title="연결 열기 · LMS 연결과 세션"><span class="avatar-px" aria-hidden="true">하<span class="sess" id="c-sess"></span></span><span class="who"><b>하린</b><span id="c-acct-sub"></span></span><span class="rail-cap" aria-hidden="true">연결</span></button>
         <div class="side-tools">
           <button class="icon-btn" id="c-theme-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" id="c-theme-ic"><circle cx="8" cy="8" r="3.2"/><g class="rays"><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke-linecap="round"/></g></svg></button>
           <button class="icon-btn" id="c-reduce-btn" type="button" aria-pressed="false" aria-label="모션 줄이기" title="모션 줄이기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h3l1.5-3 3 6L11 8h3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -47,7 +48,7 @@ export function shellHTML(): string {
         <div class="crumb"><b id="c-crumb"></b><span class="t-mono ks" id="c-stamp"></span><span class="demo-chip" id="c-demo"></span></div>
         <div class="top-r">
           <a class="next-chip" id="c-next" href="#calendar"></a>
-          <button class="think" id="c-think" type="button" aria-label="에이전트 패널 열기 (⌘J)"><span class="orb" id="c-think-orb"></span><span class="lbl" id="c-think-lbl"></span><span class="lbl-s" id="c-think-s"></span><span class="t-mono" id="c-think-t"></span></button>
+          <button class="think" id="c-think" type="button" data-lms-connections-via aria-label="에이전트 패널 열기 (⌘J)"><span id="c-mascot"></span><b class="word" id="c-think-w" data-c-mascot-word></b><span class="lbl" id="c-think-lbl"></span><span class="t-mono" id="c-think-t"></span></button>
           <button class="icon-btn" id="c-top-search" type="button" aria-label="찾기 (⌘K)">${I.search}</button>
         </div>
       </header>
@@ -65,22 +66,52 @@ export function shellHTML(): string {
   <div class="toasts" id="c-toasts" aria-live="polite"></div>`;
 }
 
-/** What the agent is doing right now, from the model (never a made-up transcription). */
-/** `short` is the phone label: the pill never shows a bare number without saying what it counts. */
-export function agentNow(m: ViewModel): { label: string; short: string; t: string; working: boolean } {
+/** What the agent is doing right now, from the model (never a made-up transcription); the ⌘J panel's 지금 line. */
+export function agentNow(m: ViewModel): { label: string; t: string; working: boolean } {
   const hand = m.run.handoff.phase, busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
-  if (m.loading) return { label: "수집 중 · 끝난 과목부터", short: "수집", t: m.run.ratio, working: true };
-  if (hand === "verifying") return { label: "확인 중 · 로그인 세션", short: "확인", t: m.run.ratio, working: true };
-  if (busy) return { label: `${busy.statusWord} · ${busy.name}`, short: busy.statusWord, t: m.run.ratio, working: true };
-  if (hand === "waiting") return { label: "기다리는 중 · 로그인", short: "로그인 대기", t: m.run.handoff.wait, working: false };
-  if (m.proposals.some(p => p.pending)) return { label: "제안 확인 대기", short: "제안", t: String(m.proposals.reduce((n, p) => n + p.pending, 0)), working: false };
-  return { label: "쉬는 중", short: "", t: "다음 07:30", working: false };
+  if (m.loading) return { label: "수집 중 · 끝난 과목부터", t: m.run.ratio, working: true };
+  if (hand === "verifying") return { label: "확인 중 · 로그인 세션", t: m.run.ratio, working: true };
+  if (busy) return { label: `${busy.statusWord} · ${busy.name}`, t: m.run.ratio, working: true };
+  if (hand === "waiting") return { label: "기다리는 중 · 로그인", t: m.run.handoff.wait, working: false };
+  if (m.proposals.some(p => p.pending)) return { label: "제안 확인 대기", t: String(m.proposals.reduce((n, p) => n + p.pending, 0)), working: false };
+  return { label: "쉬는 중", t: "다음 07:30", working: false };
 }
+
+const WAITS_ON: Partial<Record<NeedKey, string>> = { login: "로그인 이어받기", draft: "복습 노트 확인", candidate: "날짜 고르기" };
+/** The top-bar pill's detail beside core's status word (ViewModel.mascot.word): what the agent is on, or what it waits
+ *  for. `t` stays empty unless the text right before it says what it counts. */
+export function agentDetail(m: ViewModel): { text: string; t: string } {
+  const hand = m.run.handoff.phase, top = m.needs[0], busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
+  const pending = m.proposals.reduce((n, p) => n + p.pending, 0);
+  if (m.loading) return { text: "수집 · 끝난 과목부터", t: m.run.ratio };
+  if (hand === "verifying") return { text: "로그인 세션 확인", t: "" };
+  if (m.mascot.pose === "waiting-you" && top) return { text: WAITS_ON[top.key] ?? top.primary, t: top.key === "login" ? m.run.handoff.wait : "" };
+  if (busy) return { text: `${busy.name} · ${busy.statusWord}`, t: "" };
+  if (m.run.phase === "failed") return { text: "학교 서버 응답 없음 · 다음 07:30", t: "" };
+  if (pending) return { text: `제안 ${pending}개 확인 대기`, t: "" };
+  return { text: "쉬는 중 · 다음 07:30", t: "" };
+}
+
+/** The LMS session as far as this run knows it. A collected course in a fresh run is the only evidence that the session
+ *  works; a run the school server never answered says nothing about it (확인 못 함, never 유효). */
+export function lmsSession(m: ViewModel): { tone: "ok" | "need" | "run" | "unknown"; word: string } {
+  const hand = m.run.handoff.phase;
+  if (hand === "waiting") return { tone: "need", word: "로그인 필요" };
+  if (hand === "verifying") return { tone: "run", word: "확인 중" };
+  if (m.run.collected > 0 && !m.run.stale) return { tone: "ok", word: "유효" };
+  if (m.loading || m.run.phase === "collecting") return { tone: "run", word: "확인 중" };
+  return { tone: "unknown", word: "확인 못 함" };
+}
+/** The school server did not answer this run at all: no school session can be claimed valid. */
+export const schoolSilent = (m: ViewModel) => m.run.collected === 0 && m.run.counts.failed > 0 && m.run.handoff.phase === "none";
 
 export function initShell(app: AppC) {
   const { ctx, life } = app;
   const html = document.documentElement;
   const shown = new Set<ViewId>();
+  // One mascot per screen: it rides in the agent pill on every view, beside core's status word (never instead of it).
+  const mascot = mascotEl(ctx.model.mascot, 32, { className: "c-mascot" });
+  must("#c-mascot").replaceWith(mascot);
 
   function moveInd() {
     const a = $<HTMLElement>(`.nav a[data-view="${app.view}"]`), ind = $<HTMLElement>(".nav-ind");
@@ -120,17 +151,20 @@ export function initShell(app: AppC) {
     must("#c-tab-need").hidden = !q;
     must("#c-need-pill").classList.toggle("clear", !q);
     const nc = must("#c-nav-count"); nc.textContent = String(m.inbox.length); nc.hidden = !m.inbox.length;
-    const login = m.run.handoff.phase === "waiting" || m.run.handoff.phase === "verifying";
-    must("#c-acct-sub").textContent = login ? "연결 · 로그인 필요" : "연결 · LMS 세션 유효";
-    must("#c-sess").style.background = login ? "var(--need)" : "";
+    const sess = lmsSession(m);
+    const sessText = sess.tone === "need" ? sess.word : `LMS 세션 ${sess.word}`;
+    must("#c-acct-sub").textContent = `연결 · ${sessText}`;
+    must("#c-acct").setAttribute("aria-label", `연결 열기 · 하린 · ${sessText}`);
+    must("#c-sess").style.background = sess.tone === "ok" ? "" : sess.tone === "need" ? "var(--need)" : "var(--muted)";
     const next = m.classes.find(c => c.state !== "cancelled" && c.start * 60 > toMin(m.clock.time));
     const nx = must<HTMLAnchorElement>("#c-next");
     const course = next && m.courses.find(c => c.id === next.courseId);
     nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
     nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
-    const now = agentNow(m);
-    must("#c-think-lbl").textContent = now.label; must("#c-think-s").textContent = now.short; must("#c-think-t").textContent = now.t;
-    must("#c-think-orb").classList.toggle("working", now.working);
+    setMascot(mascot, m.mascot);
+    const d = agentDetail(m);
+    must("#c-think-w").textContent = m.mascot.word; must("#c-think-lbl").textContent = d.text; must("#c-think-t").textContent = d.t;
+    must("#c-think").setAttribute("aria-label", `에이전트 ${m.mascot.word} · ${d.text}${d.t ? " " + d.t : ""} — 에이전트 패널 열기 (⌘J)`);
     const rb = must("#c-reduce-btn"); rb.setAttribute("aria-pressed", String(m.prefs.motion === "reduced"));
   }
 
@@ -162,7 +196,6 @@ export function initShell(app: AppC) {
     if (app.view !== "today") ctx.go("today");
     life.timeout(() => { const n = $("#c-needs"); if (n) n.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); else app.overlays.panel.toggle(true); }, 80);
   });
-  must("#c-acct").addEventListener("click", () => app.overlays.panel.toggle(true, "conn"));
   must("#c-think").addEventListener("click", () => app.overlays.panel.toggle());
   must("#c-side-search").addEventListener("click", e => app.overlays.cmdk.open({ from: e.currentTarget as HTMLElement }));
   must("#c-top-search").addEventListener("click", e => app.overlays.cmdk.open({ from: e.currentTarget as HTMLElement }));

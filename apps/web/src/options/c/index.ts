@@ -17,6 +17,8 @@ let current: { app: AppC; off: () => void; root: HTMLElement } | null = null;
 
 export const optionC: OptionUI = {
   id: "c", name: "크롬", css,
+  // 연결 lives in c's own chrome (sidebar account row, ⌘J panel header, ⌘K), so core docks main's floating button away.
+  connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     root.innerHTML = shellHTML();
     setRoot(root);
@@ -26,8 +28,9 @@ export const optionC: OptionUI = {
     const shell = initShell(app);
     app.views = { today: initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app) };
 
-    // shared evidence and material hooks: every 원문 line opens core's 원문 보기 with the span marked
+    // shared hooks: 연결 entries open main's Connections dialog; every 원문 line opens core's 원문 보기 with the span marked
     root.addEventListener("click", e => {
+      if (closest(e, "[data-c-conn]")) { e.preventDefault(); ctx.ui.openConnections(); return; }
       const src = closest(e, "[data-src]");
       if (src) { e.preventDefault(); ctx.actions.openSource({ sourceId: src.dataset.src ?? "" }); return; }
       const ms = closest(e, "[data-mat-src]");
