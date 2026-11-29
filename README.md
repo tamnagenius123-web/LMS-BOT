@@ -4,6 +4,16 @@
 
 작업 방식은 [AGENTS.md](AGENTS.md)가 정본이다 — 절차는 [PLAYBOOK.md](PLAYBOOK.md), 협업 규칙은 [COLLABORATION.md](COLLABORATION.md)를 본다. 머지 조건은 CI(`ci`·`policy`) green 단일, 결정은 [decisions.tsv](decisions.tsv)에 남긴다.
 
+## Live demo endpoints
+
+Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포됐다. 지금은 스켈레톤 진입점만 있는 health 범위 배포라 앱 UI는 없고, 각 주소는 JSON health 응답을 돌려준다. 바인딩·비밀은 아직 붙지 않았다.
+
+- gateway — https://lms-bot-gateway.tamnagenius123.workers.dev/health
+- collector — https://lms-bot-collector.tamnagenius123.workers.dev/health
+- media — https://lms-bot-media.tamnagenius123.workers.dev/health
+- digest — https://lms-bot-digest.tamnagenius123.workers.dev/health
+- study — https://lms-bot-study.tamnagenius123.workers.dev/health
+
 ## 디렉토리 구조
 
 ```text
