@@ -1,3 +1,13 @@
+---
+type: Design
+title: "LMS-BOT architecture"
+description: "Design baseline defining the implementation contracts for LMS-BOT."
+tags: [design, baseline]
+x-lms-profile: "1"
+x-lms-id: lms.design.core
+x-lms-status: draft
+---
+
 # DESIGN.md — LMS-BOT architecture
 
 **Status:** design baseline, 2026-11-29, Asia/Seoul. **Design authority:** Astra Pro. **Specification owner:** Muse. This document defines implementation contracts; it does not report an implementation, installation, paid execution, deployment, or repository change.
