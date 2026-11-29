@@ -1,0 +1,75 @@
+import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
+import type { CourseTarget } from "./collection.js";
+
+// Timetable import and course binding (F2, unit U29). The timetable side is a
+// captured u-Saint timetable response; the binding side is a set of observed
+// mapping records. Neither side is probed live in this unit — both arrive as
+// inputs, and the per-course Canvas course IDs stay blank in the originals
+// (ORIGINALS_FIELDS §6), so a sourceId exists here only when a mapping record
+// supplies it. Nothing is inferred from a course title (F2-R8).
+
+export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
+// One meeting as captured: the day and the source's own period wording.
+// Exact period values come from capture (F2 source gaps), so the wording is
+// retained verbatim and never converted into invented clock times.
+export interface TimetableMeeting { dayOfWeek: Weekday; periodText: string; room: string }
+
+// One row of a captured timetable response. A course's identity on this side
+// is (courseCode, section) within the synced term — never its title, which
+// different courses can share.
+export interface TimetableRecord {
+  courseCode: string; title: string; section: string;
+  meetings: readonly TimetableMeeting[];
+}
+
+// An observed binding candidate: this timetable identity was seen attached
+// to this service course. section is null when the observation captured the
+// course but not which section it belongs to; a null-section mapping can
+// never bind a specific section (it stays a candidate, F2-R8).
+export interface CourseMappingRecord {
+  term: string; courseCode: string; section: string | null;
+  service: CourseTarget["service"]; sourceId: string;
+}
+
+// A normalized course: duplicate capture rows for one identity are merged
+// (meetings unioned, exact duplicates dropped) and courseKey is derived
+// deterministically from term/courseCode/section, so the same capture
+// always normalizes to the same course set.
+export interface TimetableCourse {
+  courseKey: string; courseCode: string; title: string; section: string;
+  meetings: readonly TimetableMeeting[];
+}
+
+// The stored timetable: normalized courses plus the capture they came from,
+// verbatim, so a stored normalized meeting opens its original capture.
+export interface Timetable {
+  term: string; courses: readonly TimetableCourse[];
+  capture: { sourceLocator: string; records: readonly TimetableRecord[] };
+}
+
+// A binding rests on term/section/source identity only. Anything short of
+// exactly one section-exact mapping leaves the course unresolved with its
+// candidates named — never bound by title similarity (F2-R1, F2-R8).
+export type CourseBinding =
+  | { status: "bound"; term: string; section: string; target: CourseTarget; source: EvidenceRef }
+  | { status: "unresolved"; courseKey: string; candidates: readonly CourseTarget[]; reason: string; source: EvidenceRef };
+export interface CourseBindingSet { term: string; bindings: readonly CourseBinding[] }
+
+export interface TimetableSyncInput {
+  tenantId: string; userId: string; syncId: string; term: string;
+  capture: { sourceLocator: string; records: readonly TimetableRecord[] };
+  mappings: readonly CourseMappingRecord[];
+}
+// The sync result names the stored revisions and the watched course set:
+// targets are exactly the bound bindings, in course order; every other
+// course is listed under unresolved with its reason.
+export interface TimetableSyncOutput {
+  status: "synced"; timetable: ArtifactRef; bindings: ArtifactRef;
+  targets: readonly CourseTarget[];
+  unresolved: readonly { courseKey: string; reason: string }[];
+}
+export interface TimetableReadInput { tenantId: string; userId: string; term: string }
+export type TimetableReadOutput =
+  | { status: "found"; timetable: Timetable; bindings: readonly CourseBinding[] }
+  | { status: "absent" };
