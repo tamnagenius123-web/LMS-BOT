@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "toolchain": "leanprover/lean4:v4.19.0",
+  "sources": {
+    "docs/design/LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md": "9dad72ec8145ff2cd348acbb241c9e518d74684c3dbacc4733fcf3f0cec6882a",
+    "docs/design/ROUND2_SUPPLEMENT.md": "063eeb3235dd337daa602d67d075c9043de749caad9e3922ef36dfbc26acb379"
+  },
+  "claims": [
+    {
+      "id": "canonical_memory_consumption_safe",
+      "status": "statement-only",
+      "statement": "LmsBot.Memory.CanonicalMemoryConsumptionSafe",
+      "model": "formal/LmsBot/Memory.lean",
+      "modelSha256": "0f9ab73809b59eefdd3ccb1b9e610f04562bc2d53f980ebc8217cc590aa1ef62",
+      "assumptions": ["Authenticated principal and course scope, monotone time, authentic source revisions, complete declared provenance, and use of only the rechecked output."],
+      "implementation": ["packages/contracts/src/artifacts.ts", "packages/vault/src/vault-store.ts", "workers/study/src/publish.ts"],
+      "conformance": "not-run"
+    },
+    {
+      "id": "promotion_preserves_boundary",
+      "status": "proposed",
+      "implementation": ["packages/contracts/src/gateway.ts"],
+      "conformance": "not-run"
+    },
+    {
+      "id": "governed_execution_preserves_exposure",
+      "status": "proposed",
+      "implementation": ["packages/core/src/action-gateway.ts", "packages/vault/src/paid-counter.ts"],
+      "conformance": "not-run"
+    },
+    {
+      "id": "indexed_retrieval_refines_reference",
+      "status": "deferred-optional",
+      "implementation": [],
+      "conformance": "not-run"
+    }
+  ]
+}
