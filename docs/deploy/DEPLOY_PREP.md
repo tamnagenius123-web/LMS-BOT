@@ -60,3 +60,23 @@ The first deployment ran on a broad account token. The standing route is now nar
 **Correction (2026-11-29 21:06 KST):** the owner decided the connector swap is NOT needed. Deployments already run on the deploy token; the connector keeps the broad token, which is harmless while that token remains on the account. The swap becomes necessary only if the owner later decides to revoke the broad token. The paste-pending item above is therefore closed, not pending.
 
 **Broad-token revocation (2026-11-29 21:15 KST):** the owner decided NOT to revoke the broad token. It stays on the account; the revocation question is closed, not pending.
+
+## 8. 배포 2단계 실행 기록 (2026-11-29)
+
+- **승인**: 소유자가 2026-11-29 23:53 KST 채팅에서 명시 승인했다 ("배포 2단계 승인 — 준비해서 진행해"). 실행 주체는 뮤즈, 배포 기준 커밋은 실행 시점의 main `8b153619` (PR #117 머지 직후)다.
+- **배포 결과**: 다섯 Worker 전부 `wrangler deploy` 성공 (2026-11-29 23:55–23:56 KST, workers.dev).
+
+| Worker | Version ID |
+|---|---|
+| lms-bot-gateway | `8ed020a7-6f13-4b98-8f32-efc56f6a7e44` |
+| lms-bot-collector | `785a7b4d-4df4-464b-b487-8462841e7f62` |
+| lms-bot-media | `20820628-a54a-4605-843d-e575e2091f9d` |
+| lms-bot-digest | `8be898a9-c02c-475a-94bb-4d1de26e5d6d` |
+| lms-bot-study | `ce8b7d18-ea48-4dd4-b739-75f3947c0ea0` |
+
+- **검증 (실측 readback)**: 전 워커 `GET /health` → 200. gateway `POST /actions` 정상 envelope → 200 `{ok:true}` (ping 디스패치), malformed envelope → 400 `bad_request`. gateway `POST /browser/tasks` Origin 없음 → 403 `permission_denied`, Origin 일치·세션 쿠키 없음 → 401 `unauthenticated`. collector 미존재 경로 → 404 (코드 의도대로). 배포 설정 readback: 전 워커 bindings `[]`, compatibility_date `2026-11-29`.
+- **진입점 인벤토리 (배포 기준 코드)**: gateway = `GET /health` + `POST /actions` + `POST /browser/tasks`. collector·media·digest·study = `GET /health`만, 그 외 경로는 전부 404다.
+- **리소스 생성: 없음.** §3의 계획(R2 `lms-bot-vault`, Durable Objects)과 현재 코드가 어긋난다. 다섯 `wrangler.toml` 모두 바인딩 선언이 없고, workers·packages 어디에도 DO 클래스 export·D1·KV·R2 참조가 없으며, gateway의 `BrowserAuthEnv` 포트(`APP_SESSIONS`·`BROWSER_TASKS`·`BROWSER_ADMISSION`·`BROWSER_AUDIT`)는 구조적 인터페이스일 뿐 레포 안에 구현체가 없어 배포 시점에 바인딩할 대상이 존재하지 않는다. 배포 규칙(코드의 바인딩 기대가 기준)에 따라 리소스 생성은 처음 바인딩하는 단위로 미루고, `lms-bot-vault`는 계획에 예약된 이름으로만 남긴다. 다른 프로젝트(agent-workroom)의 리소스는 건드리지 않았다.
+- **비밀 등록: 없음.** 현재 Worker 코드가 읽는 비밀 env가 없다. §4의 `OPENAI_API_KEY`·`OPENROUTER_API_KEY`·마스터 키 자료는 아직 Workers 코드에 소비자가 없다 (볼트·KeyVaultPort는 Node 런타임 패키지 쪽이다). 소비 코드가 랜딩되는 단위에서 함께 등록한다.
+- **웹 제외**: `apps/web`는 main에 서빙 배선(wrangler assets 바인딩·Pages 설정)이 없어 이번 단계에 포함하지 않았다. 브라우저로 접속하는 제품 사이트는 웹 통합 랜딩 이후다.
+- **라이브 슬라이스까지 남은 것**: (1) 웹 통합 랜딩 + 서빙 배선, (2) gateway 포트의 구현체(세션·작업 저장소 단위)와 그때 필요한 리소스·바인딩 생성, (3) 비밀 소비 코드 랜딩 시 §4 비밀 등록, (4) 소유자 계정 라이브 슬라이스 실행 자체.
