@@ -39,5 +39,7 @@ jobs:
         run: corepack enable && pnpm install --frozen-lockfile
       - name: Typecheck
         run: pnpm typecheck
+      - name: Build the offline student app
+        run: node apps/web/build.mjs
       - name: ALL product tests
         run: pnpm test
