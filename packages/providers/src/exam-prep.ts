@@ -8,8 +8,8 @@ import type { StudySummary } from "../../contracts/src/study-summary.js";
 // those numbers become the points' anchors. An item without valid sources,
 // with empty text, an unknown kind, or a malformed quiz is refused.
 //
-// Anki interoperability is Anki's plain-text note import (tab separator,
-// header lines, CSV-style quoting), which any Anki desktop or AnkiDroid
+// Anki interoperability is Anki's plain-text note importer: tab separator,
+// header lines, CSV-style quoting. Any Anki desktop or AnkiDroid
 // install reads into a deck; it is an export, not an embed of Anki.
 
 export interface ExamPrepOptions { model: ModelPort; runId: string; language: string; maxItems?: number }
