@@ -1,8 +1,8 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 2,
-  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02.",
+  "revision": 3,
+  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3).",
   "units": [
     {
       "unit_id": "B00",
@@ -663,6 +663,503 @@
         "pr": null
       },
       "implementationScope": "RESCOPED (audit section 3-1): the adapter already exists and is merged (PR #38, packages/providers OpenRouter speech adapter behind guardedSpeechPort, one real call verified at $0.000111); do NOT rebuild it. This unit only produces the remaining conformance evidence: a 600-second chunk at the merged $0.01837 reserve bound (10% headroom, whole-second billing), two-speaker diarization with chunk-local speaker identity, and Korean lecture audio. Predecessor B02 covers merged B02.6.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY01",
+      "title": "Learner-memory contracts: notebook/source references, entry/revision/evidence, proposal/confirmation, snapshot and deletion contracts (packages/contracts/src/learner-memory.ts)",
+      "predecessors": [
+        "B02"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Contract definitions only; a confirmed state requires exact user evidence and cross-tenant/source authority confusion is rejected. Predecessor B02 covers the merged B02 contracts/storage baseline.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY02.1",
+      "title": "Learner-memory storage: entry/revision publication through the existing R2 commit/head protocol and the UserKnowledgeDO SQLite projection (packages/vault/src/learner-memory/)",
+      "predecessors": [
+        "MY01",
+        "B02"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Publication reuses the PR #30 revisionIdOf/publishRevision convention (ADDENDA_SUPPLEMENT section 5); a response-loss replay produces one reachable revision and uncommitted objects never become active learner state. Predecessor B02 covers merged B02.4.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY02.2",
+      "title": "Learner graph repository: tenant learner edges, hypothesis revisions and source/assessment links over the graph/evidence store",
+      "predecessors": [
+        "MY02.1"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Curriculum relations never imply learner understanding; proposed hypotheses stay excluded from active personalization until confirmed.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY03.1",
+      "title": "Memory broker: capture proposal to exact-content approve/edit/reject through an authenticated user action (workers/gateway/src/memory-broker.ts)",
+      "predecessors": [
+        "MY02.2",
+        "BA02"
+      ],
+      "lane": "gateway/vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Approval binds the exact proposed content hash and target; page text cannot impersonate the user.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY03.2",
+      "title": "Memory revision/delete coordinator: non-content deletion record, projection/FTS cleanup and reconciliation before restore",
+      "predecessors": [
+        "MY03.1"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Deletion and replay cannot resurrect old text; independently uploaded sources are preserved.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY04",
+      "title": "My memory web surface: pending exact text, read/edit/delete, evidence links and tuning reset controls (apps/web/src/memory/)",
+      "predecessors": [
+        "MY03.2"
+      ],
+      "lane": "UI",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Coordinate actual component paths with the PR #6 UI owner; the surface distinguishes proposed, confirmed and derived records and shows truthful deletion readback.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY05.1",
+      "title": "Readable projections: USER.md (at most 1,375 code points) and MEMORY.md (at most 2,200 code points) generated from confirmed content and current pointers (packages/vault/src/learner-memory/projections.ts)",
+      "predecessors": [
+        "MY02.2",
+        "MY03.2"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Overflow proposes compaction; no silent truncation or loss of canonical entries. The frozen SOUL projection cannot be edited by tenant tools.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY05.2",
+      "title": "Learner snapshot: frozen session/source/entry/overlay references and bounded Decider context; UserRuntimeDO pins the reference (packages/core/src/learner-snapshot.ts)",
+      "predecessors": [
+        "MY05.1",
+        "BA07"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Mid-session updates create a new snapshot instead of mutating history; deleted or invalidated inputs stop subsequent use.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY06",
+      "title": "Episodic memory: permitted interaction text in SQLite FTS with bounded scoped retrieval and retention",
+      "predecessors": [
+        "MY02.2",
+        "MY03.2"
+      ],
+      "lane": "vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "FTS hits remain episodes, not confirmed facts; deletion/retention removes searchable copies and cross-tenant or secret-bearing records are refused.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY07.1",
+      "title": "Notebook source sets: source-set revisions and source-scoped retrieval in the vault/study ports",
+      "predecessors": [
+        "MY02.2"
+      ],
+      "lane": "vault/study",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Also consumes the existing merged source index, which is not a roadmap unit; recorded here as a condition rather than a mechanical predecessor (audit section 4.2). A missing or removed source cannot be replaced by remembered prose.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY07.2",
+      "title": "Notebook chat: source-grounded answers and saved cited notes (workers/study/src/notebook-chat.ts plus existing UI integration)",
+      "predecessors": [
+        "MY07.1",
+        "MY03.1"
+      ],
+      "lane": "study/UI",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "A saved note stays a derived artifact, never a confirmed personal claim; a stale citation stays visible.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY08",
+      "title": "Learner adaptation plan: source-preserving study-page adaptation and one worked-example/concept-map alternative from confirmed learner context (workers/study/src/learner-plan.ts)",
+      "predecessors": [
+        "MY05.2",
+        "MY07.1",
+        "U49",
+        "U51"
+      ],
+      "lane": "study",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Missing source coverage or changed factual claims reject the affected artifact. Predecessors U49/U51 are already merged (ADDENDA_SUPPLEMENT section 2).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY09",
+      "title": "Assessment loop: versioned assessment/assistance event to proposed hypothesis to explicit confirmation or correction to a later snapshot",
+      "predecessors": [
+        "MY08",
+        "MY02.2",
+        "MY03.1"
+      ],
+      "lane": "study/core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Assisted success is not independent mastery; an unconfirmed inference cannot personalize the next session.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "MY10",
+      "title": "Learner-memory integration proof: propose, confirm, publish, snapshot, cited study, assessment, revised confirmed hypothesis and reuse (tests/learner-memory-integration.test.ts)",
+      "predecessors": [
+        "MY04",
+        "MY05.1",
+        "MY05.2",
+        "MY06",
+        "MY07.1",
+        "MY07.2",
+        "MY08",
+        "MY09"
+      ],
+      "lane": "integration",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "The addendum's MY04-MY09 range resolves to every executable child it spans (audit section 4.1). Reports mechanism proof, not an educational effect; includes stale-source, cross-tenant denial, delete/restart and forbidden-tuning cases.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RI01",
+      "title": "Tuning records: verified examples and feedback under Neural Wiki authority (packages/contracts/src/learner-tuning.ts, packages/vault/src/learner-memory/tuning.ts)",
+      "predecessors": [
+        "BA01",
+        "BA08",
+        "MY01",
+        "MY02.2"
+      ],
+      "lane": "contracts/vault",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Another tenant is refused and an unresolved correction stays labelled; evidence and task/source revisions are read back without secrets.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RI02",
+      "title": "Tuning proposals: versioned allowed hint/observation/recipe candidates, fixed Terra Decider where needed (packages/core/src/learner-tuning-propose.ts)",
+      "predecessors": [
+        "RI01"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Authority, cap, model, effort, domain and code changes are rejected as tuning targets; a candidate remains inactive data.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RI03",
+      "title": "Tuning evaluation: matched baseline/candidate fixtures, protected negatives and a declared objective (packages/core/src/learner-tuning-evaluate.ts)",
+      "predecessors": [
+        "RI01",
+        "RI02",
+        "BA08"
+      ],
+      "lane": "evaluation",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "A faster candidate that omits a required body or repeats an uncertain action fails. Spend rides the shared paid counter inside the US$5/user/day cap (evaluation at most $0.25, at most twice a day).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RI04",
+      "title": "Tuning activation: UserKnowledgeDO active/previous overlay, CAS activation and rollback; UserRuntimeDO pins references only (packages/vault/src/learner-memory/tuning-activation.ts)",
+      "predecessors": [
+        "RI03",
+        "MY02.2",
+        "MY05.2",
+        "BA03.2",
+        "BA14"
+      ],
+      "lane": "vault/runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Activation requires implemented wiki storage (MY02.2) and snapshot handling (MY05.2). Stale or rejected candidates cannot activate, duplicate wakeups cannot repeat experiments, and a verified regression restores the prior revision for new runs. Per-user configuration surface only: code, model, permissions, the daily cap and shared AGENTS.md principles are never tunable (PER_USER_RSI_ADDENDUM; ADDENDA_SUPPLEMENT section 9).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX01",
+      "title": "Voice contracts: authenticated session/turn, interruption, tool intent, usage and terminal receipt types (packages/contracts/src/voice.ts)",
+      "predecessors": [
+        "BA02",
+        "BA03.2",
+        "B02"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Contract definitions only; serialized fixtures carry no provider key and imply no tool authority. Predecessor B02 covers the merged B02 contracts baseline.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX02",
+      "title": "Voice web surface: microphone consent/start/stop, duplex playback, turn display and barge-in/cancel (apps/web/src/voice/)",
+      "predecessors": [
+        "VX01"
+      ],
+      "lane": "UI",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Coordinate actual component paths with the PR #6 UI owner; stop releases capture and interruption discards obsolete audio without reporting backend work cancelled before acknowledgement.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX03",
+      "title": "Voice accounting slot: one slot in the existing paid counter reserves the full verified billable exposure before session creation, releases the ordinary busy latch and settles cumulative usage idempotently",
+      "predecessors": [
+        "VX01",
+        "BA03.2",
+        "B02"
+      ],
+      "lane": "gateway/providers",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Paid voice admission is blocked on an ORIGINALS_FIELDS blank: the pre-creation maximum billable exposure for paid GPT-Live is unverified, so no paid session may be created (RUNTIME_24X7_ADDENDUM section 8.3; audit section 4.3)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Terra/STT calls use only the remaining balance; an unknown create/close retains the slot and debit. Predecessor B02 covers merged B02.6. Contract and synthetic accounting paths do not lift the paid-creation block.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX04",
+      "title": "GPT-Live adapter and voice broker: verified WebRTC setup, client delegation, trusted sideband and normalized events (packages/providers/src/live.ts, workers/gateway/src/voice-broker.ts)",
+      "predecessors": [
+        "VX01",
+        "VX03"
+      ],
+      "lane": "providers/gateway",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "The live GPT-Live path depends on VX03's verified pre-creation maximum billable exposure, an unfilled ORIGINALS_FIELDS blank; paid session creation stays disabled (audit section 4.3)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Fake transport covers out-of-order events, failed setup and close acknowledgement; no permanent key reaches the UI and unsupported capability fields stay blank rather than invented.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX05",
+      "title": "Voice dispatch: transcript-bound intents through the Terra Decider/coordinator into existing authenticated actions (workers/gateway/src/voice-dispatch.ts)",
+      "predecessors": [
+        "VX01",
+        "BA02",
+        "BA03.2",
+        "BA07"
+      ],
+      "lane": "gateway/core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "A speech model's tool text cannot widen scope; a duplicate intent dispatches once and the actual action result is read back before any verbal completion.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX06",
+      "title": "Voice lifecycle: controller reconnect, interruption and close/drain in a separate helper, reusing task cancellation semantics",
+      "predecessors": [
+        "VX02",
+        "VX03",
+        "VX04",
+        "VX05"
+      ],
+      "lane": "gateway/runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Connection loss is not proof of provider termination or of cancelled school work; terminal session/operation states are read back with unknown outcomes preserved.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "VX07",
+      "title": "Voice integration proof: synthetic duplex request, interruption, one bounded action and final usage readback (tests/voice-integration.test.ts)",
+      "predecessors": [
+        "VX06"
+      ],
+      "lane": "integration",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Paid live voice evidence stays not_run until the GPT-Live maximum billable exposure is bounded and verified (ORIGINALS_FIELDS blank); synthetic proof alone does not complete this unit (audit section 4.3)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "BA15 is a conditional predecessor for the live-browser demonstration only, not a mechanical predecessor (audit section 4.2). UI audio state, the action artifact and accounting are shown separately; browser acceptance is never relabelled as voice acceptance.",
       "evidence": [],
       "followUps": []
     }
