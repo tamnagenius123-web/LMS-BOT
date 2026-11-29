@@ -1,7 +1,7 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 4,
+  "revision": 5,
   "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3).",
   "units": [
     {
@@ -1160,6 +1160,158 @@
         "pr": null
       },
       "implementationScope": "BA15 is a conditional predecessor for the live-browser demonstration only, not a mechanical predecessor (audit section 4.2). UI audio state, the action artifact and accounting are shown separately; browser acceptance is never relabelled as voice acceptance.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-01",
+      "title": "Retrieval contracts and authority: corpus/profile/receipt contracts and eligibility across course evidence, Neural Wiki and episodes (packages/contracts/src/retrieval.ts)",
+      "predecessors": [
+        "B02",
+        "MY01"
+      ],
+      "lane": "contracts",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Amend memory/architecture definitions per memo section 7.1; the LEARNER_MEMORY 'no vector database' sentence is replaced only by this unit's landed change, not by the memo landing itself. Define corpus/profile/receipt contracts and eligibility. Completion evidence: a wiki paraphrase cannot serve as course evidence.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-02",
+      "title": "Korean source indexing: stable source spans, structure-aware chunks, deterministic headers, Korean lexical sidecar and exact fields (packages/vault/src/retrieval, packages/core/src/retrieval)",
+      "predecessors": [
+        "RAG-01"
+      ],
+      "lane": "vault/core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Chunk targets, deterministic context headers and Korean lexical preprocessing per memo sections 2.1-2.2. Completion evidence: short-term, table and changed-notice retrieval demonstrated on frozen fixtures.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-03",
+      "title": "Embedding broker and meter: Qwen/OpenAI profiles, token/role/dimension conformance, same-counter microbatching and lexical fallback (packages/providers, workers/gateway/src/retrieval-broker.ts)",
+      "predecessors": [
+        "RAG-01"
+      ],
+      "lane": "providers",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Hosted-primary conformance is unverified: whether the selected OpenRouter Qwen3-Embedding-8B endpoint honors 1,024-dimensional output and the intended query/document preprocessing is an open empirical blank (memo section 9), and the university gateway's embedding capability (model identity, usage, payer/pricing contract) is unverified (memo section 3.3). This unit's completion evidence is that conformance, so it registers blocked, never ready."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "While blocked: profile records, counter wiring design and the lexical fallback path may be drafted, but no profile may be marked conformant and no hosted-primary claim may be made. All embedding spend rides the single SqlitePaidCounter (packages/providers) per RAG_SUPPLEMENT section 2.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-04",
+      "title": "Vectorize lifecycle: tenant namespace wrapper, coverage/mutation state, shadow migration and deletion/restore reconciliation",
+      "predecessors": [
+        "RAG-02",
+        "RAG-03"
+      ],
+      "lane": "vault/gateway",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Lifecycle evidence uses fixed mock vectors (memo section 5.4). Creating a real Vectorize index is a NEW Cloudflare resource class not covered by the 2026-11-29 first deployment (Workers only, health scope) and requires a DEPLOY_PREP update plus separate owner deployment authorization before any live index exists (RAG_SUPPLEMENT section 3; BA13 precedent). Tenant isolation for the dense projection is logical (namespace + server-side derivation + hydration re-check) per RAG_SUPPLEMENT section 4.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-05",
+      "title": "Bounded hybrid retrieval: corpus-specific candidate quotas, rank fusion, protected evidence groups, anchors/neighbors/distant links and retrieval receipts (packages/core/src/retrieval)",
+      "predecessors": [
+        "RAG-02",
+        "RAG-04"
+      ],
+      "lane": "core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Query plan per memo section 2.4. Completion evidence: required evidence groups survive every cutoff (64-record buffer, 24-unit rerank shortlist). The sparse/lexical path may begin after RAG-02 without waiting for RAG-04.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-06",
+      "title": "Reranking and grounded generation: RerankPort/Decider experiment, token packer, claim-support map and source-checking in the study path",
+      "predecessors": [
+        "RAG-05"
+      ],
+      "lane": "core/study",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Decider use follows DECIDER_SKILL: the pinned model is perplexity/pplx-decider-v1.3 (non-:free listing); the memo's :free framing (section 2.5) and direct-provider price sensitivity (section 4.3) are corrected by RAG_SUPPLEMENT section 1 and must not be implemented as written. Completion evidence: one cited answer and one sectioned page with honest missing coverage.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-07",
+      "title": "Protected Korean evaluation: 120-query corpus, deterministic fixtures and the hybrid/reranker comparison with cost and latency report",
+      "predecessors": [
+        "RAG-01",
+        "RAG-06"
+      ],
+      "lane": "evaluation",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Annotation starts after RAG-01 and fixtures are built alongside RAG-02..RAG-06; the comparison run requires RAG-06. Protected labels stay out of RSI tuning data and paid quality runs are separately labelled (memo section 5). No score in the memo is an LMS-BOT result; this unit produces the first measured ones.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "RAG-08",
+      "title": "Bounded retrieval tuning and operations: wiki-owned retrieval presets, matched-input evaluation, rollback and stage token/cost observability",
+      "predecessors": [
+        "RAG-06",
+        "RAG-07"
+      ],
+      "lane": "rsi",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Confirm tuning cannot change model/profile, provider/payer, price/cap, source eligibility, deletion or grounding rules. Per-evaluation RSI spend bounds (USD 0.25 per evaluation, 2 per day, inside the USD 5/day cap) stand unchanged (RAG_SUPPLEMENT section 6).",
       "evidence": [],
       "followUps": []
     }
