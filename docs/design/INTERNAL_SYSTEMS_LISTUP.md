@@ -6,7 +6,7 @@ Source: Astra list-up commission answer ("LMS-BOT — Internal-Systems List-Up &
 
 Audit: Muse audit lane, 2026-11-30 — verdicts SOUND 6 · CORRECT-IN-PART 3 · UNSOUND 0; one citation UNVERIFIABLE (EVIRAG, flagged by Astra itself and excluded from adopted prior art). The answer proposes no silent model swap and touches neither the Decider pin nor the US$5/user/day cap.
 
-Board state: re-based at filing — units.json revision 73, 158 units (59 merged · 11 claimed · 79 unclaimed · 9 blocked_source). Astra's revision-62 figures in §0 are its session-time readback.
+Board state: re-based at filing — units.json revision 73 at assembly (158 units: 59 merged · 11 claimed · 79 unclaimed · 9 blocked_source); revision 77 at the post-landing correction (158 units: 62 merged · 10 claimed · 77 unclaimed · 9 blocked_source). Astra's revision-62 figures in §0 are its session-time readback.
 
 Conventions: the text below is the commission answer, with bracketed landing amendments marked [Landing amendment], [Audit amendment], [Owner decision] or [Flag: ...]. Contracts in §3 are drafts for owner approval; none is in force. Two owner decisions are recorded in this filing (both 2026-11-30 02:42 KST): (1) G-D8 attendance registration approved with authorization semantics option (c) — written into the §1 G-D8 entry and into contract C14; (2) the BK09.2 §5.2 conversion/fee-order determination restored as an explicit contract C20 deliverable.
 
@@ -71,7 +71,7 @@ Repository reconciliation: I read the repository's default-branch files during t
 
 Sources: live units.json, ROADMAP_VERSIONS.md.
 
-[Landing note — board re-based at filing: Astra's readback above is its session-time state (units.json revision 62). At filing (2026-11-30), units.json is revision 73 with 158 units: 59 merged · 11 claimed · 79 unclaimed · 9 blocked_source. Classifications and verdicts are unaffected.]
+[Landing note — board re-based at filing: Astra's readback above is its session-time state (units.json revision 62). At filing (2026-11-30), units.json is revision 73 with 158 units: 59 merged · 11 claimed · 79 unclaimed · 9 blocked_source (revision 77 at the post-landing correction: 62 merged · 10 claimed · 77 unclaimed · 9 blocked_source). Classifications and verdicts are unaffected.]
 
 ---
 
@@ -373,7 +373,7 @@ Correction: Do not create another model catalog or reopen the owner-approved rou
 
 G-O4 — Embedding broker conformance and microbatching
 
-[Audit amendment — G-O3 is narrowed, NOT closed. The ef0641d8 pin is real in code (packages/contracts/src/model-routing.ts:95), and no second registry is to be built. But the pinned snapshot is a membership statement that is already superseded: the 2026-11-30 detail-level re-measurement of the BAZE gateway found 85 models with a pricing block, exactly 69 with complete input+output cards and 60 with none, showed the registry header's "76 unpriced" figure to be a list-view artifact, and found live surfaces the registry does not contain (rerank qwen3-rerank, six embeddings, BAZE Decisions models). A differential re-sample is therefore already due; its vehicle is the owner-approved catalog re-pin (rules-review Q4, approved 2026-11-30 02:37 KST). At filing time that re-pin has NOT landed — verified on main: BAZE_CATALOG_REVISION is still ef0641d8…. Separately, this answer silently dropped the draft G-O3's second half, the BK09.2 §5.2 conversion/fee-order determination; it is restored as an explicit C20 deliverable by owner decision (2026-11-30 02:42 KST).]
+[Audit amendment — G-O3 is narrowed, NOT closed. The ef0641d8 pin is real in code (packages/contracts/src/model-routing.ts:95), and no second registry is to be built. But the pinned snapshot is a membership statement that is already superseded: the 2026-11-30 detail-level re-measurement of the BAZE gateway found 85 models with a pricing block, exactly 69 with complete input+output cards and 60 with none, showed the registry header's "76 unpriced" figure to be a list-view artifact, and found live surfaces the registry does not contain (rerank qwen3-rerank, six embeddings, BAZE Decisions models). A differential re-sample is therefore already due; its vehicle is the owner-approved catalog re-pin (rules-review Q4, approved 2026-11-30 02:37 KST). At filing time that re-pin has NOT landed — verified on main: BAZE_CATALOG_REVISION is still ef0641d8…. [Correction — post-landing verification, 2026-11-30: the re-pin landed while this filing was in flight (PR #243, commit 54653726, merge 6ffa21bf), re-pinning BAZE_CATALOG_REVISION to d7defae3… from the 2026-11-30 full detail-record snapshot; the differential re-sample this amendment called due is thereby discharged. The not-landed sentence was true only of the assembly-time main snapshot (88d5aa4).] Separately, this answer silently dropped the draft G-O3's second half, the BK09.2 §5.2 conversion/fee-order determination; it is restored as an explicit C20 deliverable by owner decision (2026-11-30 02:42 KST).]
 
 Verdict: CONFIRM.
 
