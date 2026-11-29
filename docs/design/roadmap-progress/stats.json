@@ -1,20 +1,20 @@
 {
-  "generated_from": "units.json revision 57 + GitHub PR merged_at timeline",
-  "units_revision": 57,
+  "generated_from": "units.json revision 58 + GitHub PR merged_at timeline",
+  "units_revision": 58,
   "total_units": 152,
   "states": {
-    "merged": 53,
-    "claimed": 9,
+    "merged": 54,
+    "claimed": 8,
     "unclaimed": 81,
     "blocked_source": 9
   },
-  "merged_units_on_curve": 53,
+  "merged_units_on_curve": 54,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-11-30T01:03:51+09:00",
-  "merged_prs_total": 144,
+  "last_unit_merge_kst": "2026-11-30T01:31:25+09:00",
+  "merged_prs_total": 146,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T01:26:07+09:00",
+  "last_pr_merge_kst": "2026-11-30T01:31:25+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -26,7 +26,7 @@
     "11-29 22:00": 12,
     "11-29 23:00": 22,
     "11-30 00:00": 29,
-    "11-30 01:00": 6
+    "11-30 01:00": 8
   },
   "pr_peak_hour_kst": "11-30 00:00",
   "pr_peak_count": 29,
@@ -46,7 +46,7 @@
     "MY01": {
       "state": "merged",
       "descendants_total": 71,
-      "descendants_not_merged": 62
+      "descendants_not_merged": 61
     }
   },
   "ready_to_start": [
@@ -147,8 +147,7 @@
       "states": {
         "unclaimed": 15,
         "blocked_source": 1,
-        "merged": 2,
-        "claimed": 1
+        "merged": 3
       }
     },
     "0.10.0": {
