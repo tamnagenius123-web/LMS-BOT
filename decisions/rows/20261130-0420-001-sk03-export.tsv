@@ -1,0 +1,1 @@
+2026-11-30 04:20 KST	SK03.2: slide export degrades motion to a static frame	Google Slides is the sharing payload and PPTX is the inch-and-point adapter; neither calls a live account	cursor grok builder (b60b)	docs/design/sk03-design/tokens.json; packages/core/src/slide-export.ts; tests/slide-export.test.ts
