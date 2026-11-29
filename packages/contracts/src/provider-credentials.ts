@@ -16,13 +16,24 @@ export interface ProviderCredentialRef { tenantId: string; userId: string; conne
 // The four API-key connection kinds share one payload shape; the kind
 // itself is the discriminator and is bound into the envelope (see the
 // vault), so a payload cannot be relabelled to another provider.
-export type ApiKeyConnectionKind = Exclude<ConnectionKind, "chatgpt-sign-in">;
+export type ApiKeyConnectionKind =
+  Exclude<ConnectionKind, "chatgpt-sign-in" | "google-workspace">;
 
 export type ProviderCredentialPayload =
   | { kind: ApiKeyConnectionKind; apiKey: string }
   // Sign in with ChatGPT carries the official OAuth tokens only — no
   // password, no collected key, nothing in the school-password shape.
-  | { kind: "chatgpt-sign-in"; accessToken: string; refreshToken?: string };
+  | { kind: "chatgpt-sign-in"; accessToken: string; refreshToken?: string }
+  // Google Workspace (GW01) carries the Google OAuth tokens only, under
+  // the same rule. Granted scopes are nonsecret consent facts and live
+  // in the workspace connection record, never in the envelope.
+  | { kind: "google-workspace"; accessToken: string; refreshToken?: string };
+
+// The one secret string a dispatch path sends for a payload: the API
+// key for key kinds, the access token for OAuth kinds.
+export function credentialSecretOf(payload: ProviderCredentialPayload): string {
+  return "apiKey" in payload ? payload.apiKey : payload.accessToken;
+}
 
 export interface ProviderCredentialStoreInput {
   tenantId: string; userId: string; connectionId: string; payload: ProviderCredentialPayload;
