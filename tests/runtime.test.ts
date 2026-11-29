@@ -108,14 +108,16 @@ test("dispatcher reports a missing bundled tool as capability-absent, never fake
   // capability_absent. Where all of them are installed the contract cannot be
   // observed, and the test says so as a skip instead of passing empty.
   const tools = probeTools();
-  const dispatchable = [["fetch", "curl"], ["yt-dlp", "yt-dlp"], ["ffmpeg", "ffmpeg"], ["ffprobe", "ffprobe"]] as const;
+  // Each command is asked for its own version flag: arguments are shape-checked before the tool is probed.
+  const dispatchable = [["fetch", "curl", "--version"], ["yt-dlp", "yt-dlp", "--version"],
+    ["ffmpeg", "ffmpeg", "-version"], ["ffprobe", "ffprobe", "-version"]] as const;
   const absent = dispatchable.filter(([, tool]) => !tools.find(s => s.tool === tool)?.present);
   if (absent.length === 0) {
     t.skip("every dispatchable bundled tool is installed here: capability_absent cannot be observed");
     return;
   }
-  for (const [command, tool] of absent) {
-    const result = await dispatchCommand({ sandbox: SANDBOX, command, args: ["--version"] });
+  for (const [command, tool, versionFlag] of absent) {
+    const result = await dispatchCommand({ sandbox: SANDBOX, command, args: [versionFlag] });
     assert.deepEqual(result, { ok: false, code: "capability_absent", tool,
       reason: `bundled tool is not installed in this runtime: ${tool}` });
   }
