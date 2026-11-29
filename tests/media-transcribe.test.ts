@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk, expectStatus } from "./expect.js";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -157,7 +158,7 @@ test("all chunks dispatch in order through the gate and meter, settle actuals, a
   const inner = fixtureSpeech();
   const { run, sleeps } = h.makeRun(inner.port, VERIFIED);
   const result = await run(input(bundleRef), "req-t1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "completed") return;
+  expectOk(result); expectStatus(result.value, "completed");
   assert.deepEqual(inner.calls, [0, 1, 2]);
   // The measured 3-second spacing is kept between dispatches, via the seam.
   assert.deepEqual(sleeps, [INTER_CHUNK_SPACING_MS, INTER_CHUNK_SPACING_MS]);
@@ -194,7 +195,7 @@ test("red: with no verified speech profile the pass returns speech_provider_requ
   const inner = fixtureSpeech();
   const { run } = h.makeRun(inner.port, []);
   const result = await run(input(bundleRef), "req-t1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "speech_provider_required");
   assert.deepEqual(inner.calls, []);
   // The meter was never entered and no chunk result exists.
@@ -208,7 +209,7 @@ test("the daily cap stops the pass as waiting_budget; the rest stay pending and 
   const inner = fixtureSpeech();
   const first = h.makeRun(inner.port, VERIFIED);
   const stopped = await first.run(input(bundleRef), "req-t1");
-  assert.equal(stopped.ok, true); if (!stopped.ok || stopped.value.status !== "waiting_budget") return;
+  expectOk(stopped); expectStatus(stopped.value, "waiting_budget");
   assert.deepEqual(stopped.value.chunks.map(c => c.status), ["completed", "pending", "pending"]);
   assert.deepEqual(inner.calls, [0]);
   assert.ok(approx(stopped.value.accountedUSD, 30 * 0.005));
@@ -218,7 +219,7 @@ test("the daily cap stops the pass as waiting_budget; the rest stay pending and 
   h.clock.day = "2026-11-30";
   const second = h.makeRun(inner.port, VERIFIED);
   const done = await second.run(input(bundleRef), "req-t2");
-  assert.equal(done.ok, true); if (!done.ok || done.value.status !== "completed") return;
+  expectOk(done); expectStatus(done.value, "completed");
   assert.deepEqual(done.value.chunks.map(c => c.status), ["skipped", "completed", "completed"]);
   assert.deepEqual(inner.calls, [0, 1, 2]);
   assert.ok(approx(done.value.accountedUSD, 30 * 0.005 + 1.5 * 0.005));
@@ -230,14 +231,14 @@ test("a failed chunk is recorded and retried alone on re-run; completed chunks a
   const failing = fixtureSpeech({ fail: new Set([1]) });
   const first = h.makeRun(failing.port, VERIFIED);
   const partial = await first.run(input(bundleRef), "req-t1");
-  assert.equal(partial.ok, true); if (!partial.ok || partial.value.status !== "partial") return;
+  expectOk(partial); expectStatus(partial.value, "partial");
   assert.deepEqual(partial.value.chunks.map(c => c.status), ["completed", "failed", "completed"]);
   assert.match(partial.value.chunks[1]!.reason ?? "", /fixture transport failure/);
   assert.equal(await h.vault.readHead("tenant-a", `chunk-transcript/${COURSE}/item-1/1`), null);
   const fixed = fixtureSpeech();
   const second = h.makeRun(fixed.port, VERIFIED);
   const done = await second.run(input(bundleRef), "req-t2");
-  assert.equal(done.ok, true); if (!done.ok || done.value.status !== "completed") return;
+  expectOk(done); expectStatus(done.value, "completed");
   assert.deepEqual(done.value.chunks.map(c => c.status), ["skipped", "completed", "skipped"]);
   assert.deepEqual(fixed.calls, [1]);
 });
@@ -248,7 +249,7 @@ test("an unknown billing outcome keeps the full bound, freezes the day, and clai
   const inner = fixtureSpeech({ badAccounted: new Set([0]) });
   const { run } = h.makeRun(inner.port, VERIFIED);
   const result = await run(input(bundleRef), "req-t1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "waiting_budget") return;
+  expectOk(result); expectStatus(result.value, "waiting_budget");
   assert.deepEqual(result.value.chunks.map(c => c.status), ["pending", "pending", "pending"]);
   assert.deepEqual(inner.calls, [0]);
   // Shared-counter semantics, unchanged: the full bound (30 s × fixture
@@ -266,9 +267,9 @@ test("a re-run over a completed bundle skips every chunk and bills nothing", asy
   const inner = fixtureSpeech();
   const { run } = h.makeRun(inner.port, VERIFIED);
   const first = await run(input(bundleRef), "req-t1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status !== "completed") return;
+  expectOk(first); expectStatus(first.value, "completed");
   const second = await run(input(bundleRef), "req-t2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status !== "completed") return;
+  expectOk(second); expectStatus(second.value, "completed");
   assert.deepEqual(second.value.chunks.map(c => c.status), ["skipped", "skipped", "skipped"]);
   assert.deepEqual(second.value.chunks.map(c => c.result), first.value.chunks.map(c => c.result));
   assert.equal(second.value.accountedUSD, 0);
@@ -291,7 +292,7 @@ test("a bundle without stored chunks is refused and nothing is dispatched", asyn
   const inner = fixtureSpeech();
   const { run } = h.makeRun(inner.port, VERIFIED);
   const result = await run(input(ref), "req-t1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "refused");
   assert.deepEqual(inner.calls, []);
 });

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectNotStatus, expectOk } from "./expect.js";
 import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../packages/contracts/src/collection.js";
 import type {
@@ -98,7 +99,7 @@ test("a resolved candidate publishes one confirmed event, linked to its exact oc
   const notice = await h.publishNotice("item-1", DEADLINE_BODY);
   const digest = await h.extract(notice);
   const result = await h.apply(applyInput(digest, timetable), "req-a1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.equal(result.value.changes.length, 1);
   assert.equal(result.value.changes[0]!.change, "created");
   assert.deepEqual(result.value.unresolvedSkipped, []);
@@ -106,7 +107,7 @@ test("a resolved candidate publishes one confirmed event, linked to its exact oc
   // Readback through the read action: the event opens its source span
   // and its exact class occurrence (Dec 7 2026 is a Monday session).
   const read = await h.read(eventRef, "req-r1");
-  assert.equal(read.ok, true); if (!read.ok || read.value.status === "absent") return;
+  expectOk(read); expectNotStatus(read.value, "absent");
   const detail: CalendarEventData = read.value.detail;
   assert.equal(detail.status, "confirmed");
   assert.equal(detail.reason, null);
@@ -135,9 +136,9 @@ test("re-applying the same digest is a no-op: still exactly one event", async ()
   const notice = await h.publishNotice("item-1", DEADLINE_BODY);
   const digest = await h.extract(notice);
   const first = await h.apply(applyInput(digest), "req-a1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status === "refused") return;
+  expectOk(first); expectNotStatus(first.value, "refused");
   const second = await h.apply(applyInput(digest), "req-a2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status === "refused") return;
+  expectOk(second); expectNotStatus(second.value, "refused");
   assert.equal(second.value.changes.length, 1);
   assert.equal(second.value.changes[0]!.change, "unchanged");
   assert.deepEqual(second.value.changes[0]!.event, first.value.changes[0]!.event);
@@ -151,13 +152,13 @@ test("a changed notice supersedes the prior event revision instead of duplicatin
   const v1 = await h.publishNotice("item-1", DEADLINE_BODY);
   const digest1 = await h.extract(v1);
   const first = await h.apply(applyInput(digest1), "req-a1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status === "refused") return;
+  expectOk(first); expectNotStatus(first.value, "refused");
   const firstRef = first.value.changes[0]!.event;
   // The notice is edited: the deadline moves to Wednesday Dec 9.
   const v2 = await h.publishNotice("item-1", "과제 제출 마감은 12월 9일(수) 오후 11시 59분까지입니다.");
   const digest2 = await h.extract(v2);
   const second = await h.apply(applyInput(digest2), "req-a2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status === "refused") return;
+  expectOk(second); expectNotStatus(second.value, "refused");
   assert.equal(second.value.changes.length, 1);
   assert.equal(second.value.changes[0]!.change, "updated");
   const secondRef = second.value.changes[0]!.event;
@@ -176,7 +177,7 @@ test("a changed notice supersedes the prior event revision instead of duplicatin
   assert.equal((prior?.data as CalendarEventData).status, "confirmed");
   // The stale digest revision can no longer be applied over the newer one.
   const stale = await h.apply(applyInput(digest1), "req-a3");
-  assert.equal(stale.ok, true); if (!stale.ok) return;
+  expectOk(stale);
   assert.equal(stale.value.status, "refused");
   if (stale.value.status === "refused") assert.match(stale.value.reason, /not the current head/);
 });
@@ -185,13 +186,13 @@ test("a candidate that disappears or stops resolving cancels its event — a sta
   const h = setup();
   const notice = await h.publishNotice("item-1", DEADLINE_BODY);
   const applied = await h.apply(applyInput(await h.extract(notice)), "req-a1");
-  assert.equal(applied.ok, true); if (!applied.ok || applied.value.status === "refused") return;
+  expectOk(applied); expectNotStatus(applied.value, "refused");
   const confirmedRef = applied.value.changes[0]!.event;
   // The edited notice carries no date expression at all any more.
   const v2 = await h.publishNotice("item-1", "강의 자료를 업로드했습니다. 질문은 게시판에 남겨 주세요.");
   const digest2 = await h.extract(v2);
   const cancelled = await h.apply(applyInput(digest2), "req-a2");
-  assert.equal(cancelled.ok, true); if (!cancelled.ok || cancelled.value.status === "refused") return;
+  expectOk(cancelled); expectNotStatus(cancelled.value, "refused");
   assert.equal(cancelled.value.changes.length, 1);
   assert.equal(cancelled.value.changes[0]!.change, "cancelled");
   const cancelledRef = cancelled.value.changes[0]!.event;
@@ -206,17 +207,17 @@ test("a candidate that disappears or stops resolving cancels its event — a sta
   assert.equal((await h.eventHeads()).length, 1);
   // Re-applying the same digest leaves the cancelled event untouched.
   const again = await h.apply(applyInput(digest2), "req-a3");
-  assert.equal(again.ok, true); if (!again.ok || again.value.status === "refused") return;
+  expectOk(again); expectNotStatus(again.value, "refused");
   assert.deepEqual(again.value.changes, []);
 
   // Second item: the date expression survives but stops resolving
   // (the stated weekday now contradicts the date) — same transition.
   const other = await h.publishNotice("item-2", DEADLINE_BODY);
   const applied2 = await h.apply(applyInput(await h.extract(other)), "req-b1");
-  assert.equal(applied2.ok, true); if (!applied2.ok || applied2.value.status === "refused") return;
+  expectOk(applied2); expectNotStatus(applied2.value, "refused");
   const otherV2 = await h.publishNotice("item-2", "과제 제출 마감은 12월 7일(화) 오후 11시 59분까지입니다.");
   const flipped = await h.apply(applyInput(await h.extract(otherV2)), "req-b2");
-  assert.equal(flipped.ok, true); if (!flipped.ok || flipped.value.status === "refused") return;
+  expectOk(flipped); expectNotStatus(flipped.value, "refused");
   assert.equal(flipped.value.changes.length, 1);
   assert.equal(flipped.value.changes[0]!.change, "cancelled");
   assert.deepEqual(flipped.value.unresolvedSkipped, [0]);
@@ -230,7 +231,7 @@ test("an unresolved candidate never becomes an event", async () => {
   const notice = await h.publishNotice("item-1", "자세한 일정은 다음 시간에 안내하겠습니다.");
   const digest = await h.extract(notice);
   const result = await h.apply(applyInput(digest), "req-a1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status === "refused") return;
+  expectOk(result); expectNotStatus(result.value, "refused");
   assert.deepEqual(result.value.changes, []);
   assert.deepEqual(result.value.unresolvedSkipped, [0]);
   assert.equal((await h.eventHeads()).length, 0);
@@ -240,11 +241,11 @@ test("a conflicting date from another notice stays proposed and forces nothing",
   const h = setup();
   const first = await h.publishNotice("item-1", DEADLINE_BODY);
   const appliedFirst = await h.apply(applyInput(await h.extract(first)), "req-a1");
-  assert.equal(appliedFirst.ok, true); if (!appliedFirst.ok || appliedFirst.value.status === "refused") return;
+  expectOk(appliedFirst); expectNotStatus(appliedFirst.value, "refused");
   // A second notice for the same course names the same date and time.
   const second = await h.publishNotice("item-2", "중간 점검 제출도 12월 7일(월) 오후 11시 59분까지입니다.");
   const appliedSecond = await h.apply(applyInput(await h.extract(second)), "req-a2");
-  assert.equal(appliedSecond.ok, true); if (!appliedSecond.ok || appliedSecond.value.status === "refused") return;
+  expectOk(appliedSecond); expectNotStatus(appliedSecond.value, "refused");
   assert.equal(appliedSecond.value.changes.length, 1);
   assert.equal(appliedSecond.value.changes[0]!.change, "proposed");
   const proposed = (await h.vault.readRevision(appliedSecond.value.changes[0]!.event))?.data as CalendarEventData;
