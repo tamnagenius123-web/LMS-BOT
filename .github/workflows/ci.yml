@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
+      - name: Install ffmpeg (media tests run the real tools instead of skipping)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg && ffmpeg -version | head -1
       - name: Install workspace (frozen lockfile)
         run: corepack enable && pnpm install --frozen-lockfile
       - name: Typecheck
