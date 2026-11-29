@@ -45,6 +45,9 @@ function openObjects(path: string): { objects: ObjectStorePort; close(): void } 
       return db.prepare("SELECT key FROM objects ORDER BY key").all()
         .map(row => String(row.key)).filter(key => key.startsWith(prefix));
     },
+    async delete(key) {
+      return db.prepare("DELETE FROM objects WHERE key=?").run(key).changes > 0;
+    },
   } };
 }
 
