@@ -188,8 +188,7 @@ claim schema.
 sets the standard: this is a vibe-coding competition prototype, judged like a keynote-stage
 iPhone prototype — **the criterion is that the demo path actually runs**, with hardening and
 verification rigor only to the level the demo needs. v0.1.0–v0.4.0 built every unit on that path,
-but their evidence is contract/fixture/synthetic and the deployed Workers still answer `/health`
-only. Declaring any of them "MVP" would name the parts, not the running demo. The MVP is therefore
+but their evidence is contract/fixture/synthetic and the deployed Workers then answered `/health` only (stage 2, PR #120, has since redeployed current main to all five — the gateway now also serves the web app and its two POST surfaces — but the live end-to-end slice still has not run). Declaring any of them "MVP" would name the parts, not the running demo. The MVP is therefore
 the first version that is **not yet complete**: the one whose completion makes the demo run live.
 
 **Units.** None — and that is the finding. The MVP gap is integration, deployment, and live
@@ -202,6 +201,8 @@ verification work, not unbuilt roadmap units. The version consists of four work 
 | 3 | Live slice on the owner's account: login (with takeover) → timetable → one course collected → video transcribed → study page → calendar, through the service | not yet run end to end; component evidence exists (live LMS session fills 2026-11-29, ORIGINALS_FIELDS 24/8; ST01 live call) |
 | 4 | U61 live replacement: the readback shows the live slice's real output instead of synthetic fixtures | outstanding; depends on 1–3 |
 
+**State update (2026-11-30).** Items 1 and 2 have since closed: the web integration landed and was released (PR #160; the production default is option C by owner decision, superseding the 시안 B basis in item 1), and deployment stage 2 was approved by the owner (2026-11-29 23:53 KST) and executed (PR #120) — as a redeploy of current main code to the five Workers; no bindings, secrets or data resources were created, because the code binds none (decisions.tsv stage-2 execution row). Items 3 and 4 remain open: the live slice has not run end to end, and U61 still serves the synthetic readback.
+
 **Completion criteria (the MVP gate).** A visitor opens the deployed site, the demo runs on the
 owner's real account through the whole path, and the readback they see is the live result.
 Competition-submittable at this line; everything above it is depth, not demo.
@@ -212,7 +213,7 @@ Competition-submittable at this line; everything above it is depth, not demo.
 - *Unlocks:* the completion stage (v0.6.0+), and the live-verification program the owner runs with
   the contributor (real accounts, compared against the current manual workflow — improvement,
   convenience, and whether RSI actually happens).
-- *Known gaps:* item 2 cannot start without the owner's separate go-ahead; item 3's login still
+- *Known gaps:* item 2 was approved by the owner and executed (see the state update above); item 3's login still
   needs the owner's takeover click (smartID submit stalls under automation — measured, not a bug
   this version promises to remove).
 
@@ -261,8 +262,7 @@ and an isolation proof (revoked key, exhausted credit).
 - *Known gaps:* ⚠ BK06 (BAZE adapter) waits on filed evidence for BAZE product-use permission and
   the SSU account pricing profile — the 2026-11-29 console/docs measurement (no product-use
   prohibition found; credits = USD list price converted at a daily rate, no minimum charge)
-  and that evidence is now filed in `docs/design/BAZE_GATEWAY_EVIDENCE.md` (PR #85) — the unit
-  stays `blocked_source` on the board until the admission question is formally closed on it. ⚠ BK07.1/BK07.2 wait on the
+  and that evidence is now filed in `docs/design/BAZE_GATEWAY_EVIDENCE.md` (PR #85) — the admission question was formally closed by the BK09.1/BK09.2 unit split (decisions.tsv, 2026-11-29 23:20 KST), and the adapter has since **merged (PR #119)**; its board state is `merged`. ⚠ BK07.1/BK07.2 wait on the
   official 'Sign in with ChatGPT' integration capabilities (registration, granted scopes, quota
   evidence). ⚠ BA07.1/BA07.2 wait on exact-route conformance for the pinned Decider
   (`perplexity/pplx-decider-v1.3` via the OpenRouter Decisions API) — the subject of the research
@@ -295,8 +295,7 @@ and tunes itself only from verified examples.
 **Units.** MY01 · MY02.1 · MY02.2 · MY03.1 · MY03.2 · MY04 · MY05.1 · MY05.2 · MY06 · MY07.1 ·
 MY07.2 · MY08 · MY09 · MY10 · RI01 · RI02 · RI03 · RI04 — merged 4 · claimed 1 · unclaimed 13.
 
-**Entry criteria.** MY01's predecessors are all merged — it is one of only four units on the
-whole board that can start today (BA02, BK02, MY01, PK01, by mechanical predecessor check).
+**Entry criteria.** MY01's predecessors are all merged, and MY01 itself has merged (PR #89) — as have the other three units the mechanical predecessor check named at the time (BA02, BK02, PK01). The board's current ready set is the one listed in the generated telemetry above.
 
 **Completion criteria.** The Neural Wiki lifecycle runs end to end (evidence event → proposal →
 Keep / Edit-and-keep / Not now / Don't remember → publish → projections), no manufactured
@@ -329,10 +328,7 @@ with its budget on the receipt.
   and what it cost to find.
 - *Unlocks:* retrieval admission feeds the deletion proofs (FM04.2) and the optional exact-index
   refinement (FM06).
-- *Known gaps:* ⚠ RAG-03 (embedding broker) waits on hosted-primary conformance: whether the
-  OpenRouter Qwen3-Embedding-8B endpoint honors 1,024-dimensional output, and the university
-  gateway's embedding capability — an empirical blank, assigned to the research packet (bounded
-  probe ≤ $0.50 with receipts).
+- *Known gaps:* ⚠ RAG-03 (embedding broker): the hosted-primary half of its empirical blank is closed — the bounded probe ran on 2026-11-29 and the OpenRouter Qwen3-Embedding-8B endpoint returned exactly 1,024-dimensional output (settled US$0.00000499); the unit was unblocked to `unclaimed` (decisions.tsv). The university gateway's embedding capability remains unmeasured, and Vectorize deployment still needs its own approval.
 
 ## v0.11.0 — Python kernel & refinable tools
 
@@ -387,17 +383,9 @@ work over the free paths; skill grades display from the canonical INORI catalog 
 assessment, and execution grant kept as separate axes.
 
 **Upgrade notes.**
-- *What's new:* voice dispatch routes transcript-bound intents through the Decider, and the
-  memory/skills surface shows a grade — or honestly shows "Ungraded — INORI definition pending".
+- *What's new:* voice dispatch routes transcript-bound intents through the Decider, and the memory/skills surface shows a grade from the filed INORI catalog — or honestly shows a skill as ungraded when it has not been assessed.
 - *Unlocks:* grade-aware activation (TR03) closes the refinable-tools story from v0.11.0.
-- *Known gaps:* this is the most blocked version on the ladder (9 of 13). ⚠ VX03/VX04/VX07 wait
-  on one blank: the verified pre-creation maximum billable exposure for paid GPT-Live — until
-  OpenAI's own pages establish it, paid voice admission stays disabled and no synthetic proof
-  completes these units. ⚠ VX08 waits on an established standalone live-caption requirement
-  (none exists; the lecture path stays on MAI). ⚠ IG01–IG04, TR03 — and FM05 at v1.0.0 — wait on
-  the canonical INORI grade material (grade IDs/names, axes, ordering, source artifact and
-  revision), which is deliberately left blank rather than invented; until the owner's INORI
-  source is connected, grades stay `Ungraded — INORI definition pending`.
+- *Known gaps:* exactly one unit in this version is blocked (VX08). ⚠ VX03/VX04/VX07 no longer wait on the GPT-Live exposure blank: paid GPT-Live admission was rejected in round 3, and the three units were rescoped to recording + rolling MAI transcription and unblocked to `unclaimed`. ⚠ VX08 waits on an established standalone live-caption requirement (none exists; the lecture path stays on MAI). The INORI blank has closed: the canonical grade material was filed as `docs/design/INORI_GRADE_SOURCE.md` (PR #90/#93), IG01 has merged (PR #145), and IG02–IG04, TR03 and FM05 are `unclaimed`.
 
 ## v1.0.0 — Completion: formal verification & release
 
@@ -406,15 +394,14 @@ assessment, and execution grant kept as separate axes.
 **Units.** FM01.2 · FM02 · FM03.1 · FM03.2 · FM04.1 · FM04.2 · FM05 · FM06 · FM07 — merged 1 ·
 claimed 5 · unclaimed 3.
 
-**State note.** Proof work is already underway ahead of its ladder position: the contributor's
-Lean lane (issue #59) has FM01.2–FM04.2 claimed, with the memory-consumption and deletion bundles
+**State note.** Proof work is already underway ahead of its ladder position: the contributor's Lean lane (issue #59) has FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed (FM01.2 merged in PR #105), with the memory-consumption and deletion bundles
 model-checked and the budget model replayed against the real SQLite counter — readback 8/10,
 two recorded differences (repeat-call re-reservation; unspent prior-day amounts not carried),
 which is why those units are *claimed*, not merged. The ladder position expresses dependency
 order (FM04.1 needs FO01; FM05 needs IG03), not a work ban.
 
 **Completion criteria for v1.0.0 — and for the roadmap.**
-1. All 118 units merged, including the three primary proof bundles
+1. All 153 units merged, including the three primary proof bundles
    (`canonical_memory_consumption_safe`, `promotion_preserves_boundary`,
    `governed_execution_preserves_exposure`) checked in CI with honest `sorry` = WIP labeling.
 2. Every `blocked_source` blank resolved with filed evidence, or the unit formally retired by an
