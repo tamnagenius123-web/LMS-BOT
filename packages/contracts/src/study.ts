@@ -147,3 +147,116 @@ export type BuildStudyPageOutput =
   | { status: "failed"; draft: ArtifactRef; detail: StudyPageDraftData }
   | { status: "waiting_budget"; reason: string }
   | { status: "refused"; reason: string };
+
+// Approved publication and read progress (F5, unit U51): the F5 chain's
+// second unit. Publication is the confirm-then-publish flow of F5-R8:
+// the agent produces a draft (U49), the user confirms that exact
+// revision, and only that revision may publish — there is no
+// publish-on-generate and no other path to a published page. A draft
+// publishes only when its stored state is a clean draft (integrity
+// passed in U49) AND the render check U49 deferred runs here and
+// passes: U49 recorded rendering as "not-verified" because the check
+// belongs to the publication surface, so this unit performs it as a
+// deterministic render-to-structure pass — every unit and body block
+// of the draft present in the rendered structure, in draft order. It
+// is a structural completeness check, honestly named; it is not a
+// browser render and claims nothing about pixels (the dale-ui visual
+// check of F5-R3 stays with the web surface).
+//
+// A publication is an artifact on its own chain per course/week,
+// committed through the vault head protocol like every other unit.
+// Re-publishing the same draft revision is a no-op returning the
+// existing publication; publishing a newer draft revision supersedes
+// the prior publication, whose revision stays readable on the chain
+// and whose `supersedesRevision` successor names it.
+//
+// Read progress (F5-R9) is stored server-side (the design's resolution
+// of the recorded storage conflict: server SQLite, DESIGN §4.1) as one
+// mark per (tenant, user, publication revision, unit). Marks bind to
+// the exact publication revision: a superseding publication starts
+// with no marks, and the superseded revision's marks stay readable
+// under its own revision — progress never silently carries over. The
+// header fraction is computed from the stored marks against the
+// published revision's unit structure: marked units / total units.
+
+// The render check recorded on a publication: what the render-to-
+// structure pass found. `units`/`blocks` are the counts present in the
+// rendered structure, in draft order — the numbers the check verified.
+export interface StudyRenderingCheck {
+  status: "verified";
+  method: "render-to-structure";
+  units: number;
+  blocks: number;
+  note: string;
+}
+
+export interface StudyPagePublicationData {
+  courseKey: string; weekKey: string;
+  // The exact draft revision the approver confirmed and this
+  // publication published. Publication content is that draft's data;
+  // the publication names it rather than copying it.
+  draft: ArtifactRef;
+  // The named approver from the publish request — the confirmation
+  // this publication stands on (F5-R8). Also the publication
+  // artifact's user-confirmed provenance.
+  approver: string;
+  // The published revision's unit structure (stable unit IDs, in page
+  // order): the denominator of the progress fraction and the set of
+  // units a mark may name.
+  units: readonly { unitId: string }[];
+  rendering: StudyRenderingCheck;
+  // The prior publication revision this one replaces, or null for the
+  // first publication of the course/week.
+  supersedesRevision: string | null;
+}
+
+export interface PublishStudyPageInput {
+  tenantId: string; userId: string; runId: string;
+  // The exact draft revision being confirmed. It must be the current
+  // head of its draft chain: a confirmation of an older revision is
+  // stale and publishes nothing (F5-R8).
+  draft: ArtifactRef;
+  approver: string;
+}
+export type PublishStudyPageOutput =
+  | { status: "published"; publication: ArtifactRef; detail: StudyPagePublicationData }
+  | { status: "already-published"; publication: ArtifactRef; detail: StudyPagePublicationData }
+  | { status: "refused"; reason: string };
+
+export interface ReadPublicationInput {
+  tenantId: string; userId: string; publication: ArtifactRef;
+}
+export type ReadPublicationOutput =
+  | { status: "found"; publication: ArtifactRef; detail: StudyPagePublicationData }
+  | { status: "absent" };
+
+// One unit's progress line: whether this user has marked the unit read
+// on this publication revision, and when the mark was stored.
+export interface StudyProgressUnit {
+  unitId: string; read: boolean; markedAt: string | null;
+}
+
+// The progress readback for one (tenant, user, publication revision):
+// per-unit state in page order plus the header counter, computed from
+// the stored marks — fraction = markedUnits / totalUnits, where
+// totalUnits is the published revision's unit count.
+export interface StudyProgressData {
+  publication: ArtifactRef;
+  units: readonly StudyProgressUnit[];
+  markedUnits: number; totalUnits: number; fraction: number;
+}
+
+export interface MarkStudyUnitReadInput {
+  tenantId: string; userId: string; runId: string;
+  publication: ArtifactRef; unitId: string;
+}
+export type MarkStudyUnitReadOutput =
+  | { status: "marked"; progress: StudyProgressData }
+  | { status: "refused"; reason: string };
+
+export interface ReadStudyProgressInput {
+  tenantId: string; userId: string; publication: ArtifactRef;
+}
+export type ReadStudyProgressOutput =
+  | { status: "found"; progress: StudyProgressData }
+  | { status: "absent" };
