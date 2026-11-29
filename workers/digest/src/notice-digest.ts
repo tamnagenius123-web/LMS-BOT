@@ -1,4 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
 import type {
@@ -504,17 +504,10 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-// Exact shape only, like every registration: an unknown key is a refusal.
-// The named ref must belong to the input's own tenant — a ref naming
-// another tenant is a shape failure here, before any read.
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 export function isExtractDateCandidatesInput(value: unknown): value is ExtractDateCandidatesInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "source"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
-    && isOwnRef(input.source, input.tenantId);
+    && sameTenantRef(input.source, input.tenantId);
 }
 
 const manifest: PluginManifest = {
