@@ -11,7 +11,10 @@ export interface PaidCounterOptions {
   // BK04 route sub-budgets: a partition of capUSD by route capability
   // (DELTA memo §4). The parts sum to at most the cap — they partition
   // the total, never multiply it. A routed call (runRouted) additionally
-  // requires a configured sub-budget for its route.
+  // requires a configured sub-budget for its route. The keys are the
+  // BK01 capabilities; since the 2026-11-30 split, lecture-stt and
+  // transcription are separate keys, so a partition that funds general
+  // transcription must name it inside the same cap, not beside it.
   subBudgetsUSD?: Partial<Record<RouteCapability, number>>;
 }
 // BK04 receipt sidecar types. The payer is the user: BYOK spend is the
