@@ -44,3 +44,10 @@ Astra Pro RAG/임베딩 연구 메모(`RAG_EMBEDDINGS_RESEARCH_MEMO.md`, Revisio
 - 메모 §7의 문서 델타(LM-1 §2 문장 교체, ARCHITECTURE 포트 추가, RT-2·RSI-1·CI_PLAN 개정 등)는 전부 **제안**이며 이 PR은 적용하지 않는다. LEARNER_MEMORY_ADDENDUM의 "no vector database" 문장은 RAG-01이 랜딩으로 개정하기 전까지 유효하다.
 - 메모의 모든 벤치마크·가격 수치는 2026-11-29 retrieved 스냅샷이다. 감사에서 Vectorize 한계와 Qwen 라우트 가격은 출처와 직접 대조해 일치를 확인했고(감사 §4), 나머지는 인용이 붙은 외부 결과로 취급한다 — LMS-BOT의 실측 결과는 RAG-07이 처음 만든다.
 - STT는 이 메모의 범위가 아니다. `microsoft/mai-transcribe-2` 핀과 청크 예약 상한 $0.01837은 ADDENDA_SUPPLEMENT §1이 정본이며 이 노트는 건드리지 않는다.
+
+## 8. 캐시 무효화와 학기 사전계산 (Round 4 보충, 2026-11-30)
+
+- Astra Round 4 델타 §4.4·§7.3의 보충이다. 캐시는 테넌트 범위로만 둔다. 캐시 키는 tenant + sourceRevision + taskType + skillVersion + model/profileRevision + policyRevision을 포함하고, 무효화는 대응하는 원본 리비전이 바뀔 때 일어난다 (source-revision-aware invalidation).
+- 사전계산 대상: 과목 인벤토리와 소스 매니페스트, 공지 본문·분류·날짜 후보, 전사 청크 인덱스와 타임스탬프 맵, 버전이 붙은 임베딩, 스터디 페이지 개요와 단위 매핑, 하우스 포맷 템플릿, 검증된 과제 스킬 번들, 확정된 선호의 Neural Wiki 투영, 연구 소스의 해시와 검색 메타데이터.
+- 테넌트 경계: 개인 과목 증거·개인 노트·유저 스타일 프로파일은 테넌트를 넘는 캐시에 넣지 않는다. 공유 가능한 것은 불변 스킬 번들 자체뿐이다. 이 보충은 메모의 근거·검색 보장을 약화하지 않는다 — 캐시는 원본 리비전에 결박된 파생물이며, 리비전이 어긋나면 쓰지 않는다.
+- 대응 단위는 CA01(semester precomputation and cache lifecycle)이다 (Round 4 §7.2).
