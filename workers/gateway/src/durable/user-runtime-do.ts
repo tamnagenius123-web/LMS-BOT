@@ -4,7 +4,10 @@ import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import type { BrowserAuthEnv } from "../browser-auth.js";
 import { doSqlPort, type DoStorageLike } from "./do-sql.js";
+import { TaskScheduleStore } from "./task-schedule-store.js";
 import { UserRuntimeAdmission } from "./user-runtime.js";
+import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
+import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 
 const digestPattern = /^[0-9a-f]{64}$/;
 
@@ -93,12 +96,14 @@ export class UserRuntimeDO {
   private readonly tasks: BrowserTaskStore;
   private readonly audit: SqliteAudit;
   private readonly admissions = new Map<string, UserRuntimeAdmission>();
+  private readonly schedules: TaskScheduleStore;
 
   constructor(state: UserRuntimeStateLike) {
     this.sql = doSqlPort(state.storage);
     this.sessions = new AppSessionStore(this.sql);
     this.tasks = new BrowserTaskStore(this.sql);
     this.audit = new SqliteAudit(this.sql);
+    this.schedules = new TaskScheduleStore(this.sql);
   }
 
   async fetch(): Promise<Response> {
@@ -131,6 +136,14 @@ export class UserRuntimeDO {
 
   completeAudit(tenantId: string, requestId: string, completion: AuditCompletion): Promise<void> {
     return this.audit.complete(tenantId, requestId, completion);
+  }
+
+  schedule(tenantId: string, envelope: TaskEnvelope): ScheduleView {
+    return this.schedules.schedule(tenantId, envelope);
+  }
+
+  recordStage(tenantId: string, envelope: TaskEnvelope, stageId: string, outcome: "succeeded" | "failed"): ScheduleView {
+    return this.schedules.record(tenantId, envelope, stageId, outcome);
   }
 
   private admissionFor(task: BrowserTask): UserRuntimeAdmission {
