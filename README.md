@@ -2,7 +2,7 @@
 
 숭실대 LMS 대리 에이전트 서비스 (바이브코딩 대회 출품작). vault에 저장한 자격증명으로 숭실대 LMS와 유세인트에 대신 접속해 시간표를 동기화하고, 공지·과제를 병렬로 모아 정리하고, 강의 영상을 전사·요약해 스터디 페이지까지 만들어 주는 서비스다.
 
-작업 방식은 [AGENTS.md](AGENTS.md)가 정본이다 — 머지 조건은 CI(`ci`·`policy`) green 단일, 결정은 [decisions.tsv](decisions.tsv)에 남긴다.
+작업 방식은 [AGENTS.md](AGENTS.md)가 정본이다 — 절차는 [PLAYBOOK.md](PLAYBOOK.md), 협업 규칙은 [COLLABORATION.md](COLLABORATION.md)를 본다. 머지 조건은 CI(`ci`·`policy`) green 단일, 결정은 [decisions.tsv](decisions.tsv)에 남긴다.
 
 ## 디렉토리 구조
 
