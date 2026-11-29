@@ -25,6 +25,7 @@ test('a docs page or the roadmap board alone stays on the smoke suite', () => {
   for (const path of [
     'docs/design/audit/PSTACK_REVIEW.md',
     'docs/design/demo-snippets/roadmap/units.json',
+    'decisions/rows/selector-comment.tsv',
   ]) assert.deepEqual(pick(['M', path]), { label: 'SMOKE', files: [suites[0]], total: 2 });
   assert.equal(pick(['M', 'docs/design/audit/PSTACK_REVIEW.md'], ['M', consumer]).label, 'SELECTED');
 });

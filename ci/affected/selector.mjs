@@ -6,7 +6,9 @@ const prose = new Set(['README.md', 'AGENTS.md', 'PLAYBOOK.md', 'COLLABORATION.m
 const boardPath = 'docs/design/demo-snippets/roadmap/units.json';
 
 export function lightChange(path) {
-  return prose.has(path) || path === boardPath || (path.startsWith('docs/') && path.endsWith('.md'));
+  return prose.has(path) || path === boardPath
+    || (path.startsWith('decisions/rows/') && path.endsWith('.tsv'))
+    || (path.startsWith('docs/') && path.endsWith('.md'));
 }
 const smoke = 'tests/contracts.test.ts';
 const fullScope = /^(?:\.github\/|ci\/|formal\/|scripts\/ci\/|tests\/formal-conformance\/|packages\/contracts\/)|\.d\.[cm]?ts$|(?:^|\/)(?:package\.json|tsconfig[^/]*\.json|wrangler\.toml|Dockerfile(?:\..*)?|[^/]*lock\.yaml)$/;
