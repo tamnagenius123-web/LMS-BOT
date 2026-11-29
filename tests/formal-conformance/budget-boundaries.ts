@@ -62,12 +62,20 @@ try {
   let dispatched = 0;
   await current.run(usd(inputs.nextBound), async () => {
     dispatched++;
-    return { value: true, accountedUSD: 0 };
+    return { value: true, accountedUSD: usd(inputs.nextBound) };
   });
   assert.equal(dispatched, 1);
   assert.equal(current.receipts("day-1")[0]?.status, "unknown");
   const currentRow = () => sql.rows("SELECT day, used, frozen FROM paid_counter WHERE tenant=?", tenant)[0]!;
-  assert.deepEqual({ ...currentRow() }, { day: "day-2", used: 0, frozen: 0 });
+  const expectedDay = { day: "day-2", used: usd(inputs.nextBound), frozen: 0 };
+  assert.deepEqual({ ...currentRow() }, expectedDay);
+  // This request fits the original cap and exceeds the reopened configuration.
+  await assert.rejects(current.run(usd(inputs.lowCap + inputs.nextBound), async () => {
+    dispatched++;
+    return { value: true, accountedUSD: 0 };
+  }), (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
+  assert.equal(dispatched, 1, "over-new-cap request must not dispatch");
+  assert.deepEqual({ ...currentRow() }, expectedDay);
   finish({ value: true, accountedUSD: usd(inputs.actual) });
   assert.equal(await pending, true);
   const [late] = current.receipts("day-1");
@@ -75,7 +83,7 @@ try {
   assert.equal(late?.status, "settled");
   assert.equal(late?.accountedUSD, usd(inputs.actual));
   assert.equal(current.receipts("day-1").length, 1);
-  assert.equal(currentRow().used, 0);
+  assert.deepEqual({ ...currentRow() }, expectedDay);
   console.log("FM03.1 rollover: reopening with a lower configured cap admits a new-day call in SQLite; Lean carries the unresolved bound and freezes.");
   console.log("The late SQLite callback settles its original receipt. Independent receipt redelivery is model-only: identical duplicate retained one receipt, conflicting duplicate refused.");
 } finally {

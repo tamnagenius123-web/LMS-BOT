@@ -29,6 +29,8 @@ test("observed binary64 USD has conservative whole NanoUSD bounds at the SQLite 
   assert.deepEqual(observedNanoUSDBounds(0.3), { floor: 299999999n, ceiling: 300000000n });
   assert.deepEqual(observedNanoUSDBounds(0.1 + 0.2), { floor: 300000000n, ceiling: 300000001n });
   assert.deepEqual(observedNanoUSDBounds(0.125), { floor: 125000000n, ceiling: 125000000n });
+  const large = (2n ** 60n) * 1000000000n;
+  assert.deepEqual(observedNanoUSDBounds(2 ** 60), { floor: large, ceiling: large });
   assert.deepEqual(observedNanoUSDBounds(Number.MIN_VALUE), { floor: 0n, ceiling: 1n });
   assert.deepEqual(observedNanoUSDBounds(-0), { floor: 0n, ceiling: 0n });
   for (const value of [-1, NaN, Infinity]) assert.throws(() => observedNanoUSDBounds(value));
