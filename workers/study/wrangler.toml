@@ -2,5 +2,5 @@ name = "lms-bot-study"
 main = "src/index.ts"
 compatibility_date = "2026-11-29"
 
-# Skeleton only: no bindings, routes, or secrets are declared here.
-# Real bindings land with the deployment unit.
+# DP01 adds no Durable Object or service binding here.
+# State classes for this worker land with their own unit.

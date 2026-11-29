@@ -1,0 +1,1 @@
+2026-11-30 03:08 KST	DP01: declare gateway and media bindings without creating the resources	The gateway names USER_RUNTIME, the vault bucket, and four outbound services; domain workers do not bind back, and this unit does not deploy	cursor grok builder (b60b)	docs/deploy/DEPLOY_PREP.md section 3; workers/gateway/wrangler.toml; tests/deployment-bindings.test.ts

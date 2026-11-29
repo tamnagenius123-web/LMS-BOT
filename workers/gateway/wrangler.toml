@@ -4,3 +4,34 @@ compatibility_date = "2026-11-29"
 
 [build]
 command = "node build.mjs"
+
+# DP01 configuration only. Creating the R2 bucket and the Durable Object
+# namespace happens at deploy time and is not part of this unit.
+[[durable_objects.bindings]]
+name = "USER_RUNTIME"
+class_name = "UserRuntimeDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserRuntimeDO"]
+
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "lms-bot-vault"
+
+# Gateway-outbound service bindings. Domain workers do not bind back.
+[[services]]
+binding = "COLLECTOR"
+service = "lms-bot-collector"
+
+[[services]]
+binding = "MEDIA"
+service = "lms-bot-media"
+
+[[services]]
+binding = "DIGEST"
+service = "lms-bot-digest"
+
+[[services]]
+binding = "STUDY"
+service = "lms-bot-study"
