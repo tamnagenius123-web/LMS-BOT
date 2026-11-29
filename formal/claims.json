@@ -19,8 +19,13 @@
     },
     {
       "id": "promotion_preserves_boundary",
-      "status": "proposed",
-      "implementation": ["packages/contracts/src/gateway.ts"],
+      "status": "model-checked",
+      "statement": "LmsBot.Promotion.PromotionPreservesBoundary",
+      "proof": "LmsBot.Promotion.promotion_preserves_boundary",
+      "model": "formal/LmsBot/Promotion.lean",
+      "modelSha256": "f4ab0190e319a338d26a4d66cecc97b40ee74b0c811add2888718878ba6af2b9",
+      "assumptions": ["Authenticated principals, evaluator receipts and task readbacks; hashes and policy revisions bind the complete relevant inputs. Approval is for one tenant, base, and protected configuration. Grade policy and empirical verdicts are supplied externally; this model assigns no official INORI grades."],
+      "implementation": ["packages/contracts/src/gateway.ts", "packages/core/src/plugin-registry.ts", "packages/core/src/action-gateway.ts"],
       "conformance": "not-run"
     },
     {
