@@ -51,7 +51,7 @@ export const UI_ROUTES: readonly UiRouteDef[] = [
 ];
 
 const CAPABILITY_LABELS: Record<RouteCapability, string> = {
-  generation: "생성", decider: "결정", "lecture-stt": "강의 전사", transcription: "전사",
+  generation: "생성", decider: "결정", "lecture-stt": "강의 전사", transcription: "전사", image: "이미지",
 };
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   openai: "OpenAI", anthropic: "Anthropic", openrouter: "OpenRouter", "ssu-baze": "SSU BAZE",
@@ -190,7 +190,7 @@ export type LocalSwitchResult =
   | { status: "switched"; readback: ConnectionStatusReadback }
   | { status: "refused"; code: RouteRefusalCode | "unknown_connection"; reason: string };
 
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription"];
+const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
 
 function supportRank(connection: ProviderConnection, capability: RouteCapability): number {
   const kind = connectionKindOf(connection.provider, connection.credentialKind);
