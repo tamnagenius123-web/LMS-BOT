@@ -1,0 +1,17 @@
+#lms-open-connections {
+  position: fixed;
+  z-index: 200;
+  left: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--lms-switcher-lift, 0px));
+  min-height: 40px;
+  background: var(--lms-bg, Canvas);
+}
+#lms-connections-dialog .panel {
+  padding: 12px;
+  margin-block: 8px;
+  border: 1px solid var(--lms-line, GrayText);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+#lms-connections-dialog .event + .event { margin-top: 12px; }
+#lms-connections-dialog :is(.event-top, .card-actions) { display: flex; flex-wrap: wrap; gap: 8px; }

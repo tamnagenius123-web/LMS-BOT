@@ -85,14 +85,18 @@ function study(d: DemoReadback) {
   }
   return section;
 }
-export function renderDemo(root: HTMLElement) {
+/** Renders the build-time readback; `data` comes from the core model (falls back to the #demo-readback slot). */
+export function renderDemo(root: HTMLElement, data?: DemoReadback | null) {
+  root.classList.add("lms-readback");
   const intro = el("header","","section-intro");
   intro.append(el("span","합성 자료 · U61","source-type"),el("h2","수집 시연","section-title"),
     el("p","가상 계정과 예시 과목으로 수집·전사·게시를 실행한 뒤, 저장소에서 다시 읽은 결과입니다.","subtle"));
   root.append(intro);
-  const raw = document.querySelector("#demo-readback")?.textContent;
-  let d: DemoReadback | null = null;
-  try { d = JSON.parse(raw || "null") as DemoReadback | null; } catch { /* Missing readback has its own empty state. */ }
+  let d: DemoReadback | null = data ?? null;
+  if (data === undefined) {
+    const raw = document.querySelector("#demo-readback")?.textContent;
+    try { d = JSON.parse(raw || "null") as DemoReadback | null; } catch { /* Missing readback has its own empty state. */ }
+  }
   if (d?.schemaVersion !== 1 || d.source !== "u61-synthetic") {
     root.append(el("p","이 빌드에 시연 기록이 포함되지 않았습니다.","empty")); return;
   }
