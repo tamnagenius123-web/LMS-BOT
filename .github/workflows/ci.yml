@@ -43,3 +43,9 @@ jobs:
         run: node apps/web/build.mjs
       - name: ALL product tests
         run: pnpm test
+      - name: Attach the tested student app
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: hakseup-jogan
+          path: apps/web/dist/index.html
+          if-no-files-found: error

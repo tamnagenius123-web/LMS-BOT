@@ -12,7 +12,7 @@
   <div class="sheet">
     <header>
       <div class="utility"><span>LMS-BOT <span class="slash">/</span> 숭실대학교 학생판</span><time id="today"></time></div>
-      <div class="masthead"><div class="mast-brand"><span class="device" aria-hidden="true">◧</span><h1>학습조간</h1></div><div class="mast-aside"><span class="status-dot"></span> 학교 계정 미연결<br><span>내 자료로 읽기</span></div></div>
+      <div class="masthead"><div class="mast-brand"><span class="device" aria-hidden="true">◧</span><h1>학습조간</h1></div><div class="mast-aside"><span class="status-dot"></span> 학교 계정 미연결<br><button type="button" class="link" data-view="demo">수집 시연 열기 ↗</button></div></div>
       <nav aria-label="지면"><div id="sections"><button data-view="home" aria-current="page">1면</button><button data-view="schedule">편성표</button><button data-view="study">별책부록</button><button data-view="library">자료함</button></div><button id="add" class="primary" type="button">＋ 자료 추가</button></nav>
     </header>
     <main id="reading" tabindex="-1"><noscript>자료를 정리하려면 브라우저의 JavaScript를 켜 주세요.</noscript></main>
@@ -38,6 +38,7 @@
   </dialog>
   <p class="sr" id="announce" role="status" aria-live="polite"></p>
   <p id="storage-warning" role="alert" hidden></p>
+  <script type="application/json" id="demo-readback">null</script>
   <script type="module" src="./src/main.ts"></script>
 </body>
 </html>

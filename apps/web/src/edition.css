@@ -59,6 +59,15 @@ progress{accent-color:var(--green);height:7px;width:100px}
 .paper-shortcut{margin-top:9px}
 .publish-bar{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
 .publish-bar button{flex-shrink:0}
+.trace-nav{display:flex;flex-wrap:wrap;gap:6px;margin:20px 0}
+.trace-nav button[aria-pressed=true]{background:var(--green);color:white;border-color:var(--green)}
+.trace-body{max-width:800px}
+.trace-summary{margin:16px 0 8px;font-weight:650}
+.trace-detail{padding:14px 0}
+.trace-detail summary{cursor:pointer;color:var(--green);font-weight:650}
+.trace-section h4{font-size:17px;margin:10px 0}
+.trace-meeting{margin:5px 0;color:var(--muted);font-size:14px}
+.trace-quote{margin:15px 0;padding:10px 16px;border-left:3px solid var(--green);background:var(--soft);font:18px/1.6 var(--serif)}
 .archive-item .record-title{display:block;text-align:left;font-weight:750;padding:0;line-height:1.5}
 .archive-item small{font-size:13px;color:var(--muted)}
 .archive-item .trash{font-size:13px;color:var(--muted);flex-shrink:0}

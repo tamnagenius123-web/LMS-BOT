@@ -1,6 +1,7 @@
 import { analyzeMaterial, type MaterialAnalysis, type MaterialInput } from "./material.js";
+import { renderDemo } from "./demo.js";
 
-type View = "home" | "schedule" | "study" | "library";
+type View = "home" | "schedule" | "study" | "library" | "demo";
 interface RecordEntry { id: string; material: MaterialInput; created: number }
 const demo: RecordEntry = {
   id: "example", created: 0,
@@ -244,6 +245,7 @@ function render() {
     else item.removeAttribute("aria-current");
   }
   if (view === "home") front();
+  else if (view === "demo") renderDemo(content);
   else if (view === "library") library();
   else if (view === "schedule") content.append(intro("편성표"),eventPanel(false));
   else content.append(intro("별책부록"),studyPanel(false));
