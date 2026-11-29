@@ -62,7 +62,8 @@ export class ArtifactProjection {
       const head = await store.readHeadEntry(tenantId, artifactId);
       if (head) heads.set(artifactId, head);
     }
-    this.sql.transaction(() => {
+    this.sql.run("BEGIN");
+    try {
       for (const row of observed) {
         const head = heads.get(row.artifactId);
         if (!head || head.sequence < row.sequence) {
@@ -72,7 +73,11 @@ export class ArtifactProjection {
         }
       }
       for (const [artifactId, head] of heads) this.upsert(tenantId, artifactId, head);
-    });
+      this.sql.run("COMMIT");
+    } catch (err) {
+      this.sql.run("ROLLBACK");
+      throw err;
+    }
   }
 
   readBack(tenantId: string, artifactId: string): ArtifactIndexRow | null {
