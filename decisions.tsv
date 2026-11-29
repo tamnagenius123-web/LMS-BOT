@@ -14,3 +14,4 @@
 2026-11-29 16:40 KST	policy를 base 검사기 실행 하나로 줄이고(최초 설치용 head 실행 제거) 원장 시각은 ISO와 기존 "KST" 표기를 모두 받는다	최초 설치 전용 워크플로가 main에 남으면 이후 모든 PR의 policy가 실패하고, 열린 PR들의 원장 행이 기존 표기를 쓰고 있어서	검토 반영 (claude)	ci/policy/test_bootstrap.py
 2026-11-29 15:34 KST	Pi CLI 빌드는 누적 US$20 선에서만 허용한다	빌드 비용 상한을 소유자가 명시 (OpenAI 크레딧은 2026-12-12 만료분이라 그 안의 별도 상한)	소유자 결정	빌드 레인 공통
 2026-11-29 15:55 KST	B02.2: demo-snippets 계약 5종을 packages/contracts로 채택 (타입체크·테스트 2/2, any 0)	BUILD_DRAFT B02.2 단위 실행 — muse 레인 B	PR (muse 레인 B)	packages/contracts/
+2026-11-29 17:20 KST	ci가 정책 검사기 테스트에 더해 제품 타입체크와 테스트(pnpm typecheck·test)를 전부 돌린다	ci green이 제품 코드에 대해 아무것도 보장하지 않던 공백을 메우기 위해	검토 반영 (claude)	.github/workflows/ci.yml
