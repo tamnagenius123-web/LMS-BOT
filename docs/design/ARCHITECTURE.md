@@ -1,3 +1,15 @@
+---
+type: Architecture
+title: "LMS-BOT demo implementation architecture"
+description: "Implementation architecture for the demo: five Workers, gateway, Markdown vault and SQLite index."
+tags: [architecture, baseline]
+x-lms-profile: "1"
+x-lms-id: lms.design.architecture
+x-lms-status: draft
+x-lms-relations:
+  - {kind: implements, target: lms.design.core}
+---
+
 # ARCHITECTURE.md — LMS-BOT demo implementation architecture
 
 **Status:** implementation architecture, 2026-11-29, Asia/Seoul. The revised baselines govern. This document describes the system to build; it does not claim that Workers, R2, a live school session, or a paid provider integration have been deployed. The separately verified snippet package exercises selected contracts locally.
