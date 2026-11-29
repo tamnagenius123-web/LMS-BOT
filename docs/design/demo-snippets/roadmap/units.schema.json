@@ -1,0 +1,105 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:lms-bot:roadmap:units:1",
+  "title": "LMS-BOT roadmap definitions and observed unit state",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "revision", "source", "units"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "schema_version": { "const": 1 },
+    "revision": { "type": "integer", "minimum": 0 },
+    "source": { "type": "string", "minLength": 1 },
+    "units": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/unit" } }
+  },
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Z][A-Za-z0-9]*(?:\\.[0-9]+)*$" },
+    "sha": { "type": "string", "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$" },
+    "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "checkedInput": {
+      "type": "object", "additionalProperties": false,
+      "required": ["head_sha", "base_sha", "body_hash"],
+      "properties": {
+        "head_sha": { "$ref": "#/$defs/sha" },
+        "base_sha": { "$ref": "#/$defs/sha" },
+        "body_hash": { "anyOf": [{ "$ref": "#/$defs/hash" }, { "type": "null" }] }
+      }
+    },
+    "check": {
+      "type": "object", "additionalProperties": false,
+      "required": ["name", "workflow_path", "run_id", "run_number", "attempt", "requested_head_sha", "status", "conclusion", "evaluated_input"],
+      "properties": {
+        "name": { "enum": ["ci", "policy"] },
+        "workflow_path": { "enum": [".github/workflows/ci.yml", ".github/workflows/policy.yml"] },
+        "run_id": { "type": "integer", "minimum": 1 },
+        "run_number": { "type": "integer", "minimum": 1 },
+        "attempt": { "type": "integer", "minimum": 1 },
+        "requested_head_sha": { "$ref": "#/$defs/sha" },
+        "status": { "enum": ["queued", "in_progress", "completed"] },
+        "conclusion": { "enum": [null, "success", "failure", "cancelled", "timed_out", "neutral", "skipped", "action_required", "stale"] },
+        "evaluated_input": { "anyOf": [{ "$ref": "#/$defs/checkedInput" }, { "type": "null" }] }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "name": { "const": "ci" } } },
+          "then": { "properties": { "workflow_path": { "const": ".github/workflows/ci.yml" } } },
+          "else": { "properties": { "workflow_path": { "const": ".github/workflows/policy.yml" } } }
+        },
+        {
+          "if": { "properties": { "status": { "const": "completed" } } },
+          "then": { "properties": { "conclusion": { "type": "string" } } },
+          "else": { "properties": { "conclusion": { "type": "null" }, "evaluated_input": { "type": "null" } } }
+        }
+      ]
+    },
+    "pr": {
+      "type": "object", "additionalProperties": false,
+      "required": ["number", "unit_id", "status", "head_sha", "base_sha", "body_hash", "clean_merge", "checks"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 1 },
+        "unit_id": { "$ref": "#/$defs/id" },
+        "status": { "enum": ["open", "closed", "merged"] },
+        "head_sha": { "$ref": "#/$defs/sha" },
+        "base_sha": { "$ref": "#/$defs/sha" },
+        "body_hash": { "$ref": "#/$defs/hash" },
+        "clean_merge": { "type": ["boolean", "null"] },
+        "checks": { "type": "array", "items": { "$ref": "#/$defs/check" } }
+      }
+    },
+    "observation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sequence", "pr"],
+      "properties": {
+        "sequence": { "type": "integer", "minimum": 0 },
+        "pr": { "anyOf": [{ "$ref": "#/$defs/pr" }, { "type": "null" }] }
+      }
+    },
+    "block": {
+      "type": "object", "additionalProperties": false,
+      "required": ["state", "reason"],
+      "properties": {
+        "state": { "enum": ["blocked_source", "blocked_authorization"] },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "claim": {
+      "type": "object", "additionalProperties": false,
+      "required": ["owner"],
+      "properties": { "owner": { "type": "string", "minLength": 1 } }
+    },
+    "unit": {
+      "type": "object", "additionalProperties": false,
+      "required": ["unit_id", "title", "predecessors", "lane", "state", "claim", "block", "observation"],
+      "properties": {
+        "unit_id": { "$ref": "#/$defs/id" },
+        "title": { "type": "string", "minLength": 1 },
+        "predecessors": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/id" } },
+        "lane": { "type": "string", "minLength": 1 },
+        "state": { "enum": ["unclaimed", "claimed", "pr_open", "ci_running", "merged", "blocked_source", "blocked_authorization"] },
+        "claim": { "anyOf": [{ "$ref": "#/$defs/claim" }, { "type": "null" }] },
+        "block": { "anyOf": [{ "$ref": "#/$defs/block" }, { "type": "null" }] },
+        "observation": { "$ref": "#/$defs/observation" }
+      }
+    }
+  }
+}
