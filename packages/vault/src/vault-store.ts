@@ -23,9 +23,17 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 const decode = (body: Uint8Array): string => new TextDecoder().decode(body);
 const sameBytes = (a: Uint8Array, b: Uint8Array): boolean =>
   a.length === b.length && a.every((byte, i) => byte === b[i]);
-const objectKey = (r: ArtifactRef): string => `obj/${r.tenantId}/${r.artifactId}/${r.revisionId}`;
-const manifestKey = (r: ArtifactRef): string => `manifest/${r.tenantId}/${r.artifactId}/${r.revisionId}`;
-const headKey = (tenantId: string, artifactId: string): string => `head/${tenantId}/${artifactId}`;
+// Key components are percent-encoded so a '/' inside a tenant or artifact id
+// can never be read as a key separator (no cross-tenant prefix collisions).
+// Empty components are rejected rather than mapped to an ambiguous key.
+const part = (component: string): string => {
+  if (component === "") throw new Error("empty key component");
+  return encodeURIComponent(component);
+};
+const scope = (tenantId: string, artifactId: string): string => `${part(tenantId)}/${part(artifactId)}`;
+const objectKey = (r: ArtifactRef): string => `obj/${scope(r.tenantId, r.artifactId)}/${part(r.revisionId)}`;
+const manifestKey = (r: ArtifactRef): string => `manifest/${scope(r.tenantId, r.artifactId)}/${part(r.revisionId)}`;
+const headKey = (tenantId: string, artifactId: string): string => `head/${scope(tenantId, artifactId)}`;
 
 export class VaultStore {
   constructor(private readonly objects: ObjectStorePort) {}
@@ -36,12 +44,10 @@ export class VaultStore {
     const ref = artifactRef(artifact);
     const key = objectKey(ref);
     const body = encode(JSON.stringify(artifact));
+    // Atomic create-if-absent: of two racing writers exactly one stores its bytes.
+    if (await this.objects.putIfMatch(key, body, null)) return ref;
     const existing = await this.objects.get(key);
-    if (existing) {
-      if (!sameBytes(existing.body, body)) throw new Error(`immutable revision already stored: ${key}`);
-      return ref;
-    }
-    await this.objects.put(key, body);
+    if (!existing || !sameBytes(existing.body, body)) throw new Error(`immutable revision already stored: ${key}`);
     return ref;
   }
 
@@ -108,11 +114,11 @@ export class VaultStore {
   }
 
   async listHeads(tenantId: string): Promise<ArtifactRef[]> {
-    const prefix = `head/${tenantId}/`;
+    const prefix = `head/${part(tenantId)}/`;
     const refs: ArtifactRef[] = [];
     for (const key of await this.objects.list(prefix)) {
       const head = await this.objects.get(key);
-      if (head) refs.push({ tenantId, artifactId: key.slice(prefix.length), revisionId: decode(head.body) });
+      if (head) refs.push({ tenantId, artifactId: decodeURIComponent(key.slice(prefix.length)), revisionId: decode(head.body) });
     }
     return refs;
   }

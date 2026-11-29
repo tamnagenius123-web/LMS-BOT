@@ -162,3 +162,38 @@ test("readRevision terminates on a cyclic manifest chain", async () => {
   await assert.rejects(
     store.readRevision({ tenantId: "tenant-a", artifactId: "art-1", revisionId: "rev-unknown" }), /cyclic/);
 });
+
+test("tenant and artifact ids containing '/' cannot collide with another tenant", async () => {
+  const store = new VaultStore(new MemoryObjectStore());
+  const other = artifact("a/b", "c", "rev-1", "other-tenant-body");
+  await store.putArtifact(other);
+  await store.commitHead(ref(other), null);
+  assert.deepEqual(await store.listHeads("a"), []);
+  assert.equal(await store.readHead("a", "b/c"), null);
+  assert.equal(await store.readRevision({ tenantId: "a", artifactId: "b/c", revisionId: "rev-1" }), null);
+  // The owning tenant still round-trips ids with separators.
+  assert.deepEqual(await store.listHeads("a/b"), [ref(other)]);
+  assert.deepEqual(await store.readHead("a/b", "c"), other);
+  const nested = artifact("a", "b/c", "rev-9", "own-body");
+  await store.putArtifact(nested);
+  await store.commitHead(ref(nested), null);
+  assert.deepEqual(await store.listHeads("a"), [ref(nested)]);
+  assert.deepEqual(await store.readHead("a/b", "c"), other);
+});
+
+test("empty key components are rejected", async () => {
+  const store = new VaultStore(new MemoryObjectStore());
+  await assert.rejects(store.putArtifact(artifact("", "art-1", "rev-1", "body")), /empty key component/);
+  await assert.rejects(store.listHeads(""), /empty key component/);
+});
+
+test("concurrent writes of different bytes for one revision: exactly one is stored", async () => {
+  const store = new VaultStore(new MemoryObjectStore());
+  const first = artifact("tenant-a", "art-1", "rev-1", "body-1");
+  const second = artifact("tenant-a", "art-1", "rev-1", "body-2");
+  const results = await Promise.allSettled([store.putArtifact(first), store.putArtifact(second)]);
+  assert.deepEqual(results.map(r => r.status).sort(), ["fulfilled", "rejected"]);
+  await store.commitHead(ref(first), null);
+  const winner = results[0]!.status === "fulfilled" ? first : second;
+  assert.deepEqual(await store.readHead("tenant-a", "art-1"), winner);
+});
