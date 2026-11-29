@@ -1,5 +1,9 @@
 export type ReasoningEffort = "low" | "medium" | "high";
-export type ProviderId = "openai" | "anthropic" | "openrouter";
+// "ssu-baze" is the SSU BAZE gateway's own identity (BK01): a BAZE call is
+// never reported as a direct OpenAI call. Sign in with ChatGPT is NOT a
+// ProviderId — it is a distinct connection kind whose result provider
+// remains "openai" (see provider-connection.ts).
+export type ProviderId = "openai" | "anthropic" | "openrouter" | "ssu-baze";
 export type TaskKind = "daily-chat" | "route-choice" | "notice-extract" | "study-outline" | "study-unit" | "study-final";
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export interface ModelRequest {
