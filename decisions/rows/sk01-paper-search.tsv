@@ -1,0 +1,1 @@
+2026-11-30 02:55 KST	SK01: paper cards cite only URLs the search returned	A decider ranking cannot add a source, a domain outside the whitelist is not searched, and a failed search keeps its reservation	cursor grok builder (b60b)	docs/design/STUDENT_SKILL_LISTUP.md section 2; packages/providers/src/paper-search.ts; tests/paper-search.test.ts
