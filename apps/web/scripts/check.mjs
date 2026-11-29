@@ -7,8 +7,10 @@
 // 1440 dark (?theme=dark), today + calendar with ?state=auth at both widths, and today + board with
 // prefers-reduced-motion. Each render is checked for:
 //   console    no console errors or page errors
-//   hscroll    no horizontal scroll at 390px
-//   hangul     no visible Hangul text whose computed font-size is under 12px
+//   hscroll    no horizontal scroll (scrollWidth > innerWidth) at 1440 or 390px
+//   hangul     no visible Hangul text rendered under 12px: computed font-size × the on-screen scale of its
+//              ancestors (CSS transform / scale / zoom, or the SVG screen CTM), so a zoomed-out board counts
+//   needs      on 오늘 (default and ?state=auth) the needs-you band [data-lms-region="needs"] exists and is ≤ 160px tall
 //   css        the option stylesheet really applies: the same page re-rendered with the option CSS disabled
 //              must differ by at least 2% of pixels (identical or near-identical renders FAIL)
 //   motion     under reduced motion no infinite animation is still running
@@ -79,18 +81,33 @@ function diffRatio(a, b) {
 // ---------- in-page probes ----------
 const probe = () => {
   const hangul = /[가-힣]/, small = [];
+  // On-screen scale of an element: SVG text uses its screen CTM (viewBox + every CSS transform above it);
+  // HTML multiplies the transform, scale and zoom of each ancestor up to the root.
+  const scaleOf = el => {
+    if (el instanceof SVGGraphicsElement) { const m = el.getScreenCTM(); return m ? Math.hypot(m.a, m.b) : 1; }
+    let s = 1;
+    for (let e = el; e && e !== document.documentElement; e = e.parentElement) {
+      const cs = getComputedStyle(e);
+      if (cs.transform && cs.transform !== "none") { const m = new DOMMatrixReadOnly(cs.transform); s *= Math.hypot(m.a, m.b); }
+      if (cs.scale && cs.scale !== "none") s *= parseFloat(cs.scale) || 1;
+      if (cs.zoom && cs.zoom !== "1" && cs.zoom !== "normal") s *= parseFloat(cs.zoom) || 1;
+    }
+    return s;
+  };
   const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
     if (!hangul.test(n.textContent ?? "")) continue;
     const el = n.parentElement; if (!el || el.closest(".lms-sr, .sr, script, style, noscript, template, [hidden], dialog:not([open])")) continue;
     const cs = getComputedStyle(el), r = el.getBoundingClientRect();
     if (cs.visibility === "hidden" || cs.display === "none" || Number(cs.opacity) === 0 || !r.width || !r.height) continue;
-    const fs = parseFloat(cs.fontSize);
-    if (fs < 12) small.push(`${fs}px «${(n.textContent ?? "").trim().slice(0, 24)}» <${el.tagName.toLowerCase()} class="${el.className}">`);
+    const fs = Math.round(parseFloat(cs.fontSize) * scaleOf(el) * 10) / 10;
+    if (fs < 12) small.push(`${fs}px «${(n.textContent ?? "").trim().slice(0, 24)}» <${el.tagName.toLowerCase()} class="${el.className?.baseVal ?? el.className}">`);
   }
   const loops = document.getAnimations().filter(a => a.playState === "running" && a.effect && a.effect.getComputedTiming().iterations === Infinity)
     .map(a => (a.animationName ?? "waapi") + " on " + (a.effect.target?.className ?? a.effect.target?.tagName ?? "?"));
+  const band = document.querySelector('[data-lms-region="needs"]'), br = band?.getBoundingClientRect();
   return { hscroll: document.documentElement.scrollWidth - window.innerWidth, small: [...new Set(small)].slice(0, 8), loops: [...new Set(loops)].slice(0, 8),
+    needs: br && br.height ? Math.round(br.height) : null,
     option: document.documentElement.dataset.option, css: document.querySelector("#lms-option-css")?.textContent?.length ?? 0 };
 };
 
@@ -111,7 +128,8 @@ async function run(option, view, width, variant) {
   const shot = await page.screenshot({ path: join(outDir, name + ".png") });
   const p = await page.evaluate(probe);
   const checks = { console: errors.length ? "FAIL" : "ok", hangul: p.small.length ? "FAIL" : "ok" };
-  if (width === 390) checks.hscroll = p.hscroll > 1 ? "FAIL" : "ok";
+  checks.hscroll = p.hscroll > 0 ? "FAIL" : "ok";
+  if (view === "today" && (!variant || variant === "auth")) checks.needs = p.needs !== null && p.needs <= 160 ? "ok" : "FAIL";
   if (p.option !== option) checks.console = "FAIL";
   let cssDiff = null;
   if (!variant) {
@@ -122,10 +140,10 @@ async function run(option, view, width, variant) {
     checks.css = p.css > 0 && cssDiff >= 0.02 ? "ok" : "FAIL";
   }
   if (variant === "reduced") checks.motion = p.loops.length ? "FAIL" : "ok";
-  const row = { name, checks, errors, small: p.small, loops: p.loops, hscroll: p.hscroll, cssDiff: cssDiff === null ? null : Math.round(cssDiff * 1000) / 10 };
+  const row = { name, checks, errors, small: p.small, loops: p.loops, hscroll: p.hscroll, needs: p.needs, cssDiff: cssDiff === null ? null : Math.round(cssDiff * 1000) / 10 };
   results.push(row);
   const bad = Object.entries(checks).filter(([, v]) => v === "FAIL").map(([k]) => k);
-  console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(30)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")}${cssDiff !== null ? ` cssΔ=${row.cssDiff}%` : ""}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), small: p.small.slice(0, 2), loops: p.loops.slice(0, 2), hscroll: p.hscroll }) : ""}`);
+  console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(30)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")}${cssDiff !== null ? ` cssΔ=${row.cssDiff}%` : ""}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), small: p.small.slice(0, 2), loops: p.loops.slice(0, 2), hscroll: p.hscroll, needs: p.needs }) : ""}`);
   await ctx.close();
 }
 
