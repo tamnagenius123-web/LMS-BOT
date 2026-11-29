@@ -58,3 +58,5 @@ The first deployment ran on a broad account token. The standing route is now nar
 - **Connector state** — the custom.cloudflare connector still authenticates with the broad token. Swapping it to the deploy token awaits the owner pasting the deploy-token value into the secure entry card (sent 2026-11-29). After the swap, connector-based D1/KV/token-admin operations stop working; Workers Scripts read/write (including the agent-workroom Worker) keeps working. Day-to-day Workroom and Socratic AI work does not use this token at all.
 
 **Correction (2026-11-29 21:06 KST):** the owner decided the connector swap is NOT needed. Deployments already run on the deploy token; the connector keeps the broad token, which is harmless while that token remains on the account. The swap becomes necessary only if the owner later decides to revoke the broad token. The paste-pending item above is therefore closed, not pending.
+
+**Broad-token revocation (2026-11-29 21:15 KST):** the owner decided NOT to revoke the broad token. It stays on the account; the revocation question is closed, not pending.
