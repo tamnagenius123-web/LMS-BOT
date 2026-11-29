@@ -6,22 +6,6 @@ import type {
 import { CredentialVaultError, openSealed, seal, type MasterKeyPort } from "./credentials.js";
 import type { SqlPort } from "./sql.js";
 
-// Provider credential envelopes (unit BK02): the ciphertext authority for
-// BYOK provider secrets, beside the U18 school-credential vault and under
-// the same UserSecretDO ownership. The cryptographic mechanism is U18's,
-// reused as-is (per-envelope data key wrapped by the injected master key,
-// AES-256-GCM) — what changes is the payload and the binding: the plaintext
-// is an explicit typed provider payload (contracts/provider-credentials),
-// and the associated data binds tenant, user, connection, credential kind
-// AND credential version, so an envelope transplanted to another user or
-// connection, or relabelled to another kind, cannot be decrypted there.
-//
-// Versioning is monotonic per ref and kept in a counter row outside the
-// envelope: storing again rotates to the next version, a read pinned to an
-// older version is refused as stale, an envelope row rolled back to an
-// older version fails against the counter, and revocation deletes both
-// rows — the version and its leases die with it (memo §5). Readback of the
-// stored record is ciphertext-only, exactly like U18.
 
 interface StoredProviderEnvelope {
   version: 1; keyVersion: string; kind: ConnectionKind; credentialVersion: number;

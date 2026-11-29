@@ -5,20 +5,6 @@ import {
 import type { ObjectStorePort } from "./object-store.js";
 
 // ToolPackageRegistry — immutable tool/skill bundles in the tenant vault
-// (PK04.1). Design source: LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH §3
-// (vault tools/<id>/<revision>/ and skills/<id>/<revision>/ bundles,
-// dependencies locked at trusted image build, "a runtime-authored package
-// starts in quarantine even if it imports successfully") and §8 PK04.1
-// ("digest/ABI mismatch and self-activation rejected").
-//
-// One bundle is one object, written once with putIfMatch(null): readers see
-// a whole bundle or none, and a version can never be rewritten. Every load
-// recomputes the digest from the stored bytes, so a pin, a stored record and
-// the bytes handed to the kernel must all agree. Registration only ever
-// records "proposed"; moving a bundle along the lifecycle belongs to the
-// evaluator and activation pointer (TR02/TR03), never to the bundle itself.
-
-// Relative path → file bytes. Paths are POSIX, inside the bundle root.
 export type BundleFiles = Readonly<Record<string, Uint8Array>>;
 export interface RunningImage { bundleHash: string; imageAbi: string }
 export interface RegistryTrust {
