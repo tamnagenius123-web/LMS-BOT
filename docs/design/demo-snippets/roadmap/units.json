@@ -1,8 +1,8 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 53,
- "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161).",
+ "revision": 54,
+ "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured.",
  "units": [
   {
    "unit_id": "B00",
@@ -3167,6 +3167,340 @@
    },
    "implementationScope": "Pattern reference: hwpx-docs (https://github.com/BlackBuddle/hwpx-docs, AGPL-3.0 - Claude Code plugin that makes, reads, checks and previews HWPX from Markdown/JSON specs, fills blank templates and recreates forms). Owner ruling (2026-11-30 00:38 KST): license-restricted references may be read, including their code, to understand the workflow and approach; the implementation must be independently written - no licensed code is copied and no structure is lifted verbatim, so this unit achieves similar functionality through a different, original implementation. This posture applies to hwpx-docs (AGPL-3.0) and to any other license-restricted reference this unit consults. The generation engine is kordoc's Markdown-to-HWPX path (MIT) through the adapter family landed by SK08.2. Template intake parses the target form through SK08.2 first - fillable fields are detected from the parsed blocks, never guessed from a screenshot. Content drafting resolves model routes through the BK01 registry. Output is a downloadable .hwpx draft; submitting or filing the document stays the user's act (drafts-only domain invariant). Sibling relationship: survey SK09 (Google Docs document generation, not yet registered) shares the template-intake and content blocks; the two are output-format siblings and neither precedes the other.",
    "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK01",
+   "version": "0.12.0",
+   "title": "Paper search skill: Exa REST academic search (category 'research paper', domain whitelist, year filters, highlights) behind the Decider facade - query interpretation up front, highlight-grounded re-ranking behind, paper cards carrying verified URLs only",
+   "predecessors": [
+    "BK01",
+    "BK04"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 2 and 7 (SK01). The Decider (perplexity/pplx-decider-v1.3 via the existing DecisionPort facade) structures the student's request into query, category, domain whitelist and year range, and re-ranks on Exa highlights with rejection reasons kept on the receipt; the model never generates a source - citation candidates are only URLs Exa actually returned (the fake-source complaint of survey section 1.7 is the headline failure this refuses). REST, not the Exa MCP: the pipeline is deterministic, cacheable and price-predictable; MCP stays for agent-loop tool use. Exa spend enters the BK04 paid counter under the same reserve-to-settle discipline and the per-user daily cap. The Agent API (async deep research) is out of scope - its polling model fights the Workers request/response shape. Survey prices are a 2026-11-29 snapshot, re-verified at build time, never treated as constants.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.1, 2, 7",
+     "note": "Registered from the filed student-skill survey under the owner's 2026-11-30 00:31 KST consolidation directive; demand evidence is the survey's social sample (section 1.1), implementation shape is section 2."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK02",
+   "version": "0.12.0",
+   "title": "Citation formatting: one-click APA/MLA/Chicago and school-format references generated from SK01 result metadata - never from model memory",
+   "predecessors": [
+    "SK01"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 1.7 and 7 (SK02). A pure formatter over SK01's verified metadata; a field the source metadata does not carry is emitted as a marked gap, never completed by invention. Smallest unit in the skill family (survey size S) and the trust signal against the fake-source complaint: every reference it prints traces to a retrieved paper.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.7, 7",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK03",
+   "version": "0.12.0",
+   "title": "Presentation generation: format-neutral slide specs rendered HTML-first over the filed SK03 design tokens, Google Slides as the sharing target, PPTX as an export-only adapter (PptxGenJS)",
+   "predecessors": [
+    "SK04"
+   ],
+   "lane": "study",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner corrections 2026-11-30 00:26-00:29 KST supersede the survey section 3 draft conclusion (PptxGenJS as primary renderer): the authoring surface is HTML, where the design tokens are CSS variables first (docs/design/sk03-design/TOKENS.md, tokens.json as filed); Google Slides is the collaboration/sharing target; PPTX is produced only as an export adapter when a .pptx file is required. Templates are designed on the common subset of the three targets; motion tokens and Three.js 3D slots are HTML-only progressive enhancement and degrade to a static final/poster frame on Slides/PPTX export - a slide whose meaning depends on motion is forbidden at template level (TOKENS.md degradation rule). Content input is SK04 summary/study material. KNOWN GAP, left blank on purpose: the design lane's WORKFLOW.md (stage gates, Figma MCP stage, natural-language edit-direction loop modeled on Open Design) and TEMPLATES.md (template catalog) were not yet filed at this registration; the tokens are the landed basis and the two documents land by a follow-up filing. Reversal condition: if the filed WORKFLOW.md contradicts the HTML-first / Slides-target / PPTX-export-only strategy, this scope is corrected by a decisions.tsv row, not silently.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.3, 3, 7; docs/design/sk03-design/TOKENS.md",
+     "note": "Scope basis is the filed SK03 design tokens; the survey's section 3 renderer conclusion is recorded as superseded by the owner's same-night corrections."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK04",
+   "version": "0.12.0",
+   "title": "Document and lecture summary skill: parsed documents (SK08.2) and metered transcripts (U38 pipeline) summarized into study-grade notes that keep source anchors",
+   "predecessors": [
+    "SK08.2",
+    "U38"
+   ],
+   "lane": "study",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 1.4 and 7 (SK04). Reuses the merged transcript pipeline and the SK08.2 parse output; every summary span carries its source anchor back to the parsed block or transcript span (domain invariant: grounds stay traceable to the original). Boundary, inferred and marked as such: SK04 is the skill surface over the existing pipelines and does not replace U49 study-page generation - U49 consumes summaries. Reversal condition: if study-page generation later absorbs summarization, SK04 narrows to the summary API and this scope is corrected by decision row.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.4, 7",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK05",
+   "version": "0.12.0",
+   "title": "Exam-prep set generation: predicted questions, quizzes and flashcards generated from SK04 summaries, with Anki export interoperability",
+   "predecessors": [
+    "SK04"
+   ],
+   "lane": "study",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 1.5 and 7 (SK05) - the thickest demand evidence in the survey - and the section 8.2 pattern 3 (material transformation). Generation is grounded in the summary's source anchors; Anki export (.apkg / deck sharing) is interoperability with the SRS ecosystem of survey section 8.3, not an embed of Anki. The response-log schema is defined here (per-question outcome, topic, timestamp); diagnosis over those logs is SK07, not this unit.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.5, 7, 8.3",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK06",
+   "version": "0.12.0",
+   "title": "Personalized study-plan recommendation: the Decider orders what to study next from SK05 mastery signals, GW05 deadlines and the learner's confirmed memory (MY01)",
+   "predecessors": [
+    "SK05",
+    "GW05",
+    "MY01"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey section 8.1 (StudyFetch, Santa) and 8.2 pattern 1; section 7 (SK06). The recommended unit is 'what to study, in what order', decided over SK05 per-topic results, calendar deadlines and MY01 confirmed entries only; nothing is written into learner memory outside the MY01 confirmation flow. Scope condition, not a mechanical predecessor: plan quality depends on accumulated SK05 response data - early plans run on deadlines plus syllabus order and say so on their face.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 7, 8.1, 8.2",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST); follows the survey's section 8 finding that recommendation is sold as diagnosis -> recommendation -> transformation, never alone."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK07",
+   "version": "0.12.0",
+   "title": "Weakness diagnosis: SK05 response logs classified into weak topics and written back to learner memory as proposals, closing the diagnosis to re-recommendation loop into SK06",
+   "predecessors": [
+    "SK05",
+    "MY01"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey section 8.2 patterns 2 and 4; section 7 (SK07, survey size L - the largest skill unit). Diagnosis output is a proposal into MY01, never a silent memory write; the re-recommendation effect runs through SK06's inputs, which is why SK06 is not a predecessor (the loop is a follow-up effect, not a build dependency). Socratic-style feedback presentation (Khanmigo pattern, survey section 8.1) lives inside this unit, not in a separate one. Splitting at build time into diagnosis and feedback sub-units is expected, following the BK05.1/BK05.2 precedent.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 7, 8.1, 8.2",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK09",
+   "version": "0.12.0",
+   "title": "Google Docs assignment-document generation with encoded design: template Doc copy plus placeholder replacement (or HTML to Drive import) producing cover page, styled body, citation block and references section",
+   "predecessors": [
+    "GW01",
+    "SK08.2"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 4 and 7 (SK09). Design quality is a template property, not model discretion: the typography scale, margins and styles are encoded in the template Doc. The Docs API has no table-of-contents insert request (survey section 4.1, all 52 request types checked), so the TOC is template-built-in plus a generated heading list. Shares template-intake and content blocks with SK14 (the HWPX sibling registered at revision 48); neither precedes the other. Output connects to GW04 drafts for the professor-email flow; sending stays structurally impossible there.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.2, 4, 7",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK10",
+   "version": "0.12.0",
+   "title": "Paper translation and interpretation: SK08.2-extracted papers translated section-wise with figure and caption explanation, preserving citation anchors",
+   "predecessors": [
+    "SK08.2"
+   ],
+   "lane": "providers",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 1.6 and 7 (SK10, size S). Translation runs over parsed blocks so tables and figures keep their places; figure explanation is generated from caption plus surrounding text and is labelled as interpretation, never presented as source text. Output feeds SK02 citations unchanged - translation does not alter reference metadata.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.6, 7",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK11",
+   "version": "0.12.0",
+   "title": "Cover-letter draft and feedback: posting text in, requirement questions extracted, experience-grounded draft built from MY01-confirmed material, delivered only as a GW04 draft",
+   "predecessors": [
+    "GW04",
+    "MY01"
+   ],
+   "lane": "gateway",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey sections 1.8 and 7 (SK11). Drafts only (domain invariant; GW04 exposes no send). Experiences come from the learner's confirmed memory and their own input - the unit may not invent experience claims; HZ01's preservation rules apply in spirit, but HZ01 is not a mechanical predecessor. SK13 (posting recommendation, survey section 7) is deliberately NOT registered in this landing: its external posting-feed data source is unsecured and the survey rates its stack fit low - the omission is a recorded decision, revisited when a source exists.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.8, 7",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "SK12",
+   "version": "0.12.0",
+   "title": "Evidence-synthesis answers: a multi-paper claims table with per-claim SK02 citations and an agreement distribution, built only from SK01-retrieved papers",
+   "predecessors": [
+    "SK01",
+    "SK02"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey section 8.1 (Consensus) and 8.2 pattern 5; section 7 (SK12). Closed-system rule: every claim in the synthesis carries a citation to a retrieved paper; claims the retrieved set cannot support are listed as research gaps, never smoothed over. The agreement distribution is computed over the retrieved set only and is labelled with its denominator.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 7, 8.1, 8.2",
+     "note": "Registered from the filed student-skill survey (owner directive 2026-11-30 00:31 KST)."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "TF01",
+   "version": "0.12.0",
+   "title": "Task failure-rate telemetry: every task run records taskType, attempt, outcome, failureCause, route/model, settled cost and duration into the per-user SQLite store, with daily rollups and an operator dashboard",
+   "predecessors": [
+    "BK04"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey section 6.1. Failure causes are typed: provider_error, timeout, parse_error, decider_refusal, policy_refusal, user_abort, unknown_outcome - the last bound to BK04's reserve-held cases so failed-but-settled cost is visible per run. User-facing surface: the student's own run history with failure reasons in user language. TF02's negative ratings join this store as the quality-failure metric (technical success is not quality success). Inferred split, marked: the dashboard surface may split into a child unit at build time (survey sizes records+hooks M, dashboard L); reversal condition - if the whole unit fits the ~400-line discipline it stays one unit.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md section 6.1",
+     "note": "Registered from the filed student-skill survey under the owner's 2026-11-30 directive naming failure-rate telemetry as a service feature."
+    }
+   ],
+   "followUps": []
+  },
+  {
+   "unit_id": "TF02",
+   "version": "0.12.0",
+   "title": "User feedback collection: per-result rating with reason codes, free text with purpose context, and bug reports that auto-attach run context (run id, task type, route, input format - never the raw input)",
+   "predecessors": [
+    "TF01",
+    "FB02"
+   ],
+   "lane": "core",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Survey section 6.2. Consent, retention and opt-out follow FB02's rules (mechanical predecessor - FB01/FB02 govern implicit signals; this unit governs explicit feedback and inherits their consent surface rather than building a second one). Ratings join TF01 as its quality-failure signal. Free text is masked by default in operator views because students paste identifiers into it; collection stores the text, display masks it.",
+   "evidence": [
+    {
+     "kind": "design",
+     "ref": "docs/design/STUDENT_SKILL_LISTUP.md section 6.2",
+     "note": "Registered from the filed student-skill survey under the owner's 2026-11-30 directive naming user feedback collection as a service feature."
+    }
+   ],
    "followUps": []
   }
  ]
