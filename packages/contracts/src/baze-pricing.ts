@@ -1,24 +1,4 @@
 // BAZE model-card pricing snapshot contract (BK09.1).
-// Design source: ASTRA_ROUND3_DELTA §§5.2–5.3 (memo labels "BK05.1/BK05.2",
-// registered as BK09.1/BK09.2 per ROUND3_SUPPLEMENT §4) over the measured
-// rule in BAZE_GATEWAY_EVIDENCE.md: model-card prices come from
-// GET /v1/gateway/models/, the base is the provider's USD list price,
-// conversion uses a daily-updated FX rate, deduction is to 4 decimal
-// places with no minimum charge, and the gateway-reported
-// `deducted_credit` stays authoritative for settlement.
-//
-// This contract is the SAMPLING side only: verbatim model-card samples
-// plus the catalog revision they were taken from. The versioned account
-// pricing profile (BK09.2) consumes these snapshots; nothing here
-// converts currency, applies conversion/fee rates, or claims local
-// settlement equivalence — and the rejected workshop formula
-// (5 credits base + USD×1000 per 1M tokens) appears nowhere.
-
-// One sampled model card. Prices are the card's own USD list prices per
-// `perTokens` tokens, preserved verbatim. A card without a usable USD
-// price block is still sampled, with `priced: false` and null prices —
-// an unpriced card is evidence, not an error. A zero price is a priced
-// free model, distinct from a missing price.
 export interface BazeModelCardSample {
   modelId: string;
   priced: boolean;
