@@ -24,7 +24,17 @@ jobs:
         with:
           node-version: 24
       - name: Install ffmpeg (media tests run the real tools instead of skipping)
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg && ffmpeg -version | head -1
+        timeout-minutes: 4
+        run: |
+          # A stalled mirror must not eat the whole job: each attempt is bounded and retried.
+          for attempt in 1 2 3; do
+            if timeout 70 sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update -qq \
+              && timeout 70 sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y -qq --no-install-recommends ffmpeg; then
+              break
+            fi
+            echo "ffmpeg install attempt $attempt failed or timed out"
+          done
+          ffmpeg -version | head -1
       - name: Install workspace (frozen lockfile)
         run: corepack enable && pnpm install --frozen-lockfile
       - name: Typecheck
