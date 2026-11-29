@@ -1,0 +1,54 @@
+# LMS-BOT
+
+숭실대 LMS 대리 에이전트 서비스 (바이브코딩 대회 출품작). vault에 저장한 자격증명으로 숭실대 LMS와 유세인트에 대신 접속해 시간표를 동기화하고, 공지·과제를 병렬로 모아 정리하고, 강의 영상을 전사·요약해 스터디 페이지까지 만들어 주는 서비스다.
+
+작업 방식은 [AGENTS.md](AGENTS.md)가 정본이다 — 머지 조건은 CI(`ci`·`policy`) green 단일, 결정은 [decisions.tsv](decisions.tsv)에 남긴다.
+
+## 디렉토리 구조
+
+```text
+.
+├── AGENTS.md            작업 메뉴얼 (pstack 체크리스트, 머지 게이트, RSI 루프)
+├── decisions.tsv        결정 원장
+├── docs/                문서 보관
+│   ├── REQUEST_TO_ASTRA.md   설계 제작 요청서
+│   ├── spec/            확정 스펙과 컨텍스트 맵
+│   ├── design/          설계 산출물 (DESIGN, SPECKIT_PLAN, PRODUCTION_PLAN, CI_PLAN)
+│   ├── research/        리서치 보고서
+│   └── reference/       이식한 절차·레퍼런스 초안
+├── .specify/            SpecKit — 헌법(constitution)과 기능별 스펙
+│   └── specs/           기능(F1–F5)별 spec.md / plan.md / tasks.md
+├── apps/
+│   └── web/             사용자 사이트 (프론트엔드)
+├── workers/             Cloudflare Workers — MCP로 분할된 워커별 폴더
+│   ├── gateway/         진입·라우팅 워커 (공개 진입점, 인증 인계)
+│   ├── collector/       LMS·유세인트 수집 워커 (세션, 병렬 수집)
+│   ├── media/           영상·전사·스크린샷 파이프라인 워커
+│   ├── digest/          공지 요약·캘린더 워커
+│   └── study/           스터디 페이지 생성 워커
+├── packages/            공유 코드베이스
+│   ├── core/            LangGraph 실행 코어, 플러그인 하네스, 아티팩트 스키마
+│   ├── providers/       OpenAI·Anthropic·OpenRouter 추상화와 동적 라우팅
+│   ├── vault/           자격증명 vault + 지식 그래프 (Markdown vault + SQLite)
+│   └── contracts/       공유 타입·계약의 단일 정의 지점
+├── ci/                  CI 정책 보관
+│   ├── policy/          policy 검사 스크립트 (blast-radius, decisions.tsv 행)
+│   └── affected/        test:affected 의존 그래프와 선택기
+├── .github/workflows/   ci.yml · policy.yml (실행 진입점, 로직은 ci/에)
+└── tests/               패키지를 가로지르는 e2e·통합 테스트
+    (단위 테스트는 각 패키지 안에 둔다)
+```
+
+## 폴더별 규칙
+
+- **docs/** — 사람이 읽는 문서만. 설계 산출물은 `docs/design/`에 파일 그대로 보관하고, 스펙이 바뀌면 `docs/spec/`을 먼저 고친다.
+- **workers/** — 워커는 폴더 단위로 독립 배포된다. 워커끼리 직접 import하지 않는다 — 공유가 필요하면 `packages/`로 올린다. 워커 구성의 정본은 `docs/design/DESIGN.md`이며, 아래 워커 이름은 설계 확정 전 가안이다.
+- **packages/contracts/** — 공유 타입은 여기서 한 번만 정의한다. 다른 패키지에서 재정의하지 않는다.
+- **ci/** — 정책 로직은 여기에, `.github/workflows/`에는 호출만. 정책을 바꿀 때도 같은 CI 게이트를 거친다.
+- **.specify/specs/** — 기능별 스펙이 구현의 입력이다. 스펙에 없는 기능을 임의로 만들지 않는다.
+
+## 상태
+
+- 스펙: 확정 (docs/spec/)
+- 설계: 제작 중 — 산출물이 도착하면 docs/design/에 올라간다
+- 코드: 아직 없음. 구조만 먼저 세웠다
