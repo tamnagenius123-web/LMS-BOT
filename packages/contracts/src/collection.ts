@@ -22,6 +22,10 @@ export interface CourseSnapshot {
   // not perform such a scan (partial, resumed mid-list, or carried over from an older round
   // whose scan state is not this round's evidence): removal claims rest on this field only.
   completeScanIds: readonly string[] | null;
+  // Set when this round could not read the course's stored seen-ID ledger (the state load
+  // failed, or the target never ran). seenIds is then a carry-over or empty — not evidence
+  // of what was seen — so a diff against or from this course is refused, never "all added".
+  seenIdsUnknown?: true;
 }
 // Round-over-round change classification for one course, derived from the two stored
 // snapshots alone (see diffRounds). `removed` is null when either round lacks a complete
@@ -31,13 +35,21 @@ export interface CourseDiff {
   added: readonly string[];
   changed: readonly { itemId: string; fromRevisionId: string; toRevisionId: string }[];
   removed: readonly string[] | null;
+  // Present when either round lacks a readable seen-ID ledger for this course: the lists
+  // above are then empty because nothing can be claimed, not because nothing changed.
+  notDiffable?: "sync-state-unavailable";
 }
 export interface RoundDiff {
   roundId: string; previousRoundId?: string;
   courses: readonly CourseDiff[];
   totals: { added: number; changed: number; removed: number | null };
 }
-export type CollectionFault = "reauth_required" | "source_unavailable" | "request_budget_exhausted" | "invalid_output";
+export type CollectionFault = "reauth_required" | "source_unavailable" | "request_budget_exhausted" | "invalid_output"
+  // Two targets of one round share a courseKey or a sourceId: each fails alone, unread.
+  | "conflicting_target"
+  // The course has more pages than one round may read: the cursor is checkpointed and the
+  // next round continues — a bound that was reached, not a source that was down.
+  | "page_limit_reached";
 export interface CourseResult {
   target: CourseTarget; status: "collected" | "awaiting-auth" | "failed";
   snapshot: CourseSnapshot; fault?: CollectionFault;

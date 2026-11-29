@@ -32,9 +32,8 @@ import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { PageProgressStore } from "../packages/vault/src/progress.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
-import {
-  createCanvasSource, type CanvasBodyOutcome, type CanvasFetchPort, type CanvasPageOutcome,
-} from "../workers/collector/src/canvas-source.js";
+import { createCanvasSource, type CanvasFetchPort, type CanvasRawResponse } from "../workers/collector/src/canvas-source.js";
+import { RULES, rawOf } from "./canvas-raw.js";
 import { fanoutAction } from "../workers/collector/src/fanout.js";
 import {
   SessionStore, sessionIssueAction, sessionValidateAction, vaultCredentialBinding,
@@ -170,21 +169,21 @@ class FixtureStore implements CollectionStore {
 // SYN-101 lists a notice and a video; SYN-102 lists a material whose body
 // never arrives — the one collection failure this trace retains visibly.
 class FixtureFetch implements CanvasFetchPort {
-  async fetchPage(t: CourseTarget, cursor: string | null): Promise<CanvasPageOutcome> {
+  async fetchPage(t: CourseTarget, cursor: string | null): Promise<CanvasRawResponse> {
     if (cursor !== null) throw new Error("single-page fixture world");
-    if (t.sourceId === "canvas-syn-101") return { status: "ok", nextCursor: null, items: [
+    if (t.sourceId === "canvas-syn-101") return rawOf({ status: "ok", nextCursor: null, items: [
       { itemId: "n1", modifiedAt: MODIFIED, kind: "notice" },
-      { itemId: "v1", modifiedAt: MODIFIED, kind: "video" } ] };
-    if (t.sourceId === "canvas-syn-102") return { status: "ok", nextCursor: null, items: [
-      { itemId: "m1", modifiedAt: MODIFIED, kind: "material" } ] };
+      { itemId: "v1", modifiedAt: MODIFIED, kind: "video" } ] });
+    if (t.sourceId === "canvas-syn-102") return rawOf({ status: "ok", nextCursor: null, items: [
+      { itemId: "m1", modifiedAt: MODIFIED, kind: "material" } ] });
     throw new Error(`unscripted course ${t.sourceId}`);
   }
-  async fetchBody(t: CourseTarget, h: { itemId: string }): Promise<CanvasBodyOutcome> {
-    if (h.itemId === "m1") return { status: "missing-body" };
+  async fetchBody(t: CourseTarget, h: { itemId: string }): Promise<CanvasRawResponse> {
+    if (h.itemId === "m1") return rawOf({ status: "missing-body" });
     const body = h.itemId === "n1" ? NOTICE_BODY : VIDEO_BODY;
-    return { status: "ok", item: { itemId: h.itemId, modifiedAt: MODIFIED,
+    return rawOf({ status: "ok", item: { itemId: h.itemId, modifiedAt: MODIFIED,
       kind: h.itemId === "n1" ? "notice" : "video", title: `Fixture ${h.itemId}`, body,
-      sourceLocator: `fixture://${t.sourceId}/${h.itemId}`, weekKey: WEEK, attachments: [] } };
+      sourceLocator: `fixture://${t.sourceId}/${h.itemId}`, weekKey: WEEK, attachments: [] } });
   }
 }
 
@@ -324,7 +323,7 @@ test("U61 demo readback: one synthetic trace through the demo path, read back at
 
     // ---- U30: Canvas inventory over the fetch port --------------------
     const fetch = new FixtureFetch();
-    const canvasSource = createCanvasSource(fetch);
+    const canvasSource = createCanvasSource(fetch, RULES);
     const collectionStore = new FixtureStore();
     const watch = lmsWatchAction({ source: canvasSource, store: collectionStore,
       now: () => NOW, release: "test",

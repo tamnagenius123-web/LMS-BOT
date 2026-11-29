@@ -417,6 +417,7 @@ export class NoticeDigestStore {
     let relativeAnchored = true;
     let referenceBasis: NoticeDateDigestData["referenceBasis"] = null;
     let segments: readonly TranscriptSegment[] | null = null;
+    let sourceStatus: NoticeDateDigestData["sourceStatus"] = "complete";
     if (stored.kind === "RawItem") {
       const data = stored.data as RawItem;
       text = data.body; sourceKind = "notice"; itemId = data.itemId; courseKey = data.courseKey;
@@ -427,6 +428,8 @@ export class NoticeDigestStore {
       const data = stored.data as TranscriptData;
       text = data.text; sourceKind = "transcript"; itemId = data.itemId; courseKey = data.courseKey;
       segments = data.segments;
+      // A transcript with missing chunks is not the whole lecture.
+      if (data.status !== "complete" || stored.state !== "complete") sourceStatus = "partial";
       if (stored.sourceOccurredAt) { referenceInstant = stored.sourceOccurredAt; referenceBasis = "source-occurred-at"; }
       else { referenceInstant = stored.observedAt; referenceBasis = "observed-at"; relativeAnchored = false; }
     } else {
@@ -442,7 +445,7 @@ export class NoticeDigestStore {
         return segment ? { ...c, segmentIndex: segment.index } : c;
       });
     }
-    const data: NoticeDateDigestData = { source: artifactRef(input.source), sourceKind,
+    const data: NoticeDateDigestData = { source: artifactRef(input.source), sourceKind, sourceStatus,
       itemId, courseKey, referenceInstant, referenceBasis, candidates };
     const ref = await this.publish(input, stored, data, segments);
     return { status: "extracted", digest: ref, detail: data };
@@ -460,8 +463,15 @@ export class NoticeDigestStore {
       evidenceRefs.push({ ...sourceRef, anchor: { kind: "span", start: c.span.start, end: c.span.end } });
       if (segments && c.segmentIndex !== null) {
         const segment = segments.find(s => s.index === c.segmentIndex);
-        if (segment) evidenceRefs.push({ ...sourceRef,
-          anchor: { kind: "time", startSeconds: segment.startSeconds, endSeconds: segment.endSeconds } });
+        if (!segment) continue;
+        // The narrowest range the index offers: the words whose text span
+        // overlaps the expression, else the whole segment.
+        const words = segment.words.filter(w => w.span && w.span.start < c.span.end && w.span.end > c.span.start);
+        const from = words[0]?.start ?? segment.startSeconds;
+        const to = words.length > 0 ? Math.max(...words.map(w => w.end)) : segment.endSeconds;
+        evidenceRefs.push({ ...sourceRef, anchor: to > from
+          ? { kind: "time", startSeconds: from, endSeconds: to }
+          : { kind: "time", startSeconds: segment.startSeconds, endSeconds: segment.endSeconds } });
       }
     }
     const contentHash = await hashValue(data);
@@ -473,7 +483,7 @@ export class NoticeDigestStore {
       courseKey: data.courseKey, ...(source.weekKey ? { weekKey: source.weekKey } : {}),
       observedAt: this.deps.now(), contentHash,
       provenance: { state: "derived", method: "deterministic date candidate extraction (SPEC §5; F4-R1, F4-R9)" },
-      state: "complete",
+      state: data.sourceStatus,
       producer: { pluginId: "notice-digest", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: [sourceRef], evidenceRefs, data };
     try { await this.deps.vault.putArtifact(artifact); }

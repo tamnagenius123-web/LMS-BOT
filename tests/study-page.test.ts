@@ -120,7 +120,8 @@ function setup(model: ModelPort) {
       segments: [
         { index: 0, chunk: chunkRef(0), result: resultRef(0), startSeconds: 0, endSeconds: 30, text: SEG0, words: [], accountedUSD: 0.1 },
         { index: 1, chunk: chunkRef(1), result: resultRef(1), startSeconds: 30, endSeconds: 60, text: SEG1, words: [], accountedUSD: 0.1 } ],
-      gaps: [], accountedUSD: 0.2 };
+      gaps: [], accountedUSD: 0.2,
+      completeness: { expected: 2, present: [0, 1], missing: [] }, occurrence: null, wordTimeFlags: [] };
     const trHash = await hashValue(transcriptData);
     const transcript: ArtifactRef = { tenantId: "tenant-a", artifactId: `transcript/${COURSE}/item-1`, revisionId: trHash };
     await publish({ schemaVersion: "1", ...transcript, kind: "Transcript", courseKey: COURSE, weekKey: WEEK,

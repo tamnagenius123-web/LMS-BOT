@@ -68,7 +68,8 @@ function setup() {
     ];
     const data: TranscriptData = { itemId: "item-1", courseKey: COURSE, contentId: "SYNVID001",
       status: "complete", text: segments.map(s => s.text).join("\n\n"), segments, gaps: [],
-      accountedUSD: 0.2 };
+      accountedUSD: 0.2,
+      completeness: { expected: 2, present: [0, 1], missing: [] }, occurrence: null, wordTimeFlags: [] };
     const contentHash = await hashValue(data);
     const ref: ArtifactRef = { tenantId: "tenant-a",
       artifactId: `transcript/${COURSE}/item-1`, revisionId: contentHash };

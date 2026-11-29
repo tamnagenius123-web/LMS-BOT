@@ -9,6 +9,7 @@ import type { CollectionPort, CollectionSnapshot, CollectionStore, CourseTarget,
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { CollectionError } from "../packages/core/src/collection.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
+import { RULES, rawOf } from "./canvas-raw.js";
 import { fanoutAction, isFanoutInput, type FanoutInput, type FanoutPolicy } from "../workers/collector/src/fanout.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
@@ -104,15 +105,15 @@ test("fan-out over the U30 canvas source collects every bound course; first diff
   const fetchPort: CanvasFetchPort = {
     fetchPage: async t => {
       const course = world.get(t.courseKey)!;
-      return { status: "ok", items: course.pages[0]!.map(headerOf), nextCursor: null };
+      return rawOf({ status: "ok", items: course.pages[0]!.map(headerOf), nextCursor: null });
     },
     fetchBody: async (t, h) => {
       const item = world.get(t.courseKey)!.pages.flat().find(i => i.itemId === h.itemId)!;
-      return { status: "ok", item: { itemId: item.itemId, modifiedAt: now(), kind: "notice",
-        title: "Fixture", body: item.body, sourceLocator: `fixture://${t.sourceId}/${item.itemId}`, attachments: [] } };
+      return rawOf({ status: "ok", item: { itemId: item.itemId, modifiedAt: now(), kind: "notice",
+        title: "Fixture", body: item.body, sourceLocator: `fixture://${t.sourceId}/${item.itemId}`, attachments: [] } });
     },
   };
-  const h = harness(world, POLICY, createCanvasSource(fetchPort));
+  const h = harness(world, POLICY, createCanvasSource(fetchPort, RULES));
   const result = await h.run(h.input("r1", [target("c1"), target("c2")]), "req-1");
   expectOk(result);
   assert.equal(result.value.snapshot.data.status, "collected");
@@ -243,4 +244,60 @@ test("cross-tenant dispatch is denied before any read; a foreign target fails cl
   assert.equal(isFanoutInput({ ...h.input("r3", [target("c1")]), policy: POLICY }), false);
   assert.equal(isFanoutInput({ tenantId: "synthetic-a", roundId: "r3", day,
     targetCourses: [target("c1")] }), false); // userId missing
+});
+
+test("a missing, unknown, or self-referencing diff baseline is a visible failure, never an all-added or empty diff", async () => {
+  const world: World = new Map([["c1", onePage({ itemId: "i1", body: "one" }, { itemId: "i2", body: "two" })]]);
+  let reads = 0;
+  const h = harness(world, POLICY, worldPort(world, () => { reads++; }));
+  const targets = [target("c1")];
+  // A first round has no baseline and says so: nothing was collected before.
+  const first = await h.run(h.input("r1", targets), "req-1");
+  expectOk(first);
+  assert.deepEqual(first.value.diff.courses[0]!.added, ["i1", "i2"]);
+  const refusedBefore = { reads, snapshots: h.store.snapshots.length };
+  // Each refusal happens before any source read and stores no snapshot.
+  const cases: [string, Partial<FanoutInput>][] = [
+    ["r2-typo", { diffBaselineRoundId: "r-1" }],       // names a round that is not stored
+    ["r2-none", {}],                                   // a later round that names no baseline
+    ["r2-self", { diffBaselineRoundId: "r2-self" }],   // the round being collected
+    ["r1", { previousRoundId: "r1" }],                 // a continuation of itself
+  ];
+  for (const [roundId, extra] of cases) {
+    const refused = await h.run(h.input(roundId, targets, extra), `req-${roundId}-refused`);
+    assert.deepEqual([refused.ok, refused.ok ? "" : refused.code], [false, "execution_failed"], roundId);
+  }
+  assert.deepEqual({ reads, snapshots: h.store.snapshots.length }, refusedBefore);
+  // The same later round with its baseline named diffs normally.
+  const second = await h.run(h.input("r2", targets, { diffBaselineRoundId: "r1" }), "req-2");
+  expectOk(second);
+  assert.deepEqual(second.value.diff.totals, { added: 0, changed: 0, removed: 0 });
+});
+
+test("a round that cannot read a course's stored state reports that course not diffable, in that round and the next", async () => {
+  const world: World = new Map([["c1", onePage({ itemId: "i1", body: "one" })], ["c2", onePage({ itemId: "i2", body: "two" })]]);
+  const h = harness(world, POLICY);
+  const targets = [target("c1"), target("c2")];
+  expectOk(await h.run(h.input("r1", targets), "req-1"));
+  const load = h.store.load.bind(h.store);
+  h.store.load = async (t, date) => { if (t.courseKey === "c1") throw new Error("state store offline"); return load(t, date); };
+  const broken = await h.run(h.input("r2", targets, { diffBaselineRoundId: "r1" }), "req-2");
+  expectOk(broken);
+  assert.deepEqual(broken.value.snapshot.data.results.map(r => [r.status, r.snapshot.seenIdsUnknown ?? false]),
+    [["failed", true], ["collected", false]]);
+  assert.deepEqual(broken.value.diff.courses[0], { courseKey: "c1", added: [], changed: [], removed: null,
+    notDiffable: "sync-state-unavailable" });
+  assert.deepEqual(broken.value.diff.courses[1], { courseKey: "c2", added: [], changed: [], removed: [] });
+  h.store.load = load;
+  // The recovered round must not re-report c1's whole history as added against the broken one.
+  const recovered = await h.run(h.input("r3", targets, { diffBaselineRoundId: "r2" }), "req-3");
+  expectOk(recovered);
+  assert.equal(recovered.value.snapshot.data.status, "collected");
+  assert.deepEqual(recovered.value.diff.courses[0]!.added, []);
+  assert.equal(recovered.value.diff.courses[0]!.notDiffable, "sync-state-unavailable");
+  assert.deepEqual(recovered.value.diff.totals, { added: 0, changed: 0, removed: null });
+  // Against the last readable round the same course diffs exactly again.
+  const rebased = await h.run(h.input("r4", targets, { diffBaselineRoundId: "r1" }), "req-4");
+  expectOk(rebased);
+  assert.deepEqual(rebased.value.diff.courses[0], { courseKey: "c1", added: [], changed: [], removed: [] });
 });
