@@ -1,0 +1,32 @@
+export type ReasoningEffort = "low" | "medium" | "high";
+export type ProviderId = "openai" | "anthropic" | "openrouter";
+export type TaskKind = "daily-chat" | "route-choice" | "notice-extract" | "study-outline" | "study-unit" | "study-final";
+export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
+export interface ModelRequest {
+  tenantId: string; requestId: string; task: TaskKind; effort: ReasoningEffort;
+  instructions: string; input: string; maxOutputTokens: number;
+}
+export interface ModelResult {
+  provider: ProviderId; model: string; effort: ReasoningEffort; text: string;
+  receipt: { providerRequestId: string; inputTokens: number; outputTokens: number;
+    accountedUSD: number; accounting: "conservative-upper-bound" };
+}
+export interface ModelPort { generate(request: ModelRequest): Promise<ModelResult> }
+export interface Choice { id: string; description: string }
+export interface DecisionRequest {
+  tenantId: string; requestId: string; state: Json; question: string; choices: readonly Choice[];
+}
+export interface Decision { choiceId: string; rationale: string; receipt: ModelResult["receipt"] }
+export interface DecisionPort { choose(request: DecisionRequest): Promise<Decision> }
+export interface KeyVaultPort { resolve(tenantId: string, keyRef: string, provider: ProviderId): Promise<string> }
+export interface Metered<T> { value: T; accountedUSD: number }
+// One shared per-user meter for generation and speech; implementations debit before awaiting I/O.
+export interface PaidMeter { run<T>(boundUSD: number, call: () => Promise<Metered<T>>): Promise<T> }
+export const ROUTES: Readonly<Record<TaskKind, ReasoningEffort>> = {
+  "daily-chat": "low", "route-choice": "low", "notice-extract": "medium",
+  "study-outline": "high", "study-unit": "medium", "study-final": "high",
+};
+export class ModelFault extends Error {
+  constructor(public readonly code: "invalid_input" | "reauth_required" | "provider_failed" |
+    "invalid_output" | "budget_wait" | "speech_provider_required", message: string) { super(message); }
+}
