@@ -4,6 +4,17 @@
 
 작업 방식은 [AGENTS.md](AGENTS.md)가 정본이다 — 절차는 [PLAYBOOK.md](PLAYBOOK.md), 협업 규칙은 [COLLABORATION.md](COLLABORATION.md)를 본다. 머지 조건은 CI(`ci`·`policy`) green 단일, 결정은 [decisions.tsv](decisions.tsv)에 남긴다.
 
+## 학습조간 실행
+
+저장소 루트에서 Node.js 24.22.3 이상(24.x)과 pnpm 11.25.0으로 다음 명령을 실행한다.
+
+```sh
+pnpm install --frozen-lockfile
+node apps/web/build.mjs
+```
+
+생성된 `apps/web/dist/index.html`을 브라우저에서 연다. 공지나 전사 원문을 추가하면 작성일을 기준으로 마감 후보와 근거 문장을 확인할 수 있다. 복습 페이지를 게시한 뒤 문단별 진도를 기록한다. 입력 자료와 진도는 해당 브라우저에 저장된다.
+
 ## Live demo endpoints
 
 Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포됐다. 지금은 스켈레톤 진입점만 있는 health 범위 배포라 앱 UI는 없고, 각 주소는 JSON health 응답을 돌려준다. 바인딩·비밀은 아직 붙지 않았다.
@@ -62,7 +73,7 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 
 - 스펙: 확정 (docs/spec/)
 - 설계: 확정 — docs/design/ (감사 개정본, 원본은 docs/design/original/)
-- 코드: 아직 없음. 구조만 먼저 세웠다
+- 구현과 검증 범위는 위 학습조간 실행 방법과 [대회 시연 계획](docs/design/PRODUCTION_PLAN.md)을 참고한다.
 
 ## 설계·빌드 문서 (docs/design/)
 
