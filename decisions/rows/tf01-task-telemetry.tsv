@@ -1,0 +1,1 @@
+2026-11-30 02:52 KST	TF01: record each task attempt once with its settled cost and failure reason	An unknown outcome keeps the cost, a student sees only their own runs, and the operator rollup is counts	cursor grok builder (b60b)	docs/design/STUDENT_SKILL_LISTUP.md section 6.1; packages/vault/src/task-telemetry.ts; tests/task-telemetry.test.ts

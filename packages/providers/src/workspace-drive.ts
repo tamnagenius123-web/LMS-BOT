@@ -108,7 +108,14 @@ export class WorkspaceDriveService {
       inputRefs: [], evidenceRefs: [], data,
     };
     await this.deps.vault.putArtifact(artifact);
-    return artifact;
+    // Commit the revision on the file's head chain; readers (readHead /
+    // readRevision) only see committed revisions.
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const head = await this.deps.vault.readHeadEntry(ref.tenantId, ref.artifactId);
+      const commit = await this.deps.vault.commitHead(ref, head?.artifact.revisionId ?? null);
+      if (commit.status !== "conflict") return artifact;
+    }
+    throw new Error("could not commit the imported recording: the head kept moving");
   }
 
   private loadLink(recordingKey: string): DriveRecordingLink | null {

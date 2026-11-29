@@ -1,0 +1,1 @@
+2026-11-30 02:45 KST	SK11: a cover letter is a draft built only from confirmed experience	The posting supplies the questions, unconfirmed memory is refused, and the result is a Gmail draft with no send	cursor grok builder (b60b)	docs/design/STUDENT_SKILL_LISTUP.md section 1.8; packages/core/src/cover-letter.ts; tests/cover-letter.test.ts

@@ -1,0 +1,1 @@
+2026-11-30 02:38 KST	VX03: account each recording chunk on the existing speech counter	A chunk revision settles once, an unknown provider result keeps its reservation, and a GPT-Live session is not admitted	cursor grok builder (b60b)	ASTRA_ROUND3_DELTA.md section 3.2; packages/providers/src/recording-accounting.ts; tests/recording-accounting.test.ts

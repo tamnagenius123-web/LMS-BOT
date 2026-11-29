@@ -1,0 +1,1 @@
+2026-11-30 02:50 KST	VX04: rolling transcription uses 30-second windows through the guarded speech port	Fragments are separate derived addresses, the recording is not rewritten, and a live session is refused	cursor grok builder (b60b)	ASTRA_ROUND3_DELTA.md section 3.3; packages/providers/src/rolling-transcription.ts; tests/rolling-transcription.test.ts
