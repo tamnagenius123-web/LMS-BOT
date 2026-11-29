@@ -10,6 +10,8 @@
 
 **[Said, retained]** The component choosing bounded actions is **Decider**, backed by OpenAI Terra / GPT-6.1. Source integrity, course/week scope, immutable original revisions, provenance, the user's submission boundary and tenant isolation remain code-owned. New memory does not grant more tools, effort or money.
 
+> **Correction — 2026-11-30 (supplement to §0; this note supersedes the sentence above):** The Decider is **not** backed by OpenAI Terra / GPT-6.1. The Decider's backend is pinned to Perplexity **`perplexity/pplx-decider-v1.3`**, called through the OpenRouter Decisions API behind the DecisionPort facade — see `docs/design/DECIDER_SKILL.md` §0 (landed in PR #54) and the 2026-11-29 correction row in `decisions.tsv`. Terra (GPT-6.1) serves general model routes through ModelPort instead: under BK10 it is the high-tier worker-task assignment and the owner's OpenAI chat default. The original sentence is retained for the record; wherever this addendum relies on the Decider, read it as the pinned Perplexity model.
+
 **[Implied]** A learner model is a claim about a learner, not the source material itself. “The learner answered this question incorrectly” and “the textbook states X” have different authorities. User confirmation can establish a preference or self-report; it cannot turn an incorrect source quotation into a correct one.
 
 | Principle | Decision and reason |
