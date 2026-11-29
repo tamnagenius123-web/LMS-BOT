@@ -1,0 +1,1 @@
+2026-11-30 02:27 KST	LIVE-01A: read the committed student timetable via the real gateway	Keep preview data out of authenticated reads; reuse session and timetable authority with explicit unavailable state	dots	tests/student-overview.test.ts; tests/student-timetable-overview.test.ts
