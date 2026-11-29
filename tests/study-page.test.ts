@@ -1,0 +1,380 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
+import type { RawItem } from "../packages/contracts/src/collection.js";
+import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
+import { ModelFault } from "../packages/contracts/src/model.js";
+import type { KeyVaultPort, ModelPort, ModelRequest } from "../packages/contracts/src/model.js";
+import type { TranscriptData } from "../packages/contracts/src/speech.js";
+import type { BuildStudyPageInput, ProfessorListData } from "../packages/contracts/src/study.js";
+import { dispatchAction } from "../packages/core/src/action-gateway.js";
+import { hashValue } from "../packages/core/src/collection.js";
+import { TERRA_MODEL, TerraTestAdapter } from "../packages/providers/src/terra.js";
+import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import {
+  buildStudyPageAction, isBuildStudyPageInput, StudyPageBuildStore,
+} from "../workers/study/src/build-page.js";
+
+// Synthetic fixtures only — no real course identifiers, lecture text, or
+// professor material. The pack members are published in the shapes the
+// earlier chain units produce (a collected RawItem, a stitched
+// Transcript) plus the professor's list as an original of its own.
+const NOW = "2026-11-29T00:00:00Z";
+const DAY = "2026-11-29";
+const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };
+const COURSE = "2099-1/SYN-101/01";
+const WEEK = "week-03";
+const BODY = "Opening line. duration measures price sensitivity. Core sentence fixture alpha. Emphasis phrase fixture beta. Closing line.";
+const QUOTE = "duration measures price sensitivity.";
+const CORE = "Core sentence fixture alpha.";
+const EMPHASIS = "Emphasis phrase fixture beta.";
+const SEG0 = "Today we derive the bootstrap curve from par yields.";
+const SEG1 = "The exam point fixture gamma appears in the second segment.";
+
+interface Refs { raw: ArtifactRef; transcript: ArtifactRef; list: ArtifactRef }
+const ev = (ref: ArtifactRef, anchor: unknown = { kind: "body" }) =>
+  ({ artifactId: ref.artifactId, revisionId: ref.revisionId, anchor });
+
+// The compliant generation: quotes slice verbatim from the sources,
+// markers stay inside their caps, and the professor-list markers name
+// list entries. Variants below mutate this output to break one rule.
+function defaultResponse(task: string, input: { unitId?: string }, refs: Refs): unknown {
+  if (task === "study-outline") return { units: [
+    { unitId: "unit-1", header: "Fixture unit one", memberArtifactIds: [refs.raw.artifactId], expectedSelfTest: 1, expectedCheckpoints: 1 },
+    { unitId: "unit-2", header: "Fixture unit two", memberArtifactIds: [refs.transcript.artifactId], expectedSelfTest: 1, expectedCheckpoints: 0 } ] };
+  if (task === "study-final") return { title: "Fixture page", overview: "Generated overview of the fixture page." };
+  if (input.unitId === "unit-1") return {
+    cue: "cue one",
+    blocks: [
+      { kind: "quote", text: QUOTE, locator: "canvas:item-1 body", evidence: ev(refs.raw) },
+      { kind: "generated-interpretation", text: "Generated reading of the fixture.", locator: "canvas:item-1 body", evidence: ev(refs.raw) },
+    ],
+    summary: "summary one", readCheck: "read check one",
+    selfTest: [{ question: "q1", answer: "a1", evidence: ev(refs.raw) }],
+    checkpoints: [{ text: "cp1", evidence: ev(refs.raw) }],
+    markers: [
+      { kind: "core-sentence", text: CORE, evidence: ev(refs.raw) },
+      { kind: "emphasis", text: EMPHASIS, evidence: ev(refs.raw) },
+      { kind: "keyword", text: "duration", evidence: ev(refs.raw) },
+    ] };
+  return {
+    cue: "cue two",
+    blocks: [
+      { kind: "professor-interpretation", text: "we derive the bootstrap curve", locator: "lecture 00:00",
+        evidence: ev(refs.transcript, { kind: "time", startSeconds: 0, endSeconds: 30 }) },
+    ],
+    summary: "summary two", readCheck: "read check two",
+    selfTest: [{ question: "q2", answer: "a2", evidence: ev(refs.transcript) }],
+    checkpoints: [],
+    markers: [{ kind: "exam-point", text: "exam point fixture gamma", evidence: ev(refs.transcript) }] };
+}
+
+function scriptedModel(respond: (task: string, input: { unitId?: string }) => unknown) {
+  const requests: ModelRequest[] = [];
+  const model: ModelPort = { async generate(request) {
+    requests.push(request);
+    const out = respond(request.task, JSON.parse(request.input) as { unitId?: string });
+    return { provider: "openai", model: "fixture-model", effort: request.effort,
+      text: JSON.stringify(out),
+      receipt: { providerRequestId: `fixture-${requests.length}`, inputTokens: 10, outputTokens: 5,
+        accountedUSD: 0.001, accounting: "conservative-upper-bound" } };
+  } };
+  return { model, requests };
+}
+
+function setup(model: ModelPort) {
+  const vault = new VaultStore(new MemoryObjectStore());
+  const records: AuditRecord[] = [];
+  const audit = { record: async (r: AuditRecord) => { records.push(r); return null; }, complete: async () => {} };
+  const store = new StudyPageBuildStore({ vault, model, now: () => NOW, release: "test" });
+  const action = buildStudyPageAction(store);
+  const run = (input: BuildStudyPageInput, requestId: string, auth: AuthContext = AUTH) =>
+    dispatchAction(auth, { tenantId: input.tenantId, pluginId: "study-page-builder", actionId: action.id,
+      requestId, resourceRefs: input.members, input }, action, audit, () => NOW);
+  const publish = async (artifact: Artifact<unknown>): Promise<ArtifactRef> => {
+    const ref = await vault.putArtifact(artifact);
+    await vault.commitHead(ref, null);
+    return ref;
+  };
+  const publishPack = async (withList = true): Promise<Refs> => {
+    const rawData: RawItem = { itemId: "item-1", modifiedAt: NOW, kind: "material",
+      tenantId: "tenant-a", sourceId: "canvas", courseKey: COURSE, title: "Fixture material",
+      body: BODY, sourceLocator: "canvas:item-1", bodyFetched: true, weekKey: WEEK, attachments: [] };
+    const rawHash = await hashValue(rawData);
+    const raw: ArtifactRef = { tenantId: "tenant-a", artifactId: `raw-item/${COURSE}/item-1`, revisionId: rawHash };
+    await publish({ schemaVersion: "1", ...raw, kind: "RawItem", courseKey: COURSE, weekKey: WEEK,
+      observedAt: NOW, contentHash: rawHash,
+      provenance: { state: "original", sourceLocator: "canvas:item-1" }, state: "complete",
+      producer: { pluginId: "lms-watch", version: "0.1.0", runId: "fixture", release: "test" },
+      inputRefs: [], evidenceRefs: [], data: rawData });
+    const chunkRef = (i: number): ArtifactRef => ({ tenantId: "tenant-a",
+      artifactId: `audio-chunk/${COURSE}/item-1/${i}`, revisionId: `fixture-chunk-${i}` });
+    const resultRef = (i: number): ArtifactRef => ({ tenantId: "tenant-a",
+      artifactId: `chunk-transcript/${COURSE}/item-1/${i}`, revisionId: `fixture-result-${i}` });
+    const transcriptData: TranscriptData = { itemId: "item-1", courseKey: COURSE, contentId: "SYNVID001",
+      status: "complete", text: `${SEG0}\n\n${SEG1}`,
+      segments: [
+        { index: 0, chunk: chunkRef(0), result: resultRef(0), startSeconds: 0, endSeconds: 30, text: SEG0, words: [], accountedUSD: 0.1 },
+        { index: 1, chunk: chunkRef(1), result: resultRef(1), startSeconds: 30, endSeconds: 60, text: SEG1, words: [], accountedUSD: 0.1 } ],
+      gaps: [], accountedUSD: 0.2 };
+    const trHash = await hashValue(transcriptData);
+    const transcript: ArtifactRef = { tenantId: "tenant-a", artifactId: `transcript/${COURSE}/item-1`, revisionId: trHash };
+    await publish({ schemaVersion: "1", ...transcript, kind: "Transcript", courseKey: COURSE, weekKey: WEEK,
+      observedAt: NOW, contentHash: trHash,
+      provenance: { state: "derived", method: "transcript stitching and timestamp index (F3-R6)" }, state: "complete",
+      producer: { pluginId: "media-stitch", version: "0.1.0", runId: "fixture", release: "test" },
+      inputRefs: [{ tenantId: "tenant-a", artifactId: `media-bundle/${COURSE}/item-1`, revisionId: "fixture-bundle" }],
+      evidenceRefs: [], data: transcriptData });
+    const listData: ProfessorListData = { coreSentences: [CORE], emphasizedPhrases: [EMPHASIS] };
+    const listHash = await hashValue(listData);
+    const list: ArtifactRef = { tenantId: "tenant-a", artifactId: `professor-list/${COURSE}/${WEEK}`, revisionId: listHash };
+    await publish({ schemaVersion: "1", ...list, kind: "ProfessorList", courseKey: COURSE, weekKey: WEEK,
+      observedAt: NOW, contentHash: listHash,
+      provenance: { state: "original", sourceLocator: "course:professor-list" }, state: "complete",
+      producer: { pluginId: "fixture", version: "0.1.0", runId: "fixture", release: "test" },
+      inputRefs: [], evidenceRefs: [], data: listData });
+    void withList;
+    return { raw, transcript, list };
+  };
+  return { vault, records, run, publishPack };
+}
+const input = (members: readonly ArtifactRef[]): BuildStudyPageInput =>
+  ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", courseKey: COURSE, weekKey: WEEK, members });
+
+test("a fixture pack yields a draft: unit order and IDs, verbatim quotes, reconciled counts, recorded generation", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "draft") return;
+  const detail = result.value.detail;
+  assert.equal(detail.title, "Fixture page");
+  // Units follow the outline order and the F5-R2 field order.
+  assert.deepEqual(detail.units.map(u => u.unitId), ["unit-1", "unit-2"]);
+  assert.deepEqual(Object.keys(detail.units[0]!),
+    ["unitId", "header", "cue", "body", "summary", "readCheck", "selfTest", "checkpoints", "markers", "sourceRefs"]);
+  // The quote survived the builder's own verbatim re-check against the source.
+  assert.equal(detail.units[0]!.body[0]!.kind, "quote");
+  assert.equal(detail.units[0]!.body[0]!.text, QUOTE);
+  // Integrity reconciled: 2 content chunks cited (the list is not a chunk),
+  // self-test and checkpoints as the outline declared.
+  assert.deepEqual(detail.integrity.chunks, { expected: 2, actual: 2 });
+  assert.deepEqual(detail.integrity.selfTest, { expected: 2, actual: 2 });
+  assert.deepEqual(detail.integrity.checkpoints, { expected: 1, actual: 1 });
+  assert.deepEqual(detail.integrity.violations, []);
+  assert.equal(detail.integrity.rendering.status, "not-verified");
+  // Generation went through the broker surface at the routed efforts:
+  // outline high, two unit writers medium, final high — receipts recorded.
+  assert.deepEqual(scripted.requests.map(r => [r.task, r.effort]),
+    [["study-outline", "high"], ["study-unit", "medium"], ["study-unit", "medium"], ["study-final", "high"]]);
+  assert.deepEqual(detail.generation.calls.map(c => c.task),
+    ["study-outline", "study-unit", "study-unit", "study-final"]);
+  assert.ok(Math.abs(detail.generation.accountedUSD - 0.004) < 1e-9);
+  // Readback: the stored artifact is a draft — and only a draft. There is
+  // no publish state or confirmation anywhere on it (U51 owns that).
+  const stored = await h.vault.readRevision(result.value.draft);
+  assert.ok(stored);
+  assert.equal(stored.kind, "StudyPageDraft");
+  assert.equal(stored.state, "draft");
+  assert.deepEqual(stored.data, detail);
+  assert.deepEqual(stored.inputRefs, [refs.raw, refs.transcript, refs.list]);
+  assert.ok(stored.evidenceRefs.length > 0);
+  assert.deepEqual(Object.keys(detail).sort(),
+    ["courseKey", "generation", "integrity", "overview", "sourceMap", "title", "units", "weekKey"]);
+});
+
+test("an empty evidence pack is refused with zero model calls and no draft", async () => {
+  const scripted = scriptedModel(() => { throw new Error("must not be called"); });
+  const h = setup(scripted.model);
+  const result = await h.run(input([]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "refused");
+  assert.equal(scripted.requests.length, 0);
+  assert.equal(await h.vault.readHead("tenant-a", `study-page/${COURSE}/${WEEK}`), null);
+});
+
+test("red: a paraphrased quotation fails the draft — the builder re-reads the source, not the model's claim", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    const out = defaultResponse(task, inp, refs) as { blocks?: { text: string }[] };
+    if (task === "study-unit" && inp.unitId === "unit-1")
+      out.blocks![0]!.text = "duration roughly measures price sensitivity.";
+    return out;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  assert.ok(result.value.detail.integrity.violations.some(v => v.includes("verbatim")));
+  const stored = await h.vault.readRevision(result.value.draft);
+  assert.equal(stored?.state, "failed");
+});
+
+test("red: professor-list markers with no list in the pack fail the draft (F5-R5)", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  const violations = result.value.detail.integrity.violations;
+  assert.ok(violations.some(v => v.includes("core-sentence marker is not on the professor's core-sentence list")));
+  assert.ok(violations.some(v => v.includes("emphasis marker is not on the professor's emphasis list")));
+});
+
+test("a pack without a professor list yields a clean draft when the model emits no list markers", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    const out = defaultResponse(task, inp, refs) as { markers?: { kind: string }[] };
+    if (task === "study-unit" && inp.unitId === "unit-1")
+      out.markers = out.markers!.filter(m => m.kind !== "core-sentence" && m.kind !== "emphasis");
+    return out;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "draft") return;
+  assert.ok(result.value.detail.units.every(u =>
+    u.markers.every(m => m.kind !== "core-sentence" && m.kind !== "emphasis")));
+});
+
+test("red: exceeding a marker cap fails the draft (F5-R4)", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    const out = defaultResponse(task, inp, refs) as { markers?: unknown[] };
+    if (task === "study-unit" && inp.unitId === "unit-1")
+      out.markers = ["duration", "price", "sensitivity", "Opening"].map(text =>
+        ({ kind: "evidence", text, evidence: ev(refs.raw) }));
+    return out;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  assert.ok(result.value.detail.integrity.violations.some(v => v.includes("evidence markers exceed the per-unit cap of 3")));
+});
+
+test("a missing pack member leaves a failed draft naming it, with zero model calls", async () => {
+  const scripted = scriptedModel(() => { throw new Error("must not be called"); });
+  const h = setup(scripted.model);
+  const refs = await h.publishPack();
+  const ghost: ArtifactRef = { tenantId: "tenant-a", artifactId: `raw-item/${COURSE}/ghost`, revisionId: "no-such-revision" };
+  const result = await h.run(input([refs.raw, ghost]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  assert.ok(result.value.detail.integrity.violations.some(v => v.includes("evidence member not found")));
+  assert.equal(scripted.requests.length, 0);
+  const stored = await h.vault.readRevision(result.value.draft);
+  assert.equal(stored?.state, "failed");
+});
+
+test("rebuilding the same pack returns the stored draft and spends no further model calls", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const first = await h.run(pack, "req-1");
+  assert.equal(first.ok, true); if (!first.ok || first.value.status !== "draft") return;
+  const callsAfterFirst = scripted.requests.length;
+  const second = await h.run(pack, "req-2");
+  assert.equal(second.ok, true); if (!second.ok || second.value.status !== "draft") return;
+  assert.deepEqual(second.value.draft, first.value.draft);
+  assert.deepEqual(second.value.detail, first.value.detail);
+  assert.equal(scripted.requests.length, callsAfterFirst);
+  const head = await h.vault.readHeadEntry("tenant-a", first.value.draft.artifactId);
+  assert.equal(head?.sequence, 0);
+});
+
+// Metering through the real broker: the B02.6 Terra adapter over a real
+// SqlitePaidCounter, with a fake transport that answers per stage. The
+// generation calls are admitted by the shared counter before dispatch.
+const keyVault: KeyVaultPort = { async resolve() { return "synthetic-test-key"; } };
+function terraTransport(refs: Refs) {
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const http: typeof fetch = async (fetchInput, init) => {
+    const path = String(fetchInput).replace("https://api.openai.com/v1/", "");
+    const body = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+    calls.push({ path, body });
+    if (path === "responses/input_tokens")
+      return new Response(JSON.stringify({ input_tokens: 10 }), { status: 200 });
+    if (path === "responses") {
+      const payload = JSON.parse(String(body.input)) as { stage?: string; unitId?: string };
+      const task = payload.stage === "outline" ? "study-outline"
+        : payload.stage === "unit" ? "study-unit" : "study-final";
+      const out = defaultResponse(task, payload, refs);
+      return new Response(JSON.stringify({ id: "resp-fixture-1", status: "completed", model: TERRA_MODEL,
+        output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(out) }] }],
+        usage: { input_tokens: 10, output_tokens: 5 } }), { status: 200 });
+    }
+    throw new Error(`unexpected path ${path}`);
+  };
+  return { http, calls, paidCalls: () => calls.filter(c => c.path === "responses") };
+}
+
+function dispatchWith(vault: VaultStore, model: ModelPort, pack: BuildStudyPageInput, requestId: string) {
+  const store = new StudyPageBuildStore({ vault, model, now: () => NOW, release: "test" });
+  const action = buildStudyPageAction(store);
+  const audit = { record: async () => null, complete: async () => {} };
+  return dispatchAction(AUTH, { tenantId: pack.tenantId, pluginId: "study-page-builder",
+    actionId: action.id, requestId, resourceRefs: pack.members, input: pack }, action, audit, () => NOW);
+}
+
+test("generation traverses the shared paid counter at the routed efforts (real broker adapter)", async () => {
+  const seed = setup(scriptedModel(() => { throw new Error("unused"); }).model);
+  const refs = await seed.publishPack();
+  const live = terraTransport(refs);
+  const { sql } = nodeSqlitePort();
+  const counter = new SqlitePaidCounter(sql, "tenant-a", () => DAY);
+  const adapter = new TerraTestAdapter("tenant-a", "owner-openai", keyVault, counter, live.http, async () => {});
+  const result = await dispatchWith(seed.vault, adapter, input([refs.raw, refs.transcript, refs.list]), "req-1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "draft") return;
+  // Four paid calls — outline, two unit writers, final — each admitted by
+  // the counter and sent at the effort ROUTES assigns its task.
+  const paid = live.calls.filter(c => c.path === "responses");
+  assert.equal(paid.length, 4);
+  assert.deepEqual(paid.map(c => (c.body.reasoning as { effort: string }).effort),
+    ["high", "medium", "medium", "high"]);
+  // Settled usage is the counter's own accounting: 4 × charge(10 in, 5 out).
+  assert.ok(Math.abs(result.value.detail.generation.accountedUSD - 0.0002) < 1e-9);
+  // The debit is real in the shared counter: 0.0002 of the 5.00 day is
+  // gone, so a bound that only fits without the debit now waits.
+  await assert.rejects(counter.run(4.9999, async () => ({ value: "x", accountedUSD: 0 })),
+    (error: unknown) => error instanceof ModelFault && error.code === "budget_wait");
+});
+
+test("at the daily cap the broker refuses before dispatch: waiting_budget and zero paid calls", async () => {
+  const seed = setup(scriptedModel(() => { throw new Error("unused"); }).model);
+  const refs = await seed.publishPack();
+  const live = terraTransport(refs);
+  const { sql } = nodeSqlitePort();
+  const counter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, { capUSD: 0.0001 });
+  const adapter = new TerraTestAdapter("tenant-a", "owner-openai", keyVault, counter, live.http, async () => {});
+  const result = await dispatchWith(seed.vault, adapter, input([refs.raw, refs.transcript, refs.list]), "req-cap");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "waiting_budget");
+  assert.equal(live.paidCalls().length, 0);
+  assert.equal(await seed.vault.readHead("tenant-a", `study-page/${COURSE}/${WEEK}`), null);
+});
+
+test("cross-tenant dispatch is denied and malformed inputs fail exact-shape validation", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const foreign: BuildStudyPageInput = { ...input([refs.raw]), tenantId: "tenant-b",
+    members: [{ ...refs.raw, tenantId: "tenant-b" }] };
+  const denied = await h.run(foreign, "req-x");
+  assert.equal(denied.ok, false);
+  assert.equal(h.records.at(-1)!.outcome, "denied");
+  const good = input([refs.raw, refs.transcript, refs.list]);
+  assert.equal(isBuildStudyPageInput(good), true);
+  assert.equal(isBuildStudyPageInput({ ...good, members: [{ ...refs.raw, tenantId: "tenant-b" }] }), false);
+  assert.equal(isBuildStudyPageInput({ ...good, extra: 1 }), false);
+  const { weekKey: _dropped, ...missingWeek } = good;
+  assert.equal(isBuildStudyPageInput(missingWeek), false);
+  assert.equal(isBuildStudyPageInput({ ...good, members: "not-an-array" }), false);
+});
