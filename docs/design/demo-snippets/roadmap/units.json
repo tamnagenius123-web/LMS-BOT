@@ -1707,7 +1707,7 @@
     {
      "kind": "implementation",
      "ref": "packages/providers/src/baze.ts",
-     "note": "BazeGatewayAdapter + BazeRateLimiter landed via PR #119, bound by BK03 TenantProviderFactory (deps.baze composition binding; routed BK04 meter required): catalog allowlist via BK09.2 profiles (unlimited models / Super Agent excluded by construction), per-member 120/60s limiter enforced pre-dispatch, settlement = gateway-reported cost_usd with deducted_credit recorded natively (unit credits) via runRouted; billing drift settles on gateway numbers and reports via onBillingDrift, impossible billing blocks refuse invalid_output, missing billing block stays unknown. No DecisionPort / no Jev fallback. Tests: tests/providers-baze.test.ts SELECTED 11/11, suite ALL 512/512, typecheck clean. Synthetic fixtures + fake transport only — no live gateway call."
+     "note": "BazeGatewayAdapter + BazeRateLimiter landed via PR #119, bound by BK03 TenantProviderFactory (deps.baze composition binding; routed BK04 meter required): catalog allowlist via BK09.2 profiles (unlimited models / Super Agent excluded by construction), per-member 120/60s limiter enforced pre-dispatch, settlement = gateway-reported cost_usd with deducted_credit recorded natively (unit credits) via runRouted; billing drift settles on gateway numbers and reports via onBillingDrift, impossible billing blocks refuse invalid_output, missing billing block stays unknown. No DecisionPort / no Jev fallback. Tests: tests/providers-baze.test.ts SELECTED 11/11, suite ALL 517/517, typecheck clean. Synthetic fixtures + fake transport only — no live gateway call."
     }
    ],
    "followUps": []
