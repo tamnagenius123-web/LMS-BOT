@@ -40,17 +40,17 @@
           <a class="btn" href="settings.html?state=takeover">로그인 이어받기</a></div>
 
         <nav class="tabs" role="tablist" aria-label="과목 내용">
-          <a href="#lec" role="tab" aria-selected="true" data-tab="lec">강의 영상 <span class="num">8</span></a>
-          <a href="#ntc" role="tab" aria-selected="false" data-tab="ntc">공지 <span class="num">12</span></a>
-          <a href="#asg" role="tab" aria-selected="false" data-tab="asg">과제 <span class="num">4</span></a>
+          <a href="#lec" id="tab-lec" role="tab" aria-selected="true" aria-controls="lec" data-tab="lec">강의 영상 <span class="num">8</span></a>
+          <a href="#ntc" id="tab-ntc" role="tab" aria-selected="false" aria-controls="ntc" tabindex="-1" data-tab="ntc">공지 <span class="num">12</span></a>
+          <a href="#asg" id="tab-asg" role="tab" aria-selected="false" aria-controls="asg" tabindex="-1" data-tab="asg">과제 <span class="num">4</span></a>
         </nav>
 
         <!-- ── Lecture tab ── -->
-        <section id="lec" data-panel="lec" style="display:grid;gap:var(--s-24)">
+        <section id="lec" role="tabpanel" aria-labelledby="tab-lec" data-panel="lec" style="display:grid;gap:var(--s-24)">
           <header class="page-h" data-when="ready processing budget error auth">
             <div><h2 style="font-size:var(--text-lg);font-weight:700">8주차 · 수요와 공급의 탄력성</h2>
               <p class="sub"><time>52:10</time> · 11/25 게시 · LMS 출석 표시 ‘출석’ (<time>11/26 22:10</time> 확인)</p></div>
-            <div class="chips"><a class="chip" href="#">← 7주차</a><a class="chip" href="#">9주차 →</a></div>
+            <div class="chips"><a class="chip" role="link" aria-disabled="true">← 7주차</a><a class="chip" role="link" aria-disabled="true">9주차 →</a></div>
           </header>
 
           <!-- Media pipeline: one bundle, each step visible; no % for unknown measures -->
@@ -171,7 +171,7 @@
         </section>
 
         <!-- ── Notices tab (hidden until selected) ── -->
-        <section id="ntc" data-panel="ntc" hidden class="card">
+        <section id="ntc" role="tabpanel" aria-labelledby="tab-ntc" data-panel="ntc" hidden class="card">
           <div class="notices">
             <article class="notice">
               <header><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span><h3>퀴즈 3 안내</h3><time class="meta">12/01 09:00</time></header>
@@ -181,14 +181,16 @@
             <article class="notice">
               <header><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span><h3>토요일 보강 안내</h3><span class="st" data-tone="ok">캘린더 반영</span><time class="meta">11/30 17:20</time></header>
               <p>12/5(토) 13:00 보강, 강의실 동일.</p>
+              <details><summary>원문 보기</summary><blockquote class="clip">12월 5일(토) 13시에 보강을 진행합니다. 강의실은 평소와 같습니다.<p class="from"><span>LMS 공지</span><time>11/30 17:20</time><span class="mono">rev 1</span></p></blockquote></details>
             </article>
             <article class="notice">
               <header><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span><h3>보충 퀴즈 예정</h3><span class="st" data-tone="proposed">날짜 후보</span><time class="meta">11/28 10:05</time></header>
               <p>“기말 전 주 중 하루” — 날짜가 본문에 없어 캘린더 밖 후보로 두었어요.</p>
+              <details><summary>원문 보기</summary><blockquote class="clip">보충 퀴즈는 기말 전 주 중 하루에 실시할 예정입니다. 일정은 추후 공지하겠습니다.<p class="from"><span>LMS 공지</span><time>11/28 10:05</time><span class="mono">rev 1</span></p></blockquote></details>
             </article>
           </div>
         </section>
-        <section id="asg" data-panel="asg" hidden class="card pad">
+        <section id="asg" role="tabpanel" aria-labelledby="tab-asg" data-panel="asg" hidden class="card pad">
           <p>퀴즈 3 · <time>12/4 18:00</time> · 미응시 — 제출은 LMS에서 직접 해요. 에이전트는 과제 초안까지만 만들어요.</p>
         </section>
       </div>
@@ -199,11 +201,21 @@
 <script src="../states.js"></script>
 <script src="../shell.js"></script>
 <script>
-  document.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', (e) => {
-    e.preventDefault();
-    document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+  const tabs = [...document.querySelectorAll('[data-tab]')];
+  function select(t) {
+    tabs.forEach((x) => { x.setAttribute('aria-selected', String(x === t)); x.tabIndex = x === t ? 0 : -1; });
     document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== t.dataset.tab; });
-  }));
+  }
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', (e) => { e.preventDefault(); select(t); });
+    t.addEventListener('keydown', (e) => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      select(next); next.focus();
+    });
+  });
 </script>
 </body>
 </html>

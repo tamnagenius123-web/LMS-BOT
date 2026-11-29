@@ -21,6 +21,7 @@
     // After a verified takeover the paused course run resumes (queued → running); it is an event, not a state.
     resumed: { at: "09:52", s: { da: ["collected", 2], econ: ["collected", 2], fin: ["failed"], text: ["running"], poem: ["collected", 1], write: ["collected", 0] } },
   };
+  const BUILT = "econ"; // the course screens/course.html actually renders
   const GLYPH = { collected: "ok", auth: "auth", failed: "fail", running: "run", queued: "queue" };
   const WORD = { collected: "수집됨", auth: "인증 대기", failed: "실패", running: "수집 중", queued: "대기" };
   const NAV = [
@@ -37,8 +38,10 @@
   function courseLink(co, [s, n], extra = "") {
     const count = s === "collected" ? (n ? `<span class="n">+${n}</span>` : "") : `<span class="n">${WORD[s]}</span>`;
     const here = co.id === current ? ' aria-current="page"' : "";
-    return `<a class="crs" href="course.html" data-s="${s}" style="--c:var(--course-${co.c})"${here}${extra}>
-      <span class="sw"></span>${g(GLYPH[s])}<span class="name">${co.name}</span>${count}<span class="sr">${WORD[s]}</span></a>`;
+    // Only one course page exists in this mock; the other courses show status but are not links.
+    const [tag, link] = co.id === BUILT ? ["a", ` href="course.html"`] : ["span", ""];
+    return `<${tag} class="crs"${link} data-s="${s}" style="--c:var(--course-${co.c})"${here}${extra}>
+      <span class="sw"></span>${g(GLYPH[s])}<span class="name">${co.name}</span>${count}<span class="sr">${WORD[s]}</span></${tag}>`;
   }
   function tally(round) {
     const t = { collected: 0, auth: 0, failed: 0, running: 0, queued: 0 };

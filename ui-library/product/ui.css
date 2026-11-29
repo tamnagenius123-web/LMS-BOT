@@ -85,6 +85,9 @@ img { max-width: 100%; display: block; }
 .btn-on-warn:hover { background: #3a2a00; }
 .btn-lg { min-height: var(--target); padding: 0 var(--s-20); font-size: var(--text-md); }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
+/* A link with no destination in this mock: no href, aria-disabled, and it does not look clickable. */
+a[aria-disabled="true"] { cursor: default; pointer-events: none; text-decoration: none; }
+a[aria-disabled="true"]:not(.btn) { opacity: .55; }
 
 /* Hold-to-confirm (from components.css .hold-btn) — used only for credential removal */
 .hold { position: relative; overflow: hidden; color: var(--bad-fg); border-color: var(--bad-border); }
@@ -105,7 +108,7 @@ img { max-width: 100%; display: block; }
 .nav { display: grid; gap: var(--s-2); }
 .nav a, .crs { display: flex; align-items: center; gap: var(--s-8); min-height: 34px; padding: 0 var(--s-8);
   border-radius: var(--r-md); color: var(--ink-2); font-size: var(--text-sm); text-decoration: none; }
-.nav a:hover, .crs:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
+.nav a:hover, a.crs:hover { background: var(--surface-2); color: var(--ink); text-decoration: none; }
 .nav a[aria-current="page"] { background: var(--brand-bg); color: var(--brand-fg); font-weight: 600; }
 .side-h { display: flex; justify-content: space-between; align-items: baseline; padding: 0 var(--s-8) var(--s-4);
   color: var(--ink-3); font-size: var(--text-xs); font-weight: 600; }
@@ -416,6 +419,7 @@ dialog::backdrop { background: rgb(22 26 34 / .4); }
 .mk-evid { background: var(--mk-evid); padding: 0 1px; }
 .mk-emph { text-decoration: underline wavy var(--mk-red); text-decoration-thickness: 1.5px; text-underline-offset: 5px; }
 .mk-key { border: 1.5px solid var(--mk-red); border-radius: 999px; padding: 0 5px; }
+.mk-legend > * { color: var(--ink-2); } /* legend labels sit on the marker fills: --ink-3 is too faint there */
 .margin { display: grid; gap: var(--s-12); font-size: var(--text-sm); }
 .prof { padding: var(--s-12) var(--s-16); border-radius: var(--r-md); background: var(--paper); border: var(--bw) solid var(--paper-line); color: var(--paper-ink); }
 .prof .badge { display: flex; gap: var(--s-8); align-items: center; font: 600 var(--text-xs) var(--font-sans); color: var(--paper-meta); margin-bottom: var(--s-4); }

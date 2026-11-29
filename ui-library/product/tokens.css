@@ -77,7 +77,7 @@
 
   /* ── Study markers (study-page-builder marker system; one marker = one meaning) ── */
   --mk-core:  #fff0a3; /* + yellow highlighter = professor's core sentence (≤3/unit) */
-  --mk-vocab: #ffd9e6; /* + pink highlighter = memorization vocabulary (≤3/chunk) */
+  --mk-vocab: #ffdde9; /* + pink highlighter = memorization vocabulary (≤3/chunk) */
   --mk-evid:  #d9e7ff; /* + blue highlighter = evidence / example (≤3/unit) */
   --mk-red:   #c8382b; /* + red wavy underline · keyword circle · exam star, always with a text label */
 
@@ -145,7 +145,7 @@
   --info-app: #0f1726; --info-bg: #142540; --info-solid: #3d82e6; --info-fg: #8fb6f5; --info-border: #27426e;
   --paper: #221e15; --paper-line: #3a3323; --paper-ink: #ece3cd; --paper-meta: #b3a684;
   --cancel-hatch: repeating-linear-gradient(135deg, #3a414d 0 1.5px, transparent 1.5px 7px);
-  --mk-core: #5a4c0f; --mk-vocab: #5a2438; --mk-evid: #1f3558; --mk-red: #f0705f;
+  --mk-core: #5a4c0f; --mk-vocab: #4d1e30; --mk-evid: #1b2f4f; --mk-red: #f0705f;
   --shadow-overlay: 0 16px 40px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(255 255 255 / 0.06);
 }
 
