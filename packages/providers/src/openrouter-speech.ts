@@ -1,6 +1,7 @@
 import { ModelFault } from "../../contracts/src/model.js";
 import type { KeyVaultPort } from "../../contracts/src/model.js";
 import type { AudioChunkData } from "../../contracts/src/media.js";
+import { SpeechNotCharged } from "../../contracts/src/speech.js";
 import type { SpeechChunk, SpeechPort, SpeechProfile, SpeechResult, VerifiedSpeechProfile } from "../../contracts/src/speech.js";
 import type { ObjectStorePort } from "../../vault/src/object-store.js";
 import type { VaultStore } from "../../vault/src/vault-store.js";
@@ -85,6 +86,9 @@ const base64 = (bytes: Uint8Array): string => {
 };
 // DESIGN §7.3: only a rate limit is retried, a bounded number of times.
 const BACKOFF_MS: readonly number[] = [250, 1000];
+// The same list terra.ts uses: the provider rejected the request before doing billable work. Anything
+// else that is not a success (5xx, timeouts, transport errors) has an unknown billing outcome.
+const NOT_CHARGED: readonly number[] = [400, 401, 403, 404, 422, 429];
 
 export interface OpenRouterSpeechOptions {
   // ISO-639-1 language hint (e.g. "ko", "en"); omitted = auto-detect, the
@@ -104,9 +108,18 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
     private readonly options: OpenRouterSpeechOptions = {}) {}
   async transcribe(chunk: SpeechChunk, profile: SpeechProfile): Promise<SpeechResult> {
     if (chunk.tenantId !== this.tenantId || profile.provider !== "openrouter" || profile.model !== MAI_TRANSCRIBE_MODEL)
-      throw new ModelFault("invalid_input", "adapter serves only the verified OpenRouter MAI-Transcribe-2 profile for its tenant");
-    const key = await this.vault.resolve(this.tenantId, this.keyRef, "openrouter");
-    const { bytes, format } = await this.audio.readChunkAudio(chunk);
+      throw new SpeechNotCharged("invalid_input", "adapter serves only the verified OpenRouter MAI-Transcribe-2 profile for its tenant");
+    // Nothing has been sent yet, so a failure here is a definite non-charge. The key vault's own error
+    // text is not repeated (it is not this module's to log).
+    let key: string;
+    try { key = await this.vault.resolve(this.tenantId, this.keyRef, "openrouter"); }
+    catch { throw new SpeechNotCharged("reauth_required", "provider key unavailable; nothing was sent"); }
+    let bytes: Uint8Array, format: string;
+    try { ({ bytes, format } = await this.audio.readChunkAudio(chunk)); }
+    catch (fault) {
+      throw new SpeechNotCharged("invalid_input",
+        `chunk audio unavailable; nothing was sent: ${fault instanceof Error ? fault.message : String(fault)}`);
+    }
     // The proven client's request shape (stt.py): base64 audio in
     // input_audio, word-level timestamps, and the diarization + clean-style
     // options inside the provider options envelope.
@@ -132,7 +145,7 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
       if (wait === undefined) break;
       await this.sleep(wait);
     }
-    if (!response.ok) throw new ModelFault(
+    if (!response.ok) throw new (NOT_CHARGED.includes(response.status) ? SpeechNotCharged : ModelFault)(
       response.status === 401 ? "reauth_required" : "provider_failed", `OpenRouter HTTP ${response.status}`);
     // The transcription body carries no request id; OpenRouter returns it in
     // the X-Generation-Id response header (measured on the live route).
@@ -144,8 +157,20 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
     const providerRequestId = headerId ?? (typeof result.id === "string" ? result.id : null);
     if (!providerRequestId)
       throw new ModelFault("invalid_output", "missing provider request id");
-    if (typeof result.text !== "string" || !result.text.trim())
-      throw new ModelFault("invalid_output", "empty transcript text");
+    // Settlement is the endpoint's own per-chunk charge (usage.cost), the
+    // originals' accounting method. When the response carries no usable cost
+    // the charge is unknown: NaN makes the shared counter keep the full bound
+    // and freeze the day (DESIGN §7.4) instead of inventing a number.
+    const usage = result.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
+      ? result.usage as Record<string, unknown> : {};
+    const accountedUSD = typeof usage.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0
+      ? usage.cost : Number.NaN;
+    if (typeof result.text !== "string")
+      throw new ModelFault("invalid_output", "missing transcript text");
+    // An empty transcript is a billed response, not an unknown outcome: it is returned with its charge
+    // so the meter settles the actual amount and the dispatch layer fails the chunk (ORIGINALS_FIELDS §4)
+    // and bounds its retries. Throwing here would keep the bound and let every later pass pay again.
+    if (!result.text.trim()) return { chunk, text: "", words: [], accountedUSD, providerRequestId };
     if (!Array.isArray(result.words))
       throw new ModelFault("invalid_output", "word timestamps requested but no words returned");
     const words = result.words.map(entry => {
@@ -161,14 +186,6 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
       return { text, start: word.start, end: word.end,
         ...(speaker !== undefined ? { speaker } : {}) };
     });
-    // Settlement is the endpoint's own per-chunk charge (usage.cost), the
-    // originals' accounting method. When the response carries no usable cost
-    // the charge is unknown: NaN makes the shared counter keep the full bound
-    // and freeze the day (DESIGN §7.4) instead of inventing a number.
-    const usage = result.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
-      ? result.usage as Record<string, unknown> : {};
-    const accountedUSD = typeof usage.cost === "number" && Number.isFinite(usage.cost) && usage.cost >= 0
-      ? usage.cost : Number.NaN;
     return { chunk, text: result.text, words, accountedUSD, providerRequestId };
   }
 }

@@ -5,7 +5,7 @@ import { ModelFault } from "../packages/contracts/src/model.js";
 import type { KeyVaultPort } from "../packages/contracts/src/model.js";
 import type { MediaBundleData } from "../packages/contracts/src/media.js";
 import type { ChunkTranscriptData, SpeechChunk } from "../packages/contracts/src/speech.js";
-import { usableSpeechProfile } from "../packages/contracts/src/speech.js";
+import { SpeechNotCharged, usableSpeechProfile } from "../packages/contracts/src/speech.js";
 import { hashValue } from "../packages/core/src/collection.js";
 import { guardedSpeechPort } from "../packages/providers/src/speech-gate.js";
 import {
@@ -170,9 +170,12 @@ test("failure semantics unchanged: 401 is reauth, 500 and transport are provider
   assert.equal(result.providerRequestId, "gen-fixture-1");
   assert.equal(flaky.calls.length, 2);
   assert.deepEqual(sleeps, [250]);
-  const empty = fixtureHttp(() => jsonResponse({ text: "  ", words: [], usage: { cost: 0 } }));
-  await assert.rejects(makeAdapter(empty.http).transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE),
-    (e: unknown) => e instanceof ModelFault && e.code === "invalid_output");
+  // An empty transcript is a billed response: it comes back with its charge so the dispatch layer can
+  // fail the chunk with the cost accounted (ORIGINALS_FIELDS §4) instead of the bound staying debited.
+  const empty = fixtureHttp(() => jsonResponse({ text: "  ", words: [], usage: { cost: 0.0125 } }));
+  const blank = await makeAdapter(empty.http).transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE);
+  assert.equal(blank.text, "");
+  assert.equal(blank.accountedUSD, 0.0125);
   const noWords = fixtureHttp(() => jsonResponse({ text: "text", usage: { cost: 0 } }));
   await assert.rejects(makeAdapter(noWords.http).transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE),
     (e: unknown) => e instanceof ModelFault && e.code === "invalid_output");
@@ -277,4 +280,53 @@ test("dispatch through MediaTranscribeStore with the adapter wired completes, pr
   assert.equal(calls.length, 2);
   const rowAfterSecond = sql.rows("SELECT * FROM paid_counter WHERE tenant=?", "tenant-a")[0];
   assert.ok(approx(Number(rowAfterSecond?.used), Number(rowAfterFirst?.used)));
+});
+
+test("definite non-charges (terra's status list, and failures before anything is sent) release the reservation; 500 keeps it", async () => {
+  const notCharged = (e: unknown) => e instanceof SpeechNotCharged;
+  for (const status of [400, 401, 403, 404, 422]) {
+    const { http } = fixtureHttp(() => jsonResponse({ error: "no" }, status));
+    const { meter, row } = counter();
+    await assert.rejects(guardedSpeechPort(makeAdapter(http), meter, VERIFIED_SPEECH_PROFILES)
+      .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), notCharged);
+    assert.equal(Number(row()!.used), 0, `HTTP ${status}`);
+    assert.equal(Number(row()!.busy), 0);
+  }
+  // 429 is retried with the bounded backoff first, then released.
+  const sleeps: number[] = [];
+  const limited = fixtureHttp(() => jsonResponse({ error: "slow" }, 429));
+  const first = counter();
+  await assert.rejects(guardedSpeechPort(makeAdapter(limited.http, undefined, sleeps), first.meter, VERIFIED_SPEECH_PROFILES)
+    .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), notCharged);
+  assert.equal(limited.calls.length, 3);
+  assert.deepEqual(sleeps, [250, 1000]);
+  assert.equal(Number(first.row()!.used), 0);
+  // Missing chunk bytes: nothing is sent, nothing stays debited.
+  const sent = fixtureHttp(() => jsonResponse(okBody(0.0167)));
+  const second = counter();
+  const noAudio = new OpenRouterSpeechAdapter("tenant-a", "owner-openrouter", keyVault,
+    { readChunkAudio: async () => { throw new Error("audio chunk bytes not found: fixture"); } }, sent.http);
+  await assert.rejects(guardedSpeechPort(noAudio, second.meter, VERIFIED_SPEECH_PROFILES)
+    .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), notCharged);
+  assert.equal(sent.calls.length, 0);
+  assert.equal(Number(second.row()!.used), 0);
+  // Unknown outcome: the full bound stays debited (fail-closed).
+  const boom = fixtureHttp(() => jsonResponse({ error: "boom" }, 500));
+  const third = counter();
+  await assert.rejects(guardedSpeechPort(makeAdapter(boom.http), third.meter, VERIFIED_SPEECH_PROFILES)
+    .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), (e: unknown) => e instanceof ModelFault && !(e instanceof SpeechNotCharged));
+  assert.ok(approx(Number(third.row()!.used), 600 * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND));
+});
+
+test("overrun: the paid result is returned with the freeze reason, and the overrun is recorded", async () => {
+  const { http } = fixtureHttp(() => jsonResponse(okBody(0.05)));
+  const { meter, row } = counter();
+  const result = await guardedSpeechPort(makeAdapter(http), meter, VERIFIED_SPEECH_PROFILES)
+    .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE);
+  assert.equal(result.text, "fixture transcript text");
+  assert.match(result.budgetStop ?? "", /overrun recorded/);
+  const settled = row()!;
+  assert.ok(approx(Number(settled.used), 0.05));
+  assert.ok(approx(Number(settled.overrun), 0.05 - 600 * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND));
+  assert.equal(Number(settled.frozen), 1);
 });

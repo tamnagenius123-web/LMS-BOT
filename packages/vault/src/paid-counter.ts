@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ModelFault } from "../../contracts/src/model.js";
+import { ModelFault, PaidCallActive } from "../../contracts/src/model.js";
 import type { Metered, PaidMeter } from "../../contracts/src/model.js";
 import type { SqlPort } from "./sql.js";
 
@@ -34,7 +34,7 @@ export class SqlitePaidCounter implements PaidMeter {
       const row = this.sql.rows("SELECT * FROM paid_counter WHERE tenant=?", this.tenant)[0]!;
       // A crashed call never clears busy. Once stale it is recovered: the lock goes, its bound stays debited.
       if (row.busy && this.now() - Number(row.since) <= this.staleAfterMs)
-        throw new ModelFault("budget_wait", "paid call active");
+        throw new PaidCallActive();
       const sameDay = row.day === day;
       if (sameDay && row.frozen) throw new ModelFault("budget_wait", "charge bound disproved today; paid calls resume next day");
       const used = sameDay ? Number(row.used) : 0;
