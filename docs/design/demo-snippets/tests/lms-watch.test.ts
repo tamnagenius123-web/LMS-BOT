@@ -1,0 +1,181 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { artifactRef, assertEvidencePack, refKey } from "../packages/contracts/src/artifacts.js";
+import type { Artifact, EvidencePack } from "../packages/contracts/src/artifacts.js";
+import type { AuditRecord } from "../packages/contracts/src/gateway.js";
+import type { CollectionPorts, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
+  RawItem, SourceSyncState } from "../packages/contracts/src/collection.js";
+import { dispatchAction } from "../packages/core/src/action-gateway.js";
+import { collectRound, CollectionError, reconcileResults } from "../packages/core/src/collection.js";
+import { lmsWatchAction } from "../plugins/lms-watch/src/index.js";
+
+const now = (): string => "2026-01-01T00:00:00Z", day = "2026-01-01";
+const target = (courseKey: string, service: CourseTarget["service"] = "canvas"): CourseTarget =>
+  ({ tenantId: "synthetic-a", courseKey, sourceId: `${service}/${courseKey}`, service });
+const header = (itemId = "item-1"): ItemHeader => ({ itemId, modifiedAt: now(), kind: "notice" });
+const body = (t: CourseTarget, h: ItemHeader, text = "Synthetic class notice"): RawItem =>
+  ({ ...h, tenantId: t.tenantId, courseKey: t.courseKey, sourceId: t.sourceId, body: text,
+    title: "Fixture", sourceLocator: `fixture://${t.sourceId}/${h.itemId}`, bodyFetched: true, weekKey: "w1", attachments: [] });
+
+// Explicit synthetic fixture, NOT the SQLite/R2 implementation or a durability claim.
+class SyntheticStore implements CollectionStore {
+  states = new Map<string, SourceSyncState>(); raw = new Map<string, Artifact<RawItem>>();
+  snapshots: Artifact<CollectionSnapshot>[] = []; events: string[] = [];
+  constructor(readonly limit = 50) {}
+  check(t: CourseTarget): void { assert.equal(t.tenantId, "synthetic-a"); }
+  async load(t: CourseTarget, date: string): Promise<SourceSyncState> {
+    this.check(t);
+    let state = this.states.get(t.sourceId);
+    if (!state) {
+      state = { tenantId: t.tenantId, sourceId: t.sourceId, cursor: null, seenIds: [],
+        dailyBudget: { day: date, requestLimit: this.limit, requestsUsed: 0 } };
+      this.states.set(t.sourceId, state);
+    }
+    return structuredClone(state);
+  }
+  async consumeRequest(t: CourseTarget, date: string) {
+    const state = await this.load(t, date), budget = state.dailyBudget;
+    if (budget.requestsUsed >= budget.requestLimit) return null;
+    state.dailyBudget = { ...budget, requestsUsed: budget.requestsUsed + 1 };
+    this.states.set(t.sourceId, state); return structuredClone(state.dailyBudget);
+  }
+  async commitRaw(t: CourseTarget, artifact: Artifact<RawItem>): Promise<boolean> {
+    this.check(t); assert.equal(artifact.tenantId, t.tenantId); assert.equal(artifact.courseKey, t.courseKey);
+    const key = refKey(artifact); if (this.raw.has(key)) return false;
+    this.raw.set(key, structuredClone(artifact)); this.events.push(`commit:${artifact.data.itemId}`);
+    const state = this.states.get(t.sourceId)!;
+    state.seenIds = [...state.seenIds, { itemId: artifact.data.itemId, revisionId: artifact.revisionId }];
+    return true;
+  }
+  async checkpointCursor(t: CourseTarget, cursor: string | null): Promise<void> {
+    this.check(t); this.states.get(t.sourceId)!.cursor = cursor;
+  }
+  async saveSnapshot(snapshot: Artifact<CollectionSnapshot>): Promise<void> {
+    assert.equal(snapshot.tenantId, "synthetic-a");
+    for (const ref of [...snapshot.inputRefs, ...snapshot.evidenceRefs]) {
+      assert.equal(ref.tenantId, snapshot.tenantId); assert.ok(this.raw.has(refKey(ref)));
+    }
+    this.snapshots.push(structuredClone(snapshot));
+  }
+}
+function fixture(store = new SyntheticStore()): CollectionPorts & { store: SyntheticStore } {
+  return { store, now, release: "synthetic-release", limits: { concurrency: 2, perService: { canvas: 1, learningx: 2 }, maxPages: 4 },
+    source: { list: async () => ({ items: [header()], nextCursor: null }), body: async (t, h) => body(t, h) } };
+}
+const round = (id: string, targets = [target("c1")]) => ({ tenantId: "synthetic-a", roundId: id, day, targetCourses: targets });
+
+test("gateway commits audit before dispatch; tenant/capability denials and audit failure cause no source reads", async () => {
+  const ports = fixture(); let reads = 0, release!: () => void;
+  ports.source.list = async () => { reads++; return { items: [], nextCursor: null }; };
+  const records: AuditRecord[] = [], wait = new Promise<void>(resolve => { release = resolve; });
+  const auth = { tenantId: "synthetic-a", userId: "presenter", enabledCapabilities: lmsWatchAction(ports).capabilities };
+  const request = { tenantId: auth.tenantId, pluginId: "lms-watch", actionId: "lms-watch.collect",
+    requestId: "request-1", resourceRefs: [], input: round("r1") };
+  const pending = dispatchAction(auth, request, lmsWatchAction(ports), { record: async r => { await wait; records.push(r); } }, now);
+  assert.equal(reads, 0); release(); assert.equal((await pending).ok, true); assert.equal(records[0]!.outcome, "allowed");
+  const audit = { record: async (r: AuditRecord) => { records.push(r); } };
+  const cross = await dispatchAction(auth, { ...request, tenantId: "synthetic-b" }, lmsWatchAction(ports), audit, now);
+  assert.equal(cross.ok, false); assert.equal(records.at(-1)!.reason, "tenant mismatch");
+  const denied = await dispatchAction({ ...auth, enabledCapabilities: [] }, request, lmsWatchAction(ports), audit, now);
+  assert.equal(denied.ok, false); assert.equal(records.at(-1)!.outcome, "denied");
+  const unavailable = await dispatchAction(auth, request, lmsWatchAction(ports), { record: async () => { throw Error("fixture disk"); } }, now);
+  assert.equal(unavailable.ok, false); assert.equal(reads, 1);
+});
+
+test("body precedes diff; same revision is idempotent, changed body creates an immutable revision; snapshot readback", async t => {
+  const ports = fixture(); let text = "first", bodyReads = 0;
+  ports.source.body = async (t, h) => { bodyReads++; ports.store.events.push(`body:${h.itemId}`); return body(t, h, text); };
+  const first = await collectRound(round("first"), ports), second = await collectRound(round("second"), ports);
+  assert.equal(first.data.status, "collected"); assert.equal(second.data.results[0]!.snapshot.newRevisionRefs.length, 0);
+  assert.equal(bodyReads, 2); assert.deepEqual(ports.store.events.slice(0, 2), ["body:item-1", "commit:item-1"]);
+  text = "same source modifiedAt, corrected full body";
+  const third = await collectRound(round("third"), ports);
+  assert.equal(ports.store.raw.size, 2); assert.equal(third.data.results[0]!.snapshot.newRevisionRefs.length, 1);
+  assert.equal(new Set([...ports.store.raw.values()].map(a => a.artifactId)).size, 1);
+  assert.deepEqual(ports.store.snapshots.at(-1), third);
+  assert.equal([...ports.store.raw.values()][0]!.provenance.state, "original");
+  assert.equal(third.data.results[0]!.snapshot.dailyBudget!.requestsUsed, 6);
+  t.diagnostic(JSON.stringify({ evidence: "synthetic in-memory readback", immutableRevisions: ports.store.raw.size,
+    storedSnapshots: ports.store.snapshots.length, status: ports.store.snapshots.at(-1)!.data.status,
+    requestUnits: ports.store.states.get(target("c1").sourceId)!.dailyBudget.requestsUsed }));
+});
+
+test("partial artifacts survive; retry selects failed only; explicit auth resume selects awaiting course; omission never passes", async () => {
+  const ports = fixture(), targets = [target("ok"), target("flaky"), target("auth")];
+  let broken = true, authenticated = false; const lists: string[] = [];
+  ports.source.list = async t => { lists.push(t.courseKey);
+    if (t.courseKey === "auth" && !authenticated) throw new CollectionError("reauth_required");
+    return { items: t.courseKey === "flaky" ? [header("first"), header("second")] : [header()], nextCursor: null }; };
+  ports.source.body = async (t, h) => {
+    if (t.courseKey === "flaky" && h.itemId === "second" && broken) throw new CollectionError("source_unavailable");
+    return body(t, h); };
+  const first = await collectRound(round("partial", targets), ports);
+  assert.deepEqual(first.data.results.map(r => r.status), ["collected", "failed", "awaiting-auth"]);
+  assert.equal(first.data.results[1]!.snapshot.artifactRefs.length, 1); assert.equal(ports.store.raw.size, 2);
+  const contaminated = structuredClone(first);
+  contaminated.data.results = contaminated.data.results.map((r, i) => i ? r : { ...r,
+    snapshot: { ...r.snapshot, artifactRefs: r.snapshot.artifactRefs.map(ref => ({ ...ref, tenantId: "synthetic-b" })) } });
+  await assert.rejects(collectRound({ ...round("bad-prior", targets), previous: contaminated }, ports), /tenant/);
+  broken = false; lists.length = 0;
+  const retry = await collectRound({ ...round("retry", targets), previous: first }, ports);
+  assert.deepEqual(lists, ["flaky"]); assert.equal(retry.data.status, "partial"); assert.equal(ports.store.raw.size, 3);
+  authenticated = true; lists.length = 0;
+  const resumed = await collectRound({ ...round("resumed", targets), previous: retry,
+    mode: "resume-auth", resumeCourseKeys: ["auth"] }, ports);
+  assert.deepEqual(lists, ["auth"]); assert.equal(resumed.data.status, "collected");
+  assert.equal(reconcileResults(targets, [resumed.data.results[0]!])[1]!.status, "failed");
+});
+
+test("deterministic pool respects global and service caps and returns frozen target order", async () => {
+  const ports = fixture(), targets = [target("a"), target("b"), target("c", "learningx"), target("d", "learningx")];
+  let active = 0, peak = 0; const busy = { canvas: 0, learningx: 0 }, peaks = { canvas: 0, learningx: 0 };
+  ports.source.list = async t => {
+    active++; peak = Math.max(peak, active); busy[t.service]++; peaks[t.service] = Math.max(peaks[t.service], busy[t.service]);
+    await new Promise(resolve => setTimeout(resolve, 1)); active--; busy[t.service]--;
+    return { items: [], nextCursor: null };
+  };
+  const result = await collectRound(round("pool", targets), ports);
+  assert.equal(peak, 2); assert.equal(peaks.canvas, 1); assert.ok(peaks.learningx <= 2);
+  assert.deepEqual(result.data.results.map(r => r.target.courseKey), ["a", "b", "c", "d"]);
+});
+
+test("request cap stops dispatch with partial data; page bound checkpoints continuation; wrong body scope fails", async () => {
+  const ports = fixture(new SyntheticStore(2));
+  ports.source.list = async () => ({ items: [header("one"), header("two")], nextCursor: null });
+  const capped = await collectRound(round("cap"), ports);
+  assert.equal(capped.data.results[0]!.fault, "request_budget_exhausted"); assert.equal(ports.store.raw.size, 1);
+  assert.equal(capped.data.results[0]!.snapshot.cursor, null); assert.equal(capped.data.results[0]!.snapshot.dailyBudget!.requestsUsed, 2);
+  const paged = fixture(); paged.limits.maxPages = 1;
+  paged.source.list = async (_t, cursor) => ({ items: [header(cursor ?? "page-one")], nextCursor: cursor ? null : "page-two" });
+  const first = await collectRound(round("page1"), paged);
+  assert.equal(first.data.results[0]!.snapshot.cursor, "page-two"); assert.equal(first.data.status, "partial");
+  const complete = await collectRound({ ...round("page2"), previous: first }, paged);
+  assert.equal(complete.data.status, "collected"); assert.equal(complete.data.results[0]!.snapshot.artifactRefs.length, 2);
+  const wrong = fixture(); wrong.source.body = async (t, h) => ({ ...body(t, h), tenantId: "synthetic-b" });
+  const rejected = await collectRound(round("wrong"), wrong);
+  assert.equal(rejected.data.results[0]!.fault, "invalid_output"); assert.equal(wrong.store.raw.size, 0);
+});
+
+test("course/week evidence pack traces derived and user-confirmed claims to original revision", async () => {
+  const ports = fixture(); await collectRound(round("evidence"), ports);
+  const original = [...ports.store.raw.values()][0]!, ref = artifactRef(original);
+  const media: Artifact<unknown> = { ...original, artifactId: "media/lecture", revisionId: "media-1", kind: "MediaBundle",
+    provenance: { state: "original", sourceLocator: "fixture://lecture.mp4" }, data: { durationSeconds: 90 } };
+  const transcript: Artifact<unknown> = { ...media, artifactId: "transcript/lecture", revisionId: "transcript-1", kind: "Transcript",
+    provenance: { state: "derived", method: "synthetic STT" }, inputRefs: [artifactRef(media)],
+    evidenceRefs: [{ ...artifactRef(media), anchor: { kind: "time", startSeconds: 30, endSeconds: 42 } }] };
+  const derived: Artifact<unknown> = { ...original, artifactId: "calendar/candidate", revisionId: "derived-1", kind: "CalendarCandidate",
+    provenance: { state: "derived", method: "synthetic extraction" }, inputRefs: [ref, artifactRef(transcript)],
+    evidenceRefs: [{ ...ref, anchor: { kind: "body" } },
+      { ...artifactRef(transcript), anchor: { kind: "time", startSeconds: 30, endSeconds: 42 } }], data: { date: null } };
+  const confirmed: Artifact<unknown> = { ...derived, revisionId: "confirmed-1",
+    provenance: { state: "user-confirmed", userId: "presenter", confirmedAt: now() }, inputRefs: [artifactRef(derived)] };
+  const pack: EvidencePack = { tenantId: "synthetic-a", courseKey: "c1", weekKey: "w1", members: [original, media, transcript, derived, confirmed],
+    claims: [{ text: "Synthetic notice exists", provenance: confirmed.provenance,
+      evidenceRefs: [{ ...artifactRef(confirmed), anchor: { kind: "body" } }] }] };
+  assert.doesNotThrow(() => assertEvidencePack(pack));
+  assert.throws(() => assertEvidencePack({ ...pack, tenantId: "synthetic-b" }), /scope/);
+  assert.throws(() => assertEvidencePack({ ...pack, members: [derived, confirmed] }), /missing/);
+  assert.throws(() => assertEvidencePack({ ...pack, claims: [{ ...pack.claims[0]!,
+    evidenceRefs: [{ ...ref, anchor: { kind: "time", startSeconds: 42, endSeconds: 30 } }] }] }), /anchor/);
+});

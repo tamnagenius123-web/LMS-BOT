@@ -53,3 +53,12 @@
 - 스펙: 확정 (docs/spec/)
 - 설계: 확정 — docs/design/ (감사 개정본, 원본은 docs/design/original/)
 - 코드: 아직 없음. 구조만 먼저 세웠다
+
+## 설계·빌드 문서 (docs/design/)
+
+- [DESIGN.md](docs/design/DESIGN.md) — 아키텍처 정본 (감사 개정본). 원본은 docs/design/original/에 보존.
+- [SPECKIT_PLAN.md](docs/design/SPECKIT_PLAN.md) · [PRODUCTION_PLAN.md](docs/design/PRODUCTION_PLAN.md) · [CI_PLAN.md](docs/design/CI_PLAN.md)
+- [BUILD_DRAFT.md](docs/design/BUILD_DRAFT.md) — 빌드 초안: 첫 빌더 순서(B00→B01→B02)와 데모 경로 14단위.
+- [ARCHITECTURE.md](docs/design/ARCHITECTURE.md) — 구현 아키텍처.
+- [SNIPPETS.md](docs/design/SNIPPETS.md) — 핵심 계약 코드 스니펫. 실행 패키지는 docs/design/demo-snippets/ (로컬 재현: 설치·타입체크·테스트 23/23 통과).
+- [REFERENCE_SUPPLEMENT.md](docs/design/REFERENCE_SUPPLEMENT.md) · [ORIGINALS_FIELDS.md](docs/design/ORIGINALS_FIELDS.md) · 감사 기록은 docs/design/audit/.

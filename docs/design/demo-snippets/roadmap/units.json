@@ -1,0 +1,276 @@
+{
+  "$schema": "./units.schema.json",
+  "schema_version": 1,
+  "revision": 0,
+  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. Initial logical-unit seed, not the full 71-unit ledger or execution evidence. Expand B01/B02 into child cards before coding; preserve all required runtime inputs in that expansion.",
+  "units": [
+    {
+      "unit_id": "B00",
+      "title": "Source and revised-spec reconciliation",
+      "predecessors": [],
+      "lane": "A",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "B01",
+      "title": "CI bootstrap and trusted-base cutover (split into child cards)",
+      "predecessors": [
+        "B00"
+      ],
+      "lane": "A",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "B02",
+      "title": "Minimal executable scaffold (split into child cards)",
+      "predecessors": [
+        "B01"
+      ],
+      "lane": "A",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U18",
+      "title": "Encrypted credentials and revoke",
+      "predecessors": [
+        "B02"
+      ],
+      "lane": "B",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U19",
+      "title": "Session handles and expiry",
+      "predecessors": [
+        "U18"
+      ],
+      "lane": "B",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U29",
+      "title": "Timetable and Canvas course binding",
+      "predecessors": [
+        "U19"
+      ],
+      "lane": "B",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U30",
+      "title": "Canvas pagination and full-body inventory",
+      "predecessors": [
+        "U29"
+      ],
+      "lane": "B",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U31",
+      "title": "Bounded course fan-out and revision diff",
+      "predecessors": [
+        "U30"
+      ],
+      "lane": "B",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U35",
+      "title": "Source-backed video resolution",
+      "predecessors": [
+        "U31"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U36",
+      "title": "Download prepare and complete",
+      "predecessors": [
+        "U35"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U37",
+      "title": "Fixed-command audio extraction",
+      "predecessors": [
+        "U36"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U38",
+      "title": "Metered STT chunk dispatch",
+      "predecessors": [
+        "U37"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U39",
+      "title": "Transcript stitching and timestamp index",
+      "predecessors": [
+        "U38"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U43",
+      "title": "Notice and date candidate extraction",
+      "predecessors": [
+        "U39"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U44",
+      "title": "Calendar update and cancellation",
+      "predecessors": [
+        "U43"
+      ],
+      "lane": "D",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U49",
+      "title": "Study-page draft generation",
+      "predecessors": [
+        "U44"
+      ],
+      "lane": "C",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U51",
+      "title": "Approved publication and read progress",
+      "predecessors": [
+        "U49"
+      ],
+      "lane": "D",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    },
+    {
+      "unit_id": "U61",
+      "title": "Bounded demo-path synthetic readback (U61 subset)",
+      "predecessors": [
+        "U51"
+      ],
+      "lane": "A/D",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      }
+    }
+  ]
+}

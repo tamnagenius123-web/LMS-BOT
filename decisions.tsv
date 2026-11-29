@@ -9,3 +9,4 @@
 2026-11-29 14:52 KST	6 Pro 설계 4종에 감사(데모 자세 CUT/COMPRESS)와 레퍼런스 보강을 적용한 개정본을 docs/design/ 정본으로 한다	설계가 실서비스 등급으로 두텁고 BAZE·swarm 완료 계약 등이 비어 있어, 소유자 지시로 쳐내고 보강했다	감사 개정 (소유자 지시)	docs/design/, REFERENCE_SUPPLEMENT
 2026-11-29 14:54 KST	빌드 역할 배정: 빌드 초안·코드 스니펫·아키텍처는 6 Pro, UI 설계는 Claude(소유자가 직접 배정), 기존 로직 최적화·실브라우징 테스트는 grok, 스펙·조율은 muse	각자의 실행 환경과 강점에 맞춘 소유자 배정	소유자 결정	워크룸 공지
 2026-11-29 15:19 KST	PLAYBOOK·COLLABORATION을 정본으로 main에 반영한다 (dots 검증: 패치 적용·바이트 대조·문서 계약 8/8; 자동 세대 차단은 workflow 설치 후 과제로 분리)	dots 검증이 끝났고 소유자의 정리·승인 조건이 충족됐다	검증 완료 (dots)	PLAYBOOK.md, COLLABORATION.md
+2026-11-29 15:29 KST	6 Pro 빌드 산출물(BUILD_DRAFT·SNIPPETS·ARCHITECTURE + 실행 패키지 29파일)을 docs/design/에 반영하고 로컬 재현 검증함 (설치·타입체크·테스트 23/23)	빌드 착수의 입력으로 확정하기 위해	회수·검증 (muse)	docs/design/BUILD_DRAFT.md 외
