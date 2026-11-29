@@ -130,7 +130,8 @@ export class MemoryBroker {
       return reply;
     };
     if (stored.phase === "prepared") {
-      await this.entries.publishEntry(candidate, () => proposal.createdAt, null);
+      try { await this.entries.publishEntry(candidate, () => proposal.createdAt, null); }
+      catch (error) { if (error instanceof StaleLearnerRevision) return stale(); throw error; }
       this.sql.run("UPDATE memory_proposals SET phase='pending' WHERE tenant=? AND user=? AND op=? AND phase='prepared'", ...key);
     }
     if (input.action === "propose" || input.action === "read") {

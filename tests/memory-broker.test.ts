@@ -180,3 +180,18 @@ test("a head race after decision reservation releases the episode and its pendin
   assert.equal(f.sql.rows("SELECT phase FROM memory_proposals")[0]?.phase, "stale");
   assert.equal((await f.send({ ...f.capture, operationId: "replacement" })).status, 200);
 });
+
+test("a superseded prepared proposal closes after interrupted initial publication", async t => {
+  const f = fixture(t), run = f.sql.run;
+  f.sql.run = (query, ...params) => {
+    if (query.includes("SET phase='pending'")) { f.sql.run = run; throw new Error("injected initial interruption"); }
+    run(query, ...params);
+  };
+  assert.equal((await f.send(f.capture)).status, 503);
+  const [head] = await f.entries.listCurrentEntries("tenant-a");
+  const data = { ...head!.data, statement: "Newer draft." };
+  await f.entries.publishEntry({ ...head!, data, contentHash: await hashValue(data) }, () => head!.observedAt, head!.revisionId);
+  assert.equal((await f.send({ action: "read" })).status, 409);
+  assert.equal(f.sql.rows("SELECT phase FROM memory_proposals")[0]?.phase, "stale");
+  assert.equal((await f.send({ ...f.capture, operationId: "replacement" })).status, 200);
+});
