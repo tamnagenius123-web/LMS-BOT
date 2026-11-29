@@ -10,7 +10,7 @@ import { hashValue } from "../packages/core/src/collection.js";
 import { guardedSpeechPort } from "../packages/providers/src/speech-gate.js";
 import {
   MAI_TRANSCRIBE_MODEL, MAI_TRANSCRIBE_PRICING, MAI_TRANSCRIBE_PROFILE, MAI_TRANSCRIBE_UPPER_USD_PER_SECOND,
-  OPENROUTER_TRANSCRIPTIONS_URL, OpenRouterSpeechAdapter, VERIFIED_SPEECH_PROFILES, VaultSpeechAudio,
+  MAX_CHUNK_AUDIO_BYTES, OPENROUTER_TRANSCRIPTIONS_URL, OpenRouterSpeechAdapter, VERIFIED_SPEECH_PROFILES, VaultSpeechAudio,
 } from "../packages/providers/src/openrouter-speech.js";
 import type { SpeechAudioPort } from "../packages/providers/src/openrouter-speech.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
@@ -18,6 +18,7 @@ import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { MediaTranscribeStore } from "../workers/media/src/transcribe.js";
+import { expectStatus } from "./expect.js";
 
 // Fixture HTTP only — no real paid calls in the suite. The one real route is
 // exercised by the opt-in rehearsal (tests/live-openrouter-speech-check.ts).
@@ -58,9 +59,13 @@ const okBody = (cost: number) => ({
 const jsonResponse = (body: unknown, status = 200, generationId = "gen-fixture-1") =>
   new Response(JSON.stringify(body), { status,
     headers: { "content-type": "application/json", "x-generation-id": generationId } });
-const makeAdapter = (http: typeof fetch, options?: { language?: string }, sleeps?: number[]) =>
-  new OpenRouterSpeechAdapter("tenant-a", "owner-openrouter", keyVault, fixtureAudio, http,
-    async ms => { sleeps?.push(ms); }, options);
+// The recorded price is a launch price through 2026-12-31, so the adapter's
+// clock is pinned inside that window unless a test moves it.
+const makeAdapter = (http: typeof fetch, options?: { language?: string; now?: () => Date }, sleeps?: number[],
+  audio: SpeechAudioPort = fixtureAudio) =>
+  new OpenRouterSpeechAdapter("tenant-a", "owner-openrouter", keyVault, audio, http,
+    async ms => { sleeps?.push(ms); }, { now: () => new Date(NOW), ...options });
+const isFault = (code: ModelFault["code"]) => (e: unknown) => e instanceof ModelFault && e.code === code;
 function counter() {
   const { sql } = nodeSqlitePort();
   const meter = new SqlitePaidCounter(sql, "tenant-a", () => "2026-11-29");
@@ -250,8 +255,7 @@ test("dispatch through MediaTranscribeStore with the adapter wired completes, pr
   const input = { tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle: bundleRef, profile: MAI_TRANSCRIBE_PROFILE };
 
   const first = await store.transcribe(input);
-  assert.equal(first.status, "completed");
-  if (first.status !== "completed") return;
+  expectStatus(first, "completed");
   assert.deepEqual(first.chunks.map(c => c.status), ["completed", "completed"]);
   assert.ok(approx(first.accountedUSD, costs[0]! + costs[1]!));
   assert.equal(calls.length, 2);
@@ -270,11 +274,89 @@ test("dispatch through MediaTranscribeStore with the adapter wired completes, pr
 
   // Resume: every chunk is skipped, nothing is dispatched or billed again.
   const second = await store.transcribe({ ...input, runId: "run-2" });
-  assert.equal(second.status, "completed");
-  if (second.status !== "completed") return;
+  expectStatus(second, "completed");
   assert.deepEqual(second.chunks.map(c => c.status), ["skipped", "skipped"]);
   assert.equal(second.accountedUSD, 0);
   assert.equal(calls.length, 2);
   const rowAfterSecond = sql.rows("SELECT * FROM paid_counter WHERE tenant=?", "tenant-a")[0];
   assert.ok(approx(Number(rowAfterSecond?.used), Number(rowAfterFirst?.used)));
+});
+
+// ---- Review findings on the merged unit (red first, then fixed) ----
+
+test("a chunk whose whole-second billing would exceed its reserved bound is refused before any audio is sent", async () => {
+  // The endpoint bills whole seconds: a 3.4 s tail is billed as 4 s =
+  // $0.000111, above its bound 3.4 × rate × 1.1 = $0.000104. Sending it
+  // would pay, lose the transcript, and freeze every paid call for the day.
+  const { http, calls } = fixtureHttp(() => jsonResponse(okBody(4 * 0.10 / 3600)));
+  const { meter, row } = counter();
+  const speech = guardedSpeechPort(makeAdapter(http), meter, VERIFIED_SPEECH_PROFILES);
+  await assert.rejects(speech.transcribe({ ...CHUNK, durationSeconds: 3.4 }, MAI_TRANSCRIBE_PROFILE), isFault("invalid_input"));
+  assert.equal(calls.length, 0);
+  assert.equal(Number(row()?.frozen), 0);
+  // The measured rehearsal clip (3.98 s billed as 4 s) stays inside its bound.
+  const short = await speech.transcribe({ ...CHUNK, durationSeconds: 3.98 }, MAI_TRANSCRIBE_PROFILE);
+  assert.equal(short.text, "fixture transcript text");
+  assert.equal(calls.length, 1);
+  assert.equal(Number(row()?.frozen), 0);
+});
+
+test("after the recorded launch-price window the price is unverified: nothing is sent and the run waits", async () => {
+  const { http, calls } = fixtureHttp(() => jsonResponse(okBody(0.0167)));
+  // 2026-12-31 23:59 KST is still inside the window; 2027-01-01 00:00 KST is not.
+  const lastDay = makeAdapter(http, { now: () => new Date("2026-12-31T14:59:00Z") });
+  await lastDay.transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE);
+  assert.equal(calls.length, 1);
+  const expired = makeAdapter(http, { now: () => new Date("2026-12-31T15:00:00Z") });
+  await assert.rejects(expired.transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), isFault("budget_wait"));
+  assert.equal(calls.length, 1);
+});
+
+test("a reported charge of zero is an unknown charge: the full bound stays debited and the day freezes", async () => {
+  const { http } = fixtureHttp(() => jsonResponse(okBody(0)));
+  const { meter, row } = counter();
+  const speech = guardedSpeechPort(makeAdapter(http), meter, VERIFIED_SPEECH_PROFILES);
+  await assert.rejects(speech.transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), isFault("budget_wait"));
+  assert.ok(approx(Number(row()?.used), 600 * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND));
+  assert.equal(Number(row()?.frozen), 1);
+});
+
+test("word timestamps must be chunk-relative seconds: empty, negative, reversed or out-of-chunk entries are invalid output", async () => {
+  const bad: unknown[][] = [
+    [],
+    [{ word: "a", start: -0.1, end: 0.2 }],
+    [{ word: "a", start: 2, end: 1 }],
+    // Milliseconds, or offsets already shifted to the recording, land far outside the 600 s chunk.
+    [{ word: "a", start: 1200, end: 1650 }],
+  ];
+  for (const words of bad) {
+    const { http } = fixtureHttp(() => jsonResponse({ text: "a", words, usage: { cost: 0.01 } }));
+    await assert.rejects(makeAdapter(http).transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), isFault("invalid_output"),
+      JSON.stringify(words));
+  }
+  const edge = fixtureHttp(() => jsonResponse({ text: "a", words: [{ word: "a", start: 599.5, end: 600.4 }], usage: { cost: 0.01 } }));
+  assert.equal((await makeAdapter(edge.http).transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE)).words.length, 1);
+});
+
+test("empty or oversized audio is refused before any request", async () => {
+  const { http, calls } = fixtureHttp(() => jsonResponse(okBody(0.0167)));
+  const withBytes = (bytes: Uint8Array): SpeechAudioPort => ({ async readChunkAudio() { return { bytes, format: "mp3" }; } });
+  await assert.rejects(makeAdapter(http, undefined, undefined, withBytes(new Uint8Array(0)))
+    .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), isFault("invalid_input"));
+  // 600 s at 64 kbps is 4.8 MB; the declared duration is what the bound was
+  // reserved for, so a body far above it is not the chunk that was priced.
+  await assert.rejects(makeAdapter(http, undefined, undefined, withBytes(new Uint8Array(MAX_CHUNK_AUDIO_BYTES + 1)))
+    .transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), isFault("invalid_input"));
+  assert.equal(calls.length, 0);
+});
+
+test("a transport failure after send keeps the reservation, and the key never reaches the fault", async () => {
+  const transport = (async () => { throw new Error("socket reset while sending Bearer fixture-key"); }) as typeof fetch;
+  const { meter, row } = counter();
+  const speech = guardedSpeechPort(makeAdapter(transport), meter, VERIFIED_SPEECH_PROFILES);
+  await assert.rejects(speech.transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE), (e: unknown) =>
+    e instanceof ModelFault && e.code === "provider_failed" && !`${e.message} ${String(e.cause ?? "")}`.includes("fixture-key"));
+  assert.ok(approx(Number(row()?.used), 600 * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND));
+  assert.equal(Number(row()?.busy), 0);
+  assert.equal(Number(row()?.frozen), 0);
 });

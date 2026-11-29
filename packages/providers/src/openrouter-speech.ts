@@ -86,10 +86,16 @@ const base64 = (bytes: Uint8Array): string => {
 // DESIGN §7.3: only a rate limit is retried, a bounded number of times.
 const BACKOFF_MS: readonly number[] = [250, 1000];
 
+// 600 s of the extraction format (mono 64 kbps MP3, ORIGINALS_FIELDS §4) is
+// 4.8 MB; anything above this is not a chunk the bound was reserved for.
+export const MAX_CHUNK_AUDIO_BYTES = 8 * 1024 * 1024;
+
 export interface OpenRouterSpeechOptions {
   // ISO-639-1 language hint (e.g. "ko", "en"); omitted = auto-detect, the
   // profile default. A hint is composition configuration, not profile data.
   language?: string;
+  // Clock for the price-validity window; composition leaves it unset.
+  now?: () => Date;
 }
 
 // SpeechPort for exactly one model. The gate has already matched the caller's
