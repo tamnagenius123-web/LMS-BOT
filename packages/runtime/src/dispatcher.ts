@@ -57,8 +57,17 @@ export function probeTools(): ToolStatus[] {
   });
 }
 
+// Every run is bounded (DESIGN §2): the default suits probes and short cuts; a
+// caller with a known long job (a lecture download, a full-length extraction)
+// names its own limit, and the cap keeps "longer" from meaning "unbounded".
+export const DEFAULT_TIMEOUT_MS = 60_000;
+export const MAX_TIMEOUT_MS = 2 * 60 * 60_000;
+
+// `timed_out` is its own outcome: the run was killed at its limit, so there is
+// no exit code to report and whatever it wrote is partial.
 export type DispatchResult =
   | { ok: true; exitCode: number; stdout: string; stderr: string }
+  | { ok: false; code: "timed_out"; reason: string; tool: string; timeoutMs: number }
   | { ok: false; code: "unknown_command" | "invalid_arguments" | "capability_absent"; reason: string; tool?: string };
 
 // The checked form of one value, or null when it is outside the sandbox. A path
@@ -103,13 +112,16 @@ function shapedArguments(shape: CommandShape, args: readonly string[], root: str
 }
 
 export async function dispatchCommand(request: {
-  command: string; args: unknown; sandbox: CommandSandbox;
+  command: string; args: unknown; sandbox: CommandSandbox; timeoutMs?: number;
 }): Promise<DispatchResult> {
   const shape = Object.hasOwn(COMMANDS, request.command) ? COMMANDS[request.command]! : null;
   if (!shape) return { ok: false, code: "unknown_command", reason: `command not in the fixed runtime bundle: ${request.command}` };
   if (!Array.isArray(request.args) || request.args.some(a => typeof a !== "string" || a.includes("\0"))) {
     return { ok: false, code: "invalid_arguments", reason: "arguments must be an array of NUL-free strings; shell strings are not accepted" };
   }
+  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > MAX_TIMEOUT_MS) return { ok: false, code: "invalid_arguments",
+    reason: `timeoutMs must be a whole number of milliseconds between 1 and ${MAX_TIMEOUT_MS}` };
   let scratch: string | null = null;
   try { scratch = realpathSync(request.sandbox.scratchDir); } catch { /* no scratch directory: nothing can be shaped */ }
   const args = scratch === null ? null : shapedArguments(shape, request.args as string[], scratch, request.sandbox);
@@ -122,9 +134,13 @@ export async function dispatchCommand(request: {
   }
   return new Promise(resolvePromise => {
     // Minimal environment: the child sees no deployment secret, only what the tool needs to start.
-    execFile(status.binary!, args, { shell: false, timeout: 60_000, maxBuffer: 8 * 1024 * 1024, cwd: scratch,
+    // SIGKILL at the limit: ffmpeg traps SIGTERM and would exit 255 on its own schedule.
+    execFile(status.binary!, args, { shell: false, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, cwd: scratch,
       env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: scratch, LANG: "C" } },
       (error, stdout, stderr) => {
+        // `killed` is set by the timeout kill (and by the output-buffer kill, which carries its own code).
+        if (error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolvePromise({ ok: false,
+          code: "timed_out", tool: shape.tool, timeoutMs, reason: `${shape.tool} was killed at its ${timeoutMs} ms time limit` });
         const exitCode = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         resolvePromise({ ok: true, exitCode, stdout: String(stdout), stderr: String(stderr) });
       });
