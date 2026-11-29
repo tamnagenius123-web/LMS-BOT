@@ -126,7 +126,19 @@ test("browser handles stay scoped to their (tenant, user); misuse is refused and
     const own = await dispatchBrowserOpen({ registry, audit, now }, authA,
       { requestId: "req-a1", handleId: handle.handleId, url: "https://example.invalid/" });
     assert.equal(own.ok, true);
-    if (own.ok) assert.equal(own.value.status, "capability_absent"); // no browser binary in this environment
+    if (own.ok) {
+      // The reported status must match this environment's actual browser
+      // presence — accepted with the binary where one exists, capability_absent
+      // where none does. Neither is faked.
+      const browser = probeTools().find(t => t.tool === "browser")!;
+      if (browser.present) {
+        assert.equal(own.value.status, "accepted");
+        assert.equal(own.value.browserBinary, browser.binary);
+      } else {
+        assert.equal(own.value.status, "capability_absent");
+        assert.equal(own.value.browserBinary, null);
+      }
+    }
     const allowed = sql.rows("SELECT outcome FROM action_audit WHERE request_id = 'req-a1'");
     assert.equal(allowed[0]!.outcome, "allowed");
   } finally { close(); }
