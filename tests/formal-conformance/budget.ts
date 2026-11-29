@@ -2,54 +2,58 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseFormalBudgetTrace, type FormalBudgetTrace } from "../../packages/contracts/src/formal-trace.js";
 import { ModelFault } from "../../packages/contracts/src/model.js";
 import { nodeSqlitePort } from "../../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../../packages/vault/src/paid-counter.js";
+import { exactTrace, invalidTraces } from "./trace-controls.js";
 
 type Outcome = "settled" | "refused" | "unknown" | "overrun";
-type Observation = [outcome: Outcome, exposureAtDispatch: number | null, exposureAfter: number, frozen: boolean];
-type Call = { day: number; id: number; bound: number; actual: number | null;
-  expect: Observation; sqlite?: Observation; gap?: string };
-type Scenario = { name: string; cap: number; calls: Call[] };
+type Observation = [outcome: Outcome, exposureAtDispatch: string | null, exposureAfter: string, frozen: boolean];
+type Expected = { lean: Observation; sqlite?: Observation; gap?: string };
+type Scenario = { name: string; trace: unknown; expect: Expected[] };
 
-// One quarter USD equals 250,000,000 NanoUSD and is exactly representable in binary64.
 const fixture = JSON.parse(readFileSync(new URL("./budget-traces.json", import.meta.url), "utf8")) as {
-  version: number; unit: string; observationColumns: string[]; scenarios: Scenario[];
+  observationColumns: string[]; scenarios: Scenario[];
 };
-assert.equal(fixture.version, 1);
-assert.equal(fixture.unit, "quarter-USD");
 assert.deepEqual(fixture.observationColumns, ["outcome", "exposureAtDispatch", "exposureAfter", "frozen"]);
 assert.ok(fixture.scenarios.length > 0, "empty budget replay");
-const samples = fixture.scenarios.map(sample => {
-  // Bound the fixture domain before either evaluator runs; their arithmetic
-  // agrees on these small dyadic amounts. No decision/expected output goes to Lean.
-  assert.ok(sample.calls.length > 0, sample.name);
-  for (const n of [sample.cap, ...sample.calls.flatMap(c => [c.day, c.id, c.bound, c.actual ?? 0])])
-    assert.ok(Number.isSafeInteger(n) && n >= 0 && n <= 1000);
-  return { cap: sample.cap, calls: sample.calls.map(({ day, id, bound, actual }) => ({ day, id, bound, actual })) };
-});
 
-async function sqliteTrace(sample: Scenario): Promise<Observation[]> {
+// SQLite's USD column is REAL. For NanoUSD / 10^9 to be exactly binary,
+// the numerator must cancel 5^9. Checking the safe range also protects readback.
+function sqliteUSD(nanos: bigint): number {
+  assert.ok(nanos >= 0n && nanos <= BigInt(Number.MAX_SAFE_INTEGER) && nanos % (5n ** 9n) === 0n,
+    "NanoUSD value outside exact SQLite replay domain");
+  return Number(nanos) / 1e9;
+}
+assert.throws(() => sqliteUSD(1n), /outside exact SQLite/);
+
+async function sqliteTrace(sample: FormalBudgetTrace): Promise<Observation[]> {
   const { sql, close } = nodeSqlitePort();
-  const tenant = "budget-replay";
-  let day = 1;
-  const meter = new SqlitePaidCounter(sql, tenant, () => String(day), { capUSD: sample.cap / 4, now: () => 0 });
+  const tenant = String(sample.initial.tenant);
+  let day = sample.initial.day;
   function read() {
     const row = sql.rows("SELECT used, frozen FROM paid_counter WHERE tenant=?", tenant)[0];
-    return { exposure: Number(row?.used ?? 0) * 4, frozen: Boolean(row?.frozen) };
+    const usd = Number(row?.used ?? 0);
+    const nanos = BigInt(usd * 1e9);
+    assert.equal(sqliteUSD(nanos), usd, "inexact SQLite exposure");
+    return { exposure: String(nanos), frozen: Boolean(row?.frozen) };
   }
   const observed: Observation[] = [];
   try {
-    for (const call of sample.calls) {
+    const meter = new SqlitePaidCounter(sql, tenant, () => String(day), { capUSD: sqliteUSD(sample.initial.cap), now: () => 0 });
+    for (const call of sample.events) {
       day = call.day;
       const unknown = new Error("synthetic provider outcome unknown");
-      let during: number | null = null;
+      const boundUSD = sqliteUSD(call.bound);
+      const actualUSD = call.actual === null ? null : sqliteUSD(call.actual);
+      let during: string | null = null;
       let outcome: Outcome = "settled";
       try {
-        await meter.run(call.bound / 4, async () => {
+        await meter.run(boundUSD, async () => {
           during = read().exposure; // Inside the provider callback, after SQL admission.
-          if (call.actual === null) throw unknown;
-          return { value: undefined, accountedUSD: call.actual / 4 };
+          if (actualUSD === null) throw unknown;
+          return { value: undefined, accountedUSD: actualUSD };
         });
       } catch (error) {
         if (error === unknown) outcome = "unknown";
@@ -67,35 +71,47 @@ async function sqliteTrace(sample: Scenario): Promise<Observation[]> {
 
 // Run from any directory after building LmsBot.Budget in formal/. Both
 // evaluators start fresh for each scenario; each sees the same ordered calls.
-const job = spawnSync("lake", ["env", "lean", "--run", "BudgetReplay.lean"], {
+const samples = fixture.scenarios.map(s => s.trace);
+const job = spawnSync("lake", ["env", "lean", "-DwarningAsError=true", "--run", "BudgetReplay.lean"], {
   cwd: fileURLToPath(new URL("../../formal/", import.meta.url)),
-  encoding: "utf8", input: JSON.stringify(samples) + "\n", timeout: 90_000,
+  encoding: "utf8", input: JSON.stringify([...samples, exactTrace, ...invalidTraces]) + "\n", timeout: 90_000,
 });
 if (job.error) throw job.error;
 assert.equal(job.status, 0, job.stderr || job.stdout || "Lean budget replay failed");
-const modeled: Observation[][] = JSON.parse(job.stdout);
-assert.equal(modeled.length, fixture.scenarios.length);
+const results: { observations?: Observation[]; error?: string }[] = JSON.parse(job.stdout);
+assert.equal(results.length, samples.length + 1 + invalidTraces.length);
+assert.deepEqual(results[samples.length], { observations: [["settled", "9007199254740993", "1", false]] });
+for (const [i, invalid] of invalidTraces.entries()) {
+  assert.throws(() => parseFormalBudgetTrace(invalid));
+  assert.equal(typeof results[samples.length + 1 + i]?.error, "string", "Lean accepted invalid trace " + i);
+}
 let agreements = 0;
 let differences = 0;
 for (const [i, sample] of fixture.scenarios.entries()) {
-  const actual = await sqliteTrace(sample);
-  assert.equal(modeled[i]?.length, sample.calls.length);
-  for (const [j, call] of sample.calls.entries()) {
+  const parsed = parseFormalBudgetTrace(sample.trace);
+  assert.ok(parsed.events.length > 0, sample.name);
+  const actual = await sqliteTrace(parsed);
+  const modeled = results[i]?.observations;
+  assert.ok(modeled, results[i]?.error);
+  assert.equal(modeled.length, parsed.events.length);
+  assert.equal(sample.expect.length, parsed.events.length);
+  for (const [j, call] of sample.expect.entries()) {
     const label = sample.name + ", call " + (j + 1);
-    assert.deepEqual(modeled[i]![j], call.expect, "Lean: " + label);
-    assert.deepEqual(actual[j], call.sqlite ?? call.expect, "SQLite: " + label);
+    assert.deepEqual(modeled[j], call.lean, "Lean: " + label);
+    assert.deepEqual(actual[j], call.sqlite ?? call.lean, "SQLite: " + label);
     if (call.sqlite) {
       assert.ok(call.gap);
-      assert.notDeepEqual(actual[j], modeled[i]![j], label);
+      assert.notDeepEqual(actual[j], modeled[j], label);
       console.log("Observed difference: " + label + ". " + call.gap);
       differences++;
     } else {
-      assert.deepEqual(actual[j], modeled[i]![j], label);
+      assert.deepEqual(actual[j], modeled[j], label);
       agreements++;
     }
   }
 }
 assert.ok(agreements > 0 && differences > 0, "the observed-with-gaps label requires both matches and differences");
 console.log("Budget replay: " + agreements + " matching calls, " + differences + " documented differences.");
-console.log("Coverage: sequential synthetic billing calls in quarter USD. Authorization, quote authenticity, " +
+console.log("Trace v1: both readers rejected " + invalidTraces.length + " invalid traces; Lean preserved 9007199254740993 NanoUSD.");
+console.log("Coverage: sequential synthetic billing calls in exact binary USD. Authorization, quote authenticity, " +
   "concurrent calls, receipt redelivery and arbitrary native-currency conversion are outside this replay.");
