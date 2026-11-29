@@ -64,5 +64,6 @@ const lake = (args) => execFileSync("lake", args, { cwd: formal, stdio: "inherit
 lake(["--wfail", "build"]);
 lake(["env", "lean", "-DwarningAsError=true", "--run", "Audit.lean", ...pairs]);
 execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget.ts"], { cwd: root, stdio: "inherit" });
+execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget-boundaries.ts"], { cwd: root, stdio: "inherit" });
 console.log(`Formal check at checkout ${sha}, ${pin}`);
 for (const claim of registry.claims) console.log(`${claim.id}: ${claim.status}; TS conformance: ${claim.conformance}`);
