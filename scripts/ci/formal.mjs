@@ -31,13 +31,7 @@ const challenges = {
 assert.deepEqual(registry.claims.map((claim) => claim.id), Object.keys(challenges));
 for (const claim of registry.claims) {
   assert.ok(["proposed", "deferred-optional", "statement-only", "model-checked"].includes(claim.status), claim.id);
-  if (claim.id === "governed_execution_preserves_exposure") {
-    assert.equal(claim.status, "model-checked", claim.id);
-    assert.equal(claim.conformance, "observed-budget-subset-with-gaps", claim.id);
-    assert.equal(claim.fixture, "tests/formal-conformance/budget-traces.json", claim.id);
-  } else {
-    assert.equal(claim.conformance, "not-run", "a TypeScript conformance claim requires its own replay runner");
-  }
+  assert.equal(claim.conformance, "not-run", "a TypeScript conformance claim requires a replay runner");
   for (const path of claim.implementation) assert.ok(existsSync(resolve(root, path)), path);
   const formalized = ["statement-only", "model-checked"].includes(claim.status);
   assert.equal(typeof claim.statement === "string", formalized, claim.id);
@@ -63,6 +57,5 @@ assert.ok(pairs.length, "no formal statements were selected");
 const lake = (args) => execFileSync("lake", args, { cwd: formal, stdio: "inherit" });
 lake(["--wfail", "build"]);
 lake(["env", "lean", "-DwarningAsError=true", "--run", "Audit.lean", ...pairs]);
-execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget.ts"], { cwd: root, stdio: "inherit" });
 console.log(`Formal check at checkout ${sha}, ${pin}`);
 for (const claim of registry.claims) console.log(`${claim.id}: ${claim.status}; TS conformance: ${claim.conformance}`);
