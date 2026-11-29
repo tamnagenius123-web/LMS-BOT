@@ -1,7 +1,10 @@
 import { analyzeMaterial, type MaterialAnalysis, type MaterialInput } from "./material.js";
 import { renderDemo } from "./demo.js";
+import {
+  applyLocalSwitch, connectionsView, demoConnectionReadback, renderConnections, type UiRouteId,
+} from "./connections.js";
 
-type View = "home" | "schedule" | "study" | "library" | "demo";
+type View = "home" | "schedule" | "study" | "library" | "demo" | "connections";
 interface RecordEntry { id: string; material: MaterialInput; created: number }
 const demo: RecordEntry = {
   id: "example", created: 0,
@@ -19,6 +22,10 @@ const unsaved = new Set<string>();
 const publications = new Set<string>([demo.id]);
 const pageSize = 20;
 let current = demo, view: View = "home", page = 1;
+// Connections surface (BK05.2): a synthetic readback until the gateway
+// serves BK05.1's status readback to this app; switches apply locally
+// with the service's own refusal semantics (see connections.ts).
+let connectionReadback = demoConnectionReadback();
 let storage: Storage | undefined;
 
 function required<T extends Element>(selector: string): T {
@@ -254,6 +261,16 @@ function library() {
   }
   content.append(heading,wrap,button("예시 자료 열기 ↗",()=>openRecord(demo),"link paper-shortcut"));
 }
+function switchConnection(route: UiRouteId, connectionId: string) {
+  const result = applyLocalSwitch(connectionReadback, route, connectionId);
+  if (result.status === "refused") {
+    say("경로를 전환할 수 없습니다. " + result.reason);
+    return;
+  }
+  connectionReadback = result.readback;
+  render();
+  say("다음 호출부터 새 경로를 사용합니다.");
+}
 function render() {
   content.replaceChildren();
   for (const item of document.querySelectorAll<HTMLButtonElement>("[data-view]")) {
@@ -262,6 +279,7 @@ function render() {
   }
   if (view === "home") front();
   else if (view === "demo") renderDemo(content);
+  else if (view === "connections") renderConnections(content, connectionsView(connectionReadback), switchConnection);
   else if (view === "library") library();
   else if (view === "schedule") content.append(intro("편성표"),eventPanel(false));
   else content.append(intro("복습"),studyPanel(false));
