@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk, expectStatus } from "./expect.js";
 import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../packages/contracts/src/collection.js";
 import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
@@ -150,7 +151,7 @@ test("a fixture pack yields a draft: unit order and IDs, verbatim quotes, reconc
   const h = setup(scripted.model);
   refs = await h.publishPack();
   const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "draft") return;
+  expectOk(result); expectStatus(result.value, "draft");
   const detail = result.value.detail;
   assert.equal(detail.title, "Fixture page");
   // Units follow the outline order and the F5-R2 field order.
@@ -191,7 +192,7 @@ test("an empty evidence pack is refused with zero model calls and no draft", asy
   const scripted = scriptedModel(() => { throw new Error("must not be called"); });
   const h = setup(scripted.model);
   const result = await h.run(input([]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "refused");
   assert.equal(scripted.requests.length, 0);
   assert.equal(await h.vault.readHead("tenant-a", `study-page/${COURSE}/${WEEK}`), null);
@@ -208,7 +209,7 @@ test("red: a paraphrased quotation fails the draft — the builder re-reads the 
   const h = setup(scripted.model);
   refs = await h.publishPack();
   const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  expectOk(result); expectStatus(result.value, "failed");
   assert.ok(result.value.detail.integrity.violations.some(v => v.includes("verbatim")));
   const stored = await h.vault.readRevision(result.value.draft);
   assert.equal(stored?.state, "failed");
@@ -220,7 +221,7 @@ test("red: professor-list markers with no list in the pack fail the draft (F5-R5
   const h = setup(scripted.model);
   refs = await h.publishPack();
   const result = await h.run(input([refs.raw, refs.transcript]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  expectOk(result); expectStatus(result.value, "failed");
   const violations = result.value.detail.integrity.violations;
   assert.ok(violations.some(v => v.includes("core-sentence marker is not on the professor's core-sentence list")));
   assert.ok(violations.some(v => v.includes("emphasis marker is not on the professor's emphasis list")));
@@ -237,7 +238,7 @@ test("a pack without a professor list yields a clean draft when the model emits 
   const h = setup(scripted.model);
   refs = await h.publishPack();
   const result = await h.run(input([refs.raw, refs.transcript]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "draft") return;
+  expectOk(result); expectStatus(result.value, "draft");
   assert.ok(result.value.detail.units.every(u =>
     u.markers.every(m => m.kind !== "core-sentence" && m.kind !== "emphasis")));
 });
@@ -254,7 +255,7 @@ test("red: exceeding a marker cap fails the draft (F5-R4)", async () => {
   const h = setup(scripted.model);
   refs = await h.publishPack();
   const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  expectOk(result); expectStatus(result.value, "failed");
   assert.ok(result.value.detail.integrity.violations.some(v => v.includes("evidence markers exceed the per-unit cap of 3")));
 });
 
@@ -264,7 +265,7 @@ test("a missing pack member leaves a failed draft naming it, with zero model cal
   const refs = await h.publishPack();
   const ghost: ArtifactRef = { tenantId: "tenant-a", artifactId: `raw-item/${COURSE}/ghost`, revisionId: "no-such-revision" };
   const result = await h.run(input([refs.raw, ghost]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "failed") return;
+  expectOk(result); expectStatus(result.value, "failed");
   assert.ok(result.value.detail.integrity.violations.some(v => v.includes("evidence member not found")));
   assert.equal(scripted.requests.length, 0);
   const stored = await h.vault.readRevision(result.value.draft);
@@ -278,10 +279,10 @@ test("rebuilding the same pack returns the stored draft and spends no further mo
   refs = await h.publishPack();
   const pack = input([refs.raw, refs.transcript, refs.list]);
   const first = await h.run(pack, "req-1");
-  assert.equal(first.ok, true); if (!first.ok || first.value.status !== "draft") return;
+  expectOk(first); expectStatus(first.value, "draft");
   const callsAfterFirst = scripted.requests.length;
   const second = await h.run(pack, "req-2");
-  assert.equal(second.ok, true); if (!second.ok || second.value.status !== "draft") return;
+  expectOk(second); expectStatus(second.value, "draft");
   assert.deepEqual(second.value.draft, first.value.draft);
   assert.deepEqual(second.value.detail, first.value.detail);
   assert.equal(scripted.requests.length, callsAfterFirst);
@@ -331,7 +332,7 @@ test("generation traverses the shared paid counter at the routed efforts (real b
   const counter = new SqlitePaidCounter(sql, "tenant-a", () => DAY);
   const adapter = new TerraTestAdapter("tenant-a", "owner-openai", keyVault, counter, live.http, async () => {});
   const result = await dispatchWith(seed.vault, adapter, input([refs.raw, refs.transcript, refs.list]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "draft") return;
+  expectOk(result); expectStatus(result.value, "draft");
   // Four paid calls — outline, two unit writers, final — each admitted by
   // the counter and sent at the effort ROUTES assigns its task.
   const paid = live.calls.filter(c => c.path === "responses");
@@ -354,7 +355,7 @@ test("at the daily cap the broker refuses before dispatch: waiting_budget and ze
   const counter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, { capUSD: 0.0001 });
   const adapter = new TerraTestAdapter("tenant-a", "owner-openai", keyVault, counter, live.http, async () => {});
   const result = await dispatchWith(seed.vault, adapter, input([refs.raw, refs.transcript, refs.list]), "req-cap");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.status, "waiting_budget");
   assert.equal(live.paidCalls().length, 0);
   assert.equal(await seed.vault.readHead("tenant-a", `study-page/${COURSE}/${WEEK}`), null);

@@ -188,6 +188,6 @@ const manifest: PluginManifest = {
 };
 export function transcribeChunksAction(store: MediaTranscribeStore): ActionRegistration<TranscribeChunksInput, TranscribeChunksOutput> {
   return { id: "media-transcribe.transcribe", manifest, capabilities: manifest.capabilities,
-    validateInput: isTranscribeChunksInput, inputTenant: input => input.tenantId,
+    validateInput: isTranscribeChunksInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.transcribe(input) };
 }

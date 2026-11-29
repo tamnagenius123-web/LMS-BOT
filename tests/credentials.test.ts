@@ -106,10 +106,16 @@ test("cross-tenant dispatch is denied before execution and recorded; cross-user 
     assert.equal(rows[0]!.outcome, "denied");
     assert.match(String(rows[0]!.reason), /tenant/);
     assert.equal(rows[0]!.tenant_id, "tenant-b");
-    // Same tenant, different user: the storage scope finds no row.
+    // Same tenant, different user: the gateway refuses user-b naming user-a's
+    // credential before the vault is read, overwritten, or revoked (F1-R10).
     s.vault.store(REF, MATERIAL);
-    assert.equal(s.vault.retrieve({ ...REF, userId: "user-b" }), null);
-    assert.equal(s.vault.retrieve({ ...REF, tenantId: "tenant-b" }), null);
+    const peer: AuthContext = { tenantId: "tenant-a", userId: "user-b", enabledCapabilities: ["write-internal"] };
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await dispatch(s, peer, credentialGetAction(s.vault), "req-x-2", { ...REF }), refused);
+    assert.deepEqual(await dispatch(s, peer, credentialStoreAction(s.vault), "req-x-3",
+      { ...REF, material: { loginId: "20220000", password: "synthetic-other" } }), refused);
+    assert.deepEqual(await dispatch(s, peer, credentialRevokeAction(s.vault), "req-x-4", { ...REF }), refused);
+    assert.deepEqual(s.vault.retrieve(REF), MATERIAL);
   } finally { s.close(); }
 });
 
@@ -170,4 +176,31 @@ test("key source rejects missing and malformed master keys", () => {
     const vault = new CredentialVault(sql as SqlPort, badPort);
     assert.throws(() => vault.store(REF, MATERIAL), CredentialVaultError);
   } finally { close(); }
+});
+
+test("audit rows cannot test password guesses: the request hash ignores the password and replays are refused", async () => {
+  const s = setup();
+  try {
+    const store = (requestId: string, password: string) => dispatch(s, AUTH, credentialStoreAction(s.vault), requestId,
+      { ...REF, material: { loginId: MATERIAL.loginId, password } });
+    assert.equal((await store("req-h-1", MATERIAL.password)).ok, true);
+    assert.equal((await store("req-h-2", "synthetic-other-pw")).ok, true);
+    // Two stores differing only in the password hash alike, so the hash confirms no guess —
+    // including after revoke, when the audit row is all that remains.
+    const hashes = s.sql.rows("SELECT request_hash FROM action_audit ORDER BY id").map(r => r.request_hash);
+    assert.equal(hashes[0], hashes[1]);
+    // The hash can no longer tell a retransmission from a changed password, so a replay fails closed.
+    const replay = await store("req-h-1", MATERIAL.password);
+    assert.equal(replay.ok, false);
+    if (!replay.ok) assert.equal(replay.code, "request_conflict");
+    assert.deepEqual(s.vault.retrieve(REF), { loginId: MATERIAL.loginId, password: "synthetic-other-pw" });
+    // The lease is a bearer value too: redacted at rest, never re-served.
+    const get = () => dispatch(s, AUTH, credentialGetAction(s.vault), "req-h-3", { ...REF });
+    const got = await get();
+    if (!got.ok || got.value.status !== "leased") assert.fail("expected a lease");
+    assert.ok(!JSON.stringify(s.sql.rows("SELECT * FROM action_audit")).includes(got.value.lease));
+    const again = await get();
+    assert.equal(again.ok, false);
+    if (!again.ok) assert.equal(again.code, "request_conflict");
+  } finally { s.close(); }
 });

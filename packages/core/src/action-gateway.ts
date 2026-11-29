@@ -8,11 +8,36 @@ function failureLabel(error: unknown): string {
   return "code" in error && typeof error.code === "string" ? `${error.name}/${error.code}` : error.name;
 }
 
+// User binding (F1-R10): the declared input user, or — undeclared — the input's own userId field.
+function namesOtherUser<I, O>(action: ActionRegistration<I, O>, input: I, userId: string): boolean {
+  if (action.inputUser) return action.inputUser(input) !== userId;
+  return typeof input === "object" && input !== null && Object.hasOwn(input, "userId")
+    && (input as { userId?: unknown }).userId !== userId;
+}
+
+// A JSON copy of value with every declared dotted path that exists replaced by a marker.
+function redact(value: unknown, paths: readonly string[] | undefined): unknown {
+  if (!paths?.length || value === undefined) return value;
+  const copy: unknown = JSON.parse(JSON.stringify(value));
+  const own = (node: unknown, key: string): Record<string, unknown> | null =>
+    typeof node === "object" && node !== null && Object.hasOwn(node, key) ? node as Record<string, unknown> : null;
+  for (const path of paths) {
+    const keys = path.split("."), last = keys.pop()!;
+    let node: unknown = copy;
+    for (const key of keys) node = own(node, key)?.[key];
+    const holder = own(node, last);
+    if (holder) holder[last] = "[redacted]";
+  }
+  return copy;
+}
+
 // The single action gateway (DESIGN §2.4): every plugin execution passes this gate.
 // The audit record commits BEFORE dispatch; a refusal is recorded with its reason and
 // dispatch never happens without a committed audit row. That row is unique per
 // (tenant, requestId): a replay is answered from it and never executes again (DESIGN §5
 // "a transport retransmission returns the stored receipt and never creates another dispatch").
+// Two declared exceptions: an action with secret fields stores a redacted outcome, so its replay
+// is refused rather than answered; a nonReplayable (read/validation) action executes again.
 export async function dispatchAction<I, O>(
   auth: AuthContext, request: ActionRequest<I>, action: ActionRegistration<I, O>,
   audit: AuditPort, now: () => string,
@@ -23,10 +48,12 @@ export async function dispatchAction<I, O>(
     else if (!action.validateInput(request.input)) reason = "invalid action input";
     else if (!auth.tenantId || request.tenantId !== auth.tenantId || action.inputTenant(request.input) !== auth.tenantId
       || request.resourceRefs.some(r => r.tenantId !== auth.tenantId)) reason = "tenant mismatch";
+    else if (!auth.userId || namesOtherUser(action, request.input, auth.userId)) reason = "user mismatch";
     else if (!exactCapabilities(action.manifest.capabilities, action.capabilities)
       || action.manifest.capabilities.some(c => !auth.enabledCapabilities.includes(c)))
       reason = "capability denied";
-    requestHash = await hashValue([request.actionId, request.pluginId, request.tenantId, request.resourceRefs, request.input]);
+    requestHash = await hashValue([request.actionId, request.pluginId, request.tenantId, request.resourceRefs,
+      redact(request.input, action.secretInput)]);
   } catch { reason = "invalid action input"; }
   let prior: AuditEntry | null;
   try {
@@ -41,17 +68,22 @@ export async function dispatchAction<I, O>(
     if (stored.userId !== auth.userId || stored.actionId !== request.actionId || stored.pluginId !== request.pluginId
       || stored.requestHash !== requestHash)
       return { ok: false, code: "request_conflict", reason: "request id already used for a different request" };
-    if (stored.outcome === "denied") return { ok: false, code: "permission_denied", reason: stored.reason };
-    // Admitted but no outcome: in flight or interrupted. Unknown outcomes are read back, never re-dispatched.
-    if (!prior.completion) return { ok: false, code: "request_conflict", reason: "request already admitted; no outcome recorded" };
-    return JSON.parse(prior.completion.resultJson) as GatewayResult<O>;
+    if (!action.nonReplayable) {
+      if (stored.outcome === "denied") return { ok: false, code: "permission_denied", reason: stored.reason };
+      // Admitted but no outcome: in flight or interrupted. Unknown outcomes are read back, never re-dispatched.
+      if (!prior.completion) return { ok: false, code: "request_conflict", reason: "request already admitted; no outcome recorded" };
+      if (action.secretInput?.length || action.secretResult?.length)
+        return { ok: false, code: "request_conflict", reason: "request id already used; its outcome carries secret fields and is not re-served — send a new request" };
+      return JSON.parse(prior.completion.resultJson) as GatewayResult<O>;
+    }
   }
   let result: GatewayResult<O>;
   try { result = { ok: true, value: await action.execute(request.input) }; }
   catch (error) { result = { ok: false, code: "execution_failed", reason: `action failed (${failureLabel(error)}); recorded in audit` }; }
   try {
     await audit.complete(auth.tenantId, request.requestId,
-      { execution: result.ok ? "succeeded" : "failed", resultJson: JSON.stringify(result), completedAt: now() });
+      { execution: result.ok ? "succeeded" : "failed", completedAt: now(),
+        resultJson: JSON.stringify(result.ok ? { ok: true, value: redact(result.value, action.secretResult) } : result) });
   } catch { return { ok: false, code: "audit_unavailable", reason: "action ran but its outcome could not be recorded" }; }
   return result;
 }

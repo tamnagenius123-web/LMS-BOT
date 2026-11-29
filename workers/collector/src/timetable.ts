@@ -1,5 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
-import type { Artifact, ArtifactRef, EvidenceRef, Provenance } from "../../../packages/contracts/src/artifacts.js";
+import type { ArtifactRef, EvidenceRef, Provenance } from "../../../packages/contracts/src/artifacts.js";
 import type { CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
@@ -7,7 +6,7 @@ import type {
   CourseBinding, CourseBindingSet, CourseMappingRecord, Timetable, TimetableCourse, TimetableMeeting,
   TimetableReadInput, TimetableReadOutput, TimetableRecord, TimetableSyncInput, TimetableSyncOutput, Weekday,
 } from "../../../packages/contracts/src/timetable.js";
-import { hashValue } from "../../../packages/core/src/collection.js";
+import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Timetable import and course binding (F2, unit U29): a captured u-Saint
@@ -25,10 +24,11 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 //
 // Storage is two vault artifacts per (tenant, user, term): the Timetable
 // (provenance: the capture itself) and the CourseBindingSet derived from
-// it. revisionId is the content hash of the data, so re-running a sync over
-// the same capture and mappings is a no-op that returns the same refs
-// (already-committed), and a changed capture advances the head as a new
-// revision on the same chain — the collection surface's rules (F2-R7).
+// it. Both go through publishRevision: re-running a sync over the same
+// capture and mappings is a no-op that returns the same refs
+// (already-committed), and a changed capture — including one that returns
+// to an earlier state — advances the head as a new revision on the same
+// chain (F2-R7).
 
 export interface TimetablePorts { now(): string; release: string }
 
@@ -115,23 +115,10 @@ export class TimetableStore {
 
   private async publish<T>(input: TimetableSyncInput, kind: string, artifactId: string, data: T,
     provenance: Provenance, inputRefs: readonly ArtifactRef[]): Promise<ArtifactRef> {
-    const contentHash = await hashValue(data);
-    const ref: ArtifactRef = { tenantId: input.tenantId, artifactId, revisionId: contentHash };
-    const head = await this.vault.readHeadEntry(input.tenantId, artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref; // this exact sync is already the head
-    const artifact: Artifact<T> = { schemaVersion: "1", ...ref, kind, observedAt: this.ports.now(), contentHash,
+    return (await publishRevision(this.vault, { schemaVersion: "1", tenantId: input.tenantId, artifactId, kind,
       provenance, state: "complete",
       producer: { pluginId: "timetable-sync", version: "0.1.0", runId: input.syncId, release: this.ports.release },
-      inputRefs, evidenceRefs: [], data };
-    try { await this.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.vault.readHeadEntry(input.tenantId, artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
-    }
-    throw new Error(`timetable publish conflict: ${artifactId}`);
+      inputRefs, evidenceRefs: [], data }, () => this.ports.now())).ref;
   }
 }
 
@@ -179,11 +166,12 @@ const manifest: PluginManifest = {
 };
 export function timetableSyncAction(store: TimetableStore): ActionRegistration<TimetableSyncInput, TimetableSyncOutput> {
   return { id: "timetable-sync.sync", manifest, capabilities: manifest.capabilities,
-    validateInput: isTimetableSyncInput, inputTenant: input => input.tenantId,
+    validateInput: isTimetableSyncInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.sync(input) };
 }
 export function timetableReadAction(store: TimetableStore): ActionRegistration<TimetableReadInput, TimetableReadOutput> {
   return { id: "timetable-sync.read", manifest, capabilities: manifest.capabilities,
-    validateInput: isTimetableReadInput, inputTenant: input => input.tenantId,
+    validateInput: isTimetableReadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
     execute: input => store.read(input) };
 }

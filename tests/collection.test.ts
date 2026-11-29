@@ -6,7 +6,7 @@ import type { AuditRecord } from "../packages/contracts/src/gateway.js";
 import type { CollectionPorts, CollectionRound, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
   RawItem, SourceSyncState } from "../packages/contracts/src/collection.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
-import { collectRound, CollectionError, reconcileResults } from "../packages/core/src/collection.js";
+import { collectRound, CollectionError, diffRounds, reconcileResults } from "../packages/core/src/collection.js";
 import { lmsWatchAction } from "../packages/core/src/plugins/lms-watch.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
@@ -126,6 +126,31 @@ test("body precedes diff; same revision is idempotent, changed body creates an i
   t.diagnostic(JSON.stringify({ evidence: "synthetic in-memory readback", immutableRevisions: ports.store.raw.size,
     storedSnapshots: ports.store.snapshots.length, status: ports.store.snapshots.at(-1)!.data.status,
     requestUnits: ports.store.states.get(target("c1").sourceId)!.dailyBudget.requestsUsed }));
+});
+
+test("a body reverting A → B → A is a change, and the next change is reported from the reverted revision", async () => {
+  const ports = fixture(); let text = "A", at = Date.now();
+  ports.now = () => new Date(at += 1000).toISOString();
+  ports.source.body = async (t, h) => body(t, h, text);
+  const rounds = [];
+  for (const [id, next] of [["r1", "A"], ["r2", "B"], ["r3", "A"], ["r4", "A"], ["r5", "C"]] as const) {
+    text = next; rounds.push((await collectRound(round(id), ports)).data);
+  }
+  const [r1, r2, r3, r4, r5] = rounds as [CollectionSnapshot, CollectionSnapshot, CollectionSnapshot, CollectionSnapshot, CollectionSnapshot];
+  const latest = (s: CollectionSnapshot): string => s.results[0]!.snapshot.seenIds.at(-1)!.revisionId;
+  // The revert is its own revision: committed, reported as changed from B, and unlike the first A.
+  assert.equal(r3.results[0]!.snapshot.newRevisionRefs.length, 1);
+  assert.deepEqual(diffRounds(r2, r3).courses[0]!.changed,
+    [{ itemId: "item-1", fromRevisionId: latest(r2), toRevisionId: latest(r3) }]);
+  assert.equal(new Set([r1, r2, r3].map(latest)).size, 3);
+  // An unchanged re-read of the reverted body is not a change.
+  assert.equal(r4.results[0]!.snapshot.newRevisionRefs.length, 0);
+  assert.equal(diffRounds(r3, r4).totals.changed, 0);
+  // The later change to C starts from the revert, not from B.
+  assert.deepEqual(diffRounds(r4, r5).courses[0]!.changed,
+    [{ itemId: "item-1", fromRevisionId: latest(r3), toRevisionId: latest(r5) }]);
+  assert.equal(ports.store.raw.size, 4);
+  assert.deepEqual([...ports.store.raw.values()].map(a => a.data.body), ["A", "B", "A", "C"]);
 });
 
 test("partial artifacts survive; retry selects failed only; explicit auth resume selects awaiting course; omission never passes", async () => {

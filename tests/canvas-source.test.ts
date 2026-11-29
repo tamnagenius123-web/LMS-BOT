@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk } from "./expect.js";
 import { refKey } from "../packages/contracts/src/artifacts.js";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { CollectionPorts, CollectionRound, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
@@ -126,8 +127,7 @@ test("multi-page inventory completes through the gateway; a stored RawItem opens
   for (const id of ["n1", "a1", "v1", "m1"]) fetch.body(id, bodyOutcome(t, header(id)));
   const p = ports(fetch);
   const result = await dispatch(p, round("inv-1"), "req-inv-1");
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
+  expectOk(result);
   const snapshot = result.value.data;
   assert.equal(snapshot.status, "collected");
   const course = snapshot.results[0]!;
@@ -148,8 +148,7 @@ test("a missing body mid-inventory is partial, never collected; earlier pages ar
   fetch.body("n2", { status: "missing-body" });
   const p = ports(fetch);
   const result = await dispatch(p, round("inv-2"), "req-inv-2");
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.data.status, "partial");
   assert.equal(result.value.state, "partial");
   const course = result.value.data.results[0]!;
@@ -165,8 +164,7 @@ test("a pagination cycle stops at the guard instead of looping, and reports inco
   fetch.body("n1", bodyOutcome(t, header("n1"))); fetch.body("n2", bodyOutcome(t, header("n2")));
   const p = ports(fetch);
   const result = await dispatch(p, round("inv-3"), "req-inv-3");
-  assert.equal(result.ok, true);
-  if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.data.results[0]!.status, "failed");
   assert.equal(result.value.data.results[0]!.snapshot.paginationComplete, false);
   assert.ok(fetch.pageCalls.length <= 3, `cycle guard bounded the walk: ${fetch.pageCalls.length} page reads`);
@@ -180,13 +178,13 @@ test("resume continues from the checkpointed cursor and commits no duplicates", 
   fetch.body("n2", { status: "unavailable" });
   const p = ports(fetch);
   const first = await dispatch(p, round("inv-4a"), "req-inv-4a");
-  assert.equal(first.ok, true); if (!first.ok) return;
+  expectOk(first);
   assert.equal(first.value.data.results[0]!.status, "failed");
   assert.equal(p.store.states.get(t.sourceId)!.cursor, "p2"); // page 1's continuation was checkpointed
   fetch.body("n2", bodyOutcome(t, header("n2")));
   const callsBefore = fetch.pageCalls.length;
   const second = await dispatch(p, { ...round("inv-4b"), previousRoundId: "inv-4a" }, "req-inv-4b");
-  assert.equal(second.ok, true); if (!second.ok) return;
+  expectOk(second);
   assert.equal(second.value.data.status, "collected");
   assert.equal(fetch.pageCalls[callsBefore], "p2"); // resumed at the checkpoint, not from the start
   assert.equal(p.store.raw.size, 2); // n1 was not re-committed
@@ -199,7 +197,7 @@ test("a genuinely empty course collects empty; an auth page instead of items is 
   emptyFetch.page(t, null, { status: "ok", items: [], nextCursor: null });
   const emptyPorts = ports(emptyFetch);
   const empty = await dispatch(emptyPorts, round("inv-5a"), "req-inv-5a");
-  assert.equal(empty.ok, true); if (!empty.ok) return;
+  expectOk(empty);
   assert.equal(empty.value.data.status, "collected");
   assert.equal(empty.value.data.results[0]!.snapshot.paginationComplete, true);
   assert.equal(emptyPorts.store.raw.size, 0);
@@ -207,7 +205,7 @@ test("a genuinely empty course collects empty; an auth page instead of items is 
   authFetch.page(t, null, { status: "auth-required" });
   const authPorts = ports(authFetch);
   const auth = await dispatch(authPorts, round("inv-5b"), "req-inv-5b");
-  assert.equal(auth.ok, true); if (!auth.ok) return;
+  expectOk(auth);
   assert.equal(auth.value.data.status, "awaiting-auth");
   assert.equal(auth.value.data.results[0]!.status, "awaiting-auth");
   assert.equal(authPorts.store.raw.size, 0);

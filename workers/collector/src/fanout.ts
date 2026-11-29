@@ -86,7 +86,7 @@ export function fanoutAction(deps: FanoutDeps): ActionRegistration<FanoutInput, 
     throw new Error("fan-out policy limits must be positive finite integers");
   return {
     id: "lms-watch.fanout", manifest, capabilities: manifest.capabilities,
-    validateInput: isFanoutInput, inputTenant: input => input.tenantId,
+    validateInput: isFanoutInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: async input => {
       const { userId: _userId, diffBaselineRoundId, ...round } = input;
       const ports = { source: deps.source, store: deps.store, now: deps.now,

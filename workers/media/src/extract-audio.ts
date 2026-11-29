@@ -9,9 +9,10 @@ import type {
   AudioChunkData, AudioCommandPort, AudioProbePort, AudioRunOutcome, ExtractAudioInput,
   ExtractAudioOutput, MediaAudio, MediaAudioChunkRef, MediaAudioSettings, MediaBundleData,
 } from "../../../packages/contracts/src/media.js";
-import { hashValue } from "../../../packages/core/src/collection.js";
+import type { CommandSandbox } from "../../../packages/contracts/src/runtime.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Audio extraction (F3, unit U37): the media chain's third unit. The
@@ -38,9 +39,9 @@ const mediaObjectKey = (tenantId: string, sha256: string): string =>
 
 // Production command port: the runtime's fixed `ffmpeg` command and
 // nothing else — argument arrays through the dispatcher, never a shell.
-export const ffmpegAudioCommands = (tenantId: string): AudioCommandPort => {
+export const ffmpegAudioCommands = (sandbox: CommandSandbox): AudioCommandPort => {
   const run = async (args: string[]): Promise<AudioRunOutcome> => {
-    const result = await dispatchCommand({ tenantId, command: "ffmpeg", args });
+    const result = await dispatchCommand({ sandbox, command: "ffmpeg", args });
     if (!result.ok) {
       if (result.code === "capability_absent") return { status: "capability_absent", tool: "ffmpeg" };
       return { status: "failed", reason: `ffmpeg dispatch refused (${result.code}): ${result.reason}` };
@@ -61,9 +62,9 @@ export const ffmpegAudioCommands = (tenantId: string): AudioCommandPort => {
 
 // Production probe port: the runtime's fixed ffprobe command. An absent
 // ffprobe is capability_absent — reported, never replaced by a guess.
-export const ffprobeAudioProbe = (tenantId: string): AudioProbePort => ({
+export const ffprobeAudioProbe = (sandbox: CommandSandbox): AudioProbePort => ({
   async probeAudio(path: string) {
-    const result = await dispatchCommand({ tenantId, command: "ffprobe",
+    const result = await dispatchCommand({ sandbox, command: "ffprobe",
       args: ["-v", "error", "-show_entries",
         "stream=codec_type,channels,sample_rate:format=duration,format_name", "-of", "json", path] });
     if (!result.ok) {
@@ -210,31 +211,18 @@ export class MediaAudioStore {
       method: "audio extraction (F3-R4)", data, inputRefs: [artifactRef(input.bundle)], runId: input.runId });
   }
 
-  // Same publication rules as U35/U36: revisionId is the content hash, so
-  // re-running an unchanged step is a no-op returning the committed ref,
-  // and a changed outcome advances the head on the same chain.
+  // Same publication rules as U35/U36, through publishRevision: re-running
+  // an unchanged step is a no-op returning the committed ref, and a changed
+  // outcome advances the head as a new revision on the same chain.
   private async publish(args: { tenantId: string; artifactId: string; kind: string; courseKey: string;
     weekKey?: string; state: Artifact<unknown>["state"]; method: string; data: unknown;
     inputRefs: readonly ArtifactRef[]; runId: string }): Promise<ArtifactRef> {
-    const contentHash = await hashValue(args.data);
-    const ref: ArtifactRef = { tenantId: args.tenantId, artifactId: args.artifactId, revisionId: contentHash };
-    const head = await this.deps.vault.readHeadEntry(args.tenantId, args.artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref;
-    const artifact: Artifact<unknown> = { schemaVersion: "1", ...ref, kind: args.kind,
+    return (await publishRevision(this.deps.vault, { schemaVersion: "1", tenantId: args.tenantId,
+      artifactId: args.artifactId, kind: args.kind,
       courseKey: args.courseKey, ...(args.weekKey ? { weekKey: args.weekKey } : {}),
-      observedAt: this.deps.now(), contentHash,
       provenance: { state: "derived", method: args.method }, state: args.state,
       producer: { pluginId: "media-audio", version: "0.1.0", runId: args.runId, release: this.deps.release },
-      inputRefs: args.inputRefs, evidenceRefs: [], data: args.data };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(args.tenantId, args.artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
-    }
-    throw new Error(`media audio publish conflict: ${args.artifactId}`);
+      inputRefs: args.inputRefs, evidenceRefs: [], data: args.data }, () => this.deps.now())).ref;
   }
 }
 
@@ -266,6 +254,6 @@ const manifest: PluginManifest = {
 };
 export function extractAudioAction(store: MediaAudioStore): ActionRegistration<ExtractAudioInput, ExtractAudioOutput> {
   return { id: "media-audio.extract", manifest, capabilities: manifest.capabilities,
-    validateInput: isExtractAudioInput, inputTenant: input => input.tenantId,
+    validateInput: isExtractAudioInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.extract(input) };
 }
