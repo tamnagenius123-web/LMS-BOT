@@ -6,15 +6,6 @@ import type { SpeechChunk, SpeechPort, SpeechProfile, SpeechResult, VerifiedSpee
 import type { ObjectStorePort } from "../../vault/src/object-store.js";
 import type { VaultStore } from "../../vault/src/vault-store.js";
 
-// U38 live form: the OpenRouter STT provider adapter behind the B02.6 speech
-// gate. The model and price are the owner's decision of 2026-11-29 (see
-// decisions.tsv and ORIGINALS_FIELDS §8): microsoft/mai-transcribe-2 via
-// POST /api/v1/audio/transcriptions — the same route and request shape as the
-// owner's proven transcription client (stt.py), which has transcribed the
-// owner's Korean lectures for a semester. The price is data with its revision
-// date, not a constant buried in code: $1.67 per 1,000 minutes is a launch
-// price through 2026-12-31 (Artificial Analysis listing, read 2026-11-29);
-// re-verify before any scale-up and record a new revision when it changes.
 export const OPENROUTER_TRANSCRIPTIONS_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
 export const MAI_TRANSCRIBE_MODEL = "microsoft/mai-transcribe-2";
 export const MAI_TRANSCRIBE_PRICING = {
@@ -32,8 +23,6 @@ export const MAI_TRANSCRIBE_PRICING = {
 const LIST_USD_PER_SECOND = MAI_TRANSCRIBE_PRICING.usdPer1000Minutes / 1000 / 60;
 export const MAI_TRANSCRIBE_UPPER_USD_PER_SECOND = LIST_USD_PER_SECOND * 1.1;
 
-// The evaluated speech profile (ORIGINALS_FIELDS §4/§8): diarization on,
-// word timestamps on, cleaned text, language hint optional (default auto).
 export const MAI_TRANSCRIBE_PROFILE: SpeechProfile = {
   id: "openrouter-mai-transcribe-2", provider: "openrouter", model: MAI_TRANSCRIBE_MODEL,
   evaluated: true, diarization: true, wordTimestamps: true, cleanedText: true,
@@ -41,8 +30,6 @@ export const MAI_TRANSCRIBE_PROFILE: SpeechProfile = {
 };
 export const MAI_TRANSCRIBE_VERIFIED: VerifiedSpeechProfile =
   { profile: MAI_TRANSCRIBE_PROFILE, upperUSDPerSecond: MAI_TRANSCRIBE_UPPER_USD_PER_SECOND };
-// The server-held evaluated list composition passes to guardedSpeechPort.
-// Until this unit it was empty, so the gate refused every dispatch.
 export const VERIFIED_SPEECH_PROFILES: readonly VerifiedSpeechProfile[] = [MAI_TRANSCRIBE_VERIFIED];
 
 // The audio surface the adapter reads through: a chunk's bytes and container

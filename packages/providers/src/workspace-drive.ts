@@ -9,25 +9,6 @@ import type { SqlPort } from "../../vault/src/sql.js";
 import type { VaultStore } from "../../vault/src/vault-store.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
-// Unit GW02, Drive recording export and import. Design source:
-// ASTRA_ROUND3_DELTA §6.1 (GW02), contract in contracts/workspace-drive.ts.
-// The service is bound to one (tenant, user) at construction and draws its
-// access token only from GW01's leaseAccessToken("drive").
-//
-// Export is a user-invoked call with the user's chosen recording and
-// folder; nothing here runs on recording start. Before any Drive call the
-// recording's stored bytes are read and must match its revision hash and
-// size, so only the exact immutable revision can leave. Each
-// (recording revision, folder) pair has a stable key carried in the file's
-// private appProperties: a repeat is answered from the stored link, and an
-// upload whose link write was lost is found by key and adopted, never
-// uploaded twice. An association is stored only after Drive's own sha256
-// checksum of the uploaded file equals the revision hash.
-//
-// Import takes one explicit Drive file id. The downloaded bytes must match
-// Drive's checksum; they are stored under their hash and recorded as an
-// original source artifact pointing at the Drive file.
-
 export type DriveRefusalCode =
   | "cross_tenant" // the recording belongs to another tenant
   | "folder_not_selected" // no destination folder was chosen

@@ -6,15 +6,6 @@ import {
   type BazeReceiptFinding, type BazeReceiptValidation,
 } from "../../contracts/src/baze-pricing.js";
 
-// BAZE model-card pricing sampler (unit BK09.1). Samples the gateway's
-// model catalog into a versioned BazePricingSnapshot: every card's USD
-// list prices preserved verbatim, the catalog revision captured as the
-// sha256 of the canonical response. The sampler applies NO conversion
-// formula — FX/conversion/fee application is BK09.2's profile scope,
-// and the gateway-reported `deducted_credit` stays authoritative for
-// settlement (ROUND3_SUPPLEMENT §4). A malformed catalog is refused as
-// a whole: a partial sample would silently misprice every later profile.
-
 export const BAZE_CATALOG_URL = "https://factchat-cloud.mindlogic.ai/v1/gateway/models/";
 
 export type BazePricingErrorCode = "catalog_shape" | "catalog_http";
@@ -112,17 +103,6 @@ export async function fetchBazePricingSnapshot(
   }
   return sampleBazeModelCards(body, sampledAt);
 }
-
-// ---------------------------------------------------------------------------
-// BK09.2 — versioned account pricing profile (ASTRA_ROUND3_DELTA §5.2).
-// The builder binds one priced sample from a BK09.1 snapshot to the
-// account's observed daily FX / conversion / fee fields. It RECORDS
-// those fields; it never applies them. The exact unit/rounding order
-// for applying credit_conversion_rate and payment_fee_rate is an open
-// arithmetic blank (§5.2, ROUND3_SUPPLEMENT §4), so nothing here
-// computes an expected charge: the gateway-reported `deducted_credit`
-// stays authoritative, and receipt validation below checks field
-// agreement only.
 
 export type BazeProfileErrorCode = "profile_shape" | "profile_model" | "receipt_shape";
 
