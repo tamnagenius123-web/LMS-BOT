@@ -7,6 +7,7 @@ import {
 import type { MeteredSpeechPort } from "../../contracts/src/speech.js";
 import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
+import { credentialSecretOf } from "../../contracts/src/provider-credentials.js";
 import { TerraTestAdapter } from "./terra.js";
 import {
   OpenRouterSpeechAdapter, VERIFIED_SPEECH_PROFILES,
@@ -138,7 +139,7 @@ export class TenantProviderFactory {
         if (payload.kind !== kind)
           throw new ProviderFactoryRefusal("credential_kind_mismatch",
             `stored payload kind ${payload.kind} does not match connection kind ${kind}`);
-        return payload.kind === "chatgpt-sign-in" ? payload.accessToken : payload.apiKey;
+        return credentialSecretOf(payload);
       },
     };
   }
