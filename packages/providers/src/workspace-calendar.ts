@@ -1,0 +1,256 @@
+import { createHash } from "node:crypto";
+import type { CalendarEventData } from "../../contracts/src/digest.js";
+import type {
+  CalendarEventLink, CalendarRemoteReadback, CalendarSyncOutput, CalendarSyncPlan,
+  CalendarSyncPlanEntry, CalendarSyncReadback, CalendarSyncSettings,
+  GoogleCalendarEventBody, GoogleCalendarPort,
+} from "../../contracts/src/workspace-calendar.js";
+import { hashValue } from "../../core/src/collection.js";
+import type { SqlPort } from "../../vault/src/sql.js";
+import type { WorkspaceConnectionService } from "./workspace-connection.js";
+
+// Google Calendar synchronization (unit GW05). Design source:
+// ASTRA_ROUND3_DELTA §6.1 (GW05), contract in
+// contracts/workspace-calendar.ts. The service is bound to one
+// (tenant, user) at construction and draws its access token only from
+// GW01's leaseAccessToken("calendar") — no other token surface.
+//
+// Mapping rules, mechanical over U44's statuses:
+// - confirmed → create/patch the remote event; unchanged content is a
+//   no-op, so re-syncing never duplicates;
+// - proposed → a plan proposal, never written (conflicting dates,
+//   unresolved expressions, and uncertain cancellations stay the
+//   user's decision);
+// - cancelled → the linked remote event's state becomes "cancelled"
+//   via patch. The port has no delete, so nothing here can remove a
+//   calendar event, broadly or otherwise.
+// Identity: the remote event id is derived deterministically from
+// U44's stable eventKey, and the key travels in the event's private
+// extended properties, so an insert whose link write was lost is found
+// by key on the next sync and adopted instead of duplicated.
+// The first sync writes nothing until the user approves the exact
+// proposed mapping (plan) that sync returns.
+
+export type CalendarSyncRefusalCode = "sync_not_enabled";
+
+export class CalendarSyncRefusal extends Error {
+  constructor(public readonly code: CalendarSyncRefusalCode, message: string) {
+    super(message);
+  }
+}
+
+export interface WorkspaceCalendarDeps {
+  workspace: WorkspaceConnectionService;
+  calendar: GoogleCalendarPort;
+  now?: () => number;
+}
+
+// Deterministic remote id: base32hex-safe characters only (a–v, 0–9),
+// derived from the stable event key — the idempotency key of a sync.
+export function remoteEventIdFor(eventKey: string): string {
+  return `lmsbot${createHash("sha256").update(eventKey).digest("hex").slice(0, 40)}`;
+}
+
+const SEOUL = "Asia/Seoul";
+function formatSeoul(ms: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: SEOUL, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23",
+  }).formatToParts(new Date(ms));
+  const p = (t: string) => parts.find(x => x.type === t)!.value;
+  return `${p("year")}-${p("month")}-${p("day")}T${p("hour")}:${p("minute")}:${p("second")}+09:00`;
+}
+function nextDay(date: string): string {
+  const [y, m, d] = date.split("-").map(Number);
+  const t = new Date(Date.UTC(y!, m! - 1, d!) + 86_400_000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${t.getUTCFullYear()}-${p(t.getUTCMonth() + 1)}-${p(t.getUTCDate())}`;
+}
+
+// Maps one validated internal event to the exact Google body a write
+// would send. Null when the event has no placement (an unresolved
+// candidate) — such an event is a proposal, never a guessed write.
+// A timed event lasts one hour (a stated class/exam slot carries no
+// duration in U44's record); an untimed one is all-day.
+export function mapCalendarEventBody(data: CalendarEventData): GoogleCalendarEventBody | null {
+  if (data.date === null) return null;
+  const timing = data.time !== null
+    ? { start: { dateTime: `${data.date}T${data.time}:00+09:00`, timeZone: SEOUL },
+        end: { dateTime: formatSeoul(Date.parse(`${data.date}T${data.time}:00+09:00`) + 3_600_000), timeZone: SEOUL } }
+    : { start: { date: data.date }, end: { date: nextDay(data.date) } };
+  return {
+    summary: `${data.courseKey}: ${data.candidate.text}`,
+    description: [
+      `LMS-BOT calendar event ${data.eventKey}`,
+      `source: ${data.source.artifactId}@${data.source.revisionId}`,
+      ...(data.periodStart !== null ? [`period start: ${data.periodStart} (this event is the period deadline)`] : []),
+      ...(data.reason !== null ? [`note: ${data.reason}`] : []),
+    ].join("\n"),
+    status: data.status === "cancelled" ? "cancelled" : "confirmed",
+    ...timing,
+    extendedProperties: { private: { lmsBotEventKey: data.eventKey, lmsBotContentHash: "" } },
+  };
+}
+
+export class WorkspaceCalendarSyncService {
+  private readonly now: () => number;
+
+  constructor(
+    private readonly tenantId: string,
+    private readonly userId: string,
+    private readonly sql: SqlPort,
+    private readonly deps: WorkspaceCalendarDeps,
+  ) {
+    this.now = deps.now ?? Date.now;
+    sql.run(`CREATE TABLE IF NOT EXISTS workspace_calendar_settings (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, metadata TEXT NOT NULL,
+      PRIMARY KEY (tenant_id, user_id))`);
+    sql.run(`CREATE TABLE IF NOT EXISTS workspace_calendar_links (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, event_key TEXT NOT NULL,
+      metadata TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id, event_key))`);
+  }
+
+  setEnabled(enabled: boolean, calendarId = "primary"): CalendarSyncSettings {
+    const prior = this.loadSettings();
+    const settings: CalendarSyncSettings = {
+      tenantId: this.tenantId, userId: this.userId, enabled,
+      calendarId, firstSyncApprovedAt: prior.firstSyncApprovedAt, updatedAt: this.now(),
+    };
+    this.saveSettings(settings);
+    return settings;
+  }
+
+  readback(): CalendarSyncReadback {
+    return { settings: this.loadSettings(), links: this.loadLinks() };
+  }
+
+  // The exact proposed mapping for a set of internal events, computed
+  // locally from the links — no token lease, no remote call, no write.
+  async preview(events: readonly CalendarEventData[]): Promise<CalendarSyncPlan> {
+    return this.plan(events, new Map());
+  }
+
+  async sync(events: readonly CalendarEventData[],
+    opts: { approveFirstSync?: boolean } = {}): Promise<CalendarSyncOutput> {
+    const settings = this.loadSettings();
+    if (!settings.enabled)
+      throw new CalendarSyncRefusal("sync_not_enabled", "the user has not enabled Google Calendar sync");
+    const firstSync = settings.firstSyncApprovedAt === null;
+    if (firstSync && !opts.approveFirstSync) {
+      return { status: "approval_required", plan: await this.plan(events, new Map()) };
+    }
+    const lease = await this.deps.workspace.leaseAccessToken("calendar");
+    const token = lease.accessToken;
+    const adopted = new Map<string, string>(); // eventKey -> remote id found by key
+    const plan = await this.plan(events, adopted, async (data, body, hash) => {
+      const found = await this.deps.calendar.findByKey(token, settings.calendarId, data.eventKey);
+      if (found) adopted.set(data.eventKey, found.id);
+      return found;
+    });
+    const applied: CalendarSyncPlanEntry[] = [];
+    const links = new Map(this.loadLinks().map(l => [l.eventKey, l]));
+    for (const entry of plan.entries) {
+      if (entry.action !== "create" && entry.action !== "update" && entry.action !== "cancel") continue;
+      const data = events.find(e => e.eventKey === entry.eventKey)!;
+      const body = entry.body!;
+      const remoteId = links.get(entry.eventKey)?.remoteEventId ?? adopted.get(entry.eventKey) ?? remoteEventIdFor(entry.eventKey);
+      if (entry.action === "create" && !links.has(entry.eventKey) && !adopted.has(entry.eventKey))
+        await this.deps.calendar.insert(token, settings.calendarId, remoteId, body);
+      else
+        await this.deps.calendar.patch(token, settings.calendarId, remoteId, body);
+      const link: CalendarEventLink = {
+        eventKey: entry.eventKey, remoteEventId: remoteId,
+        contentHash: body.extendedProperties.private.lmsBotContentHash,
+        state: body.status, updatedAt: this.now(),
+      };
+      this.saveLink(link);
+      links.set(entry.eventKey, link);
+      applied.push(entry);
+    }
+    if (firstSync) this.saveSettings({ ...settings, firstSyncApprovedAt: this.now(), updatedAt: this.now() });
+    return { status: "synced", plan, applied, links: [...links.values()] };
+  }
+
+  async verifyRemote(eventKey: string): Promise<CalendarRemoteReadback> {
+    const link = this.loadLinks().find(l => l.eventKey === eventKey);
+    if (!link) return { eventKey, remoteEventId: remoteEventIdFor(eventKey), present: false, status: null, contentHash: null };
+    const lease = await this.deps.workspace.leaseAccessToken("calendar");
+    const remote = await this.deps.calendar.get(lease.accessToken, this.loadSettings().calendarId, link.remoteEventId);
+    if (!remote) return { eventKey, remoteEventId: link.remoteEventId, present: false, status: null, contentHash: null };
+    return { eventKey, remoteEventId: link.remoteEventId, present: true,
+      status: remote.status, contentHash: remote.extendedProperties.private.lmsBotContentHash };
+  }
+
+  // Builds the plan. `probe`, when given (sync only), lets a would-be
+  // create discover a remote event that already carries the key.
+  private async plan(events: readonly CalendarEventData[], adopted: Map<string, string>,
+    probe?: (data: CalendarEventData, body: GoogleCalendarEventBody, hash: string) =>
+      Promise<{ id: string } | null>): Promise<CalendarSyncPlan> {
+    const links = new Map(this.loadLinks().map(l => [l.eventKey, l]));
+    const entries: CalendarSyncPlanEntry[] = [];
+    for (const data of events) {
+      const link = links.get(data.eventKey);
+      if (data.status === "proposed") {
+        entries.push({ eventKey: data.eventKey, action: "proposal", reason: data.reason, body: null });
+        continue;
+      }
+      const raw = mapCalendarEventBody(data);
+      if (raw === null) {
+        entries.push({ eventKey: data.eventKey, action: "proposal",
+          reason: "the candidate has no resolved date — it stays a proposal until the user confirms one", body: null });
+        continue;
+      }
+      const hash = await hashValue({ ...raw, extendedProperties: { private: { lmsBotEventKey: data.eventKey } } });
+      const body: GoogleCalendarEventBody = {
+        ...raw, extendedProperties: { private: { lmsBotEventKey: data.eventKey, lmsBotContentHash: hash } },
+      };
+      if (data.status === "cancelled") {
+        if (!link) entries.push({ eventKey: data.eventKey, action: "noop",
+          reason: "no remote event exists for this key — nothing to cancel", body: null });
+        else if (link.state === "cancelled") entries.push({ eventKey: data.eventKey, action: "unchanged", reason: null, body });
+        else entries.push({ eventKey: data.eventKey, action: "cancel", reason: data.reason, body });
+        continue;
+      }
+      if (link && link.contentHash === hash && link.state === "confirmed") {
+        entries.push({ eventKey: data.eventKey, action: "unchanged", reason: null, body });
+        continue;
+      }
+      if (!link && probe) {
+        const found = await probe(data, body, hash);
+        if (found) {
+          adopted.set(data.eventKey, found.id);
+          entries.push({ eventKey: data.eventKey, action: "update",
+            reason: "a remote event already carries this key (an earlier write whose link was lost) — adopted, not duplicated", body });
+          continue;
+        }
+      }
+      entries.push({ eventKey: data.eventKey, action: link ? "update" : "create", reason: null, body });
+    }
+    return { entries, requiresApproval: this.loadSettings().firstSyncApprovedAt === null };
+  }
+
+  private loadSettings(): CalendarSyncSettings {
+    const rows = this.sql.rows("SELECT metadata FROM workspace_calendar_settings WHERE tenant_id = ? AND user_id = ?",
+      this.tenantId, this.userId);
+    if (rows.length) return JSON.parse(String(rows[0]!.metadata)) as CalendarSyncSettings;
+    return { tenantId: this.tenantId, userId: this.userId, enabled: false,
+      calendarId: "primary", firstSyncApprovedAt: null, updatedAt: 0 };
+  }
+
+  private saveSettings(settings: CalendarSyncSettings): void {
+    this.sql.run(`INSERT INTO workspace_calendar_settings(tenant_id, user_id, metadata) VALUES(?,?,?)
+      ON CONFLICT(tenant_id, user_id) DO UPDATE SET metadata = excluded.metadata`,
+      this.tenantId, this.userId, JSON.stringify(settings));
+  }
+
+  private loadLinks(): CalendarEventLink[] {
+    return this.sql.rows("SELECT metadata FROM workspace_calendar_links WHERE tenant_id = ? AND user_id = ? ORDER BY event_key",
+      this.tenantId, this.userId).map(r => JSON.parse(String(r.metadata)) as CalendarEventLink);
+  }
+
+  private saveLink(link: CalendarEventLink): void {
+    this.sql.run(`INSERT INTO workspace_calendar_links(tenant_id, user_id, event_key, metadata) VALUES(?,?,?,?)
+      ON CONFLICT(tenant_id, user_id, event_key) DO UPDATE SET metadata = excluded.metadata`,
+      this.tenantId, this.userId, link.eventKey, JSON.stringify(link));
+  }
+}
