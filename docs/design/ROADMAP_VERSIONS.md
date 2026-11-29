@@ -281,7 +281,8 @@ and an isolation proof (revoked key, exhausted credit).
 - *Known gaps:* ⚠ BK06 (BAZE adapter) waits on filed evidence for BAZE product-use permission and
   the SSU account pricing profile — the 2026-11-29 console/docs measurement (no product-use
   prohibition found; credits = USD list price converted at a daily rate, no minimum charge)
-  answers much of it but has not yet been filed as repo evidence. ⚠ BK07.1/BK07.2 wait on the
+  and that evidence is now filed in `docs/design/BAZE_GATEWAY_EVIDENCE.md` (PR #85) — the unit
+  stays `blocked_source` on the board until the admission question is formally closed on it. ⚠ BK07.1/BK07.2 wait on the
   official 'Sign in with ChatGPT' integration capabilities (registration, granted scopes, quota
   evidence). ⚠ BA07.1/BA07.2 wait on exact-route conformance for the pinned Decider
   (`perplexity/pplx-decider-v1.3` via the OpenRouter Decisions API) — the subject of the research
@@ -437,7 +438,8 @@ order (FM04.1 needs FO01; FM05 needs IG03), not a work ban.
    owner decision recorded in decisions.tsv — no silent drops.
 3. Live verification against the real workflow completed on the owner's and the contributor's
    accounts (per the owner's 2026-11-29 program): improvement over the manual workflow measured,
-   convenience findings recorded, and RSI observed actually occurring — or honestly reported absent.
+   convenience findings recorded, and RSI observed actually occurring — or honestly reported absent
+   (protocol: `docs/design/LIVE_VERIFICATION_PROTOCOL.md`).
 4. The MVP gate (v0.5.0) long since passed; the deployed service is the thing that was verified,
    not a staging copy.
 
