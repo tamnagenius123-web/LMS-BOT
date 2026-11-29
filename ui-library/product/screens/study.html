@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>8주차 복습 · 경제학 기초 · LMS-BOT</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600&display=swap">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../ui.css">
+</head>
+<!-- Study page (F5). The page schema is study-page-builder's (ORIGINALS_FIELDS §5); this screen only renders it:
+     unit = header → cue → body stream (chunk · paraphrase · margin note) → summary strip → read check.
+     Professor commentary = verbatim transcript in serif on paper (the app-wide "source voice").
+     Progress counter = read checks + self-test checks + checkpoints. Publication binds the exact draft hash.
+     Assets: muse-requests/screens/study-unit.html (skeleton), muse-requests #approvals (hash dialog),
+     components.css .progress → .meter, dale-ui tokens (tones, spacing, radii, Pretendard/JetBrains Mono). -->
+<body data-page="study" data-states="ready:읽는중 draft:초안확인 loading:로딩 empty:없음 error:검증실패">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="app">
+  <aside class="side" aria-label="과목과 수집 상태"></aside>
+  <div>
+    <header class="topbar"></header>
+    <nav class="crs-strip" aria-label="과목 수집 상태"></nav>
+    <main class="main" id="main">
+      <div class="note" data-tone="warn" data-when="draft" style="max-width:1220px;margin:0 auto var(--s-24)"><i class="g g-doc" aria-hidden="true"></i>
+        <div class="grow"><strong>에이전트가 만든 초안이에요 — 확인한 뒤 게시해 주세요</strong>
+          게시를 승인하면 지금 보고 있는 이 초안(<span class="mono">sha256:3f9a…c41e</span>)만 게시돼요. 초안이 바뀌면 다시 확인해야 해요. 게시 전에는 진도가 저장되지 않아요.</div>
+        <button class="btn btn-primary" type="button" id="open-approve">이 초안 게시</button></div>
+      <div class="note" data-tone="bad" data-when="error" style="max-width:1220px;margin:0 auto var(--s-24)"><i class="g g-fail" aria-hidden="true"></i>
+        <div class="grow"><strong>검증을 통과하지 못해 게시하지 않았어요</strong>
+          원본과 개수를 맞춰 보니 본문 청크 <span class="mono">598/600</span> · 자가 점검 <span class="mono">8/8</span> · 체크포인트 <span class="mono">4/4</span>예요. 빠진 청크 2개(전사 <time>44:10–45:02</time>)를 채우기 전에는 게시하지 않아요.</div>
+        <button class="btn" type="button">빠진 부분 보기</button></div>
+
+      <div class="study" id="study" data-mode="both" data-when="ready draft error">
+        <header class="study-head">
+          <p class="meta" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="width:10px;height:10px;border-radius:2px;background:var(--course-2)"></span>경제학 기초 · 8주차 복습
+            <span class="st" data-tone="ok" data-when="ready"><i class="g g-ok" aria-hidden="true"></i>게시됨 · rev 3</span>
+            <span class="st" data-tone="proposed" data-when="draft">초안 · 미게시</span>
+            <span class="st" data-tone="bad" data-when="error"><i class="g g-fail" aria-hidden="true"></i>검증 실패</span></p>
+          <h1>수요와 공급의 탄력성</h1>
+          <div style="display:flex;gap:var(--s-16);align-items:center;flex-wrap:wrap;justify-content:space-between">
+            <div class="meter" aria-label="진도"><b>5 / 16</b><span class="bar"><i style="--p:31%"></i></span>
+              <span class="meta">읽음 1/4 · 자가 점검 3/8 · 체크포인트 1/4</span></div>
+            <div class="mode" role="group" aria-label="보기 방식">
+              <button type="button" aria-pressed="true" data-mode="both">본문+풀이</button>
+              <button type="button" aria-pressed="false" data-mode="text">본문만</button>
+              <button type="button" aria-pressed="false" data-mode="para">풀이만</button>
+            </div>
+          </div>
+        </header>
+
+        <nav class="toc" aria-label="단위 목차">
+          <a href="#u1" data-read><i class="g g-ok" aria-hidden="true"></i><span>가격탄력성의 정의<small>p.138–140</small></span></a>
+          <a href="#u2" aria-current="true"><i class="g g-book" aria-hidden="true"></i><span>중점 공식<small>p.141–142</small></span></a>
+          <a href="#u3"><i class="g g-queue" aria-hidden="true"></i><span>탄력성의 결정 요인<small>p.143–146</small></span></a>
+          <a href="#u4"><i class="g g-queue" aria-hidden="true"></i><span>소득·교차 탄력성<small>p.147–150</small></span></a>
+        </nav>
+
+        <div>
+          <article class="unit" id="u2" aria-labelledby="u2-h">
+            <header class="unit-h">
+              <h2 id="u2-h"><span>Midpoint Formula</span>중점 공식</h2>
+              <p class="range">교재 p.141–142<br>전사 30:41–31:58<br>u-econ-w8-02</p>
+            </header>
+            <div class="cue"><b>읽기 전 질문</b><p>값이 1,000원에서 1,200원으로 오를 때와 1,200원에서 1,000원으로 내릴 때, 변화율은 왜 다르게 나올까요?</p></div>
+
+            <div class="row">
+              <div class="chunk">
+                <p>같은 두 점 사이라도 <span class="mk-core">출발점을 어디로 잡느냐에 따라 변화율이 달라진다.</span> 가격이 <span class="mk-evid">1,000원에서 1,200원으로 오르면 20% 상승이지만, 1,200원에서 1,000원으로 내리면 약 16.7% 하락</span>이다.</p>
+                <p class="para">기준을 시작점으로 잡으면, 오를 때와 내릴 때 숫자가 달라져요.</p>
+                <span class="loc">교재 p.141 ¶2</span>
+              </div>
+              <details class="margin margin-d" open>
+                <summary class="margin-toggle">여백 메모 1</summary>
+                <div class="prof"><p class="badge">교수 설명 <time>31:22</time></p><q>중점 공식은 변화량을 두 점의 평균으로 나누는 거예요.</q></div>
+              </details>
+            </div>
+
+            <div class="row">
+              <div class="chunk">
+                <p>이 문제를 피하려고 <span class="mk-emph">중점 공식</span>은 두 값의 <span class="mk-key">평균</span>을 기준으로 삼는다. <button type="button" class="mk-vocab" popovertarget="v-mid">중점</button>은 두 점의 한가운데를 뜻한다.</p>
+                <code class="formula">E = (Q₂ − Q₁) / ((Q₁ + Q₂) / 2)  ÷  (P₂ − P₁) / ((P₁ + P₂) / 2)</code>
+                <p class="para">위로 가든 아래로 가든 같은 기준(평균)으로 나누니까 값이 같아져요.</p>
+                <span class="loc">교재 p.142 ¶1 · 식 4.2</span>
+                <div id="v-mid" popover style="border:1px solid var(--line);border-radius:var(--r-md);padding:12px;max-width:260px;box-shadow:var(--shadow-overlay)"><b>중점 (midpoint)</b><br>두 점을 잇는 선분의 한가운데. 여기서는 두 가격(또는 두 수량)의 평균.</div>
+              </div>
+              <details class="margin margin-d" open>
+                <summary class="margin-toggle">여백 메모 2 · ★ 시험 포인트</summary>
+                <div class="exam"><i class="g g-star" aria-hidden="true"></i><div>시험 포인트<span>기말 계산 문제 1문항 — 교수 발언 <time>31:05</time></span></div></div>
+                <div class="prof"><p class="badge">교수 설명 <time>31:05</time> <span class="st" data-tone="bad" style="height:18px">시험 언급</span></p><q>이거 기말에 계산 문제로 하나 나갑니다. 중점 공식은 꼭 외워 오세요.</q></div>
+              </details>
+            </div>
+
+            <section class="summary" aria-label="요약">
+              <p class="one">중점 공식은 두 점의 평균을 기준으로 삼아, 방향과 상관없이 같은 탄력성을 준다.</p>
+              <p class="chain"><span>출발점 따라 변화율이 달라짐</span><span>평균을 기준으로</span><span>방향과 무관한 값</span></p>
+              <p class="meta">시험 포인트 1 · 마커 범례: <span class="mk-core">노랑 = 핵심 문장</span> · <span class="mk-evid">파랑 = 근거·예시</span> · <span class="mk-emph">물결 = 교수 강조</span> · <span class="mk-key">원 = 대표 키워드</span> · <b style="background:var(--mk-vocab);padding:0 2px">분홍 = 암기 어휘</b></p>
+            </section>
+
+            <div class="readcheck">
+              <label><input type="checkbox" id="read"> 이 단위를 읽었어요</label>
+              <details><summary>확인 질문 1</summary>
+                <p style="margin-top:8px;font-size:var(--text-sm)">가격 10 → 12, 수량 100 → 80일 때 중점 탄력성은? <span class="meta">정답: 약 1.22 (탄력적)</span></p></details>
+              <span class="meta" id="read-status" role="status" data-when="ready">읽음 표시는 서버에 저장돼요 · 공유 사본에는 진도가 따라가지 않아요</span>
+              <span class="meta" data-when="draft">게시 후에 진도가 저장돼요</span>
+            </div>
+          </article>
+
+          <article class="unit" id="u3" aria-labelledby="u3-h">
+            <header class="unit-h"><h2 id="u3-h"><span>What Moves Elasticity</span>탄력성의 결정 요인</h2><p class="range">교재 p.143–146<br>전사 19:02–28:40<br>u-econ-w8-03</p></header>
+            <div class="cue"><b>읽기 전 질문</b><p>소금과 커피 중 가격이 오르면 덜 사게 되는 쪽은 어느 쪽일까요? 왜 그럴까요?</p></div>
+          </article>
+        </div>
+      </div>
+
+      <div style="max-width:1220px;margin:0 auto;display:grid;gap:16px" data-when="loading">
+        <span class="sk h w40" style="height:32px"></span><span class="sk w60"></span>
+        <div style="display:grid;grid-template-columns:200px 1fr;gap:32px"><div style="display:grid;gap:10px"><span class="sk h"></span><span class="sk h"></span><span class="sk h"></span></div>
+          <div style="display:grid;gap:12px"><span class="sk h w60"></span><span class="sk block"></span><span class="sk"></span><span class="sk"></span><span class="sk w80"></span></div></div>
+      </div>
+
+      <div class="card" data-when="empty" style="max-width:720px;margin:var(--s-32) auto">
+        <div class="empty">
+          <img src="../assets/empty-study.png" alt="" width="180" height="180">
+          <h3>아직 복습 페이지가 없어요</h3>
+          <p>강의 전사가 끝난 주차를 고르면, 에이전트가 초안을 만들고 확인을 요청해요. 게시는 확인한 뒤에만 해요.</p>
+          <a class="btn btn-primary" href="course.html">전사된 강의 고르기</a>
+        </div>
+      </div>
+    </main>
+    <nav class="tabbar" aria-label="주요 화면"></nav>
+  </div>
+</div>
+
+<dialog id="approve" aria-labelledby="dlg-h">
+  <h2 id="dlg-h" style="font-size:var(--text-lg);margin-bottom:8px">이 초안을 게시할까요?</h2>
+  <p style="font-size:var(--text-sm);color:var(--ink-2)">승인 대상은 지금 보고 있는 초안 하나예요. 이후에 초안이 바뀌면 다시 확인해야 해요.</p>
+  <p class="verdict" style="margin:12px 0">sha256:3f9a…c41e · 단위 4 · 본문 청크 600 · 자가 점검 8 · 체크포인트 4 · 검증 통과</p>
+  <div style="display:flex;gap:8px;justify-content:flex-end"><button class="btn" type="button" id="cancel">취소</button><button class="btn btn-primary" type="button" id="confirm">게시 승인</button></div>
+</dialog>
+
+<script src="../states.js"></script>
+<script src="../shell.js"></script>
+<script>
+  const study = document.getElementById('study');
+  document.querySelectorAll('.mode button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('.mode button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    study.dataset.mode = b.dataset.mode;
+  }));
+  if (matchMedia('(max-width: 900px)').matches) document.querySelectorAll('.margin-d').forEach((d) => d.removeAttribute('open'));
+  const dlg = document.getElementById('approve');
+  document.getElementById('open-approve').addEventListener('click', () => dlg.showModal());
+  document.getElementById('cancel').addEventListener('click', () => dlg.close());
+  document.getElementById('confirm').addEventListener('click', () => dlg.close());
+</script>
+<style>
+  @media (min-width: 901px) { .margin-d > summary { display: none; } }
+  @media (max-width: 900px) { .margin-d > summary { display: list-item; cursor: pointer; color: var(--ink-2); font-weight: 600; font-size: var(--text-xs); } }
+</style>
+</body>
+</html>

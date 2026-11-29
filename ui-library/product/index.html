@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>데모 흐름 · LMS-BOT UI</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600&display=swap">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="ui.css">
+<style>
+  .wrap { max-width: 1180px; margin: 0 auto; padding: var(--s-40) var(--s-24) var(--s-48); display: grid; gap: var(--s-32); }
+  .flowmap { display: grid; gap: 0; counter-reset: s; }
+  .stp { display: grid; grid-template-columns: 56px minmax(0, 1fr) 360px; gap: var(--s-24); padding: var(--s-24) 0; border-top: var(--bw) solid var(--line); align-items: start; }
+  .stp:first-child { border-top: 0; }
+  .num { counter-increment: s; width: 40px; height: 40px; border-radius: var(--r-md); display: grid; place-items: center; background: var(--ink); color: var(--surface); font: 700 var(--text-md) var(--font-mono); }
+  .num::before { content: counter(s); }
+  .stp h2 { font-size: var(--text-lg); font-weight: 700; margin-bottom: var(--s-8); }
+  .units { display: flex; flex-wrap: wrap; gap: var(--s-4); margin: var(--s-8) 0; }
+  .units span { font: 600 11px var(--font-mono); padding: 2px 6px; border-radius: var(--r-sm); background: var(--surface-2); color: var(--ink-2); }
+  .units span[data-gap] { background: var(--warn-bg); color: var(--warn-fg); }
+  .trans { display: flex; flex-wrap: wrap; gap: var(--s-4); align-items: center; font-size: var(--text-xs); color: var(--ink-2); margin-top: var(--s-8); }
+  .trans a { padding: 3px 8px; border: var(--bw) solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font-weight: 600; }
+  .trans i { font-style: normal; color: var(--ink-3); }
+  .thumb-l { display: block; border: var(--bw) solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--surface); }
+  .thumb-l img { width: 100%; height: 200px; object-fit: cover; object-position: top left; }
+  @media (max-width: 900px) { .stp { grid-template-columns: 44px 1fr; } .thumb-l { grid-column: 2; } }
+</style>
+</head>
+<body data-states="ready:흐름">
+<main class="wrap">
+  <header style="display:grid;gap:8px">
+    <p class="meta">LMS-BOT · UI 설계 v1 · 합성 데이터 · <a href="../../docs/design/ui/UI_DESIGN.md">UI_DESIGN.md</a></p>
+    <h1 style="font-size:var(--text-2xl);letter-spacing:-0.025em">데모 흐름 — 연결부터 복습 페이지까지</h1>
+    <p style="color:var(--ink-2);max-width:70ch">PRODUCTION_PLAN §1.2 데모 경로 순서대로 화면을 이었어요. 각 단계의 버튼은 그 화면의 해당 상태로 바로 열려요. 화면 오른쪽 아래의 ‘상태’ 막대로 모든 상태 변형을 볼 수 있어요.</p>
+  </header>
+
+  <ol class="flowmap">
+    <li class="stp"><span class="num" aria-hidden="true"></span>
+      <div><h2>연결 — 학교 계정 저장</h2>
+        <p>앱 계정이 먼저 생기고, 학교 자격증명은 암호화해 저장해요. 화면은 값을 다시 보여 주지 않아요.</p>
+        <p class="units"><span>U18 자격증명 저장</span></p>
+        <p class="trans"><a href="screens/settings.html?state=first">처음 연결</a><i>→</i><a href="screens/settings.html?state=loading">저장 중</a></p></div>
+      <a class="thumb-l" href="screens/settings.html?state=first"><img src="screenshots/settings-first.png" alt="연결 화면 처음 상태" loading="lazy"></a></li>
+
+    <li class="stp"><span class="num" aria-hidden="true"></span>
+      <div><h2>로그인 — 자동 1회, 멈추면 이어받기</h2>
+        <p>LMS ‘통합 로그인’으로 한 번만 자동 시도해요. 스마트ID가 응답 없이 멈추면 같은 서버 브라우저를 넘겨받고, 서버가 로그인 상태를 따로 확인한 뒤에만 재개해요.</p>
+        <p class="units"><span>U19 세션</span><span data-gap title="데모 경로 목록에 없음 — UI_DESIGN §7 제안 P1">U21 인수 브리지 · 경로 밖</span></p>
+        <p class="trans"><a href="screens/settings.html?state=takeover">이어받기 (waiting_user)</a><i>→</i><a href="screens/settings.html?state=verifying">확인 중</a><i>→</i><a href="screens/settings.html?state=resumed">재개됨 (queued → running)</a></p></div>
+      <a class="thumb-l" href="screens/settings.html?state=takeover"><img src="screenshots/settings-takeover.png" alt="로그인 이어받기 화면" loading="lazy"></a></li>
+
+    <li class="stp"><span class="num" aria-hidden="true"></span>
+      <div><h2>시간표 → 과목별 병렬 수집</h2>
+        <p>유세인트 시간표로 감시할 과목 6개를 정하고, 과목마다 수집해요. 한 과목이 실패해도 나머지는 남고, 전체 성공으로 보이지 않아요.</p>
+        <p class="units"><span>U29 시간표</span><span>U30 Canvas 목록</span><span>U31 병렬·diff</span></p>
+        <p class="trans"><a href="screens/home.html?state=running">수집 중</a><i>→</i><a href="screens/home.html?state=ready">부분 성공 4·1·1</a><i>또는</i><a href="screens/home.html?state=empty">변경 없음</a><i>/</i><a href="screens/home.html?state=error">실패</a></p></div>
+      <a class="thumb-l" href="screens/home.html?state=ready"><img src="screenshots/home-ready.png" alt="오늘 화면" loading="lazy"></a></li>
+
+    <li class="stp"><span class="num" aria-hidden="true"></span>
+      <div><h2>강의 영상 → 전사 → 핵심 구간</h2>
+        <p>영상·음성·전사·타임스탬프가 한 묶음이에요. 핵심 구간은 화면·시각·전사 구간이 함께 묶이고, 공지성 발언은 공지 스냅샷과 대조해요.</p>
+        <p class="units"><span>U35 영상</span><span>U36 다운로드</span><span>U37 음성</span><span>U38 STT</span><span>U39 이어붙이기</span></p>
+        <p class="trans"><a href="screens/course.html?state=processing">전사 중 3/6</a><i>→</i><a href="screens/course.html?state=ready">복습 준비</a><i>또는</i><a href="screens/course.html?state=budget">한도 대기</a><i>/</i><a href="screens/course.html?state=error">빈 청크 실패</a></p></div>
+      <a class="thumb-l" href="screens/course.html?state=ready"><img src="screenshots/course-ready.png" alt="과목 상세 강의 복습" loading="lazy"></a></li>
+
+    <li class="stp"><span class="num" aria-hidden="true"></span>
+      <div><h2>공지 요약 → 캘린더</h2>
+        <p>휴강은 그 회차만 빗금으로, 영상에서 나온 일정은 ▶로, 날짜가 모호한 것은 캘린더 밖 후보로 둬요. 사용자가 확정하면 그때 올라가요.</p>
+        <p class="units"><span>U43 공지·날짜 추출</span><span>U44 캘린더·휴강</span></p>
+        <p class="trans"><a href="screens/calendar.html?state=ready">이번 주</a><i>·</i><a href="screens/calendar.html?state=indexing">색인 중</a><i>·</i><a href="screens/calendar.html?state=auth">인증 대기</a></p></div>
+      <a class="thumb-l" href="screens/calendar.html?state=ready"><img src="screenshots/calendar-ready.png" alt="주간 캘린더" loading="lazy"></a></li>
+
+    <li class="stp"><span class="num" aria-hidden="true"></span>
+      <div><h2>복습 페이지 — 초안 확인 후 게시</h2>
+        <p>에이전트가 초안을 만들고, 사용자가 본 그 초안(해시)만 게시해요. 게시 후 읽음·자가 점검·체크포인트가 진도로 쌓여요.</p>
+        <p class="units"><span>U49 초안</span><span>U51 게시·진도</span></p>
+        <p class="trans"><a href="screens/study.html?state=draft">초안 확인</a><i>→</i><a href="screens/study.html?state=ready">읽는 중 5/16</a><i>또는</i><a href="screens/study.html?state=error">검증 실패</a></p></div>
+      <a class="thumb-l" href="screens/study.html?state=ready"><img src="screenshots/study-ready.png" alt="복습 페이지" loading="lazy"></a></li>
+  </ol>
+
+  <p class="meta">모든 화면은 합성 데이터예요. 실제 LMS 연결, 제출, 출석 실행, 캘린더 쓰기는 없어요. 과목명은 ui-library/muse-requests 샘플에서 가져왔어요.</p>
+</main>
+<script src="states.js"></script>
+</body>
+</html>

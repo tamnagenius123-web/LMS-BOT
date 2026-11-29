@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오늘 · LMS-BOT</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600&display=swap">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../ui.css">
+</head>
+<!-- Home / 오늘. Question it answers in 3 seconds: "Does anything need me, what is today, what changed?"
+     Assets: base.css .app-shell → .app; components.css .dash-side/.nav-item → .side/.crs; .week/.event/.now-line → .today;
+     .ci-chip/.ci-dots → .receipt/.cells; .status → .st; dots-seed alert+details → .clip + 근거; muse-requests #fanout copy;
+     react/CourseSchedule.tsx (ScheduleEvent + cancelled flag) → today strip. -->
+<body data-page="home" data-states="ready:부분성공 running:수집중 loading:로딩 empty:변경없음 error:오류 auth:인증대기">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="app">
+  <aside class="side" aria-label="과목과 수집 상태"></aside>
+  <div>
+    <header class="topbar"></header>
+    <nav class="crs-strip" aria-label="과목 수집 상태"></nav>
+    <main class="main" id="main">
+      <div class="main-in">
+
+        <!-- Needs-you: the single loud element. Only awaiting-auth / takeover / budget reach this tone. -->
+        <section class="needs" data-when="ready running" aria-labelledby="needs-h">
+          <i class="g g-auth" aria-hidden="true"></i>
+          <div>
+            <h2 id="needs-h">텍스트 분석 — 학교 로그인이 필요해요</h2>
+            <p>세션이 만료돼 자동 로그인을 한 번 시도했고, 응답이 없어 멈췄어요. 반복 시도는 하지 않아요. <span class="mono">reauth_required</span></p>
+          </div>
+          <a class="btn btn-on-warn" href="settings.html?state=takeover">직접 로그인 이어받기</a>
+        </section>
+        <section class="needs" data-when="auth" aria-labelledby="needs-h2">
+          <i class="g g-auth" aria-hidden="true"></i>
+          <div>
+            <h2 id="needs-h2">학교 로그인이 만료됐어요 — 6과목 모두 확인하지 못했어요</h2>
+            <p>아래 내용은 <span class="mono">12/02 21:40</span> 수집 기준이에요. 로그인을 이어받으면 멈춘 지점에서 다시 모아요.</p>
+          </div>
+          <a class="btn btn-on-warn" href="settings.html?state=takeover">직접 로그인 이어받기</a>
+        </section>
+
+        <header class="page-h">
+          <div>
+            <h1>12월 3일 목요일</h1>
+            <p class="sub" data-when="ready running empty">수업 2개 · 휴강 1개 · 마감 임박 1개</p>
+            <p class="sub" data-when="error auth">지난 수집 결과 · <span class="mono">12/02 21:40</span> 기준</p>
+            <span class="sk w40" data-when="loading" style="width:240px;margin-top:6px"></span>
+          </div>
+          <a class="btn" href="calendar.html"><i class="g g-cal" aria-hidden="true"></i>이번 주 보기</a>
+        </header>
+
+        <!-- Today strip -->
+        <section aria-labelledby="today-h">
+          <h2 id="today-h" class="sr">오늘 수업</h2>
+          <div class="today card pad" data-when="ready running empty error auth">
+            <div class="today-axis" aria-hidden="true"><span>09</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span></div>
+            <div class="today-lane">
+              <div class="cls" data-cancelled style="--s:10.5;--d:1.25;--c:var(--course-1)">
+                <b>데이터 분석 입문</b><span class="mono">10:30–11:45</span>
+                <span class="st" data-tone="cancel">휴강</span>
+              </div>
+              <div class="cls" style="--s:13.5;--d:1.25;--c:var(--course-5)"><b>현대시 읽기</b><span class="mono">13:30–14:45</span></div>
+              <div class="cls" style="--s:15;--d:1.25;--c:var(--course-4)"><b>텍스트 분석</b><span class="mono">15:00–16:15</span></div>
+              <div class="now" style="--t:9.68"><span>09:41</span></div>
+            </div>
+          </div>
+          <div class="card pad" data-when="loading"><span class="sk block"></span></div>
+        </section>
+
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) var(--aside-w);gap:var(--s-24);align-items:start" class="home-cols">
+
+          <!-- Main column: summary + change feed -->
+          <div style="display:grid;gap:var(--s-24);min-width:0">
+
+            <section class="card pad derived" aria-labelledby="sum-h" data-when="ready running">
+              <div class="label"><i class="g g-doc" aria-hidden="true"></i><b id="sum-h">오늘의 요약</b>
+                <span class="st">파생</span><span><time>07:32</time> 생성 · 근거 5건</span></div>
+              <p class="say">오늘 10:30 <strong>데이터 분석 입문은 휴강</strong>이에요. 내일 18:00 경제학 기초 퀴즈 3이 마감이고, 8주차 강의 복습이 준비됐어요.
+                현대시 읽기 영상에서 쪽지시험 얘기가 나왔지만 날짜는 아직 확정되지 않았어요.</p>
+              <p class="meta">텍스트 분석(인증 대기)과 금융시장론(수집 실패)은 이 요약에 들어 있지 않아요.</p>
+            </section>
+            <section class="card pad derived" data-when="loading"><span class="sk w40"></span><span class="sk"></span><span class="sk w80"></span></section>
+
+            <section aria-labelledby="feed-h">
+              <div class="sec-h"><h2 id="feed-h">새로 바뀐 것</h2>
+                <span class="count" data-when="ready running">5 · 어제 <time>21:40</time> 이후</span>
+                <span class="count" data-when="error auth">지난 수집 기준</span></div>
+
+              <ol class="feed card pad" data-when="ready running error auth">
+                <li class="item">
+                  <div class="kind"><span class="st" data-tone="cancel">휴강</span></div>
+                  <div class="what">
+                    <p class="course"><i style="--c:var(--course-1)"></i>데이터 분석 입문</p>
+                    <h3>오늘 10:30 수업이 휴강이에요</h3>
+                    <blockquote class="clip">12월 3일(목) 수업은 학회 참석으로 휴강합니다. 보강 일정은 추후 공지하겠습니다.
+                      <p class="from"><span>LMS 공지</span><time>12/01 09:10</time><span class="mono">rev 2</span><span>본문 확인</span></p></blockquote>
+                    <div class="acts"><a class="btn btn-quiet" href="calendar.html">캘린더에서 보기</a></div>
+                  </div>
+                  <time class="when">07:30</time>
+                </li>
+                <li class="item">
+                  <div class="kind"><span class="st"><i class="g g-due" aria-hidden="true"></i>마감</span></div>
+                  <div class="what">
+                    <p class="course"><i style="--c:var(--course-2)"></i>경제학 기초</p>
+                    <h3>퀴즈 3 · 내일 <span class="mono">18:00</span> 마감</h3>
+                    <p class="why">8주차 범위, 10문항. 제출은 LMS에서 직접 해요.</p>
+                    <div class="acts"><a class="btn btn-quiet" href="#">LMS 과제 페이지 열기</a></div>
+                  </div>
+                  <time class="when" style="color:var(--bad-fg);font-weight:600">D-1</time>
+                </li>
+                <li class="item">
+                  <div class="kind"><span class="st" data-tone="info"><i class="g g-video" aria-hidden="true"></i>영상에서만</span></div>
+                  <div class="what">
+                    <p class="course"><i style="--c:var(--course-5)"></i>현대시 읽기</p>
+                    <h3>쪽지시험 예고 — 날짜는 후보예요</h3>
+                    <blockquote class="clip">다음 주 금요일에 쪽지시험 볼 거예요. 범위는 엘리엇까지.
+                      <p class="from"><span>▶ 7주차 강의 영상 <time>18:42</time></span><span>전사 원문</span></p></blockquote>
+                    <p class="why">12/03 07:30 공지 스냅샷에는 같은 내용이 없어요. “다음 주”의 기준일이 모호해 캘린더에는 후보로만 올렸어요.</p>
+                    <div class="acts"><a class="btn" href="calendar.html?state=ready">날짜 확정하기</a><a class="btn btn-quiet" href="course.html">영상 18:42 보기</a></div>
+                  </div>
+                  <time class="when">07:31</time>
+                </li>
+                <li class="item">
+                  <div class="kind"><span class="st"><i class="g g-book" aria-hidden="true"></i>복습</span></div>
+                  <div class="what">
+                    <p class="course"><i style="--c:var(--course-2)"></i>경제학 기초</p>
+                    <h3>8주차 강의 복습이 준비됐어요</h3>
+                    <p class="why"><span class="mono">52:10</span> 전사 · 핵심 구간 <span class="mono">6</span> · 시험 언급 <span class="mono">1</span></p>
+                    <div class="acts"><a class="btn" href="course.html">강의 복습 열기</a></div>
+                  </div>
+                  <time class="when">07:31</time>
+                </li>
+                <li class="item">
+                  <div class="kind"><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span></div>
+                  <div class="what">
+                    <p class="course"><i style="--c:var(--course-1)"></i>데이터 분석 입문</p>
+                    <h3>기말 프로젝트 조 편성 — 12/10까지 명단 제출</h3>
+                    <p class="why">3인 1조. 조장이 명단을 제출해요.</p>
+                  </div>
+                  <time class="when">07:30</time>
+                </li>
+              </ol>
+
+              <div class="card" data-when="empty">
+                <div class="empty">
+                  <img src="../assets/empty-quiet-day.png" alt="" width="180" height="180">
+                  <h3>오늘은 새로 바뀐 게 없어요</h3>
+                  <p>6과목 모두 07:30에 확인했어요. 공지·과제·영상 모두 어제와 같아요.</p>
+                </div>
+              </div>
+              <div class="card pad" data-when="loading" style="display:grid;gap:14px">
+                <span class="sk w60 h"></span><span class="sk"></span><span class="sk w80"></span><span class="sk w60 h"></span><span class="sk"></span>
+              </div>
+              <p class="receipt-line" data-when="ready running" style="margin-top:var(--s-12)">이 목록은 6과목 중 4과목 기준이에요 · 텍스트 분석 인증 대기 · 금융시장론 수집 실패</p>
+            </section>
+          </div>
+
+          <!-- Right rail: deadlines + run receipt -->
+          <div style="display:grid;gap:var(--s-24)">
+            <section class="card pad" aria-labelledby="due-h">
+              <div class="sec-h"><h2 id="due-h">다가오는 마감</h2></div>
+              <ol class="due" data-when="ready running empty error auth">
+                <li data-urgent><span class="d">D-1<small>12/4 금</small></span><div><b>퀴즈 3</b><span class="meta">경제학 기초 · <span class="mono">18:00</span></span></div></li>
+                <li><span class="d">D-4<small>12/7 월</small></span><div><b>실습 2</b><span class="meta">텍스트 분석 · <span class="mono">23:59</span> · 12/02 수집 기준</span></div></li>
+                <li><span class="d">D-7<small>12/10 목</small></span><div><b>기말 조 명단</b><span class="meta">데이터 분석 입문 · 공지에서 추출</span></div></li>
+                <li data-overdue><span class="d">D+5<small>11/28</small></span><div><b>독서노트 · 미제출</b><span class="meta">금융시장론 · 11/29 수집 기준</span></div></li>
+              </ol>
+              <div data-when="loading" style="display:grid;gap:12px"><span class="sk h"></span><span class="sk h"></span><span class="sk h"></span></div>
+            </section>
+
+            <section class="card pad receipt" aria-labelledby="rc-h">
+              <div class="sec-h" style="margin:0"><h2 id="rc-h">수집 영수증</h2>
+                <span class="count" data-when="ready empty error auth">오늘 07:30</span><span class="count" data-when="running">09:41 시작</span></div>
+              <div class="cells" data-cells data-when="ready running empty error auth"></div>
+              <div data-when="loading"><span class="sk block" style="height:30px"></span></div>
+              <p class="verdict" data-when="ready">부분 성공 — 전체 완료 아님<br>수집 4 · 인증 대기 1 · 실패 1<br>대상 6과목 고정 · 실패한 1과목만 다시 시도해요</p>
+              <p class="verdict" data-when="running">수집 중 — 2 완료 · 2 진행 · 1 대기 · 1 인증 대기</p>
+              <p class="verdict" data-when="empty">완료 — 6과목 모두 수집, 새 항목 0</p>
+              <p class="verdict" data-when="error">실패 — LMS가 응답하지 않아요 <span>(source_unavailable)</span><br>지난 결과를 그대로 두었어요. 10:00에 자동 재시도</p>
+              <p class="verdict" data-when="auth">대기 — 로그인 전이라 시작하지 못했어요</p>
+              <button class="btn" type="button" data-when="ready"><i class="g g-retry" aria-hidden="true"></i>금융시장론 다시 시도</button>
+              <button class="btn" type="button" data-when="error"><i class="g g-retry" aria-hidden="true"></i>지금 다시 시도</button>
+              <p class="receipt-line" data-when="ready">run 7f3a · partial · 07:30:12–07:31:48</p>
+            </section>
+          </div>
+        </div>
+      </div>
+    </main>
+    <nav class="tabbar" aria-label="주요 화면"></nav>
+  </div>
+</div>
+<style>
+  @media (max-width: 1100px) { .home-cols { grid-template-columns: 1fr !important; } }
+</style>
+<script src="../states.js"></script>
+<script src="../shell.js"></script>
+</body>
+</html>

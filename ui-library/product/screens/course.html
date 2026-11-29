@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>경제학 기초 · LMS-BOT</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600&display=swap">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../ui.css">
+</head>
+<!-- Course detail (F2 notices + F3 lecture review). One lecture = one revision-linked bundle:
+     video → audio → transcript (600 s chunks, ORIGINALS_FIELDS §4) → highlights → notice comparison.
+     Every highlight binds frame + timecode + transcript span + selection reason (DESIGN §8).
+     Assets: components.css .pipeline/.belt → .pipe; .tabs; muse-requests #review ("알 수 없는 측정치에 % 금지"),
+     #budget, #evidence; dots-seed details "근거 보기"; study-unit professor badge tones (dale-ui mapping). -->
+<body data-page="course" data-course="econ" data-states="ready:정상 processing:전사중 budget:한도대기 loading:로딩 empty:영상없음 error:오류 auth:인증대기">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="app">
+  <aside class="side" aria-label="과목과 수집 상태"></aside>
+  <div>
+    <header class="topbar"></header>
+    <nav class="crs-strip" aria-label="과목 수집 상태"></nav>
+    <main class="main" id="main">
+      <div class="main-in">
+        <header class="page-h">
+          <div>
+            <p class="meta" style="display:flex;gap:8px;align-items:center"><span style="width:10px;height:10px;border-radius:2px;background:var(--course-2)"></span>2026-2 · 월·수 <time>10:30</time></p>
+            <h1>경제학 기초</h1>
+            <p class="sub" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <span class="st" data-tone="ok" data-when="ready processing budget empty error"><i class="g g-ok" aria-hidden="true"></i>수집됨 <time>07:30</time></span>
+              <span class="st" data-tone="warn" data-when="auth"><i class="g g-auth" aria-hidden="true"></i>인증 대기</span>
+              <span data-when="ready processing budget error auth">공지 12 · 과제 4 · 강의 영상 8</span></p>
+          </div>
+          <a class="btn" href="study.html"><i class="g g-book" aria-hidden="true"></i>이 과목 복습 페이지</a>
+        </header>
+
+        <div class="note" data-tone="warn" data-when="auth"><i class="g g-auth" aria-hidden="true"></i>
+          <div class="grow"><strong>로그인이 필요해서 이 과목을 새로 확인하지 못했어요</strong>아래는 <time>12/02 21:40</time> 수집 기준이에요. 그 뒤 올라온 공지·영상은 빠져 있어요.</div>
+          <a class="btn" href="settings.html?state=takeover">로그인 이어받기</a></div>
+
+        <nav class="tabs" role="tablist" aria-label="과목 내용">
+          <a href="#lec" role="tab" aria-selected="true" data-tab="lec">강의 영상 <span class="num">8</span></a>
+          <a href="#ntc" role="tab" aria-selected="false" data-tab="ntc">공지 <span class="num">12</span></a>
+          <a href="#asg" role="tab" aria-selected="false" data-tab="asg">과제 <span class="num">4</span></a>
+        </nav>
+
+        <!-- ── Lecture tab ── -->
+        <section id="lec" data-panel="lec" style="display:grid;gap:var(--s-24)">
+          <header class="page-h" data-when="ready processing budget error auth">
+            <div><h2 style="font-size:var(--text-lg);font-weight:700">8주차 · 수요와 공급의 탄력성</h2>
+              <p class="sub"><time>52:10</time> · 11/25 게시 · LMS 출석 표시 ‘출석’ (<time>11/26 22:10</time> 확인)</p></div>
+            <div class="chips"><a class="chip" href="#">← 7주차</a><a class="chip" href="#">9주차 →</a></div>
+          </header>
+
+          <!-- Media pipeline: one bundle, each step visible; no % for unknown measures -->
+          <ol class="pipe" aria-label="강의 처리 단계" data-when="ready auth">
+            <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>영상 확보</b><span class="meta">원본 MP4 · <span class="mono">412 MB</span></span></li>
+            <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>음성 추출</b><span class="meta">mono <span class="mono">16 kHz</span></span></li>
+            <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>전사</b><span class="meta">청크 <span class="mono">6/6</span> · <time>52:10</time></span></li>
+            <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>핵심 구간</b><span class="meta"><span class="mono">6</span>개 선정</span></li>
+            <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>공지 대조</b><span class="meta">영상에서만 <span class="mono">1</span></span></li>
+          </ol>
+          <div data-when="processing" style="display:grid;gap:8px">
+            <ol class="pipe" aria-label="강의 처리 단계">
+              <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>영상 확보</b><span class="meta">원본 MP4 · <span class="mono">412 MB</span></span></li>
+              <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>음성 추출</b><span class="meta">mono <span class="mono">16 kHz</span></span></li>
+              <li data-s="run"><b><i class="g g-run" aria-hidden="true"></i>전사 중</b><span class="meta">청크 <span class="mono">3/6</span> 완료</span></li>
+              <li data-s="todo"><b><i class="g g-queue" aria-hidden="true"></i>핵심 구간</b><span class="meta">전사 후</span></li>
+              <li data-s="todo"><b><i class="g g-queue" aria-hidden="true"></i>공지 대조</b><span class="meta">전사 후</span></li>
+            </ol>
+            <div class="belt" aria-hidden="true"></div>
+            <p class="meta">완료된 청크는 다시 전사하지 않아요. 중간에 멈춰도 4번째 청크부터 이어서 해요.</p>
+          </div>
+          <div data-when="budget" style="display:grid;gap:12px">
+            <ol class="pipe" aria-label="강의 처리 단계">
+              <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>영상 확보</b><span class="meta">원본 MP4</span></li>
+              <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>음성 추출</b><span class="meta">mono <span class="mono">16 kHz</span></span></li>
+              <li data-s="budget"><b><i class="g g-budget" aria-hidden="true"></i>전사 대기</b><span class="meta">청크 <span class="mono">3/6</span>에서 멈춤</span></li>
+              <li data-s="todo"><b><i class="g g-queue" aria-hidden="true"></i>핵심 구간</b></li>
+              <li data-s="todo"><b><i class="g g-queue" aria-hidden="true"></i>공지 대조</b></li>
+            </ol>
+            <div class="needs"><i class="g g-budget" aria-hidden="true"></i>
+              <div><h2>오늘 사용 한도에 닿아 전사를 멈췄어요</h2><p>사용 <span class="mono">US$5.00 / 5.00</span> · 진행분은 저장됐어요. 한도가 다시 열리면 4번째 청크부터 이어서 해요. <span class="mono">waiting_budget</span></p></div>
+              <a class="btn btn-on-warn" href="settings.html">사용량 보기</a></div>
+          </div>
+          <div data-when="error" style="display:grid;gap:12px">
+            <ol class="pipe" aria-label="강의 처리 단계">
+              <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>영상 확보</b><span class="meta">원본 MP4</span></li>
+              <li data-s="done"><b><i class="g g-ok" aria-hidden="true"></i>음성 추출</b><span class="meta">mono <span class="mono">16 kHz</span></span></li>
+              <li data-s="todo" style="background:var(--bad-app)"><b style="color:var(--bad-fg)"><i class="g g-fail" aria-hidden="true"></i>전사 실패</b><span class="meta">청크 <span class="mono">4/6</span> 결과가 비어 있음</span></li>
+              <li data-s="todo"><b><i class="g g-stop" aria-hidden="true"></i>핵심 구간</b><span class="meta">진행 안 함</span></li>
+              <li data-s="todo"><b><i class="g g-stop" aria-hidden="true"></i>공지 대조</b><span class="meta">진행 안 함</span></li>
+            </ol>
+            <div class="note" data-tone="bad"><i class="g g-fail" aria-hidden="true"></i><div class="grow"><strong>전사를 끝내지 못했어요</strong>
+              빈 청크가 하나라도 있으면 전사본을 만들지 않아요. 빠진 구간이 있는 채로 복습 자료를 만들지 않기 위해서예요. 청크 1–3은 저장돼 있어요.</div>
+              <button class="btn" type="button"><i class="g g-retry" aria-hidden="true"></i>청크 4부터 다시</button></div>
+          </div>
+          <div class="card pad" data-when="loading" style="display:grid;gap:12px"><span class="sk h w40"></span><span class="sk block"></span></div>
+
+          <!-- Player + transcript -->
+          <div class="lecture" data-when="ready auth">
+            <div style="display:grid;gap:var(--s-8)">
+              <figure class="frame" aria-label="핵심 구간 화면 31:05">
+                <div class="slide"><h4>가격탄력성 — 중점 공식</h4>
+                  <svg viewBox="0 0 320 150" aria-hidden="true"><g fill="none" stroke="#1d2230" stroke-width="2">
+                    <path d="M30 10V135H300"/><path d="M50 25C120 60 190 100 285 125" stroke-width="2.5"/>
+                    <circle cx="120" cy="61" r="4" fill="#1d2230"/><circle cx="210" cy="104" r="4" fill="#1d2230"/>
+                    <path d="M120 61V135M210 104V135" stroke-dasharray="4 4"/></g>
+                    <text x="150" y="40" font-size="15" font-family="JetBrains Mono, monospace" fill="#1d2230">E = (ΔQ/Q̄) / (ΔP/P̄)</text></svg></div>
+                <span class="tc">31:05 / 52:10</span>
+              </figure>
+              <div class="scrub" role="group" aria-label="핵심 구간 위치">
+                <div class="scrub-track"><i style="--p:59.6%"></i></div>
+                <button class="mark" data-k="slide" style="--at:8%" title="04:10 슬라이드 전환"><i class="g g-doc" aria-hidden="true"></i><span class="sr">04:10 슬라이드 전환</span></button>
+                <button class="mark" data-k="emph" style="--at:24%" title="12:35 강조"><i class="g g-star" aria-hidden="true"></i><span class="sr">12:35 강조</span></button>
+                <button class="mark" data-k="slide" style="--at:36.5%" title="19:02 슬라이드 전환"><i class="g g-doc" aria-hidden="true"></i><span class="sr">19:02 슬라이드 전환</span></button>
+                <button class="mark" data-k="exam" style="--at:59.6%" title="31:05 시험 언급"><i class="g g-star" aria-hidden="true"></i><span class="sr">31:05 시험 언급</span></button>
+                <button class="mark" data-k="emph" style="--at:74%" title="38:40 강조"><i class="g g-star" aria-hidden="true"></i><span class="sr">38:40 강조</span></button>
+                <button class="mark" data-k="notice" style="--at:92.7%" title="48:20 공지성 발언"><i class="g g-video" aria-hidden="true"></i><span class="sr">48:20 공지성 발언</span></button>
+              </div>
+              <p class="legend"><span style="color:var(--bad-fg)"><i class="g g-star" aria-hidden="true"></i>시험 언급</span><span style="color:var(--warn-fg)"><i class="g g-star" aria-hidden="true"></i>강조</span><span><i class="g g-doc" aria-hidden="true"></i>슬라이드 전환</span><span style="color:var(--info-fg)"><i class="g g-video" aria-hidden="true"></i>공지성 발언</span></p>
+            </div>
+            <section aria-labelledby="tr-h" style="display:grid;gap:var(--s-8)">
+              <div class="sec-h" style="margin:0"><h2 id="tr-h">전사</h2><span class="count">원본 · 청크 4 · 수정 제안 1</span></div>
+              <div class="transcript">
+                <p class="tl"><time>30:41</time><span>자, 그러면 탄력성을 계산할 때 왜 퍼센트 변화로 나누느냐.</span></p>
+                <p class="tl"><time>30:52</time><span>단위가 사라지거든요. 킬로그램이든 원이든 상관없이 비교할 수 있게.</span></p>
+                <p class="tl" data-hl="exam"><time>31:05</time><span>이거 기말에 계산 문제로 하나 나갑니다. 중점 공식은 꼭 외워 오세요.</span></p>
+                <p class="tl"><time>31:22</time><span>중점 공식은 변화량을 두 점의 평균으로 나누는 거예요.</span></p>
+                <p class="tl"><time>31:40</time><span>그래서 위로 가나 아래로 가나 값이 같아요. <span style="font-family:var(--font-sans);font-size:12px;color:var(--info-fg);background:var(--info-bg);padding:0 4px;border-radius:3px">수정 제안: ‘위로 가나’ → ‘가격이 오르나’ · 파생</span></span></p>
+                <p class="tl"><time>31:58</time><span>교재 142쪽 예제 3번 같이 풀어 볼게요.</span></p>
+              </div>
+              <p class="meta">세리프 = 강의에서 실제로 나온 말(원본). 수정 제안은 원문을 바꾸지 않고 옆에 따로 표시해요.</p>
+            </section>
+          </div>
+
+          <!-- Highlights -->
+          <section aria-labelledby="hl-h" data-when="ready auth">
+            <div class="sec-h"><h2 id="hl-h">핵심 구간</h2><span class="count">6 · 화면 · 시각 · 전사 구간이 한 묶음</span></div>
+            <div class="hls">
+              <article class="hl">
+                <div class="thumb"><div class="slide"><h4>가격탄력성 — 중점 공식</h4></div><span class="tc" style="position:absolute;left:4px;bottom:4px;font:600 10px var(--font-mono);background:rgb(0 0 0/.72);color:#fff;padding:1px 4px;border-radius:3px">31:05</span></div>
+                <div class="body">
+                  <div style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="bad"><i class="g g-star" aria-hidden="true"></i>시험 언급</span><time>31:05–31:21</time></div>
+                  <blockquote class="clip">이거 기말에 계산 문제로 하나 나갑니다. 중점 공식은 꼭 외워 오세요.</blockquote>
+                  <p class="why">선정 이유(파생): ‘기말’ + ‘외워 오세요’가 한 문장에 나옴. 화면은 같은 시각의 슬라이드.</p>
+                </div>
+              </article>
+              <article class="hl">
+                <div class="thumb"><div class="slide"><h4>탄력적 vs 비탄력적</h4></div><span class="tc" style="position:absolute;left:4px;bottom:4px;font:600 10px var(--font-mono);background:rgb(0 0 0/.72);color:#fff;padding:1px 4px;border-radius:3px">12:35</span></div>
+                <div class="body">
+                  <div style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="warn"><i class="g g-star" aria-hidden="true"></i>강조</span><time>12:35–12:58</time></div>
+                  <blockquote class="clip">가격탄력성이 1보다 크면 탄력적, 작으면 비탄력적. 이 구분이 오늘 전부예요.</blockquote>
+                  <p class="why">선정 이유(파생): ‘오늘 전부’ 같은 범위 지정 강조.</p>
+                </div>
+              </article>
+              <article class="hl">
+                <div class="thumb"><div class="slide" style="display:grid;place-items:center;background:#f3f5f9"><h4 style="border:0">다음 주 안내</h4></div><span class="tc" style="position:absolute;left:4px;bottom:4px;font:600 10px var(--font-mono);background:rgb(0 0 0/.72);color:#fff;padding:1px 4px;border-radius:3px">48:20</span></div>
+                <div class="body">
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><span class="st" data-tone="info"><i class="g g-video" aria-hidden="true"></i>공지성 발언</span><time>48:20–48:31</time><span class="st" data-tone="info">영상에서만 · 12/03 07:30 기준</span></div>
+                  <blockquote class="clip">다음 주 퀴즈는 8주차까지만 봅니다.</blockquote>
+                  <p class="why">공지 대조: 이 과목 공지 12건(본문 전부 수집됨)에 같은 내용이 없어요. 나중에 공지가 올라오면 이 표시는 자동으로 바뀌어요.</p>
+                </div>
+              </article>
+            </div>
+          </section>
+
+          <div class="card" data-when="empty"><div class="empty">
+            <h3>아직 올라온 강의 영상이 없어요</h3><p>이 과목은 대면 수업만 있었어요. 영상이 올라오면 다음 수집 때 자동으로 전사해요.</p></div></div>
+        </section>
+
+        <!-- ── Notices tab (hidden until selected) ── -->
+        <section id="ntc" data-panel="ntc" hidden class="card">
+          <div class="notices">
+            <article class="notice">
+              <header><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span><h3>퀴즈 3 안내</h3><time class="meta">12/01 09:00</time></header>
+              <p>12/4(금) 18:00까지 LMS 퀴즈로 응시. 범위 공지는 따로 없음.</p>
+              <details><summary>원문 보기</summary><blockquote class="clip">퀴즈 3은 12월 4일(금) 18시까지 응시하시기 바랍니다. 문항은 10개입니다.<p class="from"><span>LMS 공지</span><time>12/01 09:00</time><span class="mono">rev 1</span></p></blockquote></details>
+            </article>
+            <article class="notice">
+              <header><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span><h3>토요일 보강 안내</h3><span class="st" data-tone="ok">캘린더 반영</span><time class="meta">11/30 17:20</time></header>
+              <p>12/5(토) 13:00 보강, 강의실 동일.</p>
+            </article>
+            <article class="notice">
+              <header><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span><h3>보충 퀴즈 예정</h3><span class="st" data-tone="proposed">날짜 후보</span><time class="meta">11/28 10:05</time></header>
+              <p>“기말 전 주 중 하루” — 날짜가 본문에 없어 캘린더 밖 후보로 두었어요.</p>
+            </article>
+          </div>
+        </section>
+        <section id="asg" data-panel="asg" hidden class="card pad">
+          <p>퀴즈 3 · <time>12/4 18:00</time> · 미응시 — 제출은 LMS에서 직접 해요. 에이전트는 과제 초안까지만 만들어요.</p>
+        </section>
+      </div>
+    </main>
+    <nav class="tabbar" aria-label="주요 화면"></nav>
+  </div>
+</div>
+<script src="../states.js"></script>
+<script src="../shell.js"></script>
+<script>
+  document.querySelectorAll('[data-tab]').forEach((t) => t.addEventListener('click', (e) => {
+    e.preventDefault();
+    document.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+    document.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== t.dataset.tab; });
+  }));
+</script>
+</body>
+</html>

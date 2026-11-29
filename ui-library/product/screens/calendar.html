@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>캘린더 · LMS-BOT</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Noto+Serif+KR:wght@400;600&display=swap">
+<link rel="stylesheet" href="../tokens.css">
+<link rel="stylesheet" href="../ui.css">
+</head>
+<!-- Calendar (F4). Week grid = timetable + notice-derived events; all-day lane = deadlines and notice pins.
+     Rules (DESIGN §8): ambiguous dates never enter the grid (they wait in the candidate tray); cancellation applies
+     to one occurrence and keeps the timetable; edited notices supersede; "영상에서만" only with a complete snapshot,
+     otherwise "대조 보류" (comparison_pending).
+     Assets: components.css .week/.event/.now-line/.chips; react/CourseSchedule.tsx; dots-seed confirmed-vs-candidate
+     split; muse-requests #calendar (확정 휴강 / 후보 / comparison_pending) and #evidence (원본·파생·확정 ladder). -->
+<body data-page="calendar" data-states="ready:정상 indexing:색인중 loading:로딩 empty:비어있음 error:오류 auth:인증대기">
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="app">
+  <aside class="side" aria-label="과목과 수집 상태"></aside>
+  <div>
+    <header class="topbar"></header>
+    <nav class="crs-strip" aria-label="과목 수집 상태"></nav>
+    <main class="main" id="main">
+      <div class="main-in" style="max-width:1280px">
+        <header class="page-h">
+          <div>
+            <h1>11월 30일 – 12월 6일</h1>
+            <p class="sub">2026-2학기 14주차 · 시간표와 공지에서 만든 일정</p>
+          </div>
+          <div class="chips" role="group" aria-label="보기 필터">
+            <button class="chip" type="button" aria-pressed="true">전체</button>
+            <button class="chip" type="button" aria-pressed="false">마감</button>
+            <button class="chip" type="button" aria-pressed="false">휴강·변경</button>
+            <button class="chip" type="button" aria-pressed="false"><i class="g g-video" aria-hidden="true"></i>영상에서 나온 것</button>
+          </div>
+        </header>
+
+        <div class="note" data-tone="info" data-when="indexing"><i class="g g-run" aria-hidden="true"></i>
+          <div class="grow"><strong>색인 중 — 방금 들어온 공지 1건이 아직 반영 전이에요</strong>
+            저장은 끝났고(<span class="mono">rev 3</span>) 캘린더 표시만 따라오는 중이에요. 보이는 일정은 지난 반영 기준이에요.</div></div>
+        <div class="note" data-tone="bad" data-when="error"><i class="g g-fail" aria-hidden="true"></i>
+          <div class="grow"><strong>캘린더를 새로 만들지 못했어요</strong>
+            공지 요약 단계가 실패했어요(<span class="mono">invalid_output</span>). 아래는 <time>12/02 21:40</time> 버전이에요. 원본 공지는 그대로 남아 있어요.</div>
+          <button class="btn" type="button"><i class="g g-retry" aria-hidden="true"></i>다시 만들기</button></div>
+        <div class="note" data-tone="warn" data-when="auth"><i class="g g-auth" aria-hidden="true"></i>
+          <div class="grow"><strong>로그인이 필요해서 이번 주 공지를 확인하지 못했어요</strong>
+            시간표는 그대로 보여요. 공지에서 나온 일정은 <time>12/02 21:40</time> 기준이고, 새로 생긴 휴강·변경이 빠져 있을 수 있어요.</div>
+          <a class="btn" href="settings.html?state=takeover">로그인 이어받기</a></div>
+
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--s-24);align-items:start" class="cal-cols">
+          <section class="card" aria-label="주간 캘린더" style="overflow:hidden">
+            <div class="wk-wrap" data-when="ready indexing error auth empty">
+              <div class="wk">
+                <div class="wk-hd"></div>
+                <div class="wk-hd">월<b>30</b></div><div class="wk-hd">화<b>1</b></div><div class="wk-hd">수<b>2</b></div>
+                <div class="wk-hd" data-today>목<b>3</b></div><div class="wk-hd">금<b>4</b></div><div class="wk-hd">토<b>5</b></div><div class="wk-hd">일<b>6</b></div>
+
+                <div class="wk-label">종일</div>
+                <div class="wk-allday"></div>
+                <div class="wk-allday">
+                  <span class="pin" data-when="ready indexing error auth" style="opacity:.75"><i class="g g-due" aria-hidden="true"></i><s>초안 제출 <time>23:59</time></s></span>
+                  <span class="meta" data-when="ready indexing error auth">전공 글쓰기 · 12/8로 변경됨</span>
+                </div>
+                <div class="wk-allday">
+                  <span class="pin" data-src="video" data-when="ready indexing error auth"><i class="g g-video" aria-hidden="true"></i>퀴즈 범위 8주차까지</span>
+                </div>
+                <div class="wk-allday">
+                  <span class="pin" data-src="video" data-when="ready indexing error auth" style="border-style:dashed"><i class="g g-video" aria-hidden="true"></i>실습실 변경 · 대조 보류</span>
+                </div>
+                <div class="wk-allday">
+                  <span class="pin" data-kind="due" data-urgent data-when="ready indexing error auth"><i class="g g-due" aria-hidden="true"></i><time>18:00</time> 퀴즈 3</span>
+                </div>
+                <div class="wk-allday"></div>
+                <div class="wk-allday"></div>
+
+                <div class="wk-times"><span>09</span><span>10</span><span>11</span><span>12</span><span>13</span><span>14</span><span>15</span><span>16</span><span>17</span></div>
+                <div class="wk-day">
+                  <div class="ev" style="--s:10.5;--d:1.25;--c:var(--course-2)"><b>경제학 기초</b><span class="mono">10:30</span></div>
+                  <div class="ev" style="--s:13.5;--d:1.25;--c:var(--course-3)"><b>금융시장론</b><span class="mono">13:30</span></div>
+                </div>
+                <div class="wk-day">
+                  <div class="ev" style="--s:10.5;--d:1.25;--c:var(--course-1)"><b>데이터 분석 입문</b><span class="mono">10:30</span></div>
+                  <div class="ev" style="--s:13.5;--d:1.25;--c:var(--course-5)"><b>현대시 읽기</b><span class="mono">13:30</span></div>
+                  <div class="ev" style="--s:15;--d:1.25;--c:var(--course-6)"><b>전공 글쓰기</b><span class="mono">15:00</span></div>
+                </div>
+                <div class="wk-day">
+                  <div class="ev" style="--s:10.5;--d:1.25;--c:var(--course-2)"><b>경제학 기초</b><span class="mono">10:30</span></div>
+                  <div class="ev" style="--s:13.5;--d:1.25;--c:var(--course-3)"><b>금융시장론</b><span class="mono">13:30</span></div>
+                </div>
+                <div class="wk-day" data-today>
+                  <div class="ev" data-cancelled style="--s:10.5;--d:1.25;--c:var(--course-1);box-shadow:var(--focus-ring)" aria-label="데이터 분석 입문 10:30 휴강 (선택됨)">
+                    <b>데이터 분석 입문</b><span class="mono">10:30</span><br><span class="st" data-tone="cancel">휴강</span></div>
+                  <div class="ev" style="--s:13.5;--d:1.25;--c:var(--course-5)"><b>현대시 읽기</b><span class="mono">13:30</span></div>
+                  <div class="ev" style="--s:15;--d:1.25;--c:var(--course-4)"><b>텍스트 분석</b><span class="mono">15:00</span></div>
+                  <div class="now" style="--t:9.68;left:0;right:0;width:auto;height:2px;top:calc((9.68 - 9) * 56px);bottom:auto"></div>
+                </div>
+                <div class="wk-day">
+                  <div class="ev" style="--s:10.5;--d:1.25;--c:var(--course-4)"><b>텍스트 분석</b><span class="mono">10:30</span></div>
+                </div>
+                <div class="wk-day">
+                  <div class="ev" data-when="ready indexing error auth" style="--s:13;--d:1.25;--c:var(--course-2);border-color:var(--ink-3)"><b>경제학 기초 · 보강</b><span class="src"><i class="g g-doc" aria-hidden="true"></i>공지</span></div>
+                </div>
+                <div class="wk-day"></div>
+              </div>
+            </div>
+            <div class="pad" data-when="loading" style="display:grid;gap:10px"><span class="sk h w40"></span><span class="sk block" style="height:420px"></span></div>
+            <div class="legend pad" style="border-top:var(--bw) solid var(--line)" data-when="ready indexing error auth empty">
+              <span><i class="g g-cal" aria-hidden="true"></i>시간표</span>
+              <span><i class="g g-doc" aria-hidden="true"></i>LMS 공지에서</span>
+              <span style="color:var(--info-fg)"><i class="g g-video" aria-hidden="true"></i>강의 영상에서</span>
+              <span><span style="display:inline-block;width:18px;height:12px;background:var(--cancel-hatch),var(--surface-2);border:1px dashed var(--line-strong)"></span>빗금 = 휴강 (이 회차만, 시간표는 유지)</span>
+              <span><s>취소선</s> = 수정된 공지가 대체함</span>
+              <span>점선 테두리 = 확인 덜 됨</span>
+            </div>
+          </section>
+
+          <!-- Right rail: selected event evidence + candidate tray -->
+          <div style="display:grid;gap:var(--s-24)">
+            <section class="card pad derived" aria-labelledby="sel-h" data-when="ready indexing error auth">
+              <div class="label"><span class="st" data-tone="cancel">휴강</span><span class="st" data-tone="ok"><i class="g g-ok" aria-hidden="true"></i>확정</span></div>
+              <h2 id="sel-h" style="font-size:var(--text-md)">데이터 분석 입문 · 12/3(목) <span class="mono">10:30</span></h2>
+              <blockquote class="clip">12월 3일(목) 수업은 학회 참석으로 휴강합니다. 보강 일정은 추후 공지하겠습니다.
+                <p class="from"><span>LMS 공지</span><time>12/01 09:10</time><span class="mono">rev 2</span><span>본문에서 판정</span></p></blockquote>
+              <p class="why">이 회차만 취소돼요. 매주 화·목 시간표는 그대로예요. 보강 일정이 공지되면 같은 일정에 이어서 표시해요.</p>
+              <details class="meta"><summary style="cursor:pointer;color:var(--brand-fg);font-weight:600">근거 따라가기</summary>
+                <p style="margin-top:6px">공지 rev 1(<time>11/30 18:02</time>, 제목만 “12/3 수업 안내”) → rev 2 본문에서 휴강 확인 → 캘린더 반영 <time>12/01 09:12</time>. 제목만으로는 판정하지 않았어요.</p></details>
+            </section>
+
+            <section aria-labelledby="cand-h" data-when="ready indexing error auth">
+              <div class="sec-h"><h2 id="cand-h">날짜 후보</h2><span class="count">2 · 캘린더 밖에 둠</span></div>
+              <div class="tray">
+                <article class="cand">
+                  <div class="label" style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="proposed">후보</span><span class="st" data-tone="info"><i class="g g-video" aria-hidden="true"></i>영상에서만</span></div>
+                  <b>현대시 읽기 · 쪽지시험</b>
+                  <blockquote class="clip" style="font-size:var(--text-sm)">다음 주 금요일에 쪽지시험 볼 거예요. 범위는 엘리엇까지.
+                    <p class="from"><span>▶ 7주차 영상 <time>18:42</time></span></p></blockquote>
+                  <p class="why">“다음 주”의 기준일(강의 날짜 또는 시청 날짜)이 모호해요. 공지 스냅샷 <time>12/03 07:30</time>에는 없어요.</p>
+                  <fieldset style="border:0;padding:0;margin:0;display:flex;gap:12px;font-size:var(--text-sm)">
+                    <legend class="sr">날짜 선택</legend>
+                    <label><input type="radio" name="d1" checked> 12/4(금)</label><label><input type="radio" name="d1"> 12/11(금)</label>
+                  </fieldset>
+                  <div style="display:flex;gap:8px"><button class="btn btn-primary" type="button">이 날짜로 확정</button><button class="btn btn-quiet" type="button">무시</button></div>
+                </article>
+                <article class="cand">
+                  <div class="label" style="display:flex;gap:6px;align-items:center"><span class="st" data-tone="proposed">후보</span><span class="st"><i class="g g-doc" aria-hidden="true"></i>공지</span></div>
+                  <b>경제학 기초 · 보충 퀴즈</b>
+                  <p class="why">“기말 전 주 중 하루” — 날짜가 본문에 없어요. 확정 공지가 오면 자동으로 바뀌어요.</p>
+                </article>
+              </div>
+            </section>
+            <section class="card" data-when="empty"><div class="empty">
+              <h3>이번 주엔 공지에서 나온 일정이 없어요</h3><p>시간표 수업만 있어요. 6과목 모두 <time>07:30</time>에 확인했어요.</p></div></section>
+            <section class="card pad" data-when="loading" style="display:grid;gap:10px"><span class="sk h w60"></span><span class="sk block"></span><span class="sk block"></span></section>
+          </div>
+        </div>
+      </div>
+    </main>
+    <nav class="tabbar" aria-label="주요 화면"></nav>
+  </div>
+</div>
+<style>
+  @media (max-width: 1100px) { .cal-cols { grid-template-columns: 1fr !important; } }
+  @media (max-width: 760px) { .wk-wrap { overflow-x: auto; } .wk { min-width: 720px; } }
+</style>
+<script src="../states.js"></script>
+<script src="../shell.js"></script>
+</body>
+</html>
