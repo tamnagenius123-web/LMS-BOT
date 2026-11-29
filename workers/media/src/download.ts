@@ -165,7 +165,7 @@ export class MediaDownloadStore {
       }
     }
     const data: MediaBundleData = { itemId: prep.itemId, courseKey: prep.courseKey,
-      contentId: prep.contentId, original, failure };
+      contentId: prep.contentId, original, audio: null, failure };
     const ref = await this.publish({ tenantId: input.tenantId, artifactId: bundleArtifactId(prep),
       kind: "MediaBundle", courseKey: prep.courseKey, weekKey: stored.weekKey,
       state: failure ? "failed" : "partial", method: "media download complete (F3-R3)",
