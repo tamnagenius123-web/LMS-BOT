@@ -1,9 +1,12 @@
 import type { ArtifactRef } from "./artifacts.js";
+import type { ProviderId } from "./model.js";
 export interface SpeechProfile {
-  id: string; provider: "openai" | "anthropic" | "openrouter";
+  id: string; provider: ProviderId;
   model: string; evaluated: boolean; diarization: boolean; wordTimestamps: boolean;
   cleanedText: boolean; pricingRevision: string;
 }
+// A profile the service itself evaluated, with the conservative rate used to bound a chunk's charge.
+export interface VerifiedSpeechProfile { profile: SpeechProfile; upperUSDPerSecond: number }
 export interface SpeechChunk {
   tenantId: string; recording: ArtifactRef; index: number;
   offsetSeconds: number; durationSeconds: number; audio: ArtifactRef;
