@@ -319,6 +319,8 @@ Place this capability under course automation settings and course status, with v
 
 ## 7. Provider abstraction, routing, and cost
 
+> **Supplement — 2026-11-30 (addition to §7, from the Astra Round 4 design delta):** Four components that this section's earlier text sometimes runs together are separate, and Round 4 keeps them separate. The **Decider** chooses only among predefined options for genuinely ambiguous bounded questions; it does not select models, executors or effort levels. The **model router** is the BK10 registry policy (`packages/contracts/src/model-routing.ts`): deterministic assignment of the cheapest priced model clearing the tier bar, with the owner's chat defaults pinned. The **executor router** assigns each task stage to a permitted executor type (main agent, subagent lane, browser agent, Python kernel, deterministic plugin, Decider) under the capability boundaries of Round 4 §3.2. The **effort router** sets the thinking budget for a stage under the effort policy (Round 4 units ER01/ER02). A change to one component is not a change to the others, and none of them may bypass the paid counter or the draft-only boundary. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§0.2, 3.1, 7.3; audit checks 1 and 10.
+
 ### 7.1 One model interface
 
 ```ts
