@@ -1,0 +1,318 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ArtifactRef } from "../packages/contracts/src/artifacts.js";
+import type { AuditRecord, AuthContext } from "../packages/contracts/src/gateway.js";
+import { ModelFault } from "../packages/contracts/src/model.js";
+import type {
+  AudioCommandPort, AudioProbePort, CompleteDownloadInput, ExtractAudioInput,
+  MediaBundleData, PrepareDownloadInput, VideoResolution,
+} from "../packages/contracts/src/media.js";
+import type {
+  ChunkTranscriptData, SpeechPort, SpeechProfile, TranscribeChunksInput, VerifiedSpeechProfile,
+} from "../packages/contracts/src/speech.js";
+import { dispatchAction } from "../packages/core/src/action-gateway.js";
+import { hashValue } from "../packages/core/src/collection.js";
+import { guardedSpeechPort } from "../packages/providers/src/speech-gate.js";
+import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import {
+  completeDownloadAction, MediaDownloadStore, prepareDownloadAction,
+} from "../workers/media/src/download.js";
+import { extractAudioAction, MediaAudioStore } from "../workers/media/src/extract-audio.js";
+import {
+  INTER_CHUNK_SPACING_MS, isTranscribeChunksInput, MediaTranscribeStore, transcribeChunksAction,
+} from "../workers/media/src/transcribe.js";
+
+// Synthetic fixtures only — no real content IDs, tenant paths, course
+// identifiers, network access, or paid calls. The speech profile, its
+// rate, and every transcript are fixture labels: no STT profile has been
+// evaluated yet (that owner decision is open), and the inner port is a
+// local stub behind the real gate + the real shared paid counter.
+const NOW = "2026-11-29T00:00:00Z";
+const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["read-source", "write-internal"] };
+const COURSE = "2099-1/SYN-101/01";
+const SOURCE_URL = "https://ssuin-object.commonscdn.com/ssu-contents/contents99/ssu9999999/SYNVID001/contents/media_files/mobile/ssmovie.mp4";
+const PROFILE: SpeechProfile = {
+  id: "synthetic-profile", provider: "openai", model: "synthetic-profile-model",
+  evaluated: true, diarization: true, wordTimestamps: true, cleanedText: true,
+  pricingRevision: "synthetic-2026-11-29",
+};
+const VERIFIED: readonly VerifiedSpeechProfile[] = [{ profile: PROFILE, upperUSDPerSecond: 0.01 }];
+
+const resolution = (): VideoResolution => ({
+  itemId: "item-1", courseKey: COURSE, status: "resolved",
+  contentId: "SYNVID001", tenantPath: "contents99/ssu9999999", sourceUrl: SOURCE_URL,
+  candidates: [{ contentId: "SYNVID001", tenantPath: "contents99/ssu9999999", url: SOURCE_URL,
+    evidence: [{ kind: "commons-embed", matched: "https://commons.ssu.ac.kr/em/SYNVID001" }] }],
+  evidence: [{ kind: "commons-embed", matched: "https://commons.ssu.ac.kr/em/SYNVID001" }],
+  reason: null,
+});
+
+interface InnerOptions { fail?: ReadonlySet<number>; badAccounted?: ReadonlySet<number> }
+function fixtureSpeech(options: InnerOptions = {}): { port: SpeechPort; calls: number[] } {
+  const calls: number[] = [];
+  const port: SpeechPort = {
+    async transcribe(chunk) {
+      calls.push(chunk.index);
+      if (options.fail?.has(chunk.index))
+        throw new ModelFault("provider_failed", `fixture transport failure on chunk ${chunk.index}`);
+      return { chunk, text: `fixture transcript ${chunk.index}`,
+        words: [{ text: "fixture", start: 0, end: 0.5 }],
+        accountedUSD: options.badAccounted?.has(chunk.index) ? Number.NaN : chunk.durationSeconds * 0.005,
+        providerRequestId: `fixture-req-${chunk.index}` };
+    },
+  };
+  return { port, calls };
+}
+
+function setup(options: { capUSD?: number } = {}) {
+  const objects = new MemoryObjectStore();
+  const vault = new VaultStore(objects);
+  const workdir = mkdtempSync(join(tmpdir(), "lms-u38-"));
+  const downloads = new MediaDownloadStore({ vault, objects,
+    download: { download: async (_url, dest) => { writeFileSync(dest, new TextEncoder().encode("synthetic original bytes")); } },
+    probe: { probeFile: async () => ({ status: "ok", durationSeconds: 61.5, formatName: "mov,mp4" }) },
+    workdir, now: () => NOW, release: "test" });
+  const commands: AudioCommandPort = {
+    extract: async (_i, out) => { writeFileSync(out, new Uint8Array([1, 2, 3])); return { status: "ok" }; },
+    extractChunk: async (_i, out) => { writeFileSync(out, new Uint8Array([4, 5])); return { status: "ok" }; },
+  };
+  const audioProbe: AudioProbePort = { probeAudio: async () =>
+    ({ status: "ok", durationSeconds: 61.5, channels: 1, sampleRateHz: 16000, formatName: "mp3" }) };
+  const audio = new MediaAudioStore({ vault, objects, commands, probe: audioProbe,
+    workdir, now: () => NOW, release: "test", chunkSeconds: 30 });
+  const prepare = prepareDownloadAction(downloads);
+  const complete = completeDownloadAction(downloads);
+  const extract = extractAudioAction(audio);
+  const records: AuditRecord[] = [];
+  const audit = { record: async (r: AuditRecord) => { records.push(r); return null; }, complete: async () => {} };
+  const runPrepare = (input: PrepareDownloadInput, requestId: string) =>
+    dispatchAction(AUTH, { tenantId: input.tenantId, pluginId: "media-download", actionId: prepare.id,
+      requestId, resourceRefs: [input.resolution], input }, prepare, audit, () => NOW);
+  const runComplete = (input: CompleteDownloadInput, requestId: string) =>
+    dispatchAction(AUTH, { tenantId: input.tenantId, pluginId: "media-download", actionId: complete.id,
+      requestId, resourceRefs: [input.prepare], input }, complete, audit, () => NOW);
+  const runExtract = (input: ExtractAudioInput, requestId: string) =>
+    dispatchAction(AUTH, { tenantId: input.tenantId, pluginId: "media-audio", actionId: extract.id,
+      requestId, resourceRefs: [input.bundle], input }, extract, audit, () => NOW);
+  // Build a U37 bundle with three chunks: [0,30), [30,60), [60,61.5).
+  const chunkedBundle = async (): Promise<ArtifactRef> => {
+    const detail = resolution();
+    const contentHash = await hashValue(detail);
+    const resRef: ArtifactRef = { tenantId: "tenant-a",
+      artifactId: `video-resolution/${detail.courseKey}/${detail.itemId}`, revisionId: contentHash };
+    await vault.putArtifact({ schemaVersion: "1", ...resRef, kind: "VideoResolution",
+      courseKey: detail.courseKey, observedAt: NOW, contentHash,
+      provenance: { state: "derived", method: "commons video resolution (F3-R2)" }, state: "complete",
+      producer: { pluginId: "media-resolve", version: "0.1.0", runId: "fixture", release: "test" },
+      inputRefs: [], evidenceRefs: [], data: detail });
+    await vault.commitHead(resRef, null);
+    const prepared = await runPrepare(
+      { tenantId: "tenant-a", userId: "user-a", runId: "run-1", resolution: resRef }, "req-p1");
+    assert.equal(prepared.ok, true); if (!prepared.ok || prepared.value.status !== "prepared")
+      throw new Error("fixture prepare did not complete");
+    const completed = await runComplete(
+      { tenantId: "tenant-a", userId: "user-a", runId: "run-1", prepare: prepared.value.prepare }, "req-c1");
+    assert.equal(completed.ok, true); if (!completed.ok || completed.value.status !== "completed")
+      throw new Error("fixture complete did not complete");
+    const extracted = await runExtract(
+      { tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle: completed.value.bundle }, "req-e1");
+    assert.equal(extracted.ok, true); if (!extracted.ok || extracted.value.status !== "extracted")
+      throw new Error("fixture extract did not complete");
+    return extracted.value.bundle;
+  };
+  const { sql } = nodeSqlitePort();
+  const clock = { day: "2026-11-29" };
+  const counterRow = () => sql.rows("SELECT * FROM paid_counter WHERE tenant=?", "tenant-a")[0];
+  // Compose the production shape: fixture inner port behind the real gate
+  // and the real shared counter. A fresh composition over the same store
+  // stands in for a later process (e.g. the next day).
+  const makeRun = (inner: SpeechPort, verified: readonly VerifiedSpeechProfile[]) => {
+    const counter = new SqlitePaidCounter(sql, "tenant-a", () => clock.day,
+      { capUSD: options.capUSD ?? 5 });
+    const speech = guardedSpeechPort(inner, counter, verified);
+    const sleeps: number[] = [];
+    const store = new MediaTranscribeStore({ vault, speech, now: () => NOW, release: "test",
+      sleep: async ms => { sleeps.push(ms); } });
+    const action = transcribeChunksAction(store);
+    const run = (input: TranscribeChunksInput, requestId: string, auth: AuthContext = AUTH) =>
+      dispatchAction(auth, { tenantId: input.tenantId, pluginId: "media-transcribe", actionId: action.id,
+        requestId, resourceRefs: [input.bundle], input }, action, audit, () => NOW);
+    return { run, sleeps };
+  };
+  return { objects, vault, records, chunkedBundle, clock, counterRow, makeRun };
+}
+const input = (bundle: ArtifactRef): TranscribeChunksInput =>
+  ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle, profile: PROFILE });
+const approx = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+
+test("all chunks dispatch in order through the gate and meter, settle actuals, and store results", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech();
+  const { run, sleeps } = h.makeRun(inner.port, VERIFIED);
+  const result = await run(input(bundleRef), "req-t1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "completed") return;
+  assert.deepEqual(inner.calls, [0, 1, 2]);
+  // The measured 3-second spacing is kept between dispatches, via the seam.
+  assert.deepEqual(sleeps, [INTER_CHUNK_SPACING_MS, INTER_CHUNK_SPACING_MS]);
+  assert.deepEqual(result.value.chunks.map(c => c.status), ["completed", "completed", "completed"]);
+  // Settled actuals: duration × half the fixture upper rate, summed.
+  assert.ok(approx(result.value.accountedUSD, 30 * 0.005 + 30 * 0.005 + 1.5 * 0.005));
+  const row = h.counterRow();
+  assert.ok(row);
+  assert.ok(approx(Number(row.used), result.value.accountedUSD));
+  // Readback: each stored result carries text, lecture offset, and usage,
+  // revision-linked to the exact chunk it transcribed (F3-R5).
+  const bundle = await h.vault.readRevision(bundleRef) as { data: MediaBundleData } | null;
+  const chunkRefs = bundle!.data.audio!.chunks;
+  for (const [i, state] of result.value.chunks.entries()) {
+    assert.ok(state.result);
+    const stored = await h.vault.readRevision(state.result);
+    assert.ok(stored);
+    assert.equal(stored.kind, "ChunkTranscript");
+    const data = stored.data as ChunkTranscriptData;
+    assert.equal(data.text, `fixture transcript ${i}`);
+    assert.equal(data.index, i);
+    assert.equal(data.offsetSeconds, chunkRefs[i]!.startSeconds);
+    assert.equal(data.durationSeconds, chunkRefs[i]!.endSeconds - chunkRefs[i]!.startSeconds);
+    assert.deepEqual(data.chunk, chunkRefs[i]!.chunk);
+    assert.equal(data.profileId, PROFILE.id);
+    assert.equal(data.providerRequestId, `fixture-req-${i}`);
+    assert.ok(approx(data.accountedUSD, data.durationSeconds * 0.005));
+  }
+});
+
+test("red: with no verified speech profile the pass returns speech_provider_required and dispatches nothing", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech();
+  const { run } = h.makeRun(inner.port, []);
+  const result = await run(input(bundleRef), "req-t1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "speech_provider_required");
+  assert.deepEqual(inner.calls, []);
+  // The meter was never entered and no chunk result exists.
+  assert.equal(h.counterRow(), undefined);
+  assert.equal(await h.vault.readHead("tenant-a", `chunk-transcript/${COURSE}/item-1/0`), null);
+});
+
+test("the daily cap stops the pass as waiting_budget; the rest stay pending and finish on a later day", async () => {
+  const h = setup({ capUSD: 0.35 });
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech();
+  const first = h.makeRun(inner.port, VERIFIED);
+  const stopped = await first.run(input(bundleRef), "req-t1");
+  assert.equal(stopped.ok, true); if (!stopped.ok || stopped.value.status !== "waiting_budget") return;
+  assert.deepEqual(stopped.value.chunks.map(c => c.status), ["completed", "pending", "pending"]);
+  assert.deepEqual(inner.calls, [0]);
+  assert.ok(approx(stopped.value.accountedUSD, 30 * 0.005));
+  // Next day: a fresh composition over the same stores. The completed
+  // chunk is skipped (not re-dispatched, not re-billed); the pending
+  // chunks dispatch and the pass completes.
+  h.clock.day = "2026-11-30";
+  const second = h.makeRun(inner.port, VERIFIED);
+  const done = await second.run(input(bundleRef), "req-t2");
+  assert.equal(done.ok, true); if (!done.ok || done.value.status !== "completed") return;
+  assert.deepEqual(done.value.chunks.map(c => c.status), ["skipped", "completed", "completed"]);
+  assert.deepEqual(inner.calls, [0, 1, 2]);
+  assert.ok(approx(done.value.accountedUSD, 30 * 0.005 + 1.5 * 0.005));
+});
+
+test("a failed chunk is recorded and retried alone on re-run; completed chunks are never re-dispatched", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const failing = fixtureSpeech({ fail: new Set([1]) });
+  const first = h.makeRun(failing.port, VERIFIED);
+  const partial = await first.run(input(bundleRef), "req-t1");
+  assert.equal(partial.ok, true); if (!partial.ok || partial.value.status !== "partial") return;
+  assert.deepEqual(partial.value.chunks.map(c => c.status), ["completed", "failed", "completed"]);
+  assert.match(partial.value.chunks[1]!.reason ?? "", /fixture transport failure/);
+  assert.equal(await h.vault.readHead("tenant-a", `chunk-transcript/${COURSE}/item-1/1`), null);
+  const fixed = fixtureSpeech();
+  const second = h.makeRun(fixed.port, VERIFIED);
+  const done = await second.run(input(bundleRef), "req-t2");
+  assert.equal(done.ok, true); if (!done.ok || done.value.status !== "completed") return;
+  assert.deepEqual(done.value.chunks.map(c => c.status), ["skipped", "completed", "skipped"]);
+  assert.deepEqual(fixed.calls, [1]);
+});
+
+test("an unknown billing outcome keeps the full bound, freezes the day, and claims no result", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech({ badAccounted: new Set([0]) });
+  const { run } = h.makeRun(inner.port, VERIFIED);
+  const result = await run(input(bundleRef), "req-t1");
+  assert.equal(result.ok, true); if (!result.ok || result.value.status !== "waiting_budget") return;
+  assert.deepEqual(result.value.chunks.map(c => c.status), ["pending", "pending", "pending"]);
+  assert.deepEqual(inner.calls, [0]);
+  // Shared-counter semantics, unchanged: the full bound (30 s × fixture
+  // upper rate) stays debited and the day is frozen.
+  const row = h.counterRow();
+  assert.ok(row);
+  assert.ok(approx(Number(row.used), 30 * 0.01));
+  assert.equal(Number(row.frozen), 1);
+  assert.equal(await h.vault.readHead("tenant-a", `chunk-transcript/${COURSE}/item-1/0`), null);
+});
+
+test("a re-run over a completed bundle skips every chunk and bills nothing", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech();
+  const { run } = h.makeRun(inner.port, VERIFIED);
+  const first = await run(input(bundleRef), "req-t1");
+  assert.equal(first.ok, true); if (!first.ok || first.value.status !== "completed") return;
+  const second = await run(input(bundleRef), "req-t2");
+  assert.equal(second.ok, true); if (!second.ok || second.value.status !== "completed") return;
+  assert.deepEqual(second.value.chunks.map(c => c.status), ["skipped", "skipped", "skipped"]);
+  assert.deepEqual(second.value.chunks.map(c => c.result), first.value.chunks.map(c => c.result));
+  assert.equal(second.value.accountedUSD, 0);
+  assert.deepEqual(inner.calls, [0, 1, 2]);
+});
+
+test("a bundle without stored chunks is refused and nothing is dispatched", async () => {
+  const h = setup();
+  const data: MediaBundleData = { itemId: "item-9", courseKey: COURSE, contentId: "SYNVID001",
+    original: null, audio: null, failure: "staged bytes hash mismatch" };
+  const contentHash = await hashValue(data);
+  const ref: ArtifactRef = { tenantId: "tenant-a",
+    artifactId: `media-bundle/${COURSE}/item-9`, revisionId: contentHash };
+  await h.vault.putArtifact({ schemaVersion: "1", ...ref, kind: "MediaBundle",
+    courseKey: COURSE, observedAt: NOW, contentHash,
+    provenance: { state: "derived", method: "media download complete (F3-R3)" }, state: "failed",
+    producer: { pluginId: "media-download", version: "0.1.0", runId: "fixture", release: "test" },
+    inputRefs: [], evidenceRefs: [], data });
+  await h.vault.commitHead(ref, null);
+  const inner = fixtureSpeech();
+  const { run } = h.makeRun(inner.port, VERIFIED);
+  const result = await run(input(ref), "req-t1");
+  assert.equal(result.ok, true); if (!result.ok) return;
+  assert.equal(result.value.status, "refused");
+  assert.deepEqual(inner.calls, []);
+});
+
+test("cross-tenant dispatch is denied; foreign refs and malformed profiles fail exact-shape validation", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech();
+  const { run } = h.makeRun(inner.port, VERIFIED);
+  const foreign: TranscribeChunksInput = { ...input(bundleRef), tenantId: "tenant-b",
+    bundle: { ...bundleRef, tenantId: "tenant-b" } };
+  const denied = await run(foreign, "req-x");
+  assert.equal(denied.ok, false);
+  assert.equal(h.records.at(-1)!.outcome, "denied");
+  assert.deepEqual(inner.calls, []);
+  const good = input(bundleRef);
+  assert.equal(isTranscribeChunksInput(good), true);
+  assert.equal(isTranscribeChunksInput({ ...good, bundle: { ...bundleRef, tenantId: "tenant-b" } }), false);
+  assert.equal(isTranscribeChunksInput({ ...good, extra: 1 }), false);
+  assert.equal(isTranscribeChunksInput({ ...good, profile: { ...PROFILE, provider: "bogus" } }), false);
+  assert.equal(isTranscribeChunksInput({ ...good, profile: { ...PROFILE, evaluated: "yes" } }), false);
+  const { pricingRevision: _dropped, ...profileMissing } = PROFILE;
+  assert.equal(isTranscribeChunksInput({ ...good, profile: profileMissing }), false);
+});
