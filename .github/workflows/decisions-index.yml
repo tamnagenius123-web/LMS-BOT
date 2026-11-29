@@ -52,6 +52,10 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
+          # Judge the PR's own tree, not the merge result: on a moving
+          # main the merge result can hold row files this PR predates,
+          # which would read as a stale index rather than a wrong one.
+          ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Generator self-test (round-trip and failure cases)
         run: python3 scripts/decisions-index.py --self-test
