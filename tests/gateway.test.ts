@@ -12,7 +12,7 @@ const now = (): string => NOW;
 
 const manifest: PluginManifest = {
   id: "echo-plugin", version: "1.0.0", contractVersion: "1",
-  inputs: ["CourseBinding"], outputs: ["RawItem"], capabilities: ["read-source"],
+  inputs: ["CollectionRound"], outputs: ["RawItem"], capabilities: ["read-source"],
   stages: { run: { kind: "code" } },
 };
 interface EchoInput { tenantId: string; value: string }
@@ -21,6 +21,7 @@ interface EchoOutput { echoed: string }
 function echoAction(onExecute?: () => void): ActionRegistration<EchoInput, EchoOutput> {
   return {
     id: "echo-plugin.run", manifest, capabilities: ["read-source"],
+    validateInput: (input): input is EchoInput => typeof input === "object" && input !== null,
     inputTenant: input => input.tenantId,
     execute: async input => { onExecute?.(); return { echoed: input.value }; },
   };
@@ -98,7 +99,7 @@ test("cross-user denial: user B cannot dispatch an action scoped to tenant A", a
 });
 
 test("audit failure blocks dispatch: audit_unavailable and the action never runs", async () => {
-  const failingAudit: AuditPort = { record: async () => { throw new Error("store down"); } };
+  const failingAudit: AuditPort = { record: async () => { throw new Error("store down"); }, complete: async () => {} };
   let executed = false;
   const result = await dispatchAction(authFor("tenant-a", "user-a", ["read-source"]),
     requestFor("tenant-a", "req-5"), echoAction(() => { executed = true; }), failingAudit, now);
@@ -117,5 +118,104 @@ test("unregistered action id is denied and recorded", async () => {
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.code, "permission_denied");
     assert.equal(sql.rows("SELECT outcome FROM action_audit")[0]!.outcome, "denied");
+  } finally { close(); }
+});
+
+test("fails closed when registered capabilities do not match the manifest, or none are declared", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executed = false;
+    const attendance: PluginManifest = { ...manifest, capabilities: ["execute-attendance"] };
+    // Manifest declares execute-attendance but the registration claims to need nothing.
+    const hollow = { ...echoAction(() => { executed = true; }), manifest: attendance, capabilities: [] };
+    const first = await dispatchAction(authFor("tenant-a", "user-a", []), requestFor("tenant-a", "req-7"), hollow, audit, now);
+    assert.equal(first.ok, false);
+    if (!first.ok) { assert.equal(first.code, "permission_denied"); assert.match(first.reason, /capability/); }
+    // Even a user holding the capability is refused: the registration itself is inconsistent.
+    const second = await dispatchAction(authFor("tenant-a", "user-a", ["execute-attendance"]),
+      requestFor("tenant-a", "req-8"), hollow, audit, now);
+    assert.equal(second.ok, false);
+    const bare = { ...echoAction(() => { executed = true; }), manifest: { ...manifest, capabilities: [] }, capabilities: [] };
+    const third = await dispatchAction(authFor("tenant-a", "user-a", ["read-source"]), requestFor("tenant-a", "req-9"), bare, audit, now);
+    assert.equal(third.ok, false);
+    assert.equal(executed, false);
+    assert.deepEqual(sql.rows("SELECT outcome FROM action_audit").map(r => r.outcome), ["denied", "denied", "denied"]);
+  } finally { close(); }
+});
+
+test("replaying a request id returns the stored outcome without a second audit row or execution", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executions = 0;
+    const action = echoAction(() => { executions++; });
+    const auth = authFor("tenant-a", "user-a", ["read-source"]);
+    const first = await dispatchAction(auth, requestFor("tenant-a", "req-10"), action, audit, now);
+    const replay = await dispatchAction(auth, requestFor("tenant-a", "req-10"), action, audit, now);
+    assert.deepEqual(first, { ok: true, value: { echoed: "hello" } });
+    assert.deepEqual(replay, first);
+    assert.equal(executions, 1);
+    assert.deepEqual(sql.rows("SELECT request_id, execution FROM action_audit").map(r => ({ ...r })),
+      [{ request_id: "req-10", execution: "succeeded" }]);
+    // Same id, different payload: neither the stored value nor a new execution.
+    const changed = { ...requestFor("tenant-a", "req-10"), input: { tenantId: "tenant-a", value: "other" } };
+    const conflict = await dispatchAction(auth, changed, action, audit, now);
+    assert.equal(conflict.ok, false);
+    if (!conflict.ok) assert.equal(conflict.code, "request_conflict");
+    // The key is per tenant: tenant B may use the same request id and gets its own execution.
+    const other = await dispatchAction(authFor("tenant-b", "user-b", ["read-source"]), requestFor("tenant-b", "req-10"), action, audit, now);
+    assert.equal(other.ok, true);
+    assert.equal(executions, 2);
+    assert.equal(sql.rows("SELECT COUNT(*) AS n FROM action_audit")[0]!.n, 2);
+    // A replayed refusal stays one refusal row.
+    const none = authFor("tenant-a", "user-a", []);
+    await dispatchAction(none, requestFor("tenant-a", "req-11"), action, audit, now);
+    const deniedAgain = await dispatchAction(none, requestFor("tenant-a", "req-11"), action, audit, now);
+    assert.equal(deniedAgain.ok, false);
+    if (!deniedAgain.ok) assert.equal(deniedAgain.code, "permission_denied");
+    assert.equal(sql.rows("SELECT COUNT(*) AS n FROM action_audit WHERE request_id = 'req-11'")[0]!.n, 1);
+    assert.equal(executions, 2);
+  } finally { close(); }
+});
+
+test("a thrown action is recorded as a failed execution and replays as that failure", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const audit = new SqliteAudit(sql);
+    let executions = 0;
+    class FixtureFault extends Error { override name = "FixtureFault"; code = "source_unavailable"; }
+    const action = { ...echoAction(), execute: async (): Promise<EchoOutput> => {
+      executions++; throw new FixtureFault("message that may carry sensitive detail"); } };
+    const auth = authFor("tenant-a", "user-a", ["read-source"]);
+    const result = await dispatchAction(auth, requestFor("tenant-a", "req-12"), action, audit, now);
+    assert.equal(result.ok, false);
+    if (!result.ok) { assert.equal(result.code, "execution_failed"); assert.match(result.reason, /FixtureFault\/source_unavailable/); }
+    const row = sql.rows("SELECT outcome, execution, result_json, completed_at FROM action_audit")[0]!;
+    assert.equal(row.outcome, "allowed");
+    assert.equal(row.execution, "failed");
+    assert.equal(row.completed_at, NOW);
+    assert.match(String(row.result_json), /FixtureFault/);
+    assert.doesNotMatch(String(row.result_json), /sensitive detail/);
+    assert.deepEqual(await dispatchAction(auth, requestFor("tenant-a", "req-12"), action, audit, now), result);
+    assert.equal(executions, 1);
+  } finally { close(); }
+});
+
+test("an admitted request whose outcome was never recorded is not executed again", async () => {
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const inner = new SqliteAudit(sql);
+    const audit: AuditPort = { record: r => inner.record(r), complete: async () => { throw new Error("store down"); } };
+    let executions = 0;
+    const action = echoAction(() => { executions++; });
+    const auth = authFor("tenant-a", "user-a", ["read-source"]);
+    const first = await dispatchAction(auth, requestFor("tenant-a", "req-13"), action, audit, now);
+    assert.equal(first.ok, false);
+    if (!first.ok) assert.equal(first.code, "audit_unavailable");
+    const again = await dispatchAction(auth, requestFor("tenant-a", "req-13"), action, inner, now);
+    assert.equal(again.ok, false);
+    if (!again.ok) assert.equal(again.code, "request_conflict");
+    assert.equal(executions, 1);
   } finally { close(); }
 });
