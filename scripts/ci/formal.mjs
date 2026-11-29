@@ -21,10 +21,15 @@ const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "u
 for (const [path, expected] of Object.entries(registry.sources)) assert.equal(hash(path), expected, path);
 
 const pairs = [];
-const ids = new Set();
+// Bind public claim IDs to reviewer-selected propositions independently of submitted proofs.
+const challenges = {
+  canonical_memory_consumption_safe: "LmsBot.Memory.CanonicalMemoryConsumptionSafe",
+  promotion_preserves_boundary: "LmsBot.Promotion.PromotionPreservesBoundary",
+  governed_execution_preserves_exposure: "LmsBot.Budget.GovernedExecutionPreservesExposure",
+  indexed_retrieval_refines_reference: "LmsBot.Retrieval.IndexedRetrievalRefinesReference",
+};
+assert.deepEqual(registry.claims.map((claim) => claim.id), Object.keys(challenges));
 for (const claim of registry.claims) {
-  assert.ok(!ids.has(claim.id), "duplicate claim: " + claim.id);
-  ids.add(claim.id);
   assert.ok(["proposed", "deferred-optional", "statement-only", "model-checked"].includes(claim.status), claim.id);
   assert.equal(claim.conformance, "not-run", "a TypeScript conformance claim requires a replay runner");
   for (const path of claim.implementation) assert.ok(existsSync(resolve(root, path)), path);
@@ -32,6 +37,11 @@ for (const claim of registry.claims) {
   assert.equal(typeof claim.statement === "string", formalized, claim.id);
   assert.equal(typeof claim.proof === "string", claim.status === "model-checked", claim.id);
   if (formalized) {
+    assert.equal(claim.statement, challenges[claim.id], claim.id);
+    if (claim.status === "model-checked") {
+      assert.match(claim.proof, /^LmsBot(?:\.[A-Za-z_][A-Za-z0-9_]*)+$/);
+      assert.ok(claim.proof.endsWith("." + claim.id), "unexpected proof name: " + claim.id);
+    }
     assert.ok(claim.assumptions.length > 0, claim.id);
     assert.equal(hash(claim.model), claim.modelSha256, "pinned model/statement changed: " + claim.id);
     pairs.push(claim.statement, claim.proof ?? "-");
