@@ -6,12 +6,23 @@
   min-height: 40px;
   background: var(--lms-bg, Canvas);
 }
-#lms-connections-dialog .panel {
+/* The dialog's rows carry lms-conn__* classes only: option and library rules for generic names (.panel, .event)
+   used to restack them on top of each other (verifiers V-05, V-F01). */
+#lms-connections-dialog > .lms-dialog__note, #lms-connections-status { margin: 0 20px 8px; }
+#lms-connections-content { padding: 0 20px 20px; }
+.lms-conn__panel {
   padding: 12px;
   margin-block: 8px;
   border: 1px solid var(--lms-line, GrayText);
   border-radius: 12px;
   overflow-wrap: anywhere;
 }
-#lms-connections-dialog .event + .event { margin-top: 12px; }
-#lms-connections-dialog :is(.event-top, .card-actions) { display: flex; flex-wrap: wrap; gap: 8px; }
+.lms-conn__head h3 { margin: 0 0 8px; font-size: 15px; }
+.lms-conn__row { display: block; position: static; }
+.lms-conn__row + .lms-conn__row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--lms-line, GrayText); }
+.lms-conn__top, .lms-conn__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lms-conn__text, .lms-conn__meta { margin: 4px 0 0; }
+.lms-conn__meta { color: var(--lms-soft, GrayText); font-size: 13px; }
+.lms-conn__actions { margin-top: 6px; }
+.lms-conn__badge { padding: 2px 8px; border-radius: 999px; background: var(--lms-field, Canvas); font-size: 12px; font-weight: 700; }
+.lms-conn__badge--need { background: var(--lms-fg, CanvasText); color: var(--lms-bg, Canvas); }

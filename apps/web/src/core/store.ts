@@ -20,12 +20,13 @@ export interface StorageLike {
 }
 
 /** Copy each legacy key to the new prefix when the new key is absent, then drop the legacy key.
- *  Idempotent: a second run finds no legacy keys and changes nothing. Returns how many keys moved. */
+ *  Idempotent: a second run finds no legacy keys and changes nothing. Returns how many keys moved.
+ *  The key list is read once before any write: browsers may reorder key(i) after each setItem/removeItem. */
 export function migrateLegacy(storage: StorageLike): number {
   let moved = 0;
-  for (let i = storage.length - 1; i >= 0; i--) {
-    const key = storage.key(i);
-    if (!key?.startsWith(LEGACY_PREFIX)) continue;
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) { const key = storage.key(i); if (key?.startsWith(LEGACY_PREFIX)) keys.push(key); }
+  for (const key of keys) {
     const next = PREFIX + key.slice(LEGACY_PREFIX.length);
     if (storage.getItem(next) === null) {
       const value = storage.getItem(key);

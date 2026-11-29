@@ -95,3 +95,30 @@ test("marks for a material that could not be saved stay in the tab", () => {
   persist(store, { ...initialState(demoFixtures), materials: [rec], unsaved: ["u2"], marks: { u2: ["p0"] }, published: ["u2"] }, ["materials"]);
   assert.equal(storage.getItem(PREFIX + "marks.u2"), null);
 });
+
+/** Chromium's localStorage key(i) order is hash-based and shifts after every write (verifier V-F03).
+ *  This fake reorders its keys by a hash salted with a write counter, so index walks see a new order each time. */
+class ShufflingStorage extends MemoryStorage {
+  writes = 0;
+  override key(i: number) {
+    const h = (k: string) => [...`${k}#${this.writes}`].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) >>> 0, 7);
+    return [...this.map.keys()].sort((x, y) => h(x) - h(y))[i] ?? null;
+  }
+  override setItem(k: string, v: string) { this.writes++; super.setItem(k, v); }
+  override removeItem(k: string) { this.writes++; super.removeItem(k); }
+}
+
+test("the legacy move visits every key in one run even when the storage reorders keys after each write", () => {
+  const storage = new ShufflingStorage();
+  const legacy = ["record.old1", "marks.old1", "published.old1", "record.old2", "marks.old2", "theme", "ui", "custom.unknown",
+    ...Array.from({ length: 32 }, (_, i) => `record.bulk${i}`)];
+  for (const k of legacy) storage.setItem(LEGACY_PREFIX + k, JSON.stringify(k));
+  storage.setItem("other.app", "keep");
+  assert.equal(migrateLegacy(storage), legacy.length, "every legacy key moves on the first load");
+  assert.deepEqual([...storage.map.keys()].filter(k => k.startsWith(LEGACY_PREFIX)), [], "nothing is left for a later load");
+  for (const k of legacy) assert.equal(storage.getItem(PREFIX + k), JSON.stringify(k), k);
+  // A record and its read marks move together, so a later tick cannot strand (and then delete) the old marks.
+  assert.equal(storage.getItem(PREFIX + "marks.old1"), JSON.stringify("marks.old1"));
+  assert.equal(storage.getItem("other.app"), "keep");
+  assert.equal(migrateLegacy(storage), 0);
+});

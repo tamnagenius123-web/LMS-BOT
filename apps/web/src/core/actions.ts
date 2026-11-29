@@ -218,9 +218,10 @@ function applyStepTo(state: AppState, step: ProposalStep): { state: AppState; in
   const op = step.op as NoteOp, inverse = invertNoteOp(state.notes, op);
   return { state: { ...state, notes: applyNoteOp(state.notes, op) }, inverse: inverse && { target: "notes", op: inverse } };
 }
-/** The activity-log line for an agent turn: the full summary only when every step was accepted. */
-function turnLabel(p: Proposal, steps: ProposalStep[]): string {
-  const ok = steps.filter(s => s.status === "accepted").length, no = steps.filter(s => s.status === "rejected").length;
+/** The activity-log line for an agent turn: the full summary only when every step was accepted in this turn.
+ *  `ok` counts the steps this turn record accepted, so a step accepted and then undone is not claimed again. */
+function turnLabel(p: Proposal, steps: ProposalStep[], ok: number): string {
+  const no = steps.filter(s => s.status === "rejected").length;
   if (ok === steps.length) return `${p.title} 수락 · ${p.summary}`;
   return `${p.title} 일부 수락 · ${ok}/${steps.length}단계${no ? ` · 거절 ${no}` : ""}`;
 }
@@ -228,7 +229,7 @@ function settle(state: AppState, proposalId: string, decide: (s: ProposalStep) =
   const p = state.proposals.find(x => x.id === proposalId);
   if (!p) return state;
   let next = state;
-  const inverses: TurnRecord["inverses"] = [];
+  const inverses: TurnRecord["inverses"] = [], accepted: string[] = [];
   const steps = p.steps.map(s => {
     if (s.status !== "pending") return s;
     const status = decide(s);
@@ -236,15 +237,20 @@ function settle(state: AppState, proposalId: string, decide: (s: ProposalStep) =
       const r = applyStepTo(next, s);
       next = r.state;
       if (r.inverse) inverses.push(r.inverse);
+      accepted.push(s.id);
     }
     return { ...s, status };
   });
   const open = steps.some(s => s.status === "pending");
   const proposals = open ? next.proposals.map(x => x.id === p.id ? { ...p, steps } : x) : next.proposals.filter(x => x.id !== p.id);
+  // Steps accepted after this proposal's turn was undone open a fresh record under the same turn number (options undo
+  // by p.turn; undoTurn picks the record not yet undone), so they never join an undone turn that cannot run again.
   let turns = next.turns;
-  const existing = turns.find(t => t.proposalId === p.id), label = turnLabel(p, steps);
-  if (existing) turns = turns.map(t => t === existing ? { ...t, label, inverses: [...t.inverses, ...inverses] } : t);
-  else if (inverses.length) turns = [...turns, { turn: p.turn, proposalId: p.id, label, time, inverses, undone: false }];
+  const existing = turns.find(t => t.proposalId === p.id && !t.undone);
+  if (existing) {
+    const stepIds = [...existing.stepIds, ...accepted];
+    turns = turns.map(t => t === existing ? { ...t, label: turnLabel(p, steps, stepIds.length), stepIds, inverses: [...t.inverses, ...inverses] } : t);
+  } else if (inverses.length) turns = [...turns, { turn: p.turn, proposalId: p.id, label: turnLabel(p, steps, accepted.length), time, inverses, stepIds: accepted, undone: false }];
   return { ...next, proposals, turns, decided: open || next.decided.includes(p.id) ? next.decided : [...next.decided, p.id] };
 }
 export function acceptProposal(state: AppState, proposalId: string, stepId: string | undefined, time: string): AppState {

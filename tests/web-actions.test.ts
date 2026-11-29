@@ -178,3 +178,21 @@ test("the activity log names a partly accepted agent turn as partial, not as the
   const all = acceptProposal({ ...s0, proposals: [p] }, p.id, undefined, "09:42");
   assert.equal(all.turns[0]?.label, `${p.title} 수락 · ${p.summary}`);
 });
+
+test("undo inside an open proposal: the next accepted step is its own turn, undoes on its own, and the undone step is not counted", () => {
+  const s0 = initialState(f);
+  const p = buildProposal(s0, f, { kind: "board-arrange" }, 1, "09:41")!;
+  const one = acceptProposal({ ...s0, proposals: [p] }, p.id, p.steps[0]!.id, "09:42");
+  const back = undoTurn(one, p.turn)!;
+  assert.deepEqual(back.board, s0.board);
+  const two = acceptProposal(back, p.id, p.steps[1]!.id, "09:43");
+  assert.notDeepEqual(two.board, s0.board, "the second step landed");
+  const open = two.turns.filter(t => !t.undone);
+  assert.equal(open.length, 1, "the accept after an undo is a turn that can still be undone");
+  assert.match(open[0]!.label, new RegExp(`일부 수락 · 1/${p.steps.length}단계`), "the undone step does not count as accepted");
+  assert.equal(two.turns.find(t => t.undone)?.label, one.turns[0]?.label, "the undone turn keeps its own line");
+  const again = undoTurn(two, p.turn);
+  assert.ok(again, "Ctrl+Z after the second ✓ undoes it");
+  assert.deepEqual(again!.board, s0.board, "undo restores exactly");
+  assert.equal(again!.proposals[0]?.steps.filter(x => x.status === "pending").length, p.steps.length - 2, "the rest of the proposal stays open");
+});

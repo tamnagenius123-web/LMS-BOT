@@ -33,6 +33,8 @@ const [html, demo, bundle] = await Promise.all([
     entryPoints: [fileURLToPath(new URL("src/main.ts", root))],
     bundle: true, platform: "browser", target: "es2022", format: "iife",
     write: false, minify: true, legalComments: "inline", plugins: [cssText],
+    // The mascot art (src/core/mascot/*.webp) rides in the one document as data URLs.
+    loader: { ".webp": "dataurl" },
   }),
 ]);
 function inline(document, marker, replacement) {

@@ -127,3 +127,61 @@ test("sub-workers never claim more than their course: a queued, failed or waitin
   const empty = vm({}, "empty");
   assert.ok(empty.fleet.subWorkers.every(w => w.status === "done" || w.status === "review"), "오늘 끝: nothing scheduled or waiting");
 });
+
+test("the activity log only states what this review state ran: no finished-run line in auth, error, loading or empty", () => {
+  const finished = /부분 성공|4\/6|본문 실패/;
+  for (const review of ["auth", "error", "loading", "empty"] as ReviewState[]) {
+    const m = vm({}, review);
+    assert.ok(m.activity.length > 0, review + " still says what happened");
+    for (const a of m.activity) {
+      assert.doesNotMatch(a.text, finished, `${review}: «${a.text}»`);
+      assert.ok(a.time <= m.clock.time, `${review}: ${a.time} is not after the ${m.clock.time} clock`);
+    }
+  }
+  assert.match(vm({}, "auth").activity.map(a => a.text).join(" "), /인증 대기|멈춤/);
+  assert.match(vm({}, "error").activity.map(a => a.text).join(" "), /응답/);
+  assert.doesNotMatch(vm({}, "loading").activity.map(a => a.text).join(" "), /초안/, "the draft worker has not run while collecting");
+  assert.match(vm({ handoff: "resumed" }, "auth").activity[0]!.text, /재개/);
+  assert.deepEqual(vm().activity.slice(-3).map(a => a.text), demoFixtures.activity.map(a => a.text), "the live story keeps its log");
+});
+
+test("finished-run figures appear only where they were measured: no time or cost next to 인증 대기 · 실패 · 대기", () => {
+  const live = vm();
+  const fm = live.courses.find(c => c.id === "fm")!, ta = live.courses.find(c => c.id === "ta")!;
+  assert.deepEqual([fm.collectedAt, fm.cost, ta.collectedAt, ta.cost], ["07:31:40", "$0.01", "07:30:58", "$0.00"], "the live story's own stops keep their figures");
+  for (const review of ["auth", "error", "loading"] as ReviewState[]) {
+    const m = vm({}, review);
+    assert.notEqual(m.run.duration, demoFixtures.run.duration, review);
+    assert.notEqual(m.run.cost, demoFixtures.run.cost, review);
+    assert.doesNotMatch(m.run.window, /–\d/, `${review}: no end time for a run that did not finish (${m.run.window})`);
+    for (const c of m.courses.filter(x => x.status !== "collected")) {
+      assert.deepEqual([c.collectedAt, c.cost], ["", "$—"], `${review}: ${c.name} ${c.statusWord}`);
+    }
+  }
+  const retrying = vm({ retrying: ["fm"] }).courses.find(c => c.id === "fm")!;
+  assert.deepEqual([retrying.status, retrying.collectedAt, retrying.cost], ["collecting", "", "$—"], "a retry in progress has no figures yet");
+  assert.equal(vm({}, "empty").run.duration, demoFixtures.run.duration);
+});
+
+test("a parked sub-worker drops its story detail: no '10:00 자동 재시도 예약' while its course is queued or waits for auth", () => {
+  for (const review of ["loading", "auth"] as ReviewState[]) {
+    const m = vm({}, review), fm = m.fleet.subWorkers.find(w => w.id === "s-fm")!;
+    assert.equal(fm.status, "scheduled");
+    assert.doesNotMatch(fm.detail, /10:00|예약/, review);
+    assert.doesNotMatch(fm.word, /예약/, review);
+  }
+  assert.equal(vm().fleet.subWorkers.find(w => w.id === "s-fm")?.detail, "10:00 자동 재시도 예약", "the live retry worker keeps core's own words");
+});
+
+test("the school session state is core's: valid only after a fresh collection, never while it waits, checks or fails", () => {
+  const state = (patch: Partial<AppState>, review: ReviewState = "live") => vm(patch, review).run.session.state;
+  assert.equal(state({}), "expired", "live: a course waits for the login hand-off");
+  assert.equal(state({ handoff: "verifying" }), "checking");
+  assert.equal(state({ handoff: "resumed" }), "valid");
+  assert.equal(state({}, "auth"), "expired");
+  assert.equal(state({ handoff: "resumed" }, "auth"), "valid");
+  assert.equal(state({}, "error"), "unknown", "the school server did not answer: not valid");
+  assert.equal(state({}, "loading"), "checking");
+  assert.equal(state({}, "empty"), "valid");
+  for (const review of ["live", "auth", "error", "loading", "empty"] as ReviewState[]) assert.ok(vm({}, review).run.session.word.length > 0);
+});

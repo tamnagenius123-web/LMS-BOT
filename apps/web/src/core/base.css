@@ -20,9 +20,14 @@
 }
 
 .lms-sr { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.lms-warning { position: fixed; z-index: 2147483000; left: 50%; top: 12px; transform: translateX(-50%); max-width: min(560px, calc(100vw - 32px));
-  margin: 0; padding: 10px 14px; border-radius: 10px; background: var(--lms-fg); color: var(--lms-bg); font: 600 13px/1.5 var(--lms-font); word-break: keep-all; }
+/* Full width up to 560px (a centred shrink-to-fit box capped itself at 50vw: five lines at 390, V-F06) and closable. */
+.lms-warning { position: fixed; z-index: 2147483000; left: 50%; top: 12px; transform: translateX(-50%); box-sizing: border-box; width: min(560px, calc(100vw - 32px));
+  display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 8px 10px 14px; border-radius: 10px;
+  background: var(--lms-fg); color: var(--lms-bg); font: 600 13px/1.5 var(--lms-font); word-break: keep-all; }
 .lms-warning[hidden] { display: none; }
+.lms-warning__text { flex: 1; margin: 0; }
+.lms-warning__close { flex: none; width: 28px; height: 28px; margin: -4px 0; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.lms-warning__close:focus-visible { outline: 2px solid var(--lms-bg); outline-offset: -2px; }
 
 /* ---------- dialogs ---------- */
 .lms-dialog { width: min(640px, calc(100vw - 24px)); max-height: min(86vh, 900px); padding: 0; border: 0; border-radius: 16px;
@@ -99,15 +104,29 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-switcher__row { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 36px; font-size: 13px; }
 .lms-switcher__row select { padding: 4px 8px; border: 1px solid var(--lms-line); border-radius: 8px; background: var(--lms-field); color: inherit; font: inherit; }
 .lms-switcher__note { margin: 6px 0 0; color: var(--lms-soft); font-size: 12px; font-weight: 500; }
-.lms-switcher :focus-visible, .lms-dialog :focus-visible { outline: 2px solid var(--lms-accent); outline-offset: 2px; }
+/* An ink ring in both themes: a lime ring alone disappears on the white dialog (owner decision 6: lime is a fill under ink). */
+.lms-switcher :focus-visible, .lms-dialog :focus-visible { outline: 2px solid var(--lms-fg); outline-offset: 2px; }
+
+/* ---------- mascot (core/mascot.ts) ---------- */
+/* Decorative and never in the way; options size and place it. One entry spring per pose, no loop:
+   the snap spring (bounce .15, 380ms) from the motion tokens, a fade only under reduced motion. */
+.lms-mascot { display: block; flex: none; max-width: 100%; height: auto; object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.lms-mascot[data-enter] { transform-origin: 50% 100%; animation: lms-mascot-in var(--lms-spring-snap-dur, 380ms) var(--lms-spring-snap, ease-out) both; }
+@keyframes lms-mascot-in { from { opacity: 0; transform: translateY(8%) scale(.84); } }
+:root[data-motion="reduced"] .lms-mascot[data-enter] { animation: lms-fade var(--lms-dur-reduced-fade, 150ms) linear both; }
+
+/* ---------- connections entry ---------- */
+/* An option with its own 연결 entry (OptionUI.connectionsEntry) docks main's floating button away. */
+:root[data-connections="docked"] #lms-open-connections { display: none; }
 
 /* ---------- readback (수집 시연) ---------- */
 .lms-readback { font-variant-numeric: tabular-nums; }
 .lms-readback .trace-nav { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
 .lms-readback .trace-nav button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--lms-field); color: inherit; font: 600 13px/1 var(--lms-font); cursor: pointer; }
 .lms-readback .trace-nav button[aria-pressed="true"] { background: var(--lms-fg); color: var(--lms-bg); }
-.lms-readback .event, .lms-readback .unit { padding: 10px 0; border-top: 1px solid var(--lms-line); }
-.lms-readback .event-top { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+/* Row classes are namespaced (lms-rb-*): the library's and options' generic .event / .unit rules must not reach them. */
+.lms-readback .lms-rb-row, .lms-readback .lms-rb-unit { padding: 10px 0; border-top: 1px solid var(--lms-line); }
+.lms-readback .lms-rb-top { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
 .lms-readback .subtle, .lms-readback .trace-meeting { margin: 4px 0; color: var(--lms-soft); font-size: 13px; }
 .lms-readback .needs-review, .lms-readback .source-type { padding: 2px 8px; border-radius: 999px; background: var(--lms-field); font-size: 12px; font-weight: 700; }
 .lms-readback .trace-quote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--lms-fg); }
