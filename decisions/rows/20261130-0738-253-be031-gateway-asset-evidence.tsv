@@ -1,0 +1,1 @@
+2026-11-30 07:38 KST	BE03.1 Gateway 빌드의 HTML·Worker 바이트 해시를 로컬 증거 파일로 남김	빌드와 실제 번들 응답을 같은 바이트로 확인하되 운영 라우팅·인증·캐시 동작은 바꾸지 않음	dots	workers/gateway/verify-student-web.mjs; tests/gateway-web-serving.test.ts
