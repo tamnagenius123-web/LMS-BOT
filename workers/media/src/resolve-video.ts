@@ -7,7 +7,7 @@ import type {
   ItemSourcePort, ResolutionEvidence, ResolveVideoInput, ResolveVideoOutput, ResolverOutcome,
   VideoResolution, VideoResolverPort, VideoSourceCandidate,
 } from "../../../packages/contracts/src/media.js";
-import { hashValue } from "../../../packages/core/src/collection.js";
+import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Source-backed video resolution (F3, unit U35): the media chain's first
@@ -184,33 +184,20 @@ export class VideoResolutionStore {
     return { status: detail.status, resolution: ref, detail };
   }
 
-  // Same publication rules as the timetable store (F2-R7): revisionId is the
-  // content hash, so re-resolving an unchanged item is a no-op returning the
-  // committed ref, and a changed outcome advances the head on the same chain.
+  // Same publication rules as the timetable store (F2-R7), through
+  // publishRevision: re-resolving an unchanged item is a no-op returning the
+  // committed ref, and a changed outcome — including one seen before —
+  // advances the head as a new revision on the same chain.
   private async publish(input: ResolveVideoInput, item: RawItem, detail: VideoResolution): Promise<ArtifactRef> {
-    const contentHash = await hashValue(detail);
-    const artifactId = resolutionArtifactId(item);
-    const ref: ArtifactRef = { tenantId: input.tenantId, artifactId, revisionId: contentHash };
-    const head = await this.deps.vault.readHeadEntry(input.tenantId, artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref;
     const itemRef = artifactRef(input.item);
     const evidenceRef: EvidenceRef = { ...itemRef, anchor: { kind: "body" } };
-    const artifact: Artifact<VideoResolution> = { schemaVersion: "1", ...ref, kind: "VideoResolution",
+    return (await publishRevision(this.deps.vault, { schemaVersion: "1", tenantId: input.tenantId,
+      artifactId: resolutionArtifactId(item), kind: "VideoResolution",
       courseKey: item.courseKey, ...(item.weekKey ? { weekKey: item.weekKey } : {}),
-      observedAt: this.deps.now(), contentHash,
       provenance: { state: "derived", method: "commons video resolution (F3-R2)" },
       state: detail.status === "resolved" ? "complete" : "partial",
       producer: { pluginId: "media-resolve", version: "0.1.0", runId: input.runId, release: this.deps.release },
-      inputRefs: [itemRef], evidenceRefs: [evidenceRef], data: detail };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(input.tenantId, artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
-    }
-    throw new Error(`video resolution publish conflict: ${artifactId}`);
+      inputRefs: [itemRef], evidenceRefs: [evidenceRef], data: detail }, () => this.deps.now())).ref;
   }
 }
 
@@ -239,6 +226,6 @@ const manifest: PluginManifest = {
 };
 export function resolveVideoAction(store: VideoResolutionStore): ActionRegistration<ResolveVideoInput, ResolveVideoOutput> {
   return { id: "media-resolve.resolve", manifest, capabilities: manifest.capabilities,
-    validateInput: isResolveVideoInput, inputTenant: input => input.tenantId,
+    validateInput: isResolveVideoInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.resolve(input) };
 }

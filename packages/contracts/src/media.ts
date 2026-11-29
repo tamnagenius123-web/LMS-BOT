@@ -81,6 +81,9 @@ export interface DownloadPrepareData {
   itemId: string; courseKey: string;
   contentId: string; tenantPath: string; sourceUrl: string;
   objectKey: string; byteSize: number; sha256: string;
+  // Present when this download replaced a staging that failed completion's
+  // validation (e.g. an HTML 200 instead of media): which bytes, and why.
+  rejectedStaging?: { sha256: string; reason: string };
 }
 
 export interface PrepareDownloadInput {
@@ -88,14 +91,20 @@ export interface PrepareDownloadInput {
 }
 // `refused` is a conclusion, not an error: only a `resolved` resolution may
 // be downloaded, and an unresolved/conflict one is named, never fetched.
+// `timed_out` is the transfer killed at its time limit: nothing is staged,
+// and a later run downloads again.
 export type PrepareDownloadOutput =
   | { status: "prepared"; prepare: ArtifactRef; detail: DownloadPrepareData }
-  | { status: "refused"; reason: string };
+  | { status: "refused"; reason: string }
+  | { status: "timed_out"; reason: string; timeoutMs: number };
 
 // The network is a port: production downloads through the runtime's fixed
-// curl command; tests substitute a local fixture writer. A rejected promise
-// is a transport failure — no bytes are staged from it.
-export interface DownloadPort { download(url: string, destPath: string): Promise<void> }
+// curl command; tests substitute a local fixture writer. Resolving with
+// nothing is a finished transfer; a rejected promise is a transport failure
+// and a `timed_out` outcome a transfer killed at its limit — no bytes are
+// staged from either.
+export interface DownloadTimedOut { status: "timed_out"; timeoutMs: number }
+export interface DownloadPort { download(url: string, destPath: string): Promise<void | DownloadTimedOut> }
 
 // What a probe of the staged file concludes. `capability_absent` is its own
 // outcome, never a fabricated duration: the tool is not in this runtime.
@@ -114,14 +123,15 @@ export interface MediaOriginal {
   probe: "ok" | "capability_absent";
 }
 
-// The stored bundle record at this stage: the original only. Audio and
-// transcript parts land in later units, so a bundle here is partial by
+// The stored bundle record. U36 commits the original only (`audio: null`);
+// U37 advances the same bundle chain with the extracted audio. The
+// transcript part lands in later units, so a bundle here is partial by
 // construction (F3-R1). On a failed verification `original` is null and
 // `failure` names why — the failure state is stored, the bytes are not
 // committed as an original.
 export interface MediaBundleData {
   itemId: string; courseKey: string; contentId: string;
-  original: MediaOriginal | null; failure: string | null;
+  original: MediaOriginal | null; audio: MediaAudio | null; failure: string | null;
 }
 
 export interface CompleteDownloadInput {
@@ -130,3 +140,83 @@ export interface CompleteDownloadInput {
 export type CompleteDownloadOutput =
   | { status: "completed"; bundle: ArtifactRef; detail: MediaBundleData }
   | { status: "failed"; bundle: ArtifactRef; detail: MediaBundleData; reason: string };
+
+// Audio extraction (F3, unit U37): the bundle's verified original is turned
+// into the measured MP3 (F3-R4: ffmpeg `-vn -ac 1 -ar 16000 -b:a 64k` —
+// mono, 16 kHz, 64 kbps) through the runtime's fixed ffmpeg command, probed
+// back, and cut into the transcription chunks of F3-R5 (600-second hard
+// cuts, 0-second overlap, offsets preserved) so U38 dispatches stored
+// chunks instead of re-cutting. The extraction settings are retained on the
+// bundle itself, and every chunk is its own artifact pointing back at the
+// bundle revision it was cut from.
+
+// The measured settings (F3-R4), recorded verbatim on the bundle.
+export interface MediaAudioSettings {
+  channels: number; sampleRateHz: number; bitrateKbps: number; format: string;
+}
+
+// One chunk entry inside the bundle's audio part: where the chunk artifact
+// lives and where its bytes live, with the lecture offsets it covers.
+export interface MediaAudioChunkRef {
+  index: number; startSeconds: number; endSeconds: number;
+  chunk: ArtifactRef; objectKey: string; sha256: string; byteSize: number;
+}
+
+// The bundle's extracted-audio part. `durationSeconds` is null exactly when
+// the audio probe could not run (probe: "capability_absent") — the same
+// honesty rule as MediaOriginal; chunk boundaries need a measured duration,
+// so the chunk list is empty in that case rather than guessed, and a later
+// run that can probe cuts the chunks from this stored audio.
+export interface MediaAudio {
+  objectKey: string; sha256: string; byteSize: number;
+  durationSeconds: number | null; formatName: string | null;
+  probe: "ok" | "capability_absent";
+  settings: MediaAudioSettings;
+  chunks: readonly MediaAudioChunkRef[];
+}
+
+// The stored record of one AudioChunk artifact.
+export interface AudioChunkData {
+  itemId: string; courseKey: string; contentId: string;
+  index: number; startSeconds: number; endSeconds: number;
+  objectKey: string; sha256: string; byteSize: number;
+}
+
+// One fixed-command run's outcome. `capability_absent` is its own outcome:
+// the tool is not in this runtime, and no output is fabricated for it.
+// So is `timed_out`: the run was killed at its limit, not failed by the tool.
+export type AudioRunOutcome =
+  | { status: "ok" }
+  | { status: "capability_absent"; tool: string }
+  | { status: "timed_out"; tool: string; timeoutMs: number }
+  | { status: "failed"; reason: string };
+// The fixed-command surface is a port: production runs ffmpeg through the
+// runtime dispatcher (argument arrays only, never a shell); tests
+// substitute fixture runners.
+export interface AudioCommandPort {
+  extract(inputPath: string, outputPath: string): Promise<AudioRunOutcome>;
+  extractChunk(inputPath: string, outputPath: string,
+    startSeconds: number, durationSeconds: number): Promise<AudioRunOutcome>;
+}
+
+// What a probe of the extracted audio concludes: the stream facts F3-R4's
+// readback checks (mono, 16 kHz) plus the duration chunking is planned from.
+export type AudioProbeOutcome =
+  | { status: "ok"; durationSeconds: number; channels: number; sampleRateHz: number;
+      formatName: string | null }
+  | { status: "capability_absent"; tool: string }
+  | { status: "unreadable"; reason: string };
+export interface AudioProbePort { probeAudio(path: string): Promise<AudioProbeOutcome> }
+
+export interface ExtractAudioInput {
+  tenantId: string; userId: string; runId: string; bundle: ArtifactRef;
+}
+// `refused` is a conclusion, not an error: a bundle without a verified
+// original has nothing to extract. `failed` and `capability_absent` advance
+// the bundle head to a record naming the failure — the stage stops visibly
+// (tasks.md U37) instead of leaving a silent gap.
+export type ExtractAudioOutput =
+  | { status: "extracted"; bundle: ArtifactRef; detail: MediaBundleData }
+  | { status: "failed"; bundle: ArtifactRef; detail: MediaBundleData; reason: string }
+  | { status: "capability_absent"; bundle: ArtifactRef; detail: MediaBundleData; tool: string }
+  | { status: "refused"; reason: string };

@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk, expectStatus } from "./expect.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import type { ActionRegistration, AuthContext } from "../packages/contracts/src/gateway.js";
 import type {
@@ -54,10 +55,17 @@ const SYNC: TimetableSyncInput = { tenantId: "tenant-a", userId: "user-a", syncI
   capture: { sourceLocator: "usaint:timetable:synthetic-fixture", records: RECORDS }, mappings: MAPPINGS };
 const key = (code: string, section: string): string => courseKeyOf(TERM, code, section);
 
-function setup() {
+// A clock that advances on every read, like production: a constant `now`
+// makes a re-offered revision byte-identical and hides revision-identity bugs.
+const advancingClock = (): (() => string) => {
+  let at = Date.now();
+  return () => new Date(at += 1000).toISOString();
+};
+
+function setup(clock: () => string = () => NOW) {
   const { sql, close } = nodeSqlitePort();
   const vault = new VaultStore(new MemoryObjectStore());
-  const store = new TimetableStore(vault, { now: () => NOW, release: "test" });
+  const store = new TimetableStore(vault, { now: clock, release: "test" });
   return { sql, close, vault, store, audit: new SqliteAudit(sql), now: () => NOW };
 }
 function dispatch<I, O>(s: ReturnType<typeof setup>, auth: AuthContext,
@@ -146,6 +154,69 @@ test("re-running the same sync is a no-op; a changed capture advances the head r
   } finally { s.close(); }
 });
 
+test("a timetable returning to an earlier state (A → B → A) is a new revision on top of the head", async () => {
+  const s = setup(advancingClock());
+  try {
+    const moved: TimetableSyncInput = { ...SYNC, syncId: "sync-b", capture: { ...SYNC.capture, records:
+      RECORDS.map(r => r.courseCode === "SYN-102" ? { ...r, meetings: [{ dayOfWeek: "thu" as const, periodText: "1-2", room: "R-999" }] } : r) } };
+    const a1 = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-a1", SYNC);
+    const b = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-b", moved);
+    const a2 = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-a2", { ...SYNC, syncId: "sync-a2" });
+    assert.ok(a1.ok && b.ok);
+    assert.ok(a2.ok, a2.ok ? "" : a2.reason);
+    // The head is A's content again, as a third revision — never the old revision re-bound.
+    const artifactId = `timetable/user-a/${TERM}`;
+    const head = await s.vault.readHeadEntry("tenant-a", artifactId);
+    assert.equal(head!.sequence, 2);
+    assert.equal(head!.artifact.revisionId, a2.value.timetable.revisionId);
+    assert.equal(new Set([a1, b, a2].map(r => r.value.timetable.revisionId)).size, 3);
+    const read = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(read.status === "found");
+    assert.deepEqual(read.timetable.capture.records, RECORDS);
+    // Both earlier revisions stay readable as history.
+    assert.deepEqual(((await s.vault.readRevision(a1.value.timetable))!.data as typeof read.timetable).capture.records, RECORDS);
+    assert.deepEqual(((await s.vault.readRevision(b.value.timetable))!.data as typeof read.timetable).capture.records,
+      moved.capture.records);
+    // Re-running the exact same sync against that head commits nothing.
+    const a3 = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-a3", { ...SYNC, syncId: "sync-a3" });
+    assert.ok(a3.ok);
+    assert.deepEqual([a3.value.timetable, a3.value.bindings], [a2.value.timetable, a2.value.bindings]);
+    assert.equal((await s.vault.readHeadEntry("tenant-a", artifactId))!.sequence, 2);
+  } finally { s.close(); }
+});
+
+test("dropping a course and re-adding it, or adding then removing a mapping, keeps syncing", async () => {
+  const s = setup(advancingClock());
+  try {
+    const sync = (requestId: string, over: Partial<TimetableSyncInput>) =>
+      dispatch(s, AUTH, timetableSyncAction(s.store), requestId, { ...SYNC, syncId: requestId, ...over });
+    const full = await sync("req-1", {});
+    const dropped = await sync("req-2", { capture: { ...SYNC.capture,
+      records: RECORDS.filter(r => r.courseCode !== "SYN-102") } });
+    const readded = await sync("req-3", {});
+    assert.ok(full.ok && dropped.ok);
+    assert.ok(readded.ok, readded.ok ? "" : readded.reason);
+    assert.equal(dropped.value.targets.length, 1);
+    assert.deepEqual(readded.value.targets, full.value.targets);
+    // A mapping observed once and then gone: the timetable head does not move, the bindings head does.
+    const extra: CourseMappingRecord = { term: TERM, courseCode: "SYN-201", section: "01", service: "canvas", sourceId: "canvas-syn-201" };
+    const mapped = await sync("req-4", { mappings: [...MAPPINGS, extra] });
+    const unmapped = await sync("req-5", {});
+    assert.ok(mapped.ok);
+    assert.ok(unmapped.ok, unmapped.ok ? "" : unmapped.reason);
+    assert.equal(mapped.value.targets.length, 3);
+    assert.deepEqual(unmapped.value.targets, full.value.targets);
+    assert.deepEqual(unmapped.value.timetable, readded.value.timetable);
+    assert.equal((await s.vault.readHeadEntry("tenant-a", `timetable/user-a/${TERM}`))!.sequence, 2);
+    const bindings = await s.vault.readHeadEntry("tenant-a", `bindings/user-a/${TERM}`);
+    assert.equal(bindings!.sequence, 4);
+    assert.equal(bindings!.artifact.revisionId, unmapped.value.bindings.revisionId);
+    const read = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(read.status === "found");
+    assert.equal(read.bindings.filter(x => x.status === "bound").length, 2);
+  } finally { s.close(); }
+});
+
 test("cross-tenant sync is denied before execution and recorded; another user's read is absent", async () => {
   const s = setup();
   try {
@@ -160,8 +231,16 @@ test("cross-tenant sync is denied before execution and recorded; another user's 
     assert.match(String(rows[0]!.reason), /tenant/);
     const legit = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-sync-1", SYNC);
     assert.ok(legit.ok);
-    // Storage is keyed per user: user-b's read under the same tenant finds nothing.
-    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-b", term: TERM }), { status: "absent" });
+    // Same tenant, different user: the gateway refuses user-b reading user-a's
+    // timetable or replacing it with an empty sync (F1-R10).
+    const peer: AuthContext = { ...AUTH, userId: "user-b" };
+    const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
+    assert.deepEqual(await dispatch(s, peer, timetableReadAction(s.store), "req-x-2",
+      { tenantId: "tenant-a", userId: "user-a", term: TERM }), refused);
+    assert.deepEqual(await dispatch(s, peer, timetableSyncAction(s.store), "req-x-3",
+      { ...SYNC, syncId: "sync-x", capture: { ...SYNC.capture, records: [] }, mappings: [] }), refused);
+    const kept = await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM });
+    assert.ok(kept.status === "found" && kept.timetable.courses.length > 0);
   } finally { s.close(); }
 });
 
@@ -187,5 +266,60 @@ test("invalid inputs are refused by validateInput and recorded as denials", asyn
     assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "user-a", term: TERM }), { status: "absent" });
     const denied = s.sql.rows("SELECT COUNT(*) AS n FROM action_audit WHERE outcome = 'denied'")[0]!.n;
     assert.equal(denied, cases.length);
+  } finally { s.close(); }
+});
+
+test("two sections bound to one source fail only themselves; every mapping conflict is named in the sync result", async () => {
+  const s = setup();
+  try {
+    const records: TimetableRecord[] = ["01", "02"].map(section =>
+      ({ courseCode: "SYN-401", title: "Synthetic Shared", section, meetings: [] }));
+    const mappings: CourseMappingRecord[] = ["01", "02"].map(section =>
+      ({ term: TERM, courseCode: "SYN-401", section, service: "canvas", sourceId: "canvas-syn-401" }));
+    const result = await dispatch(s, AUTH, timetableSyncAction(s.store), "req-shared",
+      { ...SYNC, capture: { ...SYNC.capture, records: [...RECORDS, ...records] }, mappings: [...MAPPINGS, ...mappings] });
+    expectOk(result);
+    // The clean bindings are still watched: one bad binding does not unwatch the term.
+    assert.deepEqual(result.value.targets.map(t => t.courseKey), [key("SYN-101", "01"), key("SYN-102", "01")]);
+    const shared = (section: string) => ({ courseKey: key("SYN-401", section), conflict: "shared-source",
+      candidates: [{ tenantId: "tenant-a", courseKey: key("SYN-401", section), sourceId: "canvas-syn-401", service: "canvas" }] });
+    assert.deepEqual(result.value.conflicts, [
+      { courseKey: key("SYN-303", "01"), conflict: "multiple-services", candidates: [
+        { tenantId: "tenant-a", courseKey: key("SYN-303", "01"), sourceId: "canvas-syn-303-a", service: "canvas" },
+        { tenantId: "tenant-a", courseKey: key("SYN-303", "01"), sourceId: "lx-syn-303-b", service: "learningx" }] },
+      shared("01"), shared("02"),
+    ]);
+    assert.deepEqual(result.value.unresolved.filter(u => u.courseKey.includes("SYN-401")).map(u => u.reason),
+      ["source is bound to more than one section", "source is bound to more than one section"]);
+    assert.equal(new Set(result.value.targets.map(t => t.sourceId)).size, result.value.targets.length);
+  } finally { s.close(); }
+});
+
+test("composed keys escape their separator and normalise whitespace; plain keys keep their bytes", async () => {
+  assert.equal(courseKeyOf("2099-1", "SYN-101", "01"), "2099-1/SYN-101/01"); // existing stored keys do not move
+  assert.notEqual(courseKeyOf(TERM, "A/B", "C"), courseKeyOf(TERM, "A", "B/C"));
+  assert.notEqual(courseKeyOf(TERM, "A%2FB", "C"), courseKeyOf(TERM, "A/B", "C"));
+  assert.equal(courseKeyOf(TERM, " X1 ", "0\t1"), courseKeyOf(TERM, "X1", "0 1"));
+  const meeting = (room: string) => ({ dayOfWeek: "mon", periodText: "1-2", room } as const);
+  const courses = normalizeTimetable(TERM, [
+    { courseCode: "X1 ", title: "Synthetic", section: "01", meetings: [meeting("R-1")] },
+    { courseCode: "X1", title: "Synthetic", section: " 01", meetings: [meeting("R-2")] },
+    { courseCode: "A/B", title: "Slash one", section: "C", meetings: [] },
+    { courseCode: "A", title: "Slash two", section: "B/C", meetings: [] }]);
+  assert.deepEqual(courses.map(c => [c.courseCode, c.section, c.meetings.length]),
+    [["A/B", "C", 0], ["A", "B/C", 0], ["X1", "01", 2]]);
+  // A mapping captured with stray whitespace still binds the same course.
+  const source = { tenantId: "tenant-a", artifactId: "timetable/user-a/2099-1", revisionId: "r0", anchor: { kind: "body" } } as const;
+  const bound = bindCourses("tenant-a", TERM, courses.slice(2),
+    [{ term: ` ${TERM}`, courseCode: " X1", section: "01 ", service: "canvas", sourceId: "canvas-x1 " }], source);
+  expectStatus(bound[0]!, "bound");
+  assert.deepEqual([bound[0].target.sourceId, bound[0].target.courseKey], ["canvas-x1", courseKeyOf(TERM, "X1", "01")]);
+  assert.equal(isTimetableSyncInput({ ...SYNC, capture: { ...SYNC.capture, records: [{ ...RECORDS[0]!, section: "  " }] } }), false);
+  // A user ID or term containing the separator cannot address another user's term.
+  const s = setup();
+  try {
+    await s.store.sync({ ...SYNC, userId: "alice/x", term: "2099-1" });
+    assert.deepEqual(await s.store.read({ tenantId: "tenant-a", userId: "alice", term: "x/2099-1" }), { status: "absent" });
+    expectStatus(await s.store.read({ tenantId: "tenant-a", userId: "alice/x", term: " 2099-1 " }), "found");
   } finally { s.close(); }
 });

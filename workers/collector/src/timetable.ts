@@ -1,5 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
-import type { Artifact, ArtifactRef, EvidenceRef, Provenance } from "../../../packages/contracts/src/artifacts.js";
+import type { ArtifactRef, EvidenceRef, Provenance } from "../../../packages/contracts/src/artifacts.js";
 import type { CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
@@ -7,7 +6,7 @@ import type {
   CourseBinding, CourseBindingSet, CourseMappingRecord, Timetable, TimetableCourse, TimetableMeeting,
   TimetableReadInput, TimetableReadOutput, TimetableRecord, TimetableSyncInput, TimetableSyncOutput, Weekday,
 } from "../../../packages/contracts/src/timetable.js";
-import { hashValue } from "../../../packages/core/src/collection.js";
+import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Timetable import and course binding (F2, unit U29): a captured u-Saint
@@ -25,16 +24,24 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 //
 // Storage is two vault artifacts per (tenant, user, term): the Timetable
 // (provenance: the capture itself) and the CourseBindingSet derived from
-// it. revisionId is the content hash of the data, so re-running a sync over
-// the same capture and mappings is a no-op that returns the same refs
-// (already-committed), and a changed capture advances the head as a new
-// revision on the same chain — the collection surface's rules (F2-R7).
+// it. Both go through publishRevision: re-running a sync over the same
+// capture and mappings is a no-op that returns the same refs
+// (already-committed), and a changed capture — including one that returns
+// to an earlier state — advances the head as a new revision on the same
+// chain (F2-R7).
 
 export interface TimetablePorts { now(): string; release: string }
 
 const DAY_ORDER: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+// Identity components are compared and keyed in one normal form: Unicode NFC,
+// trimmed, inner whitespace runs collapsed — "X1 " and "X1" are one course.
+// A composed key escapes its separator (and the escape character) inside each
+// component, so ("A/B","C") and ("A","B/C") stay two keys. A component with
+// neither "/" nor "%" keeps its bytes: existing stored keys do not move.
+const clean = (value: string): string => value.normalize("NFC").trim().replace(/\s+/g, " ");
+const escapeSeparator = (value: string): string => value.replace(/[%/]/g, c => encodeURIComponent(c));
 export const courseKeyOf = (term: string, courseCode: string, section: string): string =>
-  `${term}/${courseCode}/${section}`;
+  [term, courseCode, section].map(part => escapeSeparator(clean(part))).join("/");
 
 // Duplicate rows for one identity merge into one course: meetings are
 // unioned with exact duplicates dropped, then sorted into a deterministic
@@ -46,7 +53,7 @@ export function normalizeTimetable(term: string, records: readonly TimetableReco
     const key = courseKeyOf(term, record.courseCode, record.section);
     let course = byKey.get(key);
     if (!course) {
-      course = { courseCode: record.courseCode, title: record.title, section: record.section, meetings: new Map() };
+      course = { courseCode: clean(record.courseCode), title: record.title, section: clean(record.section), meetings: new Map() };
       byKey.set(key, course);
     }
     for (const meeting of record.meetings)
@@ -63,81 +70,84 @@ export function normalizeTimetable(term: string, records: readonly TimetableReco
 
 const distinctTargets = (tenantId: string, courseKey: string, mappings: readonly CourseMappingRecord[]): CourseTarget[] =>
   [...new Map(mappings.map(m => [JSON.stringify([m.service, m.sourceId]),
-    { tenantId, courseKey, sourceId: m.sourceId, service: m.service } as CourseTarget])).values()];
+    { tenantId, courseKey, sourceId: m.sourceId.trim(), service: m.service } as CourseTarget])).values()];
 
-export function bindCourses(tenantId: string, term: string, courses: readonly TimetableCourse[],
+export function bindCourses(tenantId: string, rawTerm: string, courses: readonly TimetableCourse[],
   mappings: readonly CourseMappingRecord[], source: EvidenceRef): CourseBinding[] {
-  return courses.map(course => {
-    const sameCourse = mappings.filter(m => m.term === term && m.courseCode === course.courseCode);
-    const exact = distinctTargets(tenantId, course.courseKey, sameCourse.filter(m => m.section === course.section));
+  const term = clean(rawTerm);
+  const drafts = courses.map((course): CourseBinding => {
+    const sameCourse = mappings.filter(m => clean(m.term) === term && clean(m.courseCode) === clean(course.courseCode));
+    const exact = distinctTargets(tenantId, course.courseKey,
+      sameCourse.filter(m => m.section !== null && clean(m.section) === clean(course.section)));
     if (exact.length === 1) return { status: "bound", term, section: course.section, target: exact[0]!, source };
     if (exact.length > 1) return { status: "unresolved", courseKey: course.courseKey, candidates: exact,
-      reason: "conflicting mappings for this section", source };
+      reason: "conflicting mappings for this section", source,
+      conflict: new Set(exact.map(t => t.service)).size > 1 ? "multiple-services" : "multiple-sources" };
     const candidates = distinctTargets(tenantId, course.courseKey, sameCourse);
     return { status: "unresolved", courseKey: course.courseKey, candidates,
       reason: candidates.length ? "no mapping names this section" : "no mapping observed for this course", source };
   });
+  // One source carries one sync state, so it can be watched for one section only.
+  // Sections that each bind cleanly to the same source fail here, each on its own
+  // and by name — handing both to a round would fail the round for every course.
+  const claims = new Map<string, number>();
+  for (const b of drafts) if (b.status === "bound") claims.set(b.target.sourceId, (claims.get(b.target.sourceId) ?? 0) + 1);
+  return drafts.map(b => b.status === "bound" && claims.get(b.target.sourceId)! > 1
+    ? { status: "unresolved", courseKey: b.target.courseKey, candidates: [b.target],
+      reason: "source is bound to more than one section", source, conflict: "shared-source" } : b);
 }
 
-const timetableArtifactId = (userId: string, term: string): string => `timetable/${userId}/${term}`;
-const bindingsArtifactId = (userId: string, term: string): string => `bindings/${userId}/${term}`;
+// The user ID is an identity, not captured text: it is escaped, never trimmed.
+const artifactIdOf = (kind: "timetable" | "bindings", userId: string, term: string): string =>
+  `${kind}/${escapeSeparator(userId)}/${escapeSeparator(clean(term))}`;
 
 export class TimetableStore {
   constructor(private readonly vault: VaultStore, private readonly ports: TimetablePorts) {}
 
   async sync(input: TimetableSyncInput): Promise<TimetableSyncOutput> {
-    const courses = normalizeTimetable(input.term, input.capture.records);
-    const timetable: Timetable = { term: input.term, courses,
+    const term = clean(input.term);
+    const courses = normalizeTimetable(term, input.capture.records);
+    const timetable: Timetable = { term, courses,
       capture: { sourceLocator: input.capture.sourceLocator, records: input.capture.records } };
     const timetableRef = await this.publish(input, "Timetable",
-      timetableArtifactId(input.userId, input.term), timetable,
+      artifactIdOf("timetable", input.userId, term), timetable,
       { state: "original", sourceLocator: input.capture.sourceLocator }, []);
     const source: EvidenceRef = { ...timetableRef, anchor: { kind: "body" } };
-    const bindings = bindCourses(input.tenantId, input.term, courses, input.mappings, source);
+    const bindings = bindCourses(input.tenantId, term, courses, input.mappings, source);
     const bindingRef = await this.publish(input, "CourseBindingSet",
-      bindingsArtifactId(input.userId, input.term), { term: input.term, bindings } satisfies CourseBindingSet,
+      artifactIdOf("bindings", input.userId, term), { term, bindings } satisfies CourseBindingSet,
       { state: "derived", method: "timetable-sync binding rules" }, [timetableRef]);
     return { status: "synced", timetable: timetableRef, bindings: bindingRef,
       targets: bindings.flatMap(b => b.status === "bound" ? [b.target] : []),
-      unresolved: bindings.flatMap(b => b.status === "unresolved" ? [{ courseKey: b.courseKey, reason: b.reason }] : []) };
+      unresolved: bindings.flatMap(b => b.status === "unresolved" ? [{ courseKey: b.courseKey, reason: b.reason }] : []),
+      conflicts: bindings.flatMap(b => b.status === "unresolved" && b.conflict
+        ? [{ courseKey: b.courseKey, conflict: b.conflict, candidates: b.candidates }] : []) };
   }
 
   // Readback of the committed heads only: an uncommitted (orphan) revision
   // is never served, and another user's term lives under a different
   // artifact id, so it reads as absent rather than leaking across users.
   async read(input: TimetableReadInput): Promise<TimetableReadOutput> {
-    const timetable = await this.vault.readHead(input.tenantId, timetableArtifactId(input.userId, input.term));
+    const timetable = await this.vault.readHead(input.tenantId, artifactIdOf("timetable", input.userId, input.term));
     if (!timetable) return { status: "absent" };
-    const bindingSet = await this.vault.readHead(input.tenantId, bindingsArtifactId(input.userId, input.term));
+    const bindingSet = await this.vault.readHead(input.tenantId, artifactIdOf("bindings", input.userId, input.term));
     return { status: "found", timetable: timetable.data as Timetable,
       bindings: bindingSet ? (bindingSet.data as CourseBindingSet).bindings : [] };
   }
 
   private async publish<T>(input: TimetableSyncInput, kind: string, artifactId: string, data: T,
     provenance: Provenance, inputRefs: readonly ArtifactRef[]): Promise<ArtifactRef> {
-    const contentHash = await hashValue(data);
-    const ref: ArtifactRef = { tenantId: input.tenantId, artifactId, revisionId: contentHash };
-    const head = await this.vault.readHeadEntry(input.tenantId, artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref; // this exact sync is already the head
-    const artifact: Artifact<T> = { schemaVersion: "1", ...ref, kind, observedAt: this.ports.now(), contentHash,
+    return (await publishRevision(this.vault, { schemaVersion: "1", tenantId: input.tenantId, artifactId, kind,
       provenance, state: "complete",
       producer: { pluginId: "timetable-sync", version: "0.1.0", runId: input.syncId, release: this.ports.release },
-      inputRefs, evidenceRefs: [], data };
-    try { await this.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.vault.readHeadEntry(input.tenantId, artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
-    }
-    throw new Error(`timetable publish conflict: ${artifactId}`);
+      inputRefs, evidenceRefs: [], data }, () => this.ports.now())).ref;
   }
 }
 
 const fields = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
-const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+// Blank-only text is no identity: it would normalise to an empty key component.
+const text = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 const WEEKDAYS: ReadonlySet<string> = new Set(DAY_ORDER);
 const SERVICES: ReadonlySet<string> = new Set(["canvas", "learningx"]);
 const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unknown> | null => {
@@ -179,11 +189,12 @@ const manifest: PluginManifest = {
 };
 export function timetableSyncAction(store: TimetableStore): ActionRegistration<TimetableSyncInput, TimetableSyncOutput> {
   return { id: "timetable-sync.sync", manifest, capabilities: manifest.capabilities,
-    validateInput: isTimetableSyncInput, inputTenant: input => input.tenantId,
+    validateInput: isTimetableSyncInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.sync(input) };
 }
 export function timetableReadAction(store: TimetableStore): ActionRegistration<TimetableReadInput, TimetableReadOutput> {
   return { id: "timetable-sync.read", manifest, capabilities: manifest.capabilities,
-    validateInput: isTimetableReadInput, inputTenant: input => input.tenantId,
+    validateInput: isTimetableReadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
     execute: input => store.read(input) };
 }

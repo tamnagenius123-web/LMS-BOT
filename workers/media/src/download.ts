@@ -6,13 +6,15 @@ import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/arti
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type {
-  CompleteDownloadInput, CompleteDownloadOutput, DownloadPort, DownloadPrepareData,
+  CompleteDownloadInput, CompleteDownloadOutput, DownloadPort, DownloadPrepareData, DownloadTimedOut,
   MediaBundleData, MediaOriginal, MediaProbePort, PrepareDownloadInput, PrepareDownloadOutput,
   VideoResolution,
 } from "../../../packages/contracts/src/media.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import type { CommandSandbox } from "../../../packages/contracts/src/runtime.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Download and preserved original (F3, unit U36): the media chain's second
@@ -40,11 +42,18 @@ const mediaObjectKey = (tenantId: string, sha256: string): string =>
   `media-bytes/${encodeURIComponent(tenantId)}/${sha256}`;
 
 // Production download port: the runtime's fixed `fetch` (curl) command and
-// nothing else — no shell, no cookie forwarding, the measured UA.
-export const curlDownloadPort = (tenantId: string): DownloadPort => ({
-  async download(url: string, destPath: string): Promise<void> {
-    const result = await dispatchCommand({ tenantId, command: "fetch",
+// nothing else — no shell, no cookie forwarding, the measured UA. The sandbox
+// names the scratch directory (the store's workdir) and the media hosts the
+// deployment allows; any other URL or destination is refused by the dispatcher.
+// The transfer limit is chosen here, not left at the dispatcher's 60 s default:
+// the measured lecture original is 443 MB (ORIGINALS_FIELDS §3), which fits
+// 30 minutes down to ~250 kB/s. Bounded — a stalled transfer still ends.
+export const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+export const curlDownloadPort = (sandbox: CommandSandbox, timeoutMs: number = DOWNLOAD_TIMEOUT_MS): DownloadPort => ({
+  async download(url: string, destPath: string): Promise<void | DownloadTimedOut> {
+    const result = await dispatchCommand({ sandbox, command: "fetch", timeoutMs,
       args: ["-L", "--fail", "-A", FIXED_UA, "-o", destPath, url] });
+    if (!result.ok && result.code === "timed_out") return { status: "timed_out", timeoutMs: result.timeoutMs };
     if (!result.ok) throw new Error(`download unavailable (${result.code}): ${result.reason}`);
     if (result.exitCode !== 0)
       throw new Error(`download failed: curl exited ${result.exitCode}: ${result.stderr.trim().slice(0, 200)}`);
@@ -53,9 +62,9 @@ export const curlDownloadPort = (tenantId: string): DownloadPort => ({
 
 // Production probe port: the runtime's fixed ffprobe command. An absent
 // ffprobe is capability_absent — reported, never replaced by a guess.
-export const ffprobeMediaProbe = (tenantId: string): MediaProbePort => ({
+export const ffprobeMediaProbe = (sandbox: CommandSandbox): MediaProbePort => ({
   async probeFile(path: string) {
-    const result = await dispatchCommand({ tenantId, command: "ffprobe",
+    const result = await dispatchCommand({ sandbox, command: "ffprobe",
       args: ["-v", "error", "-show_entries", "format=duration,format_name", "-of", "json", path] });
     if (!result.ok) {
       if (result.code === "capability_absent") return { status: "capability_absent", tool: "ffprobe" };
@@ -79,7 +88,7 @@ export interface MediaDownloadDeps {
   workdir: string; now(): string; release: string;
 }
 
-const prepareArtifactId = (d: VideoResolution): string => `download-prepare/${d.courseKey}/${d.itemId}`;
+const prepareArtifactId = (d: Pick<VideoResolution, "courseKey" | "itemId">): string => `download-prepare/${d.courseKey}/${d.itemId}`;
 const bundleArtifactId = (d: DownloadPrepareData): string => `media-bundle/${d.courseKey}/${d.itemId}`;
 
 export class MediaDownloadStore {
@@ -95,12 +104,17 @@ export class MediaDownloadStore {
         reason: `resolution is ${detail.status}${detail.reason ? `: ${detail.reason}` : ""} — only a resolved source may be downloaded` };
     const artifactId = prepareArtifactId(detail);
     // Resume rule (ORIGINALS_FIELDS §4): an existing valid staging for this
-    // exact source is reused — the re-run downloads nothing.
+    // exact source is reused — the re-run downloads nothing. A staging that
+    // completion already rejected is not valid: it is dropped from the chain
+    // and fetched again, or one bad response (a login page served as 200)
+    // would fail this item on every later run.
     const head = await this.deps.vault.readHeadEntry(input.tenantId, artifactId);
+    let rejectedStaging: DownloadPrepareData["rejectedStaging"];
     if (head) {
       const prev = head.artifact.data as DownloadPrepareData;
       if (prev.sourceUrl === detail.sourceUrl) {
-        const staged = await this.deps.objects.get(prev.objectKey);
+        rejectedStaging = await this.rejection(input.tenantId, prev);
+        const staged = rejectedStaging ? null : await this.deps.objects.get(prev.objectKey);
         if (staged && staged.etag === prev.sha256 && staged.body.length === prev.byteSize)
           return { status: "prepared", prepare: artifactRef(head.artifact), detail: prev };
       }
@@ -109,7 +123,9 @@ export class MediaDownloadStore {
     let bytes: Uint8Array;
     try {
       const dest = join(scratch, "download.bin");
-      await this.deps.download.download(detail.sourceUrl, dest);
+      const transfer = await this.deps.download.download(detail.sourceUrl, dest);
+      if (transfer) return { status: "timed_out", timeoutMs: transfer.timeoutMs,
+        reason: `timed_out: the download was killed at its ${transfer.timeoutMs / 1000} s limit — nothing was staged` };
       bytes = await readFile(dest);
     } finally { await rm(scratch, { recursive: true, force: true }); }
     const sha256 = sha256Hex(bytes);
@@ -121,7 +137,7 @@ export class MediaDownloadStore {
     }
     const data: DownloadPrepareData = { itemId: detail.itemId, courseKey: detail.courseKey,
       contentId: detail.contentId, tenantPath: detail.tenantPath, sourceUrl: detail.sourceUrl,
-      objectKey, byteSize: bytes.length, sha256 };
+      objectKey, byteSize: bytes.length, sha256, ...(rejectedStaging ? { rejectedStaging } : {}) };
     const ref = await this.publish({ tenantId: input.tenantId, artifactId, kind: "DownloadPrepare",
       courseKey: detail.courseKey, weekKey: stored.weekKey, state: "partial",
       method: "media download prepare (F3-R3)", data, inputRefs: [artifactRef(input.resolution)],
@@ -165,41 +181,60 @@ export class MediaDownloadStore {
       }
     }
     const data: MediaBundleData = { itemId: prep.itemId, courseKey: prep.courseKey,
-      contentId: prep.contentId, original, failure };
-    const ref = await this.publish({ tenantId: input.tenantId, artifactId: bundleArtifactId(prep),
-      kind: "MediaBundle", courseKey: prep.courseKey, weekKey: stored.weekKey,
-      state: failure ? "failed" : "partial", method: "media download complete (F3-R3)",
-      data, inputRefs: [artifactRef(input.prepare)], runId: input.runId });
+      contentId: prep.contentId, original, audio: null, failure };
+    const artifactId = bundleArtifactId(prep);
+    const ref = await this.finished(input.tenantId, artifactId, data)
+      ?? await this.publish({ tenantId: input.tenantId, artifactId,
+        kind: "MediaBundle", courseKey: prep.courseKey, weekKey: stored.weekKey,
+        state: failure ? "failed" : "partial", method: "media download complete (F3-R3)",
+        data, inputRefs: [artifactRef(input.prepare)], runId: input.runId });
     return failure
       ? { status: "failed", bundle: ref, detail: data, reason: failure }
       : { status: "completed", bundle: ref, detail: data };
   }
 
-  // Same publication rules as U35 (F2-R7 pattern): revisionId is the content
-  // hash, so re-running an unchanged step is a no-op returning the committed
-  // ref, and a changed outcome advances the head on the same chain.
+  // The staging `prev` names was rejected when the bundle head is a failed
+  // completion (no original) judged on those same bytes. The failed bundle
+  // keeps the reason; the next prepare record repeats it beside the new bytes.
+  private async rejection(tenantId: string, prev: DownloadPrepareData): Promise<DownloadPrepareData["rejectedStaging"]> {
+    const bundle = await this.deps.vault.readHead(tenantId, bundleArtifactId(prev)) as Artifact<MediaBundleData> | null;
+    if (!bundle || bundle.data.original || !bundle.data.failure) return undefined;
+    const builtOn = bundle.inputRefs.find(ref => ref.artifactId === prepareArtifactId(prev));
+    const judged = builtOn ? await this.deps.vault.readRevision(builtOn) as Artifact<DownloadPrepareData> | null : null;
+    return judged?.data.sha256 === prev.sha256 ? { sha256: prev.sha256, reason: bundle.data.failure } : undefined;
+  }
+
+  // Re-running a finished complete is a no-op. Later stages (U37 audio)
+  // advance this same bundle chain from the revision complete committed, each
+  // naming the bundle revision it built on in inputRefs. So when the head
+  // descends, through those refs, from a revision holding exactly this
+  // outcome, that revision is the already-committed result: it is returned
+  // and the head — with the later stages' work — is left where it is.
+  private async finished(tenantId: string, artifactId: string, data: MediaBundleData): Promise<ArtifactRef | null> {
+    const contentHash = await hashValue(data);
+    const visited = new Set<string>();
+    let cursor = await this.deps.vault.readHead(tenantId, artifactId);
+    while (cursor && !visited.has(cursor.revisionId)) {
+      if (cursor.contentHash === contentHash) return artifactRef(cursor);
+      visited.add(cursor.revisionId);
+      const builtOn = cursor.inputRefs.find(ref => ref.artifactId === artifactId);
+      cursor = builtOn ? await this.deps.vault.readRevision(builtOn) : null;
+    }
+    return null;
+  }
+
+  // Same publication rules as U35 (F2-R7 pattern), through publishRevision:
+  // re-running an unchanged step is a no-op returning the committed ref, and
+  // a changed outcome advances the head as a new revision on the same chain.
   private async publish(args: { tenantId: string; artifactId: string; kind: string; courseKey: string;
     weekKey?: string; state: Artifact<unknown>["state"]; method: string; data: unknown;
     inputRefs: readonly ArtifactRef[]; runId: string }): Promise<ArtifactRef> {
-    const contentHash = await hashValue(args.data);
-    const ref: ArtifactRef = { tenantId: args.tenantId, artifactId: args.artifactId, revisionId: contentHash };
-    const head = await this.deps.vault.readHeadEntry(args.tenantId, args.artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref;
-    const artifact: Artifact<unknown> = { schemaVersion: "1", ...ref, kind: args.kind,
+    return (await publishRevision(this.deps.vault, { schemaVersion: "1", tenantId: args.tenantId,
+      artifactId: args.artifactId, kind: args.kind,
       courseKey: args.courseKey, ...(args.weekKey ? { weekKey: args.weekKey } : {}),
-      observedAt: this.deps.now(), contentHash,
       provenance: { state: "derived", method: args.method }, state: args.state,
       producer: { pluginId: "media-download", version: "0.1.0", runId: args.runId, release: this.deps.release },
-      inputRefs: args.inputRefs, evidenceRefs: [], data: args.data };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(args.tenantId, args.artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
-    }
-    throw new Error(`media download publish conflict: ${args.artifactId}`);
+      inputRefs: args.inputRefs, evidenceRefs: [], data: args.data }, () => this.deps.now())).ref;
   }
 }
 
@@ -236,11 +271,11 @@ const manifest: PluginManifest = {
 };
 export function prepareDownloadAction(store: MediaDownloadStore): ActionRegistration<PrepareDownloadInput, PrepareDownloadOutput> {
   return { id: "media-download.prepare", manifest, capabilities: manifest.capabilities,
-    validateInput: isPrepareDownloadInput, inputTenant: input => input.tenantId,
+    validateInput: isPrepareDownloadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.prepare(input) };
 }
 export function completeDownloadAction(store: MediaDownloadStore): ActionRegistration<CompleteDownloadInput, CompleteDownloadOutput> {
   return { id: "media-download.complete", manifest, capabilities: manifest.capabilities,
-    validateInput: isCompleteDownloadInput, inputTenant: input => input.tenantId,
+    validateInput: isCompleteDownloadInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
     execute: input => store.complete(input) };
 }

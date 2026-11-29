@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { expectOk } from "./expect.js";
 import { refKey } from "../packages/contracts/src/artifacts.js";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { AuditRecord } from "../packages/contracts/src/gateway.js";
@@ -8,6 +9,7 @@ import type { CollectionPort, CollectionSnapshot, CollectionStore, CourseTarget,
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { CollectionError } from "../packages/core/src/collection.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
+import { RULES, rawOf } from "./canvas-raw.js";
 import { fanoutAction, isFanoutInput, type FanoutInput, type FanoutPolicy } from "../workers/collector/src/fanout.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
@@ -103,17 +105,17 @@ test("fan-out over the U30 canvas source collects every bound course; first diff
   const fetchPort: CanvasFetchPort = {
     fetchPage: async t => {
       const course = world.get(t.courseKey)!;
-      return { status: "ok", items: course.pages[0]!.map(headerOf), nextCursor: null };
+      return rawOf({ status: "ok", items: course.pages[0]!.map(headerOf), nextCursor: null });
     },
     fetchBody: async (t, h) => {
       const item = world.get(t.courseKey)!.pages.flat().find(i => i.itemId === h.itemId)!;
-      return { status: "ok", item: { itemId: item.itemId, modifiedAt: now(), kind: "notice",
-        title: "Fixture", body: item.body, sourceLocator: `fixture://${t.sourceId}/${item.itemId}`, attachments: [] } };
+      return rawOf({ status: "ok", item: { itemId: item.itemId, modifiedAt: now(), kind: "notice",
+        title: "Fixture", body: item.body, sourceLocator: `fixture://${t.sourceId}/${item.itemId}`, attachments: [] } });
     },
   };
-  const h = harness(world, POLICY, createCanvasSource(fetchPort));
+  const h = harness(world, POLICY, createCanvasSource(fetchPort, RULES));
   const result = await h.run(h.input("r1", [target("c1"), target("c2")]), "req-1");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.snapshot.data.status, "collected");
   assert.deepEqual(result.value.snapshot.data.results.map(r => r.target.courseKey), ["c1", "c2"]);
   assert.deepEqual(result.value.snapshot.data.results[0]!.snapshot.completeScanIds, ["i1", "i2"]);
@@ -137,7 +139,7 @@ test("second round diff classifies added, changed, and removed items exactly", a
   // A periodic re-scan is a fresh round (no continuation link); the last round is
   // named as the diff baseline instead.
   const result = await h.run(h.input("r2", targets, { diffBaselineRoundId: "r1" }), "req-2");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   const [d1, d2] = result.value.diff.courses;
   assert.deepEqual(d1!.added, []); assert.deepEqual(d1!.removed, []);
   assert.equal(d1!.changed.length, 1); assert.equal(d1!.changed[0]!.itemId, "i1");
@@ -147,7 +149,7 @@ test("second round diff classifies added, changed, and removed items exactly", a
   // A third round over the unchanged world is a no-op diff and commits nothing new.
   const rawBefore = h.store.raw.size;
   const third = await h.run(h.input("r3", targets, { diffBaselineRoundId: "r2" }), "req-3");
-  assert.equal(third.ok, true); if (!third.ok) return;
+  expectOk(third);
   assert.deepEqual(third.value.diff.totals, { added: 0, changed: 0, removed: 0 });
   assert.equal(h.store.raw.size, rawBefore);
 });
@@ -170,7 +172,7 @@ test("the injected policy cap is enforced: measured peaks stay within global and
   };
   const h = harness(world, { concurrency: 3, perService: { canvas: 1, learningx: 2 }, maxPages: 4 }, measured);
   const result = await h.run(h.input("pool", targets), "req-pool");
-  assert.equal(result.ok, true); if (!result.ok) return;
+  expectOk(result);
   assert.equal(result.value.snapshot.data.status, "collected");
   assert.equal(peak, 3); assert.equal(peaks.canvas, 1); assert.equal(peaks.learningx, 2);
   assert.deepEqual(result.value.snapshot.data.results.map(r => r.target.courseKey), ["a", "b", "c", "x", "y", "z"]);
@@ -185,7 +187,7 @@ test("a failing course is isolated: partial round, successes retained, retry rea
   const h = harness(world, POLICY, worldPort(world, t => { lists.push(t.courseKey); }));
   const targets = [target("ok"), target("broken"), target("auth")];
   const first = await h.run(h.input("r1", targets), "req-1");
-  assert.equal(first.ok, true); if (!first.ok) return;
+  expectOk(first);
   assert.deepEqual(first.value.snapshot.data.results.map(r => r.status), ["collected", "failed", "awaiting-auth"]);
   assert.equal(first.value.snapshot.data.status, "partial");
   assert.deepEqual(first.value.diff.courses[0]!.added, ["n1"]);
@@ -193,7 +195,7 @@ test("a failing course is isolated: partial round, successes retained, retry rea
   world.set("broken", onePage({ itemId: "b1", body: "later" }));
   lists.length = 0;
   const retry = await h.run(h.input("r2", targets, { previousRoundId: "r1" }), "req-2");
-  assert.equal(retry.ok, true); if (!retry.ok) return;
+  expectOk(retry);
   assert.deepEqual(lists, ["broken"]);
   assert.equal(retry.value.snapshot.data.status, "partial"); // auth course still awaiting
   assert.deepEqual(retry.value.diff.courses[1]!.added, ["b1"]);
@@ -215,7 +217,7 @@ test("a round that never completed a from-start scan claims no removals", async 
     ({ tenantId: "synthetic-a", userId: "presenter", roundId, day, targetCourses: [target("c1")], ...extra });
   const first = await dispatchAction(auth, { tenantId: "synthetic-a", pluginId: "lms-watch",
     actionId: narrow.id, requestId: "req-1", resourceRefs: [], input: input("r1") }, narrow, audit, now);
-  assert.equal(first.ok, true); if (!first.ok) return;
+  expectOk(first);
   assert.equal(first.value.snapshot.data.results[0]!.snapshot.paginationComplete, false);
   assert.equal(first.value.diff.courses[0]!.removed, null);
   // The first page's item disappears, but the resumed round only ever sees page two:
@@ -223,7 +225,7 @@ test("a round that never completed a from-start scan claims no removals", async 
   world.set("c1", { pages: [[], [{ itemId: "p2", body: "page two" }]] });
   const second = await dispatchAction(auth, { tenantId: "synthetic-a", pluginId: "lms-watch",
     actionId: wide.id, requestId: "req-2", resourceRefs: [], input: input("r2", { previousRoundId: "r1" }) }, wide, audit, now);
-  assert.equal(second.ok, true); if (!second.ok) return;
+  expectOk(second);
   assert.equal(second.value.snapshot.data.status, "collected");
   assert.equal(second.value.diff.courses[0]!.removed, null);
   assert.equal(second.value.diff.totals.removed, null);
@@ -242,4 +244,60 @@ test("cross-tenant dispatch is denied before any read; a foreign target fails cl
   assert.equal(isFanoutInput({ ...h.input("r3", [target("c1")]), policy: POLICY }), false);
   assert.equal(isFanoutInput({ tenantId: "synthetic-a", roundId: "r3", day,
     targetCourses: [target("c1")] }), false); // userId missing
+});
+
+test("a missing, unknown, or self-referencing diff baseline is a visible failure, never an all-added or empty diff", async () => {
+  const world: World = new Map([["c1", onePage({ itemId: "i1", body: "one" }, { itemId: "i2", body: "two" })]]);
+  let reads = 0;
+  const h = harness(world, POLICY, worldPort(world, () => { reads++; }));
+  const targets = [target("c1")];
+  // A first round has no baseline and says so: nothing was collected before.
+  const first = await h.run(h.input("r1", targets), "req-1");
+  expectOk(first);
+  assert.deepEqual(first.value.diff.courses[0]!.added, ["i1", "i2"]);
+  const refusedBefore = { reads, snapshots: h.store.snapshots.length };
+  // Each refusal happens before any source read and stores no snapshot.
+  const cases: [string, Partial<FanoutInput>][] = [
+    ["r2-typo", { diffBaselineRoundId: "r-1" }],       // names a round that is not stored
+    ["r2-none", {}],                                   // a later round that names no baseline
+    ["r2-self", { diffBaselineRoundId: "r2-self" }],   // the round being collected
+    ["r1", { previousRoundId: "r1" }],                 // a continuation of itself
+  ];
+  for (const [roundId, extra] of cases) {
+    const refused = await h.run(h.input(roundId, targets, extra), `req-${roundId}-refused`);
+    assert.deepEqual([refused.ok, refused.ok ? "" : refused.code], [false, "execution_failed"], roundId);
+  }
+  assert.deepEqual({ reads, snapshots: h.store.snapshots.length }, refusedBefore);
+  // The same later round with its baseline named diffs normally.
+  const second = await h.run(h.input("r2", targets, { diffBaselineRoundId: "r1" }), "req-2");
+  expectOk(second);
+  assert.deepEqual(second.value.diff.totals, { added: 0, changed: 0, removed: 0 });
+});
+
+test("a round that cannot read a course's stored state reports that course not diffable, in that round and the next", async () => {
+  const world: World = new Map([["c1", onePage({ itemId: "i1", body: "one" })], ["c2", onePage({ itemId: "i2", body: "two" })]]);
+  const h = harness(world, POLICY);
+  const targets = [target("c1"), target("c2")];
+  expectOk(await h.run(h.input("r1", targets), "req-1"));
+  const load = h.store.load.bind(h.store);
+  h.store.load = async (t, date) => { if (t.courseKey === "c1") throw new Error("state store offline"); return load(t, date); };
+  const broken = await h.run(h.input("r2", targets, { diffBaselineRoundId: "r1" }), "req-2");
+  expectOk(broken);
+  assert.deepEqual(broken.value.snapshot.data.results.map(r => [r.status, r.snapshot.seenIdsUnknown ?? false]),
+    [["failed", true], ["collected", false]]);
+  assert.deepEqual(broken.value.diff.courses[0], { courseKey: "c1", added: [], changed: [], removed: null,
+    notDiffable: "sync-state-unavailable" });
+  assert.deepEqual(broken.value.diff.courses[1], { courseKey: "c2", added: [], changed: [], removed: [] });
+  h.store.load = load;
+  // The recovered round must not re-report c1's whole history as added against the broken one.
+  const recovered = await h.run(h.input("r3", targets, { diffBaselineRoundId: "r2" }), "req-3");
+  expectOk(recovered);
+  assert.equal(recovered.value.snapshot.data.status, "collected");
+  assert.deepEqual(recovered.value.diff.courses[0]!.added, []);
+  assert.equal(recovered.value.diff.courses[0]!.notDiffable, "sync-state-unavailable");
+  assert.deepEqual(recovered.value.diff.totals, { added: 0, changed: 0, removed: null });
+  // Against the last readable round the same course diffs exactly again.
+  const rebased = await h.run(h.input("r4", targets, { diffBaselineRoundId: "r1" }), "req-4");
+  expectOk(rebased);
+  assert.deepEqual(rebased.value.diff.courses[0], { courseKey: "c1", added: [], changed: [], removed: [] });
 });

@@ -11,6 +11,19 @@ export interface ActionRegistration<I, O> {
   // Runtime shape check for request input, which arrives as untyped JSON; the gateway runs it before anything else reads input.
   validateInput(input: unknown): input is I;
   inputTenant(input: I): string;
+  // The user the input names (F1-R10): the gateway refuses when it differs from the authenticated
+  // user. Every action whose input carries a userId declares it; an undeclared action is still
+  // held to the input's own `userId` field, so forgetting the declaration fails closed.
+  inputUser?(input: I): string;
+  // Secret fields, as dotted paths (F1-R13). secretInput paths are left out of the audit request
+  // hash, so the hash cannot be used to test guesses; secretResult paths (relative to the output)
+  // are redacted from the stored outcome. An action declaring either is never answered from its
+  // stored row: a replayed request id is refused and the caller sends a new request.
+  secretInput?: readonly string[];
+  secretResult?: readonly string[];
+  // Read/validation actions: a reused request id is executed again instead of being answered
+  // from the stored outcome, which may no longer be true.
+  nonReplayable?: boolean;
   execute(input: I): Promise<O>;
 }
 export interface AuditRecord {

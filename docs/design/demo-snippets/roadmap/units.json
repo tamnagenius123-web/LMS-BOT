@@ -1,20 +1,20 @@
 {
   "$schema": "./units.schema.json",
   "schema_version": 1,
-  "revision": 0,
-  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. Initial logical-unit seed, not the full 71-unit ledger or execution evidence. Expand B01/B02 into child cards before coding; preserve all required runtime inputs in that expansion.",
+  "revision": 2,
+  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02.",
   "units": [
     {
       "unit_id": "B00",
       "title": "Source and revised-spec reconciliation",
       "predecessors": [],
       "lane": "A",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 1,
+        "pr": 2
       }
     },
     {
@@ -24,12 +24,12 @@
         "B00"
       ],
       "lane": "A",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 2,
+        "pr": 3
       }
     },
     {
@@ -39,12 +39,12 @@
         "B01"
       ],
       "lane": "A",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 3,
+        "pr": 12
       }
     },
     {
@@ -54,12 +54,12 @@
         "B02"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 4,
+        "pr": 11
       }
     },
     {
@@ -69,12 +69,12 @@
         "U18"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 5,
+        "pr": 13
       }
     },
     {
@@ -84,12 +84,12 @@
         "U19"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 6,
+        "pr": 14
       }
     },
     {
@@ -99,12 +99,12 @@
         "U29"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 7,
+        "pr": 15
       }
     },
     {
@@ -114,12 +114,12 @@
         "U30"
       ],
       "lane": "B",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 8,
+        "pr": 16
       }
     },
     {
@@ -129,12 +129,12 @@
         "U31"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 9,
+        "pr": 17
       }
     },
     {
@@ -144,12 +144,12 @@
         "U35"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 10,
+        "pr": 18
       }
     },
     {
@@ -159,12 +159,12 @@
         "U36"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 11,
+        "pr": 19
       }
     },
     {
@@ -174,12 +174,12 @@
         "U37"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 12,
+        "pr": 20
       }
     },
     {
@@ -189,12 +189,12 @@
         "U38"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 13,
+        "pr": 21
       }
     },
     {
@@ -204,12 +204,12 @@
         "U39"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 14,
+        "pr": 22
       }
     },
     {
@@ -219,12 +219,12 @@
         "U43"
       ],
       "lane": "D",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 15,
+        "pr": 23
       }
     },
     {
@@ -234,12 +234,12 @@
         "U44"
       ],
       "lane": "C",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 16,
+        "pr": 26
       }
     },
     {
@@ -249,12 +249,12 @@
         "U49"
       ],
       "lane": "D",
-      "state": "unclaimed",
+      "state": "merged",
       "claim": null,
       "block": null,
       "observation": {
-        "sequence": 0,
-        "pr": null
+        "sequence": 17,
+        "pr": 29
       }
     },
     {
@@ -264,13 +264,407 @@
         "U51"
       ],
       "lane": "A/D",
+      "state": "merged",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 18,
+        "pr": 32
+      }
+    },
+    {
+      "unit_id": "BA01",
+      "title": "Browser-agent contracts: BrowserTask, BrowserObservation, BrowserCandidate, BrowserStepReceipt, BrowserProfileRef, TakeoverLease and internal BrowserPort (packages/contracts/src/browser.ts); RuntimeSlice (runtime.ts)",
+      "predecessors": [
+        "B02",
+        "U19",
+        "U30"
+      ],
+      "lane": "contract writer",
       "state": "unclaimed",
       "claim": null,
       "block": null,
       "observation": {
         "sequence": 0,
         "pr": null
-      }
+      },
+      "implementationScope": "Contract definitions only; no runtime authority comes from model text. Predecessor B02 covers the merged B02 contracts baseline.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA02",
+      "title": "Browser-task identity: verified app-session principal to scoped browser-task context (workers/gateway/src/browser-auth.ts)",
+      "predecessors": [
+        "BA01",
+        "B02"
+      ],
+      "lane": "gateway",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Replaces request-JSON identity for the browser surface; another user's run/ref is rejected before any computer call. Predecessor B02 covers merged B02.3.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA03.1",
+      "title": "Per-user browser task admission and durable status in UserRuntimeDO (workers/gateway/src/durable/user-runtime.ts)",
+      "predecessors": [
+        "BA01",
+        "BA02"
+      ],
+      "lane": "gateway",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Persist task identity and pending work before dispatch; repeated intent returns one job.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA03.2",
+      "title": "Durable request/debit/receipt records behind the existing paid counter (SqlitePaidCounter, packages/providers)",
+      "predecessors": [
+        "BA03.1",
+        "B02"
+      ],
+      "lane": "gateway/providers",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "One-attempt identity; repeated delivery neither redispatches an uncertain attempt nor charges twice. Counter path follows the merged code location (audit section 2-2), not the vault path named in RT section 8.2. Predecessor B02 covers merged B02.6.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA04.1",
+      "title": "Runtime computer service: typed scoped HTTP protocol, request admission, bounded status and health (packages/runtime/src/server.ts)",
+      "predecessors": [
+        "BA01",
+        "BA02",
+        "BA03.1",
+        "BA03.2",
+        "B02"
+      ],
+      "lane": "runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Starts from the post-PR #31 CommandSandbox dispatcher contract (audit section 3-5). Predecessor B02 covers merged B02.5.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA04.2",
+      "title": "Runtime lifecycle wiring: run the admitted HTTP computer service instead of probe-and-exit (packages/runtime/src/main.ts)",
+      "predecessors": [
+        "BA04.1"
+      ],
+      "lane": "runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Composes the existing fixed dispatcher; startup failure is visible and shutdown stops child work.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA05",
+      "title": "Browser driver: pinned agent-browser backend, typed operation allowlist, structured observations and fresh-ref validation (packages/runtime/src/browser.ts, browser-driver.ts)",
+      "predecessors": [
+        "BA04.2"
+      ],
+      "lane": "browser/runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "No arbitrary shell/JavaScript from the model; starts from the post-PR #31 CommandSandbox contract (audit section 3-5). Container image build remains unverified until run.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA06",
+      "title": "Portable auth state: encrypted supported browser auth state bound to user/service/credential version (packages/vault/src/browser-auth-state.ts); UserSecretDO remains the authority",
+      "predecessors": [
+        "BA05",
+        "U18",
+        "U19"
+      ],
+      "lane": "vault/runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Contract and synthetic paths are buildable now; restore-success and takeover proof depend on the ORIGINALS_FIELDS section 3 required-storage-state matrix and stay open until BA11 evidence lands (audit section 4.3).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA07",
+      "title": "Decider facade over the existing DecisionPort/Terra adapter (packages/core/src/decider.ts): pinned gpt-6.1-terra, candidate schema, short rationale, effort/cost/latency configuration",
+      "predecessors": [
+        "BA01",
+        "B02"
+      ],
+      "lane": "providers",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "2-12 registered choices; a single safe candidate is handled by code without a model call and must not be treated as a validation error (audit section 1-5). Predecessor B02 covers merged B02.6.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA08",
+      "title": "Browser graph: observe-decide-permit/ref validation-act-readback factory executed in Node (packages/core/src/browser-graph.ts); collector source plans and probes (workers/collector/src/browser-plan.ts)",
+      "predecessors": [
+        "BA03.2",
+        "BA04.1",
+        "BA04.2",
+        "BA05",
+        "BA06",
+        "BA07"
+      ],
+      "lane": "collector/core",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Worker entrypoints remain transport only; stale refs, unexpected navigation or uncertain outcomes reobserve or pause.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA09",
+      "title": "Human takeover: authenticated same-session headed Chromium through private noVNC, driver drained before human control (workers/gateway/src/browser-takeover.ts)",
+      "predecessors": [
+        "BA02",
+        "BA03.1",
+        "BA03.2",
+        "BA04.1",
+        "BA04.2",
+        "BA05",
+        "BA06"
+      ],
+      "lane": "gateway/browser",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Contract and synthetic paths are buildable now; live takeover proof depends on the ORIGINALS_FIELDS blanks and stays open until BA11 evidence lands (audit section 4.3).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA10",
+      "title": "Browser status/timeline/takeover web surface over typed backend events (apps/web)",
+      "predecessors": [
+        "BA01",
+        "BA03.2",
+        "BA09"
+      ],
+      "lane": "UI owner",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Coordinate actual component paths with the PR #6 UI owner; waiting auth/budget/uncertain outcome must not render as complete.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA11",
+      "title": "SSU source observation: sanitized fixtures and source-register updates for login selectors/probes, u-Saint capture, Canvas bindings and the cookie/API route matrix",
+      "predecessors": [],
+      "lane": "source-observation lane",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Live SSU measurement (login selectors, positive success probe, cookie/API route matrix, course IDs) requires an owner takeover login session; not yet observed (ORIGINALS_FIELDS blanks)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "This unit FILLS the ORIGINALS_FIELDS blanks (sections 1, 3, 6). Disjunctive entry condition, not a mechanical predecessor (audit section 4.2): spec tasks F1-T2/F2-T1 plus BA05/BA09, OR an already authorized observation tool. Live measurement requires an owner takeover login session; fixture skeletons are possible before that. Unobserved fields stay blank; never guess a route or repeat stalled smartID clicks.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA12.1",
+      "title": "Session/API adapters: observed session fetch into the existing timetable flow and CanvasFetchPort (workers/collector/src/session-fetch.ts)",
+      "predecessors": [
+        "BA06",
+        "BA11",
+        "U29",
+        "U30"
+      ],
+      "lane": "collector",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Real-adapter completion depends on BA11's observed cookie/API route matrix and Canvas bindings, which are ORIGINALS_FIELDS blanks."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Captured-response tests are buildable, but real-adapter completion depends on the BA11 cookie/API route matrix output (audit section 4.3).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA12.2",
+      "title": "Browser fallback fetch: unsupported portions use the browser agent and return the existing source contract (workers/collector/src/browser-fetch.ts)",
+      "predecessors": [
+        "BA08",
+        "BA09",
+        "BA11",
+        "BA12.1"
+      ],
+      "lane": "collector",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "An API-success fixture uses zero browser decisions; an unsupported read uses one bounded fallback; reuse U31 completeness/diff.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA13",
+      "title": "MCP registration and runtime broker: gateway/collector service bindings in the existing five Workers; lms-watch invokes a bounded internal BrowserPort child task",
+      "predecessors": [
+        "BA02",
+        "BA03.1",
+        "BA03.2",
+        "BA04.1",
+        "BA04.2",
+        "BA08",
+        "BA12.2"
+      ],
+      "lane": "integration",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "220-350 lines per slice; split further before exceeding the roughly 400-line convention (audit section 4.4). Deployed readback additionally depends on the owner deployment approval (audit section 4.3).",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA14",
+      "title": "Browser scheduling: coalesced wakeups, bounded active slices/idle expiry and restart through the sole scheduler (workers/gateway/src/browser-schedule.ts)",
+      "predecessors": [
+        "BA03.2",
+        "BA06",
+        "BA08",
+        "BA13"
+      ],
+      "lane": "runtime",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Durable availability is not an immortal browser; duplicate alarms cannot double-dispatch or double-charge.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "BA15",
+      "title": "Browser integration proof: one decision, takeover, restart, collected body and downstream artifact (tests/browser-integration.test.ts plus rehearsal instructions)",
+      "predecessors": [
+        "BA10",
+        "BA12.2",
+        "BA13",
+        "BA14"
+      ],
+      "lane": "integration/source lane",
+      "state": "blocked_source",
+      "claim": null,
+      "block": {
+        "state": "blocked_source",
+        "reason": "Live SSU proof depends on unobserved school selectors/probes and Cloudflare account/runtime readback (ORIGINALS_FIELDS blanks)."
+      },
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "Local and deployed-synthetic proof is in scope; the live SSU proof portion is blocked on the BA11 blanks (selectors/probes) and Cloudflare runtime readback (audit section 4.3). A failed course stays visible; live proof is evidence for that path, not a new PR gate.",
+      "evidence": [],
+      "followUps": []
+    },
+    {
+      "unit_id": "ST01",
+      "title": "STT conformance evidence for the merged OpenRouter mai-transcribe-2 adapter: 600-second chunk, two-speaker diarization and Korean lecture audio",
+      "predecessors": [
+        "U37",
+        "U38",
+        "B02"
+      ],
+      "lane": "providers/media",
+      "state": "unclaimed",
+      "claim": null,
+      "block": null,
+      "observation": {
+        "sequence": 0,
+        "pr": null
+      },
+      "implementationScope": "RESCOPED (audit section 3-1): the adapter already exists and is merged (PR #38, packages/providers OpenRouter speech adapter behind guardedSpeechPort, one real call verified at $0.000111); do NOT rebuild it. This unit only produces the remaining conformance evidence: a 600-second chunk at the merged $0.01837 reserve bound (10% headroom, whole-second billing), two-speaker diarization with chunk-local speaker identity, and Korean lecture audio. Predecessor B02 covers merged B02.6.",
+      "evidence": [],
+      "followUps": []
     }
   ]
 }

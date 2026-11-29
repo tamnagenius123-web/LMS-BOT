@@ -6,7 +6,7 @@ import type { AuditRecord } from "../packages/contracts/src/gateway.js";
 import type { CollectionPorts, CollectionRound, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
   RawItem, SourceSyncState } from "../packages/contracts/src/collection.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
-import { collectRound, CollectionError, reconcileResults } from "../packages/core/src/collection.js";
+import { collectRound, CollectionError, diffRounds, reconcileResults } from "../packages/core/src/collection.js";
 import { lmsWatchAction } from "../packages/core/src/plugins/lms-watch.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
@@ -128,6 +128,31 @@ test("body precedes diff; same revision is idempotent, changed body creates an i
     requestUnits: ports.store.states.get(target("c1").sourceId)!.dailyBudget.requestsUsed }));
 });
 
+test("a body reverting A → B → A is a change, and the next change is reported from the reverted revision", async () => {
+  const ports = fixture(); let text = "A", at = Date.now();
+  ports.now = () => new Date(at += 1000).toISOString();
+  ports.source.body = async (t, h) => body(t, h, text);
+  const rounds = [];
+  for (const [id, next] of [["r1", "A"], ["r2", "B"], ["r3", "A"], ["r4", "A"], ["r5", "C"]] as const) {
+    text = next; rounds.push((await collectRound(round(id), ports)).data);
+  }
+  const [r1, r2, r3, r4, r5] = rounds as [CollectionSnapshot, CollectionSnapshot, CollectionSnapshot, CollectionSnapshot, CollectionSnapshot];
+  const latest = (s: CollectionSnapshot): string => s.results[0]!.snapshot.seenIds.at(-1)!.revisionId;
+  // The revert is its own revision: committed, reported as changed from B, and unlike the first A.
+  assert.equal(r3.results[0]!.snapshot.newRevisionRefs.length, 1);
+  assert.deepEqual(diffRounds(r2, r3).courses[0]!.changed,
+    [{ itemId: "item-1", fromRevisionId: latest(r2), toRevisionId: latest(r3) }]);
+  assert.equal(new Set([r1, r2, r3].map(latest)).size, 3);
+  // An unchanged re-read of the reverted body is not a change.
+  assert.equal(r4.results[0]!.snapshot.newRevisionRefs.length, 0);
+  assert.equal(diffRounds(r3, r4).totals.changed, 0);
+  // The later change to C starts from the revert, not from B.
+  assert.deepEqual(diffRounds(r4, r5).courses[0]!.changed,
+    [{ itemId: "item-1", fromRevisionId: latest(r3), toRevisionId: latest(r5) }]);
+  assert.equal(ports.store.raw.size, 4);
+  assert.deepEqual([...ports.store.raw.values()].map(a => a.data.body), ["A", "B", "A", "C"]);
+});
+
 test("partial artifacts survive; retry selects failed only; explicit auth resume selects awaiting course; omission never passes", async () => {
   const ports = fixture(), targets = [target("ok"), target("flaky"), target("auth")];
   let broken = true, authenticated = false; const lists: string[] = [];
@@ -199,6 +224,7 @@ test("request cap stops dispatch with partial data; page bound checkpoints conti
   paged.source.list = async (_t, cursor) => ({ items: [header(cursor ?? "page-one")], nextCursor: cursor ? null : "page-two" });
   const first = await collectRound(round("page1"), paged);
   assert.equal(first.data.results[0]!.snapshot.cursor, "page-two"); assert.equal(first.data.status, "partial");
+  assert.equal(first.data.results[0]!.fault, "page_limit_reached"); // the bound, not an outage
   const complete = await collectRound({ ...round("page2"), previousRoundId: "page1" }, paged);
   assert.equal(complete.data.status, "collected"); assert.equal(complete.data.results[0]!.snapshot.artifactRefs.length, 2);
   const wrong = fixture(); wrong.source.body = async (t, h) => ({ ...body(t, h), tenantId: "synthetic-b" });
@@ -228,4 +254,51 @@ test("course/week evidence pack traces derived and user-confirmed claims to orig
   assert.throws(() => assertEvidencePack({ ...pack, members: [derived, confirmed] }), /missing/);
   assert.throws(() => assertEvidencePack({ ...pack, claims: [{ ...pack.claims[0]!,
     evidenceRefs: [{ ...ref, anchor: { kind: "time", startSeconds: 42, endSeconds: 30 } }] }] }), /anchor/);
+});
+
+test("targets sharing a source or a course key fail alone as conflicting_target; the rest of the round still collects", async () => {
+  const ports = fixture(); const read: string[] = [];
+  ports.source.list = async t => { read.push(t.courseKey); return { items: [header(`n-${t.courseKey}`)], nextCursor: null }; };
+  const twin: CourseTarget = { ...target("b"), sourceId: target("a").sourceId }; // two sections bound to one source
+  const result = await collectRound(round("shared", [target("a"), twin, target("c")]), ports);
+  assert.deepEqual(result.data.results.map(r => [r.target.courseKey, r.status, r.fault ?? null]),
+    [["a", "failed", "conflicting_target"], ["b", "failed", "conflicting_target"], ["c", "collected", null]]);
+  assert.equal(result.data.status, "partial");
+  assert.deepEqual(read, ["c"]); // the conflicting pair was never read
+  assert.equal(result.data.results[0]!.snapshot.seenIdsUnknown, true);
+  // A retry keeps the conflict visible and still does not read the pair.
+  const retry = await collectRound({ ...round("shared-2", [target("a"), twin, target("c")]), previousRoundId: "shared" }, ports);
+  assert.deepEqual(retry.data.results.map(r => r.fault ?? null), ["conflicting_target", "conflicting_target", null]);
+  assert.deepEqual(read, ["c"]);
+  const sameKey = await collectRound(round("same-key", [target("d"), { ...target("d"), sourceId: "canvas/other" }]), ports);
+  assert.deepEqual(sameKey.data.results.map(r => r.fault), ["conflicting_target", "conflicting_target"]);
+});
+
+test("a failed state load carries the continued round's seen ledger forward and marks it unknown, never an empty ledger", async () => {
+  const ports = fixture(); let offline = false, bodyDown = true;
+  const load = ports.store.load.bind(ports.store);
+  ports.store.load = async (t, date) => { if (offline) throw new Error("state store offline"); return load(t, date); };
+  ports.source.list = async () => ({ items: [header("one"), header("two")], nextCursor: null });
+  ports.source.body = async (t, h) => {
+    if (h.itemId === "two" && bodyDown) throw new CollectionError("source_unavailable");
+    return body(t, h);
+  };
+  const first = await collectRound(round("s1"), ports);
+  assert.equal(first.data.results[0]!.status, "failed");
+  assert.deepEqual(first.data.results[0]!.snapshot.seenIds.map(s => s.itemId), ["one"]);
+  offline = true;
+  const second = await collectRound({ ...round("s2"), previousRoundId: "s1" }, ports);
+  const course = second.data.results[0]!;
+  assert.equal(course.status, "failed");
+  assert.deepEqual(course.snapshot.seenIds, first.data.results[0]!.snapshot.seenIds);
+  assert.equal(course.snapshot.seenIdsUnknown, true);
+  assert.equal(diffRounds(first.data, second.data).courses[0]!.notDiffable, "sync-state-unavailable");
+  // A fresh round with no continuation has nothing to carry: empty, but marked, so no diff trusts it.
+  const fresh = await collectRound(round("s3"), ports);
+  assert.deepEqual([fresh.data.results[0]!.snapshot.seenIds, fresh.data.results[0]!.snapshot.seenIdsUnknown], [[], true]);
+  offline = false; bodyDown = false;
+  const healed = await collectRound(round("s4"), ports);
+  assert.deepEqual(diffRounds(fresh.data, healed.data).courses[0],
+    { courseKey: "c1", added: [], changed: [], removed: null, notDiffable: "sync-state-unavailable" });
+  assert.deepEqual(diffRounds(first.data, healed.data).courses[0]!.added, ["two"]);
 });
