@@ -1,12 +1,18 @@
 // Live rehearsal for B02.6 — NOT a test (the npm test glob is tests/*.test.ts,
 // so the suite never spends money). Run via scripts/run-live-terra.py, which
 // injects the custom.openai surrogate as OPENAI_API_KEY at runtime; the key is
-// never written to disk or printed. Exactly one paid generation is performed.
+// never written to disk or printed. Exactly one paid generation is performed,
+// and only when LMS_BOT_LIVE_PAID=1 is set: a key in the environment is not consent.
+// The counter below is in-memory and starts at $0 on every run, so it bounds this
+// single call only — it does NOT enforce the daily cap across runs.
 import { TERRA_MODEL, TERRA_PRICING, TerraTestAdapter } from "../packages/providers/src/terra.js";
 import type { KeyVaultPort } from "../packages/contracts/src/model.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { liveSpendRefusal } from "./live-terra-opt-in.js";
 
+const refusal = liveSpendRefusal(process.env);
+if (refusal) { console.error(refusal); process.exit(2); }
 const key = process.env.OPENAI_API_KEY;
 if (!key) { console.error("OPENAI_API_KEY is not set; run via scripts/run-live-terra.py"); process.exit(2); }
 const headers = { Authorization: `Bearer ${key}`, "Content-Type": "application/json" };
@@ -30,7 +36,7 @@ if (!counted.ok) { console.error(`input_tokens failed: HTTP ${counted.status}`);
 const inputTokens = ((await counted.json()) as { input_tokens: number }).input_tokens;
 const bound = Math.ceil(inputTokens * TERRA_PRICING.inputUpperPerMillion + request.maxOutputTokens * TERRA_PRICING.outputPerMillion) / 1_000_000;
 console.log(`profile: model=${TERRA_MODEL} pricingVerifiedAt=${TERRA_PRICING.verifiedAt} inputUpper=$${TERRA_PRICING.inputUpperPerMillion}/M output=$${TERRA_PRICING.outputPerMillion}/M`);
-console.log(`counted input tokens=${inputTokens}; reserved debit bound=$${bound.toFixed(6)} (daily cap $5)`);
+console.log(`counted input tokens=${inputTokens}; reserved debit bound=$${bound.toFixed(6)} (in-memory counter: per-run bound only, no daily cap across runs)`);
 
 const vault: KeyVaultPort = { async resolve() { return key; } };
 const { sql } = nodeSqlitePort();
