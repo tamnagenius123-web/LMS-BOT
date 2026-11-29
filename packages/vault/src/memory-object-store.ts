@@ -33,4 +33,8 @@ export class MemoryObjectStore implements ObjectStorePort {
   async list(prefix: string): Promise<string[]> {
     return [...this.objects.keys()].filter(k => k.startsWith(prefix)).sort();
   }
+
+  async delete(key: string): Promise<boolean> {
+    return this.objects.delete(key);
+  }
 }
