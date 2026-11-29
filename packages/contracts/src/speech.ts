@@ -20,3 +20,52 @@ export interface SpeechPort { transcribe(chunk: SpeechChunk, profile: SpeechProf
 export function usableSpeechProfile(p: SpeechProfile): boolean {
   return p.evaluated && !!p.model && !!p.pricingRevision && p.diarization && p.wordTimestamps && p.cleanedText;
 }
+
+// Metered chunk transcription (F3, unit U38): a bundle's stored AudioChunks
+// (U37) are dispatched in order through the guarded speech port — the gate
+// verifies the requested profile against the server-held evaluated list
+// before any audio moves, and the shared paid meter reserves the chunk's
+// conservative bound, dispatches, and settles the actual charge (F3-R15).
+// This unit is the dispatch machinery only: no provider adapter, model ID,
+// or price list is defined here, because the live STT profile is an open
+// owner decision (spec source gaps). Until a verified profile exists the
+// gate refuses every dispatch with `speech_provider_required` and nothing
+// is sent — the pass reports that state instead of changing provider.
+
+// The stored result of one dispatched chunk: the transcript text with its
+// source offset and the settled usage, revision-linked to the chunk
+// artifact it transcribed. Its existence is the resume marker (F3-R5): a
+// re-run skips a chunk that already has a result matching its exact chunk
+// revision, so a completed chunk is never dispatched — or billed — twice.
+export interface ChunkTranscriptData {
+  chunk: ArtifactRef; index: number; offsetSeconds: number; durationSeconds: number;
+  text: string; words: SpeechResult["words"];
+  profileId: string; providerRequestId: string; accountedUSD: number;
+}
+
+export interface TranscribeChunksInput {
+  tenantId: string; userId: string; runId: string; bundle: ArtifactRef;
+  profile: SpeechProfile;
+}
+// One chunk's state after a pass. `skipped` = a matching stored result
+// already existed (nothing dispatched, nothing billed this pass);
+// `pending` = never dispatched because the pass stopped at the daily cap;
+// `failed` = dispatched and refused by the provider/transport — no result
+// is stored, so a later pass retries exactly this chunk.
+export interface ChunkDispatchState {
+  index: number;
+  status: "completed" | "skipped" | "failed" | "pending";
+  result: ArtifactRef | null; accountedUSD: number | null; reason: string | null;
+}
+// `accountedUSD` on a pass output is what this pass settled; skipped
+// chunks contribute nothing. `waiting_budget` keeps the undispatched
+// chunks `pending` — the run waits, it does not fail (F3-R15). An unknown
+// billing outcome surfaces the same way: the shared counter keeps the
+// chunk's full bound and freezes the day, so the chunk stays pending and
+// no result is claimed for it.
+export type TranscribeChunksOutput =
+  | { status: "completed"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number }
+  | { status: "partial"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number }
+  | { status: "waiting_budget"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number; reason: string }
+  | { status: "speech_provider_required"; reason: string }
+  | { status: "refused"; reason: string };
