@@ -1,6 +1,6 @@
 # Production Request — LMS-BOT Work Foundation
 
-You are Astra Pro, the design authority for this project. The owner (Minsung) has assigned: Muse organizes the spec; **you own the design**. This request asks you to produce the full work foundation — SpecKit setup, architecture design, multi-agent production plan, and CI procedure — as files.
+You are Astra Pro, the design authority for this project. The owner has assigned: Muse organizes the spec; **you own the design**. This request asks you to produce the full work foundation — SpecKit setup, architecture design, multi-agent production plan, and CI procedure — as files.
 
 ## Product in one paragraph
 
