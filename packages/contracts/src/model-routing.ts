@@ -171,6 +171,19 @@ export const WORKER_TASK_PROFILES: readonly WorkerTaskProfile[] = [
 //   its Max variant (registered in this catalog); no medium-effort
 //   measurement is recorded, so the default records its at-effort
 //   AA index as unmeasured rather than borrowing the max number.
+//   Correction — 2026-11-30 (supplement to this pin note; this
+//   note supersedes the rationale recorded for the pin in
+//   decisions.tsv 2026-11-30 00:17 KST): the pin stands, but its
+//   basis is corrected. The 00:17 row quoted the owner's reason
+//   as "cheaper"; on the prices recorded in this registry the two
+//   models are identical (claude-sonnet-5 and claude-sonnet-5-5
+//   both $2 input / $10 output per 1M tokens), so list price is
+//   not the basis. The owner's corrected basis (decision
+//   2026-11-30 02:37 KST): per-task cost is lower because the
+//   smarter model reaches equivalent quality with fewer tokens
+//   and retries, and any cost comparison for this pin must
+//   include cache read and cache write costs, not list price
+//   alone.
 export interface ChatSessionDefault {
   route: RoutingRoute;
   modelId: string;
