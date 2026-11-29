@@ -54,7 +54,10 @@ const resolution = (): VideoResolution => ({
   reason: null,
 });
 
-interface InnerOptions { fail?: ReadonlySet<number>; badAccounted?: ReadonlySet<number> }
+interface InnerOptions {
+  fail?: ReadonlySet<number>; badAccounted?: ReadonlySet<number>;
+  empty?: ReadonlySet<number>; overrun?: ReadonlySet<number>;
+}
 function fixtureSpeech(options: InnerOptions = {}): { port: SpeechPort; calls: number[] } {
   const calls: number[] = [];
   const port: SpeechPort = {
@@ -62,9 +65,11 @@ function fixtureSpeech(options: InnerOptions = {}): { port: SpeechPort; calls: n
       calls.push(chunk.index);
       if (options.fail?.has(chunk.index))
         throw new ModelFault("provider_failed", `fixture transport failure on chunk ${chunk.index}`);
-      return { chunk, text: `fixture transcript ${chunk.index}`,
-        words: [{ text: "fixture", start: 0, end: 0.5 }],
-        accountedUSD: options.badAccounted?.has(chunk.index) ? Number.NaN : chunk.durationSeconds * 0.005,
+      const empty = options.empty?.has(chunk.index) ?? false;
+      return { chunk, text: empty ? "" : `fixture transcript ${chunk.index}`,
+        words: empty ? [] : [{ text: "fixture", start: 0, end: 0.5 }],
+        accountedUSD: options.badAccounted?.has(chunk.index) ? Number.NaN
+          : chunk.durationSeconds * (options.overrun?.has(chunk.index) ? 0.02 : 0.005),
         providerRequestId: `fixture-req-${chunk.index}` };
     },
   };
@@ -146,7 +151,7 @@ function setup(options: { capUSD?: number } = {}) {
         requestId, resourceRefs: [input.bundle], input }, action, audit, () => NOW);
     return { run, sleeps };
   };
-  return { objects, vault, records, chunkedBundle, clock, counterRow, makeRun };
+  return { objects, vault, records, chunkedBundle, clock, counterRow, makeRun, sql };
 }
 const input = (bundle: ArtifactRef): TranscribeChunksInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle, profile: PROFILE });
@@ -316,4 +321,89 @@ test("cross-tenant dispatch is denied; foreign refs and malformed profiles fail 
   assert.equal(isTranscribeChunksInput({ ...good, profile: { ...PROFILE, evaluated: "yes" } }), false);
   const { pricingRevision: _dropped, ...profileMissing } = PROFILE;
   assert.equal(isTranscribeChunksInput({ ...good, profile: profileMissing }), false);
+});
+
+// Billing correctness (review of the transcribe path). ORIGINALS_FIELDS §4:
+// an empty chunk FAILS; DESIGN §7.3/§7.4: bounded retry, overruns recorded.
+const headData = async (h: ReturnType<typeof setup>, index: number): Promise<ChunkTranscriptData | null> => {
+  const head = await h.vault.readHead("tenant-a", `chunk-transcript/${COURSE}/item-1/${index}`);
+  return head ? head.data as ChunkTranscriptData : null;
+};
+
+test("an empty transcript fails the chunk with its charge accounted, and a later pass retries exactly that chunk", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const blank = fixtureSpeech({ empty: new Set([1]) });
+  const partial = await h.makeRun(blank.port, VERIFIED).run(input(bundleRef), "req-t1");
+  expectOk(partial); expectStatus(partial.value, "partial");
+  assert.deepEqual(partial.value.chunks.map(c => c.status), ["completed", "failed", "completed"]);
+  assert.match(partial.value.chunks[1]!.reason ?? "", /empty transcript/);
+  // The empty attempt was paid for: its charge stays in the pass total and the counter.
+  assert.ok(approx(partial.value.accountedUSD, 61.5 * 0.005));
+  assert.ok(approx(Number(h.counterRow()!.used), 61.5 * 0.005));
+  const fixed = fixtureSpeech();
+  const done = await h.makeRun(fixed.port, VERIFIED).run(input(bundleRef), "req-t2");
+  expectOk(done); expectStatus(done.value, "completed");
+  assert.deepEqual(done.value.chunks.map(c => c.status), ["skipped", "completed", "skipped"]);
+  assert.deepEqual(fixed.calls, [1]);
+  // Per-chunk cost covers both paid attempts (ORIGINALS_FIELDS §4 cost accounting).
+  const stored = await headData(h, 1);
+  assert.ok(stored);
+  assert.equal(stored.text, "fixture transcript 1");
+  assert.ok(approx(stored.accountedUSD, 2 * 30 * 0.005));
+});
+
+test("a chunk that keeps coming back empty stops being dispatched after a bounded number of paid attempts", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const blank = fixtureSpeech({ empty: new Set([1]) });
+  for (const requestId of ["req-t1", "req-t2", "req-t3", "req-t4"]) {
+    const pass = await h.makeRun(blank.port, VERIFIED).run(input(bundleRef), requestId);
+    expectOk(pass); expectStatus(pass.value, "partial");
+    assert.equal(pass.value.chunks[1]!.status, "failed");
+  }
+  assert.deepEqual(blank.calls, [0, 1, 2, 1]);
+});
+
+test("an overrun keeps the paid result: it is stored, the day freezes, and the chunk is never sent again", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const inner = fixtureSpeech({ overrun: new Set([0]) });
+  const stopped = await h.makeRun(inner.port, VERIFIED).run(input(bundleRef), "req-t1");
+  expectOk(stopped); expectStatus(stopped.value, "waiting_budget");
+  assert.deepEqual(stopped.value.chunks.map(c => c.status), ["completed", "pending", "pending"]);
+  assert.match(stopped.value.reason, /overrun/);
+  assert.deepEqual(inner.calls, [0]);
+  const row = h.counterRow()!;
+  assert.equal(Number(row.frozen), 1);
+  assert.ok(approx(Number(row.overrun), 30 * 0.02 - 30 * 0.01));
+  assert.ok(approx(Number(row.used), 30 * 0.02));
+  const stored = await headData(h, 0);
+  assert.ok(stored);
+  assert.ok(approx(stored.accountedUSD, 30 * 0.02));
+  h.clock.day = "2026-11-30";
+  const next = fixtureSpeech();
+  const done = await h.makeRun(next.port, VERIFIED).run(input(bundleRef), "req-t2");
+  expectOk(done); expectStatus(done.value, "completed");
+  assert.deepEqual(done.value.chunks.map(c => c.status), ["skipped", "completed", "completed"]);
+  assert.deepEqual(next.calls, [1, 2]);
+});
+
+test("consecutive provider failures back off, then stop the pass with the rest pending and resumable", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const down = fixtureSpeech({ fail: new Set([0, 1, 2]) });
+  const first = h.makeRun(down.port, VERIFIED);
+  const stopped = await first.run(input(bundleRef), "req-t1");
+  expectOk(stopped); expectStatus(stopped.value, "partial");
+  assert.deepEqual(stopped.value.chunks.map(c => c.status), ["failed", "failed", "pending"]);
+  assert.deepEqual(down.calls, [0, 1]);
+  assert.deepEqual(first.sleeps, [30_000]);
+  assert.match(stopped.value.chunks[2]!.reason ?? "", /consecutive/);
+  // Unknown outcomes keep their bounds (fail-closed) — but only for what was dispatched.
+  assert.ok(approx(Number(h.counterRow()!.used), 2 * 30 * 0.01));
+  const up = fixtureSpeech();
+  const done = await h.makeRun(up.port, VERIFIED).run(input(bundleRef), "req-t2");
+  expectOk(done); expectStatus(done.value, "completed");
+  assert.deepEqual(up.calls, [0, 1, 2]);
 });
