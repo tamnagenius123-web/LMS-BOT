@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import {
   BAZE_MEASURED_RULE,
+  type BazeAccountPricingProfile, type BazeBillingReceipt,
   type BazeModelCardSample, type BazePricingSnapshot,
+  type BazeReceiptFinding, type BazeReceiptValidation,
 } from "../../contracts/src/baze-pricing.js";
 
 // BAZE model-card pricing sampler (unit BK09.1). Samples the gateway's
@@ -109,4 +111,133 @@ export async function fetchBazePricingSnapshot(
     throw new BazePricingError("catalog_shape", "BAZE catalog response was not readable JSON");
   }
   return sampleBazeModelCards(body, sampledAt);
+}
+
+// ---------------------------------------------------------------------------
+// BK09.2 — versioned account pricing profile (ASTRA_ROUND3_DELTA §5.2).
+// The builder binds one priced sample from a BK09.1 snapshot to the
+// account's observed daily FX / conversion / fee fields. It RECORDS
+// those fields; it never applies them. The exact unit/rounding order
+// for applying credit_conversion_rate and payment_fee_rate is an open
+// arithmetic blank (§5.2, ROUND3_SUPPLEMENT §4), so nothing here
+// computes an expected charge: the gateway-reported `deducted_credit`
+// stays authoritative, and receipt validation below checks field
+// agreement only.
+
+export type BazeProfileErrorCode = "profile_shape" | "profile_model" | "receipt_shape";
+
+export class BazeProfileError extends Error {
+  constructor(public readonly code: BazeProfileErrorCode, message: string) {
+    super(message);
+  }
+}
+
+// The account-side observations a profile version is built from: the
+// daily USD→KRW rate as observed, the gateway-provided conversion and
+// fee fields, and the pricing-document revision they were read under.
+export interface BazeProfileObservation {
+  fxRate: number;
+  fxObservedAt: string;
+  creditConversionRate: number;
+  paymentFeeRate: number;
+  sourceRevision: string;
+  observedAt: string;
+}
+
+function positiveFinite(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v > 0;
+}
+
+function nonNegativeFinite(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0;
+}
+
+function nonEmpty(v: unknown): v is string {
+  return typeof v === "string" && v !== "";
+}
+
+export function buildBazeAccountPricingProfile(input: {
+  profileId: string;
+  profileVersion: number;
+  accountPseudonym: string;
+  snapshot: BazePricingSnapshot;
+  modelId: string;
+  observation: BazeProfileObservation;
+}): BazeAccountPricingProfile {
+  const { profileId, profileVersion, accountPseudonym, snapshot, modelId, observation } = input;
+  if (!nonEmpty(profileId) || !nonEmpty(accountPseudonym))
+    throw new BazeProfileError("profile_shape", "profile id and account pseudonym must be non-empty");
+  if (!Number.isInteger(profileVersion) || profileVersion < 1)
+    throw new BazeProfileError("profile_shape", "profile version must be a positive integer");
+  const sample = snapshot.samples.find(s => s.modelId === modelId);
+  if (!sample)
+    throw new BazeProfileError("profile_model", `model ${modelId} is absent from snapshot ${snapshot.catalogRevision}`);
+  if (!sample.priced || sample.inputPriceUsdPerMillion === null || sample.outputPriceUsdPerMillion === null)
+    throw new BazeProfileError("profile_model", `model ${modelId} carries no USD price in snapshot ${snapshot.catalogRevision}`);
+  if (!positiveFinite(observation.fxRate) || !positiveFinite(observation.creditConversionRate)
+    || !nonNegativeFinite(observation.paymentFeeRate))
+    throw new BazeProfileError("profile_shape", "fx and conversion rates must be positive; the fee rate must be non-negative");
+  if (!nonEmpty(observation.fxObservedAt) || !nonEmpty(observation.observedAt) || !nonEmpty(observation.sourceRevision))
+    throw new BazeProfileError("profile_shape", "observation timestamps and source revision must be non-empty");
+  const rule = snapshot.measuredRule;
+  return {
+    profileId, profileVersion, accountPseudonym,
+    modelCatalogRevision: snapshot.catalogRevision,
+    modelId,
+    inputPriceUsdPerMillion: sample.inputPriceUsdPerMillion,
+    outputPriceUsdPerMillion: sample.outputPriceUsdPerMillion,
+    fxRate: observation.fxRate,
+    fxObservedAt: observation.fxObservedAt,
+    creditConversionRate: observation.creditConversionRate,
+    paymentFeeRate: observation.paymentFeeRate,
+    deductionPrecision: rule.deductionPrecisionDecimals,
+    minimumCharge: rule.minimumCharge,
+    rateLimit: { requests: rule.rateLimitRequests, windowSeconds: rule.rateLimitWindowSeconds },
+    settlementField: "deducted_credit",
+    sourceRevision: observation.sourceRevision,
+    observedAt: observation.observedAt,
+  };
+}
+
+function parseReceipt(receipt: unknown): BazeBillingReceipt {
+  if (!isRecord(receipt) || !nonEmpty(receipt.modelId) || !nonEmpty(receipt.billedAt))
+    throw new BazeProfileError("receipt_shape", "billing receipt lacks a model id or billing time");
+  const numeric = ["costUsd", "exchangeRate", "creditConversionRate", "paymentFeeRate", "deductedCredit"] as const;
+  for (const field of numeric)
+    if (typeof receipt[field] !== "number" || !Number.isFinite(receipt[field]))
+      throw new BazeProfileError("receipt_shape", `billing receipt field ${field} is not a finite number`);
+  return receipt as unknown as BazeBillingReceipt;
+}
+
+// Validates one actual billing receipt against the profile it should
+// have been billed under: every recorded gateway field must agree with
+// the profile's snapshot of that field. This deliberately does NOT
+// recompute deducted_credit from cost_usd and the rates — the
+// arithmetic blank (§5.2) means the gateway's reported value is the
+// only authoritative settlement, and a local formula would be invented.
+export function validateBazeBillingReceipt(
+  profile: BazeAccountPricingProfile, receipt: unknown,
+): BazeReceiptValidation {
+  const parsed = parseReceipt(receipt);
+  const findings: BazeReceiptFinding[] = [];
+  if (parsed.modelId !== profile.modelId)
+    findings.push({ code: "model_mismatch", detail: `receipt bills ${parsed.modelId}, profile covers ${profile.modelId}` });
+  if (parsed.exchangeRate !== profile.fxRate)
+    findings.push({ code: "fx_mismatch", detail: `receipt exchange_rate ${parsed.exchangeRate} differs from profile fxRate ${profile.fxRate}` });
+  if (parsed.creditConversionRate !== profile.creditConversionRate)
+    findings.push({ code: "conversion_rate_mismatch", detail: `receipt credit_conversion_rate ${parsed.creditConversionRate} differs from profile ${profile.creditConversionRate}` });
+  if (parsed.paymentFeeRate !== profile.paymentFeeRate)
+    findings.push({ code: "fee_rate_mismatch", detail: `receipt payment_fee_rate ${parsed.paymentFeeRate} differs from profile ${profile.paymentFeeRate}` });
+  const scaled = parsed.deductedCredit * 10 ** profile.deductionPrecision;
+  if (Math.abs(scaled - Math.round(scaled)) > 1e-6)
+    findings.push({ code: "deduction_precision_exceeded", detail: `deducted_credit ${parsed.deductedCredit} exceeds ${profile.deductionPrecision} decimal places` });
+  if (parsed.costUsd < 0 || parsed.deductedCredit < 0)
+    findings.push({ code: "negative_amount", detail: "receipt carries a negative cost or deduction" });
+  const freeModel = profile.inputPriceUsdPerMillion === 0 && profile.outputPriceUsdPerMillion === 0;
+  if (freeModel && parsed.costUsd === 0 && parsed.deductedCredit > 0)
+    findings.push({ code: "free_model_charged", detail: `free model ${profile.modelId} deducted ${parsed.deductedCredit} on a zero-cost receipt` });
+  return {
+    profileId: profile.profileId, profileVersion: profile.profileVersion,
+    modelId: parsed.modelId, consistent: findings.length === 0, findings,
+  };
 }

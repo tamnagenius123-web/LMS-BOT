@@ -63,3 +63,73 @@ export interface BazePricingSnapshot {
   samples: BazeModelCardSample[];
   measuredRule: BazeMeasuredRule;
 }
+
+// The versioned account pricing profile (BK09.2; ASTRA_ROUND3_DELTA
+// §5.2, memo label "BK05.2"). One profile binds ONE priced model-card
+// sample from a BK09.1 snapshot to the account's observed daily FX,
+// conversion and fee fields, under a monotonic `profileVersion`: a new
+// day's FX observation is a new version, never an in-place edit. The
+// profile RECORDS the gateway's billing fields; it does not apply them.
+// The exact unit/rounding order for creditConversionRate and
+// paymentFeeRate is an open arithmetic blank (§5.2), so no local
+// settlement equivalence is claimed and `settlementField` names the
+// gateway-reported value that stays authoritative: `deducted_credit`.
+export interface BazeAccountPricingProfile {
+  profileId: string;
+  profileVersion: number;
+  accountPseudonym: string;
+  modelCatalogRevision: string;
+  modelId: string;
+  inputPriceUsdPerMillion: number;
+  outputPriceUsdPerMillion: number;
+  fxRate: number;
+  fxObservedAt: string;
+  creditConversionRate: number;
+  paymentFeeRate: number;
+  deductionPrecision: 4;
+  minimumCharge: 0;
+  rateLimit: { requests: 120; windowSeconds: 60 };
+  settlementField: "deducted_credit";
+  sourceRevision: string;
+  observedAt: string;
+}
+
+// One actual gateway billing block, normalized field-for-field from the
+// billing fields the gateway reports (BAZE_GATEWAY_EVIDENCE.md:
+// cost_usd, exchange_rate, credit_conversion_rate, payment_fee_rate,
+// deducted_credit), plus the model it billed and when.
+export interface BazeBillingReceipt {
+  modelId: string;
+  costUsd: number;
+  exchangeRate: number;
+  creditConversionRate: number;
+  paymentFeeRate: number;
+  deductedCredit: number;
+  billedAt: string;
+}
+
+// Receipt validation is field agreement against the profile's recorded
+// snapshots — never a recomputed settlement (see the blank above).
+// Each disagreement is its own finding so a stale FX snapshot is
+// distinguishable from a fee change.
+export type BazeReceiptFindingCode =
+  | "model_mismatch"
+  | "fx_mismatch"
+  | "conversion_rate_mismatch"
+  | "fee_rate_mismatch"
+  | "deduction_precision_exceeded"
+  | "negative_amount"
+  | "free_model_charged";
+
+export interface BazeReceiptFinding {
+  code: BazeReceiptFindingCode;
+  detail: string;
+}
+
+export interface BazeReceiptValidation {
+  profileId: string;
+  profileVersion: number;
+  modelId: string;
+  consistent: boolean;
+  findings: BazeReceiptFinding[];
+}
