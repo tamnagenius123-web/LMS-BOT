@@ -12,16 +12,16 @@
 
 | # | 항목 | 판정 | 근거 |
 |---|------|------|------|
-| F1 | 워크플로 2개 (`ci`, `policy`)가 유일한 필수 머지 체크 | ✅ 충실 | Said(§0 앞머리), §0 전제 4, §2 파일표. 서브체크는 `ci` 집계 아래로만 존재 |
-| F2 | `policy`는 base 브랜치에서 실행 (`pull_request_target`), 토큰 read-only, PR 코드 미실행 | ✅ 충실 (강함) | §4: 검사기는 신뢰 base의 `gate/`에서, blob은 `git show`로만 읽고 스크립트 실행·설치·빌드 금지, 자격증명 미저장 명시 |
-| F3 | `policy`는 구조 검사만: Blast radius 섹션 존재 + decisions.tsv 추가 행 | ✅ 충실 (단, 범위 편차 F4) | §4 "two substantive checks". 내용의 옳고그름은 판단하지 않는다고 명시 |
-| F4 | decisions.tsv 행 요구 범위 | ⚠️ 편차 | 원 절차·스펙 §8은 `src/`·`migrations/` 변경 시 요구. CI-01(추론 결정)이 인프라·스펙 포함 **전 단위**로 확장. 구조 검사인 것은 맞으나 발동 범위가 기준보다 넓다 — 소유자 확인 항목 |
-| F5 | 머지 조건 = ci green + policy green + 충돌 없음 | ✅ 충실 | §3(충돌 시 PR 실행 불가), §7. 비저자 PASS 줄 불요(Said, §1)도 명시 |
-| F6 | GitHub 승인 리뷰는 조건 아님 | ✅ 충실 | CI-03이 "Require zero approval reviews"로 명시 |
-| F7 | Branch protection은 조건 아님 (에이전트 규칙으로 운용) | ⚠️ 편차 | CI-03이 branch protection으로 필수 체크·최신 브랜치 요구·직접/강제 푸시 금지·관리자 적용까지 **설정 강제**로 전환. 문서는 "기존 두 체크의 집행일 뿐"이라 주장하나, 원 절차 §1·§3은 protection을 조건이 아닌 운용 규칙으로 두고 main-green 수동 확인의 한계(탐지≠장벽)까지 명시했다. 강제 자체가 나쁜 건 아니지만 기준과의 차이는 실재한다 |
-| F8 | main-green 확인 | ⚠️ 편차 (격상) | 원 절차: 머지 담당의 수동 확인(탐지). 계획: `baseline` 잡으로 CI 내부에 편입 + 출처 검증(워크플로 ID·이벤트·시각·attempt) + CI-04 복구 규칙(실패한 base에서는 후보가 ALL 실행). 문서가 "deliberate refinement"로 스스로 밝힘. 게이트는 여전히 2개이나 절차 강도가 기준보다 높다 |
-| F9 | `ci`의 문서 검사는 경로 해당 시만 + 집계 잡 상시 보고 | ✅ 충실 | §3 docs 잡, `ci` 집계는 `if: always()`, 명시적 N/A 스킵만 허용 |
-| F10 | pstack 증거 (전 단위) | ✅ 충실 | §6 evidence manifest. 단 manifest 기계장치 자체는 Thickness T6 참조 |
+| F1 | 워크플로 2개 (`ci`, `policy`)가 유일한 필수 머지 체크 | 충실 | Said(§0 앞머리), §0 전제 4, §2 파일표. 서브체크는 `ci` 집계 아래로만 존재 |
+| F2 | `policy`는 base 브랜치에서 실행 (`pull_request_target`), 토큰 read-only, PR 코드 미실행 | 충실 (강함) | §4: 검사기는 신뢰 base의 `gate/`에서, blob은 `git show`로만 읽고 스크립트 실행·설치·빌드 금지, 자격증명 미저장 명시 |
+| F3 | `policy`는 구조 검사만: Blast radius 섹션 존재 + decisions.tsv 추가 행 | 충실 (단, 범위 편차 F4) | §4 "two substantive checks". 내용의 옳고그름은 판단하지 않는다고 명시 |
+| F4 | decisions.tsv 행 요구 범위 | 편차 | 원 절차·스펙 §8은 `src/`·`migrations/` 변경 시 요구. CI-01(추론 결정)이 인프라·스펙 포함 **전 단위**로 확장. 구조 검사인 것은 맞으나 발동 범위가 기준보다 넓다 — 소유자 확인 항목 |
+| F5 | 머지 조건 = ci green + policy green + 충돌 없음 | 충실 | §3(충돌 시 PR 실행 불가), §7. 비저자 PASS 줄 불요(Said, §1)도 명시 |
+| F6 | GitHub 승인 리뷰는 조건 아님 | 충실 | CI-03이 "Require zero approval reviews"로 명시 |
+| F7 | Branch protection은 조건 아님 (에이전트 규칙으로 운용) | 편차 | CI-03이 branch protection으로 필수 체크·최신 브랜치 요구·직접/강제 푸시 금지·관리자 적용까지 **설정 강제**로 전환. 문서는 "기존 두 체크의 집행일 뿐"이라 주장하나, 원 절차 §1·§3은 protection을 조건이 아닌 운용 규칙으로 두고 main-green 수동 확인의 한계(탐지≠장벽)까지 명시했다. 강제 자체가 나쁜 건 아니지만 기준과의 차이는 실재한다 |
+| F8 | main-green 확인 | 편차 (격상) | 원 절차: 머지 담당의 수동 확인(탐지). 계획: `baseline` 잡으로 CI 내부에 편입 + 출처 검증(워크플로 ID·이벤트·시각·attempt) + CI-04 복구 규칙(실패한 base에서는 후보가 ALL 실행). 문서가 "deliberate refinement"로 스스로 밝힘. 게이트는 여전히 2개이나 절차 강도가 기준보다 높다 |
+| F9 | `ci`의 문서 검사는 경로 해당 시만 + 집계 잡 상시 보고 | 충실 | §3 docs 잡, `ci` 집계는 `if: always()`, 명시적 N/A 스킵만 허용 |
+| F10 | pstack 증거 (전 단위) | 충실 | §6 evidence manifest. 단 manifest 기계장치 자체는 Thickness T6 참조 |
 
 ## 2. Tier violations
 
@@ -36,15 +36,15 @@
 
 | 항목 | 판정 | 근거 |
 |------|------|------|
-| 의존 그래프 기반 선택 | ✅ | TS import 그래프 + 검토된 의미 엣지(`tests/test-deps.json`). 원 절차 §5가 생성 방식을 미결정으로 남겼으므로 이 선택은 재량 범위 안 |
-| 정직한 라벨 ALL / SELECTED n/N / SMOKE | ✅ | §6 표에 각 라벨의 "주장 가능/불가"까지 명시. SELECTED를 전체 PASS로 부르지 않음 |
-| 삭제·이름변경 → ALL | ✅ | 알고리즘 3단계, 비런타임 제외보다 먼저 적용, 옛 이름·새 이름 모두 보존 |
-| 미매핑 경로 → ALL | ✅ | 6단계: 미매핑·미해결 동적 의존·낡은 맵 전부 ALL |
-| 도구체인 파일 → ALL | ✅ | 2단계: 워크플로·선택기·락파일·TS/빌드/테스트 설정·배포 바인딩 |
-| diff 실패 → 실패 (SMOKE 폴백 금지) | ✅ | 1단계 "A failed diff or failed enumeration is a failed run, never SMOKE" |
-| main push = 전체 스위트 | ✅ | §3, §5 2단계 |
-| 머지 전 main-green 확인 | ✅ (단 F8 격상 주의) | §7 `main-green.mjs` |
-| main push concurrency = SHA 단위 | ✅ | §3 concurrency 그룹, 뒤 push가 앞 실행을 취소·대체 못 함 |
+| 의존 그래프 기반 선택 | 충족 | TS import 그래프 + 검토된 의미 엣지(`tests/test-deps.json`). 원 절차 §5가 생성 방식을 미결정으로 남겼으므로 이 선택은 재량 범위 안 |
+| 정직한 라벨 ALL / SELECTED n/N / SMOKE | 충족 | §6 표에 각 라벨의 "주장 가능/불가"까지 명시. SELECTED를 전체 PASS로 부르지 않음 |
+| 삭제·이름변경 → ALL | 충족 | 알고리즘 3단계, 비런타임 제외보다 먼저 적용, 옛 이름·새 이름 모두 보존 |
+| 미매핑 경로 → ALL | 충족 | 6단계: 미매핑·미해결 동적 의존·낡은 맵 전부 ALL |
+| 도구체인 파일 → ALL | 충족 | 2단계: 워크플로·선택기·락파일·TS/빌드/테스트 설정·배포 바인딩 |
+| diff 실패 → 실패 (SMOKE 폴백 금지) | 충족 | 1단계 "A failed diff or failed enumeration is a failed run, never SMOKE" |
+| main push = 전체 스위트 | 충족 | §3, §5 2단계 |
+| 머지 전 main-green 확인 | 충족 (단 F8 격상 주의) | §7 `main-green.mjs` |
+| main push concurrency = SHA 단위 | 충족 | §3 concurrency 그룹, 뒤 push가 앞 실행을 취소·대체 못 함 |
 
 누락·위반 없음. 유일한 유의점은 F8뿐이다.
 
