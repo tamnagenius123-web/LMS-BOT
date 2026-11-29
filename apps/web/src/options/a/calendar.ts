@@ -3,7 +3,7 @@
 // the plan Gantt. Ported from trial A js/calendar.js; candidates and confirmations live in core.
 import type { Change, ViewModel, WeekEventView } from "../../core/types.js";
 import type { AppA } from "./app.js";
-import { $, $$, anim, clamp, closest, E, esc, hhmm, icon, kindClass, lerp, M, must, quoteHTML, reduced, tabsIndicator, toast, root } from "./kit.js";
+import { $, $$, anim, clamp, closest, E, esc, hhmm, icon, kindClass, lerp, M, must, quoteHTML, reduced, STATUS_ICON, tabsIndicator, toast, root } from "./kit.js";
 
 const H0 = 9, H1 = 18, PX = 60;
 
@@ -73,7 +73,7 @@ export function initCalendar(app: AppA) {
   function evHTML(e: WeekEventView) {
     const c = app.course(e.courseId), top = (e.start - H0) * PX + 2, hgt = (e.end - e.start) * PX - 4;
     const cls = e.state === "cancelled" ? "cancel" : e.state === "study" ? "study" : "sw-" + c.swatch;
-    const st = e.state === "cancelled" ? `<span class="tag k-cancel st">휴강</span>` : e.state === "unknown" ? `<span class="tag need st">${icon("lock")}인증 대기</span>` : "";
+    const st = e.state === "cancelled" ? `<span class="tag k-cancel st">휴강</span>` : e.state === "unknown" ? `<span class="tag ${c.tone} st">${icon(STATUS_ICON[c.status])}${c.statusWord}</span>` : ""; // the course's own reason (인증 대기, 실패…), not a fixed one
     return `<button type="button" class="event ${cls} ${K.off.has(e.courseId) ? "dimf" : ""}" data-ev="${e.id}" data-course="${e.courseId}" style="top:${top}px;height:${hgt}px" aria-label="${esc(e.title)} ${hhmm(e.start)}${e.state === "cancelled" ? " 휴강" : ""}">
       <b>${esc(e.title)}</b><small>${hhmm(e.start)}–${hhmm(e.end)}${e.state === "cancelled" ? " · 학회 휴강" : e.state === "unknown" ? " · 소식 모름" : e.state === "study" ? " · 내 블록" : ""}</small>${st}</button>`;
   }

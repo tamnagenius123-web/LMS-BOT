@@ -316,7 +316,11 @@ export function createActions(host: ActionHost, fx: Effects): Actions {
   const materials: Actions["materials"] = {
     openAdd: () => fx.openAddMaterial(),
     open: id => fx.openMaterial(id),
-    add(input) {
+    add(raw) {
+      // The 원문 field is the one thing a student must give; a blank title falls back to its first non-blank line.
+      if (!raw.body.trim()) throw new Error("원문을 붙여넣어 주세요.");
+      const title = raw.title.trim() || (raw.body.split(/\r?\n/).map(line => line.trim()).find(Boolean) ?? "").slice(0, 200);
+      const input = { ...raw, course: raw.course.trim(), title };
       analyzeMaterial(input);
       const id = fx.newId(), record = { id, material: input, created: Date.now() };
       const saved = fx.persistRecord(record);

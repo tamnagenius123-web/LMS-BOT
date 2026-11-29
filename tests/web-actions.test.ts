@@ -141,6 +141,13 @@ test("materials: invalid input throws the existing Korean message; valid input i
   assert.deepEqual([h.state.published, h.state.marks["id1"]], [["id1"], ["p0"]]);
 });
 
+test("materials: a blank title falls back to the first non-blank body line; a blank body names the 원문 field", () => {
+  const h = harness();
+  assert.throws(() => h.actions.materials.add({ course: "자료구조", title: "", kind: "notice", body: "  \n  " }), /원문을 붙여넣어 주세요/);
+  const { id } = h.actions.materials.add({ course: "자료구조", title: "  ", kind: "notice", body: "\n\n  12월 10일 휴강 안내  \n본문" });
+  assert.equal(h.state.materials.find(m => m.id === id)?.material.title, "12월 10일 휴강 안내");
+});
+
 test("motion tokens stay inside the brief: springs bounce ≤ 0.15, stagger total under 500ms", () => {
   for (const s of Object.values(SPRING)) {
     assert.ok(s.bounce <= 0.15 && s.duration >= 300 && s.duration <= 450);

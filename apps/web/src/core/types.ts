@@ -331,7 +331,8 @@ export interface Actions {
   materials: {
     openAdd(): void;
     open(id: string): void;
-    /** Validates with analyzeMaterial (throws its Korean message) and stores the record. */
+    /** Trims course/title, falls back to the body's first non-blank line for a blank title, validates with analyzeMaterial
+     *  (throws its Korean message; a blank body throws "원문을 붙여넣어 주세요.") and stores the record. */
     add(input: MaterialInput): { id: string; saved: boolean };
     setRead(id: string, unitId: string, read: boolean): void;
     publish(id: string): void;

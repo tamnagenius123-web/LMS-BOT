@@ -44,9 +44,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   form.addEventListener("submit", event => {
     event.preventDefault();
     const values = new FormData(form), field = (key: string) => String(values.get(key) ?? "");
-    const body = field("body");
-    const input: MaterialInput = { course: field("course").trim(), title: field("title").trim() || (body.trim().split(/\r?\n/)[0] ?? "").slice(0, 200),
-      kind: field("kind") as MaterialInput["kind"], body, sourceDate: field("sourceDate") };
+    const input: MaterialInput = { course: field("course"), title: field("title"), kind: field("kind") as MaterialInput["kind"], body: field("body"), sourceDate: field("sourceDate") };
     const error = need<HTMLElement>(form, ".lms-form__error");
     try {
       const { id } = getActions().materials.add(input);

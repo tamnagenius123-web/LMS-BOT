@@ -386,7 +386,7 @@ export function initToday(app: AppA) {
     for (let t = H0; t <= H1; t++) h += `<span class="hr" style="top:${(t - H0) * H}px">${String(t).padStart(2, "0")}</span><span class="hl" style="top:${(t - H0) * H}px"></span>`;
     for (const ev of vm.classes) {
       const c = app.course(ev.courseId);
-      h += `<div class="ev ${ev.state === "cancelled" ? "cancel" : "sw-" + c.swatch}" style="top:${(ev.start - H0) * H + 2}px;height:${(ev.end - ev.start) * H - 4}px"><b>${esc(ev.title)}</b><small>${esc(ev.note)}</small>${ev.state === "cancelled" ? `<span class="tag k-cancel">휴강</span>` : ev.state === "unknown" ? `<span class="tag need">${icon("lock")}인증 대기</span>` : ""}</div>`;
+      h += `<div class="ev ${ev.state === "cancelled" ? "cancel" : "sw-" + c.swatch}" style="top:${(ev.start - H0) * H + 2}px;height:${(ev.end - ev.start) * H - 4}px"><b>${esc(ev.title)}</b><small>${esc(ev.note)}</small>${ev.state === "cancelled" ? `<span class="tag k-cancel">휴강</span>` : ev.state === "unknown" ? `<span class="tag ${c.tone}">${icon(STATUS_ICON[c.status])}${c.statusWord}</span>` : ""}</div>`;
     }
     h += `<div class="now" style="top:${(nowH() - H0) * H}px"><span>${vm.clock.time}</span></div>`;
     must("#tl").innerHTML = h;
