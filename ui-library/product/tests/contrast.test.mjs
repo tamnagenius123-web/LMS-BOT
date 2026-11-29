@@ -1,12 +1,14 @@
-// Token contrast check — reads tokens.css and verifies the text/background pairs the
-// screens actually use. Run: node ui-library/product/tests/contrast.test.mjs
+// Token contrast check — reads tokens.css and verifies every text/background pair the v2 「조간」 system uses,
+// on newsprint (조간) and on the night edition (야간판), plus the dale-ui stock of 별책부록 (--du-*).
+// Run: node ui-library/product/tests/contrast.test.mjs
 // Scope: WCAG 2.x contrast ratio of declared token pairs only. Not an accessibility audit.
+// A pair whose token is missing fails (a renamed token must not silently drop out of the check).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const css = readFileSync(join(here, "..", "tokens.css"), "utf8");
+const css = readFileSync(join(here, "..", "tokens.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
 function block(selector) {
   const start = css.indexOf(selector + " {");
@@ -15,7 +17,7 @@ function block(selector) {
 }
 function vars(text) {
   const out = {};
-  for (const m of text.matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-f]{6})/gi)) out[m[1]] = m[2].toLowerCase();
+  for (const m of text.matchAll(/(--[a-z0-9-]+):\s*(#[0-9a-f]{6})\b/gi)) out[m[1]] = m[2].toLowerCase();
   return out;
 }
 const light = vars(block(":root"));
@@ -31,32 +33,49 @@ function ratio(a, b) {
   return (x + 0.05) / (y + 0.05);
 }
 
-// [foreground, background, minimum] — 4.5 for text, 3 for glyph/UI shapes.
+// [foreground, background, minimum] — 4.5 for text (every pair here carries 12px+ Korean somewhere), 3 for shapes.
+const T = 4.5, S = 3;
 const pairs = [
-  ["--ink", "--canvas", 4.5], ["--ink-2", "--canvas", 4.5], ["--ink-3", "--canvas", 4.5],
-  ["--ink-3", "--surface", 4.5], ["--ink-3", "--surface-2", 4.5],
-  ["--brand-fg", "--surface", 4.5], ["--brand-fg", "--brand-bg", 4.5], ["--on-brand", "--brand-solid", 4.5],
-  ["--ok-fg", "--ok-bg", 4.5], ["--ok-fg", "--surface", 4.5], ["--ok-solid", "--surface", 3],
-  ["--warn-fg", "--warn-bg", 4.5], ["--on-warn", "--warn-solid", 4.5],
-  ["--bad-fg", "--bad-bg", 4.5], ["--bad-fg", "--surface", 4.5], ["--bad-solid", "--surface", 3],
-  ["--info-fg", "--info-bg", 4.5], ["--info-fg", "--surface", 4.5],
-  ["--paper-ink", "--paper", 4.5], ["--paper-meta", "--paper", 4.5],
-  // study markers: body text (--ink) and the marker legend labels (.mk-legend → --ink-2) sit on the fills
-  ["--ink", "--mk-core", 4.5], ["--ink", "--mk-vocab", 4.5], ["--ink", "--mk-evid", 4.5],
-  ["--ink-2", "--mk-core", 4.5], ["--ink-2", "--mk-vocab", 4.5], ["--ink-2", "--mk-evid", 4.5],
-  ["--course-1", "--surface", 3], ["--course-2", "--surface", 3], ["--course-3", "--surface", 3],
-  ["--course-4", "--surface", 3], ["--course-5", "--surface", 3], ["--course-6", "--surface", 3],
+  // newsprint: ink ladder on every paper stock (page, 원문 clipping stock, agent tint screen, pressed/hatch base)
+  ...["--paper", "--stock", "--screen", "--screen-2"].flatMap((bg) => [["--ink", bg, T], ["--ink-2", bg, T], ["--ink-3", bg, T]]),
+  ["--stock", "--ink", T],                                   // inverted kicker tags, D-1 row, 원문 tab, folio
+  // live red — needs-you only: white on the band/button, live text on paper and stock, the bar as a shape
+  ["--on-live", "--live", T], ["--live-ink", "--paper", T], ["--live-ink", "--stock", T], ["--live", "--paper", S],
+  // failed — gold: ink ✕ on the gold fill, failed text on paper, stock and the 알립니다 tint
+  ["--ink", "--fail", T], ["--fail-ink", "--paper", T], ["--fail-ink", "--stock", T], ["--fail-ink", "--fail-bg", T], ["--ink", "--fail-bg", T],
+  // collected — quiet green glyph and +n
+  ["--ok", "--paper", T], ["--ok", "--stock", T], ["--ok", "--screen", T],
+  // video-sourced — blue ▶ chip, timecode, 후보 box
+  ["--on-video", "--video", T], ["--video", "--paper", T], ["--video", "--stock", T], ["--video", "--video-bg", T], ["--ink", "--video-bg", T],
+  // highlighter on the clipping
+  ["--ink", "--mk-core", T], ["--ink-2", "--mk-core", T],
+  // 윤전실 (press room) ladder: text and state colors on every step
+  ...["--press-0", "--press-1", "--press-2", "--press-3"].flatMap((bg) => [["--on-press", bg, T], ["--on-press-2", bg, T]]),
+  ...["--press-0", "--press-1", "--press-2"].flatMap((bg) => [["--ok-press", bg, T], ["--live-press", bg, T], ["--fail-press", bg, T], ["--video-press", bg, T]]),
+  ["--on-live", "--live", T], ["--ink", "--fail-press", T],
+  // colophon (dark imprint) — same ladder as the press room
+  ["--on-press-2", "--press-0", T],
+  // 별책부록: dale-ui stock (slate, violet brand, tone pairs, markers)
+  ...["--du-canvas", "--du-surface", "--du-surface-2"].flatMap((bg) => [["--du-ink", bg, T], ["--du-ink-2", bg, T], ["--du-ink-3", bg, T]]),
+  ["--du-brand-fg", "--du-surface", T], ["--du-brand-fg", "--du-brand-bg", T], ["--du-on-brand", "--du-brand-solid", T],
+  ["--du-ok-fg", "--du-ok-bg", T], ["--du-ok-fg", "--du-surface", T], ["--du-ok-solid", "--du-surface", S],
+  ["--du-warn-fg", "--du-warn-bg", T], ["--du-on-warn", "--du-warn-solid", T],
+  ["--du-bad-fg", "--du-bad-bg", T], ["--du-bad-fg", "--du-surface", T], ["--du-bad-solid", "--du-surface", S],
+  ["--du-info-fg", "--du-info-bg", T], ["--du-info-fg", "--du-surface", T],
+  ["--du-paper-ink", "--du-paper", T], ["--du-paper-meta", "--du-paper", T],
+  ...["--mk-core", "--mk-vocab", "--mk-evid"].flatMap((bg) => [["--du-ink", bg, T], ["--du-ink-2", bg, T]]),
 ];
 
-let failed = 0;
-for (const [theme, t] of [["light", light], ["dark", dark]]) {
+let failed = 0, checked = 0;
+for (const [theme, t] of [["조간", light], ["야간판", dark]]) {
   for (const [fg, bg, min] of pairs) {
-    if (theme === "dark" && fg.startsWith("--course-")) continue; // stripes are light-theme QA'd only
+    checked++;
+    if (!t[fg] || !t[bg]) { failed++; console.log(`FAIL ${theme} ${fg} on ${bg}: token missing`); continue; }
     const r = ratio(t[fg], t[bg]);
     const ok = r >= min;
     if (!ok) failed++;
-    console.log(`${ok ? "PASS" : "FAIL"} ${theme.padEnd(5)} ${fg} on ${bg}  ${r.toFixed(2)}:1 (min ${min})`);
+    console.log(`${ok ? "PASS" : "FAIL"} ${theme.padEnd(3)} ${fg} on ${bg}  ${r.toFixed(2)}:1 (min ${min})`);
   }
 }
-console.log(failed ? `\n${failed} pair(s) below minimum` : `\nall ${pairs.length * 2 - 6} pairs meet their minimum`);
+console.log(failed ? `\n${failed} pair(s) below minimum or missing` : `\nall ${checked} pairs meet their minimum`);
 process.exit(failed ? 1 : 0);
