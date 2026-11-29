@@ -8,7 +8,7 @@
 현행 정본은 **`packages/vault/src/paid-counter.ts`의 `SqlitePaidCounter`** 다. ADDENDA_SUPPLEMENT §4와 decisions.tsv 2026-11-29 20:07 KST 행의 "packages/providers" 표기는 그 시점 코드 기준이었으나 이후 코드가 vault로 이동해 낡았다. DELTA §6의 readback 신고가 현행 코드와 일치한다. BK04는 vault의 기존 카운터를 확장한다. **두 번째 카운터를 만들지 않는다.** (대기 중이던 RAG 랜딩 PR #62의 원장 행이 providers로 표기한 부분도 이 노트가 덮는다.)
 
 ## 1. units.json 정본 경로와 등록 방식 (BLOCKER B-2)
-로드맵 정본은 루트가 아니라 **`docs/design/demo-snippets/roadmap/units.json`** 이며, 이 랜딩으로 revision 5 · 110단위가 된다. DELTA §6의 "root roadmap/units.json 404"는 경로 차이에서 온 낡은 관찰이다. 신규 단위는 기존 파일의 확장으로 등록했고, 완료된 단위 이력은 초기화하지 않았다.
+로드맵 정본은 루트가 아니라 **`docs/design/demo-snippets/roadmap/units.json`** 이며, 이 랜딩으로 revision 6 · 118단위가 된다 (RAG 가지 revision 5가 먼저 머지돼 원장 수술로 재기반했다). DELTA §6의 "root roadmap/units.json 404"는 경로 차이에서 온 낡은 관찰이다. 신규 단위는 기존 파일의 확장으로 등록했고, 완료된 단위 이력은 초기화하지 않았다.
 
 ## 2. BA07 분할은 교체다 (BLOCKER B-3)
 기존 BA07(unclaimed) 항목을 BA07.1·BA07.2로 교체했다. 기존 전임자 참조 3건(BA08·MY05.2·VX05)은 전부 BA07.2로 재지정했다. BA07이라는 ID의 단위는 더 이상 존재하지 않으므로, 문서·코드에서 BA07을 지목하면 BA07.1(어댑터·핀)/BA07.2(파사드·통합) 중 해당하는 쪽으로 읽는다.
