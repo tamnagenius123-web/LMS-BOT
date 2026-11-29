@@ -1663,15 +1663,21 @@
     "BK05.1"
    ],
    "lane": "UI",
-   "state": "unclaimed",
+   "state": "merged",
    "claim": null,
    "block": null,
    "observation": {
     "sequence": 0,
-    "pr": null
+    "pr": 112
    },
    "implementationScope": "Missing capabilities are shown before dependent work starts; switching updates the next-call route revision while in-flight calls keep their receipt identity.",
-   "evidence": [],
+   "evidence": [
+    {
+     "kind": "implementation",
+     "ref": "apps/web/src/connections.ts",
+     "note": "Connections UI over BK05.1's ConnectionStatusReadback: the memo's four routes map to the BK01 capabilities (voice shares the speech selection per the round-3 rescope and is display-only); gaps are listed before dependent work starts; applyLocalSwitch mirrors ConnectionService.switchRoute (typed BK01 refusals leave the readback untouched, success bumps the next-call route revision). Tests: tests/web-connections.test.ts SELECTED 10/10 against readbacks built through the real ConnectionService (incl. GW01 google-workspace non-selectability); suite ALL 464/464 measured on the 89d4926f merged tree, final head verified by CI; typecheck clean, web build green."
+    }
+   ],
    "followUps": []
   },
   {
@@ -2393,12 +2399,6 @@
      "pr": 111,
      "doc": "tests/formal-conformance/budget-boundaries.ts",
      "summary": "Exact binary64-to-NanoUSD bounds and real SQLite readback: decimal admission and lowered configured cap with a prior-day unresolved hold differ from Lean. A late callback settles the original receipt. Duplicate receipt delivery is verified only in the reference model; the public counter has no independent settlement entry point."
-    },
-    {
-     "kind": "formal-replay",
-     "pr": 127,
-     "doc": "tests/formal-conformance/budget-boundaries.ts",
-     "summary": "SQLite and Lean independently retain one definitive receipt on exact redelivery and refuse conflicting charges. For new reservations the same transaction settles tenant, route and native receipt; a late callback on a second connection preserves the new-day balance. Legacy unresolved holds stay untouched. Decimal admission and unresolved prior-day carry remain different."
     }
    ],
    "followUps": []
