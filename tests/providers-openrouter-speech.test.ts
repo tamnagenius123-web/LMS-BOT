@@ -249,7 +249,7 @@ test("dispatch through MediaTranscribeStore with the adapter wired completes, pr
   const { sql } = nodeSqlitePort();
   const meter = new SqlitePaidCounter(sql, "tenant-a", () => "2026-11-29");
   const adapter = new OpenRouterSpeechAdapter("tenant-a", "owner-openrouter", keyVault,
-    new VaultSpeechAudio(vault, objects), http, async () => {});
+    new VaultSpeechAudio(vault, objects), http, async () => {}, { now: () => new Date(NOW) });
   const speech = guardedSpeechPort(adapter, meter, VERIFIED_SPEECH_PROFILES);
   const store = new MediaTranscribeStore({ vault, speech, now: () => NOW, release: "test", sleep: async () => {} });
   const input = { tenantId: "tenant-a", userId: "user-a", runId: "run-1", bundle: bundleRef, profile: MAI_TRANSCRIBE_PROFILE };
