@@ -1,6 +1,6 @@
 # Work Contract — LMS-BOT UI Design (To: Claude)
 
-From: the owner, Minsung Jang (drafted and relayed by Muse). This document is a metaprompt: it does not summarize the source materials for you. Read the files at the pointers below and design on top of them.
+From: the owner (drafted and relayed by Muse). This document is a metaprompt: it does not summarize the source materials for you. Read the files at the pointers below and design on top of them.
 
 ## 1. The commission
 

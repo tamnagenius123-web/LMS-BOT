@@ -76,16 +76,26 @@ try {
   }), (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
   assert.equal(dispatched, 1, "over-new-cap request must not dispatch");
   assert.deepEqual({ ...currentRow() }, expectedDay);
+  assert.ok(prior);
+  now++;
+  assert.equal(current.settleReceipt(prior.reservationId, usd(inputs.actual)), "settled");
+  const afterDelivery = current.receipts("day-1");
+  now++;
   finish({ value: true, accountedUSD: usd(inputs.actual) });
   assert.equal(await pending, true);
   const [late] = current.receipts("day-1");
   assert.equal(late?.reservationId, prior?.reservationId);
   assert.equal(late?.status, "settled");
   assert.equal(late?.accountedUSD, usd(inputs.actual));
-  assert.equal(current.receipts("day-1").length, 1);
+  assert.deepEqual(current.receipts("day-1"), afterDelivery, "original callback delivered the same receipt");
+  assert.equal(current.settleReceipt(prior.reservationId, usd(inputs.actual)), "settled");
+  assert.throws(() => current.settleReceipt(prior.reservationId, usd(inputs.actual + 1)),
+    (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
+  assert.equal(current.receipts("day-1").length, model.receiptCount);
+  assert.deepEqual(current.receipts("day-1"), afterDelivery);
   assert.deepEqual({ ...currentRow() }, expectedDay);
   console.log("FM03.1 rollover: reopening with a lower configured cap admits a new-day call in SQLite; Lean carries the unresolved bound and freezes.");
-  console.log("The late SQLite callback settles its original receipt. Independent receipt redelivery is model-only: identical duplicate retained one receipt, conflicting duplicate refused.");
+  console.log("Both evaluators retain one receipt on identical settlement and refuse a conflicting amount. SQLite preserves the new-day balance and original settlement timestamp.");
 } finally {
   finish({ value: true, accountedUSD: usd(inputs.actual) });
   try { await pending; }

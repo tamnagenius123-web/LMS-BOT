@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildProposal, initialState } from "../apps/web/src/core/actions.js";
+import { demoFixtures } from "../apps/web/src/core/fixtures.js";
+import { analyzeRecords, buildViewModel, excerpt } from "../apps/web/src/core/model.js";
+import type { AppState, DemoFixtures, ReviewState } from "../apps/web/src/core/types.js";
+
+const vm = (patch: Partial<AppState> = {}, review: ReviewState = "live", fixtures: DemoFixtures = demoFixtures) =>
+  buildViewModel({ fixtures, state: { ...initialState(fixtures, {}, review), ...patch }, analyses: new Map(), readback: null });
+
+test("the live story: partial run, unread courses say 모름, the needs queue is ranked, the inbox opens with the body-text judgement", () => {
+  const m = vm();
+  assert.equal(m.run.verdict, "부분 성공");
+  assert.equal(m.run.ratio, "4/6");
+  const ta = m.courses.find(c => c.id === "ta")!, fm = m.courses.find(c => c.id === "fm")!;
+  assert.deepEqual([ta.status, ta.statusWord, ta.newCount], ["awaiting-auth", "인증 대기", null]);
+  assert.deepEqual([fm.status, fm.newCount], ["failed", null]);
+  assert.deepEqual(m.needs.map(n => [n.key, n.rank]), [["login", 1], ["draft", 2], ["candidate", 3]]);
+  assert.equal(m.needs[0]?.wait, "2:11");
+  // Owner decision 7: 휴강 found in a notice body first, then the date found only in a lecture video.
+  assert.deepEqual(m.inbox.slice(0, 2).map(i => [i.kind, i.source.kind]), [["휴강", "notice"], ["영상에서만", "video"]]);
+  assert.doesNotMatch(m.inbox[0]!.source.title, /휴강/, "the cancellation is judged from the body, not the title");
+  for (const item of m.inbox) {
+    const { mark } = excerpt(item.source);
+    assert.ok(mark.length > 0 && item.source.body.includes(mark), item.id + " cites its original");
+  }
+  assert.equal(m.inbox.find(i => i.kind === "영상에서만")?.source.timecode, "18:42");
+  assert.equal(m.clock.time, "09:41");
+});
+
+test("waiting for auth or budget is never rendered as complete", () => {
+  for (const review of ["auth", "loading", "error"] as ReviewState[]) {
+    const m = vm({}, review);
+    assert.notEqual(m.run.verdict, "완료", review);
+    assert.ok(m.courses.every(c => c.status === "collected" || c.newCount === null), review + ": unread courses never report 0 new");
+  }
+  const budget: DemoFixtures = { ...demoFixtures, courses: demoFixtures.courses.map(c => c.id === "wr" ? { ...c, status: "awaiting-budget" } : c) };
+  const m = vm({}, "live", budget);
+  const wr = m.courses.find(c => c.id === "wr")!;
+  assert.deepEqual([wr.statusWord, wr.newCount, m.run.collected, m.run.verdict], ["한도 대기", null, 3, "부분 성공"]);
+  assert.ok(m.run.unknown.some(c => c.id === "wr"));
+  assert.ok(!wr.stages.every(s => s === "done"), "a budget wait never shows a finished pipeline");
+});
+
+test("review states are derived by core: auth is stale and stopped, empty is done, loading and error say so", () => {
+  const auth = vm({}, "auth");
+  assert.equal(auth.run.phase, "stopped");
+  assert.ok(auth.courses.every(c => c.status === "awaiting-auth"));
+  assert.equal(auth.run.staleAt, "12/02 21:40");
+  assert.ok(auth.inbox.length > 0 && auth.inbox.every(i => i.stale));
+  assert.equal(auth.needs[0]?.title, "학교 로그인 — 6과목 모두 멈춤");
+  assert.equal(auth.run.handoff.scope, "all");
+
+  const empty = vm({}, "empty");
+  assert.deepEqual([empty.run.verdict, empty.inbox.length, empty.needs.length], ["완료", 0, 0]);
+  assert.ok(empty.courses.every(c => c.newCount === 0));
+
+  const loading = vm({}, "loading");
+  assert.deepEqual([loading.loading, loading.run.verdict, loading.needs.length], [true, "수집 중", 0]);
+
+  const error = vm({}, "error");
+  assert.deepEqual([error.run.verdict, error.run.stale], ["실패", true]);
+  assert.ok(error.courses.every(c => c.status === "failed"));
+});
+
+test("after the login hand-off the course resumes, the new notice arrives first and the clock moves on", () => {
+  const verifying = vm({ handoff: "verifying" });
+  assert.equal(verifying.courses.find(c => c.id === "ta")?.status, "verifying");
+  assert.deepEqual(verifying.run.handoff.steps.map(s => s.state), ["done", "on", "todo"]);
+  const m = vm({ handoff: "resumed" });
+  assert.deepEqual([m.run.ratio, m.clock.time, m.run.handoff.wait], ["5/6", "09:43", "2:13"]);
+  assert.deepEqual([m.inbox[0]?.id, m.inbox[0]?.fresh], ["i6", true]);
+  assert.ok(!m.needs.some(n => n.key === "login"));
+  assert.equal(m.deadlines.find(d => d.id === "d2")?.stale, false);
+  assert.equal(m.classes.find(c => c.courseId === "ta")?.state, "normal");
+});
+
+test("user materials flow through analyzeMaterial with dates that need review and read progress", () => {
+  const record = { id: "m1", created: 1, material: { course: "자료구조", title: "과제 안내", kind: "notice" as const,
+    body: "계획서는 내일 제출하세요.\n발표는 2026년 12월 10일입니다.", sourceDate: "" } };
+  const cache = new Map();
+  analyzeRecords([record], cache);
+  const m = vm({ materials: [record], marks: { m1: ["p0"] }, published: ["m1"] });
+  const view = m.materials[0]!;
+  assert.equal(cache.size, 1);
+  assert.deepEqual(view.analysis.dates.map(d => [d.date, d.needsReview]), [[null, true], ["2026-12-10", false]]);
+  assert.deepEqual([view.read, view.published, view.analysis.units.length], [["p0"], true, 2]);
+});
+
+test("agent proposals show as pending ghosts until decided", () => {
+  const s = initialState(demoFixtures);
+  const p = buildProposal(s, demoFixtures, { kind: "board-arrange" }, 1, "09:41")!;
+  const m = vm({ proposals: [p] });
+  const b2 = m.board.items.find(i => i.id === "b2")!;
+  assert.deepEqual([b2.x, b2.y, b2.movedFrom], [656, 120, { x: 64, y: 600 }]);
+  assert.equal(b2.pending?.proposalId, p.id);
+  assert.ok(m.board.arrows.some(a => a.id === "ag1" && a.pending));
+  assert.ok(m.board.frames.some(f => f.id === "fa" && f.pending));
+  assert.equal(m.proposals[0]?.pending, p.steps.length);
+});
