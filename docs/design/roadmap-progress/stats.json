@@ -1,0 +1,61 @@
+{
+  "generated_from": "units.json revision 11 + GitHub PR merged_at timeline",
+  "total_units": 118,
+  "states": {
+    "merged": 22,
+    "unclaimed": 70,
+    "blocked_source": 20,
+    "claimed": 6
+  },
+  "merged_units_on_curve": 22,
+  "merged_units_excluded_no_timestamp": [],
+  "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
+  "last_unit_merge_kst": "2026-11-29T21:44:49+09:00",
+  "merged_prs_total": 77,
+  "pr_merges_per_hour_kst": {
+    "15:00": 1,
+    "16:00": 5,
+    "17:00": 10,
+    "18:00": 13,
+    "19:00": 18,
+    "20:00": 12,
+    "21:00": 16,
+    "22:00": 2
+  },
+  "longest_flat_stretch": {
+    "minutes": 90.5,
+    "from_unit": "U61",
+    "to_unit": "BA01",
+    "start_kst": "2026-11-29T18:52:04+09:00",
+    "end_kst": "2026-11-29T20:22:32+09:00"
+  },
+  "trunks": {
+    "BA02": {
+      "state": "unclaimed",
+      "descendants_total": 75,
+      "descendants_not_merged": 75
+    },
+    "MY01": {
+      "state": "unclaimed",
+      "descendants_total": 52,
+      "descendants_not_merged": 52
+    }
+  },
+  "ready_to_start": [
+    "BA02",
+    "BK02",
+    "MY01",
+    "PK01"
+  ],
+  "blocked_clusters": {
+    "INORI canonical grade material": 6,
+    "Live SSU observation blanks": 3,
+    "GPT-Live maximum billable exposure": 3,
+    "Decider exact-route conformance": 2,
+    "'Sign in with ChatGPT' capabilities": 2,
+    "Embedding conformance": 1,
+    "BAZE product-use / pricing profile": 1,
+    "Cloudflare facets GA": 1,
+    "Live-caption requirement unestablished": 1
+  }
+}
