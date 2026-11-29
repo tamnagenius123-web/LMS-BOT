@@ -9,7 +9,7 @@ import {
 
 // Synthetic fixtures only: invented tenants, courses and source IDs.
 const COURSE: OntologyObjectRef = {
-  tenantId: "t1", type: "course", objectId: "course-1", sourceId: "lms:course:2150628401",
+  tenantId: "t1", type: "course", objectId: "course-1", sourceId: "lms:course:2150000001",
 };
 const NOTICE: OntologyObjectRef = {
   tenantId: "t1", type: "notice", objectId: "notice-1", sourceId: "lms:notice:101",
