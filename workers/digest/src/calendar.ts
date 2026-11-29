@@ -77,7 +77,7 @@ function occurrenceFor(timetable: Timetable | null, courseKey: string,
 const eventContent = (d: CalendarEventData): unknown => ({
   eventKey: d.eventKey, status: d.status, reason: d.reason, courseKey: d.courseKey,
   itemId: d.itemId, candidateIndex: d.candidateIndex, candidate: d.candidate,
-  source: d.source, occurrence: d.occurrence,
+  date: d.date, time: d.time, periodStart: d.periodStart, source: d.source, occurrence: d.occurrence,
 });
 const sameContent = (a: CalendarEventData, b: CalendarEventData): boolean =>
   JSON.stringify(eventContent(a)) === JSON.stringify(eventContent(b));
@@ -158,7 +158,8 @@ export class CalendarStore {
       }
       const next: CalendarEventData = { eventKey, status, reason,
         courseKey: digest.courseKey, itemId: digest.itemId, candidateIndex: index,
-        candidate, digest: artifactRef(input.digest), source: digest.source,
+        candidate, date: candidate.date, time: candidate.time, periodStart: null,
+        digest: artifactRef(input.digest), source: digest.source,
         occurrence: occurrenceFor(timetable, digest.courseKey, candidate),
         supersedesRevision: prior?.ref.revisionId ?? null };
       if (prior && sameContent(prior.data, next)) {

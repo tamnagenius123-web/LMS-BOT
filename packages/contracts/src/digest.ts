@@ -132,6 +132,15 @@ export interface CalendarEventData {
   // verbatim — the event opens its exact source span through `source`.
   candidateIndex: number;
   candidate: DateCandidate;
+  // Where the event sits on the calendar. For a period candidate the
+  // event is its DEADLINE: `date` is the period's end, `time` the time
+  // attached to that end, and `periodStart` the period's first day.
+  // A single date has `periodStart` null. All three are null while the
+  // candidate is unresolved — the event is then a proposal with no
+  // placement, never a guessed one.
+  date: string | null;
+  time: string | null;
+  periodStart: string | null;
   // The digest revision this event revision was applied from, and that
   // digest's own source revision (the notice or transcript).
   digest: ArtifactRef;
