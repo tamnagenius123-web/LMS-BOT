@@ -13,7 +13,22 @@
 | C | 크롬 (Y2K digital) | 기후위기-한글 VF (Climate Crisis KR VF) / 수트 Variable (SUIT) / DEPARTURE_MONO | [보기](trials/C/README.md) |
 | D | 놀이터 (bright playful studio) | 춤추는사람들 VF (Dancing Peoples) / 프리텐다드 Variable (Pretendard) / 춤추는사람들 VF at DANC 100 (tabular digits) | [보기](trials/D/README.md) |
 
-심사 결과는 심사가 끝나면 `JUDGING.md`로 추가한다.
+## 심사 결과
+
+Opus 심사위원 3명이 네 시안을 직접 띄워 조작하고 채점했다. 전문과 이식·필수 수정 목록은 [`JUDGING.md`](JUDGING.md)에 있다.
+
+| 순위 | 시안 | 3인 평균 | 렌즈별 1위 |
+|---|---|---|---|
+| 1 | C 크롬 | 7.67 | 스트리트 AD |
+| 2 | A 드롭 | 7.5 | 학생·대회 심사 |
+| 3 | D 놀이터 | 7.33 | SaaS 디자이너 |
+| 4 | B 스튜디오 | 6.17 | — |
+
+셋 다 '아직 어느 것도 좋아요한 레퍼런스 수준에 혼자 닿지 못한다. 1위에 다른 시안의 장점을 이식하면 가까워진다'고 결론 냈다. 네 시안은 모두 실제 앱(`apps/web`)의 옵션 a–d로 싣는다. 구조는 [`WEB_ARCHITECTURE.md`](WEB_ARCHITECTURE.md)에 있다.
+
+## 마스코트
+
+상태별 스티커 6종은 [`mascot/`](mascot/README.md)에 있다.
 
 ## 눈누에서 찾은 추천 서체
 
