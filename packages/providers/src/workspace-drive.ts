@@ -9,7 +9,7 @@ import type { SqlPort } from "../../vault/src/sql.js";
 import type { VaultStore } from "../../vault/src/vault-store.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
-// Drive recording export/import (unit GW02). Design source:
+// Unit GW02, Drive recording export and import. Design source:
 // ASTRA_ROUND3_DELTA §6.1 (GW02), contract in contracts/workspace-drive.ts.
 // The service is bound to one (tenant, user) at construction and draws its
 // access token only from GW01's leaseAccessToken("drive").
