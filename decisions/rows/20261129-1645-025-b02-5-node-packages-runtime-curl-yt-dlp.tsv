@@ -1,0 +1,1 @@
+2026-11-29 16:45 KST	B02.5: Node 런타임 패키지(packages/runtime) — 고정 명령 디스패처(curl·yt-dlp·ffmpeg·ffprobe, 셸 문자열 구조적 거부) + 단계 참조 영속화·중단/재개 + (tenant,user) 브라우저 핸들 스코핑. 베이스 이미지 다이제스트 실측 검증, in-container 빌드는 이 환경에 docker가 없어 미검증	BUILD_DRAFT B02.5 단위 실행 — muse 레인 F2 (소유자 실행 승인 후)	PR (muse 레인 F2, PR #9 위에 스택)	packages/runtime/

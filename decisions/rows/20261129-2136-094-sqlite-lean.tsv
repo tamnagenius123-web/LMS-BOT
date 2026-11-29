@@ -1,0 +1,1 @@
+2026-11-29 21:36 KST	실제 SQLite 카운터와 Lean 비용 전이를 독립 실행해 공통 동작과 차이를 함께 기록한다	같은 시도 재호출과 전날 미결액 이월의 구현 차이를 보존하고 유한 관찰 범위를 명시한다	#59 담당자 위임·독립 검토	tests/formal-conformance/budget-traces.json, formal/BudgetReplay.lean
