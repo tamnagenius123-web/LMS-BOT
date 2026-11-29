@@ -29,6 +29,7 @@ function syntheticPorts(snapshots: Artifact<CollectionSnapshot>[], onList?: () =
       commitRaw: async () => { throw new Error("empty fixture has no writes"); },
       checkpointCursor: async () => {},
       saveSnapshot: async value => { snapshots.push(structuredClone(value)); },
+      loadSnapshot: async () => null,
     },
   };
 }

@@ -111,7 +111,14 @@ export async function collectRound(input: CollectionRound, ports: CollectionPort
     throw new Error("fixed target set must have unique, tenant-owned courses/sources");
   if ([ports.limits.concurrency, ports.limits.maxPages, ...Object.values(ports.limits.perService)]
     .some(n => !Number.isSafeInteger(n) || n < 1)) throw new Error("positive finite pool/page limits required");
-  const prior = input.previous;
+  // The prior round is server-side state: loaded by reference inside the tenant scope, never taken from the request.
+  let prior: Artifact<CollectionSnapshot> | undefined;
+  if (input.previousRoundId !== undefined) {
+    const stored = await ports.store.loadSnapshot(input.tenantId, input.previousRoundId);
+    if (!stored || stored.tenantId !== input.tenantId || stored.data.roundId !== input.previousRoundId)
+      throw new Error("previous round is not stored for this tenant");
+    prior = stored;
+  }
   if (prior && [...prior.inputRefs, ...prior.evidenceRefs,
     ...prior.data.results.flatMap(r => [...r.snapshot.artifactRefs, ...r.snapshot.newRevisionRefs])]
     .some(ref => ref.tenantId !== input.tenantId)) throw new Error("prior snapshot tenant mismatch");

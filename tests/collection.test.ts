@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { artifactRef, assertEvidencePack, refKey } from "../packages/contracts/src/artifacts.js";
 import type { Artifact, EvidencePack } from "../packages/contracts/src/artifacts.js";
 import type { AuditRecord } from "../packages/contracts/src/gateway.js";
-import type { CollectionPorts, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
+import type { CollectionPorts, CollectionRound, CollectionSnapshot, CollectionStore, CourseTarget, ItemHeader,
   RawItem, SourceSyncState } from "../packages/contracts/src/collection.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { collectRound, CollectionError, reconcileResults } from "../packages/core/src/collection.js";
@@ -58,6 +58,10 @@ class SyntheticStore implements CollectionStore {
       assert.equal(ref.tenantId, snapshot.tenantId); assert.ok(this.raw.has(refKey(ref)));
     }
     this.snapshots.push(structuredClone(snapshot));
+  }
+  async loadSnapshot(tenantId: string, roundId: string): Promise<Artifact<CollectionSnapshot> | null> {
+    const found = [...this.snapshots].reverse().find(s => s.tenantId === tenantId && s.data.roundId === roundId);
+    return found ? structuredClone(found) : null;
   }
 }
 function fixture(store = new SyntheticStore()): CollectionPorts & { store: SyntheticStore } {
@@ -117,15 +121,37 @@ test("partial artifacts survive; retry selects failed only; explicit auth resume
   const contaminated = structuredClone(first);
   contaminated.data.results = contaminated.data.results.map((r, i) => i ? r : { ...r,
     snapshot: { ...r.snapshot, artifactRefs: r.snapshot.artifactRefs.map(ref => ({ ...ref, tenantId: "synthetic-b" })) } });
-  await assert.rejects(collectRound({ ...round("bad-prior", targets), previous: contaminated }, ports), /tenant/);
+  contaminated.data.roundId = "contaminated"; ports.store.snapshots.push(contaminated); // bypasses saveSnapshot's checks
+  await assert.rejects(collectRound({ ...round("bad-prior", targets), previousRoundId: "contaminated" }, ports), /tenant/);
   broken = false; lists.length = 0;
-  const retry = await collectRound({ ...round("retry", targets), previous: first }, ports);
+  const retry = await collectRound({ ...round("retry", targets), previousRoundId: "partial" }, ports);
   assert.deepEqual(lists, ["flaky"]); assert.equal(retry.data.status, "partial"); assert.equal(ports.store.raw.size, 3);
   authenticated = true; lists.length = 0;
-  const resumed = await collectRound({ ...round("resumed", targets), previous: retry,
+  const resumed = await collectRound({ ...round("resumed", targets), previousRoundId: "retry",
     mode: "resume-auth", resumeCourseKeys: ["auth"] }, ports);
   assert.deepEqual(lists, ["auth"]); assert.equal(resumed.data.status, "collected");
   assert.equal(reconcileResults(targets, [resumed.data.results[0]!])[1]!.status, "failed");
+});
+
+test("previous comes only from the tenant's stored rounds: forged client bytes and unknown rounds are never trusted", async () => {
+  const ports = fixture(); let reads = 0;
+  ports.source.list = async () => { reads++; return { items: [], nextCursor: null }; };
+  const forgedRef = { tenantId: "synthetic-a", artifactId: "raw/canvas%2Fc1/made-up", revisionId: "made-up" };
+  const forged = { tenantId: "synthetic-a", data: { roundId: "forged", targetCourses: [target("c1")], status: "collected",
+    results: [{ target: target("c1"), status: "collected", snapshot: { cursor: null, seenIds: [], dailyBudget: null,
+      discoveredIds: [], bodyFetchedIds: [], paginationComplete: true, artifactRefs: [forgedRef], newRevisionRefs: [] } }] },
+    inputRefs: [], evidenceRefs: [] };
+  // Client JSON may carry any extra bytes; a `previous` artifact in the request must have no effect.
+  const input = JSON.parse(JSON.stringify({ ...round("after-forgery"), previous: forged })) as CollectionRound;
+  const result = await collectRound(input, ports);
+  assert.equal(reads, 1); assert.deepEqual(result.inputRefs, []); assert.equal(result.data.previousRoundId, undefined);
+  assert.deepEqual(ports.store.snapshots.at(-1)!.data.results[0]!.snapshot.artifactRefs, []);
+  // A reference to a round that was never stored for this tenant fails closed before any source read.
+  await assert.rejects(collectRound({ ...round("orphan"), previousRoundId: "forged" }, ports), /not stored for this tenant/);
+  ports.store.snapshots.push({ ...structuredClone(result), tenantId: "synthetic-b",
+    data: { ...result.data, roundId: "other-tenant" } });
+  await assert.rejects(collectRound({ ...round("cross"), previousRoundId: "other-tenant" }, ports), /not stored for this tenant/);
+  assert.equal(reads, 1);
 });
 
 test("deterministic pool respects global and service caps and returns frozen target order", async () => {
@@ -151,7 +177,7 @@ test("request cap stops dispatch with partial data; page bound checkpoints conti
   paged.source.list = async (_t, cursor) => ({ items: [header(cursor ?? "page-one")], nextCursor: cursor ? null : "page-two" });
   const first = await collectRound(round("page1"), paged);
   assert.equal(first.data.results[0]!.snapshot.cursor, "page-two"); assert.equal(first.data.status, "partial");
-  const complete = await collectRound({ ...round("page2"), previous: first }, paged);
+  const complete = await collectRound({ ...round("page2"), previousRoundId: "page1" }, paged);
   assert.equal(complete.data.status, "collected"); assert.equal(complete.data.results[0]!.snapshot.artifactRefs.length, 2);
   const wrong = fixture(); wrong.source.body = async (t, h) => ({ ...body(t, h), tenantId: "synthetic-b" });
   const rejected = await collectRound(round("wrong"), wrong);
