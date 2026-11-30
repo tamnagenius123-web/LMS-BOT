@@ -41,7 +41,7 @@ test("verified students list and select only their observed originals in indepen
   const select = (sources: typeof one[], expectedRevisionId: string | null) => send({ action: "select", notebookId: "common", sources, expectedRevisionId });
   assert.equal((await send({ action: "list-sources", userId: "second" })).status, 400);
   assert.equal((await send({ action: "select", notebookId: "common", sources: [one] })).status, 400);
-  assert.deepEqual((await send({ action: "list-sources" })).data.sources, [one]);
+  assert.deepEqual((await send({ action: "list-sources" })).data.sources, [{ ...one, title: "Title one" }]);
   assert.equal((await select([beyond], null)).status, 404);
   assert.equal((await send({ action: "read", notebookId: "common" })).status, 404);
   const kept = await select([one], null); assert.equal(kept.status, 200);

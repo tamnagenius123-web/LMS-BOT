@@ -69,7 +69,7 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
     if (intent.action === "list-notebooks") body = await notebooks.listCurrentNotebooks(intent.cursor);
     else if (intent.action === "list-sources") {
       const { sources, cursor } = await originals.list(owner, intent.cursor);
-      body = { sources: sources.map(({ artifactId, revisionId }) => ({ artifactId, revisionId })), cursor };
+      body = { sources: sources.map(({ artifactId, revisionId, title }) => ({ artifactId, revisionId, title })), cursor };
     } else if (intent.action === "read" || intent.action === "select") {
       const sourceSet = await notebooks.readCurrentSourceSet(owner.tenantId, intent.notebookId);
       await authorize();
