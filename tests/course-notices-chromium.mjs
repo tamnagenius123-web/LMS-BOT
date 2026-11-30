@@ -29,8 +29,10 @@ const bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket), vault = new Vaul
 const collection = { VAULT: bucket, ACTIVE_TERM: term, AUDIT: audit };
 const session = { ...owner, studentMemoryVerified: true, enabledCapabilities: ["read-source"],
   revokedAt: null, expiresAt: "2099-12-31T00:00:00Z" };
-const header = { itemId: "notice-1", kind: "notice", modifiedAt: "2099-01-02T00:00:00Z" };
 const target = { tenantId: owner.tenantId, service: "canvas", sourceId, courseKey };
+const sourceStates = new Map();
+const sourceRounds = new Map();
+let round = 0;
 
 async function action(id, input, env) {
   const response = await collector.fetch(new Request("https://collector.invalid/actions", {
@@ -38,44 +40,57 @@ async function action(id, input, env) {
       ...owner, actionId: id, pluginId: id.split(".")[0], requestId: crypto.randomUUID(), input,
     }),
   }), env);
-  assert.equal(response.status, 200);
   const result = await response.json();
+  assert.equal(response.status, 200, `${id}: ${result.reason ?? result.code ?? ""}`);
   assert.equal(result.ok, true);
   return result.value;
 }
 
-// One fresh synthetic upstream read. Fanout publishes the RawItem and its observation through its production code.
-async function collectNotice() {
-  const budget = { day: "2099-01-02", requestLimit: 2, requestsUsed: 0 };
-  const state = { tenantId: owner.tenantId, sourceId, cursor: null, seenIds: [], dailyBudget: budget };
+// Synthetic upstream data; fanout publishes every RawItem and owner observation through production code.
+async function collectNotices(target, items) {
+  let state = sourceStates.get(target.sourceId);
+  if (!state) {
+    state = { tenantId: owner.tenantId, sourceId: target.sourceId, cursor: null, seenIds: [],
+      dailyBudget: { day: "2099-01-02", requestLimit: 1000, requestsUsed: 0 } };
+    sourceStates.set(target.sourceId, state);
+  }
+  const budget = state.dailyBudget;
+  const headers = items.map(({ itemId, kind, modifiedAt = "2099-01-02T00:00:00Z" }) => ({ itemId, kind, modifiedAt }));
   const persist = async artifact => {
+    const previous = await vault.headRevision(artifact.tenantId, artifact.artifactId);
     await vault.putArtifact(artifact);
-    assert.equal((await vault.commitHead(artifact, null)).status, "committed");
+    assert.equal((await vault.commitHead(artifact, previous)).status, "committed");
   };
   const source = {
-    async list(t) { assert.deepEqual(t, target); return { items: [header], nextCursor: null }; },
+    async list(t) { assert.deepEqual(t, target); return { items: headers, nextCursor: null }; },
     async body(t, h) {
-      assert.deepEqual(t, target); assert.deepEqual(h, header);
-      return { ...h, tenantId: t.tenantId, courseKey, sourceId, title, body, sourceLocator: "fixture:notice", attachments: [], bodyFetched: true };
+      assert.deepEqual(t, target);
+      const item = items.find(row => row.itemId === h.itemId); assert.ok(item);
+      return { ...h, ...t, title: item.title, body: item.body, sourceLocator: "fixture:notice", attachments: [], bodyFetched: true };
     },
   };
-  const result = await action("lms-watch.fanout", { ...owner, targetCourses: [target], roundId: "notices", day: budget.day }, {
+  const roundId = "notices-" + ++round, baseline = sourceRounds.get(target.sourceId);
+  const result = await action("lms-watch.fanout", { ...owner, targetCourses: [target], roundId, day: budget.day,
+    ...(baseline && { diffBaselineRoundId: baseline }) }, {
     ...collection, STUDENT_COLLECTION_SOURCE: { async open() { return { owner, source,
       current: async () => (await sessions.readSession(digest))?.userId === owner.userId }; } },
     COLLECTION_STORE: {
       async load() { return structuredClone(state); },
       async consumeRequest() { return ++budget.requestsUsed <= budget.requestLimit ? { ...budget } : null; },
-      async commitRaw(_t, artifact) { await persist(artifact); state.seenIds.push({ itemId: header.itemId, revisionId: artifact.revisionId }); return true; },
+      async commitRaw(_t, artifact) { await persist(artifact); state.seenIds.push({ itemId: artifact.data.itemId, revisionId: artifact.revisionId }); return true; },
       async checkpointCursor(_t, cursor) { state.cursor = cursor; },
-      saveSnapshot: persist, async loadSnapshot() { return null; },
+      saveSnapshot: persist, async loadSnapshot(tenantId, id) { return vault.readHead(tenantId, "collection/" + id); },
     },
   });
   assert.equal(result.snapshot.data.status, "collected");
-  const [ref] = result.snapshot.data.results[0].snapshot.artifactRefs;
+  sourceRounds.set(target.sourceId, roundId);
+  const refs = result.snapshot.data.results[0].snapshot.artifactRefs;
   const grants = new ObservedNotebookOriginals(objects, vault);
-  assert.equal(await grants.canRead(owner, ref), true);
-  assert.equal(await grants.canRead(peer, ref), false);
-  return ref;
+  for (const ref of refs) {
+    assert.equal(await grants.canRead(owner, ref), true);
+    assert.equal(await grants.canRead(peer, ref), false);
+  }
+  return refs;
 }
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
@@ -90,7 +105,16 @@ try {
   assert.equal(sync.status, "synced");
   assert.equal(courseKey, "2099-1/자료 구조(기초)%2F실습%25/01");
   assert.deepEqual(sync.targets, [target]);
-  const ref = await collectNotice(), reads = [], actions = [], external = [];
+  await collectNotices({ ...target, sourceId: "another-source", courseKey: courseKeyOf(term, "다른 과목", section) },
+    Array.from({ length: 64 }, (_, i) => ({ itemId: "other-" + i, kind: "notice", title: "다른 과목 공지 " + i, body: "다른 과목 본문" })));
+  const wanted = Array.from({ length: 5 }, (_, i) => ({ itemId: "notice-" + (i + 1), kind: "notice", title: title + " " + (i + 1), body }));
+  const [old] = await collectNotices(target, [{ ...wanted[0], body: "이전 리비전 본문", modifiedAt: "2099-01-01T00:00:00Z" }]);
+  const refs = await collectNotices(target, wanted);
+  assert.notEqual(old.revisionId, refs[0].revisionId);
+  await collectNotices(target, Array.from({ length: 20 }, (_, i) => ({
+    itemId: "zz-homework-" + i, kind: "assignment", title: "과제 소음 " + i, body: "과제 본문",
+  })));
+  const reads = [], actions = [], external = [];
   const env = { VAULT: bucket, ACTIVE_TERM: term, APP_SESSIONS: sessions, AUDIT: audit,
     COLLECTOR: { async fetch(req) { reads.push(await req.clone().json()); return collector.fetch(req, collection); } },
     STUDENT_CONNECTION: { async connectionStatus() { return { sealed: true, loginId: null, record: {
@@ -117,17 +141,35 @@ try {
   assert.deepEqual(reads[0], owner);
   assert.equal(actions.length, 0);
   await course.getByRole("button", { name: /수집된 공지/ }).click();
-  const notice = page.getByRole("button", { name: title, exact: true });
-  await notice.waitFor();
+  await page.getByRole("button", { name: wanted[0].title, exact: true }).waitFor();
   assert.equal(actions.length, 1);
-  assert.deepEqual(actions[0].output.notices, [{ artifactId: ref.artifactId, revisionId: ref.revisionId, title }]);
+  const firstPage = actions[0].output;
+  assert.ok(firstPage.notices.length > 0 && firstPage.cursor);
+  assert.ok(firstPage.notices.every(row => refs.some(ref => row.artifactId === ref.artifactId && row.revisionId === ref.revisionId)));
+  assert.equal(await page.getByText(/다른 과목 공지|과제 소음|이전 리비전 본문/).count(), 0);
   assert.equal(await page.getByText(ending, { exact: false }).count(), 0);
+  const [nextResponse] = await Promise.all([
+    page.waitForResponse(r => r.url() === origin + "/api/student/course-notices" && r.request().postDataJSON().cursor === firstPage.cursor),
+    page.getByRole("button", { name: "다음 페이지", exact: true }).click(),
+  ]);
+  assert.equal(nextResponse.status(), 200);
+  const nextPage = await nextResponse.json(), selected = nextPage.notices[0];
+  assert.ok(selected); assert.equal(actions.length, 2);
+  const notice = page.getByRole("button", { name: selected.title, exact: true });
+  await notice.waitFor();
   await notice.click();
   await page.getByText(ending, { exact: false }).waitFor();
   assert.equal(await page.getByText(ending, { exact: false }).textContent(), body);
-  assert.deepEqual(actions.map(r => [r.input.action, r.input.courseKey, r.status]), [["list", courseKey, 200], ["read", courseKey, 200]]);
-  assert.equal(actions[1].input.artifactId, ref.artifactId);
-  assert.equal(actions[1].input.revisionId, ref.revisionId);
+  assert.deepEqual(actions.map(r => [r.input.action, r.input.courseKey, r.status]), [["list", courseKey, 200], ["list", courseKey, 200], ["read", courseKey, 200]]);
+  assert.equal(actions[2].input.artifactId, selected.artifactId);
+  assert.equal(actions[2].input.revisionId, selected.revisionId);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the full original fits 390px");
+  await page.getByRole("button", { name: "목록으로", exact: true }).click();
+  await notice.waitFor(); assert.equal(actions.at(-1).input.cursor, firstPage.cursor);
+  await page.getByRole("button", { name: "이전 페이지", exact: true }).click();
+  await page.getByRole("button", { name: wanted[0].title, exact: true }).waitFor();
+  assert.equal(actions.at(-1).input.cursor, undefined);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the notice list fits 390px");
 
   const notes = page.getByRole("region", { name: "강의 노트", exact: true });
   const selectCourse = () => notes.getByRole("combobox", { name: /^과목/ }).selectOption(courseKey);
@@ -158,5 +200,5 @@ try {
   await editor.waitFor();
   assert.equal(await editor.inputValue(), noteBody);
   assert.deepEqual(external, []);
-  console.log("PASS built student timetable → exact granted notice → save and reopen the same course note after reload.");
+  console.log("PASS 390px course notices: 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved.");
 } finally { await browser.close(); db.close(); }

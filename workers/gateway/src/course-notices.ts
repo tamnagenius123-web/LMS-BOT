@@ -26,6 +26,26 @@ class UnavailableNotice extends Error {
   constructor(readonly status: number) { super(); }
 }
 
+const pageCursor = z.strictObject({ version: z.literal(1), scope: z.string().regex(/^[a-f0-9]{64}$/), cursor: z.string().min(1) });
+function readCursor(value: string | undefined, scope: string): string | undefined {
+  if (value === undefined) return undefined;
+  let decoded: z.infer<typeof pageCursor>;
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
+    const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), char => char.charCodeAt(0));
+    decoded = pageCursor.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  } catch { throw new UnavailableNotice(400); }
+  if (decoded.scope !== scope) throw new UnavailableNotice(409);
+  return decoded.cursor;
+}
+function writeCursor(cursor: string | null, scope: string): string | null {
+  if (cursor === null) return null;
+  const value = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ version: 1, scope, cursor }))))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  if (value.length > 2048) throw new Error("course cursor too long");
+  return value;
+}
+
 export async function handleCourseNotices(request: Request, bucket: R2BucketLike | undefined,
   sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
   overview: StudentOverviewEnv["STUDENT_OVERVIEW"]): Promise<Response> {
@@ -81,22 +101,45 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     };
 
     const target = await currentBinding();
-    const page = intent.action === "list" ? await originals.listRefs(owner, intent.cursor, 4)
-      : { refs: [{ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId }], cursor: null };
+    const currentHead = async (ref: ArtifactRef) => {
+      const revision = await vault.headRevision(ref.tenantId, ref.artifactId);
+      if (intent.action === "list" && revision !== null && revision !== ref.revisionId)
+        throw new UnavailableNotice(409);
+      return revision === ref.revisionId;
+    };
     const readNotice = async (ref: ArtifactRef) => {
+      if (!await currentHead(ref)) return null;
       const source = await originals.readObserved(owner, ref);
+      if (!await currentHead(ref)) return null;
       if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
         source.data.sourceId !== target.sourceId || source.data.kind !== "notice" ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
-      return await vault.headRevision(ref.tenantId, ref.artifactId) === ref.revisionId ? source : null;
+      return source;
     };
-    const candidates = await Promise.all(page.refs.map(readNotice));
+    let candidates: Awaited<ReturnType<typeof readNotice>>[];
+    let next: string | null = null;
+    if (intent.action === "list") {
+      const scope = await hashValue(["course-notice-page-v1", owner.tenantId, owner.userId, intent.courseKey, target.sourceId, target.service]);
+      let cursor = readCursor(intent.cursor, scope);
+      candidates = [];
+      // This is the collector's existing raw-artifact namespace, not a second observation index.
+      const prefix = `raw/${encodeURIComponent(target.sourceId)}/`;
+      for (let scanned = 0; scanned < 4; scanned++) {
+        await authorize();
+        const page = await vault.listHeadRefsPage(owner.tenantId, prefix, cursor, 4);
+        candidates = await Promise.all(page.refs.map(readNotice));
+        next = writeCursor(page.cursor, scope);
+        // Consume a whole raw page so its continuation never skips a matching notice.
+        if (candidates.some(source => source !== null) || page.cursor === null) break;
+        cursor = page.cursor;
+      }
+    } else candidates = [await readNotice({ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId })];
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
     // A changed original or withdrawn grant during the enrollment read cannot be served.
     const checked = await Promise.all(candidates.filter(source => source !== null).map(async source => {
       const observed = await originals.readObserved(owner, source);
-      return observed && await vault.headRevision(owner.tenantId, source.artifactId) === source.revisionId ? observed : null;
+      return await currentHead(source) ? observed : null;
     }));
     await authorize();
     if (intent.action === "read") {
@@ -105,7 +148,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
       revisionId: source.revisionId, title: source.data.title }] : []);
-    return reply({ notices, cursor: page.cursor }, 200);
+    return reply({ notices, cursor: next }, 200);
   } catch (error) {
     return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
   }
