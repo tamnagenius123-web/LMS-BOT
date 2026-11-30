@@ -47,11 +47,25 @@ function timetableFixture() {
   const status = Object.assign(new Element(), { ownerDocument: doc });
   const retry = { disabled: false };
   const reads: ((v: StudentOverview) => void)[] = [];
-  const refresh = mountStudentTimetable(status as unknown as HTMLElement, retry as HTMLButtonElement,
+  const timetable = mountStudentTimetable(status as unknown as HTMLElement, retry as HTMLButtonElement,
     () => new Promise(resolve => { reads.push(resolve); }));
   const ready = (name: string): StudentOverview => ({ status: "ready", courses: [{ id: name, name, room: null, schedule: null }], updatedAt: null });
-  return { doc, status, retry, reads, refresh, ready };
+  return { doc, status, retry, reads, ...timetable, ready };
 }
+
+test("account changes suppress visible and restored reads until the session is rechecked", async () => {
+  const f = timetableFixture();
+  const first = f.refresh(); f.reads[0]!(f.ready("old course")); await first;
+  f.changing();
+  assert.equal(f.status.textContent, "");
+  f.doc.defaultView.dispatchEvent(new Event("pagehide"));
+  f.doc.defaultView.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await f.refresh();
+  assert.equal(f.reads.length, 1);
+  assert.equal(f.retry.disabled, true);
+  const current = f.changed(); f.reads[1]!(f.ready("new course")); await current;
+  assert.equal(f.status.textContent, "new course");
+});
 
 test("a late overview cannot replace the signed-out state or re-enable refresh during a newer read", async () => {
   const f = timetableFixture();

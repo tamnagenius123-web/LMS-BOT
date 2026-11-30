@@ -49,9 +49,9 @@ import { mountEpisodeHistory } from "./memory/history.js";
 /** Only the latest visible session read may update this student's timetable. */
 export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview) {
   const doc = status.ownerDocument;
-  let generation = 0, suspended = doc.hidden;
+  let generation = 0, suspended = doc.hidden, accountChanging = false;
   const refresh = async () => {
-    if (suspended || doc.hidden) return;
+    if (suspended || accountChanging || doc.hidden) return;
     const current = ++generation;
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
@@ -70,12 +70,12 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
     status.replaceChildren(list, time);
   };
-  const hide = () => {
-    suspended = true;
+  const clear = () => {
     ++generation;
     status.replaceChildren();
     retry.disabled = true;
   };
+  const hide = () => { suspended = true; clear(); };
   const resume = () => {
     if (!suspended || doc.hidden) return;
     suspended = false;
@@ -84,7 +84,11 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
   doc.addEventListener("visibilitychange", () => { if (doc.hidden) hide(); else resume(); });
   doc.defaultView?.addEventListener("pagehide", hide);
   doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) resume(); });
-  return refresh;
+  return {
+    refresh,
+    changing() { accountChanging = true; clear(); },
+    changed() { accountChanging = false; return refresh(); },
+  };
 }
 
 export function mountStudentLive(doc: Document): void {
@@ -126,13 +130,13 @@ export function mountStudentLive(doc: Document): void {
   preferences.after(memory);
   const refreshMemory = mountMemoryReview(memory);
   const clearHistory = mountEpisodeHistory(memory);
-  const refresh = mountStudentTimetable(status, retry);
-  retry.addEventListener("click", () => { feedback.manualRefresh(); void refresh(); });
+  const timetable = mountStudentTimetable(status, retry);
+  retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     refreshMemory();
     clearHistory();
     void feedback.refresh();
-    void refresh();
-  });
-  void refresh();
+    void timetable.changed();
+  }, timetable.changing);
+  void timetable.refresh();
 }

@@ -189,7 +189,7 @@ export function describeConnection(view: StudentConnectionView): ConnectionPrese
   };
 }
 
-export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void): void {
+export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void, onChanging: () => void): void {
   const status = doc.createElement("div");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -233,6 +233,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   const render = (read: ConnectionRead) => {
     actionsRow.replaceChildren();
     if (read.kind === "unavailable") {
+      current = null;
       status.textContent = "연결 상태를 확인하지 못했어요.";
       const reload = doc.createElement("button");
       reload.type = "button";
@@ -281,6 +282,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     if (id === "reload") return reloadState();
     if (busy) return;
     busy = true;
+    if (id === "disconnect") onChanging();
     status.textContent = id === "collect" ? "수집 중이에요." : "연결을 해제 중이에요.";
     actionsRow.replaceChildren();
     render(id === "collect" ? await requestStudentCollection() : await requestStudentDisconnect());
@@ -298,6 +300,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     event.preventDefault();
     if (busy) return;
     busy = true;
+    onChanging();
     const loginId = idInput.value;
     const password = passwordInput.value;
     passwordInput.value = "";
@@ -306,18 +309,19 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     actionsRow.replaceChildren();
     void (async () => {
       const result = await submitStudentConnection(fetch, loginId, password);
-      busy = false;
+      // A new session cookie can arrive even if the response body is unreadable.
+      onChanged();
       if (result.kind === "view") {
         form.hidden = true;
         render(result);
-        onChanged();
       } else if (result.kind === "invalid_input") {
         formError.textContent = "아이디와 비밀번호를 확인해 주세요.";
         render(current ? { kind: "view", view: current } : await loadStudentConnection());
       } else {
-        formError.textContent = "연결 요청이 서버에서 처리되지 않았어요. 잠시 뒤 다시 시도해 주세요.";
-        render(current ? { kind: "view", view: current } : await loadStudentConnection());
+        formError.textContent = "연결 요청 결과를 확인하지 못했어요.";
+        render(await loadStudentConnection());
       }
+      busy = false;
     })();
   });
 
