@@ -16,6 +16,7 @@ import {
 export interface StudyPorts extends WorkerEnvPorts {
   OBJECTS?: ObjectStorePort;
   MODEL?: ModelPort;
+  MODEL_PROFILE_REVISION?: string;
   RELEASE?: string;
 }
 
@@ -37,7 +38,7 @@ export function composeStudyActions(
     );
   }
   if (env.MODEL) {
-    const build = new StudyPageBuildStore({ vault, model: env.MODEL, now, release });
+    const build = new StudyPageBuildStore({ vault, model: env.MODEL, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release });
     registrations.push(buildStudyPageAction(build));
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;

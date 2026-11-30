@@ -11,6 +11,7 @@ import type {
   StudyPageDraftData, StudyUnit,
 } from "../../../packages/contracts/src/study.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Study-page draft generation (F5, unit U49): the study worker's first
@@ -24,27 +25,26 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 // paid counter (F5-R12/F3-R15): this unit adds no second meter and no
 // provider adapter of its own.
 //
-// Idempotency is the pack-level resume rule the media chain uses: the
-// draft chain for a course/week is keyed by its inputRefs, so a build
-// whose pack exactly matches the stored head's pack returns that draft
-// — draft or failed — without a single model call. A changed pack
-// generates a new revision and advances the head. Recovery from a
-// failed draft is a corrected pack (F5 plan), never a silent re-roll.
+// Resume only after validating the exact evidence pack. Historical drafts
+// without a template revision are rebuilt on their next request.
 
 export interface StudyPageBuildDeps {
   vault: VaultStore;
   model: ModelPort; // production: the B02.6 broker adapter (metered, routed)
-  now(): string; release: string;
+  now(): string; release: string; modelProfileRevision?: string;
 }
 
 const draftArtifactId = (input: BuildStudyPageInput): string =>
   `study-page/${input.courseKey}/${input.weekKey}`;
-const sameRef = (a: ArtifactRef, b: ArtifactRef): boolean =>
-  a.tenantId === b.tenantId && a.artifactId === b.artifactId && a.revisionId === b.revisionId;
 const MARKER_KINDS: readonly StudyMarkerKind[] =
   ["core-sentence", "memorization", "evidence", "emphasis", "keyword", "exam-point"];
 const BLOCK_KINDS: readonly StudyBodyBlock["kind"][] =
   ["quote", "professor-interpretation", "generated-interpretation", "body"];
+// The unit-writer schema is the existing F5 house format (ORIGINALS_FIELDS §5).
+const HOUSE_FORMAT = Object.freeze({
+  revision: "study-page/F5-v1",
+  unitInstructions: "You are a bounded unit writer for a study page. Write one unit from the supplied sources only. Return only JSON: {\"cue\":\"...\",\"blocks\":[{\"kind\":\"quote|professor-interpretation|generated-interpretation|body\",\"text\":\"...\",\"locator\":\"...\",\"evidence\":{\"artifactId\":\"...\",\"revisionId\":\"...\",\"anchor\":{\"kind\":\"body\"}}}],\"summary\":\"...\",\"readCheck\":\"...\",\"selfTest\":[{\"question\":\"...\",\"answer\":\"...\",\"evidence\":{...}}],\"checkpoints\":[{\"text\":\"...\",\"evidence\":{...}}],\"markers\":[{\"kind\":\"core-sentence|memorization|evidence|emphasis|keyword|exam-point\",\"text\":\"...\",\"evidence\":{...}}]}. Quote and professor-interpretation blocks copy the source text verbatim. Every evidence ref names one of this unit's sources at its exact revision. core-sentence and emphasis markers are allowed only from the supplied professor list; when it is null, emit none.",
+});
 const RENDERING_NOTE =
   "desktop/mobile rendering is checked on the web surface (U51); this draft records it as a limitation, not a verification (F5-R7)";
 
@@ -98,17 +98,6 @@ export class StudyPageBuildStore {
   async build(input: BuildStudyPageInput): Promise<BuildStudyPageOutput> {
     if (input.members.length === 0)
       return { status: "refused", reason: "evidence pack is empty — no evidence, no draft (F5-R1)" };
-    // Pack-level resume: an identical pack already has its draft (or its
-    // recorded failure) at the head. Return it without spending a call.
-    const head = await this.deps.vault.readHeadEntry(input.tenantId, draftArtifactId(input));
-    if (head && head.artifact.kind === "StudyPageDraft"
-      && head.artifact.inputRefs.length === input.members.length
-      && head.artifact.inputRefs.every(ref => input.members.some(m => sameRef(m, ref)))) {
-      const detail = head.artifact.data as StudyPageDraftData;
-      return head.artifact.state === "failed"
-        ? { status: "failed", draft: artifactRef(head.artifact), detail }
-        : { status: "draft", draft: artifactRef(head.artifact), detail };
-    }
     const members: Artifact<unknown>[] = [];
     const missing: string[] = [];
     for (const ref of input.members) {
@@ -125,6 +114,21 @@ export class StudyPageBuildStore {
       return this.fail(input,
         [`evidence pack scope invalid: ${error instanceof Error ? error.message : String(error)}`],
         { expected: members.length, actual: 0 });
+    }
+    const buildCacheKey = await hashValue({
+      tenant: input.tenantId, user: input.userId, course: input.courseKey, week: input.weekKey,
+      sources: input.members.map(artifactRef), task: "study-page-builder.build", skill: manifest.version,
+      release: this.deps.release, profileRevision: this.deps.modelProfileRevision ?? null,
+      efforts: [ROUTES["study-outline"], ROUTES["study-unit"], ROUTES["study-final"]],
+      template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1",
+    });
+    const head = await this.deps.vault.readHeadEntry(input.tenantId, draftArtifactId(input));
+    if (head?.artifact.kind === "StudyPageDraft") {
+      const detail = head.artifact.data as StudyPageDraftData;
+      if (detail.houseFormatRevision === HOUSE_FORMAT.revision && detail.buildCacheKey === buildCacheKey) {
+        return { status: head.artifact.state === "failed" ? "failed" : "draft",
+          draft: artifactRef(head.artifact), detail };
+      }
     }
     const listMember = members.find(m => m.kind === "ProfessorList");
     const professorList: ProfessorListData | null = listMember
@@ -169,7 +173,8 @@ export class StudyPageBuildStore {
       calls, accountedUSD: calls.reduce((sum, c) => sum + c.accountedUSD, 0) };
     const data: StudyPageDraftData = { courseKey: input.courseKey, weekKey: input.weekKey,
       title: generated.title, overview: generated.overview, units: generated.units,
-      sourceMap: input.members.map(artifactRef), integrity, generation };
+      sourceMap: input.members.map(artifactRef), integrity, generation,
+      houseFormatRevision: HOUSE_FORMAT.revision, buildCacheKey };
     const status = violations.length === 0 ? "draft" : "failed";
     const ref = await this.publish(input, data, status);
     return { status, draft: ref, detail: data };
@@ -205,7 +210,7 @@ export class StudyPageBuildStore {
     for (const plan of plans) {
       const sources = plan.memberIds.map(id => byId.get(id)!);
       const raw = (await this.call(input, "study-unit", `unit/${plan.unitId}`,
-        "You are a bounded unit writer for a study page. Write one unit from the supplied sources only. Return only JSON: {\"cue\":\"...\",\"blocks\":[{\"kind\":\"quote|professor-interpretation|generated-interpretation|body\",\"text\":\"...\",\"locator\":\"...\",\"evidence\":{\"artifactId\":\"...\",\"revisionId\":\"...\",\"anchor\":{\"kind\":\"body\"}}}],\"summary\":\"...\",\"readCheck\":\"...\",\"selfTest\":[{\"question\":\"...\",\"answer\":\"...\",\"evidence\":{...}}],\"checkpoints\":[{\"text\":\"...\",\"evidence\":{...}}],\"markers\":[{\"kind\":\"core-sentence|memorization|evidence|emphasis|keyword|exam-point\",\"text\":\"...\",\"evidence\":{...}}]}. Quote and professor-interpretation blocks copy the source text verbatim. Every evidence ref names one of this unit's sources at its exact revision. core-sentence and emphasis markers are allowed only from the supplied professor list; when it is null, emit none.",
+        HOUSE_FORMAT.unitInstructions,
         { stage: "unit", unitId: plan.unitId, header: plan.header,
           expectedSelfTest: plan.expectedSelfTest, expectedCheckpoints: plan.expectedCheckpoints,
           professorList,
@@ -239,32 +244,20 @@ export class StudyPageBuildStore {
 
   private async publish(input: BuildStudyPageInput, data: StudyPageDraftData,
     status: "draft" | "failed"): Promise<ArtifactRef> {
-    const contentHash = await hashValue(data);
-    const ref: ArtifactRef = { tenantId: input.tenantId,
-      artifactId: draftArtifactId(input), revisionId: contentHash };
-    const existing = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-    if (existing?.artifact.revisionId === contentHash) return ref;
     const evidenceRefs = new Map<string, EvidenceRef>();
     for (const unit of data.units) {
       const all = [...unit.body.map(b => b.evidence), ...unit.selfTest.map(s => s.evidence),
         ...unit.checkpoints.map(c => c.evidence), ...unit.markers.map(m => m.evidence)];
       for (const e of all) evidenceRefs.set(JSON.stringify(e), e);
     }
-    const artifact: Artifact<unknown> = { schemaVersion: "1", ...ref, kind: "StudyPageDraft",
+    const published = await publishRevision(this.deps.vault, { schemaVersion: "1",
+      tenantId: input.tenantId, artifactId: draftArtifactId(input), kind: "StudyPageDraft",
       courseKey: input.courseKey, weekKey: input.weekKey,
-      observedAt: this.deps.now(), contentHash,
       provenance: { state: "derived", method: "study-page draft generation from a scoped evidence pack (F5)" },
       state: status,
-      producer: { pluginId: "study-page-builder", version: "0.1.0", runId: input.runId, release: this.deps.release },
-      inputRefs: input.members.map(artifactRef), evidenceRefs: [...evidenceRefs.values()], data };
-    await this.deps.vault.putArtifact(artifact);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
-    }
-    throw new Error(`study draft publish conflict: ${ref.artifactId}`);
+      producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
+      inputRefs: input.members.map(artifactRef), evidenceRefs: [...evidenceRefs.values()], data }, this.deps.now);
+    return published.ref;
   }
 }
 
