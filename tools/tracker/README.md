@@ -50,12 +50,13 @@ verdict is indeterminate — the report says so instead of guessing.
 
 The residual Decider (`decider.ts`) is consulted only for the five
 residual ambiguity classes, only through the repository's existing
-`decide()` facade (pinned model `perplexity/pplx-decider-v1.3`), and
-only when the D4 sub-cap — US$1/month inside the existing US$20
-ceiling — is verifiable and the call is metered through the shared
-paid counter. tools/ has no credential flow, so in this environment
-the adapter returns a NOT_RUN receipt and the deterministic core runs
-in full without it. No live Decider calls are made from tools/.
+`decide()` facade, and only behind deterministic guards. The owner
+activated it on 2026-11-30:
+
+- **Route.** The pinned `perplexity/pplx-decider-v1.3` line is reached through the owner-approved `:free` route (`decider-openrouter.ts`).
+- **Budget.** The orchestration budget is US$3 in total, enforced by the spend ledger (`spend-ledger.ts`, `tools/orchestration/state/spend/`). This supersedes D4's US$1/month sub-cap.
+- **How to call it.** Live calls go through `cli.ts consult --live`; see `tools/orchestration/README.md`.
+- **When it does not run.** If any switch is off, or the spend to date cannot be verified, the adapter returns a NOT_RUN receipt and the deterministic core runs unchanged.
 
 ## CLI
 
