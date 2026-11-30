@@ -37,13 +37,14 @@
       "modelSha256": "e58a5cde2c0379cae0d97dfa98fffd555e49d9c966e1cd61feb3743b4b55ed1a",
       "modelDependencies": {"formal/LmsBot/ActionTrace.lean": "448a0b9a2bd7e79f8c52382ade3942b669d4469fbf1e5bdecb7e509a0bd110de"},
       "assumptions": ["Authenticated admissions and receipts, serialized per-student dispatch, a trusted Asia/Seoul admission day, and conservatively rounded exact operation/route price bounds. Unknown bounds refuse dispatch. Overruns are recorded and freeze further admissions. External effects and invoice attribution are outside the model."],
-      "implementation": ["packages/core/src/action-gateway.ts", "packages/vault/src/paid-counter.ts", "packages/contracts/src/browser.ts", "packages/core/src/decider.ts", "packages/vault/src/sql-audit.ts", "workers/gateway/src/browser-auth.ts", "workers/gateway/src/durable/user-runtime.ts", "workers/gateway/src/durable/user-runtime-do.ts", "workers/gateway/src/durable/user-runtime-object.ts", "packages/providers/src/recording-accounting.ts", "packages/providers/src/baze.ts", "packages/providers/src/terra.ts", "packages/providers/src/study-summary.ts", "packages/providers/src/provider-factory.ts"],
+      "implementation": ["packages/core/src/action-gateway.ts", "packages/vault/src/paid-counter.ts", "packages/contracts/src/browser.ts", "packages/core/src/decider.ts", "packages/vault/src/sql-audit.ts", "workers/gateway/src/browser-auth.ts", "workers/gateway/src/durable/user-runtime.ts", "workers/gateway/src/durable/user-runtime-do.ts", "workers/gateway/src/durable/user-runtime-object.ts", "packages/providers/src/recording-accounting.ts", "packages/providers/src/baze.ts", "packages/providers/src/terra.ts", "packages/providers/src/openrouter-speech.ts", "packages/providers/src/study-summary.ts", "packages/providers/src/provider-factory.ts"],
       "conformance": "observed-budget-subset-with-gaps",
       "fixture": "tests/formal-conformance/budget-traces.json",
       "actionFixture": "tests/formal-conformance/action-traces.json",
       "recordingFixture": "tests/formal-conformance/recording-exposure.json",
       "bazeFixture": "tests/formal-conformance/baze-replay.json",
-      "openAISummaryFixture": "tests/formal-conformance/terra-summary.ts"
+      "openAISummaryFixture": "tests/formal-conformance/terra-summary.ts",
+      "speechAuthorityFixture": "tests/formal-conformance/speech-authority.ts"
     },
     {
       "id": "indexed_retrieval_refines_reference",
