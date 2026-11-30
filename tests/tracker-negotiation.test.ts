@@ -79,6 +79,13 @@ test("join keeps the holder and the generation; overlapping and cooled-down clai
   assert.deepEqual(p.refused, [{ eventId: "c1", code: "SCOPE_OVERLAP" }, { eventId: "c4", code: "COOLDOWN" }]);
 });
 
+test("an event with an unusable timestamp is refused by the authoritative clock, not turned into a grant", () => {
+  const bad: CoordinationEvent = { kind: "claim", eventId: "c-bad", at: "not-a-time", unitId: "B", agentId: "x", role: "primary", epoch: 0 };
+  const p = projectNegotiations(buildGraph(board), [bad], profiles, T0);
+  assert.deepEqual(p.refused, [{ eventId: "c-bad", code: "CLOCK_REGRESSION" }]);
+  assert.deepEqual(p.generations, [{ unitId: "A", holder: "holder", generation: 1 }]);
+});
+
 test("yield signals for an open takeover come from recorded PERT estimates, never invented", () => {
   const est = (agentId: string, h: number): CoordinationEvent => ({ kind: "estimate", eventId: "est-" + agentId, at: iso(T0), unitId: "A", agentId, estimate: { optimistic: h, mostLikely: h, pessimistic: h } });
   const withEst = projectNegotiations(buildGraph(board), [est("holder", 10), est("req", 2), neg("e1", T0, open("takeover"))], profiles, T0 + MIN);
