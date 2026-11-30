@@ -26,6 +26,7 @@ const inputSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...common, action: z.literal("cancel-generation") }),
   z.strictObject({ ...common, ...target, action: z.enum(["keep", "not-now", "dont-remember"]) }),
   z.strictObject({ ...common, ...target, action: z.literal("edit-and-keep"), statement }),
+  z.strictObject({ ...common, ...target, action: z.literal("edit-confirmed"), statement }),
 ]);
 type Input = z.infer<typeof inputSchema>;
 type Owner = Pick<AuthContext, "tenantId" | "userId">;
@@ -57,6 +58,8 @@ export class MemoryBroker {
     sql.run(`CREATE TABLE IF NOT EXISTS memory_proposals (
       tenant TEXT, user TEXT, op TEXT, episode_key TEXT NOT NULL, phase TEXT NOT NULL, proposal TEXT, expires_ms REAL,
       decision_hash TEXT, decided_at TEXT, result TEXT, PRIMARY KEY(tenant,user,op))`);
+    sql.run(`CREATE TABLE IF NOT EXISTS memory_edit_times (
+      tenant TEXT, user TEXT, op TEXT, revision TEXT, confirmed_at TEXT NOT NULL, PRIMARY KEY(tenant,user,op,revision))`);
   }
 
   private async sweepCopies(record: Readonly<LearnerDeletionRecord>): Promise<void> {
@@ -69,6 +72,7 @@ export class MemoryBroker {
     for (const row of rows) {
       const user = String(row.user), op = String(row.op);
       if (await entryIdOf(record.tenantId, user, op) !== record.entryId) continue;
+      this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=?", record.tenantId, user, op);
       this.sql.run("UPDATE memory_proposals SET phase='deleted',proposal=NULL,result=?,decision_hash=NULL,expires_ms=NULL WHERE tenant=? AND user=? AND op=?",
         JSON.stringify(forgotten), record.tenantId, user, op);
     }
@@ -160,6 +164,41 @@ export class MemoryBroker {
       }
     }
     if (deletion) return deletion.status === "complete" ? forgotten : { status: 410, state: "deletion-pending" };
+    if (input.action === "edit-confirmed") {
+      const phase = row()?.phase;
+      if (input.artifactId !== entryId || (phase !== "keep" && phase !== "edit-and-keep")) return { status: 404 };
+      const current = await this.entries.readCurrentEntry(tenantId, entryId);
+      if (!current) return { status: 404 };
+      if (current.data.lifecycle !== "confirmed" || current.data.confirmation?.userId !== userId) return { status: 409 };
+      const previous = { tenantId, artifactId: entryId, revisionId: input.revisionId };
+      const wording = { ...current.data, statement: input.statement, confirmation: null, supersedes: [previous] };
+      const contentHash = await hashValue({ previousContentHash: input.contentHash, wording });
+      const revisionId = await revisionIdOf(input.revisionId, contentHash);
+      // Recover a committed write whose projection or HTTP reply was interrupted.
+      if (current.revisionId !== revisionId) {
+        if (current.revisionId !== input.revisionId || current.contentHash !== input.contentHash) return { status: 409 };
+        // Immutable vault bytes include confirmedAt. Preserve it across an interrupted head commit.
+        this.sql.run("INSERT OR IGNORE INTO memory_edit_times VALUES (?,?,?,?,?)", ...key, revisionId, this.now());
+        const confirmedAt = String(this.sql.rows("SELECT confirmed_at FROM memory_edit_times WHERE tenant=? AND user=? AND op=? AND revision=?",
+          ...key, revisionId)[0]!.confirmed_at);
+        const data = { ...wording, confirmation: { userId, confirmedAt, contentHash, revisionId } };
+        try {
+          await this.entries.publishEntry({ ...current, data, contentHash,
+            provenance: { state: "user-confirmed", userId, confirmedAt } }, () => confirmedAt, current.revisionId);
+        } catch (error) {
+          if (await this.entries.deletionFor(tenantId, entryId)) return forgotten;
+          if (!(error instanceof StaleLearnerRevision)) throw error;
+          const winner = await this.entries.readCurrentEntry(tenantId, entryId);
+          if (winner?.revisionId !== revisionId) {
+            this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=? AND revision=?", ...key, revisionId);
+            return { status: 409 };
+          }
+        }
+      }
+      await materializeReadableProjection(this.entries, this.copies, tenantId, userId, projectionKindFor(current), this.now);
+      this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=? AND revision=?", ...key, revisionId);
+      return { status: 200, state: "edit-confirmed", ref: { tenantId, artifactId: entryId, revisionId } };
+    }
     const isSuppressed = (episode: string) => !!this.sql.rows(
       "SELECT 1 FROM memory_proposals WHERE tenant=? AND user=? AND episode_key=? AND phase IN ('dont-remember','deleted')", tenantId, userId, episode)[0];
     const expired: Reply = { status: 409, state: "expired" };
@@ -332,7 +371,7 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
     return Response.json({ ok: false }, { status: 400 });
   if (isStudentDecision) {
     if (!mayManageOwnStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
-    if (!["keep", "edit-and-keep", "not-now", "dont-remember", "delete"].includes(input.data.action))
+    if (!["keep", "edit-and-keep", "edit-confirmed", "not-now", "dont-remember", "delete"].includes(input.data.action))
       return Response.json({ ok: false }, { status: 400 });
   }
   const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;

@@ -93,23 +93,25 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
           "변경을 확인할 수 없어요. 현재 상태를 확인해 주세요.");
       } catch { if (own === generation) await refresh(null, "응답을 받지 못했어요. 현재 상태를 다시 확인해 주세요."); }
     };
-    if (item.state === "proposed") {
+    if (item.state === "proposed" || item.state === "confirmed") {
       const editor = el("details");
       const input = el("textarea");
       const label = el("label", "저장할 문구");
       input.value = item.statement;
       input.maxLength = 512;
       label.append(input);
-      editor.append(el("summary", "수정해서 저장"), label, button("수정한 문구 저장", () => {
-        if (input.value.trim()) void submit({ ...exact, action: "edit-and-keep", statement: input.value },
-          "edit-and-keep", "수정한 문구를 기억에 저장했어요.");
+      editor.append(el("summary", item.state === "proposed" ? "수정해서 저장" : "저장한 문구 수정"), label, button("수정한 문구 저장", () => {
+        const action = item.state === "proposed" ? "edit-and-keep" : "edit-confirmed";
+        if (input.value.trim()) void submit({ ...exact, action, statement: input.value }, action, "수정한 문구를 기억에 저장했어요.");
       }));
+      card.append(editor);
+    }
+    if (item.state === "proposed") {
       for (const [action, name, message] of [
         ["keep", "이 문구 저장", "확인한 문구를 기억에 저장했어요."],
         ["not-now", "나중에", "제안을 보류했어요."],
         ["dont-remember", "기억하지 않기", "이 근거의 제안을 거절했어요."],
       ] as const) card.append(button(name, () => { void submit({ ...exact, action }, action, message); }));
-      card.append(editor);
     } else {
       const options = el("details"), include = el("input"), label = el("label", "연결된 대화 기록도 삭제");
       include.type = "checkbox";
