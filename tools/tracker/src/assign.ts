@@ -226,7 +226,7 @@ export function minCostMatching(taskCount: number, agentCount: number, edges: re
     let node: number = target;
     while (node !== t) {
       const p = prev[node];
-      if (p < 0) break;
+      if (p === undefined || p < 0) break;
       if (p < taskCount && node >= taskCount) pairs.push([p, node - taskCount]);
       node = p;
     }
