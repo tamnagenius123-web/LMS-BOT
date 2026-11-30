@@ -200,13 +200,7 @@ export class StudyPageBuildStore {
     calls: StudyGenerationRecord["calls"][number][]):
     Promise<{ title: string; overview: string; units: StudyUnit[]; expectedSelfTest: number; expectedCheckpoints: number; model: string }> {
     const byId = new Map(content.map(m => [m.artifactId, m]));
-    const outlineCall = await this.call(input, buildCacheKey, "study-outline", "outline",
-      "You are the outline stage of a study-page builder. Partition the supplied content members into study units in source order; assign every content member to exactly one unit. Return only JSON: {\"units\":[{\"unitId\":\"stable-slug\",\"header\":\"...\",\"memberArtifactIds\":[\"...\"],\"expectedSelfTest\":0,\"expectedCheckpoints\":0}]}. expectedSelfTest and expectedCheckpoints are the item counts each unit writer must produce.",
-      { stage: "outline", courseKey: input.courseKey, weekKey: input.weekKey,
-        members: content.map(m => ({ artifactId: m.artifactId, revisionId: m.revisionId, kind: m.kind,
-          locator: sourceLocator(m), excerpt: (sourceText(m) ?? "").slice(0, 400) })) },
-      2048, calls);
-    const plans = parseOutline(outlineCall.parsed, byId);
+    const { plans, model } = await this.outline(input, content, byId, calls);
     const units: StudyUnit[] = [];
     for (const plan of plans) {
       const sources = plan.memberIds.map(id => byId.get(id)!);
@@ -229,7 +223,47 @@ export class StudyPageBuildStore {
     return { title, overview, units,
       expectedSelfTest: plans.reduce((n, p) => n + p.expectedSelfTest, 0),
       expectedCheckpoints: plans.reduce((n, p) => n + p.expectedCheckpoints, 0),
-      model: outlineCall.model };
+      model };
+  }
+
+  private async outline(input: BuildStudyPageInput, content: readonly Artifact<unknown>[],
+    byId: ReadonlyMap<string, Artifact<unknown>>, calls: StudyGenerationRecord["calls"][number][]):
+    Promise<{ plans: UnitPlan[]; model: string }> {
+    const profileRevision = this.deps.modelProfileRevision?.trim();
+    const cacheKey = await hashValue({
+      tenant: input.tenantId, user: input.userId, course: input.courseKey, week: input.weekKey,
+      sources: content.map(artifactRef), task: "study-outline", skill: manifest.version,
+      release: this.deps.release, profile: profileRevision ? { revision: profileRevision } : { runId: input.runId },
+      effort: ROUTES["study-outline"], template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1",
+    });
+    const artifactId = `study-outline/${input.courseKey}/${input.weekKey}`;
+    const head = await this.deps.vault.readHead(input.tenantId, artifactId);
+    const cached = head?.kind === "StudyPageOutline" && head.state === "complete"
+      && head.producer.pluginId === manifest.id ? record(head.data) : null;
+    if (cached?.cacheKey === cacheKey && typeof cached.model === "string" && cached.model.length > 0) {
+      try {
+        const plans = parseOutline(cached.outline, byId);
+        if (plans.reduce((n, plan) => n + plan.memberIds.length, 0) === content.length)
+          return { plans, model: cached.model };
+      } catch { /* A malformed cached mapping is rebuilt from the validated evidence pack. */ }
+    }
+    const generated = await this.call(input, cacheKey, "study-outline", "outline",
+      "You are the outline stage of a study-page builder. Partition the supplied content members into study units in source order; assign every content member to exactly one unit. Return only JSON: {\"units\":[{\"unitId\":\"stable-slug\",\"header\":\"...\",\"memberArtifactIds\":[\"...\"],\"expectedSelfTest\":0,\"expectedCheckpoints\":0}]}. expectedSelfTest and expectedCheckpoints are the item counts each unit writer must produce.",
+      { stage: "outline", courseKey: input.courseKey, weekKey: input.weekKey,
+        members: content.map(m => ({ artifactId: m.artifactId, revisionId: m.revisionId, kind: m.kind,
+          locator: sourceLocator(m), excerpt: (sourceText(m) ?? "").slice(0, 400) })) },
+      2048, calls);
+    const plans = parseOutline(generated.parsed, byId);
+    // Keep the original expected counts even if a later unit fails or waits for budget.
+    if (plans.reduce((n, plan) => n + plan.memberIds.length, 0) === content.length)
+      await publishRevision(this.deps.vault, { schemaVersion: "1", tenantId: input.tenantId,
+        artifactId, kind: "StudyPageOutline", courseKey: input.courseKey, weekKey: input.weekKey,
+        provenance: { state: "derived", method: "study outline and unit mapping from scoped content revisions (F5)" },
+        state: "complete",
+        producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
+        inputRefs: content.map(artifactRef), evidenceRefs: [],
+        data: { cacheKey, outline: generated.parsed, model: generated.model } }, this.deps.now);
+    return { plans, model: generated.model };
   }
 
   private async call(input: BuildStudyPageInput, buildCacheKey: string, task: TaskKind, suffix: string,
