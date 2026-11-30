@@ -8,6 +8,7 @@ import { handleBrowserTask } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
+import { handleMemoryReview } from "./memory-review.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
   runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
@@ -220,9 +221,11 @@ export default {
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
-    if (request.method === "POST" && (url.pathname === "/memory/proposals" || url.pathname === "/memory/projections")) {
+    if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review",
+      "/api/student/memory/decisions"].includes(url.pathname)) {
       const ports = resolveBrowserEnv(env);
-      return handleMemoryProposal(request, {
+      const handler = url.pathname === "/memory/review" ? handleMemoryReview : handleMemoryProposal;
+      return handler(request, {
         APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
         MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,
         MEMORY_BROKER: env.MEMORY_BROKER,

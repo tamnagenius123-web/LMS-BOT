@@ -5,7 +5,8 @@ import type { AuditPort, AuthContext } from "../../../packages/contracts/src/gat
 import { assertProposalDecision, MAX_PENDING_PROPOSALS, type EpisodeRef, type LearnerDeletionRecord, type LearnerEntryData, type LearnerEntryKind, type LearnerScope,
   type MemoryProposal } from "../../../packages/contracts/src/learner-memory.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
-import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import type { MemoryReviewItem, MemoryReviewPage } from "../../../packages/contracts/src/memory-review.js";
+import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
 import { LearnerMemoryStore, StaleLearnerRevision, type SweepLearnerCopies } from "../../../packages/vault/src/learner-memory/store.js";
 import { LearnerDependentCopies } from "../../../packages/vault/src/learner-memory/dependent-copies.js";
@@ -13,6 +14,7 @@ import { materializeReadableProjection, projectionKindFor, projectionPaths, type
 import { LearnerGraphProjection } from "../../../packages/vault/src/learner-memory/graph-projection.js";
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+import { mayAccessStudentMemory, mayManageOwnStudentMemory } from "./student-connection.js";
 
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
@@ -84,6 +86,46 @@ export class MemoryBroker {
     });
     this.restored.set(tenantId, restore);
     return restore;
+  }
+
+  async review(owner: Owner, after: string): Promise<MemoryReviewPage> {
+    await this.beforeServing(owner.tenantId);
+    const rows = this.sql.rows(`SELECT op FROM memory_proposals WHERE tenant=? AND user=? AND op>?
+      AND phase IN ('pending','keep','edit-and-keep') ORDER BY op LIMIT 21`, owner.tenantId, owner.userId, after);
+    const items: MemoryReviewItem[] = [];
+    for (const row of rows.slice(0, 20)) {
+      const operationId = String(row.op);
+      const artifactId = await entryIdOf(owner.tenantId, owner.userId, operationId);
+      const entry = await this.entries.readCurrentEntry(owner.tenantId, artifactId);
+      if (!entry) continue;
+      const stored = this.sql.rows("SELECT phase,proposal FROM memory_proposals WHERE tenant=? AND user=? AND op=?",
+        owner.tenantId, owner.userId, operationId)[0];
+      const state = entry.data.lifecycle;
+      let proposal: MemoryProposal | null = null;
+      if (state === "proposed" && stored?.phase === "pending" && stored.proposal) {
+        proposal = JSON.parse(String(stored.proposal)) as MemoryProposal;
+        if (proposal.candidate.revisionId !== entry.revisionId || proposal.candidate.contentHash !== entry.contentHash
+          || (proposal.expiresAt !== null && Date.parse(proposal.expiresAt) <= Date.parse(this.now()))) continue;
+      } else if (!stored || (stored.phase !== "keep" && stored.phase !== "edit-and-keep")) continue;
+      else if (state === "confirmed" && entry.data.confirmation?.userId !== owner.userId) continue;
+      else if (state !== "confirmed" && state !== "active_derived" && state !== "contested") continue;
+      items.push({ operationId, artifactId, revisionId: entry.revisionId, contentHash: entry.contentHash, state,
+        statement: entry.data.statement, scope: entry.data.scope, reason: proposal?.reason ?? null,
+        expiresAt: proposal?.expiresAt ?? null, evidence: entry.evidenceRefs.map(({ artifactId, revisionId, anchor }) =>
+          ({ artifactId, revisionId, anchor })) });
+    }
+    // Another decision, expiry, or deletion can land while later entries are read.
+    const heads = await Promise.all(items.map(item => this.entries.readCurrentEntry(owner.tenantId, item.artifactId)));
+    const deletions = new Set((await this.entries.listDeletions(owner.tenantId)).map(row => row.entryId));
+    const now = Date.parse(this.now());
+    const visible = items.filter((item, index) => {
+      if (heads[index]?.revisionId !== item.revisionId || deletions.has(item.artifactId)
+        || (item.expiresAt && Date.parse(item.expiresAt) <= now)) return false;
+      const phase = this.sql.rows("SELECT phase FROM memory_proposals WHERE tenant=? AND user=? AND op=?",
+        owner.tenantId, owner.userId, item.operationId)[0]?.phase;
+      return item.state === "proposed" ? phase === "pending" : phase === "keep" || phase === "edit-and-keep";
+    });
+    return { items: visible, next: rows.length > 20 ? String(rows[19]!.op) : null };
   }
 
   async handle(owner: Owner, input: Input): Promise<Reply> {
@@ -267,7 +309,7 @@ export class MemoryBroker {
 }
 
 export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS"> {
-  MEMORY_BROKER?: Pick<MemoryBroker, "handle">;
+  MEMORY_BROKER?: Pick<MemoryBroker, "handle"> & Partial<Pick<MemoryBroker, "review">>;
   MEMORY_AUDIT?: AuditPort;
 }
 
@@ -278,18 +320,25 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   const token = sessionCookie(request);
   if (!token) return Response.json({ ok: false }, { status: 401 });
   if (!env.APP_SESSIONS) return Response.json({ ok: false }, { status: 503 });
-  let auth: AuthContext | null;
+  let auth: Awaited<ReturnType<typeof readAppSession>>;
   try { auth = await readAppSession(token, env.APP_SESSIONS); }
   catch { return Response.json({ ok: false }, { status: 503 }); }
   if (!auth) return Response.json({ ok: false }, { status: 401 });
+  if (!mayAccessStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   const isProjection = url.pathname === "/memory/projections";
+  const isStudentDecision = url.pathname === "/api/student/memory/decisions";
   if (!input.success || isProjection !== (input.data.action === "read-projection"))
     return Response.json({ ok: false }, { status: 400 });
+  if (isStudentDecision) {
+    if (!mayManageOwnStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
+    if (!["keep", "edit-and-keep", "not-now", "dont-remember", "delete"].includes(input.data.action))
+      return Response.json({ ok: false }, { status: 400 });
+  }
   const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;
   if (!broker || !audit) return Response.json({ ok: false }, { status: 503 });
-  const actionId = isProjection ? "memory.projection" : "memory.proposal";
-  const capability = isProjection ? "read-source" : "write-internal";
+  const actionId = isProjection ? "memory.projection" : isStudentDecision ? "student.memory-decision" : "memory.proposal";
+  const capability = isProjection || isStudentDecision ? "read-source" : "write-internal";
   const result = await dispatchAction(auth, { requestId: "memory:" + input.data.requestId, tenantId: auth.tenantId,
     actionId, pluginId: "memory", resourceRefs: [], input: input.data }, {
     id: actionId, capabilities: [capability], manifest: { id: "memory", version: "1",
@@ -297,9 +346,23 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
       outputs: [isProjection ? "ProjectionResult" : "ProposalResult"], capabilities: [capability], stages: {} },
     inputTenant: () => auth.tenantId, validateInput: (value): value is Input => value === input.data,
     nonReplayable: true, secretInput: ["statement"], secretResult: ["card", "projection"],
-    execute: value => broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value),
+    execute: async value => {
+      if (isStudentDecision) {
+        const current = await readAppSession(token, env.APP_SESSIONS!);
+        if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
+          || !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source"))
+          throw new AuthorityChanged();
+      }
+      return broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value);
+    },
   }, audit, time);
   if (!result.ok) return Response.json({ ok: false, code: result.code }, {
     status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });
+  if (isProjection) {
+    const current = await readAppSession(token, env.APP_SESSIONS).catch(() => null);
+    if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
+      || !mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source"))
+      return Response.json({ ok: false }, { status: 403 });
+  }
   return Response.json(result.value, { status: result.value.status, headers: { "cache-control": "private, no-store" } });
 }

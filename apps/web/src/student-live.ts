@@ -43,6 +43,7 @@ const messages = {
 
 import { mountStudentConnection } from "./student-connect.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
+import { mountMemoryReview } from "./memory/review.js";
 
 export function mountStudentLive(doc: Document): void {
   const root = doc.querySelector<HTMLElement>("#app");
@@ -63,6 +64,10 @@ export function mountStudentLive(doc: Document): void {
     .live-connect-form input{border:1px solid light-dark(#b9cbe8,#39445c);border-radius:.6rem;padding:.55rem .7rem;font:inherit;background:light-dark(#fff,#141c2c);color:inherit}
     .live-connect-form [role="alert"]{color:light-dark(#b3261e,#ff9d97);margin:0}
     .live-connect-form [role="alert"]:empty{display:none}
+    .live-memory{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+    .live-memory summary{cursor:pointer;font-weight:650}.live-memory article{border-block-start:1px solid #8886;padding-block:.7rem}
+    .live-memory p{white-space:pre-wrap;overflow-wrap:anywhere}.live-memory button{margin:.25rem .35rem .25rem 0}
+    .live-memory textarea{display:block;box-sizing:border-box;width:100%;min-height:5rem;font:inherit}
   `;
   doc.head.append(styles);
   const status = root.querySelector<HTMLElement>("#live-course-list")!;
@@ -72,6 +77,11 @@ export function mountStudentLive(doc: Document): void {
   preferences.setAttribute("aria-label", "시간표 사용 기록 설정");
   retry.parentElement!.after(preferences);
   const feedback = mountScheduleFeedback(preferences);
+  const memory = doc.createElement("section");
+  memory.className = "live-memory";
+  memory.setAttribute("aria-label", "내 기억");
+  preferences.after(memory);
+  const refreshMemory = mountMemoryReview(memory);
   const refresh = async () => {
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
@@ -91,6 +101,7 @@ export function mountStudentLive(doc: Document): void {
   };
   retry.addEventListener("click", () => { feedback.manualRefresh(); void refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+    refreshMemory();
     void feedback.refresh();
     void refresh();
   });
