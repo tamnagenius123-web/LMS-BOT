@@ -165,3 +165,24 @@ test("a previously read session cannot reconnect after disconnect acknowledged r
   assert.equal(result.status, 503); assert.equal(result.headers.get("set-cookie"), null);
   for (const store of f.secretStores.values()) assert.equal(store.sql.rows("SELECT 1 FROM credential_secrets").length, 0);
 });
+
+test("a stale authenticated collection cannot adopt a replacement connection's generation", async t => {
+  const f = authorityFixture(); t.after(f.close);
+  const connected = await gateway.fetch(request("/api/student/connect", credential), { ...f.env, LMS_VERIFY: verified });
+  const cookie = cookieOf(connected), sessions = authorityBrowserEnv(f.env).APP_SESSIONS!;
+  let entered!: () => void, finish!: () => void, dispatches = 0;
+  const authenticated = new Promise<void>(resolve => { entered = resolve; });
+  const wait = new Promise<void>(resolve => { finish = resolve; });
+  const stale = gateway.fetch(request("/api/student/collect", {}, cookie), { ...f.env,
+    APP_SESSIONS: { async readSession(digest, hint) {
+      const session = await sessions.readSession(digest, hint); entered(); await wait; return session;
+    } }, COLLECT_DISPATCH: async () => { dispatches++; return { ok: true }; },
+  });
+  await authenticated;
+  const newer = await gateway.fetch(request("/api/student/connect", credential, cookie), f.env);
+  assert.equal(newer.status, 200); finish();
+  assert.notEqual((await stale).status, 200); assert.equal(dispatches, 0);
+  const status = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(newer)), f.env);
+  const state = await status.json();
+  assert.equal(state.verification.status, "unavailable"); assert.equal(state.collection.status, "not_started");
+});

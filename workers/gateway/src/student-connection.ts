@@ -257,6 +257,13 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
       return json({ status: "verification_required" }, 403);
     const state = await ports.connectionStatus(tenantId, userId);
     if (!state.sealed) return json(connectionView(state));
+    if (state.record?.verificationStatus !== "verified") return json({ status: "verification_required" }, 403);
+    // The connection read may yield across a replacement/revocation. An old
+    // session must not adopt the replacement's generation before dispatch.
+    const current = await readAppSession(token, env.APP_SESSIONS);
+    if (!current || current.tenantId !== tenantId || current.userId !== userId
+        || current.studentMemoryVerified !== true || !current.enabledCapabilities.includes("read-source"))
+      return json({ status: "sign_in_required" }, 401);
     const dispatch = env.COLLECT_DISPATCH;
     if (!dispatch) {
       await ports.recordCollection(tenantId, userId, "blocked", "the collector service binding is not configured on the gateway", state.generation);
