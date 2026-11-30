@@ -7,6 +7,8 @@ import { collectorOverviewPort, type CollectorBindingLike } from "./collector-ov
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
+import { handleCourseNotices } from "./course-notices.js";
+import { handleStudentSourceDetail } from "./student-source-detail.js";
 import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv,
@@ -87,10 +89,14 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
 // collector's own read surface. With neither an injected port nor the
 // binding, the env passes through untouched and the handler answers a
 // verified session with an honest 503 instead of fixture data.
+function studentOverviewPort(env: GatewayEnv) {
+  return env.STUDENT_OVERVIEW
+    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR) : undefined);
+}
+
 function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
   const sessions = resolveBrowserEnv(env).APP_SESSIONS;
-  const overview = env.STUDENT_OVERVIEW
-    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR) : undefined);
+  const overview = studentOverviewPort(env);
   if (!sessions && !overview) return env;
   return {
     ...env,
@@ -225,6 +231,10 @@ export default {
       const ports = resolveBrowserEnv(env);
       return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
+    if (request.method === "POST" && url.pathname === "/api/student/source-detail") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentSourceDetail(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleStudentFeedback(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
@@ -234,6 +244,11 @@ export default {
       return json({ worker: "gateway", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/student/overview")
       return handleStudentOverview(request, resolveOverviewEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/course-notices") {
+      const ports = resolveBrowserEnv(env);
+      return handleCourseNotices(request, env.VAULT, ports.APP_SESSIONS,
+        env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env));
+    }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
     if (request.method === "GET" && url.pathname === "/api/student/connection")

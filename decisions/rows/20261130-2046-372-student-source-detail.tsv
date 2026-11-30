@@ -1,0 +1,1 @@
+2026-11-30 20:46 KST	노트북 검색 제목에서 선택한 수집 원문 전체와 날짜 근거를 무료로 연다	발췌만 보이던 학생 동선에 정확한 원문 읽기를 연결하고 응답 직전 관찰 권한·선택·세션을 확인한다	dhkim0066	apps/web/source-detail.md; workers/gateway/src/student-source-detail.ts; tests/student-source-detail-integration.test.ts; tests/student-source-detail-chromium.mjs

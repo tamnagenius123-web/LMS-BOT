@@ -26,6 +26,12 @@ The formal job generates one certificate per kernel-checked theorem after the re
 
 The memory fixture covers ownership and restore, and the promotion fixture exercises the production plugin registry and gateway. Both claims retain whole-claim conformance `not-run`. Budget reports `observed-budget-subset-with-gaps`. Deferred retrieval has no certificate.
 
+## Affected implementation and fixture changes
+
+On a pull request the formal job selects the registered claims whose implementation, model or fixture changed. Shared verification changes and main pushes select every proved claim. For each selected claim the job executes its named fixture against production modules. Budget also runs the boundary and browser-action suites. Look for `FM07_CONFORMANCE` in the formal step and `FM07_CONFORMANCE_VERIFIED` in the gateway build for that run. The build checks the receipt against the current implementation and fixture digests and requires evidence for the same selected claims.
+
+Budget counts each scenario on each SQLite admission path as one compared trace. Its parser and precision controls are excluded from that count. Memory compares one ownership and restore scenario. The promotion fixture exercises registry and gateway behavior and reports zero model comparisons. A failed fixture stops the check. Partial replay, listed differences and excluded inputs remain visible in the receipt.
+
 ## Browser action conformance
 
 The [action fixture](../tests/formal-conformance/action-traces.json) runs through Lean’s admitted-grant transitions and two TypeScript boundaries. The Decider facade and browser candidate resolver accept an offered read and refuse an unoffered choice, a candidate from an older control epoch and a submission operation. In the browser task gateway, seven deliveries cover an authorized read, its idempotent replay, revocation between requests, revocation after audit commit, missing read permission and a prohibited stored task. Every observed handoff to the SQLite pending queue has an earlier committed authorization row for the same request. A successful replay returns the stored result without another handoff.

@@ -11,12 +11,17 @@ export function leanPaths(registry) {
     'formal/claims.json',
     'formal/lean-toolchain',
     'scripts/ci/formal.mjs',
+    'ci/affected/scope.mjs',
+    'packages/contracts/src/formal-trace.ts',
     ...Object.keys(registry.sources ?? {}),
   ]);
   for (const claim of registry.claims ?? []) {
     for (const path of claim.implementation ?? []) paths.add(path);
     if (typeof claim.model === 'string') paths.add(claim.model);
     if (typeof claim.fixture === 'string') paths.add(claim.fixture);
+    for (const [key, path] of Object.entries(claim)) {
+      if (key.endsWith('Fixture') && typeof path === 'string') paths.add(path);
+    }
     for (const path of Object.keys(claim.modelDependencies ?? {})) paths.add(path);
   }
   return paths;
@@ -37,9 +42,9 @@ export function needsFfmpeg(files, selection) {
   return selection.files.some(file => file.startsWith('tests/media-'));
 }
 
-export function changedFiles(base) {
+export function changedFiles(base, cwd) {
   try {
-    const out = execFileSync('git', ['diff', '--name-only', '--no-renames', base, 'HEAD'], { encoding: 'utf8' });
+    const out = execFileSync('git', ['diff', '--name-only', '--no-renames', base, 'HEAD'], { cwd, encoding: 'utf8' });
     return out.split('\n').filter(Boolean);
   } catch {
     return null;
