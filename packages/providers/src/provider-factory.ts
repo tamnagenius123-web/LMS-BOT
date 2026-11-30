@@ -18,6 +18,7 @@ import {
   type OpenRouterSpeechOptions, type SpeechAudioPort,
 } from "./openrouter-speech.js";
 import { guardedSpeechPort } from "./speech-gate.js";
+import { embedSelectedBatch, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
 
 export type ProviderFactoryRefusalCode =
   | RouteRefusalCode
@@ -38,6 +39,7 @@ export interface TenantProviderFactoryDeps {
   http?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   speechOptions?: OpenRouterSpeechOptions;
+  embedding?: EmbeddingOptions;
   // BK06 composition binding for the BAZE route: the one catalog model
   // the route serves and the profile source for the bound connection's
   // own account. Absent, the BAZE route refuses adapter_unavailable —
@@ -50,11 +52,10 @@ export interface TenantProviderFactoryDeps {
 }
 
 // The routed slice of the shared counter (BK04), detected structurally:
-// SqlitePaidCounter carries runRouted; a plain PaidMeter does not, and a
-// BAZE call without it could not record its native credit usage.
+// BAZE requires both native credit accounting and a durable admission per request.
 function routedMeterOf(meter: PaidMeter): BazeRoutedMeter | null {
   const candidate = meter as PaidMeter & Partial<BazeRoutedMeter>;
-  return typeof candidate.runRouted === "function" ? candidate as BazeRoutedMeter : null;
+  return typeof candidate.runRoutedAttempt === "function" ? candidate as BazeRoutedMeter : null;
 }
 
 export class TenantProviderFactory {
@@ -81,7 +82,7 @@ export class TenantProviderFactory {
       const routed = routedMeterOf(this.deps.meter);
       if (!routed)
         throw new ProviderFactoryRefusal("adapter_unavailable",
-          "BAZE dispatch requires the routed paid meter (BK04) so credit usage is recorded natively; the injected meter has no runRouted");
+          "BAZE dispatch requires the routed paid meter with durable attempt identity and native credit accounting");
       let limiter = this.bazeLimiters.get(connection.connectionId);
       if (!limiter) {
         limiter = new BazeRateLimiter();
@@ -90,7 +91,7 @@ export class TenantProviderFactory {
       return new BazeGatewayAdapter(this.tenantId, connection.secretRef,
         this.keyVaultFor(connection), routed, this.deps.http, {
           modelId: this.deps.baze.modelId, profiles: this.deps.baze.profiles,
-          rateLimiter: limiter, connectionId: connection.connectionId,
+          rateLimiter: limiter, connectionId: connection.connectionId, userId: this.userId,
           credentialVersion: connection.credentialVersion,
           onBillingDrift: this.deps.baze.onBillingDrift,
         });
@@ -122,6 +123,12 @@ export class TenantProviderFactory {
     const route = resolveRoute(connection, capability);
     if (route.status === "refused")
       throw new ProviderFactoryRefusal(route.code, route.reason);
+  }
+
+  embed(request: EmbeddingRequest): Promise<EmbeddingResult> {
+    return embedSelectedBatch(this.tenantId, this.userId, request, this.deps.embedding, this.deps.meter,
+      connection => this.keyVaultFor(connection).resolve(this.tenantId, connection.secretRef, connection.provider),
+      this.deps.http ?? fetch);
   }
 
   private keyVaultFor(connection: ProviderConnection): KeyVaultPort {

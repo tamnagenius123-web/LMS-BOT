@@ -36,7 +36,7 @@ export async function handleEpisodeHistory(request: Request, env: MemoryBrokerEn
     const stillAuthorized = async () => {
       const current = await readAppSession(token, sessions);
       return current && current.tenantId === auth.tenantId && current.userId === auth.userId && mayAccessStudentMemory(current)
-        && (!ownDecision || mayManageOwnStudentMemory(current)) && current.enabledCapabilities.includes(capability);
+        && (!ownDecision || mayManageOwnStudentMemory(current)) && current.enabledCapabilities.includes(capability) ? current : null;
     };
     const owner = { tenantId: auth.tenantId, userId: auth.userId };
     const outcome = await dispatchAction(auth, { tenantId: auth.tenantId, requestId: "memory-history:" + intent.requestId,
@@ -54,7 +54,8 @@ export async function handleEpisodeHistory(request: Request, env: MemoryBrokerEn
     if (!await stillAuthorized()) return reply({}, 403);
     // A deletion or retention cutoff can land while audit completion is pending.
     const fresh = await history(owner, intent);
-    if (!await stillAuthorized()) return reply({}, 403);
-    return reply(fresh, fresh.status);
+    const current = await stillAuthorized();
+    if (!current) return reply({}, 403);
+    return reply({ ...fresh, canErase: mayManageOwnStudentMemory(current) || current.enabledCapabilities.includes("write-internal") }, fresh.status);
   } catch { return reply({}, 503); }
 }
