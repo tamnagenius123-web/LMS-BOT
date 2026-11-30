@@ -7,7 +7,8 @@ import {
   type BazeAccountPricingProfile, type BazeBillingReceipt,
   type BazeReceiptFindingCode, type BazeReceiptValidation,
 } from "../../contracts/src/baze-pricing.js";
-import type { MeteredNative, PaidCallContext } from "../../vault/src/paid-counter.js";
+import { hashValue } from "../../core/src/collection.js";
+import type { SqlitePaidCounter } from "../../vault/src/paid-counter.js";
 import { validateBazeBillingReceipt } from "./baze-pricing.js";
 
 export const BAZE_CHAT_URL = "https://factchat-cloud.mindlogic.ai/v1/gateway/chat/completions";
@@ -22,12 +23,10 @@ export interface BazeProfilePort {
 // The routed slice of the shared paid counter (BK04): BAZE calls are
 // billed to the generation route of one connection, with the credit
 // amount recorded as native usage beside the USD accounting.
-export interface BazeRoutedMeter {
-  runRouted<T>(context: PaidCallContext, boundUSD: number,
-    call: () => Promise<MeteredNative<T>>): Promise<T>;
-}
+export type BazeRoutedMeter = Pick<SqlitePaidCounter, "runRoutedAttempt">;
 
 export interface BazeAdapterOptions {
+  userId: string;
   modelId: string;
   profiles: BazeProfilePort;
   rateLimiter: BazeRateLimiter;
@@ -96,9 +95,11 @@ export class BazeGatewayAdapter implements ModelPort {
     private readonly options: BazeAdapterOptions,
   ) {}
 
-  async generate(r: ModelRequest): Promise<ModelResult> {
+  async generate(request: ModelRequest): Promise<ModelResult> {
+    const r = { ...request }; // The digest and outbound payload must use the same values across awaits.
     if (r.tenantId !== this.tenantId || !Object.hasOwn(ROUTES, r.task)
-      || !["low", "medium", "high"].includes(r.effort) || ROUTES[r.task] !== r.effort || !r.requestId
+      || !["low", "medium", "high"].includes(r.effort) || ROUTES[r.task] !== r.effort
+      || typeof r.requestId !== "string" || !r.requestId.trim()
       || !Number.isInteger(r.maxOutputTokens) || r.maxOutputTokens < 1 || r.maxOutputTokens > 4096
       || !r.input || new TextEncoder().encode(r.input + r.instructions).byteLength > 96_000)
       throw new ModelFault("invalid_input", "invalid scope, route or request bound");
@@ -117,15 +118,18 @@ export class BazeGatewayAdapter implements ModelPort {
     const boundUSD = Math.max(1, Math.ceil(
       inputCeiling * profile.inputPriceUsdPerMillion
       + r.maxOutputTokens * profile.outputPriceUsdPerMillion)) / 1_000_000;
+    const [memberRequest, requestDigest] = await Promise.all([
+      hashValue([this.options.userId, r.requestId]),
+      hashValue([modelId, r.task, r.effort, r.instructions, r.input, r.maxOutputTokens]),
+    ]);
     const key = await this.vault.resolve(this.tenantId, this.keyRef, "ssu-baze");
     if (!this.options.rateLimiter.tryAcquire())
       throw new ModelFault("budget_wait",
         `BAZE gateway rate limit (${BAZE_MEASURED_RULE.rateLimitRequests} requests / ${BAZE_MEASURED_RULE.rateLimitWindowSeconds} s per member) reached; nothing dispatched`);
-    const context: PaidCallContext = {
-      route: "generation", connectionId: this.options.connectionId,
-      credentialVersion: this.options.credentialVersion,
-    };
-    const settled = await this.meter.runRouted<ModelResult | NotCharged>(context, boundUSD, async () => {
+    const attempt = await this.meter.runRoutedAttempt<ModelResult | NotCharged>({
+      route: "generation", connectionId: this.options.connectionId, credentialVersion: this.options.credentialVersion,
+      attemptId: "baze-generation:" + memberRequest, requestDigest,
+    }, boundUSD, async () => {
       let response: Response;
       try {
         response = await this.http(BAZE_CHAT_URL, {
@@ -185,8 +189,10 @@ export class BazeGatewayAdapter implements ModelPort {
         },
       };
     });
-    if (settled instanceof NotCharged) throw settled;
-    return settled;
+    if (attempt.kind === "replayed")
+      throw new ModelFault("provider_failed", `BAZE generation already admitted (${attempt.receipt.status}); no saved output`);
+    if (attempt.value instanceof NotCharged) throw attempt.value;
+    return attempt.value;
   }
 
   // Normalizes the gateway's billing block into the BK09.2 receipt
