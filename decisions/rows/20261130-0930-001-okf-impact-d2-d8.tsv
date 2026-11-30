@@ -1,0 +1,1 @@
+2026-11-30 09:30 KST	OKF impact에 의미 메타데이터 변경 원인을 추가하고 감사 대상 경로 세 곳을 명시 분류한다	상태·제목 등 변경을 놓치지 않되 YAML 표기 차이와 미분류 경로를 가리지 않기 위해서다	dots	docs/design/astra-okf-original/AUDIT.md D2·D8; tools/okf/tests/test_okf.py
