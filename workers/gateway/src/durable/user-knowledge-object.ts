@@ -1,0 +1,17 @@
+import { DurableObject } from "cloudflare:workers";
+import { r2ObjectStore, type R2BucketLike } from "../../../collector/src/r2-object-store.js";
+import { doSqlPort, type DoStorageLike } from "./do-sql.js";
+import { knowledgeShard, UserKnowledgeMemory, type KnowledgeNamespace } from "./user-knowledge.js";
+
+export class UserKnowledgeDORuntime extends DurableObject {
+  private readonly impl: UserKnowledgeMemory;
+  constructor(ctx: { id: { toString(): string }; storage: DoStorageLike }, env: { VAULT: R2BucketLike; USER_KNOWLEDGE: KnowledgeNamespace }) {
+    super(ctx, env);
+    this.impl = new UserKnowledgeMemory(doSqlPort(ctx.storage), r2ObjectStore(env.VAULT),
+      async tenantId => env.USER_KNOWLEDGE.idFromName(await knowledgeShard(tenantId)).toString() === ctx.id.toString());
+  }
+  handle(...args: Parameters<UserKnowledgeMemory["handle"]>) { return this.impl.handle(...args); }
+  review(...args: Parameters<UserKnowledgeMemory["review"]>) { return this.impl.review(...args); }
+  history(...args: Parameters<UserKnowledgeMemory["history"]>) { return this.impl.history(...args); }
+  fetch() { return Response.json({ error: "rpc_only" }, { status: 404 }); }
+}
