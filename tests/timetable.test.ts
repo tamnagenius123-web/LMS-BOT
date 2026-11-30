@@ -74,6 +74,32 @@ function dispatch<I, O>(s: ReturnType<typeof setup>, auth: AuthContext,
     requestId, resourceRefs: [], input }, action, s.audit, s.now);
 }
 
+test("collection scope pins the exact current timetable and binding revisions", async () => {
+  const s = setup();
+  try {
+    const refs = await s.store.sync(SYNC);
+    const input = { tenantId: SYNC.tenantId, userId: SYNC.userId, term: TERM };
+    const scope = await s.store.collectionScope(input);
+    assert.ok(scope);
+    assert.deepEqual(scope.timetableRef, refs.timetable);
+    assert.deepEqual(scope.bindingsRef, refs.bindings);
+    assert.deepEqual(scope.targets, refs.targets);
+    assert.equal(scope.unresolved.length, refs.unresolved.length);
+    assert.equal(await s.store.collectionScope({ ...input, userId: "peer" }), null);
+    const read = s.vault.readHead.bind(s.vault);
+    let changed = false;
+    s.vault.readHead = async (tenant, id) => {
+      const value = await read(tenant, id);
+      if (!changed && id.startsWith("bindings/")) {
+        changed = true;
+        await s.store.sync({ ...SYNC, syncId: "changed", capture: { ...SYNC.capture, records: [] }, mappings: [] });
+      }
+      return value;
+    };
+    assert.equal(await s.store.collectionScope(input), null);
+  } finally { s.close(); }
+});
+
 test("sync binds by term/section/source identity, never by title; readback opens the original capture", async () => {
   const s = setup();
   try {

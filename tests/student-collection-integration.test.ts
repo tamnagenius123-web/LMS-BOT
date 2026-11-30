@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { studentCollectionFixture, COLLECTION_NOTICE } from "./student-collection-fixture.js";
+
+test("the normal student collect route persists partial originals and retries only the failed course", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  assert.deepEqual(await f.vault.listHeads(owner.tenantId), []);
+  assert.deepEqual(await f.originals.listRefs(owner), { refs: [], cursor: null });
+  f.faults.set("synthetic-source-102", "unavailable");
+  const first = await f.request("/api/student/collect", cookie, {});
+  assert.equal(first.status, 200);
+  const view = await first.json();
+  assert.equal(view.collection.status, "blocked");
+  assert.equal(view.collection.result.status, "partial");
+  assert.deepEqual(view.collection.result.courses.map((c: { status: string }) => c.status), ["collected", "failed"]);
+  const snapshot = await f.vault.readRevision(view.collection.result.snapshotRef);
+  assert.ok(snapshot);
+  const observed = await f.originals.listRefs(owner);
+  assert.equal(observed.refs.length, 1);
+  assert.equal((await f.originals.readObserved(owner, observed.refs[0]!))!.data.body, COLLECTION_NOTICE);
+  f.reopen(); f.faults.clear(); f.calls.length = 0;
+  const second = await f.request("/api/student/collect", cookie, {});
+  assert.equal(second.status, 200);
+  const next = await second.json();
+  assert.equal(next.collection.status, "committed");
+  assert.equal(next.collection.result.status, "collected");
+  assert.deepEqual([...new Set(f.calls.map(c => c.target.sourceId))], ["synthetic-source-102"]);
+  assert.equal((await f.originals.listRefs(owner)).refs.length, 2);
+  assert.ok(await f.vault.readRevision(next.collection.result.snapshotRef));
+});
+
+test("school authentication resumes only after reconnect and preserves already collected courses", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  f.faults.set("synthetic-source-102", "auth-required");
+  const first = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(first.collection.result.status, "partial");
+  assert.deepEqual(first.collection.result.courses.map((c: { status: string }) => c.status), ["collected", "awaiting-auth"]);
+  f.faults.clear(); f.calls.length = 0;
+  const refused = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(refused.collection.status, "blocked");
+  assert.match(refused.collection.reason, /학교 로그인을 다시 확인/);
+  assert.equal(f.calls.length, 0);
+  assert.equal(refused.collection.result.sequence, first.collection.result.sequence);
+  const replacement = await f.connect(cookie);
+  assert.deepEqual(await f.owner(replacement), owner);
+  const resumed = await (await f.request("/api/student/collect", replacement, {})).json();
+  assert.equal(resumed.collection.result.status, "collected");
+  assert.ok(resumed.collection.result.sequence > first.collection.result.sequence);
+  assert.deepEqual([...new Set(f.calls.map(c => c.target.sourceId))], ["synthetic-source-102"]);
+  assert.equal((await f.originals.listRefs(owner)).refs.length, 2);
+});

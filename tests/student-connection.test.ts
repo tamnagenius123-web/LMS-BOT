@@ -254,14 +254,17 @@ test("collect records the collector's verbatim refusal as blocked, and a complet
   } as never);
   const blockedBody = await blocked.json() as Record<string, unknown>;
   assert.deepEqual(blockedBody.collection, { status: "blocked", reason: "collector composition ports are not bound" });
+  const result = { roundId: "synthetic-round", sequence: 1, status: "collected",
+    snapshotRef: { tenantId: (await sessionOf(f, cookie)).tenantId, artifactId: "synthetic-snapshot", revisionId: "1" },
+    courses: [{ courseKey: "synthetic-course", status: "collected" }] };
   const committed = await gateway.fetch(new Request(origin + "/api/student/collect", {
     method: "POST", headers: { origin, cookie },
   }), {
     ...f.env,
-    COLLECT_DISPATCH: async () => ({ ok: true as const }),
+    COLLECT_DISPATCH: async () => ({ ok: true as const, result }),
   } as never);
   const committedBody = await committed.json() as Record<string, unknown>;
-  assert.deepEqual(committedBody.collection, { status: "committed", reason: null });
+  assert.deepEqual(committedBody.collection, { status: "committed", reason: null, result });
 });
 
 test("collect through the real collector binding surfaces its unbound refusal verbatim", async t => {
@@ -275,7 +278,7 @@ test("collect through the real collector binding surfaces its unbound refusal ve
   } as never);
   const body = await response.json() as { collection: { status: string; reason: string } };
   assert.equal(body.collection.status, "blocked");
-  assert.match(body.collection.reason, /not bound/);
+  assert.match(body.collection.reason, /로그인 연결을 확인할 수 없어요/);
 });
 
 test("bad input, cross-origin posts, and unbound ports are refused truthfully", async t => {
