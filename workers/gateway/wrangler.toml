@@ -49,6 +49,7 @@ bucket_name = "lms-bot-vault"
 [[services]]
 binding = "COLLECTOR"
 service = "lms-bot-collector"
+entrypoint = "CollectorServiceEntrypoint"
 
 [[services]]
 binding = "MEDIA"

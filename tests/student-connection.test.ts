@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import type { BrowserTask } from "../packages/contracts/src/browser.js";
 import type { AuditPort } from "../packages/contracts/src/gateway.js";
-import collector from "../workers/collector/src/index.js";
+import { collectorService as collector } from "../workers/collector/src/index.js";
 import gateway from "../workers/gateway/src/index.js";
 import { readAppSession, sessionDigest } from "../workers/gateway/src/browser-auth.js";
 import {
@@ -15,6 +15,7 @@ import {
 } from "../workers/gateway/src/student-connection.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
+import { studentCollectionAuthority } from "../workers/gateway/src/student-collection-authority.js";
 
 // BE07: the student account connection flow, end to end in-process. The
 // gateway's connection ports resolve from the bound Identity/Secret/Runtime
@@ -297,8 +298,9 @@ test("a connected session reads its timetable and a new school-ID submission can
   const term = "2099-1";
   const audit: AuditPort = { record: async () => null, complete: async () => {} };
   const bucket = fakeR2Bucket();
-  const collectorEnv = { VAULT: bucket, ACTIVE_TERM: term, AUDIT: audit };
   const f = authorityFixture(); t.after(f.close);
+  const collectorEnv = { VAULT: bucket, ACTIVE_TERM: term, AUDIT: audit,
+    STUDENT_COLLECTION_AUTHORITY: studentCollectionAuthority(f.env) };
   const env = {
     ...f.env,
     COLLECTOR: { fetch: (request: Request) => collector.fetch(request, collectorEnv as never) },

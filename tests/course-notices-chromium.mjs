@@ -4,6 +4,8 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { courseKeyOf } from "../workers/collector/src/timetable.ts";
 import gateway from "../workers/gateway/src/index.ts";
+import { sessionDigest } from "../workers/gateway/src/browser-auth.ts";
+import { authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { collectionNamespace } from "../packages/vault/src/collection-store.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM as term } from "./student-collection-fixture.ts";
@@ -92,7 +94,8 @@ try {
   assert.ok((await overview.json()).courses.some(course => course.id === courseKey));
   const course = page.getByRole("listitem").filter({ hasText: courseName });
   await course.waitFor();
-  assert.deepEqual(reads[0], owner);
+  const connection = await authorityStudentConnectionEnv(fixture.env).connectionStatus(owner.tenantId, owner.userId);
+  assert.deepEqual(reads[0], { ...owner, sessionDigest: await sessionDigest(token), generation: connection.generation });
   assert.equal(actions.length, 0);
   await course.getByRole("button", { name: /수집된 공지/ }).click();
   await page.getByRole("button", { name: wanted[0].title, exact: true }).waitFor();
