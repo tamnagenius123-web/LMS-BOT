@@ -1,3 +1,6 @@
+---
+x-lms-scope: inventory-only
+---
 # v3 웹 앱 구조 — `apps/web`에 시안 A–D를 옵션으로
 
 상태: **draft** (COLLABORATION 설계 산출물 생애주기). 소유자 지시(2026-11-29): "main으로 올리고 최종화면을 실제 앱으로 붙여줘. 옵션 a,b,c,d로 해서".

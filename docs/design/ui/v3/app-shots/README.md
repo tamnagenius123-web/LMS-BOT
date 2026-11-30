@@ -1,3 +1,6 @@
+---
+x-lms-scope: inventory-only
+---
 # apps/web 옵션 a–d 화면 (2026-11-30 마스코트·연결 통합 기준)
 
 실제 앱 `apps/web/dist/index.html`을 `apps/web/scripts/check.mjs`로 찍은 화면이다.

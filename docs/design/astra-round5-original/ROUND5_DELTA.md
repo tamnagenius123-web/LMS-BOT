@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 LMS-BOT — Astra Round 5 Research & Design Delta
 
 Commission accepted Round 5 · 30 November 2026
