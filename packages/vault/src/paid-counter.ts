@@ -28,6 +28,35 @@ function validCharge(accountedUSD: number, native: NativeUsage | undefined): boo
     (native === undefined || (native !== null && Number.isFinite(native.amount) && native.amount >= 0 &&
       typeof native.unit === "string" && native.unit.length > 0));
 }
+// Inputs arrive as USD numbers. Align their round-trip decimal spellings before
+// adding them, including scientific notation and historical sub-NanoUSD values.
+// The TEXT balance is authoritative; the REAL column remains a numeric projection.
+function sumUSD(...amounts: (number | string)[]): string {
+  const terms = amounts.map(amount => {
+    const [mantissa, exponent = "0"] = String(amount).toLowerCase().split("e");
+    const [whole, fraction = ""] = mantissa!.split(".");
+    return { digits: BigInt(whole! + fraction), scale: fraction.length - Number(exponent) };
+  });
+  const scale = Math.max(0, ...terms.map(term => term.scale));
+  const sum = terms.reduce((total, term) => total + term.digits * 10n ** BigInt(scale - term.scale), 0n);
+  const magnitude = (sum < 0n ? -sum : sum).toString().padStart(scale + 1, "0");
+  const split = magnitude.length - scale;
+  const fraction = magnitude.slice(split).replace(/0+$/, "");
+  return (sum < 0n ? "-" : "") + magnitude.slice(0, split) + (fraction ? "." + fraction : "");
+}
+
+function exceedsUSD(total: string, cap: number): boolean {
+  const difference = sumUSD(total, -cap);
+  return difference !== "0" && !difference.startsWith("-");
+}
+
+function balance(row: Record<string, unknown>, column: "used" | "overrun"): string {
+  const exact = row[column + "_exact"];
+  // A callback still running the old code may have adjusted only the REAL column.
+  if (typeof exact === "string" && Number(exact) === row[column]) return exact;
+  return String(row[column]);
+}
+
 export interface PaidCallContext {
   route: RouteCapability;
   connectionId?: string;      // the BK01 connection the call is billed to
@@ -90,14 +119,14 @@ export class SqlitePaidCounter implements PaidMeter {
     this.now = options.now ?? Date.now;
     if (!Number.isFinite(this.capUSD) || this.capUSD <= 0) throw new ModelFault("budget_wait", "invalid daily cap");
     this.subBudgets = options.subBudgetsUSD ?? {};
-    let partitioned = 0;
+    let partitioned = "0";
     for (const [route, sub] of Object.entries(this.subBudgets)) {
       if (sub === undefined) continue;
       if (!Number.isFinite(sub) || sub <= 0 || sub > this.capUSD)
         throw new ModelFault("budget_wait", `invalid sub-budget for route ${route}`);
-      partitioned += sub;
+      partitioned = sumUSD(partitioned, sub);
     }
-    if (partitioned > this.capUSD)
+    if (exceedsUSD(partitioned, this.capUSD))
       throw new ModelFault("budget_wait", "route sub-budgets must partition the daily cap, not multiply it");
     sql.run(`CREATE TABLE IF NOT EXISTS paid_counter (
       tenant TEXT PRIMARY KEY, day TEXT NOT NULL, used REAL NOT NULL,
@@ -117,6 +146,15 @@ export class SqlitePaidCounter implements PaidMeter {
     // Only new admissions can attest that all their settlement writes are atomic.
     // Leave earlier receipts unmarked, including rows from an interrupted old callback.
     sql.transaction(() => {
+      for (const [table, columns] of [
+        ["paid_counter", ["used_exact", "overrun_exact"]],
+        ["paid_counter_routes", ["used_exact"]],
+      ] as const) {
+        const existing = sql.rows(`PRAGMA table_info(${table})`);
+        for (const column of columns) {
+          if (!existing.some(info => info.name === column)) sql.run(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+        }
+      }
       if (!sql.rows("PRAGMA table_info(paid_receipts)").some(column => column.name === "settlement_version"))
         sql.run("ALTER TABLE paid_receipts ADD COLUMN settlement_version INTEGER");
     });
@@ -174,13 +212,24 @@ export class SqlitePaidCounter implements PaidMeter {
       if (record.settlement_version !== 1) throw new ModelFault("budget_wait", "legacy hold needs reconciliation");
       const bound = Number(record.bound_usd), day = String(record.day);
       if (!Number.isFinite(bound) || bound <= 0) throw new ModelFault("budget_wait", "invalid stored reservation bound");
-      const excess = Math.max(0, accountedUSD - bound), overrun = excess > 0 ? 1 : 0;
+      const overrun = accountedUSD > bound ? 1 : 0;
       const status = overrun ? "overrun" : "settled";
-      this.sql.run("UPDATE paid_counter SET used=used-?+?, frozen=MAX(frozen,?), overrun=overrun+? WHERE tenant=? AND day=?",
-        bound, accountedUSD, overrun, excess, this.tenant, day);
-      if (record.route !== null)
-        this.sql.run("UPDATE paid_counter_routes SET used=used-?+?, frozen=MAX(frozen,?) WHERE tenant=? AND day=? AND route=?",
-          bound, accountedUSD, overrun, this.tenant, day, String(record.route));
+      const account = this.sql.rows("SELECT * FROM paid_counter WHERE tenant=? AND day=?", this.tenant, day)[0];
+      if (account) {
+        const used = sumUSD(balance(account, "used"), -bound, accountedUSD);
+        const excess = overrun ? sumUSD(balance(account, "overrun"), -bound, accountedUSD) : balance(account, "overrun");
+        this.sql.run("UPDATE paid_counter SET used=?, used_exact=?, frozen=MAX(frozen,?), overrun=?, overrun_exact=? WHERE tenant=? AND day=?",
+          Number(used), used, overrun, Number(excess), excess, this.tenant, day);
+      }
+      if (record.route !== null) {
+        const route = String(record.route);
+        const row = this.sql.rows("SELECT * FROM paid_counter_routes WHERE tenant=? AND day=? AND route=?", this.tenant, day, route)[0];
+        if (row) {
+          const used = sumUSD(balance(row, "used"), -bound, accountedUSD);
+          this.sql.run("UPDATE paid_counter_routes SET used=?, used_exact=?, frozen=MAX(frozen,?) WHERE tenant=? AND day=? AND route=?",
+            Number(used), used, overrun, this.tenant, day, route);
+        }
+      }
       this.sql.run("UPDATE paid_receipts SET status=?, accounted_usd=?, native_amount=?, native_unit=?, settled_at=? WHERE tenant=? AND reservation=?",
         status, accountedUSD, nativeAmount, nativeUnit, this.now(), this.tenant, reservationId);
       return status;
@@ -230,14 +279,15 @@ export class SqlitePaidCounter implements PaidMeter {
           this.now(), String(row.reservation));
       const sameDay = row.day === day;
       if (sameDay && row.frozen) throw new ModelFault("budget_wait", "charge bound disproved today; paid calls resume next day");
-      const used = sameDay ? Number(row.used) : 0;
-      if (used + boundUSD > this.capUSD) throw new ModelFault("budget_wait", "daily model plus STT cap reached");
+      const used = sumUSD(sameDay ? balance(row, "used") : 0, boundUSD);
+      if (exceedsUSD(used, this.capUSD)) throw new ModelFault("budget_wait", "daily model plus STT cap reached");
       if (route !== null) {
         this.sql.run("INSERT OR IGNORE INTO paid_counter_routes(tenant,day,route,used,frozen) VALUES(?,?,?,0,0)", this.tenant, day, route);
         const routeRow = this.sql.rows("SELECT * FROM paid_counter_routes WHERE tenant=? AND day=? AND route=?", this.tenant, day, route)[0]!;
         if (routeRow.frozen) throw new ModelFault("budget_wait", `route ${route} is frozen today; paid calls on it resume next day`);
-        if (Number(routeRow.used) + boundUSD > subBudget!) throw new ModelFault("budget_wait", `sub-budget for route ${route} reached`);
-        this.sql.run("UPDATE paid_counter_routes SET used=used+? WHERE tenant=? AND day=? AND route=?", boundUSD, this.tenant, day, route);
+        const routeUsed = sumUSD(balance(routeRow, "used"), boundUSD);
+        if (exceedsUSD(routeUsed, subBudget!)) throw new ModelFault("budget_wait", `sub-budget for route ${route} reached`);
+        this.sql.run("UPDATE paid_counter_routes SET used=?, used_exact=? WHERE tenant=? AND day=? AND route=?", Number(routeUsed), routeUsed, this.tenant, day, route);
       }
       this.sql.run("INSERT INTO paid_receipts(reservation,tenant,day,route,connection_id,credential_version,payer,bound_usd,status,created_at,settlement_version) VALUES(?,?,?,?,?,?,?,?,'reserved',?,1)",
         reservation, this.tenant, day, route, context?.connectionId ?? null,
@@ -245,8 +295,9 @@ export class SqlitePaidCounter implements PaidMeter {
       if (attempt)
         this.sql.run("INSERT INTO paid_attempts(tenant,attempt_id,request_digest,reservation) VALUES(?,?,?,?)",
           this.tenant, attempt.attemptId, attempt.requestDigest, reservation);
-      this.sql.run("UPDATE paid_counter SET day=?,used=?,busy=1,frozen=0,overrun=?,reservation=?,bound=?,since=? WHERE tenant=?",
-        day, used + boundUSD, sameDay ? Number(row.overrun) : 0, reservation, boundUSD, this.now(), this.tenant);
+      const overrun = sameDay ? balance(row, "overrun") : "0";
+      this.sql.run("UPDATE paid_counter SET day=?,used=?,used_exact=?,busy=1,frozen=0,overrun=?,overrun_exact=?,reservation=?,bound=?,since=? WHERE tenant=?",
+        day, Number(used), used, Number(overrun), overrun, reservation, boundUSD, this.now(), this.tenant);
     });
     if (replay) return { kind: "replayed", receipt: replay };
     let invalidCharge = false;
