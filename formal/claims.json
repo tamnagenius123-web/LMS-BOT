@@ -9,10 +9,15 @@
     {
       "id": "canonical_memory_consumption_safe",
       "status": "model-checked",
+      "claimRevision": 1,
+      "statementHash": "32ad69cc103ccb791586a7b665b84a25eccc24e990dd4a2d7796539f65af12dd",
+      "fmUnits": ["FM04.1", "FM04.2"],
       "statement": "LmsBot.Memory.CanonicalMemoryConsumptionSafe",
       "proof": "LmsBot.Memory.canonical_memory_consumption_safe",
       "model": "formal/LmsBot/Memory.lean",
       "modelSha256": "0f9ab73809b59eefdd3ccb1b9e610f04562bc2d53f980ebc8217cc590aa1ef62",
+      "modelDependencies": {"formal/LmsBot/MemoryProof.lean": "0e846a3dde1377279fb5c0218733c2be2124712a971f713574b40780dcfb9ebf"},
+      "fixture": "tests/formal-conformance/memory-ownership.ts",
       "assumptions": ["Authenticated principal and course scope, monotone time, authentic source revisions, complete declared provenance, and use of only the rechecked output."],
       "implementation": ["packages/contracts/src/artifacts.ts", "packages/vault/src/vault-store.ts", "workers/study/src/publish.ts"],
       "ownershipAndRestoreEvidence": {
@@ -26,10 +31,15 @@
     {
       "id": "promotion_preserves_boundary",
       "status": "model-checked",
+      "claimRevision": 1,
+      "statementHash": "e9f47606e3c9a702fb5842168b07acebe52f03de029de66bd8bafbf2614f8b78",
+      "fmUnits": ["FM05"],
       "statement": "LmsBot.Promotion.PromotionPreservesBoundary",
       "proof": "LmsBot.Promotion.promotion_preserves_boundary",
       "model": "formal/LmsBot/Promotion.lean",
       "modelSha256": "f4ab0190e319a338d26a4d66cecc97b40ee74b0c811add2888718878ba6af2b9",
+      "modelDependencies": {},
+      "fixture": "tests/registry-graph.test.ts",
       "assumptions": ["Authenticated principals, evaluator receipts and task readbacks; hashes and policy revisions bind the complete relevant inputs. Approval is for one tenant, base, and protected configuration. Grade policy and empirical verdicts are supplied externally; this model assigns no official INORI grades."],
       "implementation": ["packages/contracts/src/gateway.ts", "packages/core/src/plugin-registry.ts", "packages/core/src/action-gateway.ts"],
       "conformance": "not-run"
@@ -37,6 +47,9 @@
     {
       "id": "governed_execution_preserves_exposure",
       "status": "model-checked",
+      "claimRevision": 1,
+      "statementHash": "4cd44011681c096953b062abd17e2539c794a442acdf34329007c8f7822a5d11",
+      "fmUnits": ["FM03.1", "FM03.2"],
       "statement": "LmsBot.Budget.GovernedExecutionPreservesExposure",
       "proof": "LmsBot.Budget.governed_execution_preserves_exposure",
       "model": "formal/LmsBot/Budget.lean",
