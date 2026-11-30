@@ -2542,14 +2542,12 @@
     "BK04"
    ],
    "lane": "formal",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 via issue #59 (codex lane)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 574
    },
    "implementationScope": "Floating-boundary, duplicate-settle, rollover and cap-reduction-with-carried-exposure cases read back against the vault counter semantics.",
    "evidence": [
@@ -2571,6 +2569,24 @@
      "pr": 111,
      "doc": "tests/formal-conformance/budget-boundaries.ts",
      "summary": "Exact binary64-to-NanoUSD bounds and real SQLite readback: decimal admission and lowered configured cap with a prior-day unresolved hold differ from Lean. A late callback settles the original receipt. Duplicate receipt delivery is verified only in the reference model; the public counter has no independent settlement entry point."
+    },
+    {
+     "kind": "formal-replay",
+     "pr": 127,
+     "doc": "tests/formal-conformance/budget-boundaries.ts",
+     "summary": "Independent receipt delivery reconciles once across connections; identical duplicates preserve the charge and conflicting amounts are refused. Checked revision a1769967b39689a440b22aed5335d4392f373928."
+    },
+    {
+     "kind": "formal-replay",
+     "pr": 568,
+     "doc": "tests/formal-conformance/budget-boundaries.ts",
+     "summary": "Exact decimal tenant and route totals admit USD 0.1 + 0.2 against USD 0.3 and refuse one additional NanoUSD. Checked revision b8a05664336664a7f4a8bc6ff2d5c8b0836f72d4."
+    },
+    {
+     "kind": "formal-replay",
+     "pr": 574,
+     "doc": "tests/formal-conformance/budget-boundaries.ts",
+     "summary": "Pinned Lean and reopened SQLite agree on prior-day carry, lower configured cap freeze and late original settlement. The generic sequential replay agrees on 10/11 calls; unkeyed repeated caller attempts remain tracked by dhkim0066 in issue #59. This differs from duplicate settlement and is outside FM03.1 acceptance. Checked revision bd22ade25c6de4ef7cbcebe93f08ec2c36abc59a."
     }
    ],
    "followUps": []
