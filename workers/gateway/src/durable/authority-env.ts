@@ -18,11 +18,13 @@ export function authorityBrowserEnv(env: AuthorityBindings): BrowserAuthEnv {
     APP_SESSIONS: env.APP_SESSIONS ?? (env.USER_IDENTITY || runtime.APP_SESSIONS ? {
       async readSession(digest, tenantHint) {
         if (tenantHint) {
-          if (!isAppTenant(tenantHint) || !env.USER_IDENTITY) return null;
+          if (!isAppTenant(tenantHint)) return null;
+          if (!env.USER_IDENTITY) throw new Error("identity authority unavailable");
           const identity = env.USER_IDENTITY.get(env.USER_IDENTITY.idFromName(await authorityName("identity", tenantHint)));
           return identity.readSession(tenantHint, digest);
         }
-        return runtime.APP_SESSIONS?.readSession(digest) ?? null;
+        if (!runtime.APP_SESSIONS) throw new Error("runtime authority unavailable");
+        return runtime.APP_SESSIONS.readSession(digest);
       },
     } : undefined),
     BROWSER_TASKS: env.BROWSER_TASKS ?? runtime.BROWSER_TASKS,
