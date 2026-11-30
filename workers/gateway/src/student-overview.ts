@@ -21,7 +21,7 @@ const disconnectedSchema = z.strictObject({
   courses: z.tuple([]),
   updatedAt: z.null(),
 });
-const readbackSchema = z.union([readySchema, disconnectedSchema]);
+export const readbackSchema = z.union([readySchema, disconnectedSchema]);
 
 export type StudentOverview = Omit<z.infer<typeof readySchema>, "tenantId" | "userId">
   | Omit<z.infer<typeof disconnectedSchema>, "tenantId" | "userId">;

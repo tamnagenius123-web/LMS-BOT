@@ -47,19 +47,23 @@ import { mountMemoryReview } from "./memory/review.js";
 import { mountEpisodeHistory } from "./memory/history.js";
 import { mountCourseSearch } from "./memory/course-search.js";
 import { mountNotebookSources } from "./memory/notebooks.js";
+import { mountCourseNotes, type CourseListState } from "./course-notes.js";
 
 /** Only the latest visible session read may update this student's timetable. */
-export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview) {
+export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview,
+  setNoteCourses?: (courses: readonly StudentCourse[], state: CourseListState) => void) {
   const doc = status.ownerDocument;
   let generation = 0, suspended = doc.hidden, accountChanging = false;
   const refresh = async () => {
     if (suspended || accountChanging || doc.hidden) return;
     const current = ++generation;
+    setNoteCourses?.([], "loading");
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
     const result = await read();
     if (current !== generation || suspended || doc.hidden) return;
     retry.disabled = false;
+    setNoteCourses?.(result.status === "ready" ? result.courses : [], "ready");
     if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
     if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
     const list = doc.createElement("ul");
@@ -72,12 +76,13 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
     status.replaceChildren(list, time);
   };
-  const clear = () => {
+  const clear = (state: "hidden" | "account") => {
     ++generation;
+    setNoteCourses?.([], state);
     status.replaceChildren();
     retry.disabled = true;
   };
-  const hide = () => { suspended = true; clear(); };
+  const hide = () => { suspended = true; clear("hidden"); };
   const resume = () => {
     if (!suspended || doc.hidden) return;
     suspended = false;
@@ -88,7 +93,7 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
   doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) resume(); });
   return {
     refresh,
-    changing() { accountChanging = true; clear(); },
+    changing() { accountChanging = true; clear("account"); },
     changed() { accountChanging = false; return refresh(); },
   };
 }
@@ -117,6 +122,9 @@ export function mountStudentLive(doc: Document): void {
     .live-memory p{white-space:pre-wrap;overflow-wrap:anywhere}.live-memory button{margin:.25rem .35rem .25rem 0}
     .live-memory textarea{display:block;box-sizing:border-box;width:100%;min-height:5rem;font:inherit}
     .live-memory label[hidden]{display:none}.live-memory select{padding:.55rem;font:inherit}
+    .course-notes form:not([hidden]){display:grid;gap:.75rem;margin-block:1rem}
+    .course-notes form label{display:grid;gap:.25rem}.course-notes input{font:inherit;padding:.45rem}
+    .course-notes form button{justify-self:start}
     .notebook-source-list{margin:1rem 0;min-width:0}.notebook-source-list label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .5rem;padding:.4rem;overflow-wrap:anywhere}.notebook-source-list small{grid-column:2}
   `;
   doc.head.append(styles);
@@ -135,7 +143,9 @@ export function mountStudentLive(doc: Document): void {
   const clearHistory = mountEpisodeHistory(memory);
   const notebooks = mountNotebookSources(memory);
   mountCourseSearch(memory);
-  const timetable = mountStudentTimetable(status, retry);
+  const notes = doc.createElement("section");
+  preferences.before(notes);
+  const timetable = mountStudentTimetable(status, retry, loadStudentOverview, mountCourseNotes(notes));
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     memoryReview.changed();
