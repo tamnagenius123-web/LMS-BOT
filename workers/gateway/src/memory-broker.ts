@@ -15,6 +15,8 @@ import { LearnerGraphProjection } from "../../../packages/vault/src/learner-memo
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayAccessStudentMemory, mayManageOwnStudentMemory } from "./student-connection.js";
+import type { EpisodeIntent, EpisodeReply } from "./episode-history.js";
+import type { EpisodicMemoryStore } from "../../../packages/vault/src/learner-memory/episodes.js";
 
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
@@ -36,7 +38,7 @@ interface EpisodeSignal extends Owner {
   episode: EpisodeRef; evidence: EvidenceRef; summary: string; scope: LearnerScope;
   entryKind: Exclude<LearnerEntryKind, "tuning_overlay">; expiresAt?: string | null;
 }
-interface EpisodeSource {
+interface EpisodeSource extends Partial<Pick<EpisodicMemoryStore, "search" | "capture" | "erase" | "fenceKnownEpisode" | "bindErasureTarget" | "eraseBoundEpisode">> {
   readEpisode(owner: Owner, sessionId: string, turnRevision: string): Promise<EpisodeSignal | null>;
 }
 const suggestion = z.strictObject({ statement, reason: z.string().trim().min(1).max(320) });
@@ -52,7 +54,8 @@ export class MemoryBroker {
   private readonly edges: LearnerGraphProjection;
 
   constructor(private sql: SqlPort, private entries: LearnerMemoryStore, private episodes: EpisodeSource,
-    private model: ModelPort, private now: () => string = time, private sweepDependencies?: SweepLearnerCopies) {
+    private model: ModelPort, private now: () => string = time, private sweepDependencies?: SweepLearnerCopies,
+    private turnSource?: { readPermittedTurn(owner: Owner, ref: EpisodeRef): Promise<unknown | null> }) {
     this.copies = new LearnerDependentCopies(sql);
     this.edges = new LearnerGraphProjection(sql);
     sql.run(`CREATE TABLE IF NOT EXISTS memory_proposals (
@@ -65,19 +68,25 @@ export class MemoryBroker {
   private async sweepCopies(record: Readonly<LearnerDeletionRecord>): Promise<void> {
     this.copies.erase(record);
     this.edges.removeEdgesForEntry(record.tenantId, record.entryId);
+    let episodeErased = record.includeEpisodes && await this.episodes.eraseBoundEpisode?.(record.tenantId, record.entryId);
     // Earlier SQLite backups may predate the artifact's publication. The stable
     // operation-derived ID still identifies its generating or pending journal row.
-    const rows = this.sql.rows("SELECT user,op FROM memory_proposals WHERE tenant=? AND phase!='deleted' AND (result IS NULL OR json_extract(result,'$.ref.artifactId')=?)",
+    const rows = this.sql.rows("SELECT user,op,episode_key FROM memory_proposals WHERE tenant=? AND (phase='deleted' OR result IS NULL OR json_extract(result,'$.ref.artifactId')=?)",
       record.tenantId, record.entryId);
     for (const row of rows) {
       const user = String(row.user), op = String(row.op);
       if (await entryIdOf(record.tenantId, user, op) !== record.entryId) continue;
       this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=?", record.tenantId, user, op);
+      if (record.includeEpisodes && !episodeErased && this.episodes.fenceKnownEpisode) {
+        await this.episodes.fenceKnownEpisode({ tenantId: record.tenantId, userId: user }, String(row.episode_key));
+        episodeErased = true;
+      }
       this.sql.run("UPDATE memory_proposals SET phase='deleted',proposal=NULL,result=?,decision_hash=NULL,expires_ms=NULL WHERE tenant=? AND user=? AND op=?",
         JSON.stringify(forgotten), record.tenantId, user, op);
     }
-    if (!this.sweepDependencies) throw new Error("learner copy cleanup unavailable");
-    await this.sweepDependencies(record);
+    if (this.sweepDependencies) await this.sweepDependencies(record);
+    else if (!this.episodes.fenceKnownEpisode || (record.includeEpisodes && record.status === "pending" && !episodeErased))
+      throw new Error("learner copy cleanup unavailable");
   }
 
   /** An application restore opens a fresh broker before serving the restored SQLite state. */
@@ -90,6 +99,21 @@ export class MemoryBroker {
     });
     this.restored.set(tenantId, restore);
     return restore;
+  }
+
+  async history(owner: Owner, input: EpisodeIntent): Promise<EpisodeReply> {
+    await this.beforeServing(owner.tenantId);
+    if (input.action === "search")
+      return this.episodes.search ? { status: 200, episodes: await this.episodes.search(owner, input.scope, input.query, input.limit) } : { status: 503 };
+    if (input.action === "erase") {
+      if (!this.episodes.erase) return { status: 503 };
+      return await this.episodes.erase(owner, input.sessionId, input.turnRevision) ? { status: 200, state: "deleted" } : { status: 404 };
+    }
+    if (!this.turnSource || !this.episodes.capture) return { status: 503 };
+    const ref = { tenantId: owner.tenantId, sessionId: input.sessionId, turnRevision: input.turnRevision };
+    const turn = await this.turnSource.readPermittedTurn(owner, ref);
+    if (!turn) return { status: 404 };
+    return await this.episodes.capture(owner, turn, ref) === "retained" ? { status: 200, state: "retained" } : { status: 404 };
   }
 
   async review(owner: Owner, after: string): Promise<MemoryReviewPage> {
@@ -152,6 +176,9 @@ export class MemoryBroker {
       if (!used && !(await this.entries.readCurrentEntry(tenantId, entryId)))
         return { status: (await this.entries.deletionFor(tenantId, entryId)) ? 409 : 404 };
       try {
+        const journal = row();
+        if (input.includeEpisodes && journal && this.episodes.bindErasureTarget)
+          await this.episodes.bindErasureTarget(owner, input.operationId, String(journal.episode_key));
         await this.entries.eraseEntry({ operationId, tenantId, entryId, recordedAt: this.now(),
           includeEpisodes: input.includeEpisodes, status: "pending" }, r => this.sweepCopies(r));
         return { status: 200, state: "deleted" };
@@ -348,7 +375,7 @@ export class MemoryBroker {
 }
 
 export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS"> {
-  MEMORY_BROKER?: Pick<MemoryBroker, "handle"> & Partial<Pick<MemoryBroker, "review">>;
+  MEMORY_BROKER?: Pick<MemoryBroker, "handle"> & Partial<Pick<MemoryBroker, "review" | "history">>;
   MEMORY_AUDIT?: AuditPort;
 }
 
