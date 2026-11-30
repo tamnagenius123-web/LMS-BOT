@@ -96,5 +96,5 @@ export interface TimetableSyncOutput {
 }
 export interface TimetableReadInput { tenantId: string; userId: string; term: string }
 export type TimetableReadOutput =
-  | { status: "found"; timetable: Timetable; bindings: readonly CourseBinding[] }
+  | { status: "found"; observedAt: string; timetable: Timetable; bindings: readonly CourseBinding[] }
   | { status: "absent" };
