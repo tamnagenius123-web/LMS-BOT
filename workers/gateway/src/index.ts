@@ -9,6 +9,7 @@ import { handleStudentFeedback } from "./student-feedback.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleMemoryReview } from "./memory-review.js";
+import { knowledgePort, type KnowledgeNamespace } from "./durable/user-knowledge.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
   runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
@@ -53,6 +54,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
 export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv {
+  USER_KNOWLEDGE?: KnowledgeNamespace;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
@@ -228,7 +230,7 @@ export default {
       return handler(request, {
         APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
         MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,
-        MEMORY_BROKER: env.MEMORY_BROKER,
+        MEMORY_BROKER: env.MEMORY_BROKER ?? (env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE)),
       });
     }
     if (request.method === "POST" && url.pathname === "/actions") {

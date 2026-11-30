@@ -18,9 +18,17 @@ command = "node build.mjs"
 name = "USER_RUNTIME"
 class_name = "UserRuntimeDO"
 
+[[durable_objects.bindings]]
+name = "USER_KNOWLEDGE"
+class_name = "UserKnowledgeDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRuntimeDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["UserKnowledgeDO"]
 
 [[r2_buckets]]
 binding = "VAULT"
