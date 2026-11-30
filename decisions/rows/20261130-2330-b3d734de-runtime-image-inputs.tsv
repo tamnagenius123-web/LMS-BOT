@@ -1,0 +1,1 @@
+2026-11-30 23:30 KST	Node 런타임 이미지 입력을 실행 의존 파일로 고정하고 배포 도구 자산의 다이제스트를 검사한다	재현 가능한 빌드와 로컬 작업 공간의 분리를 검증한다	dhkim0066	packages/runtime/Dockerfile; tests/runtime-build-context.mjs
