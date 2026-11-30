@@ -3,32 +3,23 @@ import type { ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import { browserRefSchema as id } from "../../../packages/contracts/src/browser.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import { studentNotebookPinSchema as pin } from "../../../packages/contracts/src/student-notebooks.js";
+import { studentCourseIdSchema, timetableCourseKeySchema, timetableTermFromKey } from "../../../packages/contracts/src/timetable.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
-import { courseKeyOf, TimetableStore } from "../../collector/src/timetable.js";
+import { TimetableStore } from "../../collector/src/timetable.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import type { GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 
-function courseTerm(key: string): string | null {
-  try {
-    const parts = key.split("/").map(decodeURIComponent);
-    if (parts.length !== 3 || parts.some(part => !part)) return null;
-    const [term, code, section] = parts as [string, string, string];
-    return courseKeyOf(term, code, section) === key ? term : null;
-  } catch { return null; }
-}
-
-const course = id.refine(value => courseTerm(value) !== null);
 const command = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("list"), requestId: id, courseKey: course, cursor: z.string().min(1).max(2048).optional() }),
-  pin.extend({ action: z.literal("read"), requestId: id, courseKey: course }),
+  z.strictObject({ action: z.literal("list"), requestId: id, courseKey: timetableCourseKeySchema, cursor: z.string().min(1).max(2048).optional() }),
+  pin.extend({ action: z.literal("read"), requestId: id, courseKey: timetableCourseKeySchema }),
 ]);
 const enrollment = z.object({ tenantId: id, userId: id, status: z.enum(["ready", "disconnected", "reauth_required"]),
-  courses: z.array(z.object({ id })).max(200) });
+  courses: z.array(z.object({ id: studentCourseIdSchema })).max(200) });
 
 const reply = (data: unknown, status: number) => Response.json(data, { status, headers: { "cache-control": "private, no-store" } });
 class UnavailableNotice extends Error {
@@ -83,7 +74,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
     const timetable = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "course-notice-read" });
-    const term = courseTerm(intent.courseKey)!;
+    const term = timetableTermFromKey(intent.courseKey)!;
     const currentBinding = async () => {
       const raw = await overview.readOverview(owner.tenantId, owner.userId);
       if (raw === null) throw new UnavailableNotice(409);
