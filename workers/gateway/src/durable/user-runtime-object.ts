@@ -8,6 +8,10 @@ import type {
 import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 import { UserRuntimeDO, type UserRuntimeStateLike } from "./user-runtime-do.js";
+import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
+import type {
+  CollectionStatus, StudentConnectionState, VerificationStatus,
+} from "./student-connection.js";
 
 // Deployed form of the gateway state object. Workers RPC stub calls fail
 // unless the receiving class extends DurableObject from "cloudflare:workers"
@@ -46,6 +50,10 @@ export class UserRuntimeDORuntime extends DurableObject {
 
   putSession(digest: string, session: unknown): Promise<void> {
     return this.impl.putSession(digest, session);
+  }
+
+  deleteSession(digest: string): Promise<void> {
+    return this.impl.deleteSession(digest);
   }
 
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
@@ -90,5 +98,29 @@ export class UserRuntimeDORuntime extends DurableObject {
 
   providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
     return this.impl.providerValidate(tenantId, userId, connectionId);
+  }
+
+  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void> {
+    return this.impl.studentSealCredential(tenantId, userId, material);
+  }
+
+  studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState> {
+    return this.impl.studentConnectionStatus(tenantId, userId);
+  }
+
+  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void> {
+    return this.impl.studentRecordVerification(tenantId, userId, status, reason);
+  }
+
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void> {
+    return this.impl.studentRecordCollection(tenantId, userId, status, reason);
+  }
+
+  studentRevokeCredential(tenantId: string, userId: string): Promise<boolean> {
+    return this.impl.studentRevokeCredential(tenantId, userId);
+  }
+
+  studentDisconnect(tenantId: string, userId: string): Promise<boolean> {
+    return this.impl.studentDisconnect(tenantId, userId);
   }
 }
