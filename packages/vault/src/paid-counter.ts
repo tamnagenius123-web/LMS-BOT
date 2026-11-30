@@ -146,7 +146,7 @@ export class SqlitePaidCounter implements PaidMeter {
       WHERE status IN ('reserved','unknown')`);
     sql.run(`CREATE TABLE IF NOT EXISTS paid_attempts (
       tenant TEXT NOT NULL, attempt_id TEXT NOT NULL, request_digest TEXT NOT NULL,
-      reservation TEXT NOT NULL UNIQUE, PRIMARY KEY (tenant, attempt_id))`);
+      reservation TEXT NOT NULL UNIQUE, unsent INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (tenant, attempt_id))`);
     // Only new admissions can attest that all their settlement writes are atomic.
     // Leave earlier receipts unmarked, including rows from an interrupted old callback.
     sql.transaction(() => {
@@ -161,6 +161,8 @@ export class SqlitePaidCounter implements PaidMeter {
       }
       if (!sql.rows("PRAGMA table_info(paid_receipts)").some(column => column.name === "settlement_version"))
         sql.run("ALTER TABLE paid_receipts ADD COLUMN settlement_version INTEGER");
+      if (!sql.rows("PRAGMA table_info(paid_attempts)").some(column => column.name === "unsent"))
+        sql.run("ALTER TABLE paid_attempts ADD COLUMN unsent INTEGER NOT NULL DEFAULT 0");
     });
   }
   async run<T>(boundUSD: number, call: () => Promise<Metered<T>>): Promise<T> {
@@ -254,8 +256,8 @@ export class SqlitePaidCounter implements PaidMeter {
         this.tenant, reservationId)[0];
       if (!record) throw new ModelFault("budget_wait", "unknown reservation");
       if (unsentAttemptId !== undefined) {
-        // The zero receipt survives. Releasing its replay key and the reserved amount must commit together.
-        this.sql.run("DELETE FROM paid_attempts WHERE tenant=? AND attempt_id=? AND reservation=?", this.tenant, unsentAttemptId, reservationId);
+        // Keep the original request binding. Only a proven unsent attempt can acquire a new reservation.
+        this.sql.run("UPDATE paid_attempts SET unsent=1 WHERE tenant=? AND attempt_id=? AND reservation=?", this.tenant, unsentAttemptId, reservationId);
       }
       const nativeAmount = native?.amount ?? null, nativeUnit = native?.unit ?? null;
       if (record.status === "settled" || record.status === "overrun") {
@@ -310,7 +312,7 @@ export class SqlitePaidCounter implements PaidMeter {
     const day = this.day(), reservation = randomUUID(), createdAt = this.now();
     const replay = this.sql.transaction(() => {
       if (attempt) {
-        const link = this.sql.rows("SELECT request_digest, reservation FROM paid_attempts WHERE tenant=? AND attempt_id=?",
+        const link = this.sql.rows("SELECT request_digest, reservation, unsent FROM paid_attempts WHERE tenant=? AND attempt_id=?",
           this.tenant, attempt.attemptId)[0];
         if (link) {
           const receipt = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
@@ -320,7 +322,8 @@ export class SqlitePaidCounter implements PaidMeter {
             || receipt.connection_id !== (context?.connectionId ?? null)
             || receipt.credential_version !== (context?.credentialVersion ?? null))
             throw new ModelFault("budget_wait", "conflicting paid attempt");
-          return receiptFromRow(receipt);
+          if (!authorize || link.unsent !== 1 || receipt.status !== "settled" || receipt.accounted_usd !== 0)
+            return receiptFromRow(receipt);
         }
       }
       if (route !== null && subBudget === undefined)
@@ -358,7 +361,8 @@ export class SqlitePaidCounter implements PaidMeter {
         reservation, this.tenant, day, route, context?.connectionId ?? null,
         context?.credentialVersion ?? null, "user", boundUSD, createdAt);
       if (attempt)
-        this.sql.run("INSERT INTO paid_attempts(tenant,attempt_id,request_digest,reservation) VALUES(?,?,?,?)",
+        this.sql.run(`INSERT INTO paid_attempts(tenant,attempt_id,request_digest,reservation) VALUES(?,?,?,?)
+          ON CONFLICT(tenant,attempt_id) DO UPDATE SET reservation=excluded.reservation,unsent=0`,
           this.tenant, attempt.attemptId, attempt.requestDigest, reservation);
       const overrun = balance(row, "overrun");
       this.sql.run("UPDATE paid_counter SET day=?,used=?,used_exact=?,busy=1,frozen=0,overrun=?,overrun_exact=?,reservation=?,bound=?,since=? WHERE tenant=?",

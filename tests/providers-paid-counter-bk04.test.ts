@@ -39,6 +39,22 @@ test("a delayed authorization cannot dispatch after its reservation expires or a
   }
 });
 
+test("a proven-unsent attempt retains its original request, payer and bound across a restart", async () => {
+  const { open } = setup({ subBudgetsUSD: { generation: 1 } });
+  const mine = { ...gen, attemptId: "pause", requestDigest: "original" };
+  let sends = 0;
+  const transport = async () => { sends++; return { value: null, accountedUSD: 0 }; };
+  await assert.rejects(open().runAuthorizedRoutedAttempt(mine, 0.2, async () => false, transport));
+  for (const changed of [{ ...mine, requestDigest: "changed" }, { ...mine, connectionId: "other" }]) {
+    await assert.rejects(open().runAuthorizedRoutedAttempt(changed, 0.2, async () => true, transport), budgetWait);
+  }
+  await assert.rejects(open().runAuthorizedRoutedAttempt(mine, 0.3, async () => true, transport), budgetWait);
+  assert.equal(sends, 0);
+  assert.equal((await open().runAuthorizedRoutedAttempt(mine, 0.2, async () => true, transport)).kind, "executed");
+  assert.equal((await open().runAuthorizedRoutedAttempt(mine, 0.2, async () => true, transport)).kind, "replayed");
+  assert.equal(sends, 1);
+});
+
 test("route sub-budgets must partition the daily cap, never multiply it", () => {
   const { open } = setup({ capUSD: 5 });
   assert.throws(() => new SqlitePaidCounter(nodeSqlitePort().sql, "t", () => DAY,
