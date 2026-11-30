@@ -185,3 +185,33 @@ test("the school session state is core's: valid only after a fresh collection, n
   assert.equal(state({}, "empty"), "valid");
   for (const review of ["live", "auth", "error", "loading", "empty"] as ReviewState[]) assert.ok(vm({}, review).run.session.word.length > 0);
 });
+
+test("V-13: a study draft exists only when its course was collected this run; otherwise core says 'none' and nothing offers to confirm it", () => {
+  const state = (patch: Partial<AppState>, review: ReviewState = "live") => vm(patch, review).study.state;
+  assert.equal(state({}), "draft", "live: 경제학 기초 was collected at 07:31");
+  assert.equal(state({}, "empty"), "draft");
+  assert.equal(state({ handoff: "resumed" }, "auth"), "draft", "auth after the hand-off resumed collects the course");
+  for (const review of ["auth", "loading", "error"] as ReviewState[]) assert.equal(state({}, review), "none", review);
+  assert.equal(state({ study: { read: [], checked: [], confirmedHash: demoFixtures.study.draftHash } }), "confirmed");
+  assert.equal(state({ study: { read: [], checked: [], confirmedHash: demoFixtures.study.draftHash } }, "error"), "none", "no draft this run: nothing to show as confirmed");
+
+  for (const review of ["auth", "loading", "error"] as ReviewState[]) {
+    const m = vm({ study: { read: [0, 1], checked: [], confirmedHash: null } }, review);
+    assert.equal(m.study.confirmed, false, review);
+    assert.ok(!m.needs.some(n => n.key === "draft"), review + ": no draft need");
+    const worker = m.fleet.subWorkers.find(w => w.id === "s-ec2")!;
+    assert.doesNotMatch(worker.name, /초안/, review + ": the parked worker does not name a draft that does not exist");
+    const p1 = m.plan.rows.find(r => r.kind === "task" && r.id === "p1");
+    assert.ok(p1 && p1.kind === "task" && p1.progress === 0 && /초안 아직 없음/.test(p1.name), review + ": plan row p1 has no reading progress");
+    const tree = m.notes.tree.flatMap(g => g.notes).find(n => n.id === demoFixtures.study.noteId)!;
+    assert.equal(tree.progress, null, review + ": no 2/5 progress on a draft that does not exist");
+  }
+  const live = vm();
+  assert.equal(live.fleet.subWorkers.find(w => w.id === "s-ec2")?.name, "복습 노트 초안");
+  assert.equal(live.plan.rows.find(r => r.kind === "task" && r.id === "p1")?.kind === "task" && (live.plan.rows.find(r => r.kind === "task" && r.id === "p1") as { name: string }).name, "13주차 복습 노트 읽기");
+});
+
+test("preview carries the student's passed suggestions and the source flag", () => {
+  const m = vm({ passed: ["d.ghost-hint"] });
+  assert.deepEqual([m.source, m.passed], ["preview", ["d.ghost-hint"]]);
+});

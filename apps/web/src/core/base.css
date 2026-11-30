@@ -102,6 +102,7 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-switcher__opt b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--lms-field); }
 .lms-switcher__opt[aria-checked="true"] b { background: var(--lms-accent); color: var(--lms-accent-ink); }
 .lms-switcher__row { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 36px; font-size: 13px; }
+.lms-switcher__row[hidden] { display: none; }
 .lms-switcher__row select { padding: 4px 8px; border: 1px solid var(--lms-line); border-radius: 8px; background: var(--lms-field); color: inherit; font: inherit; }
 .lms-switcher__note { margin: 6px 0 0; color: var(--lms-soft); font-size: 12px; font-weight: 500; }
 /* An ink ring in both themes: a lime ring alone disappears on the white dialog (owner decision 6: lime is a fill under ink). */
@@ -132,3 +133,15 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-readback .trace-quote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--lms-fg); }
 .lms-readback h2, .lms-readback h3, .lms-readback h4 { margin: 8px 0; }
 .lms-readback .unit-text { white-space: pre-wrap; }
+
+/* ---------- account panel (ctx.ui.accountSlot, DP03.2) ---------- */
+/* One panel, moved (never re-mounted) into the option's settings view; parked hidden outside the option host otherwise.
+   Live: student-live's own surfaces (.student-live and its children). Preview: an honest note and a button.
+   Options restyle .lms-account and .lms-account .student-live inside their slot; they never rename them. */
+#lms-account-park, .lms-account[hidden] { display: none; }
+.lms-account { display: block; min-width: 0; color: inherit; font: inherit; overflow-wrap: anywhere; }
+.lms-account[data-source="preview"] { padding: 16px 0; }
+.lms-account__title { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
+.lms-account__note { margin: 0 0 12px; color: var(--lms-soft); font-size: 14px; line-height: 1.6; }
+/* student-live centres itself as a page card; inside a slot it fills the slot's width. */
+.lms-account .student-live { margin: 0; width: 100%; max-width: none; box-sizing: border-box; }

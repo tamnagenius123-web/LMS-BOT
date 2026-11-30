@@ -257,3 +257,91 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .lms-switcher__toggle { font-family: var(--f-ui); }
 .lms-switcher__kicker { font-family: var(--f-tag); }
 .lms-readback h2, .lms-readback h3 { font-family: var(--f-ui); }
+
+/* ---------- DP03.2 · 설정 view, the account panel's frame, and the live (normal URL) empty / unavailable states ---------- */
+@media (max-width: 760px) { .tabbar { grid-template-columns: repeat(6, 1fr); } .tabbar a { padding: 0 2px; } }
+.set-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.set-acct, .acct-frame { padding: 18px 20px 22px; min-width: 0; }
+.set-acct-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.set-acct-h h2, .set-acct-h h3 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.set-acct-h .acct-more { margin-left: auto; }
+.set-note { margin: 6px 0 4px; }
+.set-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.set-pane { padding: 14px 16px 16px; }
+.set-pane h3 { margin: 0 0 8px; }
+.set-pane select { height: 30px; border-radius: var(--r-sm, 8px); border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; padding: 0 8px; }
+.set-why { margin: 0 0 8px; overflow-wrap: anywhere; }
+.set-verbatim { color: var(--ink-soft); }
+.set-pane .tool-map { margin-top: 2px; }
+.set-pane .andor { font-size: 12px; } /* the library's 11px rule word: never under 12px on a page */
+@media (max-width: 1100px) { .set-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* the student's real surfaces (student-live) sit in c's pane: their own card frame steps aside, type and colour follow
+   c, and light-dark() inside them follows c's theme; nothing inside is restyled beyond that */
+.acct-slot { min-width: 0; margin-top: 10px; }
+.acct-slot > .lms-account { color-scheme: light; }
+:root[data-theme="dark"] .acct-slot > .lms-account { color-scheme: dark; }
+.acct-slot .student-live { border: 0; border-radius: 0; background: transparent; padding: 0; font-family: var(--f-ui); color: var(--ink); line-height: 1.55; }
+.acct-slot .student-live h1 { font-size: 22px; line-height: 1.25; letter-spacing: -.01em; }
+.acct-slot .student-live .live-mark { margin: 0; font-family: var(--f-tag); font-size: 12px; color: var(--muted); }
+.acct-slot .lms-account[data-source="preview"] { padding: 4px 0 0; }
+.acct-slot .lms-account__title { display: none; } /* the pane's own 학생 계정 heading already names it */
+
+/* live 오늘 */
+.tday-live .strip { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+.tday-live .strip-wrap.gap { grid-template-columns: minmax(0, 1fr); }
+.tday-live .cc-meet { color: var(--muted); font-family: var(--f-ui); }
+.tday-live .cc-n { color: var(--muted); }
+.tday-live .today-body { margin-top: 28px; }
+.live-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.needs-wait { margin: 16px 0 0; display: flex; align-items: center; gap: 8px; }
+.needs-wait .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line-strong); border-top-color: var(--ink); animation: spin 700ms linear infinite; }
+.live-why { margin: 8px 0 0; overflow-wrap: anywhere; }
+.live-empty { margin: 0; font-size: 14px; font-weight: 600; color: var(--ink-soft); }
+.meets { display: flex; flex-direction: column; gap: 6px; }
+.meet { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; padding: 8px 10px; border-radius: 10px; background: var(--field); font-size: 14px; }
+.meet .sw { width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
+.meet b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meet .t-cap { grid-column: 2 / -1; }
+.live-gap { margin-bottom: 12px; }
+
+/* live 캘린더 · 과목 · 노트 · 보드 */
+.cal-why { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--field); color: var(--ink-soft); }
+.cal-why p { margin: 0; flex: 1; min-width: 0; }
+.cal-why.gap { background: transparent; border: 1px dashed var(--line-strong); }
+.cc-cap { margin: 0; }
+.note-empty .empty-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.wb-live-empty { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 20; width: min(420px, calc(100% - 48px)); padding: 20px 22px; text-align: center; border-radius: 16px; background: var(--pane); border: 1px dashed var(--line-strong); }
+.wb-live-empty[hidden] { display: none; }
+.wb-live-empty p { margin: 0 0 8px; }
+.wb-live-empty .t-ui { font-size: 15px; font-weight: 700; line-height: 1.45; }
+@media (min-width: 761px) { .wb-live-empty { left: calc(50% + 146px); } } /* centred in the canvas beside the 수집함 tray */
+/* the mobile strip runs edge to edge; the reason row in its place keeps the page gutter */
+@media (max-width: 760px) { .tday-live .strip-wrap.gap { margin-left: 0; margin-right: 0; } }
+/* student-live's controls under c's reset (button { background: none; border: 0 }) get a plain visible frame back */
+.acct-slot .student-live button { border: 1px solid var(--line-strong); background: var(--pane); color: var(--ink); box-shadow: var(--bevel); border-radius: var(--r-md); padding: .45rem .8rem; font-weight: 600; }
+.acct-slot .student-live button:hover:not(:disabled) { background: var(--field); }
+.acct-slot .student-live button:disabled { opacity: .5; cursor: not-allowed; }
+.acct-slot .student-live a { text-decoration: underline; text-underline-offset: 3px; }
+/* DP03.2 r2 · core's NeedsCount in the need pill and the tab badge: a word while the queue is read (확인 중, hollow
+   ring), a grey — for a live 0 (account actions only; the rest is 모름), the green dot only when core says clear */
+.need-pill .count.word { font-family: var(--f-ui); font-size: 12px; font-weight: 700; padding: 0 7px; }
+.need-pill.checking .dot { background: transparent; box-shadow: inset 0 0 0 2px var(--muted); }
+.need-pill.unknown .dot { background: var(--muted); }
+.need-pill.checking .count, .need-pill.unknown .count { background: var(--field-2); color: var(--muted); }
+.app.is-rail .need-pill .count.word { display: none; } /* the rail pill is 40px: the ring dot carries 확인 중 alone */
+.tabbar .count.need.wait { background: var(--field-2); color: var(--muted); }
+/* the empty live queue: one quiet line with core's reason, never a cleared or counted state */
+.needs-none { margin: 16px 0 0; display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
+.needs-none .ring { flex: none; width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--muted); transform: translateY(1px); }
+/* live course chip: the round's word, then what is still unknown (새 항목) */
+.tday-live .cchip .cc-bot { flex-wrap: wrap; row-gap: 4px; }
+.tday-live .cchip .cc-why { color: var(--ink-soft); font-family: var(--f-ui); overflow-wrap: anywhere; }
+.tday-live .cchip .cc-n { font-family: var(--f-ui); }
+.tday-live .strip-sum .num { font-family: var(--f-num); font-size: 22px; line-height: 1; color: var(--lcd-ink); }
+.ap-sec h3 .num { font-family: var(--f-num); }
+/* the LCD 수집 cell's corner key follows the stored round (green only for a fully collected round) */
+.tday-live .lcd-row .cell[data-run="complete"] .k { background: var(--ok); opacity: 1; }
+.tday-live .lcd-row .cell[data-run="partial"] .k, .tday-live .lcd-row .cell[data-run="failed"] .k { background: var(--fail); opacity: 1; }
+.tday-live .lcd-row .cell[data-run="stopped"] .k { background: var(--need); opacity: 1; }
+.set-pane .sess-row .run-ratio { margin-left: 6px; color: var(--muted); font-family: var(--f-num); font-size: 12px; }

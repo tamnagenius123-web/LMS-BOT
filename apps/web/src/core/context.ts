@@ -1,16 +1,30 @@
 // Wires store → state → view model → AppContext, the shared dialogs and the option host.
-// main.ts calls boot(); options only ever see the AppContext built here.
+// main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
+// options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
 import { renderDemo } from "../demo.js";
-import { buildProposal, createActions, initialState, resolveOption, resolveReview, resolveRoute, type Effects } from "./actions.js";
+import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
+import { buildLiveViewModel, liveDefaultView, liveReadback } from "./live-model.js";
 import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
-import { createStore, deleteRecord, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, WARN_BLOCKED, type StorageLike } from "./store.js";
+import {
+  createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, WARN_BLOCKED,
+  type StorageLike,
+} from "./store.js";
 import { createSwitcher } from "./switcher.js";
-import type { AppContext, AppState, Change, DemoFixtures, DemoReadback, MaterialAnalysis, OptionUI, Route, Scope, ThemePref, ViewModel } from "./types.js";
+import type {
+  AppContext, AppState, Change, DemoFixtures, DemoReadback, LiveSource, MaterialAnalysis, OptionUI, ReviewState, Route, Scope, ThemePref, ViewId, ViewModel,
+} from "./types.js";
 
-export interface BootInput { fixtures: DemoFixtures; options: OptionUI[]; baseCss: string; readback: DemoReadback | null }
+/** preview: the synthetic story and its readback. live: the student's real data through a LiveSource; ?state= is
+ *  ignored (review pinned), no scripted proposals, user data under lms-bot.v1.live., readback null. */
+export type BootInput = { options: OptionUI[]; baseCss: string } & (
+  | { mode: "preview"; fixtures: DemoFixtures; readback: DemoReadback | null }
+  | { mode: "live"; source: LiveSource; now?: () => Date });
+
+/** What a live snapshot change can touch (options repaint by scope). */
+const LIVE_SCOPES: Scope[] = ["run", "inbox", "calendar", "plan", "todos", "study", "notes", "board", "agent"];
 
 function need<T extends Element>(sel: string): T {
   const found = document.querySelector<T>(sel);
@@ -18,7 +32,13 @@ function need<T extends Element>(sel: string): T {
   return found;
 }
 
-export function boot({ fixtures, options, baseCss, readback }: BootInput): AppContext {
+export function boot(input: BootInput): AppContext {
+  const { options, baseCss } = input;
+  const live = input.mode === "live" ? input.source : null;
+  const fixtures = input.mode === "preview" ? input.fixtures : null;
+  const readback = input.mode === "preview" ? input.readback : null;
+  const now = (input.mode === "live" && input.now) || (() => new Date());
+  document.documentElement.dataset.source = input.mode;
   const params = new URLSearchParams(location.search);
   const base = document.createElement("style");
   base.id = "lms-core-css"; base.textContent = cssTokens() + baseCss;
@@ -30,17 +50,26 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
   need<HTMLButtonElement>("#lms-storage-warning .lms-warning__close").addEventListener("click", () => { warnEl.hidden = true; });
   let storage: StorageLike | null = null;
   try { storage = window.localStorage; migrateLegacy(storage); } catch { storage = null; warn(WARN_BLOCKED); }
-  const store = createStore(storage, warn);
+  // Live keeps the student's own data apart from the preview's; option, theme and motion stay shared.
+  const prefsStore = createStore(storage, warn);
+  const store = live ? createStore(storage, warn, LIVE_PREFIX) : prefsStore;
 
-  const review = resolveReview(location.search);
-  const fresh = () => initialState(fixtures, {}, review);
-  let state: AppState = { ...loadState(store, fresh(), warn), review };
-  state.prefs.option = resolveOption(location.search, store.get("ui"));
-  for (const req of fixtures.initialProposals) {
-    const id = `init-${req.kind}-${req.noteId ?? ""}`;
-    if (state.decided.includes(id)) continue;
-    const p = buildProposal(state, fixtures, req, state.nextTurn, fixtures.today.time, id);
-    if (p) state = { ...state, proposals: [...state.proposals, p], nextTurn: state.nextTurn + 1 };
+  const review: ReviewState = fixtures ? resolveReview(location.search) : "live";
+  const fresh = () => fixtures ? initialState(fixtures, {}, review) : liveInitialState();
+  let state: AppState = { ...loadState(store, fresh(), warn, prefsStore), review };
+  state.prefs.option = resolveOption(location.search, prefsStore.get("ui"));
+  if (fixtures) {
+    for (const req of fixtures.initialProposals) {
+      const id = `init-${req.kind}-${req.noteId ?? ""}`;
+      if (state.decided.includes(id)) continue;
+      const p = buildProposal(state, fixtures, req, state.nextTurn, fixtures.today.time, id);
+      if (p) state = { ...state, proposals: [...state.proposals, p], nextTurn: state.nextTurn + 1 };
+    }
+    // Option d kept its passed-on ghost suggestion per tab; bring that choice into the durable list once.
+    let session: Storage | null = null;
+    try { session = window.sessionStorage; } catch { session = null; }
+    const imported = importLegacyPassed(session, state);
+    if (imported) { state = imported; persist(store, state, ["agent"], prefsStore); }
   }
 
   // URL overrides for review and checks (?theme=dark, ?motion=reduced) apply to this load only.
@@ -57,7 +86,9 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
   matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", applyPrefs);
 
   const analyses = new Map<string, MaterialAnalysis>();
-  const build = (): ViewModel => buildViewModel({ fixtures, state, analyses: analyzeRecords(state.materials, analyses), readback, art: MASCOT_ART });
+  const build = (): ViewModel => live
+    ? buildLiveViewModel({ ...live.snapshot(), now: now(), state, analyses: analyzeRecords(state.materials, analyses), art: MASCOT_ART })
+    : buildViewModel({ fixtures: fixtures!, state, analyses: analyzeRecords(state.materials, analyses), readback, art: MASCOT_ART });
   let model = build();
   const listeners = new Set<(m: ViewModel, c: Change) => void>();
   const notify = (change: Change) => { for (const l of [...listeners]) { try { l(model, change); } catch (e) { console.error(e); } } };
@@ -67,7 +98,7 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
   const commit = (next: AppState, scopes: Scope[], source: "action" | "effect" | "sync" = "action") => {
     const prevOption = state.prefs.option;
     state = next;
-    if (source !== "sync") persist(store, state, scopes);
+    if (source !== "sync") persist(store, state, scopes, prefsStore);
     model = build();
     if (scopes.includes("prefs")) {
       applyPrefs();
@@ -77,6 +108,7 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
     if (scopes.includes("review")) switcherRef?.refresh();
     if (scopes.includes("materials")) dialogsRef?.refresh();
     notify({ scopes, source });
+    guardAccount();
   };
 
   const announceEl = need<HTMLElement>("#lms-announce");
@@ -96,43 +128,137 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
     newId: () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join(""),
     persistRecord: r => saveRecord(store, r),
     removeRecord: id => deleteRecord(store, id),
+    navigate: view => go(view),
   };
-  const actions = createActions({ get state() { return state; }, fixtures, commit, clock: () => model.clock.time }, effects);
+  const actions = createActions({ get state() { return state; }, fixtures, commit, clock: () => model.clock.time, studyState: () => model.study.state }, effects);
   const dialogs = createDialogs(document, () => model, () => actions);
   dialogsRef = dialogs;
 
+  // ---------- routing ----------
   let route: Route = resolveRoute(location.hash);
   const routeListeners = new Set<(r: Route) => void>();
+  // One listener's error must not stop the others or the account guard (the same isolation notify() gives).
+  const emitRoute = () => { for (const l of [...routeListeners]) { try { l(route); } catch (e) { console.error(e); } } guardAccount(); };
+  // Live default for an empty hash: settings while the student is not connected, else today. Decided once, on the
+  // first answer; a student who already navigated keeps their view.
+  let pendingDefault = live !== null && !location.hash.replace(/^#/, "");
+  const applyDefault = (announce: boolean) => {
+    if (!pendingDefault || !live) return;
+    const view = liveDefaultView(live.snapshot());
+    if (!view) return;
+    pendingDefault = false;
+    if (view === route.view) return;
+    history.replaceState(history.state, "", "#" + view);
+    route = resolveRoute("#" + view);
+    if (announce) emitRoute();
+  };
+  applyDefault(false);
   addEventListener("hashchange", () => {
+    pendingDefault = false;
     route = resolveRoute(location.hash);
-    for (const l of [...routeListeners]) l(route);
+    emitRoute();
   });
+  function go(view: ViewId, sub: string | null = null) {
+    const hash = routeHash(view, sub);
+    pendingDefault = false;
+    if (location.hash === hash) { route = resolveRoute(hash); emitRoute(); }
+    else location.hash = hash;
+  }
   addEventListener("storage", e => {
-    const r = syncFromStorage(store, state, e.key, fresh(), warn);
+    const r = syncFromStorage(store, state, e.key, fresh(), warn, prefsStore);
     if (r) commit({ ...r.state, review: state.review }, r.scopes, "sync");
   });
+
+  // ---------- account panel portal (ctx.ui.accountSlot) ----------
+  const park = need<HTMLElement>("#lms-account-park");
+  const accountHost = live ? live.accountHost : need<HTMLElement>("#lms-account");
+  accountHost.classList.add("lms-account");
+  accountHost.dataset.source = input.mode;
+  if (!live) fillPreviewAccount(accountHost);
+  let slotToken = 0;
+  function parkAccount() {
+    slotToken++;
+    accountHost.hidden = true;
+    if (accountHost.parentElement !== park) park.append(accountHost);
+  }
+  /** A slot that left the document (an option re-rendered or unmounted without parking) must not take the panel along. */
+  function guardAccount() { if (!accountHost.isConnected) parkAccount(); }
+  parkAccount();
+  const accountSlot = (el: HTMLElement) => {
+    const token = ++slotToken;
+    el.append(accountHost);
+    accountHost.hidden = false;
+    return () => { if (token === slotToken) parkAccount(); };
+  };
+
+  if (live) {
+    live.subscribe(() => {
+      model = build();
+      applyDefault(true);
+      notify({ scopes: LIVE_SCOPES, source: "effect" });
+      guardAccount();
+    });
+    // The clock is read at every rebuild; a new KST day also moves today's classes and the week.
+    let day = model.clock.iso.slice(0, 10);
+    setInterval(() => {
+      const next = build();
+      if (next.clock.iso.slice(0, 10) === day) return;
+      day = next.clock.iso.slice(0, 10); model = next;
+      notify({ scopes: ["calendar", "run"], source: "effect" });
+    }, 60_000);
+  }
 
   const ctx: AppContext = {
     get model() { return model; },
     subscribe(l) { listeners.add(l); return () => listeners.delete(l); },
     get route() { return route; },
-    go(view, sub = null) {
-      const hash = "#" + view + (sub ? "/" + sub : "");
-      if (location.hash === hash) { route = resolveRoute(hash); for (const l of [...routeListeners]) l(route); }
-      else location.hash = hash;
-    },
+    go,
     onRoute(l) { routeListeners.add(l); return () => routeListeners.delete(l); },
     actions,
     ui: {
       announce,
-      renderReadback: host => renderDemo(host, readback),
+      renderReadback: host => live ? renderLiveReadback(host, model) : renderDemo(host, readback),
       theme: resolvedTheme,
       reducedMotion: isReduced,
-      openConnections,
+      // Live has no synthetic Connections dialog: the real account panel lives on the settings view.
+      openConnections: live ? () => go("settings") : openConnections,
+      accountSlot,
     },
   };
-  switcherRef = createSwitcher(document, options, ctx, state.prefs.option);
+  switcherRef = createSwitcher(document, options, ctx, state.prefs.option, { source: input.mode, beforeSwap: parkAccount });
   return ctx;
+}
+
+/** Preview's account panel: says plainly that nothing here is a real account, and opens the synthetic dialog. */
+function fillPreviewAccount(host: HTMLElement): void {
+  const title = document.createElement("h2");
+  title.className = "lms-account__title"; title.textContent = "학생 계정";
+  const note = document.createElement("p");
+  note.className = "lms-account__note";
+  note.textContent = "미리보기는 실제 학생 계정과 연결되지 않아요. 여기 보이는 과목과 공지는 모두 합성 데이터예요. 실제 계정은 일반 주소에서 연결해요.";
+  const open = document.createElement("button");
+  open.type = "button"; open.className = "lms-btn lms-btn--ghost lms-account__open";
+  open.textContent = "연결 화면 열기 (합성)";
+  open.addEventListener("click", () => openConnections(open));
+  host.replaceChildren(title, note, open);
+}
+
+/** Live: the stored round (collection.result) per course, or why there is none (live-model.ts liveReadback), in the
+ *  readback panel's own hooks. Never the synthetic DemoReadback. */
+function renderLiveReadback(root: HTMLElement, m: ViewModel): void {
+  const el = (tag: "header" | "h2" | "p" | "ul" | "li", text: string, css: string) => {
+    const node = document.createElement(tag); node.textContent = text; node.className = css; return node;
+  };
+  const rb = liveReadback(m), intro = el("header", "", "section-intro");
+  intro.append(el("h2", "수집 기록", "section-title"));
+  root.classList.add("lms-readback");
+  root.replaceChildren(intro);
+  if (rb.headline) {
+    const list = el("ul", "", "lms-rb-live");
+    list.append(...rb.lines.map(line => el("li", line, "lms-rb-row")));
+    root.append(el("p", rb.headline, "trace-summary"), list);
+  }
+  root.append(el("p", rb.note, rb.headline ? "subtle" : "empty"));
 }
 
 /** Opens main's Connections dialog through its own '연결' button, so connections-shell.ts stays the only owner of

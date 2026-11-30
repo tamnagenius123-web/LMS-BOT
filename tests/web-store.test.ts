@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyBoardOp, DEFAULT_OPTION, initialState } from "../apps/web/src/core/actions.js";
+import { applyBoardOp, DEFAULT_OPTION, initialState, liveInitialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
 import {
-  createStore, LEGACY_PREFIX, loadState, migrateLegacy, persist, PREFIX, saveRecord, syncFromStorage, WARN_CORRUPT, WARN_WRITE, type StorageLike,
+  createStore, importLegacyPassed, LEGACY_GHOST_KEY, LEGACY_PREFIX, LIVE_PREFIX, loadState, migrateLegacy, PASSED_GHOST_HINT, persist, PREFIX, saveRecord,
+  syncFromStorage, WARN_CORRUPT, WARN_WRITE, type StorageLike,
 } from "../apps/web/src/core/store.js";
 
 class MemoryStorage implements StorageLike {
@@ -121,4 +122,50 @@ test("the legacy move visits every key in one run even when the storage reorders
   assert.equal(storage.getItem(PREFIX + "marks.old1"), JSON.stringify("marks.old1"));
   assert.equal(storage.getItem("other.app"), "keep");
   assert.equal(migrateLegacy(storage), 0);
+});
+
+test("passed suggestions persist as agent.passed, read back, and sync from another tab", () => {
+  const storage = new MemoryStorage(), store = createStore(storage, () => {});
+  const s = { ...initialState(demoFixtures), passed: ["d.ghost-hint"] };
+  persist(store, s, ["agent"]);
+  assert.equal(storage.getItem(PREFIX + "agent.passed"), JSON.stringify(["d.ghost-hint"]));
+  assert.deepEqual(loadState(store, initialState(demoFixtures), () => {}).passed, ["d.ghost-hint"]);
+  storage.setItem(PREFIX + "agent.passed", JSON.stringify(["d.ghost-hint", "x"]));
+  const r = syncFromStorage(store, s, PREFIX + "agent.passed", initialState(demoFixtures), () => {});
+  assert.deepEqual([r?.scopes, r?.state.passed], [["agent"], ["d.ghost-hint", "x"]]);
+});
+
+test("option d's old tab-scoped choice is imported once into the durable list", () => {
+  const session = (v: string | null) => ({ getItem: (k: string) => (k === LEGACY_GHOST_KEY ? v : null) });
+  const base = initialState(demoFixtures);
+  const imported = importLegacyPassed(session("1"), base);
+  assert.deepEqual(imported?.passed, [PASSED_GHOST_HINT]);
+  assert.equal(importLegacyPassed(session("1"), imported!), null, "already imported: no change");
+  assert.equal(importLegacyPassed(session(null), base), null);
+  assert.equal(importLegacyPassed(null, base), null, "blocked sessionStorage");
+});
+
+test("live user data lives under its own prefix while option, theme and motion stay shared with preview", () => {
+  const storage = new MemoryStorage(), warn = () => {};
+  const shared = createStore(storage, warn), liveStore = createStore(storage, warn, LIVE_PREFIX);
+  assert.equal(liveStore.prefix, LIVE_PREFIX);
+  const previewState = { ...initialState(demoFixtures), prefs: { option: "a" as const, theme: "dark" as const, motion: "system" as const } };
+  persist(shared, previewState, ["prefs", "board", "agent"]);
+  const fresh = liveInitialState();
+  const live = loadState(liveStore, fresh, warn, shared);
+  assert.deepEqual(live.prefs, previewState.prefs, "prefs are shared");
+  assert.deepEqual(live.board, fresh.board, "the preview board never reaches live");
+  const mine = { ...live, board: applyBoardOp(live.board, { op: "add-item", item: { id: "s-me", type: "sticky", x: 1, y: 2, color: "mint", rot: 0, text: "내 메모", by: "student" } }), prefs: { ...live.prefs, option: "d" as const } };
+  persist(liveStore, mine, ["board", "prefs"], shared);
+  assert.ok(storage.getItem(LIVE_PREFIX + "board.main")?.includes("내 메모"));
+  assert.equal(storage.getItem(PREFIX + "ui"), "d", "the option choice is shared");
+  assert.equal(storage.getItem(LIVE_PREFIX + "ui"), null);
+  assert.ok(!loadState(shared, initialState(demoFixtures), warn).board.items.some(i => i.id === "s-me"), "live edits never reach preview");
+  // storage events: a preview write is not a live key; a live write and a shared pref are.
+  assert.equal(syncFromStorage(liveStore, mine, PREFIX + "board.main", fresh, warn, shared), null);
+  assert.equal(syncFromStorage(shared, previewState, LIVE_PREFIX + "board.main", initialState(demoFixtures), warn), null);
+  assert.deepEqual(syncFromStorage(liveStore, mine, LIVE_PREFIX + "board.main", fresh, warn, shared)?.scopes, ["board"]);
+  storage.setItem(PREFIX + "theme", "light");
+  const prefs = syncFromStorage(liveStore, mine, PREFIX + "theme", fresh, warn, shared);
+  assert.deepEqual([prefs?.scopes, prefs?.state.prefs.theme], [["prefs"], "light"]);
 });
