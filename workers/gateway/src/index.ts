@@ -9,6 +9,7 @@ import { handleStudentFeedback } from "./student-feedback.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleMemoryReview } from "./memory-review.js";
+import { handleEpisodeHistory } from "./episode-history.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
   runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
@@ -221,10 +222,11 @@ export default {
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
-    if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review",
+    if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review", "/memory/episodes",
       "/api/student/memory/decisions"].includes(url.pathname)) {
       const ports = resolveBrowserEnv(env);
-      const handler = url.pathname === "/memory/review" ? handleMemoryReview : handleMemoryProposal;
+      const handler = url.pathname === "/memory/review" ? handleMemoryReview
+        : url.pathname === "/memory/episodes" ? handleEpisodeHistory : handleMemoryProposal;
       return handler(request, {
         APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
         MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,

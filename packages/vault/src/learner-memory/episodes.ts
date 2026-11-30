@@ -10,6 +10,11 @@ import type { SqlPort } from "../sql.js";
 
 export const EPISODE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_EPISODES = 10_000;
+const queryTerms = (query: string) => query.normalize("NFC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+export const episodeQuerySchema = z.string().trim().min(1).max(128).refine(query => {
+  const count = queryTerms(query).length;
+  return count >= 1 && count <= 8;
+});
 export const episodeScopeSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("user") }), z.strictObject({ kind: z.literal("course"), courseKey: id }),
   z.strictObject({ kind: z.literal("notebook"), notebookId: id }),
@@ -39,6 +44,8 @@ export interface RetainedEpisode {
 const credentialText = /(?:\b(?:authorization|proxy-authorization|set-cookie|cookie|password|passwd|api[_ -]?key|access[_ -]?token|refresh[_ -]?token|client[_ -]?secret)\s*["']?\s*[:=]|\bBearer\s+\S+|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-(?:proj-)?[A-Za-z0-9_-]{12,}|gh[pousr]_[A-Za-z0-9]{16,})\b|(?:비밀번호|인증키)\s*[:=])/iu;
 const ownerParts = (owner: Owner) => [id.parse(owner.tenantId), id.parse(owner.userId)] as const;
 const markerPrefix = (owner: Owner) => "memory/" + encodeURIComponent(owner.tenantId) + "/episode-deletions/" + encodeURIComponent(owner.userId) + "/";
+const linkedPath = (tenant: string, entry: string) => "memory/" + encodeURIComponent(id.parse(tenant)) + "/episode-erasure-targets/" + encodeURIComponent(id.parse(entry));
+const linkedTarget = z.strictObject({ userId: id, operationId: id, episodeKey: z.string().regex(/^[0-9a-f]{64}$/) });
 const episodeKey = (session: string, turn: string) => hashValue([id.parse(session), id.parse(turn)]);
 
 /** Tenant-private episode authority. The FTS row is the sole application copy of the turn text. */
@@ -94,8 +101,10 @@ export class EpisodicMemoryStore {
   }
 
   /** Only the trusted turn producer may call capture. Browser clients supply exact references separately. */
-  async capture(owner: Owner, value: unknown): Promise<"retained" | "unavailable"> {
+  async capture(owner: Owner, value: unknown, expected?: EpisodeRef): Promise<"retained" | "unavailable"> {
     const parts = ownerParts(owner), turn = turnSchema.parse(value);
+    if (expected && (turn.episode.tenantId !== expected.tenantId || turn.episode.sessionId !== expected.sessionId
+      || turn.episode.turnRevision !== expected.turnRevision)) return "unavailable";
     if (turn.tenantId !== owner.tenantId || turn.userId !== owner.userId || turn.episode.tenantId !== owner.tenantId
       || turn.evidence.tenantId !== owner.tenantId || credentialText.test(turn.text)) throw new Error("episode admission refused");
     assertEvidenceAnchor(turn.evidence.anchor);
@@ -125,10 +134,8 @@ export class EpisodicMemoryStore {
 
   async search(owner: Owner, scope: LearnerScope, query: string, limit: number): Promise<RetainedEpisode[]> {
     const parts = ownerParts(owner), selectedScope = episodeScopeSchema.parse(scope), partition = scopeKey(selectedScope);
-    if (typeof query !== "string" || query.length > 128 || !Number.isInteger(limit) || limit < 1 || limit > 20)
-      throw new Error("invalid episode search bounds");
-    const terms = query.normalize("NFC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
-    if (!terms.length || terms.length > 8) throw new Error("invalid episode query");
+    if (!Number.isInteger(limit) || limit < 1 || limit > 20) throw new Error("invalid episode search bounds");
+    const terms = queryTerms(episodeQuerySchema.parse(query));
     await this.reconcile(owner);
     const hits = this.sql.rows(`SELECT e.ek FROM learner_episode_fts f JOIN learner_episodes e ON e.id=f.rowid
       WHERE learner_episode_fts MATCH ? AND e.tenant=? AND e.actor=? AND e.scope=? ORDER BY e.recorded DESC,e.id DESC LIMIT ?`,
@@ -165,8 +172,36 @@ export class EpisodicMemoryStore {
     const path = markerPrefix(owner) + key;
     const found = this.sql.rows("SELECT 1 FROM learner_episodes WHERE tenant=? AND actor=? AND ek=?", ...parts, key).length;
     if (!found && !await this.objects.get(path)) return false;
-    await this.objects.putIfMatch(path, new Uint8Array(), null);
+    await this.fenceKnownEpisode(owner, key);
+    return true;
+  }
+
+  /** An owned proposal journal proves this reference, even before a delayed turn capture reaches SQLite. */
+  async fenceKnownEpisode(owner: Owner, key: string): Promise<void> {
+    ownerParts(owner);
+    if (!/^[0-9a-f]{64}$/.test(key)) throw new Error("invalid episode key");
+    await this.objects.putIfMatch(markerPrefix(owner) + key, new Uint8Array(), null);
     this.sql.transaction(() => this.forget(owner, key));
+  }
+
+  /** Preserve only the requested erase target before a pending learner deletion can outlive its SQLite journal. */
+  async bindErasureTarget(owner: Owner, operationId: string, key: string): Promise<void> {
+    const target = linkedTarget.parse({ userId: owner.userId, operationId, episodeKey: key });
+    const entry = "memory-" + await hashValue([owner.tenantId, owner.userId, operationId]);
+    const path = linkedPath(owner.tenantId, entry), body = JSON.stringify(target);
+    if (!await this.objects.putIfMatch(path, new TextEncoder().encode(body), null)) {
+      const existing = await this.objects.get(path);
+      if (!existing || new TextDecoder().decode(existing.body) !== body) throw new Error("conflicting episode erasure target");
+    }
+  }
+
+  async eraseBoundEpisode(tenantId: string, entryId: string): Promise<boolean> {
+    const stored = await this.objects.get(linkedPath(tenantId, entryId));
+    if (!stored) return false;
+    const target = linkedTarget.parse(JSON.parse(new TextDecoder().decode(stored.body)));
+    if ("memory-" + await hashValue([tenantId, target.userId, target.operationId]) !== entryId)
+      throw new Error("episode erasure target ownership mismatch");
+    await this.fenceKnownEpisode({ tenantId, userId: target.userId }, target.episodeKey);
     return true;
   }
 }
