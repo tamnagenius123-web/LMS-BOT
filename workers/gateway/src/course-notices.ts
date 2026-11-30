@@ -83,6 +83,18 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     if (!admission.ok) return reply({}, admission.code === "permission_denied" ? 403 : admission.code === "request_conflict" ? 409 : 503);
     await authorize();
 
+    return await readBoundCourseSources(owner, bucket, overview, intent, authorize);
+  } catch (error) {
+    return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
+  }
+}
+
+/** Read through the same current enrollment, section binding, owner grant and publication checks as the timetable. */
+export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
+  overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
+  authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>): Promise<Response> {
+  try {
+    if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
     const timetable = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "course-notice-read" });
     const term = timetableTermFromKey(intent.courseKey)!;
@@ -121,7 +133,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
       const source = await originals.readObserved(owner, ref);
       if (!await currentHead(ref)) return null;
       if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
-        source.data.sourceId !== target.sourceId || source.data.kind !== "notice" ||
+        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(confirmMemoryEvidence && intent.action === "read" && source.data.kind === "assignment")) ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
       return source;
     };
@@ -144,6 +156,10 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
         if (candidates.some(source => source !== null) || position === null) break;
       }
     } else candidates = [await readNotice({ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId })];
+    if (confirmMemoryEvidence) {
+      const status = await confirmMemoryEvidence();
+      if (status !== 200) return reply({}, status);
+    }
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
     // A changed original or withdrawn grant during the enrollment read cannot be served.
@@ -157,7 +173,11 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     await authorize();
     if (intent.action === "read") {
       const source = checked[0];
-      return source ? reply({ title: source.data.title, body: source.data.body }, 200) : reply({}, 404);
+      if (!source) return reply({}, 404);
+      const detail = { title: source.data.title, body: source.data.body };
+      return reply(confirmMemoryEvidence ? { status: 200, original: {
+        artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
+      } } : detail, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
       revisionId: source.revisionId, title: source.data.title }] : []);

@@ -3,6 +3,7 @@ import { courseNotePageSchema, courseNoteSchema, type CourseNote } from "../../.
 import type { StudentCourse } from "./student-live.js";
 
 type Summary = Pick<CourseNote, "noteId" | "title" | "revisionId">;
+type Navigation = { kind: "new" } | { kind: "read"; noteId: string } | { kind: "course"; courseId: string };
 export type CourseListState = "ready" | "loading" | "hidden" | "account";
 const entry = z.object({ note: courseNoteSchema });
 
@@ -16,19 +17,29 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     <button type="button" data-new hidden>새 노트</button>
     <form hidden><label>노트 제목 <input required maxlength="160" autocomplete="off"></label>
     <label>노트 본문 <textarea maxlength="32000"></textarea></label><button>노트 저장</button></form>
+    <div data-draft-guard role="group" aria-label="저장하지 않은 변경사항" hidden><p></p>
+    <button type="button" data-continue>계속 편집</button><button type="button" data-discard>변경사항 버리기</button></div>
     <p role="status"></p>`;
   const courses = section.querySelector("select")!, list = section.querySelector("ul")!;
   const more = section.querySelector<HTMLButtonElement>("[data-more]")!, fresh = section.querySelector<HTMLButtonElement>("[data-new]")!;
   const form = section.querySelector("form")!, title = form.querySelector("input")!, body = form.querySelector("textarea")!;
   const save = form.querySelector("button")!, status = section.querySelector<HTMLElement>('[role="status"]')!;
-  let generation = 0, context = "", cursor: string | null = null;
+  const guard = section.querySelector<HTMLElement>("[data-draft-guard]")!, guardText = guard.querySelector("p")!;
+  const keep = guard.querySelector<HTMLButtonElement>("[data-continue]")!, discard = guard.querySelector<HTMLButtonElement>("[data-discard]")!;
+  let generation = 0, context = "", committedCourse = "", cursor: string | null = null;
   let opened: Summary | null = null;
   let retry: { content: string; requestId: string } | null = null;
+  let pending: Navigation | null = null;
   let dirty = false;
-  const capture = () => ({ course: courses.value, context, opened, retry, title: title.value,
+  const capture = () => ({ course: committedCourse, context, opened, retry, title: title.value,
     body: body.value, button: save.textContent });
   let parked: ReturnType<typeof capture> | null = null;
 
+  function clearPending() {
+    pending = null;
+    guard.hidden = true;
+    guardText.textContent = "";
+  }
   function clearEditor() {
     opened = retry = null;
     dirty = false;
@@ -38,12 +49,14 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   }
   function clear() {
     generation++;
-    context = "";
+    context = committedCourse = "";
     cursor = null;
+    clearPending();
     clearEditor();
     list.replaceChildren();
     more.hidden = fresh.hidden = true;
     status.textContent = "";
+    busy(false);
   }
   function setCourses(rows: readonly StudentCourse[], state: CourseListState = "ready") {
     if ((state === "hidden" || state === "loading") && dirty && context) parked = capture();
@@ -53,23 +66,25 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     for (const row of rows) courses.add(new Option(row.name, row.id));
     section.hidden = !rows.length;
     if (state === "ready" && parked) {
-      courses.value = parked.course;
+      courses.value = committedCourse = parked.course;
       context = parked.context;
       load();
     }
   }
   function busy(value: boolean) {
-    fresh.disabled = more.disabled = title.disabled = body.disabled = save.disabled = value;
+    courses.disabled = keep.disabled = discard.disabled = fresh.disabled = more.disabled = title.disabled = body.disabled = save.disabled = value;
     for (const button of list.querySelectorAll("button")) button.disabled = value;
   }
   async function request(intent: Record<string, unknown>, render: (value: unknown) => void) {
+    if (!committedCourse || doc.hidden) return;
     const current = ++generation;
+    courses.value = committedCourse;
     busy(true);
     try {
       const result = await fetcher("/api/student/course-notes", { method: "POST", credentials: "same-origin",
         cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000),
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ requestId: crypto.randomUUID(), courseId: courses.value, ...(context && { context }), ...intent }) });
+        body: JSON.stringify({ requestId: crypto.randomUUID(), courseId: committedCourse, ...(context && { context }), ...intent }) });
       if (current !== generation || doc.hidden) return;
       if (intent.action === "save" && result.status === 409) {
         const conflict = await result.json().catch(() => null);
@@ -82,7 +97,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
         }
       }
       if ([401, 403, 404, 409].includes(result.status)) {
-        setCourses([]);
+        setCourses([], "account");
         section.hidden = false;
         status.textContent = "계정이나 자료가 변경됐어요. 시간표에서 다시 확인을 눌러 주세요.";
         return;
@@ -98,7 +113,8 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   }
   function show(value: unknown, expectedId?: string) {
     const { note } = entry.parse(value);
-    if (note.courseId !== courses.value || (expectedId && expectedId !== note.noteId)) throw new Error("unexpected note");
+    if (note.courseId !== committedCourse || (expectedId && expectedId !== note.noteId)) throw new Error("unexpected note");
+    clearPending();
     opened = note;
     retry = null;
     dirty = false;
@@ -114,11 +130,9 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       button = doc.createElement("button");
       button.type = "button";
       button.dataset.noteId = note.noteId;
-      const noteId = note.noteId;
+      const noteId = note.noteId, rowCourse = committedCourse, rowContext = context;
       button.addEventListener("click", () => {
-        clearEditor();
-        status.textContent = "노트를 여는 중이에요.";
-        void request({ action: "read", noteId }, value => { show(value, noteId); status.textContent = ""; });
+        if (rowCourse === committedCourse && rowContext === context) navigate({ kind: "read", noteId });
       });
       const li = doc.createElement("li"); li.append(button); list.append(li);
     }
@@ -129,7 +143,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     void request({ action: "list", ...(cursor && { cursor }) }, value => {
       const result = courseNotePageSchema.parse(value);
       if (context && context !== result.context) {
-        setCourses([]);
+        setCourses([], "account");
         return;
       }
       context = result.context;
@@ -138,7 +152,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       more.hidden = !cursor;
       fresh.hidden = false;
       status.textContent = list.children.length ? "" : "아직 이 과목에 저장한 노트가 없어요.";
-      if (parked && parked.context === result.context && parked.course === courses.value) {
+      if (parked && parked.context === result.context && parked.course === committedCourse) {
         ({ opened, retry } = parked);
         title.value = parked.title;
         body.value = parked.body;
@@ -150,13 +164,51 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       }
     });
   }
-  courses.addEventListener("change", () => { parked = null; clear(); if (courses.value) load(); });
+  function applyNavigation(target: Navigation) {
+    clearPending();
+    parked = null;
+    if (target.kind === "course") {
+      clear();
+      courses.value = committedCourse = target.courseId;
+      if (committedCourse) load();
+    } else {
+      clearEditor();
+      if (target.kind === "read") {
+        status.textContent = "노트를 여는 중이에요.";
+        void request({ action: "read", noteId: target.noteId }, value => { show(value, target.noteId); status.textContent = ""; });
+      } else {
+        form.hidden = false;
+        status.textContent = "";
+        title.focus();
+      }
+    }
+  }
+  function navigate(target: Navigation) {
+    if (doc.hidden || section.hidden || courses.disabled || (target.kind !== "course" && !context)) return;
+    if (!dirty && !parked) return applyNavigation(target);
+    pending = target;
+    const destination = target.kind === "new" ? "새 노트" : target.kind === "read" ? "다른 노트" : "다른 과목";
+    guardText.textContent = `${destination}로 이동하려고 해요. 계속 편집해서 저장하거나 변경사항을 버리고 이동할 수 있어요.`;
+    guard.hidden = false;
+    keep.focus();
+  }
+  courses.addEventListener("change", () => {
+    const courseId = courses.value;
+    courses.value = committedCourse;
+    if (courseId !== committedCourse) navigate({ kind: "course", courseId });
+  });
   more.addEventListener("click", load);
-  fresh.addEventListener("click", () => {
-    clearEditor();
-    form.hidden = false;
-    status.textContent = "";
+  fresh.addEventListener("click", () => navigate({ kind: "new" }));
+  keep.addEventListener("click", () => {
+    if (!pending || keep.disabled) return;
+    clearPending();
+    if (parked) return load();
+    status.textContent = "저장하지 않은 변경사항이 있어요.";
     title.focus();
+  });
+  discard.addEventListener("click", () => {
+    if (!pending || discard.disabled || doc.hidden || section.hidden) return;
+    applyNavigation(pending);
   });
   form.addEventListener("input", () => {
     dirty = true;
