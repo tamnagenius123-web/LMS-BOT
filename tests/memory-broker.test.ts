@@ -56,6 +56,7 @@ test("an authenticated learner reads the exact pending revision and saves its ed
   const read = await f.send({ action: "read" });
   assert.equal(read.status, 200);
   const card = read.data.card;
+  assert.equal(card.candidate.state, "draft");
   assert.equal(card.candidate.data.lifecycle, "proposed");
   assert.equal(card.candidate.data.confirmation, null);
   const { artifactId, revisionId, contentHash } = card.candidate;
@@ -68,6 +69,7 @@ test("an authenticated learner reads the exact pending revision and saves its ed
   const entry = await f.entries.readCurrentEntry("tenant-a", artifactId);
   assert.equal(entry?.data.statement, decision.statement);
   assert.equal(entry?.data.lifecycle, "confirmed");
+  assert.equal(entry?.state, "complete");
   assert.equal(entry?.data.confirmation?.userId, "student-a");
   assert.equal(entry?.revisionId, entry?.data.confirmation?.revisionId);
   assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(decision.statement));
@@ -116,6 +118,7 @@ test("a real intervening vault revision invalidates an otherwise genuine keep de
   const saved = await f.entries.readCurrentEntry("tenant-a", another.artifactId);
   assert.equal(saved?.data.statement, another.data.statement);
   assert.equal(saved?.data.lifecycle, "confirmed");
+  assert.equal(saved?.state, "complete");
 });
 
 test("a user can close interrupted generation without rerunning the model or publishing a late result", async t => {

@@ -173,7 +173,7 @@ export class MemoryBroker {
       confirmation: { userId, revisionId, contentHash: proposedHash, confirmedAt: decidedAt } }
       : { ...proposed, lifecycle: "archived" };
     try {
-      const { ref } = await this.entries.publishEntry({ ...candidate, data,
+      const { ref } = await this.entries.publishEntry({ ...candidate, data, state: keep ? "complete" : candidate.state,
         contentHash: keep ? proposedHash : await hashValue(data),
         provenance: keep ? { state: "user-confirmed", userId, confirmedAt: decidedAt } : candidate.provenance,
       }, () => decidedAt, candidate.revisionId);
