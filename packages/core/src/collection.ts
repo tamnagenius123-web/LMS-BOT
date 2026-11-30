@@ -124,6 +124,8 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
           if (await ports.store.commitRaw(target, artifact)) fresh.push(artifactRef(artifact));
           state = { ...state!, seenIds: [...state!.seenIds, { itemId: raw.itemId, revisionId: artifact.revisionId }] };
         }
+        // Only this body was fetched with the active source. A prior snapshot and its carried references prove no access.
+        await ports.observedOriginal?.(artifact);
         refs.push(artifactRef(artifact));
       }
       // On a body failure we never reach this point: retry repeats the page, retaining committed items.

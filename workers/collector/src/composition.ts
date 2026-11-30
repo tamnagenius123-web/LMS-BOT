@@ -4,7 +4,8 @@ import type { CredentialBindingPort } from "../../../packages/contracts/src/sess
 import type { WorkerEnvPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
-import { DEFAULT_FANOUT_POLICY, fanoutAction, type FanoutPolicy } from "./fanout.js";
+import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
+import { DEFAULT_FANOUT_POLICY, fanoutAction, type AuthenticatedCollectionSources, type FanoutPolicy } from "./fanout.js";
 import {
   SessionStore, sessionIssueAction, sessionRevokeAction, sessionValidateAction, type SessionPolicy,
 } from "./session.js";
@@ -18,6 +19,7 @@ export interface CollectorPorts extends WorkerEnvPorts {
   SESSION_POLICY?: SessionPolicy;
   CREDENTIAL_BINDING?: CredentialBindingPort;
   COLLECTION_SOURCE?: CollectionPort;
+  STUDENT_COLLECTION_SOURCE?: AuthenticatedCollectionSources;
   COLLECTION_STORE?: CollectionStore;
   FANOUT_POLICY?: FanoutPolicy;
   RELEASE?: string;
@@ -43,9 +45,12 @@ export function composeCollectorActions(
     add(sessionValidateAction(sessions));
     add(sessionRevokeAction(sessions));
   }
-  if (env.COLLECTION_SOURCE && env.COLLECTION_STORE) {
+  const authenticated = env.STUDENT_COLLECTION_SOURCE && env.OBJECTS ? { sources: env.STUDENT_COLLECTION_SOURCE,
+    originals: new ObservedNotebookOriginals(env.OBJECTS, new VaultStore(env.OBJECTS)) } : undefined;
+  if ((env.COLLECTION_SOURCE || authenticated) && env.COLLECTION_STORE) {
     add(fanoutAction({
       source: env.COLLECTION_SOURCE,
+      authenticated,
       store: env.COLLECTION_STORE,
       now,
       release,

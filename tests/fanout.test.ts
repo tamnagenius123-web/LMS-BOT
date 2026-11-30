@@ -11,6 +11,10 @@ import { CollectionError } from "../packages/core/src/collection.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
 import { RULES, rawOf } from "./canvas-raw.js";
 import { fanoutAction, isFanoutInput, type FanoutInput, type FanoutPolicy } from "../workers/collector/src/fanout.js";
+import collector from "../workers/collector/src/index.js";
+import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
 const now = (): string => "2026-01-01T00:00:00Z", day = "2026-01-01";
@@ -96,6 +100,51 @@ function harness(world: World, policy: FanoutPolicy, source?: CollectionPort) {
   return { store, action, records, run, input };
 }
 const POLICY: FanoutPolicy = { concurrency: 3, perService: { canvas: 3, learningx: 3 }, maxPages: 10 };
+
+test("only a fresh body from the matched student's source can authorize its exact committed original", async () => {
+  const world: World = new Map([["c1", onePage({ itemId: "i1", body: "observed original" })]]);
+  const source = worldPort(world), store = new FixtureStore(), objects = new MemoryObjectStore(), vault = new VaultStore(objects);
+  const originals = new ObservedNotebookOriginals(objects, vault);
+  const first = { tenantId: "synthetic-a", userId: "first" }, second = { ...first, userId: "second" };
+  const commit = store.commitRaw.bind(store);
+  store.commitRaw = async (target, artifact) => {
+    await vault.putArtifact(artifact); await vault.commitHead(artifact, null);
+    return commit(target, artifact);
+  };
+  const ports = { OBJECTS: objects, COLLECTION_SOURCE: source, COLLECTION_STORE: store,
+    AUDIT: { record: async () => null, complete: async () => {} } };
+  let serial = 0;
+  const run = async (userId: string, authenticated = false, current = () => true, bind = userId) => {
+    const roundId = `run-${++serial}`;
+    const input = { tenantId: first.tenantId, userId, roundId, day, targetCourses: [target("c1")],
+      ...(serial > 1 ? { diffBaselineRoundId: "run-1" } : {}) };
+    const request = new Request("https://collector.invalid/actions", { method: "POST", body: JSON.stringify({
+      tenantId: first.tenantId, userId, input, actionId: "lms-watch.fanout", pluginId: "lms-watch", requestId: roundId }) });
+    return collector.fetch(request, { ...ports, ...(authenticated ? { STUDENT_COLLECTION_SOURCE: {
+      async open() { return { owner: { ...first, userId: bind }, source, async current() { return current(); } }; },
+    } } : {}) });
+  };
+  assert.equal((await run(first.userId)).status, 200);
+  const [published] = [...store.raw.values()]; assert.ok(published);
+  assert.equal(await originals.canRead(first, published), false);
+  // This fresh authenticated body is identical to a prior unbound scan and already committed.
+  assert.equal((await run(first.userId, true)).status, 200);
+  assert.equal(await originals.canRead(first, published), true);
+  assert.equal(await originals.canRead(second, published), false);
+  assert.equal((await run(second.userId, true, () => true, first.userId)).status, 403);
+  assert.equal((await run(second.userId, true, () => false)).status, 403);
+  let checks = 0;
+  const interrupted = await (await run(second.userId, true, () => ++checks < 3)).json();
+  assert.equal(interrupted.value.snapshot.data.results[0].status, "failed");
+  assert.equal(await originals.canRead(second, published), false);
+  await assert.rejects(originals.observe(second, { ...published, data: { ...published.data, body: "different fresh body" } }, async () => true));
+  assert.equal(await originals.canRead(second, published), false);
+  assert.equal(await originals.canRead(first, { ...published, revisionId: "another" }), false);
+  assert.equal((await run(second.userId, true)).status, 200);
+  assert.equal(await originals.canRead(second, published), true);
+  await vault.deleteHead(published.tenantId, published.artifactId);
+  assert.equal(await originals.canRead(second, published), false);
+});
 
 test("fan-out over the U30 canvas source collects every bound course; first diff is all-added", async () => {
   const world: World = new Map([
