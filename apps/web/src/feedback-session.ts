@@ -18,16 +18,17 @@ export class FeedbackSession {
     this.interaction = null;
   }
 
-  async enter(surface: string): Promise<void> {
+  async enter(surface: string): Promise<boolean> {
     this.leave();
-    if (!this.collecting || !isFeedbackSurface(surface)) return;
+    if (!this.collecting || !isFeedbackSurface(surface)) return false;
     const generation = this.generation;
     const result = await this.request({ kind: "exposure", surface }).catch(() => null);
     if (generation !== this.generation || !result || typeof result !== "object" ||
         !("surface" in result) || result.surface !== surface || !("id" in result) ||
-        typeof result.id !== "string" || !/^[a-f0-9-]{36}$/i.test(result.id)) return;
+        typeof result.id !== "string" || !/^[a-f0-9-]{36}$/i.test(result.id)) return false;
     const exposure: FeedbackExposure = { surface, id: result.id };
     this.interaction = new FeedbackInteraction(exposure);
+    return true;
   }
 
   observe(surface: string, control: string, signal: string): void {

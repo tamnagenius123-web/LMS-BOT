@@ -5,6 +5,7 @@ import type { DeploymentSecretPresence } from "../../../packages/providers/src/e
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask } from "./browser-auth.js";
+import { handleStudentFeedback } from "./student-feedback.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
@@ -199,6 +200,11 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/student/feedback") {
+      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
+      return handleStudentFeedback(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
+        runtime && ((owner, command) => runtime.studentFeedback(owner, command)));
+    }
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/student/overview")

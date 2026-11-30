@@ -61,6 +61,36 @@ function runtimeNamespace(runtime: UserRuntimeDO): UserRuntimeNamespaceLike {
   return { idFromName: (name) => name, get: () => runtime };
 }
 
+test("feedback consent, manual schedule counts and withdrawal survive a runtime restart", async () => {
+  const storage = fakeStorage();
+  let runtime = new UserRuntimeDO({ storage });
+  const token = "f".repeat(43);
+  await runtime.putSession(await sessionDigest(token), session);
+  const call = (body: object) => gateway.fetch(new Request(origin + "/api/student/feedback", {
+    method: "POST", headers: { origin, cookie: "__Host-lms-session=" + token }, body: JSON.stringify(body),
+  }), { USER_RUNTIME: runtimeNamespace(runtime) });
+  const status = await call({ kind: "status" });
+  assert.equal(status.status, 200);
+  assert.equal(status.headers.get("cache-control"), "private, no-store");
+  const initial = await status.json();
+  assert.equal(initial.enabled, false);
+  const command = (body: object) => call({ binding: initial.binding, ...body });
+  assert.equal((await command({ kind: "preference", enabled: true, generation: 0 })).status, 200);
+  runtime = new UserRuntimeDO({ storage });
+  assert.equal((await (await call({ kind: "status" })).json()).enabled, true);
+  const { id } = await (await command({ kind: "exposure", surface: "schedule", generation: 0 })).json();
+  const summary = { version: 1, exposureId: id, counts: [{control:"refresh", signal:"activate", count:2}] };
+  assert.deepEqual(await (await call({kind:"summary",summary})).json(), {result:"stored"});
+  assert.deepEqual(await (await call({kind:"summary",summary})).json(), {result:"duplicate"});
+  assert.equal((await call({kind:"summary",summary:{...summary, raw:"synthetic text"}})).status, 400);
+  assert.equal((await command({kind:"exposure",surface:"connection"})).status, 400);
+  assert.equal((await command({kind:"preference",enabled:false,generation:0})).status, 200);
+  assert.equal((await call({kind:"summary",summary})).status, 403);
+  assert.equal((await command({kind:"preference",enabled:true,generation:0})).status, 409);
+  assert.equal((await command({kind:"preference",enabled:true,generation:1,binding:"stale"})).status, 409);
+  assert.equal(doSqlPort(storage).rows("SELECT summary FROM feedback_exposure")[0]?.summary, JSON.stringify(summary));
+});
+
 const pingEnvelope = {
   requestId: "request-ping", tenantId: "tenant-a", userId: "student-a", input: { tenantId: "tenant-a" },
 };
