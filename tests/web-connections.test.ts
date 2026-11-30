@@ -61,7 +61,7 @@ test("with no connections every UI route is a visible gap, voice inheriting the 
   const s = setup();
   try {
     const view = connectionsView(s.service.statusReadback(TENANT, USER));
-    assert.deepEqual(view.routes.map(r => r.id), ["generation", "decision", "transcription", "voice"]);
+    assert.deepEqual(view.routes.map(r => r.id), ["generation", "decision", "transcription", "voice", "embedding"]);
     for (const r of view.routes) {
       assert.equal(r.state, "gap");
       assert.equal(r.gap?.code, "no_connection");
@@ -127,7 +127,7 @@ test("a validated OpenRouter connection makes every route ready and voice mirror
     assert.ok(card);
     assert.equal(card.label, "OpenRouter · API 키");
     assert.deepEqual(card.capabilities.map(c => [c.capability, c.effective]),
-      [["generation", "ready"], ["decider", "ready"], ["lecture-stt", "ready"], ["transcription", "ready"], ["image", "unsupported"]]);
+      [["generation", "ready"], ["decider", "ready"], ["lecture-stt", "ready"], ["transcription", "ready"], ["image", "unsupported"], ["embedding", "ready"]]);
   } finally { s.close(); }
 });
 
@@ -172,6 +172,42 @@ test("a local switch matches the service's own switch readback, revisions includ
     const resolved = local.readback.routes.find(r => r.capability === "generation")?.resolution;
     assert.equal(resolved?.status, "resolved");
     if (resolved?.status === "resolved") assert.equal(resolved.routeRevision, 1);
+  } finally { s.close(); }
+});
+
+test("the selected embedding connection pins its own model independently of the generation route", () => {
+  const s = setup();
+  try {
+    const router = connection({ connectionId: "router", provider: "openrouter" });
+    const openai = connection({ connectionId: "direct", provider: "openai" });
+    const login = connection({ connectionId: "login", credentialKind: "chatgpt-sign-in" });
+    for (const row of [router, openai, login]) s.service.registerConnection(row);
+    s.service.switchRoute(TENANT, USER, "generation", openai.connectionId);
+    const read = () => s.service.statusReadback(TENANT, USER);
+    const before = read();
+    assert.equal(route(connectionsView(before), "embedding").selectedConnectionId, null);
+    const local = applyLocalSwitch(before, "embedding", router.connectionId);
+    assert.equal(local.status, "switched");
+    assert.equal(s.service.switchRoute(TENANT, USER, "embedding", router.connectionId).status, "switched");
+    if (local.status === "switched") assert.deepEqual(local.readback.routes, read().routes);
+    function selected(capability: "embedding" | "generation") {
+      const entry = read().routes.find(row => row.capability === capability);
+      assert.equal(entry?.resolution?.status, "resolved");
+      return [entry.selectedConnectionId, entry.resolution.modelPin];
+    }
+    assert.deepEqual(selected("embedding"), ["router", "qwen/qwen3-embedding-8b"]);
+    assert.deepEqual(selected("generation"), ["direct", null]);
+    assert.equal(s.service.switchRoute(TENANT, USER, "embedding", login.connectionId).status, "refused");
+    assert.deepEqual(selected("embedding"), ["router", "qwen/qwen3-embedding-8b"]);
+    const snapshot = read();
+    const previousVersion = { ...snapshot, routes: snapshot.routes.filter(r => r.capability !== "embedding") };
+    const direct = applyLocalSwitch(previousVersion, "embedding", openai.connectionId);
+    assert.equal(s.service.switchRoute(TENANT, USER, "embedding", openai.connectionId).status, "switched");
+    assert.equal(direct.status, "switched");
+    if (direct.status === "switched") assert.deepEqual(direct.readback.routes, read().routes);
+    assert.deepEqual(selected("embedding"), ["direct", "text-embedding-3-small"]);
+    assert.equal(s.service.switchRoute(TENANT, "other-student", "embedding", openai.connectionId).status, "refused");
+    assert.equal(s.service.statusReadback(TENANT, "other-student").routes.find(r => r.capability === "embedding")?.selectedConnectionId, null);
   } finally { s.close(); }
 });
 
@@ -223,7 +259,7 @@ test("a Google Workspace connection (GW01) is listed but never offered as a mode
     const view = connectionsView(s.service.statusReadback(TENANT, USER));
     const card = view.connections.find(c => c.connectionId === conn.connectionId);
     assert.equal(card?.label, "Google · Google 로그인");
-    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported", "unsupported", "unsupported"]);
+    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported", "unsupported", "unsupported", "unsupported"]);
     for (const r of view.routes) {
       assert.equal(r.candidates.find(c => c.connectionId === conn.connectionId)?.selectable, false);
     }
@@ -254,7 +290,7 @@ test("the bundled demo readback is internally consistent with the route registry
     assert.deepEqual(entry.resolution, resolveRoute(target.connection, entry.capability));
   }
   const view = connectionsView(readback);
-  assert.equal(view.routes.length, 4);
+  assert.equal(view.routes.length, 5);
   assert.equal(route(view, "generation").selectedLabel, "OpenRouter · API 키");
   assert.equal(route(view, "generation").state, "ready");
 });

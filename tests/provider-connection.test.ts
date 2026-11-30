@@ -22,7 +22,7 @@ const KINDS: readonly ConnectionKind[] = [
   "openai-api-key", "anthropic-api-key", "openrouter-api-key", "ssu-baze-api-key", "chatgpt-sign-in",
   "google-workspace",
 ];
-const CAPS: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
+const CAPS: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image", "embedding"];
 
 test("capability matrix matches the BYOK memo table for every connection kind", () => {
   // LMS_BOT_DELTA_BYOK_DECIDER_MEMO §2: rows are user connections, columns are
@@ -32,13 +32,13 @@ test("capability matrix matches the BYOK memo table for every connection kind", 
   // lecture-stt and adds transcription — general transcription on a
   // connection's own provider surface (e.g. an OpenAI key's own models).
   const expected: Record<ConnectionKind, Record<RouteCapability, CapabilitySupport>> = {
-    "openai-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "supported", image: "unsupported" },
-    "anthropic-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
-    "openrouter-api-key": { generation: "supported", decider: "supported", "lecture-stt": "supported", transcription: "supported", image: "unsupported" },
-    "ssu-baze-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "supported" },
-    "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
+    "openai-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "supported", image: "unsupported", embedding: "supported" },
+    "anthropic-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported", embedding: "unsupported" },
+    "openrouter-api-key": { generation: "supported", decider: "supported", "lecture-stt": "supported", transcription: "supported", image: "unsupported", embedding: "supported" },
+    "ssu-baze-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "supported", embedding: "unsupported" },
+    "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported", embedding: "unsupported" },
     // GW01: Workspace serves scopes, not model routes — all unsupported.
-    "google-workspace": { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
+    "google-workspace": { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported", embedding: "unsupported" },
   };
   assert.deepEqual(Object.keys(CONNECTION_CAPABILITIES).sort(), [...KINDS].sort());
   for (const kind of KINDS) {

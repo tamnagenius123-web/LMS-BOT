@@ -247,7 +247,7 @@ test("BK01 registry: google-workspace is a connection kind that serves no model 
   assert.equal(connectionKindOf("openai", "google-oauth"), null);
   assert.equal(connectionKindOf("google", "api-key"), null);
   assert.deepEqual(CONNECTION_CAPABILITIES["google-workspace"],
-    { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" });
+    { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported", embedding: "unsupported" });
   const conn: ProviderConnection = {
     connectionId: "google-workspace", tenantId: TENANT, userId: USER, provider: "google",
     credentialKind: "google-oauth", secretRef: "google-workspace", credentialVersion: 1,
