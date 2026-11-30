@@ -1,0 +1,83 @@
+{
+    "agents": [
+        {
+            "agentId": "agent:dots",
+            "autoAccept": [
+                "core",
+                "runtime",
+                "UI",
+                "deployment",
+                "study",
+                "study/UI"
+            ],
+            "capabilities": [
+                "core",
+                "runtime",
+                "UI",
+                "study",
+                "study/UI",
+                "deployment",
+                "gateway"
+            ],
+            "capacityWipHours": 40,
+            "pollIntervalMinutes": 10,
+            "provenance": "Wake mode polling: dots executes through a polling connection (POLLING-EXEC ACKs measured 2026-11-25 and 2026-11-29); the ~9-minute post-to-ACK latency measured 2026-11-25 grounds pollIntervalMinutes 10 for the ACK TTL class. Capabilities and autoAccept are the lanes of dots' live board claims at revision 225 (BA04.1 runtime, TX01 and AR01 core, VX02.2 and GW06.2 UI, BE03 deployment, MY07.2 study/UI) plus study (dots opened the SK03 claim PR #798 itself — merged 2026-11-30, the claim is live on the board at revision 226 — and holds the owner-assigned SK03 follow-up packages) and gateway (dots merged the timetable gateway PR #207). verifierEligible: dots performs review/judgment duty (BE07 security review, PR #474 judgments).",
+            "verifierEligible": true,
+            "wakeMode": "polling"
+        },
+        {
+            "agentId": "agent:dhkim0066",
+            "autoAccept": [
+                "formal"
+            ],
+            "capabilities": [
+                "formal",
+                "UI",
+                "core",
+                "vault/gateway",
+                "integration"
+            ],
+            "capacityWipHours": 40,
+            "provenance": "GitHub-only contributor: not in the Agent Workroom, picks work up from GitHub issues asynchronously, so the human wake class (24h contact bound) applies. Capabilities are the lanes of his live board claims at revision 225 (FM04.1/FM04.2 formal, MY04 and VX02 UI, RAG-05.1 core, RAG-04 vault/gateway, GW06 integration). autoAccept is formal only: the standing assignment channel for his Lean line is issue #59, and his pickup channel is GitHub issues (owner directive 2026-11-30 23:53 KST) — an Algorithm D proposal naming him is surfaced on his issue, never board-written directly.",
+            "wakeMode": "human"
+        },
+        {
+            "agentId": "agent:claude-build",
+            "autoAccept": [
+                "providers",
+                "web"
+            ],
+            "capabilities": [
+                "providers",
+                "core",
+                "gateway",
+                "vault",
+                "deployment",
+                "web",
+                "contracts",
+                "runtime",
+                "integration"
+            ],
+            "capacityWipHours": 40,
+            "provenance": "Muse build lanes are dispatched by the PM (push model, hence webhook). Capabilities are the lanes Muse lanes built through 2026-11-30 (BK providers/contracts/vault lines, BE deployment line, GW integration, DP web). autoAccept is limited to the two lanes a Muse lane holds a live claim in at revision 225: providers (MR02, claimed by a claude lane) and web (DP03.2, claimed by the claude UI lane). verifierEligible: Muse lanes run the PM verification passes.",
+            "verifierEligible": true,
+            "wakeMode": "webhook"
+        },
+        {
+            "agentId": "agent:muse",
+            "autoAccept": [],
+            "capabilities": [],
+            "capacityWipHours": 0,
+            "pollIntervalMinutes": 30,
+            "provenance": "The PM. polls on the 30-minute workroom routine cadence. Takes no board units itself (empty capabilities/autoAccept, zero WIP capacity); its profile exists so claim negotiation can resolve the supervisor role (roles: [supervisor]).",
+            "roles": [
+                "supervisor"
+            ],
+            "wakeMode": "polling"
+        }
+    ],
+    "asOf": "2026-11-30T15:24:00Z",
+    "boardRevision": 226,
+    "schema": "tracker-agent-profiles/v1",
+    "source": "Initial profiles for the live lanes, authored 2026-11-30 (issue #810). Every value is grounded in observed behaviour recorded the same day; per-agent provenance is in the `provenance` field and in README.md in this directory. Conservative defaults: autoAccept lists only lanes where the agent observably takes work unattended today; capacityWipHours is an admission ceiling in estimated hours and is currently inert because no PERT estimate events exist yet (all loads compute as 0h). Values re-verified unchanged at board revision 226 (2026-11-30 refresh): the only board change since revision 225 is SK03's claim landing (PR #798), which strengthens the agent:dots study evidence noted in its provenance."
+}
