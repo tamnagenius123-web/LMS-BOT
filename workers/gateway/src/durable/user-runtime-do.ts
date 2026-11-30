@@ -1,5 +1,10 @@
 import { browserTaskSchema, type BrowserTask } from "../../../../packages/contracts/src/browser.js";
 import type { AuditCompletion, AuditEntry, AuditRecord } from "../../../../packages/contracts/src/gateway.js";
+import {
+  DeploymentProviderEnv, deploymentSecretPresence,
+  type DeploymentProviderStatus, type DeploymentProviderValidation,
+  type DeploymentRegistrationReport, type DeploymentSecretPresence,
+} from "../../../../packages/providers/src/env-provider.js";
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import type { BrowserAuthEnv } from "../browser-auth.js";
@@ -98,7 +103,10 @@ export class UserRuntimeDO {
   private readonly admissions = new Map<string, UserRuntimeAdmission>();
   private readonly schedules: TaskScheduleStore;
 
-  constructor(state: UserRuntimeStateLike) {
+  constructor(
+    state: UserRuntimeStateLike,
+    private readonly env: Readonly<Record<string, string | undefined>> = {},
+  ) {
     this.sql = doSqlPort(state.storage);
     this.sessions = new AppSessionStore(this.sql);
     this.tasks = new BrowserTaskStore(this.sql);
@@ -138,6 +146,32 @@ export class UserRuntimeDO {
     return this.audit.complete(tenantId, requestId, completion);
   }
 
+  // The env-provider port (BE04): the deployment's secret inventory is
+  // read from this object's own env (Worker secrets reach the Durable
+  // Object of the same Worker), sealed into the BK02 vault over this
+  // object's SQLite, and validated through the BK05.1 documented checks.
+  // Secret values never cross the RPC boundary — only presence booleans,
+  // fingerprints, registration states and nonsecret readbacks do.
+  async providerPresence(): Promise<DeploymentSecretPresence> {
+    return deploymentSecretPresence(this.env);
+  }
+
+  async providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport> {
+    return this.providerEnv().registerDeploymentConnections(tenantId, userId);
+  }
+
+  async providerStatus(tenantId: string, userId: string): Promise<DeploymentProviderStatus> {
+    return this.providerEnv().status(tenantId, userId);
+  }
+
+  providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
+    return this.providerEnv().validate(tenantId, userId, connectionId);
+  }
+
+  private providerEnv(): DeploymentProviderEnv {
+    return new DeploymentProviderEnv(this.sql, this.env);
+  }
+
   schedule(tenantId: string, envelope: TaskEnvelope): ScheduleView {
     return this.schedules.schedule(tenantId, envelope);
   }
@@ -165,6 +199,10 @@ export interface UserRuntimeStubLike {
   admit(task: BrowserTask): Promise<void>;
   recordAudit(record: AuditRecord): Promise<AuditEntry | null>;
   completeAudit(tenantId: string, requestId: string, completion: AuditCompletion): Promise<void>;
+  providerPresence(): Promise<DeploymentSecretPresence>;
+  providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport>;
+  providerStatus(tenantId: string, userId: string): Promise<DeploymentProviderStatus>;
+  providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation>;
 }
 
 export interface UserRuntimeNamespaceLike {
@@ -190,5 +228,24 @@ export function runtimeBrowserEnv(
       record: (record) => stub.recordAudit(record),
       complete: (tenantId, requestId, completion) => stub.completeAudit(tenantId, requestId, completion),
     },
+  };
+}
+
+// The gateway-facing shape of the env-provider port (BE04): the two
+// operations the gateway's provider actions dispatch, resolved through
+// the state object instead of failing closed.
+export interface ProviderEnvPorts {
+  PROVIDER_STATUS?: (tenantId: string, userId: string) => Promise<DeploymentProviderStatus>;
+  PROVIDER_VALIDATE?: (tenantId: string, userId: string, connectionId: string) => Promise<DeploymentProviderValidation>;
+}
+
+export function runtimeProviderEnv(
+  namespace: UserRuntimeNamespaceLike,
+  instanceName = "gateway",
+): Required<ProviderEnvPorts> {
+  const stub = namespace.get(namespace.idFromName(instanceName));
+  return {
+    PROVIDER_STATUS: (tenantId, userId) => stub.providerStatus(tenantId, userId),
+    PROVIDER_VALIDATE: (tenantId, userId, connectionId) => stub.providerValidate(tenantId, userId, connectionId),
   };
 }

@@ -1,3 +1,6 @@
+---
+x-lms-scope: inventory-only
+---
 # v3 시안 D — 놀이터 (bright playful studio)
 
 > v3 방향 탐색 시안입니다. 제품 화면(`ui-library/product/`)이 아니라, 우승 시안을 고르기 위한 인터랙티브 프로토타입입니다. 데이터는 전부 합성입니다.

@@ -1,3 +1,16 @@
+---
+type: Design delta
+title: "Astra Round 3 design delta"
+description: "Round 3 design delta integrating INORI, voice, RAG, BAZE, Google Workspace, humanization, live verification and recursive self-improvement as an extension of the existing five-Worker architecture."
+tags: [astra, round-3]
+x-lms-profile: "1"
+x-lms-id: lms.design.round3-delta
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.architecture}
+  - {kind: cites, target: lms.design.round2-response}
+  - {kind: cites, target: lms.design.expansion-directions}
+---
 LMS-BOT — Astra Round 3 Design Delta
 
 Design commission accepted 29 November 2026

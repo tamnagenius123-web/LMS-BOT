@@ -1,3 +1,12 @@
+---
+type: Requirements
+title: "FM07 — proof-to-build requirements"
+description: "Requirement and integration-point registration for FM07: traceability between formal claims, their checked models, implementation conformance evidence and build verification."
+tags: [formal, requirements]
+x-lms-profile: "1"
+x-lms-id: lms.design.fm07-proof-to-build
+x-lms-status: draft
+---
 # FM07 — Proof-to-build requirements
 
 **Unit:** FM07 — requirement and integration-point registration only

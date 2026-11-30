@@ -1,3 +1,12 @@
+---
+type: Evidence
+title: "ORIGINALS_FIELDS — design blanks filled from the original workflow artifacts"
+description: "Extraction record answering the design's §1.2 blanks from the four original workflow artifacts, each field marked measured, convention or still blank: 24 resolved, 8 blank, 1 source conflict."
+tags: [evidence, originals]
+x-lms-profile: "1"
+x-lms-id: lms.design.originals-fields
+x-lms-status: draft
+---
 # ORIGINALS_FIELDS.md — LMS-BOT design blanks, filled from the original workflow artifacts
 
 Extraction date: 2026-11-29. Purpose: answer the visible blanks in `design/astra-original/DESIGN.md` §1.2 (and the source-dependent details in §1.1) from the four originals the design named. Organized by the design's own §1.2 rows.
