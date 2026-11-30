@@ -71,27 +71,26 @@ test("a session issued by verified student connect reads research without a writ
       body: JSON.stringify({ loginId: "fixture-research-login", password: "synthetic-connect-fixture" }),
     }), { ...f.env, ...(verified && { LMS_VERIFY: { verify: async () => ({ status: "verified" as const }) } }) });
     assert.equal(response.status, 200);
-    const cookie = response.headers.get("set-cookie")?.split(";")[0];
-    assert.ok(cookie);
-    return cookie;
+    return response;
   };
-  const limited = await connect(false), verified = await connect(true);
+  // Since #753 an unverified connect issues no session at all, so there
+  // is no limited cookie to read research with: the attempt itself is
+  // what is asserted, and the research route stays shut without one.
+  const unverified = await connect(false);
+  assert.equal(unverified.headers.get("set-cookie"), null, "no session is issued before verification");
+  assert.equal((await f.send({}, { cookie: "" })).status, 401);
+  assert.equal(f.state.opens, 0, "an unverified connect opens no research source");
+  const verified = (await connect(true)).headers.get("set-cookie")!.split(";")[0]!;
   const sessions = authorityBrowserEnv(authorities.env).APP_SESSIONS!;
-  const limitedSession = await readAppSession(limited.split("=")[1]!, sessions);
   const verifiedSession = await readAppSession(verified.split("=")[1]!, sessions);
-  assert.ok(limitedSession); assert.ok(verifiedSession);
-  assert.deepEqual(limitedSession.enabledCapabilities, []);
-  assert.equal(limitedSession.studentMemoryVerified, undefined);
+  assert.ok(verifiedSession);
   assert.deepEqual(verifiedSession.enabledCapabilities, ["read-source"]);
   assert.equal(verifiedSession.studentMemoryVerified, true);
   assert.match(verifiedSession.tenantId, /^app:[0-9a-f]{32}$/);
   assert.equal(verifiedSession.userId, verifiedSession.tenantId);
-  assert.notEqual(limitedSession.tenantId, verifiedSession.tenantId);
   Object.assign(f.owner, { tenantId: verifiedSession.tenantId, userId: verifiedSession.userId });
   f.readback.snapshot.tenantId = f.owner.tenantId;
   for (const item of f.readback.sources) item.source.tenantId = f.owner.tenantId;
-  assert.equal((await f.send({}, { cookie: limited })).status, 403);
-  assert.equal(f.state.opens, 0, "a later verified connect does not upgrade the earlier session");
   const response = await f.send({}, { cookie: verified });
   assert.equal(response.status, 200);
   const { cacheKey: _private, ...publicReadback } = f.readback;

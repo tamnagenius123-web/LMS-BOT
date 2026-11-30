@@ -34,9 +34,13 @@ export async function sourceDetailFixture() {
       body: JSON.stringify({ loginId: "synthetic-reader", password: "synthetic-only-password" }) }),
     { ...env, ...(verified && { LMS_VERIFY: { async verify() { return { status: "verified" as const }; } } }) });
     assert.equal(response.status, 200);
-    return response.headers.get("set-cookie")!.split(";")[0]!;
+    // An unverified connect issues no session since #753, so it has no
+    // cookie to return; callers assert that absence explicitly.
+    const setCookie = response.headers.get("set-cookie");
+    return setCookie ? setCookie.split(";")[0]! : null;
   };
-  const cookie = await connect(), token = cookie.slice(cookie.indexOf("=") + 1);
+  const cookie = await connect(); assert.ok(cookie);
+  const token = cookie.slice(cookie.indexOf("=") + 1);
   const sessions = authorityBrowserEnv(env).APP_SESSIONS!;
   const owner = await readAppSession(token, sessions); assert.ok(owner);
   assert.match(owner.tenantId, /^app:[a-f0-9]{32}$/);
