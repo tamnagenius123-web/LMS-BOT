@@ -4789,6 +4789,13 @@
      "outcome": "passed",
      "evaluatedSha": "64c37435e2aa5684450d71734ce43bd6c75e477c",
      "reference": "https://github.com/tamnagenius123-web/LMS-BOT/pull/714; merge a1b44adfd487a46793fd27a963bacbfbc5f29fc3; partial CA01 evidence only. See docs/design/CA01_ACCEPTANCE.md for original targets and outstanding dependencies."
+    },
+    {
+     "stage": "synthetic",
+     "subject": "Actual persisted owner/source/profile-bound vectors, reopened readback, shared paid-batch reuse and authority withdrawal eviction",
+     "outcome": "passed",
+     "evaluatedSha": "75e59736ab1313b8a1c0c960082658d7ad381356",
+     "reference": "https://github.com/tamnagenius123-web/LMS-BOT/pull/731; merge 717271eed957ec410342f344d03605e8b54d8e27; partial CA01 evidence only. See docs/design/CA01_ACCEPTANCE.md for original targets and outstanding dependencies."
     }
    ],
    "followUps": []
