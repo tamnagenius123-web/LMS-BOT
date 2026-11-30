@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 
-const moduleUrl = new URL("../formal/ci/formal-certificates.mjs", import.meta.url);
-const load = () => import(moduleUrl.href);
+// @ts-expect-error The standalone CI modules are native JavaScript without declaration files.
+import { assertClaimRevisions, buildFormalCertificates, verifyFormalCertificates } from "../formal/ci/formal-certificates.mjs";
+// @ts-expect-error The affected-suite selector is native JavaScript.
+import { needsLean } from "../ci/affected/scope.mjs";
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 
-test("changes confined to either certificate helper select the hosted Lean check", async () => {
-  const { needsLean } = await import(new URL("../ci/affected/scope.mjs", import.meta.url).href);
+test("changes confined to either certificate helper select the hosted Lean check", () => {
   for (const path of ["formal/ci/formal-certificates.mjs", "formal/ci/formal-receipt.mjs"]) {
     assert.equal(needsLean([path], {}), true, path);
   }
@@ -35,8 +36,7 @@ function example() {
   return { evidence, files, claim, audit };
 }
 
-test("only audited model claims receive certificates bound to the exact execution and current checkout", async () => {
-  const { buildFormalCertificates, verifyFormalCertificates } = await load();
+test("only audited model claims receive certificates bound to the exact execution and current checkout", () => {
   const { evidence, files, claim } = example();
   const receipts = buildFormalCertificates(evidence);
   assert.equal(receipts.length, 1);
@@ -60,8 +60,7 @@ test("only audited model claims receive certificates bound to the exact executio
   assert.throws(() => verifyFormalCertificates([{ ...receipts[0], conformanceState: "passed" }], evidence));
 });
 
-test("audits must match the pinned statement, proof module and allowed transitive axioms", async () => {
-  const { buildFormalCertificates } = await load();
+test("audits must match the pinned statement, proof module and allowed transitive axioms", () => {
   const { evidence, audit } = example();
   for (const audits of [[], [audit, audit], [{ ...audit, proof: "M.other" }],
     [{ ...audit, statementBody: "changed" }], [{ ...audit, proofModule: "Elsewhere" }],
@@ -70,8 +69,7 @@ test("audits must match the pinned statement, proof module and allowed transitiv
   }
 });
 
-test("implementation identity requires distinct canonical repository paths", async () => {
-  const { buildFormalCertificates } = await load();
+test("implementation identity requires distinct canonical repository paths", () => {
   const { evidence, claim } = example();
   for (const path of ["../outside", "./impl/a.ts", "impl//a.ts", "C:/outside", "impl\\a.ts", "impl/a.ts"]) {
     claim.implementation = ["impl/a.ts", path];
@@ -79,8 +77,7 @@ test("implementation identity requires distinct canonical repository paths", asy
   }
 });
 
-test("verification binds the source registry, generation time, run identity and full bounded fixture evidence", async () => {
-  const { buildFormalCertificates, verifyFormalCertificates } = await load();
+test("verification binds the source registry, generation time, run identity and full bounded fixture evidence", () => {
   const { evidence, files, claim } = example();
   const supporting = "tests/secondary.ts";
   files[supporting] = "trace\n";
@@ -100,8 +97,7 @@ test("verification binds the source registry, generation time, run identity and 
   assert.throws(() => verifyFormalCertificates(receipts, evidence));
 });
 
-test("a stable claim ID can adopt pins once and must advance its revision whenever its proposition changes", async () => {
-  const { assertClaimRevisions } = await load();
+test("a stable claim ID can adopt pins once and must advance its revision whenever its proposition changes", () => {
   const { claim } = example();
   const check = (previous: object, current: object) =>
     assertClaimRevisions({ claims: [previous] }, { claims: [current] });

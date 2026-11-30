@@ -7,7 +7,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const api = await import(new URL("../formal/ci/formal-receipt.mjs", import.meta.url).href);
+// @ts-expect-error The standalone CI receipt module is native JavaScript without declarations.
+import * as api from "../formal/ci/formal-receipt.mjs";
 
 test("the build reads only the receipt published for its checkout and formal run", t => {
   const temp = mkdtempSync(join(tmpdir(), "formal-receipt-"));
