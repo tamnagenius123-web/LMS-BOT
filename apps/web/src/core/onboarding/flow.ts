@@ -357,11 +357,12 @@ export function gateView(phase: LivePhase, connection: LiveConnection, overview:
   }
 }
 
-/** The preview's gate: no real account exists here, so the form slot holds the preview's not-connected notice and the
- *  one button continues into the example workspace (landing C). Never '연결됨'. */
+/** The preview's gate: no real account exists here, so the form slot holds the preview's not-connected notice
+ *  (context.ts previewNotice: 미리보기는 실제 학생 계정과 연결되지 않아요 … 실제 계정은 일반 주소에서 연결해요), which
+ *  these lines do not repeat, and the one button continues into the example workspace (landing C). Never '연결됨'. */
 export function previewGateView(caps: LiveCapabilities): GateView {
   return gate({ title: "이제 내 수업으로 채워 볼까요?",
-    lines: [main("미리보기는 실제 학생 계정과 연결되지 않아요 · 실제 연결은 일반 주소에서 해요"), main("여기부터는 예시 워크스페이스로 이어서 볼 수 있어요")],
+    lines: [main("여기부터는 예시 워크스페이스로 이어서 볼 수 있어요")],
     cells: [cell("todo"), timetableTodo(caps), noticeCell(caps, false)], ...WAITING, next: "primary",
     primary: { action: "land", label: "예시 워크스페이스로 계속" } });
 }

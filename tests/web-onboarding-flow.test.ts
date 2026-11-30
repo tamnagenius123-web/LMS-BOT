@@ -362,7 +362,9 @@ test("gateView: the preview gate never says connected and continues into the exa
   const v = previewGateView(LIVE_CAPABILITIES);
   assert.deepEqual([v.primary, v.form, v.canLand, v.next], [{ action: "land", label: "예시 워크스페이스로 계속" }, false, "button", "primary"]);
   assert.doesNotMatch(textOf(v), /연결됨|연결했어요|확인했어요/);
-  assert.match(textOf(v), /일반 주소/);
+  // the slot holds the preview's own notice ('…일반 주소에서 연결해요', context.ts previewNotice); the lines do not repeat it
+  assert.doesNotMatch(textOf(v), /실제 학생 계정과 연결되지 않아요/);
+  assert.match(textOf(v), /예시 워크스페이스/);
 });
 
 // ---------- 4. record guard ----------

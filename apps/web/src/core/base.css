@@ -1,5 +1,7 @@
 /* Core base layer: always present, under every option. Neutral looks for the shared dialogs, the option
    chooser, the storage warning and the readback panel. Options restyle these hooks; they never rename them. */
+/* DP03.3: the onboarding's token bridge and the connection gate (bundled in place by the build). */
+@import "./onboarding/onboarding.css";
 :root {
   --lms-bg: #ffffff; --lms-fg: #111214; --lms-soft: #55575e; --lms-line: #e3e3de; --lms-field: #f3f3f0;
   --lms-accent: #d4ff3f; --lms-accent-ink: #0d0e10; --lms-mark: #f1ffb8; --lms-warn: #8a3b12;

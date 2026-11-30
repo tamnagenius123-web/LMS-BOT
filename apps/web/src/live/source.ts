@@ -6,7 +6,7 @@
 // An account change ('changing') clears both at once and bumps the epoch, so a late answer from before it is dropped;
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
-import type { LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
+import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
 export interface LiveController extends LiveSource {
   /** student-live's onOverview. */
@@ -19,6 +19,8 @@ export interface LiveController extends LiveSource {
   suspend(): void;
   /** pageshow from the back-forward cache: read the connection again. */
   resume(): void;
+  /** DP03.3: the connection section's handle, once student-live has mounted (live/boot.ts; the source is made first). */
+  attach(connection: ConnectionHandle): void;
 }
 
 /** Anything but a parsed view is 'unavailable': the screen says the state could not be read, never 'unconnected'. */
@@ -28,14 +30,15 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection()): LiveController {
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
-  let epoch = 0, changing = false, suspended = false;
+  let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const clear = () => { epoch++; overview = null; connection = null; emit(); };
   const source: LiveController = {
     accountHost,
-    // DP03.3: student-connect's handle is attached after mountStudentLive (U2); until then the gate has no section.
-    connection: null,
+    // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
+    get connection() { return handle; },
+    attach(connection) { handle = connection; },
     snapshot: (): LiveSnapshot => ({ overview, connection }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {

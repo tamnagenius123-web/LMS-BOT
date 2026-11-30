@@ -44,12 +44,14 @@ export interface ConnectionHandle {
    *  gate and back; it is never re-mounted. */
   readonly section: HTMLElement;
   /** Same as the section's 계정 연결 / 다시 연결하기: opens the form (the section fills the id as it does today; the
-   *  password field stays empty) and focuses the id field. Core calls it only where the gate says the form is the next
-   *  step. */
+   *  password field stays empty) and focuses the id field. A form that is already open is left as it is (what the
+   *  student typed, an error it shows, and the focus), so a gate repaint never wipes it. Core calls it only where the
+   *  gate says the form is the next step. */
   openForm(): void;
-  /** Same as the section's 수집 시작: POST /api/student/collect once (nothing while a request is in flight). Core calls
-   *  it only from the student's own click on [첫 읽기 시작], never by itself: a collection costs money. */
-  collect(): void;
+  /** Same as the section's 수집 시작: POST /api/student/collect once. Returns false, sending nothing, while another
+   *  request of the section is in flight. Core calls it only from the student's own click on [첫 읽기 시작], never by
+   *  itself: a collection costs money. */
+  collect(): boolean;
   /** The last submit from this page; null before any. */
   submission(): ConnectionSubmission | null;
 }
@@ -305,7 +307,7 @@ const RECOVERY_PRESENTATIONS: Record<Exclude<ConnectionRead["kind"], "view">, Co
   },
 };
 
-export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void, onChanging: () => void): void {
+export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void, onChanging: () => void): ConnectionHandle {
   const status = doc.createElement("div");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -345,6 +347,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
 
   let busy = false;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
+  // DP03.3: the last submit from this page, for the onboarding gate (ConnectionHandle.submission). Never the login id.
+  let submitted: ConnectionSubmission | null = null;
 
   const render = (read: ConnectionRead, source: ConnectionViewSource = "session") => {
     actionsRow.replaceChildren();
@@ -413,6 +417,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     event.preventDefault();
     if (busy) return;
     busy = true;
+    submitted = { pending: true, answer: null };
     onChanging();
     const loginId = idInput.value;
     const password = passwordInput.value;
@@ -422,6 +427,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     actionsRow.replaceChildren();
     void (async () => {
       const result = await submitStudentConnection(fetch, loginId, password);
+      submitted = { pending: false, answer: result.kind === "view"
+        ? { state: result.view.state, verification: { status: result.view.verification.status, reason: result.view.verification.reason } } : null };
       // A new session cookie can arrive even if the response body is unreadable.
       onChanged();
       if (result.kind === "view") {
@@ -443,4 +450,15 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   });
 
   void reloadState();
+  return {
+    section,
+    openForm() { if (form.hidden) void runAction("connect"); },
+    collect() {
+      if (busy) return false;
+      void runAction("collect");
+      return true;
+    },
+    submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
+      state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
+  };
 }

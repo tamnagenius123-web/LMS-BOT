@@ -301,6 +301,7 @@ test("only the exact known HTTP status and error code pair offers account recove
 });
 
 class UiElement extends EventTarget {
+  static focused: UiElement | null = null;
   children: UiElement[] = [];
   value = "";
   name = "";
@@ -308,18 +309,19 @@ class UiElement extends EventTarget {
   hidden = false;
   constructor(readonly tag: string) { super(); }
   setAttribute() {}
-  focus() {}
+  focus() { UiElement.focused = this; }
   append(...nodes: UiElement[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: UiElement[]) { this.children = nodes; }
 }
 
 const flushUi = () => new Promise<void>(resolve => setImmediate(resolve));
-function mountUi(events: string[]) {
+function mountUi(events: string[], onChanged: () => void = () => {}, onChanging: () => void = () => {}) {
   const elements: UiElement[] = [], section = new UiElement("section");
   const doc = { createElement(tag: string) { const element = new UiElement(tag); elements.push(element); return element; } };
-  mountStudentConnection(doc as unknown as Document, section as unknown as HTMLElement,
-    () => events.push("changed"), () => events.push("changing"));
+  const handle = mountStudentConnection(doc as unknown as Document, section as unknown as HTMLElement,
+    () => { events.push("changed"); onChanged(); }, () => { events.push("changing"); onChanging(); });
   return {
+    handle, section,
     form: () => elements.find(element => element.tag === "form")!,
     input: (name: string) => elements.find(element => element.name === name)!,
     actions: () => section.children[1]!.children,
@@ -506,4 +508,98 @@ test("collection buttons show the returned round and auth recovery never automat
   assert.equal(ui.form().hidden, true);
   assert.match(ui.text(), /아직 수집을 시작하지 않았어요/);
   assert.deepEqual(events, ["changed", "changed", "changing", "changed"]);
+});
+
+// ---------- DP03.3: the handle the onboarding gate drives (ConnectionHandle) ----------
+test("handle.openForm opens the form like 계정 연결: id focused, password empty, and leaves an already open form alone", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(view()));
+  const ui = mountUi([]);
+  await flushUi();
+  assert.equal(ui.handle.section, ui.section as unknown as HTMLElement, "the handle's section is the one the form lives in");
+  assert.equal(ui.form().hidden, true);
+  UiElement.focused = null;
+  ui.input("password").value = "left-over";
+  ui.handle.openForm();
+  assert.equal(ui.form().hidden, false);
+  assert.equal(ui.input("password").value, "", "the password field opens empty");
+  assert.equal(UiElement.focused, ui.input("loginId"), "the id field has focus");
+  // a second call (the gate re-rendering) never wipes what the student is typing or an error the form shows
+  ui.input("loginId").value = "test-student";
+  ui.input("password").value = "typed-secret";
+  ui.form().children[2]!.textContent = "아이디와 비밀번호를 확인해 주세요.";
+  UiElement.focused = ui.input("password");
+  ui.handle.openForm();
+  assert.deepEqual([ui.input("loginId").value, ui.input("password").value, ui.form().children[2]!.textContent, UiElement.focused],
+    ["test-student", "typed-secret", "아이디와 비밀번호를 확인해 주세요.", ui.input("password")]);
+});
+
+test("handle.collect sends exactly one POST /api/student/collect, and nothing more while it is in flight", async t => {
+  const calls: string[] = [];
+  let finish!: () => void;
+  t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+    if (path === "/api/student/collect") {
+      assert.equal(init?.body, undefined, "the collect request carries no body");
+      await new Promise<void>(resolve => { finish = resolve; });
+      return Response.json(view({ state: "connected", loginId: "test-student", credential: "sealed",
+        verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null } }));
+    }
+    return Response.json(view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } }));
+  });
+  const events: string[] = [];
+  const ui = mountUi(events);
+  await flushUi();
+  assert.equal(ui.handle.collect(), true, "sent");
+  assert.equal(ui.handle.collect(), false, "nothing sent while the first is in flight");
+  await flushUi();
+  assert.deepEqual(calls, ["GET /api/student/connection", "POST /api/student/collect"]);
+  finish(); await flushUi();
+  assert.deepEqual(calls.filter(c => c.endsWith("/collect")), ["POST /api/student/collect"]);
+  assert.match(ui.text(), /수집이 완료/, "the section repaints itself as its own button would");
+  assert.deepEqual(events, ["changed"]);
+});
+
+test("the handle never exposes what was typed: submission() is the attempt's state and verification, set before each callback", async t => {
+  const answer = view({ state: "connected", loginId: "test-student", credential: "sealed",
+    verification: { status: "unavailable", reason: BLOCKED_REASON } });
+  let finish!: () => void;
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/connect") { await new Promise<void>(resolve => { finish = resolve; }); return Response.json(answer); }
+    return Response.json(view());
+  });
+  const seen: unknown[] = [];
+  let handle: ReturnType<typeof mountUi>["handle"] | null = null;
+  const ui = mountUi([], () => seen.push(["changed", handle!.submission()]), () => seen.push(["changing", handle!.submission()]));
+  handle = ui.handle;
+  await flushUi();
+  assert.equal(ui.handle.submission(), null, "no submit yet");
+  ui.handle.openForm();
+  ui.input("loginId").value = "test-student";
+  ui.input("password").value = "typed-secret";
+  ui.form().dispatchEvent(new Event("submit"));
+  assert.deepEqual(ui.handle.submission(), { pending: true, answer: null });
+  finish(); await flushUi();
+  const settled = { pending: false, answer: { state: "connected", verification: { status: "unavailable", reason: BLOCKED_REASON } } };
+  assert.deepEqual(ui.handle.submission(), settled);
+  assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
+    "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
+  assert.deepEqual(Object.keys(ui.handle).sort(), ["collect", "openForm", "section", "submission"]);
+  const exposed = JSON.stringify([ui.handle.submission(), Object.entries(ui.handle).filter(([k]) => k !== "section")]);
+  assert.doesNotMatch(exposed, /test-student|typed-secret|loginId|password/);
+  const copy = ui.handle.submission()!;
+  (copy.answer as { state: string }).state = "failed";
+  assert.equal(ui.handle.submission()!.answer!.state, "connected", "a caller cannot change what the handle reports");
+});
+
+test("a submit whose answer is not a view (invalid input, unreadable) settles with no answer", async t => {
+  t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/connect"
+    ? Response.json({ status: "bad_request" }, { status: 400 }) : Response.json(view()));
+  const ui = mountUi([]);
+  await flushUi();
+  ui.handle.openForm();
+  ui.input("loginId").value = "x"; ui.input("password").value = "y";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.deepEqual(ui.handle.submission(), { pending: false, answer: null });
+  assert.equal(ui.form().hidden, false, "the form stays open with its error");
 });

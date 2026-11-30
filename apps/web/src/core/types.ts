@@ -540,9 +540,10 @@ export interface AppContext {
      *  focused at the call. Pass `returnFocus` when that control is gone by then (a ⌘K row that closes its palette).
      *  Live: there is no synthetic dialog; it goes to the settings view, where the real account panel lives. */
     openConnections(returnFocus?: HTMLElement): void;
-    /** DP03.3: opens the connection gate on its own (1440: a panel dropping from the top; 390: a bottom sheet), with
-     *  the real #live-connection section inside; focus returns to `returnFocus` (else the control focused at the call)
-     *  on close. Live only does that; preview opens the preview's honest not-connected notice. A `connect` target calls it. */
+    /** DP03.3: opens the connection gate on its own (1440: a panel dropping from the top; 390: a bottom sheet;
+     *  core/onboarding/gate-sheet.ts), with the real #live-connection section inside (borrowed, given back on close);
+     *  focus returns to `returnFocus` (else the control focused at the call) on close. Preview: the same sheet holds the
+     *  preview's honest not-connected notice instead of a form. A `connect` target calls it. */
     openConnect(returnFocus?: HTMLElement): void;
     /** Moves the one account panel into `el` (a DOM move, never a re-mount) and returns the function that parks it
      *  back, hidden, outside the option host. Only the latest slot holds the panel: an older slot's park function

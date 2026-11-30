@@ -45,7 +45,7 @@ x-lms-scope: inventory-only
 | 단위 | 파일 | 내용 |
 |---|---|---|
 | U1 (완료) | `core/types.ts`, `core/onboarding/flow.ts`, `core/onboarding/example.ts`, `core/store.ts`, `core/actions.ts`, `core/live-model.ts`, `scripts/fixture-markers.mjs` | 계약, 순수 흐름, 예시 말뭉치, 기록 저장, 기본 경로와 needs 대상 |
-| U2 | `student-connect.ts`, `student-live.ts`, `live/boot.ts`, `live/source.ts`, `core/context.ts`, 옵션 Target 남은 곳 | `ConnectionHandle` 구현과 부착, `connectSlot`, `ui.openConnect` 게이트 단독 모드 |
+| U2 (완료) | `student-connect.ts`, `student-live.ts`, `live/boot.ts`, `live/source.ts`, `core/context.ts`, `core/onboarding/gate-sheet.ts`·`onboarding.css`, 옵션 Target 남은 곳 | `ConnectionHandle` 구현과 부착, `connectSlot`, `ui.openConnect` 게이트 단독 시트, 토큰 다리 기본값 |
 | U3 | `core/onboarding/controller.ts`, `stage-arrive.ts`, `onboarding.css`, `core/base.css`, `index.html` | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 00 도착 |
 | U4 | `core/onboarding/stage-beats.ts`, `onboarding.css` | 01–03, 자라는 내비, 날기 호 |
 | U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
@@ -64,7 +64,7 @@ x-lms-scope: inventory-only
 | `Scope` | `+ "onboarding"` | |
 | `Target` | `+ { kind: "connect" }` | live account needs 전용 |
 | `Actions.onboarding` | `{ replay(): void; tour(): void }` | 기록을 `"onboarding"` 범위로 커밋. 무대는 그 action 변경을 보고 반응한다 |
-| `AppContext.ui.openConnect(returnFocus?)` | 게이트 단독 모드 | U1은 자리만: live `go("settings")`, preview `openConnections`. U2가 바꾼다 |
+| `AppContext.ui.openConnect(returnFocus?)` | 게이트 단독 모드 | U2: `core/onboarding/gate-sheet.ts`. live는 실제 `#live-connection`을 빌린 시트, preview는 같은 시트에 미리보기 안내(§9) |
 | `LiveSource.connection` | `ConnectionHandle \| null` | mountStudentLive 뒤에 붙는다 (createLiveSource가 먼저 돈다) |
 | `LivePhase` | 8개 phase | `live-model.ts livePhase`가 유일한 매핑 |
 | `LiveCapabilities` | `{ timetable; notices; deadlines }` | `LIVE_CAPABILITIES = { timetable: true, notices: false, deadlines: false }` |
@@ -182,7 +182,7 @@ URL 파라미터는 이번 로드에만 적용하고 기록을 바꾸지 않는�
 | 2 | b `shell.ts` `actNeed()` (`[data-need]`, 알약) | U1 |
 | 3 | b `today.ts` 받은 것 CTA | 해당 없음 (미리보기 받은 것만, connect 없음) |
 | 4 | c `overlays.ts` ⌘J `[data-q]` | U1 |
-| 5 | c `overlays.ts` ⌘K '지금 필요해요' 행: 늘 `go("settings")` | **U2** (대상을 읽게) |
+| 5 | c `overlays.ts` ⌘K '지금 필요해요' 행: 늘 `go("settings")` | U2 (need의 대상을 따른다) |
 | 6 | c `today.ts` `goNeed` (미리보기) | U1 |
 | 7 | c `today.ts` 받은 것 동사 | U1 |
 | 8 | c `today-live.ts` `#c-n-go` | U1 |
@@ -190,9 +190,9 @@ URL 파라미터는 이번 로드에만 적용하고 기록을 바꾸지 않는�
 | 10 | d `today.ts` `needAction` | U1 |
 | 11 | d `shell.ts` `needWord` (connect면 버튼 말 = `n.primary`) | U1 |
 | 12 | c `today-live.ts` 과목 띠 '설정 열기' (needs가 있으면 숨김) | U1 |
-| 13 | a `shell.ts` 과목 화면 버튼: 말은 `needs[0].primary`, 대상은 설정 | **U2** |
+| 13 | a `shell.ts` 과목 화면 버튼: 말은 `needs[0].primary`, 대상은 설정 | U2 (`[data-course-need]`가 그 need의 대상을 따른다. need가 없으면 '설정에서 학생 계정 보기') |
 
-말만 바꿀 곳(U2): c `overlays.ts` ⌘J 버튼 '설정 열기', b `today.ts` 로딩 꼬리 '설정 · 학생 계정'. U1에서는 `openConnect`가 아직 설정으로 가므로 이 말들이 거짓이 아니다.
+말만 바꾼 곳(U2): c `overlays.ts` ⌘J 버튼은 connect need면 그 need의 말(`n.primary`), retry면 '설정 열기'. b `today.ts` 로딩 꼬리는 '학생 계정'. 게이트를 연 버튼을 `returnFocus`로 넘기도록 c `today.ts` `goNeed`, d `today.ts` `needAction`도 버튼을 받는다. 닫히는 패널 안의 버튼(c ⌘J·⌘K, d ⌘J)은 넘기지 않는다: 닫을 때 그 버튼이 없거나 숨어 있으면 게이트가 오늘 needs 띠의 버튼에 초점을 둔다.
 
 ## 9. 연결 게이트
 
@@ -202,14 +202,23 @@ URL 파라미터는 이번 로드에만 적용하고 기록을 바꾸지 않는�
 interface ConnectionSubmission { pending: boolean; answer: Pick<StudentConnectionView, "state" | "verification"> | null }
 interface ConnectionHandle {
   readonly section: HTMLElement;   // #live-connection: 폼과 앱의 유일한 비밀번호 칸
-  openForm(): void;                // '계정 연결'과 같다. 아이디 칸에 포커스, 비밀번호는 빈 채
-  collect(): void;                 // '수집 시작'과 같다. [첫 읽기 시작] 클릭에서만 부른다
+  openForm(): void;                // '계정 연결'과 같다. 아이디 칸에 포커스, 비밀번호는 빈 채. 이미 열린 폼은 그대로 둔다
+  collect(): boolean;              // '수집 시작'과 같다. 구역이 다른 요청 중이면 false(아무것도 안 보냄). [첫 읽기 시작] 클릭에서만 부른다
   submission(): ConnectionSubmission | null;  // 이 페이지의 마지막 제출, loginId 없이, 메모리에만
 }
 ```
 
 - 구역만 빌려 온다: core 내부 `connectSlot(el)`이 `handle.section`을 원래 부모·다음 형제와 함께 기억하고 옮긴다. `accountSlot`과 같은 토큰 규칙(최신 자리만 유효, 자리가 문서를 떠나면 즉시 되돌림). check.mjs `account` 규칙(오늘·설정에서 `#lms-account` 안의 `#live-connection`)은 게이트가 열려 있으면 실패하므로, 게이트가 닫힌 안정 프레임에서만 잰다.
-- `.student-live button` 스타일은 옮겨진 구역을 따라오지 않는다. 게이트가 구역 버튼 스타일을 따로 준다.
+- `.student-live button` 스타일은 옮겨진 구역을 따라오지 않는다. 게이트가 구역 버튼 스타일을 따로 준다(`onboarding.css` `.lms-gate #live-connection …`).
+- `submission()`은 제출 순간 `{pending:true}`가 되고(`onChanging` 전), 답이 오면 `onChanged` 전에 `{pending:false, answer}`가 된다. 그래서 게이트는 'changing'과 'changed' 어느 쪽에서 다시 그려도 그 시도를 안다. 돌려주는 값은 매번 복사본이다.
+- U2 구현 (`core/onboarding/gate-sheet.ts`, DOM 없는 부분은 `tests/web-onboarding-gate.test.ts`):
+  - `createSectionSlot(section)` → `{ slot(el) → restore, guard() }`. context.ts `connectSlot`이 감싸고, `guardAccount()`가 커밋·경로·live 변화마다 `guard()`도 부른다.
+  - `sheetButtons(view)`: 시트의 버튼은 `gateView`의 `primary`·`exit`뿐이다. 단독 시트에는 착지 무대가 없으므로 `land`와 자동 착지 A(`canLand:"auto"`)는 [오늘로 가기](닫고 `#today`), `later`는 닫기.
+  - `shouldOpenForm(prev, next)`: 폼 화면이 처음 보일 때만 `openForm()`. 같은 화면을 다시 그릴 때는 부르지 않는다(입력 중인 값과 오류를 지우지 않는다).
+  - `firstReadAfter(state, phase)`: [첫 읽기 시작]을 누르고 `collect()`가 true면 `sent`, 답 뒤 구역이 다시 읽을 때(checking) `answering`, 그다음 답이 온 phase에서 `idle`. 그래서 거절된 요청 뒤에 '요청하고 있어요'에 갇히지 않는다. 페이지 수명 동안 유지되고 시트가 닫혀 있어도 live 변화를 따라간다.
+  - 다시 그리기는 마이크로태스크로 모은다. 구역은 자기 콜백 직후 폼을 숨기므로(`form.hidden = true`), 그 뒤에 `openForm()`이 돌아야 거절된 시도에서 폼이 다시 열린다.
+  - 시트는 `#lms-onboarding`(없으면 `#app` 바로 뒤에 만든다)에 `data-mode="gate"`, `data-step="gate"`로 그린다. 무대(`data-mode="stage"`)가 떠 있으면 열지 않는다. 열려 있는 동안 `#app`과 `.lms-switcher`는 `inert`, 키 입력은 시트 밖 옵션 단축키로 새지 않는다(`stopPropagation`), 경로가 바뀌면 닫힌다.
+  - 서버 사유(`aux`)는 [자세히] 안에 원문으로만 보인다.
 
 **`gateView(phase, connection, overview, capabilities, { submission, requested })`** → `{ chip, title, lines, steps, pose, word, next, form, primary, exit, canLand }`. 모든 phase를 빠짐없이 다룬다(switch). `lines[].aux`가 참인 줄만 서버 사유이고 원문 그대로다. 상태 단어로 쓰지 않는다. collection 사유는 `collectReason` 규칙대로 한국어 원문만 보이고 내부 코드는 보이지 않는다.
 
@@ -291,7 +300,7 @@ interface ConnectionHandle {
 
 ## 13. 수용 기준
 
-**단위 테스트 (U1, 통과)**: `tests/web-onboarding-flow.test.ts`(판정 표와 URL 파라미터, 리듀서 전이와 멱등성, gateView 전 phase × collection × overview × 제출 행렬과 서버 사유 격리, 명시적 첫 읽기, 기록 가드, 말뭉치 × 표지 = 0과 음성 대조), `tests/web-live-model.test.ts`(signed-out → today, account → connect·retry → settings, `LIVE_CAPABILITIES`), `tests/web-store.test.ts`(키 두 개, 손상 보존, 동기화, 폴백). U2: `tests/web-student-connect.test.ts`에 손잡이(`openForm`이 폼을 열고 비밀번호는 빈 채, `collect()`가 POST 1회, `submission()`에 loginId 없음).
+**단위 테스트 (U1, 통과)**: `tests/web-onboarding-flow.test.ts`(판정 표와 URL 파라미터, 리듀서 전이와 멱등성, gateView 전 phase × collection × overview × 제출 행렬과 서버 사유 격리, 명시적 첫 읽기, 기록 가드, 말뭉치 × 표지 = 0과 음성 대조), `tests/web-live-model.test.ts`(signed-out → today, account → connect·retry → settings, `LIVE_CAPABILITIES`), `tests/web-store.test.ts`(키 두 개, 손상 보존, 동기화, 폴백). U2 (통과): `tests/web-student-connect.test.ts`에 손잡이(`openForm`이 폼을 열고 비밀번호는 빈 채 아이디 칸에 초점, 열린 폼은 그대로, `collect()`가 POST 1회·진행 중이면 false, `submission()`에 loginId 없음·콜백 전에 갱신), `tests/web-onboarding-gate.test.ts`(구역 빌리기의 토큰·되돌림·guard, 시트 버튼, 폼 여는 시점, 첫 읽기 상태, live source 부착). 브라우저: 네 옵션 × 1440·390 × signed-out·unverified에서 오늘 needs 버튼을 실제로 눌러 게이트가 열리고 `#live-connection`이 그 안에 있고 경로가 `#settings`가 아니고 Esc가 초점을 돌려주는지 (U2 검증 스크립트, PR 본문).
 
 **check.mjs** (U7): 기존 렌더(`run`, `connections`, `liveRun`) 쿼리에 `onboarding=0`. 새 `--modes onboarding`(옵션 a–d × 1440·390, 미리보기와 live signed-out 모의)에서 안정 프레임마다:
 

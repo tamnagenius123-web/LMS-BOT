@@ -168,8 +168,9 @@ tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test
 **`AppContext`**: `model`(커밋마다 새로 만든다), `subscribe(model, change)`, `route`/`go`/`onRoute`, `actions`, `ui`.
 - `change.scopes`는 run, inbox, board, notes, calendar, plan, todos, study, materials, agent, prefs, review 중에서 온다.
 - `change.source`는 action, sync(다른 탭), effect(타이머) 중 하나다.
-- `ui`는 `announce`, `renderReadback`, `theme`, `reducedMotion`, `openConnections(returnFocus?)`, `accountSlot(el)`을 준다.
+- `ui`는 `announce`, `renderReadback`, `theme`, `reducedMotion`, `openConnections(returnFocus?)`, `openConnect(returnFocus?)`, `accountSlot(el)`을 준다.
   - `openConnections`는 live에서 `go("settings")`다 (live에는 합성 연결 대화상자가 없다).
+  - `openConnect`(DP03.3)는 연결 게이트를 그 자리에서 단독 시트로 연다 (`core/onboarding/gate-sheet.ts`, [`ONBOARDING.md`](ONBOARDING.md) §9). live는 계정 패널의 `#live-connection` 구역만 빌려 와 시트에 넣고 닫을 때 돌려준다. preview는 같은 시트에 미리보기 안내를 넣는다. `{kind:"connect"}` 대상(live account needs)이 이것을 부른다.
   - `accountSlot(el) → park()`는 계정 패널 하나(`#lms-account`)를 `el`로 옮긴다. 다시 mount하지 않는다. 마지막 슬롯만 패널을 가지고, core는 옵션을 바꾸기 전과 슬롯이 문서에서 떨어졌을 때 스스로 park한다. 옵션 관례: 보일 때 `park ??= ctx.ui.accountSlot(slot)`, 떠날 때 `park?.(); park = null`. 패널을 가진 슬롯 위에 park 없이 innerHTML을 쓰지 않는다. 미리보기 패널의 `.lms-account__title`은 옵션 제목과 겹치면 숨겨도 된다 ([`LIVE.md`](LIVE.md) §5).
 - `model.source`는 `preview` 또는 `live`이고, CSS 훅은 `html[data-source]`다. `model.availability[area]`는 `{ state: ok|empty|loading|unavailable, reason }`이다. 미리보기는 모두 ok이고, live는 출처가 없는 영역에 한국어 이유를 준다. 옵션은 그 자리에 이유를 그리고, 출처가 없는 값을 0이나 '없음'으로 그리지 않는다 (`LIVE.md` §4).
 - `model.needsCount`(`NeedsCount { n, complete, badge, phrase, clear }`)는 필요해요 수를 찍는 유일한 값이다. 옵션은 `needs.length`를 찍지 않는다: 확인 중에는 n이 null('확인 중')이고, live 대기열은 계정 일만 담아 live의 0은 '—' · '계정 할 일 없음 · 나머지는 모름'이다. 초록·숨김·'없어요'는 `clear`일 때만 쓴다 (`LIVE.md` §3).

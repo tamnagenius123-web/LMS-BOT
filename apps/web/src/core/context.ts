@@ -8,13 +8,15 @@ import { buildLiveViewModel, liveDefaultView, liveReadback } from "./live-model.
 import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
+import { createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
 import {
   createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
   WARN_BLOCKED, type StorageLike,
 } from "./store.js";
 import { createSwitcher } from "./switcher.js";
 import type {
-  AppContext, AppState, Change, DemoFixtures, DemoReadback, LiveSource, MaterialAnalysis, OptionUI, ReviewState, Route, Scope, ThemePref, ViewId, ViewModel,
+  AppContext, AppState, Change, ConnectionHandle, DemoFixtures, DemoReadback, LiveSource, MaterialAnalysis, OptionUI, ReviewState, Route, Scope, ThemePref, ViewId,
+  ViewModel,
 } from "./types.js";
 
 /** preview: the synthetic story and its readback. live: the student's real data through a LiveSource; ?state= is
@@ -178,13 +180,16 @@ export function boot(input: BootInput): AppContext {
   accountHost.dataset.source = input.mode;
   if (!live) fillPreviewAccount(accountHost);
   let slotToken = 0;
+  /** The live connection section while the gate borrows it (connectSlot below). */
+  let borrowed: { handle: ConnectionHandle; slot: SectionSlot } | null = null;
   function parkAccount() {
     slotToken++;
     accountHost.hidden = true;
     if (accountHost.parentElement !== park) park.append(accountHost);
   }
-  /** A slot that left the document (an option re-rendered or unmounted without parking) must not take the panel along. */
-  function guardAccount() { if (!accountHost.isConnected) parkAccount(); }
+  /** A slot that left the document (an option re-rendered or unmounted without parking) must not take the panel along,
+   *  nor the connection section the gate borrowed from it. */
+  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); }
   parkAccount();
   const accountSlot = (el: HTMLElement) => {
     const token = ++slotToken;
@@ -192,6 +197,19 @@ export function boot(input: BootInput): AppContext {
     accountHost.hidden = false;
     return () => { if (token === slotToken) parkAccount(); };
   };
+
+  // ---------- the connection gate (ctx.ui.openConnect, DP03.3) ----------
+  // connectSlot borrows only the live #live-connection section (the form, the app's only password field) out of the
+  // account panel into the gate — a DOM move, never a re-mount — and gives it back where it was (accountSlot's token
+  // rule: only the latest slot holds it; a slot that left the document gives it back at the next guard). Not on ctx:
+  // only core's gate uses it, so the timetable, memory and recording never follow the form.
+  function connectSlot(el: HTMLElement): () => void {
+    const handle = live?.connection ?? null;
+    if (!handle) return () => {};
+    if (borrowed?.handle !== handle) borrowed = { handle, slot: createSectionSlot(handle.section) };
+    return borrowed.slot.slot(el);
+  }
+  const gate = createGateSheet({ doc: document, live, slot: connectSlot, previewNotice, go, announce });
 
   if (live) {
     live.subscribe(() => {
@@ -224,9 +242,8 @@ export function boot(input: BootInput): AppContext {
       reducedMotion: isReduced,
       // Live has no synthetic Connections dialog: the real account panel lives on the settings view.
       openConnections: live ? () => go("settings") : openConnections,
-      // DP03.3 placeholder until the gate's standalone mode lands (U2 replaces it): the same place the account needs went
-      // before, so a `connect` target keeps working.
-      openConnect: live ? () => go("settings") : openConnections,
+      // DP03.3: the connection gate on its own, in place (core/onboarding/gate-sheet.ts); never by way of 설정.
+      openConnect: returnFocus => gate.open(returnFocus),
       accountSlot,
     },
   };
@@ -238,6 +255,14 @@ export function boot(input: BootInput): AppContext {
 function fillPreviewAccount(host: HTMLElement): void {
   const title = document.createElement("h2");
   title.className = "lms-account__title"; title.textContent = "학생 계정";
+  host.replaceChildren(title, ...previewNotice().childNodes);
+}
+
+/** The preview's not-connected notice and its synthetic-dialog button: the account panel's body, and what the
+ *  preview's connection gate holds where the live form would be (DP03.3). Never '연결됨'. */
+function previewNotice(): HTMLElement {
+  const box = document.createElement("div");
+  box.className = "lms-account__notice";
   const note = document.createElement("p");
   note.className = "lms-account__note";
   note.textContent = "미리보기는 실제 학생 계정과 연결되지 않아요. 여기 보이는 과목과 공지는 모두 합성 데이터예요. 실제 계정은 일반 주소에서 연결해요.";
@@ -245,7 +270,8 @@ function fillPreviewAccount(host: HTMLElement): void {
   open.type = "button"; open.className = "lms-btn lms-btn--ghost lms-account__open";
   open.textContent = "연결 화면 열기 (합성)";
   open.addEventListener("click", () => openConnections(open));
-  host.replaceChildren(title, note, open);
+  box.append(note, open);
+  return box;
 }
 
 /** Live: the stored round (collection.result) per course, or why there is none (live-model.ts liveReadback), in the

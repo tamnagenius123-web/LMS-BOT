@@ -99,7 +99,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     const card = must("#needs"), n = vm.needs[0];
     if (live && vm.availability.needs.state === "loading") { // checking the account: say so, offer nothing to do yet
       card.hidden = false; card.dataset.kind = "verify";
-      card.innerHTML = `<span class="needs-rule" aria-hidden="true"></span><div class="needs-main"><div class="needs-top"><span class="needs-chip" id="needsChip">확인 중</span><span class="needs-trail mono">설정 · 학생 계정</span></div>
+      card.innerHTML = `<span class="needs-rule" aria-hidden="true"></span><div class="needs-main"><div class="needs-top"><span class="needs-chip" id="needsChip">확인 중</span><span class="needs-trail mono">학생 계정</span></div>
         <h2 class="needs-title">${esc(vm.availability.needs.reason)}</h2><p class="needs-why">서버가 답하기 전에는 아무것도 추측해서 보여주지 않아요</p></div>`;
       return;
     }

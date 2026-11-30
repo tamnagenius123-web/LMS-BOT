@@ -145,10 +145,10 @@ export function initToday(app: AppC): ViewMod {
       : `<div class="acts"><button class="btn" id="c-n-go" type="button">${esc(n.key === "draft" ? "열어서 확인" : n.key === "candidate" ? "캘린더에서 고르기" : n.primary)}</button>${later}</div>`;
     return { body, act };
   }
-  function goNeed(n: NeedView) {
+  function goNeed(n: NeedView, from?: HTMLElement) {
     if (n.target.kind === "handoff") app.overlays.takeover.open();
     else if (n.target.kind === "view") ctx.go(n.target.view, n.target.sub ?? null);
-    else if (n.target.kind === "connect") ctx.ui.openConnect();
+    else if (n.target.kind === "connect") ctx.ui.openConnect(from);
     else app.toast(n.target.label);
   }
   function renderNeeds(animateIn: boolean) {
@@ -161,7 +161,7 @@ export function initToday(app: AppC): ViewMod {
     const rest = q.length - 1;
     const sec = frag(`<section class="needs${top.key === "login" && vm.run.handoff.phase === "verifying" ? " state-check" : ""}" id="c-needs" aria-label="지금 필요해요" role="region"><div>${body}</div><div class="n-r">${act}${rest ? `<button class="more-q" id="c-more-q" type="button" aria-expanded="false">+<span class="num">${rest}</span> 확인할 것 ${I.down}</button>` : ""}</div></section>`);
     wrap.append(sec);
-    $("#c-n-go", sec)?.addEventListener("click", () => goNeed(top));
+    $("#c-n-go", sec)?.addEventListener("click", e => goNeed(top, e.currentTarget as HTMLElement));
     $("#c-n-later", sec)?.addEventListener("click", () => collapseNeeds(top));
     const mq = $("#c-more-q", sec);
     if (mq) mq.addEventListener("click", e => { e.stopPropagation(); toggleQ(mq, q.slice(1)); });

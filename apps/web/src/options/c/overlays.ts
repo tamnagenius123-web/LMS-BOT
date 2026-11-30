@@ -46,7 +46,9 @@ export function initOverlays(app: AppC) {
       { g: "실행", ic: I.plus, lb: "새 스티키", sub: "보드", k: "S", run: () => { ctx.go("board"); life.timeout(() => app.cmds.addSticky?.(), 360); } },
     ];
     if (vm.run.handoff.phase === "waiting") out.push({ g: "실행", ic: ic.key, lb: "로그인 이어받기", sub: vm.courses.filter(c => c.status === "awaiting-auth").map(c => c.name).join(" · "), k: "L", run: () => app.overlays.takeover.open() });
-    if (live && vm.needs[0]) { const top = vm.needs[0]; out.splice(0, 0, { g: "지금 필요해요", ic: top.key === "retry" ? ic.redo : ic.key, lb: top.title, sub: top.primary, k: "", run: go("settings") }); }
+    // the row goes where the need goes: an account need opens the connection gate in place, a retry need 설정
+    if (live && vm.needs[0]) { const top = vm.needs[0], t = top.target; out.splice(0, 0, { g: "지금 필요해요", ic: top.key === "retry" ? ic.redo : ic.key, lb: top.title, sub: top.primary, k: "",
+      run: t.kind === "connect" ? () => ctx.ui.openConnect() : t.kind === "view" ? go(t.view, t.sub) : go("settings") }); }
     if (failed) out.push({ g: "실행", ic: ic.redo, lb: "다시 수집", sub: live ? `실패한 과목 · 설정에서` : `${failed.name}만`, k: "R", run: () => ctx.actions.run.retry(failed.id) });
     out.push({ g: "실행", ic: ic.link, lb: "연결", sub: live ? "학생 계정 연결 · 설정에서" : "LMS 연결 · 세션 · 경로", k: "", run: () => ctx.ui.openConnections() });
     if (live) {
@@ -202,7 +204,7 @@ export function initOverlays(app: AppC) {
     return head("에이전트", "실제 데이터 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-go-settings aria-label="설정 열기" title="설정" type="button">${ic.gear}</button>`) + `
       <div class="ap-body">
         <div class="ap-sec"><h3>지금</h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span></span><p class="t-cap muted ap-note">${esc(av.agent.reason)}</p></div>
-        <div class="ap-sec"><h3>필요해요 <span class="t-mono" data-lms-count="needs">${esc(vm.needsCount.badge)}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · ${esc(n.meta)}</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">설정 열기</button></div>`).join("") : `<p class="t-cap muted ap-note">${esc(av.needs.reason || "지금 기다리는 게 없어요.")}</p>`}</div>
+        <div class="ap-sec"><h3>필요해요 <span class="t-mono" data-lms-count="needs">${esc(vm.needsCount.badge)}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · ${esc(n.meta)}</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">${n.target.kind === "connect" ? esc(n.primary) : "설정 열기"}</button></div>`).join("") : `<p class="t-cap muted ap-note">${esc(av.needs.reason || "지금 기다리는 게 없어요.")}</p>`}</div>
         <div class="ap-sec"><h3>수집 <span class="t-mono">${esc(vm.run.verdict)}</span>${ratio ? ` <span class="num">${esc(ratio)}</span>` : ""}</h3>${courses}<p class="t-cap muted ap-note">${esc(av.run.reason)}</p></div>
         <div class="ap-sec"><h3>활동 <span class="t-mono">턴마다 되돌리기</span></h3>${acts.length ? `<div class="log">${acts.map(a => `<div class="log-row"><span class="t-mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn != null ? (a.undone ? '<span class="t-cap muted">되돌림</span>' : `<button class="btn-link" type="button" data-undo="${a.turn}">되돌리기</button>`) : "<span></span>"}</div>`).join("")}</div>` : '<p class="t-cap muted ap-note">에이전트가 한 일이 아직 없어요.</p>'}</div>
         <div class="ap-sec"><h3>사용량 <span class="t-mono">${esc(vm.usage.spent)}</span></h3><p class="t-cap muted ap-note">${esc(av.usage.reason)}</p></div>

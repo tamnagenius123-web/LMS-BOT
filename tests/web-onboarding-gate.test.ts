@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { LIVE_CAPABILITIES } from "../apps/web/src/core/live-model.js";
+import { gateView, previewGateView } from "../apps/web/src/core/onboarding/flow.js";
+import { createSectionSlot, firstReadAfter, sheetButtons, shouldOpenForm } from "../apps/web/src/core/onboarding/gate-sheet.js";
+import type { ConnectionHandle, StudentConnectionView, StudentOverview } from "../apps/web/src/core/types.js";
+import { createLiveSource } from "../apps/web/src/live/source.js";
+
+// DP03.3 U2: the standalone connection gate's DOM-free seams. The section is borrowed by a DOM move (never re-mounted)
+// with accountSlot's token rule; the sheet's buttons come from gateView and nothing else; the live source carries the
+// connection section's handle once student-live has mounted. The sheet itself is exercised in a browser (dp033/u2).
+
+/** The smallest node tree the slot needs: parentNode, nextSibling, insertBefore, append, isConnected. */
+class N {
+  parentNode: N | null = null;
+  kids: N[] = [];
+  constructor(readonly name: string, readonly root = false) {}
+  get isConnected(): boolean { for (let n: N | null = this; n; n = n.parentNode) if (n.root) return true; return false; }
+  get nextSibling(): N | null { const p = this.parentNode; return p ? p.kids[p.kids.indexOf(this) + 1] ?? null : null; }
+  append(...nodes: N[]) { for (const n of nodes) { n.remove(); n.parentNode = this; this.kids.push(n); } }
+  insertBefore(node: N, ref: N | null) {
+    if (!ref) { this.append(node); return node; }
+    node.remove(); node.parentNode = this; this.kids.splice(this.kids.indexOf(ref), 0, node); return node;
+  }
+  remove() { const p = this.parentNode; if (p) { p.kids.splice(p.kids.indexOf(this), 1); this.parentNode = null; } }
+}
+const names = (n: N) => n.kids.map(k => k.name);
+function tree() {
+  const doc = new N("document", true), panel = new N("panel"), before = new N("before"), section = new N("section"), after = new N("after");
+  doc.append(panel); panel.append(before, section, after);
+  const a = new N("slot-a"), b = new N("slot-b");
+  doc.append(a, b);
+  return { doc, panel, section, a, b, slot: createSectionSlot(section as unknown as HTMLElement) };
+}
+const el = (n: N) => n as unknown as HTMLElement;
+
+test("connectSlot moves the section (no re-mount) and its restore puts it back between the same siblings", () => {
+  const { panel, section, a, slot } = tree();
+  const restore = slot.slot(el(a));
+  assert.deepEqual(names(a), ["section"]);
+  assert.deepEqual(names(panel), ["before", "after"]);
+  restore();
+  assert.deepEqual(names(panel), ["before", "section", "after"]);
+  assert.equal(section.parentNode, panel);
+  restore();
+  assert.deepEqual(names(panel), ["before", "section", "after"], "a second restore changes nothing");
+});
+
+test("connectSlot: only the latest slot holds the section, and home is where it was before the first borrow", () => {
+  const { panel, a, b, slot } = tree();
+  const restoreA = slot.slot(el(a)), restoreB = slot.slot(el(b));
+  assert.deepEqual([names(a), names(b)], [[], ["section"]]);
+  restoreA();
+  assert.deepEqual(names(b), ["section"], "an older slot's restore is a no-op");
+  restoreB();
+  assert.deepEqual(names(panel), ["before", "section", "after"], "home, not the previous slot");
+  assert.deepEqual(names(a), []);
+});
+
+test("connectSlot: a slot that left the document gives the section back at once (guard), and its restore is then a no-op", () => {
+  const { doc, panel, a, b, slot } = tree();
+  slot.guard();
+  assert.deepEqual(names(panel), ["before", "section", "after"], "nothing borrowed: guard changes nothing");
+  const restoreA = slot.slot(el(a));
+  slot.guard();
+  assert.deepEqual(names(a), ["section"], "a slot still in the document keeps it");
+  a.remove();
+  slot.guard();
+  assert.deepEqual(names(panel), ["before", "section", "after"]);
+  doc.append(a);
+  const restoreB = slot.slot(el(b));
+  restoreA();
+  assert.deepEqual(names(b), ["section"], "the stale restore does not take it from the newer slot");
+  restoreB();
+  assert.deepEqual(names(panel), ["before", "section", "after"]);
+});
+
+test("connectSlot: when the old next sibling has moved away, the section goes back to the end of its parent", () => {
+  const { doc, panel, a, slot } = tree();
+  const restore = slot.slot(el(a));
+  const after = panel.kids[1]!;
+  doc.append(after);
+  restore();
+  assert.deepEqual(names(panel), ["before", "section"]);
+});
+
+// ---------- the sheet's buttons (standalone: no landing stage) ----------
+const view = (patch: Partial<StudentConnectionView> = {}): StudentConnectionView => ({
+  state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null },
+  collection: { status: "not_started", reason: null }, updatedAt: null, ...patch,
+});
+const UNCONNECTED = view({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null } });
+const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [{ id: "t:1", name: "테스트 과목 A", schedule: "월 1-2", room: null }] };
+const g = (...args: Parameters<typeof gateView>) => gateView(...args);
+
+test("sheet buttons: the gate's own primary and exit, mapped to what a standalone sheet can do", () => {
+  const caps = LIVE_CAPABILITIES;
+  assert.deepEqual(sheetButtons(g("signed-out", UNCONNECTED, null, caps)), [{ command: "close", label: "나중에 연결", primary: false }],
+    "before a connection the form's own [연결하기] is the main action; the sheet adds only [나중에 연결]");
+  assert.deepEqual(sheetButtons(g("verified", view(), { status: "awaiting_collection" }, caps)), [
+    { command: "first-read", label: "첫 읽기 시작", primary: true }, { command: "today", label: "오늘로 가기", primary: false }]);
+  assert.deepEqual(sheetButtons(g("verified", view({ collection: { status: "committed", reason: null } }), READY, caps)),
+    [{ command: "today", label: "오늘로 가기", primary: true }], "no landing stage here: a found timetable goes to today on the student's click");
+  assert.deepEqual(sheetButtons(g("needs-user", view({ state: "needs_user_action", verification: { status: "needs_user_action", reason: null } }), null, caps)),
+    [{ command: "open-form", label: "다시 연결하기", primary: true }, { command: "close", label: "나중에 연결", primary: false }]);
+  assert.deepEqual(sheetButtons(g("unverified", view({ verification: { status: "unavailable", reason: "x" } }), null, caps)),
+    [{ command: "today", label: "오늘로 가기", primary: true }]);
+  assert.deepEqual(sheetButtons(previewGateView(caps)), [{ command: "today", label: "예시 워크스페이스로 계속", primary: true }]);
+  for (const v of [g("signed-out", UNCONNECTED, null, caps), g("checking", null, null, caps), g("verified", view(), null, caps)])
+    assert.ok(sheetButtons(v).every(b => b.command !== "first-read" || v.primary?.action === "first-read"),
+      "[첫 읽기 시작] appears only where the gate offers it (the student's explicit click is the only collect)");
+});
+
+test("sheet form: opened when a form view first shows, never again while the same view repaints", () => {
+  const caps = LIVE_CAPABILITIES;
+  const out = g("signed-out", UNCONNECTED, null, caps);
+  const pending = g("signed-out", UNCONNECTED, null, caps, { submission: { pending: true, answer: null }, requested: false });
+  const refused = g("signed-out", UNCONNECTED, null, caps,
+    { submission: { pending: false, answer: { state: "failed", verification: { status: "rejected", reason: "거부" } } }, requested: false });
+  const unverified = g("signed-out", UNCONNECTED, null, caps,
+    { submission: { pending: false, answer: { state: "connected", verification: { status: "unavailable", reason: null } } }, requested: false });
+  assert.equal(shouldOpenForm(null, out), true, "the sheet opens on the form");
+  assert.equal(shouldOpenForm(out, out), false, "a repaint of the same view leaves the form (and what is typed) alone");
+  assert.equal(shouldOpenForm(out, pending), false);
+  assert.equal(shouldOpenForm(pending, refused), true, "a refused attempt reopens the form (id kept, password empty)");
+  assert.equal(shouldOpenForm(refused, refused), false);
+  assert.equal(shouldOpenForm(pending, unverified), false, "an attempt that could not be checked does not ask again");
+  assert.equal(shouldOpenForm(null, previewGateView(caps)), false, "the preview has no form");
+});
+
+test("first read: the gate says it is asking only until the section has re-read after the answer", () => {
+  assert.equal(firstReadAfter("idle", "checking"), "idle", "nothing asked, nothing to settle");
+  assert.equal(firstReadAfter("sent", "verified"), "sent", "the request is still in flight");
+  assert.equal(firstReadAfter("sent", "checking"), "answering", "the answer came; the section reads its state again");
+  assert.equal(firstReadAfter("answering", "checking"), "answering");
+  for (const phase of ["verified", "signed-out", "server-unavailable", "unverified"] as const)
+    assert.equal(firstReadAfter("answering", phase), "idle", `settled at ${phase}: a refused request offers the button again`);
+});
+
+// ---------- the live source carries the handle ----------
+test("the live source's connection handle is null until student-live has mounted, then the one attached", () => {
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "unavailable" }));
+  assert.equal(source.connection, null);
+  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, collect: () => true, submission: () => null };
+  source.attach(handle);
+  assert.equal(source.connection, handle);
+  assert.deepEqual(source.snapshot(), { overview: null, connection: null }, "attaching reads nothing and changes no snapshot");
+});
