@@ -211,14 +211,30 @@ test("a failed new attempt shows failure before the retained previous completed 
   assert.deepEqual(presentation.actions[0], { id: "collect", label: "수집 다시 시도" });
 });
 
-test("a committed collection reads as completed and can run again", () => {
+test("a committed collection without a result stays uncertain and can be retried", () => {
   const presentation = describeConnection(view({
     state: "connected", loginId: "fixture-student", credential: "sealed",
     verification: { status: "verified", reason: null },
     collection: { status: "committed", reason: null },
   }));
-  assert.ok(presentation.lines.includes("수집이 완료됐어요."));
+  assert.ok(!presentation.lines.includes("수집이 완료됐어요."));
+  assert.ok(presentation.lines.includes("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요."));
   assert.deepEqual(presentation.actions[0], { id: "collect", label: "다시 수집" });
+});
+
+test("the mounted connection panel keeps a receipt-less committed response uncertain", async t => {
+  const uncertain = view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+    collection: { status: "committed", reason: null } });
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    assert.equal(path, "/api/student/connection");
+    return Response.json(uncertain);
+  });
+  const ui = mountUi([]);
+  await flushUi();
+  assert.match(ui.text(), /이전 수집 결과를 확인할 수 없어요/);
+  assert.doesNotMatch(ui.text(), /수집이 완료됐어요/);
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["다시 수집", "연결 해제"]);
 });
 
 test("the connection readback is same-origin and uncached; failures are unavailable, never unconnected", async () => {
