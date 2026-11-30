@@ -214,8 +214,9 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/course-search") {
       const ports = resolveBrowserEnv(env);
+      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
-        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE));
+        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE), runtime?.semanticNotebook && ((...args) => runtime.semanticNotebook!(...args)));
     }
     if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
       const ports = resolveBrowserEnv(env);
