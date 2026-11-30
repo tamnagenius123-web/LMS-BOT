@@ -40,6 +40,8 @@ export type NotebookOwner = Pick<AuthContext, "tenantId" | "userId">;
 export interface NotebookSourceAccess {
   canRead(owner: NotebookOwner, ref: ArtifactRef): Promise<boolean>;
 }
+export class NotebookSourceUnavailable extends Error {}
+export class NotebookSelectionConflict extends Error {}
 export interface NotebookSourceSetPublication {
   status: "committed" | "already-committed"; sourceSet: NotebookSourceSet;
 }
@@ -117,11 +119,12 @@ export class NotebookSourceSetRepository {
   }
 
   private async requirePermitted(set: NotebookSourceSetDraft): Promise<void> {
-    if (!await this.permitted(set)) throw new Error("notebook source unavailable");
+    if (!await this.permitted(set)) throw new NotebookSourceUnavailable("notebook source unavailable");
   }
 
   async publishSourceSet(
     input: NotebookSourceSetDraft,
+    edit?: { expectedRevisionId: string | null; authorize(): Promise<void> },
   ): Promise<NotebookSourceSetPublication> {
     const draft = { notebookId: input.notebookId, tenantId: input.tenantId, sources: input.sources.map(artifactRef) };
     if (!draft.notebookId) throw new Error("notebook source set needs a notebook id");
@@ -142,6 +145,7 @@ export class NotebookSourceSetRepository {
         }
         parentRevisionId = head.stored.sourceSet.revisionId;
       }
+      if (edit && edit.expectedRevisionId !== parentRevisionId) throw new NotebookSelectionConflict("notebook head changed");
       const sourceSet: NotebookSourceSet = {
         ...draft, revisionId: await revisionIdOf(parentRevisionId, contentHash),
       };
@@ -162,6 +166,7 @@ export class NotebookSourceSetRepository {
         notebookId: draft.notebookId, revisionId: sourceSet.revisionId,
       }));
       await this.requirePermitted(draft);
+      await edit?.authorize();
       const swapped = await this.objects.putIfMatch(prefix + "head.json", headBody, head?.etag ?? null);
       if (!swapped) continue; // the head moved; mint again on the new head
       await this.requirePermitted(draft);
@@ -178,6 +183,19 @@ export class NotebookSourceSetRepository {
     if (!head) return null;
     assertNotebookSourceSet(head.stored.sourceSet);
     return await this.permitted(head.stored.sourceSet) ? head.stored.sourceSet : null;
+  }
+
+  async listCurrentNotebooks(cursor?: string): Promise<{ notebooks: string[]; cursor: string | null }> {
+    if (!this.objects.listPage) throw new Error("notebook catalog unavailable");
+    const directory = `memory/${part(this.owner.tenantId)}/notebook-owners/${await this.namespace}/notebooks/`;
+    const page = await this.objects.listPage(directory, cursor, 20), names: string[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(directory)) continue;
+      const match = /^([^/]+)\/head\.json$/.exec(key.slice(directory.length));
+      if (match) names.push(decodeURIComponent(match[1]!));
+    }
+    const current = await Promise.all(names.map(name => this.readCurrentSourceSet(this.owner.tenantId, name)));
+    return { notebooks: names.filter((_name, i) => current[i] !== null), cursor: page.cursor };
   }
 
   // One exact historical revision, or null. Only revisions on the

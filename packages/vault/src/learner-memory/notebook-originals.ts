@@ -48,4 +48,21 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
     const source = await this.vault.readRevision(ref);
     return !!source && await publicationHash(source) === evidence.publication;
   }
+
+  async list(owner: NotebookOwner, cursor?: string): Promise<{ sources: ArtifactRef[]; cursor: string | null }> {
+    if (!owner.tenantId || !owner.userId || !this.objects.listPage) throw new Error("source catalog unavailable");
+    const principal = await principalKey(owner), directory = prefix(owner.tenantId, principal);
+    const page = await this.objects.listPage(directory, cursor, 20);
+    const candidates: ArtifactRef[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(directory)) continue;
+      const stored = await this.objects.get(key);
+      if (!stored) continue;
+      const row = JSON.parse(new TextDecoder().decode(stored.body)) as Observation;
+      if (row.principal === principal && row.ref.tenantId === owner.tenantId && await pathFor(principal, row.ref) === key)
+        candidates.push(artifactRef(row.ref));
+    }
+    const allowed = await Promise.all(candidates.map(ref => this.canRead(owner, ref)));
+    return { sources: candidates.filter((_ref, i) => allowed[i]), cursor: page.cursor };
+  }
 }
