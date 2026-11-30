@@ -69,6 +69,18 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     if (!admission.ok) return reply({}, admission.code === "permission_denied" ? 403 : admission.code === "request_conflict" ? 409 : 503);
     await authorize();
 
+    return await readBoundCourseSources(owner, bucket, overview, intent, authorize);
+  } catch (error) {
+    return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
+  }
+}
+
+/** Read through the same current enrollment, section binding, owner grant and publication checks as the timetable. */
+export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
+  overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
+  authorize: () => Promise<void>, includeAssignments = false): Promise<Response> {
+  try {
+    if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
     const timetable = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "course-notice-read" });
     const term = courseTerm(intent.courseKey)!;
@@ -95,7 +107,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     const readNotice = async (ref: ArtifactRef) => {
       const source = await originals.readObserved(owner, ref);
       if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
-        source.data.sourceId !== target.sourceId || source.data.kind !== "notice" ||
+        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(includeAssignments && intent.action === "read" && source.data.kind === "assignment")) ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
       return await vault.headRevision(ref.tenantId, ref.artifactId) === ref.revisionId ? source : null;
     };
