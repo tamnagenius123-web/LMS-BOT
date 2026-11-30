@@ -9,9 +9,14 @@ import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
-  runtimeBrowserEnv, runtimeProviderEnv,
+  runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
   type ProviderEnvPorts, type UserRuntimeNamespaceLike,
 } from "./durable/user-runtime-do.js";
+import {
+  collectorCollectPort, handleStudentCollect, handleStudentConnect,
+  handleStudentConnectionStatus, handleStudentDisconnect,
+  type StudentConnectionEnv,
+} from "./student-connection.js";
 
 // Gateway worker (README: 진입·라우팅, 공개 진입점, 인증 인계). The fetch
 // surface routes health, the browser-task hand-off and the single action
@@ -45,7 +50,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, MemoryBrokerEnv {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv {
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
@@ -82,6 +87,26 @@ function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
     ...env,
     ...(sessions ? { APP_SESSIONS: sessions } : {}),
     ...(overview ? { STUDENT_OVERVIEW: overview } : {}),
+  };
+}
+
+// The connection surface (BE07) resolves the same way: injected ports
+// win; otherwise the USER_RUNTIME object supplies the connection port
+// and the app-session port, and the COLLECTOR service binding supplies
+// the collect dispatch (BE06's channel). With none of them the env
+// passes through untouched and the handlers fail closed.
+function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
+  const sessions = resolveBrowserEnv(env).APP_SESSIONS;
+  const connection = env.STUDENT_CONNECTION
+    ?? (env.USER_RUNTIME ? runtimeStudentConnectionEnv(env.USER_RUNTIME) : undefined);
+  const dispatch = env.COLLECT_DISPATCH
+    ?? (env.COLLECTOR ? collectorCollectPort(env.COLLECTOR) : undefined);
+  if (!sessions && !connection && !dispatch) return env;
+  return {
+    ...env,
+    ...(sessions ? { APP_SESSIONS: sessions } : {}),
+    ...(connection ? { STUDENT_CONNECTION: connection } : {}),
+    ...(dispatch ? { COLLECT_DISPATCH: dispatch } : {}),
   };
 }
 
@@ -179,6 +204,14 @@ export default {
       return json({ worker: "gateway", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/student/overview")
       return handleStudentOverview(request, resolveOverviewEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/connect")
+      return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (request.method === "GET" && url.pathname === "/api/student/connection")
+      return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/collect")
+      return handleStudentCollect(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/disconnect")
+      return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
     if (request.method === "POST" && url.pathname === "/memory/proposals") {
