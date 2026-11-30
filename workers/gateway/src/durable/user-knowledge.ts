@@ -1,4 +1,5 @@
 import { hashValue } from "../../../../packages/core/src/collection.js";
+import type { LearnerScope } from "../../../../packages/contracts/src/learner-memory.js";
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
@@ -7,7 +8,7 @@ import { LearnerMemoryProjection } from "../../../../packages/vault/src/learner-
 import { LearnerMemoryStore } from "../../../../packages/vault/src/learner-memory/store.js";
 import { MemoryBroker } from "../memory-broker.js";
 
-type BrokerPort = Pick<MemoryBroker, "handle" | "review" | "history">;
+type BrokerPort = Pick<MemoryBroker, "handle" | "review" | "history" | "discoverBlocks">;
 type Owner = Parameters<MemoryBroker["handle"]>[0];
 export interface KnowledgeNamespace {
   idFromName(name: string): { toString(): string };
@@ -24,6 +25,7 @@ export function knowledgePort(namespace: KnowledgeNamespace): BrokerPort {
     handle: async (owner, input) => (await stub(owner)).handle(owner, input),
     review: async (owner, after) => (await stub(owner)).review(owner, after),
     history: async (owner, input) => (await stub(owner)).history(owner, input),
+    discoverBlocks: async (owner, scope, query, limit) => (await stub(owner)).discoverBlocks(owner, scope, query, limit),
   };
 }
 
@@ -48,5 +50,9 @@ export class UserKnowledgeMemory implements BrokerPort {
   async history(owner: Owner, input: Parameters<BrokerPort["history"]>[1]) {
     if (!await this.serves(owner.tenantId)) return { status: 403 };
     return this.broker.history(owner, input);
+  }
+  async discoverBlocks(owner: Owner, scope: LearnerScope, query: string, limit: number) {
+    if (!await this.serves(owner.tenantId)) throw Error("knowledge shard mismatch");
+    return this.broker.discoverBlocks(owner, scope, query, limit);
   }
 }
