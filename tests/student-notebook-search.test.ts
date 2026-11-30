@@ -15,8 +15,7 @@ import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { seedNotebookOriginal } from "./student-notebook-fixture.js";
 import { fundedNotebookRuntime } from "./student-notebook-semantic-fixture.js";
 
-async function scenario(t: TestContext) {
-  const owner = { tenantId: "ssu", userId: "student-a" };
+async function scenario(t: TestContext, owner = { tenantId: "ssu", userId: "student-a" }) {
   const data: RawItem = { tenantId: owner.tenantId, courseKey: "korean", kind: "notice",
     itemId: "item", sourceId: "lms", title: "시험 안내", body: "# 범위\n중간고사에는 3장이 포함됩니다.",
     attachments: [], modifiedAt: "2026-11-20", sourceLocator: "fixture-private-location", bodyFetched: true };
@@ -61,7 +60,7 @@ async function scenario(t: TestContext) {
   };
   const send = (extra: object = {}) => command({ query: "중간고사", limit: 5, ...extra });
   return { send, command, state, audit, sourceSet, notebooks, item, runtime, sessions: env.APP_SESSIONS,
-    owner, vault, access, knowledge: knowledgePort(env.USER_KNOWLEDGE) };
+    owner, vault, access, knowledgeSql: sql.sql, knowledge: knowledgePort(env.USER_KNOWLEDGE) };
 }
 
 test("student search resolves the deployed knowledge binding and returns an opt-in excerpt of an observed original", async t => {
@@ -127,6 +126,12 @@ test("explicit prepare buys one batch, resumes on a new request and shares exact
   assert.equal(paid.calls.length, 0);
   assert.deepEqual(await send(prepare), { status: 200, body: { state: "more" } });
   assert.equal(paid.calls.length, 1);
+  assert.ok(paid.calls[0]?.some(text => text.includes("중간고사")));
+  const partial = await send({ ...query, query: "금요일", semantic: true });
+  assert.equal(partial.body.mode, "lexical");
+  assert.ok(partial.body.matches.some((hit: { ref: { artifactId: string }; excerpt: string }) =>
+    hit.ref.artifactId === other.artifactId && hit.excerpt.includes("금요일")));
+  assert.equal(paid.calls.length, 1);
   assert.deepEqual(await send(prepare), { status: 200, body: { state: "more" } });
   assert.equal(paid.calls.length, 1);
   assert.deepEqual(await send({ ...prepare, requestId: "prepare-next" }), { status: 200, body: { state: "ready" } });
@@ -143,6 +148,13 @@ test("explicit prepare buys one batch, resumes on a new request and shares exact
     { status: 200, body: { state: "ready" } });
   assert.equal(paid.calls.length, 3);
   assert.deepEqual(paid.receipts().map(r => r.status), ["settled", "settled", "settled"]);
+  // Model a restored knowledge projection that retained the first source but lost the second source's vectors.
+  f.knowledgeSql.run("DELETE FROM notebook_dense_vector WHERE tenant=? AND actor=? AND source=? AND revision=?",
+    f.owner.tenantId, f.owner.userId, other.artifactId, other.revisionId);
+  const restored = await send({ ...query, query: "금요일", semantic: true });
+  assert.equal(restored.body.mode, "lexical");
+  assert.ok(restored.body.matches.some((hit: { ref: { artifactId: string } }) => hit.ref.artifactId === other.artifactId));
+  assert.equal(paid.calls.length, 3);
   await paid.setUser("student-b");
   const peer = await send({ ...query, semantic: true });
   assert.ok(peer.status === 404 || peer.status === 409);
@@ -177,6 +189,49 @@ test("withdrawing the funded embedding policy after audit prevents returning an 
   assert.equal(paid.calls.length, 2);
 });
 
+test("an app student's mirrored session cannot spend a stale runtime-local credential, and semantic search stays lexical", async t => {
+  const id = "app:" + "a".repeat(32), owner = { tenantId: id, userId: id };
+  const f = await scenario(t, owner), paid = await fundedNotebookRuntime(f.runtime.sql, owner, f.knowledge);
+  const runtime = () => paid.ports.USER_RUNTIME.get();
+  const pin = { notebookId: f.sourceSet.notebookId, sourceSetRevisionId: f.sourceSet.revisionId };
+  const prepare = () => runtime().semanticNotebook(owner, paid.digest, { ...pin, kind: "prepare", requestId: "prepare-app" });
+  const query = () => runtime().semanticNotebook(owner, paid.digest, { ...pin, kind: "query", requestId: "query-app", query: "중간고사", limit: 3 });
+
+  const legacySession = await paid.ports.APP_SESSIONS.readSession(paid.digest);
+  assert.ok(legacySession);
+  assert.deepEqual(await prepare(), { kind: "prepare", state: "unavailable" });
+  assert.equal(paid.calls.length, 0);
+  await runtime().setSessionFence(paid.digest, legacySession);
+  assert.deepEqual(await prepare(), { kind: "prepare", state: "unavailable" });
+  assert.deepEqual(await query(), { kind: "query", receipt: null });
+  const response = await f.command({ ...pin, semantic: true, query: "중간고사", limit: 3, includeExcerpts: true }, paid.ports);
+  assert.equal(response.status, 200);
+  assert.equal(response.body.mode, "lexical");
+  assert.ok(response.body.matches.some((hit: { excerpt: string }) => hit.excerpt.includes("중간고사")));
+  await runtime().revokeSessionFences(owner.tenantId, owner.userId);
+  assert.deepEqual(await prepare(), { kind: "prepare", state: "unavailable" });
+  assert.equal(paid.calls.length, 0);
+  assert.deepEqual(paid.receipts(), []);
+});
+
+test("revoking the selected credential during the final knowledge readback withholds dense excerpts", async t => {
+  const f = await scenario(t), paid = await fundedNotebookRuntime(f.runtime.sql, f.owner, f.knowledge);
+  const selected = { sourceSetRevisionId: f.sourceSet.revisionId };
+  assert.deepEqual(await f.command({ ...selected, action: "prepare" }, paid.ports), { status: 200, body: { state: "ready" } });
+  let audited = false, revoked = false;
+  const complete = f.audit.complete.bind(f.audit), coverage = f.knowledge.denseCoverageStamp.bind(f.knowledge);
+  f.audit.complete = async (...args) => { await complete(...args); audited = true; };
+  f.knowledge.denseCoverageStamp = async (...args) => {
+    const covered = await coverage(...args);
+    if (audited && !revoked) revoked = paid.revokeCredential();
+    return covered;
+  };
+  assert.deepEqual(await f.command({ ...selected, query: "중간고사", limit: 3, semantic: true, includeExcerpts: true }, paid.ports),
+    { status: 409, body: {} });
+  assert.ok(revoked);
+  assert.equal(paid.calls.length, 2);
+});
+
 function barrier() {
   let arrive!: () => void, release!: () => void;
   const entered = new Promise<void>(r => { arrive = r; });
@@ -193,17 +248,17 @@ test("a live foreground lease yields the next document request while the in-flig
     const pin = await seedNotebookOriginal(f.vault, f.access, f.owner, id, true, "중간고사 공지", "notice");
     sources.push({ tenantId: f.owner.tenantId, ...pin });
   }
-  const { sourceSet } = await f.notebooks.publishSourceSet({ tenantId: f.owner.tenantId, notebookId: f.sourceSet.notebookId, sources });
-  const prepare = { action: "prepare", sourceSetRevisionId: sourceSet.revisionId };
+  const { sourceSet } = await f.notebooks.publishSourceSet({ tenantId: f.owner.tenantId, notebookId: "draft-materials", sources });
+  const prepare = { action: "prepare", notebookId: sourceSet.notebookId, sourceSetRevisionId: sourceSet.revisionId };
 
   const document = barrier(), foreground = barrier();
   paid.hooks.beforeResponse = async () => { if (paid.calls.length === 2) await document.wait(); };
-  const coverage = f.knowledge.denseCoverage.bind(f.knowledge);
-  f.knowledge.denseCoverage = async (...args) => { await foreground.wait(); return coverage(...args); };
+  const coverage = f.knowledge.denseCoverageStamp.bind(f.knowledge);
+  f.knowledge.denseCoverageStamp = async (...args) => { await foreground.wait(); return coverage(...args); };
   try {
     const indexing = send(prepare);
     await document.entered;
-    const query = send({ semantic: true, query: "중간고사", limit: 2, sourceSetRevisionId: sourceSet.revisionId });
+    const query = send({ semantic: true, query: "중간고사", limit: 2, sourceSetRevisionId: f.sourceSet.revisionId });
     await foreground.entered;
     document.release();
     assert.deepEqual(await indexing, { status: 200, body: { state: "more" } });

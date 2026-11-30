@@ -12,6 +12,7 @@ import { ProviderCredentialVault } from "../../../../packages/vault/src/provider
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { currentAppSession } from "../browser-auth.js";
 import { mayManageOwnStudentMemory } from "../student-connection.js";
+import { isAppTenant } from "./authority-scope.js";
 import { CourseEmbeddingPolicyStore, type CourseOwner } from "./course-embedding-policy.js";
 
 export interface CourseEmbeddingBindings {
@@ -27,7 +28,8 @@ const seoulDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year
 const unavailable = { mode: "lexical", reason: "unavailable" } as const;
 
 export async function openCourseEmbeddingRuntime(owner: CourseOwner, sessionDigest: string, bindings: CourseEmbeddingBindings) {
-  if (!/^[a-f0-9]{64}$/.test(sessionDigest)) return null;
+  // Opaque students' provider credentials belong to UserSecretDO. A legacy Runtime row cannot authorize a purchase.
+  if (isAppTenant(owner.tenantId) || !/^[a-f0-9]{64}$/.test(sessionDigest)) return null;
   const { sql, env, assets } = bindings;
   async function sessionCurrent() {
     const session = currentAppSession(await bindings.readSession(sessionDigest));
@@ -75,12 +77,13 @@ export async function openCourseEmbeddingRuntime(owner: CourseOwner, sessionDige
         if (request.items.length !== 1 || request.items[0]?.role !== "query" || !await current(currentSource)) return unavailable;
         return factory.embed(request, { ...owner, current: () => current(currentSource) });
       },
-      indexDocuments(job: CourseDocumentJob, target: CourseDocumentTarget, currentSource: () => Promise<boolean>) {
+      indexDocuments(job: CourseDocumentJob, target: CourseDocumentTarget, currentSource: () => Promise<boolean>, mayStart = () => true) {
         return factory.indexDocuments(job, {
           read: async (...args) => await current(currentSource) ? target.read(...args) : null,
-          state: async (...args) => {
-            if (!await current(currentSource)) return "paused";
-            return target.state(...args);
+          state: async (batch, phase) => {
+            const state = await target.state(batch, phase);
+            if (state === "paused" || !await current(currentSource)) return "paused";
+            return state === "eligible" && phase === "dispatch" && !mayStart() ? "paused" : state;
           },
           publishIfCurrent: async (...args) => await current(currentSource) && target.publishIfCurrent(...args),
         });

@@ -8,7 +8,7 @@ import type { CourseDocumentBatch } from "../../../providers/src/document-indexi
 import { hostedEmbeddingProfile, MAX_EMBEDDING_INPUTS, MAX_EMBEDDING_TOKENS } from "../../../providers/src/embedding-batch.js";
 import type { EmbeddingResult } from "../../../providers/src/embedding-broker.js";
 import { ObservedNotebookOriginals } from "../learner-memory/notebook-originals.js";
-import { NotebookSourceSetRepository, type NotebookOwner } from "../learner-memory/notebooks.js";
+import type { NotebookOwner } from "../learner-memory/notebooks.js";
 import type { ObjectStorePort } from "../object-store.js";
 import type { SqlPort } from "../sql.js";
 import { VaultStore } from "../vault-store.js";
@@ -87,8 +87,10 @@ function groups(source: Document, pin: NotebookDensePin, layout: readonly Notebo
 
 export class NotebookDenseCatalog {
   private readonly originals: NotebookCourseCatalog;
-  constructor(private readonly sql: SqlPort, private readonly objects: ObjectStorePort) {
+  private readonly grants: ObservedNotebookOriginals;
+  constructor(private readonly sql: SqlPort, objects: ObjectStorePort) {
     this.originals = new NotebookCourseCatalog(sql, objects);
+    this.grants = new ObservedNotebookOriginals(objects, new VaultStore(objects));
     sql.run(`CREATE TABLE IF NOT EXISTS notebook_dense_vector (
       tenant TEXT, actor TEXT, generation TEXT, source TEXT, revision TEXT, chunk TEXT,
       parent TEXT NOT NULL, source_hash TEXT NOT NULL, batch TEXT NOT NULL, digest TEXT NOT NULL, receipt TEXT NOT NULL,
@@ -109,14 +111,14 @@ export class NotebookDenseCatalog {
   async sources(owner: NotebookOwner, pin: NotebookDensePin): Promise<readonly ArtifactRef[] | null> {
     if (!await this.valid(owner, pin)) return null;
     const originals = new Set<string>();
-    const set = await this.originals.visitOriginals(owner, pin.notebookId, pin.sourceSetRevisionId, source => originals.add(refKey(source)));
+    const set = await this.visit(owner, pin, source => originals.add(refKey(source)));
     return set ? set.sources.filter(ref => originals.has(refKey(ref))) : null;
   }
 
   async documents(owner: NotebookOwner, pin: NotebookDensePin, ref: ArtifactRef): Promise<Document | null> {
     if (ref.tenantId !== owner.tenantId || !await this.valid(owner, pin)) return null;
     let doc: Document | null = null;
-    const set = await this.originals.visitOriginals(owner, pin.notebookId, pin.sourceSetRevisionId, source => {
+    const set = await this.visit(owner, pin, source => {
       if (refKey(source) === refKey(ref)) doc = { contentHash: source.contentHash, passages: noticePassages(source) };
     });
     return set ? doc : null;
@@ -180,60 +182,80 @@ export class NotebookDenseCatalog {
     });
   }
 
-  /** Only discard sources that no current notebook of this owner retains. A sibling may have selected
-   * a source without ever querying the derived index. SQL activity is not proof of membership. */
-  async prune(owner: NotebookOwner, notebookId: string): Promise<void> {
-    if (!notebookId) return;
-    const rows = this.sql.rows("SELECT DISTINCT source,revision FROM notebook_dense_vector WHERE tenant=? AND actor=?", owner.tenantId, owner.userId);
-    const unused = new Set(rows.map(row => JSON.stringify([row.source,row.revision])));
-    if (!unused.size) return;
-    const vault = new VaultStore(this.objects);
-    const repo = new NotebookSourceSetRepository(this.objects, vault, null, owner, new ObservedNotebookOriginals(this.objects, vault));
-    let cursor: string | undefined;
-    do {
-      const page = await repo.listCurrentNotebooks(cursor);
-      for (const name of page.notebooks) {
-        const selection = await repo.readSelectionForEdit(name);
-        const refs = selection?.sourceSet?.sources ?? selection?.reselection?.sources ?? [];
-        for (const ref of refs) unused.delete(JSON.stringify([ref.artifactId,ref.revisionId]));
-        if (!unused.size) return;
+  /** An owner may reuse a paid original after deselecting and reselecting it. A lost original/grant
+   * evicts only its exact generation and revision. Notebook membership remains a separate read gate. */
+  async pruneUnavailable(owner: NotebookOwner, pin: NotebookDensePin, ref: ArtifactRef) {
+    if (ref.tenantId !== owner.tenantId || !await this.valid(owner, pin) || await this.grants.canRead(owner, ref)) return;
+    this.sql.run("DELETE FROM notebook_dense_vector WHERE tenant=? AND actor=? AND generation=? AND source=? AND revision=?",
+      ...this.scope(owner, pin), ref.artifactId, ref.revisionId);
+  }
+
+  private async visit(owner: NotebookOwner, pin: NotebookDensePin, accepted: Parameters<NotebookCourseCatalog["visitOriginals"]>[3]) {
+    const denied: ArtifactRef[] = [];
+    const set = await this.originals.visitOriginals(owner, pin.notebookId, pin.sourceSetRevisionId, accepted, ref => denied.push(ref));
+    for (const ref of denied) await this.pruneUnavailable(owner, pin, ref);
+    return set;
+  }
+
+  private *vectorRows(scope: string[], ref: ArtifactRef, contentHash: string) {
+    let cursor = "";
+    for (;;) {
+      const rows = this.sql.rows(`SELECT chunk,parent,batch,digest,source_hash,receipt,vector,seal FROM notebook_dense_vector WHERE tenant=? AND actor=? AND generation=?
+        AND source=? AND revision=? AND source_hash=? AND chunk>? ORDER BY chunk LIMIT 24`,
+        ...scope, ref.artifactId, ref.revisionId, contentHash, cursor);
+      yield* rows;
+      if (rows.length < 24) return;
+      cursor = String(rows[rows.length - 1]!.chunk);
+    }
+  }
+
+  /** Compare Runtime's completed manifest to the exact vectors surviving in this Knowledge store.
+   * Only source hashes and passage IDs cross the grant checks. All SQL pages share one snapshot. */
+  async coverageStamp(owner: NotebookOwner, pin: NotebookDensePin): Promise<{ count: number; digest: string } | null> {
+    if (!await this.valid(owner, pin)) return null;
+    const manifests = new Map<string, { hash: string; parents: Set<string> }>();
+    const set = await this.visit(owner, pin, source => {
+      manifests.set(refKey(source), { hash: source.contentHash, parents: new Set(noticePassages(source).map(p => p.id)) });
+    });
+    if (!set) return null;
+    const scope = this.scope(owner, pin);
+    return this.sql.transaction(() => {
+      const hash = createHash("sha256").update(JSON.stringify(["notebook-dense-coverage-v1", pin.indexRevision, set.revisionId]));
+      let count = 0;
+      // Source-set order and SQLite's chunk order are independent of grant-read completion and insertion order.
+      for (const ref of set.sources) {
+        const manifest = manifests.get(refKey(ref));
+        if (!manifest) continue;
+        for (const row of this.vectorRows(scope, ref, manifest.hash)) {
+          if (!manifest.parents.has(String(row.parent)) || !storedVector(scope, ref, row)) return null;
+          hash.update(String(row.seal));
+          count++;
+        }
       }
-      cursor = page.cursor ?? undefined;
-    } while (cursor);
-    this.sql.run(`DELETE FROM notebook_dense_vector WHERE tenant=? AND actor=? AND EXISTS
-      (SELECT 1 FROM json_each(?) s WHERE json_extract(s.value,'$[0]')=source AND json_extract(s.value,'$[1]')=revision)`,
-      owner.tenantId, owner.userId, JSON.stringify([...unused].map(s => JSON.parse(s))));
+      return count ? { count, digest: hash.digest("hex") } : null;
+    });
   }
 
   private async ranked(owner: NotebookOwner, pin: NotebookDensePin, vector: readonly number[] | null, limit: number): Promise<NotebookCourseReceipt | null> {
     if (!await this.valid(owner, pin) || !Number.isSafeInteger(limit) || limit < 1 || limit > 30 || (vector && !unitVector(vector))) return null;
     const top: { id: string; score: number; hit: NotebookCourseReceipt["hits"][number] }[] = [], scope = this.scope(owner, pin);
-    const set = await this.originals.visitOriginals(owner, pin.notebookId, pin.sourceSetRevisionId, source => {
+    const set = await this.visit(owner, pin, source => {
       if (vector === null && top.length) return;
       const passages = new Map(noticePassages(source).map(p => [p.id, p.candidate]));
-      let cursor = "";
-      for (;;) {
-        const rows = this.sql.rows(`SELECT chunk,parent,batch,digest,source_hash,receipt,vector,seal FROM notebook_dense_vector WHERE tenant=? AND actor=? AND generation=?
-          AND source=? AND revision=? AND source_hash=? AND chunk>? ORDER BY chunk LIMIT 24`,
-          ...scope, source.artifactId, source.revisionId, source.contentHash, cursor);
-        for (const row of rows) {
-          cursor = String(row.chunk);
-          const candidate = passages.get(String(row.parent)), stored = storedVector(scope, source, row);
-          if (!candidate || !stored) continue;
-          const score = vector ? stored.reduce((s, n, i) => s + n * vector[i]!, 0) : 0;
-          const id = String(row.parent), prior = top.findIndex(r => r.id === id);
-          if (prior >= 0 && top[prior]!.score >= score) continue;
-          if (prior >= 0) top.splice(prior, 1);
-          top.push({ id, score, hit: { ref: candidate.ref, contentHash: candidate.contentHash } });
-          top.sort((a, b) => b.score - a.score || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
-          if (top.length > limit) top.pop();
-          if (!vector) return;
-        }
-        if (rows.length < 24) break;
+      for (const row of this.vectorRows(scope, source, source.contentHash)) {
+        const candidate = passages.get(String(row.parent)), stored = storedVector(scope, source, row);
+        if (!candidate || !stored) continue;
+        const score = vector ? stored.reduce((s, n, i) => s + n * vector[i]!, 0) : 0;
+        const id = String(row.parent), prior = top.findIndex(r => r.id === id);
+        if (prior >= 0 && top[prior]!.score >= score) continue;
+        if (prior >= 0) top.splice(prior, 1);
+        top.push({ id, score, hit: { ref: candidate.ref, contentHash: candidate.contentHash } });
+        top.sort((a, b) => b.score - a.score || Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+        if (top.length > limit) top.pop();
+        if (!vector) return;
       }
     });
-    if (!set) { await this.prune(owner, pin.notebookId); return null; }
-    return { sourceSetRevisionId: set.revisionId, hits: top.map(r => r.hit) };
+    return set ? { sourceSetRevisionId: set.revisionId, hits: top.map(r => r.hit) } : null;
   }
 
   async coverage(owner: NotebookOwner, pin: NotebookDensePin): Promise<boolean> {

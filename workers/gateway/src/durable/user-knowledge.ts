@@ -23,6 +23,7 @@ export interface NotebookDensePort {
   denseBatchState: NotebookDenseCatalog["batchState"];
   densePublish: NotebookDenseCatalog["publish"];
   denseCoverage: NotebookDenseCatalog["coverage"];
+  denseCoverageStamp: NotebookDenseCatalog["coverageStamp"];
   denseSearch: NotebookDenseCatalog["search"];
 }
 type BrokerPort = MemoryPort & NotebookCoursePort & NotebookDensePort;
@@ -51,6 +52,7 @@ export function knowledgePort(namespace: KnowledgeNamespace): BrokerPort {
     denseBatchState: async (owner, ...args) => (await stub(owner)).denseBatchState(owner, ...args),
     densePublish: async (owner, ...args) => (await stub(owner)).densePublish(owner, ...args),
     denseCoverage: async (owner, ...args) => (await stub(owner)).denseCoverage(owner, ...args),
+    denseCoverageStamp: async (owner, ...args) => (await stub(owner)).denseCoverageStamp(owner, ...args),
     denseSearch: async (owner, ...args) => (await stub(owner)).denseSearch(owner, ...args),
   };
 }
@@ -115,6 +117,10 @@ export class UserKnowledgeMemory implements BrokerPort {
   async denseCoverage(...args: Parameters<NotebookDenseCatalog["coverage"]>) {
     if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
     return this.dense.coverage(...args);
+  }
+  async denseCoverageStamp(...args: Parameters<NotebookDenseCatalog["coverageStamp"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.coverageStamp(...args);
   }
   async denseSearch(...args: Parameters<NotebookDenseCatalog["search"]>) {
     if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");

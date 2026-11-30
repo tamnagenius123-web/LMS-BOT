@@ -72,23 +72,22 @@ test("a real notebook prepares one paid batch per intent, yields to foreground, 
     assert.deepEqual(await prepare("first"), { kind: "prepare", state: "more" });
     assert.deepEqual([docCalls, queryCalls], [1, 0]);
 
-    // Keep an ordinary foreground query at its real coverage check while a prepare request reaches admission.
-    const originalCoverage = knowledge.denseCoverage.bind(knowledge);
-    function pauseCoverage() {
+    // Keep an ordinary foreground query at its current source-set check while a prepare request reaches admission.
+    const activeSelection = knowledge.notebookRevisionCurrent.bind(knowledge);
+    function pauseSelectionRead() {
       let enter!: () => void, release!: () => void;
       const entered = new Promise<void>(r => { enter = r; }), wait = new Promise<void>(r => { release = r; });
-      knowledge.denseCoverage = async (...args) => { knowledge.denseCoverage = originalCoverage; enter(); await wait; return originalCoverage(...args); };
+      knowledge.notebookRevisionCurrent = async (...args) => {
+        knowledge.notebookRevisionCurrent = activeSelection; enter(); await wait; return activeSelection(...args);
+      };
       return { entered, release };
     }
-    const pending = pauseCoverage(), foreground = query("on-screen");
+    const pending = pauseSelectionRead(), foreground = query("on-screen");
     await pending.entered;
     try { assert.deepEqual(await prepare("yield"), { kind: "prepare", state: "more" }); }
     finally { pending.release(); }
-    const first = await foreground;
-    assert.ok(first.kind === "query" && first.receipt?.hits.length === 1 && first.indexRevision);
-    assert.deepEqual([docCalls, queryCalls], [1, 1]);
-    const current = () => semanticNotebook(owner, digest, { ...common, requestId: "read", kind: "current", indexRevision: first.indexRevision! }, bindings(), knowledge);
-    assert.deepEqual(await current(), { kind: "current", current: true });
+    assert.deepEqual(await foreground, { kind: "query", receipt: null });
+    assert.deepEqual([docCalls, queryCalls], [1, 0]);
 
     db.sql.run("INSERT INTO notebook_foreground VALUES(?,?,?,?)", owner.tenantId, owner.userId, "interrupted-worker", clock + 50);
     assert.deepEqual(await prepare("after-crash"), { kind: "prepare", state: "more" });
@@ -96,14 +95,23 @@ test("a real notebook prepares one paid batch per intent, yields to foreground, 
     // Priority arrives after the document was sent. The paid response must still be published.
     let later: ReturnType<typeof query> | undefined, stop: (() => void) | undefined;
     atDocument = async () => {
-      const wait = pauseCoverage(); stop = wait.release;
+      const wait = pauseSelectionRead(); stop = wait.release;
       later = query("during-provider-response"); await wait.entered;
     };
     try { assert.deepEqual(await prepare("after-crash"), { kind: "prepare", state: "ready" }); }
     finally { stop?.(); }
     assert.equal((await later)?.kind, "query");
-    assert.deepEqual([docCalls, queryCalls], [2, 2]);
+    assert.deepEqual([docCalls, queryCalls], [2, 1]);
     assert.deepEqual(await prepare("all-done"), { kind: "prepare", state: "ready" });
+    const first = await query("ready-query");
+    assert.ok(first.kind === "query" && first.receipt?.hits.length === 2 && first.indexRevision);
+    const current = () => semanticNotebook(owner, digest, { ...common, requestId: "read", kind: "current", indexRevision: first.indexRevision! }, bindings(), knowledge);
+    assert.deepEqual(await current(), { kind: "current", current: true });
+    // Restoring one database alone must not let a stale completeness marker authorize another purchase.
+    index.sql.run("DELETE FROM notebook_dense_vector WHERE source=?", docs[1]!.artifactId);
+    assert.deepEqual(await current(), { kind: "current", current: false });
+    assert.deepEqual(await query("recovered-partial"), { kind: "query", receipt: null });
+    assert.deepEqual([docCalls, queryCalls], [2, 2]);
     new CourseEmbeddingPolicyStore(db.sql).register(owner, { ...policy, modelRevision: "replacement" });
     assert.deepEqual(await current(), { kind: "current", current: false });
     assert.deepEqual([docCalls, queryCalls], [2, 2]);

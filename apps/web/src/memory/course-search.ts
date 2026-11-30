@@ -26,7 +26,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   const prepare = el("button", "선택 자료 색인 준비");
   prepare.type = "button";
   details.hidden = true;
-  details.append(el("p", "의미 검색은 검색어를, 색인 준비는 선택한 공지·과제의 본문 일부를 설정된 AI 제공자에게 보냅니다. 두 작업 모두 사용료가 발생할 수 있어요."), prepare);
+  details.append(el("p", "의미 검색은 색인이 준비된 자료에서 찾습니다. 검색할 때는 검색어를, 색인을 준비할 때는 선택한 공지·과제의 본문 일부를 설정된 AI 제공자에게 보냅니다. 두 작업 모두 사용료가 발생할 수 있어요."), prepare);
   input.type = "search";
   input.maxLength = 512;
   input.required = true;

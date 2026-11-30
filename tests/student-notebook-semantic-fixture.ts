@@ -53,6 +53,7 @@ export async function fundedNotebookRuntime(sql: SqlPort, owner: CourseOwner, kn
       return { toArray: () => rows };
     } }, transactionSync: operation => sql.transaction(operation) } }, env, { http, knowledge });
   } } };
-  return { ports, calls, hooks, setUser, withdraw: () => policy.withdraw(owner),
-    receipts: () => sql.rows("SELECT status FROM paid_receipts WHERE tenant=?", ledger) };
+  return { ports, calls, hooks, setUser, digest, withdraw: () => policy.withdraw(owner), revokeCredential: () => credentials.revoke(route),
+    receipts: () => sql.rows("SELECT name FROM sqlite_master WHERE type='table' AND name='paid_receipts'").length
+      ? sql.rows("SELECT status FROM paid_receipts WHERE tenant=?", ledger) : [] };
 }

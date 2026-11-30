@@ -219,7 +219,7 @@ test("long original excerpts show the answer to exact and inflected queries, wit
   }
 });
 
-test("an exact notebook generation admits canonical document batches, ranks only current spans and erases withdrawn vectors", async t => {
+async function checkDenseReuseAndWithdrawal(t: TestContext, withdrawal: "observed grant" | "published original") {
   const f = await fixture(t, r2ObjectStore(fakeR2Bucket()));
   const one = await f.put("one", "notice", "# 첫째\n중간고사 범위입니다.\n# 둘째\n완전히 다른 수업 장소입니다.");
   const { sourceSet } = await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: book, sources: [one] });
@@ -281,9 +281,38 @@ test("an exact notebook generation admits canonical document batches, ranks only
   assert.equal((await index({ ...job, indexRevision: otherPin.indexRevision }, otherTarget)).status, "complete");
   assert.equal(sent, 1);
   assert.deepEqual(meter.receipts().map(r => [r.status, r.accountedUSD]), [["settled", 0.0001]]);
+  await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: sibling, sources: [] });
+  assert.equal(await dense.coverage(owner, otherPin), false);
+  const restored = await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: sibling, sources: [one] });
+  otherPin.sourceSetRevisionId = restored.sourceSet.revisionId;
+  assert.equal(await dense.coverage(owner, otherPin), true, "deselecting every notebook does not consume another paid attempt on reselection");
+  assert.equal((await index(job, otherTarget)).status, "complete"); assert.equal(sent, 1);
+  const stamp = await dense.coverageStamp(owner, otherPin);
+  assert.equal(stamp?.count, 2);
+  assert.equal(await dense.coverageStamp(peer, otherPin), null);
+  f.db.sql.run("CREATE TEMP TABLE saved_vectors AS SELECT * FROM notebook_dense_vector");
+  f.db.sql.run("DELETE FROM notebook_dense_vector WHERE chunk=?", layout[0]!.id);
+  assert.equal(await dense.coverage(owner, otherPin), true);
+  const partial = await dense.coverageStamp(owner, otherPin);
+  assert.equal(partial?.count, 1); assert.notEqual(partial!.digest, stamp!.digest);
+  f.db.sql.run("DELETE FROM notebook_dense_vector");
+  f.db.sql.run("INSERT INTO notebook_dense_vector SELECT * FROM saved_vectors ORDER BY chunk DESC");
+  assert.deepEqual(await new NotebookDenseCatalog(f.db.sql, f.objects).coverageStamp(owner, otherPin), stamp);
+  f.db.sql.run("UPDATE notebook_dense_vector SET seal=? WHERE chunk=?", "broken", layout[0]!.id);
+  assert.equal(await dense.coverageStamp(owner, otherPin), null, "one corrupted row invalidates the original stamp");
   f.db.sql.run("UPDATE notebook_dense_vector SET vector=?", JSON.stringify(axis(5)));
   assert.equal(await dense.coverage(owner, otherPin), false, "a replaced vector cannot authorize a query purchase");
-  await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: sibling, sources: [] });
-  await dense.prune(owner, sibling);
+  if (withdrawal === "published original") {
+    await f.vault.deleteHead(owner.tenantId, one.artifactId);
+  } else {
+    const [grant] = await f.objects.list("memory/fixture/observed-originals/");
+    assert.ok(grant); await f.objects.delete(grant);
+  }
+  assert.equal(await dense.coverage(owner, otherPin), false);
   assert.equal(f.db.sql.rows("SELECT count(*) AS n FROM notebook_dense_vector")[0]?.n, 0);
-});
+}
+
+for (const withdrawal of ["observed grant", "published original"] as const) {
+  test(`an owner's notebooks reuse one purchase and evict that revision after losing the ${withdrawal}`,
+    t => checkDenseReuseAndWithdrawal(t, withdrawal));
+}

@@ -31,10 +31,10 @@ export class NotebookCourseCatalog {
   /** Consume the checked bytes during the grant read. The repository withholds the entire set
    * if any member is unavailable or if its head changes while validating the grants. */
   private readSet(owner: NotebookOwner, notebookId: string, revision: string | undefined,
-    visit?: (source: Artifact<RawItem>) => void) {
+    visit?: (source: Artifact<RawItem>) => void, denied?: (ref: ArtifactRef) => void) {
     const access = visit ? { canRead: async (principal: NotebookOwner, ref: ArtifactRef) => {
       const source = await this.access.readObserved(principal, ref);
-      if (!source) return false;
+      if (!source) { denied?.(ref); return false; }
       visit(source);
       return true;
     } } : this.access;
@@ -49,8 +49,8 @@ export class NotebookCourseCatalog {
   /** Visit only current collector-granted course originals. Callers may release their derived results
    * only after the entire notebook passes the same publication fence as lexical disclosure. */
   visitOriginals(owner: NotebookOwner, notebookId: string, revision: string | undefined,
-    visit: (source: Artifact<RawItem>) => void) {
-    return this.readSet(owner, notebookId, revision, source => { if (isNoticeOrAssignment(source)) visit(source); });
+    visit: (source: Artifact<RawItem>) => void, denied?: (ref: ArtifactRef) => void) {
+    return this.readSet(owner, notebookId, revision, source => { if (isNoticeOrAssignment(source)) visit(source); }, denied);
   }
 
   async search(owner: NotebookOwner, notebookId: string, query: string, limit: number): Promise<NotebookCourseReceipt | null> {
