@@ -155,7 +155,11 @@
     },
     "fileNaming": {
       "class": "convention",
-      "value": "YYYYMMDD-HHMM-NNN-slug.tsv"
+      "value": "YYYYMMDD-HHMM-<sha256[:8]>-slug.tsv (content-addressed; legacy NNN names stay as landed)",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30",
+      "source": "ci/policy/bootstrap.py expected_row_name; scripts/decisions-name.py",
+      "reason": "max+1 serials collided across concurrent PRs; a content digest needs no coordination"
     },
     "header": {
       "class": "convention",
