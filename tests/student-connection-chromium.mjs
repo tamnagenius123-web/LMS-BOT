@@ -16,7 +16,7 @@ const password = "synthetic-browser-fixture-only";
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 const fixture = authorityFixture();
 try {
-  let verification = "unavailable", collections = 0;
+  let verification = "unavailable", collections = 0, receiptlessLegacy = false;
   const verifiedOwners = [], submissions = [], connectStatuses = [], origins = [], errors = [];
   const env = { ...fixture.env,
     LMS_VERIFY: { async verify(tenantId, userId) {
@@ -39,6 +39,13 @@ try {
     origins.push(url.origin);
     if (url.origin !== origin) return route.abort();
     if (url.pathname === "/api/student/connect") submissions.push(request.postDataJSON().loginId);
+    if (receiptlessLegacy && url.pathname === "/api/student/connection") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({
+        state: "connected", loginId, credential: "sealed",
+        verification: { status: "verified", reason: null },
+        collection: { status: "committed", reason: null }, updatedAt: null,
+      }) });
+    }
     const response = await app.fetch(new Request(url, {
       method: request.method(), headers: await request.allHeaders(), body: request.postData(),
     }), env);
@@ -76,7 +83,7 @@ try {
     await connectButton().waitFor();
   };
 
-  await page.goto(origin);
+  await page.goto(origin + "/#settings");
   await connectButton().click();
   await submit(loginId);
   await panel.getByText("지금은 학교 로그인을 확인할 수 없어요.", { exact: true }).waitFor();
@@ -111,6 +118,12 @@ try {
   await collectButton().click();
   await panel.getByText("수집이 완료됐어요.", { exact: true }).waitFor();
   assert.equal(collections, 1);
+  receiptlessLegacy = true;
+  await page.reload();
+  await panel.getByText("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.", { exact: true }).waitFor();
+  assert.equal(await panel.getByText("수집이 완료됐어요.", { exact: true }).count(), 0);
+  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 수집", "연결 해제"]);
+  receiptlessLegacy = false;
   await disconnect();
 
   // Passive reads preserve cookies. A revoked valid token needs an explicit 401 reset,
