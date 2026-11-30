@@ -2,12 +2,14 @@ import { z } from "zod";
 import type { ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import { browserRefSchema as id } from "../../../packages/contracts/src/browser.js";
 import type { AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
-import { assertProposalDecision, MAX_PENDING_PROPOSALS, type EpisodeRef, type LearnerEntryData, type LearnerEntryKind, type LearnerScope,
+import { assertProposalDecision, MAX_PENDING_PROPOSALS, type EpisodeRef, type LearnerDeletionRecord, type LearnerEntryData, type LearnerEntryKind, type LearnerScope,
   type MemoryProposal } from "../../../packages/contracts/src/learner-memory.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
-import { LearnerMemoryStore, StaleLearnerRevision } from "../../../packages/vault/src/learner-memory/store.js";
+import { LearnerMemoryStore, StaleLearnerRevision, type SweepLearnerCopies } from "../../../packages/vault/src/learner-memory/store.js";
+import { LearnerDependentCopies } from "../../../packages/vault/src/learner-memory/dependent-copies.js";
+import { LearnerGraphProjection } from "../../../packages/vault/src/learner-memory/graph-projection.js";
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
@@ -16,6 +18,7 @@ const statement = z.string().trim().min(1).max(512);
 const inputSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...common, action: z.literal("propose"), sessionId: id, turnRevision: id }),
   z.strictObject({ ...common, action: z.literal("read") }),
+  z.strictObject({ ...common, action: z.literal("delete"), deletionId: id, artifactId: id, includeEpisodes: z.boolean() }),
   z.strictObject({ ...common, action: z.literal("cancel-generation") }),
   z.strictObject({ ...common, ...target, action: z.enum(["keep", "not-now", "dont-remember"]) }),
   z.strictObject({ ...common, ...target, action: z.literal("edit-and-keep"), statement }),
@@ -32,21 +35,80 @@ interface EpisodeSource {
 }
 const suggestion = z.strictObject({ statement, reason: z.string().trim().min(1).max(320) });
 const time = () => new Date().toISOString();
+const forgotten: Reply = { status: 410, state: "deleted" };
+const entryIdOf = async (tenantId: string, userId: string, operationId: string) =>
+  "memory-" + await hashValue([tenantId, userId, operationId]);
 
 /** Per-owner proposal journal. The model can suggest wording. Only a verified user decision can publish it. */
 export class MemoryBroker {
+  private readonly restored = new Map<string, Promise<void>>();
+  private readonly copies: LearnerDependentCopies;
+  private readonly edges: LearnerGraphProjection;
+
   constructor(private sql: SqlPort, private entries: LearnerMemoryStore, private episodes: EpisodeSource,
-    private model: ModelPort, private now: () => string = time) {
+    private model: ModelPort, private now: () => string = time, private sweepDependencies?: SweepLearnerCopies) {
+    this.copies = new LearnerDependentCopies(sql);
+    this.edges = new LearnerGraphProjection(sql);
     sql.run(`CREATE TABLE IF NOT EXISTS memory_proposals (
       tenant TEXT, user TEXT, op TEXT, episode_key TEXT NOT NULL, phase TEXT NOT NULL, proposal TEXT, expires_ms REAL,
       decision_hash TEXT, decided_at TEXT, result TEXT, PRIMARY KEY(tenant,user,op))`);
   }
 
+  private async sweepCopies(record: Readonly<LearnerDeletionRecord>): Promise<void> {
+    this.copies.erase(record);
+    this.edges.removeEdgesForEntry(record.tenantId, record.entryId);
+    // Earlier SQLite backups may predate the artifact's publication. The stable
+    // operation-derived ID still identifies its generating or pending journal row.
+    const rows = this.sql.rows("SELECT user,op FROM memory_proposals WHERE tenant=? AND phase!='deleted' AND (result IS NULL OR json_extract(result,'$.ref.artifactId')=?)",
+      record.tenantId, record.entryId);
+    for (const row of rows) {
+      const user = String(row.user), op = String(row.op);
+      if (await entryIdOf(record.tenantId, user, op) !== record.entryId) continue;
+      this.sql.run("UPDATE memory_proposals SET phase='deleted',proposal=NULL,result=?,decision_hash=NULL,expires_ms=NULL WHERE tenant=? AND user=? AND op=?",
+        JSON.stringify(forgotten), record.tenantId, user, op);
+    }
+    if (!this.sweepDependencies) throw new Error("learner copy cleanup unavailable");
+    await this.sweepDependencies(record);
+  }
+
+  /** An application restore opens a fresh broker before serving the restored SQLite state. */
+  private beforeServing(tenantId: string): Promise<void> {
+    const existing = this.restored.get(tenantId);
+    if (existing) return existing;
+    const restore = this.entries.reconcileDeletions(tenantId, r => this.sweepCopies(r)).catch(error => {
+      this.restored.delete(tenantId);
+      throw error;
+    });
+    this.restored.set(tenantId, restore);
+    return restore;
+  }
+
   async handle(owner: Owner, input: Input): Promise<Reply> {
     const { tenantId, userId } = owner, key = [tenantId, userId, input.operationId];
+    await this.beforeServing(tenantId);
+    const entryId = await entryIdOf(tenantId, userId, input.operationId);
     const row = () => this.sql.rows("SELECT * FROM memory_proposals WHERE tenant=? AND user=? AND op=?", ...key)[0];
+    const deletion = await this.entries.deletionFor(tenantId, entryId);
+    if (input.action === "delete") {
+      if (input.artifactId !== entryId || (!row() && !deletion)) return { status: 404 };
+      const operationId = await hashValue(["learner-deletion", tenantId, userId, input.deletionId]);
+      if (deletion && (deletion.operationId !== operationId || deletion.includeEpisodes !== input.includeEpisodes))
+        return { status: 409 };
+      if (!deletion && !(await this.entries.readCurrentEntry(tenantId, entryId))) return { status: 404 };
+      const used = (await this.entries.listDeletions(tenantId)).find(r => r.operationId === operationId);
+      if (used && used.entryId !== entryId) return { status: 409 };
+      try {
+        await this.entries.eraseEntry({ operationId, tenantId, entryId, recordedAt: this.now(),
+          includeEpisodes: input.includeEpisodes, status: "pending" }, r => this.sweepCopies(r));
+        return { status: 200, state: "deleted" };
+      } catch {
+        if (await this.entries.deletionFor(tenantId, entryId)) return { status: 503, state: "deletion-pending" };
+        throw new Error("learner deletion unavailable");
+      }
+    }
+    if (deletion) return deletion.status === "complete" ? forgotten : { status: 410, state: "deletion-pending" };
     const isSuppressed = (episode: string) => !!this.sql.rows(
-      "SELECT 1 FROM memory_proposals WHERE tenant=? AND user=? AND episode_key=? AND phase='dont-remember'", tenantId, userId, episode)[0];
+      "SELECT 1 FROM memory_proposals WHERE tenant=? AND user=? AND episode_key=? AND phase IN ('dont-remember','deleted')", tenantId, userId, episode)[0];
     const expired: Reply = { status: 409, state: "expired" };
     const expireDue = () => this.sql.run("UPDATE memory_proposals SET phase='expired',proposal=NULL,result=? WHERE tenant=? AND user=? AND result IS NULL AND decision_hash IS NULL AND expires_ms<=?",
       JSON.stringify(expired), tenantId, userId, Date.parse(this.now()));
@@ -93,7 +155,7 @@ export class MemoryBroker {
             this.sql.run("UPDATE memory_proposals SET phase='invalid' WHERE tenant=? AND user=? AND op=? AND phase='generating'", ...key);
             return row()?.phase === "cancelled" ? { status: 200, state: "cancelled" } : { status: 422 };
           }
-          const createdAt = this.now(), artifactId = "memory-" + await hashValue(key);
+          const createdAt = this.now(), artifactId = entryId;
           const data: LearnerEntryData = { entryKind: signal.entryKind, scope: signal.scope, statement: parsed.data.statement,
             epistemicState: "inferred", lifecycle: "proposed", confirmation: null, validFrom: null, validUntil: null,
             evidenceWindow: null, supersedes: [], contradictedBy: [], alternatives: [], sourceStatus: "current" };
@@ -130,7 +192,7 @@ export class MemoryBroker {
     const { candidate } = proposal;
     const stale = () => {
       const reply: Reply = { status: 409, state: "stale" };
-      this.sql.run("UPDATE memory_proposals SET phase='stale',proposal=NULL,result=? WHERE tenant=? AND user=? AND op=? AND decision_hash IS NULL",
+      this.sql.run("UPDATE memory_proposals SET phase='stale',proposal=NULL,result=? WHERE tenant=? AND user=? AND op=? AND decision_hash IS NULL AND result IS NULL",
         JSON.stringify(reply), ...key);
       return reply;
     };
@@ -178,7 +240,7 @@ export class MemoryBroker {
         provenance: keep ? { state: "user-confirmed", userId, confirmedAt: decidedAt } : candidate.provenance,
       }, () => decidedAt, candidate.revisionId);
       const reply: Reply = { status: 200, state: input.action, ref };
-      this.sql.run("UPDATE memory_proposals SET phase=?,result=?,proposal=NULL WHERE tenant=? AND user=? AND op=?",
+      this.sql.run("UPDATE memory_proposals SET phase=?,result=?,proposal=NULL WHERE tenant=? AND user=? AND op=? AND phase!='deleted'",
         input.action, JSON.stringify(reply), ...key);
       return reply;
     } catch (error) {

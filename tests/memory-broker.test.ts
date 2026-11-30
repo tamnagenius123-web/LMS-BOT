@@ -10,9 +10,12 @@ import { VaultStore } from "../packages/vault/src/vault-store.js";
 import type { ModelPort } from "../packages/contracts/src/model.js";
 import { hashValue } from "../packages/core/src/collection.js";
 import { MAX_PENDING_PROPOSALS } from "../packages/contracts/src/learner-memory.js";
+import type { SweepLearnerCopies } from "../packages/vault/src/learner-memory/store.js";
+import { LearnerDependentCopies } from "../packages/vault/src/learner-memory/dependent-copies.js";
 
 const origin = "https://memory.example";
-function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { now(): string; expiresAt: string }) {
+function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { now(): string; expiresAt: string },
+  sweep?: SweepLearnerCopies) {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
   const objects = new MemoryObjectStore();
@@ -31,10 +34,11 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
     return { provider: "openai", model: "synthetic", effort: "low", text: modelText, receipt: {
       providerRequestId: "synthetic", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
   } };
-  const env = { APP_SESSIONS: { async readSession() { return { ...actor, revokedAt: null, expiresAt: "2099-01-01T00:00:00Z" }; } },
-    MEMORY_BROKER: new MemoryBroker(sql, entries, { async readEpisode(_owner, sessionId, turnRevision) {
+  const openBroker = () => new MemoryBroker(sql, entries, { async readEpisode(_owner, sessionId, turnRevision) {
       return { ...signal, expiresAt: timing?.expiresAt ?? null, episode: { ...signal.episode, sessionId, turnRevision } };
-    } }, model, timing?.now),
+    } }, model, timing?.now, sweep);
+  const env = { APP_SESSIONS: { async readSession() { return { ...actor, revokedAt: null, expiresAt: "2099-01-01T00:00:00Z" }; } },
+    MEMORY_BROKER: openBroker(),
     MEMORY_AUDIT: new SqliteAudit(sql) };
   let n = 0;
   const send = async (body: object, headers: Record<string, string> = {}) => {
@@ -45,8 +49,61 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
     return { status: response.status, data: await response.json() };
   };
   const capture = { action: "propose", sessionId: "session-a", turnRevision: "turn-a" };
-  return { entries, actor, env, sql, send, capture, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
+  return { entries, actor, env, sql, send, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
 }
+
+test("the owner erases a proposal, search copies, and saved dependencies before restore serves memory", async t => {
+  let target = "";
+  const f = fixture(t, undefined, undefined, async r => {
+    assert.equal(r.entryId, target);
+    assert.equal(r.includeEpisodes, false);
+  });
+  const copies = new LearnerDependentCopies(f.sql);
+  const { candidate } = (await f.send(f.capture)).data.card;
+  target = candidate.artifactId;
+  const deletion = { action: "delete", deletionId: "erase", artifactId: target, includeEpisodes: false };
+  const prior = f.sql.rows("SELECT proposal FROM memory_proposals")[0]!.proposal;
+  const restoreCopies = () => {
+    f.sql.run("UPDATE memory_proposals SET phase='pending',proposal=?,result=NULL", String(prior));
+    f.sql.run("DELETE FROM learner_copy_deletions");
+    for (const kind of ["snapshot", "projection", "learning-example"] as const)
+      copies.save("tenant-a", kind, kind + "-1", [target], "privatewords");
+  };
+  restoreCopies();
+  f.actor.userId = "another";
+  assert.equal((await f.send(deletion)).status, 404);
+  f.actor.userId = "student-a";
+  assert.equal((await f.send(deletion)).data.state, "deleted");
+  assert.equal((await f.send(deletion)).status, 200);
+  assert.equal((await f.send({ ...deletion, includeEpisodes: true })).status, 409);
+  restoreCopies();
+  f.env.MEMORY_BROKER = f.openBroker();
+  assert.equal((await f.send({ action: "read" })).status, 410);
+  assert.equal(f.sql.rows("SELECT proposal FROM memory_proposals")[0]?.proposal, null);
+  assert.equal(f.sql.rows("SELECT rowid FROM learner_copy_fts WHERE learner_copy_fts MATCH 'privatewords'").length, 0);
+  assert.equal(f.sql.rows("SELECT * FROM learner_copy_dependencies").length, 0);
+  assert.throws(() => copies.save("tenant-a", "projection", "late", [target], "privatewords"), /deleted/);
+  assert.equal((await f.send(f.capture)).status, 410);
+  assert.equal(f.count(), 1);
+});
+
+test("unavailable cleanup keeps erasure pending and leaves independently retained episodes untouched", async t => {
+  let available = false, episode = true;
+  const f = fixture(t, undefined, undefined, async record => {
+    if (!available) throw new Error("episode store unavailable");
+    if (record.includeEpisodes) episode = false;
+  });
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const request = { action: "delete", deletionId: "forget", artifactId: candidate.artifactId, includeEpisodes: true };
+  const refusal = await f.send(request);
+  assert.equal(refusal.status, 503);
+  assert.equal(refusal.data.state, "deletion-pending");
+  assert.equal((await f.send({ action: "read" })).data.state, "deletion-pending");
+  assert.equal(episode, true);
+  available = true;
+  assert.equal((await f.send(request)).data.state, "deleted");
+  assert.equal(episode, false);
+});
 
 test("an authenticated learner reads the exact pending revision and saves its edited text once", async t => {
   const f = fixture(t);
