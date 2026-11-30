@@ -1,6 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
 import type { BrowserTask } from "../../../../packages/contracts/src/browser.js";
 import type { AuditCompletion, AuditEntry, AuditRecord } from "../../../../packages/contracts/src/gateway.js";
+import type {
+  DeploymentProviderStatus, DeploymentProviderValidation,
+  DeploymentRegistrationReport, DeploymentSecretPresence,
+} from "../../../../packages/providers/src/env-provider.js";
 import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 import { UserRuntimeDO, type UserRuntimeStateLike } from "./user-runtime-do.js";
@@ -20,7 +24,16 @@ export class UserRuntimeDORuntime extends DurableObject {
 
   constructor(ctx: UserRuntimeStateLike, env: unknown) {
     super(ctx, env);
-    this.impl = new UserRuntimeDO(ctx);
+    // Only string-valued env entries reach the provider port: Worker
+    // secrets are strings, while bindings (namespaces, buckets) are
+    // objects and are not the provider port's business.
+    const strings: Record<string, string | undefined> = {};
+    if (typeof env === "object" && env !== null) {
+      for (const [name, value] of Object.entries(env as Record<string, unknown>)) {
+        if (typeof value === "string") strings[name] = value;
+      }
+    }
+    this.impl = new UserRuntimeDO(ctx, strings);
   }
 
   fetch(request: Request): Promise<Response> {
@@ -61,5 +74,21 @@ export class UserRuntimeDORuntime extends DurableObject {
 
   recordStage(tenantId: string, envelope: TaskEnvelope, stageId: string, outcome: "succeeded" | "failed"): ScheduleView {
     return this.impl.recordStage(tenantId, envelope, stageId, outcome);
+  }
+
+  providerPresence(): Promise<DeploymentSecretPresence> {
+    return this.impl.providerPresence();
+  }
+
+  providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport> {
+    return this.impl.providerRegister(tenantId, userId);
+  }
+
+  providerStatus(tenantId: string, userId: string): Promise<DeploymentProviderStatus> {
+    return this.impl.providerStatus(tenantId, userId);
+  }
+
+  providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
+    return this.impl.providerValidate(tenantId, userId, connectionId);
   }
 }
