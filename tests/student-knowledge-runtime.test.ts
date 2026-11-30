@@ -3,6 +3,7 @@ import test from "node:test";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { LearnerMemoryStore } from "../packages/vault/src/learner-memory/store.js";
+import { EpisodicMemoryStore } from "../packages/vault/src/learner-memory/episodes.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
@@ -15,13 +16,13 @@ test("gateway routes a verified student's exact decision into its private knowle
   t.after(db.close); t.after(runtime.close);
   const objects = r2ObjectStore(fakeR2Bucket());
   const owner = { tenantId: "ssu", userId: "first" };
-  const producer = new MemoryBroker(db.sql, new LearnerMemoryStore(new VaultStore(objects), objects), {
-    async readEpisode(actor, sessionId, turnRevision) {
-      return { ...actor, episode: { tenantId: actor.tenantId, sessionId, turnRevision },
-        evidence: { tenantId: actor.tenantId, artifactId: "fixture-episode", revisionId: "fixture-rev", anchor: { kind: "body" } },
-        summary: "Synthetic learning request", scope: { kind: "user" }, entryKind: "preference" };
-    },
-  }, { async generate() { return { text: '{"statement":"My synthetic preference","reason":"Synthetic request"}',
+  const episodes = new EpisodicMemoryStore(db.sql, objects);
+  await episodes.capture(owner, { ...owner, episode: { tenantId: owner.tenantId, sessionId: "source", turnRevision: "turn" },
+    evidence: { tenantId: owner.tenantId, artifactId: "fixture-episode", revisionId: "fixture-rev", anchor: { kind: "body" } },
+    source: "conversation", permission: "permitted", text: "Synthetic learning request", recordedAt: new Date().toISOString(),
+    pinned: true, scope: { kind: "user" }, entryKind: "preference" });
+  const producer = new MemoryBroker(db.sql, new LearnerMemoryStore(new VaultStore(objects), objects), episodes,
+    { async generate() { return { text: '{"statement":"My synthetic preference","reason":"Synthetic request"}',
     provider: "openai", model: "synthetic", effort: "low", receipt: { providerRequestId: "synthetic",
       inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } }; } });
   const pending = await producer.handle(owner, { action: "propose", operationId: "suggestion", requestId: "fixture",
@@ -54,6 +55,14 @@ test("gateway routes a verified student's exact decision into its private knowle
   assert.equal((await send(first.data.decisionPath, keep)).status, 200);
   knowledge = open();
   assert.equal((await send("/memory/review", {})).data.items[0].state, "confirmed");
+  const search = { action: "search", scope: { kind: "user" }, query: "Synthetic", limit: 2 };
+  assert.equal((await send("/memory/episodes", search)).data.episodes.length, 1);
+  assert.equal((await send("/memory/episodes", { action: "retain", sessionId: "missing", turnRevision: "turn" })).status, 503);
+  assert.equal((await send(first.data.decisionPath, { action: "delete", operationId: presented.operationId,
+    artifactId: presented.artifactId, deletionId: "erase-both", includeEpisodes: true })).data.state, "deleted");
+  knowledge = open();
+  assert.deepEqual((await send("/memory/review", {})).data.items, []);
+  assert.deepEqual((await send("/memory/episodes", search)).data.episodes, []);
   await assert.rejects(knowledge.review({ ...owner, tenantId: "other" }, ""), /shard/);
   assert.equal((await knowledge.handle(owner, { action: "propose", operationId: "unavailable", requestId: "drop",
     sessionId: "other", turnRevision: "other" })).status, 503);

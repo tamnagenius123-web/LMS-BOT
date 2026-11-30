@@ -12,5 +12,6 @@ export class UserKnowledgeDORuntime extends DurableObject {
   }
   handle(...args: Parameters<UserKnowledgeMemory["handle"]>) { return this.impl.handle(...args); }
   review(...args: Parameters<UserKnowledgeMemory["review"]>) { return this.impl.review(...args); }
+  history(...args: Parameters<UserKnowledgeMemory["history"]>) { return this.impl.history(...args); }
   fetch() { return Response.json({ error: "rpc_only" }, { status: 404 }); }
 }

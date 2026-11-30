@@ -7,7 +7,7 @@ import { LearnerMemoryProjection } from "../../../../packages/vault/src/learner-
 import { LearnerMemoryStore } from "../../../../packages/vault/src/learner-memory/store.js";
 import { MemoryBroker } from "../memory-broker.js";
 
-type BrokerPort = Pick<MemoryBroker, "handle" | "review">;
+type BrokerPort = Pick<MemoryBroker, "handle" | "review" | "history">;
 type Owner = Parameters<MemoryBroker["handle"]>[0];
 export interface KnowledgeNamespace {
   idFromName(name: string): { toString(): string };
@@ -23,6 +23,7 @@ export function knowledgePort(namespace: KnowledgeNamespace): BrokerPort {
   return {
     handle: async (owner, input) => (await stub(owner)).handle(owner, input),
     review: async (owner, after) => (await stub(owner)).review(owner, after),
+    history: async (owner, input) => (await stub(owner)).history(owner, input),
   };
 }
 
@@ -43,5 +44,9 @@ export class UserKnowledgeMemory implements BrokerPort {
   async review(owner: Owner, after: string) {
     if (!await this.serves(owner.tenantId)) throw Error("knowledge shard mismatch");
     return this.broker.review(owner, after);
+  }
+  async history(owner: Owner, input: Parameters<BrokerPort["history"]>[1]) {
+    if (!await this.serves(owner.tenantId)) return { status: 403 };
+    return this.broker.history(owner, input);
   }
 }
