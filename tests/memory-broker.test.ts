@@ -14,7 +14,8 @@ import type { SweepLearnerCopies } from "../packages/vault/src/learner-memory/st
 import { LearnerDependentCopies } from "../packages/vault/src/learner-memory/dependent-copies.js";
 
 test("review reads only the verified owner's published cards and binds exact decisions", async t => {
-  const f = fixture(t);
+  let now = "2026-01-01T00:00:00Z";
+  const f = fixture(t, undefined, { now: () => now, expiresAt: "2099-01-01T00:00:00Z" });
   const pending = (await f.send(f.capture)).data.card;
   f.actor.enabledCapabilities = ["read-source"];
   let n = 0;
@@ -30,6 +31,7 @@ test("review reads only the verified owner's published cards and binds exact dec
   assert.equal(read.value.canManage, false);
   const [card] = read.value.items;
   assert.equal(card.state, "proposed");
+  assert.equal(Object.hasOwn(card, "updatedAt"), false);
   assert.equal(card.statement, pending.candidate.data.statement);
   assert.equal(card.contentHash, pending.candidate.contentHash);
   assert.equal(card.revisionId, pending.candidate.revisionId);
@@ -41,11 +43,14 @@ test("review reads only the verified owner's published cards and binds exact dec
   f.actor.enabledCapabilities = [];
   assert.equal((await review()).status, 403);
   f.actor.enabledCapabilities = ["read-source", "write-internal"];
+  now = "2026-01-02T00:00:00Z";
   assert.equal((await f.send({ action: "edit-and-keep", statement: "My exact edit", artifactId: card.artifactId,
     revisionId: card.revisionId, contentHash: card.contentHash })).status, 200);
+  now = "2026-01-03T00:00:00Z";
   const saved = await review();
   assert.equal(saved.value.canManage, true);
   assert.equal(saved.value.items[0].state, "confirmed");
+  assert.equal(saved.value.items[0].updatedAt, "2026-01-02T00:00:00Z");
   assert.equal(saved.value.items[0].statement, "My exact edit");
   assert.notEqual(saved.value.items[0].revisionId, card.revisionId);
 });
@@ -161,6 +166,7 @@ test("editing a confirmed memory requires its exact head, preserves sources, and
   const decide = (body: object) => f.send(body, {}, "/api/student/memory/decisions");
   assert.equal((await decide({ ...target(candidate), action: "keep" })).status, 200);
   const [prior] = (await f.env.MEMORY_BROKER.review(f.actor, "")).items;
+  assert.equal(prior!.updatedAt, "2026-01-01T00:00:00Z");
   const edit = { ...target(prior!), action: "edit-confirmed", statement: "My revised wording" };
   f.actor.userId = "another";
   assert.equal((await decide(edit)).status, 404);
@@ -172,6 +178,7 @@ test("editing a confirmed memory requires its exact head, preserves sources, and
     if (failHead && key.startsWith("head/")) { failHead = false; throw Error("interrupted head commit"); }
     return put(key, body, etag);
   };
+  now = "2026-01-01T12:00:00Z";
   assert.equal((await decide(edit)).status, 503);
   now = "2026-01-02T00:00:00Z";
   f.env.MEMORY_BROKER = f.openBroker();
@@ -182,6 +189,7 @@ test("editing a confirmed memory requires its exact head, preserves sources, and
   assert.equal((await decide({ ...edit, statement: "Obsolete competing edit" })).status, 409);
   const [updated] = (await f.env.MEMORY_BROKER.review(f.actor, "")).items;
   assert.equal(updated!.statement, edit.statement);
+  assert.equal(updated!.updatedAt, "2026-01-01T12:00:00Z");
   assert.deepEqual(updated!.evidence, prior!.evidence);
   assert.notEqual(updated!.revisionId, prior!.revisionId);
   assert.equal(f.sql.rows("SELECT revision FROM memory_edit_times").length, 0);

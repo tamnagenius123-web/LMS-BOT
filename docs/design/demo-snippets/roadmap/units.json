@@ -977,6 +977,13 @@
      "outcome": "passed",
      "evaluatedSha": "56ec5acd855ed331a445fec2041176e6a39e0c35",
      "reference": "PR #617, #630, #635, #645 and #650. The student workspace reviews exact pending text, edits pending or confirmed memories, opens the retained motivating episode, and reports pending or completed erasure. Verified student decisions remain owner-scoped. The gateway includes source configuration for UserKnowledgeDO v2. Synthetic browser, SQLite and R2 tests cover these paths, plus deletion and authority withdrawal at audit completion. Course-original navigation requires a principal-aware RAG publication resolver; deployment and trusted turn ingestion require their own live readback."
+    },
+    {
+     "stage": "local_runtime",
+     "subject": "Student memory projections, committed update dates and review after an account change",
+     "outcome": "passed",
+     "evaluatedSha": "7fa3adcbcf1e447c880f6a945a8382d4529eef84",
+     "reference": "Built student app in headless Edge with two synthetic sessions, local gateway, SQLite and artifact store. Read a retained episode, confirmed and corrected exact text, read the About Me projection and the committed update date, and observed pending deletion, retry and empty readback. The second account saw its own empty view. Tests: tests/web-memory-projections.test.ts and tests/memory-broker.test.ts. Tuning reset requires RI04; per-reference course original navigation remains with MY07/RAG."
     }
    ],
    "followUps": [

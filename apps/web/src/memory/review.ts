@@ -1,3 +1,5 @@
+import { postMemory } from "./request.js";
+import { mountMemoryProjections } from "./projections.js";
 import { z } from "zod";
 import type { MemoryReviewItem } from "../../../../packages/contracts/src/memory-review.js";
 
@@ -14,7 +16,7 @@ const anchor = z.discriminatedUnion("kind", [
 ]);
 const pageSchema = z.object({ items: z.array(z.object({ operationId: text, artifactId: text, revisionId: text,
   contentHash: text, state: z.enum(["proposed", "confirmed", "active_derived", "contested"]), statement: text,
-  scope, reason: z.string().nullable(), expiresAt: z.string().nullable(),
+  scope, updatedAt: z.string().optional(), reason: z.string().nullable(), expiresAt: z.string().nullable(),
   evidence: z.array(z.object({ artifactId: text, revisionId: text, anchor })) })).max(20),
   next: text.nullable(), canManage: z.boolean(),
   decisionPath: z.enum(["/api/student/memory/decisions", "/memory/proposals"]).nullable() });
@@ -27,13 +29,8 @@ const anchorLabel = (a: MemoryReviewItem["evidence"][number]["anchor"]) =>
   a.kind === "body" ? "본문" : a.kind === "page" ? a.page + "쪽" : a.kind === "time"
     ? a.startSeconds + "–" + a.endSeconds + "초" : "문자 " + a.start + "–" + a.end;
 
-async function post(path: string, body: object, fetcher: typeof fetch) {
-  return fetcher(path, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-    signal: AbortSignal.timeout(10_000), headers: { "content-type": "application/json", accept: "application/json" },
-    body: JSON.stringify({ requestId: crypto.randomUUID(), ...body }) });
-}
 
-export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {
+export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = fetch) {
   const doc = section.ownerDocument;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, value = "") => {
     const node = doc.createElement(tag);
@@ -49,11 +46,14 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
   const panel = el("details");
   const status = el("p"), content = el("div"), nav = el("div");
   status.setAttribute("role", "status");
-  panel.append(el("summary", "내 기억"), status, content, nav);
+  panel.append(el("summary", "내 기억"));
+  const projections = mountMemoryProjections(panel, fetcher);
+  panel.append(status, content, nav);
   section.append(panel);
-  let generation = 0;
+  let generation = 0, accountChanging = false;
   function clear() {
     generation++;
+    projections.clear();
     status.textContent = "";
     content.replaceChildren();
     nav.replaceChildren();
@@ -62,6 +62,8 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     const card = el("article");
     const exact = { operationId: item.operationId, artifactId: item.artifactId, revisionId: item.revisionId, contentHash: item.contentHash };
     card.append(el("h3", states[item.state]), el("p", item.statement), el("p", "적용 범위 · " + scopeLabel(item.scope)));
+    if (item.state === "confirmed" && item.updatedAt && Number.isFinite(Date.parse(item.updatedAt)))
+      card.append(el("p", "갱신일 · " + new Date(item.updatedAt).toLocaleDateString("ko-KR")));
     if (item.reason) card.append(el("p", "제안 이유 · " + item.reason));
     if (item.expiresAt) card.append(el("p", "확인 기한 · " + new Date(item.expiresAt).toLocaleString("ko-KR")));
     if (item.evidence.length) {
@@ -75,7 +77,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
         open.disabled = true;
         source.textContent = "대화를 확인 중이에요.";
         try {
-          const response = await post("/memory/evidence", { ...exact, action: "read-evidence" }, fetcher);
+          const response = await postMemory("/memory/evidence", { ...exact, action: "read-evidence" }, fetcher);
           const value = await response.json();
           if (current !== generation) return;
           source.textContent = response.ok && typeof value?.episode?.text === "string" ? value.episode.text
@@ -91,13 +93,15 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     const submit = async (body: object, expected: string, label: string, visible = current) => {
       if (generation !== visible) return;
       const own = ++generation;
+      projections.clear();
       content.replaceChildren();
       nav.replaceChildren();
       status.textContent = "요청을 확인 중이에요.";
       try {
-        const response = await post(decisionPath, body, fetcher);
+        const response = await postMemory(decisionPath, body, fetcher);
         const value = await response.json();
         if (own !== generation) return;
+        projections.clear();
         if (response.ok && value?.state === expected) return void refresh(null, label);
         if (value?.state === "deletion-pending") {
           status.textContent = "이 기억은 숨겨졌어요. 저장된 사본을 지우는 중이에요.";
@@ -142,11 +146,11 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
   }
   async function refresh(after: string | null = null, message = "") {
     clear();
-    if (!panel.open || doc.hidden) return;
+    if (accountChanging || !panel.open || doc.hidden) return;
     const current = generation;
     status.textContent = "기억을 불러오는 중이에요.";
     try {
-      const response = await post("/memory/review", after ? { after } : {}, fetcher);
+      const response = await postMemory("/memory/review", after ? { after } : {}, fetcher);
       if (current !== generation) return;
       if (!response.ok) {
         status.textContent = response.status === 401 ? "학생 계정에 로그인해 주세요." :
@@ -166,5 +170,8 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
   doc.addEventListener("visibilitychange", () => { void refresh(); });
   doc.defaultView?.addEventListener("pagehide", clear);
   doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) void refresh(); });
-  return () => { void refresh(); };
+  return {
+    changing() { accountChanging = true; projections.changing(); clear(); },
+    changed() { accountChanging = false; projections.changed(); void refresh(); },
+  };
 }
