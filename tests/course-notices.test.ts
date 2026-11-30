@@ -18,12 +18,12 @@ async function fixture(t: TestContext) {
   const audit = new SqliteAudit(db.sql), bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket);
   const vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
   const owner = { tenantId: "ssu", userId: "student" }, peer = { ...owner, userId: "peer" };
-  const term = "2026-2", stamp = "2026-01-01T00:00:00Z", courseKey = courseKeyOf(term, "A/1%", "01");
-  const other = courseKeyOf(term, "A/1%", "02"), timetable = new TimetableStore(vault, { now: () => stamp, release: "fixture" });
+  const term = "2026 여름", code = "A/1% (실습)", stamp = "2026-01-01T00:00:00Z", courseKey = courseKeyOf(term, code, "01");
+  const other = courseKeyOf(term, code, "02"), timetable = new TimetableStore(vault, { now: () => stamp, release: "fixture" });
   const enroll = async (sections: string[], bound = true) => {
     await timetable.sync({ ...owner, syncId: crypto.randomUUID(), term, capture: { sourceLocator: "fixture:timetable",
-      records: sections.map(section => ({ courseCode: "A/1%", section, title: "동명 과목", meetings: [] })) },
-      mappings: bound ? sections.map(section => ({ term, courseCode: "A/1%", section, service: "canvas", sourceId: "source" + section })) : [] });
+      records: sections.map(section => ({ courseCode: code, section, title: "동명 과목", meetings: [] })) },
+      mappings: bound ? sections.map(section => ({ term, courseCode: code, section, service: "canvas", sourceId: "source" + section })) : [] });
   };
   await enroll(["01", "02"]);
   const state = { actor: owner, verified: true, canRead: true };
@@ -32,7 +32,7 @@ async function fixture(t: TestContext) {
       enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
   async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string } = {}) {
     const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
-    const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, "A/1%", section), kind: opts.kind ?? "notice",
+    const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, code, section), kind: opts.kind ?? "notice",
       sourceId, itemId: id, title: "공지 " + id, body: "원문 " + id, sourceLocator: "fixture:original", attachments: [],
       modifiedAt: stamp, bodyFetched: true };
     const artifact: Artifact<RawItem> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId: "raw/" + sourceId + "/" + id,

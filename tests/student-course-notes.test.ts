@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { courseNoteSchema } from "../packages/contracts/src/student-course-notes.js";
 import gateway from "../workers/gateway/src/index.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
@@ -31,6 +32,8 @@ test("the student route persists notes for exactly the authenticated owner and t
   };
   const initial = await send({ action: "list" });
   assert.equal(initial.status, 200);
+  assert.equal((await send({ action: "list", courseId: "x".repeat(257) })).status, 400);
+  assert.equal((await send({ action: "list", requestId: "invalid request id" })).status, 400);
   const context = initial.body.context;
   const create = { action: "create", context, requestId: "create-once", title: "Synthetic title", body: "Synthetic private note" };
   const made = await send(create);
@@ -76,10 +79,14 @@ test("opaque student cookie reopens a note through the identity, runtime, collec
   const identity = namespace.get(id), epoch = await identity.bind(tenant, tenant);
   await identity.putSession(tenant, await sessionDigest(token), { tenantId: tenant, userId: tenant,
     studentMemoryVerified: true, enabledCapabilities: ["read-source"], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }, epoch);
-  const VAULT = fakeR2Bucket(), term = "2099-1", courseId = term + "/FIX/01";
+  const VAULT = fakeR2Bucket(), term = "2099-1";
   const store = new TimetableStore(new VaultStore(r2ObjectStore(VAULT)), { now: () => "2099-01-01T00:00:00Z", release: "fixture" });
   await store.sync({ tenantId: tenant, userId: tenant, syncId: "fixture-sync", term, mappings: [],
-    capture: { sourceLocator: "fixture://timetable", records: [{ courseCode: "FIX", title: "Synthetic", section: "01", meetings: [] }] } });
+    capture: { sourceLocator: "fixture://timetable", records: [{ courseCode: "합성 (실습)/A%", title: "Synthetic", section: "01", meetings: [] }] } });
+  const stored = await store.read({ tenantId: tenant, userId: tenant, term });
+  assert.equal(stored.status, "found");
+  const courseId = stored.timetable.courses[0]!.courseKey;
+  assert.equal(courseId, "2099-1/합성 (실습)%2FA%25/01");
   const env = { ...f.env, VAULT, COLLECTOR: { fetch: (request: Request) => collector.fetch(request, { VAULT, ACTIVE_TERM: term }) } };
   const post = async (command: object) => gateway.fetch(new Request("https://fixture.invalid/api/student/course-notes", {
     method: "POST", headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + token },
@@ -87,10 +94,13 @@ test("opaque student cookie reopens a note through the identity, runtime, collec
   }), env);
   const listed = await post({ action: "list" });
   assert.equal(listed.status, 200);
+  assert.equal((await post({ action: "list", courseId: courseId.replace("/01", "/02") })).status, 404);
   const { context } = await listed.json();
   const created = await post({ action: "create", context, title: "Bound note", body: "Committed content" });
   assert.equal(created.status, 200);
   const { note } = await created.json();
+  assert.equal(note.courseId, courseId);
+  assert.deepEqual(courseNoteSchema.parse(note), note);
   f.restart();
   const reopened = await post({ action: "read", context, noteId: note.noteId });
   assert.deepEqual(await reopened.json(), { note });

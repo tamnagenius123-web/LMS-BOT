@@ -68,6 +68,17 @@ function timetableFixture(fetcher?: typeof fetch) {
   return { doc, status, retry, reads, ...timetable, ready, noteStates, noteCourses: () => noteCourses };
 }
 
+test("the live timetable directs a verified student awaiting first collection to 수집 시작", async () => {
+  const f = timetableFixture();
+  const pending = f.refresh();
+  const decoded = await loadStudentOverview(async () =>
+    Response.json({ status: "awaiting_collection", courses: [], updatedAt: null }));
+  f.reads[0]!(decoded);
+  await pending;
+  assert.match(f.status.textContent, /수집 시작/);
+  assert.deepEqual(f.noteCourses(), []);
+});
+
 test("an unavailable timetable leaves the editor parked until a definitive account or course read", async () => {
   const f = timetableFixture();
   const refreshWith = async (result: StudentOverview) => {
