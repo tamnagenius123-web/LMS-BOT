@@ -87,6 +87,7 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
           if (typeof detail.is_byok === "boolean") byok = byok == null || byok === detail.is_byok ? detail.is_byok : null;
           provider ??= detail.provider_name;
           if (!nonnegative(cost)) cost = detail.total_cost;
+          else if (nonnegative(detail.total_cost) && cost !== detail.total_cost) cost = null;
           // Only the provider-native count can corroborate the pinned tokenizer.
           if (detail.native_tokens_prompt != null) {
             consistent = consistent && (tokens == null || tokens === detail.native_tokens_prompt);
@@ -112,8 +113,8 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
 export async function embedSelectedBatch(tenantId: string, userId: string, request: EmbeddingRequest, options: EmbeddingOptions | undefined,
   meter: PaidMeter, keyFor: (c: ProviderConnection) => Promise<string>, http: typeof fetch,
   authority?: EmbeddingAuthority): Promise<EmbeddingResult> {
-  const routed = meter as PaidMeter & Partial<Pick<SqlitePaidCounter, "runRoutedAttempt">>;
-  if (!options || typeof routed.runRoutedAttempt !== "function") return lexical("unavailable");
+  const routed = meter as PaidMeter & Partial<Pick<SqlitePaidCounter, "runAuthorizedRoutedAttempt">>;
+  if (!options || typeof routed.runAuthorizedRoutedAttempt !== "function") return lexical("unavailable");
   if (authority && (authority.tenantId !== tenantId || authority.userId !== userId)) return lexical("unavailable");
   if (typeof request.attemptId !== "string" || !request.attemptId.trim() || request.attemptId.length > 256) return lexical("profile-or-input");
   try {
@@ -132,11 +133,9 @@ export async function embedSelectedBatch(tenantId: string, userId: string, reque
       try { return (!authority || await authority.current()) && routeFor(options, tenantId, userId)?.binding === binding; }
       catch { return false; }
     };
-    const result = await routed.runRoutedAttempt({ route: "embedding", connectionId: c.connectionId,
-      credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, async () => {
-      if (!await stillAuthorized()) return { value: null, accountedUSD: 0 };
-      return send(http, key, c.provider === "openrouter", terms, batch, stillAuthorized);
-    });
+    const result = await routed.runAuthorizedRoutedAttempt({ route: "embedding", connectionId: c.connectionId,
+      credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, stillAuthorized,
+      () => send(http, key, c.provider === "openrouter", terms, batch, stillAuthorized));
     if (result.kind === "replayed") return lexical("prior-attempt");
     if (!result.value || !await stillAuthorized() ||
         !sameEmbeddingProfile(profile, request.index)) return lexical("unverified-response");

@@ -22,6 +22,23 @@ const gen = { route: "generation" as const, connectionId: "conn-openai", credent
 const genSwitched = { route: "generation" as const, connectionId: "conn-openai-2", credentialVersion: 1 };
 const lectureStt = { route: "lecture-stt" as const, connectionId: "conn-openrouter", credentialVersion: 3 };
 
+test("a delayed authorization cannot dispatch after its reservation expires or another job takes the slot", async () => {
+  for (const replaced of [false, true]) {
+    const { open, clock } = setup({ staleAfterMs: 10, subBudgetsUSD: { generation: 1 } });
+    const mine = { ...gen, attemptId: "waiting", requestDigest: "body" };
+    let sends = 0;
+    const transport = async () => { sends++; return { value: "ok", accountedUSD: 0.1 }; };
+    await assert.rejects(open().runAuthorizedRoutedAttempt(mine, 0.2, async () => {
+      clock.now += 11;
+      if (replaced) await open().runRouted(gen, 0.2, async () => ({ value: null, accountedUSD: 0.1 }));
+      return true;
+    }, transport));
+    assert.equal(sends, 0);
+    assert.equal((await open().runAuthorizedRoutedAttempt(mine, 0.2, async () => true, transport)).kind, "executed");
+    assert.equal(sends, 1);
+  }
+});
+
 test("route sub-budgets must partition the daily cap, never multiply it", () => {
   const { open } = setup({ capUSD: 5 });
   assert.throws(() => new SqlitePaidCounter(nodeSqlitePort().sql, "t", () => DAY,

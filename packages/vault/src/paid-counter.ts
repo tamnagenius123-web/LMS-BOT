@@ -178,17 +178,22 @@ export class SqlitePaidCounter implements PaidMeter {
     call: () => Promise<MeteredNative<T>>): Promise<PaidAttemptResult<T>> {
     return this.keyedAttempt(context, boundUSD, call);
   }
+  /** Only this gate, evaluated by the counter before invoking the transport, can release an unsent attempt. */
+  async runAuthorizedRoutedAttempt<T>(context: PaidAttemptContext, boundUSD: number, authorize: () => Promise<boolean>,
+    call: () => Promise<MeteredNative<T>>): Promise<PaidAttemptResult<T>> {
+    return this.keyedAttempt(context, boundUSD, call, authorize);
+  }
   /** Tenant-wide admission for operations historically charged against the common cap. */
   async runAttempt<T>(context: AttemptBinding, boundUSD: number,
     call: () => Promise<Metered<T>>): Promise<PaidAttemptResult<T>> {
     return this.keyedAttempt({ ...context, route: null }, boundUSD, call);
   }
   private async keyedAttempt<T>(context: AccountBinding & AttemptBinding, boundUSD: number,
-    call: () => Promise<MeteredNative<T>>): Promise<PaidAttemptResult<T>> {
+    call: () => Promise<MeteredNative<T>>, authorize?: () => Promise<boolean>): Promise<PaidAttemptResult<T>> {
     for (const key of [context.attemptId, context.requestDigest])
       if (typeof key !== "string" || !key.trim() || key.length > 256)
         throw new ModelFault("budget_wait", "invalid paid attempt identity");
-    const result = await this.perform(context, boundUSD, call, context);
+    const result = await this.perform(context, boundUSD, call, context, authorize);
     if (result.kind === "replayed") return result;
     const receipt = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
       this.tenant, result.reservation)[0];
@@ -240,11 +245,18 @@ export class SqlitePaidCounter implements PaidMeter {
   /** Reconcile an authenticated billing result against this tenant's persisted reservation.
    * Route, day and bound come from the original receipt. A duplicate returns its original disposition. */
   settleReceipt(reservationId: string, accountedUSD: number, native?: NativeUsage): "settled" | "overrun" {
+    return this.settle(reservationId, accountedUSD, native);
+  }
+  private settle(reservationId: string, accountedUSD: number, native?: NativeUsage, unsentAttemptId?: string): "settled" | "overrun" {
     if (!validCharge(accountedUSD, native)) throw new ModelFault("budget_wait", "invalid receipt charge");
     return this.sql.transaction(() => {
       const record = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
         this.tenant, reservationId)[0];
       if (!record) throw new ModelFault("budget_wait", "unknown reservation");
+      if (unsentAttemptId !== undefined) {
+        // The zero receipt survives. Releasing its replay key and the reserved amount must commit together.
+        this.sql.run("DELETE FROM paid_attempts WHERE tenant=? AND attempt_id=? AND reservation=?", this.tenant, unsentAttemptId, reservationId);
+      }
       const nativeAmount = native?.amount ?? null, nativeUnit = native?.unit ?? null;
       if (record.status === "settled" || record.status === "overrun") {
         if (record.accounted_usd !== accountedUSD || record.native_amount !== nativeAmount || record.native_unit !== nativeUnit)
@@ -288,7 +300,7 @@ export class SqlitePaidCounter implements PaidMeter {
     return result.value;
   }
   private async perform<T>(context: AccountBinding | null, boundUSD: number,
-    call: () => Promise<MeteredNative<T>>, attempt?: AttemptBinding): Promise<Execution<T>> {
+    call: () => Promise<MeteredNative<T>>, attempt?: AttemptBinding, authorize?: () => Promise<boolean>): Promise<Execution<T>> {
     if (!Number.isFinite(boundUSD) || boundUSD <= 0) throw new ModelFault("budget_wait", "invalid charge bound");
     const route = context?.route ?? null;
     const subBudget = route === null ? undefined : this.subBudgets[route];
@@ -356,6 +368,22 @@ export class SqlitePaidCounter implements PaidMeter {
     if (replay) return { kind: "replayed", receipt: replay };
     let invalidCharge = false;
     try {
+      if (attempt && authorize) {
+        let allowed = false;
+        try { allowed = await authorize(); } catch { /* The transport has not been invoked. */ }
+        const ownsSlot = allowed && this.sql.transaction(() => {
+          const slot = this.sql.rows(`SELECT c.since FROM paid_counter c JOIN paid_receipts r USING (tenant,reservation)
+            WHERE c.tenant=? AND c.reservation=? AND c.busy=1 AND r.status='reserved'`, this.tenant, reservation)[0];
+          const now = this.now();
+          if (!slot || now - Number(slot.since) > this.staleAfterMs) return false;
+          this.sql.run("UPDATE paid_counter SET since=? WHERE tenant=? AND reservation=?", now, this.tenant, reservation);
+          return true;
+        });
+        if (!ownsSlot) {
+          this.settle(reservation, 0, undefined, attempt.attemptId);
+          throw new ModelFault("reauth_required", "paid dispatch no longer authorized");
+        }
+      }
       const { value, accountedUSD, native } = await call();
       if (!validCharge(accountedUSD, native)) {
         invalidCharge = true;

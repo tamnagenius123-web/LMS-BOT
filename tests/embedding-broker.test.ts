@@ -165,6 +165,42 @@ test("a shorter-than-submitted response is settled at its reported usage and sup
   }
 });
 
+test("a zero-dollar reservation refused before transport can resume; a delivered zero-dollar request cannot repeat", async () => {
+  const s = setup();
+  try {
+    const { job, target, saved } = documentJob(s);
+    let checks = 0;
+    const state = target.state;
+    target.state = async batch => ++checks === 2 ? "paused" : state(batch);
+    assert.equal((await s.open().factory.indexDocuments(job, target)).status, "paused");
+    assert.equal(s.calls.length, 0);
+    assert.equal(s.open().meter.receipts()[0]?.accountedUSD, 0);
+    assert.equal((await s.open().factory.indexDocuments(job, target)).status, "complete");
+    assert.equal(saved.size, 3);
+    s.body.usage.cost = 0;
+    s.setReply(() => Response.json(s.body));
+    s.policy.tokenizer.countInput = () => 20;
+    assert.equal((await s.open().factory.embed(s.request)).mode, "dense");
+    assert.deepEqual(await s.open().factory.embed(s.request), { mode: "lexical", reason: "prior-attempt" });
+    assert.equal(s.calls.length, 4);
+  } finally { s.close(); }
+});
+
+test("contradictory router charges keep the original hold and suppress vectors", async () => {
+  const s = setup();
+  try {
+    s.setReply(url => url.endsWith("/embeddings") ? Response.json({ ...s.body, provider: null, usage: { ...s.body.usage, cost: 0 } })
+      : Response.json({ data: { id: s.body.id, model: s.body.model, provider_name: "Nebius",
+        native_tokens_prompt: 20, is_byok: false, total_cost: s.body.usage.cost } }));
+    const { factory, meter } = s.open();
+    assert.equal((await factory.embed(s.request)).mode, "lexical");
+    assert.equal(meter.receipts()[0]?.status, "unknown");
+    assert.equal(meter.receipts()[0]?.accountedUSD, null);
+    assert.equal((await s.open().factory.embed(s.request)).mode, "lexical");
+    assert.equal(s.calls.length, 2);
+  } finally { s.close(); }
+});
+
 test("a router receipt with conflicting or solely normalized token counts cannot certify a complete embedding input", async () => {
   for (const scenario of ["conflicting", "normalized"]) {
     const s = setup();
