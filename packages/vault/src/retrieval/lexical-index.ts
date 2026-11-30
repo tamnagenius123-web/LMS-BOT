@@ -1,0 +1,103 @@
+import { refKey, type ArtifactRef } from "../../../contracts/src/artifacts.js";
+import { admitRetrieval, type PublicationLookup, type RetrievalContext } from "../../../contracts/src/retrieval.js";
+import { hashValue } from "../../../core/src/collection.js";
+import { KOREAN_ANALYZER, koreanQueryTerms, koreanTerms } from "../../../core/src/retrieval/korean-terms.js";
+import type { SourcePassage } from "../../../core/src/retrieval/source-passages.js";
+import type { SqlPort } from "../sql.js";
+
+export const PASSAGE_REVISION = "course-passages-1";
+type Owner = Pick<RetrievalContext, "tenantId" | "userId">;
+type PassageLocator = Pick<SourcePassage, "id" | "candidate" | "kind" | "representation" | "representationHash" | "start" | "end" | "fidelity">;
+type Revision = ArtifactRef & { contentHash: string };
+
+/** Private derived postings. A search returns pointers to hydrate from the current catalog. */
+export class CourseLexicalIndex {
+  constructor(private readonly sql: SqlPort, private readonly generation: string) {
+    if (!generation.trim()) throw new Error("missing index generation");
+    sql.run(`CREATE TABLE IF NOT EXISTS course_lex_head (
+      tenant TEXT, actor TEXT, gen TEXT, source TEXT, rev TEXT NOT NULL, manifest TEXT, withdrawn INTEGER NOT NULL,
+      PRIMARY KEY (tenant,actor,gen,source))`);
+    sql.run(`CREATE TABLE IF NOT EXISTS course_lex_passage (
+      tenant TEXT, actor TEXT, gen TEXT, source TEXT, rev TEXT, id TEXT, locator TEXT NOT NULL,
+      PRIMARY KEY (tenant,actor,gen,source,rev,id))`);
+    sql.run(`CREATE TABLE IF NOT EXISTS course_lex_term (
+      tenant TEXT, actor TEXT, gen TEXT, term TEXT, source TEXT, rev TEXT, id TEXT,
+      PRIMARY KEY (tenant,actor,gen,term,source,rev,id))`);
+    sql.run("CREATE INDEX IF NOT EXISTS course_lex_term_source ON course_lex_term(tenant,actor,gen,source)");
+  }
+
+  private partition(owner: Owner, source: ArtifactRef): string[] {
+    if (!owner.tenantId || !owner.userId || source.tenantId !== owner.tenantId || !source.artifactId || !source.revisionId) {
+      throw new Error("invalid course index owner or revision");
+    }
+    return [owner.tenantId, owner.userId, this.generation, source.artifactId];
+  }
+
+  private clear(partition: string[]): void {
+    this.sql.run("DELETE FROM course_lex_term WHERE tenant=? AND actor=? AND gen=? AND source=?", ...partition);
+    this.sql.run("DELETE FROM course_lex_passage WHERE tenant=? AND actor=? AND gen=? AND source=?", ...partition);
+  }
+
+  /** Expected predecessor fences delayed source notifications and retries. A changed parser projection of
+   * the same source revision belongs in a new generation, so active readers keep a coherent view. */
+  async replace(owner: Owner, source: Revision, predecessor: string | null, passages: readonly SourcePassage[]) {
+    const partition = this.partition(owner, source);
+    const rows = passages.map(p => {
+      if (refKey(p.candidate.ref) !== refKey(source) || p.candidate.contentHash !== source.contentHash) {
+        throw new Error("passage belongs to another source revision");
+      }
+      const { id, candidate, kind, representation, representationHash, start, end, fidelity } = p;
+      const locator: PassageLocator = { id, candidate, kind, representation, representationHash, start, end, fidelity };
+      return { id, locator: JSON.stringify(locator), terms: koreanTerms(p.header + "\n" + p.text).sort() };
+    }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+    if (new Set(rows.map(r => r.id)).size !== rows.length) throw new Error("duplicate course passage");
+    const manifest = await hashValue([source.contentHash, KOREAN_ANALYZER, PASSAGE_REVISION, rows]);
+    return this.sql.transaction(() => {
+      const head = this.sql.rows("SELECT rev,manifest,withdrawn FROM course_lex_head WHERE tenant=? AND actor=? AND gen=? AND source=?", ...partition)[0];
+      if (head?.rev === source.revisionId && !head.withdrawn && head.manifest === manifest) return "unchanged";
+      if (head?.rev === source.revisionId || (head?.rev ?? null) !== predecessor) throw new Error("stale course indexing operation");
+      this.clear(partition);
+      for (const row of rows) {
+        this.sql.run("INSERT INTO course_lex_passage VALUES(?,?,?,?,?,?,?)", ...partition, source.revisionId, row.id, row.locator);
+        this.sql.run(`INSERT INTO course_lex_term(tenant,actor,gen,source,rev,id,term)
+          SELECT ?,?,?,?,?,?,value FROM json_each(?)`, ...partition, source.revisionId, row.id, JSON.stringify(row.terms));
+      }
+      this.sql.run("INSERT OR REPLACE INTO course_lex_head VALUES(?,?,?,?,?,?,0)", ...partition, source.revisionId, manifest);
+      return "indexed";
+    });
+  }
+
+  withdraw(owner: Owner, ref: ArtifactRef): boolean {
+    const partition = this.partition(owner, ref);
+    return this.sql.transaction(() => {
+      const head = this.sql.rows("SELECT rev FROM course_lex_head WHERE tenant=? AND actor=? AND gen=? AND source=?", ...partition)[0];
+      if (head && head.rev !== ref.revisionId) return false;
+      this.clear(partition);
+      this.sql.run("INSERT OR REPLACE INTO course_lex_head VALUES(?,?,?,?,?,NULL,1)", ...partition, ref.revisionId);
+      return true;
+    });
+  }
+
+  search(ctx: RetrievalContext, query: string, limit: number, current: PublicationLookup) {
+    if (ctx.indexRevision !== this.generation || ctx.chunkerRevision !== PASSAGE_REVISION ||
+        ctx.analyzerRevision !== KOREAN_ANALYZER || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) {
+      throw new Error("invalid lexical retrieval limits or generation");
+    }
+    const terms = koreanQueryTerms(query);
+    const sources = ctx.sourceSet.sources.map(r => [r.artifactId, r.revisionId]);
+    const ranked = this.sql.rows(`SELECT p.locator,
+        SUM(CASE substr(t.term,1,2) WHEN 'e:' THEN 16 WHEN 's:' THEN 8 WHEN 'd:' THEN 5 ELSE 1 END) AS score
+      FROM course_lex_term t JOIN json_each(?) q ON q.value=t.term
+      JOIN json_each(?) s ON json_extract(s.value,'$[0]')=t.source AND json_extract(s.value,'$[1]')=t.rev
+      JOIN course_lex_passage p USING (tenant,actor,gen,source,rev,id)
+      WHERE t.tenant=? AND t.actor=? AND t.gen=?
+      GROUP BY p.id ORDER BY score DESC, p.id LIMIT 120`,
+      JSON.stringify(terms), JSON.stringify(sources), ctx.tenantId, ctx.userId, this.generation);
+    const locators = ranked.map(r => JSON.parse(String(r.locator)) as PassageLocator);
+    const receipt = admitRetrieval(ctx, "course-evidence", locators.map(l => l.candidate), current);
+    const allowed = new Set(receipt.accepted.map(c => JSON.stringify(c.ref)));
+    const matches = locators.filter(l => allowed.has(JSON.stringify(l.candidate.ref))).slice(0, limit);
+    const selected = new Set(matches.map(l => JSON.stringify(l.candidate.ref)));
+    return { matches, receipt: { ...receipt, accepted: receipt.accepted.filter(c => selected.has(JSON.stringify(c.ref))) } };
+  }
+}
