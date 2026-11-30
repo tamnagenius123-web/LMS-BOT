@@ -9,9 +9,9 @@ while read -r local_ref head remote_ref base; do
             exit 1
         }
     fi
-    if command -v python3 >/dev/null 2>&1; then
-        python3 -B ci/privacy/scan.py "$base" "$head" || exit $?
-    else
+    if python -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
         python -B ci/privacy/scan.py "$base" "$head" || exit $?
+    else
+        python3 -B ci/privacy/scan.py "$base" "$head" || exit $?
     fi
 done
