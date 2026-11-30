@@ -1,3 +1,12 @@
+---
+type: Roadmap
+title: "ROADMAP_VERSIONS — LMS-BOT version ladder"
+description: "Generated human view of the roadmap units reorganized into the v0.1.0 to v1.0.0 version ladder (MVP through v0.5.0, completion to v1.0.0); units.json remains the source of truth."
+tags: [roadmap, versions]
+x-lms-profile: "1"
+x-lms-id: lms.design.roadmap-versions
+x-lms-status: draft
+---
 # ROADMAP_VERSIONS.md — LMS-BOT version ladder
 
 The roadmap (`docs/design/demo-snippets/roadmap/units.json`) reorganized

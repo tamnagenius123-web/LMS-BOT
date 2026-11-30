@@ -11,6 +11,7 @@ x-lms-relations:
   - {kind: cites, target: lms.design.learner-memory}
   - {kind: cites, target: lms.design.runtime-24x7}
   - {kind: cites, target: lms.design.per-user-rsi}
+  - {kind: cites, target: lms.design.ci-plan}
 ---
 # LMS-BOT RAG and Embeddings — Research Memo
 

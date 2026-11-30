@@ -1,3 +1,12 @@
+---
+type: Protocol
+title: "LMS-BOT 실검증 프로토콜 — 기준선은 실제 워크플로우"
+description: "Live-verification protocol: the comparison baseline is the owner's actual manual workflow, measured on identical inputs for improvement, convenience and whether RSI actually happens."
+tags: [live-verification, protocol]
+x-lms-profile: "1"
+x-lms-id: lms.design.live-verification-protocol
+x-lms-status: draft
+---
 # LMS-BOT 실검증 프로토콜 — 기준선은 실제 워크플로우
 
 소유자 지시 (2026-11-29 22:08 KST): 실 테스트의 비교 기준은 합성 증거가 아니라 **지금 실제로 일하는 방식**이다.

@@ -1,3 +1,12 @@
+---
+type: Evidence
+title: "BAZE gateway — measured evidence (2026-11-29)"
+description: "Measured console and documentation evidence for the SSU BAZE gateway, taken 2026-11-29: the new connector key, credits and quota, and the pricing facts behind BK05 and BK06."
+tags: [baze, evidence]
+x-lms-profile: "1"
+x-lms-id: lms.design.baze-gateway-evidence
+x-lms-status: draft
+---
 # BAZE gateway — measured evidence (console + docs, 2026-11-29)
 
 Evidence for BK05 (versioned SSU account pricing profile) and BK06
