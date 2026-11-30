@@ -12,9 +12,13 @@ const budgetActions = fixtureDir + "actions.ts";
 
 export function conformanceChangedPaths(root, env) {
   if (env.GITHUB_EVENT_NAME !== "pull_request") return null;
-  const base = resolveCheckedOutBase(env, (rev) => execFileSync(
-    "git", ["rev-parse", "--verify", rev], { cwd: root, encoding: "utf8" }).trim());
-  return changedFiles(base, root);
+  try {
+    const base = resolveCheckedOutBase(env, (rev) => execFileSync(
+      "git", ["rev-parse", "--verify", rev], { cwd: root, encoding: "utf8" }).trim());
+    return base ? changedFiles(base, root) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function selectConformanceClaims(registry, changedPaths) {
