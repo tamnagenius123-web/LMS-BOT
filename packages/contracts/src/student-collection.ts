@@ -1,13 +1,15 @@
 import type { ArtifactRef } from "./artifacts.js";
 import type { CollectionFault, CollectionSnapshot, CourseResult } from "./collection.js";
+import { z } from "zod";
+import { browserRefSchema } from "./browser.js";
 
 /** Private service-binding input, constructed from the gateway's verified session. */
-export interface StudentCollectionAuthority {
-  tenantId: string;
-  userId: string;
-  sessionDigest: string;
-  generation: number;
-}
+export const studentCollectionAuthoritySchema = z.strictObject({
+  tenantId: browserRefSchema, userId: browserRefSchema,
+  sessionDigest: z.string().regex(/^[a-f0-9]{64}$/),
+  generation: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+});
+export type StudentCollectionAuthority = z.infer<typeof studentCollectionAuthoritySchema>;
 
 /** This port exposes no credentials, connection records or general authority RPCs. */
 export interface StudentCollectionAuthorityPort {

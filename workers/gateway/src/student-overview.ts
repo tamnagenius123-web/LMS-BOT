@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
+import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
 const courseSchema = z.strictObject({
@@ -62,6 +63,10 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
     // never fixture data dressed as a timetable.
     if (!STUDENT_OVERVIEW) return json({ status: "unavailable" }, 503);
     const raw = await STUDENT_OVERVIEW.readOverview(session.tenantId, session.userId);
+    const current = await readAppSession(token, APP_SESSIONS);
+    if (!current || current.tenantId !== session.tenantId || current.userId !== session.userId
+      || !current.enabledCapabilities.includes("read-source") || current.studentMemoryVerified !== session.studentMemoryVerified)
+      return json({ status: "forbidden" }, 403);
     if (raw === null) {
       const absent: StudentOverview = {
         status: session.studentMemoryVerified ? "awaiting_collection" : "disconnected",
@@ -75,7 +80,7 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
     const { status, courses, updatedAt } = parsed.data;
     const overview = { status, courses, updatedAt };
     return json(overview);
-  } catch {
-    return json({ status: "unavailable" }, 503);
+  } catch (error) {
+    return error instanceof AuthorityChanged ? json({ status: "forbidden" }, 403) : json({ status: "unavailable" }, 503);
   }
 }

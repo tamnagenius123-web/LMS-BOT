@@ -104,3 +104,11 @@ The repository and recorded deployment still leave these operational dependencie
 - The new gateway entrypoint and collector binding require a separate approved release and deployed readback. The deployment owner subsequently recorded the `6e1bd0c` gateway release in #779 after #764's `7ab7540` candidate. This collection work neither changes those releases nor calls the live service.
 
 Updating the web bundle alone therefore cannot establish school authentication or populate real timetable/notice originals. Deployment and the designated account tester's real authentication/collection readback remain separate work. This synthetic product evidence does not complete BE01's deployed readback, BA11's school observation or BA12.1's original acceptance conditions, and adds no completed item to the original 223-item count.
+
+## Collector service binding contract
+
+The gateway's `COLLECTOR` binding selects `CollectorServiceEntrypoint`, exported by the collector's configured `src/worker-entry.ts`. The default HTTP entrypoint provides liveness only. The named service keeps the existing action and collection interfaces and requires the shared `StudentCollectionAuthority` contract for overview reads. No new credential store or resource is introduced.
+
+The gateway derives overview authority from the request's verified session and current connection generation. The collector checks its existing validity port before and after storage access; the gateway checks the original authority again after reading the response. Missing dependencies remain unavailable, and withdrawn authority returns forbidden without returning student data. Overview, course notices, course notes and memory original reads use this request-bound adapter.
+
+`collector-service-boundary.test.ts`, `collector-request-authority.test.ts` and `collector-overview-endpoint.test.ts` cover dispatch, owner isolation and withdrawal with synthetic authorities. The existing mobile first-collection and notice/notes acceptance scenarios cover normal students. Activating this contract requires a coordinated collector and gateway release with both named service bindings configured; this change performs no deployment or live account verification.

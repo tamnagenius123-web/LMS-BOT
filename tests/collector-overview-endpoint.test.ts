@@ -1,86 +1,101 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AuditPort } from "../packages/contracts/src/gateway.js";
-import collector from "../workers/collector/src/index.js";
-import { fakeR2Bucket } from "./fake-r2-bucket.js";
+import type { StudentCollectionAuthority } from "../packages/contracts/src/student-collection.js";
+import collectorHttp, { collectorService as collector, type CollectorEnv } from "../workers/collector/src/index.js";
+import { sessionDigest } from "../workers/gateway/src/browser-auth.js";
+import { authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
+import { studentCollectionFixture, COLLECTION_TERM } from "./student-collection-fixture.js";
 
-// BE06: the collector's production shape. With only the VAULT bucket
-// binding and ACTIVE_TERM in env, the entrypoint translates VAULT into
-// the composition's OBJECTS port through the R2 adapter (a timetable
-// sync dispatched over /actions commits the read model into the
-// bucket), and the internal overview surface serves the projection of
-// that committed model to the gateway.
 const origin = "https://collector.example";
-const tenantId = "fixture-tenant", userId = "fixture-user", term = "2099-1";
-const audit: AuditPort = { record: async () => null, complete: async () => {} };
+const post = (path: string, body: unknown, env: CollectorEnv) => collector.fetch(new Request(origin + path, {
+  method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" },
+}), env);
+async function authority(f: ReturnType<typeof studentCollectionFixture>, cookie: string): Promise<StudentCollectionAuthority> {
+  const owner = await f.owner(cookie);
+  const state = await authorityStudentConnectionEnv(f.env)!.connectionStatus(owner.tenantId, owner.userId);
+  return { ...owner, sessionDigest: await sessionDigest(cookie.slice(cookie.indexOf("=") + 1)), generation: state.generation! };
+}
 
-const post = (path: string, body: unknown, env: unknown) =>
-  collector.fetch(
-    new Request(origin + path, {
-      method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" },
-    }),
-    env as never,
-  );
+test("the public collector serves health without exposing service actions or student reads", async t => {
+  const f = studentCollectionFixture(); t.after(() => f.close());
+  const input = await authority(f, await f.connect());
+  assert.equal((await collectorHttp.fetch(new Request(origin + "/health"), f.collectorEnv)).status, 200);
+  for (const path of ["/actions", "/internal/student-overview", "/internal/student-collection"])
+    for (const method of ["GET", "POST"])
+      assert.equal((await collectorHttp.fetch(new Request(origin + path, { method,
+        ...(method === "POST" ? { body: JSON.stringify(input) } : {}) }), f.collectorEnv)).status, 404);
+});
 
-const syncEnvelope = {
-  requestId: "req-sync-1", tenantId, userId, actionId: "timetable-sync.sync", pluginId: "timetable-sync",
-  input: {
-    tenantId, userId, syncId: "sync-1", term,
-    capture: {
-      sourceLocator: "fixture://timetable",
-      records: [{
-        courseCode: "FIX-1", title: "합성 시간표 과목", section: "01",
-        meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM" }],
-      }],
-    },
-    mappings: [],
-  },
-};
-
-test("collector binds OBJECTS from VAULT and serves the committed overview", async () => {
-  const env = { VAULT: fakeR2Bucket(), ACTIVE_TERM: term, AUDIT: audit };
-  const synced = await post("/actions", syncEnvelope, env);
+test("collector service binds VAULT and serves the connected student's committed overview", async t => {
+  const f = studentCollectionFixture(); t.after(() => f.close());
+  const input = await authority(f, await f.connect()), { tenantId, userId } = input;
+  const audit = { record: async () => null, complete: async () => {} };
+  const synced = await post("/actions", { requestId: "req-sync-1", tenantId, userId,
+    actionId: "timetable-sync.sync", pluginId: "timetable-sync", input: {
+      tenantId, userId, syncId: "sync-1", term: COLLECTION_TERM, mappings: [], capture: {
+        sourceLocator: "fixture://timetable", records: [{ courseCode: "FIX-1", title: "합성 시간표 과목", section: "01",
+          meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM" }] }],
+      },
+    } }, { ...f.collectorEnv, AUDIT: audit });
   assert.equal(synced.status, 200);
   assert.equal((await synced.json()).ok, true);
-
-  const ready = await post("/internal/student-overview", { tenantId, userId }, env);
+  const ready = await post("/internal/student-overview", input, f.collectorEnv);
   assert.equal(ready.status, 200);
-  assert.deepEqual(await ready.json(), {
-    tenantId, userId, status: "ready", updatedAt: null,
-    courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }],
-  });
-
-  const absent = await post("/internal/student-overview", { tenantId, userId: "fixture-peer" }, env);
+  assert.deepEqual(await ready.json(), { tenantId, userId, status: "ready", updatedAt: null,
+    courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }] });
+  const peer = await authority(f, await f.connect());
+  const absent = await post("/internal/student-overview", peer, f.collectorEnv);
   assert.equal(absent.status, 200);
   assert.equal(await absent.json(), null);
+  for (const forged of [{ ...input, tenantId: peer.tenantId, userId: peer.userId },
+    { ...input, userId: peer.userId }, { ...input, sessionDigest: peer.sessionDigest },
+    { ...input, generation: input.generation + 1 }])
+    assert.equal((await post("/internal/student-overview", forged, f.collectorEnv)).status, 403);
 });
 
-test("collector overview surface stays truthful while unbound", async () => {
-  const noBucket = await post("/internal/student-overview", { tenantId, userId }, { ACTIVE_TERM: term });
-  assert.equal(noBucket.status, 503);
-  assert.deepEqual(await noBucket.json(), { status: "unavailable" });
-
-  const noTerm = await post("/internal/student-overview", { tenantId, userId }, { VAULT: fakeR2Bucket() });
-  assert.equal(noTerm.status, 503);
-  assert.deepEqual(await noTerm.json(), { status: "unavailable" });
-
-  // The action surface is untouched by the new route: still 503 while
-  // its ports are unbound, and health still answers through the wrapper.
-  const unbound = await post("/actions", syncEnvelope, {});
-  assert.equal(unbound.status, 503);
-  const health = await collector.fetch(new Request(origin + "/health"), {} as never);
-  assert.equal(health.status, 200);
+test("collector service rejects invalid authority before storage and withdrawal during the read", async t => {
+  const f = studentCollectionFixture(); t.after(() => f.close());
+  const cookie = await f.connect(), input = await authority(f, cookie);
+  await f.timetables.sync(f.capture(input.tenantId, input.userId));
+  const bucket = f.collectorEnv.VAULT!;
+  let reads = 0, revoke = false;
+  const env = { ...f.collectorEnv, VAULT: { ...bucket, async get(key: string) {
+    reads++;
+    const value = await bucket.get(key);
+    if (revoke) { revoke = false; await f.request("/api/student/disconnect", cookie, {}); }
+    return value;
+  } } };
+  assert.equal((await post("/internal/student-overview", { ...input, generation: input.generation + 1 }, env)).status, 403);
+  assert.equal(reads, 0);
+  revoke = true;
+  const denied = await post("/internal/student-overview", input, env);
+  assert.equal(denied.status, 403);
+  assert.ok(reads > 0);
+  assert.equal(JSON.stringify(await denied.json()).includes("합성 자료구조"), false);
 });
 
-test("collector overview surface rejects malformed scopes and non-POST reads", async () => {
-  const env = { VAULT: fakeR2Bucket(), ACTIVE_TERM: term };
-  for (const body of [{ tenantId }, { tenantId, userId, extra: 1 }, { tenantId: " ", userId }, "nope"]) {
-    const response = await post("/internal/student-overview", body, env);
+test("collector service stays unavailable without storage, term or authority binding", async t => {
+  const f = studentCollectionFixture(); t.after(() => f.close());
+  const input = await authority(f, await f.connect());
+  for (const env of [{ ...f.collectorEnv, VAULT: undefined }, { ...f.collectorEnv, ACTIVE_TERM: undefined },
+    { ...f.collectorEnv, STUDENT_COLLECTION_AUTHORITY: undefined }]) {
+    const response = await post("/internal/student-overview", input, env);
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { status: "unavailable" });
+  }
+  assert.equal((await post("/actions", { requestId: "unbound-read", tenantId: input.tenantId, userId: input.userId,
+    actionId: "timetable-sync.read", pluginId: "timetable-sync", input: { tenantId: input.tenantId, userId: input.userId, term: COLLECTION_TERM } }, {})).status, 503);
+  assert.equal((await collector.fetch(new Request(origin + "/health"))).status, 200);
+});
+
+test("collector service rejects malformed authority and non-POST overview reads", async t => {
+  const f = studentCollectionFixture(); t.after(() => f.close());
+  const input = await authority(f, await f.connect());
+  for (const body of [{ tenantId: input.tenantId, userId: input.userId }, { ...input, extra: 1 },
+    { ...input, tenantId: " " }, { ...input, sessionDigest: "short" }, { ...input, generation: -1 }, "nope"]) {
+    const response = await post("/internal/student-overview", body, f.collectorEnv);
     assert.equal(response.status, 400);
     assert.deepEqual(await response.json(), { status: "bad_request" });
   }
-  const get = await collector.fetch(
-    new Request(origin + "/internal/student-overview"), env as never,
-  );
-  assert.equal(get.status, 404);
+  assert.equal((await collector.fetch(new Request(origin + "/internal/student-overview"), f.collectorEnv)).status, 404);
 });

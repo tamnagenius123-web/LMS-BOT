@@ -4,7 +4,7 @@ import type { TimetableSyncInput } from "../packages/contracts/src/timetable.js"
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
 import gateway, { type GatewayEnv } from "../workers/gateway/src/index.js";
-import collector, { type CollectorEnv } from "../workers/collector/src/index.js";
+import { collectorService as collector, type CollectorEnv } from "../workers/collector/src/index.js";
 import { studentCollectionAuthority } from "../workers/gateway/src/student-collection-authority.js";
 import { readAppSession } from "../workers/gateway/src/browser-auth.js";
 import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-env.js";

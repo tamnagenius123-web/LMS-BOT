@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { studentCollectionAuthoritySchema } from "../../../packages/contracts/src/student-collection.js";
 import { artifactRef, refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { CollectionSnapshot, CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
@@ -20,8 +20,7 @@ export interface StudentCollectionEnv extends CollectorPorts {
   STUDENT_COLLECTION_AUTHORITY?: StudentCollectionAuthorityPort;
   COLLECTION_REQUEST_LIMIT?: number | string;
 }
-const inputSchema = z.strictObject({ tenantId: z.string().min(1), userId: z.string().min(1),
-  sessionDigest: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) });
+const inputSchema = studentCollectionAuthoritySchema;
 interface RoundPointer { roundId: string; sequence: number; generation: number; targets: readonly CourseTarget[]; recoverable?: true }
 interface Running extends RoundPointer { requestId: string; authority: StudentCollectionAuthority; startedAt: number; prepared: boolean; interrupted?: true }
 interface Runs { owner: { tenantId: string; userId: string }; sequence: number; last: RoundPointer | null; active: Running | null }

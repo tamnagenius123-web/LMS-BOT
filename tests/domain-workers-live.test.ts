@@ -3,7 +3,7 @@ import test from "node:test";
 import type { AuditEntry, AuditRecord } from "../packages/contracts/src/gateway.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
-import collector from "../workers/collector/src/index.js";
+import { collectorService as collector } from "../workers/collector/src/index.js";
 import digest from "../workers/digest/src/index.js";
 import gateway from "../workers/gateway/src/index.js";
 import media from "../workers/media/src/index.js";
