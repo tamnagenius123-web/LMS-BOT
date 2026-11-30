@@ -1,3 +1,12 @@
+---
+type: Source
+title: "INORI skill-grade source — filed from hallaon-ocg (2026-11-29)"
+description: "The canonical INORI skill-grade ladder (S, A, B, C, D, F) and meanings transcribed from hallaon-ocg code, filed as source evidence after the round-2 memo left the taxonomy blank."
+tags: [inori, source]
+x-lms-profile: "1"
+x-lms-id: lms.design.inori-grade-source
+x-lms-status: draft
+---
 # INORI skill-grade source — filed from hallaon-ocg (2026-11-29)
 
 The round-2 design memo (PR #64) left the INORI grade taxonomy blank (`____`) because its

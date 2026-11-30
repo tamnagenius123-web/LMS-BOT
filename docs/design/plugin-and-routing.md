@@ -1,3 +1,12 @@
+---
+type: Design
+title: "플러그인 아키텍처 + 프로바이더 추상화 + 동적 라우팅"
+description: "Design draft for the plugin architecture, provider abstraction and dynamic model routing, grounded in SPEC_DRAFT_v2 and the context map."
+tags: [plugins, routing]
+x-lms-profile: "1"
+x-lms-id: lms.design.plugin-and-routing
+x-lms-status: draft
+---
 # 설계 — 플러그인 아키텍처 + 프로바이더 추상화 + 동적 라우팅
 
 > 상태: 설계 초안 (2026-11-29). 구현 코드 없음.
