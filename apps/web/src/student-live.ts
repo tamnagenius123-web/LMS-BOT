@@ -41,10 +41,12 @@ const messages = {
   unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",
 } as const;
 
+import { mountStudentConnection } from "./student-connect.js";
+
 export function mountStudentLive(doc: Document): void {
   const root = doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
-  root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
+  root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
   const styles = doc.createElement("style");
   styles.textContent = `
     :root{color-scheme:light dark;font-family:system-ui,sans-serif;background:light-dark(#edf4ff,#101622);color:light-dark(#192842,#eef3fc)}
@@ -52,6 +54,14 @@ export function mountStudentLive(doc: Document): void {
     .student-live h1{margin:.4rem 0;font-size:clamp(1.8rem,5vw,2.8rem)}.live-mark{color:light-dark(#244d88,#a9c8ff);font-weight:650}.live-actions{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-top:1.5rem}
     .student-live button{border-radius:.6rem;padding:.5rem .8rem;font:inherit}.student-live ul{padding-inline-start:1.25rem}.student-live li{margin:.7rem 0;overflow-wrap:anywhere}
     #live-course-list{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+    #live-connection{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+    #live-connection p{margin:.45rem 0;overflow-wrap:anywhere}
+    .live-connect-form{margin-top:1rem;display:grid;gap:.7rem}
+    .live-connect-form[hidden]{display:none}
+    .live-connect-form label{display:grid;gap:.3rem;font-weight:600}
+    .live-connect-form input{border:1px solid light-dark(#b9cbe8,#39445c);border-radius:.6rem;padding:.55rem .7rem;font:inherit;background:light-dark(#fff,#141c2c);color:inherit}
+    .live-connect-form [role="alert"]{color:light-dark(#b3261e,#ff9d97);margin:0}
+    .live-connect-form [role="alert"]:empty{display:none}
   `;
   doc.head.append(styles);
   const status = root.querySelector<HTMLElement>("#live-course-list")!;
@@ -74,5 +84,6 @@ export function mountStudentLive(doc: Document): void {
     status.replaceChildren(list, time);
   };
   retry.addEventListener("click", () => void refresh());
+  mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => void refresh());
   void refresh();
 }
