@@ -131,18 +131,23 @@ export function mountStudentLive(doc: Document): void {
   memory.className = "live-memory";
   memory.setAttribute("aria-label", "내 기억");
   preferences.after(memory);
-  const refreshMemory = mountMemoryReview(memory);
+  const memoryReview = mountMemoryReview(memory);
   const clearHistory = mountEpisodeHistory(memory);
   const notebooks = mountNotebookSources(memory);
   mountCourseSearch(memory);
   const timetable = mountStudentTimetable(status, retry);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
-    refreshMemory();
+    memoryReview.changed();
     clearHistory();
     notebooks.changed();
     void feedback.refresh();
     void timetable.changed();
-  }, () => { notebooks.changing(); timetable.changing(); });
+  }, () => {
+    memoryReview.changing();
+    clearHistory();
+    notebooks.changing();
+    timetable.changing();
+  });
   void timetable.refresh();
 }

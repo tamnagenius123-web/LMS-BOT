@@ -14,6 +14,7 @@ import { handleMemoryReview } from "./memory-review.js";
 import { knowledgePort, type KnowledgeNamespace } from "./durable/user-knowledge.js";
 import { handleEpisodeHistory } from "./episode-history.js";
 import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.js";
+import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
   runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
@@ -57,7 +58,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv, ResearchSourcesEnv {
   USER_KNOWLEDGE?: KnowledgeNamespace;
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
@@ -209,6 +210,10 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
+      const ports = resolveBrowserEnv(env);
+      return handleResearchSources(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
     if (request.method === "POST" && url.pathname === "/api/student/course-search") {
       const ports = resolveBrowserEnv(env);
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
