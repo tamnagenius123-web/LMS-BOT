@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { choose, enumerate } from './selector.mjs';
 
+const SHA = /^[0-9a-f]{40}$/;
+
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 export function leanPaths(registry) {
@@ -51,21 +53,56 @@ export function changedFiles(base, cwd) {
   }
 }
 
+export function pullRequestTestBase({ headSha, firstParent, secondParent }) {
+  const head = String(headSha ?? '').trim();
+  const first = String(firstParent ?? '').trim();
+  const second = String(secondParent ?? '').trim();
+  if (!SHA.test(head) || second !== head) {
+    throw new Error('checkout is not a merge of the pull request head');
+  }
+  if (!SHA.test(first)) throw new Error('merge commit has no base parent');
+  return first;
+}
+
+export function resolveCheckedOutBase(env, resolveRev) {
+  const eventName = env.GITHUB_EVENT_NAME || env.EVENT_NAME || '';
+  if (eventName !== 'pull_request') return null;
+  let headSha = env.PR_HEAD || '';
+  if (!headSha && env.GITHUB_EVENT_PATH) {
+    headSha = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, 'utf8')).pull_request?.head?.sha ?? '';
+  }
+  return pullRequestTestBase({
+    headSha,
+    firstParent: resolveRev('HEAD^1'),
+    secondParent: resolveRev('HEAD^2'),
+  });
+}
+
+function gitRev(rev) {
+  return execFileSync('git', ['rev-parse', '--verify', rev], { encoding: 'utf8' }).trim();
+}
+
 function writeOutput(flags) {
-  const line = `lean=${flags.lean}\nffmpeg=${flags.ffmpeg}\n`;
+  const line = `lean=${flags.lean}\nffmpeg=${flags.ffmpeg}\nbase=${flags.base}\n`;
   if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, line);
   else process.stdout.write(line);
 }
 
 function main() {
   const registry = JSON.parse(readFileSync(resolve(root, 'formal/claims.json'), 'utf8'));
-  const files = process.env.EVENT_NAME === 'push' ? null : changedFiles(process.env.PR_BASE);
+  const eventName = process.env.EVENT_NAME || process.env.GITHUB_EVENT_NAME || '';
+  const base = eventName === 'push' ? '' : resolveCheckedOutBase(process.env, gitRev);
+  const files = eventName === 'push' ? null : changedFiles(base);
   let selection = null;
   if (files) {
     try { selection = choose(enumerate(), files.map(file => ['M', file])); }
     catch { selection = null; }
   }
-  writeOutput({ lean: needsLean(files, registry), ffmpeg: needsFfmpeg(files, selection) });
+  writeOutput({
+    lean: needsLean(files, registry),
+    ffmpeg: needsFfmpeg(files, selection),
+    base: base ?? '',
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

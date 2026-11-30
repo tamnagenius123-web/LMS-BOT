@@ -32,7 +32,7 @@ jobs:
         id: heavy
         env:
           EVENT_NAME: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node ci/affected/scope.mjs
       - name: Install ffmpeg (media tests run the real tools instead of skipping)
         if: steps.heavy.outputs.ffmpeg == 'true'
@@ -65,12 +65,12 @@ jobs:
         run: node --test ci/affected/selector.test.mjs ci/affected/scope.test.mjs
       - name: Run product tests against the tested merge base (ALL on main)
         env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_BASE: ${{ steps.heavy.outputs.base }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             pnpm test:affected --all
           else
-            test "$(git rev-parse HEAD^1)" = "$PR_BASE"
+            test -n "$PR_BASE"
             pnpm test:affected --base "$PR_BASE"
           fi
       - name: Attach the tested student app
