@@ -446,6 +446,8 @@ Limitations that could still change classifications:
 
 G-D1–G-D3, G-D6, G-O7 and G-D10: [PENDING ROUND-4 FULL TEXT]. The missing R4.1 §§3–10 could establish additional decisions, implementation boundaries or duplicate work.
 
+[Landing amendment — 2026-11-30: this flag is discharged by the owner's gate release (2026-11-30 09:22 KST). The Round 4 T1/T2 full text does not exist — the Round 4 answer contains no T1 or T2 section — and Round 5 T0 supersedes the task-type/effort substance. The flagged items' research blocks and contracts are filed in §2/§3 as drafts on record; see §4.]
+
 G-D5, G-D1, G-D3 and G-D6: [RUNTIME VIEW PENDING]. Runtime evidence may reveal already implemented browser lifecycle, scheduling, orchestration or RSI capabilities.
 
 G-D4: exact-route conformance remains blocked at BA07.1/BA07.2.
@@ -467,7 +469,7 @@ Adaptation candidates: approaches worth using as foundations, subject to LMS-BOT
 
 Original contribution: the policy, combination, or guarantee that LMS-BOT must establish independently.
 
-[Landing note: research blocks §2.10 (G-D1), §2.11 (G-D2), §2.12 (G-D3), §2.14 (G-D5), §2.15 (G-D6), §2.19 (G-D10) and §2.26 (G-O7) are NOT filed in this consolidation — they are pending, with their gates named in §4 below.]
+[Landing note: research blocks §2.10 (G-D1), §2.11 (G-D2), §2.12 (G-D3), §2.14 (G-D5), §2.15 (G-D6), §2.19 (G-D10) and §2.26 (G-O7) were not filed in this consolidation. They are filed verbatim below as drafts on record under the owner's gate release of 2026-11-30 09:22 KST; see §4.]
 
 2.1 G-A1 — Task-specific expected-cost estimation
 
@@ -799,6 +801,112 @@ How should methodological disagreement differ from factual contradiction?
 
 How should temporal supersession be represented?
 
+2.10 G-D1 — Durable task DAG
+
+Prior art
+
+LangGraph checkpointing: persistent graph state, task-level writes and resumable execution.
+
+Temporal durable execution: event-history-backed recovery and durable workflows.
+
+Cloudflare Workflows: durable steps, retries, waits and external events.
+
+Measured constraints
+
+The current graph is one dispatch node. The architecture has five Workers, five packages and an existing UserRuntimeDO boundary.
+
+The action gateway commits audit before dispatch. Replays of admitted but unfinished non-replayable operations are not blindly redispatched.
+
+Candidates
+
+LangGraph-based DAG extension inside packages/core. Minimal architectural disruption.
+
+Purpose-built durable DAG state machine using the existing SQLite/DO boundary. Greater control, greater implementation burden.
+
+Recommendation: Retain LangGraph as the execution abstraction, with LMS-BOT-owned task contracts, idempotency rules and recovery policies.
+
+Cloudflare Workflows is useful prior art, not an automatic sixth-Worker justification.
+
+Open questions
+
+How should graph revisions interact with resumed runs?
+
+What is the exact boundary between a task checkpoint and a paid-call receipt?
+
+Which tasks can safely execute concurrently?
+
+How are partially completed external effects reconciled?
+
+[Landing amendment — 2026-11-30: the task-DAG state, claim-generation and frontier-signal substance is carried by the ARCHITECTURE section 2.3 supplement note (PR #466), which applies the tracker answer's vocabulary and owner decision D19. Filed verbatim as a draft on record under the owner's gate release of 2026-11-30 09:22 KST.]
+
+2.11 G-D2 — Thinking-effort routing
+
+Prior art
+
+RouteLLM and FrugalGPT provide cost/quality selection methods.
+
+Artificial Analysis provides measured model/effort variants.
+
+Contextual bandits offer an adaptive selection framework where rewards can be observed over repeated tasks.
+
+Measured constraints
+
+Five-level thinking budget, 8K–128K range in the Round 4 design, five-dollar daily cap, and an existing BK10 catalog.
+
+The exact complete R4.1 effort-level definitions remain unavailable.
+
+Candidates
+
+Deterministic policy matrix based on difficulty, stakes, deadline and reversibility.
+
+Evidence-updated policy using measured task success and escalation outcomes.
+
+Recommendation: Deterministic policy first. Introduce adaptive tuning only after the evaluation dataset and protected negative cases exist.
+
+Open questions
+
+What is the exact mapping of five effort levels to token budgets?
+
+Which evidence justifies escalation?
+
+Can a task downgrade after an early successful result?
+
+What constitutes a valid difficulty-classification failure?
+
+[Landing amendment — 2026-11-30: the effort-policy substance here is superseded by Round 5 T0 (eleven task types and the computable effort policy L = min(4, max(0, B(t)+D+S+R+E+F))), filed in docs/design/astra-round5-original/ROUND5_DELTA.md section 1 and recorded in docs/design/DESIGN.md section 7.2 by supplement (PR #464). Filed verbatim as a draft on record under the owner's gate release of 2026-11-30 09:22 KST.]
+
+2.12 G-D3 — Executor routing
+
+Prior art
+
+LangGraph subgraphs and parallel branches.
+
+Temporal child workflows and parallel activities.
+
+Cloudflare Workflows step execution and event waiting.
+
+OpenAI Swarm-style handoffs as conceptual prior art, not an authority model to copy.
+
+Measured constraints
+
+The five Workers remain fixed. Python execution and browser execution are separate environments. The action gateway remains the authorization boundary.
+
+Candidates
+
+Static executor capability registry. Safer and easier to verify.
+
+Dynamic executor selection using task contracts and runtime capability evidence. More flexible, but requires stronger admission and verification.
+
+Recommendation: Static capability registry with dynamic selection only among eligible executors.
+
+Open questions
+
+What constitutes an executor capability proof?
+
+How should concurrent subagents share task state?
+
+How are independent verifier roles separated from execution roles?
+
 2.13 G-D4 — Decider facade
 
 Prior art
@@ -834,6 +942,74 @@ Exact route availability and response conformance.
 Which ambiguity categories justify paid Decider invocation?
 
 Which failures require user choice rather than automatic fallback?
+
+2.14 G-D5 — Browser runtime
+
+Prior art
+
+agent-browser: browser operation interface and structured interaction.
+
+Playwright: deterministic browser automation and selectors.
+
+Cloudflare Durable Objects: per-instance state and coordination.
+
+noVNC: remote browser takeover.
+
+Measured constraints
+
+BA05, BA09 and BA14 are unclaimed. BA09's live-proof component depends on BA11 evidence.
+
+UserRuntimeAdmission currently persists admission; it does not launch or control a browser.
+
+Candidates
+
+Deterministic browser recipes with structured observations.
+
+Model-assisted observation and decision with strict operation allowlists.
+
+Recommendation: Deterministic-first browser execution, with model decisions only for ambiguous observations. Human takeover must drain the driver before control transfers.
+
+Open questions
+
+Runtime-side lifecycle already implemented, if any.
+
+Container image build and resource consumption.
+
+Recovery semantics after browser process loss.
+
+Live takeover and same-session identity evidence.
+
+2.15 G-D6 — RSI and tuning lifecycle
+
+Prior art
+
+Google Research Harness²: recursive improvement of harness components.
+
+MLOps experiment registries and model-promotion workflows.
+
+Canary evaluation, compare-and-swap deployment and rollback patterns.
+
+Measured constraints
+
+RI01–RI04 and TR01–TR03 define the existing lifecycle boundaries. Evaluation has an explicit $0.25 budget per evaluation and at most two evaluations daily, inside the shared cap.
+
+Candidates
+
+Per-user configuration-only RSI.
+
+Per-user artifact/skill refinement with protected isolated evaluation.
+
+Recommendation: Two distinct lanes. Configuration tuning and artifact refinement must share evidence principles but retain separate activation authorities.
+
+Open questions
+
+Minimum evidence for promotion.
+
+Regression thresholds.
+
+Interaction between grade eligibility and tuning activation.
+
+How to prevent repeated experiments from learning from their own evaluation leakage.
 
 2.16 G-D7 — Lean proof-to-build bridge
 
@@ -1004,6 +1180,60 @@ How are corrections and conflicting announcements handled?
 
 When is a video-only event sufficiently certain to appear in the calendar?
 
+2.19 G-D10 — Student skill execution and artifact production
+
+Prior art
+
+Exa REST academic search.
+
+Google Docs API template-copy and placeholder-replacement workflows.
+
+PptxGenJS for editable PowerPoint export.
+
+Google Slides as collaborative presentation output.
+
+Anki interoperability for spaced-repetition materials.
+
+Measured constraints
+
+The board already registers SK01–SK12. Importantly:
+
+SK03 is HTML-first; Google Slides is the sharing target; PPTX is export-only.
+
+SK04 must preserve source anchors.
+
+SK05 generates questions and response logs.
+
+SK06 depends on SK05, GW05 and confirmed learner memory.
+
+SK07 writes diagnoses as proposals.
+
+SK09 uses Google Docs templates.
+
+SK11 is drafts-only.
+
+SK12 requires claim-level citations.
+
+Candidates
+
+Independent skill pipelines with shared artifact contracts. Easier to implement incrementally.
+
+Unified task-to-skill orchestration with reusable transformation stages. Better reuse but more architectural complexity.
+
+Recommendation: Common artifact contracts with independently versioned skill pipelines. Introduce shared orchestration only where the same transformation and verification stages are genuinely reused.
+
+Open questions
+
+Exact skill input/output ABI.
+
+Whether all skills produce versioned vault artifacts.
+
+How Figma/design workflows integrate with the HTML-first slide pipeline.
+
+What is the shared template-intake contract for SK09 and SK14?
+
+How are generated academic claims verified before presentation?
+
 2.20 G-D11 — Task-quality telemetry and feedback
 
 [Landing amendment — FB01 is the implicit-feedback channel and FB02 is consent/retention/opt-out; "explicit feedback" in this block refers to TF02. See the G-D11 amendment in §1.]
@@ -1168,6 +1398,40 @@ Recommendation: First validate metric usefulness against historical board outcom
 
 Open questions: Whether gating-descendant count predicts actual completion delay; how to distinguish owner-decision delays from engineering bottlenecks.
 
+2.26 G-O7 — Progressive delivery and semester-aware precomputation
+
+Prior art
+
+Incremental materialization.
+
+Deadline-aware scheduling.
+
+Cache invalidation and versioned precomputation.
+
+Event-triggered workflows.
+
+Constraints
+
+The five-dollar daily cap and existing paid counter apply to all paid work. Semester changes and course deadlines can invalidate previously prepared artifacts.
+
+Candidates
+
+Progressive artifact delivery: provide a verified minimal draft, then refinements.
+
+Deadline-aware precomputation: prioritize tasks using due dates, expected work duration and freshness.
+
+Recommendation: Combine both, with mandatory safety and source-quality gates before the first delivery.
+
+Open questions
+
+Exact scheduling horizon.
+
+Which artifacts are worth precomputing?
+
+How should cancellation and course changes invalidate queued work?
+
+What is the complete T4 design in missing Round 4 text?
+
 ---
 
 §3 — Task C: Proceeding contracts (진행 계약서)
@@ -1189,6 +1453,86 @@ Runtime lane: deployed site, Workers, browser lifecycle and operational readback
 Owner: reserved product, policy, authorization and spending decisions.
 
 [Landing note: the five commodity boundaries (§1.4) and the rejected G-O5 carry no proceeding contracts. A contract for "use the commodity as-is" would be vacuous, and G-O5 belongs to the Agent Workroom project, not LMS-BOT. This exclusion is a decision on record, not an omission.]
+
+Contract C01 — Routing intelligence
+
+1. Item / cluster: G-A1, G-A2, G-A3.
+
+2. Purpose: Make model assignment reflect actual task capability, expected expenditure and measured reasoning effort, rather than a single general-purpose score.
+
+3. Scope:
+
+Task-specific capability profiles.
+
+Expected-cost estimation.
+
+Effort-variant compatibility.
+
+Model eligibility and explicit escalation outcomes.
+
+Excludes changes to the BK10 model catalog identity, Decider pin and BK04 spending authority.
+
+4. Inputs and sources:
+
+packages/contracts/src/model-routing.ts.
+
+BK10, BK09.1, BK09.2.
+
+Artificial Analysis measurements.
+
+Actual paid-counter receipts.
+
+Task classifications and a new protected evaluation corpus.
+
+5. Deliverables:
+
+Routing algorithm specification.
+
+Task-capability schema.
+
+Expected-cost model.
+
+Effort compatibility rules.
+
+Versioned evaluation fixtures.
+
+New board units and implementation PRs.
+
+6. Acceptance / verification gates:
+
+Deterministic assignment tests: build lane.
+
+Calibration and held-out evaluation: evaluation lane.
+
+Price and spend reconciliation: BK04 counter readback.
+
+Registry compatibility and owner-policy compliance: design lane.
+
+CI and policy checks: repository merge gate.
+
+7. Dependencies:
+
+BK10, BK04, BK09.2.
+
+R5 T2 scoping.
+
+R5 packet dispatch status must be reconciled before duplicating its work.
+
+Runtime task receipts, if not already available.
+
+8. Reserved for the owner:
+
+Permitted routing trade-offs.
+
+Any policy that affects spending.
+
+Any changes to owner-pinned defaults.
+
+9. Voiding conditions: Superseded catalog structure, changed spend policy or a materially different task taxonomy. Return for approval.
+
+10. Effort shape: Multi-round research, algorithm design, implementation and benchmark validation. All paid experiments draw against the shared US$5/user/day cap.
+
+[Landing amendment — 2026-11-30: field 7's declared dependency, the R5 T2 scoping reconciliation, is discharged — the Round 5 delta (T2a–d routing gaps) has landed (PR #369 filing), and the Round 5 packet's dispatch status is reconciled on the board. Filed verbatim as a draft on record under the owner's gate release of 2026-11-30 09:22 KST.]
 
 Contract C02 — Protected retrieval and ranking
 
@@ -1474,6 +1818,118 @@ Independent evidence review: evaluation lane.
 
 10. Effort shape: Multi-round research and algorithm design followed by evaluation-led implementation.
 
+Contract C07 — Task orchestration engine
+
+1. Item / cluster: G-D1.
+
+2. Purpose: Turn substantive user requests into durable, typed and verifiable task graphs.
+
+3. Scope: DAG representation, dependencies, checkpoints, retries, recovery, cancellation, parallel execution and artifact completion.
+
+Excludes creation of a sixth Worker and replacement of the existing action gateway.
+
+4. Inputs and sources:
+
+packages/core/src/action-graph.ts.
+
+packages/core/src/action-gateway.ts.
+
+workers/gateway/src/durable/user-runtime.ts.
+
+Source 5 R4.1 T1.
+
+LangGraph and Cloudflare Workflows prior art.
+
+Current runtime evidence from the runtime lane.
+
+5. Deliverables:
+
+Task graph architecture.
+
+Typed task contract.
+
+Execution-state machine.
+
+Checkpoint and recovery design.
+
+Parallelism policy.
+
+Implementation PRs and failure-injection tests.
+
+6. Acceptance / verification gates:
+
+Crash/restart recovery.
+
+No duplicate paid dispatch.
+
+Tenant isolation.
+
+Idempotent external operations.
+
+Independent artifact verification.
+
+Deterministic CI and state readback.
+
+7. Dependencies: BA01, BA03.2, BA04.2, BK04, BA08 and R4 T1. Runtime-side architecture reconciliation is a precondition.
+
+8. Reserved for the owner: Changes to the five-Worker boundary, task authorization or user-visible execution behavior.
+
+9. Voiding conditions: A new orchestration architecture decision, changed Worker topology or contradictory runtime evidence.
+
+10. Effort shape: Multi-round architecture, build and fault-injection verification.
+
+[Landing amendment — 2026-11-30: field 7's R4 T1 dependency is discharged in substance — the Round 4 T1 full text does not exist; the task-DAG/claim/frontier substance is carried by the ARCHITECTURE section 2.3 supplement note (PR #466) and Round 5 T0/T3. Filed verbatim as a draft on record under the owner's gate release of 2026-11-30 09:22 KST.]
+
+Contract C08 — Thinking-effort routing
+
+1. Item / cluster: G-D2.
+
+2. Purpose: Allocate sufficient reasoning capacity without wasting the user's daily budget.
+
+3. Scope: Five-level effort policy, classification, escalation and measured receipts.
+
+Excludes model catalog ownership and Decider selection.
+
+4. Inputs and sources: BK10, G-A1–G-A3, Source 5 R4.1 T2, task outcome telemetry.
+
+5. Deliverables: Effort policy, difficulty schema, escalation state machine, tests and evaluation report.
+
+6. Acceptance / verification gates: Classification fixtures, escalation tests, benchmark compatibility and BK04 spend readback.
+
+7. Dependencies: BK10, BK04, C01, G-D11 and full Round 4 T2 text.
+
+8. Reserved for the owner: Maximum effort, paid escalation policy and any cap-affecting changes.
+
+9. Voiding conditions: Changes to model-effort semantics, daily cap or five-level budget definitions.
+
+10. Effort shape: Multi-round research, policy design and implementation.
+
+[Landing amendment — 2026-11-30: field 7's 'full Round 4 T2 text' dependency is discharged by substitution — the Round 4 T2 full text does not exist, and the five-level effort policy substance is settled by Round 5 T0 (see the note at research block §2.11). Filed verbatim as a draft on record under the owner's gate release of 2026-11-30 09:22 KST.]
+
+Contract C09 — Executor routing
+
+1. Item / cluster: G-D3.
+
+2. Purpose: Select the correct execution environment for each task without allowing executors to create their own permissions.
+
+3. Scope: Main agent, subagent, browser and Python capability registry, selection and lifecycle.
+
+Excludes changing the action gateway or introducing additional Workers.
+
+4. Inputs and sources: BA08, PK02–PK04.2, packages/core/src/plugin-registry.ts, packages/core/src/action-gateway.ts, Source 5 R4.1 T3.
+
+5. Deliverables: Executor registry, capability contract, routing policy, admission rules, test fixtures and implementation PRs.
+
+6. Acceptance / verification gates: Capability allowlist, forged-identity rejection, tenant isolation, executor readback and independent verification.
+
+7. Dependencies: BA03.2, BA04.2, BA05, BA07.2, BA08, PK01 and PK02–PK04.2.
+
+8. Reserved for the owner: New execution capabilities and changes to the permitted external-action surface.
+
+9. Voiding conditions: Changes to the browser/Python isolation boundary or executor architecture.
+
+10. Effort shape: Multi-round design and build with security and runtime verification.
+
 Contract C10 — Decider facade
 
 1. Item / cluster: G-D4.
@@ -1517,6 +1973,54 @@ Paid calls reconciled with BK04.
 9. Voiding conditions: Any change to the pinned route or Decisions API contract.
 
 10. Effort shape: Bounded research and conformance build. Any paid probe is charged against the shared cap.
+
+Contract C11 — Browser runtime completion
+
+1. Item / cluster: G-D5.
+
+2. Purpose: Make admitted browser tasks actually execute, recover and transfer to human control safely.
+
+3. Scope: Driver lifecycle, structured observation, scheduling, takeover, recovery and readback.
+
+Excludes a new Worker or arbitrary model-controlled shell execution.
+
+4. Inputs and sources: BA02, BA03.2, BA04.1, BA04.2, BA05, BA08, BA09, BA11, BA14, BA15; runtime co-author evidence.
+
+5. Deliverables: Runtime architecture reconciliation, lifecycle state machine, driver integration, takeover verification, scheduling tests and deployment readback.
+
+6. Acceptance / verification gates: Real browser operation, fresh-ref validation, same-session takeover, driver drain, restart recovery and no duplicate billing.
+
+7. Dependencies: BA04.2, BA05, BA06, BA08, BA11, BA13, BA14 and BA15.
+
+8. Reserved for the owner: Deployment authorization and live-account use.
+
+9. Voiding conditions: Runtime evidence establishing that the proposed scope is already solved or superseded.
+
+10. Effort shape: Build-with-verification, including live runtime testing.
+
+Contract C12 — RSI lifecycle
+
+1. Item / cluster: G-D6.
+
+2. Purpose: Allow LMS-BOT to improve user-specific configuration and artifacts through evidence without allowing self-authorized system modification.
+
+3. Scope: Proposal, evaluation, activation, rollback and grade-policy integration.
+
+Excludes changing shared code, permissions, model assignments or the daily cap.
+
+4. Inputs and sources: RI01–RI04, TR01–TR03, IG01–IG03, MY02.2, MY05.2, Source 5 R4.1 T3.
+
+5. Deliverables: RSI state machine, allowed-target matrix, evaluation protocol, rollback policy, formal invariants and implementation PRs.
+
+6. Acceptance / verification gates: Matched baselines, protected negatives, three verified examples from at least two runs plus explicit feedback, CAS activation and rollback readback.
+
+7. Dependencies: MY02.2, MY05.2, BA08, BA14, RI01–RI04, TR01–TR03 and IG02/IG03.
+
+8. Reserved for the owner: Which configuration surfaces are eligible for RSI and what evidence permits activation.
+
+9. Voiding conditions: Changes to per-user RSI boundaries, grade authority or evaluation standards.
+
+10. Effort shape: Multi-round research, formalization, isolated evaluation and implementation.
 
 Contract C13 — Lean proof-to-build bridge
 
@@ -1625,6 +2129,42 @@ Excludes replacing U43/U44.
 9. Voiding conditions: Changes to calendar authority or notice-matching requirements.
 
 10. Effort shape: Single-session design followed by implementation and evaluation.
+
+Contract C16 — Student skills and artifact production
+
+1. Item / cluster: G-D10.
+
+2. Purpose: Make LMS-BOT a coherent student work assistant rather than a collection of disconnected generators.
+
+3. Scope: Skill contracts, artifact pipeline, output formats, templates, source anchors and progressive refinement.
+
+Excludes unrestricted third-party plugin installation and automatic assignment submission.
+
+4. Inputs and sources: SK01–SK12, GW01, GW04, SK08.2, STUDENT_SKILL_LISTUP.md, Source 5 R4.1 T4.
+
+5. Deliverables:
+
+Skill execution architecture.
+
+Shared artifact contract.
+
+Source-anchor preservation standard.
+
+Presentation and document pipeline specifications.
+
+Skill-specific acceptance matrix.
+
+Implementation handoffs.
+
+6. Acceptance / verification gates: Each skill's registered unit tests; artifact readback; citation verification; format-specific validation; approval-before-publication or sending.
+
+7. Dependencies: BK04, GW01, GW04, SK08.2, SK01–SK12. Full R4 T4 text and the missing SK03 workflow/template documents.
+
+8. Reserved for the owner: Which skills are included in the initial product experience, template authority and external-service spending.
+
+9. Voiding conditions: Changes to the HTML-first presentation strategy, Google Workspace scope or drafts-only policy.
+
+10. Effort shape: Multi-round architecture and build, with independent skill-level verification.
 
 Contract C17 — Task-quality telemetry and feedback
 
@@ -1770,21 +2310,38 @@ Excludes changing the board's source-of-truth model.
 
 10. Effort shape: Single-session research and incremental optimization.
 
+Contract C23 — Progressive delivery and precomputation
+
+1. Item / cluster: G-O7.
+
+2. Purpose: Deliver useful study material early while preparing deadline-sensitive work without wasting processing resources.
+
+3. Scope: Artifact staging, freshness, semester scheduling, invalidation and progressive refinement.
+
+Excludes automatic submission or unapproved external actions.
+
+4. Inputs and sources: Source 5 R4.1 T4, U43/U44, GW05, SK04–SK06, G-D1.
+
+5. Deliverables: Progressive-delivery policy, precomputation scheduler design, invalidation rules, implementation units and evaluation plan.
+
+6. Acceptance / verification gates: First artifact meets mandatory quality gates; stale artifacts are invalidated; deadline ordering is correct; spend is reconciled; final approval remains user-controlled.
+
+7. Dependencies: G-D1, GW05, SK04–SK06 and complete Round 4 T4 text.
+
+8. Reserved for the owner: Which work may be precomputed and the acceptable spending allocation.
+
+9. Voiding conditions: Changes to semester scheduling, deadline semantics or paid-work policy.
+
+10. Effort shape: Multi-round design and implementation with measured performance.
+
 ---
 
 §4 — Filed-later sets (pending, gates named) [landing-editorial section — not part of the commission answer]
 
-Wait for Round 4 full text (chunks 2–6 harvest):
+Filed in the 2026-11-30 owner gate-release round:
 
-- Items: G-D1, G-D2, G-D3, G-D6, G-O7, and the design depth of G-D10 (its §1 classification is filed above and flagged per item).
-- Research blocks: §2.10 (G-D1), §2.11 (G-D2), §2.12 (G-D3), §2.15 (G-D6), §2.19 (G-D10), §2.26 (G-O7).
-- Contracts: C01 (also gated on Round 5 T2 scoping reconciliation, which C01 itself declares), C07, C08, C09, C12, C16, C23.
-
-Until the full text lands, these are not implementation-ready.
-
-Wait for dots' runtime reply:
-
-- G-D5 (browser runtime completion), research block §2.14, contract C11, and the runtime-evidence rows of the answer's §4.2 touching G-D1/G-D3/G-D6. A deployed Worker is not proof of a complete execution lifecycle; these finalize only against runtime evidence.
+- The Round 4 full-text gate is released by owner decision (2026-11-30 09:22 KST, approving the PM recommendation): the Round 4 T1/T2 full text does not exist — the Round 4 answer contains no T1 or T2 section — and Round 5 T0 supersedes the task-type/effort substance, so the gate waited on a document that will not arrive. Research blocks §2.10 (G-D1), §2.11 (G-D2), §2.12 (G-D3), §2.15 (G-D6), §2.19 (G-D10), §2.26 (G-O7) and contracts C01, C07, C08, C09, C12, C16, C23 are now filed verbatim in §2/§3 above as drafts on record. Filing is not implementation-readiness: the contracts remain proposals for owner approval, none is in force, and C01's declared Round 5 T2 scoping reconciliation is discharged by the landed Round 5 delta (T2a–d), as noted at C01.
+- G-D5 (browser runtime completion), research block §2.14 and contract C11 are likewise filed verbatim in §2/§3 above as drafts on record under the same release. Their finalization still awaits runtime evidence — a deployed Worker is not proof of a complete execution lifecycle — and the runtime-evidence rows of the answer's §4.2 touching G-D1/G-D3/G-D6 remain unfiled, as the answer's §4.2 is not part of this filing.
 
 Research filed, contracts filed in the 2026-11-30 reflection round:
 
