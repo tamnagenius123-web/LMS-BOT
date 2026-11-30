@@ -92,17 +92,21 @@ export class MemoryBroker {
     if (input.action === "delete") {
       if (input.artifactId !== entryId || (!row() && !deletion)) return { status: 404 };
       const operationId = await hashValue(["learner-deletion", tenantId, userId, input.deletionId]);
-      if (deletion && (deletion.operationId !== operationId || deletion.includeEpisodes !== input.includeEpisodes))
-        return { status: 409 };
-      if (!deletion && !(await this.entries.readCurrentEntry(tenantId, entryId))) return { status: 404 };
       const used = (await this.entries.listDeletions(tenantId)).find(r => r.operationId === operationId);
-      if (used && used.entryId !== entryId) return { status: 409 };
+      if (used && (used.entryId !== entryId || used.includeEpisodes !== input.includeEpisodes))
+        return { status: 409 };
+      if (!used && deletion) return { status: 409 };
+      if (!used && !(await this.entries.readCurrentEntry(tenantId, entryId)))
+        return { status: (await this.entries.deletionFor(tenantId, entryId)) ? 409 : 404 };
       try {
         await this.entries.eraseEntry({ operationId, tenantId, entryId, recordedAt: this.now(),
           includeEpisodes: input.includeEpisodes, status: "pending" }, r => this.sweepCopies(r));
         return { status: 200, state: "deleted" };
       } catch {
-        if (await this.entries.deletionFor(tenantId, entryId)) return { status: 503, state: "deletion-pending" };
+        const records = await this.entries.listDeletions(tenantId);
+        if (records.some(r => r.operationId === operationId && r.entryId === entryId && r.includeEpisodes === input.includeEpisodes))
+          return { status: 503, state: "deletion-pending" };
+        if (records.some(r => r.entryId === entryId || r.operationId === operationId)) return { status: 409 };
         throw new Error("learner deletion unavailable");
       }
     }

@@ -105,6 +105,19 @@ test("unavailable cleanup keeps erasure pending and leaves independently retaine
   assert.equal(episode, false);
 });
 
+test("each successful simultaneous delete remains replayable under its own id", async t => {
+  const f = fixture(t, undefined, undefined, async () => {});
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const requests = ["first", "second"].map(deletionId => ({ action: "delete", deletionId,
+    artifactId: candidate.artifactId, includeEpisodes: false }));
+  const results = await Promise.all(requests.map(r => f.send(r)));
+  assert.ok(results.some(r => r.status === 200));
+  for (const [i,r] of results.entries()) {
+    if (r.status === 200) assert.equal((await f.send(requests[i]!)).status, 200);
+    else assert.equal(r.status, 409);
+  }
+});
+
 test("an authenticated learner reads the exact pending revision and saves its edited text once", async t => {
   const f = fixture(t);
   assert.equal((await f.send(f.capture)).status, 200);
