@@ -41,7 +41,9 @@ test("collector service binds VAULT and serves the connected student's committed
   assert.equal((await synced.json()).ok, true);
   const ready = await post("/internal/student-overview", input, f.collectorEnv);
   assert.equal(ready.status, 200);
-  assert.deepEqual(await ready.json(), { tenantId, userId, status: "ready", updatedAt: null,
+  const body = await ready.json() as { updatedAt: string };
+  assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
+  assert.deepEqual(body, { tenantId, userId, status: "ready", updatedAt: body.updatedAt,
     courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }] });
   const peer = await authority(f, await f.connect());
   const absent = await post("/internal/student-overview", peer, f.collectorEnv);

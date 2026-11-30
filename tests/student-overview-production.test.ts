@@ -38,7 +38,9 @@ test("student overview carries the original connected session authority through 
   const response = await f.request("/api/student/overview", cookie);
   assert.equal(response.status, 200);
   assert.equal(forwarded, 1);
-  assert.deepEqual(await response.json(), { status: "ready", updatedAt: null,
+  const body = await response.json() as { updatedAt: string };
+  assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
+  assert.deepEqual(body, { status: "ready", updatedAt: body.updatedAt,
     courses: [{ id: "2099-1/합성 (실습)%2FA%25/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }] });
   f.env.COLLECTOR = binding;
   const peerCookie = await f.connect();

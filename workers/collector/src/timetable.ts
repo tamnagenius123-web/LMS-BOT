@@ -134,7 +134,7 @@ export class TimetableStore {
     const bindingSet = await this.vault.readHead(input.tenantId, artifactIdOf("bindings", input.userId, input.term));
     // Sync commits the timetable first. Only expose the mappings derived from that exact capture.
     const source = bindingSet?.inputRefs[0];
-    return { status: "found", timetable: timetable.data as Timetable,
+    return { status: "found", observedAt: timetable.observedAt, timetable: timetable.data as Timetable,
       bindings: bindingSet && source && refKey(source) === refKey(timetable)
         ? (bindingSet.data as CourseBindingSet).bindings : [] };
   }
