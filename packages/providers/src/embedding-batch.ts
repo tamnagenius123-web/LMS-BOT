@@ -2,6 +2,8 @@ import { OPENAI_EMBEDDING_MODEL, QWEN_EMBEDDING_MODEL } from "../../contracts/sr
 import { sameEmbeddingProfile, type EmbeddingProfile } from "../../contracts/src/retrieval.js";
 
 const dimensions = 1024;
+export const MAX_EMBEDDING_INPUTS = 6;
+export const MAX_EMBEDDING_TOKENS = 1000;
 const instruction = "Instruct: Given a Korean university course query, retrieve the course-material passage that most directly answers the question. Respect course, semester, week, and topic distinctions.\nQuery: ";
 type HostedModel = typeof OPENAI_EMBEDDING_MODEL | typeof QWEN_EMBEDDING_MODEL;
 export interface EncoderPins {
@@ -36,7 +38,7 @@ export function prepareEmbeddingBatch(selected: EmbeddingProfile, index: Embeddi
   items: readonly EmbeddingInput[], tokenizer: EmbeddingTokenizer): { input: string[]; inputTokens: number } {
   if (!sameEmbeddingProfile(selected, index)) throw new Error("incompatible embedding profile");
   if (selected.tokenizerRevision !== tokenizer.revision) throw new Error("incompatible embedding tokenizer");
-  if (items.length < 1 || items.length > 6) throw new Error("invalid embedding batch size");
+  if (items.length < 1 || items.length > MAX_EMBEDDING_INPUTS) throw new Error("invalid embedding batch size");
   let inputTokens = 0;
   const input: string[] = [];
   for (const item of items) {
@@ -48,7 +50,7 @@ export function prepareEmbeddingBatch(selected: EmbeddingProfile, index: Embeddi
       text = instruction + text;
     }
     const count = tokenizer.countInput(text);
-    if (!Number.isSafeInteger(count) || count < 1 || count > 1000 - inputTokens) throw new Error("embedding token budget exceeded");
+    if (!Number.isSafeInteger(count) || count < 1 || count > MAX_EMBEDDING_TOKENS - inputTokens) throw new Error("embedding token budget exceeded");
     inputTokens += count;
     input.push(text);
   }
@@ -56,7 +58,7 @@ export function prepareEmbeddingBatch(selected: EmbeddingProfile, index: Embeddi
 }
 
 export function readEmbeddingVectors(data: unknown, count: number): number[][] | null {
-  if (!Number.isInteger(count) || count < 1 || count > 6 || !Array.isArray(data) || data.length !== count) return null;
+  if (!Number.isInteger(count) || count < 1 || count > MAX_EMBEDDING_INPUTS || !Array.isArray(data) || data.length !== count) return null;
   const ordered: number[][] = new Array(count);
   for (const row of data) {
     if (!row || !Number.isInteger(row.index) || row.index < 0 || row.index >= count || ordered[row.index]) return null;

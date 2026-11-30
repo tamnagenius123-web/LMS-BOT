@@ -50,10 +50,18 @@ function routeFor(options: EmbeddingOptions, tenantId: string, userId: string) {
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
+
+export function selectedIndexTokenizer(tenantId: string, userId: string, options: EmbeddingOptions | undefined,
+  index: EmbeddingProfile): EmbeddingTokenizer | null {
+  const route = options && routeFor(options, tenantId, userId);
+  return route && sameEmbeddingProfile(route.profile, index) ? route.terms.tokenizer : null;
+}
 function nonnegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
-async function send(http: typeof fetch, secret: string, router: boolean, terms: EmbeddingTerms, input: string[], stillAuthorized: () => Promise<boolean>) {
+async function send(http: typeof fetch, secret: string, router: boolean, terms: EmbeddingTerms,
+  batch: ReturnType<typeof prepareEmbeddingBatch>, stillAuthorized: () => Promise<boolean>) {
+  const { input, inputTokens } = batch;
   const headers = { authorization: "Bearer " + secret, "content-type": "application/json" };
   const response = await http(router ? "https://openrouter.ai/api/v1/embeddings" : "https://api.openai.com/v1/embeddings", {
     method: "POST", headers, redirect: "error", body: JSON.stringify({ input, model: terms.model, dimensions: 1024, encoding_format: "float",
@@ -79,7 +87,11 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
           if (typeof detail.is_byok === "boolean") byok = byok == null || byok === detail.is_byok ? detail.is_byok : null;
           provider ??= detail.provider_name;
           if (!nonnegative(cost)) cost = detail.total_cost;
-          if (!Number.isSafeInteger(tokens)) tokens = detail.native_tokens_prompt ?? detail.tokens_prompt;
+          // Only the provider-native count can corroborate the pinned tokenizer.
+          if (detail.native_tokens_prompt != null) {
+            consistent = consistent && (tokens == null || tokens === detail.native_tokens_prompt);
+            tokens = detail.native_tokens_prompt;
+          }
         }
       }
     } catch { /* A failed receipt read preserves any independently reported charge. */ }
@@ -91,7 +103,7 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
   if (!nonnegative(accountedUSD)) throw new ModelFault("provider_failed", "embedding charge unknown");
   const vectors = response.ok && consistent && body.model === terms.model && typeof provider === "string" &&
     provider.toLowerCase() === (terms.providerName ?? terms.endpoint).toLowerCase() && typeof requestId === "string" &&
-    (router ? /^gen-[A-Za-z0-9-]{1,124}$/ : /^[A-Za-z0-9_-]{1,128}$/).test(requestId) && measured
+    (router ? /^gen-[A-Za-z0-9-]{1,124}$/ : /^[A-Za-z0-9_-]{1,128}$/).test(requestId) && measured && tokens === inputTokens
     ? readEmbeddingVectors(body.data, input.length) : null;
   const value: BatchValue = vectors ? { vectors, provider: String(provider), requestId: String(requestId) } : null;
   return { value, accountedUSD, ...(measured ? { native: { amount: Number(tokens), unit: "input_tokens" } } : {}) };
@@ -123,7 +135,7 @@ export async function embedSelectedBatch(tenantId: string, userId: string, reque
     const result = await routed.runRoutedAttempt({ route: "embedding", connectionId: c.connectionId,
       credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, async () => {
       if (!await stillAuthorized()) return { value: null, accountedUSD: 0 };
-      return send(http, key, c.provider === "openrouter", terms, batch.input, stillAuthorized);
+      return send(http, key, c.provider === "openrouter", terms, batch, stillAuthorized);
     });
     if (result.kind === "replayed") return lexical("prior-attempt");
     if (!result.value || !await stillAuthorized() ||
