@@ -1,11 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
 const workerDir = new URL("./", import.meta.url);
 const appDir = new URL("../../apps/web/", workerDir);
+const receiptUrl = new URL("dist/student-web-receipt.json", workerDir);
+await rm(receiptUrl, { force: true });
 const require = createRequire(new URL("package.json", appDir));
 const { build } = require("esbuild");
 execFileSync(process.execPath, [fileURLToPath(new URL("build.mjs", appDir))], { stdio: "inherit" });
@@ -34,3 +37,14 @@ await build({
   format: "esm",
   target: "es2022",
 });
+
+const evidence = (bytes) => ({
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+  bytes: bytes.length,
+});
+const bundle = await readFile(new URL("dist/worker.mjs", workerDir));
+await writeFile(receiptUrl, JSON.stringify({
+  schemaVersion: 1,
+  html: evidence(html),
+  worker: evidence(bundle),
+}, null, 2) + "\n");
