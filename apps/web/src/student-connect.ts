@@ -177,6 +177,13 @@ type ConnectionViewSource = "session" | "submission";
 export function describeConnection(
   view: StudentConnectionView, source: ConnectionViewSource = "session",
 ): ConnectionPresentation {
+  if (source === "submission" && view.state === "unconnected" && view.verification.status === "unavailable") {
+    return {
+      headline: "지금은 학교 로그인을 확인할 수 없어요.",
+      lines: ["잠시 후 비밀번호를 다시 입력해 주세요."],
+      actions: [{ id: "retry", label: "로그인 다시 확인" }],
+    };
+  }
   if (view.state === "unconnected") {
     return {
       headline: "학생 계정이 연결되어 있지 않아요.",

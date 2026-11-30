@@ -37,6 +37,7 @@ export function authorityStudentConnectionEnv(env: AuthorityBindings): StudentCo
   if (!env.USER_RUNTIME) return undefined;
   const runtime = env.USER_RUNTIME.get(env.USER_RUNTIME.idFromName("gateway"));
   const legacy = runtimeStudentConnectionEnv(env.USER_RUNTIME);
+  // This composition belongs to one request; its writes share that request's prepared epoch.
   const epochs = new Map<string, number>();
   const identity = async (tenant: string) => {
     if (!env.USER_IDENTITY) throw new Error("identity authority unavailable");
@@ -62,10 +63,26 @@ export function authorityStudentConnectionEnv(env: AuthorityBindings): StudentCo
         const epoch = await store.beginConnection(tenant, user, sourceDigest);
         await (await secret(tenant)).studentBeginConnection(tenant, user, epoch);
         epochs.set(tenant, epoch);
+        return epoch;
       } else {
         if (!sourceDigest) throw new Error("verified legacy source session required");
-        epochs.set(tenant, await runtime.beginStudentConnection(tenant, user, sourceDigest));
+        const epoch = await runtime.beginStudentConnection(tenant, user, sourceDigest);
+        epochs.set(tenant, epoch);
+        return epoch;
       }
+    },
+    async abortConnection(tenant, user, expectedEpoch) {
+      if (!isAppTenant(tenant)) {
+        await runtime.studentRevokeCredential(tenant, user, expectedEpoch);
+        return;
+      }
+      // Neither authority's outage may skip the other's cleanup. Keep the
+      // original epoch for both: a delayed abort must not close a newer login.
+      const results = await Promise.allSettled([
+        (async () => (await identity(tenant)).revokeOwnerSessions(tenant, user, expectedEpoch))(),
+        (async () => (await secret(tenant)).studentRevokeCredential(tenant, user, expectedEpoch))(),
+      ]);
+      if (results.some(result => result.status === "rejected")) throw new Error("connection cleanup unavailable");
     },
     async putSession(digest, session) {
       const owner = session as { tenantId: string };

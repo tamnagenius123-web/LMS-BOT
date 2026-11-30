@@ -75,6 +75,16 @@ test("unconnected offers the account-connection entry and nothing else", () => {
   assert.deepEqual(presentation.actions, [{ id: "connect", label: "계정 연결" }]);
 });
 
+test("an unavailable submission offers retry without claiming its credential was saved", () => {
+  const presentation = describeConnection(view({
+    verification: { status: "unavailable", reason: BLOCKED_REASON },
+  }), "submission");
+  assert.match(presentation.headline, /확인할 수 없어요/);
+  assert.deepEqual(presentation.actions.map(action => action.id), ["retry"]);
+  assert.doesNotMatch(presentation.lines.join(" "), /저장됐|BA12|adapter/);
+  assert.match(presentation.lines.join(" "), /다시 입력/);
+});
+
 test("a rejected connection fails with the server's reason verbatim and a retry", () => {
   const reason = "아이디 또는 비밀번호가 올바르지 않습니다.";
   const presentation = describeConnection(view({

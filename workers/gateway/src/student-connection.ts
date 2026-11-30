@@ -11,13 +11,11 @@ import type {
 import type { CollectorBindingLike } from "./collector-overview.js";
 import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 
-// Connection routes resolve application identity before sealing school credentials.
-// New identities use Identity/Secret DOs; verified legacy sessions keep their
-// existing Runtime tuple. Missing LMS verification stays explicit: the
-// credential is sealed and the outcome recorded, but no app session is
-// issued until verification succeeds — a session is the read authorization
-// the overview ladder and the memory surfaces consult, so it cannot
-// precede verification (issue #753). See docs/design/BE01_AUTHORITY_INTEGRATION.md.
+// Verify submitted credentials in request memory before changing durable state.
+// Only verified submissions prepare an identity, seal a credential and issue
+// a session. New identities use Identity/Secret DOs; verified legacy sessions
+// keep their Runtime tuple. Unverified submissions leave an existing connection
+// intact. See docs/design/BE01_AUTHORITY_INTEGRATION.md.
 // "ssu" is the legacy shared tenant, never selected from a new login form.
 export const STUDENT_TENANT_ID = "ssu";
 
@@ -52,7 +50,7 @@ export interface LmsVerificationPort {
 }
 
 export const LMS_VERIFICATION_BLOCKED_REASON =
-  "live LMS login verification is not bound yet: the session-fetch adapter (BA12.1) is blocked on source observation (BA11), so a sealed credential cannot be checked against the school from the server side";
+  "live LMS login verification is not bound yet: the session-fetch adapter (BA12.1) is blocked on source observation (BA11), so submitted credentials cannot be checked against the school from the server side";
 export const blockedLmsVerification: LmsVerificationPort = {
   verify: async () => ({ status: "unavailable", reason: LMS_VERIFICATION_BLOCKED_REASON }),
 };
@@ -179,47 +177,54 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
     return json({ status: "identity_mapping_required" }, 409);
   const tenantId = existing?.tenantId ?? "app:" + crypto.randomUUID().replaceAll("-", "");
   const userId = existing?.userId ?? tenantId;
-  try {
-    if (!ports.prepareIdentity) return json({ status: "unavailable" }, 503);
-    await ports.prepareIdentity(tenantId, userId, token ? await sha256Hex(token) : undefined);
-    await ports.sealCredential(tenantId, userId, material);
-  } catch {
-    // Sealing fails closed (no master key, or an envelope fault): no
-    // record was written and no session exists, so the truthful answer
-    // is the deployment-level unavailable, not a user-facing failure.
-    return json({ status: "unavailable" }, 503);
+  if (existing && isAppTenant(tenantId)) {
+    try {
+      const current = await ports.connectionStatus(tenantId, userId);
+      if (current.loginId !== null && current.loginId !== material.loginId)
+        return json({ status: "identity_mapping_required" }, 409);
+    } catch { return json({ status: "unavailable" }, 503); }
   }
   let outcome: LmsVerificationOutcome;
   try {
     outcome = await (env.LMS_VERIFY ?? blockedLmsVerification).verify(tenantId, userId, material);
   } catch {
-    // A verifier that throws has not verified anything: record the
-    // unavailable state. Exception text may contain submitted material.
+    // Exception text may contain submitted material; it never reaches storage or the response.
     outcome = {
       status: "unavailable",
       reason: "login verification is unavailable",
     };
   }
+  if (outcome.status !== "verified") {
+    // This describes the submission, not a stored connection. No secret,
+    // identity or session is written for an unverified attempt.
+    const view: StudentConnectionView = {
+      state: outcome.status === "rejected" ? "failed"
+        : outcome.status === "needs_user_action" ? "needs_user_action" : "unconnected",
+      loginId: material.loginId, credential: "absent",
+      verification: { status: outcome.status, reason: outcome.reason.slice(0, 500) },
+      collection: { status: "not_started", reason: null }, updatedAt: new Date().toISOString(),
+    };
+    return json(view);
+  }
+  if (!ports.prepareIdentity || !ports.abortConnection) return json({ status: "unavailable" }, 503);
+  let preparedEpoch: number | undefined;
   try {
-    if (outcome.status === "rejected") {
-      await ports.recordVerification(tenantId, userId, "rejected", outcome.reason);
-      await ports.revokeCredential(tenantId, userId);
-      return json(connectionView(await ports.connectionStatus(tenantId, userId)));
-    }
-    await ports.recordVerification(
-      tenantId, userId, outcome.status, outcome.status === "verified" ? null : outcome.reason);
+    preparedEpoch = await ports.prepareIdentity(tenantId, userId, token ? await sha256Hex(token) : undefined);
+    await ports.sealCredential(tenantId, userId, material);
+    await ports.recordVerification(tenantId, userId, "verified", null);
     const view = connectionView(await ports.connectionStatus(tenantId, userId));
-    if (outcome.status !== "verified") {
-      // Sealed and recorded, but no session (#753): the truthful state
-      // travels in this response, and without a session the overview
-      // ladder keeps answering sign_in_required for this caller. A
-      // session presented with the request is left exactly as it was —
-      // this outcome neither issues nor revokes one.
-      return json(view);
-    }
     const nextToken = await issueSession(ports, tenantId, userId);
     return json(view, 200, { "set-cookie": sessionCookieValue(nextToken) });
-  } catch { return json({ status: "unavailable" }, 503); }
+  } catch {
+    // A failed prepare owns no cleanup authority. Later faults may remove
+    // only the epoch returned to this request, including a session write
+    // that committed remotely before its response was lost.
+    if (preparedEpoch !== undefined) {
+      try { await ports.abortConnection(tenantId, userId, preparedEpoch); }
+      catch { /* Both cleanup authorities were attempted; the response remains unavailable. */ }
+    }
+    return json({ status: "unavailable" }, 503);
+  }
 }
 
 export async function handleStudentConnectionStatus(request: Request, env: StudentConnectionEnv): Promise<Response> {

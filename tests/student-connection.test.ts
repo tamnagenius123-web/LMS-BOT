@@ -131,31 +131,25 @@ test("connect seals the credential, issues a session, and never echoes the passw
   assert.deepEqual(await overview.json(), { status: "unavailable" });
 });
 
-test("connect without verification seals and records the outcome but issues no session (#753)", async t => {
+test("connect without verification returns the outcome without storing credentials or issuing a session", async t => {
   const f = authorityFixture(); t.after(f.close);
-  // The production default (unbound verifier port) first: the answer is
-  // the sealed-but-unverified view, and no session cookie is issued.
+  // An unbound verifier returns the submission outcome without a durable owner.
   const response = await connect(f.env);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("set-cookie"), null, "no session may be issued before verification");
   const body = await response.json() as { state: string; verification: { status: string; reason: string } };
-  assert.equal(body.state, "connected");
+  assert.equal(body.state, "unconnected");
   assert.equal(body.verification.status, "unavailable");
   assert.match(body.verification.reason, /BA12\.1/);
-  // The sealed record is kept, with the outcome recorded against it.
-  let tenantId = "", userId = "";
-  const unavailable: LmsVerificationPort = { verify: async (tenant, user) => {
-    tenantId = tenant; userId = user;
+  const unavailable: LmsVerificationPort = { verify: async () => {
     return { status: "unavailable", reason: LMS_VERIFICATION_BLOCKED_REASON };
   } };
   const spied = await connect({ ...f.env, LMS_VERIFY: unavailable });
   assert.equal(spied.status, 200);
   assert.equal(spied.headers.get("set-cookie"), null);
-  const state = await (await secretFor(f, tenantId)).studentConnectionStatus(tenantId, userId);
-  assert.equal(state.sealed, true);
-  assert.equal(state.loginId, LOGIN_ID);
-  assert.equal(state.record?.verificationStatus, "unavailable");
-  assert.equal(state.record?.verificationReason, LMS_VERIFICATION_BLOCKED_REASON);
+  assert.equal((await spied.json()).credential, "absent");
+  assert.equal(f.identityStores.size, 0);
+  assert.equal(f.secretStores.size, 0);
   // With no session issued, the overview ladder still answers
   // sign_in_required and collect cannot be driven at all.
   const overview = await gateway.fetch(new Request(origin + "/api/student/overview"), f.env);
@@ -168,11 +162,10 @@ test("connect without verification seals and records the outcome but issues no s
   assert.deepEqual(await collect.json(), { status: "sign_in_required" });
 });
 
-test("rejected verification fails with the verbatim reason, issues no session, and revokes the credential", async t => {
+test("rejected verification returns its reason without storing credentials or issuing a session", async t => {
   const reason = "아이디 또는 비밀번호가 올바르지 않습니다.";
-  let tenantId = "", userId = "";
-  const rejecting: LmsVerificationPort = { verify: async (tenant, user) => {
-    tenantId = tenant; userId = user; return { status: "rejected", reason };
+  const rejecting: LmsVerificationPort = { verify: async () => {
+    return { status: "rejected", reason };
   } };
   const f = authorityFixture(); t.after(f.close);
   const response = await connect({ ...f.env, LMS_VERIFY: rejecting });
@@ -181,17 +174,14 @@ test("rejected verification fails with the verbatim reason, issues no session, a
   const body = await response.json() as Record<string, unknown>;
   assert.equal(body.state, "failed");
   assert.deepEqual(body.verification, { status: "rejected", reason });
-  const state = await (await secretFor(f, tenantId)).studentConnectionStatus(tenantId, userId);
-  assert.equal(state.sealed, false);
-  assert.equal(state.record?.verificationStatus, "rejected");
-  assert.equal(state.record?.verificationReason, reason);
+  assert.equal(body.credential, "absent");
+  assert.equal(f.identityStores.size, 0);
+  assert.equal(f.secretStores.size, 0);
 });
 
 test("a needs_user_action outcome is its own state and issues no session (#753)", async t => {
-  let tenantId = "", userId = "";
   const stalling: LmsVerificationPort = {
-    verify: async (tenant, user) => {
-      tenantId = tenant; userId = user;
+    verify: async () => {
       return { status: "needs_user_action", reason: "학교 로그인 페이지에서 제출이 멈췄어요." };
     },
   };
@@ -201,9 +191,9 @@ test("a needs_user_action outcome is its own state and issues no session (#753)"
   assert.equal(body.state, "needs_user_action");
   assert.deepEqual(body.verification, { status: "needs_user_action", reason: "학교 로그인 페이지에서 제출이 멈췄어요." });
   assert.equal(response.headers.get("set-cookie"), null, "no session may be issued before verification");
-  const state = await (await secretFor(f, tenantId)).studentConnectionStatus(tenantId, userId);
-  assert.equal(state.sealed, true);
-  assert.equal(state.record?.verificationStatus, "needs_user_action");
+  assert.equal(body.credential, "absent");
+  assert.equal(f.identityStores.size, 0);
+  assert.equal(f.secretStores.size, 0);
   const overview = await gateway.fetch(new Request(origin + "/api/student/overview"), f.env);
   assert.equal(overview.status, 401);
   assert.deepEqual(await overview.json(), { status: "sign_in_required" });
