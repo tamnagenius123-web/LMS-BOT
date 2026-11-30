@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from bootstrap import check, generate_index
+from bootstrap import check, expected_row_name, generate_index
 
 BODY = "## Blast radius\nGateway contract; synthetic tests."
 HEADER = "시각\t결정\t이유\t주체\t근거\n"
@@ -50,11 +50,13 @@ class Policy(unittest.TestCase):
         # The migration shape: legacy base, generated head whose row files
         # carry every base row (plus new ones) passes with no code change.
         legacy = HEADER + GEN_ROW_A + "\n"
+        migrated = {expected_row_name(k, v): v for k, v in GENERATED_TEXTS.items()}
         self.assertEqual(check(BODY, ["docs/example.md"], legacy, GENERATED,
-                               head_row_files=GENERATED_TEXTS), [])
+                               head_row_files=migrated), [])
         # A code change in the generated era records its decision as a row file.
         more = dict(GEN_FILES)
-        more["20261130-0300-003-c.tsv"] = "2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거"
+        row_c = "2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거"
+        more[expected_row_name("c.tsv", row_c + "\n")] = row_c
         self.assertEqual(check(BODY, ["packages/a.ts"], GENERATED, generate_index(more),
                                base_row_files=GENERATED_TEXTS,
                                head_row_files={k: v + "\n" for k, v in more.items()}), [])
@@ -76,6 +78,31 @@ class Policy(unittest.TestCase):
         self.assertTrue(check(BODY, ["docs/example.md"], GENERATED, generate_index(shrunk),
                               base_row_files=GENERATED_TEXTS,
                               head_row_files={k: v + "\n" for k, v in shrunk.items()}))
+
+    def test_content_addressed_row_names(self):
+        # New row files carry the row's KST time and the digest of their bytes;
+        # names derived from content cannot collide across concurrent lanes.
+        row = "2026-11-30 22:30 KST\t결정 D\t이유\t주체\t근거\n"
+        good = expected_row_name("d.tsv", row)
+        self.assertRegex(good, r"^20261130-2230-[0-9a-f]{8}-d\.tsv$")
+        def run(name, text=row):
+            head = {k: v + "\n" for k, v in GEN_FILES.items()}
+            head[name] = text
+            rows = {k: v.rstrip("\n") for k, v in head.items()}
+            return check(BODY, ["packages/a.ts"], GENERATED, generate_index(rows),
+                         base_row_files=GENERATED_TEXTS, head_row_files=head)
+        self.assertEqual(run(good), [])
+        for bad in ("20261130-2230-389-d.tsv",                       # legacy serial
+                    good.replace(good[14:22], "00000000"),             # wrong digest
+                    "20261130-2231" + good[13:]):                      # time differs from the row
+            errors = run(bad)
+            self.assertEqual(len(errors), 1, bad)
+            self.assertIn("rename to decisions/rows/" + good, errors[0])
+        other = "2026-11-30 22:30 KST\t결정 E\t이유\t주체\t근거\n"
+        self.assertNotEqual(expected_row_name("d.tsv", other), good, "same minute and slug, different rows")
+        # Landed legacy names stay valid: only new files are checked.
+        self.assertEqual(check(BODY, ["docs/example.md"], GENERATED, GENERATED,
+                               base_row_files=GENERATED_TEXTS, head_row_files=GENERATED_TEXTS), [])
 
     def test_board_version_sections(self):
         board_path = "docs/design/demo-snippets/roadmap/units.json"
