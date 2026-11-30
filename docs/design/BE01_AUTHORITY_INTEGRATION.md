@@ -56,7 +56,7 @@ The integrated HTTP regressions distinguish initial unverified legacy sessions (
 
 ## Student connection recovery and current deployment
 
-The connection panel offers verification retry and status refresh while school verification is unavailable; collection is offered only after verification. A retry with a still-valid verified session keeps its application owner and rotates the session after verification. An unauthenticated attempt cannot recover an earlier owner from a typed school ID. Following #778, a pending attempt has no session to disconnect: the existing disconnect button receives 401 and offers sign-in; it does not prove deletion of that attempt's sealed record. School rejection and additional-authentication reasons remain visible.
+After a submission with unavailable verification or a required school action, the connection panel shows the next manual retry. It clears the password and preserves the school's additional-authentication instructions. Only successful verification issues a session and enables collection. A still-authenticated owner who reads a previously pending connection can disconnect it. An unauthenticated retry cannot recover an earlier owner from a typed school ID.
 
 The client recognizes only the exact HTTP/error pairs `401/sign_in_required`, `403/verification_required` and `409/identity_mapping_required`, and offers the corresponding sign-in, verification or existing-account recovery action. Unknown errors remain unavailable. Passwords are cleared on submission, cancel and disconnect; no recovery action replays credentials. Requests reject redirects.
 
