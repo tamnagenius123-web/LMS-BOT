@@ -125,14 +125,24 @@ export class VaultStore {
   }
 
   async readRevision(ref: ArtifactRef): Promise<Artifact<unknown> | null> {
-    let cursor = await this.headRevision(ref.tenantId, ref.artifactId);
+    return this.findCommitted(ref.tenantId, ref.artifactId, (_manifest, revisionId) => revisionId === ref.revisionId);
+  }
+
+  readRevisionByContent(tenantId: string, artifactId: string, hashes: readonly string[]): Promise<Artifact<unknown> | null> {
+    return this.findCommitted(tenantId, artifactId, manifest => hashes.includes(manifest.contentHash));
+  }
+
+  private async findCommitted(tenantId: string, artifactId: string,
+    matches: (manifest: Manifest, revisionId: string) => boolean): Promise<Artifact<unknown> | null> {
+    let cursor = await this.headRevision(tenantId, artifactId);
     const visited = new Set<string>();
     while (cursor !== null) {
       // Write-once manifests cannot loop; a loop means the store was corrupted out of band.
-      if (visited.has(cursor)) throw new Error(`cyclic manifest chain: ${ref.artifactId}/${cursor}`);
+      if (visited.has(cursor)) throw new Error(`cyclic manifest chain: ${artifactId}/${cursor}`);
       visited.add(cursor);
-      const manifest = await this.readManifest({ ...ref, revisionId: cursor });
-      if (cursor === ref.revisionId) return (await this.readCommitted(ref, manifest)).artifact;
+      const ref = { tenantId, artifactId, revisionId: cursor };
+      const manifest = await this.readManifest(ref);
+      if (matches(manifest, cursor)) return (await this.readCommitted(ref, manifest)).artifact;
       cursor = manifest.parentRevisionId;
     }
     return null;
@@ -190,7 +200,7 @@ export class VaultStore {
     }
   }
 
-  private async headRevision(tenantId: string, artifactId: string): Promise<string | null> {
+  async headRevision(tenantId: string, artifactId: string): Promise<string | null> {
     const head = await this.objects.get(headKey(tenantId, artifactId));
     return head?.body.length ? decode(head.body) : null;
   }

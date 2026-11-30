@@ -1,4 +1,4 @@
-import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, refKey, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
 import type {
@@ -8,8 +8,8 @@ import type {
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { TranscriptData, TranscriptSegment } from "../../../packages/contracts/src/speech.js";
-import { hashValue } from "../../../packages/core/src/collection.js";
-import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
+import { RevisionStoredError, type VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Notice and date candidate extraction (F4, unit U43): the F4 chain's
 // first unit and the deterministic side of the SPEC §5 boundary. A
@@ -408,6 +408,21 @@ export class NoticeDigestStore {
     const stored = await this.deps.vault.readRevision(input.source) as Artifact<unknown> | null;
     if (!stored) throw new Error(`referenced source artifact not found: ${input.source.artifactId}/${input.source.revisionId}`);
     if (stored.tenantId !== input.tenantId) throw new Error("referenced source artifact belongs to another tenant");
+    if (stored.kind !== "RawItem" && stored.kind !== "Transcript") {
+      return { status: "refused",
+        reason: `unsupported source kind ${stored.kind} — extraction reads RawItem notice bodies and Transcript texts only` };
+    }
+    const digestId = `date-candidates/${stored.artifactId}`;
+    const cacheKey = await hashValue([refKey(stored), "notice-digest.extract", manifest.version,
+      "ko-KR/KST-date-parser-v1", "span-and-playback-evidence-v1"]);
+    const head = await this.deps.vault.readHead(stored.tenantId, digestId);
+    if (head?.kind === "NoticeDigest" && head.producer.pluginId === manifest.id) {
+      const detail = head.data as NoticeDateDigestData;
+      if (detail.cacheKey === cacheKey && refKey(detail.source) === refKey(stored)
+        && await this.deps.vault.headRevision(stored.tenantId, stored.artifactId) === stored.revisionId) {
+        return { status: "extracted", digest: artifactRef(head), detail };
+      }
+    }
     let text: string, itemId: string, courseKey: string;
     let sourceKind: NoticeDateDigestData["sourceKind"];
     let referenceInstant: string | null = null;
@@ -424,7 +439,7 @@ export class NoticeDigestStore {
       if (stored.sourceOccurredAt) { referenceInstant = stored.sourceOccurredAt; referenceBasis = "source-occurred-at"; }
       else if (data.modifiedAt) { referenceInstant = data.modifiedAt; referenceBasis = "item-modified-at"; }
       else { referenceInstant = stored.observedAt; referenceBasis = "observed-at"; relativeAnchored = false; }
-    } else if (stored.kind === "Transcript") {
+    } else {
       const data = stored.data as TranscriptData;
       text = data.text; sourceKind = "transcript"; itemId = data.itemId; courseKey = data.courseKey;
       segments = data.segments;
@@ -432,9 +447,6 @@ export class NoticeDigestStore {
       if (data.status !== "complete" || stored.state !== "complete") sourceStatus = "partial";
       if (stored.sourceOccurredAt) { referenceInstant = stored.sourceOccurredAt; referenceBasis = "source-occurred-at"; }
       else { referenceInstant = stored.observedAt; referenceBasis = "observed-at"; relativeAnchored = false; }
-    } else {
-      return { status: "refused",
-        reason: `unsupported source kind ${stored.kind} — extraction reads RawItem notice bodies and Transcript texts only` };
     }
     if (referenceDateOf(referenceInstant) === null) { referenceInstant = null; referenceBasis = null; }
     let candidates = extractDateCandidates(text, referenceInstant, relativeAnchored);
@@ -447,16 +459,13 @@ export class NoticeDigestStore {
     }
     const data: NoticeDateDigestData = { source: artifactRef(input.source), sourceKind, sourceStatus,
       itemId, courseKey, referenceInstant, referenceBasis, candidates };
-    const ref = await this.publish(input, stored, data, segments);
-    return { status: "extracted", digest: ref, detail: data };
+    return this.publish(input, stored, data, segments, cacheKey);
   }
 
-  // Same publication rules as U35–U39: revisionId is the content hash
-  // (the data names the exact source revision it was extracted from),
-  // so re-extracting an unchanged source is a no-op returning the
-  // committed ref, and a changed source advances the head on the chain.
   private async publish(input: ExtractDateCandidatesInput, source: Artifact<unknown>,
-    data: NoticeDateDigestData, segments: readonly TranscriptSegment[] | null): Promise<ArtifactRef> {
+    originalData: NoticeDateDigestData, segments: readonly TranscriptSegment[] | null,
+    cacheKey: string): Promise<ExtractDateCandidatesOutput> {
+    const data = { ...originalData, cacheKey };
     const sourceRef = artifactRef(input.source);
     const evidenceRefs: EvidenceRef[] = [];
     for (const c of data.candidates) {
@@ -475,25 +484,42 @@ export class NoticeDigestStore {
       }
     }
     const contentHash = await hashValue(data);
-    const ref: ArtifactRef = { tenantId: input.tenantId,
-      artifactId: `date-candidates/${input.source.artifactId}`, revisionId: contentHash };
-    const head = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref;
-    const artifact: Artifact<unknown> = { schemaVersion: "1", ...ref, kind: "NoticeDigest",
+    const digestId = `date-candidates/${source.artifactId}`;
+    const draft = { schemaVersion: "1", kind: "NoticeDigest",
       courseKey: data.courseKey, ...(source.weekKey ? { weekKey: source.weekKey } : {}),
       observedAt: this.deps.now(), contentHash,
       provenance: { state: "derived", method: "deterministic date candidate extraction (SPEC §5; F4-R1, F4-R9)" },
       state: data.sourceStatus,
-      producer: { pluginId: "notice-digest", version: "0.1.0", runId: input.runId, release: this.deps.release },
-      inputRefs: [sourceRef], evidenceRefs, data };
-    await this.deps.vault.putArtifact(artifact);
+      producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
+      inputRefs: [sourceRef], evidenceRefs, data } as const;
+    const vault = this.deps.vault;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
+      // Capture the digest predecessor before checking the source. A delayed writer cannot
+      // rebase a stale extraction over an intervening publication.
+      const head = await vault.readHead(source.tenantId, digestId);
+      const parent = head?.revisionId ?? null;
+      const sourceHead = await vault.headRevision(source.tenantId, source.artifactId);
+      if (!sourceHead) return { status: "refused", reason: "source is no longer published" };
+      if (sourceHead !== source.revisionId) {
+        const historical = await vault.readRevisionByContent(source.tenantId, digestId, [contentHash, await hashValue(originalData)]);
+        if (historical?.kind === "NoticeDigest" && historical.producer.pluginId === manifest.id)
+          return { status: "extracted", digest: artifactRef(historical), detail: historical.data as NoticeDateDigestData };
+        return { status: "refused", reason: "historical source has no committed digest for this extraction" };
+      }
+      if (head?.contentHash === contentHash) return { status: "extracted", digest: artifactRef(head), detail: data };
+      const ref = { tenantId: source.tenantId, artifactId: digestId, revisionId: await revisionIdOf(parent, contentHash) };
+      try { await vault.putArtifact({ ...draft, ...ref }); }
+      catch (error) {
+        if (!(error instanceof RevisionStoredError) || error.storedContentHash !== contentHash) throw error;
+      }
+      const result = await vault.commitHead(ref, parent);
+      if (result.status !== "conflict") {
+        if (await vault.headRevision(source.tenantId, source.artifactId) !== source.revisionId)
+          return { status: "refused", reason: "source changed during digest publication" };
+        return { status: "extracted", digest: result.ref, detail: data };
+      }
     }
-    throw new Error(`notice digest publish conflict: ${ref.artifactId}`);
+    throw new Error(`notice digest publish conflict: ${digestId}`);
   }
 }
 
