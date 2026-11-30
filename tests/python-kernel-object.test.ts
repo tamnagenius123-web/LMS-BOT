@@ -165,3 +165,18 @@ test("a wrong-scope or oversized reply retires the process after a single dispat
     assert.equal(f.cells.length, 1);
   }
 });
+
+test("the private kernel cannot issue a vault reference or gateway audit record", async () => {
+  for (const claim of [
+    { auditIds: ["audit-1"], outputRef: null },
+    { auditIds: [], outputRef: { tenantId: scope.tenantId, artifactId: "out", revisionId: "r1" } },
+  ]) {
+    const f = fixture();
+    const obj = f.create();
+    const epoch = await obj.open(scope);
+    f.respond(Response.json({ ...scope, ...claim, cellId: "one", kernelEpoch: epoch, nextKernelEpoch: epoch,
+      outcome: "completed", summary: "2", capturedBytes: 1, truncated: false }));
+    await assert.rejects(obj.cell("one", input(epoch)), /unverified external effect/);
+    assert.equal(f.container.running, false);
+  }
+});
