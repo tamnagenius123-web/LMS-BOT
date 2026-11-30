@@ -408,7 +408,8 @@ export interface ProviderEnvPorts {
 // the state object instead of failing closed. Handlers consume this
 // port, never the object, so tests inject the same shape directly.
 export interface StudentConnectionPorts {
-  prepareIdentity?(tenantId: string, userId: string, sourceDigest?: string): Promise<void>;
+  prepareIdentity?(tenantId: string, userId: string, sourceDigest?: string): Promise<number>;
+  abortConnection?(tenantId: string, userId: string, expectedEpoch: number): Promise<void>;
   sealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void>;
   connectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
   recordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void>;

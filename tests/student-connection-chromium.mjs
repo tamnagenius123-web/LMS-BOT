@@ -79,7 +79,7 @@ try {
   await page.goto(origin);
   await connectButton().click();
   await submit(loginId);
-  await panel.getByText("학교 로그인 확인을 기다리고 있어요.", { exact: true }).waitFor();
+  await panel.getByText("지금은 학교 로그인을 확인할 수 없어요.", { exact: true }).waitFor();
   assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인"]);
   assert.equal(collections, 0);
   assert.equal(await passwordInput.inputValue(), "");
@@ -140,7 +140,7 @@ try {
       await submit("synthetic-recovery-" + index);
     }
     if (index === 0) {
-      await panel.getByText("학교 로그인 확인을 기다리고 있어요.", { exact: true }).waitFor();
+      await panel.getByText("지금은 학교 로그인을 확인할 수 없어요.", { exact: true }).waitFor();
       assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인"]);
       assert.equal((await cookie()).value, staleCookie);
       assert.equal(await readAppSession(staleCookie, authorityBrowserEnv(fixture.env).APP_SESSIONS), null);

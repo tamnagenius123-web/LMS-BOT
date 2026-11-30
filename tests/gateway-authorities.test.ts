@@ -33,9 +33,7 @@ test("independent app identities cannot select existing student data by typing t
     },
   } });
   assert.equal(a.status, 200); assert.equal(b.status, 200);
-  // Since #753 the unverified attempt issues no session at all, so its
-  // independence is proven on the sealed record's owner instead of on a
-  // second session: a distinct app identity, sealed under its own store.
+  // The unverified attempt has only an ephemeral owner, with no store or session.
   assert.equal(b.headers.get("set-cookie"), null);
   const sessions = authorityBrowserEnv(f.env).APP_SESSIONS!;
   const first = await readAppSession(cookieOf(a).split("=")[1]!, sessions);
@@ -43,14 +41,12 @@ test("independent app identities cannot select existing student data by typing t
   assert.equal(first.userId, first.tenantId);
   assert.match(bTenant, /^app:[a-f0-9]{32}$/);
   assert.equal(bUser, bTenant); assert.notEqual(first.tenantId, bTenant);
-  const bSecret = f.env.USER_SECRET.get(f.env.USER_SECRET.idFromName(await authorityName("secret", bTenant)));
-  const bState = await bSecret.studentConnectionStatus(bTenant, bUser);
-  assert.equal(bState.sealed, true);
-  assert.equal(bState.loginId, credential.loginId);
+  assert.equal(f.secretStores.has(await authorityName("secret", bTenant)), false);
+  assert.equal(f.identityStores.has(await authorityName("identity", bTenant)), false);
   f.restart();
   const readback = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(a)), f.env);
   assert.equal((await readback.json()).verification.status, "verified");
-  assert.equal(f.secretStores.size, 2);
+  assert.equal(f.secretStores.size, 1);
   assert.equal(f.state.sql.rows("SELECT name FROM sqlite_master WHERE name='credential_secrets'").length, 0);
   for (const store of f.secretStores.values()) {
     assert.ok(!JSON.stringify(store.sql.rows("SELECT envelope FROM credential_secrets")).includes(credential.password));
@@ -94,7 +90,7 @@ test("a partial injected session denial overrides bound authority ports", async 
   assert.equal(response.status, 401);
 });
 
-test("overlapping reconnects cannot both reuse a source session invalidated by the first attempt", async t => {
+test("a failed overlapping reconnect preserves the successful replacement", async t => {
   const f = authorityFixture(); t.after(f.close);
   const connected = await gateway.fetch(request("/api/student/connect", credential), { ...f.env, LMS_VERIFY: verified });
   const cookie = cookieOf(connected), sessions = authorityBrowserEnv(f.env).APP_SESSIONS!;
@@ -131,16 +127,17 @@ test("overlapping reconnects cannot both reuse a source session invalidated by t
     rejectEarlier({ status: "rejected", reason: "synthetic verification rejection" });
   }
   const stale = await earlier;
-  assert.equal(newer.status, 503);
+  assert.equal(newer.status, 200);
   assert.equal(stale.status, 200);
-  assert.equal(newer.headers.get("set-cookie"), null);
+  assert.ok(newer.headers.get("set-cookie"));
   assert.equal(stale.headers.get("set-cookie"), null);
   f.restart();
-  const readback = await gateway.fetch(request("/api/student/connection", undefined, cookie), f.env);
+  const readback = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(newer)), f.env);
   const state = await readback.json();
   assert.equal(readback.status, 200);
-  assert.equal(state.state, "unconnected");
-  assert.equal(state.credential, "absent");
+  assert.equal(state.state, "connected");
+  assert.equal(state.credential, "sealed");
+  assert.equal(state.verification.status, "verified");
 });
 
 test("a delayed collection cannot mark a newer connection committed", async t => {
@@ -194,12 +191,12 @@ test("a stale authenticated collection cannot adopt a replacement connection's g
     } }, COLLECT_DISPATCH: async () => { dispatches++; return { ok: false, reason: "must not dispatch" }; },
   });
   await authenticated;
-  const newer = await gateway.fetch(request("/api/student/connect", credential, cookie), f.env);
+  const newer = await gateway.fetch(request("/api/student/connect", credential, cookie), { ...f.env, LMS_VERIFY: verified });
   assert.equal(newer.status, 200);
-  assert.equal(newer.headers.get("set-cookie"), null, "the unverified replacement issues no session (#753)");
+  assert.ok(newer.headers.get("set-cookie"));
   finish();
   assert.notEqual((await stale).status, 200); assert.equal(dispatches, 0);
-  const status = await gateway.fetch(request("/api/student/connection", undefined, cookie), f.env);
+  const status = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(newer)), f.env);
   const state = await status.json();
-  assert.equal(state.verification.status, "unavailable"); assert.equal(state.collection.status, "not_started");
+  assert.equal(state.verification.status, "verified"); assert.equal(state.collection.status, "not_started");
 });
