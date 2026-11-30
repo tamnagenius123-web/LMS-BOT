@@ -1,6 +1,8 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { readJson, runConsult } from "./consult.js";
+import type { ResidualPacket } from "./decider.js";
 import { renderViews } from "./regenerate.js";
 import { buildHealthReport, renderReport } from "./report.js";
 import type { AgentProfile, Board, CoordinationEvent } from "./types.js";
@@ -40,6 +42,7 @@ function asArray<T>(parsed: unknown, key: string): T[] {
 }
 
 export async function runCli(argv: readonly string[]): Promise<CliResult> {
+  if (argv[0] === "consult") return runConsultCli(argv.slice(1));
   const boardPath = argValue(argv, "--board");
   if (!boardPath) {
     return { code: 2, stdout: "", stderr: "usage: --board <units.json> [--events <events.json>] [--profiles <profiles.json>] [--now <iso>] [--out <dir>]\n" };
@@ -75,6 +78,26 @@ export async function runCli(argv: readonly string[]): Promise<CliResult> {
     await writeFile(join(outDir, "board-health.json"), canonicalJson(report) + "\n", "utf8");
   }
   return { code: report.graphCycle ? 1 : 0, stdout: renderReport(report), stderr: "" };
+}
+
+// consult --board <units.json> --packet <packet.json> [--live]
+//         [--params tools/orchestration/parameters.json] [--spend-dir tools/orchestration/state/spend]
+async function runConsultCli(argv: readonly string[]): Promise<CliResult> {
+  const boardPath = argValue(argv, "--board");
+  const packetPath = argValue(argv, "--packet");
+  if (!boardPath || !packetPath) {
+    return { code: 2, stdout: "", stderr: "usage: consult --board <units.json> --packet <packet.json> [--live] [--params <parameters.json>] [--spend-dir <dir>]\n" };
+  }
+  const board = (await readJson(boardPath)) as Board;
+  const packet = (await readJson(packetPath)) as ResidualPacket;
+  const parameters = await readJson(argValue(argv, "--params") ?? "tools/orchestration/parameters.json");
+  const result = await runConsult(board, packet, parameters, {
+    live: argv.includes("--live"),
+    env: process.env,
+    spendDir: argValue(argv, "--spend-dir") ?? "tools/orchestration/state/spend",
+    now: () => new Date(),
+  });
+  return { code: result.status === "advised" ? 0 : 3, stdout: canonicalJson(result) + "\n", stderr: "" };
 }
 
 const invokedAsMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
