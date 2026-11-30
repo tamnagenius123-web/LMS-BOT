@@ -37,8 +37,10 @@ The formal CI runner also opens a real SQLite database and compares the followin
 
 | Case | Lean model | SQLite counter |
 | --- | --- | --- |
-| USD 0.1 settled, then a USD 0.2 reservation under a USD 0.3 cap | The second admission reaches exactly 300,000,000 NanoUSD. | The second admission is refused before dispatch. |
+| USD 0.1 settled, then a USD 0.2 reservation under a USD 0.3 cap | The second admission reaches exactly 300,000,000 NanoUSD. | The exact SQLite balance reaches USD 0.3 at dispatch and after settlement. Both evaluators refuse one more NanoUSD. |
 | USD 2 outstanding at rollover, database reopened with a USD 1 configured cap | The prior hold carries over. The lower cap freezes new admission. | The prior receipt becomes unknown. The new day admits a USD 0.125 call and refuses a USD 1.125 request before dispatch. |
 | Late receipt on the original reservation | Settlement releases the carried hold. An identical duplicate leaves one receipt. A different amount on that receipt is refused. | Another SQLite connection settles the original receipt. The late callback and an identical independent delivery preserve the receipt, its timestamp and the new day's USD 0.125 usage. A one-NanoUSD difference is refused. |
+
+The counter adds and subtracts the decimal spellings of USD inputs and persists exact tenant and route balances as TEXT alongside their REAL readbacks. Existing rows, and balances visibly changed by an older writer, begin with the stored number’s round-trip decimal spelling. Earlier REAL-only writes retain only their observable precision.
 
 The tenant-bound vault meter accepts a trusted billing result through `settleReceipt`. Its reservation ID fixes the tenant, admission day, route and original bound. A replay must match both the USD amount and the original native amount and unit. Newly admitted reservations settle the account, route and receipt in one transaction. Terminal receipts from older databases allow identical replay. Unresolved pre-upgrade receipts require reconciliation because an interrupted older callback could already have adjusted balances. [Counter and receipt tests](../tests/paid-receipt-replay.test.ts)

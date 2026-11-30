@@ -1,0 +1,223 @@
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import gateway from "../workers/gateway/src/index.js";
+import { MemoryBroker } from "../workers/gateway/src/memory-broker.js";
+import { LearnerMemoryStore } from "../packages/vault/src/learner-memory/store.js";
+import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import type { ModelPort } from "../packages/contracts/src/model.js";
+import { hashValue } from "../packages/core/src/collection.js";
+import { MAX_PENDING_PROPOSALS } from "../packages/contracts/src/learner-memory.js";
+
+const origin = "https://memory.example";
+function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { now(): string; expiresAt: string }) {
+  const { sql, close } = nodeSqlitePort();
+  t.after(close);
+  const objects = new MemoryObjectStore();
+  const entries = new LearnerMemoryStore(new VaultStore(objects), objects);
+  const actor = { tenantId: "tenant-a", userId: "student-a", enabledCapabilities: ["write-internal"] };
+  const signal = { tenantId: actor.tenantId, userId: actor.userId,
+    episode: { tenantId: actor.tenantId, sessionId: "session-a", turnRevision: "turn-a" },
+    evidence: { tenantId: actor.tenantId, artifactId: "episode-a", revisionId: "rev-a", anchor: { kind: "body" as const } },
+    summary: "Synthetic learner asks for worked examples.", scope: { kind: "user" as const }, entryKind: "preference" as const };
+  let modelCalls = 0, modelText = JSON.stringify({ statement: "Worked examples help me.", reason: "Chosen practice style." });
+  const model: ModelPort = { async generate(request) {
+    modelCalls++;
+    await beforeModel?.();
+    assert.equal(request.tenantId, actor.tenantId);
+    assert.ok(request.maxOutputTokens <= 256);
+    return { provider: "openai", model: "synthetic", effort: "low", text: modelText, receipt: {
+      providerRequestId: "synthetic", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+  } };
+  const env = { APP_SESSIONS: { async readSession() { return { ...actor, revokedAt: null, expiresAt: "2099-01-01T00:00:00Z" }; } },
+    MEMORY_BROKER: new MemoryBroker(sql, entries, { async readEpisode(_owner, sessionId, turnRevision) {
+      return { ...signal, expiresAt: timing?.expiresAt ?? null, episode: { ...signal.episode, sessionId, turnRevision } };
+    } }, model, timing?.now),
+    MEMORY_AUDIT: new SqliteAudit(sql) };
+  let n = 0;
+  const send = async (body: object, headers: Record<string, string> = {}) => {
+    const request = new Request(origin + "/memory/proposals", { method: "POST",
+      headers: { origin, cookie: "__Host-lms-session=" + "m".repeat(43), ...headers },
+      body: JSON.stringify({ requestId: "request-" + ++n, operationId: "proposal-a", ...body }) });
+    const response = await gateway.fetch(request, env);
+    return { status: response.status, data: await response.json() };
+  };
+  const capture = { action: "propose", sessionId: "session-a", turnRevision: "turn-a" };
+  return { entries, actor, env, sql, send, capture, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
+}
+
+test("an authenticated learner reads the exact pending revision and saves its edited text once", async t => {
+  const f = fixture(t);
+  assert.equal((await f.send(f.capture)).status, 200);
+  assert.equal((await f.send(f.capture)).status, 200);
+  assert.equal(f.count(), 1);
+  const read = await f.send({ action: "read" });
+  assert.equal(read.status, 200);
+  const card = read.data.card;
+  assert.equal(card.candidate.state, "draft");
+  assert.equal(card.candidate.data.lifecycle, "proposed");
+  assert.equal(card.candidate.data.confirmation, null);
+  const { artifactId, revisionId, contentHash } = card.candidate;
+  const decision = { action: "edit-and-keep", artifactId, revisionId, contentHash, statement: "I prefer diagrams." };
+  for (const change of [{ artifactId: "another-target" }, { contentHash: "stale" }, { revisionId: "stale" }])
+    assert.equal((await f.send({ ...decision, ...change })).status, 409);
+  const results = await Promise.all([f.send(decision), f.send(decision)]);
+  assert.deepEqual(results.map(r => r.status), [200, 200]);
+  assert.equal((await f.send({ ...decision, statement: "Different text." })).status, 409);
+  const entry = await f.entries.readCurrentEntry("tenant-a", artifactId);
+  assert.equal(entry?.data.statement, decision.statement);
+  assert.equal(entry?.data.lifecycle, "confirmed");
+  assert.equal(entry?.state, "complete");
+  assert.equal(entry?.data.confirmation?.userId, "student-a");
+  assert.equal(entry?.revisionId, entry?.data.confirmation?.revisionId);
+  assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(decision.statement));
+});
+
+test("page data, unowned episodes, revoked grants and foreign origins cannot confirm a learner claim", async t => {
+  const f = fixture(t);
+  f.setModel(JSON.stringify({ statement: "Use graphs.", reason: "Example.", action: "keep" }));
+  assert.equal((await f.send(f.capture)).status, 422);
+  assert.equal((await f.send({ ...f.capture, operationId: "other", userId: "student-a" })).status, 400);
+  f.actor.userId = "student-b";
+  assert.equal((await f.send({ ...f.capture, operationId: "other" })).status, 404);
+  assert.equal((await f.send({ action: "read" })).status, 404);
+  assert.equal(f.count(), 1);
+  f.actor.enabledCapabilities = [];
+  assert.equal((await f.send(f.capture)).status, 403);
+  assert.equal((await f.send(f.capture, { origin: "https://elsewhere.example" })).status, 403);
+  assert.equal((await f.send(f.capture, { cookie: "" })).status, 401);
+});
+
+test("a negative decision archives the candidate and only don't-remember suppresses another proposal", async t => {
+  for (const action of ["not-now", "dont-remember"]) {
+    const f = fixture(t);
+    await f.send(f.capture);
+    const { candidate } = (await f.send({ action: "read" })).data.card;
+    const { artifactId, revisionId, contentHash } = candidate;
+    assert.equal((await f.send({ action, artifactId, revisionId, contentHash })).status, 200);
+    assert.equal((await f.entries.readCurrentEntry("tenant-a", artifactId))?.data.lifecycle, "archived");
+    assert.equal(f.sql.rows("SELECT proposal FROM memory_proposals")[0]?.proposal, null);
+    assert.equal((await f.send({ ...f.capture, operationId: "new-proposal" })).status, action === "not-now" ? 200 : 409);
+  }
+});
+
+test("a real intervening vault revision invalidates an otherwise genuine keep decision", async t => {
+  const f = fixture(t);
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const { artifactId, revisionId, contentHash } = candidate;
+  const data = { ...candidate.data, statement: "A newer proposal." };
+  const advanced = await f.entries.publishEntry({ ...candidate, data, contentHash: await hashValue(data) },
+    () => "2026-12-01T00:00:00Z", revisionId);
+  assert.equal((await f.send({ action: "keep", artifactId, revisionId, contentHash })).status, 409);
+  assert.equal((await f.entries.readCurrentEntry("tenant-a", artifactId))?.revisionId, advanced.ref.revisionId);
+  const another = (await f.send({ ...f.capture, operationId: "new" })).data.card.candidate;
+  assert.equal((await f.send({ action: "keep", operationId: "new", artifactId: another.artifactId,
+    revisionId: another.revisionId, contentHash: another.contentHash })).status, 200);
+  const saved = await f.entries.readCurrentEntry("tenant-a", another.artifactId);
+  assert.equal(saved?.data.statement, another.data.statement);
+  assert.equal(saved?.data.lifecycle, "confirmed");
+  assert.equal(saved?.state, "complete");
+});
+
+test("a user can close interrupted generation without rerunning the model or publishing a late result", async t => {
+  let begin!: () => void, finish!: () => void;
+  const started = new Promise<void>(resolve => { begin = resolve; }), resume = new Promise<void>(resolve => { finish = resolve; });
+  const f = fixture(t, async () => { begin(); await resume; });
+  const pending = f.send(f.capture);
+  await started;
+  try {
+    assert.equal((await f.send(f.capture)).status, 409);
+    assert.equal((await f.send({ action: "cancel-generation" })).data.state, "cancelled");
+  } finally { finish(); }
+  assert.equal((await pending).data.state, "cancelled");
+  assert.equal((await f.send(f.capture)).data.state, "cancelled");
+  assert.equal(f.count(), 1);
+  assert.equal((await f.entries.listCurrentEntries("tenant-a")).length, 0);
+});
+
+test("a model response arriving at expiry is discarded before vault publication", async t => {
+  const expiresAt = "2026-12-01T10:00:01Z";
+  let now = "2026-12-01T10:00:00Z";
+  const f = fixture(t, async () => { now = expiresAt; }, { now: () => now, expiresAt });
+  assert.equal((await f.send(f.capture)).data.state, "expired");
+  assert.equal((await f.send({ action: "read" })).status, 409);
+  assert.deepEqual(await f.entries.listCurrentEntries("tenant-a"), []);
+  assert.equal(f.sql.rows("SELECT proposal FROM memory_proposals")[0]?.proposal, null);
+});
+
+test("an existing card that expires during its readback is withheld", async t => {
+  const expiresAt = "2026-12-01T10:00:01Z";
+  let now = "2026-12-01T10:00:00Z";
+  const f = fixture(t, undefined, { now: () => now, expiresAt });
+  assert.equal((await f.send(f.capture)).status, 200);
+  const read = f.entries.readCurrentEntry.bind(f.entries);
+  f.entries.readCurrentEntry = async (...args) => { now = expiresAt; return read(...args); };
+  const result = await f.send({ action: "read" });
+  assert.equal(result.status, 409);
+  assert.equal(result.data.state, "expired");
+  assert.equal(result.data.card, undefined);
+});
+
+test("duplicate pending episodes coalesce before model dispatch and each owner's queue is bounded", async t => {
+  const f = fixture(t);
+  const [a, b] = await Promise.all([f.send(f.capture), f.send({ ...f.capture, operationId: "alias" })]);
+  assert.equal(f.count(), 1);
+  assert.ok(a.status === 200 || b.status === 200);
+  const [left, right] = await Promise.all([f.send({ ...f.capture, operationId: "raced", turnRevision: "left" }),
+    f.send({ ...f.capture, operationId: "raced", turnRevision: "right" })]);
+  assert.deepEqual([left.status, right.status].sort(), [200, 409]);
+  for (let i = 2; i < MAX_PENDING_PROPOSALS; i++)
+    assert.equal((await f.send({ ...f.capture, operationId: "op-" + i, turnRevision: "turn-" + i })).status, 200);
+  assert.equal((await f.send({ ...f.capture, operationId: "excess", turnRevision: "excess" })).data.state, "pending-limit");
+  assert.equal(f.count(), MAX_PENDING_PROPOSALS);
+});
+
+test("a repeated decision recovers the same published revision after losing the journal completion", async t => {
+  const f = fixture(t);
+  const { artifactId, revisionId, contentHash } = (await f.send(f.capture)).data.card.candidate;
+  const decide = { action: "keep", requestId: "stable", artifactId, revisionId, contentHash };
+  const run = f.sql.run;
+  f.sql.run = (query, ...params) => {
+    if (query.includes("SET phase=?,result=")) { f.sql.run = run; throw new Error("injected journal interruption"); }
+    run(query, ...params);
+  };
+  assert.equal((await f.send(decide)).status, 503);
+  const saved = await f.entries.readCurrentEntry("tenant-a", artifactId);
+  assert.equal(saved?.data.lifecycle, "confirmed");
+  assert.equal((await f.send(decide)).data.ref.revisionId, saved?.revisionId);
+});
+
+test("a head race after decision reservation releases the episode and its pending slot", async t => {
+  const f = fixture(t);
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const publish = f.entries.publishEntry.bind(f.entries);
+  f.entries.publishEntry = async (draft, now, expected) => {
+    f.entries.publishEntry = publish;
+    const data = { ...candidate.data, statement: "Concurrent revision." };
+    await publish({ ...candidate, data, contentHash: await hashValue(data) }, now, candidate.revisionId);
+    return publish(draft, now, expected);
+  };
+  const { artifactId, revisionId, contentHash } = candidate;
+  const decision = { action: "keep", artifactId, revisionId, contentHash };
+  assert.equal((await f.send(decision)).status, 409);
+  assert.equal((await f.send(decision)).status, 409);
+  assert.equal(f.sql.rows("SELECT phase FROM memory_proposals")[0]?.phase, "stale");
+  assert.equal((await f.send({ ...f.capture, operationId: "replacement" })).status, 200);
+});
+
+test("a superseded prepared proposal closes after interrupted initial publication", async t => {
+  const f = fixture(t), run = f.sql.run;
+  f.sql.run = (query, ...params) => {
+    if (query.includes("SET phase='pending'")) { f.sql.run = run; throw new Error("injected initial interruption"); }
+    run(query, ...params);
+  };
+  assert.equal((await f.send(f.capture)).status, 503);
+  const [head] = await f.entries.listCurrentEntries("tenant-a");
+  const data = { ...head!.data, statement: "Newer draft." };
+  await f.entries.publishEntry({ ...head!, data, contentHash: await hashValue(data) }, () => head!.observedAt, head!.revisionId);
+  assert.equal((await f.send({ action: "read" })).status, 409);
+  assert.equal(f.sql.rows("SELECT phase FROM memory_proposals")[0]?.phase, "stale");
+  assert.equal((await f.send({ ...f.capture, operationId: "replacement" })).status, 200);
+});

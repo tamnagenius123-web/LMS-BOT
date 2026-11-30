@@ -94,6 +94,25 @@ test("feedback consent, manual schedule counts and withdrawal survive a runtime 
 const pingEnvelope = {
   requestId: "request-ping", tenantId: "tenant-a", userId: "student-a", input: { tenantId: "tenant-a" },
 };
+
+test("memory proposals resolve the verified user and write audit through USER_RUNTIME", async () => {
+  const storage = fakeStorage(), runtime = new UserRuntimeDO({ storage });
+  const cookie = "m".repeat(43);
+  await runtime.putSession(await sessionDigest(cookie), { ...session, enabledCapabilities: ["write-internal"] });
+  const response = await gateway.fetch(new Request(origin + "/memory/proposals", {
+    method: "POST", headers: { origin, cookie: "__Host-lms-session=" + cookie },
+    body: JSON.stringify({ action: "read", requestId: "read", operationId: "proposal" }),
+  }), {
+    USER_RUNTIME: runtimeNamespace(runtime),
+    MEMORY_BROKER: { async handle(owner) {
+      assert.deepEqual(owner, { tenantId: session.tenantId, userId: session.userId });
+      return { status: 200, state: "pending" };
+    } },
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).state, "pending");
+  assert.equal(doSqlPort(storage).rows("SELECT execution FROM action_audit WHERE action_id='memory.proposal'")[0]?.execution, "succeeded");
+});
 const postActions = (env: unknown) =>
   gateway.fetch(
     new Request(origin + "/actions", {

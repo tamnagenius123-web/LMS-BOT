@@ -60,7 +60,7 @@ export class LearnerMemoryStore {
     private readonly projection: LearnerMemoryProjection | null = null,
   ) {}
 
-  async publishEntry(draft: LearnerEntryDraft, now: () => string): Promise<LearnerPublication> {
+  async publishEntry(draft: LearnerEntryDraft, now: () => string, expectedParent?: string | null): Promise<LearnerPublication> {
     if (draft.kind !== "learner-entry") throw new Error("not a learner-entry artifact");
     if (await this.deletionFor(draft.tenantId, draft.artifactId)) {
       throw new Error("learner entry is deleted: publication refused");
@@ -80,18 +80,22 @@ export class LearnerMemoryStore {
         // comparison matters: a confirmed revision carries the candidate's
         // content hash by construction (see the header), so hash equality
         // alone would mistake a confirmation for a replay of its candidate.
-        if (headEntry.contentHash === draft.contentHash
+        if ((expectedParent === undefined || headEntry.revisionId === await revisionIdOf(expectedParent, draft.contentHash))
+          && headEntry.contentHash === draft.contentHash
           && await hashValue(headEntry.data) === await hashValue(draft.data)) {
           assertLearnerEntry(headEntry);
           this.projection?.applyHead(headEntry, head.sequence, null);
           return { status: "already-committed", ref: artifactRef(headEntry) };
         }
+        if (expectedParent !== undefined && expectedParent !== headEntry.revisionId) throw new StaleLearnerRevision();
         const from = headEntry.data.lifecycle, to = draft.data.lifecycle;
         if (from !== to && !canTransitionLearnerLifecycle(from, to)) {
           throw new Error(`illegal learner lifecycle transition: ${from} -> ${to}`);
         }
       }
       const parentRevisionId = head?.artifact.revisionId ?? null;
+      // Explicit user decisions may publish only against the exact presented revision.
+      if (!head && expectedParent != null) throw new StaleLearnerRevision();
       const artifact: LearnerEntry = {
         ...draft, revisionId: await revisionIdOf(parentRevisionId, draft.contentHash),
         observedAt: now(),
@@ -102,7 +106,7 @@ export class LearnerMemoryStore {
       assertLearnerEntry(artifact);
       try { await this.vault.putArtifact(artifact); }
       catch (error) {
-        if (!(error instanceof RevisionStoredError) || error.storedContentHash !== draft.contentHash) {
+        if (expectedParent !== undefined || !(error instanceof RevisionStoredError) || error.storedContentHash !== draft.contentHash) {
           throw error;
         }
       }
@@ -183,3 +187,5 @@ export class LearnerMemoryStore {
     return (await this.listDeletions(tenantId)).find(d => d.entryId === entryId) ?? null;
   }
 }
+
+export class StaleLearnerRevision extends Error {}

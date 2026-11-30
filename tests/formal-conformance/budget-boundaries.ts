@@ -20,7 +20,8 @@ const model = JSON.parse(execFileSync("lake", ["env", "lean", "-DwarningAsError=
   cwd: fileURLToPath(new URL("../../formal/", import.meta.url)), encoding: "utf8", timeout: 90_000,
 }));
 assert.deepEqual(model, {
-  decimalExposure: "300000000", carried: "2000000000", frozen: true, canReserve: false, lateExposure: "0",
+  decimalExposure: "300000000", decimalAfter: "300000000", decimalExtraRefused: true,
+  carried: "2000000000", frozen: true, canReserve: false, lateExposure: "0",
   duplicateUnchanged: true, receiptCount: 1, conflictingDuplicateRefused: true,
 });
 
@@ -28,22 +29,23 @@ const decimal = nodeSqlitePort();
 try {
   const meter = new SqlitePaidCounter(decimal.sql, "decimal", () => "day-1", { capUSD: usd(inputs.decimalCap) });
   await meter.run(usd(inputs.first), async () => ({ value: true, accountedUSD: usd(inputs.first) }));
-  let secondDispatches = 0;
-  await assert.rejects(meter.run(usd(inputs.second), async () => {
-    secondDispatches++;
+  const read = () => decimal.sql.rows("SELECT used, used_exact FROM paid_counter WHERE tenant=?", "decimal")[0]!;
+  const decimalUSD = (nanoUSD: string) => {
+    const amount = BigInt(nanoUSD);
+    const fraction = String(amount % 1000000000n).padStart(9, "0").replace(/0+$/, "");
+    return String(amount / 1000000000n) + (fraction ? "." + fraction : "");
+  };
+  await meter.run(usd(inputs.second), async () => {
+    assert.equal(read().used_exact, decimalUSD(model.decimalExposure));
     return { value: true, accountedUSD: usd(inputs.second) };
-  }), (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
-  assert.equal(secondDispatches, 0);
-  const raw = decimal.sql.rows("SELECT used FROM paid_counter WHERE tenant=?", "decimal")[0]!.used;
-  assert.equal(raw, 0.1);
-  assert.deepEqual(observedNanoUSDBounds(Number(raw)), { floor: 100000000n, ceiling: 100000001n });
-  requireListedGap(
-    "FM03.1 decimal boundary",
-    model.decimalExposure,
-    String(observedNanoUSDBounds(Number(raw)).floor),
-    "SQLite holds 0.1 USD and refuses 0.2 under a 0.3 cap. Lean admits the full 300000000 NanoUSD.",
-  );
-  console.log("FM03.1 decimal boundary: SQLite holds 0.1 USD and refuses 0.2 under a 0.3 cap. Lean admits the full 300000000 NanoUSD.");
+  });
+  const row = read();
+  assert.equal(row.used_exact, decimalUSD(model.decimalAfter));
+  assert.deepEqual(observedNanoUSDBounds(Number(row.used)), { floor: 299999999n, ceiling: 300000000n });
+  await assert.rejects(meter.run(usd(1), async () => assert.fail("over-cap call reached dispatch")),
+    (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
+  assert.deepEqual(read(), row);
+  console.log("FM03.1 decimal boundary: both admit 0.1 plus 0.2 USD, settle 300000000 NanoUSD, and refuse one additional NanoUSD.");
 } finally { decimal.close(); }
 
 // Open two independent connections to the same file while one provider callback is outstanding.
