@@ -65,7 +65,7 @@ export class VaultStore {
     // Atomic create-if-absent: of two racing writers exactly one stores its bytes.
     if (await this.objects.putIfMatch(key, body, null)) return ref;
     const existing = await this.objects.get(key);
-    if (!existing) throw new RevisionStoredError(key, null);
+    if (!existing?.body.length) throw new RevisionStoredError(key, null);
     if (!sameBytes(existing.body, body))
       throw new RevisionStoredError(key, (JSON.parse(decode(existing.body)) as Artifact<unknown>).contentHash);
     return ref;
@@ -73,7 +73,7 @@ export class VaultStore {
 
   async commitHead(ref: ArtifactRef, expectedRevisionId: string | null): Promise<CommitResult> {
     const stored = await this.objects.get(objectKey(ref));
-    if (!stored) throw new Error(`cannot commit unstored revision: ${ref.artifactId}/${ref.revisionId}`);
+    if (!stored?.body.length) throw new Error(`cannot commit unstored revision: ${ref.artifactId}/${ref.revisionId}`);
     const key = headKey(ref.tenantId, ref.artifactId);
     const head = await this.objects.get(key);
     const currentRevisionId = head ? decode(head.body) : null;
@@ -143,7 +143,7 @@ export class VaultStore {
     const refs: ArtifactRef[] = [];
     for (const key of await this.objects.list(prefix)) {
       const head = await this.objects.get(key);
-      if (head) refs.push({ tenantId, artifactId: decodeURIComponent(key.slice(prefix.length)), revisionId: decode(head.body) });
+      if (head?.body.length) refs.push({ tenantId, artifactId: decodeURIComponent(key.slice(prefix.length)), revisionId: decode(head.body) });
     }
     return refs;
   }
@@ -152,13 +152,47 @@ export class VaultStore {
   // revision that was on the head remains readable by its exact ref.
   async deleteHead(tenantId: string, artifactId: string): Promise<boolean> {
     const key = headKey(tenantId, artifactId);
-    if (!(await this.objects.get(key))) return false;
+    if (!(await this.objects.get(key))?.body.length) return false;
     return this.objects.delete(key);
+  }
+
+  /** Internal erasure for an already-tombstoned learner entry, including orphan revisions. */
+  async eraseLearnerRevisions(tenantId: string, artifactId: string, pendingRevisions: readonly string[]): Promise<void> {
+    const target = scope(tenantId, artifactId);
+    const prefix = "obj/" + target + "/";
+    const bodies = await this.objects.list(prefix);
+    // A malformed tombstone must never erase lecture source artifacts, even during restore.
+    for (const key of bodies) {
+      const item = await this.objects.get(key);
+      if (!item?.body.length) continue;
+      const value = JSON.parse(decode(item.body)) as Artifact<unknown>;
+      if (value.kind !== "learner-entry" || value.tenantId !== tenantId || value.artifactId !== artifactId)
+        throw new Error("refusing to erase a non-learner artifact");
+    }
+    // A zero-byte head prevents late CAS publication. For revisions that had
+    // registered intent, zero-byte create-if-absent fences stop a delayed body
+    // or manifest write. Ordinary historical revisions are physically removed.
+    const empty = new Uint8Array();
+    await this.objects.put(headKey(tenantId, artifactId), empty);
+    for (const revisionId of pendingRevisions) {
+      const ref = { tenantId, artifactId, revisionId };
+      await this.objects.put(objectKey(ref), empty);
+      await this.objects.put(manifestKey(ref), empty);
+    }
+    const manifests = "manifest/" + target + "/";
+    for (const area of [prefix, manifests]) {
+      for (const key of await this.objects.list(area)) {
+        if ((await this.objects.get(key))?.body.length) await this.objects.delete(key);
+      }
+      for (const key of await this.objects.list(area)) {
+        if ((await this.objects.get(key))?.body.length) throw new Error("learner erasure incomplete");
+      }
+    }
   }
 
   private async headRevision(tenantId: string, artifactId: string): Promise<string | null> {
     const head = await this.objects.get(headKey(tenantId, artifactId));
-    return head ? decode(head.body) : null;
+    return head?.body.length ? decode(head.body) : null;
   }
 
   // Every committed revision has a manifest (it is written before the head
