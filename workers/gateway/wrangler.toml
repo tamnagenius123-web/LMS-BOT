@@ -1,6 +1,10 @@
 name = "lms-bot-gateway"
 main = "dist/worker.mjs"
 compatibility_date = "2026-11-29"
+# The env-provider port (BE04) runs the vault's node:crypto envelope code
+# inside the gateway Durable Object; build.mjs leaves node:crypto external
+# for the runtime to provide under this flag.
+compatibility_flags = ["nodejs_compat"]
 
 [build]
 command = "node build.mjs"
