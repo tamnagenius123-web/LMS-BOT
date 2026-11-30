@@ -7,6 +7,7 @@ import { collectorOverviewPort, type CollectorBindingLike } from "./collector-ov
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
+import { handleStudentSourceDetail } from "./student-source-detail.js";
 import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv,
@@ -224,6 +225,10 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
       const ports = resolveBrowserEnv(env);
       return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/source-detail") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentSourceDetail(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));

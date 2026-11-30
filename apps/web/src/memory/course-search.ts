@@ -2,6 +2,7 @@ import { z } from "zod";
 import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
 import { studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
 import { NOTEBOOK_SELECTION_EVENT } from "./notebooks.js";
+import { mountSourceDetail } from "./source-detail.js";
 
 const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
 const ref = studentNotebookPinSchema.extend({ tenantId: id,
@@ -37,11 +38,13 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   panel.setAttribute("aria-label", "선택한 노트북의 공지·과제 검색");
   panel.hidden = true;
   panel.append(form, status, list);
+  const detail = mountSourceDetail(panel, fetcher, invalidateSelection);
   section.append(panel);
 
   let selected: z.infer<typeof selection> | null = null;
   let pending: AbortController | null = null;
   function clearResults() {
+    detail.clear();
     pending?.abort();
     pending = null;
     list.replaceChildren();
@@ -56,6 +59,16 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     semantic.checked = false;
     details.hidden = true;
     panel.hidden = true;
+  }
+  function invalidateSelection(code: number) {
+    clearResults();
+    input.value = "";
+    selected = null;
+    input.disabled = submit.disabled = prepare.disabled = true;
+    semantic.checked = false;
+    details.hidden = true;
+    status.textContent = code === 401 || code === 403
+      ? "계정 연결을 확인한 뒤 노트북을 다시 열어 주세요." : "자료 선택이 바뀌었어요. 노트북을 다시 열어 주세요.";
   }
   section.addEventListener(NOTEBOOK_SELECTION_EVENT, event => {
     reset();
@@ -85,15 +98,8 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         }) });
       if (pending !== controller) return;
       if (!res.ok) {
-        if ([401, 403, 404, 409].includes(res.status)) {
-          input.value = "";
-          selected = null;
-          input.disabled = true;
-          semantic.checked = false;
-          details.hidden = true;
-          status.textContent = res.status === 401 || res.status === 403
-            ? "계정 연결을 확인한 뒤 노트북을 다시 열어 주세요." : "자료 선택이 바뀌었어요. 노트북을 다시 열어 주세요.";
-        } else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
+        if ([401, 403, 404, 409].includes(res.status)) invalidateSelection(res.status);
+        else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
         return;
       }
       const body: unknown = await res.json();
@@ -106,8 +112,14 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
       }
       const page = response.parse(body);
       for (const hit of page.matches) {
-        const li = el("li");
-        li.append(el("strong", hit.title || "제목 없는 자료"), el("p", hit.excerpt));
+        const li = el("li"), title = el("button", hit.title || "제목 없는 자료");
+        title.type = "button";
+        title.setAttribute("aria-label", title.textContent + " 원문 열기");
+        title.addEventListener("click", () => {
+          if (selected && !doc.hidden) void detail.open({ ...selected,
+            source: { artifactId: hit.ref.artifactId, revisionId: hit.ref.revisionId } }, title);
+        });
+        li.append(title, el("p", hit.excerpt));
         list.append(li);
       }
       const method = page.mode === "dense" ? "의미 검색" : "단어 검색";
