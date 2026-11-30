@@ -1,5 +1,5 @@
 import {
-  CONNECTION_CAPABILITIES, PINNED_DECIDER_MODEL, SELECTED_STT_MODEL,
+  CONNECTION_CAPABILITIES, ROUTE_CAPABILITIES, PINNED_DECIDER_MODEL, SELECTED_STT_MODEL,
   connectionKindOf, resolveRoute,
   type CapabilityObservation, type ConnectionKind, type ProviderConnection,
   type RouteCapability, type RouteRefusalCode, type RouteResolution,
@@ -51,8 +51,6 @@ export interface ValidationCheckResult {
 export interface ValidationCheckPort {
   check(connection: ProviderConnection, secret: string): Promise<ValidationCheckResult | null>;
 }
-
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
 
 interface CheckSpec {
   url: string;
@@ -310,9 +308,9 @@ export class ConnectionService {
   statusReadback(tenantId: string, userId: string): ConnectionStatusReadback {
     const connections = this.listConnections(tenantId, userId);
     const readbacks = connections.map(connection => ({
-      connection, capabilities: CAPABILITIES.map(capability => this.capabilityReadback(connection, capability)),
+      connection, capabilities: ROUTE_CAPABILITIES.map(capability => this.capabilityReadback(connection, capability)),
     }));
-    const routes = CAPABILITIES.map(capability => {
+    const routes = ROUTE_CAPABILITIES.map(capability => {
       const selected = this.selection(tenantId, userId, capability);
       const target = selected ? this.getConnection(tenantId, userId, selected.connectionId) : null;
       return {
@@ -321,7 +319,7 @@ export class ConnectionService {
       };
     });
     const gaps: ConnectionStatusReadback["gaps"] = [];
-    for (const capability of CAPABILITIES) {
+    for (const capability of ROUTE_CAPABILITIES) {
       if (connections.some(c => resolveRoute(c, capability).status === "resolved")) continue;
       if (!connections.length) {
         gaps.push({ capability, code: "no_connection", reason: `no connection registered that could serve ${capability}` });
