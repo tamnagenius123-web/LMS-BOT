@@ -8,7 +8,7 @@ import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
 import { MemoryBroker } from "../workers/gateway/src/memory-broker.js";
-import { knowledgeShard, UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.js";
+import { knowledgePort, knowledgeShard, UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.js";
 import gateway from "../workers/gateway/src/index.js";
 
 test("gateway routes a verified student's exact decision into its private knowledge shard and keeps runtime content-free", async t => {
@@ -57,12 +57,18 @@ test("gateway routes a verified student's exact decision into its private knowle
   assert.equal((await send("/memory/review", {})).data.items[0].state, "confirmed");
   const search = { action: "search", scope: { kind: "user" }, query: "Synthetic", limit: 2 };
   assert.equal((await send("/memory/episodes", search)).data.episodes.length, 1);
+  const sparse = knowledgePort(env.USER_KNOWLEDGE);
+  const [block] = await sparse.discoverBlocks(owner, { kind: "user" }, "Synthetic", 4);
+  assert.equal(block?.provenance.state, "derived");
+  assert.equal(block?.leaves[0]?.kind, "episode");
   assert.equal((await send("/memory/episodes", { action: "retain", sessionId: "missing", turnRevision: "turn" })).status, 503);
   assert.equal((await send(first.data.decisionPath, { action: "delete", operationId: presented.operationId,
     artifactId: presented.artifactId, deletionId: "erase-both", includeEpisodes: true })).data.state, "deleted");
   knowledge = open();
   assert.deepEqual((await send("/memory/review", {})).data.items, []);
   assert.deepEqual((await send("/memory/episodes", search)).data.episodes, []);
+  assert.deepEqual(await sparse.discoverBlocks(owner, { kind: "user" }, "Synthetic", 4), []);
+  await assert.rejects(knowledge.discoverBlocks({ ...owner, tenantId: "other" }, { kind: "user" }, "Synthetic", 4), /shard/);
   await assert.rejects(knowledge.review({ ...owner, tenantId: "other" }, ""), /shard/);
   assert.equal((await knowledge.handle(owner, { action: "propose", operationId: "unavailable", requestId: "drop",
     sessionId: "other", turnRevision: "other" })).status, 503);

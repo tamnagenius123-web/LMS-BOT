@@ -117,9 +117,7 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
       throw new SpeechNotCharged("invalid_input", "chunk too short for its reserved bound to cover whole-second billing");
     // Nothing has been sent yet, so a failure here is a definite non-charge. The key vault's own error
     // text is not repeated (it is not this module's to log).
-    let key: string;
-    try { key = await this.vault.resolve(this.tenantId, this.keyRef, "openrouter"); }
-    catch { throw new SpeechNotCharged("reauth_required", "provider key unavailable; nothing was sent"); }
+    const admittedKey = await this.currentKey();
     let bytes: Uint8Array, format: string;
     try { ({ bytes, format } = await this.audio.readChunkAudio(chunk)); }
     catch (fault) {
@@ -144,6 +142,10 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
     };
     let response: Response;
     for (let attempt = 0; ; attempt += 1) {
+      // Audio loading and 429 backoff can outlive the pinned credential.
+      // All previous sends in this loop were definite 429 non-charges.
+      const key = await this.currentKey();
+      if (key !== admittedKey) throw new SpeechNotCharged("reauth_required", "provider key changed before dispatch");
       try {
         response = await this.http(OPENROUTER_TRANSCRIPTIONS_URL, { method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
@@ -202,5 +204,10 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
         ...(speaker !== undefined ? { speaker } : {}) };
     });
     return { chunk, text: result.text, words, accountedUSD, providerRequestId };
+  }
+
+  private async currentKey(): Promise<string> {
+    try { return await this.vault.resolve(this.tenantId, this.keyRef, "openrouter"); }
+    catch { throw new SpeechNotCharged("reauth_required", "pinned provider key unavailable before dispatch"); }
   }
 }

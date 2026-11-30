@@ -1,20 +1,20 @@
 {
-  "generated_from": "units.json revision 197 + GitHub PR merged_at timeline",
-  "units_revision": 197,
+  "generated_from": "units.json revision 199 + GitHub PR merged_at timeline",
+  "units_revision": 199,
   "total_units": 222,
   "states": {
     "merged": 121,
-    "claimed": 12,
-    "unclaimed": 80,
+    "claimed": 13,
+    "unclaimed": 79,
     "blocked_source": 9
   },
   "merged_units_on_curve": 121,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-11-30T14:59:20+09:00",
-  "merged_prs_total": 555,
+  "merged_prs_total": 569,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T15:04:41+09:00",
+  "last_pr_merge_kst": "2026-11-30T15:36:00+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -39,7 +39,7 @@
     "11-30 12:00": 15,
     "11-30 13:00": 29,
     "11-30 14:00": 43,
-    "11-30 15:00": 6
+    "11-30 15:00": 20
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -64,7 +64,6 @@
   },
   "ready_to_start": [
     "BE01",
-    "CA01",
     "FM07.1",
     "GW06",
     "MR06",
@@ -225,7 +224,8 @@
       "total": 6,
       "states": {
         "merged": 2,
-        "unclaimed": 4
+        "claimed": 1,
+        "unclaimed": 3
       }
     },
     "1.5.0": {
