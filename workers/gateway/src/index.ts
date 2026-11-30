@@ -103,7 +103,7 @@ const nonEmpty = (value: unknown): value is string => typeof value === "string" 
 const isProvidersStatusInput = (input: unknown): input is ProvidersStatusInput =>
   isRecord(input) && nonEmpty(input.tenantId) && nonEmpty(input.userId);
 const isProvidersValidateInput = (input: unknown): input is ProvidersValidateInput =>
-  isProvidersStatusInput(input) && nonEmpty((input as Record<string, unknown>).connectionId);
+  isRecord(input) && nonEmpty(input.tenantId) && nonEmpty(input.userId) && nonEmpty(input.connectionId);
 
 // The provider actions (BE04): the read surface of the env-provider
 // port. Status answers presence (names only) plus the BK05.1 readback;
