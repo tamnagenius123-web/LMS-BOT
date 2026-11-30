@@ -16,6 +16,7 @@ import {
 export interface StudyPorts extends WorkerEnvPorts {
   OBJECTS?: ObjectStorePort;
   MODEL?: ModelPort;
+  // A trusted broker routing revision enables reuse across runs.
   MODEL_PROFILE_REVISION?: string;
   RELEASE?: string;
 }

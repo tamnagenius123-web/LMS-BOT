@@ -115,10 +115,11 @@ export class StudyPageBuildStore {
         [`evidence pack scope invalid: ${error instanceof Error ? error.message : String(error)}`],
         { expected: members.length, actual: 0 });
     }
+    const profileRevision = this.deps.modelProfileRevision?.trim();
     const buildCacheKey = await hashValue({
       tenant: input.tenantId, user: input.userId, course: input.courseKey, week: input.weekKey,
       sources: input.members.map(artifactRef), task: "study-page-builder.build", skill: manifest.version,
-      release: this.deps.release, profileRevision: this.deps.modelProfileRevision ?? null,
+      release: this.deps.release, profile: profileRevision ? { revision: profileRevision } : { runId: input.runId },
       efforts: [ROUTES["study-outline"], ROUTES["study-unit"], ROUTES["study-final"]],
       template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1",
     });
@@ -139,7 +140,7 @@ export class StudyPageBuildStore {
     const calls: StudyGenerationRecord["calls"][number][] = [];
     let generated: { title: string; overview: string; units: StudyUnit[]; expectedSelfTest: number; expectedCheckpoints: number; model: string };
     try {
-      generated = await this.generate(input, content, professorList, calls);
+      generated = await this.generate(input, buildCacheKey, content, professorList, calls);
     } catch (error) {
       if (error instanceof ModelFault && error.code === "budget_wait")
         return { status: "waiting_budget", reason: error.message };
@@ -194,12 +195,12 @@ export class StudyPageBuildStore {
     return { status: "failed", draft: ref, detail: data };
   }
 
-  private async generate(input: BuildStudyPageInput, content: readonly Artifact<unknown>[],
+  private async generate(input: BuildStudyPageInput, buildCacheKey: string, content: readonly Artifact<unknown>[],
     professorList: ProfessorListData | null,
     calls: StudyGenerationRecord["calls"][number][]):
     Promise<{ title: string; overview: string; units: StudyUnit[]; expectedSelfTest: number; expectedCheckpoints: number; model: string }> {
     const byId = new Map(content.map(m => [m.artifactId, m]));
-    const outlineCall = await this.call(input, "study-outline", "outline",
+    const outlineCall = await this.call(input, buildCacheKey, "study-outline", "outline",
       "You are the outline stage of a study-page builder. Partition the supplied content members into study units in source order; assign every content member to exactly one unit. Return only JSON: {\"units\":[{\"unitId\":\"stable-slug\",\"header\":\"...\",\"memberArtifactIds\":[\"...\"],\"expectedSelfTest\":0,\"expectedCheckpoints\":0}]}. expectedSelfTest and expectedCheckpoints are the item counts each unit writer must produce.",
       { stage: "outline", courseKey: input.courseKey, weekKey: input.weekKey,
         members: content.map(m => ({ artifactId: m.artifactId, revisionId: m.revisionId, kind: m.kind,
@@ -209,7 +210,7 @@ export class StudyPageBuildStore {
     const units: StudyUnit[] = [];
     for (const plan of plans) {
       const sources = plan.memberIds.map(id => byId.get(id)!);
-      const raw = (await this.call(input, "study-unit", `unit/${plan.unitId}`,
+      const raw = (await this.call(input, buildCacheKey, "study-unit", `unit/${plan.unitId}`,
         HOUSE_FORMAT.unitInstructions,
         { stage: "unit", unitId: plan.unitId, header: plan.header,
           expectedSelfTest: plan.expectedSelfTest, expectedCheckpoints: plan.expectedCheckpoints,
@@ -219,7 +220,7 @@ export class StudyPageBuildStore {
         4096, calls)).parsed;
       units.push(assembleUnit(input.tenantId, plan, sources, parseUnit(raw)));
     }
-    const fin = (await this.call(input, "study-final", "final",
+    const fin = (await this.call(input, buildCacheKey, "study-final", "final",
       "You are the final assembly stage of a study-page builder. Given the finished units' headers and summaries, name the page and write a one-paragraph overview. The overview is generated interpretation; do not quote or attribute anything to the professor. Return only JSON: {\"title\":\"...\",\"overview\":\"...\"}.",
       { stage: "final", courseKey: input.courseKey, weekKey: input.weekKey,
         units: units.map(u => ({ unitId: u.unitId, header: u.header, summary: u.summary })) },
@@ -231,11 +232,11 @@ export class StudyPageBuildStore {
       model: outlineCall.model };
   }
 
-  private async call(input: BuildStudyPageInput, task: TaskKind, suffix: string,
+  private async call(input: BuildStudyPageInput, buildCacheKey: string, task: TaskKind, suffix: string,
     instructions: string, payload: unknown, maxOutputTokens: number,
     calls: StudyGenerationRecord["calls"][number][]): Promise<{ parsed: unknown; model: string }> {
     const result: ModelResult = await this.deps.model.generate({ tenantId: input.tenantId,
-      requestId: `${input.runId}/${suffix}`, task, effort: ROUTES[task], instructions,
+      requestId: await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
       input: JSON.stringify(payload), maxOutputTokens });
     calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD });
     try { return { parsed: JSON.parse(result.text) as unknown, model: result.model }; }

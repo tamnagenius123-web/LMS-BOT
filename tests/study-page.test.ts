@@ -345,10 +345,53 @@ test("profile changes and reordered source revisions invalidate a generated draf
   const calls = scripted.requests.length;
   expectStatus(await second.build(pack), "draft");
   assert.equal(scripted.requests.length, 2 * calls);
-  expectStatus(await second.build(pack), "draft");
+  expectStatus(await second.build({ ...pack, runId: "next-run" }), "draft");
   assert.equal(scripted.requests.length, 2 * calls);
   expectStatus(await second.build(input([refs.transcript, refs.raw, refs.list])), "draft");
   assert.equal(scripted.requests.length, 3 * calls);
+});
+
+test("unconfigured model profiles resume within a run and rebuild on the next run", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  for (const runId of ["first", "first", "second"]) {
+    const result = await h.run({ ...pack, runId }, runId);
+    expectOk(result); expectStatus(result.value, "draft");
+    assert.equal(scripted.requests.length, runId === "first" ? 4 : 8);
+  }
+});
+
+test("metered stage attempts resume after a budget wait and change with the build variant", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const attempts = new Map<string, Awaited<ReturnType<ModelPort["generate"]>>>();
+  let pause = true;
+  const model: ModelPort = { async generate(request) {
+    const prior = attempts.get(request.requestId);
+    if (prior) return prior;
+    if (request.task === "study-final" && pause) {
+      pause = false;
+      throw new ModelFault("budget_wait", "fixture");
+    }
+    const result = await scripted.model.generate(request);
+    attempts.set(request.requestId, result);
+    return result;
+  } };
+  const h = setup(model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const deps = { model, vault: h.vault, release: "test", now: () => NOW };
+  const first = new StudyPageBuildStore({ ...deps, modelProfileRevision: "profile-a" });
+  const next = new StudyPageBuildStore({ ...deps, modelProfileRevision: "profile-b" });
+  expectStatus(await first.build(pack), "waiting_budget");
+  assert.equal(attempts.size, 3);
+  expectStatus(await first.build(pack), "draft");
+  assert.equal(attempts.size, 4);
+  expectStatus(await next.build(pack), "draft");
+  assert.equal(attempts.size, 8);
 });
 
 // Metering through the real broker: the B02.6 Terra adapter over a real
