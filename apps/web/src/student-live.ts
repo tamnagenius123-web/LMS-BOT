@@ -1,7 +1,7 @@
 export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
 export type StudentOverview =
   | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
-  | { status: "sign_in_required" | "disconnected" | "reauth_required" | "forbidden" | "unavailable" };
+  | { status: "sign_in_required" | "disconnected" | "awaiting_collection" | "reauth_required" | "forbidden" | "unavailable" };
 
 export const isPreview = (url: URL) =>
   url.protocol === "file:" || url.searchParams.get("mode") === "preview";
@@ -25,7 +25,7 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
     const value: unknown = await response.json();
     if (typeof value !== "object" || value === null) return { status: "unavailable" };
     const x = value as Record<string, unknown>;
-    if (x.status === "disconnected" || x.status === "reauth_required") return { status: x.status };
+    if (x.status === "disconnected" || x.status === "awaiting_collection" || x.status === "reauth_required") return { status: x.status };
     if (x.status !== "ready" || !Array.isArray(x.courses) || !x.courses.every(isCourse)
       || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
       return { status: "unavailable" };
@@ -36,6 +36,7 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
 const messages = {
   sign_in_required: "학생 계정 연결이 필요해요. 계정 연결 전에는 시간표를 표시하지 않습니다.",
   disconnected: "LMS가 아직 연결되지 않았어요. 연결한 뒤 다시 확인해 주세요.",
+  awaiting_collection: "아직 저장된 시간표가 없어요. 계정 연결 영역에서 수집 시작 또는 재시도를 선택해 주세요.",
   reauth_required: "LMS 연결이 만료됐어요. 학교 계정에서 다시 인증한 뒤 확인해 주세요.",
   forbidden: "이 계정은 시간표를 조회할 수 없어요.",
   unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",

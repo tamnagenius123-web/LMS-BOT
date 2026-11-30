@@ -350,7 +350,7 @@ test("a connected session reads its timetable and a new school-ID submission can
       headers: { cookie: cookieOf(other) },
     }), env as never);
     assert.equal(otherOverview.status, 200);
-    assert.deepEqual(await otherOverview.json(), { status: "disconnected", courses: [], updatedAt: null });
+    assert.deepEqual(await otherOverview.json(), { status: "awaiting_collection", courses: [], updatedAt: null });
   }
 });
 
