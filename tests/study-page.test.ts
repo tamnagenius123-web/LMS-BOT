@@ -364,7 +364,7 @@ test("unconfigured model profiles resume within a run and rebuild on the next ru
   }
 });
 
-test("metered stage attempts resume after a budget wait and change with the build variant", async () => {
+test("a keyed test adapter sees stable stage IDs on a retry and distinct IDs for a changed profile", async () => {
   let refs!: Refs;
   const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
   const attempts = new Map<string, Awaited<ReturnType<ModelPort["generate"]>>>();
