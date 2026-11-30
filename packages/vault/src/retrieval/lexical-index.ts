@@ -7,6 +7,29 @@ import { budgetKey, chunkPassage, type PassageBudget } from "../../../core/src/r
 import type { SqlPort } from "../sql.js";
 
 export const PASSAGE_REVISION = "course-passages-1";
+const termWeight = "CASE substr(q.value,1,2) WHEN 'e:' THEN 16 WHEN 'a:' THEN 12 WHEN 's:' THEN 8 WHEN 'm:' THEN 6 WHEN 'd:' THEN 5 ELSE 1 END";
+
+/** Rank only these authorized originals. Query weights use the postings index's scoring rule;
+ * no terms or locators from a private notebook are persisted by this read. */
+export function notebookPassageRanking(sql: SqlPort, query: string, limit: number) {
+  const terms = koreanQueryTerms(query, KOREAN_MORPH_ANALYZER);
+  const weights = new Map(sql.rows(`SELECT q.value AS term, ${termWeight} AS weight FROM json_each(?) q`, JSON.stringify(terms))
+    .map(row => [String(row.term), Number(row.weight)] as const));
+  const top: { id: Buffer; score: number; candidate: SourcePassage["candidate"] }[] = [];
+  function add(passages: readonly SourcePassage[]) {
+    for (const passage of passages) {
+      const score = koreanTerms(passage.header + "\n" + passage.text, KOREAN_MORPH_ANALYZER)
+        .reduce((total, term) => total + (weights.get(term) ?? 0), 0);
+      if (!score) continue;
+      const id = Buffer.from(passage.id); // Match SQLite BINARY tie ordering over UTF-8 IDs.
+      const before = top.findIndex(row => score > row.score || (score === row.score && id.compare(row.id) < 0));
+      if (before >= 0) top.splice(before, 0, { id, score, candidate: passage.candidate });
+      else if (top.length < limit) top.push({ id, score, candidate: passage.candidate });
+      if (top.length > limit) top.pop();
+    }
+  }
+  return { add, hits: () => top.map(row => ({ ref: row.candidate.ref, contentHash: row.candidate.contentHash })) };
+}
 type Owner = Pick<RetrievalContext, "tenantId" | "userId">;
 type PassageLocator = Pick<SourcePassage, "id" | "candidate" | "kind" | "representation" | "representationHash" | "start" | "end" | "fidelity"> &
   { support?: { start: number; end: number }; mode?: "bounded" | "lexical-only" };
@@ -111,7 +134,7 @@ export class CourseLexicalIndex {
     const terms = koreanQueryTerms(query, this.analyzer);
     const sources = ctx.sourceSet.sources.map(r => [r.artifactId, r.revisionId]);
     const ranked = this.sql.rows(`SELECT p.locator,
-        SUM(CASE substr(t.term,1,2) WHEN 'e:' THEN 16 WHEN 'a:' THEN 12 WHEN 's:' THEN 8 WHEN 'm:' THEN 6 WHEN 'd:' THEN 5 ELSE 1 END) AS score
+        SUM(${termWeight}) AS score
       FROM course_lex_term t JOIN json_each(?) q ON q.value=t.term
       JOIN json_each(?) s ON json_extract(s.value,'$[0]')=t.source AND json_extract(s.value,'$[1]')=t.rev
       JOIN course_lex_passage p USING (tenant,actor,gen,source,rev,id)

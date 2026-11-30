@@ -113,7 +113,14 @@ export class NotebookSourceSetRepository {
   }
 
   private async permitted(set: NotebookSourceSetDraft): Promise<boolean> {
-    return set.tenantId === this.owner.tenantId && (await Promise.all(set.sources.map(ref => this.access.canRead(this.owner, ref)))).every(Boolean);
+    if (set.tenantId !== this.owner.tenantId) return false;
+    // Each check can hydrate and hash a complete original. Bound concurrent reads even for older, large notebooks.
+    const batchSize = 4;
+    for (let start = 0; start < set.sources.length; start += batchSize) {
+      const batch = set.sources.slice(start, start + batchSize);
+      if (!(await Promise.all(batch.map(ref => this.access.canRead(this.owner, ref)))).every(Boolean)) return false;
+    }
+    return true;
   }
 
   private async requirePermitted(set: NotebookSourceSetDraft): Promise<void> {
@@ -172,12 +179,14 @@ export class NotebookSourceSetRepository {
 
   // The notebook's current committed source set, or null.
   async readCurrentSourceSet(
-    tenantId: string, notebookId: string,
+    tenantId: string, notebookId: string, expectedRevisionId?: string,
   ): Promise<NotebookSourceSet | null> {
     const head = await this.readHeadRaw(tenantId, notebookId);
-    if (!head) return null;
+    if (!head || (expectedRevisionId !== undefined && head.stored.sourceSet.revisionId !== expectedRevisionId)) return null;
     assertNotebookSourceSet(head.stored.sourceSet);
-    return await this.permitted(head.stored.sourceSet) ? head.stored.sourceSet : null;
+    if (!await this.permitted(head.stored.sourceSet)) return null;
+    const latest = await this.objects.get(await this.prefix(notebookId) + "head.json");
+    return latest?.etag === head.etag ? head.stored.sourceSet : null;
   }
 
   // One exact historical revision, or null. Only revisions on the

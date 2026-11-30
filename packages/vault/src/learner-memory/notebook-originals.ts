@@ -39,13 +39,19 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
   }
 
   async canRead(owner: NotebookOwner, ref: ArtifactRef): Promise<boolean> {
-    if (!owner.tenantId || !owner.userId || ref.tenantId !== owner.tenantId) return false;
+    return !!await this.readObserved(owner, ref);
+  }
+
+  async readObserved(owner: NotebookOwner, ref: ArtifactRef): Promise<Artifact<RawItem> | null> {
+    if (!owner.tenantId || !owner.userId || ref.tenantId !== owner.tenantId) return null;
     const principal = await principalKey(owner);
-    const row = await this.objects.get(await pathFor(principal, ref));
-    if (!row) return false;
+    const key = await pathFor(principal, ref);
+    const row = await this.objects.get(key);
+    if (!row) return null;
     const evidence = JSON.parse(new TextDecoder().decode(row.body)) as Observation;
-    if (evidence.principal !== principal || refKey(evidence.ref) !== refKey(ref)) return false;
+    if (evidence.principal !== principal || refKey(evidence.ref) !== refKey(ref)) return null;
     const source = await this.vault.readRevision(ref);
-    return !!source && await publicationHash(source) === evidence.publication;
+    if (source?.kind !== "RawItem" || await publicationHash(source) !== evidence.publication) return null;
+    return (await this.objects.get(key))?.etag === row.etag ? source as Artifact<RawItem> : null;
   }
 }

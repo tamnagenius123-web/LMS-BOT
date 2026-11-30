@@ -208,7 +208,8 @@ export default {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/api/student/course-search") {
       const ports = resolveBrowserEnv(env);
-      return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+      return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
+        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE));
     }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));

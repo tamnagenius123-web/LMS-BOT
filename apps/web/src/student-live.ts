@@ -45,6 +45,7 @@ import { mountStudentConnection } from "./student-connect.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
 import { mountEpisodeHistory } from "./memory/history.js";
+import { mountCourseSearch } from "./memory/course-search.js";
 
 /** Only the latest visible session read may update this student's timetable. */
 export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview) {
@@ -130,6 +131,7 @@ export function mountStudentLive(doc: Document): void {
   preferences.after(memory);
   const refreshMemory = mountMemoryReview(memory);
   const clearHistory = mountEpisodeHistory(memory);
+  const clearSearch = mountCourseSearch(memory);
   const timetable = mountStudentTimetable(status, retry);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
@@ -137,6 +139,6 @@ export function mountStudentLive(doc: Document): void {
     clearHistory();
     void feedback.refresh();
     void timetable.changed();
-  }, timetable.changing);
+  }, () => { clearSearch(); timetable.changing(); });
   void timetable.refresh();
 }
