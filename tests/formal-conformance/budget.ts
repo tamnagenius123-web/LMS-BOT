@@ -38,7 +38,15 @@ async function sqliteTrace(sample: FormalBudgetTrace): Promise<Observation[]> {
     const usd = Number(row?.used ?? 0);
     const nanos = BigInt(usd * 1e9);
     assert.equal(sqliteUSD(nanos), usd, "inexact SQLite exposure");
-    return { exposure: String(nanos), frozen: Boolean(row?.frozen) };
+    const holds = sql.rows("SELECT bound_usd FROM paid_receipts WHERE tenant=? AND day<>? AND status IN ('reserved','unknown')", tenant, String(day));
+    let carried = 0n;
+    for (const hold of holds) {
+      const value = Number(hold.bound_usd);
+      const ticks = BigInt(value * 1e9);
+      assert.equal(sqliteUSD(ticks), value, "inexact carried receipt");
+      carried += ticks;
+    }
+    return { exposure: String(nanos + carried), frozen: Boolean(row?.frozen) };
   }
   const observed: Observation[] = [];
   try {
@@ -108,7 +116,7 @@ for (const [i, sample] of fixture.scenarios.entries()) {
   }
 }
 assert.ok(agreements > 0 && differences > 0, "the observed-with-gaps label requires both matches and differences");
-console.log("Budget replay: " + agreements + " matching calls, " + differences + " documented differences.");
+console.log("Budget replay: " + agreements + " matching calls, documented differences: " + differences + ".");
 console.log("Trace v1: both readers rejected " + invalidTraces.length + " invalid traces; Lean preserved 9007199254740993 NanoUSD.");
 console.log("Coverage: sequential synthetic billing calls in exact binary USD. Authorization, quote authenticity, " +
   "concurrent calls, receipt redelivery and arbitrary native-currency conversion are outside this replay.");
