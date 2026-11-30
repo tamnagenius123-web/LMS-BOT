@@ -1254,6 +1254,74 @@ Merge: CI + policy.
 
 10. Effort shape: Multi-round algorithm design, evaluation and implementation. Paid embedding and reranking experiments use the shared daily cap.
 
+Contract C03 — Lecture understanding and alignment
+
+1. Item / cluster: G-A5 and G-A6.
+
+2. Purpose: Transform lecture recordings into verifiable, navigable learning material, with textbook alignment and meaningful video highlights.
+
+3. Scope:
+
+Transcript-to-textbook alignment.
+
+Screenshot selection.
+
+Highlight salience scoring.
+
+Error and uncertainty attribution.
+
+Excludes building a new speech-recognition foundation model or replacing the existing MAI adapter.
+
+4. Inputs and sources:
+
+U35–U39.
+
+ST01.
+
+VX01–VX07.
+
+workers/media/src/transcribe.ts.
+
+workers/media/src/stitch.ts.
+
+Source 3 F3/F4.
+
+Representative Korean lecture recordings and textbooks.
+
+5. Deliverables:
+
+Alignment algorithm specification.
+
+Highlight-selection specification.
+
+Annotation schema.
+
+Representative evaluation corpus.
+
+WER/alignment/salience evaluation report.
+
+Implementation PRs.
+
+6. Acceptance / verification gates:
+
+Timestamp integrity: deterministic tests.
+
+Textbook correspondence: independently annotated evaluation.
+
+Screenshot references: source and timestamp readback.
+
+Uncertain matches: explicit unresolved status.
+
+Cost and performance: evaluation lane.
+
+7. Dependencies: VX01, VX02, VX03, VX04, VX05, VX06, VX07 and existing U35–U39 artifacts.
+
+8. Reserved for the owner: Acceptable recording behavior, retention and any changes to the original recording's authority.
+
+9. Voiding conditions: Changes to recording scope, transcript provider or media-storage architecture. Return for approval.
+
+10. Effort shape: Multi-round research, annotation, algorithm design and measured implementation.
+
 Contract C04 — Learner-memory projection selection
 
 1. Item / cluster: G-A7.
@@ -1580,6 +1648,30 @@ Excludes silent collection of unapproved personal behavioral information.
 
 10. Effort shape: Single-session schema design followed by incremental implementation and measurement.
 
+Contract C18 — Rolling transcription optimization
+
+1. Item / cluster: G-O1.
+
+2. Purpose: Improve transcription continuity and reduce boundary-related omissions or duplicated text.
+
+3. Scope: Chunk-size experiments, overlap deduplication and timestamp reconciliation.
+
+Excludes replacing MAI transcription.
+
+4. Inputs and sources: VX03, VX04, VX06, ST01, stitch.ts, transcribe.ts.
+
+5. Deliverables: Chunking policy, deduplication algorithm, benchmark corpus and optimization report.
+
+6. Acceptance / verification gates: Boundary WER/CER, timestamp monotonicity, speaker-label consistency and no duplicate billing.
+
+7. Dependencies: VX01–VX06 and ST01.
+
+8. Reserved for the owner: Any change that increases paid transcription exposure.
+
+9. Voiding conditions: New STT provider semantics or changed recording architecture.
+
+10. Effort shape: Measurement-led optimization followed by bounded implementation.
+
 Contract C19 — STT quality and cost measurement
 
 1. Item / cluster: G-O2.
@@ -1628,6 +1720,30 @@ Excludes a second registry.
 
 10. Effort shape: Single-session reconciliation followed by periodic optimization.
 
+Contract C21 — Embedding broker optimization
+
+1. Item / cluster: G-O4.
+
+2. Purpose: Make embedding dispatch reliable, measurable and efficient.
+
+3. Scope: Provider pinning, conformance, microbatching, lexical fallback and cost accounting.
+
+Excludes creation of a new embedding model.
+
+4. Inputs and sources: RAG-01–RAG-04, speech-gate.ts as an architectural precedent, RAG-03 probe receipt and BK04.
+
+5. Deliverables: Broker conformance suite, batching policy, provider verification report and implementation PR.
+
+6. Acceptance / verification gates: Correct dimensions, normalized vectors, provider identity, same-counter settlement, tenant isolation and retrieval-quality comparison.
+
+7. Dependencies: RAG-01, RAG-02, RAG-03, RAG-04, BK04.
+
+8. Reserved for the owner: Vectorize deployment authorization and any new Cloudflare resource class.
+
+9. Voiding conditions: Provider API changes or revised resource/deployment authorization.
+
+10. Effort shape: Bounded measurement and implementation. Probe expenditure remains inside the shared cap.
+
 Contract C22 — Roadmap telemetry optimization
 
 1. Item / cluster: G-O6.
@@ -1668,9 +1784,9 @@ Wait for dots' runtime reply:
 
 - G-D5 (browser runtime completion), research block §2.14, contract C11, and the runtime-evidence rows of the answer's §4.2 touching G-D1/G-D3/G-D6. A deployed Worker is not proof of a complete execution lifecycle; these finalize only against runtime evidence.
 
-Research filed, contract not filed in this consolidation:
+Research filed, contracts filed in the 2026-11-30 reflection round:
 
-- C18 (rolling transcription optimization, G-O1 — research §2.21 filed above) and C21 (embedding broker optimization, G-O4 — research §2.24 filed above) were not in the audit's file-now contract set. Their contract texts remain in the harvest record for a later filing round.
+- C03 (lecture understanding and alignment, G-A5+G-A6 — research §2.5/§2.6 filed above), C18 (rolling transcription optimization, G-O1 — research §2.21) and C21 (embedding broker optimization, G-O4 — research §2.24) were not in the audit's file-now contract set (C03 appears in no audit bucket) and were not filed in this consolidation. Their texts — the audit (§7) verified every contract C01–C23 carries all 10 required fields — are now filed verbatim in §3 above as drafts on record (2026-11-30).
 
 Out of scope by decision:
 
