@@ -2522,14 +2522,12 @@
     "BA03.2"
    ],
    "lane": "formal",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 via issue #59 (codex lane)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 600
    },
    "implementationScope": "Stale grants, forged Decider output and prohibited submission fail. Proofs establish recorded process compliance, not model understanding.",
    "evidence": [
@@ -2539,6 +2537,18 @@
      "pr": 75,
      "summary": "governed_execution_preserves_exposure is model-checked: in every accepted trace prefix, each dispatch has a matching earlier admission rechecking principal, task/attempt, operation digest and current authority.",
      "doc": "formal/claims.json"
+    },
+    {
+     "kind": "formal-replay",
+     "pr": 590,
+     "doc": "tests/formal-conformance/action-traces.json",
+     "summary": "Four Decider/browser choices and six HTTP deliveries exercise a permitted read, stale control epoch, an unoffered choice, prohibited submission, repeat delivery and withdrawal between requests. Checked revision 9a8b7f79173aa41b58c63fa46d494bc84d01ff32."
+    },
+    {
+     "kind": "formal-replay",
+     "pr": 600,
+     "doc": "tests/formal-conformance/actions.ts",
+     "summary": "The seventh gateway delivery withdraws read permission after the durable allow record. The final SQLite queue transaction refuses admission, leaves no pending job and records failed execution. Current session, stored task and matching audit also guard the permitted queue handoff. This evidence covers gateway intake. Checked revision 64b3e405dfdc205533fd76b377f5b83ee3dc8b6b."
     }
    ],
    "followUps": []
