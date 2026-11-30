@@ -12,8 +12,7 @@ export interface MemoryOriginalEnv {
   VAULT?: R2BucketLike;
   STUDENT_OVERVIEW?: OverviewEnv["STUDENT_OVERVIEW"];
 }
-const reply = (status: number, original?: { title: string; body: string; artifactId: string; revisionId: string }) =>
-  Response.json(original ? { status, original } : { status }, { status, headers: { "cache-control": "private, no-store" } });
+const reply = (status: number) => Response.json({ status }, { status, headers: { "cache-control": "private, no-store" } });
 
 export async function readMemoryOriginal(env: MemoryOriginalEnv, owner: { tenantId: string; userId: string },
   intent: { requestId: string; source: { artifactId: string; revisionId: string } },
@@ -32,15 +31,16 @@ export async function readMemoryOriginal(env: MemoryOriginalEnv, owner: { tenant
     const courseKey = scope.kind === "course" || scope.kind === "concept" ? scope.courseKey
       : (await originals.readObserved(owner, ref))?.courseKey;
     if (!courseKey) return reply(404);
+    const confirmMemoryEvidence = async () => {
+      const latest = await card();
+      if (latest.status !== 200) return latest.status;
+      if (scope.kind === "notebook" && (!selection ||
+        !await notebooks.readCurrentSourceSet(owner.tenantId, scope.notebookId, selection.revisionId))) return 409;
+      await authorize();
+      return 200;
+    };
     const response = await readBoundCourseSources(owner, env.VAULT, env.STUDENT_OVERVIEW,
-      { action: "read", courseKey, ...intent.source, requestId: intent.requestId }, authorize, true);
-    if (!response.ok) return reply(response.status);
-    const original = await response.json() as { title: string; body: string };
-    const latest = await card();
-    if (latest.status !== 200) return reply(latest.status);
-    if (scope.kind === "notebook" && (!selection ||
-      !await notebooks.readCurrentSourceSet(owner.tenantId, scope.notebookId, selection.revisionId))) return reply(409);
-    await authorize();
-    return reply(200, { ...intent.source, title: original.title, body: original.body });
+      { action: "read", courseKey, ...intent.source, requestId: intent.requestId }, authorize, confirmMemoryEvidence);
+    return response.ok ? response : reply(response.status);
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }

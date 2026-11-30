@@ -69,7 +69,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
 /** Read through the same current enrollment, section binding, owner grant and publication checks as the timetable. */
 export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
   overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
-  authorize: () => Promise<void>, includeAssignments = false): Promise<Response> {
+  authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>): Promise<Response> {
   try {
     if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
@@ -98,11 +98,15 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     const readNotice = async (ref: ArtifactRef) => {
       const source = await originals.readObserved(owner, ref);
       if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
-        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(includeAssignments && intent.action === "read" && source.data.kind === "assignment")) ||
+        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(confirmMemoryEvidence && intent.action === "read" && source.data.kind === "assignment")) ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
       return await vault.headRevision(ref.tenantId, ref.artifactId) === ref.revisionId ? source : null;
     };
     const candidates = await Promise.all(page.refs.map(readNotice));
+    if (confirmMemoryEvidence) {
+      const status = await confirmMemoryEvidence();
+      if (status !== 200) return reply({}, status);
+    }
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
     // A changed original or withdrawn grant during the enrollment read cannot be served.
@@ -113,7 +117,11 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     await authorize();
     if (intent.action === "read") {
       const source = checked[0];
-      return source ? reply({ title: source.data.title, body: source.data.body }, 200) : reply({}, 404);
+      if (!source) return reply({}, 404);
+      const detail = { title: source.data.title, body: source.data.body };
+      return reply(confirmMemoryEvidence ? { status: 200, original: {
+        artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
+      } } : detail, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
       revisionId: source.revisionId, title: source.data.title }] : []);
