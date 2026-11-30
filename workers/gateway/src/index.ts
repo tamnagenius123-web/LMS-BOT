@@ -224,7 +224,7 @@ export default {
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
-    if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review", "/memory/episodes",
+    if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review", "/memory/episodes", "/memory/evidence",
       "/api/student/memory/decisions"].includes(url.pathname)) {
       const ports = resolveBrowserEnv(env);
       const handler = url.pathname === "/memory/review" ? handleMemoryReview
