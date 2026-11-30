@@ -4,21 +4,36 @@
 # tag and the rolling 24-bookworm-slim tag resolve to the same digest):
 #   node:24.22.3-bookworm-slim -> sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 # Re-verify with: docker buildx imagetools inspect node:24.22.3-bookworm-slim
-# The image build itself is UNVERIFIED in the authoring environment (no Docker
-# daemon there); the dispatcher/stage behavior is proven natively instead.
 FROM node:24.22.3-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 
-# Fixed tool bundle for the dispatcher: ffmpeg/ffprobe, curl, a Chromium-class
-# browser, and yt-dlp (standalone binary; pin its release at deployment time).
+# The upstream Unix yt-dlp asset uses Python. Its digest is from SHA2-256SUMS
+# in the immutable https://github.com/yt-dlp/yt-dlp/releases/tag/2026.11.23 release.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg curl chromium ca-certificates \
- && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+ && apt-get install -y --no-install-recommends ffmpeg curl chromium ca-certificates python3 \
+ && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp -o /usr/local/bin/yt-dlp \
+ && echo 'e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256  /usr/local/bin/yt-dlp' | sha256sum -c - \
  && chmod a+rx /usr/local/bin/yt-dlp \
+ && test "$(yt-dlp --ignore-config --version)" = 2026.11.23 \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-COPY . .
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.json ./
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/core/package.json packages/core/
+COPY packages/runtime/package.json packages/runtime/
+COPY packages/vault/package.json packages/vault/
 RUN corepack enable && pnpm install --frozen-lockfile
+
+COPY packages/contracts/src/artifacts.ts packages/contracts/src/plugin.ts packages/contracts/src/provider-connection.ts packages/contracts/src/
+COPY packages/core/src/action-gateway.ts packages/core/src/collection.ts packages/core/src/plugin-registry.ts packages/core/src/
+COPY packages/core/src/retrieval/korean-terms.ts packages/core/src/retrieval/
+COPY packages/runtime/src/browser.ts packages/runtime/src/dispatcher.ts packages/runtime/src/embedding-tokenizers.ts \
+     packages/runtime/src/korean-analysis.ts packages/runtime/src/main.ts packages/runtime/src/pinned-embedding-tokenizer.ts \
+     packages/runtime/src/stages.ts packages/runtime/src/tokenizer-request.ts packages/runtime/src/
+COPY packages/runtime/assets/qwen3-embedding-8b/LICENSE packages/runtime/assets/qwen3-embedding-8b/tokenizer.json.gz \
+     packages/runtime/assets/qwen3-embedding-8b/tokenizer_config.json.gz packages/runtime/assets/qwen3-embedding-8b/
+COPY packages/vault/src/memory-object-store.ts packages/vault/src/node-sqlite.ts packages/vault/src/sql-audit.ts \
+     packages/vault/src/vault-store.ts packages/vault/src/
 
 # The container serves exactly one tenant for its lifetime and never switches;
 # it runs as the image's non-root node user.
