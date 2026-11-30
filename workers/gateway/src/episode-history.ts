@@ -45,17 +45,19 @@ export async function handleEpisodeHistory(request: Request, env: MemoryBrokerEn
         capabilities: [capability], inputs: ["EpisodeIntent"], outputs: ["EpisodeHistory"], stages: {} },
       inputTenant: () => auth.tenantId, validateInput: (value): value is EpisodeIntent => value === intent,
       nonReplayable: true, secretInput: ["query"], secretResult: ["episodes"], execute: async value => {
+        if (value.action === "search") return { status: 200 };
         if (!await stillAuthorized()) throw new AuthorityChanged();
         return history(owner, value);
       },
     }, env.MEMORY_AUDIT, () => new Date().toISOString());
     if (!outcome.ok) return reply({}, outcome.code === "permission_denied" ? 403 : outcome.code === "request_conflict" ? 409 : 503);
-    if (intent.action !== "search" || outcome.value.status !== 200) return reply(outcome.value, outcome.value.status);
+    if (intent.action !== "search") return reply(outcome.value, outcome.value.status);
     if (!await stillAuthorized()) return reply({}, 403);
-    // A deletion or retention cutoff can land while audit completion is pending.
+    // Read the current corpus only after the authorized access has been recorded.
     const fresh = await history(owner, intent);
     const current = await stillAuthorized();
     if (!current) return reply({}, 403);
+    if (fresh.status !== 200) return reply(fresh, fresh.status);
     return reply({ ...fresh, canErase: mayManageOwnStudentMemory(current) || current.enabledCapabilities.includes("write-internal") }, fresh.status);
   } catch { return reply({}, 503); }
 }
