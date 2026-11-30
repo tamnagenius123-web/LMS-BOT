@@ -1,0 +1,20 @@
+{
+  "profile": "dao-kernel-install-v1",
+  "source": {
+    "repository": "distributed-agent-orchestration",
+    "path": "kernel/src",
+    "commit": "8b16a6b9054e7522aa2524b90028c1f6f2773c94"
+  },
+  "requested": [
+    "negotiation",
+    "yield"
+  ],
+  "files": {
+    "canonical.ts": "64a9a6b48c3e9a20d0bae487f81c3e4877814e11b464faef2493b010d2df3025",
+    "lease.ts": "733d4a02132a26608cec8e2bea0396b717fbc79a5aeb661df85147fb74d479a0",
+    "negotiation.ts": "e997f928224ed66a11cda261a26c73270dfb5806c6f78f2c54d0c8e68cdf490f",
+    "scope.ts": "99d3185756a774930e2ba88ed9793f8f26e35e8da23d8d46d0933b77fa344345",
+    "yield.ts": "2f4e6bec46399d967bfbe1e0d256755a5871186ddd123f6e1bdf9ab3ffbe3a57"
+  },
+  "rule": "Vendored copy: do not edit in place. Change the kernel upstream and re-run install; verify fails on drift."
+}
