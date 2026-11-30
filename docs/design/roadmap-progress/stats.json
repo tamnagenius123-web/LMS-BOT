@@ -1,11 +1,11 @@
 {
-  "generated_from": "units.json revision 222 + GitHub PR merged_at timeline",
-  "units_revision": 222,
+  "generated_from": "units.json revision 223 + GitHub PR merged_at timeline",
+  "units_revision": 223,
   "total_units": 225,
   "states": {
     "merged": 129,
-    "claimed": 14,
-    "unclaimed": 72,
+    "claimed": 15,
+    "unclaimed": 71,
     "blocked_source": 9,
     "blocked_authorization": 1
   },
@@ -13,9 +13,9 @@
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-11-30T21:17:13+09:00",
-  "merged_prs_total": 671,
+  "merged_prs_total": 684,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T21:21:10+09:00",
+  "last_pr_merge_kst": "2026-11-30T21:53:04+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -45,7 +45,7 @@
     "11-30 17:00": 2,
     "11-30 19:00": 27,
     "11-30 20:00": 29,
-    "11-30 21:00": 11
+    "11-30 21:00": 24
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -70,7 +70,6 @@
   },
   "ready_to_start": [
     "MR06",
-    "RAG-04",
     "SK03"
   ],
   "blocked_clusters": {
@@ -170,7 +169,8 @@
       "total": 13,
       "states": {
         "merged": 5,
-        "unclaimed": 8
+        "claimed": 1,
+        "unclaimed": 7
       }
     },
     "0.11.0": {
