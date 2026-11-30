@@ -1,0 +1,134 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import type { Artifact } from "../packages/contracts/src/artifacts.js";
+import type { RawItem } from "../packages/contracts/src/collection.js";
+import type { AuditPort } from "../packages/contracts/src/gateway.js";
+import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
+import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
+import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.js";
+import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
+import gateway from "../workers/gateway/src/index.js";
+import { fakeR2Bucket } from "./fake-r2-bucket.js";
+
+async function fixture(t: TestContext) {
+  const db = nodeSqlitePort(); t.after(db.close);
+  const audit = new SqliteAudit(db.sql), bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket);
+  const vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
+  const owner = { tenantId: "ssu", userId: "student" }, peer = { ...owner, userId: "peer" };
+  const term = "2026-2", stamp = "2026-01-01T00:00:00Z", courseKey = courseKeyOf(term, "A/1%", "01");
+  const other = courseKeyOf(term, "A/1%", "02"), timetable = new TimetableStore(vault, { now: () => stamp, release: "fixture" });
+  const enroll = async (sections: string[], bound = true) => {
+    await timetable.sync({ ...owner, syncId: crypto.randomUUID(), term, capture: { sourceLocator: "fixture:timetable",
+      records: sections.map(section => ({ courseCode: "A/1%", section, title: "동명 과목", meetings: [] })) },
+      mappings: bound ? sections.map(section => ({ term, courseCode: "A/1%", section, service: "canvas", sourceId: "source" + section })) : [] });
+  };
+  await enroll(["01", "02"]);
+  const state = { actor: owner, verified: true, canRead: true };
+  const env = { AUDIT: audit as AuditPort, VAULT: bucket, STUDENT_OVERVIEW: timetableOverviewPort(timetable, term),
+    APP_SESSIONS: { async readSession() { return { ...state.actor, ...(state.verified ? { studentMemoryVerified: true as const } : {}),
+      enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
+  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string } = {}) {
+    const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
+    const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, "A/1%", section), kind: opts.kind ?? "notice",
+      sourceId, itemId: id, title: "공지 " + id, body: "원문 " + id, sourceLocator: "fixture:original", attachments: [],
+      modifiedAt: stamp, bodyFetched: true };
+    const artifact: Artifact<RawItem> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId: "raw/" + sourceId + "/" + id,
+      revisionId: opts.revision ?? "r1", contentHash: id + (opts.revision ?? "r1"), kind: "RawItem", state: "complete",
+      courseKey: data.courseKey, data, producer: { pluginId: "lms-watch", version: "1", runId: "test", release: "fixture" },
+      observedAt: stamp, inputRefs: [], evidenceRefs: [], provenance: { state: "original", sourceLocator: data.sourceLocator } };
+    const previous = await vault.headRevision(owner.tenantId, artifact.artifactId);
+    await vault.putArtifact(artifact); await vault.commitHead(artifact, previous);
+    await originals.observe(opts.peer ? peer : owner, artifact, async () => true);
+    return { artifactId: artifact.artifactId, revisionId: artifact.revisionId };
+  }
+  const send = (intent: object, valid = true) => gateway.fetch(new Request("https://fixture.invalid/api/student/course-notices", {
+    method: "POST", headers: { origin: "https://fixture.invalid", ...(valid ? { cookie: "__Host-lms-session=" + "q".repeat(43) } : {}) },
+    body: JSON.stringify({ requestId: crypto.randomUUID(), courseKey, ...intent }),
+  }), env);
+  return { audit, bucket, db, env, courseKey, other, owner, peer, state, enroll, seed, send, vault };
+}
+
+test("the student's timetable opens only current, personally observed notices for its exact source and section", async t => {
+  const f = await fixture(t);
+  const wanted = await f.seed("wanted"), other = await f.seed("other", { section: "02" }), peer = await f.seed("peer", { peer: true });
+  const wrongSource = await f.seed("previous", { sourceId: "older" }), assignment = await f.seed("homework", { kind: "assignment" });
+  const notices = []; let cursor: string | null = null;
+  do {
+    const response = await f.send({ action: "list", ...(cursor ? { cursor } : {}) });
+    assert.equal(response.status, 200); assert.equal(response.headers.get("cache-control"), "private, no-store");
+    const page = await response.json(); notices.push(...page.notices); cursor = page.cursor;
+  } while (cursor);
+  assert.deepEqual(notices, [{ ...wanted, title: "공지 wanted" }]);
+  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted" });
+  for (const ref of [other, peer, wrongSource, assignment]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
+  assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /공지 wanted|원문 wanted|raw\/source01/);
+});
+
+test("a previous personal grant cannot disclose an old head, a peer's replacement, or a deleted notice", async t => {
+  const f = await fixture(t);
+  const before = await f.seed("changed"), after = await f.seed("changed", { revision: "r2", peer: true });
+  for (const ref of [before, after]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
+  assert.deepEqual(await (await f.send({ action: "list" })).json(), { notices: [], cursor: null });
+  const removed = await f.seed("removed");
+  await f.vault.deleteHead(f.owner.tenantId, removed.artifactId);
+  assert.equal((await f.send({ action: "read", ...removed })).status, 404);
+});
+
+test("lack of enrollment, unresolved collection, bad keys and unavailable services have distinct readbacks", async t => {
+  const f = await fixture(t);
+  assert.equal((await f.send({ action: "list" }, false)).status, 401);
+  for (const courseKey of ["", "loose", "2026-2/A", "2026-2//01", "2026-2/A%2fB/01", "2026-2/A%FF/01"]) {
+    assert.equal((await f.send({ action: "list", courseKey })).status, 400);
+  }
+  assert.equal((await f.send({ action: "list", sourceId: "x" })).status, 400);
+  assert.equal((await f.send({ action: "read", artifactId: "x", revisionId: "r", tenantId: "x" })).status, 400);
+  f.state.verified = false;
+  assert.equal((await f.send({ action: "list" })).status, 401);
+  f.state.verified = true;
+  f.state.canRead = false;
+  assert.equal((await f.send({ action: "list" })).status, 403);
+  f.state.canRead = true;
+  await f.enroll(["01"], false);
+  assert.equal((await f.send({ action: "list" })).status, 409);
+  assert.equal((await f.send({ action: "list", courseKey: f.other })).status, 404);
+  f.state.actor = f.peer;
+  assert.equal((await f.send({ action: "list" })).status, 409);
+  f.env.STUDENT_OVERVIEW.readOverview = async () => { throw Error("read unavailable"); };
+  assert.equal((await f.send({ action: "list" })).status, 503);
+});
+
+test("removing enrollment or withdrawing an observation during disclosure withholds the original", async t => {
+  const f = await fixture(t), ref = await f.seed("retired");
+  const overview = f.env.STUDENT_OVERVIEW.readOverview;
+  let reads = 0;
+  f.env.STUDENT_OVERVIEW.readOverview = async (...args) => {
+    if (++reads === 2) await f.enroll(["02"]);
+    return overview(...args);
+  };
+  const retired = await f.send({ action: "read", ...ref });
+  assert.equal(retired.status, 404); assert.deepEqual(await retired.json(), {});
+  await f.enroll(["01"]); reads = 0;
+  f.env.STUDENT_OVERVIEW.readOverview = async (...args) => {
+    if (++reads === 2) {
+      const page = await f.bucket.list({ prefix: "memory/ssu/observed-originals/" });
+      assert.equal(page.objects.length, 1);
+      await f.bucket.delete(page.objects[0]!.key);
+    }
+    return overview(...args);
+  };
+  const revoked = await f.send({ action: "read", ...ref });
+  assert.equal(revoked.status, 404); assert.deepEqual(await revoked.json(), {});
+});
+
+test("replaying the same read after audit completion cannot retain access across an account switch", async t => {
+  const f = await fixture(t), ref = await f.seed("retained");
+  const intent = { action: "read", requestId: "request", ...ref };
+  assert.equal((await f.send(intent)).status, 200);
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => { await complete(...args); f.state.actor = f.peer; };
+  const result = await f.send(intent);
+  assert.equal(result.status, 403); assert.deepEqual(await result.json(), {});
+});
