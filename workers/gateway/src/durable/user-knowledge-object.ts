@@ -14,5 +14,8 @@ export class UserKnowledgeDORuntime extends DurableObject {
   review(...args: Parameters<UserKnowledgeMemory["review"]>) { return this.impl.review(...args); }
   history(...args: Parameters<UserKnowledgeMemory["history"]>) { return this.impl.history(...args); }
   discoverBlocks(...args: Parameters<UserKnowledgeMemory["discoverBlocks"]>) { return this.impl.discoverBlocks(...args); }
+  searchNotebook(...args: Parameters<UserKnowledgeMemory["searchNotebook"]>) { return this.impl.searchNotebook(...args); }
+  discloseNotebook(...args: Parameters<UserKnowledgeMemory["discloseNotebook"]>) { return this.impl.discloseNotebook(...args); }
+  notebookRevisionCurrent(...args: Parameters<UserKnowledgeMemory["notebookRevisionCurrent"]>) { return this.impl.notebookRevisionCurrent(...args); }
   fetch() { return Response.json({ error: "rpc_only" }, { status: 404 }); }
 }

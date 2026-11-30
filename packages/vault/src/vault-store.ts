@@ -128,13 +128,20 @@ export class VaultStore {
     return this.findCommitted(ref.tenantId, ref.artifactId, (_manifest, revisionId) => revisionId === ref.revisionId);
   }
 
+  /** Recheck the published head after the caller validates the selected original and its independent grant. */
+  readStableRevision(ref: ArtifactRef, validate: (artifact: Artifact<unknown>) => Promise<boolean>): Promise<Artifact<unknown> | null> {
+    return this.findCommitted(ref.tenantId, ref.artifactId, (_manifest, revisionId) => revisionId === ref.revisionId, validate);
+  }
+
   readRevisionByContent(tenantId: string, artifactId: string, hashes: readonly string[]): Promise<Artifact<unknown> | null> {
     return this.findCommitted(tenantId, artifactId, manifest => hashes.includes(manifest.contentHash));
   }
 
   private async findCommitted(tenantId: string, artifactId: string,
-    matches: (manifest: Manifest, revisionId: string) => boolean): Promise<Artifact<unknown> | null> {
-    let cursor = await this.headRevision(tenantId, artifactId);
+    matches: (manifest: Manifest, revisionId: string) => boolean,
+    validate?: (artifact: Artifact<unknown>) => Promise<boolean>): Promise<Artifact<unknown> | null> {
+    const head = await this.headRevision(tenantId, artifactId);
+    let cursor = head;
     const visited = new Set<string>();
     while (cursor !== null) {
       // Write-once manifests cannot loop; a loop means the store was corrupted out of band.
@@ -142,7 +149,11 @@ export class VaultStore {
       visited.add(cursor);
       const ref = { tenantId, artifactId, revisionId: cursor };
       const manifest = await this.readManifest(ref);
-      if (matches(manifest, cursor)) return (await this.readCommitted(ref, manifest)).artifact;
+      if (matches(manifest, cursor)) {
+        const { artifact } = await this.readCommitted(ref, manifest);
+        if (validate && (!await validate(artifact) || await this.headRevision(tenantId, artifactId) !== head)) return null;
+        return artifact;
+      }
       cursor = manifest.parentRevisionId;
     }
     return null;

@@ -36,6 +36,15 @@ node apps/web/build.mjs        # dist/index.html 한 파일 (스크립트·옵�
 
 Playwright와 Chromium이 필요해서 CI에는 넣지 않았다.
 
+학생은 노트북에 저장한 공지와 과제 본문을 한국어로 검색할 수 있다. 결과에는 자료 제목과 일치한 단락의 발췌가 나온다. 자료 선택을 바꾸면 선택을 저장하거나 노트북을 다시 열 때까지 검색 결과가 지워진다.
+
+다음 명령은 선택·저장·재열기·본문 검색, 원본 삭제 후 재선택, 같은 학교 안의 계정 전환을 검증한다. 브라우저 요청은 합성 출처에서 모두 가로채며 노트북 API와 저장소는 실제 앱 코드를 실행한다. 시스템 Chromium을 사용하려면 `LMS_CHROMIUM_BIN`에 실행 파일 경로를 지정한다.
+
+```sh
+node workers/gateway/build.mjs
+NODE_PATH=$(npm root -g) node --import tsx tests/student-notebooks-chromium.mjs
+```
+
 ```sh
 NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
   [--options a,b,c,d] [--views today,board,notes,calendar,courses] [--port 8931] [--no-build]
