@@ -1,3 +1,18 @@
+---
+type: Supplement
+title: "ADDENDA_SUPPLEMENT — 추가 설계 5종 랜딩 보충 노트"
+description: "Landing supplement correcting stale pins, path collisions and rescoping for the five landed addenda (BA-2, RT-2, browser roadmap, RSI-1, LM-1) in one place; where it conflicts with an addendum original, this note wins."
+tags: [supplement, addenda]
+x-lms-profile: "1"
+x-lms-id: lms.design.addenda-supplement
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.browser-agent-design}
+  - {kind: cites, target: lms.design.runtime-24x7}
+  - {kind: cites, target: lms.design.browser-agent-roadmap}
+  - {kind: cites, target: lms.design.per-user-rsi}
+  - {kind: cites, target: lms.design.learner-memory}
+---
 # ADDENDA_SUPPLEMENT — 추가 설계 5종 랜딩 보충 노트
 
 GPT-6 Pro 추가 설계 5종(BROWSER_AGENT_DESIGN_ADDENDUM BA-2 · RUNTIME_24X7_ADDENDUM RT-2 · BROWSER_AGENT_ROADMAP_ADDENDUM · PER_USER_RSI_ADDENDUM RSI-1 · LEARNER_MEMORY_ADDENDUM LM-1)을 레포에 랜딩하면서, 감사(ADDENDA_AUDIT, 2026-11-29)에서 확인된 낡은 핀·경로 충돌·재범위화를 이 노트 한 곳에서 정정한다. 추가분 원문은 고치지 않는다 — 원문과 이 노트가 충돌하면 이 노트가 이긴다.

@@ -1,3 +1,15 @@
+---
+type: Addendum
+title: "Per-user RSI addendum — bounded adaptation inside the Neural Wiki"
+description: "RSI-1 implementation design for a bounded per-user improvement loop whose optimization state lives in the Neural Wiki over learner memory."
+tags: [rsi, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.per-user-rsi
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.learner-memory}
+  - {kind: cites, target: lms.design.core}
+---
 # PER_USER_RSI_ADDENDUM.md — bounded adaptation inside the Neural Wiki
 
 **Revision:** RSI-1, 2026-11-29, Asia/Seoul. **Status:** implementation design. This selects a small per-user improvement loop under the owner's new instruction; it does not claim a trained model, a running optimizer or demonstrated educational gains.
