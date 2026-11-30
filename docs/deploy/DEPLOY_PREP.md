@@ -158,3 +158,21 @@ The first deployment ran on a broad account token. The standing route is now nar
 | `POST /actions` `providers.validate` × 4 | 전부 `verified` — 실키를 포트 경유로 쓴 문서화된 카탈로그/키 읽기(OpenAI·Anthropic `/v1/models`, OpenRouter auth/key, BAZE 게이트웨이 카탈로그). 유료 모델 호출은 하지 않았다 |
 
 이로써 §9.5의 "비밀 제공자 포트 랜딩과 그 단위에서의 비밀 등록" 항목은 닫힌다. 키 파일(api.txt) 삭제는 소유자의 행위이며 이 기록 이후로 막힌 것이 없다. §9.6 경계 (1)(STUDENT_OVERVIEW의 R2 읽기 모델 바인딩)과 (3)(소유자 계정 실증)은 그대로 열려 있다.
+
+### 9.8 BE06 STUDENT_OVERVIEW 프로덕션 소스 랜딩과 재배포 (2026-11-30)
+
+§9.6 경계 (1)이 닫혔다. 단위 BE06(등록 PR #522, 청구 PR #526)이 세 PR로 랜딩됐다: PR #528 — 수집기용 R2 ObjectStorePort 어댑터(`workers/collector/src/r2-object-store.ts`; 포트 etag는 본문의 SHA-256이고 R2 네이티브 etag는 putIfMatch의 비교-교환 가드로만 쓴다); PR #530 — 수집기 진입점이 VAULT 바인딩을 OBJECTS 포트로 변환하고, 커밋된 시간표 읽기 모델의 투영을 `POST /internal/student-overview`로 제공한다(활성 학기는 진입점 env `ACTIVE_TERM`이 공급한다 — 시간표 투영 모듈의 계약 그대로다); PR #532 — 게이트웨이가 `resolveOverviewEnv`에서 COLLECTOR 서비스 바인딩으로 STUDENT_OVERVIEW를 해석한다(주입된 포트가 여전히 우선하고, 바인딩이 없으면 검증된 세션의 정직한 503 경계는 그대로다).
+
+재배포(기준 커밋 main `9658f561`, PR #532 머지): 수집기 버전 `73c2bf29-10a3-41bb-94e7-6e4c0ed89afc`(바인딩 VAULT(R2 `lms-bot-vault`)·ACTIVE_TERM "2026-2"), 게이트웨이 버전 `cd2be9bc-fe37-41fe-bcd9-5ee8bc994032`.
+
+스모크(재배포 뒤):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` (gateway·collector) | 200 |
+| `GET /api/student/overview` 무쿠키 | 401 `sign_in_required` |
+| 형식만 맞는 미등록 쿠키 | 401 — Durable Object의 세션 읽기가 실제로 수행된 뒤의 판정 |
+| `POST` 수집기 `/internal/student-overview` (합성 주체) | 200 `null` — 읽기 표면이 바인딩된 상태로 실버킷을 읽어 응답했다(미바인딩이면 503); 합성 주체의 커밋 모델이 없으므로 null이 정직한 답이다 |
+| `POST /actions` ping | 200 `{ok:true}` |
+
+남은 경계는 둘이다. (1) 검증된 세션에서의 200 ready 실증 — 소유자 본인의 로그인과 첫 수집이 있어야 하고, 수집 쓰기 경로는 BA12.1(blocked_source)의 몫이다. 이 단위는 소스를 바인딩했을 뿐 세션이나 수집을 만들지 않았다. 200 경로는 테스트 스위트 `tests/student-overview-production.test.ts`가 프로덕션 체인 그대로(세션 DO → 게이트웨이 → 서비스 바인딩 → 수집기 fetch → R2형 버킷)로 고정한다. (2) 읽기 표면의 신뢰는 서비스 바인딩 채널 전제다(액션 진입점이 envelope 신원을 신뢰하는 것과 같은 자세) — 공개 URL 하드닝은 §6의 소유자 항목(Access·도메인) 그대로 열려 있다. `ACTIVE_TERM`은 배포 설정이라 학기가 바뀌면 갱신이 필요하다.
