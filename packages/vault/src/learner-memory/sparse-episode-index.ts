@@ -6,6 +6,7 @@ import type { SqlPort } from "../sql.js";
 
 type Owner = Pick<AuthContext, "tenantId" | "userId">;
 const width = 8, dayMs = 86_400_000;
+const committedLeaf = "e.id=m.id AND e.tenant=m.tenant AND e.actor=m.actor AND e.scope=m.scope AND e.session=m.session AND e.digest=m.digest";
 type BlockKey = [string, number, number]; // session, UTC day, segment
 interface Candidate { key: BlockKey; leaves: Record<string, unknown>[] }
 
@@ -14,7 +15,7 @@ export class SparseEpisodeIndex {
   constructor(private readonly sql: SqlPort) {
     sql.run(`CREATE TABLE IF NOT EXISTS sparse_episode_members(
       id INTEGER PRIMARY KEY,tenant TEXT,actor TEXT,scope TEXT,session TEXT,day INTEGER,slot INTEGER,
-      hint TEXT,concepts TEXT,entities TEXT,UNIQUE(tenant,actor,scope,session,day,slot))`);
+      digest TEXT,hint TEXT,concepts TEXT,entities TEXT,UNIQUE(tenant,actor,scope,session,day,slot))`);
     sql.run("CREATE TABLE IF NOT EXISTS sparse_episode_links(id INTEGER,link TEXT,PRIMARY KEY(link,id))");
     sql.run("CREATE INDEX IF NOT EXISTS sparse_episode_link_leaf ON sparse_episode_links(id)");
     sql.run("CREATE TABLE IF NOT EXISTS sparse_episode_epoch(tenant TEXT,actor TEXT,scope TEXT,version INTEGER,removed INTEGER,PRIMARY KEY(tenant,actor,scope))");
@@ -31,28 +32,28 @@ export class SparseEpisodeIndex {
       // Older MY06 databases have no descriptor metadata. Read at most a short prefix from each canonical turn once.
       let cursor = 0;
       for (;;) {
-        const old = sql.rows(`SELECT e.id,e.tenant,e.actor,e.session,e.scope_json,e.recorded,substr(f.text,1,120) AS prefix
+        const old = sql.rows(`SELECT e.id,e.tenant,e.actor,e.session,e.scope_json,e.recorded,e.digest,substr(f.text,1,120) AS prefix
           FROM learner_episodes e JOIN learner_episode_fts f ON e.id=f.rowid WHERE e.id>? ORDER BY e.id LIMIT 64`, cursor);
         if (!old.length) break;
         for (const row of old) {
           cursor = Number(row.id);
           this.add(cursor, { tenantId: String(row.tenant), userId: String(row.actor) }, JSON.parse(String(row.scope_json)),
-            String(row.session), Number(row.recorded), String(row.prefix));
+            String(row.session), Number(row.recorded), String(row.digest), String(row.prefix));
         }
       }
       sql.run("INSERT INTO sparse_episode_migrations VALUES(1)");
     });
   }
 
-  add(id: number, owner: Owner, scope: LearnerScope, session: string, recorded: number, text: string,
+  add(id: number, owner: Owner, scope: LearnerScope, session: string, recorded: number, digest: string, text: string,
     conceptIds: readonly string[] = [], entityIds: readonly string[] = []): void {
     const partition = [owner.tenantId, owner.userId, scopeKey(scope), session, Math.floor(recorded / dayMs)];
     const keywords = [...new Set([...text].slice(0, 120).join("").normalize("NFC").match(/[\p{L}\p{M}\p{N}]+/gu) ?? [])].slice(0, 4);
     const concepts = [...new Set(scope.kind === "concept" ? [scope.conceptId, ...conceptIds] : conceptIds)];
     this.sql.run(`INSERT INTO sparse_episode_members
-      SELECT ?,?,?,?,?,?,COALESCE(MAX(slot)+1,0),?,?,? FROM sparse_episode_members
+      SELECT ?,?,?,?,?,?,COALESCE(MAX(slot)+1,0),?,?,?,? FROM sparse_episode_members
       WHERE tenant=? AND actor=? AND scope=? AND session=? AND day=?`,
-      id, ...partition, JSON.stringify(keywords), JSON.stringify(concepts), JSON.stringify(entityIds), ...partition);
+      id, ...partition, digest, JSON.stringify(keywords), JSON.stringify(concepts), JSON.stringify(entityIds), ...partition);
     for (const link of new Set([...concepts, ...entityIds])) this.sql.run("INSERT INTO sparse_episode_links VALUES(?,?)", id, link);
   }
 
@@ -70,7 +71,7 @@ export class SparseEpisodeIndex {
         UNION SELECT id FROM sparse_episode_links WHERE link=?
       ), grouped AS (
         SELECT m.session,m.day,m.slot/${width} AS segment,COUNT(*) AS hits,MAX(e.recorded) AS newest,MIN(e.recorded) AS oldest
-        FROM hits h JOIN sparse_episode_members m ON m.id=h.id JOIN learner_episodes e ON e.id=m.id
+        FROM hits h JOIN sparse_episode_members m ON m.id=h.id JOIN learner_episodes e ON ${committedLeaf}
         WHERE m.tenant=? AND m.actor=? AND m.scope=? GROUP BY m.session,m.day,segment
       ), ranked AS (
         SELECT *,ROW_NUMBER() OVER(ORDER BY hits DESC,newest DESC,session,day,segment) AS relevance,
@@ -81,7 +82,7 @@ export class SparseEpisodeIndex {
     return groups.map(group => {
       const key: BlockKey = [String(group.session), Number(group.day), Number(group.segment)];
       const leaves = this.sql.rows(`SELECT e.ek,e.turn,e.digest,e.recorded,m.hint,m.concepts,m.entities FROM sparse_episode_members m
-        JOIN learner_episodes e ON e.id=m.id WHERE m.tenant=? AND m.actor=? AND m.scope=? AND m.session=? AND m.day=?
+        JOIN learner_episodes e ON ${committedLeaf} WHERE m.tenant=? AND m.actor=? AND m.scope=? AND m.session=? AND m.day=?
         AND m.slot>=? AND m.slot<? ORDER BY e.recorded,m.slot`, ...partition, key[0], key[1], key[2] * width, (key[2] + 1) * width);
       return { key, leaves };
     });
@@ -91,7 +92,7 @@ export class SparseEpisodeIndex {
     const unique = (column: string) => [...new Set(leaves.flatMap(row => JSON.parse(String(row[column])) as string[]))];
     const synopsis = unique("hint").slice(0, 8).join(" · ");
     const [artifactId, revisionId] = await Promise.all([hashValue([owner.tenantId, owner.userId, scopeKey(scope), ...key]),
-      hashValue(["episode-block-v1", key, leaves.map(l => [l.ek, l.digest])])]);
+      hashValue(["episode-block-v1", key, leaves.map(l => [l.ek, l.digest, l.hint, l.concepts, l.entities])])]);
     const block: SparseBlock = { blockRef: { tenantId: owner.tenantId, artifactId: "episode-block-" + artifactId, revisionId },
       scope, interval: { from: new Date(Number(leaves[0]!.recorded)).toISOString(), until: new Date(Number(leaves.at(-1)!.recorded)).toISOString() },
       conceptIds: unique("concepts"), entityIds: unique("entities"), synopsis, provenance: { state: "derived", method: "episode-keywords-v1" },

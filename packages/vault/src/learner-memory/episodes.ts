@@ -132,7 +132,7 @@ export class EpisodicMemoryStore {
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, ...parts, key, turn.episode.sessionId, turn.episode.turnRevision,
         scopeKey(turn.scope), JSON.stringify(turn.scope), recorded, Number(turn.pinned), JSON.stringify(turn.evidence), turn.entryKind, digest)[0]!;
       this.sql.run("INSERT INTO learner_episode_fts(rowid,text) VALUES(?,?)", Number(saved.id), turn.text);
-      this.blocks.add(Number(saved.id), owner, turn.scope, turn.episode.sessionId, recorded, turn.text, turn.conceptIds, turn.entityIds);
+      this.blocks.add(Number(saved.id), owner, turn.scope, turn.episode.sessionId, recorded, digest, turn.text, turn.conceptIds, turn.entityIds);
       this.prune(owner, now);
       return this.sql.rows("SELECT 1 FROM learner_episodes WHERE id=?", Number(saved.id)).length ? "retained" : "unavailable";
     });

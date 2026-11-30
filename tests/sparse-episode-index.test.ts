@@ -87,3 +87,10 @@ test("legacy committed turns are indexed once in bounded session blocks and a fa
   assert.equal(await upgraded.capture(owner, f.turn("failed", "r", "uncommitted searchword")), "retained");
   assert.equal((await upgraded.discoverBlocks(owner, scope, "searchword", 4)).length, 1);
 });
+
+test("a stale restored index membership cannot authorize another learner's committed leaf", async t => {
+  const f = fixture(t);
+  await f.episodes.capture(owner, f.turn("only", "first", "privatehint"));
+  f.sql.run("UPDATE sparse_episode_members SET actor=? WHERE tenant=? AND actor=?", "other", owner.tenantId, owner.userId);
+  assert.deepEqual(await f.episodes.discoverBlocks({ ...owner, userId: "other" }, scope, "privatehint", 4), []);
+});
