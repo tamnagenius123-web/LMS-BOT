@@ -28,6 +28,7 @@ await build({
       import { withStudentWeb } from "./src/web-serving.ts";
       export { UserRuntimeDORuntime as UserRuntimeDO } from "./src/durable/user-runtime-object.ts";
       export { UserKnowledgeDORuntime as UserKnowledgeDO } from "./src/durable/user-knowledge-object.ts";
+      export { PythonKernelDO } from "./src/durable/python-kernel-object.ts";
       const compressed = Uint8Array.from(atob(${JSON.stringify(payload)}), c => c.charCodeAt(0));
       export default withStudentWeb(
         gateway,
