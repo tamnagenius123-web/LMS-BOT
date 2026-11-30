@@ -420,3 +420,85 @@ order (FM04.1 needs FO01; FM05 needs IG03), not a work ban.
 - *Unlocks:* whatever comes after the roadmap — the service is a product now, not a plan.
 - *Known gaps:* ⚠ FM05 waits on the same INORI blank as v0.13.0; if that source is never
   connected, criterion 2 forces the honest outcome — retire FM05 by decision, don't fake the grade.
+## v1.1.0 — Task orchestration and durable execution
+
+**Goal.** Give every piece of work a typed, durable execution core: task and stage
+contracts, a DAG scheduler that survives restarts inside UserRuntimeDO, retry
+semantics that separate transport failure from external-effect uncertainty, and a
+receipt for every stage.
+
+**Units.** OR01 · OR02 · OR03 · OR04 · TX01 · OR05 — merged 4 · unclaimed 2.
+
+**State note.** Extension stage (Round 4 design §7.1; ladder extension confirmed by
+the owner 2026-11-30, decision row 20261130-0904-254). Round 5 added TX01 to this
+stage and the plugin-admission chain to v1.3.0.
+
+**Upgrade notes.**
+- *What's new:* work stops being a chain of ad-hoc calls and becomes scheduled
+  tasks with checkpoints, resumption, and failure isolation (OR01–OR04).
+- *Unlocks:* the effort policy (v1.2.0) and executor routing (v1.3.0) attach to
+  the task contracts defined here.
+
+## v1.2.0 — Thinking policy and effort-aware model routing
+
+**Goal.** Make thinking effort a computed, receipted decision: a five-level budget
+contract, a deterministic effort policy (base task budgets, escalation signals,
+the flash-tier Max rule), and cheapest-qualified model assignment admitted against
+the paid counter.
+
+**Units.** ER01 · ER02 · MR01 · MR02 · MR03 · MR04 · MR05 — merged 3 · claimed 1 · unclaimed 3.
+
+**Upgrade notes.**
+- *What's new:* model choice and effort stop being defaults and become policy
+  outputs with receipts (ER01/ER02, MR01/MR02; Round 5 extended the routing chain
+  with MR03–MR05).
+- *Unlocks:* executor routing can price and admit work per task type instead of
+  per call.
+
+## v1.3.0 — Executor routing and parallel orchestration
+
+**Goal.** Register the executors (main agent, subagent, browser agent, Python
+kernel, deterministic plugin, Decider) with capability and authority boundaries,
+run parallel lanes under claim leases with fencing, compute the ready frontier so
+no lane idles silently, and verify artifacts independently.
+
+**Units.** AR02 · AR03 · AR04 · AR01 · OR06 · OR07 · OR08 · OR09 — merged 1 · unclaimed 7.
+
+**Upgrade notes.**
+- *What's new:* parallelism becomes governed — claims carry generations and
+  heartbeats, stale claims are reassigned, and the ready-frontier scheduler
+  (AR03) works in the tracker claim vocabulary.
+- *Unlocks:* the plugin admission chain (OR06–OR09) and progressive delivery
+  gates have registered executors to route to.
+
+## v1.4.0 — Artifact productivity, skills, progressive delivery and caching
+
+**Goal.** Turn the orchestration core into student-visible productivity: vendored
+skills with provenance, assignment artifact bundles behind common contracts, an
+image broker with its own accounting, first-usable-draft delivery behind
+mandatory quality gates, and semester precomputation with a cache lifecycle.
+
+**Units.** IM01 · PD01 · CA01 · MR06 · SK15 · SK16 — merged 2 · unclaimed 4.
+
+**Upgrade notes.**
+- *What's new:* drafts arrive progressively instead of at the end, and repeated
+  semester work is precomputed once per tenant (IM01, PD01, CA01, MR06).
+- *Unlocks:* the scenario stage (v1.5.0) binds real backends behind finished
+  artifact contracts.
+
+## v1.5.0 — Backend binding and scenario integration
+
+**Goal.** Bind the designed system to the real backend: the Durable Object classes
+and BrowserAuthEnv ports, the private R2 vault with immutable commit and
+readback, gateway serving of the production web build, and deployment secrets
+with per-user connection registration — then prove the canonical scenarios end
+to end.
+
+**Units.** BE01 · BE01.1 · BE01.2 · BE02 · BE03 · BE03.1 · BE04 · BE05 — merged 4 · unclaimed 4.
+
+**Upgrade notes.**
+- *What's new:* the gap between the fixture demo and the deployed service closes;
+  BE05 runs the canonical scenarios against real bindings where authorized and
+  deterministic fixtures elsewhere.
+- *Unlocks:* live verification on real accounts measures the deployed thing, not
+  a staging copy.
