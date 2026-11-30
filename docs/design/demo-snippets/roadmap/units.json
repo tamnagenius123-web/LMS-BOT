@@ -2064,11 +2064,11 @@
     "BA03.2"
    ],
    "lane": "runtime",
-   "state": "unclaimed",
-   "claim": null,
+   "state": "claimed",
+   "claim": {"owner": "dhkim0066 (runtime team; generation 1)"},
    "block": null,
    "observation": {
-    "sequence": 0,
+    "sequence": 1,
     "pr": null
    },
    "implementationScope": "Variables persist between cells in the same living kernel; durable artifacts live in the vault, process memory does not. The kernel is an execution attachment, not a sixth Worker (ROUND2_SUPPLEMENT section 13). Upstream Prime warns its kernel is not a security sandbox; isolation comes from the container boundary and the gateway. Split at the 400-line boundary: PK02.1 is the sequential cell session; PK02.2 is the pinned image and container lifecycle. This parent stays the planning label until both children are merged.",
