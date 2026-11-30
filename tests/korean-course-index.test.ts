@@ -7,7 +7,7 @@ import { documentPassages, noticePassages } from "../packages/core/src/retrieval
 import { markdownToHwpx } from "kordoc";
 import { createHash } from "node:crypto";
 import { KordocDocumentParser } from "../packages/providers/src/document-parse.js";
-import { koreanQueryTerms, koreanTerms, KOREAN_ANALYZER } from "../packages/core/src/retrieval/korean-terms.js";
+import { koreanQueryTerms, koreanTerms, KOREAN_ANALYZER, KOREAN_MORPH_ANALYZER } from "../packages/core/src/retrieval/korean-terms.js";
 import { CourseLexicalIndex, PASSAGE_REVISION } from "../packages/vault/src/retrieval/lexical-index.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 
@@ -110,5 +110,22 @@ test("Korean table lookup round-trips through real HWPX parsing, postings and th
     assert.match(supported, /항목.*반영률/);
     assert.match(supported, /발표.*35%/);
     assert.deepEqual(found.receipt.accepted[0]?.ref, match.candidate.ref);
+  } finally { db.close(); }
+});
+
+test("a morphology generation indexes source-established aliases and refuses an incompatible fallback generation", async () => {
+  const db = nodeSqlitePort();
+  try {
+    const source = collected("DS-10", "r1", "너비 우선 탐색(BFS)은 그래프를 순회합니다.");
+    const passages = noticePassages(source);
+    const index = new CourseLexicalIndex(db.sql, "fixture-index", undefined, KOREAN_MORPH_ANALYZER);
+    await index.replace(owner, source, null, passages);
+    const active = { ...context([source]), analyzerRevision: KOREAN_MORPH_ANALYZER };
+    const lookup: PublicationLookup = () => ({ ...owner, visibility: "published", corpus: "course", source,
+      anchors: passages.map(p => p.candidate.ref.anchor) });
+    assert.equal(index.search(active, "너비우선탐색", 1, lookup).matches[0]?.candidate.ref.artifactId, "DS-10");
+    assert.equal(db.sql.rows("SELECT term FROM course_lex_term WHERE term='a:bfs'").length, 1);
+    assert.throws(() => new CourseLexicalIndex(db.sql, "fixture-index", undefined, KOREAN_ANALYZER));
+    assert.throws(() => index.search(context([source]), "BFS", 1, lookup));
   } finally { db.close(); }
 });
