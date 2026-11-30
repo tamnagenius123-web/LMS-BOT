@@ -10,6 +10,11 @@ import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import type { BrowserAuthEnv } from "../browser-auth.js";
 import { doSqlPort, type DoStorageLike } from "./do-sql.js";
 import { TaskScheduleStore } from "./task-schedule-store.js";
+import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
+import {
+  StudentConnectionStore,
+  type CollectionStatus, type StudentConnectionState, type VerificationStatus,
+} from "./student-connection.js";
 import { UserRuntimeAdmission } from "./user-runtime.js";
 import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
@@ -41,6 +46,10 @@ export class AppSessionStore {
       digest,
       JSON.stringify(session),
     );
+  }
+
+  async deleteSession(digest: string): Promise<void> {
+    this.sql.run("DELETE FROM app_sessions WHERE digest = ?", digest);
   }
 }
 
@@ -102,6 +111,7 @@ export class UserRuntimeDO {
   private readonly audit: SqliteAudit;
   private readonly admissions = new Map<string, UserRuntimeAdmission>();
   private readonly schedules: TaskScheduleStore;
+  private readonly studentConnections: StudentConnectionStore;
 
   constructor(
     state: UserRuntimeStateLike,
@@ -112,6 +122,7 @@ export class UserRuntimeDO {
     this.tasks = new BrowserTaskStore(this.sql);
     this.audit = new SqliteAudit(this.sql);
     this.schedules = new TaskScheduleStore(this.sql);
+    this.studentConnections = new StudentConnectionStore(this.sql, this.env);
   }
 
   async fetch(): Promise<Response> {
@@ -124,6 +135,10 @@ export class UserRuntimeDO {
 
   putSession(digest: string, session: unknown): Promise<void> {
     return this.sessions.putSession(digest, session);
+  }
+
+  deleteSession(digest: string): Promise<void> {
+    return this.sessions.deleteSession(digest);
   }
 
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
@@ -168,6 +183,37 @@ export class UserRuntimeDO {
     return this.providerEnv().validate(tenantId, userId, connectionId);
   }
 
+  // The student connection port (BE07): the user's LMS credential is
+  // sealed into this object's vault (U18 envelope under the deployment
+  // master key, the BE04 pattern) and the nonsecret connection record
+  // is kept beside it. Submitted material crosses this internal RPC
+  // boundary exactly once, at submission, on its way into the vault;
+  // nothing secret is ever read back across it — status reads return
+  // presence, the submitted loginId and recorded outcomes only.
+  async studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void> {
+    this.studentConnections.sealCredential(tenantId, userId, material);
+  }
+
+  async studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState> {
+    return this.studentConnections.connectionState(tenantId, userId);
+  }
+
+  async studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void> {
+    this.studentConnections.recordVerification(tenantId, userId, status, reason);
+  }
+
+  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void> {
+    this.studentConnections.recordCollection(tenantId, userId, status, reason);
+  }
+
+  async studentRevokeCredential(tenantId: string, userId: string): Promise<boolean> {
+    return this.studentConnections.revokeCredential(tenantId, userId);
+  }
+
+  async studentDisconnect(tenantId: string, userId: string): Promise<boolean> {
+    return this.studentConnections.disconnect(tenantId, userId);
+  }
+
   private providerEnv(): DeploymentProviderEnv {
     return new DeploymentProviderEnv(this.sql, this.env);
   }
@@ -203,6 +249,13 @@ export interface UserRuntimeStubLike {
   providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport>;
   providerStatus(tenantId: string, userId: string): Promise<DeploymentProviderStatus>;
   providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation>;
+  deleteSession(digest: string): Promise<void>;
+  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void>;
+  studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
+  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void>;
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void>;
+  studentRevokeCredential(tenantId: string, userId: string): Promise<boolean>;
+  studentDisconnect(tenantId: string, userId: string): Promise<boolean>;
 }
 
 export interface UserRuntimeNamespaceLike {
@@ -237,6 +290,38 @@ export function runtimeBrowserEnv(
 export interface ProviderEnvPorts {
   PROVIDER_STATUS?: (tenantId: string, userId: string) => Promise<DeploymentProviderStatus>;
   PROVIDER_VALIDATE?: (tenantId: string, userId: string, connectionId: string) => Promise<DeploymentProviderValidation>;
+}
+
+// The gateway-facing shape of the student connection port (BE07):
+// every operation the connection handlers dispatch, resolved through
+// the state object instead of failing closed. Handlers consume this
+// port, never the object, so tests inject the same shape directly.
+export interface StudentConnectionPorts {
+  sealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void>;
+  connectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
+  recordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void>;
+  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void>;
+  revokeCredential(tenantId: string, userId: string): Promise<boolean>;
+  disconnect(tenantId: string, userId: string): Promise<boolean>;
+  putSession(digest: string, session: unknown): Promise<void>;
+  deleteSession(digest: string): Promise<void>;
+}
+
+export function runtimeStudentConnectionEnv(
+  namespace: UserRuntimeNamespaceLike,
+  instanceName = "gateway",
+): StudentConnectionPorts {
+  const stub = namespace.get(namespace.idFromName(instanceName));
+  return {
+    sealCredential: (tenantId, userId, material) => stub.studentSealCredential(tenantId, userId, material),
+    connectionStatus: (tenantId, userId) => stub.studentConnectionStatus(tenantId, userId),
+    recordVerification: (tenantId, userId, status, reason) => stub.studentRecordVerification(tenantId, userId, status, reason),
+    recordCollection: (tenantId, userId, status, reason) => stub.studentRecordCollection(tenantId, userId, status, reason),
+    revokeCredential: (tenantId, userId) => stub.studentRevokeCredential(tenantId, userId),
+    disconnect: (tenantId, userId) => stub.studentDisconnect(tenantId, userId),
+    putSession: (digest, session) => stub.putSession(digest, session),
+    deleteSession: (digest) => stub.deleteSession(digest),
+  };
 }
 
 export function runtimeProviderEnv(
