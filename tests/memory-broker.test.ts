@@ -221,6 +221,30 @@ test("the personal files regenerate from authenticated current heads, exclude un
   assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(candidate.data.statement));
 });
 
+test("an unchanged owner projection reuses its FTS body and a legacy copy is refreshed once", async t => {
+  const f = fixture(t);
+  f.actor.enabledCapabilities.push("read-source");
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const { artifactId, revisionId, contentHash } = candidate;
+  await f.send({ action: "keep", artifactId, revisionId, contentHash });
+  const copies = new LearnerDependentCopies(f.sql);
+  // Legacy copies contain a body and dependencies, without the current generation receipt.
+  copies.save("tenant-a", "projection", JSON.stringify(["student-a", "memory/USER.md"]), [artifactId], "older");
+  const save = t.mock.method(LearnerDependentCopies.prototype, "save");
+  const first = await f.project("user");
+  assert.equal(first.data.projection.result.body, candidate.data.statement);
+  assert.equal(save.mock.callCount(), 1);
+  const second = await f.project("user");
+  assert.deepEqual(second.data.projection.result, first.data.projection.result);
+  assert.equal(save.mock.callCount(), 1);
+  assert.equal(f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'").length, 1);
+  f.actor.tenantId = "tenant-b";
+  assert.equal((await f.project("user")).data.projection.result.body, "");
+  f.actor.tenantId = "tenant-a";
+  f.actor.userId = "another";
+  assert.equal((await f.project("user")).data.projection.result.body, "");
+});
+
 test("personal memory includes exact global wiki pointers and leaves scoped statements in their own view", async t => {
   const f = fixture(t);
   f.signal.entryKind = "saved_note";
@@ -267,6 +291,7 @@ test("a pending deletion published during the final projection head scan suppres
   f.actor.enabledCapabilities.push("read-source");
   const { artifactId, revisionId, contentHash } = (await f.send(f.capture)).data.card.candidate;
   await f.send({ action: "keep", artifactId, revisionId, contentHash });
+  const receipt = t.mock.method(LearnerDependentCopies.prototype, "hasProjectionReceipt");
   const list = f.entries.listCurrentEntries.bind(f.entries);
   let scans = 0;
   f.entries.listCurrentEntries = async tenant => {
@@ -276,7 +301,9 @@ test("a pending deletion published during the final projection head scan suppres
     return heads;
   };
   assert.equal((await f.project("user")).data.projection.result.body, "");
+  assert.equal(receipt.mock.calls[0]?.result, true);
   assert.equal(f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'").length, 0);
+  assert.equal(f.sql.rows("SELECT 1 FROM learner_projection_receipts").length, 0);
 });
 
 test("a later validity boundary or changed source withdraws a previously readable confirmed revision", async t => {
@@ -294,8 +321,17 @@ test("a later validity boundary or changed source withdraws a previously readabl
   }
   await revise("2026-11-01T05:00:00Z", "current");
   assert.ok((await f.project("user")).data.projection.result.body);
-  clock = "2026-11-01T05:00:00Z";
+  const lookup = LearnerDependentCopies.prototype.hasProjectionReceipt;
+  let expiredOnHit = false;
+  t.mock.method(LearnerDependentCopies.prototype, "hasProjectionReceipt", function (
+    this: LearnerDependentCopies, tenant: string, copyId: string, key: string,
+  ) {
+    const found = lookup.call(this, tenant, copyId, key);
+    if (found) { clock = "2026-11-01T05:00:00Z"; expiredOnHit = true; }
+    return found;
+  });
   assert.equal((await f.project("user")).data.projection.result.body, "");
+  assert.equal(expiredOnHit, true);
   await revise(null, "source_changed");
   assert.equal((await f.project("user")).data.projection.result.body, "");
   assert.equal(f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'").length, 0);

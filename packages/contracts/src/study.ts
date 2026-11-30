@@ -81,6 +81,9 @@ export interface StudyGenerationRecord {
 }
 
 export interface StudyPageDraftData {
+  // Present on drafts generated with a versioned house format and validated input pack.
+  houseFormatRevision?: string;
+  buildCacheKey?: string;
   courseKey: string; weekKey: string;
   title: string; overview: string;
   units: readonly StudyUnit[];

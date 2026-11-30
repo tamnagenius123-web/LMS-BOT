@@ -44,7 +44,8 @@
       "recordingFixture": "tests/formal-conformance/recording-exposure.json",
       "bazeFixture": "tests/formal-conformance/baze-replay.json",
       "openAISummaryFixture": "tests/formal-conformance/terra-summary.ts",
-      "speechAuthorityFixture": "tests/formal-conformance/speech-authority.ts"
+      "speechAuthorityFixture": "tests/formal-conformance/speech-authority.ts",
+      "guardedAttemptFixture": "tests/formal-conformance/guarded-attempt.ts"
     },
     {
       "id": "indexed_retrieval_refines_reference",

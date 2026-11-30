@@ -124,6 +124,8 @@ export interface TranscriptGap {
 }
 
 export interface TranscriptData {
+  // Present on complete transcripts with a reusable timestamp index.
+  stitchCacheKey?: string;
   itemId: string; courseKey: string; contentId: string;
   status: "complete" | "partial";
   text: string;
