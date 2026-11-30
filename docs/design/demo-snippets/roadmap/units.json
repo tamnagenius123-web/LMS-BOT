@@ -1344,9 +1344,7 @@
    ],
    "lane": "UI",
    "state": "claimed",
-   "claim": {
-    "owner": "dots / Codex W3 (VX02.2 recording page)"
-   },
+   "claim": {"owner":"dots / Codex W3 (VX02.2 recording page)"},
    "block": null,
    "observation": {
     "sequence": 0,
@@ -3286,9 +3284,7 @@
    ],
    "lane": "UI",
    "state": "claimed",
-   "claim": {
-    "owner": "dots / Codex W3 (GW06.2 workspace proof view)"
-   },
+   "claim": {"owner": "dots / Codex W3 (GW06.2 workspace proof view)"},
    "block": null,
    "observation": {
     "sequence": 0,
@@ -4662,9 +4658,7 @@
    ],
    "lane": "core",
    "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 (CA01 semester cache)"
-   },
+   "claim": {"owner": "dhkim0066 (CA01 semester cache)"},
    "block": null,
    "observation": {
     "pr": null,
@@ -4803,9 +4797,7 @@
    ],
    "lane": "deployment",
    "state": "claimed",
-   "claim": {
-    "owner": "dots-direct (BE03 served asset revision)"
-   },
+   "claim": {"owner": "dots-direct (BE03 served asset revision)"},
    "block": null,
    "observation": {
     "pr": null,
@@ -5293,459 +5285,443 @@
    ],
    "followUps": []
   },
-  {
-   "unit_id": "SK03.3",
-   "version": "0.12.0",
-   "title": "SK03 design contract and explicit profile (memo D1)",
-   "predecessors": [
-    "SK03"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice D1 under the numeric mapping (decisions row 274). DESIGN.md is already filed (PR #234); this slice completes the contract/profile half of D1: the explicit, versioned SK03 profile (font profile, per-target profiles and the reserved-group serialization profile DESIGN.md presupposes), pinned by contract version and content hash so a DeckSpec names the exact profile it was authored against. Completion boundary: the profile exists as a filed, hash-pinned contract artifact that SK03.4's compiler consumes.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+ {
+  "unit_id": "SK03.3",
+  "version": "0.12.0",
+  "title": "SK03 design contract and explicit profile (memo D1)",
+  "predecessors": [
+   "SK03"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.4",
-   "version": "0.12.0",
-   "title": "SK03 profile compiler and alias migration (memo D2)",
-   "predecessors": [
-    "SK03.3"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice D2 under the numeric mapping. Compile DESIGN.md roles into per-target values (CSS variables for HTML, Slides values, PPTX values) and regenerate tokens.json from the profile, retiring the hand-maintained tokens.json as a source of truth (memo section 6.2). Carries the D2 negative fixtures from the memo's evidence table (absent frontmatter, missing or out-of-order sections, broken reference, missing primary/type, unused tokens): a claimed rejection must actually block.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice D1 under the numeric mapping (decisions row 274). DESIGN.md is already filed (PR #234); this slice completes the contract/profile half of D1: the explicit, versioned SK03 profile (font profile, per-target profiles and the reserved-group serialization profile DESIGN.md presupposes), pinned by contract version and content hash so a DeckSpec names the exact profile it was authored against. Completion boundary: the profile exists as a filed, hash-pinned contract artifact that SK03.4's compiler consumes.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.4",
+  "version": "0.12.0",
+  "title": "SK03 profile compiler and alias migration (memo D2)",
+  "predecessors": [
+   "SK03.3"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.5",
-   "version": "0.12.0",
-   "title": "One-template HTML deck from a real DeckSpec (memo H1)",
-   "predecessors": [
-    "SK03.4"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice H1 under the numeric mapping, and the memo's minimum live path for SK03: render one real course-source DeckSpec through the minimal-report template using the compiled profile, opened and inspected in the browser. One template only; the remaining catalog is SK03.8-SK03.13.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice D2 under the numeric mapping. Compile DESIGN.md roles into per-target values (CSS variables for HTML, Slides values, PPTX values) and regenerate tokens.json from the profile, retiring the hand-maintained tokens.json as a source of truth (memo section 6.2). Carries the D2 negative fixtures from the memo's evidence table (absent frontmatter, missing or out-of-order sections, broken reference, missing primary/type, unused tokens): a claimed rejection must actually block.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.5",
+  "version": "0.12.0",
+  "title": "One-template HTML deck from a real DeckSpec (memo H1)",
+  "predecessors": [
+   "SK03.4"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.6",
-   "version": "0.12.0",
-   "title": "HTML deck evidence and visual receipts (memo H2)",
-   "predecessors": [
-    "SK03.5"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice H2 under the numeric mapping. Verify SK03.5's resulting surface: consumer readback, screenshots and visual receipts for the rendered deck, keeping the memo's evidence classes distinct - synthetic regression, source/profile lint, target readback and live demonstration are not substitutes for one another (memo section 3.1).",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice H1 under the numeric mapping, and the memo's minimum live path for SK03: render one real course-source DeckSpec through the minimal-report template using the compiled profile, opened and inspected in the browser. One template only; the remaining catalog is SK03.8-SK03.13.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.6",
+  "version": "0.12.0",
+  "title": "HTML deck evidence and visual receipts (memo H2)",
+  "predecessors": [
+   "SK03.5"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.7",
-   "version": "0.12.0",
-   "title": "Google Slides export of the SK03 templates (memo E1)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice E1 under the numeric mapping (after H2, per memo section 3.1). Export decks to Google Slides, the collaboration target; each export opens in Slides and carries its recorded losses. PPTX file generation is not in this slice: memo label E2 was dropped by owner ruling (decisions row 276); PPTX remains the export-only adapter carried by SK03.2.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice H2 under the numeric mapping. Verify SK03.5's resulting surface: consumer readback, screenshots and visual receipts for the rendered deck, keeping the memo's evidence classes distinct - synthetic regression, source/profile lint, target readback and live demonstration are not substitutes for one another (memo section 3.1).",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.7",
+  "version": "0.12.0",
+  "title": "Google Slides export of the SK03 templates (memo E1)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.8",
-   "version": "0.12.0",
-   "title": "SK03 template migration: bold-title (memo C1)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice C1. Migrate the bold-title template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice E1 under the numeric mapping (after H2, per memo section 3.1). Export decks to Google Slides, the collaboration target; each export opens in Slides and carries its recorded losses. PPTX file generation is not in this slice: memo label E2 was dropped by owner ruling (decisions row 276); PPTX remains the export-only adapter carried by SK03.2.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.8",
+  "version": "0.12.0",
+  "title": "SK03 template migration: bold-title (memo C1)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.9",
-   "version": "0.12.0",
-   "title": "SK03 template migration: data-focus (memo C2)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice C2. Migrate the data-focus template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice C1. Migrate the bold-title template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.9",
+  "version": "0.12.0",
+  "title": "SK03 template migration: data-focus (memo C2)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.10",
-   "version": "0.12.0",
-   "title": "SK03 template migration: photo-cover (memo C3)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice C3. Migrate the photo-cover template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice C2. Migrate the data-focus template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.10",
+  "version": "0.12.0",
+  "title": "SK03 template migration: photo-cover (memo C3)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.11",
-   "version": "0.12.0",
-   "title": "SK03 template migration: academic (memo C4)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice C4. Migrate the academic template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice C3. Migrate the photo-cover template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.11",
+  "version": "0.12.0",
+  "title": "SK03 template migration: academic (memo C4)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.12",
-   "version": "0.12.0",
-   "title": "SK03 template migration: card-grid (memo C5)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice C5. Migrate the card-grid template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice C4. Migrate the academic template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.12",
+  "version": "0.12.0",
+  "title": "SK03 template migration: card-grid (memo C5)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK03.13",
-   "version": "0.12.0",
-   "title": "SK03 template migration: dark-keynote (memo C6)",
-   "predecessors": [
-    "SK03.6"
-   ],
-   "lane": "study",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Memo slice C6. Migrate the dark-keynote template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice C5. Migrate the card-grid template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK03.13",
+  "version": "0.12.0",
+  "title": "SK03 template migration: dark-keynote (memo C6)",
+  "predecessors": [
+   "SK03.6"
+  ],
+  "lane": "study",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK15",
-   "version": "1.4.0",
-   "title": "Skill vendor and provenance pipeline",
-   "predecessors": [
-    "TR01",
-    "PK01"
-   ],
-   "lane": "providers",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Round 4 registration under the owner's naming ruling (decisions row 278): the Round 4 delta's SK01, renamed SK15 because board SK01 is the merged paper-search skill (PR #263). Create immutable vendor manifests, license checks, upstream commit pins, NOTICE records, supply-chain audits and INORI assessment for vendored skills.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (v1.4.0 family, filed verbatim, PR #321); decisions/rows/20261130-0922-278-sk15-sk16-naming.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (Round 4 SK01 becomes SK15, Round 4 SK02 becomes SK16); predecessors verified on the live board at registration (TR01 unclaimed; PK01, PK05 and GW01 merged)."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Memo slice C6. Migrate the dark-keynote template from docs/design/sk03-design/TEMPLATES.md to the DESIGN.md contract per memo section 6.2: canonical role bindings (components reference roles only), the corrected 74px column grid (the draft's 74.67px figure is an arithmetic defect), per-script typography, scoped media and chart admission, no shadow dependence, and conditional export claims. Independently verifiable, as memo section 3.1 requires of catalog migrations.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-sk03-original/SK03_REFOUNDING_DELTA_MEMO.md section 3.1 (filed verbatim, PR #234); docs/design/sk03-design/DESIGN.md; decisions/rows/20261130-0922-274-sk03-numeric-child-labels.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (numeric suffixes in memo order) and section 2.3 rulings (decisions rows 274-275); predecessors verified on the live board at registration."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK15",
+  "version": "1.4.0",
+  "title": "Skill vendor and provenance pipeline",
+  "predecessors": [
+   "TR01",
+   "PK01"
+  ],
+  "lane": "providers",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "SK16",
-   "version": "1.4.0",
-   "title": "Assignment artifact skill bundles",
-   "predecessors": [
-    "SK15",
-    "PK05",
-    "GW01"
-   ],
-   "lane": "providers",
-   "state": "unclaimed",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "pr": null,
-    "sequence": 0
-   },
-   "implementationScope": "Round 4 registration under the owner's naming ruling (decisions row 278): the Round 4 delta's SK02, renamed SK16 because board SK02 is the merged citation-formatting skill (PR #270). Integrate documents, slides, spreadsheets, research and existing study-page workflows behind common artifact contracts.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (v1.4.0 family, filed verbatim, PR #321); decisions/rows/20261130-0922-278-sk15-sk16-naming.tsv",
-     "note": "Registered 2026-11-30 under the owner's naming ruling (Round 4 SK01 becomes SK15, Round 4 SK02 becomes SK16); predecessors verified on the live board at registration (TR01 unclaimed; PK01, PK05 and GW01 merged)."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Round 4 registration under the owner's naming ruling (decisions row 278): the Round 4 delta's SK01, renamed SK15 because board SK01 is the merged paper-search skill (PR #263). Create immutable vendor manifests, license checks, upstream commit pins, NOTICE records, supply-chain audits and INORI assessment for vendored skills.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (v1.4.0 family, filed verbatim, PR #321); decisions/rows/20261130-0922-278-sk15-sk16-naming.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (Round 4 SK01 becomes SK15, Round 4 SK02 becomes SK16); predecessors verified on the live board at registration (TR01 unclaimed; PK01, PK05 and GW01 merged)."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "SK16",
+  "version": "1.4.0",
+  "title": "Assignment artifact skill bundles",
+  "predecessors": [
+   "SK15",
+   "PK05",
+   "GW01"
+  ],
+  "lane": "providers",
+  "state": "unclaimed",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "pr": null,
+   "sequence": 0
   },
-  {
-   "unit_id": "BE06",
-   "version": "1.5.0",
-   "title": "Collector R2 objects adapter and gateway student-overview production source",
-   "predecessors": [
-    "BE02",
-    "BE04",
-    "DP01",
-    "DP03"
-   ],
-   "lane": "deployment",
-   "state": "merged",
-   "claim": {
-    "owner": "muse"
-   },
-   "block": null,
-   "observation": {
-    "pr": 532,
-    "sequence": 0
-   },
-   "implementationScope": "Give STUDENT_OVERVIEW its production source (DEPLOY_PREP 9.6 boundary 1, left open by BE04 in 9.7): an R2-backed ObjectStorePort adapter for the collector (VAULT bucket lms-bot-vault, DP01 binding conventions) with entrypoint env translation so the collector composition binds OBJECTS in production; the committed timetable read model (TimetableStore over VaultStore) written and read through that adapter; the collector serves the projected overview (timetableOverviewPort, composition-supplied active term) over the COLLECTOR service binding; the gateway resolves STUDENT_OVERVIEW in resolveOverviewEnv from that binding, preserving the per-state truthful responses (401 no session, 403 no read-source, 503 source unbound, 200 ready with a committed model, 200 disconnected before any collection). Out of scope: the collection write path's live drivers (BA12.1), owner-account live verification, and public-URL hardening (owner Access/domain items in DEPLOY_PREP 6).",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/deploy/DEPLOY_PREP.md sections 9.6 and 9.7; PR #502 (DP03 session wiring); PR #512 and PR #515 (BE04)",
-     "note": "Registered 2026-11-30 under the owner's keep-the-work-going directive (2026-11-30 09:50 KST); predecessors verified merged on the live board at registration (BE02 PR #442; BE04 PR #512/#515; DP01 PR #314; DP03 PR #337/#502)."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Round 4 registration under the owner's naming ruling (decisions row 278): the Round 4 delta's SK02, renamed SK16 because board SK02 is the merged citation-formatting skill (PR #270). Integrate documents, slides, spreadsheets, research and existing study-page workflows behind common artifact contracts.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (v1.4.0 family, filed verbatim, PR #321); decisions/rows/20261130-0922-278-sk15-sk16-naming.tsv",
+    "note": "Registered 2026-11-30 under the owner's naming ruling (Round 4 SK01 becomes SK15, Round 4 SK02 becomes SK16); predecessors verified on the live board at registration (TR01 unclaimed; PK01, PK05 and GW01 merged)."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "BE06",
+  "version": "1.5.0",
+  "title": "Collector R2 objects adapter and gateway student-overview production source",
+  "predecessors": [
+   "BE02",
+   "BE04",
+   "DP01",
+   "DP03"
+  ],
+  "lane": "deployment",
+  "state": "merged",
+  "claim": {
+   "owner": "muse"
   },
-  {
-   "unit_id": "BE07",
-   "version": "1.5.0",
-   "title": "Student account connection flow: LMS credential registration sealed in the user's own runtime vault, app-session issuance, connection status readback in the live web surface, and a first-collection trigger that stops truthfully at the BA12.1 boundary",
-   "predecessors": [
-    "BE06",
-    "DP03",
-    "BK05.1",
-    "BA17"
-   ],
-   "lane": "deployment",
-   "state": "merged",
-   "claim": {
-    "owner": "muse"
-   },
-   "block": null,
-   "observation": {
-    "sequence": 0,
-    "pr": 565
-   },
-   "implementationScope": "Close the gap measured live on 2026-11-30 (12:41-12:46 KST E2E): the deployed gateway UI has no account-connection path at all - after a real, successful LMS login the gateway still shows the disconnected state, there is no connect button, credential form or collection/sync button anywhere, and the workspace-settings nav item is inert text, so nothing in the product creates the app session PR #502 wired, registers the user's LMS connection, or triggers collection toward the read model BE06 landed. This unit builds that flow end to end: (1) a real account-connection entry point in the live web surface (apps/web student-live mount; LIVE-01B truthfulness - real states only on the normal URL, synthetic stays behind ?mode=preview) opening a connection form (LMS ID + password); (2) gateway connection endpoints that seal the submitted credentials into the user's own UserRuntimeDO vault through the landed U18 CredentialVault under the deployment master key (BE04 pattern; the gateway stays the sole secret broker - LMS credentials are never Worker env secrets, never in code/logs/PRs/fixtures, never returned to the client after submission) and issue the app session the overview ladder reads; (3) a truthful connection state machine - unconnected, connecting, connected (naming what was verified), failed (verbatim reason), needs-user-action - where live LMS login verification resolves through a verification port whose production binding is honestly unavailable until the live login adapter lands, so the unverified state is displayed as unverified, never as success; (4) a collect action that requires the session and the sealed credential and invokes collection through the existing COLLECTOR service binding, recording the collector's verbatim refusal as a blocked collection state when the write path cannot run. Out of scope: the collection write path's live drivers (BA12.1, blocked_source on BA11 source observation), binding an audit store for the collector's /actions surface (a separate deployment-bindings step, filed as a follow-up when this unit completes), moving any secret to the collector Worker, and the owner's first real connection, which the owner performs through the built flow itself.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "Live E2E measurement on the canonical URL, 2026-11-30 12:41-12:46 KST; docs/deploy/DEPLOY_PREP.md section 9.8 (BE06 record)",
-     "note": "Registered 2026-11-30 under the owner's explicit approval of this lane (2026-11-30 12:47 KST); predecessors verified merged on the live board at registration (BE06 PR #532; DP03 PR #337/#502; BK05.1 ConnectionService; BA17 gateway live wiring). The collector composition's production bindings were re-read at registration: OBJECTS is bound through the VAULT bucket (BE06); SESSION_POLICY/CREDENTIAL_BINDING/COLLECTION_SOURCE/COLLECTION_STORE are not bound in production, and the collector /actions surface has no audit store bound."
-    }
-   ],
-   "followUps": []
+  "block": null,
+  "observation": {
+   "pr": 532,
+   "sequence": 0
   },
-  {
-   "unit_id": "DP03.1",
-   "version": "1.5.0",
-   "title": "Keep the live timetable bound to the current student across account changes and history restoration",
-   "predecessors": [
-    "DP03",
-    "BE07"
-   ],
-   "lane": "web",
-   "state": "merged",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "sequence": 0,
-    "pr": 669
-   },
-   "implementationScope": "Clear the production timetable when the page leaves, and load the current session on return. Earlier overview responses cannot replace a later account's courses, room or status. Exercise the live student workspace using synthetic accounts and delayed responses.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/spec/SPEC_DRAFT_v2.md F2; DP03 #502 and BE07 #565",
-     "note": "The production page reads the authenticated student's committed timetable and refreshes it after a connection change."
-    },
-    {
-     "stage": "synthetic",
-     "subject": "Current-student timetable on the ordinary live web page",
-     "outcome": "passed",
-     "evaluatedSha": "f73d7fcff9bba649b0066434017ae010e467ee03",
-     "reference": "PR #669 merged as 1c1a9d8 after independent review and green ci and policy. All 20 related tests passed. Local Chromium retained the signed-out state after an old response, cleared the prior class before a persisted browser history restore, and read the new session after a connection changed its cookie and returned an incomplete body. These observations used synthetic student sessions."
-    }
-   ],
-   "followUps": []
+  "implementationScope": "Give STUDENT_OVERVIEW its production source (DEPLOY_PREP 9.6 boundary 1, left open by BE04 in 9.7): an R2-backed ObjectStorePort adapter for the collector (VAULT bucket lms-bot-vault, DP01 binding conventions) with entrypoint env translation so the collector composition binds OBJECTS in production; the committed timetable read model (TimetableStore over VaultStore) written and read through that adapter; the collector serves the projected overview (timetableOverviewPort, composition-supplied active term) over the COLLECTOR service binding; the gateway resolves STUDENT_OVERVIEW in resolveOverviewEnv from that binding, preserving the per-state truthful responses (401 no session, 403 no read-source, 503 source unbound, 200 ready with a committed model, 200 disconnected before any collection). Out of scope: the collection write path's live drivers (BA12.1), owner-account live verification, and public-URL hardening (owner Access/domain items in DEPLOY_PREP 6).",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/deploy/DEPLOY_PREP.md sections 9.6 and 9.7; PR #502 (DP03 session wiring); PR #512 and PR #515 (BE04)",
+    "note": "Registered 2026-11-30 under the owner's keep-the-work-going directive (2026-11-30 09:50 KST); predecessors verified merged on the live board at registration (BE02 PR #442; BE04 PR #512/#515; DP01 PR #314; DP03 PR #337/#502)."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "BE07",
+  "version": "1.5.0",
+  "title": "Student account connection flow: LMS credential registration sealed in the user's own runtime vault, app-session issuance, connection status readback in the live web surface, and a first-collection trigger that stops truthfully at the BA12.1 boundary",
+  "predecessors": [
+   "BE06",
+   "DP03",
+   "BK05.1",
+   "BA17"
+  ],
+  "lane": "deployment",
+  "state": "merged",
+  "claim": {
+   "owner": "muse"
   },
-  {
-   "unit_id": "PK02.3",
-   "version": "0.11.0",
-   "title": "Fence kernel requests after container stop and object restart",
-   "predecessors": [
-    "PK02.1",
-    "PK02.2"
-   ],
-   "lane": "runtime",
-   "state": "merged",
-   "claim": null,
-   "block": null,
-   "observation": {
-    "sequence": 2,
-    "pr": 685
+  "block": null,
+  "observation": {
+   "sequence": 0,
+   "pr": 565
+  },
+  "implementationScope": "Close the gap measured live on 2026-11-30 (12:41-12:46 KST E2E): the deployed gateway UI has no account-connection path at all - after a real, successful LMS login the gateway still shows the disconnected state, there is no connect button, credential form or collection/sync button anywhere, and the workspace-settings nav item is inert text, so nothing in the product creates the app session PR #502 wired, registers the user's LMS connection, or triggers collection toward the read model BE06 landed. This unit builds that flow end to end: (1) a real account-connection entry point in the live web surface (apps/web student-live mount; LIVE-01B truthfulness - real states only on the normal URL, synthetic stays behind ?mode=preview) opening a connection form (LMS ID + password); (2) gateway connection endpoints that seal the submitted credentials into the user's own UserRuntimeDO vault through the landed U18 CredentialVault under the deployment master key (BE04 pattern; the gateway stays the sole secret broker - LMS credentials are never Worker env secrets, never in code/logs/PRs/fixtures, never returned to the client after submission) and issue the app session the overview ladder reads; (3) a truthful connection state machine - unconnected, connecting, connected (naming what was verified), failed (verbatim reason), needs-user-action - where live LMS login verification resolves through a verification port whose production binding is honestly unavailable until the live login adapter lands, so the unverified state is displayed as unverified, never as success; (4) a collect action that requires the session and the sealed credential and invokes collection through the existing COLLECTOR service binding, recording the collector's verbatim refusal as a blocked collection state when the write path cannot run. Out of scope: the collection write path's live drivers (BA12.1, blocked_source on BA11 source observation), binding an audit store for the collector's /actions surface (a separate deployment-bindings step, filed as a follow-up when this unit completes), moving any secret to the collector Worker, and the owner's first real connection, which the owner performs through the built flow itself.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "Live E2E measurement on the canonical URL, 2026-11-30 12:41-12:46 KST; docs/deploy/DEPLOY_PREP.md section 9.8 (BE06 record)",
+    "note": "Registered 2026-11-30 under the owner's explicit approval of this lane (2026-11-30 12:47 KST); predecessors verified merged on the live board at registration (BE06 PR #532; DP03 PR #337/#502; BK05.1 ConnectionService; BA17 gateway live wiring). The collector composition's production bindings were re-read at registration: OBJECTS is bound through the VAULT bucket (BE06); SESSION_POLICY/CREDENTIAL_BINDING/COLLECTION_SOURCE/COLLECTION_STORE are not bound in production, and the collector /actions surface has no audit store bound."
+   }
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "DP03.1",
+  "version": "1.5.0",
+  "title": "Keep the live timetable bound to the current student across account changes and history restoration",
+  "predecessors": ["DP03", "BE07"],
+  "lane": "web",
+  "state": "merged",
+  "claim": null,
+  "block": null,
+  "observation": {"sequence": 0, "pr": 669},
+  "implementationScope": "Clear the production timetable when the page leaves, and load the current session on return. Earlier overview responses cannot replace a later account's courses, room or status. Exercise the live student workspace using synthetic accounts and delayed responses.",
+  "evidence": [
+   {"kind": "design", "ref": "docs/spec/SPEC_DRAFT_v2.md F2; DP03 #502 and BE07 #565", "note": "The production page reads the authenticated student's committed timetable and refreshes it after a connection change."},
+   {"stage": "synthetic", "subject": "Current-student timetable on the ordinary live web page", "outcome": "passed", "evaluatedSha": "f73d7fcff9bba649b0066434017ae010e467ee03", "reference": "PR #669 merged as 1c1a9d8 after independent review and green ci and policy. All 20 related tests passed. Local Chromium retained the signed-out state after an old response, cleared the prior class before a persisted browser history restore, and read the new session after a connection changed its cookie and returned an incomplete body. These observations used synthetic student sessions."}
+  ],
+  "followUps": []
+ },
+ {
+  "unit_id": "PK02.3",
+  "version": "0.11.0",
+  "title": "Fence kernel requests after container stop and object restart",
+  "predecessors": [
+   "PK02.1",
+   "PK02.2"
+  ],
+  "lane": "runtime",
+  "state": "merged",
+  "claim": null,
+  "block": null,
+  "observation": {
+   "sequence": 2,
+   "pr": 685
+  },
+  "implementationScope": "Gateway internal PythonKernelDO attachment lifecycle: invalidate the admitted epoch on stop, persist the fence across object restart and refuse stale cell requests before reaching a container. Cover the internal object entry point with synthetic storage and a container double. No public execution route, deployment, live credentials or paid calls.",
+  "evidence": [
+   {
+    "kind": "design",
+    "ref": "docs/design/LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md section 2; packages/contracts/src/python.ts",
+    "note": "The merged session and pinned-container transitions (#420 and #426) have no gateway object caller on base 112a2f8."
    },
-   "implementationScope": "Gateway internal PythonKernelDO attachment lifecycle: invalidate the admitted epoch on stop, persist the fence across object restart and refuse stale cell requests before reaching a container. Cover the internal object entry point with synthetic storage and a container double. No public execution route, deployment, live credentials or paid calls.",
-   "evidence": [
-    {
-     "kind": "design",
-     "ref": "docs/design/LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md section 2; packages/contracts/src/python.ts",
-     "note": "The merged session and pinned-container transitions (#420 and #426) have no gateway object caller on base 112a2f8."
-    },
-    {
-     "stage": "synthetic",
-     "subject": "Gateway PythonKernelDO internal lifecycle RPC",
-     "outcome": "passed",
-     "evaluatedSha": "df75c78ab310d06a290a63f83b834b7c3d143b8e",
-     "reference": "PR #685 merged at db977748dbe9cff879a8703666f6db8621498091. Final ci and policy succeeded. Gateway bundle export, namespace scope, stale epochs, concurrent stop, late responses, replacement and cold readiness were checked with synthetic storage and container ports."
-    }
-   ],
-   "followUps": []
-  }
+   {
+    "stage": "synthetic",
+    "subject": "Gateway PythonKernelDO internal lifecycle RPC",
+    "outcome": "passed",
+    "evaluatedSha": "df75c78ab310d06a290a63f83b834b7c3d143b8e",
+    "reference": "PR #685 merged at db977748dbe9cff879a8703666f6db8621498091. Final ci and policy succeeded. Gateway bundle export, namespace scope, stale epochs, concurrent stop, late responses, replacement and cold readiness were checked with synthetic storage and container ports."
+   }
+  ],
+  "followUps": []
+ }
  ]
 }
