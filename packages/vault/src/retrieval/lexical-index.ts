@@ -3,17 +3,24 @@ import { admitRetrieval, type PublicationLookup, type RetrievalContext } from ".
 import { hashValue } from "../../../core/src/collection.js";
 import { KOREAN_ANALYZER, koreanQueryTerms, koreanTerms } from "../../../core/src/retrieval/korean-terms.js";
 import type { SourcePassage } from "../../../core/src/retrieval/source-passages.js";
+import { budgetKey, chunkPassage, type PassageBudget } from "../../../core/src/retrieval/token-chunks.js";
 import type { SqlPort } from "../sql.js";
 
 export const PASSAGE_REVISION = "course-passages-1";
 type Owner = Pick<RetrievalContext, "tenantId" | "userId">;
-type PassageLocator = Pick<SourcePassage, "id" | "candidate" | "kind" | "representation" | "representationHash" | "start" | "end" | "fidelity">;
+type PassageLocator = Pick<SourcePassage, "id" | "candidate" | "kind" | "representation" | "representationHash" | "start" | "end" | "fidelity"> &
+  { support?: { start: number; end: number }; mode?: "bounded" | "lexical-only" };
 type Revision = ArtifactRef & { contentHash: string };
 
 /** Private derived postings. A search returns pointers to hydrate from the current catalog. */
 export class CourseLexicalIndex {
-  constructor(private readonly sql: SqlPort, private readonly generation: string) {
+  readonly chunkerRevision: string;
+  private readonly budget: PassageBudget | undefined;
+
+  constructor(private readonly sql: SqlPort, private readonly generation: string, budget?: PassageBudget) {
     if (!generation.trim()) throw new Error("missing index generation");
+    this.chunkerRevision = budget ? JSON.stringify([PASSAGE_REVISION, budgetKey(budget)]) : PASSAGE_REVISION;
+    this.budget = budget && { ...budget };
     sql.run(`CREATE TABLE IF NOT EXISTS course_lex_head (
       tenant TEXT, actor TEXT, gen TEXT, source TEXT, rev TEXT NOT NULL, manifest TEXT, withdrawn INTEGER NOT NULL,
       PRIMARY KEY (tenant,actor,gen,source))`);
@@ -24,6 +31,18 @@ export class CourseLexicalIndex {
       tenant TEXT, actor TEXT, gen TEXT, term TEXT, source TEXT, rev TEXT, id TEXT,
       PRIMARY KEY (tenant,actor,gen,term,source,rev,id))`);
     sql.run("CREATE INDEX IF NOT EXISTS course_lex_term_source ON course_lex_term(tenant,actor,gen,source)");
+    sql.run("CREATE TABLE IF NOT EXISTS course_lex_config (gen TEXT PRIMARY KEY, chunker TEXT NOT NULL, analyzer TEXT NOT NULL)");
+    sql.transaction(() => {
+      const config = sql.rows("SELECT chunker,analyzer FROM course_lex_config WHERE gen=?", generation)[0];
+      if (config) {
+        if (config.chunker !== this.chunkerRevision || config.analyzer !== KOREAN_ANALYZER) throw new Error("incompatible index generation");
+        return;
+      }
+      if (budget && sql.rows("SELECT 1 FROM course_lex_head WHERE gen=? LIMIT 1", generation).length) {
+        throw new Error("existing lexical passages require their original chunker");
+      }
+      sql.run("INSERT INTO course_lex_config VALUES(?,?,?)", generation, this.chunkerRevision, KOREAN_ANALYZER);
+    });
   }
 
   private partition(owner: Owner, source: ArtifactRef): string[] {
@@ -42,16 +61,19 @@ export class CourseLexicalIndex {
    * the same source revision belongs in a new generation, so active readers keep a coherent view. */
   async replace(owner: Owner, source: Revision, predecessor: string | null, passages: readonly SourcePassage[]) {
     const partition = this.partition(owner, source);
-    const rows = passages.map(p => {
+    const rows = passages.flatMap(p => {
       if (refKey(p.candidate.ref) !== refKey(source) || p.candidate.contentHash !== source.contentHash) {
         throw new Error("passage belongs to another source revision");
       }
-      const { id, candidate, kind, representation, representationHash, start, end, fidelity } = p;
-      const locator: PassageLocator = { id, candidate, kind, representation, representationHash, start, end, fidelity };
-      return { id, locator: JSON.stringify(locator), terms: koreanTerms(p.header + "\n" + p.text).sort() };
+      const chunks = this.budget ? chunkPassage(p, this.budget) : [{ ...p, input: p.header + "\n" + p.text, support: undefined, mode: undefined }];
+      return chunks.map(({ id, candidate, kind, representation, representationHash, start, end, fidelity, support, mode, input }) => {
+        const locator: PassageLocator = { id, candidate, kind, representation, representationHash, start, end, fidelity,
+          ...(support ? { support } : {}), ...(mode ? { mode } : {}) };
+        return { id, locator: JSON.stringify(locator), terms: koreanTerms(input).sort() };
+      });
     }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     if (new Set(rows.map(r => r.id)).size !== rows.length) throw new Error("duplicate course passage");
-    const manifest = await hashValue([source.contentHash, KOREAN_ANALYZER, PASSAGE_REVISION, rows]);
+    const manifest = await hashValue([source.contentHash, KOREAN_ANALYZER, this.chunkerRevision, rows]);
     return this.sql.transaction(() => {
       const head = this.sql.rows("SELECT rev,manifest,withdrawn FROM course_lex_head WHERE tenant=? AND actor=? AND gen=? AND source=?", ...partition)[0];
       if (head?.rev === source.revisionId && !head.withdrawn && head.manifest === manifest) return "unchanged";
@@ -79,7 +101,8 @@ export class CourseLexicalIndex {
   }
 
   search(ctx: RetrievalContext, query: string, limit: number, current: PublicationLookup) {
-    if (ctx.indexRevision !== this.generation || ctx.chunkerRevision !== PASSAGE_REVISION ||
+    if (ctx.indexRevision !== this.generation || ctx.chunkerRevision !== this.chunkerRevision ||
+        (this.budget && ctx.profile.tokenizerRevision !== this.budget.tokenizerRevision) ||
         ctx.analyzerRevision !== KOREAN_ANALYZER || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) {
       throw new Error("invalid lexical retrieval limits or generation");
     }

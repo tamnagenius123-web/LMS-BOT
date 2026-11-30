@@ -93,13 +93,20 @@ test("Korean table lookup round-trips through real HWPX parsing, postings and th
   const passages = await documentPassages(file, input, parsed.result);
   const db = nodeSqlitePort();
   try {
-    const index = new CourseLexicalIndex(db.sql, "fixture-index");
+    const limits = { tokenizerRevision: "fixture-codepoints", maxTokens: 42, countInput: (s: string) => [...s].length };
+    const index = new CourseLexicalIndex(db.sql, "fixture-index", limits);
+    const base = context([file]);
+    const active = { ...base, chunkerRevision: index.chunkerRevision, profile: { ...base.profile, tokenizerRevision: limits.tokenizerRevision } };
+    assert.throws(() => new CourseLexicalIndex(db.sql, "fixture-index", { ...limits, maxTokens: 43 }));
+    limits.countInput = () => { throw new Error("cannot mutate a registered generation"); };
     await index.replace(owner, file, null, passages);
-    const found = index.search(context([file]), "반영률 35%", 1, () => ({ ...owner, corpus: "course",
+    assert.throws(() => index.search({ ...active, profile: base.profile }, "발표", 1, () => null));
+    const found = index.search(active, "반영률 35%", 1, () => ({ ...owner, corpus: "course",
       visibility: "published", source: file, anchors: passages.map(p => p.candidate.ref.anchor) }));
     const match = found.matches[0]!;
     assert.equal(match.kind, "table");
-    const supported = parsed.result.markdown.slice(match.start, match.end);
+    const header = match.support ? parsed.result.markdown.slice(match.support.start, match.support.end) : "";
+    const supported = header + parsed.result.markdown.slice(match.start, match.end);
     assert.match(supported, /항목.*반영률/);
     assert.match(supported, /발표.*35%/);
     assert.deepEqual(found.receipt.accepted[0]?.ref, match.candidate.ref);

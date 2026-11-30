@@ -34,6 +34,10 @@ export class LearnerDependentCopies {
     });
   }
 
+  discard(tenant: string, kind: CopyKind, copyId: string): void {
+    this.sql.transaction(() => this.remove(tenant, kind, copyId));
+  }
+
   private remove(tenant: string, kind: string, copyId: string): void {
     this.sql.run("DELETE FROM learner_copy_fts WHERE tenant=? AND kind=? AND copy_id=?", tenant, kind, copyId);
     this.sql.run("DELETE FROM learner_copy_dependencies WHERE tenant=? AND kind=? AND copy_id=?", tenant, kind, copyId);
