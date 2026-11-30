@@ -15,7 +15,8 @@ type SourceStore = Pick<ResearchSourceStore, "owner" | "read" | "isCurrent">;
 export interface ResearchSourcesEnv {
   RESEARCH_SOURCES?: { open(owner: Owner): Promise<SourceStore | null> };
 }
-const capabilities = ["read-source", "write-internal"] as const;
+// Persisting reusable retrieval metadata is an implementation detail of this read.
+const capabilities = ["read-source"] as const;
 const permitted = (session: NonNullable<Awaited<ReturnType<typeof readAppSession>>>) =>
   mayManageOwnStudentMemory(session) && capabilities.every(cap => session.enabledCapabilities.includes(cap));
 const reply = (body: unknown, status: number) => Response.json(body, { status,
