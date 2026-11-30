@@ -1,0 +1,1 @@
+2026-11-30 19:46 KST	Display the committed update time of confirmed memories and the two owner-scoped readable projections	Students can inspect the same confirmed data used by the broker and distinguish a capped projection from an empty one	dhkim0066	MY04, LEARNER_MEMORY_ADDENDUM section 5, tests/web-memory-projections.test.ts, tests/memory-broker.test.ts
