@@ -297,3 +297,4 @@
 2026-11-30 05:27 KST	SK08.3 평가 스크립트와 합성 문서를 오프라인 재현 근거로 보존	동일 입력을 세 파서로 비교하되 Worker 실행·OCR 수행·대체 엔진 채택으로 해석하지 않음	dots	evals/sk083/README.md; evals/sk083/normalize-grid.test.mts; PR #448
 2026-11-30 06:17 KST	SK08.3 오프라인 비교에서 현재 kordoc 경로를 유지하고 대체 파서 채택은 보류	합성 네 양식에서 저장 Markdown의 중첩 구조와 읽기 순서가 보존됐고 Worker 및 독립 레거시 근거는 부족함	dots	evals/sk083/CLOSEOUT.md; evals/sk083/verify-extra.py; PR #448
 2026-11-30 07:38 KST	BE03.1 Gateway 빌드의 HTML·Worker 바이트 해시를 로컬 증거 파일로 남김	빌드와 실제 번들 응답을 같은 바이트로 확인하되 운영 라우팅·인증·캐시 동작은 바꾸지 않음	dots	workers/gateway/verify-student-web.mjs; tests/gateway-web-serving.test.ts
+2026-11-30 09:04 KST	OKF 스펙 핀(Q8)을 승인한다 — 상위 open-knowledge-format/open-knowledge-format 커밋 527e81aff55992be21507e97004286789126f88c를 확정 핀으로 채택	후보 커밋의 SPEC.md가 설계 기준으로 삼은 사본과 바이트 단위로 동일함이 OKF 감사(2026-11-30)에서 측정으로 확인됐다(sha256 a1fcc51be23fce5c1e4e198f0a71af6046a5286503959caa4009311f74fac3f1, 53,835 bytes). 핀은 정확히 그 설계 기준 텍스트를 고정한다	owner	docs/design/DOC_KNOWLEDGE_GRAPH.md
