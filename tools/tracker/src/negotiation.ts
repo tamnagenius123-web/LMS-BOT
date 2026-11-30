@@ -43,6 +43,8 @@ export interface NegotiationView {
   readonly phaseDeadline: string;
   readonly deadline: string;
   readonly commit: string | null;
+  /** Split children as proposed (empty for other kinds). */
+  readonly children: readonly { readonly unitId: string; readonly predecessors: readonly string[] }[];
 }
 
 export interface NegotiationProjection {
@@ -171,6 +173,7 @@ export function projectNegotiations(
         status: n.status, disposition: n.terminal?.disposition ?? null, code: n.terminal?.code ?? null, waitingOn,
         phaseDeadline: new Date(n.phaseDeadlineMs).toISOString(), deadline: new Date(n.deadlineMs).toISOString(),
         commit: n.commit === null ? null : `${n.commit.status}:${n.commit.code}`,
+        children: n.kind === "split" ? n.proposal.children.map((c) => ({ unitId: c.resource, predecessors: [...c.predecessors] })) : [],
       };
     });
   const generations = Object.values(world.authority.grants)
