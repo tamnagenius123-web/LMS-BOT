@@ -16,7 +16,7 @@ export interface NormalScope {
 
 export type ScopeError = "SCOPE_ALIAS_UNCERTAIN" | "SCOPE_ESCAPES_ROOT" | "SCOPE_EMPTY";
 
-const UNCERTAIN = /[*?[\]{}\\]|^~|\0/;
+const UNCERTAIN = /[*?[\]{}\\%]|^~|\0/;
 
 export function normalizeScope(raw: string): Result<NormalScope, ScopeError> {
   let text = raw.trim();
@@ -32,6 +32,8 @@ export function normalizeScope(raw: string): Result<NormalScope, ScopeError> {
   const parts: string[] = [];
   for (const seg of text.split("/")) {
     if (seg === "" || seg === ".") continue;
+    // Trailing dots/spaces alias the trimmed name on some filesystems.
+    if (/[. ]$/.test(seg) && seg !== "..") return fail("SCOPE_ALIAS_UNCERTAIN", raw);
     if (seg === "..") {
       if (parts.length === 0) return fail("SCOPE_ESCAPES_ROOT", raw);
       parts.pop();
@@ -53,8 +55,17 @@ export function covers(outer: NormalScope, inner: NormalScope): boolean {
 /** Do two scopes share at least one resource? */
 export function overlaps(a: NormalScope, b: NormalScope): boolean {
   // With file/directory semantics two scopes intersect exactly when one
-  // contains the other (two directories nest or are disjoint).
-  return covers(a, b) || covers(b, a);
+  // contains the other (two directories nest or are disjoint). Overlap is
+  // judged on case- and Unicode-folded paths, because case-insensitive
+  // filesystems alias them; coverage (`covers`) stays exact, so authority
+  // is never granted through an alias.
+  const fa = fold(a);
+  const fb = fold(b);
+  return covers(fa, fb) || covers(fb, fa);
+}
+
+function fold(s: NormalScope): NormalScope {
+  return { path: s.path.normalize("NFC").toLowerCase(), directory: s.directory };
 }
 
 export function scopeKey(s: NormalScope): string {
