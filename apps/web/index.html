@@ -8,6 +8,8 @@
 </head>
 <body>
   <div id="app" class="lms-app"><noscript>LMS-BOT을 쓰려면 브라우저의 JavaScript를 켜 주세요.</noscript></div>
+  <!-- The first-run stage and the connection gate (core/onboarding): core draws it; options never style or query inside it. -->
+  <div id="lms-onboarding" hidden></div>
   <!-- The one account panel (ctx.ui.accountSlot): live mounts the student surfaces here once; options move it into their settings view. -->
   <div id="lms-account-park" hidden><div id="lms-account" class="lms-account"></div></div>
 

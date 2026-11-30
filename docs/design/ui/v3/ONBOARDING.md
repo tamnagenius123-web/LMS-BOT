@@ -46,7 +46,7 @@ x-lms-scope: inventory-only
 |---|---|---|
 | U1 (완료) | `core/types.ts`, `core/onboarding/flow.ts`, `core/onboarding/example.ts`, `core/store.ts`, `core/actions.ts`, `core/live-model.ts`, `scripts/fixture-markers.mjs` | 계약, 순수 흐름, 예시 말뭉치, 기록 저장, 기본 경로와 needs 대상 |
 | U2 (완료) | `student-connect.ts`, `student-live.ts`, `live/boot.ts`, `live/source.ts`, `core/context.ts`, `core/onboarding/gate-sheet.ts`·`onboarding.css`, 옵션 Target 남은 곳 | `ConnectionHandle` 구현과 부착, `connectSlot`, `ui.openConnect` 게이트 단독 시트, 토큰 다리 기본값 |
-| U3 | `core/onboarding/controller.ts`, `stage-arrive.ts`, `onboarding.css`, `core/base.css`, `index.html` | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 00 도착 |
+| U3 (완료) | `core/onboarding/controller.ts`·`stage.ts`·`stage-arrive.ts`·`onboarding.css`, `core/context.ts`, `index.html`, `scripts/check.mjs`(`onboarding=0`) | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 저장 동기화, 00 도착과 증거 카드, 독 (§10 무대 구현) |
 | U4 | `core/onboarding/stage-beats.ts`, `onboarding.css` | 01–03, 자라는 내비, 날기 호 |
 | U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
 | U6 | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 |
@@ -282,6 +282,20 @@ interface ConnectionHandle {
 - 나중에 연결(게이트): `later`. live 오늘은 signed-out의 정직한 상태(needs '학생 계정을 연결해 주세요' → connect). 예시 자리를 core가 signed-out인 동안만 채운다: 점선 틀, 칩 '예시 · 연결하면 이렇게 보여요', 증거 카드(끝 상태) 1장, [학교 계정 연결] → `openConnect`, [공지 하나 붙여 넣어 보기 · 간이 판독] → `ctx.actions.materials.openAdd()`('간이 판독 · 에이전트 판단 아님', 결과는 학생 자신의 자료로 이 브라우저에만), [예시 다시 보기] → `actions.onboarding.replay()`. phase가 signed-out을 벗어나면 비우고 다시 채우지 않는다.
 - 재개(미완 + 새로고침): 그 단계 끝 상태를 정적으로, 토스트 '지난번 보던 곳부터 이어서 보여 줘요 [처음부터]'(→ `replay`), 단계가 넘어가면 사라짐.
 - 다시 보기 진입점: 각 옵션 설정 화면 '화면' 카드의 '처음 안내 다시 보기'(a `settings.ts`, b, c, d), 예시 자리 [예시 다시 보기], `?onboarding=1`, c·d ⌘K '처음 안내 다시 보기'. 이미 연결된 학생이면 04는 실제 phase대로(verified + ready면 바로 착지 A). 폼은 `gateView.form`일 때만 연다. 아이디는 구역이 직접 말한다.
+
+**무대 구현 (U3)** — U4·U5가 이 위에 그린다.
+- 세 층. `controller.ts createOnboardingFlow(deps)`는 DOM이 없다: `shouldOnboard`로 정하고, `reduceOnboarding`으로 **먼저 쓰고**, `StageHost`(`show(step, {resume, from})`, `close("static"|"exit")`, `toast(on)`)를 움직인다. `stage.ts createStage`가 그 DOM이고, `stage-arrive.ts`가 00이다. context.ts `boot()`가 셋을 잇는다: `flow.start()`는 `createSwitcher` **앞**(판정, `html[data-lms-onb]`, `#today` 고정), `flow.mounted()`는 뒤(그리기).
+- 명령(`StageCommand`): `advance`(한 칸 앞), `connect-now`, `skip`(건너뛰기·Esc), `restart`(재개 토스트의 [처음부터]). 버튼은 `data-command`와 함께 `deps.command(c)`를 부른다.
+- 라우팅: 무대가 떠 있는 동안 `#today`(replaceState라 hashchange 없음, 빈 해시는 그대로). 다른 해시가 오면 `skip`을 쓰고 정적으로 닫고 그 경로를 따른다. live가 아직 기다리는 중(`wait`)에 학생이 다른 화면으로 가면 이번 로드는 무대를 열지 않는다.
+- 동기화: 기록 쓰기는 `commit(…, ["onboarding"], "effect")`. 흐름은 effect에 반응하지 않는다. `sync`에서 `completed`면 정적으로 닫고, `action`에서 step이 arrive면(`actions.onboarding.replay`) 00부터 연다.
+- live 대기: phase가 checking이면 `html[data-lms-onb="wait"]`(옵션은 보이고 쓸 수 있다)로 `LIVE_WAIT_MS`까지 기다린다. 마감에 연 무대는 늦게 온 연결 답(`returning`)에 정적으로 닫힌다.
+- 게이트 단계: U5 전까지는 무대를 정적으로 닫고 단독 시트(`gate.open(null, closed)`)가 대신한다. 시트가 닫히면 `later`, 이 페이지에서 구역 폼을 제출했으면(`submit` capture → `submitted`) `land`. **U5는 `controller.ts toGate()`와 `stage.ts show()`의 gate 분기를 무대 게이트로 바꾼다.**
+- DOM: `#lms-onboarding[data-mode="stage"][data-step][role="region"][aria-label="LMS-BOT 처음 안내"]` > `.lms-onb__scene`(한 칸 grid, 떠나는 단계는 `.is-leaving`으로 새 단계 위에서 퇴장) + `.lms-onb__dockwrap`(fixed, 재개 토스트 `.lms-onb-toast` + 독 `.lms-onb-dock`). 독 높이는 `--lms-onb-dock-h`(ResizeObserver)로 장면 아래에 예약한다. 독 제목 `h2#lms-onb-step-title[tabindex=-1]`이 01–03의 단계 h2다.
+- 단계 뷰(`StepView`): `{ el, heading, title, leave() }`. 학생이 옮긴 단계(`from !== null`)만 `heading`에 포커스하고 `title`을 알린다. 00 첫 열기는 아무것도 빼앗지 않는다. 01–03은 U4 전까지 자리표시(위 막대 '오늘' + '예시 화면', 정지된 증거 카드, `stage.ts DOCK`의 독 문구)다.
+- 모션: `createStageMotion()`의 `later`(모션 줄이기면 지연 ×0.35)·`play`·`settle`만 쓴다. 활성화 입력(무대 click capture, 문서 keydown capture의 Enter·Space·Esc)이 `cut()`을 불러 실행 중 애니메이션을 끝내고 타이머를 지우고 각 단계의 `settle`(끝 상태)을 돌린다. 스크롤로는 끊지 않는다. 증거 카드는 `PROOF` 시간표(무대 첫 프레임부터: 시작 550, 본문 820, 판정 1240, 제목 1380, 끝 1760, ↻ 1960ms)로 페이지 수명당 한 번 재생한다.
+- 키: 문서 capture에서 Esc는 00–03 `skip`(열린 `<dialog>` 안은 제외). 무대 밖(body)을 향한 키는 전파를 멈추고, 무대 안의 키는 루트에서 멈춘다(옵션 단축키가 보지 않는다). **U5: 게이트 단계의 Esc는 '나중에 연결', 폼 입력칸에 포커스가 있으면 아무것도 안 함.**
+- 글꼴: 기본 토큰이 c의 글꼴 이름(`ClimateCrisisKRVF`, `SuitVariable`, `DepartureMono`)과 대체 글꼴이다. 무대는 `--lms-ui-font-display`의 첫 글꼴이 실제로 로드됐을 때만 `data-display-face`(→ `font-synthesis: none`, 한 굵기 글꼴을 가짜 굵게 하지 않음)를 단다. 일반 주소는 원격 글꼴이 없어 대체 글꼴이 800으로 그린다. 미리보기만 첫 프레임을 글꼴 준비까지(탐색 후 1,000ms 넘지 않게) 비워 둔다.
+- 숨김: `html[data-lms-onb="stage"]`이면 `#app { visibility: hidden }`(배치는 남아 착지가 잴 수 있다)과 `inert`(옵션 교체 뒤에도 `guard()`가 다시 건다), `.lms-switcher`·`#lms-open-connections` 숨김, 문서 스크롤 잠금.
 
 ## 11. 예시 규칙 (`core/onboarding/example.ts`)
 

@@ -4,11 +4,13 @@
 import { renderDemo } from "../demo.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
-import { buildLiveViewModel, liveDefaultView, liveReadback } from "./live-model.js";
+import { buildLiveViewModel, liveDefaultView, livePhase, liveReadback } from "./live-model.js";
 import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
+import { createOnboardingFlow, type OnboardingFlow } from "./onboarding/controller.js";
 import { createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
+import { createStage, type Stage } from "./onboarding/stage.js";
 import {
   createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
   WARN_BLOCKED, type StorageLike,
@@ -40,6 +42,8 @@ export function boot(input: BootInput): AppContext {
   const fixtures = input.mode === "preview" ? input.fixtures : null;
   const readback = input.mode === "preview" ? input.readback : null;
   const now = (input.mode === "live" && input.now) || (() => new Date());
+  // The first-run stage's live wait counts from here (live/boot.ts has already waited up to 800 ms).
+  const bootAt = performance.now();
   document.documentElement.dataset.source = input.mode;
   const params = new URLSearchParams(location.search);
   const base = document.createElement("style");
@@ -98,6 +102,8 @@ export function boot(input: BootInput): AppContext {
   const notify = (change: Change) => { for (const l of [...listeners]) { try { l(model, change); } catch (e) { console.error(e); } } };
   let switcherRef: ReturnType<typeof createSwitcher> | null = null;
   let dialogsRef: ReturnType<typeof createDialogs> | null = null;
+  // The first-run stage (DP03.3), made below once routing and the gate exist.
+  let onb: OnboardingFlow | null = null, stage: Stage | null = null;
 
   const commit = (next: AppState, scopes: Scope[], source: "action" | "effect" | "sync" = "action") => {
     const prevOption = state.prefs.option;
@@ -160,8 +166,18 @@ export function boot(input: BootInput): AppContext {
   addEventListener("hashchange", () => {
     pendingDefault = false;
     route = resolveRoute(location.hash);
+    // Another view while the first-run stage is up closes it as 건너뛰기; the route is respected.
+    onb?.route(route.view);
     emitRoute();
   });
+  /** The first-run stage keeps the route on today (replaceState: no hashchange, so it never reads as a skip). */
+  function lockToday() {
+    pendingDefault = false;
+    if (route.view === "today" && !route.sub) return;
+    history.replaceState(history.state, "", routeHash("today"));
+    route = resolveRoute(routeHash("today"));
+    emitRoute();
+  }
   function go(view: ViewId, sub: string | null = null) {
     const hash = routeHash(view, sub);
     pendingDefault = false;
@@ -189,7 +205,7 @@ export function boot(input: BootInput): AppContext {
   }
   /** A slot that left the document (an option re-rendered or unmounted without parking) must not take the panel along,
    *  nor the connection section the gate borrowed from it. */
-  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); }
+  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); stage?.guard(); }
   parkAccount();
   const accountSlot = (el: HTMLElement) => {
     const token = ++slotToken;
@@ -211,12 +227,36 @@ export function boot(input: BootInput): AppContext {
   }
   const gate = createGateSheet({ doc: document, live, slot: connectSlot, previewNotice, go, announce });
 
+  // ---------- the first-run stage (DP03.3; core/onboarding/controller.ts, stage.ts) ----------
+  // Decided before the option mounts (html[data-lms-onb] is what every option's morning drop reads at mount), drawn
+  // after. The record is committed as an effect (persisted, never reacted to by the flow itself); another tab's
+  // completion (sync) and actions.onboarding.replay (action) reach the flow through the same listeners as options.
+  stage = createStage({ doc: document, art: MASCOT_ART, mode: input.mode, record: () => state.onboarding, command: c => onb?.command(c), announce });
+  const flow = createOnboardingFlow({
+    mode: input.mode, search: location.search,
+    record: () => state.onboarding,
+    write: next => commit({ ...state, onboarding: next }, ["onboarding"], "effect"),
+    phase: () => live ? livePhase(live.snapshot()) : null,
+    waited: () => performance.now() - bootAt,
+    now: () => Date.now(),
+    later: (ms, run) => { const t = setTimeout(run, ms); return () => clearTimeout(t); },
+    attr: v => { if (v) document.documentElement.dataset.lmsOnb = v; else delete document.documentElement.dataset.lmsOnb; },
+    lockToday, stage,
+    // Until U5 draws the gate in the stage, its gate step is the standalone sheet.
+    openGate: closed => gate.open(null, closed),
+  });
+  onb = flow;
+  listeners.add((_m, c) => flow.changed(c));
+  // The gate's "submitted" fact: the section's own form submitting (seen on the way down; no field is read).
+  document.addEventListener("submit", e => { if (e.target instanceof Element && e.target.closest("#live-connection")) flow.submitted(); }, true);
+
   if (live) {
     live.subscribe(() => {
       model = build();
       applyDefault(true);
       notify({ scopes: LIVE_SCOPES, source: "effect" });
       guardAccount();
+      flow.live();
     });
     // The clock is read at every rebuild; a new KST day also moves today's classes and the week.
     let day = model.clock.iso.slice(0, 10);
@@ -247,7 +287,9 @@ export function boot(input: BootInput): AppContext {
       accountSlot,
     },
   };
+  flow.start();
   switcherRef = createSwitcher(document, options, ctx, state.prefs.option, { source: input.mode, beforeSwap: parkAccount });
+  flow.mounted();
   return ctx;
 }
 

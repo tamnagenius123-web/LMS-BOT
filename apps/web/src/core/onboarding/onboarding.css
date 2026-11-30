@@ -1,4 +1,5 @@
-/* DP03.3 onboarding (core). Imported by core/base.css, so it sits under every option's stylesheet.
+/* DP03.3 onboarding (core). Imported by core/base.css, so it sits under every option's stylesheet. Two parts: the
+   connection gate on its own (U2, data-mode="gate") and the first-run stage (U3, data-mode="stage": 00 arrive, the dock).
    Token bridge: the defaults below are option c 「크롬」's values (light, then dark); an option remaps --lms-ui-* in its
    own light and dark blocks (docs/design/ui/v3/ONBOARDING.md §5). Values written as var() follow the theme by themselves;
    literal values (ink-2, the dock) carry their own dark value here. Nothing here styles an option's own markup. */
@@ -12,7 +13,11 @@
   --lms-ui-shadow-pop: 0 24px 60px -24px rgba(10, 12, 18, .42), 0 4px 12px -4px rgba(10, 12, 18, .12);
   --lms-ui-scrim: rgba(10, 12, 18, .42);
   --lms-ui-topbar: 56px;
-  --lms-ui-font-display: system-ui, sans-serif; --lms-ui-font-ui: system-ui, sans-serif; --lms-ui-font-num: ui-monospace, monospace;
+  /* c's faces by name, then the fallbacks the normal URL draws with (it drops every remote font, switcher.ts
+     withoutRemoteFonts): an option without these faces, or the normal URL, gets Apple SD Gothic Neo / Noto Sans KR. */
+  --lms-ui-font-display: "ClimateCrisisKRVF", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --lms-ui-font-ui: "SuitVariable", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --lms-ui-font-num: "DepartureMono", "SuitVariable", ui-monospace, monospace;
 }
 :root[data-theme="dark"] {
   --lms-ui-bg: #0c0e13; --lms-ui-pane: #151820; --lms-ui-field: #1b1f28;
@@ -110,4 +115,190 @@
   .lms-gate__note { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; }
   .lms-gate #live-connection button, .lms-gate .lms-account__notice button, .lms-gate__btn { min-height: 44px; }
   .lms-gate__acts { flex-direction: column; align-items: stretch; }
+}
+
+/* ---------- the first-run stage (U3; core/onboarding/controller.ts, stage.ts, stage-arrive.ts) ---------- */
+/* html[data-lms-onb="stage"] is set before the option mounts: #app is laid out (the landing measures it) but hidden and
+   inert, the page behind does not scroll, and the review chooser and main's floating 연결 button step away. */
+html[data-lms-onb="stage"], html[data-lms-onb="stage"] body { overflow: hidden; }
+html[data-lms-onb="stage"] #app { visibility: hidden; }
+html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-connections { display: none !important; }
+
+#lms-onboarding[data-mode="stage"] {
+  position: fixed; inset: 0; z-index: 2147482500; overflow-x: clip; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--lms-ui-bg); color: var(--lms-ui-ink); font: 400 15px/1.5 var(--lms-ui-font-ui); text-align: left;
+  word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; letter-spacing: 0; font-synthesis: weight style;
+}
+/* A display webfont that loaded (c's single-weight face in the preview) draws at its own weight, never faux-bolded; the
+   fallback faces (the normal URL, an option without the face) keep their real or synthesized bold (stage.ts sets it). */
+#lms-onboarding[data-mode="stage"][data-display-face] { font-synthesis: none; }
+#lms-onboarding[data-mode="stage"] *, #lms-onboarding[data-mode="stage"] *::before, #lms-onboarding[data-mode="stage"] *::after { box-sizing: border-box; }
+#lms-onboarding[data-mode="stage"] :focus-visible { outline: 2px solid var(--lms-ui-ink); outline-offset: 2px; }
+#lms-onboarding[data-mode="stage"] [tabindex="-1"]:focus { outline: none; }
+#lms-onboarding[data-mode="stage"] button { font-family: var(--lms-ui-font-ui); -webkit-tap-highlight-color: transparent; }
+/* One step at a time; a leaving step plays out over the next one in the same cell. */
+.lms-onb__scene { display: grid; min-height: 100%; }
+.lms-onb__scene > * { grid-area: 1 / 1; min-width: 0; }
+.lms-onb__scene > .is-leaving { pointer-events: none; }
+
+/* Shared pieces: the '예시' chip (every [data-lms-example] carries one), a quiet tag, the stage's buttons. */
+.lms-onb-ex, .lms-onb-screen { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 7px; border-radius: 6px; white-space: nowrap;
+  color: var(--lms-ui-ink); background: repeating-linear-gradient(135deg, var(--lms-ui-pane) 0 4px, var(--lms-ui-field) 4px 8px);
+  box-shadow: inset 0 0 0 1px var(--lms-ui-ink); font: 700 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-screen { height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; }
+.lms-onb-tag { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--lms-ui-field);
+  color: var(--lms-ui-ink); font: 700 12px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border: 1px solid transparent;
+  border-radius: 12px; font: 750 16px/1.2 var(--lms-ui-font-ui); cursor: pointer; white-space: nowrap;
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out), background-color var(--lms-dur-hover, 100ms) linear; }
+.lms-onb-btn--primary { background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-btn--quiet { background: var(--lms-ui-pane); color: var(--lms-ui-ink); border-color: var(--lms-ui-line); }
+.lms-onb-btn--quiet:hover { background: var(--lms-ui-field); }
+.lms-onb-btn:active, .lms-onb-skip:active, .lms-onb-dock__skip:active { transform: scale(var(--lms-press-scale, .97)); }
+:root[data-motion="reduced"] :is(.lms-onb-btn, .lms-onb-skip, .lms-onb-dock__skip):active { transform: none; }
+
+/* ---------- 00 arrive: a centred 880px column ---------- */
+.lms-onb-arrive { display: flex; flex-direction: column; min-height: 100%; }
+.lms-onb-arrive.is-waiting { visibility: hidden; } /* preview only: the first frame waits (≤ 1,000 ms after navigation) for the face */
+.lms-onb-arrive__top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 16px 0 28px; }
+.lms-onb-mark { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; }
+.lms-onb-mark__word { color: var(--lms-ui-ink); font: 800 16px/1 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: .02em; white-space: nowrap; }
+.lms-onb-mark__desc { color: var(--lms-ui-ink-2); font: 550 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-skip { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-ink-2); font: 650 14px/1 var(--lms-ui-font-ui); cursor: pointer;
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-onb-skip:hover { background: var(--lms-ui-field); color: var(--lms-ui-ink); }
+.lms-onb-arrive__col { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; width: min(880px, 100% - 48px); margin: 0 auto;
+  padding: 0 0 48px; text-align: center; }
+.lms-onb-arrive__lead { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.lms-onb-arrive__mascot { width: 104px; height: 104px; }
+.lms-onb-eyebrow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--lms-ui-ink-2); font: 650 16px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-eyebrow__chip { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font-weight: 800; }
+/* The slogan holds in the fallback face too (the normal URL has no remote fonts): -0.02em, 1.12, two fixed lines (the line
+   may be wider than the 880 column: c's display face is wide). */
+.lms-onb-h1 { width: max-content; max-width: calc(100vw - 48px); margin: 16px 0 0; color: var(--lms-ui-ink); font: 800 60px/1.12 var(--lms-ui-font-display);
+  font-variation-settings: "YEAR" 1979; letter-spacing: -.02em; }
+.lms-onb-h1__w, .lms-onb-h1__pair { display: inline-block; white-space: nowrap; }
+.lms-onb-h1__pick { padding: 0 .12em; border-radius: 8px; background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); box-shadow: inset 0 0 0 2px var(--lms-ui-ink); }
+.lms-onb-sub { max-width: 38em; margin: 18px 0 0; color: var(--lms-ui-ink-2); font: 500 18px/1.6 var(--lms-ui-font-ui); text-wrap: balance; }
+.lms-onb-sub b { color: var(--lms-ui-ink); font-weight: 750; }
+.lms-onb-arrive__band { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 28px; }
+.lms-onb-arrive__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.lms-onb-foot { margin: 0; color: var(--lms-ui-ink-2); font: 500 14px/1.4 var(--lms-ui-font-ui); }
+
+/* ---------- the proof card (example; plays once: title → sweep → body → verdict) ---------- */
+.lms-onb-proof { position: relative; overflow: hidden; width: min(600px, 100%); margin: 26px 0 0; padding: 14px 18px 16px; border: 1px solid var(--lms-ui-line);
+  border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane); box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); text-align: left; }
+.lms-onb-proof__sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 26%; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lms-ui-accent) 75%, transparent), transparent); }
+.lms-onb-proof__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; }
+.lms-onb-proof__course { margin-right: 2px; color: var(--lms-ui-ink); font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-proof__stamp { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane);
+  font: 800 12px/1 var(--lms-ui-font-ui); transform-origin: 50% 60%; }
+.lms-onb-proof__replay { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -4px -8px -4px auto; padding: 0 8px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--lms-ui-ink-2); font: 650 13px/1 var(--lms-ui-font-ui); cursor: pointer; }
+.lms-onb-proof__replay:hover { background: var(--lms-ui-field); color: var(--lms-ui-ink); }
+.lms-onb-proof__replay::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7a4.5 4.5 0 1 0 1.4-3.3'/%3E%3Cpath d='M2.5 2v2.5H5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7a4.5 4.5 0 1 0 1.4-3.3'/%3E%3Cpath d='M2.5 2v2.5H5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.lms-onb-proof__title { margin: 8px 0 0; color: var(--lms-ui-ink); font: 800 21px/1.3 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-proof__swap { display: grid; margin-top: 2px; }
+.lms-onb-proof__swap > * { grid-area: 1 / 1; margin: 0; color: var(--lms-ui-ink-2); font: 500 13px/1.45 var(--lms-ui-font-ui); }
+.lms-onb-proof__old { position: relative; text-decoration: none; }
+.lms-onb-proof__line { position: absolute; left: 0; right: 0; top: 52%; height: 1.5px; background: currentColor; transform-origin: 0 50%; }
+.lms-onb-proof__body { position: relative; margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--lms-ui-ink); border-radius: 0 10px 10px 0; background: var(--lms-ui-field); }
+.lms-onb-proof__text { margin: 0; color: var(--lms-ui-ink); font: 500 15px/1.6 var(--lms-ui-font-ui); }
+.lms-onb-proof__mark { padding: 0 2px; border-radius: 3px; color: var(--lms-ui-on-accent); font-weight: 750;
+  background: linear-gradient(var(--lms-ui-accent), var(--lms-ui-accent)) no-repeat 0 0 / 100% 100%; }
+/* Before the body is read: a placeholder of the same size (nothing under the card moves while it plays). */
+.lms-onb-proof__skel { position: absolute; inset: 14px 12px; display: grid; align-content: start; gap: 12px; }
+.lms-onb-proof__skel i { display: block; height: 9px; border-radius: 5px; background: var(--lms-ui-line); }
+.lms-onb-proof__skel i:last-child { width: 58%; }
+.lms-onb-proof__why { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--lms-ui-ink); font: 650 13px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-proof__why::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lms-ui-accent); box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); }
+.lms-onb-proof__src { margin: 3px 0 0 15px; color: var(--lms-ui-ink-2); font: 500 12px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-proof[data-phase="title"] .lms-onb-proof__text,
+.lms-onb-proof:not([data-phase="title"]) .lms-onb-proof__skel,
+.lms-onb-proof:is([data-phase="title"], [data-phase="read"]) :is(.lms-onb-proof__stamp, .lms-onb-proof__struck, .lms-onb-proof__why, .lms-onb-proof__src),
+.lms-onb-proof:is([data-phase="verdict"], [data-phase="end"]) .lms-onb-proof__caption,
+.lms-onb-proof:not([data-phase="end"]) .lms-onb-proof__replay { visibility: hidden; }
+
+/* ---------- 01–03 frame until U4 (top bar, the card at rest) ---------- */
+.lms-onb-beat { display: flex; flex-direction: column; min-height: 100%; padding-bottom: calc(var(--lms-onb-dock-h, 0px) + 32px); }
+.lms-onb-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--lms-ui-line); background: var(--lms-ui-pane); }
+.lms-onb-top__today { color: var(--lms-ui-ink); font: 800 17px/1 var(--lms-ui-font-ui); }
+.lms-onb-beat__body { width: min(640px, 100% - 48px); margin: 32px auto 0; }
+.lms-onb-beat__body .lms-onb-proof { margin: 0; width: 100%; }
+
+/* ---------- the dock (01–03): the narrator, the one mascot ---------- */
+.lms-onb__dockwrap { position: fixed; z-index: 2; left: 50%; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(760px, 100vw - 48px);
+  transform: translateX(-50%); pointer-events: none; }
+.lms-onb__dockwrap > * { pointer-events: auto; }
+.lms-onb-dock { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 18px 12px 12px;
+  border: 1px solid transparent; border-radius: 18px; background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); box-shadow: var(--lms-ui-shadow-pop); }
+.lms-onb-dock[hidden] { display: none; }
+:root[data-theme="dark"] .lms-onb-dock { border-color: var(--lms-ui-line); }
+.lms-onb-dock :focus-visible { outline-color: var(--lms-ui-accent); }
+.lms-onb-dock__bar { position: absolute; top: 8px; left: 82px; right: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.lms-onb-dock__bar li { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
+.lms-onb-dock__bar li[data-cell="done"] { background: var(--lms-ui-on-dock-2); }
+.lms-onb-dock__bar li[data-cell="on"] { background: var(--lms-ui-accent); }
+.lms-onb-dock__mascot { align-self: end; width: 56px; height: 56px; margin: -22px 0 -4px; }
+.lms-onb-dock__mascot .lms-mascot { width: 100%; height: 100%; }
+.lms-onb-dock__text { min-width: 0; }
+.lms-onb-dock__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.lms-onb-dock__chip { color: var(--lms-ui-on-dock-2); font: 650 12px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-dock__chip:empty { display: none; }
+.lms-onb-dock__word { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; white-space: nowrap;
+  background: color-mix(in srgb, var(--lms-ui-on-dock) 12%, transparent); color: var(--lms-ui-on-dock); font: 700 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-dock__word::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--lms-ui-on-dock-2); }
+.lms-onb-dock[data-pose="done"] .lms-onb-dock__word::before { background: var(--lms-ui-accent); }
+.lms-onb-dock[data-pose="waiting-you"] .lms-onb-dock__word { background: var(--lms-ui-need); color: #0a0c12; }
+.lms-onb-dock[data-pose="waiting-you"] .lms-onb-dock__word::before { background: #0a0c12; }
+.lms-onb-dock__title { margin: 3px 0 0; color: var(--lms-ui-on-dock); font: 800 16px/1.35 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-dock__desc { margin: 2px 0 0; color: var(--lms-ui-on-dock-2); font: 500 14px/1.5 var(--lms-ui-font-ui); }
+.lms-onb-dock__acts { display: flex; align-items: center; gap: 6px; }
+.lms-onb-dock .lms-onb-btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
+.lms-onb-dock .lms-onb-btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-dock__skip { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-on-dock-2); font: 650 13px/1 var(--lms-ui-font-ui);
+  white-space: nowrap; cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-onb-dock__skip:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
+/* The resume toast sits on the dock, never over the scene's content. */
+.lms-onb-toast { align-self: center; display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 6px 6px 14px; border: 1px solid var(--lms-ui-line); border-radius: 12px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink); box-shadow: var(--lms-ui-shadow-pop); }
+.lms-onb-toast__text { margin: 0; font: 600 13px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-toast__btn { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--lms-ui-field); color: var(--lms-ui-ink); font: 700 13px/1 var(--lms-ui-font-ui); cursor: pointer; }
+
+/* ---------- 390: one column, the buttons in a band at the bottom (safe area), 44px targets ---------- */
+@media (max-width: 640px) {
+  .lms-onb-arrive__top { height: 44px; padding: 0 4px 0 16px; }
+  .lms-onb-mark__desc { display: none; }
+  .lms-onb-arrive__col { align-items: stretch; justify-content: flex-start; width: auto; margin: 0 16px; padding: 4px 0 0; text-align: left; }
+  .lms-onb-arrive__lead { flex-direction: row; gap: 10px; }
+  .lms-onb-arrive__mascot { width: 64px; height: 64px; }
+  .lms-onb-h1 { width: auto; max-width: none; margin-top: 10px; font-size: 34px; line-height: 1.16; }
+  .lms-onb-h1__br { display: none; }
+  .lms-onb-sub { margin-top: 12px; font-size: 15px; line-height: 1.55; }
+  .lms-onb-proof { width: 100%; margin-top: 18px; padding: 12px 14px 14px; }
+  .lms-onb-proof__title { font-size: 18px; }
+  .lms-onb-proof__text { font-size: 14px; }
+  .lms-onb-proof__replay { min-height: 44px; margin: -8px -10px -8px auto; padding: 0 10px; }
+  /* Density (≤ 24 text elements at 390): the struck line keeps only the struck title. */
+  .lms-onb-proof__was { display: none; }
+  .lms-onb-arrive__band { position: sticky; bottom: 0; align-items: stretch; gap: 6px; margin: auto -16px 0; padding: 18px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(color-mix(in srgb, var(--lms-ui-bg) 0%, transparent), var(--lms-ui-bg) 16px); }
+  .lms-onb-arrive__acts { flex-direction: column; gap: 2px; }
+  .lms-onb-arrive__acts .lms-onb-btn--primary { width: 100%; min-height: 52px; }
+  .lms-onb-arrive__acts .lms-onb-btn--quiet { min-height: 44px; border-color: transparent; background: transparent; font-size: 15px; }
+  .lms-onb-foot { font-size: 13px; text-align: center; }
+  .lms-onb-top { height: 52px; padding: 0 16px; }
+  .lms-onb-beat__body { width: auto; margin: 20px 16px 0; }
+  .lms-onb__dockwrap { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; transform: none; }
+  .lms-onb-dock { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 10px; padding: 16px 10px 10px; }
+  .lms-onb-dock__bar { left: 64px; right: 12px; }
+  .lms-onb-dock__mascot { align-self: start; width: 44px; height: 44px; margin: -18px 0 0; }
+  .lms-onb-dock__title { font-size: 15px; }
+  .lms-onb-dock__desc { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; }
+  .lms-onb-dock__acts { grid-column: 1 / -1; }
+  .lms-onb-dock .lms-onb-btn--primary { flex: 1; min-height: 44px; }
+  .lms-onb-dock__skip, .lms-onb-toast__btn { min-height: 44px; }
 }

@@ -319,7 +319,7 @@ async function run(option, view, width, variant) {
   const page = await ctx.newPage(), errors = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
   page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
-  const q = new URLSearchParams({ ui: option, drop: "0" });
+  const q = new URLSearchParams({ ui: option, drop: "0", onboarding: "0" });
   if (variant === "dark") q.set("theme", "dark");
   if (variant === "auth") q.set("state", "auth");
   await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&${q}#${view}`, { waitUntil: "load" });
@@ -355,7 +355,7 @@ async function connections(option, width) {
   const page = await ctx.newPage(), errors = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
   page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&ui=${option}&drop=0#today`, { waitUntil: "load" });
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&ui=${option}&drop=0&onboarding=0#today`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1200);
   // Tags the first on-screen match with data-check-hit (an off-canvas or hidden panel's copy does not count).
@@ -487,7 +487,7 @@ async function liveRun(scen, option, view, width) {
   };
   await page.route(`${origin}/api/**`, answer);
   await page.route(`${origin}/memory/**`, answer);
-  await page.goto(`${origin}/?ui=${option}&drop=0${view === "default" ? "" : "#" + view}`, { waitUntil: "load" });
+  await page.goto(`${origin}/?ui=${option}&drop=0&onboarding=0${view === "default" ? "" : "#" + view}`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(s.readAtMs ?? 1600);
   const name = `live-${scen}-${option}-${view}-${width}`;

@@ -85,7 +85,9 @@ export interface GateSheetDeps {
   announce(message: string): void;
 }
 export interface GateSheet {
-  open(returnFocus?: HTMLElement | null): void;
+  /** `closed` (DP03.3 U3, the first-run stage handing its gate step to this sheet) runs once when the sheet closes, or
+   *  at once when it cannot open. */
+  open(returnFocus?: HTMLElement | null, closed?: () => void): void;
   close(): void;
   readonly opened: boolean;
 }
@@ -99,6 +101,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   const win = doc.defaultView;
   let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle";
   let restore: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
+  let onClosed: (() => void) | null = null;
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
@@ -244,13 +247,14 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     lift();
   }
 
-  function open(returnFocus?: HTMLElement | null): void {
+  function open(returnFocus?: HTMLElement | null, closed?: () => void): void {
     if (opened) { part.title.focus({ preventScroll: true }); return; }
     const el = host();
     // The first-run stage (data-mode=stage) has its own gate; this sheet never replaces it.
-    if (!el.hidden && el.dataset.mode === "stage") return;
+    if (!el.hidden && el.dataset.mode === "stage") { closed?.(); return; }
     const handle = live?.connection ?? null;
-    if (live && !handle) { console.error("openConnect: the connection section is not mounted"); d.go("settings"); return; }
+    if (live && !handle) { console.error("openConnect: the connection section is not mounted"); d.go("settings"); closed?.(); return; }
+    onClosed = closed ?? null;
     const active = doc.activeElement;
     opener = returnFocus ?? (active instanceof HTMLElement && active !== doc.body ? active : null);
     root = el; panel = build(el); opened = true; shown = null;
@@ -276,8 +280,10 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     root = null; panel = null;
     const back = opener; opener = null;
     back?.focus({ preventScroll: true });
+    const after = onClosed; onClosed = null;
     // The opener can be gone (an option repainted it) or hidden (a closed panel): the needs band's button stands in.
     if (!back || doc.activeElement !== back) doc.querySelector<HTMLElement>('#app [data-lms-region="needs"] button:not([disabled])')?.focus({ preventScroll: true });
+    after?.();
   }
 
   return { open, close, get opened() { return opened; } };
