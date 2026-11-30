@@ -58,7 +58,17 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
+          # Exact event SHAs only; never substitute another snapshot. Transport
+          # failures get three bounded attempts; a missing or mismatched commit
+          # fails the job (fetch failure is never reported as "no impact").
+          for attempt in 1 2 3; do
+            if git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"; then break; fi
+            if [ "$attempt" = 3 ]; then echo "snapshot fetch failed: analysis INCOMPLETE"; exit 1; fi
+            sleep $((attempt * 5 + RANDOM % 5))
+          done
+          for sha in "$BASE_SHA" "$HEAD_SHA"; do
+            test "$(git rev-parse --verify "$sha^{commit}")" = "$sha"
+          done
           mkdir -p "$RUNNER_TEMP/okf-base" "$RUNNER_TEMP/okf-head"
           git archive "$BASE_SHA" docs/design | tar -x -C "$RUNNER_TEMP/okf-base"
           git archive "$HEAD_SHA" docs/design | tar -x -C "$RUNNER_TEMP/okf-head"
