@@ -220,7 +220,7 @@ export default {
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
-    if (request.method === "POST" && url.pathname === "/memory/proposals") {
+    if (request.method === "POST" && (url.pathname === "/memory/proposals" || url.pathname === "/memory/projections")) {
       const ports = resolveBrowserEnv(env);
       return handleMemoryProposal(request, {
         APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
