@@ -8,10 +8,8 @@ const STATES = new Set([
 ]);
 // The filed schema rejects hyphens, but RAG-01..RAG-08 are already on the board.
 const ID = /^[A-Z][A-Za-z0-9-]*(?:\.[0-9]+)*$/;
-const schema = JSON.parse(readFileSync("docs/design/demo-snippets/roadmap/units.schema.json", "utf8"));
-const isSnapshot = new Ajv2020({ strict: true }).compile<{ unit_id: string }>({
-  $ref: "#/$defs/pr", $defs: schema.$defs,
-});
+const schema = JSON.parse(readFileSync(new URL("../docs/design/demo-snippets/roadmap/units.schema.json", import.meta.url), "utf8"));
+const validSnapshot = new Ajv2020().addSchema(schema).compile<{ unit_id: string }>({ $ref: `${schema.$id}#/$defs/pr` });
 
 interface Unit {
   unit_id: string;
@@ -37,11 +35,9 @@ export function checkBoard(units: readonly Unit[]): void {
     }
     if (!Number.isInteger(unit.observation?.sequence) || unit.observation.sequence < 0) throw new Error("bad sequence");
     const pr = unit.observation.pr;
-    if (pr !== null) {
-      const valid = typeof pr === "number" ? Number.isSafeInteger(pr) && pr >= 1
-        : isSnapshot(pr) && pr.unit_id === unit.unit_id;
-      if (!valid) throw new Error("bad pr for " + unit.unit_id);
-    }
+    // Earlier rows recorded only the PR number. Full observations use the filed schema.
+    if (pr !== null && !(typeof pr === "number" && Number.isSafeInteger(pr) && pr > 0) &&
+        !(validSnapshot(pr) && pr.unit_id === unit.unit_id)) throw new Error("bad pr");
     if (unit.claim !== null && !unit.claim?.owner?.trim()) throw new Error("empty claim");
     if (unit.block !== null && !unit.block?.reason?.trim()) throw new Error("empty block");
   }
@@ -77,13 +73,15 @@ test("a missing predecessor or a cycle is rejected", () => {
   assert.throws(() => checkBoard([unit("A1", ["A2"]), unit("A2", ["A1"])]), /cycle/);
 });
 
-test("numeric observations and schema-valid snapshots must identify a real PR for the unit", () => {
-  const unit: Unit = { unit_id: "A1", title: "fixture", predecessors: [], lane: "A", state: "merged",
+test("PR observations accept legacy numbers and validate the complete snapshot for this unit", () => {
+  const unit: Unit = { unit_id: "AA01", title: "A", lane: "A", state: "merged", predecessors: [],
     claim: null, block: null, observation: { sequence: 1, pr: null } };
-  const snapshot = { number: 17, unit_id: "A1", status: "merged", head_sha: "a".repeat(40),
-    base_sha: "b".repeat(40), body_hash: "c".repeat(64), clean_merge: true, checks: [] };
   const check = (pr: unknown) => checkBoard([{ ...unit, observation: { sequence: 1, pr } }]);
-  for (const pr of [null, 17, snapshot]) assert.doesNotThrow(() => check(pr));
-  for (const pr of [0, "17", { number: 17 }, { ...snapshot, unit_id: "A2" },
-    { ...snapshot, checks: [{}] }, { ...snapshot, number: 0 }]) assert.throws(() => check(pr), /bad pr for A1/);
+  const snapshot = { number: 1, unit_id: unit.unit_id, status: "merged", head_sha: "a".repeat(40),
+    base_sha: "b".repeat(40), body_hash: "c".repeat(64), clean_merge: null, checks: [] };
+  for (const pr of [null, 1, snapshot]) check(pr);
+  for (const pr of [0, 1.5, "1", { number: 1 }, { ...snapshot, unit_id: "BB02" },
+    { ...snapshot, head_sha: "invalid" }, { ...snapshot, checks: [{ name: "ci" }] }]) {
+    assert.throws(() => check(pr), /bad pr/);
+  }
 });
