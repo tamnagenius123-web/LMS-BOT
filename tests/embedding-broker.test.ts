@@ -66,6 +66,25 @@ test("selected Qwen batch is routed, paid once on the shared counter and never p
   } finally { s.close(); }
 });
 
+test("revoked notebook authority before the purchase or receipt cannot forward a query or disclose vectors", async () => {
+  for (const stage of ["before-send", "before-receipt", "before-disclosure"]) {
+    const s = setup();
+    try {
+      let permitted = stage !== "before-send";
+      s.setReply(() => {
+        permitted = false;
+        return Response.json(stage === "before-receipt" ? { id: s.body.id, model: s.body.model, data: s.body.data } : s.body);
+      });
+      const { factory, meter } = s.open();
+      const result = await factory.embed(s.request, async () => permitted);
+      assert.equal(result.mode, "lexical", stage);
+      assert.equal(s.calls.length, stage === "before-send" ? 0 : 1, stage);
+      assert.equal(meter.receipts()[0]?.accountedUSD,
+        stage === "before-send" ? 0 : stage === "before-receipt" ? null : s.body.usage.cost);
+    } finally { s.close(); }
+  }
+});
+
 test("direct OpenAI settles reported tokens at its own pinned rate without OpenRouter options", async () => {
   const s = setup("openai");
   try {

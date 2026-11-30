@@ -52,7 +52,7 @@ function object(value: unknown): Record<string, unknown> {
 function nonnegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
-async function send(http: typeof fetch, secret: string, router: boolean, terms: EmbeddingTerms, input: string[], stillAuthorized: () => boolean) {
+async function send(http: typeof fetch, secret: string, router: boolean, terms: EmbeddingTerms, input: string[], stillAuthorized: () => Promise<boolean>) {
   const headers = { authorization: "Bearer " + secret, "content-type": "application/json" };
   const response = await http(router ? "https://openrouter.ai/api/v1/embeddings" : "https://api.openai.com/v1/embeddings", {
     method: "POST", headers, redirect: "error", body: JSON.stringify({ input, model: terms.model, dimensions: 1024, encoding_format: "float",
@@ -67,7 +67,7 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
   let consistent = true;
   // The normal embeddings response may omit provider metadata. This read cannot purchase more vectors.
   if (router && typeof requestId === "string" && /^gen-[A-Za-z0-9-]{1,124}$/.test(requestId) &&
-      (!provider || !nonnegative(cost) || !Number.isSafeInteger(tokens) || typeof byok !== "boolean") && stillAuthorized()) {
+      (!provider || !nonnegative(cost) || !Number.isSafeInteger(tokens) || typeof byok !== "boolean") && await stillAuthorized()) {
     try {
       const receipt = await http("https://openrouter.ai/api/v1/generation?id=" + encodeURIComponent(requestId), { headers, redirect: "error" });
       if (receipt.ok) {
@@ -97,7 +97,8 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
 }
 
 export async function embedSelectedBatch(tenantId: string, userId: string, request: EmbeddingRequest, options: EmbeddingOptions | undefined,
-  meter: PaidMeter, keyFor: (c: ProviderConnection) => Promise<string>, http: typeof fetch): Promise<EmbeddingResult> {
+  meter: PaidMeter, keyFor: (c: ProviderConnection) => Promise<string>, http: typeof fetch,
+  authorize?: () => Promise<boolean>): Promise<EmbeddingResult> {
   const routed = meter as PaidMeter & Partial<Pick<SqlitePaidCounter, "runRoutedAttempt">>;
   if (!options || typeof routed.runRoutedAttempt !== "function") return lexical("unavailable");
   if (typeof request.attemptId !== "string" || !request.attemptId.trim() || request.attemptId.length > 256) return lexical("profile-or-input");
@@ -113,14 +114,17 @@ export async function embedSelectedBatch(tenantId: string, userId: string, reque
     const key = await keyFor(c);
     if (!key) return lexical("unavailable");
     const bound = batch.inputTokens * terms.upperUSDPerMillion / 1_000_000;
-    const stillAuthorized = () => routeFor(options, tenantId, userId)?.binding === binding;
+    const stillAuthorized = async () => {
+      try { return (!authorize || await authorize()) && routeFor(options, tenantId, userId)?.binding === binding; }
+      catch { return false; }
+    };
     const result = await routed.runRoutedAttempt({ route: "embedding", connectionId: c.connectionId,
       credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, async () => {
-      if (!stillAuthorized()) return { value: null, accountedUSD: 0 };
+      if (!await stillAuthorized()) return { value: null, accountedUSD: 0 };
       return send(http, key, c.provider === "openrouter", terms, batch.input, stillAuthorized);
     });
     if (result.kind === "replayed") return lexical("prior-attempt");
-    if (!result.value || !stillAuthorized() ||
+    if (!result.value || !await stillAuthorized() ||
         !sameEmbeddingProfile(profile, request.index)) return lexical("unverified-response");
     return { mode: "dense", profile, ...result.value, reservationId: result.receipt.reservationId };
   } catch (e) {

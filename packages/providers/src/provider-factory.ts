@@ -130,10 +130,10 @@ export class TenantProviderFactory {
       throw new ProviderFactoryRefusal(route.code, route.reason);
   }
 
-  embed(request: EmbeddingRequest): Promise<EmbeddingResult> {
+  embed(request: EmbeddingRequest, authorize?: () => Promise<boolean>): Promise<EmbeddingResult> {
     return embedSelectedBatch(this.tenantId, this.userId, request, this.deps.embedding, this.deps.meter,
       connection => this.keyVaultFor(connection).resolve(this.tenantId, connection.secretRef, connection.provider),
-      this.deps.http ?? fetch);
+      this.deps.http ?? fetch, authorize);
   }
 
   private keyVaultFor(connection: ProviderConnection): KeyVaultPort {
