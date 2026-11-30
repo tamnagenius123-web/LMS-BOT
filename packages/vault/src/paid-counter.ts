@@ -67,6 +67,8 @@ export interface PaidAttemptContext extends PaidCallContext {
   attemptId: string;
   requestDigest: string;
 }
+type AttemptBinding = Omit<PaidAttemptContext, "route">;
+type AccountBinding = Omit<PaidCallContext, "route"> & { route: RouteCapability | null };
 export interface PaidReceipt {
   reservationId: string; day: string; route: RouteCapability | null;
   connectionId: string | null; credentialVersion: number | null;
@@ -174,14 +176,23 @@ export class SqlitePaidCounter implements PaidMeter {
   /** An already-admitted attempt returns durable status, never the transient callback value. */
   async runRoutedAttempt<T>(context: PaidAttemptContext, boundUSD: number,
     call: () => Promise<MeteredNative<T>>): Promise<PaidAttemptResult<T>> {
+    return this.keyedAttempt(context, boundUSD, call);
+  }
+  /** Tenant-wide admission for operations historically charged against the common cap. */
+  async runAttempt<T>(context: AttemptBinding, boundUSD: number,
+    call: () => Promise<Metered<T>>): Promise<PaidAttemptResult<T>> {
+    return this.keyedAttempt({ ...context, route: null }, boundUSD, call);
+  }
+  private async keyedAttempt<T>(context: AccountBinding & AttemptBinding, boundUSD: number,
+    call: () => Promise<MeteredNative<T>>): Promise<PaidAttemptResult<T>> {
     for (const key of [context.attemptId, context.requestDigest])
       if (typeof key !== "string" || !key.trim() || key.length > 256)
-        throw new ModelFault("budget_wait", "invalid browser attempt identity");
+        throw new ModelFault("budget_wait", "invalid paid attempt identity");
     const result = await this.perform(context, boundUSD, call, context);
     if (result.kind === "replayed") return result;
     const receipt = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
       this.tenant, result.reservation)[0];
-    if (!receipt) throw new ModelFault("budget_wait", "browser attempt receipt unavailable");
+    if (!receipt) throw new ModelFault("budget_wait", "paid attempt receipt unavailable");
     return { kind: "executed", value: result.value, receipt: receiptFromRow(receipt) };
   }
   receipts(day?: string): PaidReceipt[] {
@@ -276,8 +287,8 @@ export class SqlitePaidCounter implements PaidMeter {
     if (result.kind !== "executed") throw new ModelFault("budget_wait", "unexpected unkeyed replay");
     return result.value;
   }
-  private async perform<T>(context: PaidCallContext | null, boundUSD: number,
-    call: () => Promise<MeteredNative<T>>, attempt?: PaidAttemptContext): Promise<Execution<T>> {
+  private async perform<T>(context: AccountBinding | null, boundUSD: number,
+    call: () => Promise<MeteredNative<T>>, attempt?: AttemptBinding): Promise<Execution<T>> {
     if (!Number.isFinite(boundUSD) || boundUSD <= 0) throw new ModelFault("budget_wait", "invalid charge bound");
     const route = context?.route ?? null;
     const subBudget = route === null ? undefined : this.subBudgets[route];
@@ -292,11 +303,11 @@ export class SqlitePaidCounter implements PaidMeter {
         if (link) {
           const receipt = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
             this.tenant, String(link.reservation))[0];
-          if (!receipt) throw new ModelFault("budget_wait", "browser attempt receipt unavailable");
+          if (!receipt) throw new ModelFault("budget_wait", "paid attempt receipt unavailable");
           if (link.request_digest !== attempt.requestDigest || receipt.route !== route || receipt.bound_usd !== boundUSD
             || receipt.connection_id !== (context?.connectionId ?? null)
             || receipt.credential_version !== (context?.credentialVersion ?? null))
-            throw new ModelFault("budget_wait", "conflicting browser attempt");
+            throw new ModelFault("budget_wait", "conflicting paid attempt");
           return receiptFromRow(receipt);
         }
       }

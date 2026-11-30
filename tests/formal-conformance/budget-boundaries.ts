@@ -10,6 +10,7 @@ import { nodeSqlitePort } from "../../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../../packages/vault/src/paid-counter.js";
 import { replayRecordingExposure } from "./recording-exposure.js";
 import { replayBazeGeneration } from "./baze-replay.js";
+import { replayTerraSummary } from "./terra-summary.js";
 
 const inputs = {
   first: 100000000, second: 200000000, decimalCap: 300000000,
@@ -123,3 +124,4 @@ try {
 
 await replayRecordingExposure();
 replayBazeGeneration();
+replayTerraSummary();
