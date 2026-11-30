@@ -10,6 +10,7 @@ import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
 import { LearnerMemoryStore, StaleLearnerRevision, type SweepLearnerCopies } from "../../../packages/vault/src/learner-memory/store.js";
 import { LearnerDependentCopies } from "../../../packages/vault/src/learner-memory/dependent-copies.js";
+import { materializeReadableProjection, projectionKindFor, projectionPaths, type ProjectionGeneration } from "../../../packages/vault/src/learner-memory/projections.js";
 import { LearnerGraphProjection } from "../../../packages/vault/src/learner-memory/graph-projection.js";
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
@@ -17,6 +18,7 @@ import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-au
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
 const inputSchema = z.discriminatedUnion("action", [
+  z.strictObject({ requestId: id, action: z.literal("read-projection"), kind: z.enum(["user", "memory"]) }),
   z.strictObject({ ...common, action: z.literal("propose"), sessionId: id, turnRevision: id }),
   z.strictObject({ ...common, action: z.literal("read") }),
   z.strictObject({ ...common, action: z.literal("delete"), deletionId: id, artifactId: id, includeEpisodes: z.boolean() }),
@@ -26,7 +28,8 @@ const inputSchema = z.discriminatedUnion("action", [
 ]);
 type Input = z.infer<typeof inputSchema>;
 type Owner = Pick<AuthContext, "tenantId" | "userId">;
-type Reply = { status: number; state?: string; operationId?: string; card?: MemoryProposal; ref?: ArtifactRef };
+type Reply = { status: number; state?: string; operationId?: string; card?: MemoryProposal; ref?: ArtifactRef;
+  path?: string; projection?: ProjectionGeneration };
 interface EpisodeSignal extends Owner {
   episode: EpisodeRef; evidence: EvidenceRef; summary: string; scope: LearnerScope;
   entryKind: Exclude<LearnerEntryKind, "tuning_overlay">; expiresAt?: string | null;
@@ -125,8 +128,12 @@ export class MemoryBroker {
   }
 
   async handle(owner: Owner, input: Input): Promise<Reply> {
-    const { tenantId, userId } = owner, key = [tenantId, userId, input.operationId];
+    const { tenantId, userId } = owner;
     await this.beforeServing(tenantId);
+    if (input.action === "read-projection")
+      return { status: 200, path: projectionPaths[input.kind], projection:
+        await materializeReadableProjection(this.entries, this.copies, tenantId, userId, input.kind, this.now) };
+    const key = [tenantId, userId, input.operationId];
     const entryId = await entryIdOf(tenantId, userId, input.operationId);
     const row = () => this.sql.rows("SELECT * FROM memory_proposals WHERE tenant=? AND user=? AND op=?", ...key)[0];
     const deletion = await this.entries.deletionFor(tenantId, entryId);
@@ -284,6 +291,8 @@ export class MemoryBroker {
         contentHash: keep ? proposedHash : await hashValue(data),
         provenance: keep ? { state: "user-confirmed", userId, confirmedAt: decidedAt } : candidate.provenance,
       }, () => decidedAt, candidate.revisionId);
+      if (keep && data.scope.kind === "user")
+        await materializeReadableProjection(this.entries, this.copies, tenantId, userId, projectionKindFor(candidate), this.now);
       const reply: Reply = { status: 200, state: input.action, ref };
       this.sql.run("UPDATE memory_proposals SET phase=?,result=?,proposal=NULL WHERE tenant=? AND user=? AND op=? AND phase!='deleted'",
         input.action, JSON.stringify(reply), ...key);
@@ -315,15 +324,20 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   catch { return Response.json({ ok: false }, { status: 503 }); }
   if (!auth) return Response.json({ ok: false }, { status: 401 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
-  if (!input.success) return Response.json({ ok: false }, { status: 400 });
+  const isProjection = url.pathname === "/memory/projections";
+  if (!input.success || isProjection !== (input.data.action === "read-projection"))
+    return Response.json({ ok: false }, { status: 400 });
   const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;
   if (!broker || !audit) return Response.json({ ok: false }, { status: 503 });
+  const actionId = isProjection ? "memory.projection" : "memory.proposal";
+  const capability = isProjection ? "read-source" : "write-internal";
   const result = await dispatchAction(auth, { requestId: "memory:" + input.data.requestId, tenantId: auth.tenantId,
-    actionId: "memory.proposal", pluginId: "memory", resourceRefs: [], input: input.data }, {
-    id: "memory.proposal", capabilities: ["write-internal"], manifest: { id: "memory", version: "1",
-      contractVersion: "1", inputs: ["ProposalIntent"], outputs: ["ProposalResult"], capabilities: ["write-internal"], stages: {} },
+    actionId, pluginId: "memory", resourceRefs: [], input: input.data }, {
+    id: actionId, capabilities: [capability], manifest: { id: "memory", version: "1",
+      contractVersion: "1", inputs: [isProjection ? "ProjectionIntent" : "ProposalIntent"],
+      outputs: [isProjection ? "ProjectionResult" : "ProposalResult"], capabilities: [capability], stages: {} },
     inputTenant: () => auth.tenantId, validateInput: (value): value is Input => value === input.data,
-    nonReplayable: true, secretInput: ["statement"], secretResult: ["card"],
+    nonReplayable: true, secretInput: ["statement"], secretResult: ["card", "projection"],
     execute: value => broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value),
   }, audit, time);
   if (!result.ok) return Response.json({ ok: false, code: result.code }, {
