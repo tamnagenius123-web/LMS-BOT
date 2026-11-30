@@ -185,6 +185,21 @@ export class NotebookSourceSetRepository {
     return await this.permitted(head.stored.sourceSet) ? head.stored.sourceSet : null;
   }
 
+  // The owner can repair their notebook after a pin disappears. Never return unavailable pins
+  // or describe a partial edit view as the committed source set.
+  async readSelectionForEdit(notebookId: string) {
+    const tenantId = this.owner.tenantId;
+    const head = await this.readHeadRaw(tenantId, notebookId);
+    if (!head) return null;
+    const { sourceSet } = head.stored;
+    const sources: ArtifactRef[] = [];
+    for (const ref of sourceSet.sources) if (await this.access.canRead(this.owner, ref)) sources.push(ref);
+    if ((await this.readHeadRaw(tenantId, notebookId))?.etag !== head.etag)
+      throw new NotebookSelectionConflict("notebook head changed");
+    if (sources.length === sourceSet.sources.length) return { sourceSet };
+    return { reselection: { notebookId, expectedRevisionId: sourceSet.revisionId, sources } };
+  }
+
   async listCurrentNotebooks(cursor?: string): Promise<{ notebooks: string[]; cursor: string | null }> {
     if (!this.objects.listPage) throw new Error("notebook catalog unavailable");
     const directory = `memory/${part(this.owner.tenantId)}/notebook-owners/${await this.namespace}/notebooks/`;
@@ -194,7 +209,7 @@ export class NotebookSourceSetRepository {
       const match = /^([^/]+)\/head\.json$/.exec(key.slice(directory.length));
       if (match) names.push(decodeURIComponent(match[1]!));
     }
-    const current = await Promise.all(names.map(name => this.readCurrentSourceSet(this.owner.tenantId, name)));
+    const current = await Promise.all(names.map(name => this.readHeadRaw(this.owner.tenantId, name)));
     return { notebooks: names.filter((_name, i) => current[i] !== null), cursor: page.cursor };
   }
 

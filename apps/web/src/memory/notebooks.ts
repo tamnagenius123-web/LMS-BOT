@@ -1,12 +1,16 @@
 import { z } from "zod";
 import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
+import { MAX_NOTEBOOK_SELECTION, studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
 
-const pin = z.object({ artifactId: id, revisionId: id });
+const pin = z.object(studentNotebookPinSchema.shape);
 type Pin = z.infer<typeof pin>;
 const pageCursor = z.string().max(2048).nullable();
 const notebookPage = z.object({ notebooks: z.array(id).max(20), cursor: pageCursor });
 const sourcePage = z.object({ sources: z.array(pin.extend({ title: z.string().max(320) })).max(20), cursor: pageCursor });
-const setReply = z.object({ sourceSet: z.object({ notebookId: id, revisionId: id, sources: z.array(pin).max(20) }) });
+const setReply = z.object({ sourceSet: z.object({ notebookId: id, revisionId: id, sources: z.array(pin) }) });
+const editableReply = z.union([setReply, z.object({ reselection: z.object({
+  notebookId: id, expectedRevisionId: id, sources: z.array(pin),
+}) })]);
 const key = (ref: Pin) => JSON.stringify([ref.artifactId, ref.revisionId]);
 export const NOTEBOOK_SELECTION_EVENT = "student-notebook-change";
 
@@ -65,8 +69,8 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
       item.append(box, doc.createTextNode(source.title || source.artifactId), el("small", source.artifactId + " · " + source.revisionId.slice(0, 12)));
       box.onchange = () => {
         if (!box.checked) selected.delete(k);
-        else if (selected.size < 20) selected.set(k, { artifactId: source.artifactId, revisionId: source.revisionId });
-        else { box.checked = false; status.textContent = "자료는 20개까지 선택할 수 있어요."; }
+        else if (selected.size < MAX_NOTEBOOK_SELECTION) selected.set(k, { artifactId: source.artifactId, revisionId: source.revisionId });
+        else { box.checked = false; status.textContent = "자료는 " + MAX_NOTEBOOK_SELECTION + "개까지 선택할 수 있어요."; }
       };
       choices.append(item);
     }
@@ -89,18 +93,24 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
     try {
       const response = await request({ action: "read", notebookId });
       if (!response.ok && response.status !== 404) return fail(version, response.status);
-      const record = response.ok ? setReply.parse(await response.json()).sourceSet : null;
+      const reply = response.ok ? editableReply.parse(await response.json()) : null;
+      const record = reply && ("sourceSet" in reply ? reply.sourceSet : reply.reselection);
       if (version !== generation) return;
       if (record && record.notebookId !== notebookId) return fail(version);
-      current = { notebookId, revisionId: record?.revisionId ?? null };
+      current = { notebookId, revisionId: record && ("revisionId" in record ? record.revisionId : record.expectedRevisionId) };
       for (const ref of record?.sources ?? []) { selected.set(key(ref), ref); sources.set(key(ref), { ...ref, title: "" }); }
-      if (record) emit(notebookId, record.revisionId);
-      else status.textContent = "선택을 저장하면 이 ID로 노트북이 만들어져요.";
+      if (!record) status.textContent = "선택을 저장하면 이 ID로 노트북이 만들어져요.";
+      else if ("revisionId" in record) emit(notebookId, record.revisionId);
+      else status.textContent = "일부 자료를 더 이상 읽을 수 없어요. 현재 이용할 자료를 확인하고 다시 저장해 주세요.";
       await loadSources(version);
     } catch { fail(version); }
   }
   async function saveBook() {
     if (!current) return;
+    if (selected.size > MAX_NOTEBOOK_SELECTION) {
+      status.textContent = "저장하려면 자료를 " + MAX_NOTEBOOK_SELECTION + "개 이하로 선택해 주세요.";
+      return;
+    }
     const version = ++generation, { notebookId, revisionId } = current;
     save.disabled = choices.disabled = true; moreSources.hidden = true;
     try {

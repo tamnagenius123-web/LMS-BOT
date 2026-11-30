@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { browserRefSchema as id } from "../../../packages/contracts/src/browser.js";
+import { MAX_NOTEBOOK_SELECTION, studentNotebookPinSchema as pin } from "../../../packages/contracts/src/student-notebooks.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
@@ -10,12 +11,11 @@ import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
-const pin = z.strictObject({ artifactId: id, revisionId: id });
 const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.enum(["list-notebooks", "list-sources"]), requestId: id, cursor: z.string().min(1).max(2048).optional() }),
   z.strictObject({ action: z.literal("read"), requestId: id, notebookId: id }),
   z.strictObject({ action: z.literal("select"), requestId: id, notebookId: id, expectedRevisionId: id.nullable(),
-    sources: z.array(pin).max(20).refine(rows => new Set(rows.map(ref => JSON.stringify([ref.artifactId, ref.revisionId]))).size === rows.length) }),
+    sources: z.array(pin).max(MAX_NOTEBOOK_SELECTION).refine(rows => new Set(rows.map(ref => JSON.stringify([ref.artifactId, ref.revisionId]))).size === rows.length) }),
 ]);
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 
@@ -71,13 +71,13 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
       const { sources, cursor } = await originals.list(owner, intent.cursor);
       body = { sources: sources.map(({ artifactId, revisionId, title }) => ({ artifactId, revisionId, title })), cursor };
     } else if (intent.action === "read" || intent.action === "select") {
-      const sourceSet = await notebooks.readCurrentSourceSet(owner.tenantId, intent.notebookId);
+      const selection = await notebooks.readSelectionForEdit(intent.notebookId);
       await authorize();
-      if (!sourceSet) return reply({}, 404);
-      if (result.value.revisionId && result.value.revisionId !== sourceSet.revisionId) return reply({}, 409);
-      return reply({ sourceSet }, 200);
+      if (!selection) return reply({}, 404);
+      if (result.value.revisionId && result.value.revisionId !== selection.sourceSet?.revisionId) return reply({}, 409);
+      return reply(selection, 200);
     }
     await authorize();
     return reply(body, 200);
-  } catch (error) { return reply({}, error instanceof AuthorityChanged ? 403 : 503); }
+  } catch (error) { return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof NotebookSelectionConflict ? 409 : 503); }
 }

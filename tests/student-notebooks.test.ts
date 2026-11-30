@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import gateway from "../workers/gateway/src/index.js";
-import { artifactRef, type Artifact } from "../packages/contracts/src/artifacts.js";
-import type { RawItem } from "../packages/contracts/src/collection.js";
+import { artifactRef } from "../packages/contracts/src/artifacts.js";
+import { seedNotebookOriginal } from "./student-notebook-fixture.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
@@ -19,17 +19,7 @@ test("verified students list and select only their observed originals in indepen
   const audit = new SqliteAudit(sql);
   const env = { VAULT: bucket, AUDIT: audit, APP_SESSIONS: { async readSession() { return { ...actor,
     ...(verified ? { studentMemoryVerified: true } : {}), enabledCapabilities: ["read-source"], revokedAt: null, expiresAt: "2099-01-01T00:00:00Z" }; } } };
-  async function seed(id: string, authorized: boolean) {
-    const source: Artifact<RawItem> = { tenantId: a.tenantId, artifactId: "raw/course/" + id, revisionId: "rev-" + id,
-      schemaVersion: "1", kind: "RawItem", state: "complete", courseKey: "course", observedAt: "2026-01-01T00:00:00Z",
-      contentHash: "fixture-" + id, provenance: { state: "original", sourceLocator: "fixture://" + id },
-      producer: { pluginId: "lms-watch", version: "1", release: "fixture", runId: "run" }, inputRefs: [], evidenceRefs: [],
-      data: { tenantId: a.tenantId, courseKey: "course", sourceId: "course", itemId: id, modifiedAt: "fixture", kind: "material",
-        title: "Title " + id, sourceLocator: "fixture://" + id, body: "private material " + id, bodyFetched: true, attachments: [] } };
-    await vault.putArtifact(source); await vault.commitHead(source, null);
-    if (authorized) await originals.observe(a, source, async () => true);
-    return { artifactId: source.artifactId, revisionId: source.revisionId };
-  }
+  const seed = (id: string, authorized: boolean) => seedNotebookOriginal(vault, originals, a, id, authorized);
   const one = await seed("one", true), beyond = await seed("unseen", false);
   const send = async (intent: object) => {
     const response = await gateway.fetch(new Request("https://fixture.invalid/api/student/notebooks", { method: "POST",
@@ -67,14 +57,28 @@ test("verified students list and select only their observed originals in indepen
   assert.deepEqual(racing.map(r => r.status).sort(), [200, 409]);
   const winner = racing.find(r => r.status === 200)!;
   assert.deepEqual((await send({ action: "read", notebookId: "common" })).data.sourceSet, winner.data.sourceSet);
+  const { artifactId, revisionId } = winner.data.sourceSet.sources[0];
+  const retired = { artifactId, revisionId };
+  await vault.deleteHead(a.tenantId, retired.artifactId);
+  assert.deepEqual((await send({ action: "list-notebooks" })).data.notebooks, ["common"]);
+  assert.deepEqual((await send({ action: "read", notebookId: "common" })).data, {
+    reselection: { notebookId: "common", expectedRevisionId: winner.data.sourceSet.revisionId, sources: [] },
+  });
+  assert.equal((await select([retired], winner.data.sourceSet.revisionId)).status, 404);
+  actor = b;
+  assert.deepEqual((await send({ action: "read", notebookId: "common" })).data.sourceSet.sources, []);
+  actor = a;
+  const restored = await select([one], winner.data.sourceSet.revisionId);
+  assert.equal(restored.status, 200);
+  assert.deepEqual((await send({ action: "read", notebookId: "common" })).data.sourceSet, restored.data.sourceSet);
   const admitted = bucket.put.bind(bucket);
   let expiryArmed = true;
   bucket.put = async (...args) => { const stored = await admitted(...args);
     if (expiryArmed && args[0].includes("notebook-owners/") && args[0].includes("revisions/")) { verified = false; expiryArmed = false; }
     return stored; };
-  assert.equal((await select([], winner.data.sourceSet.revisionId)).status, 403);
+  assert.equal((await select([], restored.data.sourceSet.revisionId)).status, 403);
   verified = true;
-  assert.deepEqual((await send({ action: "read", notebookId: "common" })).data.sourceSet, winner.data.sourceSet);
+  assert.deepEqual((await send({ action: "read", notebookId: "common" })).data.sourceSet, restored.data.sourceSet);
   const complete = audit.complete.bind(audit);
   audit.complete = async (...args) => { await complete(...args); verified = false; };
   assert.equal((await send({ action: "list-sources" })).status, 403);
