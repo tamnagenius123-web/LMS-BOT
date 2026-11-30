@@ -6,9 +6,10 @@
     {"name":"submission candidate", "operation":"submit", "offered":7, "selected":7, "issuedEpoch":1, "currentEpoch":1, "accepted":false}
   ],
   "requests": [
-    {"name":"allowed read then replay", "operation":"read", "permissions":[true,true], "handoffs":[true,false], "http":[200,200]},
-    {"name":"capability revoked between requests", "operation":"read", "permissions":[true,false], "handoffs":[true,false], "http":[200,403]},
-    {"name":"no read capability", "operation":"read", "permissions":[false], "handoffs":[false], "http":[403]},
-    {"name":"prohibited submission task", "operation":"submit", "permissions":[true], "handoffs":[false], "http":[403]}
+    {"name":"allowed read then replay", "operation":"read", "revokeAfterAudit":false, "permissions":[true,true], "handoffs":[true,false], "http":[200,200]},
+    {"name":"capability revoked between requests", "operation":"read", "revokeAfterAudit":false, "permissions":[true,false], "handoffs":[true,false], "http":[200,403]},
+    {"name":"no read capability", "operation":"read", "revokeAfterAudit":false, "permissions":[false], "handoffs":[false], "http":[403]},
+    {"name":"revoked at durable intake", "operation":"read", "revokeAfterAudit":true, "permissions":[true], "handoffs":[false], "http":[403]},
+    {"name":"prohibited submission task", "operation":"submit", "revokeAfterAudit":false, "permissions":[true], "handoffs":[false], "http":[403]}
   ]
 }

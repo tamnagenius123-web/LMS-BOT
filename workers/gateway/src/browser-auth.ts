@@ -3,7 +3,7 @@ import { browserRefSchema, browserTaskSchema } from "../../../packages/contracts
 import type { BrowserTask } from "../../../packages/contracts/src/browser.js";
 import type { ActionRegistration, AuditPort } from "../../../packages/contracts/src/gateway.js";
 import { CAPABILITIES } from "../../../packages/contracts/src/plugin.js";
-import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 
 const requestSchema = z.strictObject({
@@ -16,10 +16,13 @@ const sessionSchema = z.object({
 
 // Private bindings only. The application identity store looks up the SHA-256 digest
 // of its opaque cookie. The run store selects its partition from the verified principal.
+export interface QueueAuthority { sessionDigest: string; auditId: string }
+export const browserTaskActionId = "gateway.browser-task";
+
 export interface BrowserAuthEnv {
   APP_SESSIONS?: { readSession(digest: string): Promise<unknown> };
   BROWSER_TASKS?: { readTask(tenantId: string, userId: string, runId: string, taskId: string): Promise<unknown> };
-  BROWSER_ADMISSION?: { admit(task: BrowserTask): Promise<void> };
+  BROWSER_ADMISSION?: { admitCurrent(task: BrowserTask, authority: QueueAuthority): Promise<boolean> };
   BROWSER_AUDIT?: AuditPort;
 }
 
@@ -32,12 +35,19 @@ export function sessionCookie(request: Request): string | null {
   return /^[A-Za-z0-9_-]{32,128}$/.test(token) ? token : null;
 }
 
-export async function readAppSession(token: string, sessions: NonNullable<BrowserAuthEnv["APP_SESSIONS"]>) {
+async function sessionDigest(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  const key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
-  const session = sessionSchema.safeParse(await sessions.readSession(key));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function currentAppSession(raw: unknown) {
+  const session = sessionSchema.safeParse(raw);
   if (!session.success || Date.parse(session.data.expiresAt) <= Date.now()) return null;
   return session.data;
+}
+
+export async function readAppSession(token: string, sessions: NonNullable<BrowserAuthEnv["APP_SESSIONS"]>) {
+  return currentAppSession(await sessions.readSession(await sessionDigest(token)));
 }
 
 const now = () => new Date().toISOString();
@@ -54,7 +64,8 @@ export async function handleBrowserTask(request: Request, env: BrowserAuthEnv): 
     return failure(503, "browser_unavailable");
 
   try {
-    const session = await readAppSession(token, APP_SESSIONS);
+    const digest = await sessionDigest(token);
+    const session = currentAppSession(await APP_SESSIONS.readSession(digest));
     if (!session) return failure(401, "unauthenticated");
     const { tenantId, userId, enabledCapabilities } = session;
     const body = requestSchema.safeParse(await request.json().catch(() => null));
@@ -65,14 +76,14 @@ export async function handleBrowserTask(request: Request, env: BrowserAuthEnv): 
     const scoped = task !== null && task.tenantId === tenantId && task.userId === userId
       && task.parentRunId === runId && task.taskId === taskId && task.sourcePlanRef === sourcePlanRef;
     const action: ActionRegistration<unknown, { taskId: string }> = {
-      id: "gateway.browser-task", capabilities: ["read-source"],
+      id: browserTaskActionId, capabilities: ["read-source"],
       manifest: { id: "gateway", version: "0.1.0", contractVersion: "1", inputs: ["BrowserTask"],
         outputs: ["BrowserTaskRef"], capabilities: ["read-source"], stages: {} },
       validateInput: (input): input is BrowserTask => scoped && input === task,
       inputTenant: () => tenantId, inputUser: () => userId,
       execute: async () => {
         // The gate calls execute only after checking scope and committing the audit row.
-        await BROWSER_ADMISSION.admit(task!);
+        if (await BROWSER_ADMISSION.admitCurrent(task!, { sessionDigest: digest, auditId }) !== true) throw new AuthorityChanged();
         return { taskId };
       },
     };

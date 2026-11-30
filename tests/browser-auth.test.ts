@@ -34,9 +34,10 @@ function fixture(userId = task.userId) {
       lookups.push([tenant, user, run, id].join("/"));
       return task; // Even a misrouted store response must be checked against the verified session.
     } },
-    BROWSER_ADMISSION: { async admit(value: BrowserTask) {
+    BROWSER_ADMISSION: { async admitCurrent(value: BrowserTask) {
       assert.equal(rows.at(-1)?.outcome, "allowed");
       admitted.push(value);
+      return true;
     } },
     BROWSER_AUDIT: { async record(row: AuditRecord) { rows.push(row); return null; }, async complete() {} },
   };
@@ -96,7 +97,7 @@ test("SQLite readback separates a scoped denial and a revoked grant from an earl
   t.after(close);
   const admitted: BrowserTask[] = [];
   const env = { ...f.env, BROWSER_AUDIT: new SqliteAudit(sql),
-    BROWSER_ADMISSION: { async admit(value: BrowserTask) { admitted.push(value); } } };
+    BROWSER_ADMISSION: { async admitCurrent(value: BrowserTask) { admitted.push(value); return true; } } };
   for (const status of [200, 200, 403, 403]) {
     const input = status === 200 ? body : { ...body, sourcePlanRef: "source-b" };
     assert.equal((await gateway.fetch(request(input), env)).status, status);

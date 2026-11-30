@@ -170,7 +170,7 @@ test("explicitly injected ports take precedence over the USER_RUNTIME binding", 
       },
     },
     BROWSER_TASKS: { async readTask() { return task; } },
-    BROWSER_ADMISSION: { async admit(value: BrowserTask) { admitted.push(value); } },
+    BROWSER_ADMISSION: { async admitCurrent(value: BrowserTask) { admitted.push(value); return true; } },
     BROWSER_AUDIT: { async record() { return null; }, async complete() {} },
     USER_RUNTIME: {
       idFromName: (name: string) => name,
