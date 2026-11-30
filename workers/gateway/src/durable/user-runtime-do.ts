@@ -6,6 +6,7 @@ import {
   type DeploymentRegistrationReport, type DeploymentSecretPresence,
 } from "../../../../packages/providers/src/env-provider.js";
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
+import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import type { BrowserAuthEnv } from "../browser-auth.js";
 import { doSqlPort, type DoStorageLike } from "./do-sql.js";
@@ -106,6 +107,7 @@ export interface UserRuntimeStateLike {
 // Tenancy is logical: every row carries its tenant and user scope.
 export class UserRuntimeDO {
   private readonly sql: SqlPort;
+  private readonly feedback: FeedbackInbox;
   private readonly sessions: AppSessionStore;
   private readonly tasks: BrowserTaskStore;
   private readonly audit: SqliteAudit;
@@ -118,6 +120,7 @@ export class UserRuntimeDO {
     private readonly env: Readonly<Record<string, string | undefined>> = {},
   ) {
     this.sql = doSqlPort(state.storage);
+    this.feedback = new FeedbackInbox(this.sql);
     this.sessions = new AppSessionStore(this.sql);
     this.tasks = new BrowserTaskStore(this.sql);
     this.audit = new SqliteAudit(this.sql);
@@ -127,6 +130,10 @@ export class UserRuntimeDO {
 
   async fetch(): Promise<Response> {
     return Response.json({ ok: false, error: { code: "rpc_only" } }, { status: 404 });
+  }
+
+  async studentFeedback(owner: {tenantId: string; userId: string}, command: FeedbackCommand): Promise<FeedbackReply> {
+    return this.feedback.execute(owner, command);
   }
 
   readSession(digest: string): Promise<unknown> {
@@ -238,6 +245,7 @@ export class UserRuntimeDO {
 }
 
 export interface UserRuntimeStubLike {
+  studentFeedback: UserRuntimeDO["studentFeedback"];
   readSession(digest: string): Promise<unknown>;
   putSession(digest: string, session: unknown): Promise<void>;
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown>;

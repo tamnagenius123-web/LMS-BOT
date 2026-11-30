@@ -44,6 +44,10 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.fetch();
   }
 
+  studentFeedback(...args: Parameters<UserRuntimeDO["studentFeedback"]>) {
+    return this.impl.studentFeedback(...args);
+  }
+
   readSession(digest: string): Promise<unknown> {
     return this.impl.readSession(digest);
   }
