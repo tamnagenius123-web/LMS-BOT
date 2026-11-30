@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { refKey } from "../packages/contracts/src/artifacts.js";
 import { ObjectAudit } from "../packages/vault/src/object-audit.js";
+import { PersistentCollectionStore } from "../packages/vault/src/collection-store.js";
 import { studentCollectionFixture, COLLECTION_TERM } from "./student-collection-fixture.js";
 
 test("audit admission failure prevents school timetable reads and learning-data publication", async t => {
@@ -94,6 +95,51 @@ test("a failed preparation preserves the interrupted predecessor for the next he
   assert.ok(await f.vault.readRevision(snapshot));
   for (const original of originals) assert.ok(await f.originals.readObserved(owner, original!));
   assert.deepEqual((await f.originals.listRefs(owner)).refs.map(refKey).sort(), originals.map(original => refKey(original!)).sort());
+});
+
+test("an old awaiting-auth reply cannot clear the replacement connection's active collection", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect();
+  f.faults.set("synthetic-source-101", "auth-required");
+  f.faults.set("synthetic-source-102", "auth-required");
+  const initial = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(initial.collection.result.status, "awaiting-auth");
+  let pauseNextRegistryRead = false, paused = false;
+  let enterRead!: () => void, releaseRead!: () => void, enterBody!: () => void, releaseBody!: () => void;
+  const readWaiting = new Promise<void>(resolve => { enterRead = resolve; });
+  const readResume = new Promise<void>(resolve => { releaseRead = resolve; });
+  const bodyWaiting = new Promise<void>(resolve => { enterBody = resolve; });
+  const bodyResume = new Promise<void>(resolve => { releaseBody = resolve; });
+  // Keep the actual snapshot read; pause only the registry boundary after it resolves.
+  const load = PersistentCollectionStore.prototype.loadSnapshot;
+  t.mock.method(PersistentCollectionStore.prototype, "loadSnapshot", async function(this: PersistentCollectionStore,
+    ...args: Parameters<PersistentCollectionStore["loadSnapshot"]>) {
+    const snapshot = await load.apply(this, args);
+    if (!paused && args[1] === initial.collection.result.roundId) pauseNextRegistryRead = true;
+    return snapshot;
+  });
+  f.collectorEnv.OBJECTS = { ...f.objects, async get(key) {
+    if (!paused && pauseNextRegistryRead && key.startsWith("student-collection-runs/")) {
+      paused = true; enterRead(); await readResume;
+    }
+    return f.objects.get(key);
+  } };
+  const stale = f.request("/api/student/collect", cookie, {});
+  let replacement: Promise<Response> | undefined;
+  try {
+    await readWaiting;
+    const currentCookie = await f.connect(cookie);
+    f.faults.clear();
+    f.blockBody(async () => { enterBody(); await bodyResume; });
+    replacement = f.request("/api/student/collect", currentCookie, {});
+    await bodyWaiting;
+    releaseRead();
+    assert.equal((await stale).status, 403);
+    releaseBody();
+    const current = await replacement;
+    assert.equal(current.status, 200);
+    assert.equal((await current.json()).collection.result.status, "collected");
+  } finally { releaseRead(); releaseBody(); await stale; await replacement; }
 });
 
 test("a revoked first sync cannot retry a head conflict over a newer connection's timetable", async t => {
