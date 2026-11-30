@@ -296,6 +296,11 @@ export class ConnectionService {
     return this.save({ ...connection, credentialVersion, status: "active", capabilityObservations: {} });
   }
 
+  selectedConnection(tenantId: string, userId: string, capability: RouteCapability): ProviderConnection | null {
+    const selected = this.selection(tenantId, userId, capability);
+    return selected ? this.getConnection(tenantId, userId, selected.connectionId) : null;
+  }
+
   // Disables the local envelope and selections. The provider-side key is left as it is.
   disconnect(tenantId: string, userId: string, connectionId: string): ProviderConnection {
     const connection = this.mustGet(tenantId, userId, connectionId);

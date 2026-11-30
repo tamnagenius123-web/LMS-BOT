@@ -9,6 +9,9 @@ const profileFields = ["id", "revision", "compatibilityGroup", "modelRevision", 
   "tokenizerRevision", "pooling", "queryTemplate", "documentTemplate", "normalization", "encoding",
   "truncationPolicy", "priceSnapshot", "payerRef"] as const;
 export type EmbeddingProfile = Record<typeof profileFields[number], string> & { dimensions: number };
+export function sameEmbeddingProfile(a: EmbeddingProfile, b: EmbeddingProfile): boolean {
+  return a.dimensions === b.dimensions && profileFields.every(k => a[k] === b[k]);
+}
 const purposeCorpus = { "course-evidence": "course", "learner-context": "wiki", "episode-history": "episode" } as const;
 export type RetrievalPurpose = keyof typeof purposeCorpus;
 export type RetrievalCandidate =
@@ -180,8 +183,8 @@ export function assertRetrievalDisclosure(ctx: RetrievalContext, receipt: Retrie
   verifyContext(ctx, receipt.purpose);
   if (receipt.tenantId !== ctx.tenantId || receipt.userId !== ctx.userId || receipt.snapshotId !== ctx.snapshot.snapshotId ||
       scopeKey(receipt.scope) !== scopeKey(ctx.scope) || receipt.notebookId !== ctx.sourceSet.notebookId ||
-      receipt.sourceSetRevision !== ctx.sourceSet.revisionId || receipt.profile.dimensions !== ctx.profile.dimensions ||
-      profileFields.some(k => receipt.profile[k] !== ctx.profile[k]) || receipt.indexRevision !== ctx.indexRevision ||
+      receipt.sourceSetRevision !== ctx.sourceSet.revisionId || !sameEmbeddingProfile(receipt.profile, ctx.profile) ||
+      receipt.indexRevision !== ctx.indexRevision ||
       receipt.analyzerRevision !== ctx.analyzerRevision || receipt.chunkerRevision !== ctx.chunkerRevision ||
       !Number.isSafeInteger(receipt.deletionGeneration) || receipt.deletionGeneration < 0 ||
       ctx.deletionGeneration < receipt.deletionGeneration || receipt.accepted.some(hit => !eligible(ctx, receipt.purpose, hit, lookup)))

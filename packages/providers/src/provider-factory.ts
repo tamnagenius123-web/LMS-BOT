@@ -18,6 +18,7 @@ import {
   type OpenRouterSpeechOptions, type SpeechAudioPort,
 } from "./openrouter-speech.js";
 import { guardedSpeechPort } from "./speech-gate.js";
+import { embedSelectedBatch, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
 
 export type ProviderFactoryRefusalCode =
   | RouteRefusalCode
@@ -38,6 +39,7 @@ export interface TenantProviderFactoryDeps {
   http?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   speechOptions?: OpenRouterSpeechOptions;
+  embedding?: EmbeddingOptions;
   // BK06 composition binding for the BAZE route: the one catalog model
   // the route serves and the profile source for the bound connection's
   // own account. Absent, the BAZE route refuses adapter_unavailable —
@@ -122,6 +124,12 @@ export class TenantProviderFactory {
     const route = resolveRoute(connection, capability);
     if (route.status === "refused")
       throw new ProviderFactoryRefusal(route.code, route.reason);
+  }
+
+  embed(request: EmbeddingRequest): Promise<EmbeddingResult> {
+    return embedSelectedBatch(this.tenantId, this.userId, request, this.deps.embedding, this.deps.meter,
+      connection => this.keyVaultFor(connection).resolve(this.tenantId, connection.secretRef, connection.provider),
+      this.deps.http ?? fetch);
   }
 
   private keyVaultFor(connection: ProviderConnection): KeyVaultPort {
