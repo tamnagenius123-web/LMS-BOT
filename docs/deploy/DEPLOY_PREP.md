@@ -80,3 +80,42 @@ The first deployment ran on a broad account token. The standing route is now nar
 - **비밀 등록: 없음.** 현재 Worker 코드가 읽는 비밀 env가 없다. §4의 `OPENAI_API_KEY`·`OPENROUTER_API_KEY`·마스터 키 자료는 아직 Workers 코드에 소비자가 없다 (볼트·KeyVaultPort는 Node 런타임 패키지 쪽이다). 소비 코드가 랜딩되는 단위에서 함께 등록한다.
 - **웹 제외**: `apps/web`는 main에 서빙 배선(wrangler assets 바인딩·Pages 설정)이 없어 이번 단계에 포함하지 않았다. 브라우저로 접속하는 제품 사이트는 웹 통합 랜딩 이후다.
 - **라이브 슬라이스까지 남은 것**: (1) 웹 통합 랜딩 + 서빙 배선, (2) gateway 포트의 구현체(세션·작업 저장소 단위)와 그때 필요한 리소스·바인딩 생성, (3) 비밀 소비 코드 랜딩 시 §4 비밀 등록, (4) 소유자 계정 라이브 슬라이스 실행 자체.
+
+## 9. 배포 3단계 실행 기록 (2026-11-30)
+
+소유자 승인: 배포 단계 실행 승인 2026-11-30 09:04 KST, 새로 클론한 트리의 빌드·배포 실행 승인 09:08 KST. 배포 기준 커밋은 워커 5종 최초 배포 시 main `120d8202`, gateway 재배포 시 main `8a7a619e`(수정 PR #468 머지)다.
+
+### 9.1 리소스 실측
+
+| 리소스 | 상태 |
+|---|---|
+| R2 버킷 `lms-bot-vault` | 존재(1단계 생성 2026-11-30T00:07:33Z), 이 단계에서 목록으로 재확인 |
+| `lms-bot-collector` | 배포, 버전 `9530a894-b0fe-4190-900e-83fbf404ac8a`, 바인딩 없음 |
+| `lms-bot-media` | 배포, 버전 `6f36ee5b-3190-47d6-8bd9-cd1a4156c258`, VAULT(R2 `lms-bot-vault`) |
+| `lms-bot-digest` | 배포, 버전 `92cd4be4-f08a-4fa5-8edc-3af48cedc1c0`, 바인딩 없음 |
+| `lms-bot-study` | 배포, 버전 `ac5d87a3-d16b-45ef-a68f-13fb6d258fa7`, 바인딩 없음 |
+| `lms-bot-gateway` | 최초 배포 버전 `6d13f0d1-6592-48f5-a632-af5b645d4366` → 수정 후 재배포 버전 `f1b6a35d-7c72-4339-8a21-a8b4bbd8c18a`. 바인딩: USER_RUNTIME(DO, 마이그레이션 v1 `new_sqlite_classes` 적용)·VAULT(R2)·서비스 바인딩 COLLECTOR·MEDIA·DIGEST·STUDY |
+
+### 9.2 스모크에서 드러난 결함과 수정
+
+최초 배포본 스모크에서 `POST /actions`가 항상 `403 audit_unavailable`로 실패했고, 형식이 맞는 세션 쿠키가 있어도 `/browser/tasks`가 `503 browser_unavailable`로 실패했다. workerd 로컬 재현으로 원인을 확정했다: `UserRuntimeDO`가 일반 클래스라 Workers RPC 스텁 호출이 `extends DurableObject` 요구 때문에 전부 던져졌다. BA16은 Node에서 직접 메서드 호출로만 검증돼 온 터라 실제 바인딩이 생기기 전에는 드러나지 않았다. 수정은 PR #468(머지 `8a7a619e`)이다: 일반 구현 클래스는 그대로 두고 `DurableObject` 서브클래스가 같은 RPC 표면을 실제 DO 스토리지 위의 구현에 위임하는 구성으로 배포하며, 배포 클래스명과 마이그레이션 v1은 바꾸지 않았다.
+
+### 9.3 비밀 등록 연기 (측정 근거)
+
+이 단계에서는 어떤 워커에도 비밀을 등록하지 않았고, `wrangler secret list`로 5종 전부 빈 목록임을 확인했다. 근거는 측정이다: 배포된 워커 코드는 `OPENAI_API_KEY`·`OPENROUTER_API_KEY`·마스터 키 환경변수를 읽지 않는다. 그 이름들이 등장하는 곳은 `tests/`의 Node 측 라이브 체크 스크립트뿐이며, 그쪽은 실행 시점에 커넥터 서로게이트를 쓴다. `packages/vault`의 `masterKeyFromEnv`는 정의와 테스트만 있고 프로덕션 호출자가 없으며, 도메인 워커가 쓸 환경변수 비밀 제공자 포트(DO 기반)는 아직 랜딩되지 않았다. §4·§8의 "소비 코드가 랜딩되는 단위에서 함께 등록한다"는 원칙에 따라 등록은 그 포트가 랜딩되는 단위에서 함께 수행한다. 키 파일은 이 단계에서 열지 않았다.
+
+### 9.4 최종 스모크 (gateway 버전 `f1b6a35d` 기준)
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` × 5 (gateway·collector·media·digest·study) | 전부 200 |
+| `POST /actions` ping (신규 requestId) | 200 `{ok:true}` — 감사 행이 DO에 커밋됨 |
+| 동일 요청 재전송 | 200 — 저장된 감사 행에서 응답(핸들러 재실행 아님) |
+| 같은 requestId·다른 userId 재전송 | 403 `request_conflict` — 저장 행을 읽어 비교한 증거 |
+| `POST /browser/tasks` Origin 없음 | 403 `permission_denied` |
+| Origin 일치·세션 없음 | 401 `unauthenticated` |
+| Origin 일치·형식이 맞는 세션 쿠키 | 401 `unauthenticated` — DO의 readSession 읽기가 실제로 수행된 뒤의 판정(수정 전에는 503) |
+
+### 9.5 남은 것
+
+라이브 슬라이스(DP03 웹 라이브 읽어오기, 소유자 계정 실증), 비밀 제공자 포트 랜딩과 그 단위에서의 비밀 등록, §6의 소유자 잔여 단계(도메인·Access·소유자 계정 D1)는 그대로 열려 있다.
