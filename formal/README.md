@@ -24,10 +24,9 @@ The TypeScript paths in each entry identify contracts or decisions constrained b
 
 Trace v1 records one synthetic tenant, user, task, starting day and cap. Each ordered `paid.call` carries its day, attempt ID, bound and actual charge. A null charge leaves the full bound outstanding. The TypeScript reader and Lean independently parse the same JSON. Both require decimal strings for money and convert USD (up to nine fractional digits) or integer NanoUSD to exact NanoUSD. Both reject unknown events, unsupported units, sub-NanoUSD inputs and backwards days. [Trace contract](../packages/contracts/src/formal-trace.ts)
 
-CI compares both evaluators with fixture expectations for the outcome, exposure at dispatch, final exposure and frozen state. The SQLite counter receives only amounts that can be represented exactly in its USD REAL column. A separate exact-integer case exercises 9,007,199,254,740,993 NanoUSD in the TypeScript reader and the Lean model. The SQLite replay also measures two known differences.
+CI compares both evaluators with fixture expectations for the outcome, exposure at dispatch, final exposure and frozen state. The SQLite counter receives only amounts that can be represented exactly in its USD REAL column. A separate exact-integer case exercises 9,007,199,254,740,993 NanoUSD in the TypeScript reader and the Lean model. The SQLite replay includes the following known difference.
 
 - Repeating a settled caller attempt starts another reservation in SQLite. The Lean ledger recognizes the attempt ID and refuses it.
-- After midnight, SQLite admits work into a fresh daily bucket. Lean carries unresolved prior-day reservations into the new day's exposure.
 
 If the counter closes a gap, update its fixture expectation and scope label alongside the fix. The comparison covers sequential counter calls. It does not exercise gateway authorization, concurrent reservations or independent receipt delivery. See [the replay inputs](../tests/formal-conformance/budget-traces.json).
 
@@ -38,9 +37,11 @@ The formal CI runner also opens a real SQLite database and compares the followin
 | Case | Lean model | SQLite counter |
 | --- | --- | --- |
 | USD 0.1 settled, then a USD 0.2 reservation under a USD 0.3 cap | The second admission reaches exactly 300,000,000 NanoUSD. | The exact SQLite balance reaches USD 0.3 at dispatch and after settlement. Both evaluators refuse one more NanoUSD. |
-| USD 2 outstanding at rollover, database reopened with a USD 1 configured cap | The prior hold carries over. The lower cap freezes new admission. | The prior receipt becomes unknown. The new day admits a USD 0.125 call and refuses a USD 1.125 request before dispatch. |
-| Late receipt on the original reservation | Settlement releases the carried hold. An identical duplicate leaves one receipt. A different amount on that receipt is refused. | Another SQLite connection settles the original receipt. The late callback and an identical independent delivery preserve the receipt, its timestamp and the new day's USD 0.125 usage. A one-NanoUSD difference is refused. |
+| USD 2 outstanding at rollover, database reopened with a USD 1 configured cap | The prior hold carries over. The lower cap freezes new admission. | The stale receipt becomes unknown. The USD 2 hold freezes the new day under the configured USD 1 limit. Both requests are refused before dispatch. |
+| Late receipt on the original reservation | Settlement releases the carried hold. An identical duplicate leaves one receipt. A different amount on that receipt is refused. | Another SQLite connection settles the original receipt. The late callback and an identical independent delivery preserve the receipt, its timestamp and the new day's zero usage and frozen state. A one-NanoUSD difference is refused. |
 
 The counter adds and subtracts the decimal spellings of USD inputs and persists exact tenant and route balances as TEXT alongside their REAL readbacks. Existing rows, and balances visibly changed by an older writer, begin with the stored number’s round-trip decimal spelling. Earlier REAL-only writes retain only their observable precision.
+
+Today’s exposure includes today’s debits plus every unresolved receipt from an earlier admission day. A routed admission also checks those holds against its route partition. A late invoice settles its original receipt. The existing configured cap can freeze the current day when it is below exposure.
 
 The tenant-bound vault meter accepts a trusted billing result through `settleReceipt`. Its reservation ID fixes the tenant, admission day, route and original bound. A replay must match both the USD amount and the original native amount and unit. Newly admitted reservations settle the account, route and receipt in one transaction. Terminal receipts from older databases allow identical replay. Unresolved pre-upgrade receipts require reconciliation because an interrupted older callback could already have adjusted balances. [Counter and receipt tests](../tests/paid-receipt-replay.test.ts)

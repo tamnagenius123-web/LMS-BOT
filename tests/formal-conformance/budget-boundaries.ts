@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { observedNanoUSDBounds } from "../../packages/contracts/src/formal-trace.js";
-import { requireListedGap } from "./budget-gap.js";
 import { ModelFault } from "../../packages/contracts/src/model.js";
 import { nodeSqlitePort } from "../../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../../packages/vault/src/paid-counter.js";
@@ -69,22 +68,23 @@ try {
   const { sql } = reopened;
   const current = new SqlitePaidCounter(sql, tenant, () => day, { ...clock, capUSD: usd(inputs.lowCap) });
   let dispatched = 0;
-  await current.run(usd(inputs.nextBound), async () => {
-    dispatched++;
-    return { value: true, accountedUSD: usd(inputs.nextBound) };
-  });
-  assert.equal(dispatched, 1);
-  assert.equal(current.receipts("day-1")[0]?.status, "unknown");
-  const currentRow = () => sql.rows("SELECT day, used, frozen FROM paid_counter WHERE tenant=?", tenant)[0]!;
-  const expectedDay = { day: "day-2", used: usd(inputs.nextBound), frozen: 0 };
-  assert.deepEqual({ ...currentRow() }, expectedDay);
-  // This request fits the original cap and exceeds the reopened configuration.
-  await assert.rejects(current.run(usd(inputs.lowCap + inputs.nextBound), async () => {
+  const request = (ticks: number) => current.run(usd(ticks), async () => {
     dispatched++;
     return { value: true, accountedUSD: 0 };
-  }), (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
-  assert.equal(dispatched, 1, "over-new-cap request must not dispatch");
+  });
+  const refused = (e: unknown) => e instanceof ModelFault && e.code === "budget_wait";
+  await assert.rejects(request(inputs.nextBound), refused);
+  assert.equal(dispatched > 0, model.canReserve);
+  const before = current.receipts("day-1");
+  assert.equal(before.length, 1);
+  assert.equal(before[0]?.status, "unknown");
+  assert.equal(String(BigInt(before[0]!.boundUSD * 1e9)), model.carried);
+  const currentRow = () => sql.rows("SELECT day, used, frozen FROM paid_counter WHERE tenant=?", tenant)[0]!;
+  const expectedDay = { day: "day-2", used: 0, frozen: 1 };
   assert.deepEqual({ ...currentRow() }, expectedDay);
+  assert.equal(Boolean(currentRow().frozen), model.frozen);
+  await assert.rejects(request(inputs.lowCap + inputs.nextBound), refused);
+  assert.equal(dispatched, 0);
   assert.ok(prior);
   now++;
   assert.equal(current.settleReceipt(prior.reservationId, usd(inputs.actual)), "settled");
@@ -103,13 +103,10 @@ try {
   assert.equal(current.receipts("day-1").length, model.receiptCount);
   assert.deepEqual(current.receipts("day-1"), afterDelivery);
   assert.deepEqual({ ...currentRow() }, expectedDay);
-  requireListedGap(
-    "FM03.1 rollover",
-    { frozen: model.frozen, carried: model.carried },
-    { frozen: false, carried: "0" },
-    "Reopening with a lower configured cap admits a new-day call in SQLite; Lean carries the unresolved bound and freezes.",
-  );
-  console.log("FM03.1 rollover: reopening with a lower configured cap admits a new-day call in SQLite; Lean carries the unresolved bound and freezes.");
+  assert.equal(current.receipts().filter(row => row.status === "reserved" || row.status === "unknown").length, 0);
+  assert.equal(String(BigInt(Number(currentRow().used) * 1e9)), model.lateExposure);
+  await assert.rejects(request(inputs.nextBound), refused);
+  console.log("FM03.1 rollover: both carry 2000000000 NanoUSD, refuse new dispatch under the lower cap, and release the hold on late settlement.");
   console.log("Both evaluators retain one receipt on identical settlement and refuse a conflicting amount. SQLite preserves the new-day balance and original settlement timestamp.");
 } finally {
   finish({ value: true, accountedUSD: usd(inputs.actual) });
