@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { refKey, type Artifact } from "../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../packages/contracts/src/collection.js";
-import { hashValue } from "../packages/core/src/collection.js";
+import { collectRound, hashValue } from "../packages/core/src/collection.js";
+import { collectionNamespace, PersistentCollectionStore } from "../packages/vault/src/collection-store.js";
 import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
@@ -53,9 +54,71 @@ async function fixture(t: TestContext) {
     }), env);
     return { status: response.status, data: await response.json() };
   };
-  return { bucket, objects, vault, originals, owner, courseKey, ref, seed, send, enroll,
+  const collect = async (ids: string[], kind: RawItem["kind"] = "notice", observed = true) => {
+    const target = { tenantId: owner.tenantId, courseKey, sourceId, service: "canvas" as const };
+    const items: RawItem[] = ids.map(itemId => ({ ...target, itemId, kind, modifiedAt: stamp, title: "새 공지 " + itemId,
+      body: "새 원문 전체 " + itemId + "\n" + "합성 본문 ".repeat(100), bodyFetched: true,
+      sourceLocator: "https://lms.fixture.invalid/notice", attachments: [] }));
+    const result = await collectRound({ tenantId: owner.tenantId, roundId: crypto.randomUUID(), day: "2026-11-30",
+      targetCourses: [target] }, {
+      store: new PersistentCollectionStore(objects, owner, [target], { requestLimit: 100, current: async () => true }),
+      source: { list: async () => ({ items, nextCursor: null }), body: async (_target, header) => items.find(item => item.itemId === header.itemId)! },
+      artifactNamespace: await collectionNamespace(owner), now: () => stamp, release: "fixture",
+      observedOriginal: async artifact => { if (observed) await originals.observe(owner, artifact, async () => true); },
+      limits: { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 1 },
+    });
+    assert.equal(result.data.status, "collected");
+    return { refs: result.data.results[0]!.snapshot.artifactRefs, items };
+  };
+  return { bucket, objects, vault, originals, owner, courseKey, ref, seed, collect, send, enroll,
     switchOwner: () => { actor = { ...owner, userId: "other-student" }; } };
 }
+
+test("actual student collection pages precede legacy grants and replace duplicate old items", async t => {
+  const f = await fixture(t);
+  const stale = await f.seed("shared-item"), legacy = await f.seed("legacy-only");
+  const collected = await f.collect(["shared-item", "new-item"]);
+  const first = await f.send({ action: "list" });
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.data.notices.map((row: { artifactId: string }) => row.artifactId).sort(),
+    collected.refs.map(ref => ref.artifactId).sort());
+  assert.ok(first.data.cursor, "the completed owner page retains the legacy start");
+  const second = await f.send({ action: "list", cursor: first.data.cursor });
+  assert.equal(second.status, 200);
+  assert.deepEqual(second.data, { notices: [{ artifactId: legacy.artifactId, revisionId: legacy.revisionId, title: legacy.title }], cursor: null });
+  assert.ok(![...first.data.notices, ...second.data.notices].some(row => row.artifactId === stale.artifactId));
+  for (const ref of collected.refs) {
+    const response = await f.send({ action: "read", artifactId: ref.artifactId, revisionId: ref.revisionId });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.body, collected.items.find(item => ref.artifactId.endsWith("/" + encodeURIComponent(item.itemId)))!.body);
+  }
+});
+
+for (const ownedCount of [6, 8]) test(`the owner to legacy transition shares the four-page budget (${ownedCount} owned rows)`, async t => {
+  const f = await fixture(t);
+  await f.collect(Array.from({ length: ownedCount }, (_, i) => "assignment-" + i), "assignment");
+  for (let i = 0; i < 4; i++) await f.seed("assignment-" + i, { kind: "assignment" });
+  const wanted = await f.seed("z-legacy-notice");
+  const list = f.bucket.list.bind(f.bucket); let calls = 0;
+  f.bucket.list = async options => { calls++; return list(options); };
+  const first = await f.send({ action: "list" });
+  assert.equal(first.status, 200); assert.deepEqual(first.data.notices, []);
+  assert.ok(first.data.cursor); assert.equal(calls, 4);
+  calls = 0;
+  const second = await f.send({ action: "list", cursor: first.data.cursor });
+  assert.equal(second.status, 200);
+  assert.deepEqual(second.data, { notices: [{ artifactId: wanted.artifactId, revisionId: wanted.revisionId, title: wanted.title }], cursor: null });
+  assert.ok(calls <= 4);
+});
+
+test("an ungranted current owner item cannot fall back to its older legacy body", async t => {
+  const f = await fixture(t);
+  await f.seed("shared-item");
+  await f.collect(["shared-item"], "notice", false);
+  const response = await f.send({ action: "list" });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.data, { notices: [], cursor: null });
+});
 
 test("many observations from other sources cannot hide the first course notice page or duplicate later pages", async t => {
   const f = await fixture(t), wanted = [];
