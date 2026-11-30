@@ -20,6 +20,12 @@ The ranked theorem index is [claims.json](claims.json). The research memo and it
 
 The TypeScript paths in each entry identify contracts or decisions constrained by the model. They are not evidence of implementation conformance. In particular, the current vault's immutable artifacts and the study page's revision checks do not establish all learner-memory deletion behavior. Independent TypeScript/model replay has its own status.
 
+## Browser action conformance
+
+The [action fixture](../tests/formal-conformance/action-traces.json) runs through Lean’s admitted-grant transitions and two TypeScript boundaries. The Decider facade and browser candidate resolver accept an offered read and refuse an unoffered choice, a candidate from an older control epoch and a submission operation. In the browser task gateway, six deliveries cover an authorized read, its idempotent replay, revocation between requests, missing read permission and a prohibited stored task. Every observed handoff to the SQLite pending queue has an earlier committed authorization row for the same request. A successful replay returns the stored result without another handoff.
+
+These cases exercise queue admission and candidate selection. They use synthetic session and task records and a local Decider response. Physical browser execution, revocation during a single in-flight admission, credential/route/model rotation and external effects are outside the fixture. [Lean evaluator](ActionReplay.lean) · [TypeScript and SQLite evaluator](../tests/formal-conformance/actions.ts)
+
 ## SQLite budget replay
 
 Trace v1 records one synthetic tenant, user, task, starting day and cap. Each ordered `paid.call` carries its day, attempt ID, bound and actual charge. A null charge leaves the full bound outstanding. The TypeScript reader and Lean independently parse the same JSON. Both require decimal strings for money and convert USD (up to nine fractional digits) or integer NanoUSD to exact NanoUSD. Both reject unknown events, unsupported units, sub-NanoUSD inputs and backwards days. [Trace contract](../packages/contracts/src/formal-trace.ts)

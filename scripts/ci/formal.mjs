@@ -35,6 +35,7 @@ for (const claim of registry.claims) {
     assert.equal(claim.status, "model-checked", claim.id);
     assert.equal(claim.conformance, "observed-budget-subset-with-gaps", claim.id);
     assert.equal(claim.fixture, "tests/formal-conformance/budget-traces.json", claim.id);
+    assert.equal(claim.actionFixture, "tests/formal-conformance/action-traces.json", claim.id);
   } else {
     assert.equal(claim.conformance, "not-run", "a TypeScript conformance claim requires its own replay runner");
   }
@@ -65,5 +66,6 @@ lake(["--wfail", "build"]);
 lake(["env", "lean", "-DwarningAsError=true", "--run", "Audit.lean", ...pairs]);
 execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget.ts"], { cwd: root, stdio: "inherit" });
 execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget-boundaries.ts"], { cwd: root, stdio: "inherit" });
+execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/actions.ts"], { cwd: root, stdio: "inherit" });
 console.log(`Formal check at checkout ${sha}, ${pin}`);
 for (const claim of registry.claims) console.log(`${claim.id}: ${claim.status}; TS conformance: ${claim.conformance}`);
