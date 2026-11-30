@@ -8,8 +8,8 @@ import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import type { ModelPort } from "../packages/contracts/src/model.js";
-import { hashValue } from "../packages/core/src/collection.js";
-import { MAX_PENDING_PROPOSALS } from "../packages/contracts/src/learner-memory.js";
+import { hashValue, revisionIdOf } from "../packages/core/src/collection.js";
+import { MAX_PENDING_PROPOSALS, type LearnerEntryKind, type LearnerScope } from "../packages/contracts/src/learner-memory.js";
 import type { SweepLearnerCopies } from "../packages/vault/src/learner-memory/store.js";
 import { LearnerDependentCopies } from "../packages/vault/src/learner-memory/dependent-copies.js";
 
@@ -24,7 +24,8 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
   const signal = { tenantId: actor.tenantId, userId: actor.userId,
     episode: { tenantId: actor.tenantId, sessionId: "session-a", turnRevision: "turn-a" },
     evidence: { tenantId: actor.tenantId, artifactId: "episode-a", revisionId: "rev-a", anchor: { kind: "body" as const } },
-    summary: "Synthetic learner asks for worked examples.", scope: { kind: "user" as const }, entryKind: "preference" as const };
+    summary: "Synthetic learner asks for worked examples.", scope: { kind: "user" } as LearnerScope,
+    entryKind: "preference" as Exclude<LearnerEntryKind, "tuning_overlay"> };
   let modelCalls = 0, modelText = JSON.stringify({ statement: "Worked examples help me.", reason: "Chosen practice style." });
   const model: ModelPort = { async generate(request) {
     modelCalls++;
@@ -41,16 +42,126 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
     MEMORY_BROKER: openBroker(),
     MEMORY_AUDIT: new SqliteAudit(sql) };
   let n = 0;
-  const send = async (body: object, headers: Record<string, string> = {}) => {
-    const request = new Request(origin + "/memory/proposals", { method: "POST",
+  const send = async (body: object, headers: Record<string, string> = {}, path = "/memory/proposals") => {
+    const request = new Request(origin + path, { method: "POST",
       headers: { origin, cookie: "__Host-lms-session=" + "m".repeat(43), ...headers },
-      body: JSON.stringify({ requestId: "request-" + ++n, operationId: "proposal-a", ...body }) });
+      body: JSON.stringify({ requestId: "request-" + ++n, ...(path === "/memory/proposals" ? { operationId: "proposal-a" } : {}), ...body }) });
     const response = await gateway.fetch(request, env);
     return { status: response.status, data: await response.json() };
   };
   const capture = { action: "propose", sessionId: "session-a", turnRevision: "turn-a" };
-  return { entries, actor, env, sql, send, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
+  const project = (kind: string) => send({ action: "read-projection", kind }, {}, "/memory/projections");
+  return { entries, actor, env, sql, send, project, signal, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
 }
+
+test("the personal files regenerate from authenticated current heads, exclude unconfirmed or foreign content and forget deleted entries", async t => {
+  const f = fixture(t, undefined, undefined, async () => {}), { project } = f;
+  assert.equal((await project("user")).status, 403);
+  f.actor.enabledCapabilities.push("read-source");
+  const { candidate } = (await f.send(f.capture)).data.card;
+  const empty = await project("user");
+  assert.equal(empty.status, 200);
+  assert.equal(empty.data.projection.result.body, "");
+  const { artifactId, revisionId, contentHash } = candidate;
+  assert.equal((await f.send({ action: "keep", artifactId, revisionId, contentHash })).status, 200);
+  const cached = f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'");
+  assert.ok(cached.some(r => String(r.body).includes(candidate.data.statement)));
+  const file = await project("user");
+  assert.equal(file.data.path, "memory/USER.md");
+  assert.equal(file.data.projection.result.body, candidate.data.statement);
+  const published = await f.entries.readCurrentEntry("tenant-a", artifactId);
+  assert.equal(file.data.projection.result.projection.entryRevisions[0].revisionId, published!.revisionId);
+  assert.equal((await project("memory")).data.projection.result.body, "");
+  assert.equal((await project("soul")).status, 400);
+  assert.equal((await f.send({ action: "read-projection", kind: "user", userId: "other" }, {}, "/memory/projections")).status, 400);
+  assert.equal((await f.send({ action: "read-projection", kind: "user" })).status, 400);
+  f.actor.userId = "another";
+  assert.equal((await project("user")).data.projection.result.body, "");
+  f.actor.userId = "student-a";
+  await f.send({ action: "delete", artifactId, deletionId: "x", includeEpisodes: false });
+  assert.equal((await project("user")).data.projection.result.body, "");
+  assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(candidate.data.statement));
+});
+
+test("personal memory includes exact global wiki pointers and leaves scoped statements in their own view", async t => {
+  const f = fixture(t);
+  f.signal.entryKind = "saved_note";
+  f.actor.enabledCapabilities.push("read-source");
+  for (const scope of [{ kind: "user" }, { kind: "notebook", notebookId: "private" }] as const) {
+    f.signal.scope = scope;
+    const statement = scope.kind + " synthetic note";
+    f.setModel(JSON.stringify({ statement, reason: "explicit save" }));
+    const { candidate } = (await f.send({ ...f.capture, turnRevision: scope.kind, operationId: scope.kind })).data.card;
+    const { artifactId, revisionId, contentHash } = candidate;
+    const kept = await f.send({ action: "keep", operationId: scope.kind, artifactId, revisionId, contentHash });
+    assert.equal(kept.status, 200);
+    const file = (await f.project("memory")).data;
+    assert.equal(file.path, "memory/MEMORY.md");
+    assert.equal(file.projection.result.projection.entryRevisions.length, 1);
+    if (scope.kind === "user")
+      assert.ok(file.projection.result.body.includes("wiki/" + artifactId + "/" + kept.data.ref.revisionId + ".md"));
+    else assert.ok(!file.projection.result.body.includes(statement));
+  }
+  f.actor.enabledCapabilities = ["read-source"];
+  assert.equal((await f.project("memory")).status, 200);
+});
+
+test("overflow returns all confirmed lines for compaction, withdraws the stale file and preserves the wiki", async t => {
+  const f = fixture(t);
+  f.actor.enabledCapabilities.push("read-source");
+  const statements = ["가", "나", "다"].map(s => s.repeat(460) + "📖");
+  for (const [i, statement] of statements.entries()) {
+    const op = "op-" + i;
+    f.setModel(JSON.stringify({ statement, reason: "chosen example" }));
+    const { artifactId, revisionId, contentHash } = (await f.send({ ...f.capture, operationId: op, turnRevision: op })).data.card.candidate;
+    assert.equal((await f.send({ action: "keep", artifactId, revisionId, contentHash, operationId: op })).status, 200);
+  }
+  const { projection } = (await f.project("user")).data;
+  assert.equal(projection.status, "compression_proposed");
+  assert.equal(projection.proposal.currentCodePoints, 1385);
+  assert.deepEqual([...projection.proposal.proposedLines, ...projection.proposal.overflowLines].sort(), [...statements].sort());
+  assert.equal(f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'").length, 0);
+  assert.deepEqual((await f.entries.listCurrentEntries("tenant-a")).map(e => e.data.statement).sort(), [...statements].sort());
+});
+
+test("a pending deletion published during the final projection head scan suppresses its text", async t => {
+  const f = fixture(t);
+  f.actor.enabledCapabilities.push("read-source");
+  const { artifactId, revisionId, contentHash } = (await f.send(f.capture)).data.card.candidate;
+  await f.send({ action: "keep", artifactId, revisionId, contentHash });
+  const list = f.entries.listCurrentEntries.bind(f.entries);
+  let scans = 0;
+  f.entries.listCurrentEntries = async tenant => {
+    const heads = await list(tenant);
+    if (++scans === 2) await f.entries.recordDeletion({ tenantId: tenant, entryId: artifactId, operationId: "forget",
+      recordedAt: new Date().toISOString(), includeEpisodes: false, status: "pending" });
+    return heads;
+  };
+  assert.equal((await f.project("user")).data.projection.result.body, "");
+  assert.equal(f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'").length, 0);
+});
+
+test("a later validity boundary or changed source withdraws a previously readable confirmed revision", async t => {
+  let clock = "2026-11-01T04:00:00Z";
+  const f = fixture(t, undefined, { now: () => clock, expiresAt: "2026-12-01T00:00:00Z" });
+  f.actor.enabledCapabilities.push("read-source");
+  const { artifactId, revisionId, contentHash } = (await f.send(f.capture)).data.card.candidate;
+  await f.send({ action: "keep", artifactId, revisionId, contentHash });
+  async function revise(validUntil: string | null, sourceStatus: "current" | "source_changed") {
+    const current = (await f.entries.readCurrentEntry("tenant-a", artifactId))!;
+    const proposed = { ...current.data, validUntil, sourceStatus, confirmation: null };
+    const hash = await hashValue(proposed);
+    const confirmation = { ...current.data.confirmation!, contentHash: hash, revisionId: await revisionIdOf(current.revisionId, hash) };
+    await f.entries.publishEntry({ ...current, contentHash: hash, data: { ...proposed, confirmation } }, () => clock, current.revisionId);
+  }
+  await revise("2026-11-01T05:00:00Z", "current");
+  assert.ok((await f.project("user")).data.projection.result.body);
+  clock = "2026-11-01T05:00:00Z";
+  assert.equal((await f.project("user")).data.projection.result.body, "");
+  await revise(null, "source_changed");
+  assert.equal((await f.project("user")).data.projection.result.body, "");
+  assert.equal(f.sql.rows("SELECT body FROM learner_copy_fts WHERE kind='projection'").length, 0);
+});
 
 test("the owner erases a proposal, search copies, and saved dependencies before restore serves memory", async t => {
   let target = "";
