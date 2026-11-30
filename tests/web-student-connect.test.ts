@@ -267,7 +267,7 @@ test("pending students retry verification with the current login and cookie, cle
   });
   const ui = mountUi(events);
   await flushUi();
-  assert.ok(!ui.actions().some(button => /수집/.test(button.textContent)));
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
   ui.click(/로그인 다시 확인/);
   assert.equal(ui.form().hidden, false);
   assert.equal(ui.input("loginId").value, "fixture-student");
@@ -280,7 +280,40 @@ test("pending students retry verification with the current login and cookie, cle
   assert.deepEqual(paths, ["/api/student/connection", "/api/student/connect"]);
   assert.equal(ui.form().hidden, true);
   assert.match(ui.text(), /로그인 확인.*기다/);
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["로그인 다시 확인"]);
 });
+
+for (const status of ["unavailable", "needs_user_action"] as const) {
+  test(`a fresh ${status} submission offers only retry, including after invalid input`, async t => {
+    const reason = status === "needs_user_action" ? "학교에서 추가 확인을 마쳐 주세요." : BLOCKED_REASON;
+    const pending = view({ state: status === "needs_user_action" ? status : "connected",
+      loginId: "fixture-student", credential: "sealed", verification: { status, reason } });
+    t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+      if (path === "/api/student/connection") return Response.json(view());
+      assert.equal(path, "/api/student/connect");
+      const { loginId } = JSON.parse(String(init?.body));
+      return loginId === "fixture-student" ? Response.json(pending) : Response.json({ status: "bad_request" }, { status: 400 });
+    });
+    const ui = mountUi([]);
+    await flushUi();
+    ui.click(/계정 연결/);
+    const submit = async (loginId: string) => {
+      ui.input("loginId").value = loginId;
+      ui.input("password").value = "fixture-password";
+      ui.form().dispatchEvent(new Event("submit"));
+      await flushUi();
+    };
+    await submit("fixture-student");
+    const firstActions = ui.actions().map(button => button.textContent);
+    if (status === "needs_user_action") assert.ok(ui.text().includes(reason));
+    const retry = status === "needs_user_action" ? "다시 연결하기" : "로그인 다시 확인";
+    ui.click(new RegExp(retry));
+    await submit("invalid fixture id");
+    assert.equal(ui.form().hidden, false);
+    assert.deepEqual({ first: firstActions, afterInvalid: ui.actions().map(button => button.textContent) },
+      { first: [retry], afterInvalid: [retry] });
+  });
+}
 
 test("disconnect immediately closes a pending retry form and clears its password while the request is in flight", async t => {
   const events: string[] = [];

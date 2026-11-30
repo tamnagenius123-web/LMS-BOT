@@ -1,8 +1,7 @@
 // BE07: the student account connection surface of the live workspace —
 // the entry the 2026-11-30 live E2E measurement found missing. The
-// gateway's connection endpoints (PR #564) seal the submitted LMS
-// credential into the caller's own runtime vault and issue the app
-// session the overview ladder reads; this module is their client and
+// gateway's connection endpoints seal the submitted LMS credential and
+// issue the app session only after verification. This module is their client and
 // renders the connection state machine exactly as the server reports
 // it. Nothing here invents a state: a sealed-but-unverified connection
 // reads as unverified, a school refusal carries its reason verbatim,
@@ -137,9 +136,13 @@ const COLLECT_LABELS: Record<CollectionStatus, string> = {
   not_started: "수집 시작", blocked: "수집 다시 시도", committed: "다시 수집",
 };
 
-// School refusals remain visible, while unavailable verification explains
-// the student's next step without exposing internal deployment details.
-export function describeConnection(view: StudentConnectionView): ConnectionPresentation {
+type ConnectionViewSource = "session" | "submission";
+
+// An unverified submission has no new session. An existing session can
+// still return its own pending connection and allow the owner to disconnect.
+export function describeConnection(
+  view: StudentConnectionView, source: ConnectionViewSource = "session",
+): ConnectionPresentation {
   if (view.state === "unconnected") {
     return {
       headline: "학생 계정이 연결되어 있지 않아요.",
@@ -158,18 +161,18 @@ export function describeConnection(view: StudentConnectionView): ConnectionPrese
     return {
       headline: "학교 로그인을 직접 마쳐 주세요.",
       lines: [view.verification.reason ?? "학교 로그인 페이지에서 추가 확인이 필요해요."],
-      actions: [
-        { id: "retry", label: "다시 연결하기" },
-        { id: "disconnect", label: "연결 해제" },
+      actions: source === "submission" ? [{ id: "retry", label: "다시 연결하기" }] : [
+        { id: "retry", label: "다시 연결하기" }, { id: "disconnect", label: "연결 해제" },
       ],
     };
   }
   if (view.verification.status !== "verified") {
     return {
       headline: "학교 로그인 확인을 기다리고 있어요.",
-      lines: ["로그인 정보는 안전하게 저장됐어요. 지금은 학교 로그인을 확인할 수 없어 수집을 시작할 수 없어요.",
-        "잠시 후 로그인 확인을 다시 시도해 주세요. 연결을 해제하지 않아도 돼요."],
-      actions: [
+      lines: source === "submission"
+        ? ["지금은 학교 로그인을 확인할 수 없어요. 잠시 후 비밀번호를 다시 입력해 주세요."]
+        : ["로그인 정보는 안전하게 저장됐어요. 학교 로그인을 확인한 뒤 수집을 시작할 수 있어요."],
+      actions: source === "submission" ? [{ id: "retry", label: "로그인 다시 확인" }] : [
         { id: "retry", label: "로그인 다시 확인" },
         { id: "reload", label: "상태 다시 확인" },
         { id: "disconnect", label: "연결 해제" },
@@ -258,13 +261,13 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   section.replaceChildren(status, actionsRow, form);
 
   let busy = false;
-  let current: StudentConnectionView | null = null;
+  let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
 
-  const render = (read: ConnectionRead) => {
+  const render = (read: ConnectionRead, source: ConnectionViewSource = "session") => {
     actionsRow.replaceChildren();
-    if (read.kind === "view") current = read.view;
+    if (read.kind === "view") current = { view: read.view, source };
     else if (read.kind === "sign_in_required" || read.kind === "unavailable") current = null;
-    const presentation = read.kind === "view" ? describeConnection(read.view) : RECOVERY_PRESENTATIONS[read.kind];
+    const presentation = read.kind === "view" ? describeConnection(read.view, source) : RECOVERY_PRESENTATIONS[read.kind];
     const headline = doc.createElement("p");
     headline.textContent = presentation.headline;
     const parts: Node[] = [headline];
@@ -295,7 +298,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   const runAction = async (id: ConnectionActionId) => {
     if (id === "connect" || id === "retry") {
       formError.textContent = "";
-      idInput.value = current?.loginId ?? "";
+      idInput.value = current?.view.loginId ?? "";
       passwordInput.value = "";
       form.hidden = false;
       idInput.focus();
@@ -340,10 +343,11 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       onChanged();
       if (result.kind === "view") {
         form.hidden = true;
-        render(result);
+        render(result, "submission");
       } else if (result.kind === "invalid_input") {
         formError.textContent = "아이디와 비밀번호를 확인해 주세요.";
-        render(current ? { kind: "view", view: current } : await loadStudentConnection());
+        if (current) render({ kind: "view", view: current.view }, current.source);
+        else render(await loadStudentConnection());
       } else if (result.kind === "unavailable") {
         formError.textContent = "연결 요청 결과를 확인하지 못했어요.";
         render(await loadStudentConnection());
