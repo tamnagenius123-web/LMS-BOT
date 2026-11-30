@@ -1,57 +1,28 @@
 import { z } from "zod";
 import type { CredentialMaterial } from "../../../packages/contracts/src/credentials.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+import { isAppTenant } from "./durable/authority-scope.js";
 import type {
   CollectionStatus, StudentConnectionState, VerificationStatus,
 } from "./durable/student-connection.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
 import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 
-// BE07: the student account connection flow — the surface the live E2E
-// measurement on 2026-11-30 found missing. The deployed UI offered no
-// way to connect an account at all: no form, no button, and a successful
-// LMS login in the browser changed nothing, because nothing created the
-// app session the overview ladder (PR #502) reads or sealed the user's
-// LMS connection into their runtime vault.
-//
-// The flow, end to end:
-//   POST /api/student/connect     seal the submitted LMS credential into
-//                                 the caller's own UserRuntimeDO vault
-//                                 (U18 CredentialVault, BE04 pattern),
-//                                 run the login-verification port, and —
-//                                 unless verification rejected the
-//                                 credential — issue the app session.
-//   GET  /api/student/connection  the connection state machine readback
-//                                 for the caller's session scope.
-//   POST /api/student/collect     invoke collection through the COLLECTOR
-//                                 service binding and record its answer.
-//   POST /api/student/disconnect  revoke the credential, drop the
-//                                 record, and end the app session.
-//
-// Truthfulness rules, mirroring the overview handler: the state machine
-// names what was actually verified. Live LMS login verification resolves
-// through LMS_VERIFY; no production adapter is bound yet (the live
-// session-fetch adapter, BA12.1, is blocked_source on BA11's source
-// observation), so the default port answers "unavailable" with that
-// reason and the UI shows the connection as sealed-but-unverified —
-// never as a verified success, and never as a silent hang. A rejected
-// credential is revoked again immediately and no session is issued; the
-// failure stays on the record with the verifier's verbatim reason.
-
-// The deployment is Soongsil-only (SPEC: 숭실대 전용), so the tenant
-// scope of a student connection is the constant "ssu"; the user scope
-// is the LMS login id itself, which is also the scope the collector's
-// committed read model is keyed by (BE06).
+// Connection routes resolve application identity before sealing school credentials.
+// New identities use Identity/Secret DOs; verified legacy sessions keep their
+// existing Runtime tuple. Missing LMS verification stays explicit and grants
+// only connection-progress access. See docs/design/BE01_AUTHORITY_INTEGRATION.md.
+// "ssu" is the legacy shared tenant, never selected from a new login form.
 export const STUDENT_TENANT_ID = "ssu";
 
 // Limited connection sessions exist to show verification progress. A later
 // successful login by the same student never upgrades those earlier sessions.
 export function mayAccessStudentMemory(session: { tenantId: string; studentMemoryVerified?: true }): boolean {
-  return session.tenantId !== STUDENT_TENANT_ID || session.studentMemoryVerified === true;
+  return (session.tenantId !== STUDENT_TENANT_ID && !isAppTenant(session.tenantId)) || session.studentMemoryVerified === true;
 }
 
 export function mayManageOwnStudentMemory(session: { tenantId: string; studentMemoryVerified?: true }): boolean {
-  return session.tenantId === STUDENT_TENANT_ID && session.studentMemoryVerified === true;
+  return (session.tenantId === STUDENT_TENANT_ID || isAppTenant(session.tenantId)) && session.studentMemoryVerified === true;
 }
 
 // App-session lifetime for an issued connection session. A deployment
@@ -78,8 +49,8 @@ export const blockedLmsVerification: LmsVerificationPort = {
 };
 
 // The DO-facing port the handlers consume (StudentConnectionPorts) is
-// declared beside the runtime object and resolved from USER_RUNTIME by
-// runtimeStudentConnectionEnv, or injected directly in tests.
+// declared beside the runtime object and composed by authorityStudentConnectionEnv,
+// or injected directly in tests.
 
 export interface StudentConnectionEnv extends BrowserAuthEnv {
   STUDENT_CONNECTION?: StudentConnectionPorts;
@@ -159,9 +130,9 @@ const clearedCookieValue =
 async function issueSession(
   ports: StudentConnectionPorts, tenantId: string, userId: string, verified: boolean,
 ): Promise<string> {
-  const token = newSessionToken();
+  const token = (isAppTenant(tenantId) ? tenantId.slice(4) + "_" : "") + newSessionToken();
   await ports.putSession(await sha256Hex(token), {
-    tenantId, userId, enabledCapabilities: ["read-source"],
+    tenantId, userId, enabledCapabilities: verified ? ["read-source"] : [],
     ...(verified ? { studentMemoryVerified: true } : {}),
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(), revokedAt: null,
   });
@@ -186,9 +157,21 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
   const parsed = connectBodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return json({ status: "bad_request", reason: "loginId and password are required" }, 400);
   const material: CredentialMaterial = { loginId: parsed.data.loginId, password: parsed.data.password };
-  const tenantId = STUDENT_TENANT_ID;
-  const userId = material.loginId;
+  // A typed school login is not application identity. Preserve a verified
+  // legacy session's exact owner, but never infer an old owner from this form.
+  const token = sessionCookie(request);
+  let existing;
+  try { existing = token && env.APP_SESSIONS ? await readAppSession(token, env.APP_SESSIONS) : null; }
+  catch { return json({ status: "unavailable" }, 503); }
+  if (token && !existing) return json({ status: "sign_in_required" }, 401, { "set-cookie": clearedCookieValue });
+  if (existing && !isAppTenant(existing.tenantId) && (existing.studentMemoryVerified !== true
+      || (existing.tenantId === STUDENT_TENANT_ID && existing.userId !== material.loginId)))
+    return json({ status: "identity_mapping_required" }, 409);
+  const tenantId = existing?.tenantId ?? "app:" + crypto.randomUUID().replaceAll("-", "");
+  const userId = existing?.userId ?? tenantId;
   try {
+    if (!ports.prepareIdentity) return json({ status: "unavailable" }, 503);
+    await ports.prepareIdentity(tenantId, userId, token ? await sha256Hex(token) : undefined);
     await ports.sealCredential(tenantId, userId, material);
   } catch {
     // Sealing fails closed (no master key, or an envelope fault): no
@@ -199,25 +182,26 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
   let outcome: LmsVerificationOutcome;
   try {
     outcome = await (env.LMS_VERIFY ?? blockedLmsVerification).verify(tenantId, userId, material);
-  } catch (error) {
+  } catch {
     // A verifier that throws has not verified anything: record the
-    // honest unavailable with its message rather than surfacing a bare
-    // 500 that names no state at all.
+    // unavailable state. Exception text may contain submitted material.
     outcome = {
       status: "unavailable",
-      reason: `login verification errored: ${error instanceof Error ? error.message : "unknown error"}`,
+      reason: "login verification is unavailable",
     };
   }
-  if (outcome.status === "rejected") {
-    await ports.recordVerification(tenantId, userId, "rejected", outcome.reason);
-    await ports.revokeCredential(tenantId, userId);
-    return json(connectionView(await ports.connectionStatus(tenantId, userId)));
-  }
-  await ports.recordVerification(
-    tenantId, userId, outcome.status, outcome.status === "verified" ? null : outcome.reason);
-  const token = await issueSession(ports, tenantId, userId, outcome.status === "verified");
-  const view = connectionView(await ports.connectionStatus(tenantId, userId));
-  return json(view, 200, { "set-cookie": sessionCookieValue(token) });
+  try {
+    if (outcome.status === "rejected") {
+      await ports.recordVerification(tenantId, userId, "rejected", outcome.reason);
+      await ports.revokeCredential(tenantId, userId);
+      return json(connectionView(await ports.connectionStatus(tenantId, userId)));
+    }
+    await ports.recordVerification(
+      tenantId, userId, outcome.status, outcome.status === "verified" ? null : outcome.reason);
+    const nextToken = await issueSession(ports, tenantId, userId, outcome.status === "verified");
+    const view = connectionView(await ports.connectionStatus(tenantId, userId));
+    return json(view, 200, { "set-cookie": sessionCookieValue(nextToken) });
+  } catch { return json({ status: "unavailable" }, 503); }
 }
 
 export async function handleStudentConnectionStatus(request: Request, env: StudentConnectionEnv): Promise<Response> {
@@ -269,15 +253,17 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
     const session = await readAppSession(token, env.APP_SESSIONS);
     if (!session) return json({ status: "sign_in_required" }, 401);
     const { tenantId, userId } = session;
+    if (!session.enabledCapabilities.includes("read-source") || session.studentMemoryVerified !== true)
+      return json({ status: "verification_required" }, 403);
     const state = await ports.connectionStatus(tenantId, userId);
     if (!state.sealed) return json(connectionView(state));
     const dispatch = env.COLLECT_DISPATCH;
     if (!dispatch) {
-      await ports.recordCollection(tenantId, userId, "blocked", "the collector service binding is not configured on the gateway");
+      await ports.recordCollection(tenantId, userId, "blocked", "the collector service binding is not configured on the gateway", state.generation);
     } else {
       const result = await dispatch(tenantId, userId);
-      if (result.ok) await ports.recordCollection(tenantId, userId, "committed", null);
-      else await ports.recordCollection(tenantId, userId, "blocked", result.reason);
+      if (result.ok) await ports.recordCollection(tenantId, userId, "committed", null, state.generation);
+      else await ports.recordCollection(tenantId, userId, "blocked", result.reason, state.generation);
     }
     return json(connectionView(await ports.connectionStatus(tenantId, userId)));
   } catch {
