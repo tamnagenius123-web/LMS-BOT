@@ -7,6 +7,7 @@ import { assertEvidenceAnchor, scopeKey } from "../../../contracts/src/sparse-re
 import { hashValue } from "../../../core/src/collection.js";
 import type { ObjectStorePort } from "../object-store.js";
 import type { SqlPort } from "../sql.js";
+import { SparseEpisodeIndex } from "./sparse-episode-index.js";
 
 export const EPISODE_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export const MAX_EPISODES = 10_000;
@@ -29,6 +30,7 @@ const turnSchema = z.strictObject({
   tenantId: id, userId: id, episode: z.strictObject({ tenantId: id, sessionId: id, turnRevision: id }),
   scope: episodeScopeSchema, source: z.enum(["conversation", "feedback"]), permission: z.literal("permitted"),
   recordedAt: z.iso.datetime({ offset: true }), pinned: z.boolean(), text: z.string().trim().min(1).max(4000),
+  conceptIds: z.array(id).max(16).optional(), entityIds: z.array(id).max(16).optional(),
   evidence: z.strictObject({ tenantId: id, artifactId: id, revisionId: id, anchor: anchorSchema }),
   entryKind: z.enum(["profile_attribute", "preference", "goal", "saved_note", "concept_hypothesis",
     "misconception_hypothesis", "bridge", "procedural_hint"]).nullable(),
@@ -50,6 +52,7 @@ const episodeKey = (session: string, turn: string) => hashValue([id.parse(sessio
 
 /** Tenant-private episode authority. The FTS row is the sole application copy of the turn text. */
 export class EpisodicMemoryStore {
+  private readonly blocks: SparseEpisodeIndex;
   constructor(private readonly sql: SqlPort, private readonly objects: ObjectStorePort, private readonly now = Date.now) {
     sql.run(`CREATE TABLE IF NOT EXISTS learner_episodes (
       id INTEGER PRIMARY KEY AUTOINCREMENT, tenant TEXT NOT NULL, actor TEXT NOT NULL, ek TEXT NOT NULL,
@@ -61,6 +64,7 @@ export class EpisodicMemoryStore {
     sql.run(`CREATE TRIGGER IF NOT EXISTS learner_episode_forget AFTER DELETE ON learner_episodes
       BEGIN DELETE FROM learner_episode_fts WHERE rowid=OLD.id; END`);
     sql.run("CREATE TABLE IF NOT EXISTS learner_episode_erased(tenant TEXT,actor TEXT,ek TEXT,PRIMARY KEY(tenant,actor,ek))");
+    this.blocks = new SparseEpisodeIndex(sql);
   }
 
   private forget(owner: Owner, key: string) {
@@ -106,7 +110,8 @@ export class EpisodicMemoryStore {
     if (expected && (turn.episode.tenantId !== expected.tenantId || turn.episode.sessionId !== expected.sessionId
       || turn.episode.turnRevision !== expected.turnRevision)) return "unavailable";
     if (turn.tenantId !== owner.tenantId || turn.userId !== owner.userId || turn.episode.tenantId !== owner.tenantId
-      || turn.evidence.tenantId !== owner.tenantId || credentialText.test(turn.text)) throw new Error("episode admission refused");
+      || turn.evidence.tenantId !== owner.tenantId || credentialText.test(turn.text)
+      || [...turn.conceptIds ?? [], ...turn.entityIds ?? []].some(link => credentialText.test(link))) throw new Error("episode admission refused");
     assertEvidenceAnchor(turn.evidence.anchor);
     const key = await episodeKey(turn.episode.sessionId, turn.episode.turnRevision), digest = await hashValue(turn);
     await this.reconcile(owner);
@@ -127,6 +132,7 @@ export class EpisodicMemoryStore {
         VALUES(?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, ...parts, key, turn.episode.sessionId, turn.episode.turnRevision,
         scopeKey(turn.scope), JSON.stringify(turn.scope), recorded, Number(turn.pinned), JSON.stringify(turn.evidence), turn.entryKind, digest)[0]!;
       this.sql.run("INSERT INTO learner_episode_fts(rowid,text) VALUES(?,?)", Number(saved.id), turn.text);
+      this.blocks.add(Number(saved.id), owner, turn.scope, turn.episode.sessionId, recorded, turn.text, turn.conceptIds, turn.entityIds);
       this.prune(owner, now);
       return this.sql.rows("SELECT 1 FROM learner_episodes WHERE id=?", Number(saved.id)).length ? "retained" : "unavailable";
     });
@@ -147,6 +153,23 @@ export class EpisodicMemoryStore {
       ...parts, partition, JSON.stringify(keys));
     return rows.map(r => ({ corpus: "episode", ref: { tenantId: owner.tenantId, sessionId: String(r.session), turnRevision: String(r.turn) },
       scope: selectedScope, recordedAt: new Date(Number(r.recorded)).toISOString(), text: String(r.text) }));
+  }
+
+  /** A bounded retrieval hint and exact leaf references; the private History search remains the original-text path. */
+  async discoverBlocks(owner: Owner, scope: LearnerScope, query: string, limit: number) {
+    ownerParts(owner);
+    const selected = episodeScopeSchema.parse(scope), exact = episodeQuerySchema.parse(query);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 12) throw new Error("invalid block search bounds");
+    const expression = queryTerms(exact).map(term => '"' + term + '"').join(" AND ");
+    await this.reconcile(owner);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { epoch, candidates } = this.sql.transaction(() => ({ epoch: this.blocks.epoch(owner, selected),
+        candidates: this.blocks.candidates(owner, selected, exact, expression, limit) }));
+      const descriptors = await Promise.all(candidates.map(c => this.blocks.describe(owner, selected, c, epoch.removed)));
+      await this.beforeDisclosure(owner, candidates.flatMap(c => c.leaves.map(leaf => String(leaf.ek))));
+      if (this.blocks.epoch(owner, selected).version === epoch.version) return descriptors;
+    }
+    throw new Error("episode block membership changed during discovery");
   }
 
   async readEpisode(owner: Owner, sessionId: string, turnRevision: string) {

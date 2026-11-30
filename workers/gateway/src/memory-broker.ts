@@ -38,7 +38,7 @@ interface EpisodeSignal extends Owner {
   episode: EpisodeRef; evidence: EvidenceRef; summary: string; scope: LearnerScope;
   entryKind: Exclude<LearnerEntryKind, "tuning_overlay">; expiresAt?: string | null;
 }
-interface EpisodeSource extends Partial<Pick<EpisodicMemoryStore, "search" | "capture" | "erase" | "fenceKnownEpisode" | "bindErasureTarget" | "eraseBoundEpisode">> {
+interface EpisodeSource extends Partial<Pick<EpisodicMemoryStore, "search" | "discoverBlocks" | "capture" | "erase" | "fenceKnownEpisode" | "bindErasureTarget" | "eraseBoundEpisode">> {
   readEpisode(owner: Owner, sessionId: string, turnRevision: string): Promise<EpisodeSignal | null>;
 }
 const suggestion = z.strictObject({ statement, reason: z.string().trim().min(1).max(320) });
@@ -114,6 +114,12 @@ export class MemoryBroker {
     const turn = await this.turnSource.readPermittedTurn(owner, ref);
     if (!turn) return { status: 404 };
     return await this.episodes.capture(owner, turn, ref) === "retained" ? { status: 200, state: "retained" } : { status: 404 };
+  }
+
+  async discoverBlocks(owner: Owner, scope: LearnerScope, query: string, limit: number) {
+    await this.beforeServing(owner.tenantId);
+    if (!this.episodes.discoverBlocks) throw new Error("episode block index unavailable");
+    return this.episodes.discoverBlocks(owner, scope, query, limit);
   }
 
   async review(owner: Owner, after: string): Promise<MemoryReviewPage> {
