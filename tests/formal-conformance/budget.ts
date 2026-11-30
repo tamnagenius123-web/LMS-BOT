@@ -116,7 +116,7 @@ for (const [i, sample] of fixture.scenarios.entries()) {
   }
 }
 assert.ok(agreements > 0 && differences > 0, "the observed-with-gaps label requires both matches and differences");
-console.log("Budget replay: " + agreements + " matching calls, " + differences + " documented difference(s).");
+console.log("Budget replay: " + agreements + " matching calls, documented differences: " + differences + ".");
 console.log("Trace v1: both readers rejected " + invalidTraces.length + " invalid traces; Lean preserved 9007199254740993 NanoUSD.");
 console.log("Coverage: sequential synthetic billing calls in exact binary USD. Authorization, quote authenticity, " +
   "concurrent calls, receipt redelivery and arbitrary native-currency conversion are outside this replay.");

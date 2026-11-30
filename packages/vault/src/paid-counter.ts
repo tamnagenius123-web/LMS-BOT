@@ -201,6 +201,14 @@ export class SqlitePaidCounter implements PaidMeter {
     const row = this.sql.rows("SELECT * FROM paid_counter WHERE tenant=?", this.tenant)[0]!;
     // An original callback can still have its admission-day clock after another instance rolled the account.
     if (row.day === day || receiptDay === day) return row;
+    const calendarDay = /^\d{4}-\d{2}-\d{2}$/;
+    const backwards = calendarDay.test(day) && calendarDay.test(String(row.day))
+      ? day < String(row.day)
+      : this.sql.rows("SELECT 1 FROM paid_receipts WHERE tenant=? AND day=? LIMIT 1", this.tenant, day).length > 0;
+    if (backwards) {
+      if (receiptDay !== undefined) return row; // A delayed callback may settle on the current ledger.
+      throw new ModelFault("budget_wait", "budget day moved backwards");
+    }
     // An active pre-receipt reservation has no durable record from which to carry or settle its bound.
     if (row.busy && !this.sql.rows("SELECT 1 FROM paid_receipts WHERE tenant=? AND reservation=?", this.tenant, String(row.reservation))[0])
       throw new ModelFault("budget_wait", "prior reservation needs reconciliation");
