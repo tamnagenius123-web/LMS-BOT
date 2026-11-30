@@ -58,11 +58,36 @@ function timetableFixture(fetcher?: typeof fetch) {
   const retry = { disabled: false };
   const reads: ((v: StudentOverview) => void)[] = [];
   let noteCourses: readonly string[] = [];
+  const noteStates: string[] = [];
   const timetable = mountStudentTimetable(status as unknown as HTMLElement, retry as HTMLButtonElement,
-    () => new Promise(resolve => { reads.push(resolve); }), rows => { noteCourses = rows.map(row => row.id); }, fetcher);
+    () => new Promise(resolve => { reads.push(resolve); }), (rows, state) => {
+      noteCourses = rows.map(row => row.id);
+      noteStates.push(state);
+    }, fetcher);
   const ready = (name: string): StudentOverview => ({ status: "ready", courses: [{ id: name, name, room: null, schedule: null }], updatedAt: null });
-  return { doc, status, retry, reads, ...timetable, ready, noteCourses: () => noteCourses };
+  return { doc, status, retry, reads, ...timetable, ready, noteStates, noteCourses: () => noteCourses };
 }
+
+test("an unavailable timetable leaves the editor parked until a definitive account or course read", async () => {
+  const f = timetableFixture();
+  const refreshWith = async (result: StudentOverview) => {
+    const pending = f.refresh();
+    f.reads.at(-1)!(result);
+    await pending;
+  };
+  await refreshWith(f.ready("course-a"));
+  await refreshWith({ status: "unavailable" });
+  await refreshWith({ status: "unavailable" });
+  assert.deepEqual(f.noteStates, ["loading", "ready", "loading", "loading"]);
+  assert.deepEqual(f.noteCourses(), []);
+  for (const status of ["sign_in_required", "forbidden", "disconnected", "reauth_required"] as const) {
+    await refreshWith({ status });
+    assert.equal(f.noteStates.at(-1), "account");
+  }
+  await refreshWith({ status: "ready", courses: [], updatedAt: null });
+  assert.equal(f.noteStates.at(-1), "ready");
+  assert.deepEqual(f.noteCourses(), []);
+});
 
 test("course notes clear with account changes, empty timetables and failed reads", async () => {
   const f = timetableFixture();
