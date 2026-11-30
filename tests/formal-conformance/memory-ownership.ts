@@ -62,7 +62,7 @@ function workspace(db: Database, objects: MemoryObjectStore, model: ModelPort) {
   return { entries, episodes, copies, projection, vault, timetable, post, visible };
 }
 
-export async function replayMemoryOwnership(): Promise<void> {
+async function replayMemoryOwnership(): Promise<void> {
   const lean = JSON.parse(execFileSync("lake", ["env", "lean", "-DwarningAsError=true", "--run", "MemoryOwnershipReplay.lean"], {
     cwd: fileURLToPath(new URL("../../formal/", import.meta.url)), encoding: "utf8", timeout: 90_000,
   }));
@@ -169,3 +169,21 @@ export async function replayMemoryOwnership(): Promise<void> {
 }
 
 function targetRef({ tenantId, artifactId, revisionId }: Candidate) { return { tenantId, artifactId, revisionId }; }
+
+await replayMemoryOwnership();
+console.log("FM07_FIXTURE " + JSON.stringify({
+  claimId: "canonical_memory_consumption_safe",
+  productionModulePaths: [
+    "packages/contracts/src/learner-memory.ts",
+    "packages/vault/src/learner-memory/dependent-copies.ts",
+    "packages/vault/src/learner-memory/episodes.ts",
+    "packages/vault/src/learner-memory/projection.ts",
+    "packages/vault/src/learner-memory/store.ts",
+    "packages/vault/src/vault-store.ts",
+    "workers/collector/src/timetable.ts",
+    "workers/gateway/src/memory-broker.ts"
+  ],
+  observedTraceCount: 1, matchedTraceCount: 1, mismatchCount: 0, excludedTraceCount: 0,
+  knownGaps: ["One synthetic ownership and restore trace compares the Lean observations with gateway, vault and SQLite readbacks using a surviving deletion registry. Provider prefixes, queued jobs and study-page publishing are outside this comparison."],
+  status: "observed-with-gaps",
+}));

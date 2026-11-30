@@ -103,6 +103,9 @@ for (const [i, invalid] of invalidTraces.entries()) {
 let agreements = 0;
 let differences = 0;
 let keyedAgreements = 0;
+let matchedTraces = 0;
+let mismatchedTraces = 0;
+const knownDifferences = new Set<string>();
 for (const [i, sample] of fixture.scenarios.entries()) {
   const parsed = parseFormalBudgetTrace(sample.trace);
   assert.ok(parsed.events.length > 0, sample.name);
@@ -112,6 +115,8 @@ for (const [i, sample] of fixture.scenarios.entries()) {
   const keyed = await sqliteTrace(parsed, true);
   assert.deepEqual(keyed, modeled, "tenant-wide stable-ID admission: " + sample.name);
   keyedAgreements += keyed.length;
+  matchedTraces++; // Entire keyed run matched the modeled trace.
+  let legacyDiffers = false;
   assert.equal(modeled.length, parsed.events.length);
   assert.equal(sample.expect.length, parsed.events.length);
   for (const [j, call] of sample.expect.entries()) {
@@ -122,8 +127,12 @@ for (const [i, sample] of fixture.scenarios.entries()) {
     if (kind === "listed") {
       console.log("Observed difference: " + label + ". " + call.gap);
       differences++;
+      legacyDiffers = true;
+      knownDifferences.add(call.gap!);
     } else agreements++;
   }
+  if (legacyDiffers) mismatchedTraces++;
+  else matchedTraces++;
 }
 assert.ok(agreements > 0 && differences > 0, "the observed-with-gaps label requires both matches and differences");
 console.log("Budget replay: " + agreements + " matching calls, documented differences: " + differences + ".");
@@ -131,3 +140,13 @@ console.log("Tenant-wide stable-ID budget replay: " + keyedAgreements + " matchi
 console.log("Trace v1: both readers rejected " + invalidTraces.length + " invalid traces; Lean preserved 9007199254740993 NanoUSD.");
 console.log("Coverage: sequential synthetic billing calls in exact binary USD. Authorization, quote authenticity, " +
   "concurrent calls, receipt redelivery and arbitrary native-currency conversion are outside this replay.");
+console.log("FM07_FIXTURE " + JSON.stringify({
+  claimId: "governed_execution_preserves_exposure",
+  productionModulePaths: ["packages/vault/src/paid-counter.ts"],
+  observedTraceCount: matchedTraces + mismatchedTraces, matchedTraceCount: matchedTraces,
+  mismatchCount: mismatchedTraces, excludedTraceCount: invalidTraces.length + 1,
+  knownGaps: [...knownDifferences,
+    "Each trace is one scenario run against one of the two SQLite admission paths. Malformed inputs and the precision control have no SQLite comparison.",
+    "This fixture covers sequential synthetic calls in exact binary USD. Authorization, quote authenticity, concurrency, receipt redelivery and arbitrary currency conversion are outside its comparisons."],
+  status: "observed-with-gaps",
+}));
