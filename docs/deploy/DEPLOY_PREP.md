@@ -176,3 +176,25 @@ The first deployment ran on a broad account token. The standing route is now nar
 | `POST /actions` ping | 200 `{ok:true}` |
 
 남은 경계는 둘이다. (1) 검증된 세션에서의 200 ready 실증 — 소유자 본인의 로그인과 첫 수집이 있어야 하고, 수집 쓰기 경로는 BA12.1(blocked_source)의 몫이다. 이 단위는 소스를 바인딩했을 뿐 세션이나 수집을 만들지 않았다. 200 경로는 테스트 스위트 `tests/student-overview-production.test.ts`가 프로덕션 체인 그대로(세션 DO → 게이트웨이 → 서비스 바인딩 → 수집기 fetch → R2형 버킷)로 고정한다. (2) 읽기 표면의 신뢰는 서비스 바인딩 채널 전제다(액션 진입점이 envelope 신원을 신뢰하는 것과 같은 자세) — 공개 URL 하드닝은 §6의 소유자 항목(Access·도메인) 그대로 열려 있다. `ACTIVE_TERM`은 배포 설정이라 학기가 바뀌면 갱신이 필요하다.
+
+### 9.9 BE07 학생 계정 연결 흐름 랜딩과 재배포 (2026-11-30)
+
+§9.8이 남긴 경계의 앞부분 — 사용자가 계정을 연결할 입구 자체 — 가 닫혔다. 단위 BE07(등록 PR #559, 청구 PR #561)이 세 PR로 랜딩됐다: PR #563 — UserRuntimeDO 안의 학생 연결 저장소(자격은 U18 CredentialVault에 배포 마스터 키로 봉인되고, 기록에는 비비밀 결과만 남는다); PR #564 — 게이트웨이 연결 핸들러와 경로 4종(`POST /api/student/connect` · `GET /api/student/connection` · `POST /api/student/collect` · `POST /api/student/disconnect`); PR #565 — 라이브 웹 표면(`apps/web/src/student-connect.ts`)이 미연결 상태 자체에 '계정 연결' 입구를 열고 서버가 보고한 상태 기계를 그대로 렌더링한다. 봉인됐지만 미검증인 연결은 미검증이라고 표시하고, 거부 사유는 원문 그대로 보여주며, 비밀번호는 제출 뒤 어떤 응답에도 돌아오지 않는다.
+
+재배포(기준 커밋 main `af093917`, PR #565 머지): 게이트웨이 버전 `e259be28-6e6a-4ea1-b16c-51cd24476473`. 수집기는 이 단위에서 변경이 없어 재배포하지 않았다.
+
+스모크(재배포 뒤, 정본 URL):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` (gateway) | 200 |
+| `GET /` | 200 · 1,615,515 bytes · sha256 `355567c7…` (교체 전 `ce1954d4…`) — 제공 문서에 연결 섹션(`live-connection`)이 포함되고 `x-lms-web-revision` 헤더가 같은 해시를 싣는다 |
+| `GET /api/student/overview` 무쿠키 | 401 `sign_in_required` — 개요 래더 불변 |
+| `GET /api/student/connection` 무쿠키 | 200 — 상수 unconnected 뷰 |
+| `POST /api/student/connect` 빈 본문·동일 출처 | 400 `bad_request` (사유 원문 반환) |
+| `POST /api/student/connect` Origin 없음 | 403 `forbidden` |
+| `POST /api/student/collect` 세션 없음 | 401 `sign_in_required` |
+
+연결 성공 경로는 라이브로 제출하지 않았다: 소유자 본인의 첫 연결은 소유자 단계이고, 합성 자격을 프로덕션에 제출하면 실배포에 가짜 연결 기록이 남기 때문이다. 성공 경로는 인프로세스 프로덕션 체인 테스트(`tests/student-connection.test.ts` 11건 + `tests/web-student-connect.test.ts` 11건)가 고정한다. 테스트 증거는 이 레인의 로컬 실행 기준이다 — 전체 스위트 ALL 899/899, 타입체크 클린, 각 PR의 CI도 그린이었다.
+
+남은 경계는 셋이다. (1) 소유자 첫 실연결 — 구축된 흐름으로 소유자 본인이 연결하면 세션이 발급되고 개요 래더가 200 경로(ready 또는 정직한 빈 상태)에 닿는다. (2) 라이브 로그인 검증 — 검증 포트(LMS_VERIFY)의 프로덕션 어댑터는 BA12.1(blocked_source, BA11 소스 관측에 막힘)의 몫이라, 그 전까지 연결은 '봉인됐지만 미검증'으로 정직하게 표시된다. (3) 수집 디스패치의 실응답 — 수집기 `/actions` 표면에 프로덕션 감사 저장소가 바인딩돼 있지 않아 디스패치는 거부(`worker_unavailable` 류)를 받고 그 원문이 수집 blocked 상태로 기록된다. 감사 저장소 바인딩은 BE07 등록 시점에 예고된 대로 별도 배포 바인딩 단계로 분리하며, 수집 쓰기 경로 자체는 BA12.1 그대로다.
