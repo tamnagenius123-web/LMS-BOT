@@ -2755,6 +2755,11 @@
      "pr": 71,
      "summary": "canonical_memory_consumption_safe is model-checked: source value precedence, exact confirmation/scope, and independent records preserved when a source revision changes.",
      "doc": "formal/claims.json"
+    },
+    {
+     "kind": "synthetic",
+     "summary": "Issue #59. Lean and the normal timetable, gateway memory decisions, projection and vault paths agree on original reindex, the confirmed owner's independent note, an unconfirmed hypothesis, stale edit refusal and isolation of another student and tenant. MY04 and MY05.2 remain acceptance dependencies.",
+     "doc": "tests/formal-conformance/memory-ownership.ts"
     }
    ],
    "followUps": []
@@ -2786,6 +2791,11 @@
      "pr": 71,
      "summary": "Deletion safety proved across arbitrary accepted traces: deleted records and their declared dependents stay excluded from later outputs.",
      "doc": "formal/claims.json"
+    },
+    {
+     "kind": "synthetic",
+     "summary": "Issue #59. Recovery preserves registered deletions across arbitrary modeled restores and accepted events. With either the pending or completed registry, the live gateway reconciles a pre-deletion SQLite database and vault backup before serving learner projections and removes a dependent snapshot copy. Provider prefixes and queued jobs await FM04.1, SR04 and MY09.",
+     "doc": "formal/LmsBot/MemoryRestore.lean"
     }
    ],
    "followUps": []

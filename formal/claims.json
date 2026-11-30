@@ -15,6 +15,12 @@
       "modelSha256": "0f9ab73809b59eefdd3ccb1b9e610f04562bc2d53f980ebc8217cc590aa1ef62",
       "assumptions": ["Authenticated principal and course scope, monotone time, authentic source revisions, complete declared provenance, and use of only the rechecked output."],
       "implementation": ["packages/contracts/src/artifacts.ts", "packages/vault/src/vault-store.ts", "workers/study/src/publish.ts"],
+      "ownershipAndRestoreEvidence": {
+        "model": "formal/LmsBot/MemoryRestore.lean",
+        "evaluator": "formal/MemoryOwnershipReplay.lean",
+        "fixture": "tests/formal-conformance/memory-ownership.ts",
+        "scope": "Synthetic source reindex, exact owner confirmation and user-selected deletion with pre-erasure SQLite and vault backups. The independent deletion registry survives. Provider prefixes and queued jobs remain outside this comparison."
+      },
       "conformance": "not-run"
     },
     {
