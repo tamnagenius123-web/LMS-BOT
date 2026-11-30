@@ -78,6 +78,7 @@ export async function handleResearchSources(request: Request, env: ResearchSourc
     if (readback.notebookId !== intent.notebookId || readback.snapshot.tenantId !== owner.tenantId
       || readback.sources.some(item => item.source.tenantId !== owner.tenantId)
       || !await latest.isCurrent(readback, currentAuthority)) return reply({}, 409);
+    if (!await currentAuthority()) return reply({}, 403);
     return reply({ notebookId: readback.notebookId, snapshot: readback.snapshot,
       retrievedAt: readback.retrievedAt, sources: readback.sources }, 200);
   } catch (error) {

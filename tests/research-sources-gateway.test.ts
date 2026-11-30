@@ -190,6 +190,27 @@ test("a source withdrawn during the final session read is checked after that rea
   assert.deepEqual(response.body, {});
 });
 
+for (const change of ["session", "owner", "read-source", "write-internal"] as const) {
+  test(`a ${change} change during final source validation prevents research disclosure`, async t => {
+    const f = fixture(t);
+    const open = f.env.RESEARCH_SOURCES!.open;
+    f.env.RESEARCH_SOURCES!.open = async owner => {
+      const store = await open(owner);
+      return store && { ...store, async isCurrent(...args) {
+        const current = await store.isCurrent(...args);
+        if (change === "session") f.state.session = false;
+        else if (change === "owner") f.state.sessionOwner = { ...f.owner, userId: "another" };
+        else f.state.capabilities = f.state.capabilities.filter(cap => cap !== change);
+        return current;
+      } };
+    };
+    const response = await f.send();
+    assert.equal(f.state.checks, 1, "the source validator accepted the snapshot before authority changed");
+    assert.equal(response.status, 403);
+    assert.deepEqual(response.body, {});
+  });
+}
+
 test("two students can use the same research request ID in a shared tenant audit", async t => {
   const a = fixture(t, "first"), b = fixture(t, "second");
   b.env.AUDIT = a.audit;
