@@ -1,5 +1,5 @@
 name = "lms-bot-collector"
-main = "src/index.ts"
+main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
 
 # The VAULT bucket binding (DP01 conventions; bound by BE06): the

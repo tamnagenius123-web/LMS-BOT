@@ -1,11 +1,5 @@
-// Collector worker (README: LMS·유세인트 수집 (세션, 병렬 수집)). Live
-// entrypoint: /health plus POST /actions through the shared worker
-// entrypoint, dispatching the composition's registrations (timetable,
-// sessions, collection fan-out) through the action gateway, and — since
-// BE06 — POST /internal/student-overview, the read-model surface the
-// gateway's STUDENT_OVERVIEW port resolves over the COLLECTOR service
-// binding. Answers 503 worker_unavailable until the composition ports
-// are bound.
+// Public HTTP exposes liveness only. Collection, actions and overview reads
+// are reachable through the platform's named service-binding entrypoint.
 import { createWorkerFetch } from "../../../packages/core/src/worker-entrypoint.js";
 import { composeCollectorActions, type CollectorPorts } from "./composition.js";
 import { r2ObjectStore, type R2BucketLike } from "./r2-object-store.js";
@@ -33,7 +27,7 @@ const actionsFetch = createWorkerFetch<CollectorPorts>({
   compose: composeCollectorActions,
 });
 
-export default {
+export const collectorService = {
   async fetch(request: Request, env: CollectorEnv = {}): Promise<Response> {
     const resolved = resolveCollectorEnv(env);
     const url = new URL(request.url);
@@ -42,8 +36,18 @@ export default {
     if (request.method === "POST" && url.pathname === "/internal/student-overview")
       return handleStudentOverviewRead(request, {
         OBJECTS: resolved.OBJECTS,
-        ACTIVE_TERM: env.ACTIVE_TERM,
+        ACTIVE_TERM: resolved.ACTIVE_TERM,
+        STUDENT_COLLECTION_AUTHORITY: resolved.STUDENT_COLLECTION_AUTHORITY,
       });
     return actionsFetch(request, resolved);
+  },
+};
+
+export default {
+  async fetch(request: Request, _env: CollectorEnv = {}): Promise<Response> {
+    const healthy = request.method === "GET" && new URL(request.url).pathname === "/health";
+    return Response.json({ worker: "collector", status: healthy ? "ok" : "not_found" }, {
+      status: healthy ? 200 : 404, headers: { "cache-control": "private, no-store" },
+    });
   },
 };

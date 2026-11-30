@@ -1,29 +1,17 @@
+import { studentCollectionAuthoritySchema, type StudentCollectionAuthorityPort } from "../../../packages/contracts/src/student-collection.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { timetableOverviewPort } from "./student-timetable-overview.js";
 import { TimetableStore } from "./timetable.js";
 
-// The collector's read-model surface for the gateway (BE06). The
-// gateway supplies the verified tenant and user over the COLLECTOR
-// service binding — the same trusted-channel posture as the action
-// entrypoint, whose envelopes also carry identity — and this surface
-// answers with the projected committed overview, JSON null when no
-// timetable has been committed for the principal, or 503 when the read
-// model is not bound (no OBJECTS port, or no active term configured).
-// The composition root supplies the active term (ACTIVE_TERM), as
-// timetableOverviewPort's contract requires.
+// The named service binding establishes the caller; the authority port checks
+// the original student session and connection generation around every read.
+// An absent timetable returns null only while that authority is still current.
 export interface StudentOverviewReadEnv {
   OBJECTS?: ObjectStorePort;
   ACTIVE_TERM?: string;
+  STUDENT_COLLECTION_AUTHORITY?: StudentCollectionAuthorityPort;
 }
-
-const isScope = (value: unknown): value is { tenantId: string; userId: string } => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const fields = value as Record<string, unknown>;
-  return Object.keys(fields).length === 2
-    && typeof fields.tenantId === "string" && fields.tenantId.trim().length > 0
-    && typeof fields.userId === "string" && fields.userId.trim().length > 0;
-};
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -42,15 +30,19 @@ export async function handleStudentOverviewRead(
   } catch {
     return json({ status: "bad_request" }, 400);
   }
-  if (!isScope(body)) return json({ status: "bad_request" }, 400);
+  const parsed = studentCollectionAuthoritySchema.safeParse(body);
+  if (!parsed.success) return json({ status: "bad_request" }, 400);
+  const authority = parsed.data, validity = env.STUDENT_COLLECTION_AUTHORITY;
   const term = env.ACTIVE_TERM?.trim();
-  if (!env.OBJECTS || !term) return json({ status: "unavailable" }, 503);
+  if (!env.OBJECTS || !term || !validity) return json({ status: "unavailable" }, 503);
   try {
+    if (await validity.current(authority) !== true) return json({ status: "forbidden" }, 403);
     const store = new TimetableStore(new VaultStore(env.OBJECTS), {
       now: () => new Date().toISOString(),
       release: "collector-overview-read",
     });
-    const overview = await timetableOverviewPort(store, term).readOverview(body.tenantId, body.userId);
+    const overview = await timetableOverviewPort(store, term).readOverview(authority.tenantId, authority.userId);
+    if (await validity.current(authority) !== true) return json({ status: "forbidden" }, 403);
     return json(overview);
   } catch {
     return json({ status: "unavailable" }, 503);

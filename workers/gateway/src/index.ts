@@ -3,7 +3,7 @@ import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
 import type { DeploymentSecretPresence } from "../../../packages/providers/src/env-provider.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
-import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
+import { collectorOverviewPort, requestCollectorAuthority, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
@@ -89,14 +89,16 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
 // collector's own read surface. With neither an injected port nor the
 // binding, the env passes through untouched and the handler answers a
 // verified session with an honest 503 instead of fixture data.
-function studentOverviewPort(env: GatewayEnv) {
+function studentOverviewPort(env: GatewayEnv, request: Request) {
   return env.STUDENT_OVERVIEW
-    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR) : undefined);
+    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR, requestCollectorAuthority(request, {
+      ...resolveBrowserEnv(env), STUDENT_CONNECTION: env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env),
+    })) : undefined);
 }
 
-function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
+function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
   const sessions = resolveBrowserEnv(env).APP_SESSIONS;
-  const overview = studentOverviewPort(env);
+  const overview = studentOverviewPort(env, request);
   if (!sessions && !overview) return env;
   return {
     ...env,
@@ -216,7 +218,7 @@ export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/api/student/course-notes")
-      return handleCourseNotes(request, resolveOverviewEnv(env), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+      return handleCourseNotes(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
       const ports = resolveBrowserEnv(env);
       return handleResearchSources(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
@@ -243,11 +245,11 @@ export default {
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/student/overview")
-      return handleStudentOverview(request, resolveOverviewEnv(env));
+      return handleStudentOverview(request, resolveOverviewEnv(env, request));
     if (request.method === "POST" && url.pathname === "/api/student/course-notices") {
       const ports = resolveBrowserEnv(env);
       return handleCourseNotices(request, env.VAULT, ports.APP_SESSIONS,
-        env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env));
+        env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env, request));
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
@@ -266,7 +268,7 @@ export default {
         : url.pathname === "/memory/episodes" ? handleEpisodeHistory : handleMemoryProposal;
       return handler(request, {
         APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
-        VAULT: env.VAULT, STUDENT_OVERVIEW: studentOverviewPort(env),
+        VAULT: env.VAULT, STUDENT_OVERVIEW: studentOverviewPort(env, request),
         MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,
         MEMORY_BROKER: env.MEMORY_BROKER ?? (env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE)),
       });

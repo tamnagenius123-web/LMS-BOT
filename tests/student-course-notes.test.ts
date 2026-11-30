@@ -7,8 +7,10 @@ import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
-import { sessionDigest } from "../workers/gateway/src/browser-auth.js";
-import collector from "../workers/collector/src/index.js";
+import { readAppSession } from "../workers/gateway/src/browser-auth.js";
+import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-env.js";
+import { studentCollectionAuthority } from "../workers/gateway/src/student-collection-authority.js";
+import { collectorService as collector } from "../workers/collector/src/index.js";
 import { TimetableStore } from "../workers/collector/src/timetable.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
@@ -73,12 +75,16 @@ test("the student route persists notes for exactly the authenticated owner and t
 
 test("opaque student cookie reopens a note through the identity, runtime, collector and vault bindings", async t => {
   const f = authorityFixture(); t.after(() => f.close());
-  const prefix = "e".repeat(32), tenant = "app:" + prefix, token = prefix + "_" + "a".repeat(64);
+  const connected = await gateway.fetch(new Request("https://fixture.invalid/api/student/connect", {
+    method: "POST", headers: { origin: "https://fixture.invalid", "content-type": "application/json" },
+    body: JSON.stringify({ loginId: "synthetic-note-reader", password: "synthetic-password" }),
+  }), { ...f.env, LMS_VERIFY: { verify: async () => ({ status: "verified" as const }) } });
+  assert.equal(connected.status, 200);
+  const token = connected.headers.get("set-cookie")!.split(";")[0]!.split("=")[1]!;
+  const owner = await readAppSession(token, authorityBrowserEnv(f.env).APP_SESSIONS!); assert.ok(owner);
+  const tenant = owner.tenantId;
   const namespace = f.env.USER_IDENTITY;
   const id = namespace.idFromName(await authorityName("identity", tenant));
-  const identity = namespace.get(id), epoch = await identity.bind(tenant, tenant);
-  await identity.putSession(tenant, await sessionDigest(token), { tenantId: tenant, userId: tenant,
-    studentMemoryVerified: true, enabledCapabilities: ["read-source"], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }, epoch);
   const VAULT = fakeR2Bucket(), term = "2099-1";
   const store = new TimetableStore(new VaultStore(r2ObjectStore(VAULT)), { now: () => "2099-01-01T00:00:00Z", release: "fixture" });
   await store.sync({ tenantId: tenant, userId: tenant, syncId: "fixture-sync", term, mappings: [],
@@ -87,7 +93,8 @@ test("opaque student cookie reopens a note through the identity, runtime, collec
   assert.equal(stored.status, "found");
   const courseId = stored.timetable.courses[0]!.courseKey;
   assert.equal(courseId, "2099-1/합성 (실습)%2FA%25/01");
-  const env = { ...f.env, VAULT, COLLECTOR: { fetch: (request: Request) => collector.fetch(request, { VAULT, ACTIVE_TERM: term }) } };
+  const env = { ...f.env, VAULT, COLLECTOR: { fetch: (request: Request) => collector.fetch(request, { VAULT, ACTIVE_TERM: term,
+    STUDENT_COLLECTION_AUTHORITY: studentCollectionAuthority(f.env) }) } };
   const post = async (command: object) => gateway.fetch(new Request("https://fixture.invalid/api/student/course-notes", {
     method: "POST", headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + token },
     body: JSON.stringify({ courseId, requestId: crypto.randomUUID(), ...command }),

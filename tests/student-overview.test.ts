@@ -91,6 +91,27 @@ test("expired and revoked app sessions never reach the private readback", async 
   assert.deepEqual(reads, []);
 });
 
+test("session revocation during an injected overview read withholds both empty and populated responses", async () => {
+  const { env, owner } = fixture(true);
+  for (const raw of [null, { ...data, ...owner }]) {
+    let revokedAt: string | null = null, overviewReads = 0;
+    const response = await gateway.fetch(request(), {
+      ...env,
+      APP_SESSIONS: { readSession: async () => ({ ...owner, studentMemoryVerified: true,
+        enabledCapabilities: ["read-source"], expiresAt: "2099-01-01T00:00:00Z", revokedAt }) },
+      STUDENT_OVERVIEW: { async readOverview(tenantId, userId) {
+        assert.deepEqual([tenantId, userId], [owner.tenantId, owner.userId]);
+        overviewReads++;
+        revokedAt = "2026-11-30T00:00:00Z";
+        return raw;
+      } },
+    });
+    assert.equal(overviewReads, 1);
+    assert.equal(response.status, 403);
+    assert.deepEqual(await response.json(), { status: "forbidden" });
+  }
+});
+
 test("verified LMS expiry is returned without stale courses; readback exceptions expose no details", async () => {
   const { env } = fixture();
   const reauth = await gateway.fetch(request(), {

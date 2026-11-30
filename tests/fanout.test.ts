@@ -11,7 +11,7 @@ import { CollectionError } from "../packages/core/src/collection.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
 import { RULES, rawOf } from "./canvas-raw.js";
 import { fanoutAction, isFanoutInput, type FanoutInput, type FanoutPolicy } from "../workers/collector/src/fanout.js";
-import collector from "../workers/collector/src/index.js";
+import { collectorService as collector } from "../workers/collector/src/index.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";

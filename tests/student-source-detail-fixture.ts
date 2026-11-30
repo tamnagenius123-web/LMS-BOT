@@ -4,7 +4,7 @@ import type { CollectionSnapshot, CollectionStore, RawItem, SourceSyncState } fr
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
-import collector from "../workers/collector/src/index.js";
+import { collectorService as collector } from "../workers/collector/src/index.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
 import type { FanoutOutput } from "../workers/collector/src/fanout.js";
 import gateway, { type GatewayEnv } from "../workers/gateway/src/index.js";
