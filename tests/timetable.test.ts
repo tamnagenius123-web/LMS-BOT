@@ -217,6 +217,31 @@ test("dropping a course and re-adding it, or adding then removing a mapping, kee
   } finally { s.close(); }
 });
 
+test("an interrupted sync exposes the new timetable without the previous revision's bindings", async () => {
+  const s = setup();
+  try {
+    await s.store.sync(SYNC);
+    const updated = { ...SYNC, syncId: "drop-course",
+      capture: { ...SYNC.capture, records: RECORDS.filter(r => r.courseCode !== "SYN-102") } };
+    const put = s.vault.putArtifact.bind(s.vault);
+    s.vault.putArtifact = artifact => {
+      if (artifact.kind === "CourseBindingSet") throw new Error("binding write interrupted");
+      return put(artifact);
+    };
+    await assert.rejects(s.store.sync(updated), /binding write interrupted/);
+    const query = { tenantId: SYNC.tenantId, userId: SYNC.userId, term: SYNC.term };
+    const interrupted = await s.store.read(query);
+    expectStatus(interrupted, "found");
+    assert.ok(interrupted.timetable.courses.every(course => course.courseCode !== "SYN-102"));
+    assert.deepEqual(interrupted.bindings, []);
+    s.vault.putArtifact = put;
+    await s.store.sync(updated);
+    const restored = await s.store.read(query);
+    expectStatus(restored, "found");
+    assert.equal(restored.bindings.filter(binding => binding.status === "bound").length, 1);
+  } finally { s.close(); }
+});
+
 test("cross-tenant sync is denied before execution and recorded; another user's read is absent", async () => {
   const s = setup();
   try {

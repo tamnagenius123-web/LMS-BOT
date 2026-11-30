@@ -1,4 +1,5 @@
 import type { ArtifactRef, EvidenceRef, Provenance } from "../../../packages/contracts/src/artifacts.js";
+import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
@@ -131,8 +132,11 @@ export class TimetableStore {
     const timetable = await this.vault.readHead(input.tenantId, artifactIdOf("timetable", input.userId, input.term));
     if (!timetable) return { status: "absent" };
     const bindingSet = await this.vault.readHead(input.tenantId, artifactIdOf("bindings", input.userId, input.term));
+    // Sync commits the timetable first. Only expose the mappings derived from that exact capture.
+    const source = bindingSet?.inputRefs[0];
     return { status: "found", timetable: timetable.data as Timetable,
-      bindings: bindingSet ? (bindingSet.data as CourseBindingSet).bindings : [] };
+      bindings: bindingSet && source && refKey(source) === refKey(timetable)
+        ? (bindingSet.data as CourseBindingSet).bindings : [] };
   }
 
   private async publish<T>(input: TimetableSyncInput, kind: string, artifactId: string, data: T,
