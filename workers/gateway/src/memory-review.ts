@@ -28,14 +28,22 @@ export async function handleMemoryReview(request: Request, env: MemoryBrokerEnv)
       id: actionId, capabilities: ["read-source"], manifest: { id: "memory", version: "1", contractVersion: "1",
         capabilities: ["read-source"], inputs: ["ReviewPage"], outputs: ["MemoryReviewPage"], stages: {} },
       inputTenant: () => auth.tenantId, validateInput: (value): value is z.infer<typeof inputSchema> => value === input.data,
-      nonReplayable: true, secretResult: ["items"], execute: value => review(auth, value.after ?? ""),
+      nonReplayable: true, secretResult: ["items"], execute: async () => ({ authorized: true }),
     }, env.MEMORY_AUDIT, () => new Date().toISOString());
     if (!outcome.ok) return reply({}, outcome.code === "permission_denied" ? 403 : outcome.code === "request_conflict" ? 409 : 503);
-    const current = await readAppSession(token, env.APP_SESSIONS);
-    if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId) return reply({}, 401);
-    if (!mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) return reply({}, 403);
+    const check = async () => {
+      const current = await readAppSession(token, env.APP_SESSIONS!);
+      if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId) return reply({}, 401);
+      if (!mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) return reply({}, 403);
+      return current;
+    };
+    const authorized = await check();
+    if (authorized instanceof Response) return authorized;
+    const page = await review(authorized, input.data.after ?? "");
+    const current = await check();
+    if (current instanceof Response) return current;
     const decisionPath = mayManageOwnStudentMemory(current) ? "/api/student/memory/decisions"
       : current.enabledCapabilities.includes("write-internal") ? "/memory/proposals" : null;
-    return reply({ ...outcome.value, canManage: decisionPath !== null, decisionPath }, 200);
+    return reply({ ...page, canManage: decisionPath !== null, decisionPath }, 200);
   } catch { return reply({}, 503); }
 }

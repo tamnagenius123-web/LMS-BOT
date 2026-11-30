@@ -444,7 +444,7 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
     nonReplayable: true, secretInput: ["statement"], secretResult: ["card", "projection", "episode"],
     execute: async value => {
       // Audit only the authorized access. Resolve the retained text after the audit has committed.
-      if (isEvidence) return { status: 200 } as Reply;
+      if (isProjection || isEvidence) return { status: 200 } as Reply;
       if (isStudentDecision) {
         const current = await readAppSession(token, env.APP_SESSIONS!);
         if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
@@ -464,11 +464,9 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
         && mayAccessStudentMemory(current) && current.enabledCapabilities.includes("read-source");
     };
     if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
-    if (isEvidence) {
-      try { output = await broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, input.data); }
-      catch { return Response.json({ ok: false }, { status: 503 }); }
-      if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
-    }
+    try { output = await broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, input.data); }
+    catch { return Response.json({ ok: false }, { status: 503 }); }
+    if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
   }
   return Response.json(output, { status: output.status, headers: { "cache-control": "private, no-store" } });
 }
