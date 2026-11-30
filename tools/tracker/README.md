@@ -33,6 +33,8 @@ delivery; the Workroom benefits secondarily.
 | H | `claims.ts` | Delivery and claim lifecycle: assignment offers expire by wake-mode ACK TTL (webhook 30m, polling 3x the measured interval, always-on 15m, human 24h); epochs fence stale ACKs and claims (H14); the first primary claim wins and a later primary is demoted to collaborator with the conflict surfaced (H1); release/transfer opens a 2h pair re-assignment cooldown (H4). |
 | I | `queue.ts` | CONWIP release gating and split proposals from independent predecessor branches. A split that would need a new board unit, cross a verifier boundary, or create a cycle is rejected; a split whose benefit does not exceed coordination overhead degrades to a collaborator offer. Splitting never seizes the original claim. |
 
+| J | `negotiation.ts` | **Claim negotiation** (owner revision of claim exclusivity, 2026-11-30): the coordination log is folded through the orchestration kernel installed in `tools/orchestration/kernel` (generation-fenced grants + the join / share / split / takeover negotiation machine). Silence escalates to the supervisor (PM) role, never to a transfer; a committed takeover becomes a derived `transfer` event the claim machine consumes, so the kernel alone decides when authority moved. Overlapping write scopes and re-claims inside the pair cooldown are reported as refusals. Yield signals for an open takeover come from recorded PERT estimates and are proposals only. |
+
 Claim and WorkItem states use the D19 two-level vocabulary: the
 Claim machine (Offered / Active / Working / Stalled / AwaitingContact
 / Released / Transferred / Completed / Expired) is separate from the

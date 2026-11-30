@@ -2,6 +2,8 @@ import { computeClaims } from "./claims.js";
 import type { ComputedClaim } from "./claims.js";
 import { computeCriticality, dispatchOrder } from "./criticality.js";
 import { buildGraph, computeFrontier, TrackerGraphError } from "./graph.js";
+import { projectNegotiations } from "./negotiation.js";
+import type { NegotiationProjection } from "./negotiation.js";
 import type { BoardGraph } from "./graph.js";
 import { boardSnapshotHash, regenerateViews } from "./regenerate.js";
 import type { TrackerViews } from "./regenerate.js";
@@ -39,6 +41,8 @@ export interface HealthReport {
   readonly staleSignalsIgnored: { readonly acks: number; readonly claims: number };
   readonly integrityIssues: readonly string[];
   readonly graphCycle: string | null;
+  /** Claim negotiation projection through the orchestration kernel. */
+  readonly negotiation: Omit<NegotiationProjection, "derivedEvents">;
   /** The CLI wires no Decider port (no credential flow in tools/),
    * so residual consultation reports NOT_RUN by construction. */
   readonly deciderStatus: "not_run:decider_unconfigured";
@@ -77,6 +81,7 @@ export function buildHealthReport(
           staleSignalsIgnored: { acks: 0, claims: 0 },
           integrityIssues: views.graphView.integrityIssues,
           graphCycle: err.cycle.join(" -> "),
+          negotiation: { negotiations: [], generations: [], refused: [], actions: [] },
           deciderStatus: "not_run:decider_unconfigured",
         },
       };
@@ -85,7 +90,10 @@ export function buildHealthReport(
   }
   const frontier = computeFrontier(graph);
   const criticality = computeCriticality(graph);
-  const claims = computeClaims(graph, events, profiles, nowMs, params);
+  // Committed takeovers are decided by the kernel and replayed into the
+  // claim machine as transfers, so both projections agree on the holder.
+  const negotiation = projectNegotiations(graph, events, profiles, nowMs, params);
+  const claims = computeClaims(graph, [...events, ...negotiation.derivedEvents], profiles, nowMs, params);
   const ordered = dispatchOrder(frontier.ready, criticality);
   const stateCounts = new Map<WorkItemState, number>();
   for (const state of claims.workItemStates.values()) {
@@ -130,6 +138,7 @@ export function buildHealthReport(
       staleSignalsIgnored: { acks: claims.staleAcksIgnored, claims: claims.staleClaimsIgnored },
       integrityIssues: views.graphView.integrityIssues,
       graphCycle: null,
+      negotiation: { negotiations: negotiation.negotiations, generations: negotiation.generations, refused: negotiation.refused, actions: negotiation.actions },
       deciderStatus: "not_run:decider_unconfigured",
     },
   };
@@ -183,6 +192,21 @@ export function renderReport(report: HealthReport): string {
   }
   if (report.staleSignalsIgnored.acks > 0 || report.staleSignalsIgnored.claims > 0) {
     lines.push(`stale signals fenced by epoch: acks ${report.staleSignalsIgnored.acks}, claims ${report.staleSignalsIgnored.claims}`);
+  }
+  const neg = report.negotiation;
+  const open = neg.negotiations.filter((n) => n.status !== "closed");
+  if (neg.negotiations.length > 0 || neg.refused.length > 0) {
+    lines.push("");
+    lines.push(`claim negotiations — open ${open.length}, closed ${neg.negotiations.length - open.length}:`);
+    for (const n of neg.negotiations) {
+      const state = n.status === "closed" ? `${n.disposition} (${n.code})` : `${n.status}, waiting on ${n.waitingOn}, phase ends ${n.phaseDeadline}`;
+      lines.push(`  ${n.id}  ${n.unitId} ${n.kind} ${n.requester} -> holder ${n.holder} g${n.generation}: ${state}${n.commit ? ` · commit ${n.commit}` : ""}`);
+    }
+    for (const a of neg.actions) {
+      if (a.type === "escalate") lines.push(`  escalate to ${a.target}: ${a.reason}`);
+      if (a.type === "negotiation_proposal") lines.push(`  ${a.negotiationId} yield signals: ${a.recommendation}${a.reasons.length ? ` (${a.reasons.join(", ")})` : ""}`);
+    }
+    for (const r of neg.refused) lines.push(`  refused ${r.eventId}: ${r.code}`);
   }
   if (report.integrityIssues.length > 0) {
     lines.push("");
