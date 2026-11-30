@@ -146,6 +146,22 @@ test("a confirmed memory cannot disclose an episode that expires at the final re
   assert.ok(!JSON.stringify(response.data).includes(f.record.text));
 });
 
+test("History reads the episode corpus once after the access audit commits and skips the read on audit failure", async t => {
+  const f = fixture(t);
+  await f.episodes.capture(f.owner, f.record);
+  const search = f.episodes.search.bind(f.episodes), complete = f.audit.complete.bind(f.audit);
+  const order: string[] = [];
+  f.episodes.search = async (...args) => { order.push("search"); return search(...args); };
+  f.audit.complete = async () => { throw new Error("synthetic completion failure"); };
+  assert.equal((await f.send(f.search)).status, 503);
+  assert.equal(order.length, 0);
+  f.audit.complete = async (...args) => { await complete(...args); order.push("audit"); };
+  const result = await f.send(f.search);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.episodes[0].text, f.record.text);
+  assert.deepEqual(order, ["audit", "search"]);
+});
+
 test("authority lost while the search audit commits prevents any history disclosure", async t => {
   const f = fixture(t);
   await f.episodes.capture(f.owner, f.record);
