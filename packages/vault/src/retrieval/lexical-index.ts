@@ -9,17 +9,55 @@ import type { SqlPort } from "../sql.js";
 export const PASSAGE_REVISION = "course-passages-1";
 const termWeight = "CASE substr(q.value,1,2) WHEN 'e:' THEN 16 WHEN 'a:' THEN 12 WHEN 's:' THEN 8 WHEN 'm:' THEN 6 WHEN 'd:' THEN 5 ELSE 1 END";
 
-/** Rank only these authorized originals. Query weights use the postings index's scoring rule;
- * no terms or locators from a private notebook are persisted by this read. */
-export function notebookPassageRanking(sql: SqlPort, query: string, limit: number) {
+function notebookScore(sql: SqlPort, query: string) {
   const terms = koreanQueryTerms(query, KOREAN_MORPH_ANALYZER);
   const weights = new Map(sql.rows(`SELECT q.value AS term, ${termWeight} AS weight FROM json_each(?) q`, JSON.stringify(terms))
     .map(row => [String(row.term), Number(row.weight)] as const));
+  return (text: string) => koreanTerms(text, KOREAN_MORPH_ANALYZER)
+    .reduce((total, term) => total + (weights.get(term) ?? 0), 0);
+}
+
+/** Choose an unchanged substring of the authorized span. Compare overlapping neighborhoods
+ * for inflected or differently spaced wording using the passage ranker's Korean terms. */
+export function notebookExcerpt(sql: SqlPort, query?: string) {
+  const width = 240, step = width / 4;
+  const literal = query?.trim();
+  let score: ReturnType<typeof notebookScore> | undefined;
+  return (text: string): string => {
+    if (text.length <= width) return text;
+    let start = 0;
+    if (literal) {
+      let exact = text.indexOf(literal);
+      // An ASCII course code such as HW-1 must not select the earlier HW-10 answer.
+      const word = /[A-Za-z0-9_]/;
+      while (exact >= 0 && ((word.test(literal[0]!) && word.test(text[exact - 1] ?? "")) ||
+        (word.test(literal.at(-1)!) && word.test(text[exact + literal.length] ?? "")))) {
+        exact = text.indexOf(literal, exact + 1);
+      }
+      if (exact >= 0) start = exact - step;
+      else {
+        score ??= notebookScore(sql, literal);
+        let best = 0;
+        for (let offset = 0; offset < text.length; offset += step) {
+          const value = score(text.slice(offset, offset + step * 2));
+          if (value > best) { best = value; start = offset; }
+        }
+      }
+    }
+    start = Math.max(0, Math.min(start, text.length - width));
+    // An excerpt boundary must not split a supplementary Unicode character.
+    return text.slice(start, start + width).replace(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/g, "");
+  };
+}
+
+/** Rank only these authorized originals. Query weights use the postings index's scoring rule;
+ * no terms or locators from a private notebook are persisted by this read. */
+export function notebookPassageRanking(sql: SqlPort, query: string, limit: number) {
+  const scoreText = notebookScore(sql, query);
   const top: { id: Buffer; score: number; candidate: SourcePassage["candidate"] }[] = [];
   function add(passages: readonly SourcePassage[]) {
     for (const passage of passages) {
-      const score = koreanTerms(passage.header + "\n" + passage.text, KOREAN_MORPH_ANALYZER)
-        .reduce((total, term) => total + (weights.get(term) ?? 0), 0);
+      const score = scoreText(passage.header + "\n" + passage.text);
       if (!score) continue;
       const id = Buffer.from(passage.id); // Match SQLite BINARY tie ordering over UTF-8 IDs.
       const before = top.findIndex(row => score > row.score || (score === row.score && id.compare(row.id) < 0));

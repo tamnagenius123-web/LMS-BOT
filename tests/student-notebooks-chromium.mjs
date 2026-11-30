@@ -28,7 +28,9 @@ const db = nodeSqlitePort();
 try {
   const bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
   const grants = new ObservedNotebookOriginals(objects, vault);
-  const original = await seedNotebookOriginal(vault, grants, owner, "retired(1)", true, "<b>합성 원본</b>", "notice");
+  const answer = "기말고사 일정은 목요일로 변경되었습니다.";
+  const original = await seedNotebookOriginal(vault, grants, owner, "retired(1)", true, "<b>합성 원본</b>", "notice",
+    "수업 안내입니다. ".repeat(48) + answer);
   await seedNotebookOriginal(vault, grants, owner, "keep", true, "남은 자료");
   const shard = await knowledgeShard(owner.tenantId);
   const env = { VAULT: bucket, AUDIT: new SqliteAudit(db.sql), USER_KNOWLEDGE: {
@@ -91,7 +93,7 @@ try {
   await open();
   await originalBox.check(); await keepBox.check();
   assert.equal(await page.locator("fieldset b").count(), 0);
-  assert.equal(await page.getByText("private material retired(1)", { exact: true }).count(), 0);
+  assert.equal(await page.getByText(answer, { exact: false }).count(), 0);
   const first = await save();
   assert.equal(first.notebookId, id); assert.ok(first.sourceSetRevisionId);
   await page.reload(); await open(); await originalBox.waitFor();
@@ -100,9 +102,10 @@ try {
   const searchPanel = page.getByRole("region", { name: "선택한 노트북의 공지·과제 검색" });
   const query = searchPanel.getByRole("searchbox");
   assert.equal(actions.filter(a => a.query).length, 0);
-  await query.fill("합성");
+  await query.fill("기말고사");
   await query.press("Enter");
-  await searchPanel.getByText("private material retired(1)", { exact: true }).waitFor();
+  await searchPanel.locator("li p").filter({ hasText: answer }).waitFor();
+  assert.ok((await searchPanel.locator("li p").textContent()).length <= 240);
   assert.equal(await searchPanel.locator("li b").count(), 0);
   assert.equal(actions.find(a => a.query).sourceSetRevisionId, first.sourceSetRevisionId);
   await originalBox.uncheck();

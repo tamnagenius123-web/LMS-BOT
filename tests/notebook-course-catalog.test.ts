@@ -188,3 +188,24 @@ test("unpublishing the vault head while reading its original withholds a noteboo
   assert.equal(await f.catalog.current(owner, book, sourceSet.revisionId), false);
   assert.ok(removed);
 });
+
+test("long original excerpts show the answer to exact and inflected queries, with a leading excerpt for title-only hits", async t => {
+  const f = await fixture(t);
+  const lead = "도서 분류와 목록 작성 방법을 설명합니다. ".repeat(22);
+  const tail = "일반 예시는 이후에 이어집니다. ".repeat(25);
+  const exact = "수강정정 마감은 목요일 오후입니다.", inflected = "다듬개에서는 화요일 실습을 시작합니다.";
+  const code = "HW-1 제출일은 금요일입니다.";
+  const body = "HW-10은 지난 과제입니다. " + lead + exact + tail + inflected + tail + code;
+  const ref = await f.put("one", "notice", body);
+  await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: book, sources: [ref] });
+  for (const [query, answer] of [["수강정정 마감", exact], ["다듬개를", inflected], ["수업 안내", null], ["HW-1", code]] as const) {
+    const receipt = await f.catalog.search(owner, book, query, 1); assert.ok(receipt);
+    assert.ok(!JSON.stringify(receipt).includes(query));
+    const matches = await f.catalog.disclose(owner, book, receipt, query);
+    const hit = matches?.[0]; assert.ok(hit);
+    assert.deepEqual(hit.ref.anchor, { kind: "span", start: 0, end: body.length });
+    assert.ok(hit.excerpt.length <= 240 && body.includes(hit.excerpt));
+    if (answer) assert.ok(hit.excerpt.includes(answer), "excerpt must retain the matching answer");
+    else assert.equal(hit.excerpt, body.slice(0, 240));
+  }
+});

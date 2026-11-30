@@ -136,11 +136,13 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
     if (result.value.mode === "changed") return reply({}, 409);
     if (result.value.mode === "notebook") {
       await requireSession();
-      const matches = await notebooks!.discloseNotebook(owner, intent.notebookId, result.value.receipt);
+      const matches = await notebooks!.discloseNotebook(owner, intent.notebookId, result.value.receipt, intent.query);
       if (!matches) return reply({}, 409);
       // A session can expire or switch accounts while the knowledge shard reads the selected originals.
       await requireSession();
       if (!await notebooks!.notebookRevisionCurrent(owner, intent.notebookId, result.value.receipt.sourceSetRevisionId)) return reply({}, 409);
+      // Bracket the final remote publication check with reads of the same authenticated session.
+      await requireSession();
       return reply({ mode: "lexical", evidence: matches.map(hit => hit.ref), ...(intent.includeExcerpts && { matches }) }, 200);
     }
     const latest = await open();

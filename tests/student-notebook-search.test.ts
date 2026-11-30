@@ -34,14 +34,21 @@ async function scenario(t: TestContext) {
   const { sourceSet } = await notebooks.publishSourceSet({ tenantId: owner.tenantId, notebookId: "semester", sources: [artifactRef(item)] });
   const shard = await knowledgeShard(owner.tenantId);
   const audit = new SqliteAudit(runtime.sql);
-  const state = { userId: owner.userId, verified: true };
+  const state = { userId: owner.userId, verified: true, logoutAtFinalFence: false };
   const env = { AUDIT: audit, APP_SESSIONS: { async readSession() {
     return { tenantId: owner.tenantId, userId: state.userId, ...(state.verified && { studentMemoryVerified: true as const }),
       enabledCapabilities: ["read-source"], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
   } }, USER_KNOWLEDGE: { idFromName: (s: string) => s, get(id: { toString(): string }) {
     assert.equal(id.toString(), shard);
     // Recreate the object facade for every RPC, as on eviction.
-    return new UserKnowledgeMemory(sql.sql, objects, async tenant => await knowledgeShard(tenant) === shard);
+    const knowledge = new UserKnowledgeMemory(sql.sql, objects, async tenant => await knowledgeShard(tenant) === shard);
+    const fence = knowledge.notebookRevisionCurrent.bind(knowledge);
+    knowledge.notebookRevisionCurrent = async (...args) => {
+      const current = await fence(...args);
+      if (state.logoutAtFinalFence) state.verified = false;
+      return current;
+    };
+    return knowledge;
   } } };
   const send = async (extra: object = {}) => {
     const origin = "https://student.example";
@@ -93,4 +100,10 @@ test("an original removed during the last session read cannot leave the knowledg
   };
   assert.deepEqual(await f.send({ includeExcerpts: true }), { status: 409, body: {} });
   assert.equal(reads, 2);
+});
+
+test("revoking the student during the final remote publication check withholds the excerpt", async t => {
+  const f = await scenario(t);
+  f.state.logoutAtFinalFence = true;
+  assert.deepEqual(await f.send({ includeExcerpts: true }), { status: 403, body: {} });
 });

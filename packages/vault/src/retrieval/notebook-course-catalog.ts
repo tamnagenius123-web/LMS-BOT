@@ -6,7 +6,7 @@ import { NotebookSourceSetRepository, type NotebookOwner } from "../learner-memo
 import type { ObjectStorePort } from "../object-store.js";
 import type { SqlPort } from "../sql.js";
 import { VaultStore } from "../vault-store.js";
-import { notebookPassageRanking } from "./lexical-index.js";
+import { notebookExcerpt, notebookPassageRanking } from "./lexical-index.js";
 
 type Hit = Pick<SourcePassage["candidate"], "ref" | "contentHash">;
 export interface NotebookCourseReceipt {
@@ -55,7 +55,7 @@ export class NotebookCourseCatalog {
     return set ? { sourceSetRevisionId: set.revisionId, hits: ranked.hits() } : null;
   }
 
-  async disclose(owner: NotebookOwner, notebookId: string, receipt: NotebookCourseReceipt): Promise<readonly NotebookCourseMatch[] | null> {
+  async disclose(owner: NotebookOwner, notebookId: string, receipt: NotebookCourseReceipt, query?: string): Promise<readonly NotebookCourseMatch[] | null> {
     if (!receipt || !receipt.sourceSetRevisionId || !Array.isArray(receipt.hits) || receipt.hits.length > 30) return null;
     const wanted = new Map<string, Hit[]>();
     for (const hit of receipt.hits) {
@@ -66,6 +66,7 @@ export class NotebookCourseCatalog {
     }
     const matches = new Map<Hit, NotebookCourseMatch>();
     const seen = new Set<string>();
+    const excerpt = notebookExcerpt(this.sql, query);
     const set = await this.readSet(owner, notebookId, receipt.sourceSetRevisionId, source => {
       const hits = wanted.get(refKey(source));
       if (!hits || !isNoticeOrAssignment(source)) return;
@@ -76,7 +77,7 @@ export class NotebookCourseCatalog {
         const passage = passages.find(p => p.start === anchor.start && p.end === anchor.end);
         if (passage && !seen.has(passage.id)) {
           seen.add(passage.id);
-          matches.set(hit, { ref: passage.candidate.ref, title: source.data.title.slice(0, 160), excerpt: passage.text.slice(0, 240) });
+          matches.set(hit, { ref: passage.candidate.ref, title: source.data.title.slice(0, 160), excerpt: excerpt(passage.text) });
         }
       }
     });
