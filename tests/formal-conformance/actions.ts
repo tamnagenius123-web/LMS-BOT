@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { replaySpeechCredentials } from "./speech-authority.js";
 import { execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -134,3 +135,4 @@ assert.deepEqual(model.handoffs, fixture.requests.map(c => c.handoffs));
 for (const [i, c] of fixture.choices.entries()) assert.equal(await acceptedChoice(c), model.choices[i], c.name);
 for (const [i, c] of fixture.requests.entries()) assert.deepEqual(await requestOutcomes(c), model.handoffs[i], c.name);
 console.log(`FM02: ${fixture.choices.length} choice cases and ${fixture.requests.reduce((n, c) => n + c.permissions.length, 0)} gateway deliveries agree with Lean; SQLite audit precedes every observed queue handoff.`);
+await replaySpeechCredentials();
