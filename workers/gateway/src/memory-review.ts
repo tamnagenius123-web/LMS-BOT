@@ -3,7 +3,7 @@ import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import type { MemoryBrokerEnv } from "./memory-broker.js";
-import { mayAccessStudentMemory } from "./student-connection.js";
+import { mayAccessStudentMemory, mayManageOwnStudentMemory } from "./student-connection.js";
 
 const inputSchema = z.strictObject({ requestId: browserRefSchema, after: browserRefSchema.optional() });
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
@@ -34,6 +34,8 @@ export async function handleMemoryReview(request: Request, env: MemoryBrokerEnv)
     const current = await readAppSession(token, env.APP_SESSIONS);
     if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId) return reply({}, 401);
     if (!mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) return reply({}, 403);
-    return reply({ ...outcome.value, canManage: current.enabledCapabilities.includes("write-internal") }, 200);
+    const decisionPath = mayManageOwnStudentMemory(current) ? "/api/student/memory/decisions"
+      : current.enabledCapabilities.includes("write-internal") ? "/memory/proposals" : null;
+    return reply({ ...outcome.value, canManage: decisionPath !== null, decisionPath }, 200);
   } catch { return reply({}, 503); }
 }

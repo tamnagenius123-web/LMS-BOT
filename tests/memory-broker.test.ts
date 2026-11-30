@@ -52,12 +52,13 @@ test("review reads only the verified owner's published cards and binds exact dec
 
 const origin = "https://memory.example";
 function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { now(): string; expiresAt: string },
-  sweep?: SweepLearnerCopies) {
+  sweep?: SweepLearnerCopies, student = false) {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
   const objects = new MemoryObjectStore();
   const entries = new LearnerMemoryStore(new VaultStore(objects), objects);
-  const actor = { tenantId: "tenant-a", userId: "student-a", enabledCapabilities: ["write-internal"] };
+  const actor = { tenantId: student ? "ssu" : "tenant-a", userId: "student-a", enabledCapabilities: ["write-internal"],
+    ...(student ? { studentMemoryVerified: true as const } : {}) };
   const signal = { tenantId: actor.tenantId, userId: actor.userId,
     episode: { tenantId: actor.tenantId, sessionId: "session-a", turnRevision: "turn-a" },
     evidence: { tenantId: actor.tenantId, artifactId: "episode-a", revisionId: "rev-a", anchor: { kind: "body" as const } },
@@ -106,6 +107,24 @@ test("page assembly drops a card erased or expired while another entry was being
     return value;
   };
   assert.deepEqual((await f.env.MEMORY_BROKER.review(f.actor, "")).items, []);
+});
+
+test("a verified student's own-memory decision binds owner and candidate without granting generic write", async t => {
+  const f = fixture(t, undefined, undefined, async () => {}, true);
+  const candidate = (await f.send(f.capture)).data.card.candidate;
+  f.actor.enabledCapabilities = ["read-source"];
+  const exact = { action: "keep", operationId: "proposal-a", artifactId: candidate.artifactId,
+    revisionId: candidate.revisionId, contentHash: candidate.contentHash };
+  const decide = (body: object) => f.send(body, {}, "/api/student/memory/decisions");
+  assert.equal((await f.send(exact)).status, 403);
+  f.actor.userId = "another-student";
+  assert.equal((await decide(exact)).status, 404);
+  assert.equal((await decide({ action: "delete", operationId: exact.operationId, artifactId: exact.artifactId,
+    deletionId: "no", includeEpisodes: true })).status, 404);
+  f.actor.userId = "student-a";
+  assert.equal((await decide({ ...exact, revisionId: "stale" })).status, 409);
+  assert.equal((await decide(exact)).status, 200);
+  assert.equal((await f.env.MEMORY_BROKER.review(f.actor, "")).items[0]?.state, "confirmed");
 });
 
 test("the personal files regenerate from authenticated current heads, exclude unconfirmed or foreign content and forget deleted entries", async t => {

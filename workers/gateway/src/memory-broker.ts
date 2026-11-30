@@ -6,7 +6,7 @@ import { assertProposalDecision, MAX_PENDING_PROPOSALS, type EpisodeRef, type Le
   type MemoryProposal } from "../../../packages/contracts/src/learner-memory.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
 import type { MemoryReviewItem, MemoryReviewPage } from "../../../packages/contracts/src/memory-review.js";
-import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
 import { LearnerMemoryStore, StaleLearnerRevision, type SweepLearnerCopies } from "../../../packages/vault/src/learner-memory/store.js";
 import { LearnerDependentCopies } from "../../../packages/vault/src/learner-memory/dependent-copies.js";
@@ -14,7 +14,7 @@ import { materializeReadableProjection, projectionKindFor, projectionPaths, type
 import { LearnerGraphProjection } from "../../../packages/vault/src/learner-memory/graph-projection.js";
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
-import { mayAccessStudentMemory } from "./student-connection.js";
+import { mayAccessStudentMemory, mayManageOwnStudentMemory } from "./student-connection.js";
 
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
@@ -327,12 +327,18 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   if (!mayAccessStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   const isProjection = url.pathname === "/memory/projections";
+  const isStudentDecision = url.pathname === "/api/student/memory/decisions";
   if (!input.success || isProjection !== (input.data.action === "read-projection"))
     return Response.json({ ok: false }, { status: 400 });
+  if (isStudentDecision) {
+    if (!mayManageOwnStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
+    if (!["keep", "edit-and-keep", "not-now", "dont-remember", "delete"].includes(input.data.action))
+      return Response.json({ ok: false }, { status: 400 });
+  }
   const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;
   if (!broker || !audit) return Response.json({ ok: false }, { status: 503 });
-  const actionId = isProjection ? "memory.projection" : "memory.proposal";
-  const capability = isProjection ? "read-source" : "write-internal";
+  const actionId = isProjection ? "memory.projection" : isStudentDecision ? "student.memory-decision" : "memory.proposal";
+  const capability = isProjection || isStudentDecision ? "read-source" : "write-internal";
   const result = await dispatchAction(auth, { requestId: "memory:" + input.data.requestId, tenantId: auth.tenantId,
     actionId, pluginId: "memory", resourceRefs: [], input: input.data }, {
     id: actionId, capabilities: [capability], manifest: { id: "memory", version: "1",
@@ -340,7 +346,15 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
       outputs: [isProjection ? "ProjectionResult" : "ProposalResult"], capabilities: [capability], stages: {} },
     inputTenant: () => auth.tenantId, validateInput: (value): value is Input => value === input.data,
     nonReplayable: true, secretInput: ["statement"], secretResult: ["card", "projection"],
-    execute: value => broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value),
+    execute: async value => {
+      if (isStudentDecision) {
+        const current = await readAppSession(token, env.APP_SESSIONS!);
+        if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
+          || !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source"))
+          throw new AuthorityChanged();
+      }
+      return broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value);
+    },
   }, audit, time);
   if (!result.ok) return Response.json({ ok: false, code: result.code }, {
     status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });

@@ -50,6 +50,10 @@ export function mayAccessStudentMemory(session: { tenantId: string; studentMemor
   return session.tenantId !== STUDENT_TENANT_ID || session.studentMemoryVerified === true;
 }
 
+export function mayManageOwnStudentMemory(session: { tenantId: string; studentMemoryVerified?: true }): boolean {
+  return session.tenantId === STUDENT_TENANT_ID && session.studentMemoryVerified === true;
+}
+
 // App-session lifetime for an issued connection session. A deployment
 // policy value, not a measured lifetime: no original measures how long
 // an LMS-BOT app session should live (the SSU session lifetime itself

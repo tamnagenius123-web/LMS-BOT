@@ -79,6 +79,17 @@ test("student memory access requires successful identity verification on this pa
     assert.equal((await read(path, limited)).status, 403);
     assert.equal((await read(path, granted)).status, 200);
   }
+  const review = await (await read("/memory/review", granted)).json() as { canManage: boolean; decisionPath: string };
+  assert.equal(review.canManage, true);
+  assert.equal(review.decisionPath, "/api/student/memory/decisions");
+  const decide = (cookie: string, path: string, action: object) => gateway.fetch(new Request(origin + path, { method: "POST",
+    headers: { origin, cookie }, body: JSON.stringify({ requestId: "decision-" + ++id, operationId: "mine", ...action }) }), env);
+  const keep = { action: "keep", artifactId: "exact-entry", revisionId: "exact-rev", contentHash: "exact-hash" };
+  assert.equal((await decide(limited, review.decisionPath, keep)).status, 403);
+  assert.equal((await decide(granted, review.decisionPath, keep)).status, 200);
+  assert.equal((await decide(granted, "/memory/proposals", keep)).status, 403);
+  assert.equal((await decide(granted, review.decisionPath, { action: "propose", sessionId: "one", turnRevision: "one" })).status, 400);
+  assert.equal((await decide(granted, review.decisionPath, { ...keep, userId: "another" })).status, 400);
 });
 
 function connect(env: unknown, body: unknown = { loginId: LOGIN_ID, password: PASSWORD }): Promise<Response> {

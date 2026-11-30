@@ -16,7 +16,8 @@ const pageSchema = z.object({ items: z.array(z.object({ operationId: text, artif
   contentHash: text, state: z.enum(["proposed", "confirmed", "active_derived", "contested"]), statement: text,
   scope, reason: z.string().nullable(), expiresAt: z.string().nullable(),
   evidence: z.array(z.object({ artifactId: text, revisionId: text, anchor })) })).max(20),
-  next: text.nullable(), canManage: z.boolean() });
+  next: text.nullable(), canManage: z.boolean(),
+  decisionPath: z.enum(["/api/student/memory/decisions", "/memory/proposals"]).nullable() });
 
 const states = { proposed: "확인 대기", confirmed: "내가 확인한 기억", active_derived: "근거에서 추론한 내용", contested: "재검토가 필요한 기억" };
 const scopeLabel = (s: MemoryReviewItem["scope"]) =>
@@ -57,7 +58,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     content.replaceChildren();
     nav.replaceChildren();
   }
-  function display(item: MemoryReviewItem, canManage: boolean, current: number) {
+  function display(item: MemoryReviewItem, decisionPath: string | null, current: number) {
     const card = el("article");
     card.append(el("h3", states[item.state]), el("p", item.statement), el("p", "적용 범위 · " + scopeLabel(item.scope)));
     if (item.reason) card.append(el("p", "제안 이유 · " + item.reason));
@@ -69,7 +70,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
         refs.append(el("p", [ref.artifactId, ref.revisionId, anchorLabel(ref.anchor)].join(" · ")));
       card.append(refs);
     }
-    if (!canManage) return card;
+    if (!decisionPath) return card;
     const exact = { operationId: item.operationId, artifactId: item.artifactId, revisionId: item.revisionId, contentHash: item.contentHash };
     const submit = async (body: object, expected: string, label: string, visible = current) => {
       if (generation !== visible) return;
@@ -78,7 +79,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
       nav.replaceChildren();
       status.textContent = "요청을 확인 중이에요.";
       try {
-        const response = await post("/memory/proposals", body, fetcher);
+        const response = await post(decisionPath, body, fetcher);
         const value = await response.json();
         if (own !== generation) return;
         if (response.ok && value?.state === expected) return void refresh(null, label);
@@ -137,7 +138,7 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
         if (current !== generation) return;
         status.textContent = [message, !page.items.length && !page.next ? "이 페이지에 표시할 기억이 없어요." : "",
           page.canManage ? "" : "현재 세션에서는 기억을 읽을 수만 있어요."].filter(Boolean).join(" ");
-        for (const item of page.items) content.append(display(item, page.canManage, current));
+        for (const item of page.items) content.append(display(item, page.canManage ? page.decisionPath : null, current));
         if (page.next) nav.append(button("다음 기억 보기", () => { void refresh(page.next); }));
       }
     } catch { if (current !== generation) return; status.textContent = "기억을 불러오지 못했어요."; }
