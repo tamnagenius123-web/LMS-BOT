@@ -115,7 +115,8 @@ test("a stitched citation resolves an exact present segment through its stored c
     original: { sha256: "a".repeat(64), objectKey: "original-video", byteSize: 80, durationSeconds: 30 },
     audio: { chunks: [{ ...storedChunk, chunk: artifactRef(chunk) }] } });
   bundle.state = "partial";
-  const result = artifact("ChunkTranscript", { index: 0, chunk: artifactRef(chunk), text: "abc" },
+  const speech = { index: 0, offsetSeconds: 1, durationSeconds: 6, chunk: artifactRef(chunk), text: "abc" };
+  const result = artifact("ChunkTranscript", speech,
     [artifactRef(chunk), artifactRef(bundle)]);
   const transcript = artifact("Transcript", { itemId: "video", contentId: "vid1", segments: [
     { ...segmentRange, result: artifactRef(result), chunk: artifactRef(chunk), text: "abc" }] },
@@ -143,6 +144,11 @@ test("a stitched citation resolves an exact present segment through its stored c
   chunk.data = { ...storedChunk, sha256: "c".repeat(64) };
   assert.throws(() => assertRetrievalDisclosure(scoped, receipt, lookup));
   chunk.data = storedChunk;
+  for (const broken of [{ offsetSeconds: 50 }, { durationSeconds: 7 }]) {
+    result.data = { ...speech, ...broken };
+    assert.throws(() => assertRetrievalDisclosure(scoped, receipt, lookup));
+  }
+  result.data = speech;
   result.inputRefs = [artifactRef(chunk)];
   assert.throws(() => assertRetrievalDisclosure(scoped, receipt, lookup));
 });

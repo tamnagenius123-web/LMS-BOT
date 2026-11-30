@@ -111,7 +111,9 @@ function recordedSpan(ctx: RetrievalContext, source: Artifact<unknown>, anchor: 
     audio.byteSize === slice.byteSize && slice.byteSize > 0 && /^[a-f0-9]{64}$/i.test(slice.sha256) &&
     audio.itemId === media.itemId && audio.courseKey === media.courseKey && audio.contentId === media.contentId &&
     media.itemId === transcript.itemId && media.contentId === transcript.contentId && media.courseKey === source.courseKey &&
-    words.index === segment.index && words.text === segment.text && refKey(words.chunk) === refKey(segment.chunk) &&
+    words.index === segment.index && words.offsetSeconds === slice.startSeconds &&
+    words.durationSeconds === slice.endSeconds - slice.startSeconds && words.text === segment.text &&
+    refKey(words.chunk) === refKey(segment.chunk) &&
     result.inputRefs.some(r => refKey(r) === refKey(segment.chunk)) && result.inputRefs.some(r => refKey(r) === refKey(bundleRef));
 }
 
