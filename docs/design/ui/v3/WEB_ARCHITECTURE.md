@@ -27,7 +27,7 @@ node apps/web/build.mjs          # apps/web/dist/index.html 한 파일 (스크�
 open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보기가 바로 뜬다. 서버가 필요 없다
 ```
 
-- 진입점은 main의 LIVE-01B를 따른다: 게이트웨이가 서빙하는 일반 주소는 학생 실제 시간표(`src/student-live.ts`)를 열고, 합성 데이터로 도는 이 워크스페이스(옵션 a–d)는 `?mode=preview` 또는 `file:`에서만 뜬다. 합성 데이터를 실제처럼 보이지 않게 하는 진실성 규칙이다 (결정 행 264).
+- 진입점은 main의 LIVE-01B를 따른다: 게이트웨이가 서빙하는 일반 주소는 학생 실제 시간표(`src/student-live.ts`)를 열고, 합성 데이터로 도는 이 워크스페이스(옵션 a–d)는 `?mode=preview` 또는 `file:`에서만 뜬다. 합성 데이터를 실제처럼 보이지 않게 하는 진실성 규칙이다 (결정 행 270).
 
 - 서체는 jsDelivr에서 받는다. 오프라인에서는 시스템 서체로 대체되고, 기능은 그대로다.
 - 빌드 결과는 약 1.60 MB다 (2026-11-30 04:10 KST 측정, 1,601,250 B). 마스코트 6장(256px WebP, data URL 약 80 KB)이 들어 있다.
