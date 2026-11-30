@@ -250,7 +250,8 @@ test("credit exhaustion: the tenant cap stops dispatch with budget_wait — no r
     s.service.registerConnection(speech);
 
     await a.factory.modelPort(gen).generate(request("tenant-a"));
-    await assert.rejects(a.factory.modelPort(gen).generate(request("tenant-a")), isFault("budget_wait"));
+    await assert.rejects(a.factory.modelPort(gen).generate({ ...request("tenant-a"), requestId: "req-2" }),
+      isFault("budget_wait"));
     // The billable generation call was dispatched exactly once. (The
     // pre-meter token count for the refused call is a documented
     // non-generation check; no /responses call follows it.)

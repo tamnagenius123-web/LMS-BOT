@@ -8,7 +8,7 @@ import type { MeteredSpeechPort } from "../../contracts/src/speech.js";
 import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
 import { credentialSecretOf } from "../../contracts/src/provider-credentials.js";
-import { TerraTestAdapter } from "./terra.js";
+import { TerraTestAdapter, type TerraAttemptMeter } from "./terra.js";
 import {
   BazeGatewayAdapter, BazeRateLimiter, type BazeProfilePort, type BazeRoutedMeter,
 } from "./baze.js";
@@ -72,9 +72,14 @@ export class TenantProviderFactory {
 
   modelPort(connection: ProviderConnection): ModelPort {
     this.bind(connection, "generation");
-    if (connection.provider === "openai" && connection.credentialKind === "api-key")
+    if (connection.provider === "openai" && connection.credentialKind === "api-key") {
+      const meter = this.deps.meter as PaidMeter & Partial<TerraAttemptMeter>;
+      if (typeof meter.runAttempt !== "function")
+        throw new ProviderFactoryRefusal("adapter_unavailable", "OpenAI generation requires durable request accounting");
       return new TerraTestAdapter(this.tenantId, connection.secretRef,
-        this.keyVaultFor(connection), this.deps.meter, this.deps.http, this.deps.sleep);
+        this.keyVaultFor(connection), meter as TerraAttemptMeter, this.deps.http, this.deps.sleep,
+        { userId: this.userId, connectionId: connection.connectionId, credentialVersion: connection.credentialVersion });
+    }
     if (connection.provider === "ssu-baze" && connection.credentialKind === "api-key") {
       if (!this.deps.baze)
         throw new ProviderFactoryRefusal("adapter_unavailable",

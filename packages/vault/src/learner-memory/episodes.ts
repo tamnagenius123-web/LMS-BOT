@@ -173,13 +173,18 @@ export class EpisodicMemoryStore {
   }
 
   async readEpisode(owner: Owner, sessionId: string, turnRevision: string) {
-    const key = await episodeKey(sessionId, turnRevision);
+    return this.readEpisodeByKey(owner, await episodeKey(sessionId, turnRevision));
+  }
+
+  /** The proposal journal stores this digest, never a copy of the source turn. */
+  async readEpisodeByKey(owner: Owner, key: string) {
+    if (!/^[0-9a-f]{64}$/.test(key)) return null;
     await this.reconcile(owner);
     await this.beforeDisclosure(owner, [key]);
     const row = this.sql.rows(`SELECT e.*, f.text FROM learner_episodes e JOIN learner_episode_fts f ON e.id=f.rowid
       WHERE e.tenant=? AND e.actor=? AND e.ek=?`, ...ownerParts(owner), key)[0];
     if (!row?.entry_kind) return null;
-    return { ...owner, episode: { tenantId: owner.tenantId, sessionId, turnRevision }, summary: String(row.text),
+    return { ...owner, episode: { tenantId: owner.tenantId, sessionId: String(row.session), turnRevision: String(row.turn) }, summary: String(row.text),
       scope: JSON.parse(String(row.scope_json)) as LearnerScope, evidence: JSON.parse(String(row.evidence)) as EvidenceRef,
       entryKind: row.entry_kind as NonNullable<PermittedTurn["entryKind"]>,
       expiresAt: row.pinned ? null : new Date(Number(row.recorded) + EPISODE_RETENTION_MS).toISOString() };

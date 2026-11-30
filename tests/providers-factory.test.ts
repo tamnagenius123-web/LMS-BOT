@@ -67,12 +67,12 @@ function fakeHttp() {
 const fixtureAudio: SpeechAudioPort = {
   async readChunkAudio() { return { bytes: new Uint8Array([1, 2, 3, 4]), format: "mp3" }; },
 };
-function setup(http: typeof fetch) {
+function setup(http: typeof fetch, sleep: (ms: number) => Promise<void> = async () => {}) {
   const { sql, close } = nodeSqlitePort();
   const credentials = new ProviderCredentialVault(sql, masterKeyFromBase64(KEY, "test-v1"));
   const meter = new SqlitePaidCounter(sql, "tenant-a", () => DAY);
   const factory = new TenantProviderFactory("tenant-a", "user-a", {
-    credentials, meter, audio: fixtureAudio, http, sleep: async () => {},
+    credentials, meter, audio: fixtureAudio, http, sleep,
     speechOptions: { now: () => new Date("2026-11-29T00:00:00Z") },
   });
   return { sql, close, credentials, factory };
@@ -202,6 +202,42 @@ test("a stored payload whose kind disagrees with the connection is refused, neve
     await assert.rejects(s.factory.modelPort(c).generate(request()), isRefusal("credential_kind_mismatch"));
     assert.equal(fake.calls.length, 0);
   } finally { s.close(); }
+});
+
+test("rotation during the token preflight prevents OpenAI paid admission under the old credential", async () => {
+  const c = conn("openai", "api-key");
+  let preflights = 0;
+  const s = setup(async input => {
+    assert.equal(String(input), "https://api.openai.com/v1/responses/input_tokens");
+    preflights++;
+    s.credentials.store(refOf(c), { kind: "openai-api-key", apiKey: "synthetic-rotated" });
+    return Response.json({ input_tokens: 10 });
+  });
+  try {
+    s.credentials.store(refOf(c), { kind: "openai-api-key", apiKey: OPENAI_KEY });
+    await assert.rejects(s.factory.modelPort(c).generate(request()), isFault("reauth_required"));
+    assert.equal(preflights, 1);
+    assert.equal(s.sql.rows("SELECT reservation FROM paid_receipts").length, 0);
+  } finally { s.close(); }
+});
+
+test("revocation during a 429 backoff stops each OpenAI endpoint before retry", async () => {
+  for (const endpoint of ["responses/input_tokens", "responses"]) {
+    const c = conn("openai", "api-key");
+    const calls: string[] = [];
+    const s = setup(async input => {
+      const path = new URL(String(input)).pathname.slice(4);
+      calls.push(path);
+      return path === endpoint ? Response.json({}, { status: 429 }) : Response.json({ input_tokens: 10 });
+    }, async () => { s.credentials.revoke(c); });
+    try {
+      s.credentials.store(c, { kind: "openai-api-key", apiKey: OPENAI_KEY });
+      await assert.rejects(s.factory.modelPort(c).generate(request()), isFault("reauth_required"));
+      assert.deepEqual(calls, endpoint === "responses" ? ["responses/input_tokens", "responses"] : ["responses/input_tokens"]);
+      const receipts = s.sql.rows("SELECT status, accounted_usd FROM paid_receipts").map(row => ({ ...row }));
+      assert.deepEqual(receipts, endpoint === "responses" ? [{ status: "settled", accounted_usd: 0 }] : []);
+    } finally { s.close(); }
+  }
 });
 
 test("provider revocation does not erase unrelated SSU sessions (BK03 scope note)", () => {

@@ -60,18 +60,34 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
   }
   function display(item: MemoryReviewItem, decisionPath: string | null, current: number) {
     const card = el("article");
+    const exact = { operationId: item.operationId, artifactId: item.artifactId, revisionId: item.revisionId, contentHash: item.contentHash };
     card.append(el("h3", states[item.state]), el("p", item.statement), el("p", "적용 범위 · " + scopeLabel(item.scope)));
     if (item.reason) card.append(el("p", "제안 이유 · " + item.reason));
     if (item.expiresAt) card.append(el("p", "확인 기한 · " + new Date(item.expiresAt).toLocaleString("ko-KR")));
     if (item.evidence.length) {
       const refs = el("details");
       refs.append(el("summary", "연결된 근거 " + item.evidence.length + "개"));
-      for (const ref of item.evidence)
-        refs.append(el("p", [ref.artifactId, ref.revisionId, anchorLabel(ref.anchor)].join(" · ")));
+      for (const [index, ref] of item.evidence.entries()) refs.append(el("p", "자료 " + (index + 1) + " · " + anchorLabel(ref.anchor)));
+      const source = el("p");
+      source.setAttribute("role", "status");
+      const open = button("근거가 된 대화 보기", async () => {
+        if (current !== generation) return;
+        open.disabled = true;
+        source.textContent = "대화를 확인 중이에요.";
+        try {
+          const response = await post("/memory/evidence", { ...exact, action: "read-evidence" }, fetcher);
+          const value = await response.json();
+          if (current !== generation) return;
+          source.textContent = response.ok && typeof value?.episode?.text === "string" ? value.episode.text
+            : response.status === 404 || response.status === 410 ? "이 기억에 연결된 대화를 지금 열 수 없어요."
+              : "현재 기억과 접근 권한을 다시 확인해 주세요.";
+        } catch { if (current === generation) source.textContent = "대화를 불러오지 못했어요."; }
+        finally { open.disabled = false; }
+      });
+      refs.append(open, source);
       card.append(refs);
     }
     if (!decisionPath) return card;
-    const exact = { operationId: item.operationId, artifactId: item.artifactId, revisionId: item.revisionId, contentHash: item.contentHash };
     const submit = async (body: object, expected: string, label: string, visible = current) => {
       if (generation !== visible) return;
       const own = ++generation;
