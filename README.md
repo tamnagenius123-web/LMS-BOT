@@ -95,14 +95,14 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 <!-- roadmap-telemetry:start -->
 ![로드맵 번업 — 누적 머지 단위](docs/design/roadmap-progress/burn-up.svg)
 
-현재(units.json revision 215 기준, 자동 생성): **224단위 중 merged 125 · claimed 16 · unclaimed 73 · blocked_source 9.** 지금까지 PR 638건이 머지됐고(시간대별 최대 91건, 11-30 03:00), 단위 완료 구간은 16:42–19:29 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
+현재(units.json revision 216 기준, 자동 생성): **224단위 중 merged 126 · claimed 15 · unclaimed 73 · blocked_source 9.** 지금까지 PR 642건이 머지됐고(시간대별 최대 91건, 11-30 03:00), 단위 완료 구간은 16:42–20:18 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
 
 병목도 같은 데이터에서 읽은 값이다.
 
 - **가장 긴 정체 구간 174.8분** (16:34→19:29 KST, PK02.3 완료 후 PK02 완료까지) — 설계·감사 국면에서는 단위 완료가 멈춘다.
 - **BA02 간선**: 머지 완료 — 후손 140개 중 64개가 머지됐고 76개가 남았다.
-- **MY01 간선**: 머지 완료 — 후손 111개 중 50개가 머지됐고 61개가 남았다.
-- 지금 바로 시작 가능한 단위 2개: MR06 · SK03 (선행 단위가 전부 머지된 미선점 단위).
+- **MY01 간선**: 머지 완료 — 후손 111개 중 51개가 머지됐고 60개가 남았다.
+- 지금 바로 시작 가능한 단위 3개: MR06 · RAG-04 · SK03 (선행 단위가 전부 머지된 미선점 단위).
 - **blocked_source 9개**는 빈칸별로 묶인다: Live SSU observation blanks 3 · Decider exact-route conformance 2 · 'Sign in with ChatGPT' capabilities 2 · Cloudflare facets GA 1 · Live-caption requirement unestablished 1.
 
 자세한 버전별 노트와 병목 근거는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)의 텔레메트리 절에 있다.
