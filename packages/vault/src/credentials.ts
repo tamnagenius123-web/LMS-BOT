@@ -7,23 +7,6 @@ import type { ActionRegistration } from "../../contracts/src/gateway.js";
 import type { PluginManifest } from "../../contracts/src/plugin.js";
 import type { SqlPort } from "./sql.js";
 
-// Credential vault (F1, unit U18): the sole ciphertext authority for school
-// credentials at this layer. Each credential is envelope-encrypted under its
-// own data key; the data key is wrapped by a master key that comes only from
-// the injected key source — never from code, fixtures, or this repository.
-// AES-256-GCM associated data binds tenant, user, credential id and envelope
-// version, so a row transplanted to another scope cannot be decrypted there.
-// Storage is one row per (tenant, user, credential id) over SqlPort; replacing
-// a credential overwrites its ciphertext, revoking deletes the row outright.
-// There is deliberately no key-rotation framework (DESIGN §6.1 demo scope):
-// the key version is recorded per envelope and a mismatched key source fails
-// closed instead of decrypting under the wrong key.
-//
-// Entrypoints construct action inputs from the authenticated context (the
-// runtime browser-handle pattern): the gateway refuses an input naming
-// another tenant or another user (inputTenant/inputUser), and the storage
-// keying plus AAD binding below mean a mis-scoped read finds no row and
-// could not decrypt one anyway.
 
 export class CredentialVaultError extends Error {
   readonly code: string;

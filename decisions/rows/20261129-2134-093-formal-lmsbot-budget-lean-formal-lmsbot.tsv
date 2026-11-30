@@ -1,0 +1,1 @@
+2026-11-29 21:34 KST	허가된 시도의 과금 상한을 같은 날짜와 실행 경로에 결합한다	미결 비용 이월과 동결을 명시하고 검증된 가격이 없는 작업의 실행을 막는다	#59 담당자 위임·독립 검토	formal/LmsBot/Budget.lean, formal/LmsBot/ActionTrace.lean

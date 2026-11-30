@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>오늘 · LMS-BOT</title>
+<meta name="description" content="LMS-BOT v3 시안 C 「크롬」 — 에이전트가 모은 오늘, 보드, 노트, 캘린더">
+<script>try{var t=localStorage.getItem('lmsC.theme');var q=new URLSearchParams(location.search).get('theme');t=q||(t&&JSON.parse(t));if(!t&&matchMedia('(prefers-color-scheme: dark)').matches)t='dark';if(t)document.documentElement.dataset.theme=t;}catch(e){}</script>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/layers.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/today.css">
+<link rel="stylesheet" href="css/board.css">
+<link rel="stylesheet" href="css/notes.css">
+<link rel="stylesheet" href="css/calendar.css">
+<link rel="stylesheet" href="css/overlays.css">
+<link rel="stylesheet" href="css/more.css">
+</head>
+<body>
+<a class="skip" href="#views">본문으로 건너뛰기</a>
+<div class="app" id="app">
+  <aside class="side" id="side" aria-label="사이드바">
+    <div class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">LMS-BOT</span></div>
+    <button class="side-search" id="side-search" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14" stroke-linecap="round"/></svg><span>찾기 · 실행 · 묻기</span><kbd>⌘K</kbd></button>
+    <nav class="nav" aria-label="주 메뉴">
+      <span class="nav-ind" aria-hidden="true"></span>
+      <a href="?view=today" data-view="today"><svg viewBox="0 0 16 16"><path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/><path d="M6.5 13.5v-3h3v3"/></svg><span class="lbl">오늘</span><span class="count" id="nav-count">5</span></a>
+      <a href="?view=board" data-view="board"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><rect x="4.5" y="5" width="3.5" height="3" rx=".5"/><path d="M9.5 9.5 11.5 11"/></svg><span class="lbl">보드</span><kbd class="k">G B</kbd></a>
+      <a href="?view=notes" data-view="notes"><svg viewBox="0 0 16 16"><path d="M4 2.5h5.5l2.5 2.5v8.5H4z"/><path d="M6 7.5h4M6 10h4"/></svg><span class="lbl">노트</span><kbd class="k">G N</kbd></a>
+      <a href="?view=calendar" data-view="calendar"><svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/></svg><span class="lbl">캘린더</span><kbd class="k">G C</kbd></a>
+      <a href="?view=courses" data-view="courses"><svg viewBox="0 0 16 16"><path d="M2.5 4.5 8 2.5l5.5 2L8 6.5z"/><path d="M4.5 5.5v3.5c0 1.1 1.6 2 3.5 2s3.5-.9 3.5-2V5.5"/></svg><span class="lbl">과목</span><kbd class="k">G K</kbd></a>
+    </nav>
+    <div>
+      <div class="side-h">고정</div>
+      <div class="side-list">
+        <a href="?view=board" data-view-link="board"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="9" height="9" rx="2"/></svg><span class="grow">기말 지도 · 경제학 기초</span></a>
+        <a href="?view=notes" data-view-link="notes"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 1.5h4l2 2v7H3z"/></svg><span class="grow">8주차 · 탄력성</span></a>
+      </div>
+    </div>
+    <div>
+      <div class="side-h">과목 · 07:30 수집</div>
+      <div class="side-list" id="side-courses"></div>
+    </div>
+    <div class="side-foot">
+      <button class="need-pill" id="need-pill" type="button" aria-label="필요해요 큐 열기"><span class="dot"></span><span class="lbl">필요해요</span><span class="count" id="need-count">3</span></button>
+      <div style="display:flex;align-items:center;gap:4px">
+        <button class="acct" type="button" id="acct" title="연결 (설정)"><span class="avatar-px">하<span class="sess" title="세션 유효"></span></span><span class="who"><b>하린</b><span>연결 · LMS 세션 유효</span></span></button>
+      </div>
+      <div class="side-tools">
+        <button class="icon-btn" id="theme-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" id="theme-ic"><circle cx="8" cy="8" r="3.2"/><g class="rays"><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke-linecap="round"/></g></svg></button>
+        <button class="icon-btn" id="reduce-btn" type="button" aria-pressed="false" aria-label="모션 줄이기" title="모션 줄이기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h3l1.5-3 3 6L11 8h3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <a class="btn-link" href="?view=intro" data-view-link="intro" style="margin-left:auto;align-self:center;font-size:12px">소개 · v3 C</a>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main" id="main">
+    <header class="topbar">
+      <div class="crumb"><b id="crumb-t">오늘</b><span class="t-mono ks" id="stamp">2학기 14주차 · 12/3(목) 09:41 KST</span></div>
+      <div class="top-r">
+        <a class="next-chip c-lemon" href="?view=calendar" data-view-link="calendar"><span class="sw"></span>다음 수업 <span class="num">13:30</span> 현대시 읽기</a>
+        <button class="think" id="think" type="button" aria-label="에이전트 패널 열기 (⌘J)"><span class="orb working"></span><span class="lbl" id="think-lbl">전사 중 · 현대시 읽기</span><span class="t-mono" id="think-t">4/6</span></button>
+        <button class="icon-btn" id="top-search" type="button" aria-label="찾기 (⌘K)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14" stroke-linecap="round"/></svg></button>
+      </div>
+    </header>
+    <div class="views" id="views">
+      <section class="view" data-view="today" id="v-today" aria-label="오늘"></section>
+      <section class="view" data-view="board" id="v-board" aria-label="보드"></section>
+      <section class="view" data-view="notes" id="v-notes" aria-label="노트"></section>
+      <section class="view" data-view="calendar" id="v-calendar" aria-label="캘린더"></section>
+      <section class="view" data-view="courses" id="v-courses" aria-label="과목"></section>
+      <section class="view" data-view="intro" id="v-intro" aria-label="소개"></section>
+    </div>
+  </main>
+
+  <aside class="apanel" id="apanel" aria-label="에이전트 패널" inert></aside>
+</div>
+
+<nav class="tabbar" aria-label="탭">
+  <a href="?view=today" data-view="today"><svg viewBox="0 0 16 16"><path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/></svg>오늘<span class="count need" id="tab-need">3</span></a>
+  <a href="?view=board" data-view="board"><svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="2"/><rect x="4.5" y="5" width="3.5" height="3" rx=".5"/></svg>보드</a>
+  <a href="?view=notes" data-view="notes"><svg viewBox="0 0 16 16"><path d="M4 2.5h5.5l2.5 2.5v8.5H4z"/><path d="M6 7.5h4M6 10h4"/></svg>노트</a>
+  <a href="?view=calendar" data-view="calendar"><svg viewBox="0 0 16 16"><rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11"/></svg>캘린더</a>
+  <a href="?view=courses" data-view="courses"><svg viewBox="0 0 16 16"><path d="M2.5 4.5 8 2.5l5.5 2L8 6.5z"/><path d="M4.5 5.5v3.5c0 1.1 1.6 2 3.5 2s3.5-.9 3.5-2V5.5"/></svg>과목</a>
+</nav>
+
+<div class="cmdk-scrim" id="cmdk" hidden></div>
+<div class="sheet-scrim" id="takeover" hidden></div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/today.js"></script>
+<script src="js/board.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/overlays.js"></script>
+<script src="js/more.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

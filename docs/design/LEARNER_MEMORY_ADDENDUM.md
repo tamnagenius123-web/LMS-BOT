@@ -1,3 +1,14 @@
+---
+type: Addendum
+title: "Learner memory addendum — Neural Wiki over readable learner memory"
+description: "LM-1 implementation design adding readable, user-confirmed learner memory and the Socratic Neural Wiki optimization layer to the revised baseline."
+tags: [learner-memory, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.learner-memory
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.decider-skill}
+---
 # LEARNER_MEMORY_ADDENDUM.md — Neural Wiki over readable learner memory
 
 **Revision:** LM-1, 2026-11-29, Asia/Seoul. **Status:** implementation design incorporating the owner's later memory and Neural Wiki instructions. This document adds learner-facing memory to the revised baseline; it does not replace the evidence vault or claim an already working learner model.
@@ -9,6 +20,8 @@
 **[Said]** Combine OpenBot and the Hermes-shaped memory layers, keep memory understandable to the user, and incorporate LearnLM's **“Towards an AI-Augmented Textbook” / Learn Your Way** and the **open-notebooklm** interaction reference. Agents propose durable memories; the user confirms them. The user can read, edit and delete their memories. **Socratic AI's Neural Wiki** is the per-user optimization mechanism over these layers, and the home of per-user RSI state. Raw evidence remains in the vault; the wiki points to it.
 
 **[Said, retained]** The component choosing bounded actions is **Decider**, backed by OpenAI Terra / GPT-6.1. Source integrity, course/week scope, immutable original revisions, provenance, the user's submission boundary and tenant isolation remain code-owned. New memory does not grant more tools, effort or money.
+
+> **Correction — 2026-11-30 (supplement to §0; this note supersedes the sentence above):** The Decider is **not** backed by OpenAI Terra / GPT-6.1. The Decider's backend is pinned to Perplexity **`perplexity/pplx-decider-v1.3`**, called through the OpenRouter Decisions API behind the DecisionPort facade — see `docs/design/DECIDER_SKILL.md` §0 (landed in PR #54) and the 2026-11-29 correction row in `decisions.tsv`. Terra (GPT-6.1) serves general model routes through ModelPort instead: under BK10 it is the high-tier worker-task assignment and the owner's OpenAI chat default. The original sentence is retained for the record; wherever this addendum relies on the Decider, read it as the pinned Perplexity model.
 
 **[Implied]** A learner model is a claim about a learner, not the source material itself. “The learner answered this question incorrectly” and “the textbook states X” have different authorities. User confirmation can establish a preference or self-report; it cannot turn an incorrect source quotation into a correct one.
 

@@ -1,0 +1,154 @@
+[
+ {
+  "name": "today",
+  "vsBare": 0.0007,
+  "vsGold": 0.1505,
+  "canvas": 0.0032,
+  "room": 0.0005,
+  "ink": 0.0408,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.1% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.3%, dark room 0.1%)",
+   "drifted from golden by 15.0%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "board",
+  "vsBare": 0.0007,
+  "vsGold": 0.1497,
+  "canvas": 0.0032,
+  "room": 0.0005,
+  "ink": 0.0408,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.1% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.3%, dark room 0.1%)",
+   "drifted from golden by 15.0%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "notes",
+  "vsBare": 0.0007,
+  "vsGold": 0.221,
+  "canvas": 0.0032,
+  "room": 0.0005,
+  "ink": 0.0408,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.1% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.3%, dark room 0.1%)",
+   "drifted from golden by 22.1%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "calendar",
+  "vsBare": 0.0008,
+  "vsGold": 0.1619,
+  "canvas": 0.0032,
+  "room": 0.0005,
+  "ink": 0.0408,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.1% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.3%, dark room 0.1%)",
+   "drifted from golden by 16.2%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "courses",
+  "vsBare": 0.0007,
+  "vsGold": 0.1268,
+  "canvas": 0.0032,
+  "room": 0.0005,
+  "ink": 0.0408,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.1% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.3%, dark room 0.1%)",
+   "drifted from golden by 12.7%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "intro",
+  "vsBare": 0.0007,
+  "vsGold": 0.3956,
+  "canvas": 0.0032,
+  "room": 0.0005,
+  "ink": 0.0408,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.1% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.3%, dark room 0.1%)",
+   "drifted from golden by 39.6%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "today-390",
+  "vsBare": 0.0028,
+  "vsGold": 0.2825,
+  "canvas": 0.0022,
+  "room": 0.0026,
+  "ink": 0.121,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.3% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.2%, dark room 0.3%)",
+   "drifted from golden by 28.2%",
+   "body font is \"Times New Roman\""
+  ]
+ },
+ {
+  "name": "notes-390",
+  "vsBare": 0.0028,
+  "vsGold": 0.2864,
+  "canvas": 0.0022,
+  "room": 0.0026,
+  "ink": 0.121,
+  "display": true,
+  "ui": true,
+  "body": "\"Times New Roman\"",
+  "bg": "rgba(0, 0, 0, 0)",
+  "verdict": "FAIL",
+  "fails": [
+   "looks unstyled (only 0.3% differs from no-CSS render)",
+   "palette fingerprint missing (canvas 0.2%, dark room 0.3%)",
+   "drifted from golden by 28.6%",
+   "body font is \"Times New Roman\""
+  ]
+ }
+]

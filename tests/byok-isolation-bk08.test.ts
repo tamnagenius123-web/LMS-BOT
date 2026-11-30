@@ -193,7 +193,7 @@ test("withdrawn connection (disconnect): metadata and envelope layers both refus
       isFault("reauth_required"));
     assert.equal(fake.calls.length, callsBefore);
     const readback = s.service.statusReadback("tenant-a", "user-a");
-    assert.equal(readback.gaps.find(g => g.capability === "speech")?.code, "connection_not_active");
+    assert.equal(readback.gaps.find(g => g.capability === "lecture-stt")?.code, "connection_not_active");
     // Connection-level isolation: generation on the other connection
     // keeps working with its own key.
     const generated = await a.factory.modelPort(gen).generate(request("tenant-a"));

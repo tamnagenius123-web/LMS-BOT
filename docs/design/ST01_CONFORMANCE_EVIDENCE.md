@@ -1,3 +1,14 @@
+---
+type: Evidence
+title: "ST01 — STT conformance evidence (live run, 2026-11-29)"
+description: "Live-run conformance evidence for the rescoped ST01: one real 600-second chunk, two-speaker diarization and Korean lecture audio through the merged MAI adapter at the $0.01837 reserve bound."
+tags: [stt, evidence]
+x-lms-profile: "1"
+x-lms-id: lms.design.st01-conformance-evidence
+x-lms-status: draft
+x-lms-relations:
+  - {kind: validates, target: lms.design.addenda-supplement}
+---
 # ST01 — STT conformance evidence (live run, 2026-11-29)
 
 ST01 was rescoped by the addenda audit (§3-1) to evidence only: the adapter

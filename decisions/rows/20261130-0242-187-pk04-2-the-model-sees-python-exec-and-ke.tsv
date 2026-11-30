@@ -1,0 +1,1 @@
+2026-11-30 02:42 KST	PK04.2: the model sees python.exec, and kernel discovery returns selected help only	A call outside the selected tool is not dispatched, and spawn inherits the kernel scope without a model or a budget	cursor grok builder (b60b)	LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md section 3; packages/core/src/tool-discovery.ts; tests/tool-discovery.test.ts

@@ -1,0 +1,1 @@
+[{"name": "05-board-agent-1440", "url": "index.html?drop=0&reset=1#board", "w": 1440, "h": 900, "wait": 1200, "eval": "LMSB.board.tidy()", "eval2": "0", "after": 6500}]

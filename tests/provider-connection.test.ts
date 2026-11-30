@@ -22,19 +22,23 @@ const KINDS: readonly ConnectionKind[] = [
   "openai-api-key", "anthropic-api-key", "openrouter-api-key", "ssu-baze-api-key", "chatgpt-sign-in",
   "google-workspace",
 ];
-const CAPS: readonly RouteCapability[] = ["generation", "decider", "speech"];
+const CAPS: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
 
 test("capability matrix matches the BYOK memo table for every connection kind", () => {
   // LMS_BOT_DELTA_BYOK_DECIDER_MEMO §2: rows are user connections, columns are
   // general generation / pinned Decider / selected MAI lecture STT.
+  // Owner decision 2026-11-30 (rules review N-1): the memo's third column was
+  // always the *selected MAI lecture STT*, so the contract now names it
+  // lecture-stt and adds transcription — general transcription on a
+  // connection's own provider surface (e.g. an OpenAI key's own models).
   const expected: Record<ConnectionKind, Record<RouteCapability, CapabilitySupport>> = {
-    "openai-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
-    "anthropic-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
-    "openrouter-api-key": { generation: "supported", decider: "supported", speech: "supported" },
-    "ssu-baze-api-key": { generation: "supported", decider: "unsupported", speech: "unsupported" },
-    "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", speech: "unsupported" },
+    "openai-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "supported", image: "unsupported" },
+    "anthropic-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
+    "openrouter-api-key": { generation: "supported", decider: "supported", "lecture-stt": "supported", transcription: "supported", image: "unsupported" },
+    "ssu-baze-api-key": { generation: "supported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "supported" },
+    "chatgpt-sign-in": { generation: "granted-only", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
     // GW01: Workspace serves scopes, not model routes — all unsupported.
-    "google-workspace": { generation: "unsupported", decider: "unsupported", speech: "unsupported" },
+    "google-workspace": { generation: "unsupported", decider: "unsupported", "lecture-stt": "unsupported", transcription: "unsupported", image: "unsupported" },
   };
   assert.deepEqual(Object.keys(CONNECTION_CAPABILITIES).sort(), [...KINDS].sort());
   for (const kind of KINDS) {
@@ -87,16 +91,56 @@ test("decider resolves only via OpenRouter and carries the pinned Perplexity mod
   }
 });
 
-test("speech resolves only via OpenRouter, pinned to the selected MAI model", () => {
-  const r = resolveRoute(conn("openrouter", "api-key"), "speech");
+test("lecture-stt resolves only via OpenRouter, pinned to the selected MAI model", () => {
+  const r = resolveRoute(conn("openrouter", "api-key"), "lecture-stt");
   assert.equal(r.status, "resolved");
   if (r.status === "resolved") assert.equal(r.modelPin, SELECTED_STT_MODEL);
   assert.equal(SELECTED_STT_MODEL, "microsoft/mai-transcribe-2");
   for (const provider of ["openai", "anthropic", "ssu-baze"] as const) {
-    const refused = resolveRoute(conn(provider, "api-key"), "speech");
+    const refused = resolveRoute(conn(provider, "api-key"), "lecture-stt");
     assert.equal(refused.status, "refused", provider);
     if (refused.status === "refused") assert.equal(refused.code, "missing_route");
   }
+});
+
+test("transcription resolves per-connection on the provider's own surface, with no model pin", () => {
+  // The point of the split: an OpenAI key serves general transcription
+  // with OpenAI's own transcription models — it borrows nothing from
+  // OpenRouter, and no model is pinned (the adapter chooses, as with
+  // generation).
+  for (const provider of ["openai", "openrouter"] as const) {
+    const r = resolveRoute(conn(provider, "api-key"), "transcription");
+    assert.equal(r.status, "resolved", provider);
+    if (r.status === "resolved") {
+      assert.equal(r.provider, provider);
+      assert.equal(r.modelPin, null);
+    }
+  }
+  // Kinds whose provider sells no transcription surface of its own
+  // refuse typed — the capability is missing, never borrowed.
+  for (const provider of ["anthropic", "ssu-baze"] as const) {
+    const refused = resolveRoute(conn(provider, "api-key"), "transcription");
+    assert.equal(refused.status, "refused", provider);
+    if (refused.status === "refused") assert.equal(refused.code, "missing_route");
+  }
+});
+
+test("the split holds on one connection: OpenAI transcription resolves while lecture-stt refuses", () => {
+  const openai = conn("openai", "api-key");
+  assert.equal(resolveRoute(openai, "transcription").status, "resolved");
+  const lecture = resolveRoute(openai, "lecture-stt");
+  assert.equal(lecture.status, "refused");
+  if (lecture.status === "refused") {
+    assert.equal(lecture.code, "missing_route");
+    assert.match(lecture.reason, /no fallback route is substituted/);
+  }
+  // Observation discipline carries over: an observed-unavailable
+  // transcription refuses instead of resolving on hope.
+  const unavailable = resolveRoute(
+    conn("openai", "api-key", { capabilityObservations: { transcription: "unavailable" } }), "transcription",
+  );
+  assert.equal(unavailable.status, "refused");
+  if (unavailable.status === "refused") assert.equal(unavailable.code, "missing_route");
 });
 
 test("a missing capability is a typed refusal — never a silent route to another provider", () => {
@@ -122,8 +166,8 @@ test("chatgpt generation is granted-only: unverified refuses, a verified grant r
     // The result provider remains OpenAI; the connection kind stays distinct.
     assert.equal(granted.provider, "openai");
   }
-  // Even with a generation grant, decider and speech stay refused.
-  for (const cap of ["decider", "speech"] as const) {
+  // Even with a generation grant, decider, lecture-stt and transcription stay refused.
+  for (const cap of ["decider", "lecture-stt", "transcription"] as const) {
     const r = resolveRoute(
       conn("openai", "chatgpt-sign-in", { capabilityObservations: { generation: "verified" } }), cap,
     );

@@ -1,0 +1,1 @@
+2026-11-30 03:20 KST	SK12: a synthesis row exists only when a retrieved paper cites it	Unsupported claims stay research gaps, and the agreement denominator is the retrieved set	cursor grok builder (b60b)	docs/design/STUDENT_SKILL_LISTUP.md section 7 SK12; packages/core/src/evidence-synthesis.ts; tests/evidence-synthesis.test.ts

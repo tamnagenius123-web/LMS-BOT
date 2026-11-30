@@ -22,6 +22,17 @@ export interface EvidencePack {
 export const refKey = (r: ArtifactRef): string => JSON.stringify([r.tenantId, r.artifactId, r.revisionId]);
 export const artifactRef = (a: ArtifactRef): ArtifactRef =>
   ({ tenantId: a.tenantId, artifactId: a.artifactId, revisionId: a.revisionId });
+
+const REF_KEYS = new Set(["tenantId", "artifactId", "revisionId"]);
+
+export function sameTenantRef(value: unknown, tenantId: unknown): value is ArtifactRef {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const ref = value as Record<string, unknown>;
+  if (!Object.keys(ref).every(key => REF_KEYS.has(key))) return false;
+  return typeof ref.artifactId === "string" && ref.artifactId.length > 0
+    && typeof ref.revisionId === "string" && ref.revisionId.length > 0
+    && ref.tenantId === tenantId;
+}
 export function assertEvidencePack(pack: EvidencePack): void {
   const members = new Map(pack.members.map(a => [refKey(a), a]));
   if (members.size !== pack.members.length) throw new Error("duplicate pack revision");

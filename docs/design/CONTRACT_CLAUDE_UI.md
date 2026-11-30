@@ -1,6 +1,18 @@
+---
+type: Contract
+title: "Work contract — LMS-BOT UI design (to Claude)"
+description: "The owner's work contract commissioning the LMS-BOT web UI design: read-first pointers into the design library and baseline, and full design judgment delegated within stated boundaries."
+tags: [ui, contract]
+x-lms-profile: "1"
+x-lms-id: lms.design.claude-ui-contract
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.core}
+  - {kind: cites, target: lms.design.production-plan}
+---
 # Work Contract — LMS-BOT UI Design (To: Claude)
 
-From: the owner, Minsung Jang (drafted and relayed by Muse). This document is a metaprompt: it does not summarize the source materials for you. Read the files at the pointers below and design on top of them.
+From: the owner (drafted and relayed by Muse). This document is a metaprompt: it does not summarize the source materials for you. Read the files at the pointers below and design on top of them.
 
 ## 1. The commission
 

@@ -1,3 +1,14 @@
+---
+type: Skill
+title: "DECIDER_SKILL — Decider 구현 스킬"
+description: "Implementation skill for the Decider component: the pinned Perplexity pplx-decider-v1.3 backend through the OpenRouter Decisions API, and the boundary where deterministic code must decide instead."
+tags: [decider, skill]
+x-lms-profile: "1"
+x-lms-id: lms.design.decider-skill
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.browser-agent-design}
+---
 # DECIDER_SKILL — Decider 구현 스킬
 
 제품의 결정 컴포넌트 **Decider**를 구현할 때 따르는 문서다. 계약은 추가 설계(BROWSER_AGENT_DESIGN_ADDENDUM §6)가, 백엔드의 정체는 이 문서와 decisions.tsv의 2026-11-29 정정 행이 정본이다. 둘이 충돌하면 최신 결정 행이 이긴다(COLLABORATION의 충돌 규칙).

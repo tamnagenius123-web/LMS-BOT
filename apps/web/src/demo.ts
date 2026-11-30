@@ -33,7 +33,7 @@ function inventory(d: DemoReadback) {
   section.append(el("p",state(d.collection.status) + " · 전체 " + total + "과목 중 " + collected + "과목 완료","trace-summary"));
   section.append(el("p","합성 계정 보관 " + (d.access.credentialStored ? "확인" : "미확인") + " · 세션 유효성 " + (d.access.sessionValid ? "확인" : "미확인"),"subtle"));
   for (const course of d.collection.courses) {
-    const row = el("article","","event"), top = el("div","","event-top");
+    const row = el("article","","lms-rb-row"), top = el("div","","lms-rb-top");
     top.append(el("strong",course.title),el("span",state(course.status),course.status === "collected" ? "source-type" : "needs-review"));
     row.append(top,el("p",course.code + (course.fault ? " · " + state(course.fault) : ""),"subtle"));
     for (const meeting of course.meetings) {
@@ -51,8 +51,8 @@ function transcript(d: DemoReadback) {
   section.append(el("p",state(d.transcript.status) + " · " + d.transcript.segments.length + "개 구간","trace-summary"),
     el("p","시연용 음성 인식 응답을 합친 결과입니다. 시간은 강의 시작부터 계산합니다.","subtle"));
   for (const seg of d.transcript.segments) {
-    const row = el("article","","unit");
-    row.append(el("strong",clock(seg.startSeconds) + " – " + clock(seg.endSeconds),"event-date"),el("p",seg.text,"unit-text"));
+    const row = el("article","","lms-rb-unit");
+    row.append(el("strong",clock(seg.startSeconds) + " – " + clock(seg.endSeconds),"lms-rb-date"),el("p",seg.text,"unit-text"));
     section.append(row);
   }
   return section;
@@ -60,7 +60,7 @@ function transcript(d: DemoReadback) {
 function schedule(d: DemoReadback) {
   const section = paper("공지에서 확인한 일정");
   const when = [d.event.date,d.event.time].filter(Boolean).join(" ") || "날짜 미정";
-  section.append(el("p",state(d.event.status),"trace-summary"),el("strong",when,"event-date"));
+  section.append(el("p",state(d.event.status),"trace-summary"),el("strong",when,"lms-rb-date"));
   const quote = el("blockquote",d.event.quote,"trace-quote");
   const original = el("details","","trace-detail");
   original.append(el("summary","공지 원문에서 확인"),el("h4",d.notice.title));
@@ -76,7 +76,7 @@ function study(d: DemoReadback) {
   const read = new Set(d.progress.readUnitIds);
   const kinds: Record<string,string> = {quote:"직접 인용","professor-interpretation":"교수 설명","generated-interpretation":"생성 해설",body:"본문"};
   for (const unit of d.study.units) {
-    const row = el("article","","unit"), top = el("div","","event-top");
+    const row = el("article","","lms-rb-unit"), top = el("div","","lms-rb-top");
     top.append(el("h4",unit.title),el("span",read.has(unit.id) ? "읽음" : "미확인","subtle")); row.append(top);
     for (const block of unit.blocks) {
       row.append(el("span",kinds[block.kind] ?? block.kind,"subtle"),el("p",block.text,"unit-text"));
@@ -85,17 +85,27 @@ function study(d: DemoReadback) {
   }
   return section;
 }
-export function renderDemo(root: HTMLElement) {
+/** Renders the build-time readback; `data` comes from the core model (falls back to the #demo-readback slot). */
+export function renderDemo(root: HTMLElement, data?: DemoReadback | null) {
+  root.classList.add("lms-readback");
   const intro = el("header","","section-intro");
-  intro.append(el("span","합성 자료 · U61","source-type"),el("h2","수집 시연","section-title"),
-    el("p","가상 계정과 예시 과목으로 수집·전사·게시를 실행한 뒤, 저장소에서 다시 읽은 결과입니다.","subtle"));
   root.append(intro);
-  const raw = document.querySelector("#demo-readback")?.textContent;
-  let d: DemoReadback | null = null;
-  try { d = JSON.parse(raw || "null") as DemoReadback | null; } catch { /* Missing readback has its own empty state. */ }
-  if (d?.schemaVersion !== 1 || d.source !== "u61-synthetic") {
+  let d: DemoReadback | null = data ?? null;
+  if (data === undefined) {
+    const raw = document.querySelector("#demo-readback")?.textContent;
+    try { d = JSON.parse(raw || "null") as DemoReadback | null; } catch { /* Missing readback has its own empty state. */ }
+  }
+  if (d?.schemaVersion !== 1 || (d.source !== "u61-synthetic" && d.source !== "live")) {
+    intro.append(el("h2","수집 시연","section-title"));
     root.append(el("p","이 빌드에 시연 기록이 포함되지 않았습니다.","empty")); return;
   }
+  const live = d.source === "live";
+  intro.append(
+    el("span", live ? "실시간" : "오프라인 데모 · U61", "source-type"),
+    el("h2","수집 시연","section-title"),
+    el("p", live
+      ? "게이트웨이에서 읽은 수집·전사·게시 결과입니다."
+      : "오프라인 데모입니다. 실시간 수집 결과가 아닙니다.","subtle"));
   const result = d;
   const controls = el("div","","trace-nav"); controls.setAttribute("role","group"); controls.setAttribute("aria-label","수집 시연 단계");
   const detail = el("div","","trace-body"); detail.id = "trace-page";

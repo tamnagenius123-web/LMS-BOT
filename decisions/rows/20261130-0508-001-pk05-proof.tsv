@@ -1,0 +1,1 @@
+2026-11-30 05:08 KST	PK05: a source skill returns the exact artifact ref and readback requires an approved package revision	Large source bytes stay behind the ref; a restarted kernel reads that same ref only when the package revision is approved	cursor grok builder (b60b)	units.json PK05; packages/core/src/kernel-proof.ts; tests/kernel-proof.test.ts
