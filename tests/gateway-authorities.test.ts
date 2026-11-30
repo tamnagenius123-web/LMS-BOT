@@ -3,6 +3,7 @@ import test from "node:test";
 import gateway from "../workers/gateway/src/index.js";
 import { currentAppSession, readAppSession } from "../workers/gateway/src/browser-auth.js";
 import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-env.js";
+import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 import type { BrowserTask } from "../packages/contracts/src/browser.js";
 
@@ -24,14 +25,28 @@ test("old unverified school-scoped sessions cannot read or mutate an existing st
 test("independent app identities cannot select existing student data by typing the same school ID", async t => {
   const f = authorityFixture(); t.after(f.close);
   const a = await gateway.fetch(request("/api/student/connect", credential), { ...f.env, LMS_VERIFY: verified });
-  const b = await gateway.fetch(request("/api/student/connect", credential), f.env);
+  let bTenant = "", bUser = "";
+  const b = await gateway.fetch(request("/api/student/connect", credential), { ...f.env, LMS_VERIFY: {
+    verify: async (tenant: string, user: string) => {
+      bTenant = tenant; bUser = user;
+      return { status: "unavailable" as const, reason: "synthetic unverified outcome" };
+    },
+  } });
   assert.equal(a.status, 200); assert.equal(b.status, 200);
+  // Since #753 the unverified attempt issues no session at all, so its
+  // independence is proven on the sealed record's owner instead of on a
+  // second session: a distinct app identity, sealed under its own store.
+  assert.equal(b.headers.get("set-cookie"), null);
   const sessions = authorityBrowserEnv(f.env).APP_SESSIONS!;
   const first = await readAppSession(cookieOf(a).split("=")[1]!, sessions);
-  const second = await readAppSession(cookieOf(b).split("=")[1]!, sessions);
-  assert.ok(first && second); assert.match(first.tenantId, /^app:[a-f0-9]{32}$/);
-  assert.equal(first.userId, first.tenantId); assert.notEqual(first.tenantId, second.tenantId);
-  assert.deepEqual(second.enabledCapabilities, []);
+  assert.ok(first); assert.match(first.tenantId, /^app:[a-f0-9]{32}$/);
+  assert.equal(first.userId, first.tenantId);
+  assert.match(bTenant, /^app:[a-f0-9]{32}$/);
+  assert.equal(bUser, bTenant); assert.notEqual(first.tenantId, bTenant);
+  const bSecret = f.env.USER_SECRET.get(f.env.USER_SECRET.idFromName(await authorityName("secret", bTenant)));
+  const bState = await bSecret.studentConnectionStatus(bTenant, bUser);
+  assert.equal(bState.sealed, true);
+  assert.equal(bState.loginId, credential.loginId);
   f.restart();
   const readback = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(a)), f.env);
   assert.equal((await readback.json()).verification.status, "verified");
@@ -180,9 +195,11 @@ test("a stale authenticated collection cannot adopt a replacement connection's g
   });
   await authenticated;
   const newer = await gateway.fetch(request("/api/student/connect", credential, cookie), f.env);
-  assert.equal(newer.status, 200); finish();
+  assert.equal(newer.status, 200);
+  assert.equal(newer.headers.get("set-cookie"), null, "the unverified replacement issues no session (#753)");
+  finish();
   assert.notEqual((await stale).status, 200); assert.equal(dispatches, 0);
-  const status = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(newer)), f.env);
+  const status = await gateway.fetch(request("/api/student/connection", undefined, cookie), f.env);
   const state = await status.json();
   assert.equal(state.verification.status, "unavailable"); assert.equal(state.collection.status, "not_started");
 });
