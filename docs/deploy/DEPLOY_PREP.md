@@ -198,3 +198,25 @@ The first deployment ran on a broad account token. The standing route is now nar
 연결 성공 경로는 라이브로 제출하지 않았다: 소유자 본인의 첫 연결은 소유자 단계이고, 합성 자격을 프로덕션에 제출하면 실배포에 가짜 연결 기록이 남기 때문이다. 성공 경로는 인프로세스 프로덕션 체인 테스트(`tests/student-connection.test.ts` 11건 + `tests/web-student-connect.test.ts` 11건)가 고정한다. 테스트 증거는 이 레인의 로컬 실행 기준이다 — 전체 스위트 ALL 899/899, 타입체크 클린, 각 PR의 CI도 그린이었다.
 
 남은 경계는 셋이다. (1) 소유자 첫 실연결 — 구축된 흐름으로 소유자 본인이 연결하면 세션이 발급되고 개요 래더가 200 경로(ready 또는 정직한 빈 상태)에 닿는다. (2) 라이브 로그인 검증 — 검증 포트(LMS_VERIFY)의 프로덕션 어댑터는 BA12.1(blocked_source, BA11 소스 관측에 막힘)의 몫이라, 그 전까지 연결은 '봉인됐지만 미검증'으로 정직하게 표시된다. (3) 수집 디스패치의 실응답 — 수집기 `/actions` 표면에 프로덕션 감사 저장소가 바인딩돼 있지 않아 디스패치는 거부(`worker_unavailable` 류)를 받고 그 원문이 수집 blocked 상태로 기록된다. 감사 저장소 바인딩은 BE07 등록 시점에 예고된 대로 별도 배포 바인딩 단계로 분리하며, 수집 쓰기 경로 자체는 BA12.1 그대로다.
+
+### 9.10 이슈 #753 수정: 검증 완료 전 세션 발급 차단과 재배포 (2026-11-30)
+
+PR #778(머지 `6e1bd0c0`)이 게이트웨이 연결 핸들러를 고쳤다: `POST /api/student/connect`는 검증 결과가 `verified`일 때만 앱 세션을 발급한다. `unavailable`·`needs_user_action`에서는 자격을 봉인하고 결과를 기록하되 세션을 만들지 않으므로, 개요 래더는 그 호출자에게 계속 `401 sign_in_required`로 답한다 — '미검증' 표시가 표시 상태가 아니라 접근 경계가 됐다. 거부(`rejected`) 동작(사유 원문 기록·자격 철회·무세션)과 연결 해제, `GET /api/student/connection`의 와이어 형태는 그대로다. 이전 빌드가 검증 없이 발급한 세션은 만료·해제 전까지 기존 `studentMemoryVerified` 게이트(memory 표면·collect)가 계속 차단한다. 대가도 정직하게 적는다: 미검증 연결 뒤 페이지를 새로고침하면 봉인 기록을 읽어 올 세션이 없어 미연결로 보인다 — 양식 재제출이 재시도 경로이며, 웹 표면은 이미 그 경로를 제공한다.
+
+재배포(기준 커밋 main `6e1bd0c0`, PR #778 머지): 게이트웨이 버전 `2d94eabc-187c-4668-adb6-9a6187dbbd5d`. 수집기는 이 단위에서 변경이 없어 재배포하지 않았다.
+
+스모크(재배포 뒤, 정본 URL):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` (gateway) | 200 |
+| `GET /` | 200 · 2,132,247 bytes · sha256 `737651cf…` — `x-lms-web-revision` 헤더와 일치 (재배포 직후 첫 측정은 전파 중이라 헤더에 이전 해시가 섞여 보였고, 재측정으로 일치를 확인했다) |
+| `GET /api/student/overview` 무쿠키 | 401 `sign_in_required` |
+| `GET /api/student/connection` 무쿠키 | 200 — 상수 unconnected 뷰 |
+| `POST /api/student/connect` 빈 본문·동일 출처 | 400 `bad_request` (사유 원문 반환) |
+| `POST /api/student/connect` Origin 없음 | 403 `forbidden` |
+| `POST /api/student/collect` 세션 없음 | 401 `sign_in_required` |
+
+연결 성공 경로는 이번에도 라이브로 제출하지 않았다(합성 자격을 프로덕션에 제출하면 가짜 연결 기록이 남는다 — §9.9와 같은 이유). 네 가지 검증 결과(verified·unavailable·needs_user_action·rejected)의 세션 발급 여부는 인프로세스 체인 테스트가 고정한다. 테스트 증거는 이 레인의 로컬 실행 기준이다 — 영향 스위트 SELECTED 91/91, 전체 스위트 ALL 1347/1351(실패 4건은 `tests/formal-*.test.ts`로, 무수정 main에서도 이 환경에서 동일하게 실패하는 호스티드 Lean 검사 의존), 타입체크 클린, PR #778의 CI는 그린이었다.
+
+이슈 #753은 열린 채로 둔다: 소유자 결정(롤백 여부·기발급 세션 점검)은 이 수정과 별도 트랙이며, 수정의 라이브 반영 사실은 이슈 코멘트로 남겼다.
