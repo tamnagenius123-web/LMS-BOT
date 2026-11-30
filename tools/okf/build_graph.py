@@ -18,6 +18,12 @@ from common import NORMATIVE, RELATIONS, canonical_json, inventory, sha256, writ
 from validate import validate_bundle
 
 SCHEMA = "lms-okf-graph/1"
+# Frontmatter keys that are not compared as metadata: identity and relations
+# are compared on their own (stable ID; edge_added/edge_removed). Every other
+# key — including x-lms-status, x-lms-profile and unknown extension keys — is
+# semantic, so a change to it is a metadata_changed cause (OKF audit D2;
+# orchestration blank B17 default: conservative, only declared keys excluded).
+NONSEMANTIC_METADATA = frozenset({"x-lms-id", "x-lms-relations"})
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+[^)]*)?\)")
 
 def snapshot(root: Path) -> dict[str, Any]:
@@ -41,11 +47,16 @@ def snapshot(root: Path) -> dict[str, Any]:
             if target.startswith(("http:", "https:", "mailto:", "#", "//")):
                 continue
             body_links.append(target)
+        # Canonical, JSON-safe semantic metadata (YAML dates and the like are
+        # rendered as strings so the comparison is deterministic).
+        metadata = {str(k): json.loads(json.dumps(v, ensure_ascii=False, sort_keys=True, default=str))
+                    for k, v in fm.items() if str(k) not in NONSEMANTIC_METADATA}
         nodes[ident] = {"id":ident,"path":doc["path"],"type":fm.get("type"),
             "title":fm.get("title") or Path(doc["path"]).stem,
             "description":fm.get("description") or "",
             "tags":sorted(fm.get("tags") if isinstance(fm.get("tags"),list) else ([fm.get("tags")] if isinstance(fm.get("tags"),str) else [])),
             "status":fm.get("x-lms-status"),"body_sha256":doc["body_sha256"],
+            "metadata":dict(sorted(metadata.items())),
             "relations":sorted(rels,key=lambda x:(x["kind"],x["target"],x.get("source_section",""),x.get("target_section",""))),
             "body_links":sorted(set(body_links))}
     path_to_id = {node["path"]: ident for ident, node in nodes.items()}
@@ -117,6 +128,13 @@ def impact(base, head):
                     "old_path":old["path"],"new_path":new["path"]})
             if old["body_sha256"] != new["body_sha256"]:
                 changes.append({"id":ident,"cause":"body_changed","old_path":old["path"],"new_path":new["path"]})
+            # A metadata-only change (draft -> active, superseded, a new type or
+            # scope) changes what dependants may rely on: never "no impact".
+            om, nm = old.get("metadata", {}), new.get("metadata", {})
+            fields = {k: {"old": om.get(k), "new": nm.get(k)} for k in sorted(set(om) | set(nm)) if om.get(k) != nm.get(k)}
+            if fields:
+                changes.append({"id":ident,"cause":"metadata_changed","old_path":old["path"],
+                    "new_path":new["path"],"fields":fields})
     for edge in sorted(he-be):
         changes.append({"id":edge[0],"cause":"edge_added","edge":{"source":edge[0],"kind":edge[1],"target":edge[2]}})
     for edge in sorted(be-he):

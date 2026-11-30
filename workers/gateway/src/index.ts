@@ -266,6 +266,7 @@ export default {
         : url.pathname === "/memory/episodes" ? handleEpisodeHistory : handleMemoryProposal;
       return handler(request, {
         APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
+        VAULT: env.VAULT, STUDENT_OVERVIEW: studentOverviewPort(env),
         MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,
         MEMORY_BROKER: env.MEMORY_BROKER ?? (env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE)),
       });

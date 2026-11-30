@@ -52,7 +52,7 @@ export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch)
           body: JSON.stringify({ requestId: crypto.randomUUID(), courseKey, ...input }) });
         if (!current()) return;
         if (!response.ok) {
-          status.textContent = response.status === 409 ? "이 과목은 아직 공지 수집에 연결되지 않았어요."
+          status.textContent = response.status === 409 ? "과목 연결이나 공지 상태가 바뀌었어요. 수집·연결 상태를 확인한 뒤 다시 열어 주세요."
             : response.status === 401 ? "학생 계정을 다시 연결해 주세요."
             : response.status === 403 ? "이 과목의 공지를 볼 권한이 없어요."
             : response.status === 404 ? "현재 이 과목이나 공지를 찾을 수 없어요."
@@ -75,8 +75,9 @@ export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch)
           return;
         }
         const found = page.parse(value);
-        status.textContent = found.notices.length ? "" : cursors.length || found.cursor
-          ? "이 페이지에 표시할 공지가 없어요." : "아직 수집된 공지가 없어요.";
+        status.textContent = found.notices.length ? "" : found.cursor
+          ? "이 과목의 공지를 더 찾을 수 있어요."
+          : cursors.length ? "더 이상 표시할 공지가 없어요." : "아직 수집된 공지가 없어요.";
         if (found.notices.length) {
           const titles = el("ul");
           for (const entry of found.notices) {
@@ -90,7 +91,7 @@ export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch)
         }
         if (cursors.length) panel.append(button("이전 페이지", () => { cursors.pop(); list(); }));
         const next = found.cursor;
-        if (next) panel.append(button("다음 페이지", () => { cursors.push(next); list(); }));
+        if (next) panel.append(button(found.notices.length ? "다음 페이지" : "계속 찾기", () => { cursors.push(next); list(); }));
       } catch {
         if (current()) status.textContent = "공지를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
       }
