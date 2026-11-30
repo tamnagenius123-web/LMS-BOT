@@ -44,6 +44,7 @@ const messages = {
 import { mountStudentConnection } from "./student-connect.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
+import { mountEpisodeHistory } from "./memory/history.js";
 
 export function mountStudentLive(doc: Document): void {
   const root = doc.querySelector<HTMLElement>("#app");
@@ -68,6 +69,7 @@ export function mountStudentLive(doc: Document): void {
     .live-memory summary{cursor:pointer;font-weight:650}.live-memory article{border-block-start:1px solid #8886;padding-block:.7rem}
     .live-memory p{white-space:pre-wrap;overflow-wrap:anywhere}.live-memory button{margin:.25rem .35rem .25rem 0}
     .live-memory textarea{display:block;box-sizing:border-box;width:100%;min-height:5rem;font:inherit}
+    .live-memory label[hidden]{display:none}.live-memory select{padding:.55rem;font:inherit}
   `;
   doc.head.append(styles);
   const status = root.querySelector<HTMLElement>("#live-course-list")!;
@@ -82,6 +84,7 @@ export function mountStudentLive(doc: Document): void {
   memory.setAttribute("aria-label", "내 기억");
   preferences.after(memory);
   const refreshMemory = mountMemoryReview(memory);
+  const clearHistory = mountEpisodeHistory(memory);
   const refresh = async () => {
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
@@ -102,6 +105,7 @@ export function mountStudentLive(doc: Document): void {
   retry.addEventListener("click", () => { feedback.manualRefresh(); void refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     refreshMemory();
+    clearHistory();
     void feedback.refresh();
     void refresh();
   });
