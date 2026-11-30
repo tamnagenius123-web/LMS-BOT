@@ -95,7 +95,7 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 <!-- roadmap-telemetry:start -->
 ![로드맵 번업 — 누적 머지 단위](docs/design/roadmap-progress/burn-up.svg)
 
-현재(units.json revision 208 기준, 자동 생성): **224단위 중 merged 125 · claimed 14 · unclaimed 76 · blocked_source 9.** 지금까지 PR 616건이 머지됐고(시간대별 최대 91건, 11-30 03:00), 단위 완료 구간은 16:42–19:29 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
+현재(units.json revision 208 기준, 자동 생성): **224단위 중 merged 125 · claimed 14 · unclaimed 76 · blocked_source 9.** 지금까지 PR 619건이 머지됐고(시간대별 최대 91건, 11-30 03:00), 단위 완료 구간은 16:42–19:29 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
 
 병목도 같은 데이터에서 읽은 값이다.
 
