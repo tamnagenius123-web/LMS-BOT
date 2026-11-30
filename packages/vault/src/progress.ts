@@ -1,21 +1,6 @@
 import type { ArtifactRef } from "../../contracts/src/artifacts.js";
 import type { SqlPort } from "./sql.js";
 
-// Page progress (F5-R9, unit U51): the server-side store for study-page
-// read marks. The storage location is the design's resolution of the
-// conflict recorded in ORIGINALS_FIELDS §5 — the study-page-builder
-// skill keeps progress in browser storage, the school.md canonical
-// standard keeps it in a server DB; DESIGN §4.1 (`page_progress`)
-// resolves the demo to server SQLite, so the marks live here behind
-// SqlPort, never in a client.
-//
-// One row per (tenant, user, publication artifact, publication
-// revision, unit): the publication REVISION is part of the key, so a
-// superseding publication starts with no marks and the superseded
-// revision's marks stay stored and readable under their own revision —
-// progress binds to the exact published revision and never silently
-// carries over. Marking is idempotent: re-marking a unit keeps the
-// first mark's timestamp (INSERT OR IGNORE on the primary key).
 export interface ProgressMark { unitId: string; markedAt: string }
 
 export class PageProgressStore {

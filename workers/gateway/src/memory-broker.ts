@@ -9,7 +9,7 @@ import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
 import { LearnerMemoryStore, StaleLearnerRevision } from "../../../packages/vault/src/learner-memory/store.js";
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
-import { verifyAppSession, type AppSessionEnv } from "./app-session.js";
+import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
@@ -47,8 +47,10 @@ export class MemoryBroker {
     const row = () => this.sql.rows("SELECT * FROM memory_proposals WHERE tenant=? AND user=? AND op=?", ...key)[0];
     const isSuppressed = (episode: string) => !!this.sql.rows(
       "SELECT 1 FROM memory_proposals WHERE tenant=? AND user=? AND episode_key=? AND phase='dont-remember'", tenantId, userId, episode)[0];
-    this.sql.run("UPDATE memory_proposals SET phase='expired',proposal=NULL,result=? WHERE tenant=? AND user=? AND result IS NULL AND decision_hash IS NULL AND expires_ms<=?",
-      JSON.stringify({ status: 409, state: "expired" }), tenantId, userId, Date.parse(this.now()));
+    const expired: Reply = { status: 409, state: "expired" };
+    const expireDue = () => this.sql.run("UPDATE memory_proposals SET phase='expired',proposal=NULL,result=? WHERE tenant=? AND user=? AND result IS NULL AND decision_hash IS NULL AND expires_ms<=?",
+      JSON.stringify(expired), tenantId, userId, Date.parse(this.now()));
+    expireDue();
     let stored = row();
     if (input.action === "propose") {
       const episodeKey = await hashValue([input.sessionId, input.turnRevision]);
@@ -82,6 +84,8 @@ export class MemoryBroker {
           const result = await this.model.generate({ tenantId, requestId: await hashValue(key), task: "daily-chat",
             effort: "low", instructions: "Suggest one personal learning memory of kind " + signal.entryKind + " from the evidence. Return JSON containing only statement and reason.",
             input: signal.summary, maxOutputTokens: 256 });
+          expireDue();
+          if (row()?.phase === "expired") return expired;
           let raw: unknown;
           try { raw = JSON.parse(result.text); } catch { raw = null; }
           const parsed = suggestion.safeParse(raw);
@@ -100,6 +104,7 @@ export class MemoryBroker {
               schemaVersion: "1", kind: "learner-entry", state: "draft", observedAt: createdAt, data,
               inputRefs: [signal.evidence], evidenceRefs: [signal.evidence], provenance: { state: "derived", method: "semantic-proposal" },
               producer: { pluginId: "memory-broker", version: "1", release: "1", runId: input.operationId } } };
+          expireDue();
           this.sql.run("UPDATE memory_proposals SET phase='prepared',proposal=? WHERE tenant=? AND user=? AND op=? AND phase='generating'",
             JSON.stringify(proposal), ...key);
         }
@@ -136,6 +141,9 @@ export class MemoryBroker {
     }
     if (input.action === "propose" || input.action === "read") {
       const current = await this.entries.readCurrentEntry(tenantId, candidate.artifactId);
+      expireDue();
+      const result = row()?.result;
+      if (result) return JSON.parse(String(result)) as Reply;
       if (current?.revisionId !== candidate.revisionId || current.data.lifecycle !== "proposed") return stale();
       return { status: 200, state: "pending", card: proposal };
     }
@@ -145,8 +153,8 @@ export class MemoryBroker {
       const current = await this.entries.readCurrentEntry(tenantId, candidate.artifactId);
       if (current?.revisionId !== candidate.revisionId || current.data.lifecycle !== "proposed") return stale();
       const decidedAt = this.now();
-      if (proposal.expiresAt && Date.parse(proposal.expiresAt) <= Date.parse(decidedAt)) return { status: 409 };
-      this.sql.run("UPDATE memory_proposals SET decision_hash=?,decided_at=? WHERE tenant=? AND user=? AND op=? AND decision_hash IS NULL",
+      expireDue();
+      this.sql.run("UPDATE memory_proposals SET decision_hash=?,decided_at=? WHERE tenant=? AND user=? AND op=? AND decision_hash IS NULL AND result IS NULL",
         signature, decidedAt, ...key);
       stored = row()!;
     }
@@ -183,11 +191,22 @@ export class MemoryBroker {
   }
 }
 
-export interface MemoryBrokerEnv extends AppSessionEnv { MEMORY_BROKER?: Pick<MemoryBroker, "handle">; MEMORY_AUDIT?: AuditPort }
+export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS"> {
+  MEMORY_BROKER?: Pick<MemoryBroker, "handle">;
+  MEMORY_AUDIT?: AuditPort;
+}
 
 export async function handleMemoryProposal(request: Request, env: MemoryBrokerEnv): Promise<Response> {
-  const auth = await verifyAppSession(request, env);
-  if (typeof auth === "number") return Response.json({ ok: false }, { status: auth });
+  const url = new URL(request.url);
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin)
+    return Response.json({ ok: false }, { status: 403 });
+  const token = sessionCookie(request);
+  if (!token) return Response.json({ ok: false }, { status: 401 });
+  if (!env.APP_SESSIONS) return Response.json({ ok: false }, { status: 503 });
+  let auth: AuthContext | null;
+  try { auth = await readAppSession(token, env.APP_SESSIONS); }
+  catch { return Response.json({ ok: false }, { status: 503 }); }
+  if (!auth) return Response.json({ ok: false }, { status: 401 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   if (!input.success) return Response.json({ ok: false }, { status: 400 });
   const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;
@@ -202,5 +221,5 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   }, audit, time);
   if (!result.ok) return Response.json({ ok: false, code: result.code }, {
     status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });
-  return Response.json(result.value, { status: result.value.status });
+  return Response.json(result.value, { status: result.value.status, headers: { "cache-control": "private, no-store" } });
 }

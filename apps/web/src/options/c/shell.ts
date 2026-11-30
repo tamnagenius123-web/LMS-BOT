@@ -1,0 +1,227 @@
+// Option C 「크롬」 — shell from trial C index.html + js/app.js + js/core.js router: sidebar with the sliding
+// nav pill, top bar with the now-stamp and the agent thinking pill, phone tab bar, view switching through the
+// hash router (#today …), the theme spread (M10), the 모션 줄이기 toggle and global keys (⌘K, ⌘J, G-chords, ⌘Z).
+import { mascotEl, setMascot } from "../../core/mascot.js";
+import type { NeedKey, ViewId, ViewModel } from "../../core/types.js";
+import type { AppC } from "./app.js";
+import { $, $$, anim, closest, cState, E, esc, glyph, I, must, ORDER, reduced, viewTransition } from "./kit.js";
+
+export const VIEWS: ViewId[] = ["today", "board", "notes", "calendar", "courses"];
+const TITLES: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목" };
+const NAV_ICON: Record<ViewId, string> = {
+  today: '<path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/><path d="M6.5 13.5v-3h3v3"/>',
+  board: '<rect x="2" y="2.5" width="12" height="11" rx="2"/><rect x="4.5" y="5" width="3.5" height="3" rx=".5"/><path d="M9.5 9.5 11.5 11"/>',
+  notes: '<path d="M4 2.5h5.5l2.5 2.5v8.5H4z"/><path d="M6 7.5h4M6 10h4"/>',
+  calendar: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
+  courses: '<path d="M2.5 4.5 8 2.5l5.5 2L8 6.5z"/><path d="M4.5 5.5v3.5c0 1.1 1.6 2 3.5 2s3.5-.9 3.5-2V5.5"/>',
+};
+const KEY: Record<ViewId, string> = { today: "G T", board: "G B", notes: "G N", calendar: "G C", courses: "G K" };
+
+export function shellHTML(): string {
+  return `<a class="skip" href="#c-views">본문으로 건너뛰기</a>
+  <div class="app" id="c-app">
+    <aside class="side" aria-label="사이드바">
+      <div class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">LMS-BOT</span></div>
+      <button class="side-search" id="c-side-search" type="button">${I.search}<span>찾기 · 실행 · 묻기</span><kbd>⌘K</kbd></button>
+      <nav class="nav" aria-label="주 메뉴"><span class="nav-ind" aria-hidden="true"></span>
+        ${VIEWS.map(v => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 16 16">${NAV_ICON[v]}</svg><span class="lbl">${TITLES[v]}</span>${v === "today" ? '<span class="count" id="c-nav-count"></span>' : `<kbd class="k">${KEY[v]}</kbd>`}</a>`).join("")}
+      </nav>
+      <div><div class="side-h">고정</div><div class="side-list">
+        <a href="#board"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="9" height="9" rx="2"/></svg><span class="grow" id="c-pin-board"></span></a>
+        <a href="#notes/lec13"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 1.5h4l2 2v7H3z"/></svg><span class="grow" id="c-pin-note"></span></a>
+        <button type="button" data-mat-lib><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 3.5h9v7h-9zM3.5 1.5h5"/></svg><span class="grow">내 자료함</span><span class="t-mono muted" id="c-mat-n"></span></button>
+      </div></div>
+      <div><div class="side-h" id="c-side-h"></div><div class="side-list" id="c-side-courses"></div>
+        <div class="side-list side-sum"><a href="#courses"><span class="grow" id="c-side-sum"></span>${I.arrow}</a></div></div>
+      <div class="side-foot">
+        <button class="need-pill" id="c-need-pill" type="button" aria-label="필요해요 큐 열기"><span class="dot"></span><span class="lbl">필요해요</span><span class="count" id="c-need-count"></span></button>
+        <button class="acct" type="button" id="c-acct" data-c-conn data-lms-connections title="연결 열기 · LMS 연결과 세션"><span class="avatar-px" aria-hidden="true">하<span class="sess" id="c-sess"></span></span><span class="who"><b>하린</b><span id="c-acct-sub"></span></span><span class="rail-cap" aria-hidden="true">연결</span></button>
+        <div class="side-tools">
+          <button class="icon-btn" id="c-theme-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" id="c-theme-ic"><circle cx="8" cy="8" r="3.2"/><g class="rays"><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke-linecap="round"/></g></svg></button>
+          <button class="icon-btn" id="c-reduce-btn" type="button" aria-pressed="false" aria-label="모션 줄이기" title="모션 줄이기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h3l1.5-3 3 6L11 8h3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          <button class="btn-link side-add" type="button" data-mat-add>＋ 자료 추가</button>
+        </div>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div class="crumb"><b id="c-crumb"></b><span class="t-mono ks" id="c-stamp"></span><span class="demo-chip" id="c-demo"></span></div>
+        <div class="top-r">
+          <a class="next-chip" id="c-next" href="#calendar"></a>
+          <button class="think" id="c-think" type="button" data-lms-connections-via aria-label="에이전트 패널 열기 (⌘J)"><span id="c-mascot"></span><b class="word" id="c-think-w" data-c-mascot-word></b><span class="lbl" id="c-think-lbl"></span><span class="t-mono" id="c-think-t"></span></button>
+          <button class="icon-btn" id="c-top-search" type="button" aria-label="찾기 (⌘K)">${I.search}</button>
+        </div>
+      </header>
+      <div class="views" id="c-views">
+        ${VIEWS.map(v => `<section class="view" data-view="${v}" id="v-${v}" aria-label="${TITLES[v]}"></section>`).join("")}
+      </div>
+    </main>
+    <aside class="apanel" id="c-apanel" aria-label="에이전트 패널" inert></aside>
+  </div>
+  <nav class="tabbar" aria-label="탭">
+    ${VIEWS.map(v => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 16 16">${NAV_ICON[v]}</svg>${TITLES[v]}${v === "today" ? '<span class="count need" id="c-tab-need"></span>' : ""}</a>`).join("")}
+  </nav>
+  <div class="cmdk-scrim" id="c-cmdk" hidden></div>
+  <div class="sheet-scrim" id="c-takeover" hidden></div>
+  <div class="toasts" id="c-toasts" aria-live="polite"></div>`;
+}
+
+/** What the agent is doing right now, from the model (never a made-up transcription); the ⌘J panel's 지금 line. */
+export function agentNow(m: ViewModel): { label: string; t: string; working: boolean } {
+  const hand = m.run.handoff.phase, busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
+  if (m.loading) return { label: "수집 중 · 끝난 과목부터", t: m.run.ratio, working: true };
+  if (hand === "verifying") return { label: "확인 중 · 로그인 세션", t: m.run.ratio, working: true };
+  if (busy) return { label: `${busy.statusWord} · ${busy.name}`, t: m.run.ratio, working: true };
+  if (hand === "waiting") return { label: "기다리는 중 · 로그인", t: m.run.handoff.wait, working: false };
+  if (m.proposals.some(p => p.pending)) return { label: "제안 확인 대기", t: String(m.proposals.reduce((n, p) => n + p.pending, 0)), working: false };
+  return { label: "쉬는 중", t: "다음 07:30", working: false };
+}
+
+const WAITS_ON: Partial<Record<NeedKey, string>> = { login: "로그인 이어받기", draft: "복습 노트 확인", candidate: "날짜 고르기" };
+/** The top-bar pill's detail beside core's status word (ViewModel.mascot.word): what the agent is on, or what it waits
+ *  for. `t` stays empty unless the text right before it says what it counts. */
+export function agentDetail(m: ViewModel): { text: string; t: string } {
+  const hand = m.run.handoff.phase, top = m.needs[0], busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
+  const pending = m.proposals.reduce((n, p) => n + p.pending, 0);
+  if (m.loading) return { text: "수집 · 끝난 과목부터", t: m.run.ratio };
+  if (hand === "verifying") return { text: "로그인 세션 확인", t: "" };
+  if (m.mascot.pose === "waiting-you" && top) return { text: WAITS_ON[top.key] ?? top.primary, t: top.key === "login" ? m.run.handoff.wait : "" };
+  if (busy) return { text: `${busy.name} · ${busy.statusWord}`, t: "" };
+  if (m.run.phase === "failed") return { text: "학교 서버 응답 없음 · 다음 07:30", t: "" };
+  if (pending) return { text: `제안 ${pending}개 확인 대기`, t: "" };
+  return { text: "쉬는 중 · 다음 07:30", t: "" };
+}
+
+/** The LMS session as core's run.session states it (valid only after a fresh collection; a run the school server
+ *  never answered says nothing about it: 확인 못 함, never 유효). This only picks c's words and tones. */
+export function lmsSession(m: ViewModel): { tone: "ok" | "need" | "run" | "unknown"; word: string } {
+  switch (m.run.session.state) {
+    case "valid": return { tone: "ok", word: "유효" };
+    case "expired": return { tone: "need", word: "로그인 필요" };
+    case "checking": return { tone: "run", word: "확인 중" };
+    case "unknown": return { tone: "unknown", word: "확인 못 함" };
+  }
+}
+/** The school server did not answer this run at all: no school session can be claimed valid. */
+export const schoolSilent = (m: ViewModel) => m.run.collected === 0 && m.run.counts.failed > 0 && m.run.handoff.phase === "none";
+
+export function initShell(app: AppC) {
+  const { ctx, life } = app;
+  const html = document.documentElement;
+  const shown = new Set<ViewId>();
+  // One mascot per screen: it rides in the agent pill on every view, beside core's status word (never instead of it).
+  const mascot = mascotEl(ctx.model.mascot, 32, { className: "c-mascot" });
+  must("#c-mascot").replaceWith(mascot);
+
+  function moveInd() {
+    const a = $<HTMLElement>(`.nav a[data-view="${app.view}"]`), ind = $<HTMLElement>(".nav-ind");
+    $$(".nav a, .tabbar a").forEach(x => { if (x.dataset.view === app.view) x.setAttribute("aria-current", "page"); else x.removeAttribute("aria-current"); });
+    if (a && ind) { ind.style.opacity = "1"; ind.style.transform = `translateY(${a.offsetTop}px)`; } else if (ind) ind.style.opacity = "0";
+  }
+  function apply(view: ViewId, sub: string | null) {
+    $$(".view").forEach(s => s.classList.toggle("on", s.dataset.view === view));
+    must("#c-app").classList.toggle("is-rail", view === "board");
+    must("#c-app").classList.toggle("is-today", view === "today"); // 오늘 already shows every course in its strip
+    must("#c-crumb").textContent = TITLES[view];
+    document.title = `${TITLES[view]} · LMS-BOT`;
+    app.view = view;
+    moveInd();
+    const first = !shown.has(view); shown.add(view);
+    try { app.views[view]?.show(sub, first); } catch (e) { console.error(e); }
+  }
+  /** Route changes cross-fade through a view transition (trial core.js), never under reduced motion. */
+  function show(view: ViewId, sub: string | null, instant = false) {
+    if (!instant && view !== app.view) viewTransition(() => apply(view, sub));
+    else apply(view, sub);
+  }
+
+  function paint() {
+    const m = app.m();
+    must("#c-stamp").textContent = m.clock.stamp;
+    must("#c-demo").textContent = m.demoLabel;
+    must("#c-pin-board").textContent = `${m.board.title} · ${m.board.subtitle.replace(/^보드 · /, "")}`;
+    must("#c-pin-note").textContent = m.notes.pages["lec13"]?.title ?? "강의 노트";
+    const mat = must("#c-mat-n"); mat.textContent = m.materials.length ? String(m.materials.length) : "";
+    must("#c-side-h").textContent = `과목 · ${m.run.label}`;
+    const list = [...m.courses].sort((a, b) => ORDER[cState(a)] - ORDER[cState(b)]);
+    must("#c-side-sum").textContent = `${m.courses.length}과목 · 과목 보기`;
+    must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(c.statusWord)}">${glyph(cState(c))}</span></a>`).join("");
+    const q = m.needs.length;
+    must("#c-need-count").textContent = String(q); must("#c-tab-need").textContent = String(q);
+    must("#c-tab-need").hidden = !q;
+    must("#c-need-pill").classList.toggle("clear", !q);
+    const nc = must("#c-nav-count"); nc.textContent = String(m.inbox.length); nc.hidden = !m.inbox.length;
+    const sess = lmsSession(m);
+    const sessText = sess.tone === "need" ? sess.word : `LMS 세션 ${sess.word}`;
+    must("#c-acct-sub").textContent = `연결 · ${sessText}`;
+    must("#c-acct").setAttribute("aria-label", `연결 열기 · 하린 · ${sessText}`);
+    must("#c-sess").style.background = sess.tone === "ok" ? "" : sess.tone === "need" ? "var(--need)" : "var(--muted)";
+    const next = m.classes.find(c => c.state !== "cancelled" && c.start * 60 > toMin(m.clock.time));
+    const nx = must<HTMLAnchorElement>("#c-next");
+    const course = next && m.courses.find(c => c.id === next.courseId);
+    nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
+    nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
+    setMascot(mascot, m.mascot);
+    const d = agentDetail(m);
+    must("#c-think-w").textContent = m.mascot.word; must("#c-think-lbl").textContent = d.text; must("#c-think-t").textContent = d.t;
+    must("#c-think").setAttribute("aria-label", `에이전트 ${m.mascot.word} · ${d.text}${d.t ? " " + d.t : ""} — 에이전트 패널 열기 (⌘J)`);
+    const rb = must("#c-reduce-btn"); rb.setAttribute("aria-pressed", String(m.prefs.motion === "reduced"));
+  }
+
+  // M10 · the new theme spreads as a circle from the pressed button (View Transition).
+  function setTheme(from: HTMLElement) {
+    const next = ctx.ui.theme() === "dark" ? "light" : "dark";
+    const applyTheme = () => ctx.actions.prefs.setTheme(next);
+    const r = from.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    html.classList.add("c-vt-theme");
+    const vt = viewTransition(applyTheme);
+    if (!vt) { html.classList.remove("c-vt-theme"); }
+    else vt.ready.then(() => {
+      html.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] }, { duration: 520, easing: E.out, pseudoElement: "::view-transition-new(root)" })
+        .finished.catch(() => undefined).finally(() => html.classList.remove("c-vt-theme"));
+    }, () => html.classList.remove("c-vt-theme"));
+    const rays = $("#c-theme-ic .rays");
+    anim(rays, [{ transform: "rotate(0) scale(1)", transformOrigin: "8px 8px" }, { transform: "rotate(90deg) scale(.4)", transformOrigin: "8px 8px" }, { transform: "rotate(180deg) scale(1)", transformOrigin: "8px 8px" }], { dur: 420 });
+  }
+
+  // ---------- wiring ----------
+  must("#c-theme-btn").addEventListener("click", e => setTheme(e.currentTarget as HTMLElement));
+  must("#c-reduce-btn").addEventListener("click", () => {
+    const on = app.m().prefs.motion !== "reduced";
+    ctx.actions.prefs.setMotion(on ? "reduced" : "system");
+    app.toast(on ? "모션 줄이기 켰어요 · 이동 없이 짧은 페이드만" : "모션 줄이기 껐어요");
+  });
+  must("#c-need-pill").addEventListener("click", () => {
+    if (app.view !== "today") ctx.go("today");
+    life.timeout(() => { const n = $("#c-needs"); if (n) n.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); else app.overlays.panel.toggle(true); }, 80);
+  });
+  must("#c-think").addEventListener("click", () => app.overlays.panel.toggle());
+  must("#c-side-search").addEventListener("click", e => app.overlays.cmdk.open({ from: e.currentTarget as HTMLElement }));
+  must("#c-top-search").addEventListener("click", e => app.overlays.cmdk.open({ from: e.currentTarget as HTMLElement }));
+
+  let gArmed = 0;
+  life.on(window, "keydown", e => {
+    const typing = !!closest(e, "input, textarea, select, [contenteditable='true']");
+    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    if (document.querySelector("dialog[open]")) return; // core dialogs own the keyboard while open
+    if (mod && k === "k") { e.preventDefault(); app.overlays.cmdk.open(); return; }
+    if (mod && k === "j") { e.preventDefault(); app.overlays.panel.toggle(); return; }
+    if (mod && k === "z" && !typing) { if (app.toaster.undoLast()) e.preventDefault(); return; }
+    if (typing || mod || e.altKey || app.overlays.cmdk.isOpen()) return;
+    if (e.key === "/" && app.view !== "notes") { e.preventDefault(); app.overlays.cmdk.open(); return; }
+    if (k === "g") { gArmed = Date.now(); return; }
+    if (Date.now() - gArmed < 900) {
+      const to = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses" } as Record<string, ViewId>)[k];
+      if (to) { e.preventDefault(); e.stopImmediatePropagation(); gArmed = 0; ctx.go(to); }
+    }
+  }, true);
+  life.on(window, "resize", moveInd);
+  life.add(ctx.onRoute(r => show(r.view, r.sub)));
+
+  return { show, paint, moveInd, title: (v: ViewId) => TITLES[v] };
+}
+
+export const toMin = (t: string) => { const [hh, mm] = t.split(":").map(Number); return (hh ?? 0) * 60 + (mm ?? 0); };
+/** 13.5 → "13:30" */
+export const fmtH = (x: number) => `${String(Math.floor(x)).padStart(2, "0")}:${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;

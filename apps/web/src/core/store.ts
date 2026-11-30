@@ -1,0 +1,189 @@
+// localStorage adapter. Prefix lms-bot.v1., the one-time idempotent move off the retired 「조간」 prefix,
+// a write-failure warning, persisted board / notes / option / motion, and storage-event sync.
+// DOM-free: callers pass a StorageLike (window.localStorage in the app, a fake in tests).
+import type { AppState, BoardDoc, MaterialRecord, MotionPref, NoteDoc, OptionId, Scope, ThemePref } from "./types.js";
+import { OPTION_IDS } from "./actions.js";
+
+export const PREFIX = "lms-bot.v1.";
+/** Keys written before 2026-11-29 use the retired 「조간」 prefix. */
+export const LEGACY_PREFIX = "lms-bot.edition.v1.";
+export const WARN_WRITE = "브라우저에 저장할 수 없습니다. 현재 탭에서만 이용할 수 있으며 새로고침하면 변경 내용이 사라집니다.";
+export const WARN_BLOCKED = "브라우저가 로컬 저장을 제한하고 있습니다. 자료는 현재 탭에서만 유지됩니다.";
+export const WARN_CORRUPT = "일부 저장 자료를 읽지 못했습니다. 해당 자료는 브라우저 저장소에 보존했습니다.";
+
+export interface StorageLike {
+  readonly length: number;
+  key(index: number): string | null;
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** Copy each legacy key to the new prefix when the new key is absent, then drop the legacy key.
+ *  Idempotent: a second run finds no legacy keys and changes nothing. Returns how many keys moved.
+ *  The key list is read once before any write: browsers may reorder key(i) after each setItem/removeItem. */
+export function migrateLegacy(storage: StorageLike): number {
+  let moved = 0;
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i++) { const key = storage.key(i); if (key?.startsWith(LEGACY_PREFIX)) keys.push(key); }
+  for (const key of keys) {
+    const next = PREFIX + key.slice(LEGACY_PREFIX.length);
+    if (storage.getItem(next) === null) {
+      const value = storage.getItem(key);
+      if (value !== null) { storage.setItem(next, value); moved++; }
+    }
+    storage.removeItem(key);
+  }
+  return moved;
+}
+
+export interface Store {
+  readonly available: boolean;
+  get(key: string): string | null;
+  /** Writes (or removes with null); on failure warns once per call and returns false. */
+  set(key: string, value: string | null): boolean;
+  keys(prefix: string): string[];
+}
+export function createStore(storage: StorageLike | null, warn: (message: string) => void): Store {
+  return {
+    available: storage !== null,
+    get(key) { try { return storage ? storage.getItem(PREFIX + key) : null; } catch { return null; } },
+    set(key, value) {
+      try {
+        if (!storage) throw new Error("storage");
+        if (value === null) storage.removeItem(PREFIX + key); else storage.setItem(PREFIX + key, value);
+        return true;
+      } catch { warn(WARN_WRITE); return false; }
+    },
+    keys(prefix) {
+      const out: string[] = [];
+      try {
+        if (!storage) return out;
+        for (let i = 0; i < storage.length; i++) {
+          const k = storage.key(i);
+          if (k?.startsWith(PREFIX + prefix)) out.push(k.slice(PREFIX.length));
+        }
+      } catch { /* blocked storage reads as empty */ }
+      return out;
+    },
+  };
+}
+
+// ---------- guards (validation only at this boundary) ----------
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isStrArr = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === "string");
+const isNumArr = (v: unknown): v is number[] => Array.isArray(v) && v.every(x => Number.isInteger(x));
+function parse(raw: string | null): unknown { if (raw === null) return undefined; try { return JSON.parse(raw); } catch { return null; } }
+export function isRecordEntry(v: unknown, id: string): v is MaterialRecord {
+  return isObj(v) && v.id === id && isObj(v.material) && Number.isFinite(v.created)
+    && typeof v.material.course === "string" && typeof v.material.title === "string" && typeof v.material.body === "string";
+}
+function isBoard(v: unknown): v is BoardDoc {
+  return isObj(v) && typeof v.id === "string" && Array.isArray(v.items) && Array.isArray(v.frames) && Array.isArray(v.arrows)
+    && v.items.every(it => isObj(it) && typeof it.id === "string" && Number.isFinite(it.x) && Number.isFinite(it.y));
+}
+function isNote(v: unknown, id: string): v is NoteDoc {
+  return isObj(v) && v.id === id && typeof v.title === "string" && Array.isArray(v.blocks) && v.blocks.every(b => isObj(b) && typeof b.id === "string" && typeof b.type === "string");
+}
+const THEMES: readonly ThemePref[] = ["system", "light", "dark"];
+const MOTIONS: readonly MotionPref[] = ["system", "reduced"];
+
+/** Reads everything persisted into `base` (a fresh initialState). Malformed values keep their keys and warn. */
+export function loadState(store: Store, base: AppState, warn: (message: string) => void): AppState {
+  const s = structuredClone(base);
+  let corrupt = false;
+  const read = <T>(key: string, guard: (v: unknown) => v is T): T | undefined => {
+    const v = parse(store.get(key));
+    if (v === undefined) return undefined;
+    if (guard(v)) return v;
+    corrupt = true; return undefined;
+  };
+  for (const key of store.keys("record.")) {
+    const id = key.slice("record.".length), v = parse(store.get(key));
+    if (isRecordEntry(v, id)) s.materials.push(v); else corrupt = true;
+  }
+  for (const m of s.materials) {
+    const marks = read("marks." + m.id, isStrArr);
+    if (marks) s.marks[m.id] = marks;
+    if (store.get("published." + m.id) === m.id) s.published.push(m.id);
+  }
+  const option = store.get("ui");
+  if (option && (OPTION_IDS as readonly string[]).includes(option)) s.prefs.option = option as OptionId;
+  const theme = store.get("theme"), motion = store.get("motion");
+  if (theme && (THEMES as readonly string[]).includes(theme)) s.prefs.theme = theme as ThemePref;
+  if (motion && (MOTIONS as readonly string[]).includes(motion)) s.prefs.motion = motion as MotionPref;
+  const board = read("board.main", isBoard);
+  if (board) s.board = board;
+  for (const id of Object.keys(s.notes)) {
+    const note = read("note." + id, (v): v is NoteDoc => isNote(v, id));
+    if (note) s.notes[id] = note;
+  }
+  const done = read("inbox.done", (v): v is AppState["inboxDone"] => isObj(v) && Object.values(v).every(x => x === "seen" || x === "board" || x === "note"));
+  if (done) s.inboxDone = done;
+  const todos = read("todos.done", isStrArr);
+  if (todos) s.todosDone = todos;
+  const cands = read("calendar.confirmed", (v): v is AppState["candidates"] => isObj(v) && Object.values(v).every(x => isObj(x) && typeof x.label === "string"));
+  if (cands) s.candidates = cands;
+  const plan = read("plan", (v): v is AppState["plan"] => isObj(v) && Object.values(v).every(x => isObj(x) && Number.isFinite(x.start) && (x.who === "me" || x.who === "agent")));
+  if (plan) s.plan = plan;
+  const study = read("study", (v): v is AppState["study"] => isObj(v) && isNumArr(v.read) && isNumArr(v.checked) && (v.confirmedHash === null || typeof v.confirmedHash === "string"));
+  if (study) s.study = study;
+  const decided = read("agent.decided", isStrArr);
+  if (decided) s.decided = decided;
+  if (corrupt) warn(WARN_CORRUPT);
+  return s;
+}
+
+/** Writes the slices a change touched. Materials that could not be saved stay tab-only. */
+export function persist(store: Store, s: AppState, scopes: Scope[]): void {
+  const has = (x: Scope) => scopes.includes(x);
+  if (has("prefs")) { store.set("ui", s.prefs.option); store.set("theme", s.prefs.theme); store.set("motion", s.prefs.motion); }
+  if (has("board")) store.set("board.main", JSON.stringify(s.board));
+  if (has("notes")) for (const n of Object.values(s.notes)) store.set("note." + n.id, JSON.stringify(n));
+  if (has("inbox")) store.set("inbox.done", JSON.stringify(s.inboxDone));
+  if (has("todos")) store.set("todos.done", JSON.stringify(s.todosDone));
+  if (has("calendar")) store.set("calendar.confirmed", JSON.stringify(s.candidates));
+  if (has("plan")) store.set("plan", JSON.stringify(s.plan));
+  if (has("study")) store.set("study", JSON.stringify(s.study));
+  if (has("agent")) store.set("agent.decided", JSON.stringify(s.decided));
+  if (has("materials")) for (const m of s.materials) {
+    if (s.unsaved.includes(m.id)) continue;
+    const marks = JSON.stringify(s.marks[m.id] ?? []);
+    if (store.get("marks." + m.id) !== marks) store.set("marks." + m.id, marks);
+    const pub = s.published.includes(m.id) ? m.id : null;
+    if (store.get("published." + m.id) !== pub) store.set("published." + m.id, pub);
+  }
+}
+export function saveRecord(store: Store, record: MaterialRecord): boolean { return store.set("record." + record.id, JSON.stringify(record)); }
+export function deleteRecord(store: Store, id: string): boolean {
+  if (!store.set("record." + id, null)) return false;
+  store.set("marks." + id, null); store.set("published." + id, null);
+  return true;
+}
+
+/** Applies a storage event from another tab. Returns the scopes to refresh, or null when the key is not ours. */
+export function syncFromStorage(store: Store, s: AppState, key: string | null, base: AppState, warn: (m: string) => void): { state: AppState; scopes: Scope[] } | null {
+  if (key === null) {
+    // Storage cleared elsewhere: reload from the empty store, keep tab-only materials.
+    const fresh = loadState(store, base, warn);
+    const keep = s.materials.filter(m => s.unsaved.includes(m.id));
+    return { state: { ...fresh, review: s.review, handoff: s.handoff, materials: [...fresh.materials, ...keep], unsaved: keep.map(m => m.id) },
+      scopes: ["materials", "board", "notes", "inbox", "todos", "calendar", "plan", "study", "prefs", "agent"] };
+  }
+  if (!key.startsWith(PREFIX)) return null;
+  const k = key.slice(PREFIX.length);
+  const fresh = loadState(store, base, warn);
+  const keepUnsaved = (list: MaterialRecord[]) => [...list, ...s.materials.filter(m => s.unsaved.includes(m.id))];
+  if (k.startsWith("record.") || k.startsWith("marks.") || k.startsWith("published."))
+    return { state: { ...s, materials: keepUnsaved(fresh.materials), marks: { ...fresh.marks, ...Object.fromEntries(s.unsaved.map(id => [id, s.marks[id] ?? []])) }, published: [...fresh.published, ...s.published.filter(id => s.unsaved.includes(id))] }, scopes: ["materials"] };
+  if (k === "board.main") return { state: { ...s, board: fresh.board }, scopes: ["board"] };
+  if (k.startsWith("note.")) return { state: { ...s, notes: fresh.notes }, scopes: ["notes"] };
+  if (k === "inbox.done") return { state: { ...s, inboxDone: fresh.inboxDone }, scopes: ["inbox"] };
+  if (k === "todos.done") return { state: { ...s, todosDone: fresh.todosDone }, scopes: ["todos"] };
+  if (k === "calendar.confirmed") return { state: { ...s, candidates: fresh.candidates }, scopes: ["calendar"] };
+  if (k === "plan") return { state: { ...s, plan: fresh.plan }, scopes: ["plan"] };
+  if (k === "study") return { state: { ...s, study: fresh.study }, scopes: ["study"] };
+  if (k === "agent.decided") return { state: { ...s, decided: fresh.decided, proposals: s.proposals.filter(p => !fresh.decided.includes(p.id)) }, scopes: ["agent"] };
+  if (k === "ui" || k === "theme" || k === "motion") return { state: { ...s, prefs: fresh.prefs }, scopes: ["prefs"] };
+  return null;
+}

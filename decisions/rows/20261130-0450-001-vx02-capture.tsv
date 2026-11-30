@@ -1,0 +1,1 @@
+2026-11-30 04:50 KST	VX02.1: capture starts only after consent and stop releases the buffer	The page surface stays in VX02.2 while PR #65 changes apps/web	cursor grok builder (b60b)	docs/design/ASTRA_ROUND3_DELTA.md section 3.2; packages/core/src/capture-session.ts; tests/capture-session.test.ts

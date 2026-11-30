@@ -1,0 +1,1 @@
+2026-11-30 03:17 KST	Claim DP02 (domain worker entrypoints) for implementation in the live-prereq lane	BA17 merged as PR #254, so DP02 is unblocked in the registered sequence (BA16 -> BA17 -> DP01 -> DP02).	muse (live-prereq lane)	docs/design/demo-snippets/roadmap/units.json (DP02)

@@ -1,3 +1,14 @@
+---
+type: Plan
+title: "PRODUCTION_PLAN — LMS-BOT"
+description: "Production plan scheduling implementation demo-first under the SpecKit constitution, with unit sizing, dependency order, lane split and per-unit evidence steps."
+tags: [production, plan]
+x-lms-profile: "1"
+x-lms-id: lms.design.production-plan
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.speckit-plan}
+---
 # PRODUCTION_PLAN.md — LMS-BOT
 
 Status: proposed production foundation, 2026-11-29, Asia/Seoul. This document schedules implementation; it does not assert that SpecKit, CI, infrastructure, integrations, or deployment have been implemented. Design authority: Astra Pro. Spec compilation: Muse.
@@ -211,7 +222,7 @@ Unit state is driven by CI events: `unclaimed → claimed → pr_open → ci_run
 
 **Ready** = every predecessor is `merged` and the unit is `unclaimed`. An agent claiming a ready unit is the division-of-labor act; this mechanizes the §1.1 ready-unit free zone. Every PR must carry its unit ID — that link is what makes CI events addressable to roadmap nodes. On each merge, a bot regenerates the graph view and commits it with `[skip ci]` in the commit message, so regeneration cannot retrigger CI.
 
-> **Addendum revision (2026-11-29):** Status since this plan's revision: the §1.2 demo path is **complete — 15/15 units merged** (PR #11–#32). The post-demo branches from the landed roadmap addendum (BA, ST, VX, MY, RI) are registered in units.json revisions 2–3. Units that depend on still-blank ORIGINALS_FIELDS items — BA11 (measured part), BA12.1, BA15, and VX03/VX04/VX07 (paid GPT-Live admission) — are registered **blocked** and stay blocked until their blanks close. See ADDENDA_SUPPLEMENT.md §2 and §7.
+> **Addendum revision (2026-11-29):** Status since this plan's revision: the §1.2 demo path is **complete — 15/15 units merged** (PR #11–#32). The post-demo branches from the landed roadmap addendum (BA, ST, VX, MY, RI) are registered in units.json revisions 2–3. Units that depend on still-blank ORIGINALS_FIELDS items — BA11 (measured part), BA12.1, BA15, and VX03/VX04/VX07 (paid GPT-Live admission) — were registered **blocked**; VX03/VX04/VX07 have since been rescoped to recording + rolling MAI transcription and unblocked to `unclaimed` (ROUND3_SUPPLEMENT; decisions.tsv), while BA11, BA12.1 and BA15 remain `blocked_source`. See ADDENDA_SUPPLEMENT.md §2 and §7.
 
 ## 6. Evidence required for every unit
 

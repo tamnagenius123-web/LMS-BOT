@@ -1,3 +1,15 @@
+---
+type: Architecture
+title: "LMS-BOT demo implementation architecture"
+description: "Implementation architecture for the demo: five Workers, gateway, Markdown vault and SQLite index."
+tags: [architecture, baseline]
+x-lms-profile: "1"
+x-lms-id: lms.design.architecture
+x-lms-status: draft
+x-lms-relations:
+  - {kind: implements, target: lms.design.core}
+---
+
 # ARCHITECTURE.md — LMS-BOT demo implementation architecture
 
 **Status:** implementation architecture, 2026-11-29, Asia/Seoul. The revised baselines govern. This document describes the system to build; it does not claim that Workers, R2, a live school session, or a paid provider integration have been deployed. The separately verified snippet package exercises selected contracts locally.
@@ -85,6 +97,8 @@ Choose deterministic names from an internal tenant identifier, never an email or
 
 The runtime image contains Node, LangGraph/LangChain, the bundled plugins, browser support, curl/yt-dlp and ffmpeg/ffprobe. Container disk is scratch. A restart reconstructs inputs from persisted artifact references; browser handles and filesystem handles never enter a checkpoint. **A container never changes tenants.** Use one image per deployment, not an image-retention service.
 
+> **Supplement — 2026-11-30 (addition to §2.3, from the Astra Round 4 design delta; claim/frontier vocabulary from the tracker commission, adopted by owner decision D19):** The `UserRuntimeDO` also persists the per-tenant task DAG state for the orchestration units (OR01–OR04): task/stage records, claim generations, frontier signalling and subagent resource limits. Claim discipline adopts the tracker commission's vocabulary, specialized to this per-user runtime: WorkItem states (Unclaimed · Ready · Assigned · Claimed · Working · Blocked · NeedsHelp · UnderReview · BlockedSource · Done) and Claim states (Offered · Active · Working · Stalled · AwaitingContact · Released · Transferred · Completed · Expired). A claim is fenced by a monotonic assignment epoch — a stale epoch cannot write; a released pair cannot be re-assigned immediately (pair re-assignment ban, 2-hour cooldown); a claim whose wake-mode heartbeat goes stale is demoted to `Stalled`. Claim state is a computed graph state, not a stored assertion. The ready frontier is prioritised by Algorithm A's lexicographic tuple (the tracker audit's substitution for Round 4's B=D×W×A formula, adopted in decision D19). Subagent lanes run under per-stage resource limits set by the effort/executor routers and hold no independent spend or state authority: their effects commit through the same DO lease and paid counter as the parent run. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§3.4, 7.3 and its audit (landing plan, §7.3 disposition table — the DAG-state part filed with PR #333's §2/§4 notes; the frontier/claim wording was held for the tracker vocabulary, which has since landed); tracker commission answer and audit §9; decision D19 (approved 2026-11-30).
+
 ### 2.4 MCP and asynchronous work
 
 Only the gateway has a public application route. The private Workers expose version-pinned **MCP Streamable HTTP** at `/mcp` through Cloudflare HTTP Service bindings. The Node broker client reaches those bindings through the gateway's container-egress handler. Implement the actual MCP initialize/version/tool negotiation with the SDK; a handwritten JSON envelope with an `operation` field is not an MCP implementation.
@@ -96,6 +110,8 @@ The single action gateway admits each plugin from the bundled registry and commi
 Long media/browser operations return a fixed `ExecutionPlan` with input references and a command ID, then a later completion with output references. The Worker does not wait for a container that must call the same waiting Worker. Persist run admission and pending dispatch before waking the container; return HTTP 202 to the browser. The scheduler alone changes run state. Collector/media/digest/study return results; none starts its own retry loop or alarm scheduler.
 
 **Out of scope here:** denied-egress enforcement as a separate hardening project, hostile third-party plugin isolation, detailed resource fencing generations, key rotation, passkeys and multi-region release coordination. Tenant checks, encrypted secrets, fixed commands and audit remain because the demo already depends on them.
+
+> **Supplement — 2026-11-30 (addition to §2, from the Astra Round 4 design delta):** Round 4 adds orchestration modules inside the Gateway's existing `UserRuntimeDO` and the `packages/core` execution boundary: the task/stage contracts (OR01), the durable task DAG scheduler (OR02), retry/recovery and effect reconciliation (OR03), and stage receipts (OR04). No sixth Worker is created: the five Workers execute operations; they do not independently schedule, spend, or own the same user's state. The five deployments and four DO classes above are retained unchanged. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§0, 5.1, 7.3; audit check 1.
 
 ## 3. One complete collection round and its downstream handoff
 
@@ -180,6 +196,8 @@ Use one normal publish/readback test and one idempotent rerun for the demo. The 
 Every artifact/claim has `original`, `derived` or `user-confirmed` provenance. Every graph edge separately records `observed`, `inferred` or `confirmed`. Neither a user confirmation nor a model-generated link mutates the captured original. Retrieve course/week packs using exact revision references, then verify that cited anchors trace to an original member. A missing/cyclic/cross-course reference fails source attribution.
 
 A calendar candidate can cite a transcript time span and a notice revision; the transcript cites its original recording. Study-unit links open those artifacts. Concept links inferred by the model remain visibly inferred. No vector database or external memory engine is added. For this specimen, use sources explicitly assigned to the selected week. A course-wide material without that scope stays outside the pack until its scoped-view adapter is implemented with U46/U47; do not relabel the original to satisfy the checker.
+
+> **Supplement — 2026-11-30 (addition to §4, from the Astra Round 4 design delta):** The commit protocol of §4.3 extends to task artifacts: every task stage emits a receipt (stage, timing, intervention, cost, outcome — Round 4 unit OR04), and task outputs are committed as progressive immutable revisions under the same parent-manifest and conditional-head discipline as §4.3, so a first usable draft and its later refinements are successive committed revisions, never in-place edits. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§7.2 (OR04), 7.3; audit check 5.
 
 ## 5. Providers, deterministic routing and the test cap
 

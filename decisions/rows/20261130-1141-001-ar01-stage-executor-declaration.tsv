@@ -1,0 +1,1 @@
+2026-11-30 11:41 KST	Validate an optional executor declaration on each task stage	Keep the stage class and its documented boundary consistent without assigning an executor or granting runtime capabilities	dots-direct	tests/task-envelope.test.ts

@@ -1,3 +1,12 @@
+---
+type: Evidence
+title: "ORIGINALS_FIELDS — design blanks filled from the original workflow artifacts"
+description: "Extraction record answering the design's §1.2 blanks from the four original workflow artifacts, each field marked measured, convention or still blank: 24 resolved, 8 blank, 1 source conflict."
+tags: [evidence, originals]
+x-lms-profile: "1"
+x-lms-id: lms.design.originals-fields
+x-lms-status: draft
+---
 # ORIGINALS_FIELDS.md — LMS-BOT design blanks, filled from the original workflow artifacts
 
 Extraction date: 2026-11-29. Purpose: answer the visible blanks in `design/astra-original/DESIGN.md` §1.2 (and the source-dependent details in §1.1) from the four originals the design named. Organized by the design's own §1.2 rows.
@@ -135,7 +144,7 @@ Subtotal: 0 resolved / 2 blank.
 | 9. smartID expiry / idle limit | 0 | 2 |
 | **Total** | **24** | **8** |
 
-**Reconciliation (2026-11-29):** this table previously totalled 21 resolved / 11 blank while the header claimed 21/9. PR #34 resolved the model-ID fields (§4's STT model ID and §8's concrete model IDs — the same field at two granularities, counted once in the totals). The table now sums to the canonical **23 resolved / 9 blank** (ADDENDA_SUPPLEMENT §0). Row 8's remaining blank is the pricing revision: the STT launch price is recorded in §8, but the post-launch price is unannounced, so the revision stays tracked as open.
+**Reconciliation (2026-11-29):** this table previously totalled 21 resolved / 11 blank while the header claimed 21/9. PR #34 resolved the model-ID fields (§4's STT model ID and §8's concrete model IDs — the same field at two granularities, counted once in the totals). The table now sums to the canonical **24 resolved / 8 blank** (the §1 success probe was resolved by the live-session addendum below; ADDENDA_SUPPLEMENT §0 as corrected). Row 8's remaining blank is the pricing revision: the STT launch price is recorded in §8, but the post-launch price is unannounced, so the revision stays tracked as open.
 
 **Live-session addendum (2026-11-29, owner session, browser-measured):** the §1 positive success probe is resolved (24/8). Partial fills that do not change the counts: §2 displayed attendance marker forms (●/✕/○ + text; 미결 = empty cell; 지각 row form unobserved), §3 course-entry route (cookie domains still blank), §6 채권분석론 Canvas ID (value recorded locally; other six still blank). Still fully blank: literal CSS/DOM selector strings, the DeepSeek harness locator (§7), numeric smartID expiry/idle (§9). **Redaction (2026-11-30, owner instruction):** personal identifiers from that session (student number, account display name, Canvas/LMS course IDs and codes, personal attendance counts) were removed from this public document; the values are held in local records only. The field inventory and resolved/blank status are unchanged.
 

@@ -73,7 +73,7 @@ test("with no connections every UI route is a visible gap, voice inheriting the 
   } finally { s.close(); }
 });
 
-test("an OpenAI-only user sees generation ready and the decision/transcription gaps before any work starts", () => {
+test("an OpenAI-only user sees generation and transcription ready and the decision gap before any work starts", () => {
   const s = setup();
   try {
     const conn = connection();
@@ -89,10 +89,14 @@ test("an OpenAI-only user sees generation ready and the decision/transcription g
     assert.match(decision.gap?.reason ?? "", /cannot serve decider/);
     assert.equal(decision.candidates[0]?.selectable, false);
     assert.equal(decision.candidates[0]?.effective, "unsupported");
-    assert.equal(route(view, "transcription").state, "gap");
-    assert.equal(route(view, "voice").state, "gap");
-    // The gap list names routes, not just capabilities: voice is listed too.
-    assert.deepEqual(view.gaps.map(g => g.route), ["decision", "transcription", "voice"]);
+    // Since the BK01 split, an OpenAI key serves general transcription
+    // on its own surface: the 전사 route (and voice, its mirror) is
+    // ready. Only the decision route still gaps.
+    assert.equal(route(view, "transcription").state, "ready");
+    assert.equal(route(view, "voice").state, "ready");
+    // The gap list names routes, not just capabilities: voice would be
+    // listed too if it gapped — it no longer does.
+    assert.deepEqual(view.gaps.map(g => g.route), ["decision"]);
   } finally { s.close(); }
 });
 
@@ -113,7 +117,7 @@ test("a validated OpenRouter connection makes every route ready and voice mirror
     s.vault.store(refOf(conn), OPENROUTER_KEY);
     s.service.registerConnection(conn);
     await s.service.validateConnection(TENANT, USER, conn.connectionId);
-    s.service.switchRoute(TENANT, USER, "speech", conn.connectionId);
+    s.service.switchRoute(TENANT, USER, "transcription", conn.connectionId);
     const view = connectionsView(s.service.statusReadback(TENANT, USER));
     for (const r of view.routes) assert.equal(r.state, "ready", `${r.id} ready`);
     const voice = route(view, "voice");
@@ -123,7 +127,7 @@ test("a validated OpenRouter connection makes every route ready and voice mirror
     assert.ok(card);
     assert.equal(card.label, "OpenRouter · API 키");
     assert.deepEqual(card.capabilities.map(c => [c.capability, c.effective]),
-      [["generation", "ready"], ["decider", "ready"], ["speech", "ready"]]);
+      [["generation", "ready"], ["decider", "ready"], ["lecture-stt", "ready"], ["transcription", "ready"], ["image", "unsupported"]]);
   } finally { s.close(); }
 });
 
@@ -189,7 +193,7 @@ test("a refused local switch returns the typed refusal and leaves the readback u
   } finally { s.close(); }
 });
 
-test("switching the voice route is the transcription switch — one shared speech selection", () => {
+test("switching the voice route is the transcription switch — one shared transcription selection", () => {
   const s = setup();
   try {
     const conn = connection({
@@ -219,7 +223,7 @@ test("a Google Workspace connection (GW01) is listed but never offered as a mode
     const view = connectionsView(s.service.statusReadback(TENANT, USER));
     const card = view.connections.find(c => c.connectionId === conn.connectionId);
     assert.equal(card?.label, "Google · Google 로그인");
-    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported"]);
+    assert.deepEqual(card?.capabilities.map(c => c.effective), ["unsupported", "unsupported", "unsupported", "unsupported", "unsupported"]);
     for (const r of view.routes) {
       assert.equal(r.candidates.find(c => c.connectionId === conn.connectionId)?.selectable, false);
     }

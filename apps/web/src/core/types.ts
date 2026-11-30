@@ -1,0 +1,398 @@
+// Contract types for the v3 web app. Every shape an option reads or hands back is defined
+// here once (AGENTS.md: 계약 타입은 한 곳에서만). Options import types from this file only.
+import type { DemoReadback } from "../../../../packages/contracts/src/demo-readback.js";
+import type { MaterialAnalysis, MaterialInput } from "../material.js";
+
+export type { DemoReadback, MaterialAnalysis, MaterialInput };
+
+// ---------- routing, preferences ----------
+export type OptionId = "a" | "b" | "c" | "d";
+export type ViewId = "today" | "board" | "notes" | "calendar" | "courses";
+/** Review states a reviewer opens with ?state=; "live" is the normal story. */
+export type ReviewState = "live" | "auth" | "empty" | "loading" | "error";
+export type ThemePref = "system" | "light" | "dark";
+export type MotionPref = "system" | "reduced";
+export interface Route { view: ViewId; sub: string | null }
+
+// ---------- shared vocabulary ----------
+export type Swatch = "sky" | "lilac" | "peach" | "mint" | "lemon" | "rose";
+export type CourseStatus =
+  | "collected" | "awaiting-auth" | "verifying" | "collecting" | "failed" | "queued" | "awaiting-budget";
+export type StatusTone = "ok" | "need" | "fail" | "run" | "queue";
+/** Pipeline cell for 로그인 · 목록 · 본문 · 요약. */
+export type StageMark = "done" | "wait" | "fail" | "run" | "none";
+export type ItemKind = "휴강" | "마감" | "영상에서만" | "복습" | "공지";
+export type SourceKind = "notice" | "video" | "assignment" | "textbook" | "material";
+/** Provenance of a block or card (decisions 2026-11-29 19:59: user-authored added). */
+export type Provenance = "original" | "derived" | "user-confirmed" | "user-authored";
+export interface Span { start: number; end: number }
+
+/** An original the judgement rests on. `highlight` indexes `body`. */
+export interface Source {
+  id: string;
+  kind: SourceKind;
+  courseId: string | null;
+  title: string;
+  /** e.g. "LMS 공지 · 12/01 09:10 · rev 2" */
+  label: string;
+  /** Short evidence chip: "공지 rev 2", "▶ 18:42", "교재 p.142". */
+  chip: string;
+  body: string;
+  highlight: Span | null;
+  timecode: string | null;
+  /** Why this was judged from the body (shown under the excerpt). */
+  note: string | null;
+}
+
+/** Where a button takes the student. */
+export type Target =
+  | { kind: "view"; view: ViewId; sub?: string }
+  | { kind: "handoff" }
+  | { kind: "lms"; label: string };
+
+// ---------- fixtures (synthetic story) ----------
+export interface CourseFixture {
+  id: string; name: string; swatch: Swatch; glyph: string;
+  schedule: string; room: string;
+  /** Status in the live story before any hand-off. */
+  status: CourseStatus;
+  stages: StageMark[];
+  newCount: number;
+  collectedAt: string;
+  resumedAt: string | null;
+  next: string; due: string; cost: string;
+}
+export interface InboxFixture {
+  id: string; courseId: string; kind: ItemKind; time: string;
+  title: string; summary: string; sourceId: string;
+  why: string | null; dday: string | null;
+  action: { label: string; target: Target } | null;
+  /** Arrives only after the login hand-off resumes collection. */
+  afterResume: boolean;
+}
+/** `retry`: the whole run stopped (every course failed); it is the top need, never an empty queue. */
+export type NeedKey = "login" | "budget" | "draft" | "candidate" | "retry";
+export interface NeedFixture {
+  id: string; key: NeedKey; chip: string; title: string; meta: string;
+  why: string; consequence: string; primary: string; target: Target; courseIds: string[];
+}
+export interface ClassFixture { courseId: string; title: string; start: number; end: number; note: string; resumedNote: string | null; cancelled: boolean; sourceId: string | null }
+export interface DeadlineFixture { id: string; dday: string; title: string; courseId: string; when: string; note: string; staleNote: string | null; far: boolean }
+export interface TodoFixture { id: string; text: string; courseId: string }
+export type PlanFixture =
+  | { kind: "group"; label: string }
+  | { kind: "task"; id: string; name: string; courseId: string; start: number; span: number; progress: number; who: "me" | "agent"; deps: string[] }
+  | { kind: "milestone"; id: string; name: string; courseId: string; at: number; deps: string[]; lock: string };
+export interface WeekEventFixture { id: string; day: number; courseId: string; title: string; start: number; end: number; kind: "class" | "study"; cancelled: boolean; sourceId: string | null }
+export interface AllDayFixture { id: string; day: number; text: string; courseId: string; kind: "deadline" | "milestone" | "video" | "superseded" | "note"; note: string | null; sourceId: string | null }
+export interface CandidateFixture { id: string; courseId: string; kind: ItemKind; title: string; why: string; sourceId: string; options: { label: string; day: number | null }[] }
+export interface SubWorkerFixture { id: string; parent: string; name: string; detail: string; status: "wait" | "scheduled" | "done" | "review"; word: string; time: string; action: string | null }
+export interface ToolFixture { name: string; allowed: boolean; detail: string }
+export interface ActivityFixture { time: string; text: string }
+
+// ---------- board ----------
+export type BoardItem =
+  | { id: string; type: "card"; x: number; y: number; kind: string; courseId: string; title: string; body: string; sourceId: string | null; sourceLabel: string; timecode: string | null; from: string | null; by: "student" | "agent" }
+  | { id: string; type: "sticky"; x: number; y: number; color: Swatch; rot: number; text: string; by: "student" | "agent" }
+  | { id: string; type: "note"; x: number; y: number; noteId: string; title: string; lines: string[]; by: "student" | "agent" }
+  | { id: string; type: "text"; x: number; y: number; text: string; by: "student" | "agent" };
+export interface BoardFrame { id: string; x: number; y: number; w: number; h: number; title: string; sub: string; slots: [number, number][]; by: "student" | "agent" }
+export interface BoardArrow { id: string; from: string; to: string; label: string; sourceId: string | null; by: "student" | "agent" }
+export interface BoardDoc { id: string; title: string; subtitle: string; frames: BoardFrame[]; items: BoardItem[]; arrows: BoardArrow[] }
+export type BoardOp =
+  | { op: "move"; id: string; x: number; y: number }
+  | { op: "add-item"; item: BoardItem }
+  | { op: "add-frame"; frame: BoardFrame }
+  | { op: "connect"; arrow: BoardArrow }
+  | { op: "remove"; ids: string[] }
+  | { op: "restore"; items: BoardItem[]; arrows: BoardArrow[]; frames: BoardFrame[] }
+  | { op: "update-item"; id: string; text?: string; color?: Swatch; title?: string }
+  | { op: "update-frame"; id: string; title?: string; w?: number; h?: number };
+
+// ---------- notes ----------
+export type BlockType =
+  | "p" | "h1" | "h2" | "h3" | "todo" | "toggle" | "callout" | "quote" | "divider" | "math"
+  | "clip" | "segment" | "textbook" | "ai" | "embed";
+export interface Block {
+  id: string; type: BlockType; text: string;
+  checked?: boolean; open?: boolean; emphasis?: string;
+  /** Evidence for clip / segment / textbook / ai blocks. */
+  sourceIds?: string[];
+  caption?: string;
+  by: "student" | "agent";
+  provenance: Provenance;
+}
+export interface NoteDoc { id: string; title: string; icon: string; courseId: string; week: number; kind: "강의 노트" | "복습" | "메모"; blocks: Block[]; version: number; savedAt: string }
+export type NoteOp =
+  | { op: "insert"; noteId: string; afterId: string | null; block: Block }
+  | { op: "update"; noteId: string; blockId: string; patch: Partial<Omit<Block, "id">> }
+  | { op: "remove"; noteId: string; blockId: string }
+  | { op: "move"; noteId: string; blockId: string; index: number }
+  | { op: "rename"; noteId: string; title: string };
+export interface StudyUnit { title: string; question: string; body: string; quote: { timecode: string; text: string; sourceId: string; span: Span | null } | null; locator: string }
+export interface StudyFixture { noteId: string; draftHash: string; drafted: string; units: StudyUnit[]; questions: { q: string; a: string }[]; integrity: string; initialRead: number[] }
+
+// ---------- agent proposals ----------
+export type ProposalKind = "board-arrange" | "board-quiz" | "note-summary" | "note-quiz" | "note-continue";
+export interface ProposalStep {
+  id: string; label: string; reason: string; sourceId: string | null;
+  target: "board" | "notes";
+  op: BoardOp | NoteOp;
+  /** For a move: where the entity was before the agent touched it. */
+  from: { x: number; y: number } | null;
+  status: "pending" | "accepted" | "rejected";
+}
+export interface Proposal { id: string; turn: number; kind: ProposalKind; title: string; summary: string; steps: ProposalStep[]; created: string }
+export interface ProposalRequest { kind: ProposalKind; noteId?: string; afterBlockId?: string | null }
+/** One accepted agent turn. `stepIds`: the proposal steps this record accepted (undo reverts exactly these). */
+export interface TurnRecord { turn: number; proposalId: string; label: string; time: string; inverses: { target: "board" | "notes"; op: BoardOp | NoteOp }[]; stepIds: string[]; undone: boolean }
+
+export interface DemoFixtures {
+  today: { iso: string; dateLabel: string; weekLabel: string; time: string; resumedTime: string; dayIndex: number; stale: string };
+  run: { id: string; label: string; window: string; duration: string; cost: string; budget: string; task: string; handoffSince: string; waited: string; waitedAfter: string; expires: string };
+  courses: CourseFixture[];
+  sources: Source[];
+  inbox: InboxFixture[];
+  needs: NeedFixture[];
+  classes: ClassFixture[];
+  deadlines: DeadlineFixture[];
+  todos: TodoFixture[];
+  plan: { days: string[]; dows: string[]; todayIndex: number; range: string; rows: PlanFixture[] };
+  week: { label: string; days: { dow: string; date: number }[]; events: WeekEventFixture[]; allDay: AllDayFixture[] };
+  candidates: CandidateFixture[];
+  subWorkers: SubWorkerFixture[];
+  tools: ToolFixture[];
+  activity: ActivityFixture[];
+  usage: { spent: string; limit: string; fraction: number; parts: { label: string; amount: string; fraction: number }[] };
+  board: BoardDoc;
+  notes: NoteDoc[];
+  noteTree: { courseId: string; open: boolean; noteIds: string[] }[];
+  study: StudyFixture;
+  segments: { timecode: string; title: string; why: string; sourceId: string }[];
+  /** Proposals that exist when the app opens (e.g. the AI block already waiting in a note). */
+  initialProposals: ProposalRequest[];
+  /** Deterministic agent output: what each proposal kind does. */
+  agent: {
+    arrange: { moves: { id: string; x: number; y: number; label: string; reason: string; sourceId: string | null }[]; frame: BoardFrame; arrows: BoardArrow[]; sticky: BoardItem };
+    quiz: { cards: { title: string; body: string }[]; sourceId: string; sourceLabel: string; origin: { x: number; y: number }; gap: number };
+    notes: Record<"note-summary" | "note-quiz" | "note-continue", { title: string; text: string; sourceIds: string[] }>;
+  };
+}
+
+// ---------- persisted state ----------
+export interface MaterialRecord { id: string; material: MaterialInput; created: number }
+export interface AppState {
+  review: ReviewState;
+  handoff: "waiting" | "verifying" | "resumed";
+  retrying: string[];
+  inboxDone: Record<string, "seen" | "board" | "note">;
+  todosDone: string[];
+  candidates: Record<string, { day: number | null; label: string }>;
+  plan: Record<string, { start: number; who: "me" | "agent" }>;
+  study: { read: number[]; checked: number[]; confirmedHash: string | null };
+  board: BoardDoc;
+  notes: Record<string, NoteDoc>;
+  proposals: Proposal[];
+  turns: TurnRecord[];
+  decided: string[];
+  nextTurn: number;
+  materials: MaterialRecord[];
+  marks: Record<string, string[]>;
+  published: string[];
+  unsaved: string[];
+  prefs: { option: OptionId; theme: ThemePref; motion: MotionPref };
+}
+
+// ---------- view model ----------
+/** `collectedAt` and `cost` are measured figures: '' and '$—' for a course this run did not finish (waiting, queued,
+ *  collecting, or failed outside the live story), never the fixture's numbers next to 인증 대기 · 실패 · 대기. */
+export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "newCount"> {
+  status: CourseStatus; statusWord: string; tone: StatusTone;
+  /** null = 모름 (not collected this run); never 0 for an unread course. */
+  newCount: number | null;
+  stages: StageMark[];
+  caption: string;
+}
+export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
+  source: Source; fresh: boolean; stale: boolean;
+}
+export interface NeedView extends NeedFixture { rank: number; wait: string | null }
+export interface ClassView { courseId: string; title: string; start: number; end: number; note: string; state: "normal" | "cancelled" | "unknown"; sourceId: string | null }
+export interface DeadlineView extends DeadlineFixture { stale: boolean }
+export interface TodoView extends TodoFixture { done: boolean }
+export type PlanRowView =
+  | { kind: "group"; label: string }
+  | { kind: "task"; id: string; name: string; courseId: string; start: number; span: number; progress: number; who: "me" | "agent"; deps: string[] }
+  | { kind: "milestone"; id: string; name: string; courseId: string; at: number; deps: string[]; lock: string };
+export interface WeekEventView extends WeekEventFixture { state: "class" | "cancelled" | "unknown" | "study" }
+export interface CandidateView extends CandidateFixture { confirmed: { day: number | null; label: string } | null; nodate: boolean }
+export interface HandoffView {
+  phase: "waiting" | "verifying" | "resumed" | "none";
+  scope: "course" | "all";
+  courseIds: string[];
+  since: string; wait: string; expires: string; consequence: string; trail: string;
+  /** Never a credential: the hand-off only explains and points at the school page. */
+  steps: { label: string; state: "done" | "on" | "todo" }[];
+}
+/** The school (LMS) session as this run shows it, derived by core so no option claims '유효' on its own:
+ *  valid only after a fresh collection; expired while the login hand-off waits; checking while it is verified or
+ *  a run is still collecting; unknown when the school server did not answer. Options word it in their own copy. */
+export type SessionState = "valid" | "expired" | "checking" | "unknown";
+export interface RunView {
+  /** `window`, `duration` and `cost` are the finished run's figures only in the live and empty stories;
+   *  a run that is collecting, stopped at login or failed shows its start only and '—' / '$—'. */
+  id: string; label: string; window: string; duration: string; cost: string; budget: string; task: string;
+  phase: "partial" | "complete" | "stopped" | "collecting" | "failed";
+  verdict: string;
+  counts: Record<CourseStatus, number>;
+  collected: number; total: number; ratio: string;
+  stale: boolean; staleAt: string | null;
+  unknown: CourseView[];
+  summary: string;
+  handoff: HandoffView;
+  /** `word`: 유효 · 로그인 필요 · 확인 중 · 모름. */
+  session: { state: SessionState; word: string };
+}
+export type PendingMark = { proposalId: string; stepId: string } | null;
+/** `movedFrom`: where a pending agent move picked the item up (draw the ghost path from here). */
+export type BoardItemView = BoardItem & { pending: PendingMark; movedFrom: { x: number; y: number } | null };
+export type BoardFrameView = BoardFrame & { pending: PendingMark };
+export type BoardArrowView = BoardArrow & { pending: PendingMark };
+export interface BoardView {
+  id: string; title: string; subtitle: string;
+  frames: BoardFrameView[]; items: BoardItemView[]; arrows: BoardArrowView[];
+  /** Collected items a student can drag in; `placed` when already on the board. */
+  tray: { item: InboxItemView; placed: boolean; sentFromToday: boolean }[];
+}
+export type BlockView = Block & { pending: PendingMark };
+export interface NotePageView extends Omit<NoteDoc, "blocks"> { blocks: BlockView[]; course: CourseView; sourceCount: number }
+export interface StudyView extends StudyFixture { read: number[]; checked: number[]; confirmed: boolean; percent: number; label: string }
+export interface ProposalView extends Proposal { pending: number; accepted: number }
+export interface MaterialView extends MaterialRecord { analysis: MaterialAnalysis; read: string[]; published: boolean; unsaved: boolean }
+/** The six mascot stickers (docs/design/ui/v3/mascot/README.md). */
+export type MascotPose = "idle-wave" | "reading" | "waiting-you" | "done" | "oops" | "sleepy";
+/** One image per pose (256px WebP data URLs in the build). */
+export type MascotArt = Record<MascotPose, string>;
+/** The mascot only accompanies a status chip: `word` is that chip's text (작업 중 · 나를 기다림 · 완료 · 부분 완료 · 오류)
+ *  and must be rendered as visible text; the image itself is decorative. */
+export interface MascotView { pose: MascotPose; src: string; word: string }
+
+export interface ViewModel {
+  review: ReviewState;
+  /** Everything except user materials is synthetic demo data. */
+  demoLabel: string;
+  loading: boolean;
+  clock: { iso: string; dateLabel: string; weekLabel: string; time: string; stamp: string; dayIndex: number };
+  run: RunView;
+  courses: CourseView[];
+  needs: NeedView[];
+  inbox: InboxItemView[];
+  inboxTotal: number;
+  classes: ClassView[];
+  deadlines: DeadlineView[];
+  todos: TodoView[];
+  plan: { days: string[]; dows: string[]; todayIndex: number; range: string; rows: PlanRowView[]; agentCount: number };
+  week: { label: string; days: { dow: string; date: number; today: boolean }[]; events: WeekEventView[]; allDay: AllDayFixture[] };
+  candidates: CandidateView[];
+  fleet: { subWorkers: SubWorkerFixture[] };
+  tools: ToolFixture[];
+  activity: { time: string; text: string; turn: number | null; undone: boolean }[];
+  usage: DemoFixtures["usage"];
+  segments: DemoFixtures["segments"];
+  board: BoardView;
+  notes: { tree: { course: CourseView; open: boolean; notes: { id: string; title: string; kind: NoteDoc["kind"]; progress: string | null }[] }[]; pages: Record<string, NotePageView>; defaultId: string };
+  study: StudyView;
+  proposals: ProposalView[];
+  /** The latest agent turn that can still be undone. */
+  undo: TurnRecord | null;
+  sources: Record<string, Source>;
+  materials: MaterialView[];
+  readback: DemoReadback | null;
+  prefs: AppState["prefs"];
+  /** Pose derived by core from the run, the hand-off and the needs queue (model.ts mascotPose). */
+  mascot: MascotView;
+}
+
+// ---------- context handed to an option ----------
+export type Scope =
+  | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review";
+export interface Change { scopes: Scope[]; source: "action" | "sync" | "effect" }
+export type SourceRef = { sourceId: string; span?: Span } | { materialId: string; start?: number; end?: number };
+
+export interface Actions {
+  inbox: {
+    markSeen(id: string): void;
+    /** Places a card on the board (first free slot); returns the new card id or null when already placed. */
+    sendToBoard(id: string): string | null;
+    /** Appends a clip block to the course's lecture note; returns the note id. */
+    sendToNote(id: string): string | null;
+    restore(id: string): void;
+  };
+  run: {
+    /** Student says the school login is done; core verifies independently, then resumes. */
+    confirmLogin(): void;
+    retry(courseId: string): void;
+  };
+  todos: { setDone(id: string, done: boolean): void; reset(): void };
+  calendar: { confirm(candidateId: string, day: number | null, label: string): void; unconfirm(candidateId: string): void };
+  plan: { move(id: string, start: number): void; acceptAgent(): string[]; restoreAgent(ids: string[]): void; reset(): void };
+  study: { toggleRead(index: number): void; toggleCheck(index: number): void; confirm(draftHash: string): boolean };
+  board: {
+    /** Applies a student op; returns its inverse for the option's own undo stack. */
+    apply(op: BoardOp): BoardOp | null;
+    reset(): void;
+  };
+  notes: { apply(op: NoteOp): NoteOp | null; reset(noteId: string): void };
+  agent: {
+    propose(request: ProposalRequest): Proposal | null;
+    accept(proposalId: string, stepId?: string): void;
+    reject(proposalId: string, stepId?: string): void;
+    undo(turn: number): boolean;
+  };
+  materials: {
+    openAdd(): void;
+    open(id: string): void;
+    /** Trims course/title, falls back to the body's first non-blank line for a blank title, validates with analyzeMaterial
+     *  (throws its Korean message; a blank body throws "원문을 붙여넣어 주세요.") and stores the record. */
+    add(input: MaterialInput): { id: string; saved: boolean };
+    setRead(id: string, unitId: string, read: boolean): void;
+    publish(id: string): void;
+    remove(id: string): void;
+  };
+  openSource(ref: SourceRef): void;
+  prefs: { setOption(id: OptionId): void; setTheme(theme: ThemePref): void; setMotion(motion: MotionPref): void };
+  setReview(state: ReviewState): void;
+}
+
+export interface AppContext {
+  /** Current view model; rebuilt after every change. */
+  readonly model: ViewModel;
+  subscribe(listener: (model: ViewModel, change: Change) => void): () => void;
+  readonly route: Route;
+  go(view: ViewId, sub?: string | null): void;
+  onRoute(listener: (route: Route) => void): () => void;
+  actions: Actions;
+  ui: {
+    announce(message: string): void;
+    /** Renders the build-time DemoReadback (수집 시연) into a host element. */
+    renderReadback(host: HTMLElement): void;
+    /** Resolved theme after system preference. */
+    theme(): "light" | "dark";
+    reducedMotion(): boolean;
+    /** Opens main's 연결 (Connections) dialog. On close focus returns to `returnFocus` when given, else to the control
+     *  focused at the call. Pass `returnFocus` when that control is gone by then (a ⌘K row that closes its palette). */
+    openConnections(returnFocus?: HTMLElement): void;
+  };
+}
+
+export interface OptionUI {
+  id: OptionId;
+  name: string;
+  /** Option stylesheet text; core injects it only while this option is mounted. */
+  css: string;
+  /** The option has its own 연결 entry that calls ctx.ui.openConnections(). While it is mounted core sets
+   *  html[data-connections="docked"] and the floating '연결' button is hidden; without it the button stays. */
+  connectionsEntry?: true;
+  mount(root: HTMLElement, ctx: AppContext): void;
+  unmount(): void;
+}

@@ -1,0 +1,1 @@
+2026-11-29 17:20 KST	ci가 정책 검사기 테스트에 더해 제품 타입체크와 테스트(pnpm typecheck·test)를 전부 돌린다	ci green이 제품 코드에 대해 아무것도 보장하지 않던 공백을 메우기 위해	검토 반영 (claude)	.github/workflows/ci.yml

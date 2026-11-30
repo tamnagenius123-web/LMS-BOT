@@ -1,0 +1,22 @@
+[
+ {"name":"01-today-1440","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":1500},
+ {"name":"02-today-1440-full","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":1500,"full":true},
+ {"name":"03-auth-1440","url":"index.html?state=auth&reset=1","w":1440,"h":900,"wait":2800},
+ {"name":"04-board-1440","url":"index.html?drop=0&reset=1#board","w":1440,"h":900,"wait":1500},
+ {"name":"05-board-agent-1440","url":"index.html?drop=0&reset=1#board","w":1440,"h":900,"wait":1200,"eval":"LMSB.board.tidy()","eval2":"0","after":6500},
+ {"name":"06-notes-1440","url":"index.html?drop=0&reset=1#notes/quiz","w":1440,"h":900,"wait":1500},
+ {"name":"07-study-1440","url":"index.html?drop=0&reset=1#notes/study","w":1440,"h":900,"wait":1500},
+ {"name":"08-calendar-1440","url":"index.html?drop=0&reset=1#calendar","w":1440,"h":900,"wait":1500},
+ {"name":"09-plan-1440","url":"index.html?drop=0&reset=1#calendar/plan","w":1440,"h":900,"wait":1500},
+ {"name":"10-courses-1440","url":"index.html?drop=0&reset=1#courses","w":1440,"h":900,"wait":1500},
+ {"name":"11-fleet-1440","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":600,"eval":"LMSB.toggleFleet(true)","eval2":"window.scrollTo(0,300)","after":900},
+ {"name":"12-panel-1440","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":1000,"eval":"document.querySelector('[data-act=panel]').click()"},
+ {"name":"13-cmdk-1440","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":900,"eval":"(async()=>{LMSB.openCmd(); const i=document.querySelector('#cmdkInput'); i.value='퀴즈'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));})()"},
+ {"name":"14-takeover-1440","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":900,"eval":"LMSB.play.takeover()"},
+ {"name":"15-today-light-1440","url":"index.html?drop=0&reset=1&theme=light","w":1440,"h":900,"wait":1500},
+ {"name":"16-board-light-1440","url":"index.html?drop=0&reset=1&theme=light#board","w":1440,"h":900,"wait":1200,"eval":"LMSB.board.tidy()","eval2":"0","after":6500},
+ {"name":"20-today-390","url":"index.html?drop=0&reset=1","w":390,"h":844,"wait":1500,"mobile":true,"touch":true},
+ {"name":"21-notes-390","url":"index.html?drop=0&reset=1#notes/quiz","w":390,"h":844,"wait":1500,"mobile":true,"touch":true},
+ {"name":"22-board-390","url":"index.html?drop=0&reset=1#board","w":390,"h":844,"wait":1500,"mobile":true,"touch":true},
+ {"name":"23-today-390-collapsed","url":"index.html?drop=0&reset=1","w":390,"h":844,"wait":900,"mobile":true,"touch":true,"eval":"LMSB.play.needsCollapse()","after":600}
+]

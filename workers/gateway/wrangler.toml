@@ -1,6 +1,43 @@
 name = "lms-bot-gateway"
-main = "src/index.ts"
+main = "dist/worker.mjs"
 compatibility_date = "2026-11-29"
+# The env-provider port (BE04) runs the vault's node:crypto envelope code
+# inside the gateway Durable Object; build.mjs leaves node:crypto external
+# for the runtime to provide under this flag.
+compatibility_flags = ["nodejs_compat"]
 
-# Skeleton only: no bindings, routes, or secrets are declared here.
-# Real bindings land with the deployment unit.
+[build]
+command = "node build.mjs"
+
+# Bindings are declared by name ahead of the deployment stage (DP01).
+# The resources themselves (the R2 bucket, the Durable Object namespace,
+# the domain Workers) are created when the owner-gated deployment runs;
+# wrangler validates them at deploy time, not before.
+
+[[durable_objects.bindings]]
+name = "USER_RUNTIME"
+class_name = "UserRuntimeDO"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UserRuntimeDO"]
+
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "lms-bot-vault"
+
+[[services]]
+binding = "COLLECTOR"
+service = "lms-bot-collector"
+
+[[services]]
+binding = "MEDIA"
+service = "lms-bot-media"
+
+[[services]]
+binding = "DIGEST"
+service = "lms-bot-digest"
+
+[[services]]
+binding = "STUDY"
+service = "lms-bot-study"

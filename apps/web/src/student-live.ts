@@ -1,0 +1,78 @@
+export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
+export type StudentOverview =
+  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
+  | { status: "sign_in_required" | "disconnected" | "reauth_required" | "forbidden" | "unavailable" };
+
+export const isPreview = (url: URL) =>
+  url.protocol === "file:" || url.searchParams.get("mode") === "preview";
+
+function isCourse(value: unknown): value is StudentCourse {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return typeof v.id === "string" && !!v.id.trim() && typeof v.name === "string" && !!v.name.trim()
+    && (v.schedule === null || typeof v.schedule === "string") && (v.room === null || typeof v.room === "string");
+}
+
+export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promise<StudentOverview> {
+  try {
+    const response = await fetcher("/api/student/overview", {
+      method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000),
+    });
+    if (response.status === 401) return { status: "sign_in_required" };
+    if (response.status === 403) return { status: "forbidden" };
+    if (!response.ok) return { status: "unavailable" };
+    const value: unknown = await response.json();
+    if (typeof value !== "object" || value === null) return { status: "unavailable" };
+    const x = value as Record<string, unknown>;
+    if (x.status === "disconnected" || x.status === "reauth_required") return { status: x.status };
+    if (x.status !== "ready" || !Array.isArray(x.courses) || !x.courses.every(isCourse)
+      || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
+      return { status: "unavailable" };
+    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt };
+  } catch { return { status: "unavailable" }; }
+}
+
+const messages = {
+  sign_in_required: "학생 계정 연결이 필요해요. 계정 연결 전에는 시간표를 표시하지 않습니다.",
+  disconnected: "LMS가 아직 연결되지 않았어요. 연결한 뒤 다시 확인해 주세요.",
+  reauth_required: "LMS 연결이 만료됐어요. 학교 계정에서 다시 인증한 뒤 확인해 주세요.",
+  forbidden: "이 계정은 시간표를 조회할 수 없어요.",
+  unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",
+} as const;
+
+export function mountStudentLive(doc: Document): void {
+  const root = doc.querySelector<HTMLElement>("#app");
+  if (!root) throw new Error("Missing student workspace");
+  root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
+  const styles = doc.createElement("style");
+  styles.textContent = `
+    :root{color-scheme:light dark;font-family:system-ui,sans-serif;background:light-dark(#edf4ff,#101622);color:light-dark(#192842,#eef3fc)}
+    body{margin:0}.student-live{margin:5vh auto;max-width:44rem;padding:clamp(1rem,5vw,3rem);border:1px solid light-dark(#cad8ed,#39445c);border-radius:1.25rem;background:light-dark(#fff,#1e2738);box-sizing:border-box;width:calc(100% - 2rem)}
+    .student-live h1{margin:.4rem 0;font-size:clamp(1.8rem,5vw,2.8rem)}.live-mark{color:light-dark(#244d88,#a9c8ff);font-weight:650}.live-actions{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-top:1.5rem}
+    .student-live button{border-radius:.6rem;padding:.5rem .8rem;font:inherit}.student-live ul{padding-inline-start:1.25rem}.student-live li{margin:.7rem 0;overflow-wrap:anywhere}
+    #live-course-list{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+  `;
+  doc.head.append(styles);
+  const status = root.querySelector<HTMLElement>("#live-course-list")!;
+  const retry = root.querySelector<HTMLButtonElement>("#live-retry")!;
+  const refresh = async () => {
+    retry.disabled = true;
+    status.textContent = "시간표를 확인 중이에요.";
+    const result = await loadStudentOverview();
+    retry.disabled = false;
+    if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
+    if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
+    const list = doc.createElement("ul");
+    for (const course of result.courses) {
+      const item = doc.createElement("li");
+      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ");
+      list.append(item);
+    }
+    const time = doc.createElement("p");
+    if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+    status.replaceChildren(list, time);
+  };
+  retry.addEventListener("click", () => void refresh());
+  void refresh();
+}

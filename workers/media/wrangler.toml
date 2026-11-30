@@ -2,5 +2,10 @@ name = "lms-bot-media"
 main = "src/index.ts"
 compatibility_date = "2026-11-29"
 
-# Skeleton only: no bindings, routes, or secrets are declared here.
-# Real bindings land with the deployment unit.
+# The VAULT bucket binding is declared by name ahead of the deployment
+# stage (DP01); the bucket itself is created when deployment runs.
+# This worker's entrypoint composition lands with DP02.
+
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "lms-bot-vault"

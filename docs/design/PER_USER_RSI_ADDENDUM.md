@@ -1,3 +1,15 @@
+---
+type: Addendum
+title: "Per-user RSI addendum — bounded adaptation inside the Neural Wiki"
+description: "RSI-1 implementation design for a bounded per-user improvement loop whose optimization state lives in the Neural Wiki over learner memory."
+tags: [rsi, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.per-user-rsi
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.learner-memory}
+  - {kind: cites, target: lms.design.core}
+---
 # PER_USER_RSI_ADDENDUM.md — bounded adaptation inside the Neural Wiki
 
 **Revision:** RSI-1, 2026-11-29, Asia/Seoul. **Status:** implementation design. This selects a small per-user improvement loop under the owner's new instruction; it does not claim a trained model, a running optimizer or demonstrated educational gains.
@@ -90,6 +102,8 @@ Every hint/recipe ID must already be in the release's bundled registry and valid
 | Compact lesson wording | Keep evidence useful | Model/provider choice, effort ceilings, daily cap, prices or evaluator rules |
 
 Do not edit raw credential/profile contents, attendance markers, source diff logic, immutable originals, compiled manifests, executable skills, AGENTS.md, CI, shared routing defaults or other users' state.
+
+> **Supplement — 2026-11-30 (addition to §3, from the Astra Round 4 design delta):** The exclusion is stated explicitly for the routing layer: **provider routing, effort budgets, benchmark thresholds, model selection and paid-counter policy are excluded from RSI promotion.** They are not part of the allowed patch surface, are not eligible as probe candidates, and never change through the propose → probe → compose → promote loop; they change only through normal code/design work recorded as decisions. This makes explicit what the table above already implies (model/provider choice, effort ceilings, the daily cap, prices and evaluator rules are "may never tune"); Round 4 §7.3 records this exclusion as a correction to this addendum. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §7.3; audit landing plan.
 
 ### 3.1 Harness^2 correspondence
 

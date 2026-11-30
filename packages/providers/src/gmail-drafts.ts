@@ -7,34 +7,10 @@ import { hashValue } from "../../core/src/collection.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
-// Professor email drafts (unit GW04). Design source:
-// ASTRA_ROUND3_DELTA §6.1 (GW04), contract in
-// contracts/gmail-drafts.ts. The service is bound to one
-// (tenant, user) at construction and draws its access token only
-// from GW01's leaseAccessToken("gmail-drafts") — no other token
-// surface. GW01's refusals (no connection, scope not granted,
-// revoked) propagate before any Gmail call.
-//
-// The exposed surface is draft operations only, because the port is:
-// GmailDraftPort has create/get/update/delete for drafts and no
-// send-shaped method, so this service cannot dispatch a message no
-// matter what its callers ask. The user reviews every draft in Gmail
-// and sends it independently. (The leased token's gmail.compose
-// scope is broader than drafts at the token level — that residual
-// breadth is recorded in the contract and never widens this surface.)
-//
-// Every draft is recorded locally, bound to the sha256 hash of its
-// exact content (recipients, subject, body, thread) and its
-// recipient set. Revisions are immutable: an edit appends a new
-// bound revision and updates the same remote draft, so the history
-// shows exactly what was bound at each step. Regeneration creates a
-// fresh draft linked to its source and leaves the source untouched.
-// Discard deletes the remote draft and closes the record terminally.
-
 export type GmailDraftRefusalCode =
-  | "empty_recipients" // a draft must name at least one real recipient to be bound
-  | "draft_not_found" // no draft under this key for this tenant/user
-  | "draft_discarded"; // the draft is closed; its record is terminal
+  | "empty_recipients"
+  | "draft_not_found"
+  | "draft_discarded";
 
 export class GmailDraftRefusal extends Error {
   constructor(public readonly code: GmailDraftRefusalCode, message: string) {
@@ -67,9 +43,6 @@ export type DiscardDraftOutput =
   | { status: "discarded"; draft: ProfessorDraft }
   | { status: "absent" };
 
-// The content binding: the hash of exactly what is written remotely,
-// over the canonical fields in a fixed order. Verification recomputes
-// it from the remote draft, so the binding is checkable, not trusted.
 function contentHashOf(message: GmailDraftMessage): Promise<string> {
   return hashValue([message.to, message.subject, message.body, message.threadId]);
 }
@@ -93,10 +66,6 @@ export class ProfessorDraftService {
       PRIMARY KEY (tenant_id, user_id, draft_key, revision))`);
   }
 
-  // Creates one remote draft and records its first bound revision.
-  // The recipient check runs before the lease: a draft that names
-  // nobody cannot be bound, and refusing it must not spend a token
-  // lease or a Gmail call.
   async createDraft(input: CreateDraftInput): Promise<ProfessorDraft> {
     this.assertRecipients(input.to);
     const message: GmailDraftMessage = {
@@ -106,10 +75,6 @@ export class ProfessorDraftService {
     return this.writeNewDraft(message, input.citedSources ?? [], null, "create");
   }
 
-  // Replaces the draft's content with a new bound revision. The
-  // thread is part of the draft's identity and does not change; the
-  // remote draft is updated in place, so its Gmail ID is stable
-  // across revisions. The earlier revisions stay exactly as bound.
   async editDraft(draftKey: string, input: EditDraftInput): Promise<ProfessorDraft> {
     const head = this.mustLoadActive(draftKey);
     this.assertRecipients(input.to);
@@ -132,11 +97,6 @@ export class ProfessorDraftService {
     });
   }
 
-  // Produces a fresh draft from new content, linked to the source it
-  // replaces. The source draft — local record and remote draft
-  // alike — is left untouched; discarding it remains the user's own
-  // separate act. The thread carries over: the regenerated draft
-  // still answers the same conversation.
   async regenerateDraft(draftKey: string, input: EditDraftInput): Promise<ProfessorDraft> {
     const source = this.mustLoadActive(draftKey);
     this.assertRecipients(input.to);
@@ -147,11 +107,6 @@ export class ProfessorDraftService {
       draftKey, "regenerate");
   }
 
-  // Discards a draft: the remote draft is deleted through the port
-  // and the local record closes as discarded — terminal for edit,
-  // regenerate and verify. Repeating a discard reports "absent"
-  // (the draft is already gone), while a key that never existed is
-  // a refusal, so a typo cannot masquerade as a completed discard.
   async discardDraft(draftKey: string): Promise<DiscardDraftOutput> {
     const head = this.loadHead(draftKey);
     if (!head)
@@ -163,8 +118,6 @@ export class ProfessorDraftService {
     return { status: "discarded", draft: closed };
   }
 
-  // The full local truth for one draft: head record plus every bound
-  // revision in order. Local only — no lease, no Gmail call.
   readback(draftKey: string): ProfessorDraftReadback {
     const draft = this.loadHead(draftKey);
     if (!draft)
@@ -180,10 +133,6 @@ export class ProfessorDraftService {
       (a.createdAt - b.createdAt) || (a.draftKey < b.draftKey ? -1 : a.draftKey > b.draftKey ? 1 : 0));
   }
 
-  // Reads the remote draft back through the port and recomputes its
-  // content hash: the exact-draft readback. Divergence (the user
-  // edited the draft inside Gmail) and absence (deleted there) are
-  // reported as facts, never silently reconciled.
   async verifyDraft(draftKey: string): Promise<DraftRemoteVerification> {
     const head = this.mustLoadActive(draftKey);
     const lease = await this.deps.workspace.leaseAccessToken("gmail-drafts");
@@ -197,9 +146,6 @@ export class ProfessorDraftService {
     };
   }
 
-  // Shared creation path for create and regenerate: lease, write the
-  // remote draft, then record revision 1 and the head bound to the
-  // exact content hash and the Gmail-assigned draft ID.
   private async writeNewDraft(message: GmailDraftMessage,
     citedSources: readonly DraftSourceCitation[], regeneratedFrom: string | null,
     action: "create" | "regenerate"): Promise<ProfessorDraft> {

@@ -12,7 +12,7 @@ import { hashValue } from "../packages/core/src/collection.js";
 import { MAX_PENDING_PROPOSALS } from "../packages/contracts/src/learner-memory.js";
 
 const origin = "https://memory.example";
-function fixture(t: TestContext, beforeModel?: () => Promise<void>) {
+function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { now(): string; expiresAt: string }) {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
   const objects = new MemoryObjectStore();
@@ -33,8 +33,8 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>) {
   } };
   const env = { APP_SESSIONS: { async readSession() { return { ...actor, revokedAt: null, expiresAt: "2099-01-01T00:00:00Z" }; } },
     MEMORY_BROKER: new MemoryBroker(sql, entries, { async readEpisode(_owner, sessionId, turnRevision) {
-      return { ...signal, episode: { ...signal.episode, sessionId, turnRevision } };
-    } }, model),
+      return { ...signal, expiresAt: timing?.expiresAt ?? null, episode: { ...signal.episode, sessionId, turnRevision } };
+    } }, model, timing?.now),
     MEMORY_AUDIT: new SqliteAudit(sql) };
   let n = 0;
   const send = async (body: object, headers: Record<string, string> = {}) => {
@@ -132,6 +132,29 @@ test("a user can close interrupted generation without rerunning the model or pub
   assert.equal((await f.send(f.capture)).data.state, "cancelled");
   assert.equal(f.count(), 1);
   assert.equal((await f.entries.listCurrentEntries("tenant-a")).length, 0);
+});
+
+test("a model response arriving at expiry is discarded before vault publication", async t => {
+  const expiresAt = "2026-12-01T10:00:01Z";
+  let now = "2026-12-01T10:00:00Z";
+  const f = fixture(t, async () => { now = expiresAt; }, { now: () => now, expiresAt });
+  assert.equal((await f.send(f.capture)).data.state, "expired");
+  assert.equal((await f.send({ action: "read" })).status, 409);
+  assert.deepEqual(await f.entries.listCurrentEntries("tenant-a"), []);
+  assert.equal(f.sql.rows("SELECT proposal FROM memory_proposals")[0]?.proposal, null);
+});
+
+test("an existing card that expires during its readback is withheld", async t => {
+  const expiresAt = "2026-12-01T10:00:01Z";
+  let now = "2026-12-01T10:00:00Z";
+  const f = fixture(t, undefined, { now: () => now, expiresAt });
+  assert.equal((await f.send(f.capture)).status, 200);
+  const read = f.entries.readCurrentEntry.bind(f.entries);
+  f.entries.readCurrentEntry = async (...args) => { now = expiresAt; return read(...args); };
+  const result = await f.send({ action: "read" });
+  assert.equal(result.status, 409);
+  assert.equal(result.data.state, "expired");
+  assert.equal(result.data.card, undefined);
 });
 
 test("duplicate pending episodes coalesce before model dispatch and each owner's queue is bounded", async t => {

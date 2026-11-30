@@ -1,0 +1,281 @@
+/* Option B 「스튜디오」. The UI library loads unmodified straight from ui-library/ (byte-identical to what trial B
+   vendored, sha1 6ef2d1e1 / 7946e308), then trial B's own stylesheets (css/, copied verbatim) re-point it to the
+   graphite studio; the block below carries only what the port changed or added. */
+@import "../../../../../ui-library/css/tokens.css";
+@import "../../../../../ui-library/css/components.css";
+@import "./css/tokens.css";
+@import "./css/app.css";
+@import "./css/views.css";
+
+/* ---------- port: core motion tokens (exits ease-out; springs bounce ≤ .15) ---------- */
+:root {
+  --ease-in: var(--lms-ease-out);
+  --spring-settle: var(--lms-spring-settle); --spring-snap: var(--lms-spring-snap); --spring-success: var(--lms-spring-snap);
+  /* core hooks (shared dialogs, option chooser) speak B's graphite + one lime, in both themes */
+  --lms-bg: var(--card); --lms-fg: var(--ink); --lms-soft: var(--muted); --lms-line: var(--line); --lms-field: var(--field);
+  --lms-accent: var(--lime); --lms-accent-ink: var(--lime-ink); --lms-mark: rgba(212, 255, 63, .16); --lms-font: var(--f-ui);
+}
+:root[data-theme="light"] { --lms-bg: #ffffff; --lms-mark: rgba(160, 205, 0, .28); }
+.b-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+@media (max-width: 760px) { :root { --lms-switcher-lift: 64px; } :root[data-view="board"] { --lms-switcher-lift: 124px; } }
+html:has(.app.panel-open) .lms-switcher { right: 384px; }
+@media (max-width: 760px) { html:has(.app.panel-open) .lms-switcher, html:has(.sheet:not([hidden])) .lms-switcher { display: none; } }
+:root[data-motion="reduced"] .spin, :root[data-motion="reduced"] .shimmer, :root[data-motion="reduced"] .think.working .orb,
+:root[data-motion="reduced"] .orb, :root[data-motion="reduced"] .belt, :root[data-motion="reduced"] .belt.live { animation: none !important; }
+
+/* ---------- the shared core dialogs and readback, in B's voice ---------- */
+.lms-dialog { border-radius: 14px; background: var(--card); color: var(--ink); font-family: var(--f-ui); box-shadow: var(--shadow-pop, 0 24px 60px -18px rgba(0,0,0,.6)), 0 0 0 1px var(--line-strong); }
+.lms-dialog::backdrop { background: rgba(4, 5, 6, .62); }
+:root[data-theme="light"] .lms-dialog { background: #fff; }
+:root[data-theme="light"] .lms-dialog::backdrop { background: rgba(13, 14, 16, .28); }
+.lms-dialog__title { font: 700 17px/1.3 var(--f-display); letter-spacing: .02em; }
+.lms-dialog__close { background: var(--card-3); color: var(--ink-soft); border-radius: 8px; }
+.lms-field input, .lms-field select, .lms-field textarea { background: var(--field); border-color: var(--line-strong); border-radius: 8px; }
+.lms-field input:focus-visible, .lms-field textarea:focus-visible, .lms-field select:focus-visible { outline: 1.5px solid var(--lime-line); outline-offset: 1px; }
+.lms-btn { border-radius: 8px; font-family: var(--f-ui); font-weight: 650; }
+.lms-btn--primary { background: var(--cta); color: var(--panel); }
+.lms-btn--ghost { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.lms-source__text { background: var(--field); box-shadow: inset 2px 0 0 var(--line-strong); border-radius: 8px; font-size: 14px; }
+mark.lms-mark { background: transparent; color: var(--ink-hi); box-shadow: inset 0 -0.42em 0 var(--lms-mark); }
+.lms-mat__publish { background: var(--field); border-radius: 10px; }
+.lms-badge--review { background: transparent; color: var(--warn-c, #ff8a5c); box-shadow: inset 0 0 0 1px currentColor; }
+.lms-switcher__toggle { font-family: var(--f-ui); background: var(--cta); color: var(--panel); }
+.lms-switcher__panel { background: var(--card); box-shadow: var(--shadow-pop, 0 24px 60px -18px rgba(0,0,0,.6)), 0 0 0 1px var(--line-strong); }
+:root[data-theme="light"] .lms-switcher__panel { background: #fff; }
+.lms-readback { font-size: 13px; }
+.lms-readback h2 { font: 700 15px/1.3 var(--f-display); letter-spacing: .03em; }
+.readback-sec .lms-readback .section-intro { display: none; }
+
+/* ---------- Hangul never under 12px (core check) ---------- */
+.orig, .dl-ev .kind, .wire-label .okc, .card-item .src, .tray-item .src, .mm-g .dow, .ad, .ghost-lab button, .ghost-bar button,
+.ap-map .sub, .andor, .wire-label .one button, .wb-item .one button, .lms-badge, .dl-pin, .ai-tag { font-size: 12px; }
+
+/* ---------- elements the port added (were inline or new) ---------- */
+.b-root { display: contents; }
+.demo-tag { margin-left: 10px; padding: 2px 8px; border-radius: 999px; font: 500 12px/1.4 var(--f-ui); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.b-float { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
+.b-float > * { pointer-events: auto; }
+.b-float .slash { pointer-events: auto; }
+.flying .fly-t { padding: 16px 18px; font: 600 15px/1.3 var(--f-ui); }
+button.orig, button.src-l { border: 0; background: none; cursor: pointer; }
+button.orig { background: transparent; }
+.src-l { padding: 0; color: inherit; font: inherit; text-align: left; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 3px; }
+.src-l:hover { color: var(--ink); text-decoration-color: currentColor; }
+.warn-s { color: var(--warn-c, #ff8a5c); font: 600 12px/1.4 var(--f-ui); }
+.r-cta { margin-left: auto; }
+.new-chip { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; background: var(--lime); color: var(--lime-ink); font: 650 12px/1 var(--f-ui); }
+.row.fresh { box-shadow: inset 2px 0 0 var(--lime); }
+.row.hl { background: var(--card-2); }
+.kind.review { background: transparent; box-shadow: inset 0 0 0 1px var(--lime-line); color: var(--ink); }
+.loading-row { padding: 24px 4px; }
+.needs-why .dim { font-size: 13px; }
+.mats { margin-top: 36px; }
+.mats .sec-head { margin-bottom: 8px; }
+.mat-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 20px; padding: 18px 4px; border-top: 1px solid var(--line-soft); }
+.mat-row .src { margin-top: 8px; }
+.mat-row .judge .lms-badge { margin-left: auto; }
+.mats-empty { padding: 14px 4px; font-size: 14px; }
+@media (max-width: 760px) { .mat-row { grid-template-columns: 1fr; gap: 8px; } }
+.fleet-bar .fb-l { display: flex; align-items: center; gap: 10px; }
+.agent-card .ac-n { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.agent-card .ac-mark { width: 14px; height: 14px; color: var(--lime); }
+.fl-note { margin: 4px 2px 0; }
+.rg-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rg-l { display: flex; gap: 10px; align-items: center; }
+.rg-r { font-size: 12px; }
+.rg-lt { padding-left: 12px; }
+.to-cons { margin: 6px 0 0; font-size: 13px; }
+.probe li.on { color: var(--ink); }
+.probe li.todo { color: var(--faint); }
+.probe .dotw { display: inline-block; width: 8px; height: 8px; margin: 0 4px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.ap-log.undone { opacity: .5; text-decoration: line-through; }
+.ck-think { display: flex; align-items: center; min-height: 40px; padding: 0 6px; }
+.cmdk-note { font-size: 12px; }
+.run-prev { margin-bottom: 8px; }
+
+/* board */
+.wb-item.pre, .wb-frame.pre { opacity: 0; pointer-events: none; }
+.wb-item.ghost { opacity: .92; }
+.wb-item.ghost.sticky { outline: 1.5px dashed var(--lime-line); outline-offset: 3px; }
+.fr-sub { position: absolute; right: 36px; top: 9px; font-size: 12px; white-space: nowrap; }
+.wb-frame.drafting { border-style: dashed; }
+.wb-frame .one { position: absolute; right: 12px; bottom: 10px; display: inline-flex; gap: 4px; }
+.wb-frame .one button { height: 22px; padding: 0 7px; border-radius: 5px; border: 1px solid var(--line-strong); background: var(--card-2); color: var(--ink); font: 600 12px/1 var(--f-ui); }
+.card-item .src-l { font: inherit; }
+
+/* notes */
+.b-toggle { display: flex; align-items: flex-start; gap: 6px; }
+.b-toggle .tg { width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: 6px; background: none; color: var(--muted); }
+.b-toggle .tg svg { width: 14px; height: 14px; transition: transform var(--m-quick, 160ms) var(--ease-out); }
+.b-toggle.open .tg svg { transform: rotate(90deg); }
+.b-clip.textbook { box-shadow: inset 2px 0 0 var(--c-lilac); }
+.blk.pend .b-ai { outline: 1.5px dashed var(--lime-line); outline-offset: 2px; }
+.page-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 28px; padding-top: 14px; border-top: 1px solid var(--line-soft); }
+.mg-src { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.mg-src li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); min-width: 0; }
+.mg-src li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selfq .qd { padding: 10px 12px; border-radius: 8px; background: var(--field); margin-bottom: 8px; }
+.selfq summary { display: flex; align-items: center; gap: 10px; cursor: pointer; font-weight: 600; }
+.selfq .qd p { margin: 8px 0 0 30px; }
+.mat-page .kicker { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.mat-page .progress { margin: 4px 0 18px; }
+.mat-unit { padding: 12px 14px; border-radius: 8px; margin-bottom: 8px; background: var(--field); }
+.mat-unit p { margin: 0 0 8px; white-space: pre-wrap; }
+.mat-unit.read { opacity: .72; }
+.mat-unit .ufoot { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--muted); }
+
+/* calendar */
+.cand-ev { margin: 6px 0; padding: 8px 10px; border-radius: 6px; background: rgba(255,255,255,.025); box-shadow: inset 2px 0 0 var(--line-strong); font-size: 13px; line-height: 1.55; }
+:root[data-theme="light"] .cand-ev { background: var(--field); }
+.cand-ev mark { background: transparent; color: var(--ink-hi); box-shadow: inset 0 -0.42em 0 rgba(255,255,255,.14); }
+:root[data-theme="light"] .cand-ev mark { box-shadow: inset 0 -0.42em 0 rgba(160,205,0,.35); }
+.cand.done-c { border-style: solid; }
+.cand.mat-c { margin-top: 8px; border-style: solid; }
+.cand + .cand { margin-top: 8px; }
+.ad.vid { box-shadow: inset 0 0 0 1px var(--line-strong); background: transparent; }
+.ad.vid svg { width: 11px; height: 11px; }
+.ad.cand-ad { background: var(--card-3); color: var(--ink); cursor: pointer; }
+.ad.cand-ad svg { width: 11px; height: 11px; }
+.ad.mat-ad { background: transparent; box-shadow: inset 0 0 0 1px var(--lime-line); color: var(--ink); cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.ad.mat-ad.review { box-shadow: inset 0 0 0 1px var(--warn-c, #ff8a5c); }
+.ad-cell { display: flex; flex-direction: column; gap: 3px; }
+.gl-d { opacity: .7; font-weight: 500; }
+
+/* courses */
+.hub-empty { padding: 28px 4px; }
+.crs-notices { display: grid; gap: 10px; margin-top: 22px; }
+.crs-notices .clip-h b { margin-left: 4px; }
+.crs-mats { margin-top: 36px; }
+.crs-card.mat .crs-meta { flex-wrap: wrap; }
+
+/* ---------- port fixes from the first render pass ---------- */
+button.pin { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+button.pin svg { width: 14px; height: 14px; color: var(--muted); }
+.orig { white-space: nowrap; flex: none; }
+.srcchip { white-space: nowrap; }
+.b-seg mark, .page mark, .crs-notices mark, .ev-pop mark { background: transparent; color: var(--ink-hi); box-shadow: inset 0 -0.42em 0 rgba(255,255,255,.14); padding: 0 1px; }
+:root[data-theme="light"] .b-seg mark, :root[data-theme="light"] .page mark, :root[data-theme="light"] .crs-notices mark, :root[data-theme="light"] .ev-pop mark { box-shadow: inset 0 -0.42em 0 rgba(160,205,0,.35); }
+.cand-f { flex-wrap: wrap; row-gap: 6px; }
+.cand-f > .dim { white-space: nowrap; }
+.src-l.mono { font: 400 12px/1.5 var(--f-mono); }
+.wire-label .one button, .wb-item .one button { white-space: nowrap; }
+
+/* ---------- fixes from the port critique (B3–B12, B21) ---------- */
+/* B3 · the option chip stays graphite in the dark theme, so the core's lime '옵션' kicker sits on dark (decision 6) */
+:root:not([data-theme="light"]) .lms-switcher__toggle { background: var(--card-3); color: var(--ink); box-shadow: 0 8px 24px -10px rgba(0,0,0,.6), inset 0 0 0 1px var(--line-strong); }
+/* B6 · phones: one action in the needs band; the rest of the queue is a '+N' link on the chip row (band ≤ 160px) */
+.needs-more-m { display: none; }
+@media (max-width: 760px) {
+  .needs .needs-act .needs-q { display: none; }
+  .needs-more-m { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--card-3); color: var(--ink); font: 600 12px/1 var(--f-mono); cursor: pointer; flex: none; }
+  .needs-act .btn.go { height: 40px; }
+}
+/* B5 · phones open 캘린더 on the week itself; filters and date candidates follow below it */
+@media (max-width: 760px) {
+  .cal-main { order: -1; }
+  .cal-side { border-bottom: 0; border-top: 1px solid var(--line-soft); }
+}
+/* B20 · the morning drop's numeral beat: a cropped lime plate, ink numeral, above the curtain */
+.drop-num { position: fixed; z-index: 95; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--lime); color: #0a0b0d; pointer-events: none; transform-origin: 50% 50%; will-change: transform; }
+.drop-num span { font-family: var(--f-num); font-weight: 300; font-size: 1.22em; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+/* B19 · the course hub's section tabs jump to sections that exist (no dead role=tab) */
+.hub-tabs button[aria-pressed="true"] { background: var(--card-3); color: var(--ink-hi); box-shadow: inset 0 1px 0 var(--hl); }
+.hub-tabs button { cursor: pointer; }
+/* the inbox heading never breaks; its count line ellipsizes instead */
+.inbox > .sec-head h2 { white-space: nowrap; flex: none; }
+#inboxCount { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* B8 · the phone tab bar is opaque; page text never shows through its labels */
+.tabbar { background: var(--side); }
+/* B9 · the composer bar is a flow row under the textarea (ui-library's gantt `.bar` made it absolute) */
+.ap-composer .bar { position: static; height: auto; padding: 0; border: 0; border-radius: 0; background: none; cursor: default; user-select: auto; margin-top: 2px; }
+/* B10 · the board's agent button never wraps; with the panel open it keeps only the icon + key */
+.toolbar .tb-agent, .toolbar .tb-agent span { white-space: nowrap; }
+.app.panel-open .toolbar .tb-agent span { display: none; }
+:root[data-view="board"] .toasts { bottom: 84px; }
+@media (max-width: 760px) { :root[data-view="board"] .toasts { bottom: calc(140px + env(safe-area-inset-bottom)); } }
+/* B13 · a wire label in a gap narrower than itself folds to its mark (the 유지/되돌리기 pair stays) */
+.wire-label.tight { padding: 4px; gap: 4px; }
+.wire-label.tight > span:not(.one), .wire-label.tight > .okc { display: none; }
+.wire-label.tight:hover, .wire-label.tight:focus-visible { z-index: 8; }
+.wire-label.tight:hover > span:not(.one), .wire-label.tight:focus-visible > span:not(.one) { display: inline; }
+/* B11 · light theme: lime is a fill only — thin lines use the ink line token */
+:root[data-theme="light"] .agent-card.lit { border-color: var(--lime-line); box-shadow: inset 0 1px 0 var(--lime-line); }
+:root[data-theme="light"] .row.fresh { box-shadow: inset 2px 0 0 var(--lime-line); }
+/* B12 · a link pushed past its deadline is a warning, not a failure: the alert red stays with 필요해요 */
+#pgWires path.broken { stroke: var(--warn-c, #ff8a5c); }
+:root[data-theme="light"] #pgWires path.broken { stroke: #b4540f; }
+.pg-body .plan-bar.outside { overflow: visible; }
+.pg-body .plan-bar.outside .pfill { border-radius: 6px; }
+.pg-body .plan-bar.outside .bt { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); overflow: visible; color: var(--ink-soft); }
+.pg-body .plan-bar.outside.flip .bt { left: auto; right: calc(100% + 6px); }
+/* B21 · the error-state chip keeps 모름 visible; only the reason ellipsizes */
+.cc-meta { display: flex; justify-content: flex-end; min-width: 0; gap: 3px; }
+.cc-meta .why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-meta .unk { flex: none; color: var(--ink); }
+.ad:not(.changed):not(.vid):not(.ghost):not(.off-ad):not(.mat-ad):not(.cand-ad) { background: var(--card-2); color: var(--ink-soft); cursor: pointer; }
+
+/* ---------- fixes from the 9b25550 verify round (V-DEF-08/09/10, V-12) ---------- */
+/* V-DEF-08 · the top bar is opaque at every width: scrolled text never ghosts behind 오늘 (judges: 390 bars opaque) */
+.topbar { background: var(--panel); }
+/* V-DEF-09 · 하나씩 walks the steps: the current step's 유지 / 되돌리기 also sit in the review bar, and the camera
+   brings that step (or all of them, when they fit) into the free part of the canvas */
+.rv-step { display: inline-flex; gap: 6px; }
+.rv-step[hidden], .review-bar.one-mode [data-rv="one"] { display: none; }
+.wb-item.step-cur, .wb-frame.step-cur, .wire-label.step-cur { outline: 2px solid var(--lime-line); outline-offset: 4px; }
+@media (max-width: 760px) {
+  /* a left:50% box shrinks to half the board: give the bar the phone's width, words on one line, buttons below */
+  .review-bar { width: calc(100vw - 16px); row-gap: 8px; padding: 10px; }
+  .review-bar .rv-t { flex: 1 1 calc(100% - 40px); line-height: 1.35; }
+  /* V-DEF-10 · the think pill drops under the board name and zoom, and never runs past the screen edge */
+  .wb-top-r .agent-room-slot { position: absolute; right: 0; top: 44px; width: max-content; max-width: calc(100vw - 16px); }
+  .wb-top-r .think { max-width: 100%; min-width: 0; }
+  .wb-top-r .think .lblbox { min-width: 0; }
+  .wb-top-r .think .lbl { overflow: hidden; text-overflow: ellipsis; }
+  /* the review bar is the board's decision moment: the option chip steps aside until it is decided (as for sheets) */
+  html:has(#reviewBar:not([hidden])) .lms-switcher { display: none; }
+}
+/* V-12 · the synthetic-data label is visible at every width (owner decision: demo data is labelled '데모 데이터');
+   on a phone it sits under the view name, so the bar keeps its controls */
+/* the bar never squeezes a chip into wrapped letters: items keep their width, and the 다음 수업 chip (also in 오늘's
+   rail and 캘린더) gives way first — below 960px, or while the think pill is up below 1180px */
+.topbar .crumb, .top-r > * { flex: none; }
+.agent-status, .next-chip { white-space: nowrap; }
+@media (max-width: 1180px) { .topbar .crumb-d { display: none; } .top-r:has(.agent-slot:not(:empty)) .next-chip { display: none; } }
+@media (max-width: 960px) { .topbar .next-chip { display: none; } }
+/* below 900px the board and ⌘K carry their own think pill; the bar keeps the status chip, whose word already
+   says 작업 중 while core works (a retry) */
+@media (max-width: 900px) { .topbar .agent-slot { display: none; } }
+@media (max-width: 760px) {
+  .crumb { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .crumb .demo-tag { margin: 0; padding: 0; box-shadow: none; font: 500 12px/1 var(--f-ui); }
+}
+
+/* ---------- mascot: one per screen, in the agent status chip (docs/design/ui/v3/mascot/README.md) ---------- */
+/* the chip says the status in words (core mascot.word); the sticker only accompanies it, peeking over the pill */
+.agent-status { gap: 6px; padding-left: 3px; }
+.agent-status .b-mascot { width: 28px; height: 28px; margin: -4px 0 -4px -2px; }
+/* on the light graphite the white sticker edge needs a hairline, like a sticker on paper */
+:root[data-theme="light"] .agent-status .b-mascot { filter: drop-shadow(0 0 .6px rgba(13,14,16,.55)) drop-shadow(0 1px 1px rgba(13,14,16,.12)); }
+.agent-status .as-l { color: var(--muted); }
+.agent-status .ap-state { color: var(--ink); font-weight: 600; }
+.agent-status[data-pose="waiting-you"] .ap-state { color: var(--need-text); }
+.topbar .agent-slot:empty { display: none; }
+@media (max-width: 760px) {
+  .agent-status { padding: 0 10px 0 2px; }
+  .agent-status .b-mascot { width: 26px; height: 26px; }
+}
+
+/* ---------- 연결: the sidebar account row, the agent panel and ⌘K open core's Connections dialog ---------- */
+.acc-conn { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 7px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); font: 600 12px/1 var(--f-ui); color: var(--ink-soft); flex: none; }
+.acc-conn svg { width: 12px; height: 12px; }
+.account:hover .acc-conn { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.account .sess { margin-left: 0; }
+/* rail (보드 default): the account row folds to its 연결 mark, so the entry stays one click away */
+.app.rail-mode .account .av { display: none; }
+.app.rail-mode .acc-conn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; margin: 0; border-radius: 8px; }
+.app.rail-mode .acc-conn span { display: none; }
+.app.rail-mode .acc-conn svg { width: 15px; height: 15px; }
+.ap-conn { display: flex; align-items: center; gap: 10px; }
+.ap-conn-t { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink-soft); }
+.ap-conn .btn { margin-left: auto; }
+.ap-conn .btn svg { width: 13px; height: 13px; }

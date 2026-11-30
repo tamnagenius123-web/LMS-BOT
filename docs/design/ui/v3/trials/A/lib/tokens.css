@@ -1,0 +1,113 @@
+/* LMS-BOT UI tokens.
+   Motion durations/easings follow tables in references/timing-easing-tables.md
+   (LottieFiles/motion-design-skill, MIT). Implementation of the CSS is original. */
+
+:root {
+  color-scheme: light;
+  --bg: #f4f1ea;
+  --bg-warm: #efe8d8;
+  --surface: #fffcf7;
+  --surface-2: #f7f3eb;
+  --sidebar: #e7eee8;
+  --ink: #171914;
+  --ink-soft: #3d433c;
+  --muted: #6a7168;
+  --line: #ddd6c8;
+  --line-strong: #c9c2b4;
+  --accent: #1b4f47;
+  --accent-hover: #143c36;
+  --accent-soft: #d7ece6;
+  --accent-text: #0f3b35;
+  --cta: #1a1c19;
+  --ok: #1f7a45;
+  --ok-soft: #d9f0e1;
+  --warn: #9a5b12;
+  --warn-soft: #f8e6c8;
+  --danger: #b42318;
+  --danger-soft: #f8d7d4;
+  --info: #2157c5;
+  --info-soft: #dce6fb;
+  --lilac: #efe4fb;
+  --mint: #d9f0ea;
+  --peach: #f8e4cc;
+  --lemon: #f3efc2;
+  --sky: #d7e8fb;
+  --shadow: 0 18px 40px -24px rgba(23, 25, 20, 0.35);
+  --shadow-sm: 0 8px 20px -16px rgba(23, 25, 20, 0.28);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --radius-pill: 999px;
+  --font: "IBM Plex Sans", "Pretendard", "Noto Sans KR", system-ui, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", "Noto Serif KR", Georgia, serif;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+
+  /* Motion — from LottieFiles timing tables (MIT), encoded as CSS variables. */
+  --dur-micro: 100ms;
+  --dur-button: 150ms;
+  --dur-icon: 200ms;
+  --dur-card: 280ms;
+  --dur-modal: 350ms;
+  --dur-page: 500ms;
+  --dur-reveal: 900ms;
+  --ease-enter: cubic-bezier(0.05, 0.7, 0.1, 1);      /* MD3 Emphasized */
+  --ease-exit: cubic-bezier(0.3, 0, 1, 1);            /* MD3 Accelerate */
+  --ease-move: cubic-bezier(0.2, 0, 0, 1);            /* MD3 Standard / Snappy UI */
+  --ease-apple: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-float: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-bounce: cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  --stagger: 60ms;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0e1013;
+  --bg-warm: #14171c;
+  --surface: #171a20;
+  --surface-2: #1d2128;
+  --sidebar: #14171c;
+  --ink: #f0ece4;
+  --ink-soft: #c9c4ba;
+  --muted: #9a958b;
+  --line: #2a2e36;
+  --line-strong: #3a3f49;
+  --accent: #7ec8b8;
+  --accent-hover: #9ad7c9;
+  --accent-soft: #1a3330;
+  --accent-text: #d7f3ec;
+  --cta: #f0ece4;
+  --ok: #5dcd89;
+  --ok-soft: #163224;
+  --warn: #e3b56a;
+  --warn-soft: #3a2a12;
+  --danger: #f0a39c;
+  --danger-soft: #3a1614;
+  --info: #8fb0f5;
+  --info-soft: #1a2744;
+  --lilac: #2a2236;
+  --mint: #17332e;
+  --peach: #3a2c1c;
+  --lemon: #333014;
+  --sky: #1a2838;
+  --shadow: 0 18px 40px -20px rgba(0, 0, 0, 0.7);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-micro: 1ms;
+    --dur-button: 1ms;
+    --dur-icon: 1ms;
+    --dur-card: 1ms;
+    --dur-modal: 1ms;
+    --dur-page: 1ms;
+    --dur-reveal: 1ms;
+    --stagger: 0ms;
+  }
+}

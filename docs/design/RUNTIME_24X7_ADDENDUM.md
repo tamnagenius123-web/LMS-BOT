@@ -1,3 +1,12 @@
+---
+type: Addendum
+title: "Runtime 24x7 addendum — durable browser and voice execution on Cloudflare"
+description: "RT-2 design for durable browser and voice execution on Cloudflare that continues after the student closes the website; companion to the browser-agent and learner-memory addenda."
+tags: [runtime, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.runtime-24x7
+x-lms-status: draft
+---
 # RUNTIME_24X7_ADDENDUM.md — durable browser and voice execution on Cloudflare
 
 **Revision:** RT-2, 2026-11-29. Companion to the browser-agent, learner-memory and per-user optimization addenda; preserves the supplied originals. **Status:** design for implementation. The browser service, Durable Object bindings, school takeover, paid voice and Cloudflare deployment described here have not been demonstrated by this review. Repository observations below are pinned to `5ce66f422ba796a0016691347302f66457ba97d5`; they are not a claim about a later main tip.
