@@ -3,6 +3,7 @@ import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
 import type { DeploymentSecretPresence } from "../../../packages/providers/src/env-provider.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask } from "./browser-auth.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
@@ -41,10 +42,11 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 
 // The gateway's deployment environment: the browser-auth ports, the
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
-// (DP01 declares the binding), and an optional direct audit port for
-// non-browser action surfaces.
+// and the COLLECTOR service binding (DP01 declares both), and an
+// optional direct audit port for non-browser action surfaces.
 export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts {
   USER_RUNTIME?: UserRuntimeNamespaceLike;
+  COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
 }
 
@@ -65,13 +67,21 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
 
 // The overview's session port resolves exactly like the browser-task
 // surface's (injected ports win, otherwise the USER_RUNTIME object).
-// STUDENT_OVERVIEW is never resolved here: its production source is the
-// collector's committed timetable read model, bound by the env-provider
-// unit; until then the handler answers a verified session with an honest
-// 503 instead of fixture data.
+// STUDENT_OVERVIEW resolves from the COLLECTOR service binding (BE06):
+// the collector's committed timetable read model, served by the
+// collector's own read surface. With neither an injected port nor the
+// binding, the env passes through untouched and the handler answers a
+// verified session with an honest 503 instead of fixture data.
 function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
   const sessions = resolveBrowserEnv(env).APP_SESSIONS;
-  return sessions ? { ...env, APP_SESSIONS: sessions } : env;
+  const overview = env.STUDENT_OVERVIEW
+    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR) : undefined);
+  if (!sessions && !overview) return env;
+  return {
+    ...env,
+    ...(sessions ? { APP_SESSIONS: sessions } : {}),
+    ...(overview ? { STUDENT_OVERVIEW: overview } : {}),
+  };
 }
 
 const now = (): string => new Date().toISOString();
