@@ -30,6 +30,22 @@ export interface CliResult {
   readonly stderr: string;
 }
 
+// Canonical live inputs (issue #810): when --events or --profiles is
+// not named, the committed state under tools/orchestration/state/ is
+// used when present — the same defaulting idiom as --params and
+// --spend-dir below. An explicitly named file is still read strictly.
+const DEFAULT_EVENTS_PATH = "tools/orchestration/state/events.json";
+const DEFAULT_PROFILES_PATH = "tools/orchestration/state/profiles.json";
+
+async function readJsonIfPresent(path: string): Promise<unknown> {
+  try {
+    return JSON.parse(await readFile(path, "utf8"));
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
 function argValue(argv: readonly string[], name: string): string | undefined {
   const index = argv.indexOf(name);
   if (index < 0) return undefined;
@@ -59,13 +75,15 @@ export async function runCli(argv: readonly string[]): Promise<CliResult> {
   }
   let events: CoordinationEvent[] = [];
   const eventsPath = argValue(argv, "--events");
-  if (eventsPath) {
-    events = asArray<CoordinationEvent>(JSON.parse(await readFile(eventsPath, "utf8")), "events");
+  const eventsParsed = eventsPath ? JSON.parse(await readFile(eventsPath, "utf8")) : await readJsonIfPresent(DEFAULT_EVENTS_PATH);
+  if (eventsParsed !== undefined) {
+    events = asArray<CoordinationEvent>(eventsParsed, "events");
   }
   const profiles = new Map<string, AgentProfile>();
   const profilesPath = argValue(argv, "--profiles");
-  if (profilesPath) {
-    for (const profile of asArray<AgentProfile>(JSON.parse(await readFile(profilesPath, "utf8")), "agents")) {
+  const profilesParsed = profilesPath ? JSON.parse(await readFile(profilesPath, "utf8")) : await readJsonIfPresent(DEFAULT_PROFILES_PATH);
+  if (profilesParsed !== undefined) {
+    for (const profile of asArray<AgentProfile>(profilesParsed, "agents")) {
       profiles.set(profile.agentId, profile);
     }
   }
@@ -115,10 +133,12 @@ async function runApplyCli(argv: readonly string[]): Promise<CliResult> {
   if (!boardPath) return { code: 2, stdout: "", stderr: "usage: apply --board <units.json> [--events e.json] [--profiles p.json] [--now iso] [--params p.json] [--write]\n" };
   const text = await readFile(boardPath, "utf8");
   const doc = JSON.parse(text) as BoardDocument;
-  const events = argValue(argv, "--events") ? asArray<CoordinationEvent>(await readJson(argValue(argv, "--events") as string), "events") : [];
+  const eventsParsed = argValue(argv, "--events") ? await readJson(argValue(argv, "--events") as string) : await readJsonIfPresent(DEFAULT_EVENTS_PATH);
+  const events = eventsParsed === undefined ? [] : asArray<CoordinationEvent>(eventsParsed, "events");
   const profiles = new Map<string, AgentProfile>();
-  if (argValue(argv, "--profiles")) {
-    for (const p of asArray<AgentProfile>(await readJson(argValue(argv, "--profiles") as string), "agents")) profiles.set(p.agentId, p);
+  const profilesParsed = argValue(argv, "--profiles") ? await readJson(argValue(argv, "--profiles") as string) : await readJsonIfPresent(DEFAULT_PROFILES_PATH);
+  if (profilesParsed !== undefined) {
+    for (const p of asArray<AgentProfile>(profilesParsed, "agents")) profiles.set(p.agentId, p);
   }
   const nowArg = argValue(argv, "--now");
   const nowMs = nowArg ? Date.parse(nowArg) : Date.now();
