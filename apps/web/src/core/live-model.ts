@@ -24,14 +24,15 @@
 //           read timetable with courses (runReason)
 //   session checking · expired (signed out, rejected, needs the student, reauth, a round waiting for the school login) ·
 //           unknown (+ the server's reason) · valid for a verified account whose overview is ready or awaiting_collection
-//   needs   at most one, always to the settings view (see needsFor); needsCount says how to print the count
+//   needs   at most one (see needsFor): an account need opens the connection gate in place ({kind:"connect"}, DP03.3), a
+//           retry need goes to the settings view; needsCount says how to print the count
 //   mascot  waiting-you when the student must act · reading while checking · oops when a server cannot answer or
 //           collection is blocked or failed · done for a fully collected timetable · idle-wave when connected and ready
 //           (부분 완료 for a round over part of the timetable)
 import { AREAS, materialViews, needsCount, SESSION_WORD } from "./model.js";
 import type {
-  AllDayFixture, AppState, Area, Availability, BoardView, CourseMeeting, CourseStatus, CourseView, LiveConnection, LiveSnapshot,
-  MascotArt, MascotPose, MaterialAnalysis, NeedView, NotePageView, RunView, SessionState, StatusTone, StudentConnectionView,
+  AllDayFixture, AppState, Area, Availability, BoardView, CourseMeeting, CourseStatus, CourseView, LiveCapabilities, LiveConnection, LivePhase,
+  LiveSnapshot, MascotArt, MascotPose, MaterialAnalysis, NeedView, NotePageView, RunView, SessionState, StatusTone, StudentConnectionView,
   StudentOverview, StudyView, Swatch, ViewModel,
 } from "./types.js";
 
@@ -48,9 +49,8 @@ export interface LiveModelInput {
   art?: MascotArt;
 }
 
-type Phase = "checking" | "signed-out" | "rejected" | "needs-user" | "reauth" | "unverified" | "server-unavailable" | "verified";
-
-function phaseOf(o: StudentOverview | null, c: LiveConnection): Phase {
+/** The one phase mapping (DP03.3 exports it for the onboarding flow; nothing else derives a phase). */
+export function livePhase({ overview: o, connection: c }: LiveSnapshot): LivePhase {
   // The overview's 401 is the gateway saying there is no student session at all.
   if (o?.status === "sign_in_required") return "signed-out";
   if (c === null) return "checking";
@@ -62,11 +62,11 @@ function phaseOf(o: StudentOverview | null, c: LiveConnection): Phase {
   return o?.status === "reauth_required" ? "reauth" : "verified";
 }
 
-/** The live default route for an empty hash: settings while the student is not connected, today once anything else
- *  is known, null while nothing has answered yet. */
-export function liveDefaultView({ overview, connection }: LiveSnapshot): "settings" | "today" | null {
-  const p = phaseOf(overview, connection);
-  return p === "signed-out" ? "settings" : p === "checking" ? null : "today";
+/** The live default route for an empty hash: today once anything has answered (DP03.3: a student who is not connected
+ *  stands on today too, where the onboarding stage and the needs band open the connection gate in place), null while
+ *  nothing has answered yet. */
+export function liveDefaultView(snapshot: LiveSnapshot): "today" | null {
+  return livePhase(snapshot) === "checking" ? null : "today";
 }
 
 // ---------- time (KST) ----------
@@ -113,8 +113,9 @@ const COURSE_WORD: Record<Collection["status"], { word: string; detail: string }
 // same screen; tests/web-live-model.test.ts (assertAgrees) pins the agreement.
 /** `retained`: collection 'blocked' with a reason next to a result is the previous round, kept after a newer attempt
  *  failed without a receipt (gateway recordCollection; student-connect describes it the same way). */
-interface RoundRead { result: Round; retained: boolean }
-function roundOf(col: Collection | null): RoundRead | null {
+export interface RoundRead { result: Round; retained: boolean }
+/** The stored round as the needs, the mascot and the onboarding gate read it (one place). */
+export function roundOf(col: Collection | null): RoundRead | null {
   return col?.result ? { result: col.result, retained: col.status === "blocked" && !!col.reason } : null;
 }
 const ROUND_COURSE: Record<RoundCourse["status"], Omit<CourseWord, "detail" | "caption">> = {
@@ -128,7 +129,7 @@ const FAULT: Record<NonNullable<RoundCourse["fault"]>, string> = {
   invalid_output: "학교 자료를 확인하지 못했어요", conflicting_target: "시간표의 과목 연결을 확인해 주세요",
   page_limit_reached: "남은 자료는 다음 수집에서 이어서 확인할 수 있어요",
 };
-const hasCourse = (r: RoundRead | null, status: RoundCourse["status"]) => !!r?.result.courses.some(c => c.status === status);
+export const hasCourse = (r: RoundRead | null, status: RoundCourse["status"]): boolean => !!r?.result.courses.some(c => c.status === status);
 type RunWords = { verdict: string; label: string; phase: RunView["phase"]; headline: string | null };
 /** null: the overview has not answered yet, so the timetable's courses are not known here (audit r2 #2). */
 type Timetable = StudentOverview | null;
@@ -155,8 +156,8 @@ function roundWords(r: RoundRead, collected: number, covered: number, total: num
   }
 }
 /** A blocked collection's reason as the student reads it: the gateway's and collector's Korean reasons as they are; an
- *  internal code is never shown (student-connect hides it too). */
-function collectReason(reason: string | null): string {
+ *  internal code is never shown (student-connect hides it too). The onboarding gate prints it the same way. */
+export function collectReason(reason: string | null): string {
   if (reason && /[가-힣]/u.test(reason)) return reason;
   return reason === "source_unavailable" ? "학교 자료에 접근하지 못했어요 · 잠시 후 다시 시도해 주세요" : "수집을 마치지 못했어요 · 잠시 후 다시 시도해 주세요";
 }
@@ -215,6 +216,10 @@ const MISSING = {
   runNoCourse: "수집 시각·비용은 아직 연결 전이에요 · 시간표에 과목이 없어 과목별로 보여 줄 결과가 없어요",
   needsEmpty: "학생 계정에서 할 일은 없어요 · 공지·마감에서 나올 일은 아직 연결 전이라 모름",
 } as const;
+/** What a verified connection shows right away (DP03.3). It agrees with the flags above: the timetable is the
+ *  overview's courses; notices (MISSING.inbox) and deadlines (MISSING.deadlines) have no server source yet. The gate's
+ *  and the landing's '지금 바로 보이는 것' and '준비 중' come from this one value; flip it when a server capability lands. */
+export const LIVE_CAPABILITIES: Readonly<LiveCapabilities> = Object.freeze({ timetable: true, notices: false, deadlines: false });
 
 /** The verified run's reason (availability.run). A stored round that covers no timetable course is said to miss this
  *  timetable's courses only over a timetable that was read and has courses (audit r2 #2): unread, unreadable or not stored,
@@ -230,7 +235,7 @@ function runReason(o: Timetable, stored: RoundRead | null, measured: boolean): s
   }
 }
 
-function coursesAvailability(o: StudentOverview | null, phase: Phase): Availability {
+function coursesAvailability(o: StudentOverview | null, phase: LivePhase): Availability {
   if (o === null) return phase === "signed-out" ? A("unavailable", "학생 계정을 연결하기 전이에요 · 연결 전에는 시간표를 표시하지 않아요") : A("loading", "시간표를 확인하고 있어요");
   switch (o.status) {
     case "ready": return o.courses.length ? A("ok") : A("empty", "아직 수집된 시간표가 없어요");
@@ -245,12 +250,16 @@ function coursesAvailability(o: StudentOverview | null, phase: Phase): Availabil
   }
 }
 
-// ---------- needs (at most one, always to settings) ----------
+// ---------- needs (at most one) ----------
+// DP03.3: an account need opens the connection gate in place (its words say so: '…하러 가기', never 설정); a retry need
+// goes to the settings view, where the account panel's own retry buttons are. This is the only place a target is set.
 const SETTINGS = { kind: "view", view: "settings" } as const;
+const CONNECT = { kind: "connect" } as const;
 function need(id: string, key: "account" | "retry", chip: string, title: string, why: string, consequence: string, primary: string): NeedView {
-  return { id, key, chip, title, meta: "설정 · 학생 계정", why, consequence, primary, target: SETTINGS, courseIds: [], rank: 1, wait: null };
+  return { id, key, chip, title, meta: key === "account" ? "학생 계정" : "설정 · 학생 계정", why, consequence, primary,
+    target: key === "account" ? CONNECT : SETTINGS, courseIds: [], rank: 1, wait: null };
 }
-function needsFor(phase: Phase, o: StudentOverview | null, c: LiveConnection): NeedView[] {
+function needsFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnection): NeedView[] {
   const view = typeof c === "object" && c !== null ? c : null;
   const reason = view?.verification.reason ?? null;
   switch (phase) {
@@ -260,12 +269,12 @@ function needsFor(phase: Phase, o: StudentOverview | null, c: LiveConnection): N
     case "rejected": return [need("need-account-rejected", "account", "다시 연결", "학교 로그인이 거부됐어요 · 다시 연결해 주세요",
       reason ?? "거부 사유가 전달되지 않았어요", "다시 연결하기 전에는 아무것도 읽지 않아요", "다시 연결하러 가기")];
     case "needs-user": return [need("need-account-action", "account", "학교 로그인", "학교 로그인을 직접 마쳐 주세요",
-      reason ?? "학교 로그인 페이지에서 추가 확인이 필요해요", "로그인을 마치기 전에는 시간표와 공지를 읽지 않아요", "설정에서 확인하기")];
+      reason ?? "학교 로그인 페이지에서 추가 확인이 필요해요", "로그인을 마치기 전에는 시간표와 공지를 읽지 않아요", "로그인 확인하러 가기")];
     case "reauth": return [need("need-account-reauth", "account", "다시 인증", "LMS 연결이 만료됐어요 · 다시 인증해 주세요",
       "학교 계정에서 다시 인증해야 시간표를 읽을 수 있어요", "다시 인증하기 전에는 시간표를 표시하지 않아요", "다시 연결하러 가기")];
     case "unverified": return [need("need-account-verify", "account", "로그인 확인", "학교 로그인을 아직 확인하지 못했어요",
-      "로그인 정보는 저장됐지만 지금은 학교 로그인을 확인할 수 없어요 · 설정에서 다시 확인할 수 있어요",
-      "확인되기 전에는 시간표와 공지를 읽지 않아요", "설정에서 다시 확인")];
+      "로그인 정보는 저장됐지만 지금은 학교 로그인을 확인할 수 없어요",
+      "확인되기 전에는 시간표와 공지를 읽지 않아요", "로그인 다시 확인하러 가기")];
     case "server-unavailable": return [need("need-account-unreadable", "retry", "상태 모름", "연결 상태를 확인하지 못했어요",
       "서버가 응답하지 않아 학생 계정 상태를 모르는 채로 두었어요", "확인되기 전에는 실제 정보를 추측해서 보여주지 않아요", "설정에서 다시 확인")];
     case "verified": {
@@ -276,14 +285,14 @@ function needsFor(phase: Phase, o: StudentOverview | null, c: LiveConnection): N
         collectReason(col.reason), "막힌 동안 새 공지·과제는 모름으로 남아요", "설정에서 다시 시도")];
       if (hasCourse(round, "awaiting-auth")) return [need("need-account-relogin", "account", "로그인 확인", "학교 로그인을 다시 확인해 주세요",
         "수집하려면 학교 로그인 확인이 필요해요 · 로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요",
-        "확인하기 전에는 그 과목의 새 공지·과제를 읽지 않아요", "설정에서 로그인 다시 확인")];
+        "확인하기 전에는 그 과목의 새 공지·과제를 읽지 않아요", "로그인 다시 확인하러 가기")];
       if (hasCourse(round, "failed")) return [need("need-account-failed", "retry", "다시 수집",
         round!.result.status === "failed" ? "수집을 마치지 못했어요" : "수집하지 못한 과목이 있어요",
         "이미 저장된 자료는 유지돼요 · 실패한 과목만 다시 수집할 수 있어요", "다시 수집하기 전에는 그 과목의 새 공지·과제는 모름이에요",
         "설정에서 실패한 과목 다시 수집")];
       if (col.status === "not_started") return [need("need-account-collect", "account", "수집 시작", "수집을 시작해 주세요",
         absent ? "학교 로그인은 확인됐어요 · 아직 저장된 시간표가 없어요" : "학교 로그인은 확인됐어요 · 아직 수집을 요청하지 않았어요",
-        absent ? "수집 전에는 시간표도 공지·과제도 보여줄 수 없어요" : "수집 전에는 공지·과제를 읽지 않아요", "설정에서 수집 시작")];
+        absent ? "수집 전에는 시간표도 공지·과제도 보여줄 수 없어요" : "수집 전에는 공지·과제를 읽지 않아요", "수집 시작하러 가기")];
       if (absent) return [need("need-account-timetable", "retry", "다시 수집", "아직 저장된 시간표가 없어요",
         "수집을 요청했지만 저장된 시간표가 없어요 · 설정에서 수집을 다시 시도할 수 있어요",
         "시간표가 저장되기 전에는 과목과 공지를 보여줄 수 없어요", "설정에서 다시 수집")];
@@ -292,7 +301,7 @@ function needsFor(phase: Phase, o: StudentOverview | null, c: LiveConnection): N
   }
 }
 
-function sessionFor(phase: Phase, o: StudentOverview | null, c: LiveConnection): { state: SessionState; reason: string | null } {
+function sessionFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnection): { state: SessionState; reason: string | null } {
   const view = typeof c === "object" && c !== null ? c : null, reason = view?.verification.reason ?? null;
   switch (phase) {
     case "checking": return { state: "checking", reason: null };
@@ -311,7 +320,7 @@ function sessionFor(phase: Phase, o: StudentOverview | null, c: LiveConnection):
 }
 
 /** `run`: the run's words for this timetable (roundWords); `collected`: timetable courses the stored round collected. */
-function mascotFor(phase: Phase, o: StudentOverview | null, c: LiveConnection, run: RunView["phase"], collected: number): { pose: MascotPose; word: string } {
+function mascotFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnection, run: RunView["phase"], collected: number): { pose: MascotPose; word: string } {
   const waiting = { pose: "waiting-you", word: "나를 기다림" } as const;
   switch (phase) {
     case "signed-out": case "rejected": case "needs-user": case "reauth": return waiting;
@@ -336,7 +345,7 @@ function mascotFor(phase: Phase, o: StudentOverview | null, c: LiveConnection, r
   }
 }
 
-const VERDICT: Record<Exclude<Phase, "verified">, string> = {
+const VERDICT: Record<Exclude<LivePhase, "verified">, string> = {
   checking: "확인 중", "signed-out": "연결 전", rejected: "로그인 필요", "needs-user": "로그인 필요", reauth: "로그인 필요",
   unverified: "확인 대기", "server-unavailable": "모름",
 };
@@ -345,7 +354,7 @@ const RUN_WORD: Record<Collection["status"], { verdict: string; label: string }>
   blocked: { verdict: "수집 막힘", label: "수집 막힘" },
   committed: { verdict: "요청됨 · 결과 모름", label: "수집 요청됨" },
 };
-function summaryFor(phase: Phase, o: StudentOverview | null, total: number, headline: string | null, courses: Availability): string {
+function summaryFor(phase: LivePhase, o: StudentOverview | null, total: number, headline: string | null, courses: Availability): string {
   switch (phase) {
     case "checking": return "학생 계정 상태를 확인하고 있어요";
     case "signed-out": return "학생 계정을 연결하기 전이라 보여 줄 실제 정보가 없어요";
@@ -372,7 +381,7 @@ export function liveReadback(m: Pick<ViewModel, "run" | "courses" | "availabilit
 
 export function buildLiveViewModel(input: LiveModelInput): ViewModel {
   const { overview: o, connection: c, now, state: s } = input;
-  const phase = phaseOf(o, c);
+  const phase = livePhase({ overview: o, connection: c });
   const view = typeof c === "object" && c !== null ? c : null;
   const collection = phase === "verified" ? view!.collection : null;
 

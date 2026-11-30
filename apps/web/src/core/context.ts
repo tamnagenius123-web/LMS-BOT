@@ -9,8 +9,8 @@ import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
 import {
-  createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, WARN_BLOCKED,
-  type StorageLike,
+  createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
+  WARN_BLOCKED, type StorageLike,
 } from "./store.js";
 import { createSwitcher } from "./switcher.js";
 import type {
@@ -50,13 +50,17 @@ export function boot(input: BootInput): AppContext {
   need<HTMLButtonElement>("#lms-storage-warning .lms-warning__close").addEventListener("click", () => { warnEl.hidden = true; });
   let storage: StorageLike | null = null;
   try { storage = window.localStorage; migrateLegacy(storage); } catch { storage = null; warn(WARN_BLOCKED); }
+  let session: StorageLike | null = null;
+  try { session = window.sessionStorage; } catch { session = null; }
   // Live keeps the student's own data apart from the preview's; option, theme and motion stay shared.
   const prefsStore = createStore(storage, warn);
   const store = live ? createStore(storage, warn, LIVE_PREFIX) : prefsStore;
+  // The onboarding record (DP03.3) under the same prefix, falling back to sessionStorage, then this page's memory.
+  const onbStore = createStore(tieredStorage(storage, session), warn, store.prefix);
 
   const review: ReviewState = fixtures ? resolveReview(location.search) : "live";
   const fresh = () => fixtures ? initialState(fixtures, {}, review) : liveInitialState();
-  let state: AppState = { ...loadState(store, fresh(), warn, prefsStore), review };
+  let state: AppState = { ...loadState(store, fresh(), warn, prefsStore, onbStore), review };
   state.prefs.option = resolveOption(location.search, prefsStore.get("ui"));
   if (fixtures) {
     for (const req of fixtures.initialProposals) {
@@ -66,8 +70,6 @@ export function boot(input: BootInput): AppContext {
       if (p) state = { ...state, proposals: [...state.proposals, p], nextTurn: state.nextTurn + 1 };
     }
     // Option d kept its passed-on ghost suggestion per tab; bring that choice into the durable list once.
-    let session: Storage | null = null;
-    try { session = window.sessionStorage; } catch { session = null; }
     const imported = importLegacyPassed(session, state);
     if (imported) { state = imported; persist(store, state, ["agent"], prefsStore); }
   }
@@ -98,7 +100,7 @@ export function boot(input: BootInput): AppContext {
   const commit = (next: AppState, scopes: Scope[], source: "action" | "effect" | "sync" = "action") => {
     const prevOption = state.prefs.option;
     state = next;
-    if (source !== "sync") persist(store, state, scopes, prefsStore);
+    if (source !== "sync") persist(store, state, scopes, prefsStore, onbStore);
     model = build();
     if (scopes.includes("prefs")) {
       applyPrefs();
@@ -165,7 +167,7 @@ export function boot(input: BootInput): AppContext {
     else location.hash = hash;
   }
   addEventListener("storage", e => {
-    const r = syncFromStorage(store, state, e.key, fresh(), warn, prefsStore);
+    const r = syncFromStorage(store, state, e.key, fresh(), warn, prefsStore, onbStore);
     if (r) commit({ ...r.state, review: state.review }, r.scopes, "sync");
   });
 
@@ -222,6 +224,9 @@ export function boot(input: BootInput): AppContext {
       reducedMotion: isReduced,
       // Live has no synthetic Connections dialog: the real account panel lives on the settings view.
       openConnections: live ? () => go("settings") : openConnections,
+      // DP03.3 placeholder until the gate's standalone mode lands (U2 replaces it): the same place the account needs went
+      // before, so a `connect` target keeps working.
+      openConnect: live ? () => go("settings") : openConnections,
       accountSlot,
     },
   };

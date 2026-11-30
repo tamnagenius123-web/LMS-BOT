@@ -148,6 +148,7 @@ export function initToday(app: AppC): ViewMod {
   function goNeed(n: NeedView) {
     if (n.target.kind === "handoff") app.overlays.takeover.open();
     else if (n.target.kind === "view") ctx.go(n.target.view, n.target.sub ?? null);
+    else if (n.target.kind === "connect") ctx.ui.openConnect();
     else app.toast(n.target.label);
   }
   function renderNeeds(animateIn: boolean) {
@@ -353,7 +354,8 @@ export function initToday(app: AppC): ViewMod {
       const t = item.action?.target;
       if (v === "C" && !(t?.kind === "view" && t.view === "calendar")) { ctx.go("calendar"); return; }
       if (!t) return;
-      if (t.kind === "view") ctx.go(t.view, t.sub ?? null); else if (t.kind === "handoff") app.overlays.takeover.open(); else app.toast(t.label, { mono: "제출은 학생이" });
+      if (t.kind === "view") ctx.go(t.view, t.sub ?? null); else if (t.kind === "handoff") app.overlays.takeover.open();
+      else if (t.kind === "connect") ctx.ui.openConnect(row); else app.toast(t.label, { mono: "제출은 학생이" });
       return;
     }
     const dest = v === "B" ? "board" : v === "N" ? "notes" : null;

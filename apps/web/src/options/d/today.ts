@@ -64,6 +64,7 @@ export function initToday(app: AppD): ViewMod {
     if (!n) return;
     if (n.target.kind === "handoff") app.openTakeover();
     else if (n.target.kind === "view") app.go(n.target.view, n.target.sub ?? null);
+    else if (n.target.kind === "connect") ctx.ui.openConnect();
   }
 
   // ---------- strip ----------

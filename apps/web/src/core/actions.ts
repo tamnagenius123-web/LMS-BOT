@@ -3,6 +3,7 @@
 // Live mode (ActionHost.fixtures null, DP03.2): the student's own board, notes, materials, marks, prefs and passed
 // suggestions work locally; every scripted story action (proposals, hand-off, retry, inbox triage) refuses honestly.
 import { analyzeMaterial } from "../material.js";
+import { reduceOnboarding, type OnboardingEvent } from "./onboarding/flow.js";
 import type {
   Actions, AppState, Block, BoardDoc, BoardItem, BoardOp, DemoFixtures, MotionPref, NoteDoc, NoteOp, OptionId,
   Proposal, ProposalRequest, ProposalStep, ReviewState, Route, Scope, SourceRef, StudyState, ThemePref, TurnRecord, ViewId,
@@ -50,6 +51,7 @@ export function initialState(f: DemoFixtures, prefs: Partial<AppState["prefs"]> 
     board: structuredClone(f.board), notes, proposals: [], turns: [], decided: [], passed: [], nextTurn: 1,
     materials: [], marks: {}, published: [], unsaved: [],
     prefs: { option: prefs.option ?? DEFAULT_OPTION, theme: prefs.theme ?? "system", motion: prefs.motion ?? "system" },
+    onboarding: null,
   };
 }
 
@@ -63,6 +65,7 @@ export function liveInitialState(prefs: Partial<AppState["prefs"]> = {}): AppSta
     board: structuredClone(LIVE_BOARD), notes: {}, proposals: [], turns: [], decided: [], passed: [], nextTurn: 1,
     materials: [], marks: {}, published: [], unsaved: [],
     prefs: { option: prefs.option ?? DEFAULT_OPTION, theme: prefs.theme ?? "system", motion: prefs.motion ?? "system" },
+    onboarding: null,
   };
 }
 
@@ -542,6 +545,13 @@ export function createActions(host: ActionHost, fx: Effects): Actions {
       fx.setReviewUrl(review);
       set({ review, handoff: "waiting", retrying: [] }, ["review", "run", "inbox", "calendar", "study"]);
     },
+    // The same in both modes: the record is this browser's and mode's own (store.ts keys it by prefix).
+    onboarding: { replay: () => onboard({ type: "replay" }), tour: () => onboard({ type: "tour", state: "pending" }) },
   };
+  /** Commits the record only when the event changes it (the reducer returns the same object otherwise). */
+  function onboard(event: OnboardingEvent) {
+    const next = reduceOnboarding(host.state.onboarding, event, Date.now());
+    if (next !== host.state.onboarding) set({ onboarding: next }, ["onboarding"]);
+  }
 }
 

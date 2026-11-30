@@ -25,6 +25,35 @@ export interface StudentConnectionView {
   updatedAt: string | null;
 }
 
+/** What the last submit from this page came back with, without the login id (DP03.3). The gateway stores nothing for an
+ *  unverified or refused attempt and issues no session, so the live phase returns to signed-out after it; this is the
+ *  only way the onboarding gate can tell such an attempt from none. Memory only; never persisted. */
+export interface ConnectionSubmission {
+  /** The submit request is still in flight. */
+  pending: boolean;
+  /** The server's view of the attempt (state and verification only); null while pending, or when the answer carried no
+   *  view (invalid input, a failed request, a recovery status such as sign_in_required). */
+  answer: Pick<StudentConnectionView, "state" | "verification"> | null;
+}
+
+/** The connection section's handle for core's onboarding gate (DP03.3). Defined here, next to the form it drives; core
+ *  re-exports it (core/types.ts). Every method does what the section's own buttons already do; nothing new is drawn,
+ *  asked or sent. */
+export interface ConnectionHandle {
+  /** #live-connection: the only place the form (and the app's only password field) lives. Core moves this node into the
+   *  gate and back; it is never re-mounted. */
+  readonly section: HTMLElement;
+  /** Same as the section's 계정 연결 / 다시 연결하기: opens the form (the section fills the id as it does today; the
+   *  password field stays empty) and focuses the id field. Core calls it only where the gate says the form is the next
+   *  step. */
+  openForm(): void;
+  /** Same as the section's 수집 시작: POST /api/student/collect once (nothing while a request is in flight). Core calls
+   *  it only from the student's own click on [첫 읽기 시작], never by itself: a collection costs money. */
+  collect(): void;
+  /** The last submit from this page; null before any. */
+  submission(): ConnectionSubmission | null;
+}
+
 export type ConnectionRead =
   | { kind: "view"; view: StudentConnectionView }
   | { kind: "sign_in_required" | "verification_required" | "identity_mapping_required" }

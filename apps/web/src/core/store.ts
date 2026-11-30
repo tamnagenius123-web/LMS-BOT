@@ -2,9 +2,13 @@
 // a write-failure warning, persisted board / notes / option / motion, and storage-event sync.
 // Live mode (DP03.2) keeps the student's own data under lms-bot.v1.live. so the synthetic preview's edits never reach
 // the normal URL (and back); option, theme and motion stay shared under lms-bot.v1. (the `prefs` store argument).
+// DP03.3: the onboarding record lives under <prefix>onboarding (preview lms-bot.v1.onboarding, live
+// lms-bot.v1.live.onboarding), guarded by core/onboarding/flow.ts isOnboardingRecord; its store falls back to
+// sessionStorage and then to the page's memory (tieredStorage), so a blocked localStorage only costs a replay.
 // DOM-free: callers pass a StorageLike (window.localStorage in the app, a fake in tests).
 import type { AppState, BoardDoc, MaterialRecord, MotionPref, NoteDoc, OptionId, Scope, ThemePref } from "./types.js";
 import { OPTION_IDS } from "./actions.js";
+import { isOnboardingRecord } from "./onboarding/flow.js";
 
 export const PREFIX = "lms-bot.v1.";
 /** The normal URL's user data (board, notes, materials, marks, agent decisions). */
@@ -43,6 +47,35 @@ export function migrateLegacy(storage: StorageLike): number {
     storage.removeItem(key);
   }
   return moved;
+}
+
+/** A StorageLike over a Map: the page's memory, for this page's life only. */
+function memoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    get length() { return map.size; },
+    key: i => [...map.keys()][i] ?? null,
+    getItem: k => map.get(k) ?? null,
+    setItem: (k, v) => { map.set(k, String(v)); },
+    removeItem: k => { map.delete(k); },
+  };
+}
+/** The first of `tiers` that works (localStorage, then sessionStorage), then the page's memory. A tier that throws once
+ *  is dropped for the rest of the page, so reads follow the writes. Never throws. */
+export function tieredStorage(...tiers: (StorageLike | null)[]): StorageLike {
+  const live = [...tiers.filter((t): t is StorageLike => t !== null), memoryStorage()];
+  const run = <T>(op: (s: StorageLike) => T): T => {
+    for (;;) {
+      try { return op(live[0]!); } catch (e) { if (live.length === 1) throw e; live.shift(); }
+    }
+  };
+  return {
+    get length() { return run(s => s.length); },
+    key: i => run(s => s.key(i)),
+    getItem: k => run(s => s.getItem(k)),
+    setItem: (k, v) => run(s => s.setItem(k, v)),
+    removeItem: k => run(s => s.removeItem(k)),
+  };
 }
 
 export interface Store {
@@ -100,12 +133,13 @@ const THEMES: readonly ThemePref[] = ["system", "light", "dark"];
 const MOTIONS: readonly MotionPref[] = ["system", "reduced"];
 
 /** Reads everything persisted into `base` (a fresh initialState). Malformed values keep their keys and warn.
- *  `prefs` is where option, theme and motion live (the same store in preview; the shared one in live). */
-export function loadState(store: Store, base: AppState, warn: (message: string) => void, prefs: Store = store): AppState {
+ *  `prefs` is where option, theme and motion live (the same store in preview; the shared one in live).
+ *  `onboarding` is where the onboarding record lives (the same prefix as `store`, over tieredStorage in the app). */
+export function loadState(store: Store, base: AppState, warn: (message: string) => void, prefs: Store = store, onboarding: Store = store): AppState {
   const s = structuredClone(base);
   let corrupt = false;
-  const read = <T>(key: string, guard: (v: unknown) => v is T): T | undefined => {
-    const v = parse(store.get(key));
+  const read = <T>(key: string, guard: (v: unknown) => v is T, from: Store = store): T | undefined => {
+    const v = parse(from.get(key));
     if (v === undefined) return undefined;
     if (guard(v)) return v;
     corrupt = true; return undefined;
@@ -144,12 +178,14 @@ export function loadState(store: Store, base: AppState, warn: (message: string) 
   if (decided) s.decided = decided;
   const passed = read("agent.passed", isStrArr);
   if (passed) s.passed = passed;
+  s.onboarding = read("onboarding", isOnboardingRecord, onboarding) ?? null;
   if (corrupt) warn(WARN_CORRUPT);
   return s;
 }
 
-/** Writes the slices a change touched. Materials that could not be saved stay tab-only. */
-export function persist(store: Store, s: AppState, scopes: Scope[], prefs: Store = store): void {
+/** Writes the slices a change touched. Materials that could not be saved stay tab-only. A null onboarding record writes
+ *  nothing (a corrupt stored one stays for inspection until the next real record replaces it). */
+export function persist(store: Store, s: AppState, scopes: Scope[], prefs: Store = store, onboarding: Store = store): void {
   const has = (x: Scope) => scopes.includes(x);
   if (has("prefs")) { prefs.set("ui", s.prefs.option); prefs.set("theme", s.prefs.theme); prefs.set("motion", s.prefs.motion); }
   if (has("board")) store.set("board.main", JSON.stringify(s.board));
@@ -160,6 +196,7 @@ export function persist(store: Store, s: AppState, scopes: Scope[], prefs: Store
   if (has("plan")) store.set("plan", JSON.stringify(s.plan));
   if (has("study")) store.set("study", JSON.stringify(s.study));
   if (has("agent")) { store.set("agent.decided", JSON.stringify(s.decided)); store.set("agent.passed", JSON.stringify(s.passed)); }
+  if (has("onboarding") && s.onboarding) onboarding.set("onboarding", JSON.stringify(s.onboarding));
   if (has("materials")) for (const m of s.materials) {
     if (s.unsaved.includes(m.id)) continue;
     const marks = JSON.stringify(s.marks[m.id] ?? []);
@@ -186,19 +223,19 @@ export function importLegacyPassed(session: Pick<StorageLike, "getItem"> | null,
 
 /** Applies a storage event from another tab. Returns the scopes to refresh, or null when the key is not ours
  *  (a live tab ignores preview keys and the other way round; option, theme and motion come from `prefs`). */
-export function syncFromStorage(store: Store, s: AppState, key: string | null, base: AppState, warn: (m: string) => void, prefs: Store = store): { state: AppState; scopes: Scope[] } | null {
+export function syncFromStorage(store: Store, s: AppState, key: string | null, base: AppState, warn: (m: string) => void, prefs: Store = store, onboarding: Store = store): { state: AppState; scopes: Scope[] } | null {
   if (key === null) {
     // Storage cleared elsewhere: reload from the empty store, keep tab-only materials.
-    const fresh = loadState(store, base, warn, prefs);
+    const fresh = loadState(store, base, warn, prefs, onboarding);
     const keep = s.materials.filter(m => s.unsaved.includes(m.id));
     return { state: { ...fresh, review: s.review, handoff: s.handoff, materials: [...fresh.materials, ...keep], unsaved: keep.map(m => m.id) },
-      scopes: ["materials", "board", "notes", "inbox", "todos", "calendar", "plan", "study", "prefs", "agent"] };
+      scopes: ["materials", "board", "notes", "inbox", "todos", "calendar", "plan", "study", "prefs", "agent", "onboarding"] };
   }
   const pk = key.startsWith(prefs.prefix) ? key.slice(prefs.prefix.length) : null;
   if (pk === "ui" || pk === "theme" || pk === "motion") return { state: { ...s, prefs: loadState(store, base, warn, prefs).prefs }, scopes: ["prefs"] };
   if (!key.startsWith(store.prefix)) return null;
   const k = key.slice(store.prefix.length);
-  const fresh = loadState(store, base, warn, prefs);
+  const fresh = loadState(store, base, warn, prefs, onboarding);
   const keepUnsaved = (list: MaterialRecord[]) => [...list, ...s.materials.filter(m => s.unsaved.includes(m.id))];
   if (k.startsWith("record.") || k.startsWith("marks.") || k.startsWith("published."))
     return { state: { ...s, materials: keepUnsaved(fresh.materials), marks: { ...fresh.marks, ...Object.fromEntries(s.unsaved.map(id => [id, s.marks[id] ?? []])) }, published: [...fresh.published, ...s.published.filter(id => s.unsaved.includes(id))] }, scopes: ["materials"] };
@@ -211,5 +248,7 @@ export function syncFromStorage(store: Store, s: AppState, key: string | null, b
   if (k === "study") return { state: { ...s, study: fresh.study }, scopes: ["study"] };
   if (k === "agent.decided") return { state: { ...s, decided: fresh.decided, proposals: s.proposals.filter(p => !fresh.decided.includes(p.id)) }, scopes: ["agent"] };
   if (k === "agent.passed") return { state: { ...s, passed: fresh.passed }, scopes: ["agent"] };
+  // Exact key: a preview tab sees the live record as "live.onboarding", which is not its own.
+  if (k === "onboarding") return { state: { ...s, onboarding: fresh.onboarding }, scopes: ["onboarding"] };
   return null;
 }

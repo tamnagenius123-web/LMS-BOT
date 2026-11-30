@@ -223,6 +223,7 @@ export function initOverlays(app: AppC) {
       const n = m().needs.find(x => x.id === q.dataset.q); if (!n) return;
       if (n.target.kind === "handoff") app.overlays.takeover.open();
       else if (n.target.kind === "view") { if (m().source === "live") toggle(false); ctx.go(n.target.view, n.target.sub ?? null); }
+      else if (n.target.kind === "connect") { toggle(false); ctx.ui.openConnect(); }
       return;
     }
     const un = closest(e, "[data-undo]");

@@ -34,6 +34,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const clear = () => { epoch++; overview = null; connection = null; emit(); };
   const source: LiveController = {
     accountHost,
+    // DP03.3: student-connect's handle is attached after mountStudentLive (U2); until then the gate has no section.
+    connection: null,
     snapshot: (): LiveSnapshot => ({ overview, connection }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {

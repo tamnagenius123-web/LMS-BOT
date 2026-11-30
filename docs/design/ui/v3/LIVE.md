@@ -25,8 +25,8 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 **기존 학생 화면은 그대로다.** student-live가 붙이던 연결·시간표·강의 노트·노트북·검색·메모리·녹음 화면을 고치지 않고, 한 번만 `#lms-account` 패널에 mount한다. 옵션은 그 패널을 자기 '설정' 화면과 '오늘' 화면으로 옮겨 보인다 (§5).
 
 **기본 경로.** 해시가 비었을 때 첫 답으로 한 번 정한다.
-- 학생 계정이 연결 전이면 `#settings`다 (연결 화면 `unconnected`, 또는 overview 401). `history.replaceState`로 바꾼다.
-- 그 밖에는 오늘이고, 해시를 쓰지 않는다.
+- 무엇이든 답이 오면 오늘이고, 해시를 쓰지 않는다. 연결 전 학생도 오늘에 선다 (DP03.3). 연결은 오늘 위에서 첫 실행 무대와 필요해요 띠가 여는 연결 게이트에서 한다 ([`ONBOARDING.md`](ONBOARDING.md)). DP03.2까지는 연결 전이면 `#settings`였다.
+- 아직 아무 답이 없으면 정하지 않고 기다린다.
 - 이미 다른 화면으로 옮긴 학생은 그 화면에 둔다.
 
 **자기 출처 밖으로는 요청하지 않는다.** live 모드는 옵션 CSS에서 다른 출처의 웹폰트(`@font-face`의 원격 `url()`)와 원격 `@import`를 빼고 넣는다 (`core/switcher.ts` `withoutRemoteFonts`). 학생 페이지는 열렸다는 사실을 제3자(jsDelivr)에게 알리지 않고, 글자는 각 옵션의 대체 서체 스택으로 그린다. 미리보기는 원격 서체를 그대로 받는다. 이 불변식은 노트북 E2E(`tests/student-notebooks-chromium.mjs`, 요청 출처가 앱 출처 하나뿐인지 본다)와 check.mjs의 `origin` 검사가 지킨다. 서체 셀프 호스팅은 후속이다.
@@ -104,7 +104,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 
 **세션**: checking · expired(연결 전, 거부, 학생 몫 로그인, 재인증, 학교 로그인을 기다리는 라운드) · unknown(확인 불가, 서버 무응답, overview disconnected·forbidden·unavailable) · valid(확인된 계정에 overview ready 또는 awaiting_collection). `reason`은 서버 문구 그대로라서 영어일 수 있다. 옵션은 보조 글자로만 쓴다.
 
-**필요해요**: 많아야 하나이고, 목적지는 언제나 설정 화면이다. 인계 시트로 가지 않고 `wait`도 없다.
+**필요해요**: 많아야 하나이고, 인계 시트로 가지 않고 `wait`도 없다. 목적지는 key로 정한다 (DP03.3): account는 `{ kind: "connect" }`(그 자리에서 연결 게이트, `ctx.ui.openConnect`), retry는 설정 화면이다. account의 버튼 말은 '…하러 가기'이고 '설정'을 말하지 않는다. DP03.2까지는 모두 설정 화면이었다.
 
 | 상황 | key | 제목 |
 |---|---|---|

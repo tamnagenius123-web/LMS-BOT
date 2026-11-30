@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { applyBoardOp, DEFAULT_OPTION, initialState, liveInitialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
+import { freshRecord } from "../apps/web/src/core/onboarding/flow.js";
 import {
   createStore, importLegacyPassed, LEGACY_GHOST_KEY, LEGACY_PREFIX, LIVE_PREFIX, loadState, migrateLegacy, PASSED_GHOST_HINT, persist, PREFIX, saveRecord,
-  syncFromStorage, WARN_CORRUPT, WARN_WRITE, type StorageLike,
+  syncFromStorage, tieredStorage, WARN_CORRUPT, WARN_WRITE, type StorageLike,
 } from "../apps/web/src/core/store.js";
+import type { OnboardingRecord } from "../apps/web/src/core/types.js";
 
 class MemoryStorage implements StorageLike {
   map = new Map<string, string>();
@@ -168,4 +170,80 @@ test("live user data lives under its own prefix while option, theme and motion s
   storage.setItem(PREFIX + "theme", "light");
   const prefs = syncFromStorage(liveStore, mine, PREFIX + "theme", fresh, warn, shared);
   assert.deepEqual([prefs?.scopes, prefs?.state.prefs.theme], [["prefs"], "light"]);
+});
+
+// ---------- DP03.3 onboarding record ----------
+const ONB: OnboardingRecord = { ...freshRecord(1_764_000_000_000), step: "video", example: { pick: "next-week", boarded: false } };
+
+test("onboarding: lms-bot.v1.onboarding (preview) and lms-bot.v1.live.onboarding (live) load, persist and never see each other", () => {
+  const storage = new MemoryStorage(), warnings: string[] = [], warn = (w: string) => warnings.push(w);
+  const preview = createStore(storage, warn), liveStore = createStore(storage, warn, LIVE_PREFIX);
+  assert.equal(initialState(demoFixtures).onboarding, null, "null = never started");
+  assert.equal(liveInitialState().onboarding, null);
+  persist(preview, { ...initialState(demoFixtures), onboarding: ONB }, ["onboarding"]);
+  assert.deepEqual([...storage.map.keys()], [PREFIX + "onboarding"]);
+  assert.deepEqual(JSON.parse(storage.getItem(PREFIX + "onboarding")!), ONB);
+  assert.deepEqual(loadState(preview, initialState(demoFixtures), warn).onboarding, ONB);
+  assert.equal(loadState(liveStore, liveInitialState(), warn, preview).onboarding, null, "the preview's record is not the live one");
+  const liveRec = { ...ONB, step: "gate" as const, exit: "connect" as const };
+  persist(liveStore, { ...liveInitialState(), onboarding: liveRec }, ["onboarding"], preview);
+  assert.deepEqual(JSON.parse(storage.getItem(LIVE_PREFIX + "onboarding")!), liveRec);
+  assert.deepEqual(loadState(liveStore, liveInitialState(), warn, preview).onboarding, liveRec);
+  assert.deepEqual(loadState(preview, initialState(demoFixtures), warn).onboarding, ONB, "and the other way round");
+  persist(preview, { ...initialState(demoFixtures), onboarding: ONB }, ["board"]);
+  assert.deepEqual(warnings, []);
+});
+
+test("onboarding: a corrupt record is preserved, warned about once and read as null; a later write replaces it", () => {
+  for (const raw of ["{not json", JSON.stringify({ ...ONB, password: "x" }), JSON.stringify({ ...ONB, step: "intro" }), JSON.stringify({ ...ONB, loginId: "test-student" })]) {
+    const storage = new MemoryStorage(), warnings: string[] = [];
+    storage.setItem(PREFIX + "onboarding", raw);
+    const store = createStore(storage, w => warnings.push(w));
+    const s = loadState(store, initialState(demoFixtures), w => warnings.push(w));
+    assert.equal(s.onboarding, null, raw);
+    assert.deepEqual(warnings, [WARN_CORRUPT], raw);
+    persist(store, s, ["onboarding"]);
+    assert.equal(storage.getItem(PREFIX + "onboarding"), raw, "nothing to write: the corrupt value stays for inspection");
+    persist(store, { ...s, onboarding: ONB }, ["onboarding"]);
+    assert.deepEqual(JSON.parse(storage.getItem(PREFIX + "onboarding")!), ONB);
+  }
+});
+
+test("onboarding: another tab's write syncs the record under the 'onboarding' scope; the key must match exactly", () => {
+  const storage = new MemoryStorage(), warn = () => {};
+  const preview = createStore(storage, warn), liveStore = createStore(storage, warn, LIVE_PREFIX);
+  const base = initialState(demoFixtures), done = { ...ONB, step: "done" as const, completed: true };
+  storage.setItem(PREFIX + "onboarding", JSON.stringify(done));
+  const r = syncFromStorage(preview, base, PREFIX + "onboarding", initialState(demoFixtures), warn);
+  assert.deepEqual([r?.scopes, r?.state.onboarding], [["onboarding"], done]);
+  storage.setItem(LIVE_PREFIX + "onboarding", JSON.stringify(done));
+  assert.equal(syncFromStorage(preview, base, LIVE_PREFIX + "onboarding", initialState(demoFixtures), warn), null, "a preview tab reads 'live.onboarding': not its key");
+  assert.equal(syncFromStorage(liveStore, liveInitialState(), PREFIX + "onboarding", liveInitialState(), warn, preview), null, "a live tab ignores the preview record");
+  assert.deepEqual(syncFromStorage(liveStore, liveInitialState(), LIVE_PREFIX + "onboarding", liveInitialState(), warn, preview)?.state.onboarding, done);
+  assert.equal(syncFromStorage(preview, base, PREFIX + "onboardingx", initialState(demoFixtures), warn), null);
+  const cleared = syncFromStorage(preview, { ...base, onboarding: done }, null, initialState(demoFixtures), warn);
+  assert.ok(cleared?.scopes.includes("onboarding"), "storage cleared elsewhere reloads the record too");
+});
+
+test("onboarding: blocked localStorage falls back to sessionStorage, then to this page's memory, without a write warning", () => {
+  class Blocked extends MemoryStorage {
+    override getItem(): string | null { throw new Error("SecurityError"); }
+    override setItem(): void { throw new Error("SecurityError"); }
+    override key(): string | null { throw new Error("SecurityError"); }
+  }
+  const session = new MemoryStorage(), warnings: string[] = [], warn = (w: string) => warnings.push(w);
+  const viaSession = createStore(tieredStorage(new FullStorage(), session), warn, LIVE_PREFIX);
+  persist(viaSession, { ...liveInitialState(), onboarding: ONB }, ["onboarding"]);
+  assert.deepEqual(JSON.parse(session.getItem(LIVE_PREFIX + "onboarding")!), ONB, "quota or a blocked write: the tab's sessionStorage keeps it");
+  assert.deepEqual(loadState(viaSession, liveInitialState(), warn).onboarding, ONB, "reads follow the writes");
+  const memory = createStore(tieredStorage(new Blocked(), null), warn);
+  persist(memory, { ...initialState(demoFixtures), onboarding: ONB }, ["onboarding"]);
+  assert.deepEqual(loadState(memory, initialState(demoFixtures), warn).onboarding, ONB, "both blocked: the page's memory");
+  const neither = createStore(tieredStorage(null, null), warn);
+  assert.equal(neither.set("onboarding", "1"), true);
+  assert.equal(neither.get("onboarding"), "1");
+  assert.deepEqual(warnings, [], "the fallback is silent (core already warned that storage is blocked)");
+  const local = new MemoryStorage(), ok = createStore(tieredStorage(local, session), warn);
+  ok.set("onboarding", "2");
+  assert.equal(local.getItem(PREFIX + "onboarding"), "2", "a working localStorage is used first");
 });

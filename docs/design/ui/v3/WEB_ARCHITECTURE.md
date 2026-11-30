@@ -53,7 +53,7 @@ open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보
 | `#settings` | 설정: 학생 계정 패널, 화면(테마·모션), live는 데이터 상태 |
 
 - 해시의 첫 `/`(또는 예전 `:`)만 화면과 하위를 가른다. 그래서 실제 과목 id(`2026-2:CSE2010:01`)도 하위 하나다. `ctx.go`는 하위를 퍼센트 인코딩해서 쓰고(`routeHash`), `resolveRoute`는 한 번 디코딩한다.
-- live에서 해시가 비었으면 첫 답으로 정한다: 연결 전 학생은 `#settings`, 그 밖은 오늘이다 (해시를 쓰지 않는다).
+- live에서 해시가 비었으면 첫 답이 온 뒤 오늘이다 (해시를 쓰지 않는다). 연결 전 학생도 오늘에 선다 (DP03.3, [`ONBOARDING.md`](ONBOARDING.md)).
 
 **검토용 주소 인자.** 이번 로드에만 적용된다.
 
@@ -316,7 +316,7 @@ live(일반 주소, DP03.2) 렌더마다 검사하는 것 (흉내 낸 학생 API
 | account | 오늘·설정에서 `#lms-account`가 보이지 않거나 실제 `#live-connection`을 담지 않았다. 어디서든 `#live-connection`이 2개 이상이다 |
 | leak | 스크립트를 뺀 페이지 글자(숨은 화면 포함)와 title·aria-label·placeholder·alt에 미리보기 fixture 표지가 있다. 표지는 시작할 때 `core/fixtures.ts`를 esbuild로 읽어 만든다: 과목 이름·강의실, 노트 id·제목, 원문 id·제목, 수집 id, 보드 제목, 이야기의 날짜(11–12월)·시각(정각 제외, 캘린더 시간 축이 정각을 눈금으로 쓴다). 여기에 인물 '하린'과 '데모 데이터 · 합성'을 더한다 (94개) |
 | origin | 자기 출처 밖으로 요청했다 |
-| route | 빈 해시: signed-out은 `#settings`로, 그 밖은 해시를 쓰지 않는다 |
+| route | 빈 해시: 어느 시나리오든 해시를 쓰지 않는다 (오늘). DP03.2까지 signed-out은 `#settings`였다 |
 | held | (checking) 읽기 전에 붙잡은 답이 하나라도 왔다. 그러면 그 렌더는 확인 중 상태가 아니다 |
 | count | (DP03.2 r2, 진실성) 셀 수 없는 영역에 센 0이 그려졌다. 셀 수 있는지는 core가 정한다: 상태의 흉내 답을 페이지와 같은 읽기 함수(student-live `loadStudentOverview`, student-connect `loadStudentConnection`, live/source `toLiveConnection`)와 `buildLiveViewModel`에 시작할 때 넣어 본다 (checking은 둘 다 null). availability가 ok·empty면 셀 수 있다. 단 needs는 `needsCount.clear`일 때만(live의 0은 계정 일만 센 것), run은 잰 라운드(`run.round`)가 있을 때만이다. 보는 곳: 옵션의 수 요소 `[data-lms-count="<영역>"]`와 `[data-lms-region="<영역>"]` 글자 안의 홀로 선 0·00, 그리고 보이는 페이지 글자와 title·aria-label 안의 영역 문구 — 필요해요 0 · 필요해요 없음(needs), 0과목 · 과목 0 · 시간표 0(courses), 새로 온 것 0 · 새 항목 0 · 0건 · 새로 온 것이 없어요(inbox), 마감 0 · 마감 없음(deadlines), 복습 0(study), 0/n(run), $0(usage). '0이 아니라 모름'은 정직한 말이라 세지 않는다 |
 | done | (r2 감사 수리, 진실성) core가 시간표 과목을 하나도 모으지 않았다고 하는데(`run.counts.collected` 0, 시작할 때 같은 방법으로 core에 묻는다) 계정 패널(`#lms-account`, 라운드 자체를 말한다) 밖의 보이는 글자·title·aria-label에 '수집 완료'·'수집이 완료'가 있다 |

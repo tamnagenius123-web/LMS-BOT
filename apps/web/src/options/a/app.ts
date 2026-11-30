@@ -76,6 +76,7 @@ export function createApp(ctx: AppContext): AppA {
     follow(t: Target, origin: HTMLElement | null = null) {
       if (t.kind === "view") app.go(t.view + (t.sub ? ":" + t.sub : ""));
       else if (t.kind === "handoff") app.today.openTakeover(origin);
+      else if (t.kind === "connect") ctx.ui.openConnect(origin ?? undefined);
       else toast(`${icon("link")}${esc(t.label)}`);
     },
     log(text: string) { app.logs.unshift({ time: ctx.model.clock.time, text }); },
