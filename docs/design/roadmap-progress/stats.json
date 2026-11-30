@@ -3,18 +3,18 @@
   "units_revision": 188,
   "total_units": 222,
   "states": {
-    "merged": 113,
-    "claimed": 15,
+    "merged": 114,
+    "claimed": 14,
     "unclaimed": 85,
     "blocked_source": 9
   },
-  "merged_units_on_curve": 113,
+  "merged_units_on_curve": 114,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-11-30T13:49:31+09:00",
-  "merged_prs_total": 501,
+  "last_unit_merge_kst": "2026-11-30T13:52:23+09:00",
+  "merged_prs_total": 505,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T13:52:54+09:00",
+  "last_pr_merge_kst": "2026-11-30T13:56:56+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -37,7 +37,7 @@
     "11-30 10:00": 36,
     "11-30 11:00": 7,
     "11-30 12:00": 15,
-    "11-30 13:00": 24
+    "11-30 13:00": 28
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -52,7 +52,7 @@
     "BA02": {
       "state": "merged",
       "descendants_total": 138,
-      "descendants_not_merged": 85
+      "descendants_not_merged": 84
     },
     "MY01": {
       "state": "merged",
@@ -190,8 +190,8 @@
     "1.0.0": {
       "total": 12,
       "states": {
-        "merged": 2,
-        "claimed": 5,
+        "merged": 3,
+        "claimed": 4,
         "unclaimed": 5
       }
     },
