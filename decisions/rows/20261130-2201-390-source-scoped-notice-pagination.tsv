@@ -1,0 +1,1 @@
+2026-11-30 22:01 KST	시간표 공지를 소스별 현재 원문 head에서 제한적으로 페이지 조회한다	다른 과목과 옛 버전 때문에 생기는 빈 페이지를 없애고 개인 관찰 권한·과목·분반·소스·현재 head를 유지한다	dhkim0066	apps/web/course-notice-pagination.md; tests/course-notice-pagination.test.ts; tests/course-notice-pagination-security.test.ts; tests/course-notices-chromium.mjs

@@ -188,9 +188,14 @@
     },
     "nonsemanticMetadata": {
       "class": "parameter",
-      "value": null,
-      "note": "metadata_changed (OKF audit D2) is owned by open PR #474, which claimed it first; this installation does not touch tools/okf/build_graph.py",
-      "source": "PR #474"
+      "value": [
+        "x-lms-id",
+        "x-lms-relations"
+      ],
+      "note": "compared separately as identity and edges; every other frontmatter key is semantic, so a change to it is metadata_changed (blank B17 default)",
+      "source": "tools/okf/build_graph.py NONSEMANTIC_METADATA",
+      "approvedBy": "owner",
+      "note2": "D2 implemented on the owner instruction of 2026-11-30, superseding the D2 part of PR #474 (its D8 part is untouched)"
     },
     "stableIdentity": {
       "class": "invariant",
@@ -285,15 +290,24 @@
   "execution": {
     "boardWrites": {
       "class": "parameter",
-      "value": "proposal-only"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/board-write.ts — typed patches (claim, release, add_split_children) against an expected revision; lands through a normal PR and the ci + policy gate"
     },
     "liveAssignment": {
       "class": "parameter",
-      "value": "proposal-only"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/execute.ts — Algorithm D proposals become board claims; the agent auto-accept opt-in, heartbeat freshness, WIP headroom, repeated-pair ban and CONWIP stay hard guards"
     },
     "splitExecution": {
       "class": "parameter",
-      "value": "proposal-only"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/execute.ts — only a committed split negotiation registers its children on the board"
     },
     "roomTransport": {
       "class": "parameter",

@@ -13,6 +13,7 @@ export interface NotebookCourseReceipt {
   /** The committed revision digest binds the source list, notebook and owner's namespace. */
   sourceSetRevisionId: string;
   hits: readonly Hit[];
+  coverage?: { matchingSources: number; requiresSelectionNarrowing?: true };
 }
 export type NotebookCourseMatch = { ref: EvidenceRef; title: string; excerpt: string };
 
@@ -59,7 +60,7 @@ export class NotebookCourseCatalog {
     const set = await this.readSet(owner, notebookId, undefined, source => {
       if (isNoticeOrAssignment(source)) ranked.add(noticePassages(source));
     });
-    return set ? { sourceSetRevisionId: set.revisionId, hits: ranked.hits() } : null;
+    return set ? { sourceSetRevisionId: set.revisionId, ...ranked.result() } : null;
   }
 
   async disclose(owner: NotebookOwner, notebookId: string, receipt: NotebookCourseReceipt, query?: string): Promise<readonly NotebookCourseMatch[] | null> {

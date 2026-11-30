@@ -69,7 +69,52 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     if (item.evidence.length) {
       const refs = el("details");
       refs.append(el("summary", "연결된 근거 " + item.evidence.length + "개"));
-      for (const [index, ref] of item.evidence.entries()) refs.append(el("p", "자료 " + (index + 1) + " · " + anchorLabel(ref.anchor)));
+      const original = el("section");
+      original.setAttribute("aria-label", "근거 원문");
+      original.hidden = true;
+      let request = 0;
+      function closeOriginal() {
+        request++;
+        original.hidden = true;
+        original.replaceChildren();
+      }
+      refs.addEventListener("toggle", () => { if (!refs.open) closeOriginal(); });
+      for (const [index, ref] of item.evidence.entries()) {
+        const label = el("p", "자료 " + (index + 1) + " · " + anchorLabel(ref.anchor));
+        const openOriginal = button("근거 원문 보기", async () => {
+          if (generation !== current || !refs.open || doc.hidden) return;
+          closeOriginal();
+          const own = request;
+          const visible = () => generation === current && own === request && refs.open && panel.open && !doc.hidden;
+          const message = el("p", "원문을 확인 중이에요.");
+          message.setAttribute("role", "status");
+          const close = button("원문 닫기", () => { closeOriginal(); openOriginal.focus(); });
+          original.append(message, close);
+          original.hidden = false;
+          close.focus();
+          try {
+            const response = await postMemory("/memory/evidence", { ...exact, action: "read-original",
+              source: { artifactId: ref.artifactId, revisionId: ref.revisionId } }, fetcher);
+            const value = await response.json();
+            if (!visible()) return;
+            if (!response.ok) {
+              message.textContent = [403, 404, 409, 410].includes(response.status)
+                ? "이 기억에 연결된 원문을 지금 열 수 없어요." : "원문을 불러오지 못했어요.";
+              return;
+            }
+            const data = value?.original;
+            if (data?.artifactId !== ref.artifactId || data.revisionId !== ref.revisionId
+              || typeof data.title !== "string" || typeof data.body !== "string") throw new Error("source mismatch");
+            const body = el("p", data.body);
+            body.style.whiteSpace = "pre-wrap";
+            original.replaceChildren(el("h4", data.title || "제목 없는 자료"), body, close);
+            close.focus();
+          } catch { if (visible()) message.textContent = "원문을 불러오지 못했어요."; }
+        });
+        label.append(openOriginal);
+        refs.append(label);
+      }
+      refs.append(original);
       const source = el("p");
       source.setAttribute("role", "status");
       const open = button("근거가 된 대화 보기", async () => {

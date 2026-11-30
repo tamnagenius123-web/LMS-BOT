@@ -57,6 +57,27 @@ class OKFTests(unittest.TestCase):
         put(self.head,"a.md",doc("lms.design.a")); put(self.head,"b.md",doc("lms.design.b"))
         report=impact(snapshot(self.base),snapshot(self.head))
         self.assertTrue(any(c["cause"]=="edge_removed" for c in report["changes"]))
+    def test_metadata_only_change_has_downstream_impact(self):
+        put(self.base,"a.md",doc("lms.a",status="draft")); put(self.head,"a.md",doc("lms.a",status="active"))
+        dep=[{"kind":"depends_on","target":"lms.a"}]
+        put(self.base,"b.md",doc("lms.b",relations=dep)); put(self.head,"b.md",doc("lms.b",relations=dep))
+        report=impact(snapshot(self.base),snapshot(self.head))
+        meta=[c for c in report["changes"] if c["cause"]=="metadata_changed"]
+        self.assertEqual([(c["id"],c["fields"]) for c in meta],
+            [("lms.a",{"x-lms-status":{"old":"draft","new":"active"}})])
+        self.assertIn("lms.b",{r["impact_id"] for r in report["impacts"] if r["cause"]["cause"]=="metadata_changed"})
+    def test_unknown_extension_key_is_semantic_but_identity_and_relations_are_not(self):
+        base_doc=doc("lms.a"); head_doc=doc("lms.a").replace("x-lms-profile: \"1\"\n","x-lms-profile: \"1\"\nx-review-owner: lane-b\n")
+        put(self.base,"a.md",base_doc); put(self.head,"a.md",head_doc)
+        report=impact(snapshot(self.base),snapshot(self.head))
+        self.assertEqual([(c["cause"],sorted(c.get("fields",{}))) for c in report["changes"]],[("metadata_changed",["x-review-owner"])])
+        put(self.head,"a.md",doc("lms.a",relations=[{"kind":"cites","target":"lms.a"}]))
+        report=impact(snapshot(self.base),snapshot(self.head))
+        self.assertNotIn("metadata_changed",[c["cause"] for c in report["changes"]])
+    def test_unchanged_metadata_is_not_a_cause(self):
+        put(self.base,"a.md",doc("lms.a")); put(self.head,"a.md",doc("lms.a",body="Edited"))
+        report=impact(snapshot(self.base),snapshot(self.head))
+        self.assertEqual([c["cause"] for c in report["changes"]],["body_changed"])
     def test_duplicate_id_rejected(self):
         put(self.base,"a.md",doc("lms.design.same")); put(self.base,"b.md",doc("lms.design.same"))
         errors,_=validate_bundle(self.base)

@@ -9,7 +9,9 @@ Product commit `250edb6b7ce2567b68f65c4df50e07878b7965af`, based on `a0d18186443
 - Explicit selection of the three new suites plus existing notebook catalog, student search, semantic runtime, course broker, retrieval authority, authority shells and learner storage: **76 passed, 0 failed, 0 skipped** across ten files.
 - `pnpm typecheck` and `node workers/gateway/build.mjs`: passed.
 - `python -B -m unittest discover -s ci/policy -p 'test_*.py' -v`: **9 passed**, with `PYTHONUTF8=1`.
-- Decision 387 and the regenerated `decisions.tsv` pass `scripts/decisions-index.py --check`; whitespace check passed.
+- Decision 392 and the regenerated `decisions.tsv` pass `scripts/decisions-index.py --check`; whitespace check passed.
+
+The final integration with main `864b8e3ed78cbc57338420ce2189c4495f75f40e` also includes the protected notebook-search regression from #792: **79 passed, 0 failed, 0 skipped** across eleven selected files, with typecheck and gateway build passing again. The exact integrated head and hosted checks are recorded in the product PR.
 
 Earlier, on the same product changes over base `39020c3`, `pnpm test:affected --base 39020c3` selected **ALL 223 test files**: 1,433 passed, 3 failed, 8 skipped (1,444 tests). The three failures were unchanged Windows runtime symlink/command fixtures and the vendored kernel's LF-versus-CRLF byte hash. The eight media skips lacked ffmpeg/ffprobe. These are disclosed local limitations, not a passing whole-suite claim. The final product PR requires successful hosted Linux `ci` and exact-head `policy` before merge; their runs are recorded in the PR.
 

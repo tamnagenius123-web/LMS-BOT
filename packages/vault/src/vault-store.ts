@@ -169,6 +169,27 @@ export class VaultStore {
     return refs;
   }
 
+  /** Bounded current-head candidates; callers still validate the original and its read grant. */
+  async listHeadRefsPage(tenantId: string, artifactIdPrefix: string, cursor?: string,
+    limit = 4): Promise<{ refs: ArtifactRef[]; cursor: string | null }> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20 || !this.objects.listPage)
+      throw new Error("bounded head listing unavailable");
+    const directory = `head/${part(tenantId)}/`, prefix = directory + part(artifactIdPrefix);
+    const page = await this.objects.listPage(prefix, cursor, limit);
+    if (page.keys.length > limit || new Set(page.keys).size !== page.keys.length ||
+      (page.cursor !== null && (!page.cursor || page.cursor === cursor))) throw new Error("invalid head page");
+    const refs: ArtifactRef[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(prefix)) throw new Error("invalid head page");
+      const artifactId = decodeURIComponent(key.slice(directory.length));
+      if (!artifactId.startsWith(artifactIdPrefix) || headKey(tenantId, artifactId) !== key)
+        throw new Error("invalid head page");
+      const head = await this.objects.get(key);
+      if (head?.body.length) refs.push({ tenantId, artifactId, revisionId: decode(head.body) });
+    }
+    return { refs, cursor: page.cursor };
+  }
+
   // Unpublish the head. Committed object bytes and manifests stay, so a
   // revision that was on the head remains readable by its exact ref.
   async deleteHead(tenantId: string, artifactId: string): Promise<boolean> {

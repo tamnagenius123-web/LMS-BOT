@@ -11,8 +11,15 @@ delivery; the Workroom benefits secondarily.
 - The board (`docs/design/demo-snippets/roadmap/units.json`) is the
   only authority for work definition and completion. Everything this
   module computes is a derived projection over the board plus a
-  coordination-event log. It is never a third source of truth, and
-  it writes nothing: no board writes, no decisions writes, in v1.
+  coordination-event log. It is never a third source of truth.
+  - **The only write path** is `cli.ts apply --write`, enabled by the
+    owner on 2026-11-30 (`tools/orchestration/parameters.json`
+    `execution.*`).
+  - That path writes typed board patches (claim, release,
+    add_split_children) against an expected revision, through
+    `board-write.ts`, and rewrites only the touched units.
+  - Landing is a normal PR through the `ci` + `policy` gate.
+  - It never writes decisions.
 - Algorithms are pure functions over an explicit snapshot. Every
   decision object carries the snapshot hash, the ruleset version and
   the algorithm version (the OM receipt form, answer section 1.12).
@@ -34,6 +41,8 @@ delivery; the Workroom benefits secondarily.
 | I | `queue.ts` | CONWIP release gating and split proposals from independent predecessor branches. A split that would need a new board unit, cross a verifier boundary, or create a cycle is rejected; a split whose benefit does not exceed coordination overhead degrades to a collaborator offer. Splitting never seizes the original claim. |
 
 | J | `negotiation.ts` | **Claim negotiation** (owner revision of claim exclusivity, 2026-11-30): the coordination log is folded through the orchestration kernel installed in `tools/orchestration/kernel` (generation-fenced grants + the join / share / split / takeover negotiation machine). Silence escalates to the supervisor (PM) role, never to a transfer; a committed takeover becomes a derived `transfer` event the claim machine consumes, so the kernel alone decides when authority moved. Overlapping write scopes and re-claims inside the pair cooldown are reported as refusals. Yield signals for an open takeover come from recorded PERT estimates and are proposals only. |
+
+| K | `board-write.ts`, `execute.ts` | **Execution (owner-enabled 2026-11-30).** `apply` plans one typed board patch from two sources. **Live assignment:** Algorithm D's proposals become claims. Every guard stays hard: heartbeat freshness, capability, the agent's own auto-accept opt-in for the lane, WIP headroom, the repeated-pair ban and CONWIP. **Split execution:** only a split negotiation that was approved and committed through the kernel registers its children, and the parent gains them as predecessors. The writer refuses a stale revision, an unready or taken unit, another holder's release, an untyped operation, a cycle or a bad unit ID, all or nothing. |
 
 Claim and WorkItem states use the D19 two-level vocabulary: the
 Claim machine (Offered / Active / Working / Stalled / AwaitingContact
