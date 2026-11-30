@@ -62,7 +62,7 @@ function timestamp(value: string): number {
   return parsed;
 }
 
-function scopeKey(scope: LearnerScope): string {
+export function scopeKey(scope: LearnerScope): string {
   switch (scope.kind) {
     case "user": return "user";
     case "notebook":
@@ -97,7 +97,7 @@ function assertArtifactRef(ref: ArtifactRef, tenantId: string): void {
   identifier(ref.revisionId);
 }
 
-function assertEvidenceAnchor(anchor: EvidenceRef["anchor"]): void {
+export function assertEvidenceAnchor(anchor: EvidenceRef["anchor"]): void {
   switch (anchor.kind) {
     case "body": return;
     case "page":
