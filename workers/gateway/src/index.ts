@@ -6,6 +6,7 @@ import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask } from "./browser-auth.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
+import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import {
   runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
@@ -49,7 +50,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv {
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
@@ -213,6 +214,14 @@ export default {
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
+    if (request.method === "POST" && url.pathname === "/memory/proposals") {
+      const ports = resolveBrowserEnv(env);
+      return handleMemoryProposal(request, {
+        APP_SESSIONS: env.APP_SESSIONS ?? ports.APP_SESSIONS,
+        MEMORY_AUDIT: env.MEMORY_AUDIT ?? env.AUDIT ?? ports.BROWSER_AUDIT,
+        MEMORY_BROKER: env.MEMORY_BROKER,
+      });
+    }
     if (request.method === "POST" && url.pathname === "/actions") {
       let body: unknown;
       try { body = await request.json(); }

@@ -1,0 +1,225 @@
+import { z } from "zod";
+import type { ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
+import { browserRefSchema as id } from "../../../packages/contracts/src/browser.js";
+import type { AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
+import { assertProposalDecision, MAX_PENDING_PROPOSALS, type EpisodeRef, type LearnerEntryData, type LearnerEntryKind, type LearnerScope,
+  type MemoryProposal } from "../../../packages/contracts/src/learner-memory.js";
+import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
+import { LearnerMemoryStore, StaleLearnerRevision } from "../../../packages/vault/src/learner-memory/store.js";
+import type { SqlPort } from "../../../packages/vault/src/sql.js";
+import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+
+const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
+const statement = z.string().trim().min(1).max(512);
+const inputSchema = z.discriminatedUnion("action", [
+  z.strictObject({ ...common, action: z.literal("propose"), sessionId: id, turnRevision: id }),
+  z.strictObject({ ...common, action: z.literal("read") }),
+  z.strictObject({ ...common, action: z.literal("cancel-generation") }),
+  z.strictObject({ ...common, ...target, action: z.enum(["keep", "not-now", "dont-remember"]) }),
+  z.strictObject({ ...common, ...target, action: z.literal("edit-and-keep"), statement }),
+]);
+type Input = z.infer<typeof inputSchema>;
+type Owner = Pick<AuthContext, "tenantId" | "userId">;
+type Reply = { status: number; state?: string; operationId?: string; card?: MemoryProposal; ref?: ArtifactRef };
+interface EpisodeSignal extends Owner {
+  episode: EpisodeRef; evidence: EvidenceRef; summary: string; scope: LearnerScope;
+  entryKind: Exclude<LearnerEntryKind, "tuning_overlay">; expiresAt?: string | null;
+}
+interface EpisodeSource {
+  readEpisode(owner: Owner, sessionId: string, turnRevision: string): Promise<EpisodeSignal | null>;
+}
+const suggestion = z.strictObject({ statement, reason: z.string().trim().min(1).max(320) });
+const time = () => new Date().toISOString();
+
+/** Per-owner proposal journal. The model can suggest wording. Only a verified user decision can publish it. */
+export class MemoryBroker {
+  constructor(private sql: SqlPort, private entries: LearnerMemoryStore, private episodes: EpisodeSource,
+    private model: ModelPort, private now: () => string = time) {
+    sql.run(`CREATE TABLE IF NOT EXISTS memory_proposals (
+      tenant TEXT, user TEXT, op TEXT, episode_key TEXT NOT NULL, phase TEXT NOT NULL, proposal TEXT, expires_ms REAL,
+      decision_hash TEXT, decided_at TEXT, result TEXT, PRIMARY KEY(tenant,user,op))`);
+  }
+
+  async handle(owner: Owner, input: Input): Promise<Reply> {
+    const { tenantId, userId } = owner, key = [tenantId, userId, input.operationId];
+    const row = () => this.sql.rows("SELECT * FROM memory_proposals WHERE tenant=? AND user=? AND op=?", ...key)[0];
+    const isSuppressed = (episode: string) => !!this.sql.rows(
+      "SELECT 1 FROM memory_proposals WHERE tenant=? AND user=? AND episode_key=? AND phase='dont-remember'", tenantId, userId, episode)[0];
+    const expired: Reply = { status: 409, state: "expired" };
+    const expireDue = () => this.sql.run("UPDATE memory_proposals SET phase='expired',proposal=NULL,result=? WHERE tenant=? AND user=? AND result IS NULL AND decision_hash IS NULL AND expires_ms<=?",
+      JSON.stringify(expired), tenantId, userId, Date.parse(this.now()));
+    expireDue();
+    let stored = row();
+    if (input.action === "propose") {
+      const episodeKey = await hashValue([input.sessionId, input.turnRevision]);
+      if (stored && stored.episode_key !== episodeKey) return { status: 409 };
+      if (!stored) {
+        const signal = await this.episodes.readEpisode(owner, input.sessionId, input.turnRevision);
+        if (!signal || signal.tenantId !== tenantId || signal.userId !== userId || signal.episode.tenantId !== tenantId
+          || signal.evidence.tenantId !== tenantId || signal.episode.sessionId !== input.sessionId
+          || signal.episode.turnRevision !== input.turnRevision) return { status: 404 };
+        if (!signal.summary.trim() || signal.summary.length > 4000 || (signal.expiresAt != null
+          && (!Number.isFinite(Date.parse(signal.expiresAt)) || Date.parse(signal.expiresAt) <= Date.parse(this.now()))))
+          return { status: 422 };
+        // Reserve a single paid generation per pending episode, inside the user's pending-card limit.
+        const booking = this.sql.transaction(() => {
+          if (row()) return "existing";
+          if (isSuppressed(episodeKey)) return "suppressed";
+          const pending = this.sql.rows("SELECT op,episode_key FROM memory_proposals WHERE tenant=? AND user=? AND phase IN ('generating','prepared','pending')", tenantId, userId);
+          const same = pending.find(item => item.episode_key === episodeKey);
+          if (same) return { operationId: String(same.op) };
+          if (pending.length >= MAX_PENDING_PROPOSALS) return "pending-limit";
+          this.sql.run("INSERT INTO memory_proposals(tenant,user,op,episode_key,phase,expires_ms) VALUES (?,?,?,?,'generating',?)",
+            ...key, episodeKey, signal.expiresAt ? Date.parse(signal.expiresAt) : null);
+          return "new";
+        });
+        if (typeof booking === "object") {
+          const reply = await this.handle(owner, { action: "read", requestId: input.requestId, operationId: booking.operationId });
+          return { ...reply, operationId: booking.operationId };
+        }
+        if (booking === "suppressed" || booking === "pending-limit") return { status: 409, state: booking };
+        if (booking === "new") {
+          const result = await this.model.generate({ tenantId, requestId: await hashValue(key), task: "daily-chat",
+            effort: "low", instructions: "Suggest one personal learning memory of kind " + signal.entryKind + " from the evidence. Return JSON containing only statement and reason.",
+            input: signal.summary, maxOutputTokens: 256 });
+          expireDue();
+          if (row()?.phase === "expired") return expired;
+          let raw: unknown;
+          try { raw = JSON.parse(result.text); } catch { raw = null; }
+          const parsed = suggestion.safeParse(raw);
+          if (!parsed.success) {
+            this.sql.run("UPDATE memory_proposals SET phase='invalid' WHERE tenant=? AND user=? AND op=? AND phase='generating'", ...key);
+            return row()?.phase === "cancelled" ? { status: 200, state: "cancelled" } : { status: 422 };
+          }
+          const createdAt = this.now(), artifactId = "memory-" + await hashValue(key);
+          const data: LearnerEntryData = { entryKind: signal.entryKind, scope: signal.scope, statement: parsed.data.statement,
+            epistemicState: "inferred", lifecycle: "proposed", confirmation: null, validFrom: null, validUntil: null,
+            evidenceWindow: null, supersedes: [], contradictedBy: [], alternatives: [], sourceStatus: "current" };
+          const contentHash = await hashValue(data);
+          const proposal: MemoryProposal = { operationId: input.operationId, tenantId, reason: parsed.data.reason,
+            episodeRefs: [signal.episode], expiresAt: signal.expiresAt ?? null, createdAt,
+            candidate: { tenantId, artifactId, revisionId: await revisionIdOf(null, contentHash), contentHash,
+              schemaVersion: "1", kind: "learner-entry", state: "draft", observedAt: createdAt, data,
+              inputRefs: [signal.evidence], evidenceRefs: [signal.evidence], provenance: { state: "derived", method: "semantic-proposal" },
+              producer: { pluginId: "memory-broker", version: "1", release: "1", runId: input.operationId } } };
+          expireDue();
+          this.sql.run("UPDATE memory_proposals SET phase='prepared',proposal=? WHERE tenant=? AND user=? AND op=? AND phase='generating'",
+            JSON.stringify(proposal), ...key);
+        }
+        stored = row();
+      }
+      if (stored?.episode_key !== episodeKey) return { status: 409 };
+    }
+    if (!stored) return { status: 404 };
+    if (input.action === "cancel-generation") {
+      const cancelled: Reply = { status: 200, state: "cancelled" };
+      this.sql.run("UPDATE memory_proposals SET phase='cancelled',result=? WHERE tenant=? AND user=? AND op=? AND phase='generating'",
+        JSON.stringify(cancelled), ...key);
+      return row()?.phase === "cancelled" ? cancelled : { status: 409 };
+    }
+    const edited = input.action === "edit-and-keep" ? input.statement : null;
+    const signature = "artifactId" in input ? await hashValue([input.action, tenantId, input.artifactId,
+      input.revisionId, input.contentHash, edited]) : null;
+    if (stored.result) return signature === null || signature === stored.decision_hash
+      ? JSON.parse(String(stored.result)) as Reply : { status: 409 };
+    if (isSuppressed(String(stored.episode_key))) return { status: 409 };
+    if (!stored.proposal) return stored.phase === "invalid" ? { status: 422 } : { status: 409, state: "generation-unresolved" };
+    const proposal: MemoryProposal = JSON.parse(String(stored.proposal));
+    const { candidate } = proposal;
+    const stale = () => {
+      const reply: Reply = { status: 409, state: "stale" };
+      this.sql.run("UPDATE memory_proposals SET phase='stale',proposal=NULL,result=? WHERE tenant=? AND user=? AND op=? AND decision_hash IS NULL",
+        JSON.stringify(reply), ...key);
+      return reply;
+    };
+    if (stored.phase === "prepared") {
+      try { await this.entries.publishEntry(candidate, () => proposal.createdAt, null); }
+      catch (error) { if (error instanceof StaleLearnerRevision) return stale(); throw error; }
+      this.sql.run("UPDATE memory_proposals SET phase='pending' WHERE tenant=? AND user=? AND op=? AND phase='prepared'", ...key);
+    }
+    if (input.action === "propose" || input.action === "read") {
+      const current = await this.entries.readCurrentEntry(tenantId, candidate.artifactId);
+      expireDue();
+      const result = row()?.result;
+      if (result) return JSON.parse(String(result)) as Reply;
+      if (current?.revisionId !== candidate.revisionId || current.data.lifecycle !== "proposed") return stale();
+      return { status: 200, state: "pending", card: proposal };
+    }
+    if (input.artifactId !== candidate.artifactId || input.revisionId !== candidate.revisionId
+      || input.contentHash !== candidate.contentHash) return { status: 409 };
+    if (!stored.decision_hash) {
+      const current = await this.entries.readCurrentEntry(tenantId, candidate.artifactId);
+      if (current?.revisionId !== candidate.revisionId || current.data.lifecycle !== "proposed") return stale();
+      const decidedAt = this.now();
+      expireDue();
+      this.sql.run("UPDATE memory_proposals SET decision_hash=?,decided_at=? WHERE tenant=? AND user=? AND op=? AND decision_hash IS NULL AND result IS NULL",
+        signature, decidedAt, ...key);
+      stored = row()!;
+    }
+    if (stored.decision_hash !== signature) return { status: 409 };
+    if (stored.result) return JSON.parse(String(stored.result)) as Reply;
+    const decidedAt = String(stored.decided_at);
+    const proposed = edited === null ? candidate.data : { ...candidate.data, statement: edited };
+    const proposedHash = await hashValue(proposed);
+    const revisionId = await revisionIdOf(candidate.revisionId, proposedHash);
+    assertProposalDecision(proposal, { operationId: input.operationId, decision: input.action, decidedByUserId: userId,
+      candidateContentHash: candidate.contentHash, candidateRevisionId: candidate.revisionId, decidedAt,
+      ...(edited === null ? {} : { editedCandidate: { ...candidate, data: proposed, contentHash: proposedHash, revisionId } }),
+      ...(input.action === "dont-remember" ? { suppressionKey: String(stored.episode_key) } : {}) });
+    const keep = input.action === "keep" || input.action === "edit-and-keep";
+    const data: LearnerEntryData = keep ? { ...proposed, epistemicState: "self_report", lifecycle: "confirmed",
+      confirmation: { userId, revisionId, contentHash: proposedHash, confirmedAt: decidedAt } }
+      : { ...proposed, lifecycle: "archived" };
+    try {
+      const { ref } = await this.entries.publishEntry({ ...candidate, data, state: keep ? "complete" : candidate.state,
+        contentHash: keep ? proposedHash : await hashValue(data),
+        provenance: keep ? { state: "user-confirmed", userId, confirmedAt: decidedAt } : candidate.provenance,
+      }, () => decidedAt, candidate.revisionId);
+      const reply: Reply = { status: 200, state: input.action, ref };
+      this.sql.run("UPDATE memory_proposals SET phase=?,result=?,proposal=NULL WHERE tenant=? AND user=? AND op=?",
+        input.action, JSON.stringify(reply), ...key);
+      return reply;
+    } catch (error) {
+      if (!(error instanceof StaleLearnerRevision)) throw error;
+      const reply: Reply = { status: 409, state: "stale" };
+      this.sql.run("UPDATE memory_proposals SET phase='stale',proposal=NULL,result=? WHERE tenant=? AND user=? AND op=? AND decision_hash=? AND result IS NULL",
+        JSON.stringify(reply), ...key, signature);
+      return JSON.parse(String(row()!.result)) as Reply;
+    }
+  }
+}
+
+export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS"> {
+  MEMORY_BROKER?: Pick<MemoryBroker, "handle">;
+  MEMORY_AUDIT?: AuditPort;
+}
+
+export async function handleMemoryProposal(request: Request, env: MemoryBrokerEnv): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin)
+    return Response.json({ ok: false }, { status: 403 });
+  const token = sessionCookie(request);
+  if (!token) return Response.json({ ok: false }, { status: 401 });
+  if (!env.APP_SESSIONS) return Response.json({ ok: false }, { status: 503 });
+  let auth: AuthContext | null;
+  try { auth = await readAppSession(token, env.APP_SESSIONS); }
+  catch { return Response.json({ ok: false }, { status: 503 }); }
+  if (!auth) return Response.json({ ok: false }, { status: 401 });
+  const input = inputSchema.safeParse(await request.json().catch(() => null));
+  if (!input.success) return Response.json({ ok: false }, { status: 400 });
+  const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;
+  if (!broker || !audit) return Response.json({ ok: false }, { status: 503 });
+  const result = await dispatchAction(auth, { requestId: "memory:" + input.data.requestId, tenantId: auth.tenantId,
+    actionId: "memory.proposal", pluginId: "memory", resourceRefs: [], input: input.data }, {
+    id: "memory.proposal", capabilities: ["write-internal"], manifest: { id: "memory", version: "1",
+      contractVersion: "1", inputs: ["ProposalIntent"], outputs: ["ProposalResult"], capabilities: ["write-internal"], stages: {} },
+    inputTenant: () => auth.tenantId, validateInput: (value): value is Input => value === input.data,
+    nonReplayable: true, secretInput: ["statement"], secretResult: ["card"],
+    execute: value => broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value),
+  }, audit, time);
+  if (!result.ok) return Response.json({ ok: false, code: result.code }, {
+    status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });
+  return Response.json(result.value, { status: result.value.status, headers: { "cache-control": "private, no-store" } });
+}
