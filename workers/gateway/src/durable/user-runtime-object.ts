@@ -52,12 +52,28 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.readSession(digest);
   }
 
-  putSession(digest: string, session: unknown): Promise<void> {
-    return this.impl.putSession(digest, session);
+  putSession(digest: string, session: unknown, expectedEpoch?: number): Promise<void> {
+    return this.impl.putSession(digest, session, expectedEpoch);
   }
 
   deleteSession(digest: string): Promise<void> {
     return this.impl.deleteSession(digest);
+  }
+
+  revokeOwnerSessions(tenantId: string, userId: string): Promise<void> {
+    return this.impl.revokeOwnerSessions(tenantId, userId);
+  }
+
+  beginStudentConnection(tenantId: string, userId: string, sourceDigest: string): Promise<number> {
+    return this.impl.beginStudentConnection(tenantId, userId, sourceDigest);
+  }
+
+  setSessionFence(digest: string, session: unknown): Promise<void> {
+    return this.impl.setSessionFence(digest, session);
+  }
+
+  revokeSessionFences(tenantId: string, userId: string): Promise<void> {
+    return this.impl.revokeSessionFences(tenantId, userId);
   }
 
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
@@ -104,27 +120,27 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.providerValidate(tenantId, userId, connectionId);
   }
 
-  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void> {
-    return this.impl.studentSealCredential(tenantId, userId, material);
+  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial, expectedEpoch?: number): Promise<void> {
+    return this.impl.studentSealCredential(tenantId, userId, material, expectedEpoch);
   }
 
   studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState> {
     return this.impl.studentConnectionStatus(tenantId, userId);
   }
 
-  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void> {
-    return this.impl.studentRecordVerification(tenantId, userId, status, reason);
+  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
+    return this.impl.studentRecordVerification(tenantId, userId, status, reason, expectedEpoch);
   }
 
-  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void> {
-    return this.impl.studentRecordCollection(tenantId, userId, status, reason);
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
+    return this.impl.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch);
   }
 
-  studentRevokeCredential(tenantId: string, userId: string): Promise<boolean> {
-    return this.impl.studentRevokeCredential(tenantId, userId);
+  studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
+    return this.impl.studentRevokeCredential(tenantId, userId, expectedEpoch);
   }
 
-  studentDisconnect(tenantId: string, userId: string): Promise<boolean> {
-    return this.impl.studentDisconnect(tenantId, userId);
+  studentDisconnect(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
+    return this.impl.studentDisconnect(tenantId, userId, expectedEpoch);
   }
 }

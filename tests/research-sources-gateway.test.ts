@@ -94,7 +94,7 @@ test("the research route refuses foreign origins, HTTP, missing sessions and unv
   assert.equal((await f.send()).status, 401);
   f.state.session = true;
   f.state.verified = false;
-  assert.equal((await f.send()).status, 403);
+  assert.equal((await f.send()).status, 401);
   f.state.verified = true;
   for (const caps of [["read-source"], ["write-internal"]]) {
     f.state.capabilities = caps;

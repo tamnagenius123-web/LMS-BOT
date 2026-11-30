@@ -43,7 +43,7 @@ function fixture(t: TestContext, now = Date.now) {
 test("verified History retains an exact trusted turn, searches its corpus and explicitly erases it without exposing audit text", async t => {
   const f = fixture(t);
   f.actor.studentMemoryVerified = false;
-  assert.equal((await f.send(f.search)).status, 403);
+  assert.equal((await f.send(f.search)).status, 401);
   f.actor.studentMemoryVerified = true;
   assert.equal((await f.send({ ...f.search, query: "()" })).status, 400);
   assert.equal((await f.send({ action: "retain", ...f.target, text: "untrusted body" })).status, 400);
