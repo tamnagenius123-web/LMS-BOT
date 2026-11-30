@@ -21,17 +21,17 @@ export const DETAIL_TITLE = "<b>합성 공지</b> 제목만의 2099년 1월 1일
 
 /** Real auth/storage/collector/notebook/search code; only upstream collection and its state port are synthetic.
  * This deliberately does not pretend /student/collect can currently derive its missing round/course input. */
-export async function sourceDetailFixture() {
+export async function sourceDetailFixture(courseKey = "synthetic-course", kind: "notice" | "assignment" = "notice") {
   const authorities = authorityFixture(), db = nodeSqlitePort(), bucket = fakeR2Bucket();
   const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), audit = new SqliteAudit(db.sql);
   const env: GatewayEnv = { ...authorities.env, VAULT: bucket, AUDIT: audit,
     USER_KNOWLEDGE: { idFromName: name => name, get(shard) {
       return new UserKnowledgeMemory(db.sql, objects, async tenant => await knowledgeShard(tenant) === shard.toString());
     } } };
-  const connect = async (verified = true) => {
+  const connect = async (verified = true, loginId = "synthetic-reader") => {
     const response = await gateway.fetch(new Request(DETAIL_ORIGIN + "/api/student/connect", { method: "POST",
       headers: { origin: DETAIL_ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify({ loginId: "synthetic-reader", password: "synthetic-only-password" }) }),
+      body: JSON.stringify({ loginId, password: "synthetic-only-password" }) }),
     { ...env, ...(verified && { LMS_VERIFY: { async verify() { return { status: "verified" as const }; } } }) });
     assert.equal(response.status, 200);
     // An unverified connect issues no session since #753, so it has no
@@ -46,7 +46,7 @@ export async function sourceDetailFixture() {
   assert.match(owner.tenantId, /^app:[a-f0-9]{32}$/);
   assert.deepEqual(owner.enabledCapabilities, ["read-source"]);
   const current = async () => !!(await readAppSession(token, sessions))?.studentMemoryVerified;
-  const target = { tenantId: owner.tenantId, courseKey: "synthetic-course", sourceId: "canvas/course", service: "canvas" as const };
+  const target = { tenantId: owner.tenantId, courseKey, sourceId: "canvas/course", service: "canvas" as const };
   let state: SourceSyncState = { tenantId: owner.tenantId, sourceId: target.sourceId, cursor: null, seenIds: [],
     dailyBudget: { day: "2026-11-30", requestLimit: 50, requestsUsed: 0 } };
   const store: CollectionStore = {
@@ -65,7 +65,7 @@ export async function sourceDetailFixture() {
   };
   let round = 0, bodyReads = 0;
   async function collect(body = DETAIL_BODY): Promise<ArtifactRef> {
-    const raw: RawItem = { ...target, itemId: "notice(1)", kind: "notice", title: DETAIL_TITLE, body,
+    const raw: RawItem = { ...target, itemId: "notice(1)", kind, title: DETAIL_TITLE, body,
       modifiedAt: "2026-11-30T01:00:00Z", bodyFetched: true, attachments: [],
       sourceLocator: "https://lms.fixture.invalid/notices/1" };
     const roundId = "round-" + ++round;
