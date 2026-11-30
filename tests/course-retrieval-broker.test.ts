@@ -11,10 +11,10 @@ import { CourseLexicalIndex } from "../packages/vault/src/retrieval/lexical-inde
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, userId = "student") {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
-  const owner = { tenantId: "ssu", userId: "student" };
+  const owner = { tenantId: "ssu", userId };
   const publication: Artifact<RawItem> = { tenantId: owner.tenantId, artifactId: "notice", revisionId: "r1",
     kind: "RawItem", schemaVersion: "1", courseKey: "cs", state: "complete", contentHash: "fixture-hash",
     observedAt: "2026-11-30", producer: { pluginId: "collector", version: "1", runId: "r", release: "1" },
@@ -38,11 +38,11 @@ async function fixture(t: TestContext) {
   const state = { verified: true, published: true, embed: 0, denseQuery: 0 };
   const view: CourseSearchView = { ctx, lexical, current: () => state.published
     ? { ...owner, visibility: "published", corpus: "course", source: publication, anchors: [hit.ref.anchor] } : null };
-  const dense: NonNullable<CourseSearchView["dense"]> = { profile, indexRevision: ctx.indexRevision,
-    async embed(request, authorize) {
+  const dense: NonNullable<CourseSearchView["dense"]> = { profile, indexRevision: ctx.indexRevision, indexedEvidence: hit,
+    async embed(request, authority) {
       assert.ok(request.attemptId.length <= 256);
       assert.equal(request.items[0]?.role, "query");
-      assert.equal(await authorize!(), true);
+      assert.equal(await authority!.current(), true);
       state.embed++;
       return { mode: "dense", profile, vectors: [Array.from({length: 1024}, (_, i) => Number(i === 0))],
         provider: "fixture", requestId: "provider-id", reservationId: "private-reservation" };
@@ -64,7 +64,7 @@ async function fixture(t: TestContext) {
     }), env);
     return { status: response.status, body: await response.json(), headers: response.headers };
   };
-  return { state, view, dense, ctx, audit, sql, hit, send };
+  return { state, view, dense, ctx, audit, sql, hit, send, env };
 }
 
 test("verified course search reads original Korean notice evidence from SQLite without purchasing an embedding", async t => {
@@ -111,4 +111,40 @@ test("the route rejects forged scope, partial sessions and notebook access chang
   const after = await f.send();
   assert.equal(after.status, 409);
   assert.ok(!JSON.stringify(after.body).includes("notice"));
+});
+
+test("membership in a notebook with only withdrawn evidence never sends the student's search terms", async t => {
+  const f = await fixture(t);
+  f.view.dense = f.dense;
+  f.state.published = false;
+  assert.deepEqual((await f.send({ semantic: true })).body, { mode: "lexical", evidence: [] });
+  assert.equal(f.state.embed, 0);
+  assert.equal(f.state.denseQuery, 0);
+});
+
+test("two students using the same request ID independently search their own notebooks on a shared tenant audit", async t => {
+  const a = await fixture(t, "first"), b = await fixture(t, "second");
+  b.env.AUDIT = a.audit;
+  const input = { requestId: "search-1" };
+  assert.equal((await a.send(input)).status, 200);
+  assert.equal((await b.send(input)).status, 200);
+  assert.equal(a.sql.rows("SELECT * FROM action_audit").length, 2);
+});
+
+test("course search rechecks the indexed original at payment and the verified session after audit completion", async t => {
+  const f = await fixture(t);
+  let sent = 0;
+  f.view.dense = { ...f.dense, async embed(_request, authority) {
+    f.state.published = false;
+    if (await authority!.current()) sent++;
+    return { mode: "lexical", reason: "unavailable" };
+  } };
+  assert.deepEqual((await f.send({ semantic: true })).body, { mode: "lexical", evidence: [] });
+  assert.equal(sent, 0);
+  f.state.published = true;
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => { await complete(...args); f.state.verified = false; };
+  const revoked = await f.send();
+  assert.equal(revoked.status, 403);
+  assert.deepEqual(revoked.body, {});
 });

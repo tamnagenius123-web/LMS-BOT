@@ -76,7 +76,7 @@ test("revoked notebook authority before the purchase or receipt cannot forward a
         return Response.json(stage === "before-receipt" ? { id: s.body.id, model: s.body.model, data: s.body.data } : s.body);
       });
       const { factory, meter } = s.open();
-      const result = await factory.embed(s.request, async () => permitted);
+      const result = await factory.embed(s.request, { tenantId: s.c.tenantId, userId: s.c.userId, current: async () => permitted });
       assert.equal(result.mode, "lexical", stage);
       assert.equal(s.calls.length, stage === "before-send" ? 0 : 1, stage);
       assert.equal(meter.receipts()[0]?.accountedUSD,
@@ -91,6 +91,10 @@ test("direct OpenAI settles reported tokens at its own pinned rate without OpenR
     s.setReply(() => Response.json({ model: s.body.model, data: s.body.data, usage: { prompt_tokens: 8 } },
       { headers: { "x-request-id": "req-direct" } }));
     const { factory, meter } = s.open();
+    const foreign = { tenantId: s.c.tenantId, userId: "another-user", current: async () => true };
+    assert.equal((await factory.embed(s.request, foreign)).mode, "lexical");
+    assert.equal(s.calls.length, 0);
+    assert.deepEqual(meter.receipts(), []);
     assert.equal((await factory.embed(s.request)).mode, "dense");
     const wire = JSON.parse(String(s.calls[0]?.options?.body));
     assert.deepEqual(wire.input, ["강의 질문"]);

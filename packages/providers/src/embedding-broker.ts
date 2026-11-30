@@ -22,6 +22,7 @@ export interface EmbeddingOptions {
 export interface EmbeddingRequest {
   attemptId: string; index: EmbeddingProfile; items: readonly EmbeddingInput[];
 }
+export type EmbeddingAuthority = Pick<ProviderConnection, "tenantId" | "userId"> & { current(): Promise<boolean> };
 export type EmbeddingResult =
   | { mode: "dense"; profile: EmbeddingProfile; vectors: number[][]; requestId: string; provider: string; reservationId: string }
   | { mode: "lexical"; reason: "unavailable" | "profile-or-input" | "budget" | "unverified-response" | "prior-attempt" };
@@ -98,9 +99,10 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
 
 export async function embedSelectedBatch(tenantId: string, userId: string, request: EmbeddingRequest, options: EmbeddingOptions | undefined,
   meter: PaidMeter, keyFor: (c: ProviderConnection) => Promise<string>, http: typeof fetch,
-  authorize?: () => Promise<boolean>): Promise<EmbeddingResult> {
+  authority?: EmbeddingAuthority): Promise<EmbeddingResult> {
   const routed = meter as PaidMeter & Partial<Pick<SqlitePaidCounter, "runRoutedAttempt">>;
   if (!options || typeof routed.runRoutedAttempt !== "function") return lexical("unavailable");
+  if (authority && (authority.tenantId !== tenantId || authority.userId !== userId)) return lexical("unavailable");
   if (typeof request.attemptId !== "string" || !request.attemptId.trim() || request.attemptId.length > 256) return lexical("profile-or-input");
   try {
     const route = routeFor(options, tenantId, userId);
@@ -115,7 +117,7 @@ export async function embedSelectedBatch(tenantId: string, userId: string, reque
     if (!key) return lexical("unavailable");
     const bound = batch.inputTokens * terms.upperUSDPerMillion / 1_000_000;
     const stillAuthorized = async () => {
-      try { return (!authorize || await authorize()) && routeFor(options, tenantId, userId)?.binding === binding; }
+      try { return (!authority || await authority.current()) && routeFor(options, tenantId, userId)?.binding === binding; }
       catch { return false; }
     };
     const result = await routed.runRoutedAttempt({ route: "embedding", connectionId: c.connectionId,

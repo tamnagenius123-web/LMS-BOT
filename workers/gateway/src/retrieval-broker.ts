@@ -21,6 +21,8 @@ export interface CourseSearchView {
   /** A searchable index and provider factory privately bound to this owner and notebook. */
   dense?: Pick<TenantProviderFactory, "embed"> & {
     profile: EmbeddingProfile; indexRevision: string;
+    /** An exact course reference covered by this index in the selected notebook. */
+    indexedEvidence: Extract<RetrievalCandidate, { corpus: "course" }>;
     search(ctx: RetrievalContext, vector: number[], limit: number): Promise<readonly RetrievalCandidate[]>;
   };
 }
@@ -33,16 +35,18 @@ const reply = (body: unknown, status: number) => Response.json(body, { status, h
 
 function denseFor(view: CourseSearchView) {
   const dense = view.dense;
-  return dense && dense.indexRevision === view.ctx.indexRevision && sameEmbeddingProfile(dense.profile, view.ctx.profile)
-    && view.ctx.sourceSet.sources.length > 0 ? dense : undefined;
+  if (!dense || dense.indexRevision !== view.ctx.indexRevision || !sameEmbeddingProfile(dense.profile, view.ctx.profile)) return null;
+  const pins = admitRetrieval(view.ctx, "course-evidence", [dense.indexedEvidence], view.current);
+  return pins.accepted.length ? { index: dense, pins } : null;
 }
 
-async function search(intent: z.infer<typeof intentSchema>, open: () => Promise<CourseSearchView | null>): Promise<Found | null> {
+async function search(intent: z.infer<typeof intentSchema>, attemptId: string,
+  open: () => Promise<CourseSearchView | null>): Promise<Found | null> {
   const view = await open();
   if (!view) return null;
-  const pins = admitRetrieval(view.ctx, "course-evidence", [], view.current);
   const dense = intent.semantic && denseFor(view);
   if (dense) {
+    const { index, pins } = dense;
     const currentDense = async () => {
       const fresh = await open();
       if (!fresh || fresh.ctx.deletionGeneration !== pins.deletionGeneration) return null;
@@ -50,9 +54,8 @@ async function search(intent: z.infer<typeof intentSchema>, open: () => Promise<
       return denseFor(fresh) ? fresh : null;
     };
     try {
-      const attemptId = await hashValue(["course-search", intent.requestId]);
-      const result = await dense.embed({ attemptId, index: pins.profile,
-        items: [{ role: "query", text: intent.query }] }, async () => !!await currentDense());
+      const result = await index.embed({ attemptId, index: pins.profile, items: [{ role: "query", text: intent.query }] },
+        { tenantId: pins.tenantId, userId: pins.userId, current: async () => !!await currentDense() });
       if (result.mode === "dense" && sameEmbeddingProfile(result.profile, pins.profile)) {
         const fresh = await currentDense();
         if (fresh?.dense && result.vectors.length === 1) {
@@ -98,12 +101,13 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
         view.ctx.sourceSet.notebookId === intent.notebookId ? view : null;
     };
     const actionId = "retrieval.course-search";
+    const requestId = "course-search:" + await hashValue([owner.userId, intent.requestId]);
     const result = await dispatchAction(auth, { actionId, pluginId: "retrieval", tenantId: owner.tenantId,
-      requestId: "course-search:" + intent.requestId, resourceRefs: [], input: intent }, {
+      requestId, resourceRefs: [], input: intent }, {
       id: actionId, capabilities: ["read-source"], manifest: { id: "retrieval", version: "1", contractVersion: "1",
         capabilities: ["read-source"], inputs: ["CourseSearch"], outputs: ["CourseEvidence"], stages: {} },
       inputTenant: () => owner.tenantId, validateInput: (input): input is typeof intent => input === intent,
-      secretInput: ["query"], secretResult: ["receipt"], nonReplayable: true, execute: value => search(value, open),
+      secretInput: ["query"], secretResult: ["receipt"], nonReplayable: true, execute: value => search(value, requestId, open),
     }, audit, () => new Date().toISOString());
     if (!result.ok) return reply({}, result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503);
     if (!result.value) return reply({}, 404);
