@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "./artifacts.js";
+import { executorProfile, type ExecutorId } from "./executor-inventory.js";
 
 // Task envelope (OR01). The shape of one task: stages, dependencies,
 // state, artifact contracts, deadlines, verification requirements and
@@ -35,8 +36,16 @@ export interface HumanGate {
   approvedByUserId: string | null;
 }
 
+// Describes the expected executor and boundary only. It is not an
+// assignment, a capability grant, or evidence of runtime admission.
+export interface StageExecutorDeclaration {
+  readonly executorId: ExecutorId;
+  readonly boundaryRef: string | null;
+}
+
 export interface TaskStage {
   stageId: string;
+  executor?: StageExecutorDeclaration;
   dependsOn: readonly string[];
   state: TaskState;
   artifacts: readonly TaskArtifactContract[];
@@ -68,6 +77,18 @@ export function assertTaskEnvelope(envelope: TaskEnvelope): void {
   const known = new Set(ids);
   for (const stage of envelope.stages) {
     if (!TASK_STATES.includes(stage.state)) throw new Error("unknown task state");
+    if (stage.executor !== undefined) {
+      const declaration = stage.executor;
+      if (declaration === null || typeof declaration !== "object") {
+        throw new Error("invalid stage executor declaration");
+      }
+      const profile = executorProfile(declaration.executorId);
+      if (profile === undefined) throw new Error("unregistered executor");
+      const matchesBoundary = profile.evidence === "design-only"
+        ? declaration.boundaryRef === null
+        : typeof declaration.boundaryRef === "string" && profile.boundaryRefs.includes(declaration.boundaryRef);
+      if (!matchesBoundary) throw new Error("executor boundary does not match the registered class");
+    }
     if (stage.dependsOn.some(id => id === stage.stageId || !known.has(id))) {
       throw new Error("stage dependency is missing or cyclic");
     }
