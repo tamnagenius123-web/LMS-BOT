@@ -9,7 +9,7 @@ import { hashValue } from "../../core/src/collection.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
-export type CalendarSyncRefusalCode = "sync_not_enabled";
+export type CalendarSyncRefusalCode = "sync_not_enabled" | "cross_tenant";
 
 export class CalendarSyncRefusal extends Error {
   constructor(public readonly code: CalendarSyncRefusalCode, message: string) {
@@ -103,11 +103,13 @@ export class WorkspaceCalendarSyncService {
   }
 
   async preview(events: readonly CalendarEventData[]): Promise<CalendarSyncPlan> {
+    this.assertTenant(events);
     return this.plan(events, new Map());
   }
 
   async sync(events: readonly CalendarEventData[],
     opts: { approveFirstSync?: boolean } = {}): Promise<CalendarSyncOutput> {
+    this.assertTenant(events);
     const settings = this.loadSettings();
     if (!settings.enabled)
       throw new CalendarSyncRefusal("sync_not_enabled", "the user has not enabled Google Calendar sync");
@@ -155,6 +157,11 @@ export class WorkspaceCalendarSyncService {
     if (!remote) return { eventKey, remoteEventId: link.remoteEventId, present: false, status: null, contentHash: null };
     return { eventKey, remoteEventId: link.remoteEventId, present: true,
       status: remote.status, contentHash: remote.extendedProperties.private.lmsBotContentHash };
+  }
+
+  private assertTenant(events: readonly CalendarEventData[]): void {
+    if (events.some(event => event.source.tenantId !== this.tenantId || event.digest.tenantId !== this.tenantId))
+      throw new CalendarSyncRefusal("cross_tenant", "calendar sources and digests must belong to this tenant");
   }
 
   private async plan(events: readonly CalendarEventData[], adopted: Map<string, string>,
