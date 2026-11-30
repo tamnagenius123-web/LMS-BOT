@@ -12,6 +12,7 @@ const requestSchema = z.strictObject({
 const sessionSchema = z.object({
   tenantId: browserRefSchema, userId: browserRefSchema, enabledCapabilities: z.array(z.enum(CAPABILITIES)),
   expiresAt: z.iso.datetime({ offset: true }), revokedAt: z.null(),
+  studentMemoryVerified: z.literal(true).optional(),
 });
 
 // Private bindings only. The application identity store looks up the SHA-256 digest

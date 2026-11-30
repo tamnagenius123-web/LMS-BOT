@@ -14,6 +14,7 @@ import { materializeReadableProjection, projectionKindFor, projectionPaths, type
 import { LearnerGraphProjection } from "../../../packages/vault/src/learner-memory/graph-projection.js";
 import type { SqlPort } from "../../../packages/vault/src/sql.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+import { mayAccessStudentMemory } from "./student-connection.js";
 
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
@@ -319,10 +320,11 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   const token = sessionCookie(request);
   if (!token) return Response.json({ ok: false }, { status: 401 });
   if (!env.APP_SESSIONS) return Response.json({ ok: false }, { status: 503 });
-  let auth: AuthContext | null;
+  let auth: Awaited<ReturnType<typeof readAppSession>>;
   try { auth = await readAppSession(token, env.APP_SESSIONS); }
   catch { return Response.json({ ok: false }, { status: 503 }); }
   if (!auth) return Response.json({ ok: false }, { status: 401 });
+  if (!mayAccessStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   const isProjection = url.pathname === "/memory/projections";
   if (!input.success || isProjection !== (input.data.action === "read-projection"))
@@ -342,5 +344,11 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   }, audit, time);
   if (!result.ok) return Response.json({ ok: false, code: result.code }, {
     status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });
+  if (isProjection) {
+    const current = await readAppSession(token, env.APP_SESSIONS).catch(() => null);
+    if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
+      || !mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source"))
+      return Response.json({ ok: false }, { status: 403 });
+  }
   return Response.json(result.value, { status: result.value.status, headers: { "cache-control": "private, no-store" } });
 }

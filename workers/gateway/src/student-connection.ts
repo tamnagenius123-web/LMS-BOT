@@ -44,6 +44,12 @@ import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 // committed read model is keyed by (BE06).
 export const STUDENT_TENANT_ID = "ssu";
 
+// Limited connection sessions exist to show verification progress. A later
+// successful login by the same student never upgrades those earlier sessions.
+export function mayAccessStudentMemory(session: { tenantId: string; studentMemoryVerified?: true }): boolean {
+  return session.tenantId !== STUDENT_TENANT_ID || session.studentMemoryVerified === true;
+}
+
 // App-session lifetime for an issued connection session. A deployment
 // policy value, not a measured lifetime: no original measures how long
 // an LMS-BOT app session should live (the SSU session lifetime itself
@@ -147,11 +153,12 @@ const clearedCookieValue =
   "__Host-lms-session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 
 async function issueSession(
-  ports: StudentConnectionPorts, tenantId: string, userId: string,
+  ports: StudentConnectionPorts, tenantId: string, userId: string, verified: boolean,
 ): Promise<string> {
   const token = newSessionToken();
   await ports.putSession(await sha256Hex(token), {
     tenantId, userId, enabledCapabilities: ["read-source"],
+    ...(verified ? { studentMemoryVerified: true } : {}),
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(), revokedAt: null,
   });
   return token;
@@ -204,7 +211,7 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
   }
   await ports.recordVerification(
     tenantId, userId, outcome.status, outcome.status === "verified" ? null : outcome.reason);
-  const token = await issueSession(ports, tenantId, userId);
+  const token = await issueSession(ports, tenantId, userId, outcome.status === "verified");
   const view = connectionView(await ports.connectionStatus(tenantId, userId));
   return json(view, 200, { "set-cookie": sessionCookieValue(token) });
 }

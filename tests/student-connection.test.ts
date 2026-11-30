@@ -63,6 +63,24 @@ function runtimeWith(env: Record<string, string | undefined> = { LMS_BOT_MASTER_
 
 const verified: LmsVerificationPort = { verify: async () => ({ status: "verified" }) };
 
+test("student memory access requires successful identity verification on this particular app session", async t => {
+  const { namespace, db } = runtimeWith();
+  t.after(() => db.close());
+  const env = { USER_RUNTIME: namespace, MEMORY_BROKER: {
+    async review() { return { items: [], next: null }; }, async handle() { return { status: 200 }; },
+  } };
+  let id = 0;
+  const read = (path: string, cookie: string) => gateway.fetch(new Request(origin + path, { method: "POST",
+    headers: { origin, cookie }, body: JSON.stringify({ requestId: "read-" + ++id,
+      ...(path === "/memory/projections" ? { action: "read-projection", kind: "user" } : {}) }) }), env);
+  const limited = cookieOf(await connect(env));
+  const granted = cookieOf(await connect({ ...env, LMS_VERIFY: verified }));
+  for (const path of ["/memory/review", "/memory/projections"]) {
+    assert.equal((await read(path, limited)).status, 403);
+    assert.equal((await read(path, granted)).status, 200);
+  }
+});
+
 function connect(env: unknown, body: unknown = { loginId: LOGIN_ID, password: PASSWORD }): Promise<Response> {
   return gateway.fetch(new Request(origin + "/api/student/connect", {
     method: "POST",

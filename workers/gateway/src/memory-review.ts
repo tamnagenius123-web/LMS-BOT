@@ -3,6 +3,7 @@ import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import type { MemoryBrokerEnv } from "./memory-broker.js";
+import { mayAccessStudentMemory } from "./student-connection.js";
 
 const inputSchema = z.strictObject({ requestId: browserRefSchema, after: browserRefSchema.optional() });
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
@@ -16,6 +17,7 @@ export async function handleMemoryReview(request: Request, env: MemoryBrokerEnv)
   try {
     const auth = await readAppSession(token, env.APP_SESSIONS);
     if (!auth) return reply({}, 401);
+    if (!mayAccessStudentMemory(auth)) return reply({}, 403);
     const input = inputSchema.safeParse(await request.json().catch(() => null));
     if (!input.success) return reply({}, 400);
     const review = env.MEMORY_BROKER?.review?.bind(env.MEMORY_BROKER);
@@ -31,7 +33,7 @@ export async function handleMemoryReview(request: Request, env: MemoryBrokerEnv)
     if (!outcome.ok) return reply({}, outcome.code === "permission_denied" ? 403 : outcome.code === "request_conflict" ? 409 : 503);
     const current = await readAppSession(token, env.APP_SESSIONS);
     if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId) return reply({}, 401);
-    if (!current.enabledCapabilities.includes("read-source")) return reply({}, 403);
+    if (!mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) return reply({}, 403);
     return reply({ ...outcome.value, canManage: current.enabledCapabilities.includes("write-internal") }, 200);
   } catch { return reply({}, 503); }
 }
