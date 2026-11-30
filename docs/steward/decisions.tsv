@@ -1,0 +1,6 @@
+ts	phase	decision	why	evidence	result
+2026-11-30T15:23:28Z	frame	Counted open work before editing. 11 open PRs, 9 open issues, board revision 225 with 16 claimed units.	Claim collapse and a board move collide with live lanes.	gh pr list; units.json revision 225	scope held
+2026-11-30T15:23:28Z	ci	Stopped using pull_request.base.sha as the diff base.	Run 46448038515 checked out merge 10e3a65 into 9e8fc58 while the event base was ebf54d7, missing from fetch-depth 2.	PR 836; ci/affected/scope.test.mjs	tests 13/13 local; CI on the PR still open
+2026-11-30T15:23:28Z	phase-a	Did not move units.json and did not delete demo-snippets/packages.	Five open PRs edit the board. BA04.1, FM04.1, and FM04.2 are still claimed.	docs/steward/2026-11-30-situation.md	blocked
+2026-11-30T15:23:28Z	ci	Left action pin bumps, the ci edited trigger, and advisory continue-on-error as recommendations.	Those changes are safe only after a manifest read or an owner call. The privacy gate was just turned into an advisory.	situation report CI section	open
+2026-11-30T15:23:28Z	hygiene	Did not close conflicting PRs 589, 517, 407, 188, or 474.	They belong to active lanes. Closing them would drop a claim or an implementation.	gh pr view mergeable CONFLICTING	flagged, left open
