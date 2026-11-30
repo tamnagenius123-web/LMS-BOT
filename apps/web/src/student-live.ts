@@ -68,8 +68,13 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     const result = await read();
     if (current !== generation || suspended || doc.hidden) return;
     retry.disabled = false;
-    setNoteCourses?.(result.status === "ready" ? result.courses : [], "ready");
-    if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
+    if (result.status !== "ready") {
+      // The editor is already hidden. A failed read cannot establish that the student lost the course.
+      if (result.status !== "unavailable") setNoteCourses?.([], "account");
+      status.textContent = messages[result.status];
+      return;
+    }
+    setNoteCourses?.(result.courses, "ready");
     if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
     const list = doc.createElement("ul");
     for (const course of result.courses) {

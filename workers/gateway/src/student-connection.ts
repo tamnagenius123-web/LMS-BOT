@@ -13,13 +13,19 @@ import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 
 // Connection routes resolve application identity before sealing school credentials.
 // New identities use Identity/Secret DOs; verified legacy sessions keep their
-// existing Runtime tuple. Missing LMS verification stays explicit and grants
-// only connection-progress access. See docs/design/BE01_AUTHORITY_INTEGRATION.md.
+// existing Runtime tuple. Missing LMS verification stays explicit: the
+// credential is sealed and the outcome recorded, but no app session is
+// issued until verification succeeds — a session is the read authorization
+// the overview ladder and the memory surfaces consult, so it cannot
+// precede verification (issue #753). See docs/design/BE01_AUTHORITY_INTEGRATION.md.
 // "ssu" is the legacy shared tenant, never selected from a new login form.
 export const STUDENT_TENANT_ID = "ssu";
 
-// Limited connection sessions exist to show verification progress. A later
-// successful login by the same student never upgrades those earlier sessions.
+// Sessions minted before the verified-only issuance rule (#753), and
+// legacy sessions generally, can exist without studentMemoryVerified;
+// these gates keep every such session away from student memory. A later
+// successful login by the same student never upgrades those earlier
+// sessions — it issues a new one.
 export function mayAccessStudentMemory(session: { tenantId: string; studentMemoryVerified?: true }): boolean {
   return (session.tenantId !== STUDENT_TENANT_ID && !isAppTenant(session.tenantId)) || session.studentMemoryVerified === true;
 }
@@ -129,13 +135,14 @@ const sessionCookieValue = (token: string): string =>
 const clearedCookieValue =
   "__Host-lms-session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 
+// Only ever called on a verified outcome (#753): the issued session is
+// the read authorization, so it always carries the full verified shape.
 async function issueSession(
-  ports: StudentConnectionPorts, tenantId: string, userId: string, verified: boolean,
+  ports: StudentConnectionPorts, tenantId: string, userId: string,
 ): Promise<string> {
   const token = (isAppTenant(tenantId) ? tenantId.slice(4) + "_" : "") + newSessionToken();
   await ports.putSession(await sha256Hex(token), {
-    tenantId, userId, enabledCapabilities: verified ? ["read-source"] : [],
-    ...(verified ? { studentMemoryVerified: true } : {}),
+    tenantId, userId, enabledCapabilities: ["read-source"], studentMemoryVerified: true,
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(), revokedAt: null,
   });
   return token;
@@ -201,8 +208,16 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
     }
     await ports.recordVerification(
       tenantId, userId, outcome.status, outcome.status === "verified" ? null : outcome.reason);
-    const nextToken = await issueSession(ports, tenantId, userId, outcome.status === "verified");
     const view = connectionView(await ports.connectionStatus(tenantId, userId));
+    if (outcome.status !== "verified") {
+      // Sealed and recorded, but no session (#753): the truthful state
+      // travels in this response, and without a session the overview
+      // ladder keeps answering sign_in_required for this caller. A
+      // session presented with the request is left exactly as it was —
+      // this outcome neither issues nor revokes one.
+      return json(view);
+    }
+    const nextToken = await issueSession(ports, tenantId, userId);
     return json(view, 200, { "set-cookie": sessionCookieValue(nextToken) });
   } catch { return json({ status: "unavailable" }, 503); }
 }

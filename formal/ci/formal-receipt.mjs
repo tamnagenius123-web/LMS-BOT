@@ -3,7 +3,9 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { changedFiles, needsLean } from "../../ci/affected/scope.mjs";
+import { needsLean } from "../../ci/affected/scope.mjs";
+import { conformanceChangedPaths, selectConformanceClaims } from "./conformance-plan.mjs";
+import { verifyConformanceReceipts } from "./conformance-receipts.mjs";
 import { verifyFormalCertificates } from "./formal-certificates.mjs";
 
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -50,7 +52,7 @@ export function readFormalReceipt(root, env, run, required) {
   const bytes = readFileSync(path);
   assert.equal(digest(bytes), env.LMS_FORMAL_RECEIPT_SHA256, "formal receipt digest mismatch");
   const receipt = JSON.parse(bytes);
-  assert.equal(receipt.schemaVersion, 1);
+  assert.equal(receipt.schemaVersion, 2);
   assert.equal(receipt.job, "ci");
   assert.deepEqual(receipt.run, run, "formal receipt identity mismatch");
   return receipt;
@@ -64,14 +66,14 @@ export function verifyFormalBuild(root, env) {
   const run = formalRun(root, env);
   const readFile = path => readFileSync(join(root, path));
   const registry = JSON.parse(readFile("formal/claims.json"));
-  let files = null;
-  if (env.GITHUB_EVENT_NAME === "pull_request") {
-    const base = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")).pull_request.base.sha;
-    assert.match(base, /^[a-f0-9]{40}$/);
-    files = changedFiles(base);
-  }
+  const files = conformanceChangedPaths(root, env);
   const receipt = readFormalReceipt(root, env, run, needsLean(files, registry));
   if (!receipt) return;
   verifyFormalCertificates(receipt.certificates, { registry, readFile, run, generatedAt: receipt.generatedAt, audits: receipt.audits });
+  const selectedIds = selectConformanceClaims(registry, files);
+  verifyConformanceReceipts(receipt.conformanceReceipts, {
+    certificates: receipt.certificates, selectedIds, run, executedAt: receipt.generatedAt,
+  });
+  console.log("FM07_CONFORMANCE_VERIFIED " + JSON.stringify({ run, selectedIds, sha256: env.LMS_FORMAL_RECEIPT_SHA256 }));
   console.log("FM07_BUILD_VERIFIED " + JSON.stringify({ run, sha256: env.LMS_FORMAL_RECEIPT_SHA256, count: receipt.certificates.length }));
 }
