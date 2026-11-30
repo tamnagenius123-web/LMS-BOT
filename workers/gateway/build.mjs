@@ -39,7 +39,11 @@ await build({
   // "cloudflare:workers" is provided by the Workers runtime (the deployed
   // Durable Object class imports DurableObject from it); esbuild must leave
   // the specifier in the bundle instead of trying to resolve it.
-  external: ["cloudflare:workers"],
+  // "node:crypto" stays external for the same reason: the env-provider
+  // port (BE04) seals credentials with the vault's node:crypto envelope
+  // code inside the Durable Object, and the runtime provides the builtin
+  // under the nodejs_compat flag declared in wrangler.toml.
+  external: ["cloudflare:workers", "node:crypto"],
 });
 
 const evidence = (bytes) => ({
