@@ -1,0 +1,1 @@
+2026-11-30 21:52 KST	지정 담당자가 로컬 체크리스트로 학생 화면 인수 결과를 기록한다	배포 버전과 단계별 결과·시각만으로 막힌 단계를 공유하고 학교 인증과 학생 자료는 학생 탭에 둔다	dhkim0066	#764; scripts/run-student-browser-acceptance.mjs; tests/student-browser-acceptance-chromium.mjs
