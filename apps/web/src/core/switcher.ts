@@ -24,6 +24,9 @@ export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppConte
     (doc.querySelector("#app") ?? first).replaceWith(fresh);
     style.dataset.option = next.id; style.textContent = next.css;
     doc.documentElement.dataset.option = next.id;
+    // An option with its own 연결 entry hides main's floating button; any other option keeps it.
+    if (next.connectionsEntry) doc.documentElement.dataset.connections = "docked";
+    else delete doc.documentElement.dataset.connections;
     current = next;
     next.mount(fresh, ctx);
     paint();

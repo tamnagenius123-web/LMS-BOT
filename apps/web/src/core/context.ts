@@ -3,6 +3,7 @@
 import { renderDemo } from "../demo.js";
 import { buildProposal, createActions, initialState, resolveOption, resolveReview, resolveRoute, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
+import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
 import { createStore, deleteRecord, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, WARN_BLOCKED, type StorageLike } from "./store.js";
@@ -23,8 +24,10 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
   base.id = "lms-core-css"; base.textContent = cssTokens() + baseCss;
   document.head.prepend(base);
 
-  const warnEl = need<HTMLElement>("#lms-storage-warning");
-  const warn = (message: string) => { warnEl.textContent = message; warnEl.hidden = false; };
+  // The warning can be closed (it must not sit on an option's top bar for good); the next failure shows it again.
+  const warnEl = need<HTMLElement>("#lms-storage-warning"), warnText = need<HTMLElement>("#lms-storage-warning .lms-warning__text");
+  const warn = (message: string) => { warnText.textContent = message; warnEl.hidden = false; };
+  need<HTMLButtonElement>("#lms-storage-warning .lms-warning__close").addEventListener("click", () => { warnEl.hidden = true; });
   let storage: StorageLike | null = null;
   try { storage = window.localStorage; migrateLegacy(storage); } catch { storage = null; warn(WARN_BLOCKED); }
   const store = createStore(storage, warn);
@@ -54,7 +57,7 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
   matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", applyPrefs);
 
   const analyses = new Map<string, MaterialAnalysis>();
-  const build = (): ViewModel => buildViewModel({ fixtures, state, analyses: analyzeRecords(state.materials, analyses), readback });
+  const build = (): ViewModel => buildViewModel({ fixtures, state, analyses: analyzeRecords(state.materials, analyses), readback, art: MASCOT_ART });
   let model = build();
   const listeners = new Set<(m: ViewModel, c: Change) => void>();
   const notify = (change: Change) => { for (const l of [...listeners]) { try { l(model, change); } catch (e) { console.error(e); } } };
@@ -125,10 +128,25 @@ export function boot({ fixtures, options, baseCss, readback }: BootInput): AppCo
       renderReadback: host => renderDemo(host, readback),
       theme: resolvedTheme,
       reducedMotion: isReduced,
+      openConnections,
     },
   };
   switcherRef = createSwitcher(document, options, ctx, state.prefs.option);
   return ctx;
+}
+
+/** Opens main's Connections dialog through its own '연결' button, so connections-shell.ts stays the only owner of
+ *  the dialog and repaints it as usual (the click works while the button is docked away by display:none). The shell
+ *  returns focus to that button on close; when the call came from inside an option, focus goes back to the caller. */
+function openConnections(returnFocus?: HTMLElement): void {
+  const button = document.querySelector<HTMLButtonElement>("#lms-open-connections");
+  const dialog = document.querySelector<HTMLDialogElement>("#lms-connections-dialog");
+  if (!button || !dialog || button.hidden) { console.error("openConnections: the Connections shell is not mounted"); return; }
+  if (dialog.open) return;
+  const active = document.activeElement;
+  const caller = returnFocus ?? (active instanceof HTMLElement && active !== document.body && active !== button ? active : null);
+  button.click();
+  if (dialog.open && caller) dialog.addEventListener("close", () => { if (caller.isConnected) caller.focus(); }, { once: true });
 }
 
 /** The build inlines the DemoReadback as JSON in #demo-readback. */

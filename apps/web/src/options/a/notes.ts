@@ -121,7 +121,7 @@ export function initNotes(app: AppA) {
     await sleep(reduced() ? 0 : words.length * 22 + 200);
     [$(".a-src", blk), $(".a-act", blk)].forEach((el, i) => { if (!el) return; el.style.opacity = ""; anim(el, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: i * 80 }); });
     pill.done("초안 준비됨 · 확인 필요");
-    setTimeout(() => void pill.close(), 1800);
+    app.life.timeout(() => void pill.close(), 1800);
   }
   function wireBlocks() {
     const host = must("#blocks");
@@ -222,15 +222,40 @@ export function initNotes(app: AppA) {
     row.innerHTML = `<span class="orb" style="width:14px;height:14px"></span><span class="t-label" style="font-weight:700">에이전트에게</span>${kinds.map(([l, k]) => `<button class="chip" type="button" data-k="${k}">${l}</button>`).join("")}<span class="t-cap muted" style="margin-left:auto">Esc 닫기</span>`;
     blk.after(row);
     anim(row, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 });
-    const close = () => { row.remove(); removeEventListener("keydown", onEsc); };
     const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
-    addEventListener("keydown", onEsc);
+    const off = () => removeEventListener("keydown", onEsc);
+    const close = () => { row.remove(); off(); };
+    addEventListener("keydown", onEsc); app.life.add(off); // an unmount while the row is open must not leave this listener behind
     row.addEventListener("click", e => {
       const c = closest(e, ".chip"); if (!c) return; close();
       const k = c.dataset.k as ProposalKind | "board";
-      if (k === "board") { toast(`${icon("board")}노트 카드로 보드에 보냈어요`); return; }
+      if (k === "board") { sendNoteToBoard(); return; }
       proposeAI(k, blk.dataset.id ?? null);
     });
+  }
+  /** '보드로 보내기': a real note card on the board (one per note; the toast's undo removes it again). */
+  function sendNoteToBoard() {
+    const pg = page(), b = app.m().board, link = `<a class="lms-link" href="#board">보드에서 보기</a>`;
+    if (!pg) return;
+    if (b.items.some(it => it.type === "note" && it.noteId === pg.id)) { toast(`${icon("board")}이 노트 카드는 이미 보드 ‘${esc(b.title)}’에 있어요 · ${link}`); return; }
+    // Beside the other note cards, on the nearest free 8px-grid spot (estimated card sizes; frames and their titles kept clear),
+    // so the board does not grow sideways and its fit zoom stays readable.
+    const SIZE: Record<string, [number, number]> = { card: [240, 200], note: [240, 160], sticky: [184, 160], text: [184, 64] };
+    const taken = [...b.items.map(it => { const [w, h] = SIZE[it.type] ?? [240, 200]; return { x: it.x, y: it.y, w, h }; }), ...b.frames.map(f => ({ x: f.x, y: f.y - 40, w: f.w, h: f.h + 40 }))];
+    const anchor = [...b.items].reverse().find(it => it.type === "note") ?? b.items[0];
+    const sx = anchor ? anchor.x + 264 : 40, sy = anchor ? anchor.y : 40;
+    const offs: [number, number][] = []; for (let i = -75; i <= 75; i++) for (let j = -75; j <= 75; j++) offs.push([i * 8, j * 8]);
+    offs.sort((p, q) => Math.hypot(...p) - Math.hypot(...q));
+    const clear = (x: number, y: number) => taken.every(r => x + 240 + 24 <= r.x || r.x + r.w + 24 <= x || y + 160 + 24 <= r.y || r.y + r.h + 24 <= y);
+    const [dx, dy] = offs.find(([ox, oy]) => clear(sx + ox, sy + oy)) ?? [0, 0];
+    const lines = pg.blocks.filter(x => !x.pending && x.text.trim() && ["p", "h2", "h3", "todo", "quote", "callout"].includes(x.type))
+      .slice(0, 3).map(x => { const t = x.text.trim().replace(/\s+/g, " "); return t.length > 34 ? t.slice(0, 33) + "…" : t; });
+    const item = { id: "nb-" + Date.now().toString(36), type: "note" as const, x: Math.round((sx + dx) / 8) * 8, y: Math.round((sy + dy) / 8) * 8,
+      noteId: pg.id, title: pg.title, lines, by: "student" as const };
+    const inv = app.act("notes", () => ctx.actions.board.apply({ op: "add-item", item }));
+    if (!inv) { toast(`${icon("x")}보드에 올리지 못했어요 · 노트는 그대로예요`); return; }
+    toast(`<span class="ok">${icon("check")}</span>노트 카드로 보드 ‘${esc(b.title)}’에 올렸어요 · ${link}`, { undo: () => { ctx.actions.board.apply(inv); } });
+    app.log("노트 → 보드 · " + pg.title);
   }
   function proposeAI(kind: ProposalKind, afterId: string | null) {
     const p = app.act("notes", () => ctx.actions.agent.propose({ kind, noteId: N.cur, afterBlockId: afterId }));

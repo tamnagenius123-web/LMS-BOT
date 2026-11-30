@@ -6,7 +6,7 @@
 // Every edit is a ctx.actions.notes / study / materials / agent call.
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { $, $$, anim, closest, done, E, esc, flip, h, I, must, reduced, reel, srcLine, wait } from "./kit.js";
+import { $, $$, anim, closest, done, E, esc, flip, h, I, must, reduced, reel, srcLine, viewTransition, wait } from "./kit.js";
 
 const SLASH: [BlockType, string, string][] = [["p", "텍스트", "T"], ["h2", "제목 2", "H2"], ["h3", "제목 3", "H3"], ["todo", "할 일", "☐"], ["toggle", "토글", "▸"], ["callout", "콜아웃", "!"], ["quote", "인용", "❝"], ["divider", "구분선", "—"], ["ai", "AI 블록 · 에이전트에게", "AI"]];
 const EDITABLE: BlockType[] = ["p", "h1", "h2", "h3", "todo", "toggle", "callout", "quote"];
@@ -16,14 +16,16 @@ const bid = () => "b" + Date.now().toString(36) + Math.random().toString(36).sli
 export function initNotes(app: AppC): ViewMod {
   const { ctx, life } = app;
   const m = () => app.m();
-  let cur = "", self = false, dirty = true, holdDone = false;
+  let cur = "", self = false, dirty = true, holdDone = false, wantFocus: { id: string; end: boolean } | null = null;
   let slash: { blockId: string; menu: HTMLElement; i: number; list: typeof SLASH } | null = null;
   let ask: { afterId: string | null; replaceId: string | null } | null = null;
   const seenAI = new Set<string>(), streaming = new Set<string>();
   for (const p of ctx.model.proposals) for (const s of p.steps) if (s.op.op === "insert" && "block" in s.op) seenAI.add(s.op.block.id);
   const timers = new Map<string, number>();
 
-  const pageId = () => cur || m().notes.defaultId;
+  /** Like the trial, the notes view opens on the study draft while it still waits for the student's hold-to-confirm. */
+  const defaultPage = () => !m().study.confirmed && m().notes.pages[m().study.noteId] ? m().study.noteId : m().notes.defaultId;
+  const pageId = () => cur || defaultPage();
   const page = (): NotePageView | undefined => m().notes.pages[pageId()];
   const isStudy = () => pageId() === m().study.noteId;
   const mat = (): MaterialView | undefined => pageId().startsWith("mat-") ? m().materials.find(x => x.id === pageId().slice(4)) : undefined;
@@ -366,15 +368,19 @@ export function initNotes(app: AppC): ViewMod {
       e.preventDefault(); flushTimers();
       apply({ op: "update", noteId: p.id, blockId: bk.id, patch: { text } });
       const nb: Block = { id: bid(), type: bk.block.type === "todo" ? "todo" : "p", text: "", by: "student", provenance: "user-authored", ...(bk.block.type === "todo" ? { checked: false } : {}) };
+      wantFocus = { id: nb.id, end: false };
       apply({ op: "insert", noteId: p.id, afterId: bk.id, block: nb }, true);
-      life.timeout(() => { focusBlock(nb.id); anim($(`#c-blocks .blk[data-b="${nb.id}"]`), [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 }); }, 0);
+      focusBlock(nb.id); wantFocus = null; // focus now, in this keystroke: the next key must land in the new block
+      anim($(`#c-blocks .blk[data-b="${nb.id}"]`), [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 });
       return;
     }
     if (e.key === "Backspace" && !text && p.blocks.length > 1 && EDITABLE.includes(bk.block.type) && bk.block.by === "student") {
       e.preventDefault(); flushTimers();
       const i = p.blocks.findIndex(b => b.id === bk.id), prev = p.blocks.slice(0, i).reverse().find(b => EDITABLE.includes(b.type));
+      wantFocus = prev ? { id: prev.id, end: true } : null;
       apply({ op: "remove", noteId: p.id, blockId: bk.id }, true);
-      if (prev) life.timeout(() => focusBlock(prev.id, true), 0);
+      if (prev) focusBlock(prev.id, true);
+      wantFocus = null;
     }
   });
   sec.addEventListener("focusout", e => {
@@ -458,6 +464,8 @@ export function initNotes(app: AppC): ViewMod {
   life.on(window, "keydown", e => {
     if (app.view !== "notes" || closest(e, "[contenteditable='true'], input, textarea") || document.querySelector("dialog[open]") || app.overlays.cmdk.isOpen()) return;
     const pend = page()?.blocks.find(b => b.pending && b.type === "ai")?.pending; if (!pend || streaming.size) return;
+    // on a focused control (the AI block's 거절, a link) ↵/Esc belong to that control, never to accept/reject-all
+    if (closest(e, "button, a[href], summary, [role='button'], [tabindex]")) return;
     if (e.key === "Enter") { e.preventDefault(); acceptAI(pend.proposalId); }
     if (e.key === "Escape") { e.preventDefault(); rejectAI(pend.proposalId); }
   });
@@ -465,12 +473,11 @@ export function initNotes(app: AppC): ViewMod {
   function pop(el: HTMLElement) { anim($(".cbox", el), [{ transform: "scale(.82)" }, { transform: "scale(1)" }], { dur: 510, ease: E.success }); }
 
   function show(sub: string | null) {
-    const next = sub && (m().notes.pages[sub] || (sub.startsWith("mat-") && m().materials.some(x => "mat-" + x.id === sub))) ? sub : sub === "study" ? m().study.noteId : "";
+    const next = sub && (m().notes.pages[sub] || (sub.startsWith("mat-") && m().materials.some(x => "mat-" + x.id === sub))) ? sub : sub === "study" ? m().study.noteId : defaultPage(); // pinned at open, so confirming the draft does not swap the page underneath
     const changed = next !== cur;
     cur = next; ask = changed ? null : ask;
     const go = () => { render(); $(".npage-wrap")?.scrollIntoView?.({ block: "start" }); };
-    const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (changed && !dirty && d.startViewTransition && !reduced() && $("#c-npage")) d.startViewTransition.call(document, go); else go();
+    if (changed && !dirty && $("#c-npage")) viewTransition(go); else go();
   }
   return {
     show(sub) { show(sub); },
@@ -492,7 +499,7 @@ export function initNotes(app: AppC): ViewMod {
       const focused = document.activeElement?.closest<HTMLElement>(".blk[data-b]")?.dataset.b;
       const before = new Map($$("#c-blocks .blk[data-b]").map(b => [b.dataset.b ?? "", b.getBoundingClientRect()]));
       render();
-      if (focused) focusBlock(focused, true);
+      if (wantFocus) focusBlock(wantFocus.id, wantFocus.end); else if (focused) focusBlock(focused, true);
       if (!reduced()) $$("#c-blocks .blk[data-b]").forEach(b => {
         const a = before.get(b.dataset.b ?? ""), r = b.getBoundingClientRect();
         if (!a) { if (before.size) anim(b, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 220 }); return; }

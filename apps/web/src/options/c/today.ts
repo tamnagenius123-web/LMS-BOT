@@ -7,7 +7,7 @@ import type { Change, CourseView, InboxItemView, MaterialView, NeedView, ViewMod
 import type { AppC, ViewMod } from "./app.js";
 import {
   $, $$, anim, cState, clamp, closest, done, E, esc, exitAnim, flip, frag, h, I, must, ORDER, PIPE, quoteHTML, receive, reduced, reel, root,
-  srcLine, statusTag, wait,
+  srcLine, statusTag, viewTransition, wait,
 } from "./kit.js";
 import { toMin } from "./shell.js";
 
@@ -47,10 +47,16 @@ export function initToday(app: AppC): ViewMod {
     if (vm.loading || vm.run.stale) return `<span class="derived"><span class="orb orb-mini"></span>파생</span> ${esc(vm.run.summary)}`;
     const picks = [vm.inbox.find(i => i.kind === "휴강"), vm.inbox.find(i => i.kind === "마감")].filter((x): x is InboxItemView => !!x);
     const lines = picks.map(i => `${esc(courseOf(i.courseId)?.name ?? "")} ${esc(i.title.replace(/^[^,·]+,\s*/, ""))}`).join(", ");
+    const names = vm.run.unknown.map(c => c.name).join("·");
     const missing = vm.run.unknown.length
-      ? `<b id="c-missing">${vm.run.unknown.map(c => esc(c.name)).join("·")}은 이 요약에 없어요 — 모름.</b>`
-      : '<b id="c-missing">6과목 모두 이 요약에 들어 있어요.</b>';
+      ? `<b id="c-missing">${esc(names)}${topic(names)} 이 요약에 없어요 — 모름.</b>`
+      : `<b id="c-missing">${vm.run.total}과목 모두 이 요약에 들어 있어요.</b>`;
     return `<span class="derived"><span class="orb orb-mini"></span>파생 · 근거 ${vm.inbox.length}</span> ${lines ? lines + ". " : ""}${missing}`;
+  }
+  /** Topic particle for a Korean word: 은 after a final consonant (batchim), 는 otherwise (or after a non-Hangul end). */
+  function topic(word: string): string {
+    const code = word.trim().charCodeAt(word.trim().length - 1) - 0xac00;
+    return code >= 0 && code <= 11171 && code % 28 !== 0 ? "은" : "는";
   }
   const lcdNew = (vm: ViewModel) => vm.loading ? "--" : vm.run.stale ? "??" : String(vm.inbox.length).padStart(2, "0");
 
@@ -72,10 +78,10 @@ export function initToday(app: AppC): ViewMod {
           <div class="cell hot"><span class="k"></span><span class="lcd-num">${esc(dl?.dday ?? "—")}</span><span class="cap">${dl ? `${esc(dl.title)} · ${esc(dl.when.replace(/\(.\)/, ""))}` : "마감 없음"}</span></div>
         </div>
       </section>
-      <div class="needs-wrap" id="c-needs-wrap"></div>
+      <div class="needs-wrap" id="c-needs-wrap" data-lms-region="needs"></div>
       <section class="strip-wrap" id="c-strip-wrap" aria-label="과목별 수집 상태">
         <div class="strip" id="c-strip" role="list"></div>
-        <div class="strip-sum"><span class="v" id="c-sum-v"></span><span class="lcd-num" id="c-sum-col">${esc(vm.run.ratio)}</span><button class="expand" id="c-expand" type="button" aria-expanded="false">펼치기 <kbd>F</kbd></button></div>
+        <div class="strip-sum"><span class="v" id="c-sum-v"></span><span class="sum-room">에이전트 룸</span><button class="expand" id="c-expand" type="button" aria-expanded="false">펼치기 <kbd>F</kbd></button></div>
       </section>
       <section class="room" id="c-room" hidden aria-label="에이전트 룸"></section>
       <div class="today-body">
@@ -108,7 +114,7 @@ export function initToday(app: AppC): ViewMod {
     const body = `<div class="n-top"><span class="needs-chip">${chipIcon}${esc(verifying ? "확인 중" : n.chip)}</span><span class="t-label soft">${esc(n.primary)}</span><span class="t-mono">1 / ${q}</span></div>
       <h2>${esc(n.title)}</h2>
       <p class="why">${esc(n.why)}.<span class="long"> ${esc(n.consequence)}.</span></p>
-      <div class="trace t-mono ks">${trace}</div>`;
+      <div class="trace t-cap">${trace}</div>`;
     const later = '<button class="btn btn-ghost" id="c-n-later" type="button">나중에</button>';
     const act = n.key === "login"
       ? `<div class="wait-lcd" title="${esc(vm.run.handoff.since)}부터 기다리는 중"><span class="lcd-num" id="c-wait-num">${esc(n.wait ?? vm.run.handoff.wait)}</span><span class="cap">대기</span></div>
@@ -170,8 +176,7 @@ export function initToday(app: AppC): ViewMod {
   /** 접기: the band morphs into a pill (view transition 'handoff'). */
   function collapseNeeds(n: NeedView) { st.collapsed = n.id; vt(() => renderNeeds(false)); }
   function vt(fn: () => void) {
-    const d = document as Document & { startViewTransition?: (cb: () => void) => unknown };
-    if (d.startViewTransition && !reduced()) d.startViewTransition.call(document, fn); else fn();
+    viewTransition(fn);
   }
 
   // ---------- strip ----------
@@ -191,7 +196,6 @@ export function initToday(app: AppC): ViewMod {
       b.addEventListener("pointerleave", clearWires); b.addEventListener("blur", clearWires);
       b.addEventListener("click", () => setFilter(st.filter === b.dataset.course ? null : b.dataset.course ?? null));
     });
-    const sc = $("#c-sum-col"); if (sc) reel(sc, m().run.ratio);
   }
   /** Hover a course chip → SVG connectors to that course's rows; the others dim. */
   function wireTo(chip: HTMLElement) {
@@ -250,10 +254,10 @@ export function initToday(app: AppC): ViewMod {
     const verbs: [Verb, string, string][] = [["B", "보드에", "B"], ["N", "노트에", "N"]];
     if (x.action) verbs.push(["A", x.action.label, x.action.target.kind === "view" && x.action.target.view === "calendar" ? "C" : "↵"]);
     verbs.push(["E", "원문", "E"]);
-    const at = x.fresh ? `재개 ${vm.clock.time}` : x.stale ? vm.run.staleAt ?? "" : (c?.collectedAt ?? "").slice(0, 5);
+    const at = x.fresh ? vm.clock.time : x.stale ? vm.run.staleAt ?? "" : (c?.collectedAt ?? "").slice(0, 5);
     return `<article class="row c-${c?.swatch ?? "mint"}" role="listitem" tabindex="-1" data-id="${esc(x.id)}" data-course="${esc(x.courseId)}">
       <div class="row-main">
-        <div class="row-meta"><span class="t-label">${esc(c?.name ?? "")}</span>${kindTag(x)}${x.dday ? `<span class="due ${x.dday === "D-1" ? "hot" : ""}">${esc(x.dday)}</span>` : ""}${x.source.timecode ? `<span class="due">▶ ${esc(x.source.timecode)}</span>` : ""}<span class="t-mono">${esc(at)} 수집</span>${x.stale ? '<span class="tag line">오늘 갱신 전</span>' : ""}</div>
+        <div class="row-meta"><span class="t-label">${esc(c?.name ?? "")}</span>${kindTag(x)}${x.dday ? `<span class="due ${x.dday === "D-1" ? "hot" : ""}">${esc(x.dday)}</span>` : ""}${x.source.timecode ? `<span class="due">▶ ${esc(x.source.timecode)}</span>` : ""}<span class="at"><span class="num">${esc(at)}</span> ${x.fresh ? "재개 후 수집" : "수집"}</span>${x.stale ? '<span class="tag line">오늘 갱신 전</span>' : ""}</div>
         <h3 class="t-title">${esc(x.title)}</h3>
         <p class="row-sum"><span class="derived"><span class="orb orb-mini"></span>파생 · 근거 1</span>${esc(x.summary)}</p>
         ${x.why ? `<p class="row-why">${I.spark}<span>${esc(x.why)}</span></p>` : ""}
@@ -396,7 +400,7 @@ export function initToday(app: AppC): ViewMod {
     const first = d[0];
     return `<article class="row mat c-lilac" data-mat="${esc(x.id)}">
       <div class="row-main">
-        <div class="row-meta"><span class="t-label">${esc(x.material.course)}</span><span class="tag line">${I.file}내 자료</span><span class="t-mono">${x.material.kind === "notice" ? "공지" : "강의노트"}${x.unsaved ? " · 이 탭에만" : ""}</span></div>
+        <div class="row-meta"><span class="t-label">${esc(x.material.course)}</span><span class="tag line">${I.file}내 자료</span><span class="t-cap muted">${x.material.kind === "notice" ? "공지" : "강의노트"}${x.unsaved ? " · 이 탭에만" : ""}</span></div>
         <h3 class="t-title">${esc(x.material.title)}</h3>
         <p class="row-sum">날짜 후보 <span class="num">${d.length}</span> · 읽기 단위 <span class="num">${units}</span>${x.published ? ` · 읽음 <span class="num">${readN}/${units}</span>` : " · 복습 초안"}</p>
         ${dates ? `<div class="mat-dates">${dates}</div>` : ""}

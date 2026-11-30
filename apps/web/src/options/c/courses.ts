@@ -24,7 +24,7 @@ export function initCourses(app: AppC): ViewMod {
     const pct = (t: string) => Math.min(99, toSec(t) / total * 100);
     cur = cur || seg0?.timecode || "";
     must("#v-courses").innerHTML = `<div class="view-inner">
-      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-mono ks muted">${vm.courses.length}과목 · ${esc(vm.run.label)} · 출석은 여기서 다루지 않아요</span></div>
+      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${vm.courses.length}과목 · ${esc(vm.run.label)}</span></div>
       <div class="cgrid">${vm.courses.map(c => `<button class="ccard c-${c.swatch}" type="button" data-c="${c.id}">
         <div class="row2">${statusTag(cState(c), c.statusWord)}<span class="t-mono muted">${esc(c.collectedAt)}</span></div>
         <h3>${esc(c.name)}</h3>

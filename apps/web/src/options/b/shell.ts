@@ -1,6 +1,7 @@
 // Option B 「스튜디오」 — shell: sidebar + inset graphite panel + agent panel (⌘J), router with a crisp view
 // transition, ⌘K with run preview, the login takeover sheet (M6, explanation only — no credential ever entered
 // or shown), the circle-reveal theme switch (M10) and the global keys. Ported from trial B js/app.js + index.html.
+import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { ViewId, ViewModel } from "../../core/types.js";
 import { cname, course, hm, hours, statusHTML, sw, VIEW_NAME, type AppB } from "./app.js";
 import { $, $$, anim, clamp, closest, done, E, enter, esc, ICON, must, reduced, setTicker, sleep, thinkPill, toast, type ThinkPill } from "./kit.js";
@@ -51,8 +52,8 @@ export function shellHTML(): string {
       <div class="side-sec" id="sidePins"></div>
       <div class="side-sec" id="sideMats"></div>
       <div class="side-foot">
-        <button class="needs-pill" type="button" data-act="needs-queue" aria-label="필요해요 대기열"><i class="np-dot" aria-hidden="true"></i><span>필요해요</span><b class="np-count num" id="needsCount"></b><span class="np-top" id="needsTop"></span></button>
-        <button class="account" type="button" data-act="panel" aria-label="계정 · 연결"><span class="av" aria-hidden="true">하</span><span class="acc-t"><b>하린</b><small id="sessLine"></small></span><i class="sess" id="sessDot" aria-hidden="true"></i></button>
+        <button class="needs-pill" type="button" data-act="needs-first" aria-label="필요해요 · 첫 번째 할 일"><i class="np-dot" aria-hidden="true"></i><span>필요해요</span><b class="np-count num" id="needsCount"></b><span class="np-top" id="needsTop"></span></button>
+        <button class="account" type="button" data-act="connections" data-lms-connections aria-label="연결 · 학교 계정과 세션" title="연결 · 학교 계정과 세션"><span class="av" aria-hidden="true">하</span><span class="acc-t"><b>하린</b><small id="sessLine"></small></span><span class="acc-conn" aria-hidden="true">${ICON("link")}<span>연결</span></span><i class="sess" id="sessDot" aria-hidden="true"></i></button>
       </div>
     </aside>
     <main class="panel" id="panel">
@@ -61,6 +62,7 @@ export function shellHTML(): string {
         <div class="top-r">
           <button class="next-chip" type="button" id="nextChip"></button>
           <div class="agent-slot" id="agentSlot"></div>
+          <button class="agent-pill agent-status" type="button" data-act="panel" id="agentStatus" data-lms-connections-via aria-label="에이전트 상태 · 패널 열기 (⌘J)"><span class="as-l">에이전트</span><span class="ap-state" id="agentWord"></span></button>
           <button class="icon-btn" type="button" data-act="panel" aria-label="에이전트 패널 (⌘J)" title="에이전트 패널 ⌘J">${ICON("panel")}</button>
           <button class="icon-btn theme-btn" type="button" data-act="theme" aria-label="테마 전환" title="테마 전환"><svg class="sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
           <button class="icon-btn m-only" type="button" data-act="cmdk" aria-label="찾기">${ICON("search")}</button>
@@ -98,9 +100,21 @@ export function shellHTML(): string {
 
 export interface Shell { paint(): void; show(view: ViewId, sub: string | null, first: boolean): void; moveNavInd(): void }
 
+/** The school session as core's run.session states it (valid only after a fresh collection); this only words it
+ *  (BA10: uncertain never renders as confirmed). */
+function sessionLine(vm: ViewModel): string {
+  switch (vm.run.session.state) {
+    case "valid": return "세션 모두 유효";
+    case "expired": return vm.review === "auth" || vm.run.handoff.scope === "all" ? "학교 세션 만료 · 확인 필요" : "세션 1개 확인 필요";
+    case "checking": return vm.run.handoff.phase === "verifying" ? "로그인 확인 중" : "수집 중 · 세션 확인 중";
+    case "unknown": return vm.run.phase === "failed" ? "세션 모름 · 학교 서버 응답 없음" : "세션 모름";
+  }
+}
+const sessionOk = (vm: ViewModel) => vm.run.session.state === "valid";
+
 export function initShell(app: AppB): Shell {
   const { ctx, life } = app, m = () => app.m(), root = document.documentElement;
-  let userRail: boolean | null = null, agentTP: ThinkPill | null = null;
+  let userRail: boolean | null = null, agentTP: ThinkPill | null = null, agentLabel = "";
   const bumps: Partial<Record<ViewId, number>> = {};
 
   // ---------- chrome ----------
@@ -133,18 +147,24 @@ export function initShell(app: AppB): Shell {
     must("#needsCount").textContent = String(vm.needs.length);
     must("#needsTop").textContent = vm.needs[0]?.primary ?? "없어요";
     must(".needs-pill").classList.toggle("clear", !vm.needs.length);
-    const ph = vm.run.handoff.phase;
-    must("#sessLine").textContent = vm.review === "auth" && ph !== "resumed" ? "학교 세션 만료 · 확인 필요" : ph === "waiting" || ph === "verifying" ? "세션 1개 확인 필요" : "세션 모두 유효";
-    must("#sessDot").classList.toggle("ok", !(ph === "waiting" || ph === "verifying"));
-    if (!agentTP) paintAgentIdle();
+    must("#sessLine").textContent = sessionLine(vm);
+    must("#sessDot").classList.toggle("ok", sessionOk(vm));
+    paintStatus(vm);
     if (!must("#agentPanel").hidden) renderPanel();
   }
-  function paintAgentIdle() {
-    must("#agentSlot").innerHTML = `<button class="agent-pill" type="button" data-act="panel"><span class="orb" aria-hidden="true"></span><span>에이전트</span><span class="ap-state">대기</span></button>`;
+  /** The one mascot on every screen sits in the agent status chip and speaks the core's word (mascot README:
+   *  the chip says the status, the mascot only accompanies it; a new pose enters once, the same pose stays still). */
+  let mascot: HTMLImageElement | null = null;
+  function paintStatus(vm: ViewModel) {
+    const chip = must("#agentStatus");
+    if (!mascot) { mascot = mascotEl(vm.mascot, 28, { className: "b-mascot" }); chip.prepend(mascot); }
+    else setMascot(mascot, vm.mascot);
+    must("#agentWord").textContent = vm.mascot.word;
+    chip.dataset.pose = vm.mascot.pose;
   }
   app.setAgent = (on, label) => {
-    if (on) { agentTP?.stop(); agentTP = thinkPill(must("#agentSlot"), label ?? "생각 중"); return agentTP; }
-    agentTP?.stop(); agentTP = null; paintAgentIdle(); return null;
+    if (on) { agentTP?.stop(); agentLabel = label ?? "생각 중"; agentTP = thinkPill(must("#agentSlot"), agentLabel); return agentTP; }
+    agentTP?.stop(); agentTP = null; must("#agentSlot").innerHTML = ""; return null;
   };
 
   // ---------- router ----------
@@ -202,13 +222,15 @@ export function initShell(app: AppB): Shell {
   app.retry = courseId => {
     const name = cname(app, courseId), tp = app.setAgent(true, `${name}만 다시`);
     ctx.actions.run.retry(courseId);
-    const off = ctx.subscribe((vm, c) => {
-      if (c.source !== "effect" || course(app, courseId)?.status === "collecting") return;
+    const off = ctx.subscribe((vm, ch) => {
+      const c = course(app, courseId);
+      if (ch.source !== "effect" || c?.status === "collecting") return;
       off();
-      tp?.done("본문 열기 실패 · 자료 없음");
+      // the outcome is the model's: caption and the scheduled retry come from the course and its sub-worker
+      const next = vm.fleet.subWorkers.find(s => s.parent === courseId && s.status === "scheduled")?.detail, ok = c?.status === "collected";
+      tp?.done(ok ? "다시 모았어요" : "다시 멈췄어요");
       life.timeout(() => app.setAgent(false), 900);
-      toast(`${esc(name)}: 본문 단계에서 다시 멈췄어요 · 10:00에 자동으로 다시 볼게요`);
-      void vm;
+      toast(ok ? `${esc(name)}: 다시 모았어요` : `${esc(name)}: ${esc(c?.caption || "다시 멈췄어요")}${next ? ` · ${esc(next)}` : ""}`);
     });
     life.add(off);
   };
@@ -276,7 +298,8 @@ export function initShell(app: AppB): Shell {
     const vm = m();
     const tools = vm.tools, allowed = tools.filter(t => t.allowed), locked = tools.filter(t => !t.allowed);
     must("#apBody").innerHTML = `
-      <section class="ap-sec"><h4 class="sec-s">지금</h4><div class="ap-now">${agentTP ? `<span class="dim">작업 중 · 위쪽 표시를 보세요</span>` : `<span class="agent-pill idle"><span class="orb"></span>대기 중 · ${esc(vm.run.summary)}</span>`}</div></section>
+      <section class="ap-sec"><h4 class="sec-s">지금</h4><div class="ap-now">${agentTP ? `<span class="dim">작업 중 · ${esc(agentLabel)}</span>` : `<span class="agent-pill idle"><span class="orb"></span>${esc(vm.mascot.word)} · ${esc(vm.run.summary)}</span>`}</div></section>
+      <section class="ap-sec"><h4 class="sec-s">연결</h4><div class="ap-conn"><span class="ap-conn-t"><i class="sess${sessionOk(vm) ? " ok" : ""}" aria-hidden="true"></i>${esc(sessionLine(vm))}</span><button class="btn quiet sm" type="button" data-act="connections" data-lms-connections>${ICON("link")}연결 열기</button></div></section>
       <section class="ap-sec"><h4 class="sec-s">필요해요 <span class="mono">${vm.needs.length}</span></h4>
         ${vm.needs.map((n, i) => `<div class="ap-need${i === 0 ? " top" : ""}"><span class="mono rk">${n.rank}</span><div><b>${esc(n.title)}</b><small>${esc(n.why)}</small></div><button class="btn ${i === 0 ? "plate" : "quiet"} sm" type="button" data-need="${n.id}">${esc(n.primary)}</button></div>`).join("") || `<p class="dim">지금 필요한 건 없어요.</p>`}
       </section>
@@ -356,17 +379,19 @@ export function initShell(app: AppB): Shell {
     return [
       { g: "최근", t: vm.board.title, s: "보드", ic: "board", k: "", run: () => app.go("board") },
       { g: "최근", t: vm.notes.pages["lec13"]?.title ?? "강의 노트", s: "노트", ic: "notes", k: "", run: () => app.go("notes", "lec13") },
-      ...(["today", "board", "notes", "calendar", "courses"] as ViewId[]).map((v, i): Cmd => ({ g: "이동", t: VIEW_NAME[v], ic: NAV[i]![1], k: NAV[i]![2], run: () => app.go(v) })),
-      { g: "실행", t: "자료 추가 · 공지나 강의노트 붙여넣기", ic: "plus", k: "", run: () => ctx.actions.materials.openAdd() },
-      { g: "실행", t: "자료함 열기", s: `${vm.materials.length}개`, ic: "notes", k: "", run: () => ctx.actions.materials.open("") },
-      ...(login ? [{ g: "실행", t: "로그인 이어받기", ic: "lock", k: "", run: () => app.openTakeover() }] : []),
-      ...failed.map((c): Cmd => ({ g: "실행", t: `다시 수집 · ${c.name}만`, ic: "retry", k: "", run: () => app.retry(c.id) })),
-      { g: "실행", t: "테마 바꾸기", ic: "sun", k: "", run: () => toggleTheme($(".theme-btn")) },
-      { g: "실행", t: vm.prefs.motion === "reduced" ? "모션 줄이기 끄기" : "모션 줄이기", ic: "pause", k: "", run: toggleMotion },
+      // the agent group sits right under 최근, so the first ↓ from an empty ⌘K reaches it (judge note on trial B)
       { g: "에이전트에게 묻기", t: "퀴즈 3 범위로 연습문제 3개 만들어 줘", ic: "agent", k: "↵", agent: "quiz" },
       { g: "에이전트에게 묻기", t: `${vm.board.title} 보드 정리 맡기기`, ic: "agent", k: "⌘↵", agent: "tidy" },
       { g: "에이전트에게 묻기", t: "13주차 노트 요약해 줘", ic: "agent", k: "", agent: "note" },
       { g: "에이전트에게 묻기", t: "쪽지시험 날짜 후보 보여 줘", ic: "agent", k: "", agent: "date" },
+      ...(["today", "board", "notes", "calendar", "courses"] as ViewId[]).map((v, i): Cmd => ({ g: "이동", t: VIEW_NAME[v], ic: NAV[i]![1], k: NAV[i]![2], run: () => app.go(v) })),
+      { g: "실행", t: "자료 추가 · 공지나 강의노트 붙여넣기", ic: "plus", k: "", run: () => ctx.actions.materials.openAdd() },
+      { g: "실행", t: "자료함 열기", s: `${vm.materials.length}개`, ic: "notes", k: "", run: () => ctx.actions.materials.open("") },
+      { g: "실행", t: "연결 · 학교 계정과 세션", ic: "link", k: "", run: () => ctx.ui.openConnections() },
+      ...(login ? [{ g: "실행", t: "로그인 이어받기", ic: "lock", k: "", run: () => app.openTakeover() }] : []),
+      ...failed.map((c): Cmd => ({ g: "실행", t: `다시 수집 · ${c.name}만`, ic: "retry", k: "", run: () => app.retry(c.id) })),
+      { g: "실행", t: "테마 바꾸기", ic: "sun", k: "", run: () => toggleTheme($(".theme-btn")) },
+      { g: "실행", t: vm.prefs.motion === "reduced" ? "모션 줄이기 끄기" : "모션 줄이기", ic: "pause", k: "", run: toggleMotion },
     ];
   }
   function cmdList(q: string): Cmd[] {
@@ -454,6 +479,8 @@ export function initShell(app: AppB): Shell {
     else if (a === "takeover-close") closeTakeover();
     else if (a === "takeover-done") ctx.actions.run.confirmLogin();
     else if (a === "needs-queue") app.togglePanel(true);
+    else if (a === "needs-first") { const n = m().needs[0]; if (n) actNeed(n.id, b); else app.togglePanel(true); }
+    else if (a === "connections") ctx.ui.openConnections();
     else if (a === "mat-add") ctx.actions.materials.openAdd();
     else if (a === "mat-lib") ctx.actions.materials.open("");
     else if (a === "rail") { userRail = !must("#b-app").classList.contains("rail-mode"); must("#b-app").classList.toggle("rail-mode", userRail); life.timeout(moveNavInd, 300); }

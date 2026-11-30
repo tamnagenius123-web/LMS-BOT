@@ -1,0 +1,138 @@
+[
+ {
+  "name": "today",
+  "vsBare": 0.5535,
+  "vsGold": 0.0806,
+  "canvas": 0.2735,
+  "room": 0.0074,
+  "ink": 0.0145,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 8.1%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "board",
+  "vsBare": 0.3857,
+  "vsGold": 0.0473,
+  "canvas": 0.153,
+  "room": 0.007,
+  "ink": 0.0149,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 4.7%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "notes",
+  "vsBare": 0.6702,
+  "vsGold": 0.0601,
+  "canvas": 0.365,
+  "room": 0.0173,
+  "ink": 0.036,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 6.0%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "calendar",
+  "vsBare": 0.4781,
+  "vsGold": 0.0437,
+  "canvas": 0.1945,
+  "room": 0.0043,
+  "ink": 0.0098,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 4.4%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "courses",
+  "vsBare": 0.4755,
+  "vsGold": 0.0611,
+  "canvas": 0.2754,
+  "room": 0.0048,
+  "ink": 0.0097,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 6.1%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "intro",
+  "vsBare": 0.7902,
+  "vsGold": 0.1453,
+  "canvas": 0.2285,
+  "room": 0.3144,
+  "ink": 0.3593,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 14.5%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "today-390",
+  "vsBare": 0.6442,
+  "vsGold": 0.2143,
+  "canvas": 0.3286,
+  "room": 0.0269,
+  "ink": 0.0377,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 21.4%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ },
+ {
+  "name": "notes-390",
+  "vsBare": 0.8677,
+  "vsGold": 0.1782,
+  "canvas": 0.4072,
+  "room": 0.0326,
+  "ink": 0.0698,
+  "display": false,
+  "ui": false,
+  "body": "WantedSansVariable",
+  "bg": "rgb(246, 246, 243)",
+  "verdict": "FAIL",
+  "fails": [
+   "drifted from golden by 17.8%",
+   "fonts not loaded (display false, ui false)"
+  ]
+ }
+]

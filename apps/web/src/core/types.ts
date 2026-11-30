@@ -70,7 +70,8 @@ export interface InboxFixture {
   /** Arrives only after the login hand-off resumes collection. */
   afterResume: boolean;
 }
-export type NeedKey = "login" | "budget" | "draft" | "candidate";
+/** `retry`: the whole run stopped (every course failed); it is the top need, never an empty queue. */
+export type NeedKey = "login" | "budget" | "draft" | "candidate" | "retry";
 export interface NeedFixture {
   id: string; key: NeedKey; chip: string; title: string; meta: string;
   why: string; consequence: string; primary: string; target: Target; courseIds: string[];
@@ -143,7 +144,8 @@ export interface ProposalStep {
 }
 export interface Proposal { id: string; turn: number; kind: ProposalKind; title: string; summary: string; steps: ProposalStep[]; created: string }
 export interface ProposalRequest { kind: ProposalKind; noteId?: string; afterBlockId?: string | null }
-export interface TurnRecord { turn: number; proposalId: string; label: string; time: string; inverses: { target: "board" | "notes"; op: BoardOp | NoteOp }[]; undone: boolean }
+/** One accepted agent turn. `stepIds`: the proposal steps this record accepted (undo reverts exactly these). */
+export interface TurnRecord { turn: number; proposalId: string; label: string; time: string; inverses: { target: "board" | "notes"; op: BoardOp | NoteOp }[]; stepIds: string[]; undone: boolean }
 
 export interface DemoFixtures {
   today: { iso: string; dateLabel: string; weekLabel: string; time: string; resumedTime: string; dayIndex: number; stale: string };
@@ -202,6 +204,8 @@ export interface AppState {
 }
 
 // ---------- view model ----------
+/** `collectedAt` and `cost` are measured figures: '' and '$—' for a course this run did not finish (waiting, queued,
+ *  collecting, or failed outside the live story), never the fixture's numbers next to 인증 대기 · 실패 · 대기. */
 export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "newCount"> {
   status: CourseStatus; statusWord: string; tone: StatusTone;
   /** null = 모름 (not collected this run); never 0 for an unread course. */
@@ -230,7 +234,13 @@ export interface HandoffView {
   /** Never a credential: the hand-off only explains and points at the school page. */
   steps: { label: string; state: "done" | "on" | "todo" }[];
 }
+/** The school (LMS) session as this run shows it, derived by core so no option claims '유효' on its own:
+ *  valid only after a fresh collection; expired while the login hand-off waits; checking while it is verified or
+ *  a run is still collecting; unknown when the school server did not answer. Options word it in their own copy. */
+export type SessionState = "valid" | "expired" | "checking" | "unknown";
 export interface RunView {
+  /** `window`, `duration` and `cost` are the finished run's figures only in the live and empty stories;
+   *  a run that is collecting, stopped at login or failed shows its start only and '—' / '$—'. */
   id: string; label: string; window: string; duration: string; cost: string; budget: string; task: string;
   phase: "partial" | "complete" | "stopped" | "collecting" | "failed";
   verdict: string;
@@ -240,6 +250,8 @@ export interface RunView {
   unknown: CourseView[];
   summary: string;
   handoff: HandoffView;
+  /** `word`: 유효 · 로그인 필요 · 확인 중 · 모름. */
+  session: { state: SessionState; word: string };
 }
 export type PendingMark = { proposalId: string; stepId: string } | null;
 /** `movedFrom`: where a pending agent move picked the item up (draw the ghost path from here). */
@@ -257,6 +269,13 @@ export interface NotePageView extends Omit<NoteDoc, "blocks"> { blocks: BlockVie
 export interface StudyView extends StudyFixture { read: number[]; checked: number[]; confirmed: boolean; percent: number; label: string }
 export interface ProposalView extends Proposal { pending: number; accepted: number }
 export interface MaterialView extends MaterialRecord { analysis: MaterialAnalysis; read: string[]; published: boolean; unsaved: boolean }
+/** The six mascot stickers (docs/design/ui/v3/mascot/README.md). */
+export type MascotPose = "idle-wave" | "reading" | "waiting-you" | "done" | "oops" | "sleepy";
+/** One image per pose (256px WebP data URLs in the build). */
+export type MascotArt = Record<MascotPose, string>;
+/** The mascot only accompanies a status chip: `word` is that chip's text (작업 중 · 나를 기다림 · 완료 · 부분 완료 · 오류)
+ *  and must be rendered as visible text; the image itself is decorative. */
+export interface MascotView { pose: MascotPose; src: string; word: string }
 
 export interface ViewModel {
   review: ReviewState;
@@ -290,6 +309,8 @@ export interface ViewModel {
   materials: MaterialView[];
   readback: DemoReadback | null;
   prefs: AppState["prefs"];
+  /** Pose derived by core from the run, the hand-off and the needs queue (model.ts mascotPose). */
+  mascot: MascotView;
 }
 
 // ---------- context handed to an option ----------
@@ -358,6 +379,9 @@ export interface AppContext {
     /** Resolved theme after system preference. */
     theme(): "light" | "dark";
     reducedMotion(): boolean;
+    /** Opens main's 연결 (Connections) dialog. On close focus returns to `returnFocus` when given, else to the control
+     *  focused at the call. Pass `returnFocus` when that control is gone by then (a ⌘K row that closes its palette). */
+    openConnections(returnFocus?: HTMLElement): void;
   };
 }
 
@@ -366,6 +390,9 @@ export interface OptionUI {
   name: string;
   /** Option stylesheet text; core injects it only while this option is mounted. */
   css: string;
+  /** The option has its own 연결 entry that calls ctx.ui.openConnections(). While it is mounted core sets
+   *  html[data-connections="docked"] and the floating '연결' button is hidden; without it the button stays. */
+  connectionsEntry?: true;
   mount(root: HTMLElement, ctx: AppContext): void;
   unmount(): void;
 }

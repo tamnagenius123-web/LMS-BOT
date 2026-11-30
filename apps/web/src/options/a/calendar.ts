@@ -50,8 +50,10 @@ export function initCalendar(app: AppA) {
   function main() {
     const vm = m(), mEl = must("#cmain");
     if (K.ganttHost) { app.gantt.unmount(K.ganttHost); K.ganttHost = null; }
-    mEl.innerHTML = `<div class="c-head"><h1 class="t-page">${K.view === "month" ? "2026년 12월" : K.view === "plan" ? "플랜 · " + esc(vm.plan.range) : esc(vm.week.label)}</h1><span class="t-cap">${esc(vm.clock.weekLabel)} · 시간표와 공지에서 만든 일정</span><span class="sp"></span>
-        <button class="btn btn-ghost btn-sm" type="button">오늘</button><button class="ibtn" type="button" aria-label="이전">${icon("back")}</button><button class="ibtn" type="button" aria-label="다음">${icon("car")}</button></div>
+    const unit = K.view === "month" ? "달" : "주";
+    // 오늘 ‹ › stay one group on the title row; at ≤760px the subtitle wraps below them instead of pushing › onto its own line
+    mEl.innerHTML = `<div class="c-head"><h1 class="t-page">${K.view === "month" ? "2026년 12월" : K.view === "plan" ? "플랜 · " + esc(vm.plan.range) : esc(vm.week.label)}</h1><span class="t-cap c-sub">${esc(vm.clock.weekLabel)} · 시간표와 공지에서 만든 일정</span><span class="sp"></span>
+        <div class="c-nav"><button class="btn btn-ghost btn-sm" type="button" data-cal="today">오늘</button><button class="ibtn" type="button" data-cal="prev" aria-label="이전 ${unit}">${icon("back")}</button><button class="ibtn" type="button" data-cal="next" aria-label="다음 ${unit}">${icon("car")}</button></div></div>
       ${K.view === "week" ? `<div class="legend"><span><i class="sw-mint"></i>시간표</span><span><i class="lg-c"></i>휴강 (이 회차만, 시간표 유지)</span><span><i class="lg-v"></i>영상에서만 · 확인 덜 됨</span><span><i class="lg-s" style="text-decoration:line-through"></i><s>변경됨</s> = 수정된 공지가 대체</span><span><i class="lg-mine"></i>내 공부 블록</span></div>
         <div class="wkwrap"><div class="week" id="week"></div></div>` : K.view === "month" ? `<div class="mview" id="mview"></div>` : `<div id="gantt-cal"></div>`}`;
     if (K.view === "week") week();
@@ -69,6 +71,14 @@ export function initCalendar(app: AppA) {
     h += `<div class="time" style="height:${(H1 - H0) * PX}px">${times}<b class="t-num now-chip" style="top:${y - 11}px">${esc(vm.clock.time)}</b></div>`;
     h += vm.week.days.map((d, i) => `<div class="col ${d.today ? "td" : ""}" data-day="${i}" style="height:${(H1 - H0) * PX}px">${vm.week.events.filter(e => e.day === i).map(evHTML).join("")}${d.today ? `<div class="now-line" style="top:${y}px"><span></span></div>` : `<div class="now-ghost" style="top:${y}px"></div>`}</div>`).join("");
     w.innerHTML = h;
+    showToday(false);
+  }
+  /** Phones scroll the day columns so today is the first one after the (sticky) time gutter. */
+  function showToday(pulse: boolean) {
+    const wrap = $(".wkwrap"), col = $(".week .col.td"), gutter = $(".week .time");
+    if (!wrap || !col) return;
+    if (wrap.scrollWidth > wrap.clientWidth) wrap.scrollLeft += col.getBoundingClientRect().left - wrap.getBoundingClientRect().left - (gutter?.offsetWidth ?? 56);
+    if (pulse) anim($(".week .hd.td .dn"), [{ transform: "scale(1)" }, { transform: "scale(1.18)" }, { transform: "scale(1)" }], { dur: M.snap, ease: E.snap });
   }
   function evHTML(e: WeekEventView) {
     const c = app.course(e.courseId), top = (e.start - H0) * PX + 2, hgt = (e.end - e.start) * PX - 4;
@@ -166,6 +176,12 @@ export function initCalendar(app: AppA) {
     if (cand && o) { e.preventDefault(); confirm(cand.id, o.day, o.label, c.getBoundingClientRect()); }
   });
   must("#cmain").addEventListener("click", e => {
+    const nav = closest(e, "[data-cal]");
+    if (nav) {
+      if (nav.dataset.cal === "today") { if (K.view === "week") showToday(true); else { K.view = "week"; panel(); main(); } }
+      else toast(`${icon("cal")}시연 데이터는 이번 ${K.view === "month" ? "달" : "주"}만 있어요 · 실제 앱에서는 앞뒤로 넘겨요`);
+      return;
+    }
     const ev = closest(e, ".event"); if (ev) { popover(ev); return; }
     const pin = closest(e, "[data-pin-src]"); if (pin?.dataset.pinSrc) ctx.actions.openSource({ sourceId: pin.dataset.pinSrc });
   });

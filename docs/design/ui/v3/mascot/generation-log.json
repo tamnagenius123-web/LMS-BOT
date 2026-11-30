@@ -1,0 +1,258 @@
+{
+ "concepts": [
+  {
+   "file": "1a-sticky.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 226,
+    "input_tokens_details": {
+     "image_tokens": 0,
+     "text_tokens": 226
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 1982
+   },
+   "prompt": "A small living lime sticky note: a square body whose top corner is gently folded over like a little cap, tiny stubby arms and legs, holding a short pencil like a walking stick, looking up curiously. Original cute mascot character design for a Korean university student app. Hand-drawn sticker style: confident, slightly wobbly black ink outline, flat fills, no gradients, no 3D render, no glossy highlights. Palette limited to lime yellow-green (#D9F84A), warm off-white (#FAF8F2), soft black (#1A1A1A) and tiny blush-pink cheeks. Simple dot eyes and a small mouth; harmless, slightly clumsy charm like the Korean 2020s 'harmless' character trend; cute but not childish, like a sticker a university student would put on a laptop. Plain pure white background (#FFFFFF) with nothing else. Centered full body, three-quarter view, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "1b-sticky.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 218,
+    "input_tokens_details": {
+     "image_tokens": 0,
+     "text_tokens": 218
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 1974
+   },
+   "prompt": "A small living lime sticky note, body slightly curled at the bottom edge, waving hello with one tiny hand, a small paper clip clipped on its side like a hair pin. Original cute mascot character design for a Korean university student app. Hand-drawn sticker style: confident, slightly wobbly black ink outline, flat fills, no gradients, no 3D render, no glossy highlights. Palette limited to lime yellow-green (#D9F84A), warm off-white (#FAF8F2), soft black (#1A1A1A) and tiny blush-pink cheeks. Simple dot eyes and a small mouth; harmless, slightly clumsy charm like the Korean 2020s 'harmless' character trend; cute but not childish, like a sticker a university student would put on a laptop. Plain pure white background (#FFFFFF) with nothing else. Centered full body, three-quarter view, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 223,
+    "input_tokens_details": {
+     "image_tokens": 0,
+     "text_tokens": 223
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 1979
+   },
+   "prompt": "A small round soft robot with a lime leaf-shaped antenna and a pale off-white body, carrying a tiny canvas tote bag on its shoulder stuffed with folded paper notices, short legs mid-step, cheerful. Original cute mascot character design for a Korean university student app. Hand-drawn sticker style: confident, slightly wobbly black ink outline, flat fills, no gradients, no 3D render, no glossy highlights. Palette limited to lime yellow-green (#D9F84A), warm off-white (#FAF8F2), soft black (#1A1A1A) and tiny blush-pink cheeks. Simple dot eyes and a small mouth; harmless, slightly clumsy charm like the Korean 2020s 'harmless' character trend; cute but not childish, like a sticker a university student would put on a laptop. Plain pure white background (#FFFFFF) with nothing else. Centered full body, three-quarter view, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "2b-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 213,
+    "input_tokens_details": {
+     "image_tokens": 0,
+     "text_tokens": 213
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 1969
+   },
+   "prompt": "A small round soft robot with a lime leaf-shaped antenna, sitting on the ground reading a folded paper notice through tiny round glasses, feet sticking out. Original cute mascot character design for a Korean university student app. Hand-drawn sticker style: confident, slightly wobbly black ink outline, flat fills, no gradients, no 3D render, no glossy highlights. Palette limited to lime yellow-green (#D9F84A), warm off-white (#FAF8F2), soft black (#1A1A1A) and tiny blush-pink cheeks. Simple dot eyes and a small mouth; harmless, slightly clumsy charm like the Korean 2020s 'harmless' character trend; cute but not childish, like a sticker a university student would put on a laptop. Plain pure white background (#FFFFFF) with nothing else. Centered full body, three-quarter view, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "3a-hamster.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 217,
+    "input_tokens_details": {
+     "image_tokens": 0,
+     "text_tokens": 217
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 1973
+   },
+   "prompt": "A round chubby hamster-like study buddy (an original creature) wearing a lime headband with one wireless earbud, hugging a small notebook, sleepy-happy eyes. Original cute mascot character design for a Korean university student app. Hand-drawn sticker style: confident, slightly wobbly black ink outline, flat fills, no gradients, no 3D render, no glossy highlights. Palette limited to lime yellow-green (#D9F84A), warm off-white (#FAF8F2), soft black (#1A1A1A) and tiny blush-pink cheeks. Simple dot eyes and a small mouth; harmless, slightly clumsy charm like the Korean 2020s 'harmless' character trend; cute but not childish, like a sticker a university student would put on a laptop. Plain pure white background (#FFFFFF) with nothing else. Centered full body, three-quarter view, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "3b-otter.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 215,
+    "input_tokens_details": {
+     "image_tokens": 0,
+     "text_tokens": 215
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 1971
+   },
+   "prompt": "A small round otter-like creature (an original design) balancing a neat stack of index cards on its head with both paws, concentrating, tongue slightly out. Original cute mascot character design for a Korean university student app. Hand-drawn sticker style: confident, slightly wobbly black ink outline, flat fills, no gradients, no 3D render, no glossy highlights. Palette limited to lime yellow-green (#D9F84A), warm off-white (#FAF8F2), soft black (#1A1A1A) and tiny blush-pink cheeks. Simple dot eyes and a small mouth; harmless, slightly clumsy charm like the Korean 2020s 'harmless' character trend; cute but not childish, like a sticker a university student would put on a laptop. Plain pure white background (#FFFFFF) with nothing else. Centered full body, three-quarter view, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  }
+ ],
+ "poses": [
+  {
+   "file": "idle-wave.png",
+   "endpoint": "images/edits",
+   "reference": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 1174,
+    "input_tokens_details": {
+     "image_tokens": 1024,
+     "text_tokens": 150
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 2930
+   },
+   "prompt": "Standing and waving hello with one hand, friendly smile. Default greeting pose. Keep exactly the same character as the reference image: the same small round off-white soft robot body, the same lime leaf-shaped antenna, the same dot eyes, blush cheeks and slightly wobbly black ink outline, the same flat sticker style and palette (lime #D9F84A, off-white #FAF8F2, soft black, tiny pink cheeks). Change only the pose, expression and small props. Plain pure white background (#FFFFFF) with nothing else. Centered full body, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "reading.png",
+   "endpoint": "images/edits",
+   "reference": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 1183,
+    "input_tokens_details": {
+     "image_tokens": 1024,
+     "text_tokens": 159
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 2939
+   },
+   "prompt": "Sitting, reading a folded paper notice through tiny round glasses, focused, one finger following a line of the page. Keep exactly the same character as the reference image: the same small round off-white soft robot body, the same lime leaf-shaped antenna, the same dot eyes, blush cheeks and slightly wobbly black ink outline, the same flat sticker style and palette (lime #D9F84A, off-white #FAF8F2, soft black, tiny pink cheeks). Change only the pose, expression and small props. Plain pure white background (#FFFFFF) with nothing else. Centered full body, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "waiting-you.png",
+   "endpoint": "images/edits",
+   "reference": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 1209,
+    "input_tokens_details": {
+     "image_tokens": 1024,
+     "text_tokens": 185
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 2965
+   },
+   "prompt": "Standing, holding out a small blank ticket card toward the viewer with both hands, eager and slightly worried eyebrows, as if politely asking the student to take over. One tiny exclamation-shaped spark above its head (a simple shape, not a letter). Keep exactly the same character as the reference image: the same small round off-white soft robot body, the same lime leaf-shaped antenna, the same dot eyes, blush cheeks and slightly wobbly black ink outline, the same flat sticker style and palette (lime #D9F84A, off-white #FAF8F2, soft black, tiny pink cheeks). Change only the pose, expression and small props. Plain pure white background (#FFFFFF) with nothing else. Centered full body, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "done.png",
+   "endpoint": "images/edits",
+   "reference": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 1182,
+    "input_tokens_details": {
+     "image_tokens": 1024,
+     "text_tokens": 158
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 2938
+   },
+   "prompt": "Happy closed-eye smile, holding a neat stack of index cards against its chest, three tiny sparkle shapes around it. Keep exactly the same character as the reference image: the same small round off-white soft robot body, the same lime leaf-shaped antenna, the same dot eyes, blush cheeks and slightly wobbly black ink outline, the same flat sticker style and palette (lime #D9F84A, off-white #FAF8F2, soft black, tiny pink cheeks). Change only the pose, expression and small props. Plain pure white background (#FFFFFF) with nothing else. Centered full body, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "oops.png",
+   "endpoint": "images/edits",
+   "reference": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 1188,
+    "input_tokens_details": {
+     "image_tokens": 1024,
+     "text_tokens": 164
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 2944
+   },
+   "prompt": "Sitting on the ground with a few paper notices scattered around it, a small sweat drop, apologetic sheepish smile, scratching its head. Keep exactly the same character as the reference image: the same small round off-white soft robot body, the same lime leaf-shaped antenna, the same dot eyes, blush cheeks and slightly wobbly black ink outline, the same flat sticker style and palette (lime #D9F84A, off-white #FAF8F2, soft black, tiny pink cheeks). Change only the pose, expression and small props. Plain pure white background (#FFFFFF) with nothing else. Centered full body, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  },
+  {
+   "file": "sleepy.png",
+   "endpoint": "images/edits",
+   "reference": "2a-bot.png",
+   "model": "gpt-image-2",
+   "size": "1024x1024",
+   "quality": "medium",
+   "usage": {
+    "input_tokens": 1184,
+    "input_tokens_details": {
+     "image_tokens": 1024,
+     "text_tokens": 160
+    },
+    "output_tokens": 1756,
+    "output_tokens_details": {
+     "image_tokens": 1756,
+     "text_tokens": 0
+    },
+    "total_tokens": 2940
+   },
+   "prompt": "Dozing peacefully, leaning against a small stack of notebooks, eyes closed, three small round bubbles floating up (no letters). Keep exactly the same character as the reference image: the same small round off-white soft robot body, the same lime leaf-shaped antenna, the same dot eyes, blush cheeks and slightly wobbly black ink outline, the same flat sticker style and palette (lime #D9F84A, off-white #FAF8F2, soft black, tiny pink cheeks). Change only the pose, expression and small props. Plain pure white background (#FFFFFF) with nothing else. Centered full body, about 55% of the canvas, generous padding. No text, no letters, no numbers, no logos, no school emblems."
+  }
+ ]
+}

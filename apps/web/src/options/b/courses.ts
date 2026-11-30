@@ -3,7 +3,7 @@
 // and a transcript synced to the real 전사 lines, segment cards that go to the board or the note with their
 // 원문, the course's notices, and the run Gantt. Attendance is deliberately absent (owner decision).
 import type { Change, Source, ViewModel } from "../../core/types.js";
-import { cname, pipeHTML, statusHTML, sw, type AppB, type ViewMod } from "./app.js";
+import { cname, pipeHTML, statusHTML, sw, TONE_ORDER, type AppB, type ViewMod } from "./app.js";
 import { renderRunGantt } from "./today.js";
 import { $, $$, anim, closest, esc, evidenceHTML, ICON, must, reduced, toast } from "./kit.js";
 
@@ -30,13 +30,13 @@ export function initCourses(app: AppB): ViewMod {
     const collected = c.status === "collected";
     rootEl.innerHTML = `
       <header class="crs-top"><div><p class="kicker"><span>과목 ${vm.courses.length}</span><span class="mono">2026-2학기 · ${esc(vm.run.label)}</span></p><h1 class="pg-title">과목</h1></div></header>
-      <div class="crs-grid">${vm.courses.map(k => `<button class="crs-card${k.id === sel ? " on" : ""}${k.tone === "need" ? " need" : ""}" type="button" data-crs="${k.id}">
+      <div class="crs-grid">${[...vm.courses].sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]).map(k => `<button class="crs-card${k.id === sel ? " on" : ""}${k.tone === "need" ? " need" : ""}" type="button" data-crs="${k.id}">
           <span class="cc-name">${sw(app, k.id)}<span>${esc(k.name)}</span></span>${statusHTML(k)}
           <span class="crs-meta"><span>새 <b class="num">${k.newCount === null ? "모름" : k.newCount}</b></span><span>다음 수업 <b>${esc(k.next)}</b></span><span>${esc(k.due)}</span></span>${pipeHTML(k)}</button>`).join("")}</div>
       <section class="hub">
         <header class="hub-h"><div><p class="kicker">${sw(app, c.id)}<span>${esc(c.name)}</span><span class="mono">${esc(c.schedule)} · ${esc(c.room)}</span></p><h2 class="hub-t">${esc(v?.title.replace(/^.*· /, "") ?? c.name)}</h2></div><span class="grow"></span>
           ${statusHTML(c)}<span class="mono dim">${esc(c.collectedAt)}</span>${c.status === "failed" ? `<button class="btn quiet sm" type="button" data-retry="${c.id}">${ICON("retry")}이 과목만 다시</button>` : c.status === "awaiting-auth" ? `<button class="btn plate sm" type="button" data-act="takeover">로그인 이어받기 ${ICON("arrow")}</button>` : ""}</header>
-        <div class="tabs hub-tabs" role="tablist"><button role="tab" type="button" aria-selected="false">개요</button><button role="tab" type="button" aria-selected="true">강의 영상</button><button role="tab" type="button" aria-selected="false">공지 ${notices.length}</button><button role="tab" type="button" aria-selected="false">수집 기록</button></div>
+        <nav class="tabs hub-tabs" aria-label="이 과목 안에서 이동">${([["hub", "개요"], [v ? "lec" : "", "강의 영상"], [notices.length ? "notices" : "", `공지 ${notices.length}`], ["log", "수집 기록"]] as const).filter(([k]) => k).map(([k, label], i) => `<button type="button" data-hub="${k}" aria-pressed="${i === 0}">${esc(label)}</button>`).join("")}</nav>
         <div class="pipeline belt-row">${(v ? ["영상 확보", "음성", `전사 ${tr.length}줄`, `핵심 구간 ${segs.length}`, "공지 대조"] : ["로그인", "목록", "본문", "요약"]).map((p, i, a) => `<div class="pipe-card">${collected ? `<span class="status done">${ICON("check")}</span>` : `<span class="status ${c.tone === "fail" && i >= 2 ? "fail" : "auth"}">${c.tone === "fail" && i >= 2 ? ICON("x") : ICON("lock")}</span>`}<b>${esc(p)}</b></div>${i < a.length - 1 ? `<span class="belt${collected && i === a.length - 2 ? " live" : ""}" aria-hidden="true"></span>` : ""}`).join("")}</div>
         ${v ? `<div class="lec">
           <div class="player" id="player"><div class="slide" aria-hidden="true"><span class="sl-k mono">W${esc(v.title.match(/(\d+)주차/)?.[1] ?? "")} · ${esc(v.chip)}</span><span class="sl-t">${esc(segs[0]?.title.replace(/[‘’]/g, "") ?? v.title)}</span><span class="sl-f">${c.id === "ec" ? "ε = (ΔQ / Q̄) ÷ (ΔP / P̄)" : esc(tr[0]?.text.slice(0, 18) ?? "")}</span></div>
@@ -69,6 +69,13 @@ export function initCourses(app: AppB): ViewMod {
   life.on(rootEl, "click", e => {
     const crs = closest<HTMLElement>(e, "[data-crs]");
     if (crs) { stop(); t = 0; app.go("courses", crs.dataset.crs ?? null); return; }
+    const hub = closest<HTMLElement>(e, "[data-hub]");
+    if (hub) {
+      const target = ({ hub: ".hub", lec: ".lec", notices: ".crs-notices", log: "#crsGantt" } as Record<string, string>)[hub.dataset.hub ?? ""];
+      $$<HTMLElement>("[data-hub]", rootEl).forEach(b => b.setAttribute("aria-pressed", String(b === hub)));
+      if (target) $(target, rootEl)?.scrollIntoView({ behavior: reduced() ? "auto" : "smooth", block: "start" });
+      return;
+    }
     const sk = closest<HTMLElement>(e, "[data-seek]");
     if (sk) { t = Number(sk.dataset.seek); sync(); const sl = $(".slide"); if (sl && !reduced()) anim(sl, [{ opacity: .5 }, { opacity: 1 }], { dur: 180 }); return; }
     const s = closest<HTMLElement>(e, "[data-src]");

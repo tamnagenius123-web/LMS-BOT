@@ -30,6 +30,8 @@ export interface AppA {
   courses: ViewModule;
   gantt: { mount(host: HTMLElement, opt: { title: string }): void; sync(full: boolean): void; unmount(host: HTMLElement): void };
   shell: { openCmd(prefill?: string, origin?: HTMLElement | null, viaKey?: boolean): void; openPanel(on?: boolean): void };
+  /** The one mascot: `place()` moves it to the slot this screen uses (views call it after re-rendering a slot). */
+  mascot: { place(): void };
 }
 
 export function createApp(ctx: AppContext): AppA {

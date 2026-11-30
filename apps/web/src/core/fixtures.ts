@@ -147,6 +147,9 @@ export const demoFixtures: DemoFixtures = {
     { id: "need-candidate", key: "candidate", chip: "날짜 확인", title: "쪽지시험 날짜 — 후보 2개", meta: "현대시 읽기 · 강의 영상에서만 나온 일정",
       why: "‘다음 주 금요일’이 12/4인지 12/11인지 골라 주세요", consequence: "고르기 전에는 캘린더에 후보로만 있어요",
       primary: "날짜 고르기", target: { kind: "view", view: "calendar" }, courseIds: ["po"] },
+    { id: "need-retry", key: "retry", chip: "수집 멈춤", title: "07:30 수집 — 6과목 모두 못 읽었어요", meta: "학교 서버 응답 없음 · 10:00에 자동으로 다시 시도",
+      why: "과목마다 다시 시도할 수 있어요", consequence: "아래 목록은 12/02 21:40 수집 기준이에요 · 오늘 새로 온 것은 모름",
+      primary: "과목별로 다시 시도", target: { kind: "view", view: "courses" }, courseIds: ["da", "ta", "fm", "ec", "po", "wr"] },
   ],
   classes: [
     { courseId: "da", title: "데이터 분석 입문", start: 10.5, end: 11.75, note: "10:30–11:45 · 학회 참석 휴강", resumedNote: null, cancelled: true, sourceId: "n-da-cancel" },
@@ -279,7 +282,7 @@ export const demoFixtures: DemoFixtures = {
         { id: "ag1", from: "b1", to: "b2", label: "퀴즈 3 범위 ↔ 31:05 ‘기말 계산’", sourceId: "n-ec-quiz", by: "agent" },
         { id: "ag2", from: "b2", to: "n1", label: "근거 · 전사 31:05", sourceId: "v-ec-13", by: "agent" },
       ],
-      sticky: { id: "g-st", type: "sticky", x: 684, y: 338, color: "lemon", rot: -1.5, text: "탄력성 계산 연습 2문제 만들까요?", by: "agent" },
+      sticky: { id: "g-st", type: "sticky", x: 684, y: 384, color: "lemon", rot: -1.5, text: "탄력성 계산 연습 2문제 만들까요?", by: "agent" },
     },
     quiz: {
       cards: [

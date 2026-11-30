@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyBoardOp, initialState } from "../apps/web/src/core/actions.js";
+import { applyBoardOp, DEFAULT_OPTION, initialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
 import {
   createStore, LEGACY_PREFIX, loadState, migrateLegacy, persist, PREFIX, saveRecord, syncFromStorage, WARN_CORRUPT, WARN_WRITE, type StorageLike,
@@ -61,7 +61,7 @@ test("a storage that throws warns, reports failure, and leaves the app usable", 
   const blocked = createStore(null, w => warnings.push(w));
   assert.equal(blocked.available, false);
   assert.equal(blocked.get("ui"), null);
-  assert.equal(loadState(blocked, initialState(demoFixtures), w => warnings.push(w)).prefs.option, "c");
+  assert.equal(loadState(blocked, initialState(demoFixtures), w => warnings.push(w)).prefs.option, DEFAULT_OPTION, "blocked storage falls back to the default option");
 });
 
 test("malformed values keep their keys, warn once, and fall back to the seed", () => {
@@ -94,4 +94,31 @@ test("marks for a material that could not be saved stay in the tab", () => {
   const rec = { id: "u2", created: 3, material: { course: "과목", title: "임시", kind: "notice" as const, body: "본문" } };
   persist(store, { ...initialState(demoFixtures), materials: [rec], unsaved: ["u2"], marks: { u2: ["p0"] }, published: ["u2"] }, ["materials"]);
   assert.equal(storage.getItem(PREFIX + "marks.u2"), null);
+});
+
+/** Chromium's localStorage key(i) order is hash-based and shifts after every write (verifier V-F03).
+ *  This fake reorders its keys by a hash salted with a write counter, so index walks see a new order each time. */
+class ShufflingStorage extends MemoryStorage {
+  writes = 0;
+  override key(i: number) {
+    const h = (k: string) => [...`${k}#${this.writes}`].reduce((a, c) => (Math.imul(a, 31) + c.charCodeAt(0)) >>> 0, 7);
+    return [...this.map.keys()].sort((x, y) => h(x) - h(y))[i] ?? null;
+  }
+  override setItem(k: string, v: string) { this.writes++; super.setItem(k, v); }
+  override removeItem(k: string) { this.writes++; super.removeItem(k); }
+}
+
+test("the legacy move visits every key in one run even when the storage reorders keys after each write", () => {
+  const storage = new ShufflingStorage();
+  const legacy = ["record.old1", "marks.old1", "published.old1", "record.old2", "marks.old2", "theme", "ui", "custom.unknown",
+    ...Array.from({ length: 32 }, (_, i) => `record.bulk${i}`)];
+  for (const k of legacy) storage.setItem(LEGACY_PREFIX + k, JSON.stringify(k));
+  storage.setItem("other.app", "keep");
+  assert.equal(migrateLegacy(storage), legacy.length, "every legacy key moves on the first load");
+  assert.deepEqual([...storage.map.keys()].filter(k => k.startsWith(LEGACY_PREFIX)), [], "nothing is left for a later load");
+  for (const k of legacy) assert.equal(storage.getItem(PREFIX + k), JSON.stringify(k), k);
+  // A record and its read marks move together, so a later tick cannot strand (and then delete) the old marks.
+  assert.equal(storage.getItem(PREFIX + "marks.old1"), JSON.stringify("marks.old1"));
+  assert.equal(storage.getItem("other.app"), "keep");
+  assert.equal(migrateLegacy(storage), 0);
 });

@@ -28,6 +28,8 @@ export interface AppB {
   sub: string | null;
   /** True while this option applies its own edit, so views skip the re-render it would trigger. */
   quiet: boolean;
+  /** A date candidate 캘린더 should scroll to and flash when it next opens (the inbox C verb). */
+  focusCand: string | null;
   mods: Partial<Record<ViewId, ViewMod>>;
   hooks: AgentHooks;
   go(view: ViewId, sub?: string | null): void;
@@ -44,7 +46,7 @@ export interface AppB {
 export function createApp(ctx: AppContext, root: HTMLElement, life: Life): AppB {
   const noop = () => undefined;
   return {
-    ctx, life, root, m: () => ctx.model, view: ctx.route.view, sub: ctx.route.sub, quiet: false, mods: {}, hooks: {},
+    ctx, life, root, m: () => ctx.model, view: ctx.route.view, sub: ctx.route.sub, quiet: false, focusCand: null, mods: {}, hooks: {},
     go: (v, s = null) => ctx.go(v, s), setAgent: () => null, openTakeover: noop, togglePanel: noop, openCmd: noop, fly: noop, retry: noop,
   };
 }

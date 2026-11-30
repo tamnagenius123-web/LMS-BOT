@@ -28,6 +28,8 @@ function shouldDrop(): boolean {
 
 export const optionB: OptionUI = {
   id: "b", name: "스튜디오", css,
+  // the sidebar account row, the agent panel and ⌘K each open core's 연결 dialog, so the floating button is hidden
+  connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const life = new Life(), wrap = document.createElement("div");
     wrap.className = "b-root"; root.append(wrap);

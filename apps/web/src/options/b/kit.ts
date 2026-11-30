@@ -56,7 +56,16 @@ function readEases() {
   const cs = getComputedStyle(document.documentElement), io = cs.getPropertyValue("--ease-io").trim();
   if (io) E.io = io;
 }
-export const msTok = (n: string) => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(n)) || 0;
+/** A CSS time token in ms. The build minifies `300ms` to `.3s`, so the unit is read, never assumed. */
+export function msTok(n: string): number {
+  const v = getComputedStyle(document.documentElement).getPropertyValue(n).trim(), x = parseFloat(v);
+  if (!Number.isFinite(x)) return 0;
+  return /ms$/i.test(v) ? x : /s$/i.test(v) ? x * 1000 : x;
+}
+/** True when a key event comes from a control that Enter activates by itself (a focused button or link), so a
+ *  view-level Enter shortcut must leave it alone: Enter on a focused 거절 rejects, it never accepts. (Fields never
+ *  reach a view's keys: the shell drops typing first.) */
+export const onControl = (e: KeyboardEvent) => e.target instanceof Element && !!e.target.closest("button, a[href], summary, [role='button']");
 
 export interface AnimOpts { dur?: number; ease?: string; delay?: number; fill?: FillMode; pseudo?: string }
 const NOOP = { finished: Promise.resolve() } as unknown as Animation;
@@ -197,6 +206,8 @@ export interface Carry { el: HTMLElement; ox: number; oy: number; r0: number; r1
 /** Named agent cursor (MOTION M3): a bent path, ≤ 800ms per move, hurries (never blocks) when the student acts. */
 export class AgentCursor {
   x: number; y: number; el: HTMLElement; private speed = 1; private anims: Animation[] = [];
+  /** Longest one move may take (MOTION M3 and the judges: ≤ 800ms); a choreography lowers it to fit its total budget. */
+  maxDur = 800;
   constructor(stage: HTMLElement, name = "에이전트") {
     this.x = stage.clientWidth + 30; this.y = -30;
     this.el = document.createElement("div"); this.el.className = "agent-cursor"; this.el.setAttribute("aria-hidden", "true");
@@ -211,7 +222,7 @@ export class AgentCursor {
   }
   async moveTo(x: number, y: number, carry: Carry | null = null, k = 1) {
     const x0 = this.x, y0 = this.y, d = Math.hypot(x - x0, y - y0);
-    const dur = Math.min(800, (msTok("--agent-move") || 300) * Math.min(1.6, distanceScale(d)) * k) * this.speed;
+    const dur = Math.min(this.maxDur, 800, (msTok("--agent-move") || 300) * Math.min(1.6, distanceScale(d)) * k) * this.speed;
     const settleCarry = () => { if (carry) carry.el.style.transform = `translate(${x + carry.ox}px, ${y + carry.oy}px) rotate(${carry.r1}deg)`; };
     if (reduced()) { this.x = x; this.y = y; this.place(); settleCarry(); return; }
     const nx = -(y - y0) / (d || 1), ny = (x - x0) / (d || 1), bend = Math.min(56, d * 0.16);

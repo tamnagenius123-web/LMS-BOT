@@ -314,40 +314,40 @@ export function renderConnections(
   root: HTMLElement, view: ConnectionsView,
   onSwitch: (route: UiRouteId, connectionId: string) => void,
 ): void {
-  const routesPanel = el("section", "", "panel");
-  const routesHead = el("div", "", "panel-head");
+  const routesPanel = el("section", "", "lms-conn__panel");
+  const routesHead = el("div", "", "lms-conn__head");
   routesHead.append(el("h3", "경로 선택"));
   routesPanel.append(routesHead);
   for (const route of view.routes) {
-    const row = el("article", "", "event");
-    const top = el("div", "", "event-top");
+    const row = el("article", "", "lms-conn__row");
+    const top = el("div", "", "lms-conn__top");
     top.append(el("strong", route.label),
       route.state === "ready"
-        ? el("span", "준비됨", "source-type")
-        : el("span", "연결 필요", "needs-review"));
+        ? el("span", "준비됨", "lms-conn__badge")
+        : el("span", "연결 필요", "lms-conn__badge lms-conn__badge--need"));
     row.append(top);
     if (route.state === "ready") {
       row.append(el("p", route.selectedLabel
         ? `현재 경로: ${route.selectedLabel} · 다음 호출 개정 ${route.routeRevision ?? ""}`
-        : "선택할 수 있는 연결이 있습니다. 아래에서 이 경로에 쓸 연결을 고르세요.", "event-snippet"));
+        : "선택할 수 있는 연결이 있습니다. 아래에서 이 경로에 쓸 연결을 고르세요.", "lms-conn__text"));
     } else {
-      row.append(el("p", route.gap?.reason ?? "선택된 연결이 없습니다.", "event-snippet"));
+      row.append(el("p", route.gap?.reason ?? "선택된 연결이 없습니다.", "lms-conn__text"));
     }
     if (route.sharedWith) {
-      row.append(el("p", "음성 입력은 전사 경로를 함께 씁니다. 별도 음성 경로는 없습니다.", "subtle"));
+      row.append(el("p", "음성 입력은 전사 경로를 함께 씁니다. 별도 음성 경로는 없습니다.", "lms-conn__meta"));
     }
     if (route.switchable) {
-      const actions = el("div", "", "card-actions");
+      const actions = el("div", "", "lms-conn__actions");
       for (const candidate of route.candidates) {
         if (candidate.selected) {
-          actions.append(el("span", `${candidate.label} 선택됨`, "subtle"));
+          actions.append(el("span", `${candidate.label} 선택됨`, "lms-conn__meta"));
         } else if (candidate.selectable) {
-          const pick = el("button", `${candidate.label}으로 전환`, "link");
+          const pick = el("button", `${candidate.label}으로 전환`, "lms-link lms-conn__switch");
           pick.type = "button";
           pick.addEventListener("click", () => onSwitch(route.id, candidate.connectionId));
           actions.append(pick);
         } else {
-          actions.append(el("span", `${candidate.label} — ${candidate.effectiveLabel}`, "subtle"));
+          actions.append(el("span", `${candidate.label} — ${candidate.effectiveLabel}`, "lms-conn__meta"));
         }
       }
       row.append(actions);
@@ -355,33 +355,33 @@ export function renderConnections(
     routesPanel.append(row);
   }
 
-  const connectionsPanel = el("section", "", "panel");
-  const connectionsHead = el("div", "", "panel-head");
+  const connectionsPanel = el("section", "", "lms-conn__panel");
+  const connectionsHead = el("div", "", "lms-conn__head");
   connectionsHead.append(el("h3", "연결"));
   connectionsPanel.append(connectionsHead);
   if (!view.connections.length) {
-    connectionsPanel.append(el("p", "등록된 연결이 없습니다. 연결을 추가하면 경로를 선택할 수 있습니다.", "empty"));
+    connectionsPanel.append(el("p", "등록된 연결이 없습니다. 연결을 추가하면 경로를 선택할 수 있습니다.", "lms-empty"));
   }
   for (const card of view.connections) {
-    const row = el("article", "", "event");
-    const top = el("div", "", "event-top");
-    top.append(el("strong", card.label), el("span", card.statusLabel, card.status === "active" ? "source-type" : "needs-review"));
+    const row = el("article", "", "lms-conn__row");
+    const top = el("div", "", "lms-conn__top");
+    top.append(el("strong", card.label), el("span", card.statusLabel, card.status === "active" ? "lms-conn__badge" : "lms-conn__badge lms-conn__badge--need"));
     row.append(top,
-      el("p", `자격증명 v${card.credentialVersion} · 경로 개정 ${card.routeRevision}`, "subtle"),
-      el("p", card.capabilities.map(c => `${c.label} ${c.effectiveLabel}`).join(" · "), "event-snippet"));
+      el("p", `자격증명 v${card.credentialVersion} · 경로 개정 ${card.routeRevision}`, "lms-conn__meta"),
+      el("p", card.capabilities.map(c => `${c.label} ${c.effectiveLabel}`).join(" · "), "lms-conn__text"));
     connectionsPanel.append(row);
   }
 
   root.append(routesPanel, connectionsPanel);
   if (view.gaps.length) {
-    const gapsPanel = el("section", "", "panel");
-    const gapsHead = el("div", "", "panel-head");
+    const gapsPanel = el("section", "", "lms-conn__panel");
+    const gapsHead = el("div", "", "lms-conn__head");
     gapsHead.append(el("h3", "시작 전에 확인할 연결"));
     gapsPanel.append(gapsHead);
     for (const gap of view.gaps) {
       const route = view.routes.find(r => r.id === gap.route);
-      const row = el("article", "", "event");
-      row.append(el("strong", route?.label ?? gap.route), el("p", gap.reason, "event-snippet"));
+      const row = el("article", "", "lms-conn__row");
+      row.append(el("strong", route?.label ?? gap.route), el("p", gap.reason, "lms-conn__text"));
       gapsPanel.append(row);
     }
     root.append(gapsPanel);

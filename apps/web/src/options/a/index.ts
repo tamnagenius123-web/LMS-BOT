@@ -29,6 +29,8 @@ function shouldDrop(): boolean {
 
 export const optionA: OptionUI = {
   id: "a", name: "드롭", css,
+  // 연결 lives in this option's own chrome (sidebar account, agent panel, 과목 header, ⌘K), so core hides its floating button.
+  connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const app = createApp(ctx);
     const wrap = document.createElement("div"); wrap.id = "app-a";

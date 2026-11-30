@@ -23,8 +23,9 @@ export function initToday(app: AppA) {
         <div class="ident-sub" id="ident-sub"></div>
       </div>
       <div class="receipt" id="receipt"></div>
+      <div class="ident-agent" data-mascot-slot="ident"><span class="tag" data-mascot-word></span></div>
     </div>
-    <div id="needs-slot"></div>
+    <div id="needs-slot" data-lms-region="needs"></div>
     <div class="strip-wrap" id="strip-wrap">
       <div class="fleet-head">${icon("fleet")}<span class="t-section">수집 플릿</span><span class="meta" id="fleet-meta"></span><span class="sp"></span>
         <button class="btn btn-sm btn-lime" id="fleet-close" type="button">접기 <kbd style="background:rgba(13,14,16,.08);box-shadow:none;color:inherit">F</kbd></button></div>
@@ -85,7 +86,8 @@ export function initToday(app: AppA) {
   // ---------------- band 2: needs-you ----------------
   function whyHTML(q: NeedView) {
     const h = m().run.handoff;
-    const wait = q.key === "login" && q.wait ? ` · ${esc(h.since)}부터 <b class="t-num" id="wait">${esc(h.wait)}</b> 대기` : "";
+    // the wait clause is its own span: phones drop it here and show the compact .needs-wait in the chip row instead
+    const wait = q.key === "login" && q.wait ? `<span class="why-wait"> · ${esc(h.since)}부터 <b class="t-num" id="wait">${esc(h.wait)}</b> 대기</span>` : "";
     return `${esc(q.why)}${wait}`;
   }
   function renderNeeds() {
@@ -99,9 +101,9 @@ export function initToday(app: AppA) {
     }
     slot.innerHTML = `<section class="needs${verifying ? " state-check" : ""}" id="needs" aria-live="polite" data-key="${q.key}">
       <div style="min-width:0">
-        <div class="needs-top"><span class="tag need needs-chip"><span class="pulse"></span>${verifying ? "확인 중" : esc(q.chip)}</span><span class="t-cap">${esc(q.meta)}</span></div>
-        <h1 class="t-hero" id="needs-title">${esc(q.title)}</h1>
-        <p class="needs-why">${whyHTML(q)}</p>
+        <div class="needs-top"><span class="tag need needs-chip"><span class="pulse"></span>${verifying ? "확인 중" : esc(q.chip)}</span><span class="t-cap">${esc(q.meta)}</span>${q.key === "login" && q.wait ? `<span class="needs-wait"><b class="t-num">${esc(m().run.handoff.wait)}</b> 대기</span>` : ""}</div>
+        <h1 class="needs-title" id="needs-title" title="${esc(q.title)}">${esc(q.title)}</h1>
+        <p class="needs-why" title="${esc(q.consequence)}">${whyHTML(q)}</p>
         <p class="needs-cons t-cap">${esc(q.consequence)}</p>
       </div>
       <div class="needs-act">
@@ -283,7 +285,8 @@ export function initToday(app: AppA) {
     const box = must("#inbox"), items = visibleItems();
     let html = items.map(rowHTML).join("");
     if (vm.loading) html = `<div class="done-state"><span class="t-hero">수집 중</span><p>07:30 수집이 진행 중이에요. 끝난 과목부터 여기에 올라와요.</p></div>`;
-    else if (!vm.inbox.length) html = `<div class="done-state"><span class="t-hero">오늘 끝</span><p>${vm.inboxTotal ? "새로 온 것을 모두 정리했어요." : "새로 온 것이 없어요."} 다음 수집은 내일 07:30이에요.</p><button class="btn btn-ghost btn-sm" type="button" data-go-board>보드 열기</button></div>`;
+    // nothing new and nothing waiting on anyone: the quiet day gets the mascot (bigger, beside its word tag)
+    else if (!vm.inbox.length) html = `<div class="done-state">${vm.needs.length ? "" : `<div class="done-agent" data-mascot-slot="empty"><span class="tag" data-mascot-word></span></div>`}<span class="t-hero">오늘 끝</span><p>${vm.inboxTotal ? "새로 온 것을 모두 정리했어요." : "새로 온 것이 없어요."} 다음 수집은 내일 07:30이에요.</p><button class="btn btn-ghost btn-sm" type="button" data-go-board>보드 열기</button></div>`;
     else if (!items.length) html = `<div class="done-state"><p>${S.course ? esc(app.course(S.course).name) + "에서 " : ""}이 필터에 맞는 새 항목이 없어요.</p><button class="btn btn-ghost btn-sm" type="button" id="clear-filter">필터 지우기</button></div>`;
     const unknown = vm.run.unknown;
     if (!vm.loading && vm.inbox.length && unknown.length) {
@@ -299,6 +302,7 @@ export function initToday(app: AppA) {
     if (animateRows && !reduced()) $$(".row", box).forEach((r, i) => anim(r, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: i * 30 }));
     wireSwipe();
     S.inboxIds = vm.inbox.map(i => i.id).join();
+    app.mascot.place(); // the empty-state slot may have just appeared or gone
   }
   function markSel(scroll = true) {
     const rows = $$("#inbox .row");
@@ -457,7 +461,8 @@ export function initToday(app: AppA) {
     const btn = $<HTMLButtonElement>("#tko-done", sheet.wrap), probe = $("#tko-probe", sheet.wrap);
     if (h.phase === "verifying" && btn && probe) {
       btn.disabled = true; btn.textContent = "서버에서 확인 중…";
-      probe.innerHTML = `<span class="probe"><span style="color:var(--ok)">${icon("check")}LMS</span><span><svg class="ico spin"><use href="#i-refresh"/></svg>Canvas 확인 중…</span></span>`;
+      // Core is still verifying: neither session is confirmed yet (BA10: uncertain never renders as done).
+      probe.innerHTML = `<span class="probe"><span><svg class="ico spin"><use href="#i-refresh"/></svg>LMS 확인 중…</span><span><svg class="ico spin"><use href="#i-refresh"/></svg>Canvas 확인 중…</span></span>`;
     }
     if (h.phase === "resumed" && probe) probe.innerHTML = `<span class="probe"><span style="color:var(--ok)">${icon("check")}LMS</span><span style="color:var(--ok)">${icon("check")}Canvas</span></span>`;
   }

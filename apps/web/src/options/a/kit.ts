@@ -205,7 +205,10 @@ export function distanceScale(d: number): number {
 }
 export interface Carry { el: HTMLElement; ox: number; oy: number; r0: number; r1: number }
 export class AgentCursor {
-  x: number; y: number; speed = 1; yielded = false; el: HTMLElement;
+  x: number; y: number; speed = 1; el: HTMLElement;
+  /** Set by stop(): the student pressed, so every move resolves at once and the cursor stays where it was caught. */
+  stopped = false;
+  private flying: Animation[] = [];
   constructor(stage: HTMLElement, x: number, y: number) {
     this.x = x; this.y = y;
     this.el = document.createElement("div"); this.el.className = "agent-cursor"; this.el.setAttribute("aria-hidden", "true");
@@ -218,11 +221,22 @@ export class AgentCursor {
     await done(anim(this.el, [{ opacity: 1, transform: `translate(${this.x}px,${this.y}px)` }, { opacity: 0, transform: `translate(${this.x + 14}px,${this.y - 10}px)` }], { dur: 200 }));
     this.el.remove();
   }
+  /** The student takes over: freeze the cursor where it is now (no jump to the target) and end any carry. */
+  stop() {
+    if (this.stopped) return;
+    this.stopped = true;
+    for (const a of this.flying.splice(0)) { try { if (a.effect && (a.effect as KeyframeEffect).target === this.el) a.commitStyles(); } catch { /* not rendered */ } a.cancel(); }
+  }
+  /** Opacity-only exit (no travel), used after stop() so nothing on the board keeps moving. */
+  async vanish() {
+    await done(anim(this.el, [{ opacity: 1 }, { opacity: 0 }], { dur: reduced() ? 1 : 120, ease: "linear" }));
+    this.el.remove();
+  }
   async moveTo(x: number, y: number, carry: Carry | null, k = 1): Promise<void> {
+    if (this.stopped) return;
     const x0 = this.x, y0 = this.y, d = Math.hypot(x - x0, y - y0);
-    // Agent tempo: slower than the student's own moves, at most 800ms, never blocking input; yields at 280ms.
+    // Agent tempo: slower than the student's own moves, at most 800ms, never blocking input; stop() ends it at once.
     let dur = Math.min(DUR.agent, M.agentMove * Math.min(1.6, distanceScale(d)) * this.speed * k);
-    if (this.yielded) dur = 280;
     if (reduced()) dur = 1;
     const nx = -(y - y0) / (d || 1), ny = (x - x0) / (d || 1), bend = Math.min(56, d * 0.16);
     const cx = (x0 + x) / 2 + nx * bend, cy = (y0 + y) / 2 + ny * bend;
@@ -235,11 +249,14 @@ export class AgentCursor {
     }
     const a = this.el.animate(kf, { duration: dur, easing: E.io, fill: "forwards" });
     const b = carry ? carry.el.animate(ckf, { duration: dur, easing: E.io, fill: "forwards" }) : null;
+    this.flying = b ? [a, b] : [a];
     await done(a);
+    this.flying = [];
+    if (this.stopped) return; // stop() already froze the cursor in place
     this.x = x; this.y = y; this.place(); a.cancel(); b?.cancel();
   }
   click() {
-    if (reduced()) return;
+    if (reduced() || this.stopped) return;
     $(".ring", this.el)?.animate([{ transform: "scale(.5)", opacity: 0.9 }, { transform: "scale(1.7)", opacity: 0 }], { duration: 300, easing: E.out });
     $("svg", this.el)?.animate([{ transform: "scale(1)" }, { transform: "scale(.86)" }, { transform: "scale(1)" }], { duration: 180, easing: E.io });
   }

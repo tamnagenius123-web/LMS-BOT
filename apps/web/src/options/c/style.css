@@ -20,14 +20,40 @@
   --lms-accent: var(--acc); --lms-accent-ink: var(--acc-ink); --lms-mark: var(--acc); --lms-font: var(--f-ui);
 }
 :root[data-theme="dark"] { --lms-mark: #3a4410; }
-@media (max-width: 760px) { :root { --lms-switcher-lift: 64px; } html:has(#v-board.on) { --lms-switcher-lift: 128px; } }
-html:has(.app.panel-open) .lms-switcher { right: calc(var(--panel-w) + 16px); }
+@media (max-width: 760px) {
+  :root { --lms-switcher-lift: 64px; } html:has(#v-board.on) { --lms-switcher-lift: 128px; }
+  html:has(#v-notes.on #c-confirm) { --lms-switcher-lift: 144px; } /* above the sticky 꾹 눌러 확인 bar, never on the hold button */
+  /* a pending board proposal owns the bottom of a phone: the chooser steps aside until it is decided (same as the sheet) */
+  html:has(#v-board.on #c-wb-review:not([hidden])) .lms-switcher { display: none; }
+  /* toasts wrap inside the screen and sit above the lifted chooser (and above the review bar while it is up) */
+  .toasts { bottom: calc(var(--lms-switcher-lift) + 64px); width: calc(100vw - 24px); }
+  .toast { white-space: normal; max-width: 100%; height: auto; min-height: 44px; padding-block: 8px; line-height: 1.4; }
+  html:has(#v-board.on #c-wb-review:not([hidden])) .toasts { bottom: 248px; }
+}
+/* desktop: the chooser sits in the sidebar's reserved foot, so it never covers the rail, the board review bar or ⌘J */
+@media (min-width: 761px) {
+  .lms-switcher { left: 12px; right: auto; bottom: 12px; justify-items: start; }
+  .side { padding-bottom: 60px; }
+  html:has(.app.is-rail) .lms-switcher { left: auto; right: 16px; bottom: 16px; justify-items: end; } /* the collapsed rail is too narrow */
+}
 @media (max-width: 760px) { html:has(.app.panel-open) .lms-switcher { display: none; } }
 /* the hand-off sheet is modal: the chooser steps aside while it is open */
 html:has(.sheet-scrim:not([hidden])) .lms-switcher { display: none; }
+/* dark: the chooser chip stays a dark surface, so its lime 옵션 kicker is lime on dark, never lime on a light chip */
+:root[data-theme="dark"] .lms-switcher__toggle { background: #1e2330; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong), 0 8px 24px -10px rgba(0,0,0,.6); }
+/* the closed ⌘J panel column is 0px wide: its border must not add a 1px page overflow */
+.app:not(.panel-open) .apanel { border-left-width: 0; }
+/* phone tab bar is solid: rows never ghost through the labels */
+@media (max-width: 760px) { .tabbar { background: var(--pane); } }
 /* reduced motion: every loop stops (core also caps iterations at 1) */
 :root[data-motion="reduced"] :is(.orb.working, .pipe i.run, .busy, .spin, .ftree svg.links path.live, .belt, .browser .fld .caret, .probe .p .spin) { animation: none !important; }
 html.c-vt-theme .views { view-transition-name: none; }
+
+/* ---------- reading text stays in SUIT (judges' must-fix): 원문 lines, row/tray meta and traces set their Hangul in the
+   UI face; DepartureMono keeps dates, times, ids and timecodes; pixel faces keep the LCD and short tags ---------- */
+.src { font-family: var(--f-ui); font-weight: 550; letter-spacing: -0.004em; }
+.src .num { font-family: var(--f-num); font-weight: 400; }
+.t-mono { font-weight: 550; } /* only the SUIT fallback glyphs take it: DepartureMono has one weight, synthesis is off */
 
 /* ---------- elements the port added or moved out of the trial's inline styles ---------- */
 .reel-box { display: inline-block; position: relative; clip-path: inset(-0.15em -0.1em -0.2em -0.1em); }
@@ -36,7 +62,15 @@ html.c-vt-theme .views { view-transition-name: none; }
 .grow-1 { flex: 1; min-width: 0; }
 .demo-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--r-xs); font-family: var(--f-tag); font-size: 12px; font-weight: 700;
   color: var(--muted); box-shadow: inset 0 0 0 1px var(--line-strong); white-space: nowrap; align-self: center; }
+/* The demo label never hides; the stamp gives way first when the topbar is narrow (panel open). */
+.crumb { overflow: hidden; }
+.crumb #c-stamp { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.crumb .demo-chip { flex-shrink: 0; }
 .side-add { margin-left: auto; align-self: center; font-size: 12px; }
+/* 오늘 shows every course in its strip, so the sidebar list folds to one line there */
+.side-sum { display: none; }
+.app.is-today #c-side-courses { display: none; }
+.app.is-today .side-sum { display: flex; }
 .side-list button .t-mono { margin-left: auto; }
 .views.dropping { background: var(--lcd); }
 .views.dropping #v-today { background: var(--canvas); }
@@ -79,7 +113,9 @@ a.verb { text-decoration: none; }
 .frame-t .fr-acts svg { width: 10px; height: 10px; }
 .orb-ic { width: 14px; height: 14px; border-radius: 50%; display: block; }
 .orb-dot { width: 8px; height: 8px; border-radius: 50%; }
-.kbd-acc { background: transparent; border-color: rgba(10,12,18,.25); box-shadow: none; }
+.kbd-acc, .btn-acc kbd { background: transparent; color: var(--acc-ink); border-color: rgba(10,12,18,.3); box-shadow: none; }
+/* the student's presence chip: lime initial on the LCD ink in both themes (board.css), a hairline in dark */
+[data-theme="dark"] .presence .p.me { box-shadow: inset 0 0 0 1px var(--line-strong); }
 .mh { fill: var(--ink); } .mhp { fill: var(--muted); }
 .tray-empty { padding: 8px 4px; }
 /* notes */
@@ -163,12 +199,36 @@ a.verb { text-decoration: none; }
 .sess-row select { height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); padding: 0 6px; }
 .steps .step .t-mono { margin-left: auto; color: var(--muted); }
 
+/* ---------- the agent pill (top bar, every view): the one mascot per screen rides on its left end like a sticker on
+   chrome, core's status word (작업 중 · 나를 기다림 · 완료 · 부분 완료 · 오류) speaks first, the detail follows ---------- */
+#c-think { padding-left: 4px; gap: 7px; }
+#c-think .c-mascot { width: 34px; height: 34px; margin: -6px -2px; filter: drop-shadow(0 1px 0 rgba(10, 12, 18, .35)); }
+#c-think .word { font-weight: 800; color: var(--lcd-ink); }
+#c-think .lbl { color: color-mix(in srgb, var(--lcd-ink) 74%, transparent); font-weight: 550; }
+#c-think .lbl::before { content: "·"; margin-right: 7px; opacity: .6; }
+#c-think .t-mono:empty { display: none; }
+/* 연결 entries: the sidebar account row (a captioned avatar in the board rail), the ⌘J panel header and 설정 */
+.acct .rail-cap { display: none; }
+.app.is-rail .acct { flex-direction: column; gap: 4px; }
+.app.is-rail .acct .rail-cap { display: block; font-size: 12px; font-weight: 700; line-height: 1; color: var(--ink-soft); }
+.ap-h .r { align-items: center; }
+.ap-conn { gap: 5px; }
+.ap-conn svg { width: 13px; height: 13px; }
+.ap-conn-link { display: inline-block; margin-top: 6px; font-size: 13px; }
+/* the locked tool (과제 제출) keeps its lock glyph at glyph size */
+.tool > svg { width: 12px; height: 12px; flex: none; }
 @media (max-width: 760px) {
   .crumb .demo-chip { height: 20px; padding: 0 6px; }
   .think .lbl { display: none; }
+  #c-think .c-mascot { width: 30px; height: 30px; margin-block: -5px; }
   .rg-scale { padding-left: 96px; font-size: 12px; }
   .rg-scale span:nth-child(even) { display: none; }
   .mats-h .hint { display: none; }
+}
+@media (max-width: 380px) { /* 360: the demo label and the pill's word both keep their room */
+  .topbar { gap: 8px; padding: 0 10px 0 14px; }
+  .crumb { gap: 6px; }
+  .think { padding: 0 10px 0 6px; gap: 6px; }
 }
 
 /* ---------- core dialogs (자료 추가 · 원문 보기 · 자료함) in C's voice: bevelled panes, pixel tags, LCD numerals ---------- */
@@ -176,7 +236,7 @@ a.verb { text-decoration: none; }
 .lms-dialog::backdrop { background: rgba(10, 12, 18, .32); }
 :root[data-theme="dark"] .lms-dialog::backdrop { background: rgba(0, 0, 0, .5); }
 .lms-dialog__head { border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 14px; }
-.lms-dialog__title { font-family: var(--f-px); font-weight: 400; font-size: 22px; letter-spacing: .01em; }
+.lms-dialog__title { font-family: var(--f-px); font-weight: 800; font-size: 22px; letter-spacing: -.01em; }
 .lms-dialog__close { background: var(--field); border: 1px solid var(--line); box-shadow: var(--bevel); }
 .lms-field { font-family: var(--f-tag); font-weight: 700; font-size: 12px; color: var(--ink-soft); }
 .lms-field input, .lms-field select, .lms-field textarea { border-radius: var(--r-md); background: var(--field); border-color: var(--line); box-shadow: var(--bevel); font-family: var(--f-ui); }
@@ -192,6 +252,8 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .lms-mat__title { font-family: var(--f-ui); }
 .lms-num, .lms-mat__date-top strong { font-family: var(--f-num); font-weight: 400; }
 .lms-mat__publish { background: var(--field); border: 1px dashed var(--line-strong); border-radius: var(--r-md); }
+/* focus in core's dialogs and chooser reads in C's voice: ink ring + lime halo (a lime ring alone vanishes on white) */
+:is(.lms-dialog, .lms-switcher) :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 5px var(--acc); }
 .lms-switcher__toggle { font-family: var(--f-ui); }
 .lms-switcher__kicker { font-family: var(--f-tag); }
 .lms-readback h2, .lms-readback h3 { font-family: var(--f-ui); }

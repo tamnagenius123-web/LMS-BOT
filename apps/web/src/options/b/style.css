@@ -48,12 +48,11 @@ mark.lms-mark { background: transparent; color: var(--ink-hi); box-shadow: inset
 
 /* ---------- Hangul never under 12px (core check) ---------- */
 .orig, .dl-ev .kind, .wire-label .okc, .card-item .src, .tray-item .src, .mm-g .dow, .ad, .ghost-lab button, .ghost-bar button,
-.ap-map .sub, .andor, .wire-label .one button, .wb-item .one button, .lms-badge, .dl-pin { font-size: 12px; }
+.ap-map .sub, .andor, .wire-label .one button, .wb-item .one button, .lms-badge, .dl-pin, .ai-tag { font-size: 12px; }
 
 /* ---------- elements the port added (were inline or new) ---------- */
 .b-root { display: contents; }
 .demo-tag { margin-left: 10px; padding: 2px 8px; border-radius: 999px; font: 500 12px/1.4 var(--f-ui); color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
-@media (max-width: 1100px) { .demo-tag { display: none; } }
 .b-float { position: fixed; inset: 0; pointer-events: none; z-index: 70; }
 .b-float > * { pointer-events: auto; }
 .b-float .slash { pointer-events: auto; }
@@ -141,7 +140,6 @@ button.orig { background: transparent; }
 .ad.mat-ad.review { box-shadow: inset 0 0 0 1px var(--warn-c, #ff8a5c); }
 .ad-cell { display: flex; flex-direction: column; gap: 3px; }
 .gl-d { opacity: .7; font-weight: 500; }
-.pg-days small { margin-left: 3px; font: 500 12px/1 var(--f-ui); }
 
 /* courses */
 .hub-empty { padding: 28px 4px; }
@@ -161,3 +159,123 @@ button.pin svg { width: 14px; height: 14px; color: var(--muted); }
 .cand-f > .dim { white-space: nowrap; }
 .src-l.mono { font: 400 12px/1.5 var(--f-mono); }
 .wire-label .one button, .wb-item .one button { white-space: nowrap; }
+
+/* ---------- fixes from the port critique (B3–B12, B21) ---------- */
+/* B3 · the option chip stays graphite in the dark theme, so the core's lime '옵션' kicker sits on dark (decision 6) */
+:root:not([data-theme="light"]) .lms-switcher__toggle { background: var(--card-3); color: var(--ink); box-shadow: 0 8px 24px -10px rgba(0,0,0,.6), inset 0 0 0 1px var(--line-strong); }
+/* B6 · phones: one action in the needs band; the rest of the queue is a '+N' link on the chip row (band ≤ 160px) */
+.needs-more-m { display: none; }
+@media (max-width: 760px) {
+  .needs .needs-act .needs-q { display: none; }
+  .needs-more-m { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border: 0; border-radius: 999px; background: var(--card-3); color: var(--ink); font: 600 12px/1 var(--f-mono); cursor: pointer; flex: none; }
+  .needs-act .btn.go { height: 40px; }
+}
+/* B5 · phones open 캘린더 on the week itself; filters and date candidates follow below it */
+@media (max-width: 760px) {
+  .cal-main { order: -1; }
+  .cal-side { border-bottom: 0; border-top: 1px solid var(--line-soft); }
+}
+/* B20 · the morning drop's numeral beat: a cropped lime plate, ink numeral, above the curtain */
+.drop-num { position: fixed; z-index: 95; display: grid; place-items: center; overflow: hidden; border-radius: 6px; background: var(--lime); color: #0a0b0d; pointer-events: none; transform-origin: 50% 50%; will-change: transform; }
+.drop-num span { font-family: var(--f-num); font-weight: 300; font-size: 1.22em; line-height: 1; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; }
+/* B19 · the course hub's section tabs jump to sections that exist (no dead role=tab) */
+.hub-tabs button[aria-pressed="true"] { background: var(--card-3); color: var(--ink-hi); box-shadow: inset 0 1px 0 var(--hl); }
+.hub-tabs button { cursor: pointer; }
+/* the inbox heading never breaks; its count line ellipsizes instead */
+.inbox > .sec-head h2 { white-space: nowrap; flex: none; }
+#inboxCount { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* B8 · the phone tab bar is opaque; page text never shows through its labels */
+.tabbar { background: var(--side); }
+/* B9 · the composer bar is a flow row under the textarea (ui-library's gantt `.bar` made it absolute) */
+.ap-composer .bar { position: static; height: auto; padding: 0; border: 0; border-radius: 0; background: none; cursor: default; user-select: auto; margin-top: 2px; }
+/* B10 · the board's agent button never wraps; with the panel open it keeps only the icon + key */
+.toolbar .tb-agent, .toolbar .tb-agent span { white-space: nowrap; }
+.app.panel-open .toolbar .tb-agent span { display: none; }
+:root[data-view="board"] .toasts { bottom: 84px; }
+@media (max-width: 760px) { :root[data-view="board"] .toasts { bottom: calc(140px + env(safe-area-inset-bottom)); } }
+/* B13 · a wire label in a gap narrower than itself folds to its mark (the 유지/되돌리기 pair stays) */
+.wire-label.tight { padding: 4px; gap: 4px; }
+.wire-label.tight > span:not(.one), .wire-label.tight > .okc { display: none; }
+.wire-label.tight:hover, .wire-label.tight:focus-visible { z-index: 8; }
+.wire-label.tight:hover > span:not(.one), .wire-label.tight:focus-visible > span:not(.one) { display: inline; }
+/* B11 · light theme: lime is a fill only — thin lines use the ink line token */
+:root[data-theme="light"] .agent-card.lit { border-color: var(--lime-line); box-shadow: inset 0 1px 0 var(--lime-line); }
+:root[data-theme="light"] .row.fresh { box-shadow: inset 2px 0 0 var(--lime-line); }
+/* B12 · a link pushed past its deadline is a warning, not a failure: the alert red stays with 필요해요 */
+#pgWires path.broken { stroke: var(--warn-c, #ff8a5c); }
+:root[data-theme="light"] #pgWires path.broken { stroke: #b4540f; }
+.pg-body .plan-bar.outside { overflow: visible; }
+.pg-body .plan-bar.outside .pfill { border-radius: 6px; }
+.pg-body .plan-bar.outside .bt { position: absolute; left: calc(100% + 6px); top: 50%; transform: translateY(-50%); overflow: visible; color: var(--ink-soft); }
+.pg-body .plan-bar.outside.flip .bt { left: auto; right: calc(100% + 6px); }
+/* B21 · the error-state chip keeps 모름 visible; only the reason ellipsizes */
+.cc-meta { display: flex; justify-content: flex-end; min-width: 0; gap: 3px; }
+.cc-meta .why { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cc-meta .unk { flex: none; color: var(--ink); }
+.ad:not(.changed):not(.vid):not(.ghost):not(.off-ad):not(.mat-ad):not(.cand-ad) { background: var(--card-2); color: var(--ink-soft); cursor: pointer; }
+
+/* ---------- fixes from the 9b25550 verify round (V-DEF-08/09/10, V-12) ---------- */
+/* V-DEF-08 · the top bar is opaque at every width: scrolled text never ghosts behind 오늘 (judges: 390 bars opaque) */
+.topbar { background: var(--panel); }
+/* V-DEF-09 · 하나씩 walks the steps: the current step's 유지 / 되돌리기 also sit in the review bar, and the camera
+   brings that step (or all of them, when they fit) into the free part of the canvas */
+.rv-step { display: inline-flex; gap: 6px; }
+.rv-step[hidden], .review-bar.one-mode [data-rv="one"] { display: none; }
+.wb-item.step-cur, .wb-frame.step-cur, .wire-label.step-cur { outline: 2px solid var(--lime-line); outline-offset: 4px; }
+@media (max-width: 760px) {
+  /* a left:50% box shrinks to half the board: give the bar the phone's width, words on one line, buttons below */
+  .review-bar { width: calc(100vw - 16px); row-gap: 8px; padding: 10px; }
+  .review-bar .rv-t { flex: 1 1 calc(100% - 40px); line-height: 1.35; }
+  /* V-DEF-10 · the think pill drops under the board name and zoom, and never runs past the screen edge */
+  .wb-top-r .agent-room-slot { position: absolute; right: 0; top: 44px; width: max-content; max-width: calc(100vw - 16px); }
+  .wb-top-r .think { max-width: 100%; min-width: 0; }
+  .wb-top-r .think .lblbox { min-width: 0; }
+  .wb-top-r .think .lbl { overflow: hidden; text-overflow: ellipsis; }
+  /* the review bar is the board's decision moment: the option chip steps aside until it is decided (as for sheets) */
+  html:has(#reviewBar:not([hidden])) .lms-switcher { display: none; }
+}
+/* V-12 · the synthetic-data label is visible at every width (owner decision: demo data is labelled '데모 데이터');
+   on a phone it sits under the view name, so the bar keeps its controls */
+/* the bar never squeezes a chip into wrapped letters: items keep their width, and the 다음 수업 chip (also in 오늘's
+   rail and 캘린더) gives way first — below 960px, or while the think pill is up below 1180px */
+.topbar .crumb, .top-r > * { flex: none; }
+.agent-status, .next-chip { white-space: nowrap; }
+@media (max-width: 1180px) { .topbar .crumb-d { display: none; } .top-r:has(.agent-slot:not(:empty)) .next-chip { display: none; } }
+@media (max-width: 960px) { .topbar .next-chip { display: none; } }
+/* below 900px the board and ⌘K carry their own think pill; the bar keeps the status chip, whose word already
+   says 작업 중 while core works (a retry) */
+@media (max-width: 900px) { .topbar .agent-slot { display: none; } }
+@media (max-width: 760px) {
+  .crumb { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .crumb .demo-tag { margin: 0; padding: 0; box-shadow: none; font: 500 12px/1 var(--f-ui); }
+}
+
+/* ---------- mascot: one per screen, in the agent status chip (docs/design/ui/v3/mascot/README.md) ---------- */
+/* the chip says the status in words (core mascot.word); the sticker only accompanies it, peeking over the pill */
+.agent-status { gap: 6px; padding-left: 3px; }
+.agent-status .b-mascot { width: 28px; height: 28px; margin: -4px 0 -4px -2px; }
+/* on the light graphite the white sticker edge needs a hairline, like a sticker on paper */
+:root[data-theme="light"] .agent-status .b-mascot { filter: drop-shadow(0 0 .6px rgba(13,14,16,.55)) drop-shadow(0 1px 1px rgba(13,14,16,.12)); }
+.agent-status .as-l { color: var(--muted); }
+.agent-status .ap-state { color: var(--ink); font-weight: 600; }
+.agent-status[data-pose="waiting-you"] .ap-state { color: var(--need-text); }
+.topbar .agent-slot:empty { display: none; }
+@media (max-width: 760px) {
+  .agent-status { padding: 0 10px 0 2px; }
+  .agent-status .b-mascot { width: 26px; height: 26px; }
+}
+
+/* ---------- 연결: the sidebar account row, the agent panel and ⌘K open core's Connections dialog ---------- */
+.acc-conn { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; padding: 0 7px; height: 22px; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--line); font: 600 12px/1 var(--f-ui); color: var(--ink-soft); flex: none; }
+.acc-conn svg { width: 12px; height: 12px; }
+.account:hover .acc-conn { color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.account .sess { margin-left: 0; }
+/* rail (보드 default): the account row folds to its 연결 mark, so the entry stays one click away */
+.app.rail-mode .account .av { display: none; }
+.app.rail-mode .acc-conn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; margin: 0; border-radius: 8px; }
+.app.rail-mode .acc-conn span { display: none; }
+.app.rail-mode .acc-conn svg { width: 15px; height: 15px; }
+.ap-conn { display: flex; align-items: center; gap: 10px; }
+.ap-conn-t { display: inline-flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--ink-soft); }
+.ap-conn .btn { margin-left: auto; }
+.ap-conn .btn svg { width: 13px; height: 13px; }
