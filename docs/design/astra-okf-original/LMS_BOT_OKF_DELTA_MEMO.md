@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # LMS-BOT OKF v0.3 — Delta memo and implementation handoff
 
 ## §0 Executive summary
