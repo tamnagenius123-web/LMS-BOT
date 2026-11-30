@@ -91,6 +91,16 @@ DP03.2 and canonical `agent:dots` / `agent:claude-build` heartbeats
 were re-derived from the same lanes' latest PR activity (PR #696,
 #802, #812). No claim lost coverage in the refresh.
 
+Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the
+board in the same PR as its claim-time heartbeat (evt-20261130-026,
+2026-11-30T20:28:00Z), attributed to the exact claim owner string. The
+UI lane claims and starts the unit at that moment, so the heartbeat is
+observed activity, not a backdated one. The export is appended only and
+`asOf` moves to that heartbeat. DP03.2 merged (PR #844) and its board
+claim record is cleared, so its heartbeat (evt-20261130-021) no longer
+backs a claim. The PM routine's next regeneration replaces this
+snapshot as usual.
+
 Known blind spots, stated plainly:
 
 - Activity that never touches a PR titled with the unit id is

@@ -26,6 +26,29 @@ function shouldDrop(): boolean {
   } catch { return false; }
 }
 
+// ---------- the student's own materials (자료 추가): 원문 line + date candidates + read progress ----------
+function matHTML(x: MaterialView): string {
+  const d = x.analysis.dates, units = x.analysis.units.length, readN = x.read.length;
+  const dates = d.slice(0, 3).map(c => `<button type="button" class="mat-date ${c.needsReview ? "review" : ""}" data-mat-src="${esc(x.id)}" data-s="${c.start}" data-e="${c.end}"><span class="t-mono">${esc(c.date ? c.date.slice(5).replace("-", "/") + (c.time ? " " + c.time : "") : "날짜 미정")}</span>${c.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("");
+  const first = d[0];
+  return `<article class="row mat c-lilac" data-mat="${esc(x.id)}">
+    <div class="row-main">
+      <div class="row-meta"><span class="t-label">${esc(x.material.course)}</span><span class="tag line">${I.file}내 자료</span><span class="t-cap muted">${x.material.kind === "notice" ? "공지" : "강의노트"}${x.unsaved ? " · 이 탭에만" : ""}</span></div>
+      <h3 class="t-title">${esc(x.material.title)}</h3>
+      <p class="row-sum">날짜 후보 <span class="num">${d.length}</span> · 읽기 단위 <span class="num">${units}</span>${x.published ? ` · 읽음 <span class="num">${readN}/${units}</span>` : " · 복습 초안"}</p>
+      ${dates ? `<div class="mat-dates">${dates}</div>` : ""}
+      <div class="row-foot"><div class="src"><b>원문</b><span>직접 추가</span><span class="sep">·</span><span>${esc(x.material.sourceDate || "작성일 미입력")}</span><span class="sep">·</span><button type="button" data-mat-src="${esc(x.id)}" data-s="${first?.start ?? ""}" data-e="${first?.end ?? ""}">${first ? "날짜 근거" : "본문 확인"}</button></div>
+        <div class="row-acts"><button class="verb primary" type="button" data-mat-open="${esc(x.id)}">읽기<kbd>↵</kbd></button><a class="verb" href="#notes/mat-${esc(x.id)}">노트에서</a><a class="verb" href="#calendar">캘린더</a></div></div>
+    </div></article>`;
+}
+
+/** The 내 자료 section (the same in preview and live: the student's own pastes, kept in this browser only). */
+export function matsHTML(ms: MaterialView[]): string {
+  return `<div class="inbox-h mats-h"><h2 class="t-section">내 자료</h2><span class="num">${ms.length}</span><span class="hint">직접 붙여넣은 공지·강의노트 · 이 브라우저에만</span></div>
+    <div class="rows">${ms.length ? ms.slice(0, 5).map(matHTML).join("") : `<div class="row unknown c-lilac"><div><h3>공지나 강의노트를 붙여넣으면 날짜 후보와 읽기 단위를 만들어 드려요</h3></div><button class="btn btn-ghost btn-sm" type="button" data-mat-add>자료 추가</button></div>`}</div>
+    ${ms.length > 5 ? `<button class="btn-link" type="button" data-mat-lib>자료함에서 ${ms.length - 5}개 더 보기</button>` : ""}`;
+}
+
 export function initToday(app: AppC): ViewMod {
   const { ctx, life } = app;
   const m = () => app.m();
@@ -80,7 +103,7 @@ export function initToday(app: AppC): ViewMod {
       </section>
       <div class="needs-wrap" id="c-needs-wrap" data-lms-region="needs"></div>
       <section class="strip-wrap" id="c-strip-wrap" aria-label="과목별 수집 상태">
-        <div class="strip" id="c-strip" role="list"></div>
+        <div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태"></div>
         <div class="strip-sum"><span class="v" id="c-sum-v"></span><span class="sum-room">에이전트 룸</span><button class="expand" id="c-expand" type="button" aria-expanded="false">펼치기 <kbd>F</kbd></button></div>
       </section>
       <section class="room" id="c-room" hidden aria-label="에이전트 룸"></section>
@@ -187,7 +210,7 @@ export function initToday(app: AppC): ViewMod {
       const state = cState(c);
       const tag = state === "run" ? `<span class="tag run"><span class="busy"></span>${esc(c.statusWord)}</span>` : statusTag(state, c.statusWord);
       const n = c.newCount == null ? "모름" : c.newCount ? "+" + c.newCount : "0건";
-      return `<button class="cchip c-${c.swatch} ${state === "need" ? "need" : ""}" role="listitem" type="button" data-course="${c.id}" aria-pressed="${st.filter === c.id}">
+      return `<button class="cchip c-${c.swatch} ${state === "need" ? "need" : ""}" type="button" data-course="${c.id}" aria-pressed="${st.filter === c.id}">
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
         <span class="cc-bot">${tag}<span class="cc-n ${c.newCount ? "has" : ""}">${n}</span></span><span class="pipe" aria-hidden="true" title="로그인 · 목록 · 본문 · 요약">${c.stages.map(p => `<i class="${PIPE[p]}"></i>`).join("")}</span></button>`;
     }).join("");
@@ -393,27 +416,9 @@ export function initToday(app: AppC): ViewMod {
     rows.addEventListener("pointerup", end); rows.addEventListener("pointercancel", end);
   }
 
-  // ---------- the student's own materials (자료 추가): 원문 line + date candidates + read progress ----------
-  function matHTML(x: MaterialView): string {
-    const d = x.analysis.dates, units = x.analysis.units.length, readN = x.read.length;
-    const dates = d.slice(0, 3).map(c => `<button type="button" class="mat-date ${c.needsReview ? "review" : ""}" data-mat-src="${esc(x.id)}" data-s="${c.start}" data-e="${c.end}"><span class="t-mono">${esc(c.date ? c.date.slice(5).replace("-", "/") + (c.time ? " " + c.time : "") : "날짜 미정")}</span>${c.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("");
-    const first = d[0];
-    return `<article class="row mat c-lilac" data-mat="${esc(x.id)}">
-      <div class="row-main">
-        <div class="row-meta"><span class="t-label">${esc(x.material.course)}</span><span class="tag line">${I.file}내 자료</span><span class="t-cap muted">${x.material.kind === "notice" ? "공지" : "강의노트"}${x.unsaved ? " · 이 탭에만" : ""}</span></div>
-        <h3 class="t-title">${esc(x.material.title)}</h3>
-        <p class="row-sum">날짜 후보 <span class="num">${d.length}</span> · 읽기 단위 <span class="num">${units}</span>${x.published ? ` · 읽음 <span class="num">${readN}/${units}</span>` : " · 복습 초안"}</p>
-        ${dates ? `<div class="mat-dates">${dates}</div>` : ""}
-        <div class="row-foot"><div class="src"><b>원문</b><span>직접 추가</span><span class="sep">·</span><span>${esc(x.material.sourceDate || "작성일 미입력")}</span><span class="sep">·</span><button type="button" data-mat-src="${esc(x.id)}" data-s="${first?.start ?? ""}" data-e="${first?.end ?? ""}">${first ? "날짜 근거" : "본문 확인"}</button></div>
-          <div class="row-acts"><button class="verb primary" type="button" data-mat-open="${esc(x.id)}">읽기<kbd>↵</kbd></button><a class="verb" href="#notes/mat-${esc(x.id)}">노트에서</a><a class="verb" href="#calendar">캘린더</a></div></div>
-      </div></article>`;
-  }
   function renderMats() {
     const box = $("#c-mats"); if (!box) return;
-    const ms = m().materials;
-    box.innerHTML = `<div class="inbox-h mats-h"><h2 class="t-section">내 자료</h2><span class="num">${ms.length}</span><span class="hint">직접 붙여넣은 공지·강의노트 · 이 브라우저에만</span></div>
-      <div class="rows">${ms.length ? ms.slice(0, 5).map(matHTML).join("") : `<div class="row unknown c-lilac"><div><h3>공지나 강의노트를 붙여넣으면 날짜 후보와 읽기 단위를 만들어 드려요</h3></div><button class="btn btn-ghost btn-sm" type="button" data-mat-add>자료 추가</button></div>`}</div>
-      ${ms.length > 5 ? `<button class="btn-link" type="button" data-mat-lib>자료함에서 ${ms.length - 5}개 더 보기</button>` : ""}`;
+    box.innerHTML = matsHTML(m().materials);
   }
 
   // ---------- rail ----------
@@ -426,6 +431,10 @@ export function initToday(app: AppC): ViewMod {
       return `<a href="#calendar" class="cls c-${co?.swatch ?? "mint"} ${cl}" style="top:${Y(c.start)}px;height:${Y(c.end) - Y(c.start)}px" title="${esc(c.note)}"><b>${esc(c.title)}</b><span class="t-mono">${esc(c.note.split(" · ")[0] ?? "")}</span>${tag}</a>`;
     }).join("");
     const study = vm.study;
+    // V-13: no draft this run (state 'none') → an honest empty row, never a draft with reading progress to confirm
+    const cont = study.state === "none"
+      ? `<a class="cont c-mint" href="#notes/study"><span class="ic">${esc(vm.notes.pages[study.noteId]?.icon ?? "복")}</span><span class="grow-1"><b>${esc(vm.notes.pages[study.noteId]?.title ?? "복습 노트")}</b><span class="t-cap muted">복습 노트 · 초안 아직 없음 · 이 과목 수집이 끝나면 만들어요</span></span></a>`
+      : `<a class="cont c-mint" href="#notes/study"><span class="ic">${esc(vm.notes.pages[study.noteId]?.icon ?? "복")}</span><span class="grow-1"><b>${esc(vm.notes.pages[study.noteId]?.title ?? "복습 노트")}</b><span class="t-cap muted">복습 노트 · ${study.confirmed ? "확정" : "초안"} · 읽음 확인 ${esc(study.label)}</span><span class="progress"><span style="width:${study.percent}%"></span></span></span></a>`;
     return `
       <div class="pane"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(/\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel)}</span></h3>
         <div class="tl">${hours.map(hh => `<span class="hr ${Math.abs(now - hh) < 0.4 ? "hide" : ""}" style="top:${Y(hh)}px">${String(hh).padStart(2, "0")}</span><span class="hl" style="top:${Y(hh)}px"></span>`).join("")}
@@ -436,7 +445,7 @@ export function initToday(app: AppC): ViewMod {
         <div class="todos" id="c-todos">${vm.todos.filter(t => !t.done).map(t => `<div class="todo-row" role="checkbox" aria-checked="false" tabindex="0" data-id="${esc(t.id)}"><span class="cbox"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.5 9.5 3.5"/></svg></span><span class="txt">${esc(t.text)}</span></div>`).join("") || '<p class="t-cap muted todo-empty">오늘 할 일을 모두 끝냈어요.</p>'}</div>
         <div class="donelist">끝낸 것 <span class="num" id="c-done-n">${vm.todos.filter(t => t.done).length}</span>${vm.todos.some(t => t.done) ? '<button class="btn-link" type="button" data-todo-reset>다시 펼치기</button>' : ""}</div></div>
       <div class="pane"><h3 class="t-ui">이어서</h3>
-        <a class="cont c-mint" href="#notes/study"><span class="ic">${esc(vm.notes.pages[study.noteId]?.icon ?? "복")}</span><span class="grow-1"><b>${esc(vm.notes.pages[study.noteId]?.title ?? "복습 노트")}</b><span class="t-cap muted">복습 노트 · ${study.confirmed ? "확정" : "초안"} · 읽음 확인 ${esc(study.label)}</span><span class="progress"><span style="width:${study.percent}%"></span></span></span></a></div>`;
+        ${cont}</div>`;
   }
   function renderRail() {
     const t = $("#c-trail"); if (!t) return;

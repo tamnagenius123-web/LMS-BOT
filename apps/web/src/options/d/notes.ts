@@ -3,6 +3,7 @@
 // 복습 노트 study template with hold-to-confirm bound to the draft hash (M9), and the student's own materials
 // as reading pages with read marks. Ported from trial D js/notes.js; pages come from ctx.model.notes and every
 // edit is ctx.actions.notes / study / materials / agent.
+import { PASSED_GHOST_HINT } from "../../core/store.js";
 import type { Block, BlockType, NotePageView, ProposalKind, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import {
@@ -16,34 +17,43 @@ const SLASH: Slash[] = [
   ["clip", "note", "LMS 클립", "원문 줄 포함"], ["segment", "film", "전사 구간", "타임코드"], ["textbook", "book", "교재 위치", "자료에만 있는 정의"], ["ai", "orb", "AI 블록", "Space"], ["embed", "board", "보드 임베드", ""],
 ];
 const SEED_SOURCE: Partial<Record<BlockType, string>> = { clip: "n-ec-quiz", segment: "v-ec-13", textbook: "t-ec-142" };
+/** Blocks that need a collected original or the agent: not offered on the normal URL until those are connected. */
+const LIVE_OFF = new Set<Slash[0]>(["clip", "segment", "textbook", "ai"]);
+/** The story's inline agent suggestion (preview only: the agent is not connected on the normal URL). */
 const GHOST_HINT = " 탄력성이 1보다 크면 ‘탄력적’이라고 해요.";
-/** A passed-on inline suggestion stays passed on after a reload (tab-scoped like the morning drop; the agent's
- *  sentence itself is never stored). A blocked sessionStorage only forgets the choice at the next reload. */
-const GHOST_KEY = "lms-bot.v1.d.ghost-passed";
-function ghostPassed(): boolean { try { return sessionStorage.getItem(GHOST_KEY) === "1"; } catch { return false; } }
-function passGhost(): void { try { sessionStorage.setItem(GHOST_KEY, "1"); } catch { /* blocked: this mount still remembers */ } }
 
 export function initNotes(app: AppD): ViewMod {
   const { ctx, life } = app;
   let host: HTMLElement;
   let page = "";
-  let ghostDismissed = ghostPassed();
+  /** Passing on the ghost is durable: core keeps it in AppState.passed (persisted, synced across tabs). The agent's
+   *  sentence itself is never stored. `passedNow` covers this mount until the model says so. */
+  let passedNow = false;
+  const ghostPassed = () => passedNow || m().passed.includes(PASSED_GHOST_HINT);
+  function passGhost() { passedNow = true; ctx.actions.agent.pass(PASSED_GHOST_HINT); }
   const saveT = new Map<string, number>();
   const m = () => app.m();
   const cur = (): NotePageView | undefined => m().notes.pages[page];
+  /** The study page only exists when core names one (never the empty live id). */
+  const isStudy = (id: string) => !!id && id === m().study.noteId;
+  /** V-13 (and live): there is no draft to read or confirm. */
+  const noDraft = (vm: ViewModel) => vm.study.state === "none";
 
   // ---------- tree ----------
   function treeHTML(vm: ViewModel) {
-    const sp = vm.notes.pages[vm.study.noteId];
+    const live = vm.source === "live";
+    // V-13: with no draft the 복습 row is an honest '초안 없음', never '1 초안'; live has no study page at all
+    const smart = live ? `<div class="nt-smart nt-none" role="note">${icon("retry", "s")}복습 <span class="chip st-wait">초안 없음</span></div>`
+      : `<button type="button" class="nt-smart" data-open="${esc(vm.study.noteId)}">${icon("retry", "s")}복습 <span class="chip ${vm.study.confirmed ? "st-ok" : noDraft(vm) ? "st-wait" : "st-draft"}">${vm.study.confirmed ? "확정" : noDraft(vm) ? "초안 없음" : "1 초안"}</span></button>`;
     return `<div class="nt-h"><b class="t-ui">노트</b></div>
-      <button type="button" class="nt-smart" data-open="${esc(vm.study.noteId)}">${icon("retry", "s")}복습 <span class="chip ${vm.study.confirmed ? "st-ok" : "st-draft"}">${vm.study.confirmed ? "확정" : "1 초안"}</span></button>
+      ${smart}
       <div class="nt-g">내 노트</div>
+      ${live && !vm.notes.tree.length ? `<p class="nt-e nt-why">${esc(vm.availability.notes.reason)}</p><button type="button" class="nt-i" data-go="settings">${icon("link", "s")}<span class="nt-l">설정에서 강의 노트 쓰기</span></button>` : ""}
       ${vm.notes.tree.map(g => `<details class="nt-f" ${g.open || g.notes.some(n => n.id === page) ? "open" : ""}><summary><span class="sw ${cc(g.course)}"></span>${esc(g.course.name)}</summary>
-        ${g.notes.length ? g.notes.map(n => `<button type="button" class="nt-i" data-open="${esc(n.id)}">${icon(n.kind === "복습" ? "retry" : "note", "s")}<span class="nt-l">${esc(n.title)}</span>${n.id === vm.study.noteId && !vm.study.confirmed ? '<span class="dot-d" title="확인 필요"></span>' : n.progress ? `<span class="nt-p num">${esc(n.progress)}</span>` : ""}</button>`).join("") : '<span class="nt-e">아직 노트가 없어요</span>'}</details>`).join("")}
+        ${g.notes.length ? g.notes.map(n => `<button type="button" class="nt-i" data-open="${esc(n.id)}">${icon(n.kind === "복습" ? "retry" : "note", "s")}<span class="nt-l">${esc(n.title)}</span>${n.id === vm.study.noteId && vm.study.state === "draft" ? '<span class="dot-d" title="확인 필요"></span>' : n.progress ? `<span class="nt-p num">${esc(n.progress)}</span>` : ""}</button>`).join("") : '<span class="nt-e">아직 노트가 없어요</span>'}</details>`).join("")}
       <div class="nt-g">내 자료 <span class="num">${vm.materials.length}</span></div>
       ${vm.materials.map(x => `<button type="button" class="nt-i" data-open="mat-${esc(x.id)}">${icon("file", "s")}<span class="nt-l">${esc(x.material.title)}</span><span class="nt-p num">${x.read.length}/${x.analysis.units.length}</span></button>`).join("")}
-      <button type="button" class="nt-i nt-add" data-mat-add>${icon("plus", "s")}자료 추가</button>
-      ${sp ? "" : ""}`;
+      <button type="button" class="nt-i nt-add" data-mat-add>${icon("plus", "s")}자료 추가</button>`;
   }
   function markTree() { $$<HTMLElement>(".nt-i, .nt-smart", host).forEach(b => b.classList.toggle("on", b.dataset.open === page)); }
 
@@ -61,7 +71,8 @@ export function initNotes(app: AppD): ViewMod {
       case "todo": return `<label class="btodo ${b.checked ? "done" : ""}"><input type="checkbox" class="sr" ${b.checked ? "checked" : ""} aria-label="할 일 완료"><span class="box">${icon("check", "s")}</span></label>${ce("bt p", b.text, "할 일")}`;
       case "toggle": return `<div class="btg ${b.open ? "open" : ""}"><button type="button" class="tg-b" aria-expanded="${!!b.open}" aria-label="펼치기">${icon("toggle", "s")}</button>${ce("bt p tg-t", b.text, "토글")}<div class="tg-body">${ce("bt p tg-in", b.caption ?? "", "안쪽 내용")}</div></div>`;
       case "callout": return `<div class="bcall"><span class="bc-i">${icon("clock")}</span>${ce("bt p", b.text, "콜아웃")}${b.emphasis ? `<span class="bc-em"><span class="chip">${esc(b.emphasis)}</span>${b.text.includes("LMS") ? '<span class="t-cap muted">제출은 LMS에서 직접 · 에이전트는 초안까지만</span>' : ""}</span>` : ""}</div>`;
-      case "math": return `<div class="bmath" aria-label="가격탄력성 공식"><span class="mv">ε<sub>d</sub></span> <span class="eq">=</span> <span class="frac"><span>ΔQ / Q</span><span>ΔP / P</span></span> <span class="eq">=</span> <span class="frac"><span>수요량 변화율</span><span>가격 변화율</span></span></div>`;
+      case "math": if (m().source === "live") return ce("bt p bmath-t", b.text, "수식");
+        return `<div class="bmath" aria-label="가격탄력성 공식"><span class="mv">ε<sub>d</sub></span> <span class="eq">=</span> <span class="frac"><span>ΔQ / Q</span><span>ΔP / P</span></span> <span class="eq">=</span> <span class="frac"><span>수요량 변화율</span><span>가격 변화율</span></span></div>`;
       case "clip": return `<div class="bclip" data-ev="${esc((b.sourceIds ?? []).join(","))}"><span class="wc-k">${icon("note", "s")}LMS 클립 · 공지<span class="sw ${cc(p.course)}"></span>${esc(p.course.name)}</span>${src ? `<b class="t-title">${esc(src.title)}</b><div class="quote">${quoteHtml(src)}</div>${srcLine(src.label, srcRef(src.id))}` : `<div class="quote">${esc(b.text)}</div>`}</div>`;
       case "segment": {
         const tc = src?.timecode ?? "", lines = src ? src.body.split("\n").filter(l => l.includes(b.text.slice(0, 12)) || l.startsWith("[" + tc)).slice(0, 2) : [];
@@ -89,9 +100,15 @@ export function initNotes(app: AppD): ViewMod {
 
   // ---------- page ----------
   function pageHTML(p: NotePageView) {
-    const vm = m(), sp = vm.notes.pages[vm.study.noteId];
+    const vm = m(), sp = vm.study.noteId ? vm.notes.pages[vm.study.noteId] : undefined, live = vm.source === "live";
     const link = sp && p.id !== sp.id && p.courseId === sp.courseId && p.week === sp.week
-      ? `<button type="button" class="bpage" data-open="${esc(sp.id)}" style="view-transition-name: note-card"><span class="bp-ic">${icon("note")}</span><span class="bp-t"><b style="view-transition-name: note-title">${esc(sp.title)}</b><small>복습 노트 · ${vm.study.confirmed ? "확정" : "초안"} · 해시 ${esc(vm.study.draftHash)} · 근거 ${sp.sourceCount}</small></span><span class="chip ${vm.study.confirmed ? "st-ok" : "st-draft"}">${vm.study.confirmed ? "확정됨" : "초안 · 확인 필요"}</span><span class="lnk">페이지로 펼치기 ${icon("chev", "s")}</span></button>` : "";
+      ? noDraft(vm)
+        ? `<button type="button" class="bpage" data-open="${esc(sp.id)}" style="view-transition-name: note-card"><span class="bp-ic">${icon("note")}</span><span class="bp-t"><b style="view-transition-name: note-title">${esc(sp.title)}</b><small>복습 노트 · 초안 아직 없음</small></span><span class="chip st-wait">초안 없음</span><span class="lnk">페이지로 ${icon("chev", "s")}</span></button>`
+        : `<button type="button" class="bpage" data-open="${esc(sp.id)}" style="view-transition-name: note-card"><span class="bp-ic">${icon("note")}</span><span class="bp-t"><b style="view-transition-name: note-title">${esc(sp.title)}</b><small>복습 노트 · ${vm.study.confirmed ? "확정" : "초안"} · 해시 ${esc(vm.study.draftHash)} · 근거 ${sp.sourceCount}</small></span><span class="chip ${vm.study.confirmed ? "st-ok" : "st-draft"}">${vm.study.confirmed ? "확정됨" : "초안 · 확인 필요"}</span><span class="lnk">페이지로 펼치기 ${icon("chev", "s")}</span></button>` : "";
+    // the story's margin (a classmate's note, the agent's p.142 remark) is preview only
+    const margin = live ? `<aside class="nmargin"><div class="mnote ag">${orb()}<div><b>에이전트</b><span class="t-cap muted">연결 전</span><p>${esc(vm.availability.agent.reason)}</p></div></div></aside>`
+      : `<aside class="nmargin"><div class="mnote"><span class="av">하</span><div><b>나</b><span class="t-cap muted">09:12</span><p>31:05 구간 퀴즈에 그대로 나올 듯. 계산 두 번!</p></div></div>
+          <div class="mnote ag">${orb()}<div><b>에이전트</b><span class="t-cap muted">제안</span><p>교재 p.142 정의는 강의에서 말하지 않았어요. <button type="button" class="lnk" data-ai-kind="note-quiz">퀴즈 블록으로 제안</button></p></div></div></aside>`;
     return `<article class="ndoc">
       <div class="ncover ${cc(p.course)}"><span class="nc-pat"></span></div>
       <div class="nhead"><span class="nicon t-num-m" aria-hidden="true">${esc(p.week)}</span>
@@ -99,8 +116,7 @@ export function initNotes(app: AppD): ViewMod {
         <div class="nprops"><span class="np"><span class="k">과목</span><span class="chip"><span class="sw ${cc(p.course)}"></span>${esc(p.course.name)}</span></span><span class="np"><span class="k">주차</span><b class="num">${p.week}</b></span><span class="np"><span class="k">종류</span>${esc(p.kind)}</span><span class="np"><span class="k">근거</span><b class="num">${p.sourceCount}</b></span><span class="np save"><span class="k">${icon("done", "s")}</span><span id="d-save">저장됨 · ${esc(p.savedAt)}</span><button type="button" class="lnk" id="d-ver">버전 ${p.version}</button></span></div>
       </div>
       <div class="ngrid"><div class="blocks-col"><div class="blocks" id="d-blocks">${p.blocks.map(b => blockHTML(b, p)).join("")}</div>${link ? `<div class="n-linked">${link}</div>` : ""}</div>
-        <aside class="nmargin"><div class="mnote"><span class="av">하</span><div><b>나</b><span class="t-cap muted">09:12</span><p>31:05 구간 퀴즈에 그대로 나올 듯. 계산 두 번!</p></div></div>
-          <div class="mnote ag">${orb()}<div><b>에이전트</b><span class="t-cap muted">제안</span><p>교재 p.142 정의는 강의에서 말하지 않았어요. <button type="button" class="lnk" data-ai-kind="note-quiz">퀴즈 블록으로 제안</button></p></div></div></aside></div>
+        ${margin}</div>
     </article>`;
   }
   function reconcileBlocks() {
@@ -131,16 +147,17 @@ export function initNotes(app: AppD): ViewMod {
       page = id;
       const box = must("#d-npage", host);
       if (id.startsWith("mat-")) box.innerHTML = materialHTML(id.slice(4));
-      else if (id === m().study.noteId) box.innerHTML = studyHTML();
+      else if (isStudy(id)) box.innerHTML = studyHTML();
+      else if (!id && app.live()) box.innerHTML = liveEmptyHTML();
       else { const p = cur(); box.innerHTML = p ? pageHTML(p) : `<div class="n-missing"><p class="t-title">이 노트를 찾지 못했어요</p><a class="btn sm ghost" href="#notes" data-go="notes">기본 노트로</a></div>`; }
       $$<HTMLElement>(".blk", box).forEach(b => { const p = cur(), blk = p?.blocks.find(x => x.id === b.dataset.id); if (blk) b.dataset.sig = bsig(blk); });
       markTree();
-      if (id === m().study.noteId) bindStudy();
+      if (isStudy(id)) bindStudy();
       ghostHint();
       if (!instant) window.scrollTo(0, 0);
     };
-    const toStudy = id === m().study.noteId, fromCard = !!$(".bpage", host);
-    if (instant || reduced() || typeof document.startViewTransition !== "function" || !(toStudy && fromCard || page === m().study.noteId)) {
+    const toStudy = isStudy(id), fromCard = !!$(".bpage", host);
+    if (instant || reduced() || typeof document.startViewTransition !== "function" || !(toStudy && fromCard || isStudy(page))) {
       go();
       if (!instant) anim($("#d-npage", host), [{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: "none" });
       return;
@@ -164,7 +181,7 @@ export function initNotes(app: AppD): ViewMod {
   function acceptGhost(ghost: HTMLElement) {
     const t = ghost.parentElement?.closest<HTMLElement>("[contenteditable]:not([contenteditable='false'])");
     ghost.replaceWith(document.createTextNode(GHOST_HINT));
-    ghostDismissed = true; passGhost();
+    passGhost();
     const b = t ? dataOf(t) : undefined;
     if (t && b) apply({ op: "update", noteId: page, blockId: b.id, patch: { text: ownText(t) } });
     toast("제안을 받아 썼어요 · 이제 내 문장이에요", { ms: 1800 });
@@ -172,7 +189,7 @@ export function initNotes(app: AppD): ViewMod {
   /** Esc, ✕ or simply typing on: the suggestion goes away and is never saved. */
   function dismissGhost(ghost: HTMLElement, said: boolean) {
     ghost.remove();
-    ghostDismissed = true; passGhost();
+    passGhost();
     if (said) ctx.ui.announce("에이전트 제안을 거절했어요");
   }
   function onInput(e: Event) {
@@ -294,7 +311,7 @@ export function initNotes(app: AppD): ViewMod {
   // slash menu
   let slashOpen = false, slashSel = 0, slashItems: Slash[] = [], slashFor: HTMLElement | null = null;
   function openSlash(t: HTMLElement, q: string) {
-    slashFor = t; slashItems = SLASH.filter(s => !q || s[2].includes(q) || s[0].startsWith(q));
+    slashFor = t; slashItems = SLASH.filter(s => (!app.live() || !LIVE_OFF.has(s[0])) && (!q || s[2].includes(q) || s[0].startsWith(q)));
     if (!slashItems.length) { closeSlash(); return; }
     let menu = $("#d-slash", host);
     const fresh = !menu;
@@ -336,7 +353,9 @@ export function initNotes(app: AppD): ViewMod {
 
   // ---------- AI block written in place: thinking → streamed words → ghost (↵ accept / Esc reject) ----------
   function ai(kind: ProposalKind, afterBlockId: string | null) {
-    if (!page || page.startsWith("mat-") || page === m().study.noteId) { app.go("notes", m().notes.defaultId); life.timeout(() => ai(kind, null), 80); return; }
+    // live: the agent is not connected yet; say so instead of '이미 같은 제안이 있어요'
+    if (app.live()) { toast(esc(m().availability.agent.reason || "에이전트는 아직 연결 전이에요"), { orb: true }); return; }
+    if (!page || page.startsWith("mat-") || isStudy(page)) { app.go("notes", m().notes.defaultId); life.timeout(() => ai(kind, null), 80); return; }
     const existing = m().proposals.find(p => p.kind === kind && p.pending > 0 && p.steps.some(s => "noteId" in s.op && s.op.noteId === page));
     const prop = existing ? null : app.act("notes", () => ctx.actions.agent.propose({ kind, noteId: page, afterBlockId: afterBlockId ?? undefined }));
     const step = (existing ?? prop)?.steps[0];
@@ -456,7 +475,7 @@ export function initNotes(app: AppD): ViewMod {
   /** Inline ghost suggestion on the first paragraph of the lecture note: Tab or ↵ accepts, Esc rejects (✓ / ✕ on touch).
    *  Typing on passes on it; until it is accepted it is never part of the saved text (ownText). */
   function ghostHint() {
-    if (ghostDismissed || page !== m().notes.defaultId) return;
+    if (app.live() || ghostPassed() || !page || page !== m().notes.defaultId) return;
     const first = cur()?.blocks.find(b => b.type === "p" && b.text.trim());
     if (!first || first.text.includes(GHOST_HINT.trim())) return;
     const p = $<HTMLElement>(`.blk[data-id="${CSS.escape(first.id)}"] [contenteditable]`, host);
@@ -464,8 +483,32 @@ export function initNotes(app: AppD): ViewMod {
   }
 
   // ---------- 복습 노트 (locked study template) ----------
+  /** Live with no note page yet: say why (core's reason), point at the real course notes in 설정, keep 내 자료 reachable. */
+  function liveEmptyHTML() {
+    const vm = m();
+    return `<article class="ndoc n-live-empty">
+      <div class="nhead"><h1 class="t-page">노트</h1></div>
+      <div class="td-unavail"><span class="td-q" aria-hidden="true">${icon("note")}</span><div><b class="t-title">아직 노트 페이지가 없어요</b><p class="t-label soft">${esc(vm.availability.notes.reason)}</p>
+        <p class="n-acts"><a class="btn sm" href="#settings" data-go="settings">${icon("link", "s")}설정에서 강의 노트 쓰기</a><button type="button" class="btn sm ghost" data-mat-add>${icon("plus", "s")}자료 붙여넣기</button></p></div></div>
+      ${vm.materials.length ? `<h2 class="t-section mat-sec">내 자료 <span class="t-cap muted">이 브라우저에만 저장</span></h2><div class="mat-grid">${vm.materials.map(x => `<a class="mat-card" href="#notes/mat-${esc(x.id)}" data-go="notes" data-sub="mat-${esc(x.id)}"><b class="t-title">${esc(x.material.title)}</b><span class="t-cap muted">${esc(x.material.course)} · 날짜 ${x.analysis.dates.length} · 읽음 ${x.read.length}/${x.analysis.units.length}</span></a>`).join("")}</div>` : ""}
+      <p class="t-cap muted">${esc(vm.availability.study.reason)}</p>
+    </article>`;
+  }
+  /** V-13: no draft exists this run — an honest empty page, no hash, no hold-to-confirm, no units to tick. */
+  function studyEmptyHTML() {
+    const vm = m(), p = vm.notes.pages[vm.study.noteId];
+    const course = p?.course ?? app.course("ec");
+    const why = vm.source === "live" ? vm.availability.study.reason : `${course.name} 수업 자료를 이번 수집에서 읽지 못해 복습 노트 초안을 만들지 않았어요 · ${course.statusWord}`;
+    return `<article class="study study-none" style="view-transition-name: note-card">
+      <header class="st-head"><div><span class="wc-k">${icon("retry", "s")}복습 노트<span class="sw ${cc(course)}"></span>${esc(course.name)}${p ? ` · ${p.week}주차` : ""}</span><h1 class="t-page" style="view-transition-name: note-title">${esc(p?.title ?? "복습 노트")}</h1>
+        <div class="nprops"><span class="np"><span class="k">상태</span><span class="chip st-wait" id="d-st-state">초안 아직 없음</span></span></div></div>
+        <div class="st-act"><span class="st-btns"><button type="button" class="btn sm quiet" data-open="${esc(vm.notes.defaultId)}">${icon("chev", "s flip")}강의 노트로</button></span></div></header>
+      <div class="td-unavail st-empty"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">확인할 초안이 없어요</b><p class="t-label soft">${esc(why)}</p><p class="t-cap muted">초안이 생기면 여기서 읽고, 꾹 눌러 확인해야 확정돼요. 에이전트는 초안까지만 만들어요.</p></div></div>
+    </article>`;
+  }
   function studyHTML() {
     const vm = m(), s = vm.study, p = vm.notes.pages[s.noteId];
+    if (s.state === "none") return studyEmptyHTML();
     const course = p?.course ?? app.course("ec");
     const exam = vm.segments.filter(x => x.why.includes("시험"));
     return `<article class="study ${s.confirmed ? "confirmed" : ""}" style="view-transition-name: note-card">
@@ -586,7 +629,8 @@ export function initNotes(app: AppD): ViewMod {
       if (tree && !(mine && c.scopes.length === 1 && c.scopes[0] === "notes")) { tree.innerHTML = treeHTML(vm); markTree(); }
       if (app.view !== "notes") return;
       if (page.startsWith("mat-")) { if (c.scopes.includes("materials") && !mine) open(page, true); return; }
-      if (page === vm.study.noteId) { if (c.scopes.includes("study")) { const y = scrollY; open(page, true); window.scrollTo(0, y); if (vm.study.confirmed && mine === false) anim($("#d-st-state", host), [{ transform: "scale(.9)" }, { transform: "none" }], { duration: 420, easing: E.snap }); } return; }
+      if (isStudy(page)) { if (c.scopes.includes("study")) { const y = scrollY; open(page, true); window.scrollTo(0, y); if (vm.study.confirmed && mine === false) anim($("#d-st-state", host), [{ transform: "scale(.9)" }, { transform: "none" }], { duration: 420, easing: E.snap }); } return; }
+      if (!page && vm.source === "live") { if (c.scopes.some(s => s === "notes" || s === "materials" || s === "run")) open(vm.notes.defaultId, true); return; }
       if (c.scopes.includes("notes") || c.scopes.includes("agent")) {
         if (!vm.notes.pages[page]) { open(vm.notes.defaultId, true); return; }
         reconcileBlocks();

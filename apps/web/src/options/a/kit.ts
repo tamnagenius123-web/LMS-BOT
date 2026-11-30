@@ -2,7 +2,7 @@
 // AgentCursor/hold/toast…). Motion goes through core/motion.ts so the tokens are the shared ones:
 // ease-out (0.23,1,0.32,1), exits ease-out at ~70%, springs bounce ≤ 0.15, reduced = fewer and softer.
 import { animate, DUR, EASE, flip as coreFlip, isReduced, SPRING, STAGGER } from "../../core/motion.js";
-import type { CourseView, ItemKind, Source } from "../../core/types.js";
+import type { CourseView, ItemKind, RunView, Source } from "../../core/types.js";
 
 let ROOT: HTMLElement = document.body;
 export const setRoot = (el: HTMLElement) => { ROOT = el; };
@@ -42,6 +42,15 @@ export const STATUS_ICON: Record<CourseView["status"], string> = {
   collected: "check", "awaiting-auth": "lock", failed: "x", collecting: "refresh", verifying: "clock", queued: "clock", "awaiting-budget": "clock",
 };
 export const spinning = (c: CourseView) => c.status === "collecting" || c.status === "verifying";
+/** A measured round backs run.ratio (core's RunView.round: preview always; live only a stored round over the timetable). */
+export const hasRound = (r: RunView) => r.round !== null;
+/** Live: what the caption says besides the status word, for places where the status tag already says that word. */
+export const captionDetail = (c: CourseView) => [c.detail, "새 항목 모름"].filter(Boolean).join(" · ");
+/** A short count line for a stored round ('1 완료 · 1 실패 · …'): only statuses the round measured, never a 0. */
+export function roundParts(r: RunView): string[] {
+  return ([[r.counts.collected, "완료"], [r.counts["awaiting-auth"], "로그인 확인"], [r.counts.failed, "실패"], [r.counts.queued, "결과 모름"]] as [number, string][])
+    .filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}`);
+}
 export const stagger = (i: number, step: number) => Math.min(i * step, M.staggerCap);
 
 export interface AnimOpts { dur?: number; ease?: string; delay?: number; fill?: FillMode }

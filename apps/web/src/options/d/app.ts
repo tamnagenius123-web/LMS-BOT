@@ -4,7 +4,7 @@
 import type { AppContext, Change, CourseView, NotePageView, Source, ViewId, ViewModel } from "../../core/types.js";
 import { Life } from "./kit.js";
 
-export type Owner = "today" | "board" | "notes" | "calendar" | "courses" | "shell";
+export type Owner = "today" | "board" | "notes" | "calendar" | "courses" | "settings" | "shell";
 export interface ViewMod {
   /** First time the view is shown: build its DOM inside `host`. */
   mount(host: HTMLElement): void;
@@ -21,6 +21,10 @@ export interface AppD {
   sub: string | null;
   origin: Owner | null;
   m(): ViewModel;
+  /** The normal URL over the student's real data (DP03.2): every synthetic constant stays out of the screen. */
+  live(): boolean;
+  /** Never throws: an unknown id is the preview's first course (as before), and in live, or with no courses at all,
+   *  a neutral '과목 모름' that names no real course. */
   course(id: string): CourseView;
   source(id: string): Source | undefined;
   page(id: string): NotePageView | undefined;
@@ -41,15 +45,26 @@ export interface AppD {
   notes: { ai(kind: "note-summary" | "note-continue" | "note-quiz"): void };
 }
 
+/** A course id inside an href ('#courses/' + courseSub(id)): percent-encoded once, as core's routeHash writes it.
+ *  ctx.go / app.go take the raw id (core encodes the sub and resolveRoute decodes it once), so encoding it here too
+ *  would double-encode real ids such as '2026-2/CSE2010/01' (story ids such as 'ec' are unchanged either way). */
+export const courseSub = (id: string) => encodeURIComponent(id);
+
+/** A course the screen cannot name: no swatch colour of its own, no schedule, nothing counted. */
+function unknownCourse(id: string): CourseView {
+  return { id, name: "과목 모름", swatch: "lemon", glyph: "·", schedule: "", room: "", status: "queued", statusWord: "모름", tone: "queue",
+    newCount: null, stages: ["none", "none", "none", "none"], caption: "과목 정보 모름", detail: "과목 정보 모름", collectedAt: "", resumedAt: null, next: "", due: "", cost: "$—", meetings: [] };
+}
+
 export function createApp(ctx: AppContext): AppD {
   const noop = () => undefined;
   const app: AppD = {
     ctx, life: new Life(), view: null, sub: null, origin: null,
     m: () => ctx.model,
+    live: () => ctx.model.source === "live",
     course(id) {
-      const c = ctx.model.courses.find(x => x.id === id) ?? ctx.model.courses[0];
-      if (!c) throw new Error("option d: no courses");
-      return c;
+      const vm = ctx.model;
+      return vm.courses.find(x => x.id === id) ?? (vm.source === "preview" ? vm.courses[0] : undefined) ?? unknownCourse(id);
     },
     source: id => ctx.model.sources[id],
     page: id => ctx.model.notes.pages[id],

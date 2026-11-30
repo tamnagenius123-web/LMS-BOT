@@ -1,0 +1,64 @@
+// DP03.2 live data source: the normal URL's snapshot of the student's real reads, fenced so nothing from an earlier
+// account or an earlier page life reaches the screen.
+// - overview: never fetched here. student-live's timetable reads GET /api/student/overview once per load and hands each
+//   accepted result over (student-live.ts onOverview, fenced there to the latest read).
+// - connection: GET /api/student/connection through student-connect's own loader and strict parser.
+// An account change ('changing') clears both at once and bumps the epoch, so a late answer from before it is dropped;
+// 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
+import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
+import type { LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
+
+export interface LiveController extends LiveSource {
+  /** student-live's onOverview. */
+  overview(overview: StudentOverview): void;
+  /** student-live's onAccount. */
+  account(phase: "changing" | "changed"): void;
+  /** Reads the connection; a result that arrives after a newer change is dropped. */
+  load(): Promise<void>;
+  /** pagehide: clear and fence until resume. */
+  suspend(): void;
+  /** pageshow from the back-forward cache: read the connection again. */
+  resume(): void;
+}
+
+/** Anything but a parsed view is 'unavailable': the screen says the state could not be read, never 'unconnected'. */
+export function toLiveConnection(read: ConnectionRead): StudentConnectionView | "unavailable" {
+  return read.kind === "view" ? read.view : "unavailable";
+}
+
+export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection()): LiveController {
+  let overview: StudentOverview | null = null, connection: LiveConnection = null;
+  let epoch = 0, changing = false, suspended = false;
+  const listeners = new Set<() => void>();
+  const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
+  const clear = () => { epoch++; overview = null; connection = null; emit(); };
+  const source: LiveController = {
+    accountHost,
+    snapshot: (): LiveSnapshot => ({ overview, connection }),
+    subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
+    overview(next) {
+      if (changing || suspended) return;
+      overview = next; emit();
+    },
+    account(phase) {
+      if (phase === "changing") { changing = true; clear(); return; }
+      changing = false;
+      // The timetable re-reads the overview after a change; until it answers the courses are loading, not the old ones.
+      clear();
+      void source.load();
+    },
+    async load() {
+      const mine = epoch;
+      const read = await loadConnection();
+      if (mine !== epoch || suspended) return;
+      connection = toLiveConnection(read); emit();
+    },
+    suspend() { suspended = true; clear(); },
+    resume() {
+      if (!suspended) return;
+      suspended = false;
+      void source.load();
+    },
+  };
+  return source;
+}
