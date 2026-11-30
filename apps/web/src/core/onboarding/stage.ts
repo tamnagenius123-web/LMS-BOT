@@ -2,19 +2,23 @@
 // - The root: role=region 'LMS-BOT 처음 안내', fixed over the viewport, after #app. While it is up #app is inert (re-applied
 //   by guard() when an option swap replaces #app) and hidden by CSS (html[data-lms-onb="stage"], set before the option
 //   mounts), the option chooser and main's floating 연결 button are hidden, and keys never reach the option's shortcuts.
-// - The scene: one step at a time (stage-arrive.ts for 00; 01–03 are U4's, drawn here as a placeholder: the top bar
-//   and the proof card at rest, so the walk works end to end). A moving step plays out while the next one comes in.
+// - The scene: one step at a time — stage-arrive.ts for 00, stage-beats.ts for 01–03 (one example workspace that
+//   grows a region per beat; 00's proof card moves into it as the same element and the mascot flies to the dock).
+//   A moving step plays out while the next one comes in.
 // - The dock (01–03): the only narrator and the one mascot on screen — step chip, status chip, title (the step's h2,
-//   focused on every move), one line, one primary button, 건너뛰기, and the four-cell progress bar.
+//   focused on every move), one line, one primary button (its words and command follow the example's choices:
+//   stage-beats.ts dockWords), 건너뛰기, and the four-cell progress bar. One toast at a time sits on it: the resume
+//   toast, or 03's '보드에 올렸어요 · 예시 [되돌리기]'; any step change takes it away.
 // - Motion (createStageMotion): every timer and animation of the stage goes through one scope, so an activation input
 //   (click, Enter, Space, Esc) finishes what runs and settles every step to its end state; scrolling never does.
 import { mascotEl, setMascot } from "../mascot.js";
 import { animate, EASE, isReduced } from "../motion.js";
 import { dockProgress } from "./flow.js";
 import { EXAMPLE } from "./example.js";
-import { createProofCard, renderArrive, type StepView } from "./stage-arrive.js";
-import type { StageCommand, StageHost, StageStep } from "./controller.js";
-import type { DataSource, MascotArt, MascotPose, OnboardingRecord, OnboardingStep } from "../types.js";
+import { renderArrive, type StepView } from "./stage-arrive.js";
+import { BEAT, dockWords, flyArc, renderBeats, type BeatStep, type BeatsView, type Handoff } from "./stage-beats.js";
+import { isChoice, type StageCommand, type StageHost, type StageStep } from "./controller.js";
+import type { DataSource, MascotArt, OnboardingRecord, OnboardingStep } from "../types.js";
 
 // ---------- motion scope ----------
 export interface StageMotion {
@@ -70,27 +74,15 @@ export function createStageMotion(clock: MotionClock = {
   };
 }
 
-// ---------- the dock's words for 01–03 (U4 owns the beats; these stand in until then) ----------
-interface DockWords { pose: MascotPose; word: string; title: string; desc: string; primary: string }
-export const DOCK: Record<"body" | "video" | "board", DockWords> = {
-  body: { pose: "done", word: "완료", title: "본문에서 찾은 휴강은 '오늘 수업'에서 바로 지워요",
-    desc: "제목만 봤다면 놓쳤을 공지예요. 근거가 된 원문 줄은 늘 같이 남겨요.", primary: "다음" },
-  video: { pose: "waiting-you", word: "나를 기다림", title: "날짜가 모호하면 후보까지만 올려요",
-    desc: "강의 영상에서만 나온 날짜는 후보로만 올리고, 고르는 건 직접 해요.", primary: "다음" },
-  board: { pose: "done", word: "완료", title: "모으는 건 에이전트, 고르고 옮기는 건 직접",
-    desc: "보드·노트·캘린더는 직접 정리하는 곳이에요.", primary: "내 수업으로 채우기 →" },
-};
 export const STAGE_WORDS = {
   region: "LMS-BOT 처음 안내",
-  today: "오늘",
-  screen: EXAMPLE.screenChip,
   skip: "건너뛰기",
   toast: "지난번 보던 곳부터 이어서 보여 줘요",
   restart: "처음부터",
 } as const;
-/** Every visible string the stage adds beyond 00 and the example (the marker check). */
+/** Every visible string the stage itself adds beyond 00, the beats and the example (the marker check). */
 export function stageStrings(): string[] {
-  return [...Object.values(STAGE_WORDS), ...Object.values(DOCK).flatMap(w => [w.word, w.title, w.desc, w.primary])];
+  return [...Object.values(STAGE_WORDS), EXAMPLE.board.toast, EXAMPLE.board.undo];
 }
 
 // ---------- the stage ----------
@@ -112,7 +104,7 @@ export interface Stage extends StageHost {
 export function createStage(d: StageDeps): Stage {
   const { doc } = d;
   const motion = createStageMotion();
-  let open = false, root: HTMLElement | null = null, scene: HTMLElement | null = null, view: StepView | null = null;
+  let open = false, root: HTMLElement | null = null, scene: HTMLElement | null = null, view: StepView | null = null, beats: BeatsView | null = null;
   let dockWrap: HTMLElement | null = null, dock: DockParts | null = null, toastEl: HTMLElement | null = null, resize: ResizeObserver | null = null;
   let unbind: (() => void)[] = [];
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -120,9 +112,28 @@ export function createStage(d: StageDeps): Stage {
   };
   const button = (css: string, label: string, command: StageCommand) => {
     const b = make("button", css, label); b.type = "button"; b.dataset.command = command;
-    b.addEventListener("click", () => d.command(command));
+    b.addEventListener("click", () => run(command));
     return b;
   };
+
+  /** Every stage button runs through here. An example choice (pick, board) writes the record through the flow and
+   *  never moves the step: the workspace and the dock then redraw from the record, with the choice's motion. */
+  function run(c: StageCommand): void {
+    const before = d.record();
+    d.command(c);
+    const after = d.record();
+    if (!isChoice(c) || !open || !beats || !after || after === before) return;
+    const step = after.step;
+    if (step !== "video" && step !== "board") return;
+    beats.chose(c);
+    paintDock(step, "rest");
+    // The button that had focus may be on its way out (the toast's 되돌리기): the dock's primary takes it.
+    const a = doc.activeElement;
+    if (dock && (!a || a === doc.body || !a.isConnected || toastEl?.contains(a) || !(a as HTMLElement).getClientRects?.().length)) dock.primary.focus({ preventScroll: true });
+    if (c === "board") showToast("board");
+    else if (c === "unboard") toast(false);
+    else d.announce(dock?.title.textContent ?? "");
+  }
 
   function host(): HTMLElement {
     let el = doc.querySelector<HTMLElement>("#lms-onboarding");
@@ -190,7 +201,7 @@ export function createStage(d: StageDeps): Stage {
   }
 
   // ---------- the dock ----------
-  interface DockParts { el: HTMLElement; cells: HTMLElement[]; mascot: HTMLImageElement; chip: HTMLElement; word: HTMLElement; title: HTMLElement; desc: HTMLElement; primary: HTMLButtonElement }
+  interface DockParts { el: HTMLElement; cells: HTMLElement[]; mascot: HTMLImageElement; chip: HTMLElement; word: HTMLElement; title: HTMLElement; desc: HTMLElement; primary: HTMLButtonElement; command: StageCommand }
   function buildDock(): DockParts {
     const el = make("div", "lms-onb-dock");
     el.setAttribute("role", "group");
@@ -210,65 +221,103 @@ export function createStage(d: StageDeps): Stage {
     const desc = make("p", "lms-onb-dock__desc");
     textCol.append(meta, title, desc);
     const acts = make("div", "lms-onb-dock__acts");
-    const primary = button("lms-onb-btn lms-onb-btn--primary", "", "advance");
+    const primary = make("button", "lms-onb-btn lms-onb-btn--primary");
+    primary.type = "button";
+    const parts: DockParts = { el, cells, mascot, chip, word, title, desc, primary, command: "advance" };
+    primary.addEventListener("click", () => run(parts.command)); // the command follows the dock's words (paintDock)
     acts.append(primary, button("lms-onb-dock__skip", STAGE_WORDS.skip, "skip"));
     el.append(bar, slot, textCol, acts);
-    return { el, cells, mascot, chip, word, title, desc, primary };
+    return parts;
   }
-  function paintDock(step: "body" | "video" | "board", still: boolean): DockParts {
-    const first = !dock;
+  /** Draws the dock for `step` from the record (its progress and example choices); `working`: 01's agent is still
+   *  acting; `still`: a resume, so the mascot draws at rest. No motion here: show() raises the dock the first time. */
+  function paintDock(step: BeatStep, phase: "working" | "rest" | "still"): DockParts {
     if (!dock) { dock = buildDock(); dockWrap!.append(dock.el); }
-    const w = DOCK[step], r = d.record();
+    const r = d.record();
+    const w = dockWords(step, r?.example ?? { pick: null, boarded: false }, phase === "working");
     const p = r ? dockProgress(r) : { chip: null, cells: ["todo", "todo", "todo", "todo"] as const };
     dock.cells.forEach((c, i) => { c.dataset.cell = p.cells[i] ?? "todo"; });
     dock.chip.textContent = p.chip ?? "";
     dock.word.textContent = w.word;
     dock.el.dataset.pose = w.pose;
     setMascot(dock.mascot, { pose: w.pose, src: d.art[w.pose], word: w.word });
-    if (still) dock.mascot.removeAttribute("data-enter"); // a resume draws at rest: no entry spring
+    if (phase === "still") dock.mascot.removeAttribute("data-enter"); // a resume draws at rest: no entry spring
     dock.title.textContent = w.title;
     dock.desc.textContent = w.desc;
     dock.primary.textContent = w.primary;
+    dock.primary.dataset.command = w.command;
+    dock.command = w.command;
+    dock.primary.classList.toggle("lms-onb-btn--primary", !w.quiet);
+    dock.primary.classList.toggle("lms-onb-btn--ghost", w.quiet);
     dock.el.hidden = false;
-    if (first && !still) motion.play(animate(dock.el, [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE.sheet, fill: "backwards" }));
     return dock;
   }
 
-  /** 01–03 until U4: the stage's top bar and the 00 card at rest — an honest frame for the dock, nothing more. */
-  function renderBeat(host: HTMLElement): StepView {
-    const el = make("section", "lms-onb-beat");
-    el.setAttribute("aria-labelledby", "lms-onb-step-title");
-    const top = make("header", "lms-onb-top");
-    top.append(make("b", "lms-onb-top__today", STAGE_WORDS.today), make("span", "lms-onb-screen", STAGE_WORDS.screen));
-    const body = make("div", "lms-onb-beat__body");
-    body.append(createProofCard(doc, motion, { replay: false, play: false }).el);
-    el.append(top, body);
-    host.append(el);
-    return {
-      el, heading: el, title: "",
-      leave() { el.inert = true; const a = animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE.linear }); return a ? a.finished.then(() => undefined, () => undefined) : Promise.resolve(); },
-    };
+  /** 00 → 01: the mascot flies from 00 to the dock (a copy, never [data-lms-mascot]; the dock's waits unseen until it
+   *  lands), and the dock rises. Reduced motion: no flight, the dock's mascot fades in. */
+  function enterDock(parts: DockParts, from: DOMRect | null, src: HTMLElement | undefined): void {
+    const target = parts.mascot.getBoundingClientRect(); // before the rise moves it
+    if (from && src instanceof HTMLImageElement && root && !motion.reduced && target.width) {
+      const copy = src.cloneNode() as HTMLImageElement;
+      copy.removeAttribute("data-lms-mascot"); copy.removeAttribute("data-enter"); copy.removeAttribute("class"); copy.removeAttribute("style");
+      copy.dataset.lmsMascotFlight = "";
+      parts.mascot.removeAttribute("data-enter");
+      motion.play(animate(parts.mascot, [{ opacity: 0 }, { opacity: 0, offset: 0.96 }, { opacity: 1 }], { duration: BEAT.moves.mascot, easing: EASE.linear }));
+      flyArc(root, motion, copy, from, target, { duration: BEAT.moves.mascot, lift: 72, scaleTo: target.width / from.width });
+    }
+    motion.play(animate(parts.el, [{ opacity: 0, transform: "translateY(24px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE.sheet, fill: "backwards" }));
+  }
+
+  function drop(prev: StepView | null, moving: boolean): void {
+    if (!prev) return;
+    if (moving) {
+      // Moving on: the old step plays out over the new one (the scene stacks its children), then goes.
+      prev.el.classList.add("is-leaving");
+      void prev.leave().then(() => prev.el.remove());
+    } else prev.el.remove();
   }
 
   function show(step: StageStep, how: { resume: boolean; from: OnboardingStep | null }): void {
     if (step === "gate") return; // the gate is U5's (until then the controller hands it to the standalone sheet)
     if (!open) openRoot();
-    const el = root!, prev = view;
+    const el = root!, prev = view, moving = how.from !== null;
     el.dataset.step = step;
-    if (prev && how.from !== null) {
-      // Moving on: the old step plays out over the new one (the scene stacks its children), then goes.
-      prev.el.classList.add("is-leaving");
-      void prev.leave().then(() => prev.el.remove());
-    } else prev?.el.remove();
+    if (toastEl?.dataset.kind === "board") toast(false); // 03's toast never outlives its step
     if (step === "arrive") {
+      drop(prev, moving);
+      if (beats) el.scrollTop = 0; // 처음부터 from a scrolled workspace: 00 starts at its top
+      beats = null;
       if (dock) dock.el.hidden = true;
-      view = renderArrive(scene!, { doc, art: d.art, motion, command: d.command, waitFonts: d.mode === "preview" }, { resume: how.resume });
+      view = renderArrive(scene!, { doc, art: d.art, motion, command: run, waitFonts: d.mode === "preview" }, { resume: how.resume });
     } else {
-      view = renderBeat(scene!);
-      const parts = paintDock(step, how.resume);
-      view = { ...view, heading: parts.title, title: parts.title.textContent ?? "" };
+      const still = how.resume || !moving;
+      let mascotFrom: DOMRect | null = null, mascotSrc: HTMLElement | undefined;
+      if (beats && prev?.el === beats.el) beats.to(step, { still });
+      else {
+        // 00 → 01: the proof card moves on as the same element; where it and the mascot stood is measured first.
+        let handoff: Handoff | null = null;
+        if (prev?.card && how.from === "arrive" && !still) {
+          handoff = { card: prev.card, from: prev.card.getBoundingClientRect() };
+          mascotFrom = prev.mascot?.getBoundingClientRect() ?? null; mascotSrc = prev.mascot;
+        }
+        el.scrollTop = 0;
+        beats = renderBeats(scene!, { doc, motion, command: run, record: d.record, layer: el }, step, { still, handoff });
+        drop(prev, moving);
+      }
+      const first = !dock || dock.el.hidden;
+      const working = step === "body" && how.from === "arrive" && !still;
+      const parts = paintDock(step, still ? "still" : working ? "working" : "rest");
+      if (working) {
+        // 01's agent acts (stage-beats.ts BEAT.body), then says 완료; a cut settles it at once.
+        const done = () => { off(); if (open && root?.dataset.step === "body") paintDock("body", "rest"); };
+        const off = motion.settle(done);
+        motion.later(BEAT.body.done, done);
+      }
+      if (first && !still) enterDock(parts, mascotFrom, mascotSrc);
+      const b = beats;
+      view = { el: b.el, heading: parts.title, title: parts.title.textContent ?? "", leave: () => b.leave() };
     }
-    if (how.from !== null) {
+    if (moving) {
       // A step the student moved to: its heading takes focus and the one line is announced (00's first open takes nothing).
       view.heading.focus({ preventScroll: true });
       d.announce(view.title);
@@ -276,19 +325,24 @@ export function createStage(d: StageDeps): Stage {
     }
   }
 
-  function toast(on: boolean): void {
-    if (!on) {
-      const t = toastEl; toastEl = null;
-      if (t) { const a = animate(t, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 160 }); if (a) void a.finished.then(() => t.remove(), () => t.remove()); else t.remove(); }
-      return;
-    }
-    if (!open || toastEl || !dockWrap) return;
+  function dropToast(): void {
+    const t = toastEl; toastEl = null;
+    if (t) { const a = animate(t, [{ opacity: 1 }, { opacity: 0, transform: "translateY(6px)" }], { duration: 160 }); if (a) void a.finished.then(() => t.remove(), () => t.remove()); else t.remove(); }
+  }
+  /** One toast at a time on the dock: the resume toast, or 03's board toast (it rises; 되돌리기 undoes the example). */
+  function showToast(kind: "resume" | "board"): void {
+    if (!open || !dockWrap || toastEl?.dataset.kind === kind) return;
+    if (toastEl) { toastEl.remove(); toastEl = null; }
     const t = make("div", "lms-onb-toast");
+    t.dataset.kind = kind;
     t.setAttribute("role", "status");
-    t.append(make("p", "lms-onb-toast__text", STAGE_WORDS.toast), button("lms-onb-toast__btn", STAGE_WORDS.restart, "restart"));
+    if (kind === "resume") t.append(make("p", "lms-onb-toast__text", STAGE_WORDS.toast), button("lms-onb-toast__btn", STAGE_WORDS.restart, "restart"));
+    else t.append(make("p", "lms-onb-toast__text", EXAMPLE.board.toast), button("lms-onb-toast__btn", EXAMPLE.board.undo, "unboard"));
     dockWrap.prepend(t);
     toastEl = t;
+    if (kind === "board") motion.play(animate(t, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: BEAT.moves.toast, fill: "backwards" }));
   }
+  function toast(on: boolean): void { if (on) showToast("resume"); else dropToast(); }
 
   function close(how: "static" | "exit"): void {
     if (!open || !root) return;
@@ -305,7 +359,7 @@ export function createStage(d: StageDeps): Stage {
       el.removeAttribute("role"); el.removeAttribute("aria-label"); el.removeAttribute("data-display-face"); el.style.removeProperty("--lms-onb-dock-h");
       for (const a of el.getAnimations()) a.cancel();
     };
-    root = null; scene = null; view = null; dock = null; dockWrap = null; toastEl = null;
+    root = null; scene = null; view = null; beats = null; dock = null; dockWrap = null; toastEl = null;
     if (how === "static") { done(); return; }
     el.inert = true;
     const a = animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE.linear, fill: "forwards" });

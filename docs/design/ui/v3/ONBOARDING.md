@@ -47,7 +47,7 @@ x-lms-scope: inventory-only
 | U1 (완료) | `core/types.ts`, `core/onboarding/flow.ts`, `core/onboarding/example.ts`, `core/store.ts`, `core/actions.ts`, `core/live-model.ts`, `scripts/fixture-markers.mjs` | 계약, 순수 흐름, 예시 말뭉치, 기록 저장, 기본 경로와 needs 대상 |
 | U2 (완료) | `student-connect.ts`, `student-live.ts`, `live/boot.ts`, `live/source.ts`, `core/context.ts`, `core/onboarding/gate-sheet.ts`·`onboarding.css`, 옵션 Target 남은 곳 | `ConnectionHandle` 구현과 부착, `connectSlot`, `ui.openConnect` 게이트 단독 시트, 토큰 다리 기본값 |
 | U3 (완료) | `core/onboarding/controller.ts`·`stage.ts`·`stage-arrive.ts`·`onboarding.css`, `core/context.ts`, `index.html`, `scripts/check.mjs`(`onboarding=0`) | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 저장 동기화, 00 도착과 증거 카드, 독 (§10 무대 구현) |
-| U4 | `core/onboarding/stage-beats.ts`, `onboarding.css` | 01–03, 자라는 내비, 날기 호 |
+| U4 (완료) | `core/onboarding/stage-beats.ts`·`stage.ts`·`controller.ts`(예시 선택 명령)·`onboarding.css` | 01–03 예시 워크스페이스, 자라는 내비, 날기 호, 독 문구 (§10 박자 구현) |
 | U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
 | U6 | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 |
 | U7 | `scripts/check.mjs`, 다른 레인의 브라우저 E2E | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O17, 음성 대조군 |
@@ -265,9 +265,9 @@ interface ConnectionHandle {
 
 **01 제목 말고 본문 (1/3)**. 증거 카드가 같은 요소인 채로 '새로 온 것' 첫 자리로 이동. 오늘 수업 판(예시: 자료구조 3-4교시 · 현대소설의 이해 5-6교시 · 통계학 입문 7-8교시)에서 자료구조 행에 빗금·취소선·[휴강]. 위 막대 칩 '다음 수업 · 5-6교시 현대소설의 이해 · 예시'. 독 제목 **본문에서 찾은 휴강은 '오늘 수업'에서 바로 지워요**, 설명 '제목만 봤다면 놓쳤을 공지예요. 근거가 된 원문 줄은 늘 같이 남겨요.', [다음]. 카드 안에는 버튼이 없다.
 
-**02 영상에서만 나온 말 (2/3)**. 두 번째 카드 `현대소설의 이해` · [▶ 영상에서만] · [예시], **쪽지시험 예고 — 날짜는 직접 골라요**, 전사 '▶ 24:16 "다음 주 금요일에 쪽지시험 있어요"', 후보 칩 [이번 주 금 · 내일] [다음 주 금 · D-8]. 마감 판 '쪽지시험 · 후보 2개 · 예시'. 독 **날짜가 모호하면 후보까지만 올려요**, [고르지 않고 다음]. 고르면 칩 복제본이 마감 행(390: 새 '캘린더' 탭)으로, 행이 '… · D-1 · 직접 고름', 카드 안에 '이번 주 금으로 정했어요 · 다시 고르기', 내비에 캘린더 + 배지 1, 독 **고른 것만 확정돼요** [다음].
+**02 영상에서만 나온 말 (2/3)**. 두 번째 카드 `현대소설의 이해` · [▶ 영상에서만] · [예시], **쪽지시험 예고 — 날짜는 직접 골라요**, 전사 '▶ 24:16 "다음 주 금요일에 쪽지시험 있어요"', 후보 칩 [이번 주 금 · 내일] [다음 주 금 · D-8]. 마감 판 '쪽지시험 · 후보 2개 · 예시'. 독 **날짜가 모호하면 후보까지만 올려요**, '둘 중 하나를 골라 보세요. 고른 날짜만 마감에 올라가요.', [고르지 않고 다음](조용한 버튼: 주 행동은 카드의 칩). 고르면 칩 복제본이 마감 행(390: 새 '캘린더' 탭)으로, 행이 'D-1 · 쪽지시험 · 이번 주 금 · 직접 고름', 카드 안에 '이번 주 금으로 정했어요 · 다시 고르기', 내비에 캘린더 + 배지 1, 독 **고른 것만 확정돼요** '고른 날짜만 마감에 올라가요. 예시라서 실제 캘린더에는 쓰지 않았어요.' [다음].
 
-**03 너는 고르기만 (3/3)**. 요약 띠(예시): '예시 · 아침에 읽은 것' / **오늘 새로 온 2건 · 휴강 1** / '에이전트가 공지 본문과 강의 영상을 읽고 골랐어요. 확정과 제출은 직접 해요.' / LCD `02` 새로 온 것 · `1` 휴강 · D-1/D-8/후보. 독 **모으는 건 에이전트, 고르고 옮기는 건 직접**, [휴강 카드 보드에 올려 보기] → 복제본이 새 보드 내비로, 토스트 '보드에 올렸어요 · 예시 [되돌리기]'(단계가 넘어가면 즉시 사라짐), 주 버튼이 [내 수업으로 채우기 →].
+**03 너는 고르기만 (3/3)**. 요약 띠(예시): '예시 · 아침에 읽은 것' / **오늘 새로 온 2건 · 휴강 1** / '에이전트가 공지 본문과 강의 영상을 읽고 골랐어요. 확정과 제출은 직접 해요.' / LCD `02` 새로 온 것 · `1` 휴강 · D-1/D-8/후보. 카드에 행 동작(카드1 [보드에]·[봤어요], 카드2 [봤어요]). 독 **모으는 건 에이전트, 고르고 옮기는 건 직접**, [휴강 카드 보드에 올려 보기](카드1 [보드에]와 같다) → 복제본이 새 보드 내비로, 토스트 '보드에 올렸어요 · 예시 [되돌리기]'(단계가 넘어가면 즉시 사라짐), 주 버튼이 [내 수업으로 채우기 →], 설명 '예시라서 실제 보드에는 아무것도 쓰지 않았어요.'.
 
 **04 게이트**. 무대의 '필요해요' 칸이 요약 띠 아래에 열린다. 칩 '학교 계정 연결 · 한 번만', §9. 독 '연결', 설명 '예시는 여기까지예요. 연결하면 예시를 모두 치우고 내 수업만 보여 줘요.', 버튼은 `exit` 하나.
 
@@ -285,17 +285,29 @@ interface ConnectionHandle {
 
 **무대 구현 (U3)** — U4·U5가 이 위에 그린다.
 - 세 층. `controller.ts createOnboardingFlow(deps)`는 DOM이 없다: `shouldOnboard`로 정하고, `reduceOnboarding`으로 **먼저 쓰고**, `StageHost`(`show(step, {resume, from})`, `close("static"|"exit")`, `toast(on)`)를 움직인다. `stage.ts createStage`가 그 DOM이고, `stage-arrive.ts`가 00이다. context.ts `boot()`가 셋을 잇는다: `flow.start()`는 `createSwitcher` **앞**(판정, `html[data-lms-onb]`, `#today` 고정), `flow.mounted()`는 뒤(그리기).
-- 명령(`StageCommand`): `advance`(한 칸 앞), `connect-now`, `skip`(건너뛰기·Esc), `restart`(재개 토스트의 [처음부터]). 버튼은 `data-command`와 함께 `deps.command(c)`를 부른다.
+- 명령(`StageCommand`): `advance`(한 칸 앞), `connect-now`, `skip`(건너뛰기·Esc), `restart`(재개 토스트의 [처음부터]), 그리고 U4의 예시 선택 `pick-this-week`·`pick-next-week`·`unpick`·`board`·`unboard`(기록만 쓰고 단계를 옮기지 않는다). 버튼은 `data-command`와 함께 `stage.ts run(c)` → `deps.command(c)`를 부른다.
 - 라우팅: 무대가 떠 있는 동안 `#today`(replaceState라 hashchange 없음, 빈 해시는 그대로). 다른 해시가 오면 `skip`을 쓰고 정적으로 닫고 그 경로를 따른다. live가 아직 기다리는 중(`wait`)에 학생이 다른 화면으로 가면 이번 로드는 무대를 열지 않는다.
 - 동기화: 기록 쓰기는 `commit(…, ["onboarding"], "effect")`. 흐름은 effect에 반응하지 않는다. `sync`에서 `completed`면 정적으로 닫고, `action`에서 step이 arrive면(`actions.onboarding.replay`) 00부터 연다.
 - live 대기: phase가 checking이면 `html[data-lms-onb="wait"]`(옵션은 보이고 쓸 수 있다)로 `LIVE_WAIT_MS`까지 기다린다. 마감에 연 무대는 늦게 온 연결 답(`returning`)에 정적으로 닫힌다.
 - 게이트 단계: U5 전까지는 무대를 정적으로 닫고 단독 시트(`gate.open(null, closed)`)가 대신한다. 시트가 닫히면 `later`, 이 페이지에서 구역 폼을 제출했으면(`submit` capture → `submitted`) `land`. **U5는 `controller.ts toGate()`와 `stage.ts show()`의 gate 분기를 무대 게이트로 바꾼다.**
 - DOM: `#lms-onboarding[data-mode="stage"][data-step][role="region"][aria-label="LMS-BOT 처음 안내"]` > `.lms-onb__scene`(한 칸 grid, 떠나는 단계는 `.is-leaving`으로 새 단계 위에서 퇴장) + `.lms-onb__dockwrap`(fixed, 재개 토스트 `.lms-onb-toast` + 독 `.lms-onb-dock`). 독 높이는 `--lms-onb-dock-h`(ResizeObserver)로 장면 아래에 예약한다. 독 제목 `h2#lms-onb-step-title[tabindex=-1]`이 01–03의 단계 h2다.
-- 단계 뷰(`StepView`): `{ el, heading, title, leave() }`. 학생이 옮긴 단계(`from !== null`)만 `heading`에 포커스하고 `title`을 알린다. 00 첫 열기는 아무것도 빼앗지 않는다. 01–03은 U4 전까지 자리표시(위 막대 '오늘' + '예시 화면', 정지된 증거 카드, `stage.ts DOCK`의 독 문구)다.
+- 단계 뷰(`StepView`): `{ el, heading, title, leave() }`. 학생이 옮긴 단계(`from !== null`)만 `heading`에 포커스하고 `title`을 알린다. 00 첫 열기는 아무것도 빼앗지 않는다. 00의 `StepView`는 `card`(증거 카드)와 `mascot`도 건넨다(01로 넘어갈 때 쓴다). 01–03은 아래 박자 구현.
 - 모션: `createStageMotion()`의 `later`(모션 줄이기면 지연 ×0.35)·`play`·`settle`만 쓴다. 활성화 입력(무대 click capture, 문서 keydown capture의 Enter·Space·Esc)이 `cut()`을 불러 실행 중 애니메이션을 끝내고 타이머를 지우고 각 단계의 `settle`(끝 상태)을 돌린다. 스크롤로는 끊지 않는다. 증거 카드는 `PROOF` 시간표(무대 첫 프레임부터: 시작 550, 본문 820, 판정 1240, 제목 1380, 끝 1760, ↻ 1960ms)로 페이지 수명당 한 번 재생한다.
 - 키: 문서 capture에서 Esc는 00–03 `skip`(열린 `<dialog>` 안은 제외). 무대 밖(body)을 향한 키는 전파를 멈추고, 무대 안의 키는 루트에서 멈춘다(옵션 단축키가 보지 않는다). **U5: 게이트 단계의 Esc는 '나중에 연결', 폼 입력칸에 포커스가 있으면 아무것도 안 함.**
 - 글꼴: 기본 토큰이 c의 글꼴 이름(`ClimateCrisisKRVF`, `SuitVariable`, `DepartureMono`)과 대체 글꼴이다. 무대는 `--lms-ui-font-display`의 첫 글꼴이 실제로 로드됐을 때만 `data-display-face`(→ `font-synthesis: none`, 한 굵기 글꼴을 가짜 굵게 하지 않음)를 단다. 일반 주소는 원격 글꼴이 없어 대체 글꼴이 800으로 그린다. 미리보기만 첫 프레임을 글꼴 준비까지(탐색 후 1,000ms 넘지 않게) 비워 둔다.
 - 숨김: `html[data-lms-onb="stage"]`이면 `#app { visibility: hidden }`(배치는 남아 착지가 잴 수 있다)과 `inert`(옵션 교체 뒤에도 `guard()`가 다시 건다), `.lms-switcher`·`#lms-open-connections` 숨김, 문서 스크롤 잠금.
+
+**박자 구현 (U4)** — `stage-beats.ts`. U5는 이 워크스페이스 위(요약 띠 아래)에 '필요해요' 칸(게이트)을 끼운다.
+- 예시 워크스페이스 하나(`section.lms-onb-ws`)가 01→03 동안 남아 박자마다 칸이 자란다. 모양은 c의 오늘이다: 1440은 미니 사이드바 220(`nav.lms-onb-nav`: 워드마크, 오늘 → 캘린더 → 보드) + 본문(위 막대 56 · 요약 띠 · 새로 온 것 ‖ 레일 320의 오늘 수업 · 마감), 390은 한 단(CSS `order`: 요약 → 새로 온 것 → 카드1 → 오늘 수업 → 카드2 → 마감)이고 같은 `nav`가 56px 탭바가 된다.
+- 끝 상태는 멱등인 `paint(step, record.example)` 하나가 그린다. 모션은 그 위에 얹는다(`cue`: 애니메이션을 바로 만들고 `fill: backwards`, 지연은 모션 줄이기면 ×0.35). 그래서 `cut()`이 끝내면 그 자리가 곧 끝 상태다. 재개는 paint만 한다(02는 고르는 칸이 보이게 한 번 스크롤).
+- 00 → 01: 증거 카드가 **같은 요소**로 `.lms-onb-slot`에 옮겨지고, 이동만 하는 FLIP(넓어진 폭은 clip-path로 드러냄)으로 온다. 00의 ↻는 무대 안에서 숨는다. 마스코트는 복제본(`data-lms-mascot-flight`, `[data-lms-mascot]` 없음)이 호를 그리며 독으로 날고, 독의 마스코트는 착지할 때까지 보이지 않는다. 그다음 `BEAT.body`(ms): 오늘 수업 판 200 → (1440만) 형광 줄에서 자료구조 행까지 선 560, 1580에 퇴장 → 빗금 1100 → 취소선 1260 → [휴강] 1440 → 다음 수업 칩 1720 → 독 '작업 중' → '완료' 2100.
+- 02: 카드2가 LMS 알약 사각형에서 펼쳐지고(390: 아래에서), 마감 판, 전사 형광, 후보 칩 둘(`button`, `aria-pressed`)이 차례로 온다. 칩을 누르면 `pick-this-week`/`pick-next-week` → 흐름이 `example.pick`을 쓰고(02에서만), 칩 복제본이 마감 행(390: 새 캘린더 탭, 화면 밖으로 날리지 않는다)으로 날아간다. [다시 고르기]는 `unpick`이고 포커스는 첫 칩으로 간다.
+- 03: 요약 띠가 맨 위에 끼고 나머지는 이동만 하는 FLIP으로 내려간다. LCD 셋째 칸은 고른 날짜(D-1·D-8) 또는 '후보'. [보드에]와 독의 주 버튼은 `board`, 토스트의 [되돌리기]는 `unboard`(포커스는 독 주 버튼으로) → `example.boarded`. 작은 카드 복제본('자료구조 · 오늘 휴강' + 예시 칩)이 새 보드 내비로 날아간다. [봤어요]는 이 페이지 안의 눌림 표시일 뿐 어디에도 쓰지 않는다.
+- 예시 선택은 기록(`example`)만 쓰고 `ctx.actions`를 부르지 않는다. `stage.ts run()`이 기록이 바뀌었을 때만 워크스페이스(`chose`)와 독을 다시 그린다. 같은 선택을 두 번 해도 쓰지 않는다(리듀서가 같은 객체를 돌려준다).
+- 독 문구는 `dockWords(step, example, working)`. 토스트는 한 번에 하나(재개 또는 보드)이고, 단계가 바뀌면 사라진다.
+- 독 자리: 1440은 사이드바를 피해 본문 가운데이고 마스코트는 독 안에 있다(위로 튀어나와 본문 글자를 덮지 않는다). 390은 글자가 전체 폭(칩 줄 · 제목 · 설명 최대 2줄)이고 마스코트가 44px 버튼 줄 옆이라 136px 안에 든다. 본문 아래 여백은 `--lms-onb-dock-h` + 52px(390: + 탭바 56 + 32px).
+- 예시 표시: 카드1·카드2·오늘 수업·마감·요약 띠·다음 수업 칩·날아가는 카드가 각각 `[data-lms-example]` + 보이는 '예시' 칩. 위 막대 '예시 화면'은 01부터. 내비 배지('1')는 '예시 화면' 안의 숫자다.
+- 날기 호(`arcFrames`, `flyArc`)는 온보딩 전용이다(두 번째 호출자가 없어서 `core/motion.ts`에 올리지 않았다). 모션 줄이기면 날지 않고 결과만 페이드로 나타난다. 선(wire)도 그리지 않는다.
 
 ## 11. 예시 규칙 (`core/onboarding/example.ts`)
 

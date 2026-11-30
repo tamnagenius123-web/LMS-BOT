@@ -56,8 +56,16 @@ export interface FlowDeps {
 }
 
 /** The stage's buttons and keys: advance ([예시로 먼저 보기], [다음] …), connect-now ([바로 학교 계정 연결]),
- *  skip ([건너뛰기], Esc in 00–03), restart (the resume toast's [처음부터]). */
-export type StageCommand = "advance" | "connect-now" | "skip" | "restart";
+ *  skip ([건너뛰기], Esc in 00–03), restart (the resume toast's [처음부터]), and the example's own choices (U4), which
+ *  write the record and never move the step: pick-* (02's candidate chips), unpick ([다시 고르기]), board ([보드에],
+ *  [휴강 카드 보드에 올려 보기]), unboard (the toast's [되돌리기]). None of them reaches ctx.actions. */
+export type StageCommand = "advance" | "connect-now" | "skip" | "restart" | "pick-this-week" | "pick-next-week" | "unpick" | "board" | "unboard";
+const CHOICE: Partial<Record<StageCommand, OnboardingEvent>> = {
+  "pick-this-week": { type: "pick", pick: "this-week" }, "pick-next-week": { type: "pick", pick: "next-week" }, unpick: { type: "pick", pick: null },
+  board: { type: "board", boarded: true }, unboard: { type: "board", boarded: false },
+};
+/** Whether `c` is one of the example's own choices (it writes the record and never moves the step). */
+export function isChoice(c: StageCommand): boolean { return c in CHOICE; }
 
 export interface OnboardingFlow {
   /** boot(), before createSwitcher: decide, set html[data-lms-onb], lock the route. */
@@ -159,10 +167,13 @@ export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
     command(c) {
       if (state !== "stage") return;
       const step = record()?.step;
+      const choice = CHOICE[c];
+      // An example choice: the reducer keeps it to its own step (pick in 02, board in 03); the stage redraws from the record.
+      if (choice) { dispatch(choice); return; }
       if (c === "advance") { const to = step ? NEXT[step] : undefined; if (to) move({ type: "advance", to }); }
       else if (c === "connect-now") move({ type: "connect-now" });
       else if (c === "skip") move({ type: "skip" });
-      else move({ type: "replay" });
+      else if (c === "restart") move({ type: "replay" });
     },
     route(view) {
       if (state === "wait") { stopWaiting(); state = "idle"; d.attr(null); return; }

@@ -222,12 +222,134 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-proof:is([data-phase="verdict"], [data-phase="end"]) .lms-onb-proof__caption,
 .lms-onb-proof:not([data-phase="end"]) .lms-onb-proof__replay { visibility: hidden; }
 
-/* ---------- 01–03 frame until U4 (top bar, the card at rest) ---------- */
-.lms-onb-beat { display: flex; flex-direction: column; min-height: 100%; padding-bottom: calc(var(--lms-onb-dock-h, 0px) + 32px); }
+/* ---------- 01–03: the example workspace (stage-beats.ts), shaped like option c's 오늘 ----------
+   1440: mini sidebar 220 + main (top bar 56; body up to 1120 = cards 1fr ‖ rail 320). 390: one column in the order
+   summary → 새로 온 것 → card 1 → 오늘 수업 → card 2 → 마감, and a 56px tabbar. The body keeps the dock's height (and
+   the tabbar's) free under its last line, so nothing the student needs sits under them. */
+#lms-onboarding [hidden] { display: none !important; }
+.lms-onb-ws { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; min-height: 100%; }
+.lms-onb-nav { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 18px; height: 100dvh; padding: 16px 12px;
+  border-right: 1px solid var(--lms-ui-line); background: color-mix(in srgb, var(--lms-ui-pane) 45%, var(--lms-ui-bg)); }
+.lms-onb-nav__mark { margin: 6px 10px 0; color: var(--lms-ui-ink); font: 800 16px/1 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: .02em; white-space: nowrap; }
+.lms-onb-nav__list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.lms-onb-nav__item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: var(--lms-ui-ink-2); font: 600 14px/1 var(--lms-ui-font-ui); }
+.lms-onb-nav__item[aria-current="page"] { background: var(--lms-ui-pane); color: var(--lms-ui-ink); box-shadow: 0 0 0 1px var(--lms-ui-line), 0 2px 6px -2px rgba(10, 12, 18, .18); }
+.lms-onb-nav__label { flex: 1; white-space: nowrap; }
+.lms-onb-nav__badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--lms-ui-need); color: #0a0c12; font: 750 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-ico { flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--lms-onb-ico) center / contain no-repeat; mask: var(--lms-onb-ico) center / contain no-repeat; }
+.lms-onb-ico[data-ico="today"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7 8 2.5 13.5 7v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z'/%3E%3Cpath d='M6.5 13.5v-4h3v4'/%3E%3C/svg%3E"); }
+.lms-onb-ico[data-ico="calendar"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3.5' width='11' height='10' rx='1.5'/%3E%3Cpath d='M2.5 6.5h11M5.5 2v3M10.5 2v3'/%3E%3C/svg%3E"); }
+.lms-onb-ico[data-ico="board"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5'/%3E%3Cpath d='M6.5 2.5v11M10 2.5v6'/%3E%3C/svg%3E"); }
+
+.lms-onb-ws__main { display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; }
 .lms-onb-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--lms-ui-line); background: var(--lms-ui-pane); }
 .lms-onb-top__today { color: var(--lms-ui-ink); font: 800 17px/1 var(--lms-ui-font-ui); }
-.lms-onb-beat__body { width: min(640px, 100% - 48px); margin: 32px auto 0; }
-.lms-onb-beat__body .lms-onb-proof { margin: 0; width: 100%; }
+.lms-onb-next { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 32px; margin: 0 0 0 auto; padding: 0 5px 0 12px; border: 1px solid var(--lms-ui-line);
+  border-radius: 16px; background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 600 13px/1 var(--lms-ui-font-ui); }
+.lms-onb-next__k { flex: none; color: var(--lms-ui-ink-2); }
+.lms-onb-next__v { min-width: 0; overflow: hidden; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.lms-onb-ws__body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 22px 24px; width: min(1120px, 100% - 64px);
+  margin: 0 auto; padding: 28px 0 calc(var(--lms-onb-dock-h, 0px) + 52px); }
+
+/* 03: the summary band (kick, display headline, the LCD numbers) */
+.lms-onb-sum { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 28px; }
+.lms-onb-sum__kick { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--lms-ui-ink-2); font: 650 13px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-sum__h { margin: 10px 0 0; color: var(--lms-ui-ink); font: 800 40px/1.12 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: -.02em; }
+.lms-onb-sum__w { display: inline-block; }
+.lms-onb-sum__sub { max-width: 40em; margin: 10px 0 0; color: var(--lms-ui-ink-2); font: 500 15px/1.55 var(--lms-ui-font-ui); }
+.lms-onb-lcd { display: grid; grid-template-columns: repeat(3, minmax(104px, auto)); margin: 0; overflow: hidden; border-radius: var(--lms-ui-radius); background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); }
+:root[data-theme="dark"] .lms-onb-lcd { box-shadow: inset 0 0 0 1px var(--lms-ui-line); }
+.lms-onb-lcd__cell { display: flex; flex-direction: column-reverse; justify-content: space-between; gap: 12px; min-height: 112px; padding: 14px 16px 12px;
+  border-left: 1px solid color-mix(in srgb, var(--lms-ui-on-dock) 14%, transparent); }
+.lms-onb-lcd__cell:first-child { border-left: 0; }
+.lms-onb-lcd__v { margin: 0; overflow: hidden; font: 400 48px/.95 var(--lms-ui-font-num); letter-spacing: -.02em; white-space: nowrap; }
+.lms-onb-lcd__k { color: var(--lms-ui-on-dock-2); font: 650 12px/1.25 var(--lms-ui-font-ui); }
+.lms-onb-lcd__cell[data-hot="true"] { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-lcd__cell[data-hot="true"] .lms-onb-lcd__k { color: var(--lms-ui-on-accent); }
+
+/* 새로 온 것: the header with the LMS → 에이전트가 읽음 pill, then the cards */
+.lms-onb-inbox { grid-column: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lms-onb-inbox__h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; }
+.lms-onb-inbox__title { margin: 0; color: var(--lms-ui-ink); font: 800 22px/1.2 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: -.01em; }
+.lms-onb-inbox__n { font-family: var(--lms-ui-font-num); font-weight: 400; }
+.lms-onb-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 10px 0 4px; border: 1px solid var(--lms-ui-line); border-radius: 14px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink-2); font: 650 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-pill__from { display: inline-grid; place-items: center; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font: 800 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-ws .lms-onb-proof { width: 100%; margin: 0; }
+.lms-onb-ws .lms-onb-proof__replay { display: none; } /* 00's ↻ stays on 00: the card has no button of its own here (J0-10) */
+.lms-onb-card { position: relative; padding: 14px 18px 16px; border: 1px solid var(--lms-ui-line); border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane);
+  box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); }
+.lms-onb-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; }
+.lms-onb-card__course { margin-right: 2px; font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-card__title { margin: 8px 0 0; color: var(--lms-ui-ink); font: 800 20px/1.3 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-quote { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--lms-ui-ink); border-radius: 0 10px 10px 0; background: var(--lms-ui-field); }
+.lms-onb-quote__at { flex: none; display: inline-grid; place-items: center; height: 24px; margin-top: 1px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane);
+  font: 400 13px/1 var(--lms-ui-font-num); white-space: nowrap; }
+.lms-onb-quote__text { margin: 0; color: var(--lms-ui-ink); font: 500 15px/1.6 var(--lms-ui-font-ui); }
+.lms-onb-quote__mark { padding: 0 2px; border-radius: 3px; color: var(--lms-ui-on-accent); font-weight: 750;
+  background: linear-gradient(var(--lms-ui-accent), var(--lms-ui-accent)) no-repeat 0 0 / 100% 100%; }
+.lms-onb-card__why { display: flex; gap: 7px; margin: 10px 0 0; color: var(--lms-ui-ink); font: 600 13px/1.5 var(--lms-ui-font-ui); }
+.lms-onb-card__why::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--lms-ui-accent); box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); }
+.lms-onb-card__src { margin: 8px 0 0 15px; color: var(--lms-ui-ink-2); font: 500 12px/1.4 var(--lms-ui-font-ui); }
+/* 02's choice: two candidates until the student picks (real buttons); the card repeats the pick */
+.lms-onb-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.lms-onb-pick__ask { margin-right: 2px; color: var(--lms-ui-ink); font: 750 14px/1.2 var(--lms-ui-font-ui); }
+.lms-onb-cand { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1.5px dashed var(--lms-ui-ink); border-radius: 10px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 700 14px/1 var(--lms-ui-font-ui); white-space: nowrap; cursor: pointer;
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out), background-color var(--lms-dur-hover, 100ms) linear; }
+.lms-onb-cand:hover { background: var(--lms-ui-field); }
+.lms-onb-cand[data-state="picked"] { border-style: solid; background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-cand[data-state="picked"]::before { content: "✓"; }
+.lms-onb-cand[data-state="other"] { border-color: var(--lms-ui-line); color: var(--lms-ui-ink-2); text-decoration: line-through; }
+.lms-onb-pick__note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 32px; margin: 6px 0 0; color: var(--lms-ui-ink-2); font: 600 13px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-pick__note[data-picked="true"] { color: var(--lms-ui-ink); }
+.lms-onb-pick__again { min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--lms-ui-ink); font: 650 13px/1 var(--lms-ui-font-ui);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lms-onb-pick__again:hover { background: var(--lms-ui-field); }
+/* 03's row actions */
+.lms-onb-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--lms-ui-line); }
+.lms-onb-act { min-height: 36px; padding: 0 14px; border: 1px solid var(--lms-ui-line); border-radius: 10px; background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 650 13px/1 var(--lms-ui-font-ui);
+  cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out), background-color var(--lms-dur-hover, 100ms) linear; }
+.lms-onb-act:hover { background: var(--lms-ui-field); }
+.lms-onb-act--board { border-color: var(--lms-ui-ink); }
+.lms-onb-act[aria-pressed="true"] { border-color: var(--lms-ui-ink); background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-cand:active, .lms-onb-act:active, .lms-onb-pick__again:active { transform: scale(var(--lms-press-scale, .97)); }
+:root[data-motion="reduced"] :is(.lms-onb-cand, .lms-onb-act, .lms-onb-pick__again):active { transform: none; }
+
+/* the rail: 오늘 수업 (the cancelled class hatched, struck and tagged), 마감 (a candidate until picked) */
+.lms-onb-rail { grid-column: 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.lms-onb-panel { padding: 14px 16px 16px; border: 1px solid var(--lms-ui-line); border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane); box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); }
+.lms-onb-panel__h { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lms-onb-panel__title { margin: 0; color: var(--lms-ui-ink); font: 800 16px/1.2 var(--lms-ui-font-ui); }
+.lms-onb-classes__list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lms-onb-class { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; overflow: hidden; border-radius: 10px; background: var(--lms-ui-field); }
+.lms-onb-class__p { position: relative; flex: none; color: var(--lms-ui-ink-2); font: 600 13px/1 var(--lms-ui-font-ui); font-variant-numeric: tabular-nums; }
+.lms-onb-class__c { position: relative; min-width: 0; color: var(--lms-ui-ink); font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-class__hatch, .lms-onb-class__strike { display: none; }
+.lms-onb-class[data-cancelled] .lms-onb-class__hatch { position: absolute; inset: 0; display: block;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--lms-ui-ink) 9%, transparent) 0 5px, transparent 5px 11px); }
+.lms-onb-class[data-cancelled] .lms-onb-class__strike { position: absolute; left: 10px; right: 64px; top: 50%; display: block; height: 1.5px; background: var(--lms-ui-ink); transform-origin: 0 50%; }
+.lms-onb-class__tag { position: relative; margin-left: auto; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font: 800 12px/22px var(--lms-ui-font-ui); }
+.lms-onb-due { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px; border: 1.5px dashed var(--lms-ui-line); border-radius: 10px; }
+.lms-onb-due[data-picked="true"] { border-color: transparent; border-style: solid; background: var(--lms-ui-field); }
+.lms-onb-due__dd { flex: none; display: inline-grid; place-items: center; min-width: 52px; height: 34px; padding: 0 8px; border-radius: 8px; background: var(--lms-ui-pane);
+  box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); color: var(--lms-ui-ink); font: 650 14px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-due[data-picked="true"] .lms-onb-due__dd { background: var(--lms-ui-dock); box-shadow: none; color: var(--lms-ui-on-dock); font: 400 16px/1 var(--lms-ui-font-num); }
+:root[data-theme="dark"] .lms-onb-due[data-picked="true"] .lms-onb-due__dd { box-shadow: inset 0 0 0 1px var(--lms-ui-line); }
+.lms-onb-due[data-hot="true"] .lms-onb-due__dd { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-due__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lms-onb-due__t { color: var(--lms-ui-ink); font: 700 14px/1.35 var(--lms-ui-font-ui); }
+.lms-onb-due__c { color: var(--lms-ui-ink-2); font: 500 12px/1.3 var(--lms-ui-font-ui); }
+
+/* cause → effect (1440): the line from the highlighted body line to the cancelled class; flights (copies, never the
+   mascot itself: [data-lms-mascot-flight]) fly above the dock and take no input */
+.lms-onb-wire { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.lms-onb-wire path { fill: none; stroke: var(--lms-ui-ink); stroke-width: 1.5; }
+.lms-onb-wire circle { fill: var(--lms-ui-accent); stroke: var(--lms-ui-ink); stroke-width: 1.5; }
+.lms-onb-fly { position: fixed; left: 0; top: 0; z-index: 4; box-sizing: border-box; margin: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+.lms-onb-fly.lms-onb-cand { display: inline-flex; }
+.lms-onb-fly__card { display: flex; align-items: center; gap: 8px; padding: 0 12px; overflow: hidden; border: 1px solid var(--lms-ui-line); border-radius: 10px; background: var(--lms-ui-pane);
+  box-shadow: var(--lms-ui-shadow-pop); color: var(--lms-ui-ink); font: 700 14px/1 var(--lms-ui-font-ui); white-space: nowrap; }
 
 /* ---------- the dock (01–03): the narrator, the one mascot ---------- */
 .lms-onb__dockwrap { position: fixed; z-index: 2; left: 50%; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(760px, 100vw - 48px);
@@ -242,7 +364,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-dock__bar li { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
 .lms-onb-dock__bar li[data-cell="done"] { background: var(--lms-ui-on-dock-2); }
 .lms-onb-dock__bar li[data-cell="on"] { background: var(--lms-ui-accent); }
-.lms-onb-dock__mascot { align-self: end; width: 56px; height: 56px; margin: -22px 0 -4px; }
+.lms-onb-dock__mascot { align-self: center; width: 56px; height: 56px; margin: 0; } /* inside the dock: it never covers the workspace above */
 .lms-onb-dock__mascot .lms-mascot { width: 100%; height: 100%; }
 .lms-onb-dock__text { min-width: 0; }
 .lms-onb-dock__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
@@ -259,6 +381,13 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-dock__acts { display: flex; align-items: center; gap: 6px; }
 .lms-onb-dock .lms-onb-btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
 .lms-onb-dock .lms-onb-btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+/* 02 before a pick: the card's chips are the main action, so the dock's way past them is quiet */
+.lms-onb-dock .lms-onb-btn--ghost { border-color: color-mix(in srgb, var(--lms-ui-on-dock) 22%, transparent); background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
+.lms-onb-dock .lms-onb-btn--ghost:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
+/* 01–03 at 1440: the dock centres on the main column, clear of the sidebar */
+@media (min-width: 641px) {
+  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"]) .lms-onb__dockwrap { left: calc(50% + 110px); width: min(760px, 100vw - 220px - 48px); }
+}
 .lms-onb-dock__skip { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-on-dock-2); font: 650 13px/1 var(--lms-ui-font-ui);
   white-space: nowrap; cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
 .lms-onb-dock__skip:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
@@ -290,15 +419,54 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-arrive__acts .lms-onb-btn--primary { width: 100%; min-height: 52px; }
   .lms-onb-arrive__acts .lms-onb-btn--quiet { min-height: 44px; border-color: transparent; background: transparent; font-size: 15px; }
   .lms-onb-foot { font-size: 13px; text-align: center; }
+  /* the workspace: one column (CSS order), the nav as a 56px tabbar, the dock above it */
+  .lms-onb-ws { grid-template-columns: minmax(0, 1fr); }
+  .lms-onb-nav { position: fixed; top: auto; right: 0; bottom: 0; left: 0; flex-direction: row; gap: 0; height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding: 0 8px env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--lms-ui-line); border-right: 0; background: var(--lms-ui-pane); }
+  .lms-onb-nav__mark { display: none; }
+  .lms-onb-nav__list { flex: 1; flex-direction: row; justify-content: center; gap: 0; }
+  .lms-onb-nav__item { position: relative; flex: 1; flex-direction: column; justify-content: center; gap: 4px; max-width: 120px; height: 56px; padding: 0; border-radius: 0; font-size: 12px; }
+  .lms-onb-nav__item[aria-current="page"] { background: none; box-shadow: none; }
+  .lms-onb-nav__label { flex: none; }
+  .lms-onb-nav__badge { position: absolute; top: 5px; left: calc(50% + 5px); min-width: 18px; height: 18px; padding: 0 5px; }
+  .lms-onb-ws__main { min-height: 0; }
   .lms-onb-top { height: 52px; padding: 0 16px; }
-  .lms-onb-beat__body { width: auto; margin: 20px 16px 0; }
+  .lms-onb-next { padding-left: 10px; }
+  .lms-onb-next__k { display: none; }
+  .lms-onb-ws__body { display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: auto; margin: 0 16px;
+    padding: 16px 0 calc(var(--lms-onb-dock-h, 0px) + 56px + 32px + env(safe-area-inset-bottom, 0px)); }
+  .lms-onb-inbox, .lms-onb-rail { display: contents; }
+  .lms-onb-sum { order: 0; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 4px; }
+  .lms-onb-inbox__h { order: 1; }
+  .lms-onb-slot { order: 2; }
+  .lms-onb-classes { order: 3; }
+  .lms-onb-card2 { order: 4; }
+  .lms-onb-deadlines { order: 5; }
+  .lms-onb-sum__h { margin-top: 8px; font-size: 26px; }
+  .lms-onb-sum__sub { font-size: 14px; }
+  .lms-onb-lcd { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lms-onb-lcd__cell { min-height: 84px; padding: 12px; }
+  .lms-onb-lcd__v { font-size: 32px; }
+  .lms-onb-inbox__title { font-size: 20px; }
+  .lms-onb-card { padding: 12px 14px 14px; }
+  .lms-onb-card__title { font-size: 18px; }
+  .lms-onb-quote__text { font-size: 14px; }
+  .lms-onb-pick__ask { width: 100%; }
+  .lms-onb-cand, .lms-onb-act, .lms-onb-pick__again { min-height: 44px; }
+  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"]) .lms-onb__dockwrap { bottom: calc(56px + 8px + env(safe-area-inset-bottom, 0px)); }
   .lms-onb__dockwrap { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; transform: none; }
-  .lms-onb-dock { grid-template-columns: 44px minmax(0, 1fr); gap: 6px 10px; padding: 16px 10px 10px; }
-  .lms-onb-dock__bar { left: 64px; right: 12px; }
-  .lms-onb-dock__mascot { align-self: start; width: 44px; height: 44px; margin: -18px 0 0; }
-  .lms-onb-dock__title { font-size: 15px; }
-  .lms-onb-dock__desc { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; }
-  .lms-onb-dock__acts { grid-column: 1 / -1; }
+  /* ≤ 136px tall (J1-6): the words take the full width (chip row, title, at most two lines of description) and the
+     mascot sits beside the 44px button row, inside the dock (it covers nothing above it) */
+  .lms-onb-dock { grid-template-columns: 44px minmax(0, 1fr); grid-template-areas: "meta meta" "title title" "desc desc" "mascot acts"; gap: 0 10px; padding: 8px 12px 6px; }
+  .lms-onb-dock__text { display: contents; }
+  .lms-onb-dock__meta { grid-area: meta; gap: 6px; }
+  .lms-onb-dock__chip { line-height: 16px; }
+  .lms-onb-dock__word { height: 16px; }
+  .lms-onb-dock__title { grid-area: title; margin-top: 1px; font-size: 15px; line-height: 1.2; }
+  .lms-onb-dock__desc { grid-area: desc; display: -webkit-box; overflow: hidden; margin-top: 1px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; }
+  .lms-onb-dock__bar { top: 4px; left: 12px; right: 12px; }
+  .lms-onb-dock__mascot { grid-area: mascot; align-self: center; width: 44px; height: 44px; margin: 5px 0 0; }
+  .lms-onb-dock__acts { grid-area: acts; margin-top: 5px; }
   .lms-onb-dock .lms-onb-btn--primary { flex: 1; min-height: 44px; }
   .lms-onb-dock__skip, .lms-onb-toast__btn { min-height: 44px; }
 }

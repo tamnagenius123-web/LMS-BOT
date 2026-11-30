@@ -179,6 +179,10 @@ export interface StepView {
   readonly title: string;
   /** Plays the step out; resolves when it is gone from view. */
   leave(): Promise<void>;
+  /** 00 only: the proof card, which moves on into 01 as the same element (stage-beats.ts), and the mascot that flies
+   *  to the dock. */
+  readonly card?: HTMLElement;
+  readonly mascot?: HTMLElement;
 }
 
 export function renderArrive(host: HTMLElement, d: ArriveDeps, how: { resume: boolean }): StepView {
@@ -255,7 +259,7 @@ export function renderArrive(host: HTMLElement, d: ArriveDeps, how: { resume: bo
   }
 
   return {
-    el, heading: h1, title: ARRIVE.h1.join(" "),
+    el, heading: h1, title: ARRIVE.h1.join(" "), card: proof.el, mascot,
     leave() {
       // The mascot leaves at once (one on screen: the dock's appears); the words fade up and out.
       mascot.style.visibility = "hidden";
