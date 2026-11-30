@@ -84,5 +84,8 @@ export interface CollectionStore {
 }
 export interface CollectionPorts {
   source: CollectionPort; store: CollectionStore; now(): string; release: string;
+  // Trusted composition scopes student publications within legacy shared tenants.
+  artifactNamespace?: string;
+  observedOriginal?(artifact: Artifact<RawItem>): Promise<void>;
   limits: { concurrency: number; perService: Record<CourseTarget["service"], number>; maxPages: number };
 }

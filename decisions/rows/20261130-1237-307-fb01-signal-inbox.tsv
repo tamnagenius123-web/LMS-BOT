@@ -1,0 +1,1 @@
+2026-11-30 12:37 KST	FB01 aggregates named controls within the current feature exposure and commits each summary once.	The transaction verifies the tenant, actor, exposure, consent and expiration before storage.	contributor lane	tests/implicit-feedback.test.ts

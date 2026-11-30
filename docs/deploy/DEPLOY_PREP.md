@@ -36,6 +36,16 @@
 3. 순서: 저장소 확장(expand-only) → 제공자·도메인 서비스 → 오케스트레이터·컨테이너 → web.
 4. 5개 Worker health·버전 readback 전부 통과한 뒤에만 release-available 기록. (7개 서비스 표기는 errata — ADDENDA_SUPPLEMENT §3.) 실패 시 활성화 중단 + 이전 호환 릴리스 복원 (코드 롤백은 데이터 마이그레이션을 되돌리지 않음).
 
+### 지정 계정 담당자의 학생 화면 인수 시험
+
+배포 담당자가 확인한 활성 게이트웨이 Worker 버전 UUID로 아래 명령을 실행합니다.
+
+```sh
+node scripts/run-student-browser-acceptance.mjs --version <worker-version-uuid>
+```
+
+로컬 체크리스트에서 학생 사이트를 열고 지정 계정으로 직접 학교 인증을 진행합니다. 수집 후 본인 시간표에서 과목 공지 원문을 열고, 같은 과목에 테스트용 노트를 저장한 뒤 새로고침하여 본문을 다시 확인합니다. 각 단계에서 관찰한 결과를 선택하고 JSON을 내려받습니다. 다음 단계의 전제 조건이 준비되지 않았으면 해당 단계에서 대기 또는 중단으로 기록합니다. 결과에는 선택한 버전과 단계별 상태·시각만 들어갑니다.
+
 ## 6. 첫 배포 전에 남은 결정·작업
 
 - [x] 배포 토큰 경로 확정 — 소유자가 기존 토큰 권한을 직접 편집해 Workers 쓰기를 포함 (계정 토큰 active·Workers Scripts Write 실측).
@@ -130,3 +140,93 @@ The first deployment ran on a broad account token. The standing route is now nar
 - 검증은 CI 기준이다(이 환경에서는 신선한 클론의 로컬 실행이 차단됨): PR #502의 ci·policy 그린, 머지 후 main 푸시 ci의 ALL 스위트 그린. 신규 스위트 `tests/student-overview-wiring.test.ts`가 USER_RUNTIME 바인딩만으로 세션이 해석되는 경로를 고정한다.
 
 남은 경계는 셋이다. (1) STUDENT_OVERVIEW의 프로덕션 소스 — 수집기의 커밋된 시간표 읽기 모델인데 그 OBJECTS 포트에는 아직 R2 어댑터가 없다(env-provider 단위). 검증된 세션은 이제 입구가 아니라 이 경계에서 정직한 503을 받는다. (2) 게이트웨이 재배포 — 이 기록 시점의 프로덕션 워커는 아직 PR #502 이전 코드라, 재배포 전까지 라이브 응답은 기존의 일괄 503 그대로다. 재배포에는 신선한 클론에서 게이트웨이 빌드를 실행하는 승인이 필요해 이 패스에서는 실행하지 않았고, 재배포 뒤 스모크(무쿠키 401 확인 포함)를 이 절에 덧붙인다. (3) 소유자 계정 실증은 여전히 소유자 단계다.
+
+재배포 확인 (2026-11-30 10:25 KST — 이 레인이 수행하지 않았고 관측으로 확인했다): 프로덕션 게이트웨이가 PR #502를 포함한 현재 main으로 재배포된 상태다. 스모크 결과: `GET /health` 200; `GET /` 200 · 1,607,255 bytes · sha256 `ce1954d4…` (교체 전 1,143,167 bytes · `1e6b0e6e…`), 메타 설명의 "(데모 데이터 · 합성)" 문구 제거가 라이브 문서에서 확인됨; `GET /api/student/overview` 무쿠키 401 `sign_in_required` (교체 전 일괄 503), 형식만 맞는 미등록 쿠키도 401 — Durable Object의 세션 읽기가 실제로 수행된 뒤의 판정이다; `POST /actions` ping 200; `POST /browser/tasks` Origin 없음 403. 남은 경계는 둘이다: STUDENT_OVERVIEW의 프로덕션 소스(env-provider 단위)와 소유자 계정 실증(검증된 세션과 수집된 시간표에서의 200·연결 상태 확인).
+
+### 9.7 BE04 환경변수 비밀 제공자 포트 랜딩과 비밀 등록 완료 (2026-11-30)
+
+§9.3이 연기한 등록이 소비 코드와 함께 완료됐다. 단위 BE04(청구 PR #500)가 두 PR로 랜딩됐다: PR #504 — `packages/providers`의 env-provider 포트(배포 비밀 인벤토리·존재 확인·SHA-256 지문 기반 비공개 존재 검증·멱등 등록/회전)와 게이트웨이 Durable Object 배선, 게이트웨이 번들의 `node:crypto` 외부화 + `nodejs_compat` 플래그; PR #512 — 게이트웨이 `/actions`에 `providers.status`·`providers.validate` 액션 배선(등록 보고의 지문은 표면 밖으로 나가지 않고 존재/읽기 투영만 반환). §9.6 경계 (2)의 재배포도 이 패스에서 함께 수행됐다.
+
+등록 위치는 게이트웨이 워커 하나뿐이다 — 아키텍처상 게이트웨이가 비밀 중개자이며 도메인 워커는 자격 물질을 들지 않는다. 등록된 비밀 이름(값은 어떤 산출물에도 없음):
+
+| 비밀 이름 | 출처 |
+|---|---|
+| `LMS_BOT_MASTER_KEY` | 배포 시점에 생성한 래핑 키(32바이트 난수, base64). 게이트웨이 워커 비밀에만 존재한다 — 유실 시 배포 연결은 재등록이 필요하다 |
+| `SSU_API_KEY` | 소유자 키 파일의 동명 라벨 |
+| `OPENAI_API_KEY` | 소유자 키 파일의 동명 라벨 |
+| `OPENROUTER_API_KEY` | 소유자 키 파일의 동명 라벨 |
+| `ANTHROPIC_API_KEY` | 소유자 키 파일의 라벨은 `ANTROPIC_API_KEY`(철자 누락)였고, 포트의 계약 이름인 정규 이름으로 등록했다 |
+
+키 파일의 LMS ID/PW 라벨은 워커 비밀이 아니므로 어디에도 등록하지 않았다(로그인은 Secure Vault가 정본). 게이트웨이 재배포 버전은 `b0e6cd7e-21d9-43b0-bdf7-8d51e300faed`다.
+
+스모크(재배포·등록 뒤):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` × 5 (gateway·collector·media·digest·study) | 전부 200 |
+| `POST /actions` `providers.status` | 200 — 존재 5종 전부 true, 배포 연결 4종(deployment-openai·deployment-anthropic·deployment-openrouter·deployment-ssu-baze)이 DO 금고에 봉인 등록되고 읽기 모델에 표시됨 |
+| `POST /actions` `providers.validate` × 4 | 전부 `verified` — 실키를 포트 경유로 쓴 문서화된 카탈로그/키 읽기(OpenAI·Anthropic `/v1/models`, OpenRouter auth/key, BAZE 게이트웨이 카탈로그). 유료 모델 호출은 하지 않았다 |
+
+이로써 §9.5의 "비밀 제공자 포트 랜딩과 그 단위에서의 비밀 등록" 항목은 닫힌다. 키 파일(api.txt) 삭제는 소유자의 행위이며 이 기록 이후로 막힌 것이 없다. §9.6 경계 (1)(STUDENT_OVERVIEW의 R2 읽기 모델 바인딩)과 (3)(소유자 계정 실증)은 그대로 열려 있다.
+
+### 9.8 BE06 STUDENT_OVERVIEW 프로덕션 소스 랜딩과 재배포 (2026-11-30)
+
+§9.6 경계 (1)이 닫혔다. 단위 BE06(등록 PR #522, 청구 PR #526)이 세 PR로 랜딩됐다: PR #528 — 수집기용 R2 ObjectStorePort 어댑터(`workers/collector/src/r2-object-store.ts`; 포트 etag는 본문의 SHA-256이고 R2 네이티브 etag는 putIfMatch의 비교-교환 가드로만 쓴다); PR #530 — 수집기 진입점이 VAULT 바인딩을 OBJECTS 포트로 변환하고, 커밋된 시간표 읽기 모델의 투영을 `POST /internal/student-overview`로 제공한다(활성 학기는 진입점 env `ACTIVE_TERM`이 공급한다 — 시간표 투영 모듈의 계약 그대로다); PR #532 — 게이트웨이가 `resolveOverviewEnv`에서 COLLECTOR 서비스 바인딩으로 STUDENT_OVERVIEW를 해석한다(주입된 포트가 여전히 우선하고, 바인딩이 없으면 검증된 세션의 정직한 503 경계는 그대로다).
+
+재배포(기준 커밋 main `9658f561`, PR #532 머지): 수집기 버전 `73c2bf29-10a3-41bb-94e7-6e4c0ed89afc`(바인딩 VAULT(R2 `lms-bot-vault`)·ACTIVE_TERM "2026-2"), 게이트웨이 버전 `cd2be9bc-fe37-41fe-bcd9-5ee8bc994032`.
+
+스모크(재배포 뒤):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` (gateway·collector) | 200 |
+| `GET /api/student/overview` 무쿠키 | 401 `sign_in_required` |
+| 형식만 맞는 미등록 쿠키 | 401 — Durable Object의 세션 읽기가 실제로 수행된 뒤의 판정 |
+| `POST` 수집기 `/internal/student-overview` (합성 주체) | 200 `null` — 읽기 표면이 바인딩된 상태로 실버킷을 읽어 응답했다(미바인딩이면 503); 합성 주체의 커밋 모델이 없으므로 null이 정직한 답이다 |
+| `POST /actions` ping | 200 `{ok:true}` |
+
+남은 경계는 둘이다. (1) 검증된 세션에서의 200 ready 실증 — 소유자 본인의 로그인과 첫 수집이 있어야 하고, 수집 쓰기 경로는 BA12.1(blocked_source)의 몫이다. 이 단위는 소스를 바인딩했을 뿐 세션이나 수집을 만들지 않았다. 200 경로는 테스트 스위트 `tests/student-overview-production.test.ts`가 프로덕션 체인 그대로(세션 DO → 게이트웨이 → 서비스 바인딩 → 수집기 fetch → R2형 버킷)로 고정한다. (2) 읽기 표면의 신뢰는 서비스 바인딩 채널 전제다(액션 진입점이 envelope 신원을 신뢰하는 것과 같은 자세) — 공개 URL 하드닝은 §6의 소유자 항목(Access·도메인) 그대로 열려 있다. `ACTIVE_TERM`은 배포 설정이라 학기가 바뀌면 갱신이 필요하다.
+
+### 9.9 BE07 학생 계정 연결 흐름 랜딩과 재배포 (2026-11-30)
+
+§9.8이 남긴 경계의 앞부분 — 사용자가 계정을 연결할 입구 자체 — 가 닫혔다. 단위 BE07(등록 PR #559, 청구 PR #561)이 세 PR로 랜딩됐다: PR #563 — UserRuntimeDO 안의 학생 연결 저장소(자격은 U18 CredentialVault에 배포 마스터 키로 봉인되고, 기록에는 비비밀 결과만 남는다); PR #564 — 게이트웨이 연결 핸들러와 경로 4종(`POST /api/student/connect` · `GET /api/student/connection` · `POST /api/student/collect` · `POST /api/student/disconnect`); PR #565 — 라이브 웹 표면(`apps/web/src/student-connect.ts`)이 미연결 상태 자체에 '계정 연결' 입구를 열고 서버가 보고한 상태 기계를 그대로 렌더링한다. 봉인됐지만 미검증인 연결은 미검증이라고 표시하고, 거부 사유는 원문 그대로 보여주며, 비밀번호는 제출 뒤 어떤 응답에도 돌아오지 않는다.
+
+재배포(기준 커밋 main `af093917`, PR #565 머지): 게이트웨이 버전 `e259be28-6e6a-4ea1-b16c-51cd24476473`. 수집기는 이 단위에서 변경이 없어 재배포하지 않았다.
+
+스모크(재배포 뒤, 정본 URL):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` (gateway) | 200 |
+| `GET /` | 200 · 1,615,515 bytes · sha256 `355567c7…` (교체 전 `ce1954d4…`) — 제공 문서에 연결 섹션(`live-connection`)이 포함되고 `x-lms-web-revision` 헤더가 같은 해시를 싣는다 |
+| `GET /api/student/overview` 무쿠키 | 401 `sign_in_required` — 개요 래더 불변 |
+| `GET /api/student/connection` 무쿠키 | 200 — 상수 unconnected 뷰 |
+| `POST /api/student/connect` 빈 본문·동일 출처 | 400 `bad_request` (사유 원문 반환) |
+| `POST /api/student/connect` Origin 없음 | 403 `forbidden` |
+| `POST /api/student/collect` 세션 없음 | 401 `sign_in_required` |
+
+연결 성공 경로는 라이브로 제출하지 않았다: 소유자 본인의 첫 연결은 소유자 단계이고, 합성 자격을 프로덕션에 제출하면 실배포에 가짜 연결 기록이 남기 때문이다. 성공 경로는 인프로세스 프로덕션 체인 테스트(`tests/student-connection.test.ts` 11건 + `tests/web-student-connect.test.ts` 11건)가 고정한다. 테스트 증거는 이 레인의 로컬 실행 기준이다 — 전체 스위트 ALL 899/899, 타입체크 클린, 각 PR의 CI도 그린이었다.
+
+남은 경계는 셋이다. (1) 소유자 첫 실연결 — 구축된 흐름으로 소유자 본인이 연결하면 세션이 발급되고 개요 래더가 200 경로(ready 또는 정직한 빈 상태)에 닿는다. (2) 라이브 로그인 검증 — 검증 포트(LMS_VERIFY)의 프로덕션 어댑터는 BA12.1(blocked_source, BA11 소스 관측에 막힘)의 몫이라, 그 전까지 연결은 '봉인됐지만 미검증'으로 정직하게 표시된다. (3) 수집 디스패치의 실응답 — 수집기 `/actions` 표면에 프로덕션 감사 저장소가 바인딩돼 있지 않아 디스패치는 거부(`worker_unavailable` 류)를 받고 그 원문이 수집 blocked 상태로 기록된다. 감사 저장소 바인딩은 BE07 등록 시점에 예고된 대로 별도 배포 바인딩 단계로 분리하며, 수집 쓰기 경로 자체는 BA12.1 그대로다.
+
+### 9.10 이슈 #753 수정: 검증 완료 전 세션 발급 차단과 재배포 (2026-11-30)
+
+PR #778(머지 `6e1bd0c0`)이 게이트웨이 연결 핸들러를 고쳤다: `POST /api/student/connect`는 검증 결과가 `verified`일 때만 앱 세션을 발급한다. `unavailable`·`needs_user_action`에서는 자격을 봉인하고 결과를 기록하되 세션을 만들지 않으므로, 개요 래더는 그 호출자에게 계속 `401 sign_in_required`로 답한다 — '미검증' 표시가 표시 상태가 아니라 접근 경계가 됐다. 거부(`rejected`) 동작(사유 원문 기록·자격 철회·무세션)과 연결 해제, `GET /api/student/connection`의 와이어 형태는 그대로다. 이전 빌드가 검증 없이 발급한 세션은 만료·해제 전까지 기존 `studentMemoryVerified` 게이트(memory 표면·collect)가 계속 차단한다. 대가도 정직하게 적는다: 미검증 연결 뒤 페이지를 새로고침하면 봉인 기록을 읽어 올 세션이 없어 미연결로 보인다 — 양식 재제출이 재시도 경로이며, 웹 표면은 이미 그 경로를 제공한다.
+
+재배포(기준 커밋 main `6e1bd0c0`, PR #778 머지): 게이트웨이 버전 `2d94eabc-187c-4668-adb6-9a6187dbbd5d`. 수집기는 이 단위에서 변경이 없어 재배포하지 않았다.
+
+스모크(재배포 뒤, 정본 URL):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` (gateway) | 200 |
+| `GET /` | 200 · 2,132,247 bytes · sha256 `737651cf…` — `x-lms-web-revision` 헤더와 일치 (재배포 직후 첫 측정은 전파 중이라 헤더에 이전 해시가 섞여 보였고, 재측정으로 일치를 확인했다) |
+| `GET /api/student/overview` 무쿠키 | 401 `sign_in_required` |
+| `GET /api/student/connection` 무쿠키 | 200 — 상수 unconnected 뷰 |
+| `POST /api/student/connect` 빈 본문·동일 출처 | 400 `bad_request` (사유 원문 반환) |
+| `POST /api/student/connect` Origin 없음 | 403 `forbidden` |
+| `POST /api/student/collect` 세션 없음 | 401 `sign_in_required` |
+
+연결 성공 경로는 이번에도 라이브로 제출하지 않았다(합성 자격을 프로덕션에 제출하면 가짜 연결 기록이 남는다 — §9.9와 같은 이유). 네 가지 검증 결과(verified·unavailable·needs_user_action·rejected)의 세션 발급 여부는 인프로세스 체인 테스트가 고정한다. 테스트 증거는 이 레인의 로컬 실행 기준이다 — 영향 스위트 SELECTED 91/91, 전체 스위트 ALL 1347/1351(실패 4건은 `tests/formal-*.test.ts`로, 무수정 main에서도 이 환경에서 동일하게 실패하는 호스티드 Lean 검사 의존), 타입체크 클린, PR #778의 CI는 그린이었다.
+
+이슈 #753은 열린 채로 둔다: 소유자 결정(롤백 여부·기발급 세션 점검)은 이 수정과 별도 트랙이며, 수정의 라이브 반영 사실은 이슈 코멘트로 남겼다.

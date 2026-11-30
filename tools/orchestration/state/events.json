@@ -1,0 +1,210 @@
+{
+    "schema": "tracker-coordination-events/v1",
+    "asOf": "2026-11-30T20:28:00Z",
+    "boardRevision": 228,
+    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim.",
+    "events": [
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-001",
+            "at": "2026-11-29T19:08:15Z",
+            "agentId": "dots / Codex W1 (runtime request protocol)",
+            "signal": "progress",
+            "unitId": "BA04.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-002",
+            "at": "2026-11-29T19:36:25Z",
+            "agentId": "lms-bot-opus-high (claude lane)",
+            "signal": "progress",
+            "unitId": "MR02"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-003",
+            "at": "2026-11-30T01:27:11Z",
+            "agentId": "dots / Codex W2 (TX01 task manifest)",
+            "signal": "progress",
+            "unitId": "TX01"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261130-004",
+            "at": "2026-11-30T01:57:52Z",
+            "agentId": "muse",
+            "unitId": "BE06"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-005",
+            "at": "2026-11-30T01:57:52Z",
+            "agentId": "muse",
+            "signal": "progress",
+            "unitId": "BE06"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-006",
+            "at": "2026-11-30T02:59:24Z",
+            "agentId": "dots-direct (AR01 static executor inventory)",
+            "signal": "progress",
+            "unitId": "AR01"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-007",
+            "at": "2026-11-30T03:16:19Z",
+            "agentId": "dots / Codex W3 (GW06.2 workspace proof view)",
+            "signal": "progress",
+            "unitId": "GW06.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-008",
+            "at": "2026-11-30T03:36:38Z",
+            "agentId": "dots / Codex W3 (VX02.2 recording page)",
+            "signal": "progress",
+            "unitId": "VX02.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-009",
+            "at": "2026-11-30T03:50:07Z",
+            "agentId": "dots-direct (BE03 served asset revision)",
+            "signal": "progress",
+            "unitId": "BE03"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261130-010",
+            "at": "2026-11-30T04:29:34Z",
+            "agentId": "muse",
+            "unitId": "BE07"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-011",
+            "at": "2026-11-30T04:29:35Z",
+            "agentId": "muse",
+            "signal": "progress",
+            "unitId": "BE07"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-012",
+            "at": "2026-11-30T10:31:42Z",
+            "agentId": "dhkim0066 via issue #59 (codex lane)",
+            "signal": "progress",
+            "unitId": "FM04.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-013",
+            "at": "2026-11-30T10:31:42Z",
+            "agentId": "dhkim0066 via issue #59 (codex lane)",
+            "signal": "progress",
+            "unitId": "FM04.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-014",
+            "at": "2026-11-30T11:35:23Z",
+            "agentId": "dhkim0066 / VX02 integration team / generation 1 / resources: recording lifecycle integration and student app mount; excludes VX02.2 recording page and VX02.1 capture; expires 2026-12-01T12:00:00+09:00; base 297ee61",
+            "signal": "progress",
+            "unitId": "VX02"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-015",
+            "at": "2026-11-30T11:36:43Z",
+            "agentId": "dhkim0066 / GW06 integration team / generation 1 / resources: workspace consent, local revocation and late refresh; workspace-connection, workspace-calendar tenant guard and end-to-end tests, excludes GW06.2 page; expires 2026-12-01T12:00:00+09:00; base 297ee61",
+            "signal": "progress",
+            "unitId": "GW06"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-016",
+            "at": "2026-11-30T13:16:59Z",
+            "agentId": "dhkim0066 (codex lane)",
+            "signal": "progress",
+            "unitId": "MY04"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-017",
+            "at": "2026-11-30T13:33:10Z",
+            "agentId": "dhkim0066 / student course search / generation 1 / core retrieval planner, notebook lexical search, gateway course search and dedicated tests / excludes RAG-04 projection, paid calls and deployment / expires 2026-12-01T18:00:00+09:00 / base 8bab419",
+            "signal": "progress",
+            "unitId": "RAG-05.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-018",
+            "at": "2026-11-30T13:38:48Z",
+            "agentId": "dhkim0066 / RAG-04 team / generation 1 / resources: Vectorize lifecycle contracts, vault retrieval adapter, UserKnowledge optional projection composition, regression and student search integration tests; excludes first-collection E2E and deployment; expires 2026-12-01T18:00:00+09:00; base 1439bc8",
+            "signal": "progress",
+            "unitId": "RAG-04"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-019",
+            "at": "2026-11-30T15:18:41Z",
+            "agentId": "agent:dots",
+            "signal": "progress"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-020",
+            "at": "2026-11-30T15:18:41Z",
+            "agentId": "dots-direct (MY07.2 notebook chat)",
+            "signal": "progress",
+            "unitId": "MY07.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-021",
+            "at": "2026-11-30T15:16:35Z",
+            "agentId": "claude (UI lane, session gifted-pasteur) / v3 live workspace / generation 1 / resources: apps/web/src/core/** (live ViewModel source, settings route, study state, durable agent decisions), apps/web/src/options/** (live, empty and unavailable states, settings views), apps/web/src/live/** (new), the normal-URL branch of apps/web/src/main.ts, apps/web/index.html, apps/web/build.mjs, apps/web/scripts/check.mjs, tests/web-live*.test.ts; apps/web/src/student-live.ts only through an additive optional embed hook (root, onOverview, onAccount) that leaves the existing mount unchanged; excludes the surfaces student-live mounts (VX02 recording, VX02.2, MY04 memory, MY07.2, GW06.2, student-connect, course notices #751) and gateway routes (BE03); expires 2026-12-01T21:00:00+09:00; base 265363c6",
+            "signal": "progress",
+            "unitId": "DP03.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-022",
+            "at": "2026-11-30T14:50:16Z",
+            "agentId": "agent:muse",
+            "signal": "progress"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-023",
+            "at": "2026-11-30T15:14:12Z",
+            "agentId": "agent:claude-build",
+            "signal": "progress"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-024",
+            "at": "2026-11-30T14:58:44Z",
+            "agentId": "agent:dhkim0066",
+            "signal": "progress"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-025",
+            "at": "2026-11-30T15:17:45Z",
+            "agentId": "dots-direct / SK03 parent evidence reconciliation / generation 1 / resources: SK03 parent board record and merged children evidence only; excludes SK03.3–SK03.13, PR #475, renderer or external export execution; expires 2026-12-01T12:00:00+09:00; base a6310d667d87",
+            "signal": "progress",
+            "unitId": "SK03"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-026",
+            "at": "2026-11-30T20:28:00Z",
+            "agentId": "claude (UI lane, session gifted-pasteur) / v3 first-run onboarding / generation 1 / resources: apps/web/src/core/onboarding/** (new), apps/web/src/core/types.ts, context.ts, store.ts, actions.ts and live-model.ts (onboarding contract and record, connect target, signed-out default route), apps/web/src/live/**, apps/web/index.html (#lms-onboarding layer), apps/web/src/options/** (region tags, token bridge, replay link), apps/web/scripts/check.mjs (onboarding mode), tests/web-onboarding*.test.ts; other lanes' browser E2E page loads (tests/*-chromium.mjs, tests/student-overview-chromium.ts, tests/first-collection-student-journey.mjs, tests/course-notes-browser.mjs) only to add the ?onboarding=0 opt-out, with no change to their assertions; apps/web/src/student-connect.ts and apps/web/src/student-live.ts only through additive return values (a ConnectionHandle wrapping the existing connect and collect actions) with no change to their markup, copy or requests; excludes gateway and collector code, VX02 recording, memory surfaces and course notices; expires 2026-12-02T21:00:00+09:00; base 2b384614",
+            "signal": "progress",
+            "unitId": "DP03.3"
+        }
+    ]
+}

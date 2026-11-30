@@ -86,11 +86,12 @@ function scriptedModel(respond: (task: string, input: { unitId?: string }) => un
   return { model, requests };
 }
 
-function setup(model: ModelPort) {
-  const vault = new VaultStore(new MemoryObjectStore());
+function setup(model: ModelPort, modelProfileRevision?: string) {
+  const objects = new MemoryObjectStore();
+  const vault = new VaultStore(objects);
   const records: AuditRecord[] = [];
   const audit = { record: async (r: AuditRecord) => { records.push(r); return null; }, complete: async () => {} };
-  const store = new StudyPageBuildStore({ vault, model, now: () => NOW, release: "test" });
+  const store = new StudyPageBuildStore({ vault, model, modelProfileRevision, now: () => NOW, release: "test" });
   const action = buildStudyPageAction(store);
   const run = (input: BuildStudyPageInput, requestId: string, auth: AuthContext = AUTH) =>
     dispatchAction(auth, { tenantId: input.tenantId, pluginId: "study-page-builder", actionId: action.id,
@@ -141,7 +142,7 @@ function setup(model: ModelPort) {
     void withList;
     return { raw, transcript, list };
   };
-  return { vault, records, run, publishPack };
+  return { vault, objects, records, run, publishPack };
 }
 const input = (members: readonly ArtifactRef[]): BuildStudyPageInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", courseKey: COURSE, weekKey: WEEK, members });
@@ -186,7 +187,7 @@ test("a fixture pack yields a draft: unit order and IDs, verbatim quotes, reconc
   assert.deepEqual(stored.inputRefs, [refs.raw, refs.transcript, refs.list]);
   assert.ok(stored.evidenceRefs.length > 0);
   assert.deepEqual(Object.keys(detail).sort(),
-    ["courseKey", "generation", "integrity", "overview", "sourceMap", "title", "units", "weekKey"]);
+    ["buildCacheKey", "courseKey", "generation", "houseFormatRevision", "integrity", "overview", "sourceMap", "title", "units", "weekKey"]);
 });
 
 test("an empty evidence pack is refused with zero model calls and no draft", async () => {
@@ -289,6 +290,307 @@ test("rebuilding the same pack returns the stored draft and spends no further mo
   assert.equal(scripted.requests.length, callsAfterFirst);
   const head = await h.vault.readHeadEntry("tenant-a", first.value.draft.artifactId);
   assert.equal(head?.sequence, 0);
+});
+
+test("a cached draft cannot outlive readable evidence", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const first = await h.run(pack, "req-1");
+  expectOk(first); expectStatus(first.value, "draft");
+  const calls = scripted.requests.length;
+  await h.objects.delete("head/tenant-a/" + encodeURIComponent(refs.raw.artifactId));
+  const second = await h.run(pack, "req-2");
+  expectOk(second); expectStatus(second.value, "failed");
+  assert.match(second.value.detail.integrity.violations.join(" "), /not found/);
+  assert.equal(scripted.requests.length, calls);
+});
+
+test("a professor list revision reuses the verified outline and charges only the new unit and final calls", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model, "declared-profile");
+  refs = await h.publishPack();
+  const first = await h.run(input([refs.raw, refs.transcript, refs.list]), "first");
+  expectOk(first); expectStatus(first.value, "draft");
+  const original = (await h.vault.readRevision(refs.list))!;
+  const data: ProfessorListData = { coreSentences: [], emphasizedPhrases: [] };
+  const hash = await hashValue(data);
+  const next = await h.vault.putArtifact({ ...original, revisionId: hash, contentHash: hash, data });
+  await h.vault.commitHead(next, refs.list.revisionId);
+  const revised = await h.run({ ...input([refs.raw, refs.transcript, next]), runId: "updated-list" }, "second");
+  expectOk(revised); expectStatus(revised.value, "failed");
+  const charged = scripted.requests.slice(4);
+  assert.deepEqual(charged.map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+  const writers = charged.filter(r => r.task === "study-unit").map(r => JSON.parse(r.input));
+  assert.deepEqual(writers.map(w => [w.expectedSelfTest, w.expectedCheckpoints]), [[1, 1], [1, 0]]);
+  assert.deepEqual(writers[0].professorList, data);
+  assert.match(revised.value.detail.integrity.violations.join(" "), /professor's core-sentence list/);
+  assert.deepEqual(revised.value.detail.generation.calls.map(c => c.task), charged.map(r => r.task));
+  assert.equal(revised.value.detail.generation.accountedUSD, 0.003);
+});
+
+for (const stage of ["study-unit", "study-final"]) {
+  test(`a saved outline survives a new store after budget_wait at ${stage}`, async () => {
+    let refs!: Refs;
+    let pause = true;
+    const scripted = scriptedModel((task, inp) => {
+      if (pause && task === stage) {
+        pause = false;
+        throw new ModelFault("budget_wait", "fixture pause");
+      }
+      return defaultResponse(task, inp, refs);
+    });
+    const h = setup(scripted.model);
+    refs = await h.publishPack();
+    const pack = input([refs.raw, refs.transcript, refs.list]);
+    const deps = { vault: h.vault, model: scripted.model, now: () => NOW, release: "test", modelProfileRevision: "profile-a" };
+    expectStatus(await new StudyPageBuildStore(deps).build(pack), "waiting_budget");
+    assert.equal(await h.vault.readHead("tenant-a", `study-page/${COURSE}/${WEEK}`), null);
+    const calls = scripted.requests.length;
+    const resumed = await new StudyPageBuildStore(deps).build({ ...pack, runId: "next-run" });
+    expectStatus(resumed, "draft");
+    assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+    assert.deepEqual(resumed.detail.generation.calls.map(c => c.task), ["study-unit", "study-unit", "study-final"]);
+    assert.equal(resumed.detail.generation.accountedUSD, 0.003);
+    assert.equal(resumed.detail.generation.model, "fixture-model");
+  });
+}
+
+test("a failed draft cannot replace the saved outline's original counts and source mapping", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    if (task === "study-outline") return { units: [
+      { unitId: "unit-1", header: "Original first", memberArtifactIds: [refs.raw.artifactId], expectedSelfTest: 2, expectedCheckpoints: 2 },
+      { unitId: "unit-2", header: "Original second", memberArtifactIds: [refs.transcript.artifactId], expectedSelfTest: 1, expectedCheckpoints: 0 } ] };
+    return defaultResponse(task, inp, refs);
+  });
+  const h = setup(scripted.model, "profile-a");
+  refs = await h.publishPack();
+  const first = await h.run(input([refs.raw, refs.transcript, refs.list]), "first");
+  expectOk(first); expectStatus(first.value, "failed");
+  const original = (await h.vault.readRevision(refs.list))!;
+  const data: ProfessorListData = { coreSentences: [CORE, "Extra fixture sentence."], emphasizedPhrases: [EMPHASIS] };
+  const hash = await hashValue(data);
+  const next = await h.vault.putArtifact({ ...original, revisionId: hash, contentHash: hash, data });
+  await h.vault.commitHead(next, refs.list.revisionId);
+  const resumed = await new StudyPageBuildStore({ vault: h.vault, model: scripted.model,
+    modelProfileRevision: "profile-a", now: () => NOW, release: "test" })
+    .build({ ...input([refs.raw, refs.transcript, next]), runId: "next-run" });
+  expectStatus(resumed, "failed");
+  assert.deepEqual(scripted.requests.slice(4).map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+  const writers = scripted.requests.slice(4).filter(r => r.task === "study-unit").map(r => JSON.parse(r.input));
+  assert.deepEqual(writers.map(w => [w.unitId, w.header, w.expectedSelfTest, w.expectedCheckpoints,
+    w.sources.map((s: ArtifactRef) => [s.artifactId, s.revisionId])]), [
+    ["unit-1", "Original first", 2, 2, [[refs.raw.artifactId, refs.raw.revisionId]]],
+    ["unit-2", "Original second", 1, 0, [[refs.transcript.artifactId, refs.transcript.revisionId]]] ]);
+  assert.deepEqual(resumed.detail.integrity.selfTest, { expected: 3, actual: 2 });
+  assert.deepEqual(resumed.detail.integrity.checkpoints, { expected: 2, actual: 1 });
+});
+
+for (const change of ["content", "profile", "release", "user", "tenant", "saved-policy-key",
+  "saved-malformed-mapping", "saved-incomplete-mapping",
+  "undeclared-same-run", "undeclared-new-run"] as const) {
+  test(`saved outline reuse honors the ${change} boundary`, async () => {
+    let refs!: Refs;
+    let pause = true;
+    const scripted = scriptedModel((task, inp) => {
+      if (pause && task === "study-unit") {
+        pause = false;
+        throw new ModelFault("budget_wait", "fixture pause");
+      }
+      return defaultResponse(task, inp, refs);
+    });
+    const h = setup(scripted.model);
+    refs = await h.publishPack();
+    let pack = input([refs.raw, refs.transcript, refs.list]);
+    const deps = { vault: h.vault, model: scripted.model, now: () => NOW, release: "test",
+      modelProfileRevision: change.startsWith("undeclared-") ? undefined : "profile-a" };
+    expectStatus(await new StudyPageBuildStore(deps).build(pack), "waiting_budget");
+    const calls = scripted.requests.length;
+    if (change !== "undeclared-same-run") pack = { ...pack, runId: "next-run" };
+    if (change === "content") {
+      const original = (await h.vault.readRevision(refs.raw))!;
+      const data = { ...original.data as RawItem, body: `${BODY} Revised source fixture.` };
+      const hash = await hashValue(data);
+      const next = await h.vault.putArtifact({ ...original, revisionId: hash, contentHash: hash, data });
+      await h.vault.commitHead(next, refs.raw.revisionId);
+      refs = { ...refs, raw: next };
+      pack = { ...pack, members: [refs.raw, refs.transcript, refs.list] };
+    }
+    if (change === "profile") deps.modelProfileRevision = "profile-b";
+    if (change === "release") deps.release = "test-next";
+    if (change === "user") pack = { ...pack, userId: "user-b" };
+    if (change === "tenant") {
+      const members = await Promise.all(pack.members.map(async ref => {
+        const original = (await h.vault.readRevision(ref))!;
+        const next = await h.vault.putArtifact({ ...original, tenantId: "tenant-b" });
+        await h.vault.commitHead(next, null);
+        return next;
+      }));
+      refs = { raw: members[0]!, transcript: members[1]!, list: members[2]! };
+      pack = { ...pack, tenantId: "tenant-b", members };
+    }
+    if (change.startsWith("saved-")) {
+      const original = await h.vault.readHead("tenant-a", `study-outline/${COURSE}/${WEEK}`);
+      assert.ok(original);
+      const data = { ...original.data as Record<string, unknown> };
+      if (change === "saved-policy-key") data.cacheKey = "earlier-policy-key";
+      else data.outline = { units: [{ unitId: "unit-1", header: "Fixture unit one",
+        memberArtifactIds: change === "saved-malformed-mapping" ? [refs.raw.artifactId, refs.raw.artifactId] : [refs.raw.artifactId],
+        expectedSelfTest: 1, expectedCheckpoints: 1 }] };
+      const hash = await hashValue(data);
+      const next = await h.vault.putArtifact({ ...original, revisionId: hash, contentHash: hash, data });
+      await h.vault.commitHead(next, original.revisionId);
+    }
+    const resumed = await new StudyPageBuildStore(deps).build(pack);
+    expectStatus(resumed, "draft");
+    const expected = change === "undeclared-same-run"
+      ? ["study-unit", "study-unit", "study-final"] : ["study-outline", "study-unit", "study-unit", "study-final"];
+    assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), expected);
+    assert.deepEqual(resumed.detail.generation.calls.map(c => c.task), expected);
+    assert.deepEqual(resumed.detail.units.flatMap(u => u.sourceRefs), [refs.raw, refs.transcript]);
+  });
+}
+
+test("an incomplete fresh outline leaves a failed draft but is not cached for the next build", async () => {
+  let refs!: Refs;
+  let incomplete = true;
+  const scripted = scriptedModel((task, inp) => {
+    if (task === "study-outline" && incomplete) {
+      incomplete = false;
+      return { units: [{ unitId: "unit-1", header: "Fixture unit one",
+        memberArtifactIds: [refs.raw.artifactId], expectedSelfTest: 1, expectedCheckpoints: 1 }] };
+    }
+    return defaultResponse(task, inp, refs);
+  });
+  const h = setup(scripted.model, "profile-a");
+  refs = await h.publishPack();
+  const first = await h.run(input([refs.raw, refs.transcript, refs.list]), "first");
+  expectOk(first); expectStatus(first.value, "failed");
+  assert.deepEqual(first.value.detail.integrity.chunks, { expected: 2, actual: 1 });
+  assert.match(first.value.detail.integrity.violations.join(" "), /chunk count mismatch/);
+  assert.equal((await h.vault.readRevision(first.value.draft))?.state, "failed");
+  assert.equal(await h.vault.readHead("tenant-a", `study-outline/${COURSE}/${WEEK}`), null);
+  const original = (await h.vault.readRevision(refs.list))!;
+  const data: ProfessorListData = { coreSentences: [CORE, "Extra fixture sentence."], emphasizedPhrases: [EMPHASIS] };
+  const hash = await hashValue(data);
+  const next = await h.vault.putArtifact({ ...original, revisionId: hash, contentHash: hash, data });
+  await h.vault.commitHead(next, refs.list.revisionId);
+  const calls = scripted.requests.length;
+  const resumed = await h.run({ ...input([refs.raw, refs.transcript, next]), runId: "next-run" }, "second");
+  expectOk(resumed); expectStatus(resumed.value, "draft");
+  assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), ["study-outline", "study-unit", "study-unit", "study-final"]);
+  assert.deepEqual(resumed.value.detail.integrity.chunks, { expected: 2, actual: 2 });
+});
+
+test("unreadable evidence blocks a saved outline after budget_wait without another model call", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    if (task === "study-unit") throw new ModelFault("budget_wait", "fixture pause");
+    return defaultResponse(task, inp, refs);
+  });
+  const h = setup(scripted.model, "profile-a");
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const first = await h.run(pack, "first");
+  expectOk(first); expectStatus(first.value, "waiting_budget");
+  const calls = scripted.requests.length;
+  await h.objects.delete("head/tenant-a/" + encodeURIComponent(refs.raw.artifactId));
+  const resumed = await new StudyPageBuildStore({ vault: h.vault, model: scripted.model,
+    modelProfileRevision: "profile-a", now: () => NOW, release: "test" }).build(pack);
+  expectStatus(resumed, "failed");
+  assert.match(resumed.detail.integrity.violations.join(" "), /evidence member not found/);
+  assert.deepEqual(resumed.detail.units, []);
+  assert.equal(scripted.requests.length, calls);
+});
+
+test("a previous house format is rebuilt once from the same evidence", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const first = await h.run(pack, "req-1");
+  expectOk(first); expectStatus(first.value, "draft");
+  const original = (await h.vault.readRevision(first.value.draft))!;
+  const data = { ...first.value.detail, houseFormatRevision: "earlier-template" };
+  const contentHash = await hashValue(data);
+  const old = await h.vault.putArtifact({ ...original, data, contentHash, revisionId: contentHash });
+  await h.vault.commitHead(old, original.revisionId);
+  const calls = scripted.requests.length;
+  const second = await h.run(pack, "req-2");
+  expectOk(second); expectStatus(second.value, "draft");
+  assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+  assert.notEqual(second.value.draft.revisionId, old.revisionId);
+  const third = await h.run(pack, "req-3");
+  expectOk(third); expectStatus(third.value, "draft");
+  assert.deepEqual(third.value.draft, second.value.draft);
+  assert.equal(scripted.requests.length, calls + 3);
+});
+
+test("profile changes and reordered source revisions invalidate a generated draft", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const deps = { vault: h.vault, model: scripted.model, now: () => NOW, release: "test" };
+  const first = new StudyPageBuildStore({ ...deps, modelProfileRevision: "profile-a" });
+  const second = new StudyPageBuildStore({ ...deps, modelProfileRevision: "profile-b" });
+  expectStatus(await first.build(pack), "draft");
+  const calls = scripted.requests.length;
+  expectStatus(await second.build(pack), "draft");
+  assert.equal(scripted.requests.length, 2 * calls);
+  expectStatus(await second.build({ ...pack, runId: "next-run" }), "draft");
+  assert.equal(scripted.requests.length, 2 * calls);
+  expectStatus(await second.build(input([refs.transcript, refs.raw, refs.list])), "draft");
+  assert.equal(scripted.requests.length, 3 * calls);
+});
+
+test("unconfigured model profiles resume within a run and rebuild on the next run", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  for (const runId of ["first", "first", "second"]) {
+    const result = await h.run({ ...pack, runId }, runId);
+    expectOk(result); expectStatus(result.value, "draft");
+    assert.equal(scripted.requests.length, runId === "first" ? 4 : 8);
+  }
+});
+
+test("a keyed test adapter sees stable stage IDs on a retry and distinct IDs for a changed profile", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const attempts = new Map<string, Awaited<ReturnType<ModelPort["generate"]>>>();
+  let pause = true;
+  const model: ModelPort = { async generate(request) {
+    const prior = attempts.get(request.requestId);
+    if (prior) return prior;
+    if (request.task === "study-final" && pause) {
+      pause = false;
+      throw new ModelFault("budget_wait", "fixture");
+    }
+    const result = await scripted.model.generate(request);
+    attempts.set(request.requestId, result);
+    return result;
+  } };
+  const h = setup(model);
+  refs = await h.publishPack();
+  const pack = input([refs.raw, refs.transcript, refs.list]);
+  const deps = { model, vault: h.vault, release: "test", now: () => NOW };
+  const first = new StudyPageBuildStore({ ...deps, modelProfileRevision: "profile-a" });
+  const next = new StudyPageBuildStore({ ...deps, modelProfileRevision: "profile-b" });
+  expectStatus(await first.build(pack), "waiting_budget");
+  assert.equal(attempts.size, 3);
+  expectStatus(await first.build(pack), "draft");
+  assert.equal(attempts.size, 4);
+  expectStatus(await next.build(pack), "draft");
+  assert.equal(attempts.size, 8);
 });
 
 // Metering through the real broker: the B02.6 Terra adapter over a real

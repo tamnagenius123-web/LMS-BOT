@@ -39,3 +39,24 @@ test("a cycle, a missing artifact, an open gate on success, and a crossed tenant
     stage({ artifacts: [{ role: "output", ref: { tenantId: "other", artifactId: "x", revisionId: "r" }, required: false }] }),
   ])), /tenants/);
 });
+
+test("a declared stage executor names a registered class and its matching boundary", () => {
+  const boundaryRef = "workers/gateway/src/browser-auth.ts";
+  const candidate = stage({ executor: { executorId: "browser-agent", boundaryRef } });
+  assert.doesNotThrow(() => assertTaskEnvelope(envelope([candidate])));
+  assert.deepEqual(candidate.executor, { executorId: "browser-agent", boundaryRef });
+  assert.throws(() => assertTaskEnvelope(envelope([stage({
+    executor: { executorId: "python-kernel", boundaryRef },
+  })])), /executor boundary/);
+});
+
+test("unknown executors and a claimed boundary for a design-only executor are refused", () => {
+  const candidate = stage({ executor: { executorId: "subagent", boundaryRef: null } });
+  assert.doesNotThrow(() => assertTaskEnvelope(envelope([candidate])));
+  const untrusted = structuredClone(candidate);
+  Reflect.set(untrusted.executor!, "executorId", "toString");
+  assert.throws(() => assertTaskEnvelope(envelope([untrusted])), /unregistered executor/);
+  assert.throws(() => assertTaskEnvelope(envelope([stage({
+    executor: { executorId: "subagent", boundaryRef: "packages/contracts/src/python.ts" },
+  })])), /executor boundary/);
+});

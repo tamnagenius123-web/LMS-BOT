@@ -3,7 +3,7 @@
 // wobbly) vs agent wires (dashed until accepted), and M3: the named agent cursor carries the cards of a real
 // core proposal, draws its wires and drops its sticky as one ghost batch → 모두 수락 / 하나씩 / 거절, ⌘Z per turn.
 import type { BoardArrowView, BoardFrame, BoardItem, BoardItemView, BoardOp, Change, ProposalView, ViewModel } from "../../core/types.js";
-import { cname, quietly, sw, type AppB, type ViewMod } from "./app.js";
+import { cname, isLive, quietly, sw, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, AgentCursor, anim, clamp, closest, draw, E, enter, esc, ICON, lerp, must, onControl, reduced, sleep, svgEl, thinkPill, toast, undoToast } from "./kit.js";
 
 const W: Record<BoardItem["type"], number> = { card: 232, note: 232, sticky: 184, text: 220 };
@@ -14,7 +14,8 @@ const T = { budget: 3600, read: 280, click: 50, settle: 50, hide: 200 } as const
 type Undo = { ops: BoardOp[] } | { turn: number };
 type Pt = { x: number; y: number };
 
-export function boardHTML(): string {
+/** `live`: the normal URL — 초기화 empties the student's own board (there is no story to return to). */
+export function boardHTML(live = false): string {
   return `<div class="wb" id="wb">
     <div class="wb-tray" id="wbTray" aria-label="수집함"><header><span class="sec">수집함</span><span class="mono dim" id="trayN"></span><button class="icon-btn sm" type="button" data-bact="tray" aria-label="수집함 접기">${ICON("chev")}</button></header>
       <p class="tray-hint">끌어서 보드에 놓으면 원문 줄이 따라와요</p><div class="tray-list" id="trayList"></div></div>
@@ -22,7 +23,7 @@ export function boardHTML(): string {
     <div class="wb-top-l"><span class="board-name" id="wbName"></span><span class="mono dim" id="wbMeta"></span><span class="save-ind mono" id="wbSaved">저장됨</span></div>
     <div class="wb-top-r"><div class="agent-room-slot" id="wbThink"></div>
       <div class="zoom"><button class="icon-btn sm" type="button" data-z="-" aria-label="축소">${ICON("minus")}</button><button class="zoom-v mono" type="button" data-z="fit" id="zoomV">100%</button><button class="icon-btn sm" type="button" data-z="+" aria-label="확대">${ICON("plus")}</button></div>
-      <button class="btn quiet sm" type="button" data-bact="reset">초기화</button></div>
+      <button class="btn quiet sm" type="button" data-bact="reset">${live ? "비우기" : "초기화"}</button></div>
     <div class="sel-bar" id="selBar" hidden><button class="sb-agent" type="button" data-sel="tidy">${ICON("agent")}정리 맡기기</button><button type="button" data-sel="quiz">퀴즈</button><button type="button" data-sel="note">노트로 만들기</button><button type="button" data-sel="del">지우기</button></div>
     <div class="review-bar" id="reviewBar" hidden><span class="rv-orb">${ICON("agent")}</span><span class="rv-t" id="reviewText"></span>
       <span class="rv-step" id="rvStep" hidden><button class="btn lime sm" type="button" data-rv="keep">유지</button><button class="btn quiet sm" type="button" data-rv="drop">되돌리기</button></span>
@@ -32,13 +33,17 @@ export function boardHTML(): string {
       <button type="button" data-tool="sticky" aria-label="스티키 S">${ICON("sticky")}<kbd>S</kbd></button><button type="button" data-tool="text" aria-label="텍스트 T">${ICON("text")}<kbd>T</kbd></button>
       <button type="button" data-tool="wire" aria-label="화살표 A">${ICON("wire")}<kbd>A</kbd></button><button type="button" data-tool="frame" aria-label="프레임 F">${ICON("frame")}<kbd>F</kbd></button><span class="tb-sep"></span>
       <button class="tb-agent" type="button" data-bact="tidy">${ICON("agent")}<span>정리 맡기기</span><kbd>⌘↵</kbd></button></div>
-    <div class="wb-empty" id="wbEmpty" hidden><p id="wbEmptyT"></p><button class="btn lime" type="button" data-bact="all">${ICON("board")}수집함 전부 올리기</button></div>
+    <div class="wb-empty" id="wbEmpty" hidden><p id="wbEmptyT"></p>${live ? `<p class="wb-empty-s dim" id="wbEmptyS"></p><p class="wb-empty-k mono dim">S 스티키 · T 텍스트 · F 프레임 · A 화살표</p>` : `<button class="btn lime" type="button" data-bact="all">${ICON("board")}수집함 전부 올리기</button>`}</div>
   </div>`;
 }
 
 export function initBoard(app: AppB): ViewMod {
-  const { ctx, life } = app, m = () => app.m();
-  must("#v-board").innerHTML = boardHTML();
+  const { ctx, life } = app, m = () => app.m(), live = isLive(m());
+  must("#v-board").innerHTML = boardHTML(live);
+  /** Live: the agent is not connected yet — every agent entry says so instead of running a scripted proposal. */
+  const agentOff = () => { toast(esc(m().availability.agent.reason)); return true; };
+  // the agent entries stay where the student expects them, dimmed and titled with core's reason
+  if (live) $$<HTMLElement>("#wb .tb-agent, #wb [data-sel='tidy'], #wb [data-sel='quiz']").forEach(b => { b.dataset.off = ""; b.title = m().availability.agent.reason; });
   const vp = must("#wbVp"), world = must("#wbWorld"), wires = must<SVGSVGElement & HTMLElement>("#wbWires"), wb = must("#wb");
   let cam = { x: 40, y: 40, z: 1 }, camTouched = false, tool = "select", sel = new Set<string>(), oneByOne = false, booted = false;
   let running: { yield(): void } | null = null;
@@ -107,7 +112,8 @@ export function initBoard(app: AppB): ViewMod {
     $$(".wb-item", world).forEach(n => { if (!keep.has(n.dataset.id ?? "")) n.remove(); });
     renderWires();
     must("#wbEmpty").hidden = b.items.length > 0;
-    must("#wbEmptyT").textContent = `오늘 모은 ${b.tray.filter(t => !t.placed).length}건을 여기로 끌어와 보세요.`;
+    if (live) { must("#wbEmptyT").textContent = "직접 붙여 보세요"; must("#wbEmptyS").textContent = vm.availability.board.reason; }
+    else must("#wbEmptyT").textContent = `오늘 모은 ${b.tray.filter(t => !t.placed).length}건을 여기로 끌어와 보세요.`;
     renderTray(vm); updateSelBar(); renderReview();
   }
 
@@ -434,6 +440,8 @@ export function initBoard(app: AppB): ViewMod {
 
   // ---------- 수집함 tray + M2 magnetic drag ----------
   function renderTray(vm: ViewModel) {
+    // live: nothing is collected yet, so the tray's count is 모름 and it says what is missing (never '다 올렸어요')
+    if (live) { must("#trayN").textContent = "모름"; must("#trayList").innerHTML = unavailHTML(vm.availability.inbox.reason, "tray-empty"); return; }
     const list = vm.board.tray.filter(t => !t.placed);
     must("#trayN").textContent = `오늘 ${list.length}`;
     must("#trayList").innerHTML = list.map(({ item: it }) => `<div class="tray-item" data-tid="${it.id}" tabindex="0" role="button" aria-label="${esc(it.title)} — 끌어서 보드에 놓기, Enter로 바로 올리기">
@@ -520,6 +528,7 @@ export function initBoard(app: AppB): ViewMod {
   }
   function flashReview() { anim($("#reviewBar"), [{ transform: "translate(-50%,0) scale(1)" }, { transform: "translate(-50%,0) scale(1.03)" }, { transform: "translate(-50%,0) scale(1)" }], { dur: 280, ease: E.io }); }
   async function tidy() {
+    if (live) { agentOff(); return; }
     if (running) return;
     if (pendingProposal()) { flashReview(); return; }
     sel.clear(); markSel();
@@ -584,6 +593,7 @@ export function initBoard(app: AppB): ViewMod {
     life.timeout(() => { if (!pendingProposal()) must("#wbThink").innerHTML = ""; }, 2600);
   }
   async function quiz(q?: string) {
+    if (live) { agentOff(); return; }
     if (running) return;
     if (pendingProposal()) { flashReview(); return; }
     const p = quietly(app, () => ctx.actions.agent.propose({ kind: "board-quiz" }));
@@ -692,8 +702,8 @@ export function initBoard(app: AppB): ViewMod {
     else if (mode === "quiz") void quiz();
     else if (mode === "del") removeSelection();
     else if (mode === "note") {
-      const page = m().notes.pages["lec13"];
-      if (!page) return;
+      const page = m().notes.pages[m().notes.defaultId];
+      if (!page) { if (live) toast(esc(m().availability.notes.reason)); return; }
       let after = page.blocks.at(-2)?.id ?? null;
       for (const it of its) {
         const id = "bd-" + it.id + "-" + Date.now().toString(36);
@@ -707,6 +717,11 @@ export function initBoard(app: AppB): ViewMod {
   life.on(wb, "click", e => {
     const a = closest<HTMLElement>(e, "[data-bact]")?.dataset.bact;
     if (a === "tidy") void tidy();
+    else if (a === "reset" && live) {
+      if (!m().board.items.length && !m().board.frames.length) { toast("이미 빈 보드예요"); return; }
+      if (!confirm("내 보드의 카드·스티키·프레임을 모두 지울까요? 되돌릴 수 없어요.")) return;
+      ctx.actions.board.reset(); undoStack.length = 0; camTouched = false; fit(true); toast("보드를 비웠어요");
+    }
     else if (a === "reset") { ctx.actions.board.reset(); undoStack.length = 0; camTouched = false; fit(true); toast("보드를 처음 상태로 되돌렸어요 (데모)"); }
     else if (a === "tray") { wb.classList.toggle("tray-closed"); life.timeout(applyCam, 300); }
     else if (a === "all") m().board.tray.filter(t => !t.placed).forEach(t => placeFromTray(t.item.id, null));

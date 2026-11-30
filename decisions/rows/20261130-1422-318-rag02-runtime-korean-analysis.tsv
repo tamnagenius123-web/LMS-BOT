@@ -1,0 +1,1 @@
+2026-11-30 14:22 KST	Serve a versioned Korean analyzer in the per-user runtime and pin the same analyzer in source and query postings.	Particle and explicit bilingual-name hints improve Korean retrieval while the source document remains the evidence authority.	Contributor lane	RAG-02, RAG research memo section 2.2, process and SQLite Korean analyzer tests.

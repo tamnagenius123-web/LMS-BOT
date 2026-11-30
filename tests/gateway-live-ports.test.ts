@@ -116,14 +116,39 @@ test("UserRuntimeDO audit inserts once and replays the stored entry with its com
   assert.equal(after?.completion?.completedAt, "2026-11-30T00:01:00Z");
 });
 
-test("admission through the object is visible to a fresh admission over the same storage", async () => {
+test("a durable intake requires the current session, original task and matching committed audit", async () => {
   const storage = fakeStorage();
   const runtime = new UserRuntimeDO({ storage });
-  await runtime.admit(task);
-  const check = new UserRuntimeAdmission(doSqlPort(storage), { tenantId: task.tenantId, userId: task.userId });
-  const job = check.readStatus(task.parentRunId, task.taskId);
-  assert.equal(job?.status, "pending");
-  assert.deepEqual(job?.task, task);
+  const digest = await sessionDigest("a".repeat(43));
+  const guard = { sessionDigest: digest, auditId: "browser:request:guard-test" };
+  await runtime.putSession(digest, session);
+  await runtime.putTask(task);
+  assert.equal(await runtime.admitCurrent(task, guard), false);
+  const check = new UserRuntimeAdmission(doSqlPort(storage), task);
+  assert.equal(check.readStatus(task.parentRunId, task.taskId), null);
+});
+
+test("an updated stored task cancels the earlier audited intake before queue insertion", async () => {
+  const storage = fakeStorage();
+  const runtime = new UserRuntimeDO({ storage });
+  const ports = runtimeBrowserEnv({ idFromName: name => name, get: () => runtime });
+  const token = "a".repeat(43);
+  await runtime.putSession(await sessionDigest(token), session);
+  await runtime.putTask(task);
+  const env = { ...ports, BROWSER_AUDIT: { ...ports.BROWSER_AUDIT, async record(record: AuditRecord) {
+    const previous = await ports.BROWSER_AUDIT.record(record);
+    await runtime.putTask({ ...task, overlayVersion: "updated" });
+    return previous;
+  } } };
+  const origin = "https://gateway.example";
+  const response = await handleBrowserTask(new Request(origin + "/browser/tasks", { method: "POST",
+    headers: { origin, cookie: "__Host-lms-session=" + token },
+    body: JSON.stringify({ requestId: "task-change", runId: task.parentRunId, taskId: task.taskId, sourcePlanRef: task.sourcePlanRef }),
+  }), env);
+  assert.equal(response.status, 403);
+  const sql = doSqlPort(storage);
+  assert.equal(sql.rows("SELECT 1 FROM browser_pending_jobs").length, 0);
+  assert.deepEqual(sql.rows("SELECT outcome,execution FROM action_audit"), [{ outcome: "allowed", execution: "failed" }]);
 });
 
 test("the runtime env drives POST /browser/tasks end to end", async () => {

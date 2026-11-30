@@ -18,9 +18,29 @@ command = "node build.mjs"
 name = "USER_RUNTIME"
 class_name = "UserRuntimeDO"
 
+[[durable_objects.bindings]]
+name = "USER_KNOWLEDGE"
+class_name = "UserKnowledgeDO"
+
+[[durable_objects.bindings]]
+name = "USER_IDENTITY"
+class_name = "UserIdentityDO"
+
+[[durable_objects.bindings]]
+name = "USER_SECRET"
+class_name = "UserSecretDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRuntimeDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["UserKnowledgeDO"]
+
+[[migrations]]
+tag = "be01-identity-secret-v1"
+new_sqlite_classes = ["UserIdentityDO", "UserSecretDO"]
 
 [[r2_buckets]]
 binding = "VAULT"
@@ -29,6 +49,7 @@ bucket_name = "lms-bot-vault"
 [[services]]
 binding = "COLLECTOR"
 service = "lms-bot-collector"
+entrypoint = "CollectorServiceEntrypoint"
 
 [[services]]
 binding = "MEDIA"

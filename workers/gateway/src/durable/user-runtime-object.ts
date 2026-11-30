@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import { r2ObjectStore, type R2BucketLike } from "../../../collector/src/r2-object-store.js";
+import { knowledgePort, type KnowledgeNamespace } from "./user-knowledge.js";
 import type { BrowserTask } from "../../../../packages/contracts/src/browser.js";
 import type { AuditCompletion, AuditEntry, AuditRecord } from "../../../../packages/contracts/src/gateway.js";
 import type {
@@ -8,6 +10,11 @@ import type {
 import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 import { UserRuntimeDO, type UserRuntimeStateLike } from "./user-runtime-do.js";
+import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
+import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
+import type {
+  CollectionStatus, StudentConnectionState, VerificationStatus,
+} from "./student-connection.js";
 
 // Deployed form of the gateway state object. Workers RPC stub calls fail
 // unless the receiving class extends DurableObject from "cloudflare:workers"
@@ -33,19 +40,50 @@ export class UserRuntimeDORuntime extends DurableObject {
         if (typeof value === "string") strings[name] = value;
       }
     }
-    this.impl = new UserRuntimeDO(ctx, strings);
+    const bindings = env as { VAULT?: R2BucketLike; USER_KNOWLEDGE?: KnowledgeNamespace } | null;
+    this.impl = new UserRuntimeDO(ctx, strings, bindings?.USER_KNOWLEDGE ? {
+      knowledge: knowledgePort(bindings.USER_KNOWLEDGE), assets: bindings.VAULT && r2ObjectStore(bindings.VAULT),
+    } : undefined);
   }
 
   fetch(request: Request): Promise<Response> {
     return this.impl.fetch();
   }
 
+  studentFeedback(...args: Parameters<UserRuntimeDO["studentFeedback"]>) {
+    return this.impl.studentFeedback(...args);
+  }
+
+  semanticNotebook(...args: Parameters<UserRuntimeDO["semanticNotebook"]>) {
+    return this.impl.semanticNotebook(...args);
+  }
+
   readSession(digest: string): Promise<unknown> {
     return this.impl.readSession(digest);
   }
 
-  putSession(digest: string, session: unknown): Promise<void> {
-    return this.impl.putSession(digest, session);
+  putSession(digest: string, session: unknown, expectedEpoch?: number): Promise<void> {
+    return this.impl.putSession(digest, session, expectedEpoch);
+  }
+
+  deleteSession(digest: string): Promise<void> {
+    return this.impl.deleteSession(digest);
+  }
+
+  revokeOwnerSessions(tenantId: string, userId: string): Promise<void> {
+    return this.impl.revokeOwnerSessions(tenantId, userId);
+  }
+
+  beginStudentConnection(tenantId: string, userId: string, sourceDigest: string): Promise<number> {
+    return this.impl.beginStudentConnection(tenantId, userId, sourceDigest);
+  }
+
+  setSessionFence(digest: string, session: unknown): Promise<void> {
+    return this.impl.setSessionFence(digest, session);
+  }
+
+  revokeSessionFences(tenantId: string, userId: string): Promise<void> {
+    return this.impl.revokeSessionFences(tenantId, userId);
   }
 
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
@@ -56,8 +94,8 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.putTask(task);
   }
 
-  admit(task: BrowserTask): Promise<void> {
-    return this.impl.admit(task);
+  admitCurrent(...args: Parameters<UserRuntimeDO["admitCurrent"]>) {
+    return this.impl.admitCurrent(...args);
   }
 
   recordAudit(record: AuditRecord): Promise<AuditEntry | null> {
@@ -90,5 +128,29 @@ export class UserRuntimeDORuntime extends DurableObject {
 
   providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
     return this.impl.providerValidate(tenantId, userId, connectionId);
+  }
+
+  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial, expectedEpoch?: number): Promise<void> {
+    return this.impl.studentSealCredential(tenantId, userId, material, expectedEpoch);
+  }
+
+  studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState> {
+    return this.impl.studentConnectionStatus(tenantId, userId);
+  }
+
+  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
+    return this.impl.studentRecordVerification(tenantId, userId, status, reason, expectedEpoch);
+  }
+
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult): Promise<void> {
+    return this.impl.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch, result);
+  }
+
+  studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
+    return this.impl.studentRevokeCredential(tenantId, userId, expectedEpoch);
+  }
+
+  studentDisconnect(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
+    return this.impl.studentDisconnect(tenantId, userId, expectedEpoch);
   }
 }

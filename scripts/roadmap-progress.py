@@ -402,7 +402,9 @@ def main():
         if u["state"] != "merged":
             continue
         prn = (u.get("observation") or {}).get("pr")
-        if prn and merged_prs.get(prn):
+        if isinstance(prn, dict):
+            prn = prn.get("number") if prn.get("unit_id") == uid and prn.get("status") == "merged" else None
+        if type(prn) is int and prn > 0 and merged_prs.get(prn):
             events.append((merged_prs[prn], uid))
         else:
             excluded.append(uid)

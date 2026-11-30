@@ -9,6 +9,7 @@ import type {
   TranscribeChunksInput, TranscribeChunksOutput,
 } from "../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { failureDiagnostic } from "../../../packages/core/src/failure-diagnostic.js";
 import { isGuardedSpeechPort } from "../../../packages/providers/src/speech-gate.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
@@ -75,15 +76,15 @@ export class MediaTranscribeStore {
 
   async transcribe(input: TranscribeChunksInput): Promise<TranscribeChunksOutput> {
     const stored = await this.deps.vault.readRevision(input.bundle) as Artifact<MediaBundleData> | null;
-    if (!stored) throw new Error(`referenced bundle artifact not found: ${input.bundle.artifactId}/${input.bundle.revisionId}`);
+    if (!stored) throw new Error("referenced bundle artifact not found");
     if (stored.tenantId !== input.tenantId) throw new Error("referenced bundle artifact belongs to another tenant");
     const detail = stored.data;
     if (!detail.audio)
       return { status: "refused",
-        reason: `bundle has no extracted audio${detail.failure ? `: ${detail.failure}` : ""} — only a U37 bundle with stored chunks can be transcribed` };
+        reason: "invalid_input: bundle has no extracted audio; store extracted chunks before transcription." };
     if (detail.audio.chunks.length === 0)
       return { status: "refused",
-        reason: "bundle audio has no stored chunks — its duration was never measured, so there is nothing to dispatch" };
+        reason: "invalid_input: bundle audio has no stored chunks; measure and store chunks before transcription." };
     const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)));
     const states: ChunkDispatchState[] = [];
     const push = (index: number, status: ChunkDispatchState["status"], result: ArtifactRef | null,
@@ -111,7 +112,7 @@ export class MediaTranscribeStore {
       }
       if (prior && priorAttempts >= MAX_EMPTY_ATTEMPTS) {
         push(chunkRef.index, "failed", prior.ref, null,
-          `empty transcript after ${priorAttempts} paid attempts; not dispatched again`);
+          "invalid_output: empty transcript retry limit reached; not dispatched again.");
         continue;
       }
       if (dispatched) await sleep(failures > 0 ? FAILURE_BACKOFF_MS[failures - 1]! : INTER_CHUNK_SPACING_MS);
@@ -123,23 +124,23 @@ export class MediaTranscribeStore {
       try {
         result = await this.deps.speech.transcribe(chunk, input.profile);
       } catch (error) {
+        const reason = failureDiagnostic(error);
         if (error instanceof ModelFault && error.code === "speech_provider_required")
-          return { status: "speech_provider_required", reason: error.message };
+          return { status: "speech_provider_required", reason };
         if (error instanceof ModelFault && error.code === "budget_wait") {
           stop = error instanceof PaidCallActive
-            ? { status: "waiting_paid_call", reason: "another paid call holds the meter (or a crashed one has not gone stale yet); the daily cap is not exhausted" }
-            : { status: "waiting_budget", reason: error.message };
+            ? { status: "waiting_paid_call", reason }
+            : { status: "waiting_budget", reason };
           push(chunkRef.index, "pending", null, null, `not dispatched: ${stop.reason}`);
           continue;
         }
-        const reason = error instanceof Error ? error.message : String(error);
         push(chunkRef.index, "failed", null, null, reason);
         failures += 1;
         // Invalid credentials are not an availability failure (DESIGN §7.3): stop at once.
         if (error instanceof ModelFault && error.code === "reauth_required")
-          stop = { status: "partial", reason: `provider credentials were refused (${reason})` };
+          stop = { status: "partial", reason };
         else if (failures > FAILURE_BACKOFF_MS.length)
-          stop = { status: "partial", reason: `${failures} consecutive chunk failures (last: ${reason})` };
+          stop = { status: "partial", reason: "provider_failed: consecutive chunk failures; follow the existing retry policy." };
         continue;
       }
       // The result was paid for: store it first, whatever is decided next.
@@ -155,15 +156,16 @@ export class MediaTranscribeStore {
       accountedUSD += result.accountedUSD;
       if (empty) {
         push(chunkRef.index, "failed", ref, result.accountedUSD,
-          `provider returned an empty transcript (paid attempt ${attempts} of ${MAX_EMPTY_ATTEMPTS}); charge accounted`);
+          "invalid_output: provider returned an empty transcript; charge accounted.");
         failures += 1;
         if (failures > FAILURE_BACKOFF_MS.length)
-          stop = { status: "partial", reason: `${failures} consecutive chunk failures (last: empty transcript)` };
+          stop = { status: "partial", reason: "invalid_output: consecutive empty transcript failures; the retry limit applies." };
       } else {
         push(chunkRef.index, "completed", ref, result.accountedUSD, null);
         failures = 0;
       }
-      if (result.budgetStop !== null) stop = { status: "waiting_budget", reason: result.budgetStop };
+      if (result.budgetStop !== null) stop = { status: "waiting_budget",
+        reason: "budget_wait: paid result retained; review the recorded overrun before further paid calls." };
     }
     const bundle = artifactRef(stored);
     if (stop !== null && stop.status !== "partial")
@@ -196,7 +198,7 @@ export class MediaTranscribeStore {
       const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
       if (result.status !== "conflict") return result.ref;
     }
-    throw new Error(`chunk transcript publish conflict: ${ref.artifactId}`);
+    throw new Error("chunk transcript publish conflict");
   }
 }
 

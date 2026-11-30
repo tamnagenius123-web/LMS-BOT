@@ -1,0 +1,525 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { StudentCollectionResult } from "../packages/contracts/src/student-collection.js";
+import {
+  describeConnection, loadStudentConnection, mountStudentConnection, parseConnectionView,
+  requestStudentCollection, requestStudentDisconnect, submitStudentConnection,
+  type StudentConnectionView,
+} from "../apps/web/src/student-connect.js";
+
+// BE07 web surface: the connection state machine as the live workspace
+// renders it. Every scenario feeds the gateway's wire view shape (the
+// shape PR #564's handler produces) through the client and the pure
+// presentation mapping — the UI must name what was verified, carry the
+// school's rejection reasons verbatim, and never dress a sealed-but-unverified
+// connection up as a verified one. Synthetic fixtures only.
+
+const BLOCKED_REASON =
+  "live LMS login verification is not bound yet: the session-fetch adapter (BA12.1) is blocked on source observation (BA11), so a sealed credential cannot be checked against the school from the server side";
+
+test("a submitted connection rechecks the session even when the gateway changed it before an unreadable response", async t => {
+  class Element extends EventTarget {
+    children: Element[] = [];
+    value = "";
+    setAttribute() {}
+    append(...nodes: Element[]) { this.children.push(...nodes); }
+    replaceChildren(...nodes: Element[]) { this.children = nodes; }
+  }
+  const elements = new Map<string, Element>();
+  const doc = { createElement(tag: string) { const el = new Element(); elements.set(tag, el); return el; } };
+  let session = "first", finish!: () => void;
+  const reads: string[] = [], events: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "/api/student/connect") {
+      session = "second";
+      await new Promise<void>(resolve => { finish = resolve; });
+      return new Response("{");
+    }
+    reads.push(session);
+    return Response.json(view({ state: "connected", loginId: session }));
+  });
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  mountStudentConnection(doc as unknown as Document, new Element() as unknown as HTMLElement,
+    () => events.push("read " + session), () => events.push("hide " + session));
+  await flush();
+  elements.get("form")!.dispatchEvent(new Event("submit"));
+  assert.deepEqual(events, ["hide first"]);
+  finish(); await flush();
+  assert.deepEqual(events, ["hide first", "read second"]);
+  assert.deepEqual(reads, ["first", "second"]);
+});
+
+function view(overrides: Partial<StudentConnectionView> = {}): StudentConnectionView {
+  return {
+    state: "unconnected", loginId: null, credential: "absent",
+    verification: { status: "unavailable", reason: null },
+    collection: { status: "not_started", reason: null },
+    updatedAt: null, ...overrides,
+  };
+}
+
+test("the wire view parses strictly and malformed payloads are not states", () => {
+  const good = view({ state: "connected", loginId: "fixture-student", credential: "sealed" });
+  assert.deepEqual(parseConnectionView(JSON.parse(JSON.stringify(good))), good);
+  assert.equal(parseConnectionView(null), null);
+  assert.equal(parseConnectionView({ ...good, state: "banana" }), null);
+  assert.equal(parseConnectionView({ ...good, verification: { status: "ok", reason: null } }), null);
+  assert.equal(parseConnectionView({ ...good, collection: { status: "done", reason: null } }), null);
+  assert.equal(parseConnectionView({ ...good, loginId: 42 }), null);
+  assert.equal(parseConnectionView({ ...good, credential: "stored" }), null);
+});
+
+test("unconnected offers the account-connection entry and nothing else", () => {
+  const presentation = describeConnection(view());
+  assert.match(presentation.headline, /연결되어 있지 않아요/);
+  assert.deepEqual(presentation.actions, [{ id: "connect", label: "계정 연결" }]);
+});
+
+test("an unavailable submission offers retry without claiming its credential was saved", () => {
+  const presentation = describeConnection(view({
+    verification: { status: "unavailable", reason: BLOCKED_REASON },
+  }), "submission");
+  assert.match(presentation.headline, /확인할 수 없어요/);
+  assert.deepEqual(presentation.actions.map(action => action.id), ["retry"]);
+  assert.doesNotMatch(presentation.lines.join(" "), /저장됐|BA12|adapter/);
+  assert.match(presentation.lines.join(" "), /다시 입력/);
+});
+
+test("a rejected connection fails with the server's reason verbatim and a retry", () => {
+  const reason = "아이디 또는 비밀번호가 올바르지 않습니다.";
+  const presentation = describeConnection(view({
+    state: "failed", loginId: "fixture-student",
+    verification: { status: "rejected", reason },
+  }));
+  assert.deepEqual(presentation.lines, [reason]);
+  assert.deepEqual(presentation.actions.map((a) => a.id), ["retry"]);
+});
+
+test("needs-user-action is its own state with the verbatim reason and a way out", () => {
+  const reason = "학교 로그인 페이지에서 제출이 멈췄어요.";
+  const presentation = describeConnection(view({
+    state: "needs_user_action", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "needs_user_action", reason },
+  }));
+  assert.deepEqual(presentation.lines, [reason]);
+  assert.deepEqual(presentation.actions.map((a) => a.id), ["retry", "disconnect"]);
+});
+
+test("a verified connection says the login was verified and offers collection", () => {
+  const presentation = describeConnection(view({
+    state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+  }));
+  assert.equal(presentation.headline, "fixture-student 계정이 연결되어 있어요.");
+  assert.ok(presentation.lines.includes("학교 로그인이 확인됐어요."));
+  assert.deepEqual(presentation.actions, [
+    { id: "collect", label: "수집 시작" },
+    { id: "disconnect", label: "연결 해제" },
+  ]);
+});
+
+test("a sealed-but-unverified connection offers verification recovery without collection or internal details", () => {
+  const presentation = describeConnection(view({
+    state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "unavailable", reason: BLOCKED_REASON },
+  }));
+  assert.ok(!presentation.lines.some((line) => line.includes("확인됐어요")),
+    "an unverified connection must not read as verified");
+  assert.match(presentation.headline, /로그인 확인.*기다/);
+  assert.ok(presentation.lines.some((line) => line.includes("안전하게 저장")));
+  assert.ok(!presentation.lines.includes(BLOCKED_REASON));
+  assert.deepEqual(presentation.actions.map(action => action.id), ["retry", "reload", "disconnect"]);
+});
+
+test("a blocked collection offers recovery without exposing internal collector details", () => {
+  const reason = "worker_unavailable";
+  const presentation = describeConnection(view({
+    state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+    collection: { status: "blocked", reason },
+  }));
+  assert.ok(presentation.lines.some(line => line.includes("수집을 마치지 못했어요")));
+  assert.ok(!presentation.lines.includes(reason));
+  assert.deepEqual(presentation.actions[0], { id: "collect", label: "수집 다시 시도" });
+  assert.ok(presentation.actions.some(action => action.id === "retry"));
+});
+
+function roundResult(status: StudentCollectionResult["status"], courses: StudentCollectionResult["courses"]): StudentCollectionResult {
+  return { roundId: "synthetic-round", snapshotRef: { tenantId: "synthetic-tenant", artifactId: "snapshot", revisionId: "1" }, status, courses };
+}
+function collectedView(result: StudentCollectionResult): StudentConnectionView {
+  return view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+    collection: { status: result.status === "collected" ? "committed" : "blocked", reason: null, result } });
+}
+
+test("stored round results survive wire parsing and malformed results never become successful views", () => {
+  const good = collectedView(roundResult("collected", [{ courseKey: "수학", status: "collected" }]));
+  assert.deepEqual(parseConnectionView(JSON.parse(JSON.stringify(good))), good);
+  assert.equal(parseConnectionView({ ...good, collection: { ...good.collection, result: { status: "collected" } } }), null);
+  assert.equal(parseConnectionView({ ...good, collection: { ...good.collection, result: null } }), null);
+  assert.equal(parseConnectionView({ ...good, collection: { ...good.collection, status: "blocked" } }), null);
+});
+
+test("stored round status and each course outcome are shown separately with appropriate recovery", () => {
+  for (const [status, courses, headline, actionIds] of [
+    ["collected", [{ courseKey: "수학", status: "collected" }], /수집이 완료/, ["collect", "disconnect"]],
+    ["partial", [{ courseKey: "수학", status: "collected" }, { courseKey: "미술", status: "failed", fault: "source_unavailable" }], /일부 과목.*수집/, ["collect", "disconnect"]],
+    ["awaiting-auth", [{ courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" }], /로그인 확인.*필요/, ["retry", "reload", "disconnect"]],
+    ["failed", [{ courseKey: "미술", status: "failed", fault: "source_unavailable" }], /수집을 마치지 못/, ["collect", "disconnect"]],
+  ] as const) {
+    const presentation = describeConnection(collectedView(roundResult(status, courses)));
+    assert.match(presentation.headline, headline);
+    assert.deepEqual(presentation.actions.map(action => action.id), actionIds);
+    assert.ok(presentation.lines.some(line => line.includes(courses[0]!.courseKey)));
+    assert.doesNotMatch(presentation.lines.join(" "), /source_unavailable|reauth_required/);
+  }
+  const mixed = describeConnection(collectedView(roundResult("partial", [
+    { courseKey: "수학", status: "collected" }, { courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" },
+    { courseKey: "과학", status: "failed", fault: "request_budget_exhausted" },
+  ])));
+  assert.match(mixed.lines.join(" "), /수학: 수집 완료/);
+  assert.match(mixed.lines.join(" "), /미술: 로그인 확인 필요/);
+  assert.match(mixed.lines.join(" "), /과학: 수집 실패/);
+  assert.ok(mixed.actions.some(action => action.id === "collect"));
+  assert.ok(mixed.actions.some(action => action.id === "retry"));
+});
+
+test("a partial snapshot with saved artifacts does not claim any failed course finished", () => {
+  const presentation = describeConnection(collectedView(roundResult("partial", [
+    { courseKey: "수학", status: "failed", fault: "page_limit_reached" },
+  ])));
+  assert.match(presentation.headline, /일부/);
+  assert.doesNotMatch(presentation.headline, /마쳤|완료/);
+  assert.match(presentation.lines.join(" "), /수학: 수집 실패/);
+  assert.match(presentation.lines.join(" "), /다음 수집에서 이어서/);
+});
+
+test("a failed new attempt shows failure before the retained previous completed round", async () => {
+  const previous = { ...roundResult("collected", [{ courseKey: "수학", status: "collected" }]), sequence: 2 };
+  const failed = collectedView(previous);
+  failed.collection = { status: "blocked", reason: "source_unavailable", result: previous };
+  const read = await requestStudentCollection(async () => Response.json(failed));
+  assert.deepEqual(read, { kind: "view", view: failed });
+  const presentation = describeConnection(failed);
+  assert.match(presentation.headline, /수집을 마치지 못/);
+  assert.doesNotMatch(presentation.headline, /완료/);
+  assert.match(presentation.lines[0]!, /학교 자료에 접근하지 못/);
+  assert.ok(presentation.lines.findIndex(line => /이전에 저장된/.test(line))
+    < presentation.lines.findIndex(line => /수학: 수집 완료/.test(line)));
+  assert.doesNotMatch(presentation.lines.join(" "), /source_unavailable/);
+  assert.deepEqual(presentation.actions[0], { id: "collect", label: "수집 다시 시도" });
+});
+
+test("a committed collection without a result stays uncertain and can be retried", () => {
+  const presentation = describeConnection(view({
+    state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+    collection: { status: "committed", reason: null },
+  }));
+  assert.ok(!presentation.lines.includes("수집이 완료됐어요."));
+  assert.ok(presentation.lines.includes("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요."));
+  assert.deepEqual(presentation.actions[0], { id: "collect", label: "다시 수집" });
+});
+
+test("the mounted connection panel keeps a receipt-less committed response uncertain", async t => {
+  const uncertain = view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+    collection: { status: "committed", reason: null } });
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    assert.equal(path, "/api/student/connection");
+    return Response.json(uncertain);
+  });
+  const ui = mountUi([]);
+  await flushUi();
+  assert.match(ui.text(), /이전 수집 결과를 확인할 수 없어요/);
+  assert.doesNotMatch(ui.text(), /수집이 완료됐어요/);
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["다시 수집", "연결 해제"]);
+});
+
+test("the connection readback is same-origin and uncached; failures are unavailable, never unconnected", async () => {
+  const fetcher: typeof fetch = async (path, options) => {
+    assert.equal(path, "/api/student/connection");
+    assert.equal(options?.credentials, "same-origin");
+    assert.equal(options?.cache, "no-store");
+    assert.equal(options?.redirect, "error");
+    return Response.json(view());
+  };
+  assert.deepEqual(await loadStudentConnection(fetcher), { kind: "view", view: view() });
+  const down: typeof fetch = async () => new Response("nope", { status: 503 });
+  assert.deepEqual(await loadStudentConnection(down), { kind: "unavailable" });
+  const malformed: typeof fetch = async () => Response.json({ state: "connected" });
+  assert.deepEqual(await loadStudentConnection(malformed), { kind: "unavailable" });
+  const offline: typeof fetch = async () => { throw new Error("fixture down"); };
+  assert.deepEqual(await loadStudentConnection(offline), { kind: "unavailable" });
+});
+
+test("connect posts the credential once and passes the answered view through", async () => {
+  const failed = view({
+    state: "failed", loginId: "fixture-student",
+    verification: { status: "rejected", reason: "아이디 또는 비밀번호가 올바르지 않습니다." },
+  });
+  const fetcher: typeof fetch = async (path, options) => {
+    assert.equal(path, "/api/student/connect");
+    assert.equal(options?.method, "POST");
+    assert.equal(options?.redirect, "error");
+    assert.deepEqual(JSON.parse(String(options?.body)), { loginId: "fixture-student", password: "fixture-password" });
+    return Response.json(failed);
+  };
+  assert.deepEqual(
+    await submitStudentConnection(fetcher, "fixture-student", "fixture-password"),
+    { kind: "view", view: failed });
+  const badInput: typeof fetch = async () => Response.json({ status: "bad_request" }, { status: 400 });
+  assert.deepEqual(
+    await submitStudentConnection(badInput, "", ""),
+    { kind: "invalid_input" });
+  const unbound: typeof fetch = async () => Response.json({ status: "unavailable" }, { status: 503 });
+  assert.deepEqual(
+    await submitStudentConnection(unbound, "fixture-student", "fixture-password"),
+    { kind: "unavailable" });
+});
+
+test("collect and disconnect post to their routes and pass the view through", async () => {
+  const committed = view({
+    state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null },
+    collection: { status: "committed", reason: null },
+  });
+  const collectFetcher: typeof fetch = async (path, options) => {
+    assert.equal(path, "/api/student/collect");
+    assert.equal(options?.method, "POST");
+    assert.equal(options?.redirect, "error");
+    return Response.json(committed);
+  };
+  assert.deepEqual(await requestStudentCollection(collectFetcher), { kind: "view", view: committed });
+  const disconnectFetcher: typeof fetch = async (path, options) => {
+    assert.equal(path, "/api/student/disconnect");
+    assert.equal(options?.method, "POST");
+    assert.equal(options?.redirect, "error");
+    return Response.json(view());
+  };
+  assert.deepEqual(await requestStudentDisconnect(disconnectFetcher), { kind: "view", view: view() });
+  const noSession: typeof fetch = async () => Response.json({ status: "sign_in_required" }, { status: 401 });
+  assert.deepEqual(await requestStudentCollection(noSession), { kind: "sign_in_required" });
+});
+
+test("only the exact known HTTP status and error code pair offers account recovery", async () => {
+  const readers = [loadStudentConnection, requestStudentCollection, requestStudentDisconnect,
+    (fetcher: typeof fetch) => submitStudentConnection(fetcher, "fixture-student", "fixture-password")];
+  for (const [status, kind] of [[401, "sign_in_required"], [403, "verification_required"],
+    [409, "identity_mapping_required"]] as const) {
+    for (const read of readers) {
+      assert.deepEqual(await read(async () => Response.json({ status: kind }, { status })), { kind });
+      assert.deepEqual(await read(async () => Response.json({ status: "unknown" }, { status })), { kind: "unavailable" });
+      assert.deepEqual(await read(async () => Response.json({ status: kind }, { status: 503 })), { kind: "unavailable" });
+    }
+  }
+});
+
+class UiElement extends EventTarget {
+  children: UiElement[] = [];
+  value = "";
+  name = "";
+  textContent = "";
+  hidden = false;
+  constructor(readonly tag: string) { super(); }
+  setAttribute() {}
+  focus() {}
+  append(...nodes: UiElement[]) { this.children.push(...nodes); }
+  replaceChildren(...nodes: UiElement[]) { this.children = nodes; }
+}
+
+const flushUi = () => new Promise<void>(resolve => setImmediate(resolve));
+function mountUi(events: string[]) {
+  const elements: UiElement[] = [], section = new UiElement("section");
+  const doc = { createElement(tag: string) { const element = new UiElement(tag); elements.push(element); return element; } };
+  mountStudentConnection(doc as unknown as Document, section as unknown as HTMLElement,
+    () => events.push("changed"), () => events.push("changing"));
+  return {
+    form: () => elements.find(element => element.tag === "form")!,
+    input: (name: string) => elements.find(element => element.name === name)!,
+    actions: () => section.children[1]!.children,
+    text: () => section.children[0]!.children.map(element => element.textContent).join(" "),
+    click(label: RegExp) {
+      const button = section.children[1]!.children.find(element => label.test(element.textContent));
+      assert.ok(button, "recovery action must be visible");
+      button.dispatchEvent(new Event("click"));
+    },
+  };
+}
+
+test("pending students retry verification with the current login and cookie, clearing the password without disconnecting", async t => {
+  const events: string[] = [], paths: string[] = [];
+  const pending = view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "unavailable", reason: BLOCKED_REASON } });
+  t.mock.method(globalThis, "fetch", async (path: string, options?: RequestInit) => {
+    paths.push(path);
+    if (path === "/api/student/connect") {
+      assert.equal(options?.credentials, "same-origin");
+      assert.deepEqual(JSON.parse(String(options?.body)), { loginId: "fixture-student", password: "fixture-password" });
+    }
+    return Response.json(pending);
+  });
+  const ui = mountUi(events);
+  await flushUi();
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
+  ui.click(/로그인 다시 확인/);
+  assert.equal(ui.form().hidden, false);
+  assert.equal(ui.input("loginId").value, "fixture-student");
+  ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  assert.equal(ui.input("password").value, "");
+  assert.deepEqual(events, ["changing"]);
+  await flushUi();
+  assert.deepEqual(events, ["changing", "changed"]);
+  assert.deepEqual(paths, ["/api/student/connection", "/api/student/connect"]);
+  assert.equal(ui.form().hidden, true);
+  assert.match(ui.text(), /로그인 확인.*기다/);
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["로그인 다시 확인"]);
+});
+
+for (const status of ["unavailable", "needs_user_action"] as const) {
+  test(`a fresh ${status} submission offers only retry, including after invalid input`, async t => {
+    const reason = status === "needs_user_action" ? "학교에서 추가 확인을 마쳐 주세요." : BLOCKED_REASON;
+    const pending = view({ state: status === "needs_user_action" ? status : "connected",
+      loginId: "fixture-student", credential: "sealed", verification: { status, reason } });
+    t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+      if (path === "/api/student/connection") return Response.json(view());
+      assert.equal(path, "/api/student/connect");
+      const { loginId } = JSON.parse(String(init?.body));
+      return loginId === "fixture-student" ? Response.json(pending) : Response.json({ status: "bad_request" }, { status: 400 });
+    });
+    const ui = mountUi([]);
+    await flushUi();
+    ui.click(/계정 연결/);
+    const submit = async (loginId: string) => {
+      ui.input("loginId").value = loginId;
+      ui.input("password").value = "fixture-password";
+      ui.form().dispatchEvent(new Event("submit"));
+      await flushUi();
+    };
+    await submit("fixture-student");
+    const firstActions = ui.actions().map(button => button.textContent);
+    if (status === "needs_user_action") assert.ok(ui.text().includes(reason));
+    const retry = status === "needs_user_action" ? "다시 연결하기" : "로그인 다시 확인";
+    ui.click(new RegExp(retry));
+    await submit("invalid fixture id");
+    assert.equal(ui.form().hidden, false);
+    assert.deepEqual({ first: firstActions, afterInvalid: ui.actions().map(button => button.textContent) },
+      { first: [retry], afterInvalid: [retry] });
+  });
+}
+
+test("disconnect immediately closes a pending retry form and clears its password while the request is in flight", async t => {
+  const events: string[] = [];
+  let finish!: () => void;
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/disconnect") {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return Response.json(view());
+    }
+    return Response.json(view({ state: "connected", loginId: "fixture-student", credential: "sealed" }));
+  });
+  const ui = mountUi(events);
+  await flushUi();
+  ui.click(/로그인 다시 확인/);
+  ui.input("password").value = "fixture-password";
+  ui.form().children[2]!.textContent = "이전 입력을 확인해 주세요.";
+  ui.click(/연결 해제/);
+  assert.equal(ui.form().hidden, true);
+  assert.equal(ui.input("password").value, "");
+  assert.equal(ui.form().children[2]!.textContent, "");
+  assert.deepEqual(events, ["changing"]);
+  finish();
+  await flushUi();
+  assert.equal(ui.form().hidden, true);
+  assert.equal(ui.input("password").value, "");
+  assert.match(ui.text(), /연결되어 있지 않아요/);
+  assert.deepEqual(events, ["changing", "changed"]);
+});
+
+test("an identity mismatch explains account recovery without retrying credentials or replacing the current login", async t => {
+  const paths: string[] = [], events: string[] = [];
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    paths.push(path);
+    return path === "/api/student/connect"
+      ? Response.json({ status: "identity_mapping_required" }, { status: 409 })
+      : Response.json(view({ state: "connected", loginId: "existing-student", credential: "sealed",
+        verification: { status: "verified", reason: null } }));
+  });
+  const ui = mountUi(events);
+  await flushUi();
+  ui.input("loginId").value = "another-student";
+  ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.match(ui.text(), /현재 연결된 계정.*달라/);
+  assert.match(ui.text(), /연결을 해제/);
+  assert.equal(ui.input("password").value, "");
+  assert.equal(paths.filter(path => path === "/api/student/connect").length, 1);
+  ui.click(/현재 계정으로 다시 연결/);
+  assert.equal(ui.input("loginId").value, "existing-student");
+  assert.equal(ui.input("password").value, "");
+  assert.deepEqual(events, ["changing", "changed"]);
+});
+
+test("collection refusals offer sign-in or verification recovery instead of another collection attempt", async t => {
+  let code = "verification_required";
+  t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/collect"
+    ? Response.json({ status: code }, { status: code === "sign_in_required" ? 401 : 403 })
+    : Response.json(view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+      verification: { status: "verified", reason: null } })));
+  const ui = mountUi([]);
+  await flushUi();
+  ui.click(/수집 시작/);
+  await flushUi();
+  assert.match(ui.text(), /학교 로그인 확인이 필요/);
+  assert.ok(!ui.actions().some(button => /수집/.test(button.textContent)));
+  ui.click(/상태 다시 확인/);
+  await flushUi();
+  code = "sign_in_required";
+  ui.click(/수집 시작/);
+  await flushUi();
+  assert.match(ui.text(), /다시 로그인/);
+  ui.click(/계정 연결/);
+  assert.equal(ui.form().hidden, false);
+});
+
+test("collection buttons show the returned round and auth recovery never automatically resumes collection", async t => {
+  const paths: string[] = [], events: string[] = [];
+  let attempts = 0;
+  const verified = view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "verified", reason: null } });
+  t.mock.method(globalThis, "fetch", async (path: string, options?: RequestInit) => {
+    paths.push(path);
+    if (path === "/api/student/collect") {
+      assert.equal(options?.body, undefined, "the student cannot supply an auth-resume mode or stored result");
+      attempts++;
+      return Response.json(collectedView(attempts === 1 ? roundResult("partial", [
+        { courseKey: "수학", status: "collected" }, { courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" },
+        { courseKey: "과학", status: "failed", fault: "source_unavailable" },
+      ]) : roundResult("awaiting-auth", [{ courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" }])));
+    }
+    if (path === "/api/student/connect")
+      assert.deepEqual(JSON.parse(String(options?.body)), { loginId: "fixture-student", password: "fixture-password" });
+    return Response.json(verified);
+  });
+  const ui = mountUi(events); await flushUi();
+  ui.click(/수집 시작/); await flushUi();
+  assert.match(ui.text(), /일부 과목.*수집/);
+  assert.match(ui.text(), /수학: 수집 완료/);
+  assert.match(ui.text(), /미술: 로그인 확인 필요/);
+  ui.click(/실패한 과목 다시 수집/); await flushUi();
+  assert.match(ui.text(), /로그인 확인이 필요/);
+  assert.ok(!ui.actions().some(button => /수집/.test(button.textContent)));
+  ui.click(/로그인 다시 확인/);
+  assert.equal(ui.input("loginId").value, "fixture-student");
+  ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  assert.equal(ui.input("password").value, "");
+  await flushUi();
+  assert.deepEqual(paths, ["/api/student/connection", "/api/student/collect", "/api/student/collect", "/api/student/connect"]);
+  assert.equal(ui.form().hidden, true);
+  assert.match(ui.text(), /아직 수집을 시작하지 않았어요/);
+  assert.deepEqual(events, ["changed", "changed", "changing", "changed"]);
+});

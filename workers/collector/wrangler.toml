@@ -1,6 +1,22 @@
 name = "lms-bot-collector"
-main = "src/index.ts"
+main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
 
-# No bindings yet: this worker's bindings land with its entrypoint
-# composition (DP02). The gateway-side declarations are in DP01.
+# The VAULT bucket binding (DP01 conventions; bound by BE06): the
+# entrypoint translates it into the composition's OBJECTS port through
+# the R2 adapter, so the timetable read model commits into the same
+# bucket the gateway and media workers declare. ACTIVE_TERM is the
+# composition-supplied active academic term for the student-overview
+# read model — deployment config, revisited per term.
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "lms-bot-vault"
+
+[vars]
+ACTIVE_TERM = "2026-2"
+
+# Collection receives only validity checks, never gateway authority namespaces.
+[[services]]
+binding = "STUDENT_COLLECTION_AUTHORITY"
+service = "lms-bot-gateway"
+entrypoint = "StudentCollectionAuthorityEntrypoint"

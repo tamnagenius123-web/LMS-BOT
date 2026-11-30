@@ -1,0 +1,31 @@
+// DP03.2 normal-URL entry: the v3 workspace over the student's real data.
+// 1. The existing student surfaces (student-live: connection, timetable, course notes, memory, recording) mount once,
+//    unchanged, into the persistent account panel #lms-account outside the option host, before boot() injects the v3
+//    styles, so v3's later stylesheets win the cascade over student-live's global ones. Options show the panel through
+//    ctx.ui.accountSlot on their settings view; it is never re-mounted, so the overview is read exactly once per load.
+// 2. The live source reads GET /api/student/connection itself and receives the timetable's overview reads.
+// 3. boot() runs in live mode; it waits briefly for the first connection answer so the default route (settings while
+//    the student is not connected, else today) does not flash.
+import { boot } from "../core/context.js";
+import type { AppContext, OptionUI } from "../core/types.js";
+import { mountStudentLive } from "../student-live.js";
+import { createLiveSource } from "./source.js";
+
+/** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
+const FIRST_READ_WAIT_MS = 800;
+
+export async function bootLive(doc: Document, input: { options: OptionUI[]; baseCss: string }): Promise<AppContext> {
+  const host = doc.querySelector<HTMLElement>("#lms-account");
+  if (!host) throw new Error("Missing #lms-account");
+  host.dataset.source = "live";
+  const source = createLiveSource(host);
+  mountStudentLive(doc, { root: host, onOverview: o => source.overview(o), onAccount: phase => source.account(phase) });
+  const view = doc.defaultView;
+  view?.addEventListener("pagehide", () => source.suspend());
+  view?.addEventListener("pageshow", event => { if (event.persisted) source.resume(); });
+
+  const app = doc.querySelector<HTMLElement>("#app");
+  if (app) app.textContent = "학생 계정 상태를 확인하고 있어요…";
+  await Promise.race([source.load(), new Promise(resolve => setTimeout(resolve, FIRST_READ_WAIT_MS))]);
+  return boot({ mode: "live", source, options: input.options, baseCss: input.baseCss });
+}

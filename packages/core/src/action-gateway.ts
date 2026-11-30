@@ -1,12 +1,10 @@
 import type { ActionRegistration, ActionRequest, AuditEntry, AuditPort, AuthContext, GatewayResult } from "../../contracts/src/gateway.js";
 import { hashValue } from "./collection.js";
 import { exactCapabilities } from "./plugin-registry.js";
+import { failureDiagnostic } from "./failure-diagnostic.js";
 
-// Never the message: an error text can carry a credential or user data into the audit store.
-function failureLabel(error: unknown): string {
-  if (!(error instanceof Error)) return "non-error throw";
-  return "code" in error && typeof error.code === "string" ? `${error.name}/${error.code}` : error.name;
-}
+/** A trusted executor refused admission after repeating its authority check at the write boundary. */
+export class AuthorityChanged extends Error {}
 
 // User binding (F1-R10): the declared input user, or — undeclared — the input's own userId field.
 function namesOtherUser<I, O>(action: ActionRegistration<I, O>, input: I, userId: string): boolean {
@@ -79,7 +77,11 @@ export async function dispatchAction<I, O>(
   }
   let result: GatewayResult<O>;
   try { result = { ok: true, value: await action.execute(request.input) }; }
-  catch (error) { result = { ok: false, code: "execution_failed", reason: `action failed (${failureLabel(error)}); recorded in audit` }; }
+  catch (error) {
+    result = error instanceof AuthorityChanged
+      ? { ok: false, code: "permission_denied", reason: "authority changed before dispatch" }
+      : { ok: false, code: "execution_failed", reason: failureDiagnostic(error) };
+  }
   try {
     await audit.complete(auth.tenantId, request.requestId,
       { execution: result.ok ? "succeeded" : "failed", completedAt: now(),

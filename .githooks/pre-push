@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+zero=0000000000000000000000000000000000000000
+while read -r local_ref head remote_ref base; do
+    [ "$head" != "$zero" ] || continue
+    if [ "$base" = "$zero" ]; then
+        base=$(git rev-parse --verify "refs/remotes/$1/main^{commit}") || {
+            echo "Fetch the remote main branch before the first push." >&2
+            exit 1
+        }
+    fi
+    if python -c 'import sys; sys.exit(sys.version_info.major != 3)' >/dev/null 2>&1; then
+        python -B ci/privacy/scan.py "$base" "$head" || exit $?
+    else
+        python3 -B ci/privacy/scan.py "$base" "$head" || exit $?
+    fi
+done

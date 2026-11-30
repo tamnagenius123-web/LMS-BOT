@@ -5,10 +5,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { observedNanoUSDBounds } from "../../packages/contracts/src/formal-trace.js";
-import { requireListedGap } from "./budget-gap.js";
 import { ModelFault } from "../../packages/contracts/src/model.js";
 import { nodeSqlitePort } from "../../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../../packages/vault/src/paid-counter.js";
+import { replayRecordingExposure } from "./recording-exposure.js";
+import { replayBazeGeneration } from "./baze-replay.js";
+import { replayTerraSummary } from "./terra-summary.js";
+import { replayGuardedAttempts } from "./guarded-attempt.js";
 
 const inputs = {
   first: 100000000, second: 200000000, decimalCap: 300000000,
@@ -20,7 +23,8 @@ const model = JSON.parse(execFileSync("lake", ["env", "lean", "-DwarningAsError=
   cwd: fileURLToPath(new URL("../../formal/", import.meta.url)), encoding: "utf8", timeout: 90_000,
 }));
 assert.deepEqual(model, {
-  decimalExposure: "300000000", carried: "2000000000", frozen: true, canReserve: false, lateExposure: "0",
+  decimalExposure: "300000000", decimalAfter: "300000000", decimalExtraRefused: true,
+  carried: "2000000000", frozen: true, canReserve: false, lateExposure: "0",
   duplicateUnchanged: true, receiptCount: 1, conflictingDuplicateRefused: true,
 });
 
@@ -28,22 +32,23 @@ const decimal = nodeSqlitePort();
 try {
   const meter = new SqlitePaidCounter(decimal.sql, "decimal", () => "day-1", { capUSD: usd(inputs.decimalCap) });
   await meter.run(usd(inputs.first), async () => ({ value: true, accountedUSD: usd(inputs.first) }));
-  let secondDispatches = 0;
-  await assert.rejects(meter.run(usd(inputs.second), async () => {
-    secondDispatches++;
+  const read = () => decimal.sql.rows("SELECT used, used_exact FROM paid_counter WHERE tenant=?", "decimal")[0]!;
+  const decimalUSD = (nanoUSD: string) => {
+    const amount = BigInt(nanoUSD);
+    const fraction = String(amount % 1000000000n).padStart(9, "0").replace(/0+$/, "");
+    return String(amount / 1000000000n) + (fraction ? "." + fraction : "");
+  };
+  await meter.run(usd(inputs.second), async () => {
+    assert.equal(read().used_exact, decimalUSD(model.decimalExposure));
     return { value: true, accountedUSD: usd(inputs.second) };
-  }), (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
-  assert.equal(secondDispatches, 0);
-  const raw = decimal.sql.rows("SELECT used FROM paid_counter WHERE tenant=?", "decimal")[0]!.used;
-  assert.equal(raw, 0.1);
-  assert.deepEqual(observedNanoUSDBounds(Number(raw)), { floor: 100000000n, ceiling: 100000001n });
-  requireListedGap(
-    "FM03.1 decimal boundary",
-    model.decimalExposure,
-    String(observedNanoUSDBounds(Number(raw)).floor),
-    "SQLite holds 0.1 USD and refuses 0.2 under a 0.3 cap. Lean admits the full 300000000 NanoUSD.",
-  );
-  console.log("FM03.1 decimal boundary: SQLite holds 0.1 USD and refuses 0.2 under a 0.3 cap. Lean admits the full 300000000 NanoUSD.");
+  });
+  const row = read();
+  assert.equal(row.used_exact, decimalUSD(model.decimalAfter));
+  assert.deepEqual(observedNanoUSDBounds(Number(row.used)), { floor: 299999999n, ceiling: 300000000n });
+  await assert.rejects(meter.run(usd(1), async () => assert.fail("over-cap call reached dispatch")),
+    (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
+  assert.deepEqual(read(), row);
+  console.log("FM03.1 decimal boundary: both admit 0.1 plus 0.2 USD, settle 300000000 NanoUSD, and refuse one additional NanoUSD.");
 } finally { decimal.close(); }
 
 // Open two independent connections to the same file while one provider callback is outstanding.
@@ -67,22 +72,23 @@ try {
   const { sql } = reopened;
   const current = new SqlitePaidCounter(sql, tenant, () => day, { ...clock, capUSD: usd(inputs.lowCap) });
   let dispatched = 0;
-  await current.run(usd(inputs.nextBound), async () => {
-    dispatched++;
-    return { value: true, accountedUSD: usd(inputs.nextBound) };
-  });
-  assert.equal(dispatched, 1);
-  assert.equal(current.receipts("day-1")[0]?.status, "unknown");
-  const currentRow = () => sql.rows("SELECT day, used, frozen FROM paid_counter WHERE tenant=?", tenant)[0]!;
-  const expectedDay = { day: "day-2", used: usd(inputs.nextBound), frozen: 0 };
-  assert.deepEqual({ ...currentRow() }, expectedDay);
-  // This request fits the original cap and exceeds the reopened configuration.
-  await assert.rejects(current.run(usd(inputs.lowCap + inputs.nextBound), async () => {
+  const request = (ticks: number) => current.run(usd(ticks), async () => {
     dispatched++;
     return { value: true, accountedUSD: 0 };
-  }), (e: unknown) => e instanceof ModelFault && e.code === "budget_wait");
-  assert.equal(dispatched, 1, "over-new-cap request must not dispatch");
+  });
+  const refused = (e: unknown) => e instanceof ModelFault && e.code === "budget_wait";
+  await assert.rejects(request(inputs.nextBound), refused);
+  assert.equal(dispatched > 0, model.canReserve);
+  const before = current.receipts("day-1");
+  assert.equal(before.length, 1);
+  assert.equal(before[0]?.status, "unknown");
+  assert.equal(String(BigInt(before[0]!.boundUSD * 1e9)), model.carried);
+  const currentRow = () => sql.rows("SELECT day, used, frozen FROM paid_counter WHERE tenant=?", tenant)[0]!;
+  const expectedDay = { day: "day-2", used: 0, frozen: 1 };
   assert.deepEqual({ ...currentRow() }, expectedDay);
+  assert.equal(Boolean(currentRow().frozen), model.frozen);
+  await assert.rejects(request(inputs.lowCap + inputs.nextBound), refused);
+  assert.equal(dispatched, 0);
   assert.ok(prior);
   now++;
   assert.equal(current.settleReceipt(prior.reservationId, usd(inputs.actual)), "settled");
@@ -101,13 +107,10 @@ try {
   assert.equal(current.receipts("day-1").length, model.receiptCount);
   assert.deepEqual(current.receipts("day-1"), afterDelivery);
   assert.deepEqual({ ...currentRow() }, expectedDay);
-  requireListedGap(
-    "FM03.1 rollover",
-    { frozen: model.frozen, carried: model.carried },
-    { frozen: false, carried: "0" },
-    "Reopening with a lower configured cap admits a new-day call in SQLite; Lean carries the unresolved bound and freezes.",
-  );
-  console.log("FM03.1 rollover: reopening with a lower configured cap admits a new-day call in SQLite; Lean carries the unresolved bound and freezes.");
+  assert.equal(current.receipts().filter(row => row.status === "reserved" || row.status === "unknown").length, 0);
+  assert.equal(String(BigInt(Number(currentRow().used) * 1e9)), model.lateExposure);
+  await assert.rejects(request(inputs.nextBound), refused);
+  console.log("FM03.1 rollover: both carry 2000000000 NanoUSD, refuse new dispatch under the lower cap, and release the hold on late settlement.");
   console.log("Both evaluators retain one receipt on identical settlement and refuse a conflicting amount. SQLite preserves the new-day balance and original settlement timestamp.");
 } finally {
   finish({ value: true, accountedUSD: usd(inputs.actual) });
@@ -119,3 +122,8 @@ try {
     rmdirSync(dir);
   }
 }
+
+await replayRecordingExposure();
+replayBazeGeneration();
+replayTerraSummary();
+await replayGuardedAttempts();

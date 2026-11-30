@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { ObjectStorePort } from "../packages/vault/src/object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
+import type { R2BucketLike } from "../workers/collector/src/r2-object-store.js";
 import { TimetableStore } from "../workers/collector/src/timetable.js";
 import type { GatewayEnv } from "../workers/gateway/src/student-overview.js";
 
@@ -49,6 +50,40 @@ function openObjects(path: string): { objects: ObjectStorePort; close(): void } 
       return db.prepare("DELETE FROM objects WHERE key=?").run(key).changes > 0;
     },
   } };
+}
+
+/** A local R2 binding whose object bytes and conditional writes survive reopening the file. */
+export function persistentFixtureBucket() {
+  const directory = mkdtempSync(join(tmpdir(), "student-course-notes-"));
+  const path = join(directory, "objects.sqlite");
+  let storage = openObjects(path);
+  const bucket: R2BucketLike = {
+    async get(key) {
+      const found = await storage.objects.get(key);
+      return found && { etag: found.etag, arrayBuffer: async () => new Uint8Array(found.body).buffer };
+    },
+    async head(key) {
+      const found = await storage.objects.get(key);
+      return found && { etag: found.etag };
+    },
+    async put(key, body, options) {
+      const guard = options?.onlyIf;
+      if (guard?.etagDoesNotMatch === "*") return storage.objects.putIfMatch(key, body, null);
+      if (guard?.etagMatches !== undefined) return storage.objects.putIfMatch(key, body, guard.etagMatches);
+      return storage.objects.put(key, body);
+    },
+    async delete(key) { await storage.objects.delete(key); },
+    async list(options) {
+      const all = (await storage.objects.list(options?.prefix ?? "")).filter(k => !options?.cursor || k > options.cursor);
+      const page = all.slice(0, options?.limit ?? 1000), truncated = page.length < all.length;
+      return { objects: page.map(key => ({ key })), truncated, cursor: truncated ? page.at(-1) : undefined };
+    },
+  };
+  return {
+    bucket,
+    reopen() { storage.close(); storage = openObjects(path); },
+    close() { storage.close(); rmSync(directory, { recursive: true, force: true }); },
+  };
 }
 
 export async function createStudentFixture() {

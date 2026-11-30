@@ -1,0 +1,227 @@
+import { z } from "zod";
+import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
+import { studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
+import { NOTEBOOK_SELECTION_EVENT } from "./notebooks.js";
+import { mountSourceDetail } from "./source-detail.js";
+
+const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
+const ref = studentNotebookPinSchema.extend({ tenantId: id,
+  anchor: z.object({ kind: z.literal("span"), start: z.int().min(0), end: z.int().positive() })
+    .refine(a => a.start < a.end) });
+const response = z.object({ mode: z.enum(["lexical", "dense"]), matches: z.array(z.object({
+  ref, title: z.string().max(160), excerpt: z.string().max(240),
+})).max(10), pagination: z.object({ page: z.int().nonnegative(), pageCount: z.int().nonnegative(),
+  requiresSelectionNarrowing: z.literal(true).optional() }).optional() });
+
+export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {
+  const doc = section.ownerDocument;
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
+    const node = doc.createElement(tag);
+    node.textContent = text;
+    return node;
+  };
+  const panel = el("section"), form = el("form"), label = el("label", "공지·과제 검색");
+  const input = el("input"), submit = el("button", "검색"), status = el("p"), list = el("ol");
+  const semantic = el("input"), optIn = el("label", "의미 검색 사용"), details = el("div");
+  semantic.type = "checkbox";
+  optIn.prepend(semantic);
+  const prepare = el("button", "선택 자료 색인 준비");
+  prepare.type = "button";
+  details.hidden = true;
+  details.append(el("p", "의미 검색은 색인이 준비된 자료에서 찾습니다. 검색할 때는 검색어를, 색인을 준비할 때는 선택한 공지·과제의 본문 일부를 설정된 AI 제공자에게 보냅니다. 두 작업 모두 사용료가 발생할 수 있어요."), prepare);
+  input.type = "search";
+  input.maxLength = 512;
+  input.required = true;
+  input.autocomplete = "off";
+  label.append(input);
+  form.append(label, submit, optIn, details);
+  status.setAttribute("role", "status");
+  panel.setAttribute("aria-label", "선택한 노트북의 공지·과제 검색");
+  panel.hidden = true;
+  const pages = el("nav");
+  pages.setAttribute("aria-label", "검색 결과 페이지");
+  pages.hidden = true;
+  panel.append(form, status, list, pages);
+  const detail = mountSourceDetail(panel, fetcher, invalidateSelection);
+  section.append(panel);
+
+  let selected: z.infer<typeof selection> | null = null;
+  let pending: AbortController | null = null;
+  let noteRequests = new AbortController();
+  function clearResults() {
+    detail.clear();
+    pending?.abort();
+    pending = null;
+    noteRequests.abort();
+    noteRequests = new AbortController();
+    list.replaceChildren();
+    pages.replaceChildren();
+    pages.hidden = true;
+    status.textContent = "";
+    submit.disabled = false;
+    prepare.disabled = false;
+  }
+  function reset() {
+    clearResults();
+    selected = null;
+    input.value = "";
+    semantic.checked = false;
+    details.hidden = true;
+    panel.hidden = true;
+  }
+  function invalidateSelection(code: number) {
+    clearResults();
+    input.value = "";
+    selected = null;
+    input.disabled = submit.disabled = prepare.disabled = true;
+    semantic.checked = false;
+    details.hidden = true;
+    status.textContent = code === 401 || code === 403
+      ? "계정 연결을 확인한 뒤 노트북을 다시 열어 주세요." : "자료 선택이 바뀌었어요. 노트북을 다시 열어 주세요.";
+  }
+  section.addEventListener(NOTEBOOK_SELECTION_EVENT, event => {
+    reset();
+    const next = selection.safeParse((event as CustomEvent<unknown>).detail);
+    if (!next.success || doc.hidden) return;
+    selected = next.data;
+    input.disabled = false;
+    panel.hidden = false;
+  });
+  input.addEventListener("input", clearResults);
+  semantic.addEventListener("change", () => { clearResults(); details.hidden = !semantic.checked; });
+  function appendNoteActions(row: HTMLElement, source: z.infer<typeof ref>, pin: z.infer<typeof selection>) {
+    if (source.anchor.end - source.anchor.start > 2000) return;
+    const { artifactId, revisionId, anchor } = source;
+    const save = el("button", "인용 저장"), open = el("button", "저장한 인용 열기");
+    save.type = open.type = "button";
+    open.hidden = true;
+    const message = el("span"), excerpt = el("div");
+    message.setAttribute("aria-live", "polite");
+    excerpt.setAttribute("aria-label", "저장한 인용");
+    row.append(save, open, message, excerpt);
+    const signal = noteRequests.signal;
+    const current = () => !signal.aborted && selected === pin && row.isConnected && !doc.hidden;
+    const send = (command: object) => fetcher("/api/student/notebooks", {
+      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+      body: JSON.stringify({ notebookId: pin.notebookId, requestId: crypto.randomUUID(), ...command }),
+    });
+    let noteId: string | undefined;
+    save.addEventListener("click", async () => {
+      if (!current()) return;
+      save.disabled = true;
+      try {
+        const res = await send({ action: "save-note", sourceSetRevisionId: pin.sourceSetRevisionId,
+          citations: [{ artifactId, revisionId, anchor }] });
+        if (!current()) return;
+        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
+        if (!res.ok) throw new Error("note save unavailable");
+        const saved = z.object({ noteId: z.string().regex(/^[a-f0-9]{64}$/) }).parse(await res.json());
+        if (!current()) return;
+        noteId = saved.noteId;
+        open.hidden = false;
+        message.textContent = "인용을 저장했어요.";
+      } catch { if (current()) message.textContent = "인용을 저장하지 못했어요. 자료 선택을 확인해 주세요."; }
+      finally { if (current()) save.disabled = false; }
+    });
+    open.addEventListener("click", async () => {
+      if (!current() || !noteId) return;
+      open.disabled = true;
+      excerpt.replaceChildren();
+      try {
+        const res = await send({ action: "read-note", noteId });
+        if (!current()) return;
+        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
+        if (!res.ok) throw new Error("note read unavailable");
+        const result = z.object({ status: z.literal("prepared"), note: z.object({ notebookId: id, sourceSetRevisionId: id,
+          citations: z.array(z.object({ evidence: ref, quote: z.string().max(2000), stale: z.boolean() })).length(1),
+        }) }).parse(await res.json());
+        if (!current()) return;
+        const cited = result.note.citations[0]!;
+        if (result.note.notebookId !== pin.notebookId || result.note.sourceSetRevisionId !== pin.sourceSetRevisionId ||
+            cited.evidence.tenantId !== source.tenantId || cited.evidence.artifactId !== artifactId ||
+            cited.evidence.revisionId !== revisionId || cited.evidence.anchor.start !== anchor.start ||
+            cited.evidence.anchor.end !== anchor.end || cited.quote.length !== anchor.end - anchor.start) {
+          invalidateSelection(409); return;
+        }
+        for (const line of result.note.citations) {
+          excerpt.append(el("blockquote", line.quote));
+          if (line.stale) excerpt.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
+        }
+      } catch { if (current()) message.textContent = "저장한 인용을 읽을 수 없어요."; }
+      finally { if (current()) open.disabled = false; }
+    });
+  }
+  async function run(preparing: boolean, requestedPage = 0) {
+    clearResults();
+    const query = input.value.trim();
+    if (!selected || doc.hidden || (preparing ? !semantic.checked : !query)) return;
+    const controller = new AbortController();
+    pending = controller;
+    status.textContent = preparing ? "선택 자료를 준비하고 있어요…" : "검색 중…";
+    submit.disabled = prepare.disabled = true;
+    try {
+      const active = selected;
+      const pin = { ...active, requestId: crypto.randomUUID() };
+      const res = await fetcher("/api/student/course-search", { method: "POST", credentials: "same-origin",
+        cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+        body: JSON.stringify(preparing ? { ...pin, action: "prepare" } : {
+          ...pin, query, limit: 10, includeExcerpts: true, ...(semantic.checked ? { semantic: true } : { page: requestedPage }),
+        }) });
+      if (pending !== controller) return;
+      if (!res.ok) {
+        if ([401, 403, 404, 409].includes(res.status)) invalidateSelection(res.status);
+        else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
+        return;
+      }
+      const body: unknown = await res.json();
+      if (pending !== controller || doc.hidden) return;
+      if (preparing) {
+        const { state } = z.object({ state: z.enum(["ready", "more", "unavailable"]) }).parse(body);
+        status.textContent = { ready: "의미 검색 자료가 준비됐어요.", more: "자료가 더 있어요. 다음 묶음을 준비하려면 색인 준비를 다시 눌러 주세요.",
+          unavailable: "지금은 색인을 준비할 수 없어요. 단어 검색을 이용할 수 있어요." }[state];
+        return;
+      }
+      const page = response.parse(body);
+      for (const hit of page.matches) {
+        const li = el("li"), title = el("button", hit.title || "제목 없는 자료");
+        title.type = "button";
+        title.setAttribute("aria-label", title.textContent + " 원문 열기");
+        title.addEventListener("click", () => {
+          if (selected && !doc.hidden) void detail.open({ ...selected,
+            source: { artifactId: hit.ref.artifactId, revisionId: hit.ref.revisionId } }, title);
+        });
+        li.append(title, el("p", hit.excerpt));
+        appendNoteActions(li, hit.ref, active);
+        list.append(li);
+      }
+      const method = page.mode === "dense" ? "의미 검색" : "단어 검색";
+      status.textContent = page.matches.length ? `${method} 결과 ${page.matches.length}건` : `${method}에서 일치하는 공지나 과제가 없어요.`;
+      if (page.pagination && page.pagination.pageCount > 1) {
+        const { page: current, pageCount } = page.pagination;
+        status.textContent += ` · ${current + 1}/${pageCount}페이지`;
+        for (const [label, target] of [["이전 결과", current - 1], ["다음 결과", current + 1]] as const) {
+          const button = el("button", label);
+          button.type = "button";
+          button.disabled = target < 0 || target >= pageCount;
+          button.addEventListener("click", () => void run(false, target));
+          pages.append(button);
+        }
+        pages.hidden = false;
+      }
+      if (page.pagination?.requiresSelectionNarrowing)
+        status.textContent += " · 일치하는 자료가 많아 일부 근거만 표시했어요. 노트북의 선택 자료를 나눠 검색해 주세요.";
+    } catch {
+      if (pending === controller) status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
+    } finally {
+      if (pending === controller) { pending = null; submit.disabled = prepare.disabled = !selected; }
+    }
+  }
+  form.addEventListener("submit", event => { event.preventDefault(); void run(false); });
+  prepare.addEventListener("click", () => { void run(true); });
+  doc.addEventListener("visibilitychange", () => { if (doc.hidden) reset(); });
+  doc.defaultView?.addEventListener("pagehide", reset);
+  return reset;
+}

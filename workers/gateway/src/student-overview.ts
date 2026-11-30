@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
+import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
+import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
 const courseSchema = z.strictObject({
-  id: browserRefSchema,
+  id: studentCourseIdSchema,
   name: z.string().trim().min(1).max(300),
   schedule: z.string().trim().min(1).max(300).nullable(),
   room: z.string().trim().min(1).max(160).nullable(),
@@ -21,10 +23,11 @@ const disconnectedSchema = z.strictObject({
   courses: z.tuple([]),
   updatedAt: z.null(),
 });
-const readbackSchema = z.union([readySchema, disconnectedSchema]);
+export const readbackSchema = z.union([readySchema, disconnectedSchema]);
 
 export type StudentOverview = Omit<z.infer<typeof readySchema>, "tenantId" | "userId">
-  | Omit<z.infer<typeof disconnectedSchema>, "tenantId" | "userId">;
+  | Omit<z.infer<typeof disconnectedSchema>, "tenantId" | "userId">
+  | { status: "awaiting_collection"; courses: []; updatedAt: null };
 export type ScopedStudentOverview = z.infer<typeof readbackSchema>;
 export interface GatewayEnv extends BrowserAuthEnv {
   /** Private, server-owned scoped projection. Null indicates no LMS connection or readback yet. */
@@ -60,8 +63,15 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
     // never fixture data dressed as a timetable.
     if (!STUDENT_OVERVIEW) return json({ status: "unavailable" }, 503);
     const raw = await STUDENT_OVERVIEW.readOverview(session.tenantId, session.userId);
+    const current = await readAppSession(token, APP_SESSIONS);
+    if (!current || current.tenantId !== session.tenantId || current.userId !== session.userId
+      || !current.enabledCapabilities.includes("read-source") || current.studentMemoryVerified !== session.studentMemoryVerified)
+      return json({ status: "forbidden" }, 403);
     if (raw === null) {
-      const absent: StudentOverview = { status: "disconnected", courses: [], updatedAt: null };
+      const absent: StudentOverview = {
+        status: session.studentMemoryVerified ? "awaiting_collection" : "disconnected",
+        courses: [], updatedAt: null,
+      };
       return json(absent);
     }
     const parsed = readbackSchema.safeParse(raw);
@@ -70,7 +80,7 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
     const { status, courses, updatedAt } = parsed.data;
     const overview = { status, courses, updatedAt };
     return json(overview);
-  } catch {
-    return json({ status: "unavailable" }, 503);
+  } catch (error) {
+    return error instanceof AuthorityChanged ? json({ status: "forbidden" }, 403) : json({ status: "unavailable" }, 503);
   }
 }

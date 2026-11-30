@@ -1,19 +1,76 @@
+import { artifactRef } from "../../../contracts/src/artifacts.js";
+import { hashValue } from "../../../core/src/collection.js";
 import {
   assertLearnerProjection, codePointLength, projectionCap, type LearnerEntry, type LearnerProjection,
   type ProjectionKind,
 } from "../../../contracts/src/learner-memory.js";
+import type { LearnerDependentCopies } from "./dependent-copies.js";
+import type { LearnerMemoryStore } from "./store.js";
 
-// Readable learner projection generator (MY05.1 surface). Works over
-// the canonical LearnerProjection contract as-is — no second schema.
-// Only confirmed, current-pointer entries of the tenant render;
-// overflow produces a compaction proposal and never silently
-// truncates a confirmed entry. This plural `projections.ts` is the
-// candidate generator; it is not the singular `projection.ts` SQLite
-// storage projection. The frozen SOUL projection is not writable by
-// tenant tools. SPEC-UNDECIDED: canonical rendering template;
-// ordering and priority of confirmed entries; pointer definition and
-// source; compaction algorithm and who approves compaction; whether
-// stale confirmed entries are excluded or labelled.
+export const projectionPaths = { user: "memory/USER.md", memory: "memory/MEMORY.md" } as const;
+
+export function projectionKindFor(entry: LearnerEntry): ProjectionKind {
+  const kind = entry.data.entryKind;
+  return kind === "preference" || kind === "profile_attribute" || kind === "goal" ? "user" : "memory";
+}
+
+/** Current global statements only. Scope-specific facts remain in the corresponding notebook or wiki view. */
+function readableAt(entry: LearnerEntry, userId: string, kind: ProjectionKind, at: number): boolean {
+  const data = entry.data;
+  return entry.state === "complete" && data.lifecycle === "confirmed" && data.confirmation?.userId === userId
+    && data.scope.kind === "user" && data.entryKind !== "tuning_overlay" && projectionKindFor(entry) === kind
+    && (data.sourceStatus === "current" || data.sourceStatus === "not_applicable")
+    && (data.validFrom === null || Date.parse(data.validFrom) <= at)
+    && (data.validUntil === null || Date.parse(data.validUntil) > at);
+}
+
+/** Materialize from committed wiki heads. A changed selection during hashing requires a fresh read. */
+export async function materializeReadableProjection(
+  entries: LearnerMemoryStore, copies: LearnerDependentCopies, tenantId: string, userId: string, kind: ProjectionKind,
+  now: () => string,
+): Promise<ProjectionGeneration> {
+  const copyId = JSON.stringify([userId, projectionPaths[kind]]);
+  const select = async () => {
+    const heads = await entries.listCurrentEntries(tenantId);
+    const at = Date.parse(now());
+    return heads.filter(entry => readableAt(entry, userId, kind, at));
+  };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const heads = await select();
+    const entryRevisions = heads.map(artifactRef);
+    const key = await hashValue([tenantId, userId, kind, entryRevisions, "wiki-projection/v1",
+      "verbatim-wiki-renderer/v1", "confirmed-global-current/v1", projectionCap(kind)]);
+    const cached = heads.length > 0 && copies.hasProjectionReceipt(tenantId, copyId, key);
+    const generation = cached ? null : await generateReadableProjection(kind, tenantId, now(), heads.map(entry => ({
+      entry, currentPointer: true, renderedLine: kind === "user" ? entry.data.statement
+        : entry.data.statement + " ([wiki](wiki/" + encodeURIComponent(entry.artifactId) + "/" + encodeURIComponent(entry.revisionId) + ".md))",
+    })));
+    const current = await select();
+    if (current.length !== heads.length || current.some((entry, i) => entry.artifactId !== heads[i]?.artifactId
+      || entry.revisionId !== heads[i]?.revisionId)) continue;
+    // The store reads the deletion log before scanning heads. Close that window before returning any text,
+    // including text in a compaction proposal that never reaches the SQLite copy writer.
+    const deleted = new Set((await entries.listDeletions(tenantId)).map(record => record.entryId));
+    const at = Date.parse(now());
+    if (heads.some(entry => deleted.has(entry.artifactId) || !readableAt(entry, userId, kind, at))) continue;
+    if (!generation) {
+      // Load the body only after the last asynchronous authority check.
+      const hit = copies.readProjection(tenantId, copyId, key);
+      if (!hit) continue;
+      const { body, contentHash, generatedAt } = hit;
+      return { status: "generated", result: { body, projection: {
+        tenantId, kind, entryRevisions, bodyCodePoints: codePointLength(body), contentHash, generatedAt,
+      } } };
+    }
+    if (generation.status === "generated" && heads.length) {
+      const { body, projection } = generation.result;
+      copies.save(tenantId, "projection", copyId, heads.map(entry => entry.artifactId), body,
+        { key, contentHash: projection.contentHash, generatedAt: projection.generatedAt });
+    } else copies.discard(tenantId, "projection", copyId);
+    return generation;
+  }
+  throw new Error("learner projection heads changed during generation");
+}
 
 const sha256 = async (text: string): Promise<string> =>
   [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))]

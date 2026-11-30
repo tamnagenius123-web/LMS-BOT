@@ -85,4 +85,4 @@
 
 ## decisions (결정 원장)
 
-결정 기록 메커니즘은 이 절이 유일한 정본이다 (dots 권고: 메커니즘은 한곳에 명시한다). 원본은 `decisions/rows/`의 행 파일 — 결정 하나당 파일 하나(`YYYYMMDD-HHMM-NNN-slug.tsv`, 형식은 `decisions/README.md`). 새 결정은 새 행 파일을 추가해서만 기록하고, landed된 행 파일은 고치지 않으며, 번복은 새 행 파일로 정정한다. `decisions.tsv`는 `scripts/decisions-index.py`가 행 파일에서 생성하는 읽기 전용 인덱스다 — 손으로 고치지 않는다. 열: `시각, 결정, 이유, 주체, 근거`.
+결정 기록 메커니즘은 이 절이 유일한 정본이다 (dots 권고: 메커니즘은 한곳에 명시한다). 원본은 `decisions/rows/`의 행 파일 — 결정 하나당 파일 하나(`YYYYMMDD-HHMM-<해시8>-slug.tsv` — 이름이 내용에서 나오므로 동시 파일링이 충돌하지 않는다. 형식은 `decisions/README.md`). 새 결정은 새 행 파일을 추가해서만 기록하고, landed된 행 파일은 고치지 않으며, 번복은 새 행 파일로 정정한다. `decisions.tsv`는 `scripts/decisions-index.py`가 행 파일에서 생성하는 읽기 전용 인덱스다 — 손으로 고치지 않는다. 열: `시각, 결정, 이유, 주체, 근거`.

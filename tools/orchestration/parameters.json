@@ -1,0 +1,321 @@
+{
+  "profile": "dao-parameters-v1",
+  "project": "LMS-BOT",
+  "note": "G8 parameter manifest (Astra §2.7.1). class: parameter = may change without changing meaning; convention = organizational choice; invariant = must stay true (listed so installers can see it, never edited). null = not yet decided by the owner; an undecided execution parameter keeps that execution path disabled. LMS-BOT values below were filled at installation (2026-11-30) from the sources named in each `source`.",
+  "repository": {
+    "repositories": {
+      "class": "parameter",
+      "value": [
+        "tamnagenius123-web/LMS-BOT"
+      ]
+    },
+    "trustZones": {
+      "class": "convention",
+      "value": "single public repository; policy runs from the trusted base (pull_request_target)",
+      "source": ".github/workflows/policy.yml"
+    }
+  },
+  "workGraph": {
+    "boardAdapter": {
+      "class": "parameter",
+      "value": "docs/design/demo-snippets/roadmap/units.json (read-only projection in tools/tracker)",
+      "source": "tools/tracker/README.md"
+    },
+    "unitIdSyntax": {
+      "class": "convention",
+      "value": "FAMILY[.child]"
+    },
+    "lanes": {
+      "class": "parameter",
+      "value": "free-form board lane strings (41 distinct at revision 215)",
+      "source": "units.json"
+    },
+    "priorityPolicy": {
+      "class": "parameter",
+      "value": "lexicographic (CP, B, SP, |Desc|, ID); EDD > tuple > WSPT > aging > ID"
+    },
+    "readyDefinition": {
+      "class": "invariant",
+      "value": "all predecessors merged and no live conflicting claim"
+    }
+  },
+  "claims": {
+    "ackTtlMinutes": {
+      "class": "parameter",
+      "value": {
+        "webhook": 30,
+        "pollingMultiplier": 3,
+        "alwaysOn": 15,
+        "human": 1440
+      }
+    },
+    "stalledAfterMinutes": {
+      "class": "parameter",
+      "value": 90
+    },
+    "cooldownMinutes": {
+      "class": "parameter",
+      "value": {
+        "release": 120,
+        "voluntary_yield": 120,
+        "involuntary_takeover": 120
+      }
+    },
+    "negotiationTtlMinutes": {
+      "class": "parameter",
+      "value": {
+        "overall": 120,
+        "holderResponse": 30,
+        "supervisorResponse": 30,
+        "counter": 30
+      },
+      "source": "tools/tracker/src/types.ts DEFAULT_PARAMS.negotiation",
+      "reason": "Astra defaults (10/2/5/2) would escalate correctly sleeping webhook agents for silence; every response window is at least the 30-minute webhook ACK TTL (blank B07)."
+    },
+    "yieldAlpha": {
+      "class": "parameter",
+      "value": 1.5
+    },
+    "supervisors": {
+      "class": "parameter",
+      "value": "agents whose profile lists role \"supervisor\" (the PM role)",
+      "source": "tools/tracker/src/negotiation.ts negotiationPolicy"
+    },
+    "generationFencing": {
+      "class": "invariant",
+      "value": "mandatory"
+    },
+    "singleWriterPerOverlappingScope": {
+      "class": "invariant",
+      "value": "mandatory, across generations"
+    },
+    "writeScopeDefault": {
+      "class": "convention",
+      "value": "units/<unitId>/ synthetic namespace when a claim declares no write scope",
+      "source": "tools/tracker/src/negotiation.ts"
+    }
+  },
+  "agents": {
+    "capabilityTaxonomy": {
+      "class": "parameter",
+      "value": []
+    },
+    "verifierIndependence": {
+      "class": "invariant",
+      "value": "self-declared eligibility cannot override independent verifier policy"
+    }
+  },
+  "budget": {
+    "usdCeiling": {
+      "class": "parameter",
+      "value": 3,
+      "unit": "USD",
+      "period": "total, no reset",
+      "scope": "every paid call of the orchestration layer (today: the tracker residual Decider)",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:02 KST",
+      "enforcement": "tools/tracker/src/spend-ledger.ts — kernel budget.ts reservations replayed from tools/orchestration/state/spend/; reserved at the paid price, no refund on unknown outcome",
+      "supersedes": "decision D4 (US$1/month tracker Decider sub-cap)"
+    },
+    "wipCeilingMinutes": {
+      "class": "parameter",
+      "value": null
+    }
+  },
+  "ci": {
+    "requiredChecks": {
+      "class": "convention",
+      "value": [
+        "ci",
+        "policy"
+      ]
+    },
+    "trustedBasePolicy": {
+      "class": "invariant",
+      "value": "policy runs from the base checkout; PR content is inert data"
+    },
+    "missingChecksCannotPass": {
+      "class": "invariant",
+      "value": "mandatory"
+    },
+    "tierClassification": {
+      "class": "parameter",
+      "value": "off — LMS-BOT removed Tier; merge gate is ci + policy green only",
+      "source": "AGENTS.md 머지 규칙"
+    },
+    "maxChangeSize": {
+      "class": "parameter",
+      "value": "~400 lines, exceed only with a stated reason"
+    }
+  },
+  "ledger": {
+    "rowsDirectory": {
+      "class": "convention",
+      "value": "decisions/rows"
+    },
+    "fileNaming": {
+      "class": "convention",
+      "value": "YYYYMMDD-HHMM-<sha256[:8]>-slug.tsv (content-addressed; legacy NNN names stay as landed)",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30",
+      "source": "ci/policy/bootstrap.py expected_row_name; scripts/decisions-name.py",
+      "reason": "max+1 serials collided across concurrent PRs; a content digest needs no coordination"
+    },
+    "header": {
+      "class": "convention",
+      "value": [
+        "시각",
+        "결정",
+        "이유",
+        "주체",
+        "근거"
+      ]
+    },
+    "appendOnly": {
+      "class": "invariant",
+      "value": "mandatory; corrections are new rows"
+    }
+  },
+  "okf": {
+    "specRevision": {
+      "class": "parameter",
+      "value": "open-knowledge-format/open-knowledge-format@527e81aff55992be21507e97004286789126f88c (profile x-lms-profile \"1\")",
+      "source": "decisions/rows/20261130-0904-001-okf-spec-pin-approval.tsv"
+    },
+    "normativeRelations": {
+      "class": "parameter",
+      "value": [
+        "depends_on",
+        "implements",
+        "validates"
+      ]
+    },
+    "nonsemanticMetadata": {
+      "class": "parameter",
+      "value": [
+        "x-lms-id",
+        "x-lms-relations"
+      ],
+      "note": "compared separately as identity and edges; every other frontmatter key is semantic, so a change to it is metadata_changed (blank B17 default)",
+      "source": "tools/okf/build_graph.py NONSEMANTIC_METADATA",
+      "approvedBy": "owner",
+      "note2": "D2 implemented on the owner instruction of 2026-11-30, superseding the D2 part of PR #474 (its D8 part is untouched)"
+    },
+    "stableIdentity": {
+      "class": "invariant",
+      "value": "mandatory"
+    }
+  },
+  "decider": {
+    "pin": {
+      "class": "parameter",
+      "value": "perplexity/pplx-decider-v1.3",
+      "owner": "explicit owner approval to change",
+      "source": "docs/design/DECIDER_SKILL.md"
+    },
+    "providerSurface": {
+      "class": "parameter",
+      "value": "OpenRouter Decisions API",
+      "source": "docs/design/DECIDER_SKILL.md"
+    },
+    "mode": {
+      "class": "parameter",
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:02 KST",
+      "note": "live for the tracker residual Decider only (CLI consult --live with LMS_BOT_LIVE_PAID=1); product units BA07.1/BA07.2 keep their own board state"
+    },
+    "residualAmbiguityOnly": {
+      "class": "invariant",
+      "value": "cannot be broadened"
+    },
+    "route": {
+      "class": "parameter",
+      "value": "perplexity/pplx-decider-v1.3:free",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:02 KST",
+      "reason": "The unsuffixed pinned route returned 404 (No endpoints found) on this account; the :free route resolved to perplexity/pplx-decider-v1.3-20261112, the same pinned line. Owner chose this route over the v1.2 downgrade.",
+      "measuredAt": "2026-11-30 22:02 KST"
+    },
+    "endpoint": {
+      "class": "parameter",
+      "value": "https://openrouter.ai/api/alpha/decisions",
+      "source": "docs/design/DECIDER_SKILL.md §0"
+    },
+    "minChoiceProbability": {
+      "class": "parameter",
+      "value": 0.7,
+      "source": "orchestration kernel decider.ts YES_THRESHOLD; below it the answer is unsettled and nothing acts"
+    },
+    "timeoutMs": {
+      "class": "parameter",
+      "value": 30000
+    },
+    "reserveUsdPerMillionInput": {
+      "class": "parameter",
+      "value": 0.02,
+      "source": "docs/design/DECIDER_SKILL.md §0 (v1.3 input price; output free) — reserved even on the free route"
+    },
+    "maxInputBytes": {
+      "class": "parameter",
+      "value": 24000,
+      "source": "docs/design/DECIDER_SKILL.md §2.2"
+    }
+  },
+  "om": {
+    "deterministic": {
+      "class": "invariant",
+      "value": "OM is code, never an LLM"
+    },
+    "assignmentWeightsVersion": {
+      "class": "parameter",
+      "value": "tracker-assign-weights-v1",
+      "source": "tools/tracker/src/assign.ts"
+    },
+    "undefinedCostTerms": {
+      "class": "invariant",
+      "value": "contribute 0 and are reported missing; never invented"
+    }
+  },
+  "formal": {
+    "leanToolchain": {
+      "class": "parameter",
+      "value": "leanprover/lean4:v4.19.0"
+    },
+    "allowedAxioms": {
+      "class": "invariant",
+      "value": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ]
+    }
+  },
+  "execution": {
+    "boardWrites": {
+      "class": "parameter",
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/board-write.ts — typed patches (claim, release, add_split_children) against an expected revision; lands through a normal PR and the ci + policy gate"
+    },
+    "liveAssignment": {
+      "class": "parameter",
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/execute.ts — Algorithm D proposals become board claims; the agent auto-accept opt-in, heartbeat freshness, WIP headroom, repeated-pair ban and CONWIP stay hard guards"
+    },
+    "splitExecution": {
+      "class": "parameter",
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/execute.ts — only a committed split negotiation registers its children on the board"
+    },
+    "roomTransport": {
+      "class": "parameter",
+      "value": "adapter-specific; polling is the conservative fallback"
+    }
+  }
+}

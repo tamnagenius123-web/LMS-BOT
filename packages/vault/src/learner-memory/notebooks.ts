@@ -8,6 +8,7 @@ import { hashValue, revisionIdOf } from "../../../core/src/collection.js";
 import type { ObjectStorePort } from "../object-store.js";
 import type { VaultStore } from "../vault-store.js";
 import type { ArtifactProjection } from "../sqlite-projection.js";
+import type { AuthContext } from "../../../contracts/src/gateway.js";
 
 // NotebookSourceSetRepository — notebook source sets (MY07.1; LM-1
 // §§2, 5). A notebook is an explicit, user-chosen source set: source-set
@@ -35,6 +36,12 @@ import type { ArtifactProjection } from "../sqlite-projection.js";
 // together with the citation's anchor, and refuses anything that is not
 // a set member at that exact revision.
 export type NotebookSourceSetDraft = Omit<NotebookSourceSet, "revisionId">;
+export type NotebookOwner = Pick<AuthContext, "tenantId" | "userId">;
+export interface NotebookSourceAccess {
+  canRead(owner: NotebookOwner, ref: ArtifactRef): Promise<boolean>;
+}
+export class NotebookSourceUnavailable extends Error {}
+export class NotebookSelectionConflict extends Error {}
 export interface NotebookSourceSetPublication {
   status: "committed" | "already-committed"; sourceSet: NotebookSourceSet;
 }
@@ -69,12 +76,6 @@ const part = (component: string): string => {
   if (component === "") throw new Error("empty key component");
   return encodeURIComponent(component);
 };
-const notebookPrefix = (tenantId: string, notebookId: string): string =>
-  `memory/${part(tenantId)}/notebooks/${part(notebookId)}/`;
-const revisionKey = (tenantId: string, notebookId: string, revisionId: string): string =>
-  `${notebookPrefix(tenantId, notebookId)}revisions/${part(revisionId)}.json`;
-const headKey = (tenantId: string, notebookId: string): string =>
-  `${notebookPrefix(tenantId, notebookId)}head.json`;
 
 const contentOf = (set: NotebookSourceSet): NotebookSourceSetDraft => {
   const { revisionId: _minted, ...content } = set;
@@ -95,29 +96,63 @@ const assertAnchor = (ref: EvidenceRef): void => {
 };
 
 export class NotebookSourceSetRepository {
+  private readonly owner: Readonly<NotebookOwner>;
+  private readonly namespace: Promise<string>;
   constructor(
     private readonly objects: ObjectStorePort,
     private readonly vault: VaultStore,
-    private readonly index: ArtifactProjection | null = null,
-  ) {}
+    private readonly index: ArtifactProjection | null,
+    owner: NotebookOwner,
+    private readonly access: NotebookSourceAccess,
+  ) {
+    if (!owner.tenantId || !owner.userId) throw new Error("notebook owner required");
+    this.owner = Object.freeze({ tenantId: owner.tenantId, userId: owner.userId });
+    this.namespace = hashValue(["notebook-owner-v1", owner.tenantId, owner.userId]);
+  }
+
+  private async prefix(notebookId: string): Promise<string> {
+    return `memory/${part(this.owner.tenantId)}/notebook-owners/${await this.namespace}/notebooks/${part(notebookId)}/`;
+  }
+
+  private async permitted(set: NotebookSourceSetDraft): Promise<boolean> {
+    if (set.tenantId !== this.owner.tenantId) return false;
+    // Each check can hydrate and hash a complete original. Bound concurrent reads even for older, large notebooks.
+    const batchSize = 4;
+    for (let start = 0; start < set.sources.length; start += batchSize) {
+      const batch = set.sources.slice(start, start + batchSize);
+      if (!(await Promise.all(batch.map(ref => this.access.canRead(this.owner, ref)))).every(Boolean)) return false;
+    }
+    return true;
+  }
+
+  private async requirePermitted(set: NotebookSourceSetDraft): Promise<void> {
+    if (!await this.permitted(set)) throw new NotebookSourceUnavailable("notebook source unavailable");
+  }
 
   async publishSourceSet(
-    draft: NotebookSourceSetDraft,
+    input: NotebookSourceSetDraft,
+    edit?: { expectedRevisionId: string | null; authorize(): Promise<void> },
   ): Promise<NotebookSourceSetPublication> {
+    const draft = { notebookId: input.notebookId, tenantId: input.tenantId, sources: input.sources.map(artifactRef) };
     if (!draft.notebookId) throw new Error("notebook source set needs a notebook id");
-    const contentHash = await hashValue(draft);
+    assertNotebookSourceSet({ ...draft, revisionId: "pending" });
+    await this.requirePermitted(draft);
+    const prefix = await this.prefix(draft.notebookId);
+    const contentHash = await hashValue([await this.namespace, draft]);
     for (let attempt = 0; attempt < 3; attempt++) {
       const head = await this.readHeadRaw(draft.tenantId, draft.notebookId);
       let parentRevisionId: string | null = null;
       if (head) {
-        if (await hashValue(contentOf(head.stored.sourceSet)) === contentHash) {
+        if (await hashValue([await this.namespace, contentOf(head.stored.sourceSet)]) === contentHash) {
           // Response-loss replay: the committed revision is returned
           // as-is; exactly one revision is reachable for this content.
           assertNotebookSourceSet(head.stored.sourceSet);
+          await this.requirePermitted(draft);
           return { status: "already-committed", sourceSet: head.stored.sourceSet };
         }
         parentRevisionId = head.stored.sourceSet.revisionId;
       }
+      if (edit && edit.expectedRevisionId !== parentRevisionId) throw new NotebookSelectionConflict("notebook head changed");
       const sourceSet: NotebookSourceSet = {
         ...draft, revisionId: await revisionIdOf(parentRevisionId, contentHash),
       };
@@ -127,7 +162,7 @@ export class NotebookSourceSetRepository {
       assertNotebookSourceSet(sourceSet);
       const stored: StoredSourceSet = { sourceSet, parentRevisionId };
       const body = encode(JSON.stringify(stored));
-      const key = revisionKey(draft.tenantId, draft.notebookId, sourceSet.revisionId);
+      const key = prefix + `revisions/${part(sourceSet.revisionId)}.json`;
       if (!(await this.objects.putIfMatch(key, body, null))) {
         const existing = await this.objects.get(key);
         if (!existing || decode(existing.body) !== decode(body)) {
@@ -137,9 +172,11 @@ export class NotebookSourceSetRepository {
       const headBody = encode(JSON.stringify({
         notebookId: draft.notebookId, revisionId: sourceSet.revisionId,
       }));
-      const swapped = await this.objects.putIfMatch(
-        headKey(draft.tenantId, draft.notebookId), headBody, head?.etag ?? null);
+      await this.requirePermitted(draft);
+      await edit?.authorize();
+      const swapped = await this.objects.putIfMatch(prefix + "head.json", headBody, head?.etag ?? null);
       if (!swapped) continue; // the head moved; mint again on the new head
+      await this.requirePermitted(draft);
       return { status: "committed", sourceSet };
     }
     throw new Error(`publish conflict: the source-set head kept moving: ${draft.notebookId}`);
@@ -147,12 +184,42 @@ export class NotebookSourceSetRepository {
 
   // The notebook's current committed source set, or null.
   async readCurrentSourceSet(
-    tenantId: string, notebookId: string,
+    tenantId: string, notebookId: string, expectedRevisionId?: string,
   ): Promise<NotebookSourceSet | null> {
     const head = await this.readHeadRaw(tenantId, notebookId);
-    if (!head) return null;
+    if (!head || (expectedRevisionId !== undefined && head.stored.sourceSet.revisionId !== expectedRevisionId)) return null;
     assertNotebookSourceSet(head.stored.sourceSet);
-    return head.stored.sourceSet;
+    if (!await this.permitted(head.stored.sourceSet)) return null;
+    const latest = await this.objects.get(await this.prefix(notebookId) + "head.json");
+    return latest?.etag === head.etag ? head.stored.sourceSet : null;
+  }
+
+  // The owner can repair their notebook after a pin disappears. Never return unavailable pins
+  // or describe a partial edit view as the committed source set.
+  async readSelectionForEdit(notebookId: string) {
+    const tenantId = this.owner.tenantId;
+    const head = await this.readHeadRaw(tenantId, notebookId);
+    if (!head) return null;
+    const { sourceSet } = head.stored;
+    const sources: ArtifactRef[] = [];
+    for (const ref of sourceSet.sources) if (await this.access.canRead(this.owner, ref)) sources.push(ref);
+    if ((await this.readHeadRaw(tenantId, notebookId))?.etag !== head.etag)
+      throw new NotebookSelectionConflict("notebook head changed");
+    if (sources.length === sourceSet.sources.length) return { sourceSet };
+    return { reselection: { notebookId, expectedRevisionId: sourceSet.revisionId, sources } };
+  }
+
+  async listCurrentNotebooks(cursor?: string): Promise<{ notebooks: string[]; cursor: string | null }> {
+    if (!this.objects.listPage) throw new Error("notebook catalog unavailable");
+    const directory = `memory/${part(this.owner.tenantId)}/notebook-owners/${await this.namespace}/notebooks/`;
+    const page = await this.objects.listPage(directory, cursor, 20), names: string[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(directory)) continue;
+      const match = /^([^/]+)\/head\.json$/.exec(key.slice(directory.length));
+      if (match) names.push(decodeURIComponent(match[1]!));
+    }
+    const current = await Promise.all(names.map(name => this.readHeadRaw(this.owner.tenantId, name)));
+    return { notebooks: names.filter((_name, i) => current[i] !== null), cursor: page.cursor };
   }
 
   // One exact historical revision, or null. Only revisions on the
@@ -167,7 +234,7 @@ export class NotebookSourceSetRepository {
     while (cursor) {
       if (cursor.sourceSet.revisionId === revisionId) {
         assertNotebookSourceSet(cursor.sourceSet);
-        return cursor.sourceSet;
+        return await this.permitted(cursor.sourceSet) ? cursor.sourceSet : null;
       }
       cursor = cursor.parentRevisionId === null
         ? null
@@ -191,19 +258,50 @@ export class NotebookSourceSetRepository {
         ? null
         : await this.readRevisionRaw(tenantId, notebookId, cursor.parentRevisionId);
     }
-    return chain.reverse();
+    const visible = await Promise.all(chain.map(set => this.permitted(set)));
+    return chain.filter((_set, i) => visible[i]).reverse();
+  }
+
+  private async owned(set: NotebookSourceSet): Promise<NotebookSourceSet> {
+    assertNotebookSourceSet(set);
+    const committed = await this.readSourceSetRevision(set.tenantId, set.notebookId, set.revisionId);
+    if (!committed || committed.sources.length !== set.sources.length ||
+      committed.sources.some((ref, i) => refKey(ref) !== refKey(set.sources[i]!))) throw new Error("notebook revision unavailable");
+    return committed;
+  }
+
+  private async requireCurrentMembers(set: NotebookSourceSet): Promise<void> {
+    const current = await this.readCurrentSourceSet(set.tenantId, set.notebookId);
+    const pins = new Set(current?.sources.map(refKey));
+    if (!current || set.sources.some(ref => !pins.has(refKey(ref)))) throw new Error("notebook source unavailable");
   }
 
   // Source-scoped retrieval of one source set: every member resolved at
   // its pinned revision, or reported unavailable with the reason. The
   // set is validated first, so a hand-built set with a foreign member
   // fails before any source is read.
-  async retrieve(set: NotebookSourceSet): Promise<NotebookRetrieval> {
-    assertNotebookSourceSet(set);
+  async retrieve(input: NotebookSourceSet): Promise<NotebookRetrieval> {
+    return this.retrieveChecked(input);
+  }
+
+  // Keep the complete source-set authorization checks while materializing
+  // only the cited artifacts. A historical pin is never promoted to a new head.
+  async retrieveSelected(input: NotebookSourceSet, refs: readonly ArtifactRef[]):
+    Promise<Omit<NotebookRetrieval, "complete">> {
+    const { complete: _unused, ...subset } = await this.retrieveChecked(input, new Set(refs.map(refKey)));
+    return subset;
+  }
+
+  private async retrieveChecked(input: NotebookSourceSet, requested?: ReadonlySet<string>): Promise<NotebookRetrieval> {
+    const set = await this.owned(input);
+    await this.requireCurrentMembers(set);
+    const selected = requested ? set.sources.filter(source => requested.has(refKey(source))) : set.sources;
+    if (requested && (!requested.size || selected.length !== requested.size)) throw new Error("notebook evidence is not selected");
     const members: RetrievedNotebookSource[] = [];
-    for (const source of set.sources) {
-      members.push(await this.retrieveMember(source));
+    for (const source of selected) {
+      members.push(await this.retrieveMember(source, requested !== undefined));
     }
+    await this.requireCurrentMembers(set);
     return {
       notebookId: set.notebookId, tenantId: set.tenantId,
       sourceSetRevisionId: set.revisionId, members,
@@ -217,9 +315,11 @@ export class NotebookSourceSetRepository {
   // anchor, or a member that no longer resolves — is refused, so a
   // claim can only ever cite what the notebook actually pins.
   async readBackEvidence(
-    set: NotebookSourceSet, cited: EvidenceRef,
+    input: NotebookSourceSet, citation: EvidenceRef,
   ): Promise<NotebookEvidenceReadback> {
-    assertNotebookSourceSet(set);
+    const cited = structuredClone(citation);
+    const set = await this.owned(input);
+    await this.requireCurrentMembers(set);
     if (cited.tenantId !== set.tenantId) {
       throw new Error("notebook evidence tenant mismatch");
     }
@@ -230,10 +330,11 @@ export class NotebookSourceSetRepository {
     if (retrieved.status !== "available" || !retrieved.artifact) {
       throw new Error(`cited source is unavailable: ${retrieved.reason}`);
     }
+    await this.requireCurrentMembers(set);
     return { ref: artifactRef(member), artifact: retrieved.artifact, anchor: cited.anchor };
   }
 
-  private async retrieveMember(source: ArtifactRef): Promise<RetrievedNotebookSource> {
+  private async retrieveMember(source: ArtifactRef, trackVaultHead = false): Promise<RetrievedNotebookSource> {
     const row = this.index?.readBack(source.tenantId, source.artifactId) ?? null;
     const indexedRevisionId = row?.revisionId ?? null;
     const stale = indexedRevisionId !== null && indexedRevisionId !== source.revisionId;
@@ -245,7 +346,11 @@ export class NotebookSourceSetRepository {
       };
     }
     const artifact = await this.vault.readRevision(source);
-    if (!artifact) {
+    // The existing student picker uses no search index. A selected citation
+    // can still mark an authorized pin stale against the committed vault head.
+    const vaultHead = !this.index && trackVaultHead && artifact
+      ? await this.vault.headRevision(source.tenantId, source.artifactId) : undefined;
+    if (!artifact || vaultHead === null) {
       return {
         ref: artifactRef(source), status: "unavailable", artifact: null,
         indexedRevisionId, stale,
@@ -254,22 +359,30 @@ export class NotebookSourceSetRepository {
     }
     return {
       ref: artifactRef(source), status: "available", artifact,
-      indexedRevisionId, stale, reason: null,
+      indexedRevisionId, stale: vaultHead === undefined ? stale : vaultHead !== source.revisionId, reason: null,
     };
   }
 
   private async readRevisionRaw(
     tenantId: string, notebookId: string, revisionId: string,
   ): Promise<StoredSourceSet | null> {
-    const stored = await this.objects.get(revisionKey(tenantId, notebookId, revisionId));
+    if (tenantId !== this.owner.tenantId) return null;
+    const stored = await this.objects.get(await this.prefix(notebookId) + `revisions/${part(revisionId)}.json`);
     if (!stored) return null;
-    return JSON.parse(decode(stored.body)) as StoredSourceSet;
+    const record = JSON.parse(decode(stored.body)) as StoredSourceSet;
+    const set = record.sourceSet;
+    if (set.tenantId !== tenantId || set.notebookId !== notebookId || set.revisionId !== revisionId ||
+      await revisionIdOf(record.parentRevisionId, await hashValue([await this.namespace, contentOf(set)])) !== revisionId)
+      throw new Error("notebook revision identity mismatch");
+    assertNotebookSourceSet(set);
+    return record;
   }
 
   private async readHeadRaw(
     tenantId: string, notebookId: string,
   ): Promise<{ stored: StoredSourceSet; etag: string } | null> {
-    const headObject = await this.objects.get(headKey(tenantId, notebookId));
+    if (tenantId !== this.owner.tenantId) return null;
+    const headObject = await this.objects.get(await this.prefix(notebookId) + "head.json");
     if (!headObject) return null;
     const head = JSON.parse(decode(headObject.body)) as { revisionId: string };
     const stored = await this.readRevisionRaw(tenantId, notebookId, head.revisionId);

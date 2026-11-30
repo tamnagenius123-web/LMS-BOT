@@ -1,0 +1,1 @@
+2026-11-30 12:47 KST	Publish the local served bundle check as a reproducible script	Require both generated artifact receipts and exact synthetic fetch behavior to agree without adding any live or CI action	dots-direct	scripts/verify-student-web-bundle.mjs

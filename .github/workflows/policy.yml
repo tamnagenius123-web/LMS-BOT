@@ -2,13 +2,15 @@ name: policy
 # Runs the base branch's checker; the PR's own files are read as Git data, never executed.
 # Inactive on a base that does not yet contain this workflow (the installing PR has no policy check).
 on:
+  push:
+    branches: [main]
   pull_request_target:
     branches: [main]
     types: [opened, synchronize, reopened, edited, ready_for_review]
 permissions:
   contents: read
 concurrency:
-  group: policy-${{ github.event.pull_request.number }}
+  group: policy-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
   policy:
@@ -17,14 +19,16 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch candidate Git objects without checkout
+        if: github.event_name == 'pull_request_target'
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
       - name: Check candidate data using the base checker
+        if: github.event_name == 'pull_request_target'
         run: python3 -B ci/policy/bootstrap.py

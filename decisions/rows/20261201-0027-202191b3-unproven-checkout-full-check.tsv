@@ -1,0 +1,1 @@
+2026-12-01 00:27 KST	An unproven pull request checkout keeps the full formal check	tests/formal-receipt.test.ts requires a pull request event whose base is not in the clone to take the same full check as a push. Throwing when that event has no head sha failed ci run 46449510548.	cursor steward	tests/formal-receipt.test.ts; actions run 46449510548

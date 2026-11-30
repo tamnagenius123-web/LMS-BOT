@@ -1,7 +1,7 @@
 export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
 export type StudentOverview =
   | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
-  | { status: "sign_in_required" | "disconnected" | "reauth_required" | "forbidden" | "unavailable" };
+  | { status: "sign_in_required" | "disconnected" | "awaiting_collection" | "reauth_required" | "forbidden" | "unavailable" };
 
 export const isPreview = (url: URL) =>
   url.protocol === "file:" || url.searchParams.get("mode") === "preview";
@@ -25,7 +25,7 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
     const value: unknown = await response.json();
     if (typeof value !== "object" || value === null) return { status: "unavailable" };
     const x = value as Record<string, unknown>;
-    if (x.status === "disconnected" || x.status === "reauth_required") return { status: x.status };
+    if (x.status === "disconnected" || x.status === "awaiting_collection" || x.status === "reauth_required") return { status: x.status };
     if (x.status !== "ready" || !Array.isArray(x.courses) || !x.courses.every(isCourse)
       || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
       return { status: "unavailable" };
@@ -36,15 +36,116 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
 const messages = {
   sign_in_required: "학생 계정 연결이 필요해요. 계정 연결 전에는 시간표를 표시하지 않습니다.",
   disconnected: "LMS가 아직 연결되지 않았어요. 연결한 뒤 다시 확인해 주세요.",
+  awaiting_collection: "아직 저장된 시간표가 없어요. 계정 연결 영역에서 수집 시작 또는 재시도를 선택해 주세요.",
   reauth_required: "LMS 연결이 만료됐어요. 학교 계정에서 다시 인증한 뒤 확인해 주세요.",
   forbidden: "이 계정은 시간표를 조회할 수 없어요.",
   unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",
 } as const;
 
-export function mountStudentLive(doc: Document): void {
-  const root = doc.querySelector<HTMLElement>("#app");
+import { mountStudentConnection } from "./student-connect.js";
+import { mountCourseNotices } from "./course-notices.js";
+import { mountScheduleFeedback } from "./schedule-feedback.js";
+import { mountMemoryReview } from "./memory/review.js";
+import { mountEpisodeHistory } from "./memory/history.js";
+import { mountCourseSearch } from "./memory/course-search.js";
+import { mountNotebookSources } from "./memory/notebooks.js";
+import { mountCourseNotes, type CourseListState } from "./course-notes.js";
+import { mountStudentRecording } from "./voice/recording-mount.js";
+import type { RecordingPorts } from "./voice/recording-coordinator.js";
+
+/** Only the latest visible session read may update this student's timetable. */
+export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview,
+  setNoteCourses?: (courses: readonly StudentCourse[], state: CourseListState) => void, fetcher: typeof fetch = fetch) {
+  const doc = status.ownerDocument;
+  const notices = mountCourseNotices(doc, fetcher);
+  let generation = 0, suspended = doc.hidden, accountChanging = false;
+  const refresh = async () => {
+    if (suspended || accountChanging || doc.hidden) return;
+    const current = ++generation;
+    notices.clear();
+    setNoteCourses?.([], "loading");
+    retry.disabled = true;
+    status.textContent = "시간표를 확인 중이에요.";
+    const result = await read();
+    if (current !== generation || suspended || doc.hidden) return;
+    retry.disabled = false;
+    if (result.status !== "ready") {
+      // The editor is already hidden. A failed read cannot establish that the student lost the course.
+      if (result.status !== "unavailable") setNoteCourses?.([], "account");
+      status.textContent = messages[result.status];
+      return;
+    }
+    setNoteCourses?.(result.courses, "ready");
+    if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
+    const list = doc.createElement("ul");
+    for (const course of result.courses) {
+      const item = doc.createElement("li");
+      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ") + " ";
+      const open = doc.createElement("button");
+      open.type = "button";
+      open.textContent = "수집된 공지";
+      open.addEventListener("click", () => {
+        if (current === generation && !suspended && !accountChanging && !doc.hidden) notices.open(course.id, course.name, open);
+      });
+      item.append(open);
+      list.append(item);
+    }
+    const time = doc.createElement("p");
+    if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+    status.replaceChildren(list, time, notices.panel);
+  };
+  const clear = (state: "hidden" | "account") => {
+    ++generation;
+    notices.clear();
+    setNoteCourses?.([], state);
+    status.replaceChildren();
+    retry.disabled = true;
+  };
+  const hide = () => { suspended = true; clear("hidden"); };
+  const resume = () => {
+    if (!suspended || doc.hidden) return;
+    suspended = false;
+    void refresh();
+  };
+  doc.addEventListener("visibilitychange", () => { if (doc.hidden) hide(); else resume(); });
+  doc.defaultView?.addEventListener("pagehide", hide);
+  doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) resume(); });
+  return {
+    refresh,
+    changing() { accountChanging = true; clear("account"); },
+    changed() { accountChanging = false; return refresh(); },
+  };
+}
+
+/** DP03.2 embed hook: forwards each overview read to `onOverview` only while it is the latest read and no account
+ *  change started after it; the timetable itself still receives every result and keeps its own fence. */
+export function fenceOverview(read: () => Promise<StudentOverview>, onOverview: (overview: StudentOverview) => void) {
+  let latest = 0;
+  return {
+    async read() {
+      const mine = ++latest;
+      const result = await read();
+      if (mine === latest) onOverview(result);
+      return result;
+    },
+    invalidate() { latest++; },
+  };
+}
+
+export interface StudentLiveOptions {
+  recording?: RecordingPorts;
+  /** DP03.2: mount into this element instead of #app (the v3 shell's persistent account panel). */
+  root?: HTMLElement;
+  /** DP03.2: the timetable's own overview reads (no extra request), latest only, none from before an account change. */
+  onOverview?: (overview: StudentOverview) => void;
+  /** DP03.2: the connection surface's account-change callbacks. */
+  onAccount?: (phase: "changing" | "changed") => void;
+}
+
+export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}): void {
+  const root = options.root ?? doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
-  root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
+  root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
   const styles = doc.createElement("style");
   styles.textContent = `
     :root{color-scheme:light dark;font-family:system-ui,sans-serif;background:light-dark(#edf4ff,#101622);color:light-dark(#192842,#eef3fc)}
@@ -52,27 +153,65 @@ export function mountStudentLive(doc: Document): void {
     .student-live h1{margin:.4rem 0;font-size:clamp(1.8rem,5vw,2.8rem)}.live-mark{color:light-dark(#244d88,#a9c8ff);font-weight:650}.live-actions{display:flex;gap:1rem;align-items:center;flex-wrap:wrap;margin-top:1.5rem}
     .student-live button{border-radius:.6rem;padding:.5rem .8rem;font:inherit}.student-live ul{padding-inline-start:1.25rem}.student-live li{margin:.7rem 0;overflow-wrap:anywhere}
     #live-course-list{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+    #live-connection{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+    #live-connection p{margin:.45rem 0;overflow-wrap:anywhere}
+    .live-connect-form{margin-top:1rem;display:grid;gap:.7rem}
+    .live-connect-form[hidden]{display:none}
+    .live-connect-form label{display:grid;gap:.3rem;font-weight:600}
+    .live-connect-form input{border:1px solid light-dark(#b9cbe8,#39445c);border-radius:.6rem;padding:.55rem .7rem;font:inherit;background:light-dark(#fff,#141c2c);color:inherit}
+    .live-connect-form [role="alert"]{color:light-dark(#b3261e,#ff9d97);margin:0}
+    .live-connect-form [role="alert"]:empty{display:none}
+    .live-memory{border-top:1px solid light-dark(#dde6f5,#39445c);margin-top:1.5rem;padding-top:1rem}
+    .live-memory summary{cursor:pointer;font-weight:650}.live-memory article{border-block-start:1px solid #8886;padding-block:.7rem}
+    .live-memory p{white-space:pre-wrap;overflow-wrap:anywhere}.live-memory button{margin:.25rem .35rem .25rem 0}
+    .live-memory textarea{display:block;box-sizing:border-box;width:100%;min-height:5rem;font:inherit}
+    .live-memory label[hidden]{display:none}.live-memory select{padding:.55rem;font:inherit}
+    .course-notes form:not([hidden]){display:grid;gap:.75rem;margin-block:1rem}
+    .course-notes form label{display:grid;gap:.25rem}.course-notes input{font:inherit;padding:.45rem}
+    .course-notes form button{justify-self:start}
+    .notebook-source-list{margin:1rem 0;min-width:0}.notebook-source-list label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .5rem;padding:.4rem;overflow-wrap:anywhere}.notebook-source-list small{grid-column:2}
   `;
   doc.head.append(styles);
   const status = root.querySelector<HTMLElement>("#live-course-list")!;
   const retry = root.querySelector<HTMLButtonElement>("#live-retry")!;
-  const refresh = async () => {
-    retry.disabled = true;
-    status.textContent = "시간표를 확인 중이에요.";
-    const result = await loadStudentOverview();
-    retry.disabled = false;
-    if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
-    if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
-    const list = doc.createElement("ul");
-    for (const course of result.courses) {
-      const item = doc.createElement("li");
-      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ");
-      list.append(item);
-    }
-    const time = doc.createElement("p");
-    if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-    status.replaceChildren(list, time);
-  };
-  retry.addEventListener("click", () => void refresh());
-  void refresh();
+  const preferences = doc.createElement("section");
+  preferences.hidden = true;
+  preferences.setAttribute("aria-label", "시간표 사용 기록 설정");
+  retry.parentElement!.after(preferences);
+  const feedback = mountScheduleFeedback(preferences);
+  const memory = doc.createElement("section");
+  memory.className = "live-memory";
+  memory.setAttribute("aria-label", "내 기억");
+  preferences.after(memory);
+  const memoryReview = mountMemoryReview(memory);
+  const clearHistory = mountEpisodeHistory(memory);
+  const notebooks = mountNotebookSources(memory);
+  mountCourseSearch(memory);
+  const notes = doc.createElement("section");
+  preferences.before(notes);
+  const fence = options.onOverview ? fenceOverview(loadStudentOverview, options.onOverview) : null;
+  const timetable = mountStudentTimetable(status, retry, fence ? fence.read : loadStudentOverview, mountCourseNotes(notes));
+  const recordingSection = doc.createElement("section");
+  recordingSection.className = "live-memory";
+  recordingSection.setAttribute("aria-label", "녹음 및 전사");
+  memory.after(recordingSection);
+  const recording = mountStudentRecording(recordingSection, options.recording);
+  retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
+  mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+    memoryReview.changed();
+    clearHistory();
+    notebooks.changed();
+    void feedback.refresh();
+    void timetable.changed();
+    options.onAccount?.("changed");
+  }, () => {
+    recording.invalidate();
+    memoryReview.changing();
+    clearHistory();
+    notebooks.changing();
+    timetable.changing();
+    fence?.invalidate();
+    options.onAccount?.("changing");
+  });
+  void timetable.refresh();
 }

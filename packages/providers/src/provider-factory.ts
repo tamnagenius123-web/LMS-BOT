@@ -8,7 +8,7 @@ import type { MeteredSpeechPort } from "../../contracts/src/speech.js";
 import { CredentialVaultError } from "../../vault/src/credentials.js";
 import type { ProviderCredentialVault } from "../../vault/src/provider-credentials.js";
 import { credentialSecretOf } from "../../contracts/src/provider-credentials.js";
-import { TerraTestAdapter } from "./terra.js";
+import { TerraTestAdapter, type TerraAttemptMeter } from "./terra.js";
 import {
   BazeGatewayAdapter, BazeRateLimiter, type BazeProfilePort, type BazeRoutedMeter,
 } from "./baze.js";
@@ -18,6 +18,8 @@ import {
   type OpenRouterSpeechOptions, type SpeechAudioPort,
 } from "./openrouter-speech.js";
 import { guardedSpeechPort } from "./speech-gate.js";
+import { embedSelectedBatch, selectedIndexTokenizer, type EmbeddingAuthority, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
+import { indexCourseDocuments, type CourseDocumentJob, type CourseDocumentTarget } from "./document-indexing.js";
 
 export type ProviderFactoryRefusalCode =
   | RouteRefusalCode
@@ -38,6 +40,7 @@ export interface TenantProviderFactoryDeps {
   http?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   speechOptions?: OpenRouterSpeechOptions;
+  embedding?: EmbeddingOptions;
   // BK06 composition binding for the BAZE route: the one catalog model
   // the route serves and the profile source for the bound connection's
   // own account. Absent, the BAZE route refuses adapter_unavailable —
@@ -50,11 +53,10 @@ export interface TenantProviderFactoryDeps {
 }
 
 // The routed slice of the shared counter (BK04), detected structurally:
-// SqlitePaidCounter carries runRouted; a plain PaidMeter does not, and a
-// BAZE call without it could not record its native credit usage.
+// BAZE requires both native credit accounting and a durable admission per request.
 function routedMeterOf(meter: PaidMeter): BazeRoutedMeter | null {
   const candidate = meter as PaidMeter & Partial<BazeRoutedMeter>;
-  return typeof candidate.runRouted === "function" ? candidate as BazeRoutedMeter : null;
+  return typeof candidate.runRoutedAttempt === "function" ? candidate as BazeRoutedMeter : null;
 }
 
 export class TenantProviderFactory {
@@ -71,9 +73,14 @@ export class TenantProviderFactory {
 
   modelPort(connection: ProviderConnection): ModelPort {
     this.bind(connection, "generation");
-    if (connection.provider === "openai" && connection.credentialKind === "api-key")
+    if (connection.provider === "openai" && connection.credentialKind === "api-key") {
+      const meter = this.deps.meter as PaidMeter & Partial<TerraAttemptMeter>;
+      if (typeof meter.runAttempt !== "function")
+        throw new ProviderFactoryRefusal("adapter_unavailable", "OpenAI generation requires durable request accounting");
       return new TerraTestAdapter(this.tenantId, connection.secretRef,
-        this.keyVaultFor(connection), this.deps.meter, this.deps.http, this.deps.sleep);
+        this.keyVaultFor(connection), meter as TerraAttemptMeter, this.deps.http, this.deps.sleep,
+        { userId: this.userId, connectionId: connection.connectionId, credentialVersion: connection.credentialVersion });
+    }
     if (connection.provider === "ssu-baze" && connection.credentialKind === "api-key") {
       if (!this.deps.baze)
         throw new ProviderFactoryRefusal("adapter_unavailable",
@@ -81,7 +88,7 @@ export class TenantProviderFactory {
       const routed = routedMeterOf(this.deps.meter);
       if (!routed)
         throw new ProviderFactoryRefusal("adapter_unavailable",
-          "BAZE dispatch requires the routed paid meter (BK04) so credit usage is recorded natively; the injected meter has no runRouted");
+          "BAZE dispatch requires the routed paid meter with durable attempt identity and native credit accounting");
       let limiter = this.bazeLimiters.get(connection.connectionId);
       if (!limiter) {
         limiter = new BazeRateLimiter();
@@ -90,7 +97,7 @@ export class TenantProviderFactory {
       return new BazeGatewayAdapter(this.tenantId, connection.secretRef,
         this.keyVaultFor(connection), routed, this.deps.http, {
           modelId: this.deps.baze.modelId, profiles: this.deps.baze.profiles,
-          rateLimiter: limiter, connectionId: connection.connectionId,
+          rateLimiter: limiter, connectionId: connection.connectionId, userId: this.userId,
           credentialVersion: connection.credentialVersion,
           onBillingDrift: this.deps.baze.onBillingDrift,
         });
@@ -122,6 +129,18 @@ export class TenantProviderFactory {
     const route = resolveRoute(connection, capability);
     if (route.status === "refused")
       throw new ProviderFactoryRefusal(route.code, route.reason);
+  }
+
+  embed(request: EmbeddingRequest, authority?: EmbeddingAuthority): Promise<EmbeddingResult> {
+    return embedSelectedBatch(this.tenantId, this.userId, request, this.deps.embedding, this.deps.meter,
+      connection => this.keyVaultFor(connection).resolve(this.tenantId, connection.secretRef, connection.provider),
+      this.deps.http ?? fetch, authority);
+  }
+
+  indexDocuments(job: CourseDocumentJob, target: CourseDocumentTarget) {
+    const owner = { tenantId: this.tenantId, userId: this.userId };
+    const tokenizer = selectedIndexTokenizer(this.tenantId, this.userId, this.deps.embedding, job.index);
+    return indexCourseDocuments(owner, job, target, tokenizer, (request, authority) => this.embed(request, authority));
   }
 
   private keyVaultFor(connection: ProviderConnection): KeyVaultPort {

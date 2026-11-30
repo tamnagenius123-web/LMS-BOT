@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import test from "node:test";
 import gateway from "../workers/gateway/src/index.js";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.js";
-import { createStudentFixture, owner, peer, tenantId, term } from "./student-overview-fixture.js";
+import { createStudentFixture, owner, peer, tenantId, term, updatedAt } from "./student-overview-fixture.js";
 
 test("student overview: actual gateway → owner-scoped committed timetable after SQLite reopen", async (t) => {
   const f = await createStudentFixture();
@@ -20,7 +20,7 @@ test("student overview: actual gateway → owner-scoped committed timetable afte
   const ready = await get(f.ownerToken);
   assert.equal(ready.status, 200);
   assert.equal(ready.headers.get("cache-control"), "private, no-store");
-  assert.deepEqual(await ready.json(), { status: "ready", updatedAt: null,
+  assert.deepEqual(await ready.json(), { status: "ready", updatedAt,
     courses: [{ id: term + "/FIXTURE-001/01", name: f.names.owner, schedule: "월 3-4", room: "FIXTURE-ROOM" }] });
   assert.deepEqual(f.reads, [[tenantId, owner]]);
   const other = await get(f.peerToken);

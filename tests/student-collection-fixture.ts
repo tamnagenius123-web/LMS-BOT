@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import type { CourseTarget } from "../packages/contracts/src/collection.js";
+import type { TimetableSyncInput } from "../packages/contracts/src/timetable.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
+import gateway, { type GatewayEnv } from "../workers/gateway/src/index.js";
+import { collectorService as collector, type CollectorEnv } from "../workers/collector/src/index.js";
+import { studentCollectionAuthority } from "../workers/gateway/src/student-collection-authority.js";
+import { readAppSession } from "../workers/gateway/src/browser-auth.js";
+import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-env.js";
+import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
+import { TimetableStore } from "../workers/collector/src/timetable.js";
+import { createCanvasSource } from "../workers/collector/src/canvas-source.js";
+import { RULES, rawOf } from "./canvas-raw.js";
+import { authorityFixture } from "./gateway-authority-fixture.js";
+import { persistentFixtureBucket } from "./student-overview-fixture.js";
+
+export const COLLECTION_ORIGIN = "https://student-collection.invalid";
+export const COLLECTION_TERM = "2099-1";
+export const COLLECTION_NOTICE = "합성 학교 공지: 다음 수업은 실습실에서 진행합니다.";
+
+/** Only school verification/capture/upstream responses are synthetic. No collected artifacts are preseeded. */
+export function studentCollectionFixture() {
+  const authorities = authorityFixture(), storage = persistentFixtureBucket();
+  const objects = r2ObjectStore(storage.bucket), vault = new VaultStore(objects);
+  const timetables = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "synthetic-school-capture" });
+  const fingerprints = new Map<string, number>(), calls: { kind: "list" | "body"; target: CourseTarget }[] = [];
+  const faults = new Map<string, "auth-required" | "unavailable" | "missing-body">();
+  let gate: (() => Promise<void>) | undefined;
+  const scope = (tenant: string, user: string) => JSON.stringify([tenant, user]);
+  const capture = (tenantId: string, userId: string): TimetableSyncInput => ({ tenantId, userId,
+    syncId: crypto.randomUUID(), term: COLLECTION_TERM,
+    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: [
+      { courseCode: "SYN-101", title: "합성 자료구조", section: "01", meetings: [{ dayOfWeek: "mon", periodText: "1교시", room: "합성 실습실" }] },
+      { courseCode: "SYN-102", title: "합성 운영체제", section: "01", meetings: [{ dayOfWeek: "tue", periodText: "2교시", room: "합성 강의실" }] },
+    ] }, mappings: [
+      { term: COLLECTION_TERM, courseCode: "SYN-101", section: "01", service: "canvas", sourceId: "synthetic-source-101" },
+      { term: COLLECTION_TERM, courseCode: "SYN-102", section: "01", service: "canvas", sourceId: "synthetic-source-102" },
+    ] });
+  const env: GatewayEnv = { ...authorities.env, VAULT: storage.bucket, LMS_VERIFY: { async verify(tenantId, userId) {
+    // Authentication does not pre-populate the product's timetable or collected originals.
+    const key = scope(tenantId, userId); fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
+    return { status: "verified" as const };
+  } } };
+  const collectorEnv: CollectorEnv = { VAULT: storage.bucket, ACTIVE_TERM: COLLECTION_TERM,
+    STUDENT_COLLECTION_AUTHORITY: studentCollectionAuthority(env), COLLECTION_REQUEST_LIMIT: 50,
+    STUDENT_COLLECTION_SOURCE: { async open(owner) {
+      const key = scope(owner.tenantId, owner.userId), fingerprint = fingerprints.get(key);
+      if (fingerprint === undefined) return null;
+      return { owner, current: async () => fingerprints.get(key) === fingerprint,
+        async timetable() {
+          const value = capture(owner.tenantId, owner.userId);
+          return { term: value.term, capture: value.capture, mappings: value.mappings };
+        },
+        source: createCanvasSource({
+          async fetchPage(target) {
+            calls.push({ kind: "list", target });
+            const fault = faults.get(target.sourceId);
+            if (fault === "auth-required" || fault === "unavailable") return rawOf({ status: fault });
+            return rawOf({ status: "ok", items: [{ itemId: "notice-1", modifiedAt: "2099-01-01T00:00:00Z", kind: "notice" }], nextCursor: null });
+          },
+          async fetchBody(target, header) {
+            calls.push({ kind: "body", target });
+            await gate?.();
+            const fault = faults.get(target.sourceId);
+            if (fault) return rawOf({ status: fault });
+            return rawOf({ status: "ok", item: { ...header,
+              title: target.sourceId === "synthetic-source-101" ? "실습실 변경 안내" : "운영체제 준비 자료",
+              body: target.sourceId === "synthetic-source-101" ? COLLECTION_NOTICE : "합성 운영체제 공지: 다음 수업 전 프로세스 자료를 읽어 주세요.",
+              sourceLocator: "https://lms.synthetic.test/notices/" + target.sourceId, attachments: [] } });
+          },
+        }, RULES) };
+    } } };
+  env.COLLECTOR = { fetch: request => collector.fetch(request, collectorEnv) };
+  const request = (path: string, cookie?: string, body?: unknown) => gateway.fetch(new Request(COLLECTION_ORIGIN + path, {
+    method: body === undefined ? "GET" : "POST", headers: { origin: COLLECTION_ORIGIN,
+      ...(cookie ? { cookie } : {}), "content-type": "application/json" },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }), env);
+  const connect = async (cookie?: string) => {
+    const response = await request("/api/student/connect", cookie, { loginId: "synthetic-student", password: "synthetic-password" });
+    assert.equal(response.status, 200);
+    return response.headers.get("set-cookie")!.split(";")[0]!;
+  };
+  const owner = async (cookie: string) => {
+    const session = await readAppSession(cookie.slice(cookie.indexOf("=") + 1), authorityBrowserEnv(env).APP_SESSIONS!);
+    assert.ok(session); return { tenantId: session.tenantId, userId: session.userId };
+  };
+  return { env, collectorEnv, objects, vault, timetables, calls, faults, request, connect, owner, capture,
+    originals: new ObservedNotebookOriginals(objects, vault),
+    blockBody: (callback: (() => Promise<void>) | undefined) => { gate = callback; },
+    reopen() { storage.reopen(); authorities.restart(); },
+    close() { storage.close(); authorities.close(); },
+  };
+}
