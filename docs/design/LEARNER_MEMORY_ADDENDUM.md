@@ -1,3 +1,14 @@
+---
+type: Addendum
+title: "Learner memory addendum — Neural Wiki over readable learner memory"
+description: "LM-1 implementation design adding readable, user-confirmed learner memory and the Socratic Neural Wiki optimization layer to the revised baseline."
+tags: [learner-memory, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.learner-memory
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.decider-skill}
+---
 # LEARNER_MEMORY_ADDENDUM.md — Neural Wiki over readable learner memory
 
 **Revision:** LM-1, 2026-11-29, Asia/Seoul. **Status:** implementation design incorporating the owner's later memory and Neural Wiki instructions. This document adds learner-facing memory to the revised baseline; it does not replace the evidence vault or claim an already working learner model.
