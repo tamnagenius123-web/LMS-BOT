@@ -1,3 +1,16 @@
+---
+type: Supplement
+title: "RAG_SUPPLEMENT — RAG/임베딩 연구 메모 랜딩 보충 노트"
+description: "Landing supplement for the RAG/embeddings memo: the Decider pin correction (the :free listing is not a design basis), paid-counter stage scope and deployment boundaries; where it conflicts with the memo, this note wins."
+tags: [supplement, rag]
+x-lms-profile: "1"
+x-lms-id: lms.design.rag-supplement
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.rag-embeddings-memo}
+  - {kind: cites, target: lms.design.decider-skill}
+  - {kind: cites, target: lms.design.addenda-supplement}
+---
 # RAG_SUPPLEMENT — RAG/임베딩 연구 메모 랜딩 보충 노트
 
 Astra Pro RAG/임베딩 연구 메모(`RAG_EMBEDDINGS_RESEARCH_MEMO.md`, Revision RAG-1)를 레포에 랜딩하면서, 감사(RAG_AUDIT, 2026-11-29)에서 확인된 프레이밍 오류·범위 확장·배포 경계를 이 노트 한 곳에서 정정한다. 메모 원문은 고치지 않는다 — 원문과 이 노트가 충돌하면 이 노트가 이긴다.

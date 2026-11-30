@@ -1,3 +1,14 @@
+---
+type: Research memo
+title: "Prime Agent, refinable tools and operational feedback"
+description: "Research memo on Python-authored tools and executable skills with programmatic discovery, Foundry-style objects/actions/feedback, and learning from minimized implicit signals."
+tags: [research, tools, feedback]
+x-lms-profile: "1"
+x-lms-id: lms.design.prime-foundry-feedback
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.byok-decider-memo}
+---
 # LMS-BOT — Prime Agent, refinable tools and operational feedback
 
 **Research memo 1 · 2026-11-29 · proposed design, not implementation.** This addresses follow-up 5 and the reference collections in follow-ups 7–8. It consumes the BYOK/Perplexity Decider correction in the companion delta memo. No donor code was executed, copied into LMS-BOT or deployed; source/test inspection is not a successful runtime test.
