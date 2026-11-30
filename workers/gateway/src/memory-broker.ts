@@ -6,6 +6,7 @@ import { assertProposalDecision, MAX_PENDING_PROPOSALS, type EpisodeRef, type Le
   type MemoryProposal } from "../../../packages/contracts/src/learner-memory.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
 import type { MemoryReviewItem, MemoryReviewPage } from "../../../packages/contracts/src/memory-review.js";
+import { studentNotebookPinSchema } from "../../../packages/contracts/src/student-notebooks.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
 import { LearnerMemoryStore, StaleLearnerRevision, type SweepLearnerCopies } from "../../../packages/vault/src/learner-memory/store.js";
@@ -17,6 +18,7 @@ import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-au
 import { mayAccessStudentMemory, mayManageOwnStudentMemory } from "./student-connection.js";
 import type { EpisodeIntent, EpisodeReply } from "./episode-history.js";
 import type { EpisodicMemoryStore } from "../../../packages/vault/src/learner-memory/episodes.js";
+import { readMemoryOriginal, type MemoryOriginalEnv } from "./memory-original.js";
 
 const common = { requestId: id, operationId: id }, target = { artifactId: id, revisionId: id, contentHash: id };
 const statement = z.string().trim().min(1).max(512);
@@ -25,6 +27,8 @@ const inputSchema = z.discriminatedUnion("action", [
   z.strictObject({ ...common, action: z.literal("propose"), sessionId: id, turnRevision: id }),
   z.strictObject({ ...common, action: z.literal("read") }),
   z.strictObject({ ...common, ...target, action: z.literal("read-evidence") }),
+  z.strictObject({ ...common, ...target, action: z.literal("read-original"),
+    source: studentNotebookPinSchema }),
   z.strictObject({ ...common, action: z.literal("delete"), deletionId: id, artifactId: id, includeEpisodes: z.boolean() }),
   z.strictObject({ ...common, action: z.literal("cancel-generation") }),
   z.strictObject({ ...common, ...target, action: z.enum(["keep", "not-now", "dont-remember"]) }),
@@ -34,7 +38,7 @@ const inputSchema = z.discriminatedUnion("action", [
 type Input = z.infer<typeof inputSchema>;
 type Owner = Pick<AuthContext, "tenantId" | "userId">;
 type Reply = { status: number; state?: string; operationId?: string; card?: MemoryProposal; ref?: ArtifactRef;
-  path?: string; projection?: ProjectionGeneration; episode?: { text: string } };
+  path?: string; projection?: ProjectionGeneration; episode?: { text: string }; scope?: LearnerScope };
 interface EpisodeSignal extends Owner {
   episode: EpisodeRef; evidence: EvidenceRef; summary: string; scope: LearnerScope;
   entryKind: Exclude<LearnerEntryKind, "tuning_overlay">; expiresAt?: string | null;
@@ -199,11 +203,10 @@ export class MemoryBroker {
       }
     }
     if (deletion) return deletion.status === "complete" ? forgotten : { status: 410, state: "deletion-pending" };
-    if (input.action === "read-evidence") {
+    if (input.action === "read-evidence" || input.action === "read-original") {
       const journal = row();
       if (input.artifactId !== entryId || !journal || !["pending", "keep", "edit-and-keep"].includes(String(journal.phase)))
         return { status: 404 };
-      if (!this.episodes.readEpisodeByKey) return { status: 503 };
       const current = await this.entries.readCurrentEntry(tenantId, entryId);
       if (!current) return { status: 404 };
       if (current.revisionId !== input.revisionId || current.contentHash !== input.contentHash) return { status: 409 };
@@ -211,6 +214,16 @@ export class MemoryBroker {
       if (journal.phase === "pending" ? lifecycle !== "proposed"
         : !(lifecycle === "active_derived" || lifecycle === "contested" || (lifecycle === "confirmed" && current.data.confirmation?.userId === userId)))
         return { status: 404 };
+      if (input.action === "read-original") {
+        if (!current.evidenceRefs.some(ref => ref.tenantId === tenantId && ref.artifactId === input.source.artifactId
+          && ref.revisionId === input.source.revisionId)) return { status: 404 };
+        if (await this.entries.deletionFor(tenantId, entryId)) return { status: 410 };
+        const live = row();
+        if (!live || live.phase !== journal.phase || (live.phase === "pending" && live.expires_ms != null
+          && Number(live.expires_ms) <= Date.parse(this.now()))) return { status: 404 };
+        return { status: 200, scope: current.data.scope };
+      }
+      if (!this.episodes.readEpisodeByKey) return { status: 503 };
       const episodeKey = String(journal.episode_key);
       const source = await this.episodes.readEpisodeByKey(owner, episodeKey);
       if (!source || source.tenantId !== tenantId || source.userId !== userId) return { status: 404 };
@@ -410,7 +423,7 @@ export class MemoryBroker {
   }
 }
 
-export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS"> {
+export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS">, MemoryOriginalEnv {
   MEMORY_BROKER?: Pick<MemoryBroker, "handle"> & Partial<Pick<MemoryBroker, "review" | "history">>;
   MEMORY_AUDIT?: AuditPort;
 }
@@ -431,7 +444,8 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   const isProjection = url.pathname === "/memory/projections";
   const isEvidence = url.pathname === "/memory/evidence";
   const isStudentDecision = url.pathname === "/api/student/memory/decisions";
-  if (!input.success || isProjection !== (input.data.action === "read-projection") || isEvidence !== (input.data.action === "read-evidence"))
+  if (!input.success || isProjection !== (input.data.action === "read-projection")
+    || isEvidence !== (input.data.action === "read-evidence" || input.data.action === "read-original"))
     return Response.json({ ok: false }, { status: 400 });
   if (isStudentDecision) {
     if (!mayManageOwnStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
@@ -471,6 +485,17 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
         && mayAccessStudentMemory(current) && current.enabledCapabilities.includes("read-source");
     };
     if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
+    if (input.data.action === "read-original") {
+      if (!mayManageOwnStudentMemory(auth)) return Response.json({}, { status: 403 });
+      const owner = { tenantId: auth.tenantId, userId: auth.userId };
+      const intent = input.data;
+      return readMemoryOriginal(env, owner, intent, () => broker.handle(owner, intent), async () => {
+        const current = await readAppSession(token, env.APP_SESSIONS!);
+        if (!current || current.tenantId !== owner.tenantId || current.userId !== owner.userId
+          || !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source"))
+          throw new AuthorityChanged();
+      });
+    }
     try { output = await broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, input.data); }
     catch { return Response.json({ ok: false }, { status: 503 }); }
     if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
