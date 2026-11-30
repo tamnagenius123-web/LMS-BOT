@@ -1,7 +1,10 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { applyBoardPatch, renderBoardEdit } from "./board-write.js";
+import type { BoardDocument } from "./board-write.js";
 import { readJson, runConsult } from "./consult.js";
+import { planExecution, readSwitches } from "./execute.js";
 import type { ResidualPacket } from "./decider.js";
 import { renderViews } from "./regenerate.js";
 import { buildHealthReport, renderReport } from "./report.js";
@@ -43,6 +46,7 @@ function asArray<T>(parsed: unknown, key: string): T[] {
 
 export async function runCli(argv: readonly string[]): Promise<CliResult> {
   if (argv[0] === "consult") return runConsultCli(argv.slice(1));
+  if (argv[0] === "apply") return runApplyCli(argv.slice(1));
   const boardPath = argValue(argv, "--board");
   if (!boardPath) {
     return { code: 2, stdout: "", stderr: "usage: --board <units.json> [--events <events.json>] [--profiles <profiles.json>] [--now <iso>] [--out <dir>]\n" };
@@ -98,6 +102,42 @@ async function runConsultCli(argv: readonly string[]): Promise<CliResult> {
     now: () => new Date(),
   });
   return { code: result.status === "advised" ? 0 : 3, stdout: canonicalJson(result) + "\n", stderr: "" };
+}
+
+// apply --board <units.json> [--events e.json] [--profiles p.json] [--now iso]
+//       [--params tools/orchestration/parameters.json] [--write]
+// Plans the owner-enabled execution paths (live assignment, split
+// execution) as one typed board patch. Without --write it only prints the
+// patch; with --write it re-reads the board, refuses a changed revision,
+// and rewrites only the touched units. Landing is a normal PR.
+async function runApplyCli(argv: readonly string[]): Promise<CliResult> {
+  const boardPath = argValue(argv, "--board");
+  if (!boardPath) return { code: 2, stdout: "", stderr: "usage: apply --board <units.json> [--events e.json] [--profiles p.json] [--now iso] [--params p.json] [--write]\n" };
+  const text = await readFile(boardPath, "utf8");
+  const doc = JSON.parse(text) as BoardDocument;
+  const events = argValue(argv, "--events") ? asArray<CoordinationEvent>(await readJson(argValue(argv, "--events") as string), "events") : [];
+  const profiles = new Map<string, AgentProfile>();
+  if (argValue(argv, "--profiles")) {
+    for (const p of asArray<AgentProfile>(await readJson(argValue(argv, "--profiles") as string), "agents")) profiles.set(p.agentId, p);
+  }
+  const nowArg = argValue(argv, "--now");
+  const nowMs = nowArg ? Date.parse(nowArg) : Date.now();
+  if (Number.isNaN(nowMs)) return { code: 2, stdout: "", stderr: `--now is not a valid timestamp: ${nowArg}\n` };
+  const switches = readSwitches(await readJson(argValue(argv, "--params") ?? "tools/orchestration/parameters.json"));
+  const plan = planExecution(doc, events, profiles, nowMs, switches);
+  if (plan.patch === null) return { code: 0, stdout: canonicalJson({ patch: null, notes: plan.notes, switches }) + "\n", stderr: "" };
+  const result = applyBoardPatch(doc, plan.patch);
+  if (!result.ok) return { code: 1, stdout: canonicalJson({ patch: plan.patch, refused: result }) + "\n", stderr: "" };
+  let written = false;
+  if (argv.includes("--write")) {
+    const nowText = await readFile(boardPath, "utf8");
+    const current = JSON.parse(nowText) as BoardDocument;
+    if (current.revision !== doc.revision) return { code: 1, stdout: "", stderr: `REVISION_CONFLICT: board moved from ${doc.revision} to ${current.revision}\n` };
+    await writeFile(boardPath + ".tmp", renderBoardEdit(nowText, current, result.doc), "utf8");
+    await rename(boardPath + ".tmp", boardPath);
+    written = true;
+  }
+  return { code: 0, stdout: canonicalJson({ patch: plan.patch, revision: result.doc.revision, digest: result.digest, written, notes: plan.notes }) + "\n", stderr: "" };
 }
 
 const invokedAsMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href;
