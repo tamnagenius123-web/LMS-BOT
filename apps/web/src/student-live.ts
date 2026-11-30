@@ -46,6 +46,51 @@ import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
 import { mountEpisodeHistory } from "./memory/history.js";
 
+/** Only the latest visible session read may update this student's timetable. */
+export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview) {
+  const doc = status.ownerDocument;
+  let generation = 0, suspended = doc.hidden, accountChanging = false;
+  const refresh = async () => {
+    if (suspended || accountChanging || doc.hidden) return;
+    const current = ++generation;
+    retry.disabled = true;
+    status.textContent = "시간표를 확인 중이에요.";
+    const result = await read();
+    if (current !== generation || suspended || doc.hidden) return;
+    retry.disabled = false;
+    if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
+    if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
+    const list = doc.createElement("ul");
+    for (const course of result.courses) {
+      const item = doc.createElement("li");
+      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ");
+      list.append(item);
+    }
+    const time = doc.createElement("p");
+    if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
+    status.replaceChildren(list, time);
+  };
+  const clear = () => {
+    ++generation;
+    status.replaceChildren();
+    retry.disabled = true;
+  };
+  const hide = () => { suspended = true; clear(); };
+  const resume = () => {
+    if (!suspended || doc.hidden) return;
+    suspended = false;
+    void refresh();
+  };
+  doc.addEventListener("visibilitychange", () => { if (doc.hidden) hide(); else resume(); });
+  doc.defaultView?.addEventListener("pagehide", hide);
+  doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) resume(); });
+  return {
+    refresh,
+    changing() { accountChanging = true; clear(); },
+    changed() { accountChanging = false; return refresh(); },
+  };
+}
+
 export function mountStudentLive(doc: Document): void {
   const root = doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
@@ -85,29 +130,13 @@ export function mountStudentLive(doc: Document): void {
   preferences.after(memory);
   const refreshMemory = mountMemoryReview(memory);
   const clearHistory = mountEpisodeHistory(memory);
-  const refresh = async () => {
-    retry.disabled = true;
-    status.textContent = "시간표를 확인 중이에요.";
-    const result = await loadStudentOverview();
-    retry.disabled = false;
-    if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
-    if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
-    const list = doc.createElement("ul");
-    for (const course of result.courses) {
-      const item = doc.createElement("li");
-      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ");
-      list.append(item);
-    }
-    const time = doc.createElement("p");
-    if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-    status.replaceChildren(list, time);
-  };
-  retry.addEventListener("click", () => { feedback.manualRefresh(); void refresh(); });
+  const timetable = mountStudentTimetable(status, retry);
+  retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     refreshMemory();
     clearHistory();
     void feedback.refresh();
-    void refresh();
-  });
-  void refresh();
+    void timetable.changed();
+  }, timetable.changing);
+  void timetable.refresh();
 }

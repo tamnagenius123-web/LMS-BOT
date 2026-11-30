@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  describeConnection, loadStudentConnection, parseConnectionView,
+  describeConnection, loadStudentConnection, mountStudentConnection, parseConnectionView,
   requestStudentCollection, requestStudentDisconnect, submitStudentConnection,
   type StudentConnectionView,
 } from "../apps/web/src/student-connect.js";
@@ -15,6 +15,38 @@ import {
 
 const BLOCKED_REASON =
   "live LMS login verification is not bound yet: the session-fetch adapter (BA12.1) is blocked on source observation (BA11), so a sealed credential cannot be checked against the school from the server side";
+
+test("a submitted connection rechecks the session even when the gateway changed it before an unreadable response", async t => {
+  class Element extends EventTarget {
+    children: Element[] = [];
+    value = "";
+    setAttribute() {}
+    append(...nodes: Element[]) { this.children.push(...nodes); }
+    replaceChildren(...nodes: Element[]) { this.children = nodes; }
+  }
+  const elements = new Map<string, Element>();
+  const doc = { createElement(tag: string) { const el = new Element(); elements.set(tag, el); return el; } };
+  let session = "first", finish!: () => void;
+  const reads: string[] = [], events: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string) => {
+    if (url === "/api/student/connect") {
+      session = "second";
+      await new Promise<void>(resolve => { finish = resolve; });
+      return new Response("{");
+    }
+    reads.push(session);
+    return Response.json(view({ state: "connected", loginId: session }));
+  });
+  const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+  mountStudentConnection(doc as unknown as Document, new Element() as unknown as HTMLElement,
+    () => events.push("read " + session), () => events.push("hide " + session));
+  await flush();
+  elements.get("form")!.dispatchEvent(new Event("submit"));
+  assert.deepEqual(events, ["hide first"]);
+  finish(); await flush();
+  assert.deepEqual(events, ["hide first", "read second"]);
+  assert.deepEqual(reads, ["first", "second"]);
+});
 
 function view(overrides: Partial<StudentConnectionView> = {}): StudentConnectionView {
   return {
