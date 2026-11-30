@@ -63,6 +63,17 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
   return env;
 }
 
+// The overview's session port resolves exactly like the browser-task
+// surface's (injected ports win, otherwise the USER_RUNTIME object).
+// STUDENT_OVERVIEW is never resolved here: its production source is the
+// collector's committed timetable read model, bound by the env-provider
+// unit; until then the handler answers a verified session with an honest
+// 503 instead of fixture data.
+function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
+  const sessions = resolveBrowserEnv(env).APP_SESSIONS;
+  return sessions ? { ...env, APP_SESSIONS: sessions } : env;
+}
+
 const now = (): string => new Date().toISOString();
 
 function json(body: unknown, status = 200): Response {
@@ -156,7 +167,7 @@ export default {
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
     if (request.method === "GET" && url.pathname === "/api/student/overview")
-      return handleStudentOverview(request, env);
+      return handleStudentOverview(request, resolveOverviewEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
     if (request.method === "POST" && url.pathname === "/actions") {
