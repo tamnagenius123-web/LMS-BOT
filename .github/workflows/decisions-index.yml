@@ -39,8 +39,7 @@ on:
       - .github/workflows/decisions-index.yml
   workflow_dispatch:
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 concurrency:
   group: decisions-index
   cancel-in-progress: false
@@ -62,7 +61,10 @@ jobs:
       - name: Index is current
         run: python3 scripts/decisions-index.py --check
   regenerate:
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    permissions:
+      contents: write
+      pull-requests: write
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
