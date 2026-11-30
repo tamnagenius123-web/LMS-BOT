@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
+import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
 const courseSchema = z.strictObject({
-  id: browserRefSchema,
+  id: studentCourseIdSchema,
   name: z.string().trim().min(1).max(300),
   schedule: z.string().trim().min(1).max(300).nullable(),
   room: z.string().trim().min(1).max(160).nullable(),

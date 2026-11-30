@@ -18,7 +18,7 @@ import { fakeR2Bucket } from "./fake-r2-bucket.ts";
 const { chromium } = createRequire(import.meta.url)("playwright");
 const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
 const app = withStudentWeb(gateway, () => html);
-const origin = "https://notices.invalid", term = "2099-1", courseCode = "SYN/NOTICE", section = "01";
+const origin = "https://notices.invalid", term = "2099-1", courseCode = "자료   구조(기초)/실습%", section = "01";
 const courseName = "합성 자료 읽기", courseKey = courseKeyOf(term, courseCode, section), sourceId = "canvas-fixture-01";
 const owner = { tenantId: "ssu", userId: "fixture-reader" }, peer = { ...owner, userId: "fixture-peer" };
 const title = "기말 자료 배부 안내", ending = "마지막 확인 문장입니다. 장소는 목요일에 안내합니다.";
@@ -88,6 +88,8 @@ try {
     mappings: [{ term, courseCode, section, service: target.service, sourceId }],
   }, collection);
   assert.equal(sync.status, "synced");
+  assert.equal(courseKey, "2099-1/자료 구조(기초)%2F실습%25/01");
+  assert.deepEqual(sync.targets, [target]);
   const ref = await collectNotice(), reads = [], actions = [], external = [];
   const env = { VAULT: bucket, ACTIVE_TERM: term, APP_SESSIONS: sessions, AUDIT: audit,
     COLLECTOR: { async fetch(req) { reads.push(await req.clone().json()); return collector.fetch(req, collection); } },
@@ -107,7 +109,9 @@ try {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
-  await page.goto(origin);
+  const [overview] = await Promise.all([page.waitForResponse(origin + "/api/student/overview"), page.goto(origin)]);
+  assert.equal(overview.status(), 200, "student overview must accept the timetable's stored course key");
+  assert.equal((await overview.json()).courses[0].id, courseKey);
   const course = page.getByRole("listitem").filter({ hasText: courseName });
   await course.waitFor();
   assert.deepEqual(reads[0], owner);
@@ -124,6 +128,35 @@ try {
   assert.deepEqual(actions.map(r => [r.input.action, r.input.courseKey, r.status]), [["list", courseKey, 200], ["read", courseKey, 200]]);
   assert.equal(actions[1].input.artifactId, ref.artifactId);
   assert.equal(actions[1].input.revisionId, ref.revisionId);
+
+  const notes = page.getByRole("region", { name: "강의 노트", exact: true });
+  const selectCourse = () => notes.getByRole("combobox", { name: /^과목/ }).selectOption(courseKey);
+  const noteTitle = "실습 시간에 확인할 질문";
+  const noteBody = "기말 자료의 예제를 다시 풀었다.\n\n두 번째 문단에 남긴 질문은 (1)과 (2)다.";
+  const noteResponse = action => page.waitForResponse(r => r.url() === origin + "/api/student/course-notes" &&
+    r.request().method() === "POST" && r.request().postDataJSON().action === action);
+  const [empty] = await Promise.all([noteResponse("list"), selectCourse()]);
+  assert.equal(empty.status(), 200);
+  assert.deepEqual((await empty.json()).notes, []);
+  await notes.getByRole("button", { name: "새 노트", exact: true }).click();
+  await notes.getByLabel("노트 제목", { exact: true }).fill(noteTitle);
+  await notes.getByLabel("노트 본문", { exact: true }).fill(noteBody);
+  const [created] = await Promise.all([noteResponse("create"), notes.getByRole("button", { name: "노트 저장", exact: true }).click()]);
+  assert.equal(created.status(), 200);
+  const { note } = await created.json();
+  assert.equal(note.courseId, courseKey);
+  assert.equal(note.body, noteBody);
+  await notes.getByText("노트를 저장했어요.", { exact: true }).waitFor();
+  await page.reload();
+  const [listed] = await Promise.all([noteResponse("list"), selectCourse()]);
+  assert.equal(listed.status(), 200);
+  assert.deepEqual((await listed.json()).notes, [{ noteId: note.noteId, revisionId: note.revisionId, title: noteTitle }]);
+  const [reopened] = await Promise.all([noteResponse("read"), notes.getByRole("button", { name: noteTitle, exact: true }).click()]);
+  assert.equal(reopened.status(), 200);
+  assert.deepEqual((await reopened.json()).note, note);
+  const editor = notes.getByLabel("노트 본문", { exact: true });
+  await editor.waitFor();
+  assert.equal(await editor.inputValue(), noteBody);
   assert.deepEqual(external, []);
-  console.log("PASS built student timetable → collected notices → title → complete stored body and final sentence; HTTP list/read 200, exact source and owner grant.");
+  console.log("PASS built student timetable → exact granted notice → save and reopen the same course note after reload.");
 } finally { await browser.close(); db.close(); }

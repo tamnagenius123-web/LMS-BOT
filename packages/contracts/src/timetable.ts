@@ -1,6 +1,29 @@
+import { z } from "zod";
 import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
+import { browserRefSchema } from "./browser.js";
 import type { CourseTarget } from "./collection.js";
 
+// The collector compares source labels in NFC and escapes only the two key delimiters.
+// Changing this encoding would change keys on timetables and notes already in the vault.
+export const normalizeCoursePart = (value: string): string => value.normalize("NFC").trim().replace(/\s+/g, " ");
+export const escapeTimetableKeyPart = (value: string): string => value.replace(/[%/]/g, encodeURIComponent);
+export const courseKeyOf = (term: string, courseCode: string, section: string): string =>
+  [term, courseCode, section].map(part => escapeTimetableKeyPart(normalizeCoursePart(part))).join("/");
+
+export function timetableTermFromKey(key: string): string | null {
+  const parts = key.split("/");
+  if (parts.length !== 3) return null;
+  try {
+    const [term, code, section] = parts.map(decodeURIComponent);
+    if (!term || !code || !section || courseKeyOf(term, code, section) !== key) return null;
+    return term;
+  } catch { return null; }
+}
+
+export const timetableCourseKeySchema = z.string().max(256).regex(/^\P{Cc}+$/u)
+  .refine(key => timetableTermFromKey(key) !== null);
+// Existing overview providers can also use opaque identifiers that predate composite timetable keys.
+export const studentCourseIdSchema = z.union([browserRefSchema, timetableCourseKeySchema]);
 
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
