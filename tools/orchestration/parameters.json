@@ -285,15 +285,24 @@
   "execution": {
     "boardWrites": {
       "class": "parameter",
-      "value": "proposal-only"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/board-write.ts — typed patches (claim, release, add_split_children) against an expected revision; lands through a normal PR and the ci + policy gate"
     },
     "liveAssignment": {
       "class": "parameter",
-      "value": "proposal-only"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/execute.ts — Algorithm D proposals become board claims; the agent auto-accept opt-in, heartbeat freshness, WIP headroom, repeated-pair ban and CONWIP stay hard guards"
     },
     "splitExecution": {
       "class": "parameter",
-      "value": "proposal-only"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:09 KST",
+      "path": "tools/tracker/src/execute.ts — only a committed split negotiation registers its children on the board"
     },
     "roomTransport": {
       "class": "parameter",
