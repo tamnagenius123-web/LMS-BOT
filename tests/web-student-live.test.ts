@@ -47,11 +47,27 @@ function timetableFixture() {
   const status = Object.assign(new Element(), { ownerDocument: doc });
   const retry = { disabled: false };
   const reads: ((v: StudentOverview) => void)[] = [];
+  let noteCourses: readonly string[] = [];
   const timetable = mountStudentTimetable(status as unknown as HTMLElement, retry as HTMLButtonElement,
-    () => new Promise(resolve => { reads.push(resolve); }));
+    () => new Promise(resolve => { reads.push(resolve); }), rows => { noteCourses = rows.map(row => row.id); });
   const ready = (name: string): StudentOverview => ({ status: "ready", courses: [{ id: name, name, room: null, schedule: null }], updatedAt: null });
-  return { doc, status, retry, reads, ...timetable, ready };
+  return { doc, status, retry, reads, ...timetable, ready, noteCourses: () => noteCourses };
 }
+
+test("course notes clear with account changes, empty timetables and failed reads", async () => {
+  const f = timetableFixture();
+  const first = f.refresh(); f.reads[0]!(f.ready("course-a")); await first;
+  assert.deepEqual(f.noteCourses(), ["course-a"]);
+  const stale = f.refresh();
+  f.changing();
+  f.reads[1]!(f.ready("old-course")); await stale;
+  assert.deepEqual(f.noteCourses(), []);
+  const empty = f.changed();
+  f.reads[2]!({ status: "ready", courses: [], updatedAt: null }); await empty;
+  assert.deepEqual(f.noteCourses(), []);
+  const disconnected = f.refresh(); f.reads[3]!({ status: "disconnected" }); await disconnected;
+  assert.deepEqual(f.noteCourses(), []);
+});
 
 test("account changes suppress visible and restored reads until the session is rechecked", async () => {
   const f = timetableFixture();
