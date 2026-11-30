@@ -15,16 +15,18 @@ function request(opts: RequestInit = {}, query = "") {
     ...opts, headers: new Headers(opts.headers ?? { cookie: "__Host-lms-session=" + COOKIE_VALUE }),
   });
 }
-function fixture() {
+function fixture(verifiedStudent = false) {
   const reads: Array<[string, string]> = [];
+  const owner = verifiedStudent ? { ...scope, tenantId: "ssu" } : scope;
   const env: GatewayEnv = {
     APP_SESSIONS: { readSession: async digest => {
       assert.match(digest, /^[a-f0-9]{64}$/);
-      return { ...scope, enabledCapabilities: ["read-source"], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
+      return { ...owner, ...(verifiedStudent ? { studentMemoryVerified: true } : {}),
+        enabledCapabilities: ["read-source"], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
     } },
-    STUDENT_OVERVIEW: { readOverview: async (tenantId, userId) => { reads.push([tenantId, userId]); return data; } },
+    STUDENT_OVERVIEW: { readOverview: async (tenantId, userId) => { reads.push([tenantId, userId]); return { ...data, ...owner }; } },
   };
-  return { env, reads };
+  return { env, reads, owner };
 }
 test("gateway student overview uses only verified user scope and emits a private bounded response", async () => {
   const { env, reads } = fixture();
@@ -48,6 +50,17 @@ test("unwired, signed-out, and disconnected student state are not presented as r
   assert.deepEqual(await disconnected.json(), { status: "disconnected", courses: [], updatedAt: null });
   assert.deepEqual(reads, []);
 });
+test("a verified student awaits first collection only when the collector has no committed timetable", async () => {
+  const { env, owner } = fixture(true);
+  for (const expected of ["disconnected", "reauth_required", "ready", "awaiting_collection"] as const) {
+    const view = { status: expected, courses: [], updatedAt: null };
+    const raw = expected === "awaiting_collection" ? null : { ...owner, ...view };
+    const res = await gateway.fetch(request(), { ...env, STUDENT_OVERVIEW: { readOverview: async () => raw } });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), view);
+  }
+});
+
 test("the overview protects session capability, source scope, and verified output", async () => {
   const { env, reads } = fixture();
   const denied = await gateway.fetch(request(), { ...env, APP_SESSIONS: { readSession: async () =>

@@ -14,3 +14,9 @@ bucket_name = "lms-bot-vault"
 
 [vars]
 ACTIVE_TERM = "2026-2"
+
+# Collection receives only validity checks, never gateway authority namespaces.
+[[services]]
+binding = "STUDENT_COLLECTION_AUTHORITY"
+service = "lms-bot-gateway"
+entrypoint = "StudentCollectionAuthorityEntrypoint"

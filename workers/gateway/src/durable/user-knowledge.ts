@@ -4,6 +4,7 @@ import type { ObjectStorePort } from "../../../../packages/vault/src/object-stor
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { NotebookCourseCatalog } from "../../../../packages/vault/src/retrieval/notebook-course-catalog.js";
 import { NotebookDenseCatalog } from "../../../../packages/vault/src/retrieval/notebook-dense-catalog.js";
+import { NotebookVectorizeCatalog, type NotebookVectorizeOptions } from "../../../../packages/vault/src/retrieval/notebook-vectorize-catalog.js";
 import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
 import { EpisodicMemoryStore } from "../../../../packages/vault/src/learner-memory/episodes.js";
 import { LearnerMemoryProjection } from "../../../../packages/vault/src/learner-memory/projection.js";
@@ -61,9 +62,11 @@ export class UserKnowledgeMemory implements BrokerPort {
   private readonly broker: MemoryBroker;
   private readonly courses: NotebookCourseCatalog;
   private readonly dense: NotebookDenseCatalog;
-  constructor(sql: SqlPort, objects: ObjectStorePort, private readonly serves: (tenantId: string) => Promise<boolean>) {
+  private readonly vectorize?: NotebookVectorizeCatalog;
+  constructor(sql: SqlPort, objects: ObjectStorePort, private readonly serves: (tenantId: string) => Promise<boolean>, vectorize?: NotebookVectorizeOptions) {
     this.courses = new NotebookCourseCatalog(sql, objects);
     this.dense = new NotebookDenseCatalog(sql, objects);
+    if (vectorize) this.vectorize = new NotebookVectorizeCatalog(sql, objects, vectorize);
     const entries = new LearnerMemoryStore(new VaultStore(objects), objects, new LearnerMemoryProjection(sql));
     const episodes = new EpisodicMemoryStore(sql, objects);
     this.broker = new MemoryBroker(sql, entries, episodes, { async generate() { throw Error("memory generation unavailable"); } });
@@ -116,14 +119,17 @@ export class UserKnowledgeMemory implements BrokerPort {
   }
   async denseCoverage(...args: Parameters<NotebookDenseCatalog["coverage"]>) {
     if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    if (this.vectorize) return !!await this.vectorize.coverageStamp(...args);
     return this.dense.coverage(...args);
   }
   async denseCoverageStamp(...args: Parameters<NotebookDenseCatalog["coverageStamp"]>) {
     if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    if (this.vectorize) return this.vectorize.coverageStamp(...args);
     return this.dense.coverageStamp(...args);
   }
   async denseSearch(...args: Parameters<NotebookDenseCatalog["search"]>) {
     if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    if (this.vectorize) return this.vectorize.search(...args);
     return this.dense.search(...args);
   }
 }

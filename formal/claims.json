@@ -19,7 +19,18 @@
       "modelDependencies": {"formal/LmsBot/MemoryProof.lean": "0e846a3dde1377279fb5c0218733c2be2124712a971f713574b40780dcfb9ebf"},
       "fixture": "tests/formal-conformance/memory-ownership.ts",
       "assumptions": ["Authenticated principal and course scope, monotone time, authentic source revisions, complete declared provenance, and use of only the rechecked output."],
-      "implementation": ["packages/contracts/src/artifacts.ts", "packages/vault/src/vault-store.ts", "workers/study/src/publish.ts"],
+      "implementation": [
+        "packages/contracts/src/artifacts.ts",
+        "packages/contracts/src/learner-memory.ts",
+        "packages/vault/src/learner-memory/dependent-copies.ts",
+        "packages/vault/src/learner-memory/episodes.ts",
+        "packages/vault/src/learner-memory/projection.ts",
+        "packages/vault/src/learner-memory/store.ts",
+        "packages/vault/src/vault-store.ts",
+        "workers/collector/src/timetable.ts",
+        "workers/gateway/src/memory-broker.ts",
+        "workers/study/src/publish.ts"
+      ],
       "ownershipAndRestoreEvidence": {
         "model": "formal/LmsBot/MemoryRestore.lean",
         "evaluator": "formal/MemoryOwnershipReplay.lean",

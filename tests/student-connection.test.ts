@@ -5,10 +5,14 @@ import type { BrowserTask } from "../packages/contracts/src/browser.js";
 import type { AuditPort } from "../packages/contracts/src/gateway.js";
 import collector from "../workers/collector/src/index.js";
 import gateway from "../workers/gateway/src/index.js";
-import { readAppSession } from "../workers/gateway/src/browser-auth.js";
-import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-env.js";
+import { readAppSession, sessionDigest } from "../workers/gateway/src/browser-auth.js";
+import {
+  authorityBrowserEnv, authorityStudentConnectionEnv,
+} from "../workers/gateway/src/durable/authority-env.js";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
-import type { LmsVerificationPort } from "../workers/gateway/src/student-connection.js";
+import {
+  LMS_VERIFICATION_BLOCKED_REASON, type LmsVerificationPort,
+} from "../workers/gateway/src/student-connection.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 
@@ -45,7 +49,22 @@ test("student memory access requires successful identity verification on this pa
   const read = (path: string, cookie: string) => gateway.fetch(new Request(origin + path, { method: "POST",
     headers: { origin, cookie }, body: JSON.stringify({ requestId: "read-" + ++id,
       ...(path === "/memory/projections" ? { action: "read-projection", kind: "user" } : {}) }) }), env);
-  const limited = cookieOf(await connect(env));
+  // A session that exists without verification on it — the shape older
+  // builds left behind — is the limited arm: since #753 connect itself
+  // issues no session before verification, the gate is exercised against
+  // an unverified app session seeded through the same ports the handler
+  // issues through.
+  const ports = authorityStudentConnectionEnv(f.env)!;
+  const limitedTenant = "app:" + "1".repeat(32);
+  const prepareIdentity = ports.prepareIdentity;
+  assert.ok(prepareIdentity);
+  await prepareIdentity(limitedTenant, limitedTenant);
+  const limitedToken = "1".repeat(32) + "_" + "f".repeat(64);
+  await ports.putSession(await sessionDigest(limitedToken), {
+    tenantId: limitedTenant, userId: limitedTenant, enabledCapabilities: [],
+    expiresAt: "2099-01-01T00:00:00Z", revokedAt: null,
+  });
+  const limited = "__Host-lms-session=" + limitedToken;
   const granted = cookieOf(await connect({ ...env, LMS_VERIFY: verified }));
   for (const path of ["/memory/review", "/memory/projections"]) {
     assert.equal((await read(path, limited)).status, 403);
@@ -111,27 +130,41 @@ test("connect seals the credential, issues a session, and never echoes the passw
   assert.deepEqual(await overview.json(), { status: "unavailable" });
 });
 
-test("connect without verification reports sealed-but-unverified and cannot read courses or collect", async t => {
+test("connect without verification seals and records the outcome but issues no session (#753)", async t => {
   const f = authorityFixture(); t.after(f.close);
+  // The production default (unbound verifier port) first: the answer is
+  // the sealed-but-unverified view, and no session cookie is issued.
   const response = await connect(f.env);
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie"), null, "no session may be issued before verification");
   const body = await response.json() as { state: string; verification: { status: string; reason: string } };
   assert.equal(body.state, "connected");
   assert.equal(body.verification.status, "unavailable");
   assert.match(body.verification.reason, /BA12\.1/);
-  const cookie = cookieOf(response);
-  assert.deepEqual((await sessionOf(f, cookie)).enabledCapabilities, []);
-  // A real limited session can show connection progress without inheriting school authority.
-  const overview = await gateway.fetch(new Request(origin + "/api/student/overview", {
-    headers: { cookie },
-  }), f.env);
-  assert.equal(overview.status, 403);
-  assert.deepEqual(await overview.json(), { status: "forbidden" });
+  // The sealed record is kept, with the outcome recorded against it.
+  let tenantId = "", userId = "";
+  const unavailable: LmsVerificationPort = { verify: async (tenant, user) => {
+    tenantId = tenant; userId = user;
+    return { status: "unavailable", reason: LMS_VERIFICATION_BLOCKED_REASON };
+  } };
+  const spied = await connect({ ...f.env, LMS_VERIFY: unavailable });
+  assert.equal(spied.status, 200);
+  assert.equal(spied.headers.get("set-cookie"), null);
+  const state = await (await secretFor(f, tenantId)).studentConnectionStatus(tenantId, userId);
+  assert.equal(state.sealed, true);
+  assert.equal(state.loginId, LOGIN_ID);
+  assert.equal(state.record?.verificationStatus, "unavailable");
+  assert.equal(state.record?.verificationReason, LMS_VERIFICATION_BLOCKED_REASON);
+  // With no session issued, the overview ladder still answers
+  // sign_in_required and collect cannot be driven at all.
+  const overview = await gateway.fetch(new Request(origin + "/api/student/overview"), f.env);
+  assert.equal(overview.status, 401);
+  assert.deepEqual(await overview.json(), { status: "sign_in_required" });
   const collect = await gateway.fetch(new Request(origin + "/api/student/collect", {
-    method: "POST", headers: { origin, cookie },
-  }), { ...f.env, COLLECT_DISPATCH: async () => { throw new Error("limited sessions cannot dispatch"); } });
-  assert.equal(collect.status, 403);
-  assert.deepEqual(await collect.json(), { status: "verification_required" });
+    method: "POST", headers: { origin },
+  }), { ...f.env, COLLECT_DISPATCH: async () => { throw new Error("sessionless callers cannot dispatch"); } });
+  assert.equal(collect.status, 401);
+  assert.deepEqual(await collect.json(), { status: "sign_in_required" });
 });
 
 test("rejected verification fails with the verbatim reason, issues no session, and revokes the credential", async t => {
@@ -153,17 +186,26 @@ test("rejected verification fails with the verbatim reason, issues no session, a
   assert.equal(state.record?.verificationReason, reason);
 });
 
-test("a needs_user_action outcome is its own state and still issues the session", async t => {
+test("a needs_user_action outcome is its own state and issues no session (#753)", async t => {
+  let tenantId = "", userId = "";
   const stalling: LmsVerificationPort = {
-    verify: async () => ({ status: "needs_user_action", reason: "학교 로그인 페이지에서 제출이 멈췄어요." }),
+    verify: async (tenant, user) => {
+      tenantId = tenant; userId = user;
+      return { status: "needs_user_action", reason: "학교 로그인 페이지에서 제출이 멈췄어요." };
+    },
   };
   const f = authorityFixture(); t.after(f.close);
   const response = await connect({ ...f.env, LMS_VERIFY: stalling });
   const body = await response.json() as Record<string, unknown>;
   assert.equal(body.state, "needs_user_action");
   assert.deepEqual(body.verification, { status: "needs_user_action", reason: "학교 로그인 페이지에서 제출이 멈췄어요." });
-  assert.ok(response.headers.get("set-cookie"));
-  assert.deepEqual((await sessionOf(f, cookieOf(response))).enabledCapabilities, []);
+  assert.equal(response.headers.get("set-cookie"), null, "no session may be issued before verification");
+  const state = await (await secretFor(f, tenantId)).studentConnectionStatus(tenantId, userId);
+  assert.equal(state.sealed, true);
+  assert.equal(state.record?.verificationStatus, "needs_user_action");
+  const overview = await gateway.fetch(new Request(origin + "/api/student/overview"), f.env);
+  assert.equal(overview.status, 401);
+  assert.deepEqual(await overview.json(), { status: "sign_in_required" });
 });
 
 test("connection status is unconnected without a session and mirrors the record with one", async t => {
@@ -212,14 +254,17 @@ test("collect records the collector's verbatim refusal as blocked, and a complet
   } as never);
   const blockedBody = await blocked.json() as Record<string, unknown>;
   assert.deepEqual(blockedBody.collection, { status: "blocked", reason: "collector composition ports are not bound" });
+  const result = { roundId: "synthetic-round", sequence: 1, status: "collected",
+    snapshotRef: { tenantId: (await sessionOf(f, cookie)).tenantId, artifactId: "synthetic-snapshot", revisionId: "1" },
+    courses: [{ courseKey: "synthetic-course", status: "collected" }] };
   const committed = await gateway.fetch(new Request(origin + "/api/student/collect", {
     method: "POST", headers: { origin, cookie },
   }), {
     ...f.env,
-    COLLECT_DISPATCH: async () => ({ ok: true as const }),
+    COLLECT_DISPATCH: async () => ({ ok: true as const, result }),
   } as never);
   const committedBody = await committed.json() as Record<string, unknown>;
-  assert.deepEqual(committedBody.collection, { status: "committed", reason: null });
+  assert.deepEqual(committedBody.collection, { status: "committed", reason: null, result });
 });
 
 test("collect through the real collector binding surfaces its unbound refusal verbatim", async t => {
@@ -233,7 +278,7 @@ test("collect through the real collector binding surfaces its unbound refusal ve
   } as never);
   const body = await response.json() as { collection: { status: string; reason: string } };
   assert.equal(body.collection.status, "blocked");
-  assert.match(body.collection.reason, /not bound/);
+  assert.match(body.collection.reason, /로그인 연결을 확인할 수 없어요/);
 });
 
 test("bad input, cross-origin posts, and unbound ports are refused truthfully", async t => {
@@ -308,7 +353,7 @@ test("a connected session reads its timetable and a new school-ID submission can
       headers: { cookie: cookieOf(other) },
     }), env as never);
     assert.equal(otherOverview.status, 200);
-    assert.deepEqual(await otherOverview.json(), { status: "disconnected", courses: [], updatedAt: null });
+    assert.deepEqual(await otherOverview.json(), { status: "awaiting_collection", courses: [], updatedAt: null });
   }
 });
 

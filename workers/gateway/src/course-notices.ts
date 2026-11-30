@@ -1,0 +1,188 @@
+import { z } from "zod";
+import type { ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { browserRefSchema as id } from "../../../packages/contracts/src/browser.js";
+import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
+import { studentNotebookPinSchema as pin } from "../../../packages/contracts/src/student-notebooks.js";
+import { studentCourseIdSchema, timetableCourseKeySchema, timetableTermFromKey } from "../../../packages/contracts/src/timetable.js";
+import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { hashValue } from "../../../packages/core/src/collection.js";
+import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
+import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
+import { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
+import { TimetableStore } from "../../collector/src/timetable.js";
+import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+import { mayManageOwnStudentMemory } from "./student-connection.js";
+import type { GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
+
+const command = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("list"), requestId: id, courseKey: timetableCourseKeySchema, cursor: z.string().min(1).max(2048).optional() }),
+  pin.extend({ action: z.literal("read"), requestId: id, courseKey: timetableCourseKeySchema }),
+]);
+const enrollment = z.object({ tenantId: id, userId: id, status: z.enum(["ready", "disconnected", "reauth_required"]),
+  courses: z.array(z.object({ id: studentCourseIdSchema })).max(200) });
+
+const reply = (data: unknown, status: number) => Response.json(data, { status, headers: { "cache-control": "private, no-store" } });
+class UnavailableNotice extends Error {
+  constructor(readonly status: number) { super(); }
+}
+
+const pageCursor = z.strictObject({ version: z.literal(2), scope: z.string().regex(/^[a-f0-9]{64}$/),
+  phase: z.enum(["owner", "legacy"]), cursor: z.string().min(1).nullable() });
+type PagePosition = Pick<z.infer<typeof pageCursor>, "phase" | "cursor">;
+function readCursor(value: string | undefined, scope: string): PagePosition {
+  if (value === undefined) return { phase: "owner", cursor: null };
+  let decoded: z.infer<typeof pageCursor>;
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
+    const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), char => char.charCodeAt(0));
+    decoded = pageCursor.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  } catch { throw new UnavailableNotice(400); }
+  if (decoded.scope !== scope) throw new UnavailableNotice(409);
+  return { phase: decoded.phase, cursor: decoded.cursor };
+}
+function writeCursor(position: PagePosition | null, scope: string): string | null {
+  if (position === null) return null;
+  const value = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ version: 2, scope, ...position }))))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  if (value.length > 2048) throw new Error("course cursor too long");
+  return value;
+}
+
+export async function handleCourseNotices(request: Request, bucket: R2BucketLike | undefined,
+  sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
+  overview: StudentOverviewEnv["STUDENT_OVERVIEW"]): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply({}, 403);
+  const token = sessionCookie(request);
+  if (!token) return reply({}, 401);
+  if (!sessions) return reply({}, 503);
+  try {
+    const auth = await readAppSession(token, sessions);
+    if (!auth) return reply({}, 401);
+    if (!mayManageOwnStudentMemory(auth) || !auth.enabledCapabilities.includes("read-source")) return reply({}, 403);
+    const parsed = command.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return reply({}, 400);
+    if (!audit || !bucket || !overview) return reply({}, 503);
+    const intent = parsed.data, owner = { tenantId: auth.tenantId, userId: auth.userId };
+    const authorize = async () => {
+      const current = await readAppSession(token, sessions);
+      if (!current || current.tenantId !== owner.tenantId || current.userId !== owner.userId ||
+        !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) throw new AuthorityChanged();
+    };
+
+    // Commit a content-free admission. Original titles and bodies never enter the durable audit response.
+    const actionId = "student.course-notices." + intent.action;
+    const admission = await dispatchAction(auth, { actionId, pluginId: "course-notices", tenantId: auth.tenantId,
+      requestId: "course-notices:" + await hashValue([auth.userId, intent.requestId]), resourceRefs: [], input: intent }, {
+      id: actionId, capabilities: ["read-source"], manifest: { id: "course-notices", version: "1", contractVersion: "1",
+        capabilities: ["read-source"], inputs: ["CourseNoticeIntent"], outputs: ["AccessResult"], stages: {} },
+      inputTenant: () => owner.tenantId, validateInput: (value): value is typeof intent => value === intent,
+      nonReplayable: true, execute: authorize,
+    }, audit, () => new Date().toISOString());
+    if (!admission.ok) return reply({}, admission.code === "permission_denied" ? 403 : admission.code === "request_conflict" ? 409 : 503);
+    await authorize();
+
+    return await readBoundCourseSources(owner, bucket, overview, intent, authorize);
+  } catch (error) {
+    return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
+  }
+}
+
+/** Read through the same current enrollment, section binding, owner grant and publication checks as the timetable. */
+export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
+  overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
+  authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>): Promise<Response> {
+  try {
+    if (!command.safeParse(intent).success) return reply({}, 404);
+    const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
+    const timetable = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "course-notice-read" });
+    const term = timetableTermFromKey(intent.courseKey)!;
+    const currentBinding = async () => {
+      const raw = await overview.readOverview(owner.tenantId, owner.userId);
+      if (raw === null) throw new UnavailableNotice(409);
+      const view = enrollment.parse(raw);
+      if (view.tenantId !== owner.tenantId || view.userId !== owner.userId) throw new AuthorityChanged();
+      if (view.status !== "ready") throw new UnavailableNotice(409);
+      if (!view.courses.some(row => row.id === intent.courseKey)) throw new UnavailableNotice(404);
+      const stored = await timetable.read({ ...owner, term });
+      if (stored.status !== "found") throw new UnavailableNotice(409);
+      const row = stored.timetable.courses.find(row => row.courseKey === intent.courseKey);
+      if (!row) throw new UnavailableNotice(404);
+      const bound = stored.bindings.find(b => b.status === "bound" && b.target.courseKey === intent.courseKey);
+      if (bound?.status !== "bound" || bound.term !== term || bound.section !== row.section ||
+        bound.target.tenantId !== owner.tenantId) throw new UnavailableNotice(409);
+      return bound.target;
+    };
+
+    const target = await currentBinding();
+    const namespace = await collectionNamespace(owner), legacyPrefix = `raw/${encodeURIComponent(target.sourceId)}/`;
+    const supersededLegacy = async (ref: ArtifactRef) => intent.action === "list" &&
+      ref.artifactId.startsWith(legacyPrefix) && await vault.headRevision(owner.tenantId, `${namespace}/${ref.artifactId}`) !== null;
+    const currentHead = async (ref: ArtifactRef) => {
+      const revision = await vault.headRevision(ref.tenantId, ref.artifactId);
+      if (intent.action === "list" && revision !== null && revision !== ref.revisionId)
+        throw new UnavailableNotice(409);
+      return revision === ref.revisionId;
+    };
+    const readNotice = async (ref: ArtifactRef) => {
+      // A current owner publication takes precedence even before its personal grant is available.
+      // Never fall back to an older shared body after an owner publication loses access or changes kind.
+      if (await supersededLegacy(ref)) return null;
+      if (!await currentHead(ref)) return null;
+      const source = await originals.readObserved(owner, ref);
+      if (!await currentHead(ref)) return null;
+      if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
+        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(confirmMemoryEvidence && intent.action === "read" && source.data.kind === "assignment")) ||
+        typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
+      return source;
+    };
+    let candidates: Awaited<ReturnType<typeof readNotice>>[];
+    let next: string | null = null;
+    if (intent.action === "list") {
+      const scope = await hashValue(["course-notice-page-v2", owner.tenantId, owner.userId, intent.courseKey, target.sourceId, target.service]);
+      let position: PagePosition | null = readCursor(intent.cursor, scope);
+      candidates = [];
+      // Both collector layouts share one bounded scan; no observation index or migration writes.
+      for (let scanned = 0; scanned < 4; scanned++) {
+        await authorize();
+        const prefix = position.phase === "owner" ? `${namespace}/${legacyPrefix}` : legacyPrefix;
+        const page = await vault.listHeadRefsPage(owner.tenantId, prefix, position.cursor ?? undefined, 4);
+        candidates = await Promise.all(page.refs.map(readNotice));
+        position = page.cursor !== null ? { phase: position.phase, cursor: page.cursor }
+          : position.phase === "owner" ? { phase: "legacy", cursor: null } : null;
+        next = writeCursor(position, scope);
+        // Consume a whole raw page so its continuation never skips a matching notice.
+        if (candidates.some(source => source !== null) || position === null) break;
+      }
+    } else candidates = [await readNotice({ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId })];
+    if (confirmMemoryEvidence) {
+      const status = await confirmMemoryEvidence();
+      if (status !== 200) return reply({}, status);
+    }
+    const current = await currentBinding();
+    if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
+    // A changed original or withdrawn grant during the enrollment read cannot be served.
+    const checked = await Promise.all(candidates.filter(source => source !== null).map(async source => {
+      const observed = await originals.readObserved(owner, source);
+      if (await supersededLegacy(source)) throw new UnavailableNotice(409);
+      return await currentHead(source) ? observed : null;
+    }));
+    const finalBinding = await currentBinding();
+    if (finalBinding.sourceId !== target.sourceId || finalBinding.service !== target.service) return reply({}, 409);
+    await authorize();
+    if (intent.action === "read") {
+      const source = checked[0];
+      if (!source) return reply({}, 404);
+      const detail = { title: source.data.title, body: source.data.body };
+      return reply(confirmMemoryEvidence ? { status: 200, original: {
+        artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
+      } } : detail, 200);
+    }
+    const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
+      revisionId: source.revisionId, title: source.data.title }] : []);
+    return reply({ notices, cursor: next }, 200);
+  } catch (error) {
+    return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
+  }
+}

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { refKey, type ArtifactRef } from "../../../contracts/src/artifacts.js";
 import { OPENAI_EMBEDDING_MODEL, QWEN_EMBEDDING_MODEL } from "../../../contracts/src/provider-connection.js";
 import { sameEmbeddingProfile, type EmbeddingProfile } from "../../../contracts/src/retrieval.js";
+import type { VectorizeManifest } from "../../../contracts/src/vectorize-lifecycle.js";
 import { hashValue } from "../../../core/src/collection.js";
 import { noticePassages, type SourcePassage } from "../../../core/src/retrieval/source-passages.js";
 import type { CourseDocumentBatch } from "../../../providers/src/document-indexing.js";
@@ -260,6 +261,52 @@ export class NotebookDenseCatalog {
 
   async coverage(owner: NotebookOwner, pin: NotebookDensePin): Promise<boolean> {
     return !!(await this.ranked(owner, pin, null, 1))?.hits.length;
+  }
+
+  /** Export only sealed paid vectors mapped back to this owner's current selected originals.
+   * This is a derived projection input, not permission for an index to return source text. */
+  async projection(owner: NotebookOwner, pin: NotebookDensePin) {
+    if (!await this.valid(owner, pin)) return null;
+    const sources = new Map<string, { hash: string; passages: ReturnType<typeof noticePassages> }>();
+    const set = await this.visit(owner, pin, source => {
+      sources.set(refKey(source), { hash: source.contentHash, passages: noticePassages(source) });
+    });
+    if (!set) return null;
+    const scope = this.scope(owner, pin);
+    return this.sql.transaction(() => {
+      const records: VectorizeManifest["records"][number][] = [];
+      const hash = createHash("sha256").update(JSON.stringify(["notebook-dense-coverage-v1", pin.indexRevision, set.revisionId]));
+      for (const ref of set.sources) {
+        const source = sources.get(refKey(ref));
+        if (!source) continue;
+        const ranges = new Map<string, { start: number; end: number }[]>();
+        for (const row of this.vectorRows(scope, ref, source.hash)) {
+          const candidate = source.passages.find(p => p.id === row.parent)?.candidate;
+          const values = storedVector(scope, ref, row);
+          if (!candidate || !values) return null;
+          const parts: unknown = JSON.parse(String(row.chunk));
+          if (!Array.isArray(parts) || parts.length !== 5 || parts[0] !== row.parent ||
+            parts[1] !== JSON.stringify([pin.profile.tokenizerRevision, MAX_EMBEDDING_TOKENS]) ||
+            !Number.isSafeInteger(parts[2]) || !Number.isSafeInteger(parts[3]) || parts[4] !== 0) return null;
+          const group = ranges.get(String(row.parent)) ?? [];
+          group.push({ start: parts[2], end: parts[3] }); ranges.set(String(row.parent), group);
+          records.push({ key: String(row.chunk), candidate, values });
+          hash.update(String(row.seal));
+        }
+        // A restored projection can retain valid seals for only part of a source. A shadow
+        // must cover every current passage, not redefine its expected manifest as those survivors.
+        for (const passage of source.passages) {
+          const parts = ranges.get(passage.id) ?? [];
+          let end = 0;
+          for (const part of parts.sort((a, b) => a.start - b.start)) {
+            if (part.start !== end || part.end <= part.start || part.end > passage.text.length) return null;
+            end = part.end;
+          }
+          if (end !== passage.text.length) return null;
+        }
+      }
+      return records.length ? { records, stamp: { count: records.length, digest: hash.digest("hex") } } : null;
+    });
   }
   search(owner: NotebookOwner, pin: NotebookDensePin, vector: number[], limit: number) {
     return this.ranked(owner, pin, vector, limit);

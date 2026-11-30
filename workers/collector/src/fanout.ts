@@ -7,6 +7,7 @@ import { collectRound, diffRounds } from "../../../packages/core/src/collection.
 import { isCollectionRound } from "../../../packages/core/src/plugins/lms-watch.js";
 import type { NotebookOwner } from "../../../packages/vault/src/learner-memory/notebooks.js";
 import type { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
+import type { TimetableSyncInput } from "../../../packages/contracts/src/timetable.js";
 
 // Bounded course fan-out (F2, unit U31): the entry point that runs one collection
 // round over a user's bound course set and returns the round-over-round diff
@@ -56,10 +57,14 @@ export interface FanoutInput extends CollectionRound {
 export interface FanoutOutput { snapshot: Artifact<CollectionSnapshot>; diff: RoundDiff }
 export interface AuthenticatedCollectionSources {
   // The adapter attests the actual principal of its upstream session independently of the supplied owner.
-  open(owner: NotebookOwner): Promise<{ owner: NotebookOwner; source: CollectionPort; current(): Promise<boolean> } | null>;
+  open(owner: NotebookOwner): Promise<{ owner: NotebookOwner; source: CollectionPort; current(): Promise<boolean>;
+    // Observed school capture only. The student entrypoint assigns owner/sync identity.
+    timetable?(): Promise<Pick<TimetableSyncInput, "term" | "capture" | "mappings">>;
+  } | null>;
 }
 export interface FanoutDeps {
   source?: CollectionPort; store: CollectionStore;
+  artifactNamespace?: string;
   authenticated?: { sources: AuthenticatedCollectionSources; originals: ObservedNotebookOriginals };
   now(): string; release: string; policy: FanoutPolicy;
 }
@@ -107,6 +112,7 @@ export function fanoutAction(deps: FanoutDeps): ActionRegistration<FanoutInput, 
       if (!source) throw new Error("collection source unavailable");
       const originals = deps.authenticated?.originals;
       const ports = { source, store: deps.store, now: deps.now, release: deps.release, limits: policy,
+        artifactNamespace: deps.artifactNamespace,
         observedOriginal: verified && originals ? (artifact: Parameters<ObservedNotebookOriginals["observe"]>[1]) =>
           originals.observe(owner, artifact, current) : undefined };
       // The diff is a readback over stored snapshots: the baseline round is loaded

@@ -11,8 +11,15 @@ delivery; the Workroom benefits secondarily.
 - The board (`docs/design/demo-snippets/roadmap/units.json`) is the
   only authority for work definition and completion. Everything this
   module computes is a derived projection over the board plus a
-  coordination-event log. It is never a third source of truth, and
-  it writes nothing: no board writes, no decisions writes, in v1.
+  coordination-event log. It is never a third source of truth.
+  - **The only write path** is `cli.ts apply --write`, enabled by the
+    owner on 2026-11-30 (`tools/orchestration/parameters.json`
+    `execution.*`).
+  - That path writes typed board patches (claim, release,
+    add_split_children) against an expected revision, through
+    `board-write.ts`, and rewrites only the touched units.
+  - Landing is a normal PR through the `ci` + `policy` gate.
+  - It never writes decisions.
 - Algorithms are pure functions over an explicit snapshot. Every
   decision object carries the snapshot hash, the ruleset version and
   the algorithm version (the OM receipt form, answer section 1.12).
@@ -33,6 +40,10 @@ delivery; the Workroom benefits secondarily.
 | H | `claims.ts` | Delivery and claim lifecycle: assignment offers expire by wake-mode ACK TTL (webhook 30m, polling 3x the measured interval, always-on 15m, human 24h); epochs fence stale ACKs and claims (H14); the first primary claim wins and a later primary is demoted to collaborator with the conflict surfaced (H1); release/transfer opens a 2h pair re-assignment cooldown (H4). |
 | I | `queue.ts` | CONWIP release gating and split proposals from independent predecessor branches. A split that would need a new board unit, cross a verifier boundary, or create a cycle is rejected; a split whose benefit does not exceed coordination overhead degrades to a collaborator offer. Splitting never seizes the original claim. |
 
+| J | `negotiation.ts` | **Claim negotiation** (owner revision of claim exclusivity, 2026-11-30): the coordination log is folded through the orchestration kernel installed in `tools/orchestration/kernel` (generation-fenced grants + the join / share / split / takeover negotiation machine). Silence escalates to the supervisor (PM) role, never to a transfer; a committed takeover becomes a derived `transfer` event the claim machine consumes, so the kernel alone decides when authority moved. Overlapping write scopes and re-claims inside the pair cooldown are reported as refusals. Yield signals for an open takeover come from recorded PERT estimates and are proposals only. |
+
+| K | `board-write.ts`, `execute.ts` | **Execution (owner-enabled 2026-11-30).** `apply` plans one typed board patch from two sources. **Live assignment:** Algorithm D's proposals become claims. Every guard stays hard: heartbeat freshness, capability, the agent's own auto-accept opt-in for the lane, WIP headroom, the repeated-pair ban and CONWIP. **Split execution:** only a split negotiation that was approved and committed through the kernel registers its children, and the parent gains them as predecessors. The writer refuses a stale revision, an unready or taken unit, another holder's release, an untyped operation, a cycle or a bad unit ID, all or nothing. |
+
 Claim and WorkItem states use the D19 two-level vocabulary: the
 Claim machine (Offered / Active / Working / Stalled / AwaitingContact
 / Released / Transferred / Completed / Expired) is separate from the
@@ -48,12 +59,13 @@ verdict is indeterminate — the report says so instead of guessing.
 
 The residual Decider (`decider.ts`) is consulted only for the five
 residual ambiguity classes, only through the repository's existing
-`decide()` facade (pinned model `perplexity/pplx-decider-v1.3`), and
-only when the D4 sub-cap — US$1/month inside the existing US$20
-ceiling — is verifiable and the call is metered through the shared
-paid counter. tools/ has no credential flow, so in this environment
-the adapter returns a NOT_RUN receipt and the deterministic core runs
-in full without it. No live Decider calls are made from tools/.
+`decide()` facade, and only behind deterministic guards. The owner
+activated it on 2026-11-30:
+
+- **Route.** The pinned `perplexity/pplx-decider-v1.3` line is reached through the owner-approved `:free` route (`decider-openrouter.ts`).
+- **Budget.** The orchestration budget is US$3 in total, enforced by the spend ledger (`spend-ledger.ts`, `tools/orchestration/state/spend/`). This supersedes D4's US$1/month sub-cap.
+- **How to call it.** Live calls go through `cli.ts consult --live`; see `tools/orchestration/README.md`.
+- **When it does not run.** If any switch is off, or the spend to date cannot be verified, the adapter returns a NOT_RUN receipt and the deterministic core runs unchanged.
 
 ## CLI
 

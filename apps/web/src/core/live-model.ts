@@ -133,6 +133,7 @@ function coursesAvailability(o: StudentOverview | null, phase: Phase): Availabil
   switch (o.status) {
     case "ready": return o.courses.length ? A("ok") : A("empty", "아직 수집된 시간표가 없어요");
     case "disconnected": return A("empty", "아직 수집된 시간표가 없어요 · 학교 시간표가 연결되면 보여요");
+    case "awaiting_collection": return A("empty", "아직 저장된 시간표가 없어요 · 설정에서 수집을 시작하거나 다시 시도해 주세요");
     case "sign_in_required": return A("unavailable", "학생 계정 연결이 필요해요 · 연결 전에는 시간표를 표시하지 않아요");
     case "reauth_required": return A("unavailable", "LMS 연결이 만료됐어요 · 다시 인증한 뒤 볼 수 있어요");
     case "forbidden": return A("unavailable", "학교 로그인이 확인되기 전이라 시간표를 볼 수 없어요");

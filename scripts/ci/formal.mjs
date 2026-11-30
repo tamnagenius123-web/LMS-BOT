@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { assertClaimRevisions, buildFormalCertificates } from "../../formal/ci/formal-certificates.mjs";
 import { formalRun, publishFormalReceipt } from "../../formal/ci/formal-receipt.mjs";
+import { conformanceChangedPaths, runConformanceFixtures, selectConformanceClaims } from "../../formal/ci/conformance-plan.mjs";
+import { buildConformanceReceipts } from "../../formal/ci/conformance-receipts.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const formal = resolve(root, "formal");
@@ -100,17 +102,23 @@ for (const audit of audits) {
   sources.delete(claim.model);
   assert.deepEqual([...sources].sort(), Object.keys(claim.modelDependencies ?? {}).sort(), "incomplete local import closure: " + claim.id);
 }
-execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget.ts"], { cwd: root, stdio: "inherit" });
-execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget-boundaries.ts"], { cwd: root, stdio: "inherit" });
-execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/actions.ts"], { cwd: root, stdio: "inherit" });
+const selectedIds = selectConformanceClaims(registry, conformanceChangedPaths(root, process.env));
+const observations = runConformanceFixtures(registry, selectedIds, args => {
+  const output = execFileSync(process.execPath, ["--import", "tsx", ...args],
+    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  process.stdout.write(output);
+  return output;
+});
 const generatedAt = new Date().toISOString();
 const certificates = buildFormalCertificates({ registry, audits, run, generatedAt, readFile: path => readFileSync(resolve(root, path)) });
+const conformanceReceipts = buildConformanceReceipts({ certificates, observations, selectedIds, run, executedAt: generatedAt });
 const certificateJson = JSON.stringify(certificates);
 console.log(`Formal check at checkout ${run.commit}, ${pin}`);
 console.log("FM07_CERTIFICATES_SHA256 " + createHash("sha256").update(certificateJson).digest("hex"));
 console.log("FM07_CERTIFICATES " + certificateJson);
+console.log("FM07_CONFORMANCE " + JSON.stringify(conformanceReceipts));
 if (run.kind === "github") {
-  const { sha256 } = publishFormalReceipt(root, process.env, { schemaVersion: 1, job: "ci", run, generatedAt, audits, certificates });
+  const { sha256 } = publishFormalReceipt(root, process.env, { schemaVersion: 2, job: "ci", run, generatedAt, audits, certificates, conformanceReceipts });
   console.log("FM07_RECEIPT " + JSON.stringify({ run, job: "ci", sha256, count: certificates.length }));
 }
 for (const claim of registry.claims) console.log(`${claim.id}: ${claim.status}; TS conformance: ${claim.conformance}`);

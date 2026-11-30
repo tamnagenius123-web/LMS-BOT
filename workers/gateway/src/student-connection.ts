@@ -1,5 +1,8 @@
 import { z } from "zod";
 import type { CredentialMaterial } from "../../../packages/contracts/src/credentials.js";
+import type { StudentCollectionAuthority, StudentCollectionOutcome, StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
+import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
+import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { isAppTenant } from "./durable/authority-scope.js";
 import type {
@@ -10,13 +13,19 @@ import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 
 // Connection routes resolve application identity before sealing school credentials.
 // New identities use Identity/Secret DOs; verified legacy sessions keep their
-// existing Runtime tuple. Missing LMS verification stays explicit and grants
-// only connection-progress access. See docs/design/BE01_AUTHORITY_INTEGRATION.md.
+// existing Runtime tuple. Missing LMS verification stays explicit: the
+// credential is sealed and the outcome recorded, but no app session is
+// issued until verification succeeds — a session is the read authorization
+// the overview ladder and the memory surfaces consult, so it cannot
+// precede verification (issue #753). See docs/design/BE01_AUTHORITY_INTEGRATION.md.
 // "ssu" is the legacy shared tenant, never selected from a new login form.
 export const STUDENT_TENANT_ID = "ssu";
 
-// Limited connection sessions exist to show verification progress. A later
-// successful login by the same student never upgrades those earlier sessions.
+// Sessions minted before the verified-only issuance rule (#753), and
+// legacy sessions generally, can exist without studentMemoryVerified;
+// these gates keep every such session away from student memory. A later
+// successful login by the same student never upgrades those earlier
+// sessions — it issues a new one.
 export function mayAccessStudentMemory(session: { tenantId: string; studentMemoryVerified?: true }): boolean {
   return (session.tenantId !== STUDENT_TENANT_ID && !isAppTenant(session.tenantId)) || session.studentMemoryVerified === true;
 }
@@ -55,10 +64,7 @@ export const blockedLmsVerification: LmsVerificationPort = {
 export interface StudentConnectionEnv extends BrowserAuthEnv {
   STUDENT_CONNECTION?: StudentConnectionPorts;
   LMS_VERIFY?: LmsVerificationPort;
-  // One collection invocation through the collector binding. Resolves
-  // ok only when the collector accepted and completed the dispatch;
-  // every other answer carries the collector's own reason, verbatim.
-  COLLECT_DISPATCH?: (tenantId: string, userId: string) => Promise<{ ok: true } | { ok: false; reason: string }>;
+  COLLECT_DISPATCH?: (tenantId: string, userId: string, authority: StudentCollectionAuthority) => Promise<StudentCollectionOutcome>;
 }
 
 export interface StudentConnectionView {
@@ -66,7 +72,7 @@ export interface StudentConnectionView {
   loginId: string | null;
   credential: "sealed" | "absent";
   verification: { status: VerificationStatus; reason: string | null };
-  collection: { status: CollectionStatus; reason: string | null };
+  collection: { status: CollectionStatus; reason: string | null; result?: StudentCollectionResult };
   updatedAt: string | null;
 }
 
@@ -83,7 +89,8 @@ export function connectionView(state: StudentConnectionState): StudentConnection
     return {
       state: "failed", loginId: state.loginId, credential: state.sealed ? "sealed" : "absent",
       verification: { status: "rejected", reason: record.verificationReason },
-      collection: { status: record.collectionStatus, reason: record.collectionReason },
+      collection: { status: record.collectionStatus, reason: record.collectionReason,
+        ...(record.collectionResult ? { result: record.collectionResult } : {}) },
       updatedAt: record.updatedAt,
     };
   }
@@ -92,7 +99,8 @@ export function connectionView(state: StudentConnectionState): StudentConnection
     state: record.verificationStatus === "needs_user_action" ? "needs_user_action" : "connected",
     loginId: state.loginId, credential: "sealed",
     verification: { status: record.verificationStatus, reason: record.verificationReason },
-    collection: { status: record.collectionStatus, reason: record.collectionReason },
+    collection: { status: record.collectionStatus, reason: record.collectionReason,
+      ...(record.collectionResult ? { result: record.collectionResult } : {}) },
     updatedAt: record.updatedAt,
   };
 }
@@ -127,13 +135,14 @@ const sessionCookieValue = (token: string): string =>
 const clearedCookieValue =
   "__Host-lms-session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0";
 
+// Only ever called on a verified outcome (#753): the issued session is
+// the read authorization, so it always carries the full verified shape.
 async function issueSession(
-  ports: StudentConnectionPorts, tenantId: string, userId: string, verified: boolean,
+  ports: StudentConnectionPorts, tenantId: string, userId: string,
 ): Promise<string> {
   const token = (isAppTenant(tenantId) ? tenantId.slice(4) + "_" : "") + newSessionToken();
   await ports.putSession(await sha256Hex(token), {
-    tenantId, userId, enabledCapabilities: verified ? ["read-source"] : [],
-    ...(verified ? { studentMemoryVerified: true } : {}),
+    tenantId, userId, enabledCapabilities: ["read-source"], studentMemoryVerified: true,
     expiresAt: new Date(Date.now() + SESSION_TTL_MS).toISOString(), revokedAt: null,
   });
   return token;
@@ -199,8 +208,16 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
     }
     await ports.recordVerification(
       tenantId, userId, outcome.status, outcome.status === "verified" ? null : outcome.reason);
-    const nextToken = await issueSession(ports, tenantId, userId, outcome.status === "verified");
     const view = connectionView(await ports.connectionStatus(tenantId, userId));
+    if (outcome.status !== "verified") {
+      // Sealed and recorded, but no session (#753): the truthful state
+      // travels in this response, and without a session the overview
+      // ladder keeps answering sign_in_required for this caller. A
+      // session presented with the request is left exactly as it was —
+      // this outcome neither issues nor revokes one.
+      return json(view);
+    }
+    const nextToken = await issueSession(ports, tenantId, userId);
     return json(view, 200, { "set-cookie": sessionCookieValue(nextToken) });
   } catch { return json({ status: "unavailable" }, 503); }
 }
@@ -269,11 +286,16 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
         || current.studentMemoryVerified !== true || !current.enabledCapabilities.includes("read-source"))
       return json({ status: "sign_in_required" }, 401);
     const dispatch = env.COLLECT_DISPATCH;
-    if (!dispatch) {
-      await ports.recordCollection(tenantId, userId, "blocked", "the collector service binding is not configured on the gateway", state.generation);
+    if (!dispatch || !Number.isSafeInteger(state.generation)) {
+      await ports.recordCollection(tenantId, userId, "blocked", "수집 서비스와 현재 로그인 연결을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.", state.generation);
     } else {
-      const result = await dispatch(tenantId, userId);
-      if (result.ok) await ports.recordCollection(tenantId, userId, "committed", null, state.generation);
+      const result = await dispatch(tenantId, userId,
+        { tenantId, userId, sessionDigest: await sha256Hex(token), generation: state.generation! });
+      const after = await readAppSession(token, env.APP_SESSIONS);
+      if (!after || after.tenantId !== tenantId || after.userId !== userId || after.studentMemoryVerified !== true
+          || !after.enabledCapabilities.includes("read-source")) return json({ status: "verification_required" }, 403);
+      if (result.ok) await ports.recordCollection(tenantId, userId,
+        result.result.status === "collected" ? "committed" : "blocked", null, state.generation, result.result);
       else await ports.recordCollection(tenantId, userId, "blocked", result.reason, state.generation);
     }
     return json(connectionView(await ports.connectionStatus(tenantId, userId)));
@@ -282,39 +304,31 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
   }
 }
 
-// The collection dispatch over the COLLECTOR service binding (BE06's
-// channel). The envelope names the fan-out action and the caller's
-// scope only: the bound course target set a real round runs over is
-// produced by the session-fetch adapter (BA12.1), so until that lands
-// the collector's answer — today a worker_unavailable refusal, because
-// its /actions surface has no audit store bound in production — is the
-// measured blocker, and it is recorded verbatim rather than dressed up
-// as a collection.
-const COLLECTOR_ACTIONS_URL = "https://collector.internal/actions";
+const COLLECTOR_ACTIONS_URL = "https://collector.internal/internal/student-collection";
 
 export function collectorCollectPort(collector: CollectorBindingLike) {
-  return async (tenantId: string, userId: string): Promise<{ ok: true } | { ok: false; reason: string }> => {
+  return async (tenantId: string, userId: string, authority: StudentCollectionAuthority): Promise<StudentCollectionOutcome> => {
     try {
+      if (authority.tenantId !== tenantId || authority.userId !== userId) throw new Error("owner mismatch");
       const response = await collector.fetch(new Request(COLLECTOR_ACTIONS_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          requestId: `collect-${crypto.randomUUID()}`,
-          tenantId, userId, actionId: "lms-watch.fanout", pluginId: "lms-watch",
-          input: { tenantId, userId },
-        }),
+        body: JSON.stringify(authority),
       }));
       const body: unknown = await response.json().catch(() => null);
       const fields = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
-      if (response.ok && fields.ok === true) return { ok: true };
+      const result = parseStudentCollectionResult(fields.result);
+      if (response.ok && fields.ok === true && result && result.sequence !== undefined && result.snapshotRef.tenantId === tenantId
+        && result.snapshotRef.artifactId === `${await collectionNamespace({ tenantId, userId })}/collection/${encodeURIComponent(result.roundId)}`)
+        return { ok: true, result };
       const reason = typeof fields.reason === "string" && fields.reason
         ? fields.reason
         : typeof fields.code === "string" && fields.code
           ? fields.code
-          : `collector answered ${response.status}`;
+          : "수집 결과가 저장됐는지 확인하지 못했어요. 상태를 다시 확인해 주세요.";
       return { ok: false, reason };
-    } catch (error) {
-      return { ok: false, reason: error instanceof Error ? error.message : "collector dispatch failed" };
+    } catch {
+      return { ok: false, reason: "수집 서비스의 응답을 확인하지 못했어요. 잠시 후 다시 시도해 주세요." };
     }
   };
 }

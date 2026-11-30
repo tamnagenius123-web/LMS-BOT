@@ -69,6 +69,51 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
   await region.getByRole("status").filter({ hasText: "저장하지 않은 초안을 다시 열었어요." }).waitFor();
   assert.equal(await body.inputValue(), draft);
 
+  const draftTitle = "3주차 강의 · 수정 중인 예제";
+  const draftBody = "표본평균을 다시 구했다.\n\n  두 번째 줄의 들여쓰기까지 보존한다.\n다음 시간에 질문할 내용 📝";
+  await title.fill(draftTitle);
+  await body.fill(draftBody);
+  await transition("pagehide");
+  const retryTimetable = page.getByRole("button", { name: "다시 확인", exact: true });
+  const overviewUrl = new URL("/api/student/overview", page.url()).href;
+  const unavailable = route => {
+    assert.equal(route.request().method(), "GET");
+    return route.fulfill({ status: 503, json: { error: "temporarily_unavailable" } });
+  };
+  await page.route(overviewUrl, unavailable);
+  try {
+    for (const refresh of [() => transition("pageshow"), () => retryTimetable.click()]) {
+      const [failed] = await Promise.all([page.waitForResponse(overviewUrl), refresh()]);
+      assert.equal(failed.status(), 503);
+      await page.getByText(/시간표 서비스가 연결되지 않았거나 응답하지 않아요/).waitFor();
+      assert.equal(await region.isVisible(), false);
+      assert.equal(await page.locator(".course-notes form input").inputValue(), "");
+      assert.equal(await editorValue(), "");
+      assert.equal(await page.locator(".course-notes ul button").count(), 0);
+    }
+  } finally {
+    await page.unroute(overviewUrl, unavailable);
+  }
+  const [relisted] = await Promise.all([response("list"), retryTimetable.click()]);
+  assert.equal(relisted.status(), 200);
+  assert.equal(relisted.request().postDataJSON().context, restored.context);
+  assert.equal((await relisted.json()).context, restored.context);
+  assert.equal(await course.inputValue(), courseId);
+  await region.getByRole("status").filter({ hasText: "저장하지 않은 초안을 다시 열었어요." }).waitFor();
+  assert.equal(await title.inputValue(), draftTitle);
+  assert.equal(await body.inputValue(), draftBody);
+  const [updated] = await Promise.all([response("save"), region.getByRole("button", { name: "노트 저장" }).click()]);
+  assert.ok(updated.ok(), `save after recovery failed: ${updated.status()}`);
+  const intent = updated.request().postDataJSON();
+  assert.equal(intent.context, restored.context);
+  assert.equal(intent.expectedRevisionId, saved.revisionId);
+  const edited = (await updated.json()).note;
+  assert.equal(edited.noteId, saved.noteId);
+  assert.equal(edited.title, draftTitle);
+  assert.equal(edited.body, draftBody);
+  await region.getByRole("status").filter({ hasText: "노트를 저장했어요." }).waitFor();
+  await body.fill(draft);
+
   // Switch the login without reloading the open editor; its old context cannot write to either account.
   await transition("pagehide");
   await asPeer();
@@ -77,15 +122,15 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
   await page.getByText(/계정이나 자료가 변경됐어요/).waitFor();
   assert.equal(await editorValue(), "");
   const stale = await command({ action: "save", context: restored.context, noteId: saved.noteId,
-    expectedRevisionId: saved.revisionId, title: chosenTitle, body: "다른 계정에서 거절할 변경" });
+    expectedRevisionId: edited.revisionId, title: draftTitle, body: "다른 계정에서 거절할 변경" });
   assert.ok([403, 409].includes(stale.status));
   await page.reload();
   const peerList = await choose();
   assert.deepEqual(peerList.notes, []);
-  assert.equal(await region.getByRole("button", { name: chosenTitle }).count(), 0);
+  assert.equal(await region.getByRole("button", { name: draftTitle }).count(), 0);
   const hidden = await command({ action: "read", context: peerList.context, noteId: saved.noteId });
   assert.equal(hidden.status, 404);
-  assert.ok(!hidden.payload.includes(chosenBody) && !hidden.payload.includes(chosenTitle));
+  assert.ok(!hidden.payload.includes(draftBody) && !hidden.payload.includes(draftTitle));
 
   await asOwner();
   removeOwnerCourse();
@@ -99,12 +144,12 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
   const again = await choose();
   const original = await command({ action: "read", context: again.context, noteId: saved.noteId });
   assert.equal(original.status, 200);
-  assert.equal(JSON.parse(original.payload).note.body, chosenBody);
+  assert.equal(JSON.parse(original.payload).note.body, draftBody);
 
   // Deliver an already-authorized owner's read only after the peer has loaded the same course.
   const held = holdRead();
   const late = response("read");
-  await region.getByRole("button", { name: chosenTitle, exact: true }).click();
+  await region.getByRole("button", { name: draftTitle, exact: true }).click();
   let timer;
   try {
     await Promise.race([held.received, new Promise((_, reject) => {
@@ -123,7 +168,7 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
   // A fresh round trip in the same page yields to its completed fetch continuation.
   await command({ action: "list" });
   assert.equal(await editorValue(), "");
-  assert.equal(await region.getByRole("button", { name: chosenTitle }).count(), 0);
+  assert.equal(await region.getByRole("button", { name: draftTitle }).count(), 0);
   await asOwner();
   await page.reload();
   console.log("PASS course notes: saved body, reopened SQLite and page, restored note from list, refused other account and lost membership");

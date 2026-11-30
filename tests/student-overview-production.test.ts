@@ -79,7 +79,7 @@ const getOverview = (env: unknown, withCookie = true) =>
     env as never,
   );
 
-async function commitTimetable(bucket: FakeR2Bucket): Promise<void> {
+async function commitTimetable(bucket: FakeR2Bucket, courseCode: string): Promise<void> {
   const env = { VAULT: bucket, ACTIVE_TERM: term, AUDIT: audit };
   const synced = await collector.fetch(
     new Request("https://collector.example/actions", {
@@ -91,7 +91,7 @@ async function commitTimetable(bucket: FakeR2Bucket): Promise<void> {
           capture: {
             sourceLocator: "fixture://timetable",
             records: [{
-              courseCode: "FIX-1", title: "합성 시간표 과목", section: "01",
+              courseCode, title: "합성 시간표 과목", section: "01",
               meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM" }],
             }],
           },
@@ -106,14 +106,25 @@ async function commitTimetable(bucket: FakeR2Bucket): Promise<void> {
 
 test("student overview serves the collector's committed model through the service binding", async () => {
   const bucket = fakeR2Bucket();
-  await commitTimetable(bucket);
+  await commitTimetable(bucket, "합성 (실습)/A%");
   const env = await gatewayEnv({ VAULT: bucket, ACTIVE_TERM: term, AUDIT: audit });
   const response = await getOverview(env);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {
     status: "ready", updatedAt: null,
-    courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }],
+    courses: [{ id: "2099-1/합성 (실습)%2FA%25/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }],
   });
+});
+
+test("student overview accepts a 256-character committed course key and rejects a 257-character key", async () => {
+  // The term, separators and section contribute ten more characters.
+  for (const [length, status] of [[246, 200], [247, 503]] as const) {
+    const bucket = fakeR2Bucket();
+    await commitTimetable(bucket, "가".repeat(length));
+    const env = await gatewayEnv({ VAULT: bucket, ACTIVE_TERM: term, AUDIT: audit });
+    const response = await getOverview(env);
+    assert.equal(response.status, status);
+  }
 });
 
 test("student overview answers disconnected when the binding is live but nothing is committed", async () => {

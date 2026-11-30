@@ -23,6 +23,7 @@ function assertCleared(response: Response): void {
   assert.equal(response.headers.get("set-cookie"),
     "__Host-lms-session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0");
 }
+const verified = { verify: async () => ({ status: "verified" as const }) };
 const unconnected = {
   state: "unconnected", loginId: null, credential: "absent",
   verification: { status: "unavailable", reason: null },
@@ -52,7 +53,7 @@ test("passive connection status leaves unusable cookies untouched", async t => {
 
 test("passive connection status leaves a revoked opaque cookie untouched after reconstruction", async t => {
   const f = authorityFixture(); t.after(f.close);
-  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
   assert.equal(connected.status, 200);
   const cookie = cookieOf(connected);
   assert.equal((await gateway.fetch(request("/api/student/disconnect", cookie, {}), f.env)).status, 200);
@@ -65,7 +66,7 @@ test("passive connection status leaves a revoked opaque cookie untouched after r
 
 test("a missing session binding preserves a present cookie while absent or malformed cookies stay distinguishable", async t => {
   const f = authorityFixture(); t.after(f.close);
-  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
   assert.equal(connected.status, 200);
   const cookie = cookieOf(connected);
   const env = { STUDENT_CONNECTION: authorityStudentConnectionEnv(f.env) };
@@ -90,7 +91,7 @@ test("a missing Identity binding is unavailable rather than an invalid opaque se
   for (const path of ["/api/student/connection", "/api/student/connect"]) {
     await t.test(path, async t => {
       const f = authorityFixture(); t.after(f.close);
-      const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+      const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
       assert.equal(connected.status, 200);
       const cookie = cookieOf(connected);
       const partial = { USER_RUNTIME: f.env.USER_RUNTIME, USER_SECRET: f.env.USER_SECRET };
@@ -108,7 +109,7 @@ test("a missing Identity binding is unavailable rather than an invalid opaque se
 
 test("an explicit connect preserves its existing cookie when the session port is missing", async t => {
   const f = authorityFixture(); t.after(f.close);
-  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
   assert.equal(connected.status, 200);
   const response = await handleStudentConnect(request("/api/student/connect", cookieOf(connected), credential), {
     STUDENT_CONNECTION: authorityStudentConnectionEnv(f.env),
@@ -138,7 +139,7 @@ test("temporary authority read failures preserve the existing connection cookie"
   for (const authority of ["identity", "secret"] as const) {
     await t.test(authority, async t => {
       const f = authorityFixture(); t.after(f.close);
-      const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+      const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
       assert.equal(connected.status, 200);
       const cookie = cookieOf(connected);
       const session = await readAppSession(cookie.split("=")[1]!, authorityBrowserEnv(f.env).APP_SESSIONS!);
@@ -161,14 +162,15 @@ test("temporary authority read failures preserve the existing connection cookie"
   }
 });
 
-test("a verified retry preserves the progress-only owner and replaces its limited session", async t => {
+test("a verified retry preserves the owner and rotates its session", async t => {
   const f = authorityFixture(); t.after(f.close);
-  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
   assert.equal(connected.status, 200);
   const oldCookie = cookieOf(connected), sessions = authorityBrowserEnv(f.env).APP_SESSIONS!;
   const before = await readAppSession(oldCookie.split("=")[1]!, sessions);
   assert.ok(before);
-  assert.deepEqual(before.enabledCapabilities, []);
+  assert.deepEqual(before.enabledCapabilities, ["read-source"]);
+  assert.equal(before.studentMemoryVerified, true);
   let verificationCalls = 0;
   const response = await gateway.fetch(request("/api/student/connect", oldCookie, credential), {
     ...f.env, LMS_VERIFY: { async verify(tenantId: string, userId: string) {
@@ -199,7 +201,7 @@ test("collection and disconnect refuse an unknown session without changing cooki
       const f = authorityFixture(); t.after(f.close);
       let dispatches = 0;
       const response = await gateway.fetch(request(path, "__Host-lms-session=" + "b".repeat(64), {}), {
-        ...f.env, COLLECT_DISPATCH: async () => { dispatches++; return { ok: true as const }; },
+        ...f.env, COLLECT_DISPATCH: async () => { dispatches++; return { ok: false as const, reason: "must not dispatch" }; },
       });
       assert.equal(response.status, 401);
       assert.deepEqual(await response.json(), { status: "sign_in_required" });
@@ -231,7 +233,7 @@ test("an explicit connect expires an invalid session and waits for a separate cr
 
 test("a delayed passive session read cannot clear a newer verified connection cookie", async t => {
   const f = authorityFixture(); t.after(f.close);
-  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), f.env);
+  const connected = await gateway.fetch(request("/api/student/connect", undefined, credential), { ...f.env, LMS_VERIFY: verified });
   assert.equal(connected.status, 200);
   const oldCookie = cookieOf(connected), sessions = authorityBrowserEnv(f.env).APP_SESSIONS!;
   let entered!: () => void, release!: () => void;

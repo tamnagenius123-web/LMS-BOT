@@ -1,7 +1,7 @@
 export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
 export type StudentOverview =
   | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
-  | { status: "sign_in_required" | "disconnected" | "reauth_required" | "forbidden" | "unavailable" };
+  | { status: "sign_in_required" | "disconnected" | "awaiting_collection" | "reauth_required" | "forbidden" | "unavailable" };
 
 export const isPreview = (url: URL) =>
   url.protocol === "file:" || url.searchParams.get("mode") === "preview";
@@ -25,7 +25,7 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
     const value: unknown = await response.json();
     if (typeof value !== "object" || value === null) return { status: "unavailable" };
     const x = value as Record<string, unknown>;
-    if (x.status === "disconnected" || x.status === "reauth_required") return { status: x.status };
+    if (x.status === "disconnected" || x.status === "awaiting_collection" || x.status === "reauth_required") return { status: x.status };
     if (x.status !== "ready" || !Array.isArray(x.courses) || !x.courses.every(isCourse)
       || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
       return { status: "unavailable" };
@@ -36,12 +36,14 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
 const messages = {
   sign_in_required: "학생 계정 연결이 필요해요. 계정 연결 전에는 시간표를 표시하지 않습니다.",
   disconnected: "LMS가 아직 연결되지 않았어요. 연결한 뒤 다시 확인해 주세요.",
+  awaiting_collection: "아직 저장된 시간표가 없어요. 계정 연결 영역에서 수집 시작 또는 재시도를 선택해 주세요.",
   reauth_required: "LMS 연결이 만료됐어요. 학교 계정에서 다시 인증한 뒤 확인해 주세요.",
   forbidden: "이 계정은 시간표를 조회할 수 없어요.",
   unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",
 } as const;
 
 import { mountStudentConnection } from "./student-connect.js";
+import { mountCourseNotices } from "./course-notices.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
 import { mountEpisodeHistory } from "./memory/history.js";
@@ -53,33 +55,48 @@ import type { RecordingPorts } from "./voice/recording-coordinator.js";
 
 /** Only the latest visible session read may update this student's timetable. */
 export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview,
-  setNoteCourses?: (courses: readonly StudentCourse[], state: CourseListState) => void) {
+  setNoteCourses?: (courses: readonly StudentCourse[], state: CourseListState) => void, fetcher: typeof fetch = fetch) {
   const doc = status.ownerDocument;
+  const notices = mountCourseNotices(doc, fetcher);
   let generation = 0, suspended = doc.hidden, accountChanging = false;
   const refresh = async () => {
     if (suspended || accountChanging || doc.hidden) return;
     const current = ++generation;
+    notices.clear();
     setNoteCourses?.([], "loading");
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
     const result = await read();
     if (current !== generation || suspended || doc.hidden) return;
     retry.disabled = false;
-    setNoteCourses?.(result.status === "ready" ? result.courses : [], "ready");
-    if (result.status !== "ready") { status.textContent = messages[result.status]; return; }
+    if (result.status !== "ready") {
+      // The editor is already hidden. A failed read cannot establish that the student lost the course.
+      if (result.status !== "unavailable") setNoteCourses?.([], "account");
+      status.textContent = messages[result.status];
+      return;
+    }
+    setNoteCourses?.(result.courses, "ready");
     if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
     const list = doc.createElement("ul");
     for (const course of result.courses) {
       const item = doc.createElement("li");
-      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ");
+      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ") + " ";
+      const open = doc.createElement("button");
+      open.type = "button";
+      open.textContent = "수집된 공지";
+      open.addEventListener("click", () => {
+        if (current === generation && !suspended && !accountChanging && !doc.hidden) notices.open(course.id, course.name, open);
+      });
+      item.append(open);
       list.append(item);
     }
     const time = doc.createElement("p");
     if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-    status.replaceChildren(list, time);
+    status.replaceChildren(list, time, notices.panel);
   };
   const clear = (state: "hidden" | "account") => {
     ++generation;
+    notices.clear();
     setNoteCourses?.([], state);
     status.replaceChildren();
     retry.disabled = true;

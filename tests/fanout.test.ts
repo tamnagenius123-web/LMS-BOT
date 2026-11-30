@@ -101,6 +101,18 @@ function harness(world: World, policy: FanoutPolicy, source?: CollectionPort) {
 }
 const POLICY: FanoutPolicy = { concurrency: 3, perService: { canvas: 3, learningx: 3 }, maxPages: 10 };
 
+test("student composition scopes raw and snapshot publications without changing observed target identity", async () => {
+  const store = new FixtureStore(), t = target("shared-course");
+  const action = fanoutAction({ source: worldPort(new Map([[t.courseKey, onePage({ itemId: "item", body: "body" })]])),
+    store, now, release: "synthetic-release", policy: POLICY, artifactNamespace: "student/owner-scope" });
+  const result = await action.execute({ tenantId: t.tenantId, userId: "owner", roundId: "round", day, targetCourses: [t] });
+  assert.equal(result.snapshot.artifactId, "student/owner-scope/collection/round");
+  const raw = [...store.raw.values()][0]!;
+  assert.equal(raw.artifactId, "student/owner-scope/raw/" + encodeURIComponent(t.sourceId) + "/item");
+  assert.equal(raw.data.sourceId, t.sourceId);
+  assert.equal(raw.courseKey, t.courseKey);
+});
+
 test("only a fresh body from the matched student's source can authorize its exact committed original", async () => {
   const world: World = new Map([["c1", onePage({ itemId: "i1", body: "observed original" })]]);
   const source = worldPort(world), store = new FixtureStore(), objects = new MemoryObjectStore(), vault = new VaultStore(objects);
