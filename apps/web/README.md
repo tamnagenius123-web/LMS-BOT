@@ -76,3 +76,27 @@ NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
 - 요약: `<dir>/report.json`
 
 실패한 렌더가 하나라도 있으면 종료 코드는 1이다.
+
+## 녹음 통합 (VX02)
+
+일반 학생 화면은 녹음 영역도 표시한다. `mountStudentLive(document, { recording })`의
+`RecordingPorts`에 캡처와 전사 transport가 명시적으로 연결된 경우에만 동의 후 시작할 수 있다.
+기본 앱에는 이 포트가 없으므로 미연결 상태를 표시하고 마이크나 전사 요청을 시작하지 않는다.
+기존 `recording-view.ts`와 VX02.1 캡처 상태 함수는 그대로 사용한다.
+
+`recording-coordinator.ts`는 같은 tenant의 확정된 녹음 revision을 직렬 전송하고,
+중지·일시중지 뒤 대기 중인 전송과 늦게 도착한 표시를 차단한다. 캡처 해제를 확인할 수 없으면
+같은 포트로 다시 시작하지 않는다. 계정 변경이나 페이지 이탈은
+기존 포트를 폐기한다. 이미 시작된 서버 전사의 취소·종료를 확인한 것으로 표시하지 않는다.
+현재 rolling API는 한 배치의 모든 창이 완료된 후 결과를 반환하므로 처리 중 상태와 완료 결과를
+구분한다. 창별 실시간 스트리밍, 실제 마이크 어댑터, 업로드, durable drain 완료는 이 연결의 증거가 아니다.
+
+```sh
+node --import tsx --test tests/recording-coordinator.test.ts tests/recording-mount.test.ts
+node apps/web/build.mjs
+LMS_E2E_HTML=apps/web/dist/index.html LMS_CHROMIUM_BIN=/path/to/chromium node --import tsx tests/recording-chromium.mjs
+```
+
+브라우저 검사는 정상 학생 마운트에 합성 캡처를 주입하고 loopback transport에서 기존 guarded
+rolling 전사와 SQLite 공용 비용 계수기를 실행한다. 실제 오디오·유료 STT·학생 계정은 사용하지 않는다.
+VX02의 부모 완료 조건인 VX02.1·VX02.2 병합은 별도로 유지한다.

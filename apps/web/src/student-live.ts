@@ -48,6 +48,8 @@ import { mountEpisodeHistory } from "./memory/history.js";
 import { mountCourseSearch } from "./memory/course-search.js";
 import { mountNotebookSources } from "./memory/notebooks.js";
 import { mountCourseNotes, type CourseListState } from "./course-notes.js";
+import { mountStudentRecording } from "./voice/recording-mount.js";
+import type { RecordingPorts } from "./voice/recording-coordinator.js";
 
 /** Only the latest visible session read may update this student's timetable. */
 export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview,
@@ -98,7 +100,7 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
   };
 }
 
-export function mountStudentLive(doc: Document): void {
+export function mountStudentLive(doc: Document, options: { recording?: RecordingPorts } = {}): void {
   const root = doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
   root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
@@ -146,6 +148,11 @@ export function mountStudentLive(doc: Document): void {
   const notes = doc.createElement("section");
   preferences.before(notes);
   const timetable = mountStudentTimetable(status, retry, loadStudentOverview, mountCourseNotes(notes));
+  const recordingSection = doc.createElement("section");
+  recordingSection.className = "live-memory";
+  recordingSection.setAttribute("aria-label", "녹음 및 전사");
+  memory.after(recordingSection);
+  const recording = mountStudentRecording(recordingSection, options.recording);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     memoryReview.changed();
@@ -154,6 +161,7 @@ export function mountStudentLive(doc: Document): void {
     void feedback.refresh();
     void timetable.changed();
   }, () => {
+    recording.invalidate();
     memoryReview.changing();
     clearHistory();
     notebooks.changing();
