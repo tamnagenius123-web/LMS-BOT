@@ -1,5 +1,5 @@
 import {
-  CONNECTION_CAPABILITIES, connectionKindOf, resolveRoute,
+  CONNECTION_CAPABILITIES, ROUTE_CAPABILITIES, connectionKindOf, resolveRoute,
   type CapabilityObservation, type ConnectionStatus, type ProviderConnection,
   type RouteCapability, type RouteRefusalCode,
 } from "../../../packages/contracts/src/provider-connection.js";
@@ -20,8 +20,8 @@ import type {
 // (ProviderConnection is nonsecret metadata by contract; the API key
 // itself never leaves the BK02 vault, so nothing here can render it).
 //
-// Route mapping: the registry knows four capabilities (BK01, split
-// 2026-11-30). The surface shows the memo's four routes. lecture-stt is
+// The embedding connection is selected separately from generation.
+// The lecture-stt capability is
 // not one of them: it is the pinned lecture profile (selected model,
 // OpenRouter connection only), so there is no connection choice to
 // offer for it. The 전사 route is the general transcription capability
@@ -31,7 +31,7 @@ import type {
 // transcription, GPT-Live admission rejected, VX08 closed) and is not
 // an independent switch — one shared selection, shown in both rows.
 
-export type UiRouteId = "generation" | "decision" | "transcription" | "voice";
+export type UiRouteId = "generation" | "decision" | "transcription" | "voice" | "embedding";
 
 export interface UiRouteDef {
   id: UiRouteId;
@@ -48,10 +48,12 @@ export const UI_ROUTES: readonly UiRouteDef[] = [
   { id: "decision", label: "결정", capability: "decider", sharedWith: null, switchable: true },
   { id: "transcription", label: "전사", capability: "transcription", sharedWith: null, switchable: true },
   { id: "voice", label: "음성", capability: "transcription", sharedWith: "transcription", switchable: false },
+  { id: "embedding", label: "강의 자료 검색용 임베딩", capability: "embedding", sharedWith: null, switchable: true },
 ];
 
 const CAPABILITY_LABELS: Record<RouteCapability, string> = {
   generation: "생성", decider: "결정", "lecture-stt": "강의 전사", transcription: "전사", image: "이미지",
+  embedding: "검색용 임베딩",
 };
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   openai: "OpenAI", anthropic: "Anthropic", openrouter: "OpenRouter", "ssu-baze": "SSU BAZE",
@@ -190,8 +192,6 @@ export type LocalSwitchResult =
   | { status: "switched"; readback: ConnectionStatusReadback }
   | { status: "refused"; code: RouteRefusalCode | "unknown_connection"; reason: string };
 
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
-
 function supportRank(connection: ProviderConnection, capability: RouteCapability): number {
   const kind = connectionKindOf(connection.provider, connection.credentialKind);
   if (kind === null) return 2;
@@ -203,7 +203,7 @@ function supportRank(connection: ProviderConnection, capability: RouteCapability
 // unit tests hold the two to exact equality after the same switch.
 function computeGaps(connections: ProviderConnection[]): ConnectionStatusReadback["gaps"] {
   const gaps: ConnectionStatusReadback["gaps"] = [];
-  for (const capability of CAPABILITIES) {
+  for (const capability of ROUTE_CAPABILITIES) {
     if (connections.some(c => resolveRoute(c, capability).status === "resolved")) continue;
     if (!connections.length) {
       gaps.push({ capability, code: "no_connection", reason: `no connection registered that could serve ${capability}` });
@@ -238,9 +238,12 @@ export function applyLocalSwitch(
   const bumped: ProviderConnection = { ...target, routeRevision: target.routeRevision + 1 };
   const connections = readback.connections.map(read =>
     read.connection.connectionId === connectionId ? { ...read, connection: bumped } : read);
-  const routes = readback.routes.map(entry => entry.capability === capability
-    ? { capability, selectedConnectionId: connectionId, resolution: { ...route, routeRevision: bumped.routeRevision } }
-    : entry);
+  const routes = ROUTE_CAPABILITIES.map(id => {
+    const entry = readback.routes.find(r => r.capability === id);
+    if (id === capability || entry?.selectedConnectionId === connectionId)
+      return { capability: id, selectedConnectionId: connectionId, resolution: resolveRoute(bumped, id) };
+    return entry ?? { capability: id, selectedConnectionId: null, resolution: null };
+  });
   return {
     status: "switched",
     readback: { connections, routes, gaps: computeGaps(connections.map(c => c.connection)) },
@@ -288,12 +291,12 @@ export function demoConnectionReadback(): ConnectionStatusReadback {
     },
   ];
   const readbacks = connections.map(connection => ({
-    connection, capabilities: CAPABILITIES.map(cap => capabilityReadback(connection, cap)),
+    connection, capabilities: ROUTE_CAPABILITIES.map(cap => capabilityReadback(connection, cap)),
   }));
   const selected = connections[0]!;
   return {
     connections: readbacks,
-    routes: CAPABILITIES.map(capability => ({
+    routes: ROUTE_CAPABILITIES.map(capability => ({
       capability, selectedConnectionId: selected.connectionId,
       resolution: resolveRoute(selected, capability),
     })),
