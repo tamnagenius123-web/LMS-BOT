@@ -1,0 +1,37 @@
+name: branch privacy
+on:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+jobs:
+  scan-feature-push:
+    if: github.event.deleted == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install the default branch's pinned scanner
+        if: hashFiles('ci/privacy/install-gitleaks.sh') != ''
+        run: bash ci/privacy/install-gitleaks.sh
+      - name: Inspect pushed objects with the default branch's rules
+        if: hashFiles('ci/privacy/install-gitleaks.sh') != ''
+        env:
+          BASE: ${{ github.event.before }}
+          HEAD: ${{ github.event.after }}
+        run: |
+          [[ "$HEAD" =~ ^[a-f0-9]{40}$ && "$BASE" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags origin "$HEAD"
+          if [[ "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            BASE=$(git rev-parse HEAD)
+          else
+            git cat-file -e "$BASE^{commit}" || git fetch --no-tags origin "$BASE"
+          fi
+          python3 -B ci/privacy/scan.py "$BASE" "$HEAD"
+      - name: Report first installation
+        if: hashFiles('ci/privacy/install-gitleaks.sh') == ''
+        run: echo 'Trusted scanner has not landed on main yet.'
