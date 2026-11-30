@@ -1592,14 +1592,12 @@
     "RAG-01"
    ],
    "lane": "providers",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 (codex lane)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 731
    },
    "implementationScope": "Conformance established for the first profile (OpenRouter Qwen3-Embedding-8B at 1,024 dimensions) by the section-4 synthetic probe; see evidence. Per ASTRA_ROUND3_DELTA section 4.7, BAZE embedding is a separately unverified optional profile and is outside this unit's scope and blockers. All embedding spend rides the single SqlitePaidCounter (packages/vault) per ROUND2_SUPPLEMENT section 0. The probe is a conformance check on synthetic input, not a quality benchmark and not live-course evidence.",
    "evidence": [
@@ -1608,6 +1606,13 @@
      "date": "2026-11-29",
      "ref": "rag03-probe-2026-11-29-01 (receipt held with the round-3 harvest originals; raw response private, never committed)",
      "note": "Exactly one synthetic request per ASTRA_ROUND3_DELTA section 4: dimensional conformance PASS (6 vectors, all exactly 1,024 dimensions, finite, unit-normalized) and semantic conformance PASS (D1 first, cosine 0.8916; order D1 > D2 > D4 > D3 > D5). Settled US$0.00000499 for 499 reported tokens, exactly the $0.01/M profile rate; request id gen-emb-1795961665-7bexOyJeOWmaBXzo6Wa2. Deviations recorded in the receipt: provider not pinned (Nebius served; rate matched the profile exactly, verified post-hoc) and the probe ran outside the product counter, so the section-4.5 reservation-settlement condition is N/A by construction."
+    },
+    {
+     "stage": "local_runtime",
+     "subject": "Metered notebook indexing and semantic search on a provisioned legacy student account",
+     "outcome": "passed",
+     "evaluatedSha": "75e59736ab1313b8a1c0c960082658d7ad381356",
+     "reference": "PRs #627, #636, #647, #658 and #674 supplied route selection, metering, pinned tokenizers, retrieval and document batching. PR #731 merged at 717271eed957ec410342f344d03605e8b54d8e27. Exact-head ci 46407776418 and policy 46407776348 passed. Offline Linux passed 1,190 tests in 193 suites with zero skips. SQLite and synthetic provider transport verified signed-in access, one new document batch per request, settlement, restart, and lexical fallback for incomplete or restored coverage. Opaque app accounts use free lexical search pending a SecretDO embedding transport."
     }
    ],
    "followUps": []
