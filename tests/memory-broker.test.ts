@@ -92,6 +92,30 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
   return { entries, objects, actor, env, sql, send, project, signal, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
 }
 
+for (const path of ["/memory/review", "/memory/projections"]) {
+  test(path + " resolves content and session authority after the access audit completes", async t => {
+    const f = fixture(t, undefined, undefined, async () => {});
+    const { candidate } = (await f.send(f.capture)).data.card;
+    await f.send({ action: "keep", artifactId: candidate.artifactId, revisionId: candidate.revisionId, contentHash: candidate.contentHash });
+    f.actor.enabledCapabilities = ["read-source"];
+    const complete = f.env.MEMORY_AUDIT.complete.bind(f.env.MEMORY_AUDIT);
+    f.env.MEMORY_AUDIT.complete = async (...args) => {
+      await complete(...args);
+      const deletion = await f.env.MEMORY_BROKER.handle(f.actor, { requestId: "withdraw", operationId: "proposal-a",
+        action: "delete", artifactId: candidate.artifactId, deletionId: "during-audit", includeEpisodes: false });
+      assert.equal(deletion.state, "deleted");
+    };
+    const read = () => path === "/memory/review" ? f.send({}, {}, path) : f.project("user");
+    const result = await read();
+    assert.equal(result.status, 200);
+    assert.ok(!JSON.stringify(result.data).includes(candidate.data.statement));
+    if (path === "/memory/review") assert.deepEqual(result.data.items, []);
+    else assert.equal(result.data.projection.result.body, "");
+    f.env.MEMORY_AUDIT.complete = async (...args) => { await complete(...args); f.actor.enabledCapabilities = []; };
+    assert.equal((await read()).status, 403);
+  });
+}
+
 test("page assembly drops a card erased or expired while another entry was being read", async t => {
   let now = "2026-01-01T00:00:00Z";
   const f = fixture(t, undefined, { now: () => now, expiresAt: "2026-01-02T00:00:00Z" }, async () => {});
