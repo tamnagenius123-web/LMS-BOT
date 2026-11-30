@@ -4,7 +4,7 @@
 // js/pages.js; attendance is deliberately absent (owner decision 5).
 import type { CourseView, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
-import { $, $$, anim, cc, closest, E, esc, icon, KIND, kindWord, orb, quoteHtml, reduced, srcLine, srcRef, stChip, toast } from "./kit.js";
+import { $, $$, anim, cc, closest, E, esc, icon, KIND, kindWord, liveCourseCount, measuredRatio, orb, quoteHtml, reduced, srcLine, srcRef, stChip, toast } from "./kit.js";
 
 const TABS = ["개요", "강의 영상", "공지", "과제", "수집 기록"];
 
@@ -21,22 +21,59 @@ export function initCourses(app: AppD): ViewMod {
       return `<i class="p-${k}" title="${names[i] ?? ""} · ${s === "done" ? "완료" : s === "fail" ? "실패" : s === "wait" ? "기다림" : s === "run" ? "진행 중" : "시작 전"}">${k === "ok" ? icon("check", "s") : k === "bad" ? icon("x", "s") : k === "wait" ? icon("lock", "s") : k === "run" ? icon("spin", "s") : ""}</i>`;
     }).join("")}</span>`;
   }
+  /** Live: the courses as the timetable states them, or the reason there are none (never the story's six, never a
+   *  counted 0 for a timetable that is not stored yet). */
+  function liveIndexHead(vm: ViewModel): string {
+    const av = vm.availability.courses, ratio = measuredRatio(vm.run);
+    return `<header class="pg-h"><h1 class="t-page">과목</h1><span class="t-label muted">${av.state === "ok" ? `${vm.courses.length}과목 · 학생 계정 시간표 · 수집 ${esc(vm.run.verdict)}${ratio ? ` <span class="num">${esc(ratio)}</span>` : ""}` : `학생 계정 시간표 · ${esc(liveCourseCount(vm))}`}</span></header>
+      ${av.state === "ok" ? `<p class="cal-why">${icon("eye", "s")}<span>새 항목은 0이 아니라 모름이에요 · ${esc(vm.availability.inbox.reason.split(" · ")[0] ?? "")}</span></p>`
+        : `<div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">${av.state === "loading" ? "시간표를 확인하고 있어요" : av.state === "empty" ? "아직 시간표가 없어요" : "시간표를 볼 수 없어요"}</b><p class="t-label soft">${esc(av.reason)}</p>${av.state === "loading" ? "" : `<p><a class="btn sm" href="#settings" data-go="settings">${icon("link", "s")}${esc(vm.needs[0]?.primary ?? "설정에서 학생 계정 보기")}</a></p>`}</div></div>`}`;
+  }
   function indexHTML(vm: ViewModel) {
-    return `<div class="pg"><header class="pg-h"><h1 class="t-page">과목</h1><span class="t-label muted">2학기 · ${vm.courses.length}과목 · ${esc(vm.run.label)} 기준 · ${esc(vm.run.verdict)} ${esc(vm.run.ratio)}</span></header>
-      <div class="cgrid">${vm.courses.map((c, i) => {
+    const live = vm.source === "live";
+    return `<div class="pg">${live ? liveIndexHead(vm) : `<header class="pg-h"><h1 class="t-page">과목</h1><span class="t-label muted">2학기 · ${vm.courses.length}과목 · ${esc(vm.run.label)} 기준 · ${esc(vm.run.verdict)} ${esc(vm.run.ratio)}</span></header>`}
+      <div class="cgrid${live ? " cgrid-live" : ""}">${vm.courses.map((c, i) => {
         const n = c.newCount === null ? "?" : c.newCount ? "+" + c.newCount : "0";
         return `<button type="button" class="ccard ${cc(c)}" data-course-card="${esc(c.id)}">
         <span class="cc-num"><span class="t-num-m">${n}</span><small>${c.newCount === null ? "모름" : "새 항목"}</small></span>
         <span class="cc-body"><span class="cc-row"><b class="t-title">${esc(c.name)}</b>${stChip(c)}</span>
-        <span class="cc-meta"><span>${icon("clock", "s")}다음 <b class="num">${esc(c.next)}</b></span><span>${icon("cal", "s")}${esc(c.due)}</span></span>
-        <span class="cc-row">${pipe(c)}<span class="t-cap muted">${String(i + 1).padStart(2, "0")}</span></span></span></button>`;
+        <span class="cc-meta">${live ? `<span>${icon("clock", "s")}${c.next ? `다음 <b>${esc(c.next)}</b>` : "시간표에 요일 없음"}</span>${c.room ? `<span>${icon("home", "s")}${esc(c.room)}</span>` : ""}`
+          : `<span>${icon("clock", "s")}다음 <b class="num">${esc(c.next)}</b></span><span>${icon("cal", "s")}${esc(c.due)}</span>`}</span>
+        <span class="cc-row">${live ? `<span class="t-cap muted">${esc(c.caption)}</span>` : pipe(c)}<span class="t-cap muted">${String(i + 1).padStart(2, "0")}</span></span></span></button>`;
       }).join("")}</div>
       <header class="pg-h mat-h"><h2 class="t-section">내 자료</h2><span class="t-label muted">직접 붙여넣은 공지·강의노트 · 이 브라우저에만 저장</span><span class="sp"></span><button type="button" class="btn sm ghost" data-mat-lib>${icon("file", "s")}자료함</button><button type="button" class="btn sm" data-mat-add>${icon("plus", "s")}자료 추가</button></header>
       ${vm.materials.length ? `<div class="mat-grid">${vm.materials.map(x => `<a class="mat-card" href="#notes/mat-${esc(x.id)}" data-go="notes" data-sub="mat-${esc(x.id)}"><b class="t-title">${esc(x.material.title)}</b><span class="t-cap muted">${esc(x.material.course)} · 날짜 ${x.analysis.dates.length}${x.analysis.dates.some(d => d.needsReview) ? " · 확인 필요" : ""} · 읽음 ${x.read.length}/${x.analysis.units.length}</span></a>`).join("")}</div>`
         : `<p class="t-label muted mat-empty">아직 없어요. 공지나 강의노트를 붙여넣으면 날짜 후보와 읽기 단위를 만들어 드려요.</p>`}
     </div>`;
   }
+  /** A course the stored round could not collect: the way back is the real account panel in 설정 (no per-course retry
+   *  or login hand-off exists on the normal URL). */
+  function liveFix(c: CourseView): string {
+    const word = c.status === "awaiting-auth" ? "설정에서 로그인 다시 확인" : c.status === "failed" ? "설정에서 실패한 과목 다시 수집" : "";
+    return word ? `<p class="hub-fix"><a class="btn sm" href="#settings" data-go="settings">${icon(c.status === "failed" ? "retry" : "lock", "s")}${word}</a></p>` : "";
+  }
+  /** Live hub: what the timetable says about this course, and an honest line for every tab without a real source. */
+  function liveHubHTML(vm: ViewModel, c: CourseView) {
+    const ratio = measuredRatio(vm.run);
+    const tabs: [string, string][] = [
+      ["개요", `<div class="hub-ov"><div class="rcard"><b class="t-title">시간표</b>
+        ${c.meetings.length ? `<ul class="hub-meet">${c.meetings.map(x => `<li><b>${esc(x.dow)}</b> ${esc(x.period)}</li>`).join("")}</ul>` : `<p class="t-body soft">시간표에 요일과 교시가 없어요${c.schedule ? ` · 원문: ${esc(c.schedule)}` : ""}</p>`}
+        <p class="t-label soft">${c.room ? `강의실 ${esc(c.room)}` : "강의실 정보 없음"}${c.next ? ` · 다음 수업 ${esc(c.next)}` : ""}</p>
+        <p class="t-cap muted">${esc(vm.availability.classes.reason)}</p></div>
+        <div class="rcard"><b class="t-title">새 항목 <span class="stk">모름</span></b><p class="t-cap muted">${esc(c.caption)}</p>${liveFix(c)}</div></div>`],
+      ["공지", `<p class="t-body soft">${esc(vm.availability.inbox.reason)}</p>`],
+      ["과제", `<p class="t-body soft">${esc(vm.availability.deadlines.reason)} · 제출은 LMS에서 직접 하고, 에이전트는 초안까지만 만들어요.</p>`],
+      ["수집 기록", `<div class="rcard"><div class="cc-row">${stChip(c)}<span class="t-cap muted">수집 · ${esc(vm.run.verdict)}${ratio ? ` <span class="num">${esc(ratio)}</span>` : ""}</span></div><p class="t-body">${esc(c.caption)}</p><p class="t-label soft">${esc(vm.availability.run.reason || vm.run.summary)}</p>${liveFix(c)}</div>`],
+    ];
+    const at = Math.min(tab, tabs.length - 1);
+    return `<div class="pg hub"><header class="hub-h ${cc(c)}"><button type="button" class="btn sm quiet" data-back>${icon("chev", "s flip")}과목</button>
+        <div class="hub-t"><span class="hub-sw t-num-m">${esc(c.glyph)}</span><div><h1 class="t-page">${esc(c.name)}</h1><p class="t-label soft">${[c.schedule, c.room].filter(Boolean).map(esc).join(" · ")}${c.schedule || c.room ? " · " : ""}${stChip(c)}</p></div></div></header>
+      <div class="tabs hub-tabs" role="tablist"><span class="tabs-ind"></span>${tabs.map(([t], i) => `<button type="button" role="tab" data-tab="${i}" aria-selected="${i === at}">${t}</button>`).join("")}</div>
+      ${tabs.map(([, html], i) => `<section class="tabp" data-p="${i}" ${at === i ? "" : "hidden"}>${html}</section>`).join("")}
+    </div>`;
+  }
   function hubHTML(vm: ViewModel, c: CourseView) {
+    if (vm.source === "live") return liveHubHTML(vm, c);
     const vids = Object.values(vm.sources).filter(s => s.kind === "video" && s.courseId === c.id);
     const segs = vm.segments.filter(s => vm.sources[s.sourceId]?.courseId === c.id);
     const v = vids[0];
@@ -84,7 +121,7 @@ export function initCourses(app: AppD): ViewMod {
   }
   function onClick(e: MouseEvent) {
     const card = closest<HTMLElement>(e, "[data-course-card]");
-    if (card) { app.go("courses", card.dataset.courseCard ?? null); return; }
+    if (card) { app.go("courses", card.dataset.courseCard ?? ""); return; }
     const t = closest<HTMLElement>(e, "[data-tab]");
     if (t) {
       tab = Number(t.dataset.tab);
@@ -125,7 +162,7 @@ export function initCourses(app: AppD): ViewMod {
     mount(el) { host = el; host.addEventListener("click", onClick); life.on(window, "resize", () => { if (app.view === "courses") tabInd(); }); },
     show(sub) {
       const next = sub && m().courses.some(c => c.id === sub) ? sub : null;
-      if (next !== cur) tab = next === "ec" ? 1 : 0;
+      if (next !== cur) tab = next === "ec" && !app.live() ? 1 : 0;
       cur = next;
       render();
       if (!reduced()) $$(".ccard", host).forEach((c, i) => anim(c, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 280, delay: i * 40, easing: E.out, fill: "backwards" }));

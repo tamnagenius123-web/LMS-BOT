@@ -2,6 +2,8 @@
 // drag-in with magnetic snap (M2), the agent cursor arranging as a ghost proposal (M3), quiz cards (M7).
 // Ported from trial A js/board.js. The board document lives in core: every edit is a BoardOp sent through
 // ctx.actions.board.apply (its inverse feeds ⌘Z); agent work is a proposal accepted or rejected in core.
+// Live (DP03.2): the student's own board only (core's empty '내 보드'); the tray and the agent say what is not
+// connected yet instead of offering collected cards or scripted proposals.
 import type { BoardItemView, BoardOp, Change, ProposalView, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import {
@@ -19,7 +21,7 @@ export function initBoard(app: AppA) {
       <h4>수집함 <span class="t-cap">오늘 온 것</span><span class="sp"></span><button class="ibtn" id="tray-close" type="button" aria-label="수집함 접기">${icon("back")}</button></h4>
       <div id="tray-list"></div>
       <h4 style="margin-top:18px">최근 노트</h4>
-      <a class="titem" href="#notes" data-note="lec13"><div class="t-top"><span class="tag k-review">노트</span><span class="t-cap">경제학 기초</span></div><b>${esc(app.page("lec13")?.title ?? "")}</b></a>
+      <div id="tray-notes">${app.live() ? "" : `<a class="titem" href="#notes" data-note="lec13"><div class="t-top"><span class="tag k-review">노트</span><span class="t-cap">경제학 기초</span></div><b>${esc(app.page("lec13")?.title ?? "")}</b></a>`}</div>
     </aside>
     <div class="canvas" id="canvas" tabindex="0" aria-label="보드 캔버스 — 끌어서 이동, Ctrl+휠로 확대">
       <div class="grid-bg" id="grid-bg"></div>
@@ -39,6 +41,10 @@ export function initBoard(app: AppA) {
     </div>
   </div>`;
   const canvas = must("#canvas"), world = must("#world"), svg = must<SVGSVGElement>("#b-svg");
+  const isLive = () => app.live();
+  host.classList.toggle("is-live", isLive());
+  /** Live: the agent is not connected; say so where a scripted proposal would have started. */
+  const agentOff = () => { toast(`${icon("x")}${esc(app.reason("agent") || "에이전트는 아직 연결 전이에요")}`); };
   const B = { x: 24, y: 72, z: 0.8, tool: "v", sel: new Set<string>(), history: [] as BoardOp[], running: null as null | { yieldNow(): void }, fitted: false };
   const live = new WeakMap<HTMLElement, { x: number; y: number }>();
   const board = () => app.m().board;
@@ -90,10 +96,18 @@ export function initBoard(app: AppA) {
     const b = board();
     for (const f of b.frames) world.insertBefore(frameEl(f), svg);
     for (const it of b.items) world.append(itemEl(it));
-    markSlots(); drawArrows(); applyView(); renderTray(); paintHead();
+    markSlots(); drawArrows(); applyView(); renderTray(); paintHead(); paintEmpty();
     $$(".bitem[data-id]", world).forEach(e => e.classList.toggle("sel", B.sel.has(e.dataset.id ?? "")));
     const p = pendingProposal();
     if (p) showReview(p); else hideReview(true);
+  }
+  /** Live: an empty board says what it is for (and that only this browser keeps it), never a blank canvas. */
+  function paintEmpty() {
+    const reason = isLive() && board().items.length + board().frames.length === 0 ? app.reason("board") : "";
+    let el = $(".a-board-empty", canvas);
+    if (!reason) { el?.remove(); return; }
+    if (!el) { el = document.createElement("div"); el.className = "a-board-empty"; canvas.append(el); }
+    el.innerHTML = `<b>${esc(board().title)}</b><p>${esc(reason)}</p><p class="t-cap muted">더블클릭이나 <kbd>S</kbd> 스티키 · <kbd>T</kbd> 텍스트로 시작해요</p>`;
   }
   function paintHead() {
     const b = board();
@@ -298,6 +312,14 @@ export function initBoard(app: AppA) {
 
   // ---------- tray (drag a collected card in; FLIP gap; magnetic snap) ----------
   function renderTray() {
+    if (isLive()) {
+      // No collected items exist on the normal URL yet; recent notes are the student's own pages.
+      must("#tray-list").innerHTML = `<p class="a-note">${esc(app.reason("inbox"))}</p>`;
+      const pages = Object.values(app.m().notes.pages).slice(0, 3);
+      must("#tray-notes").innerHTML = pages.length ? pages.map(p => `<a class="titem" href="#notes" data-note="${esc(p.id)}"><div class="t-top"><span class="tag k-review">노트</span><span class="t-cap">${esc(p.course.name)}</span></div><b>${esc(p.title)}</b></a>`).join("")
+        : `<p class="a-note">아직 노트가 없어요</p>`;
+      return;
+    }
     must("#tray-list").innerHTML = board().tray.map(({ item: it, placed, sentFromToday }) => `<div class="titem ${placed ? "placed" : ""}" data-tray="${it.id}" tabindex="0" aria-label="${esc(it.title)} — 보드로 끌기">
       <div class="t-top"><span class="tag ${kindClass(it.kind)}">${it.kind}</span><span class="t-cap">${esc(app.course(it.courseId).name)}</span>${sentFromToday && !placed ? `<span class="tag agent" style="margin-left:auto">오늘에서 보냄</span>` : ""}</div>
       <b>${esc(it.title)}</b><p class="src">원문 · ${esc(it.source.label)}</p></div>`).join("");
@@ -374,7 +396,9 @@ export function initBoard(app: AppA) {
     const cr = canvas.getBoundingClientRect();
     const bar = document.createElement("div"); bar.className = "selbar";
     bar.style.left = Math.max(8, Math.min(...rs.map(r => r.left)) - cr.left) + "px"; bar.style.top = Math.max(64, Math.min(...rs.map(r => r.top)) - cr.top - 48) + "px";
-    bar.innerHTML = `<button type="button" class="ag" data-sa="ask"><span class="orb" style="width:12px;height:12px"></span>에이전트에게 묻기</button><button type="button" data-sa="sum">요약</button><button type="button" data-sa="link">연결 찾기</button><button type="button" data-sa="group">주제별 묶기</button><button type="button" data-sa="note">노트로 만들기</button><button type="button" data-sa="quiz">퀴즈</button><button type="button" data-sa="date">날짜 제안</button><button type="button" data-sa="color">색</button>`;
+    // Live: no agent asks (not connected); colour is the student's own edit and stays.
+    bar.innerHTML = isLive() ? `<button type="button" data-sa="color">색</button><span class="selbar-note">에이전트 연결 전</span>`
+      : `<button type="button" class="ag" data-sa="ask"><span class="orb" style="width:12px;height:12px"></span>에이전트에게 묻기</button><button type="button" data-sa="sum">요약</button><button type="button" data-sa="link">연결 찾기</button><button type="button" data-sa="group">주제별 묶기</button><button type="button" data-sa="note">노트로 만들기</button><button type="button" data-sa="quiz">퀴즈</button><button type="button" data-sa="date">날짜 제안</button><button type="button" data-sa="color">색</button>`;
     canvas.append(bar);
     anim(bar, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { dur: 160 });
     bar.onclick = e => {
@@ -547,6 +571,7 @@ export function initBoard(app: AppA) {
   // ---------- M3: the agent arranges (one proposal, decided in core) ----------
   async function arrange() {
     if (B.running) return;
+    if (isLive()) { agentOff(); return; }
     if (pendingProposal()) { toast(`${icon("check")}먼저 지금 제안을 수락하거나 되돌려 주세요`); return; }
     if (app.view !== "board") { app.go("board"); await sleep(520); }
     select([]);
@@ -679,6 +704,7 @@ export function initBoard(app: AppA) {
   }
   // M7 follow-through: three agent cards drop in as one proposal (60ms apart)
   async function quizDrop() {
+    if (isLive()) { agentOff(); return; }
     if (pendingProposal()) { toast(`${icon("check")}먼저 지금 제안을 수락하거나 되돌려 주세요`); return; }
     if (app.view !== "board") { app.go("board"); await sleep(560); }
     const p = app.act("board", () => ctx.actions.agent.propose({ kind: "board-quiz" }));

@@ -2,6 +2,8 @@
 // segment, textbook location, AI block written in place, board embed), slash menu, ⋮⋮ reorder, autosave; and
 // 복습 노트 as a note type with progress + hold-to-confirm (M9). Ported from trial A js/notes.js. Blocks are
 // edited through NoteOps; the AI block is an agent proposal accepted or rejected in core.
+// V-13: while model.study.state is 'none' the study page is an honest empty state (no draft, nothing to confirm).
+// Live (DP03.2): only the student's own notes; no LMS clip, transcript or AI blocks (no real source yet), no story margin.
 import type { Block, BlockType, BlockView, Change, NoteOp, ProposalKind, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import { $, $$, anim, closest, done, E, esc, flip, holdButton, icon, kindClass, M, must, reduced, sleep, thinkPill, toast } from "./kit.js";
@@ -17,6 +19,11 @@ export function initNotes(app: AppA) {
   const { ctx } = app;
   must("#v-notes").innerHTML = `<div class="nview"><nav class="ntree" id="ntree" aria-label="노트 목록"></nav><div class="npage-wrap" id="npage-wrap"></div></div>`;
   const N = { cur: "lec13", streamed: new Set<string>(), saveT: 0, slash: null as null | { m: HTMLElement; blk: HTMLElement; i: number } };
+  const live = () => app.live();
+  const unavail = (tag: string, reason: string, extra = "") => `<div class="a-unavail"><span class="tag line">${esc(tag)}</span><p>${esc(reason)}</p>${extra}</div>`;
+  /** V-13 wording for a study note without a draft this run. */
+  const noDraftWhy = () => live() ? app.reason("study")
+    : `이번 수집에서 ${app.page(app.m().study.noteId)?.course.name ?? "이 과목"} 본문을 아직 못 읽어 복습 노트 초안이 없어요 · 다 읽으면 초안을 만들어요`;
   const page = () => app.page(N.cur);
   const blockOf = (id: string) => page()?.blocks.find(b => b.id === id);
   const edit = (op: NoteOp) => app.act("notes", () => ctx.actions.notes.apply(op));
@@ -32,16 +39,19 @@ export function initNotes(app: AppA) {
   // ---------- tree ----------
   function renderTree() {
     const m = app.m(), t = must("#ntree");
+    const noDraft = m.study.state === "none";
     t.innerHTML = `<div class="nh">노트<span class="sp"></span><button class="ibtn" type="button" style="width:24px;height:24px" aria-label="새 노트" id="n-new">${icon("plus")}</button></div>
-      <button class="nleaf" type="button" data-note="${m.study.noteId}">${icon("check")}복습 노트만 <span class="pr t-num">1</span></button>
+      ${live() ? "" : `<button class="nleaf" type="button" data-note="${m.study.noteId}">${icon("check")}복습 노트만 <span class="pr ${noDraft ? "" : "t-num"}">${noDraft ? "초안 없음" : "1"}</span></button>`}
       <div class="nh" style="margin-top:14px">과목</div>
+      ${live() && !m.notes.tree.length ? `<p class="a-note" style="padding:4px 8px">${esc(app.reason("notes"))}</p><button class="nleaf" type="button" data-go-settings>${icon("gear")}설정에서 강의 노트</button>` : ""}
       ${m.notes.tree.map(g => `<div class="nfold ${g.open || g.notes.some(n => n.id === N.cur) ? "open" : ""}"><button type="button"><svg class="ico car"><use href="#i-car"/></svg><span class="sw sw-${g.course.swatch}"></span>${esc(g.course.name)}</button>
         <div class="kids">${g.notes.length ? g.notes.map(n => `<button class="nleaf ${n.id === N.cur ? "on" : ""}" type="button" data-note="${n.id}"><span class="ic sw-${g.course.swatch}">${n.kind === "복습" ? "복" : n.kind === "강의 노트" ? "강" : "메"}</span>${esc(n.title)}${n.progress ? `<span class="pr t-num" id="tree-pr">${n.progress}</span>` : ""}</button>`).join("") : `<span class="nleaf" style="color:var(--faint)">비어 있음</span>`}</div></div>`).join("")}
       <div class="nh" style="margin-top:14px">내 자료</div>
       <button class="nleaf" type="button" data-mat-lib>${icon("file")}자료함 <span class="pr t-num">${m.materials.length}</span></button>`;
     $$(".nfold > button", t).forEach(b => (b.onclick = () => b.parentElement?.classList.toggle("open")));
     $$<HTMLButtonElement>("[data-note]", t).forEach(b => (b.onclick = () => app.go("notes:" + (b.dataset.note ?? ""))));
-    must("#n-new").onclick = () => toast(`${icon("note")}새 노트 · ⌘K에서 ‘새 노트’로도 만들 수 있어요`);
+    $$<HTMLButtonElement>("[data-go-settings]", t).forEach(b => (b.onclick = () => app.go("settings")));
+    must("#n-new").onclick = () => toast(live() ? `${icon("note")}${esc(app.reason("notes") || "새 노트 만들기는 아직 연결 전이에요")}` : `${icon("note")}새 노트 · ⌘K에서 ‘새 노트’로도 만들 수 있어요`);
   }
 
   // ---------- page ----------
@@ -56,23 +66,32 @@ export function initNotes(app: AppA) {
     if (ai && N.cur !== app.m().study.noteId) setTimeout(() => void streamAI(ai.id), reduced() ? 0 : 520);
   }
   function renderPage() {
-    const p = page(); if (!p) return;
-    const m = app.m(), study = p.id === m.study.noteId, c = p.course;
-    const st = study ? (m.study.confirmed ? "확정" : "초안") : p.kind === "강의 노트" ? "초안" : "";
+    const p = page();
+    if (!p) {
+      // Live has no notes until the student writes one (course notes live on 설정 for now): say so, never a blank page.
+      must("#npage-wrap").innerHTML = `<article class="npage"><div class="npage-in a-npage-empty"><h1 class="n-title">노트</h1>
+        ${unavail("아직 없음", app.reason("notes") || "아직 노트가 없어요", `<button class="btn btn-ghost btn-sm" type="button" data-go-settings>${icon("gear")}설정에서 강의 노트 쓰기</button>`)}</div></article>`;
+      $$<HTMLButtonElement>("#npage-wrap [data-go-settings]").forEach(b => (b.onclick = () => app.go("settings")));
+      return;
+    }
+    const m = app.m(), study = p.id === m.study.noteId, c = p.course, noDraft = study && m.study.state === "none";
+    const st = study ? (noDraft ? "초안 없음" : m.study.confirmed ? "확정" : "초안") : p.kind === "강의 노트" ? "초안" : "";
     must("#npage-wrap").innerHTML = `<article class="npage"><div class="cover sw-${c.swatch}"><span class="cmeta">${esc(c.name)} · ${esc(p.kind)}</span><span class="cnum t-num">${String(p.week).padStart(2, "0")}</span></div>
       <div class="npage-in">
         <div class="n-icon" aria-hidden="true">${esc(p.icon)}</div>
         <h1 class="n-title" contenteditable="${study ? "false" : "true"}" spellcheck="false" id="n-title">${esc(p.title)}</h1>
         <div class="props"><span>과목 <b>${esc(c.name)}</b></span><span>주차 <b class="t-num">${p.week}</b></span>${st ? `<span class="state ${st === "확정" ? "ok" : ""}" id="n-state">${st}</span>` : ""}<span>근거 <b class="t-num">${p.sourceCount}</b></span><span class="saved" id="n-saved"></span></div>
-        ${study ? studyHTML() : `<div class="blocks" id="blocks">${p.blocks.map(blockHTML).join("")}</div>`}
+        ${noDraft ? unavail("초안 없음", noDraftWhy(), `<button class="btn btn-ghost btn-sm" type="button" data-go-today>${icon("home")}오늘로</button>`)
+          : study ? studyHTML() : `<div class="blocks" id="blocks">${p.blocks.map(blockHTML).join("")}</div>`}
       </div></article>
-      <aside class="margin" aria-label="여백 메모">
+      ${live() ? `<aside class="margin" aria-label="여백 메모"><div class="versions">버전 기록 · ${esc(p.savedAt)} 나</div></aside>` : `<aside class="margin" aria-label="여백 메모">
         <div class="mnote"><div class="who"><span class="av">하</span>나 <span class="t-cap">09:12</span></div>교수님이 31:05에서 두 번 강조함. 시험에 나온다는 말은 이 구간뿐.</div>
         <div class="mnote"><div class="who"><span class="orb" style="width:16px;height:16px"></span>에이전트 <span class="t-cap">07:32 · 파생</span></div>퀴즈 3 범위(공지 rev 1)와 이 노트의 31:05 구간이 겹쳐요. 보드 ‘${esc(m.board.title)}’에도 같은 연결을 제안해 뒀어요.</div>
         <div class="versions">버전 기록 · ${esc(p.savedAt)} 나 · 07:32 에이전트 초안 · 어제 21:40 나</div>
-      </aside>`;
+      </aside>`}`;
     saved("saved");
-    if (study) wireStudy(); else wireBlocks();
+    if (noDraft) { const g = $("[data-go-today]"); if (g) g.onclick = () => app.go("today"); }
+    else if (study) wireStudy(); else wireBlocks();
     const title = must("#n-title");
     title.oninput = () => debounced({ op: "rename", noteId: p.id, title: (title.textContent ?? "").trim() || "제목 없음" });
   }
@@ -90,8 +109,8 @@ export function initNotes(app: AppA) {
       case "quote": inner = ed(""); break;
       case "textbook": inner = `${ed("")}${b.caption ? `<p class="src" style="margin:6px 0 0 17px;border:0;padding:0">${src ? `<button type="button" class="src-btn" data-src-open="${esc(src)}">${esc(b.caption)}</button>` : esc(b.caption)}</p>` : ""}`; break;
       case "divider": inner = "<hr>"; break;
-      case "toggle": inner = `<details ${b.open ? "open" : ""}><summary><svg class="ico car"><use href="#i-car"/></svg>${esc(b.text)}</summary><div class="tin"><span class="math">E<sub>d</sub> = <span class="fr"><span>ΔQ / Q</span><span>ΔP / P</span></span> · 중점: <span class="fr"><span>Q₂ − Q₁</span><span>(Q₁+Q₂)/2</span></span></span><p class="t-sm soft" style="margin:8px 0 0">중점 공식은 변화율을 두 점의 평균으로 나눠서, 오를 때와 내릴 때 값이 같아요.</p></div></details>`; break;
-      case "math": inner = `<span class="math">E<sub>d</sub> = <span class="fr"><span>ΔQ / Q</span><span>ΔP / P</span></span></span>`; break;
+      case "toggle": inner = live() ? `<details ${b.open ? "open" : ""}><summary><svg class="ico car"><use href="#i-car"/></svg>${esc(b.text)}</summary><div class="tin"></div></details>` : `<details ${b.open ? "open" : ""}><summary><svg class="ico car"><use href="#i-car"/></svg>${esc(b.text)}</summary><div class="tin"><span class="math">E<sub>d</sub> = <span class="fr"><span>ΔQ / Q</span><span>ΔP / P</span></span> · 중점: <span class="fr"><span>Q₂ − Q₁</span><span>(Q₁+Q₂)/2</span></span></span><p class="t-sm soft" style="margin:8px 0 0">중점 공식은 변화율을 두 점의 평균으로 나눠서, 오를 때와 내릴 때 값이 같아요.</p></div></details>`; break;
+      case "math": inner = live() ? `<span class="math">${esc(b.text)}</span>` : `<span class="math">E<sub>d</sub> = <span class="fr"><span>ΔQ / Q</span><span>ΔP / P</span></span></span>`; break;
       case "clip": inner = `<div class="c-top"><span class="tag ${kindClass(s?.kind === "notice" ? "공지" : "복습")}">${s?.kind === "notice" ? "공지" : "자료"}</span><span class="t-cap">${esc(s?.courseId ? app.course(s.courseId).name : "")}</span><span class="lock">${icon("lock")}원문 · 잠김</span></div><div class="cbody">${esc(b.text)}</div><p class="src">원문 · <b>${esc(s?.label ?? "")}</b> · <span class="ok-mark">본문 확인</span> · <button type="button" class="src-btn" data-src-open="${esc(src ?? "")}">원문 열기 ↗</button></p>`; break;
       case "segment": inner = `<div class="player"><button class="play" type="button" aria-label="구간 재생">${icon("play")}</button><span class="tc t-num">${esc(s?.timecode ?? "")}${b.caption?.includes("–") ? " – " + esc((b.caption.split("–")[1] ?? "").split("·")[0]?.trim() ?? "") : ""}</span><span class="wave">${Array.from({ length: 42 }, (_, i) => `<i style="height:${5 + ((i * 53) % 19)}px"></i>`).join("")}</span><span class="t-cap" style="color:var(--room-muted)">핵심 구간</span></div><div class="line">${s && s.highlight && b.text.includes(s.body.slice(s.highlight.start, s.highlight.end)) ? esc(b.text).replace(esc(s.body.slice(s.highlight.start, s.highlight.end)), `<mark>${esc(s.body.slice(s.highlight.start, s.highlight.end))}</mark>`) : esc(b.text)}</div><p class="src" style="margin-top:8px">원문 · <button type="button" class="src-btn" data-src-open="${esc(src ?? "")}"><b>${esc(b.caption ?? s?.label ?? "")}</b></button></p>`; break;
       case "ai": inner = aiInner(b); break;
@@ -218,8 +237,9 @@ export function initNotes(app: AppA) {
   function askAgent(blk: HTMLElement) {
     $$(".ask-row").forEach(x => x.remove());
     const row = document.createElement("div"); row.className = "ask-row";
-    const kinds: [string, ProposalKind | "board"][] = [["이 노트 요약", "note-summary"], ["퀴즈로", "note-quiz"], ["보드로 보내기", "board"], ["이어 쓰기", "note-continue"]];
-    row.innerHTML = `<span class="orb" style="width:14px;height:14px"></span><span class="t-label" style="font-weight:700">에이전트에게</span>${kinds.map(([l, k]) => `<button class="chip" type="button" data-k="${k}">${l}</button>`).join("")}<span class="t-cap muted" style="margin-left:auto">Esc 닫기</span>`;
+    // Live: the agent is not connected, so only the student's own '보드로 보내기' is offered.
+    const kinds: [string, ProposalKind | "board"][] = live() ? [["보드로 보내기", "board"]] : [["이 노트 요약", "note-summary"], ["퀴즈로", "note-quiz"], ["보드로 보내기", "board"], ["이어 쓰기", "note-continue"]];
+    row.innerHTML = `<span class="orb" style="width:14px;height:14px"></span><span class="t-label" style="font-weight:700">${live() ? "에이전트는 아직 연결 전" : "에이전트에게"}</span>${kinds.map(([l, k]) => `<button class="chip" type="button" data-k="${k}">${l}</button>`).join("")}<span class="t-cap muted" style="margin-left:auto">Esc 닫기</span>`;
     blk.after(row);
     anim(row, [{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { dur: 180 });
     const onEsc = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
@@ -267,7 +287,8 @@ export function initNotes(app: AppA) {
   // ---------- slash menu ----------
   function slash(blk: HTMLElement, q: string) {
     closeSlash();
-    const items = SLASH.map(([g, xs]) => [g, xs.filter(([t, l, , h]) => !q || l.includes(q) || t.includes(q) || h.includes(q))] as const).filter(([, xs]) => xs.length);
+    // Live: LMS clips, transcript segments and AI blocks need sources the normal URL does not have yet.
+    const items = SLASH.filter(([g]) => !live() || g === "기본").map(([g, xs]) => [g, xs.filter(([t, l, , h]) => !q || l.includes(q) || t.includes(q) || h.includes(q))] as const).filter(([, xs]) => xs.length);
     if (!items.length) return;
     const m = document.createElement("div"); m.className = "slash"; m.setAttribute("role", "listbox");
     m.innerHTML = items.map(([g, xs]) => `<div class="sg">${g}</div>${xs.map(([t, l, tile, h]) => `<button type="button" data-t="${t}"><span class="tile ${t === "ai" ? "agent" : ""}">${t === "ai" ? '<span class="orb" style="width:14px;height:14px"></span>' : tile}</span><span><b>${l}</b><small>${h}</small></span></button>`).join("")}`).join("");

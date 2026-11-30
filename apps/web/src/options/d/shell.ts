@@ -5,12 +5,21 @@ import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { Change, MascotPose, ViewId, ViewModel } from "../../core/types.js";
 import type { AppD } from "./app.js";
 import {
-  $, $$, anim, cc, closest, done, E, esc, h, icon, must, orb, reduced, reel, SUN, stChip, toast, toHours,
+  $, $$, anim, cc, closest, done, E, esc, h, icon, liveCourseCount, measuredRatio, must, orb, reduced, reel, SUN, stChip, toast, toHours,
 } from "./kit.js";
 
 /** The school-session line under the account (and in the panel's 연결 row), worded from core's run.session: '유효'
- *  only after a fresh collection; collecting, a hand-off being checked or a silent school server stay open. */
+ *  only after a fresh collection; collecting, a hand-off being checked or a silent school server stay open.
+ *  Live: the student account as core states it ('연결 전' before any connection, never '세션 만료'). */
 function session(m: ViewModel): { line: string; dot: "ok" | "need" | "open" } {
+  if (m.source === "live") {
+    // expired because a stored round waits for the school login: say that, not the round's verdict (일부 수집)
+    const st = m.run.session.state;
+    const word = st === "valid" ? "연결됨" : st === "checking" ? "확인 중"
+      : st === "expired" && m.run.counts["awaiting-auth"] ? "로그인 확인 필요" : m.run.verdict;
+    // the row's bold line already says 내 학생 계정, so the small line is the state alone (a long one never runs into ›)
+    return { line: word, dot: st === "valid" ? "ok" : st === "expired" ? "need" : "open" };
+  }
   switch (m.run.session.state) {
     case "valid": return { line: "연결 · 세션 유효", dot: "ok" };
     case "expired": return { line: "연결 · LMS 세션 만료", dot: "need" };
@@ -21,12 +30,19 @@ function session(m: ViewModel): { line: string; dot: "ok" | "need" | "open" } {
 /** The agent's status chip beside the mascot, in D's status-pill colours (the needs-you orange stays on its three selectors). */
 const MS_CHIP: Record<MascotPose, string> = { "waiting-you": "st-auth", reading: "st-run", done: "st-ok", sleepy: "st-ok", oops: "st-fail", "idle-wave": "st-wait" };
 /** Generic think-pill words; anything else (e.g. '연습문제 3장 제안') is the last agent turn and is left alone. */
-const IDLE = new Set(["에이전트 · 대기", "에이전트 · 수집 중"]);
-const idleThink = (m: ViewModel) => m.loading || m.run.phase === "collecting" ? "에이전트 · 수집 중" : "에이전트 · 대기";
+const IDLE = new Set(["에이전트 · 대기", "에이전트 · 수집 중", "에이전트 · 확인 중", "에이전트 · 아직 연결 전"]);
+/** Live: the agent is not connected yet ('아직', so a connected student never reads it as the account being
+ *  unconnected), and 'loading' there means the account is being checked, not a collection. */
+const idleThink = (m: ViewModel) => m.source === "live" ? (m.loading ? "에이전트 · 확인 중" : "에이전트 · 아직 연결 전")
+  : m.loading || m.run.phase === "collecting" ? "에이전트 · 수집 중" : "에이전트 · 대기";
+/** The needs count as core states it (ViewModel.needsCount): '확인 중' while the queue is read and '—' for a live 0
+ *  are neutral, never the needs-you orange; only `clear` (preview, nothing waits) hides the pill. */
+const needsState = (m: ViewModel) => m.needsCount.n === null ? "loading" : m.needsCount.n > 0 ? "count" : m.needsCount.clear ? "clear" : "unknown";
+const needBadge = (m: ViewModel) => `<span class="need-badge" data-state="${needsState(m)}" data-lms-count="needs">${esc(m.needsCount.badge)}</span>`;
 
 const NAV: [ViewId, string, string, string][] = [
   ["today", "오늘", "home", "G T"], ["board", "보드", "board", "G B"], ["notes", "노트", "note", "G N"],
-  ["calendar", "캘린더", "cal", "G C"], ["courses", "과목", "grad", "G K"],
+  ["calendar", "캘린더", "cal", "G C"], ["courses", "과목", "grad", "G K"], ["settings", "설정", "gear", "G S"],
 ];
 const TAB_ICON: Record<ViewId, string> = {
   today: '<path d="M4 13.5 6.4 6a2 2 0 0 1 1.9-1.4h7.4A2 2 0 0 1 17.6 6l2.4 7.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18z"/><path d="M4 13.5h4.5l1.3 2.2h4.4l1.3-2.2H20"/>',
@@ -34,10 +50,12 @@ const TAB_ICON: Record<ViewId, string> = {
   notes: '<path d="M6.5 3.5h8l4 4v12a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1z"/><path d="M14.5 3.5v4h4M8.5 12h7M8.5 15.5h5"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M8 13.5h2M14 13.5h2M8 16.5h2"/>',
   courses: '<path d="M3 9.5 12 5l9 4.5-9 4.5z"/><path d="M7 11.5v4.2c1.4 1.3 3 1.9 5 1.9s3.6-.6 5-1.9v-4.2M21 9.5v5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.5M12 18v2.5M3.5 12H6M18 12h2.5M6 6l1.8 1.8M16.2 16.2 18 18M6 18l1.8-1.8M16.2 7.8 18 6"/>',
 };
 const navIcon = (v: ViewId, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${TAB_ICON[v]}</svg>`;
 
-export function shellHTML(): string {
+/** `live`: the normal URL (DP03.2). The account row then names the student's own account, never the story's student. */
+export function shellHTML(live: boolean): string {
   return `<div class="app" id="d-app">
   <aside class="side" id="d-side" aria-label="사이드바">
     <div class="side-top">
@@ -57,10 +75,10 @@ export function shellHTML(): string {
       <button type="button" class="pin-b" data-mat-lib>${icon("file", "s")}<span>자료함</span><span class="pin-n num" id="d-mat-n"></span></button>
     </div>
     <div class="grow"></div>
-    <button type="button" class="needs-pill" id="d-needs-pill" aria-label="필요해요 대기열 열기"><span class="need-badge dot" aria-hidden="true"></span><span>필요해요</span><span class="need-badge" id="needsCount"></span></button>
-    <button type="button" class="acct" id="d-acct" data-lms-connections aria-haspopup="dialog" aria-controls="lms-connections-dialog" title="연결 · LMS 세션 · 경로">
-      <span class="av">하<span class="sdot" id="d-sess"></span></span>
-      <span class="acct-t"><b>하린 · 경제학과</b><small id="d-acct-s"></small></span>
+    <button type="button" class="needs-pill" id="d-needs-pill" aria-label="필요해요 대기열 열기"><span class="need-badge dot" aria-hidden="true"></span><span>필요해요</span><span class="need-badge" id="needsCount" data-lms-count="needs"></span></button>
+    <button type="button" class="acct" id="d-acct" data-lms-connections ${live ? 'title="설정 · 학생 계정"' : 'aria-haspopup="dialog" aria-controls="lms-connections-dialog" title="연결 · LMS 세션 · 경로"'}>
+      <span class="av">${live ? "나" : "하"}<span class="sdot" id="d-sess"></span></span>
+      <span class="acct-t"><b>${live ? "내 학생 계정" : "하린 · 경제학과"}</b><small id="d-acct-s"></small></span>
       <span class="acct-go" aria-hidden="true">${icon("chev", "s")}</span>
     </button>
   </aside>
@@ -111,15 +129,29 @@ export function initShell(app: AppD): Shell {
     const now = toHours(m.clock.time);
     return m.classes.find(c => c.state !== "cancelled" && c.start > now) ?? null;
   }
+  /** Live: the nearest timetable meeting by weekday (period wording only, never a clock time). */
+  function nextMeeting(m: ViewModel) {
+    const today = m.clock.dayIndex;
+    let best: { c: ViewModel["courses"][number]; d: number } | null = null;
+    for (const c of m.courses) for (const mt of c.meetings) {
+      const d = (mt.day - today + 7) % 7;
+      if (!best || d < best.d) best = { c, d };
+    }
+    return best;
+  }
   function paint() {
     const m = app.m();
     const cnt = must("#d-nav-count"); cnt.textContent = String(m.inbox.length); cnt.hidden = m.inbox.length === 0;
-    must("#needsCount").textContent = String(m.needs.length);
-    must("#d-needs-pill").hidden = m.needs.length === 0;
+    // core's count, never needs.length: hidden only when nothing is known to wait (preview, empty queue)
+    const pill = must("#d-needs-pill"), count = m.needsCount;
+    must("#needsCount").textContent = count.badge;
+    pill.hidden = count.clear;
+    pill.dataset.state = needsState(m);
+    if (m.source === "live") { pill.title = count.phrase; pill.setAttribute("aria-label", `${count.phrase} · 대기열 열기`); }
     const ss = session(m);
     must("#d-sess").className = ss.dot === "need" ? "sdot need-badge" : ss.dot === "open" ? "sdot open" : "sdot";
     must("#d-acct-s").textContent = ss.line;
-    must("#d-acct").setAttribute("aria-label", `${ss.line} · 연결 열기`);
+    must("#d-acct").setAttribute("aria-label", m.source === "live" ? `내 학생 계정 · ${ss.line} · 설정 열기` : `${ss.line} · 연결 열기`);
     const tl = $("#d-think-l");
     if (tl && !must("#d-think").classList.contains("working") && IDLE.has(tl.textContent ?? "")) tl.textContent = idleThink(m);
     must("#d-demo").textContent = m.demoLabel;
@@ -128,9 +160,16 @@ export function initShell(app: AppD): Shell {
     must("#d-pins").innerHTML = `<a href="#board" data-go="board"><span class="sw c-mint"></span><span>${esc(m.board.title)}</span></a>`
       + (lec ? `<a href="#notes/${esc(lec.id)}" data-go="notes" data-sub="${esc(lec.id)}"><span class="sw ${cc(lecCourse)}"></span><span>${esc(lec.title)}</span></a>` : "");
     const mn = must("#d-mat-n"); mn.textContent = m.materials.length ? String(m.materials.length) : "";
-    const nx = nextClass(m), nc = must("#d-next");
-    nc.hidden = !nx;
-    if (nx) { const c = app.course(nx.courseId); nc.innerHTML = `<span class="sw ${cc(c)}"></span><span class="muted">다음 수업</span><b class="num">${esc(nx.note.split(" · ")[0]?.split("–")[0] ?? "")}</b> ${esc(nx.title)}`; }
+    const nc = must("#d-next");
+    if (m.source === "live") {
+      const nm = nextMeeting(m);
+      nc.hidden = !nm;
+      if (nm) nc.innerHTML = `<span class="sw ${cc(nm.c)}"></span><span class="muted">다음 수업</span><b>${esc(nm.c.next)}</b> ${esc(nm.c.name)}`;
+    } else {
+      const nx = nextClass(m);
+      nc.hidden = !nx;
+      if (nx) { const c = app.course(nx.courseId); nc.innerHTML = `<span class="sw ${cc(c)}"></span><span class="muted">다음 수업</span><b class="num">${esc(nx.note.split(" · ")[0]?.split("–")[0] ?? "")}</b> ${esc(nx.title)}`; }
+    }
     must("#d-theme").innerHTML = ctx.ui.theme() === "dark" ? icon("moon") : SUN;
     crumb();
     if (!$("#d-panel")?.hidden) renderPanel();
@@ -143,7 +182,8 @@ export function initShell(app: AppD): Shell {
       board: ["보드", `${m.board.title} · ${m.board.subtitle.replace(/^보드 · /, "")}`],
       notes: ["노트", page ? `${page.course.name} · ${page.title}` : app.sub?.startsWith("mat-") ? "내 자료" : "노트"],
       calendar: ["캘린더", app.sub === "plan" ? `플랜 · ${m.plan.range}` : m.week.label],
-      courses: ["과목", `2학기 ${m.courses.length}과목`],
+      courses: ["과목", m.source === "live" ? liveCourseCount(m) : `2학기 ${m.courses.length}과목`],
+      settings: ["설정", m.source === "live" ? "학생 계정 · 화면" : "연결 · 화면 · 권한"],
     };
     must("#d-crumb-t").textContent = c[v][0]; must("#d-crumb-s").textContent = c[v][1];
   }
@@ -282,7 +322,7 @@ export function initShell(app: AppD): Shell {
     if (e.key === "[") { railPinned = !appEl.classList.contains("is-rail"); appEl.classList.toggle("is-rail", railPinned); return; }
     if (e.key.toLowerCase() === "g") { chord = performance.now(); return; }
     if (performance.now() - chord < 900) {
-      const v = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses" } as Record<string, ViewId>)[e.key.toLowerCase()];
+      const v = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses", s: "settings" } as Record<string, ViewId>)[e.key.toLowerCase()];
       chord = 0;
       if (v) { e.preventDefault(); e.stopImmediatePropagation(); app.go(v); }
     }
@@ -296,8 +336,9 @@ export function initShell(app: AppD): Shell {
     free: { touch: "읽기만 · 바꾸는 것 없음", cost: "약 US$0.01", scope: "6과목 수집본", type: "질문" },
   } as const;
   function rows(): CmdRow[] {
-    const m = app.m();
+    const m = app.m(), live = m.source === "live";
     const lec = m.notes.pages[m.notes.defaultId];
+    const sp = m.study.noteId ? m.notes.pages[m.study.noteId] : undefined;
     const out: CmdRow[] = [
       { g: "최근", ic: "board", label: m.board.title, sub: "보드", keys: ["G", "B"], run: () => app.go("board") },
       ...(lec ? [{ g: "최근", ic: "note", label: lec.title, sub: "노트", run: () => app.go("notes", lec.id) }] : []),
@@ -305,11 +346,13 @@ export function initShell(app: AppD): Shell {
       { g: "이동", ic: "cal", label: "캘린더", keys: ["G", "C"], run: () => app.go("calendar") },
       { g: "이동", ic: "cal", label: "플랜 · 공부 계획", run: () => app.go("calendar", "plan") },
       { g: "이동", ic: "grad", label: "과목", keys: ["G", "K"], run: () => app.go("courses") },
-      { g: "이동", ic: "note", label: "13주차 복습 노트", sub: m.study.confirmed ? "확정됨" : "확인 필요", run: () => app.go("notes", "study") },
+      { g: "이동", ic: "link", label: "설정", sub: live ? "학생 계정 · 화면" : "연결 · 화면 · 권한", keys: ["G", "S"], run: () => app.go("settings") },
+      // V-13: no draft this run is an empty study page, never '확인 필요'
+      ...(sp ? [{ g: "이동", ic: "note", label: sp.title, sub: m.study.state === "none" ? "초안 아직 없음" : m.study.confirmed ? "확정됨" : "확인 필요", run: () => app.go("notes", sp.id) }] : []),
     ];
     if (m.run.handoff.phase === "waiting") out.push({ g: "실행", ic: "lock", label: "로그인 이어받기", sub: "필요해요", run: () => app.openTakeover() });
     out.push(
-      { g: "실행", ic: "link", label: "연결", sub: "LMS 세션 · 경로 · 권한", run: () => ctx.ui.openConnections() },
+      { g: "실행", ic: "link", label: live ? "학생 계정 연결" : "연결", sub: live ? "설정 · 연결 · 시간표 · 강의 노트" : "LMS 세션 · 경로 · 권한", run: () => ctx.ui.openConnections() },
       { g: "실행", ic: "plus", label: "자료 추가", sub: "공지·강의노트 붙여넣기", run: () => ctx.actions.materials.openAdd() },
       { g: "실행", ic: "file", label: "자료함", sub: `${m.materials.length}개 · 이 브라우저에만`, run: () => ctx.actions.materials.open("") },
     );
@@ -317,12 +360,17 @@ export function initShell(app: AppD): Shell {
     out.push(
       { g: "실행", ic: "motion", label: `모션 줄이기 ${m.prefs.motion === "reduced" ? "끄기" : "켜기"}`, run: () => { const next = m.prefs.motion === "reduced" ? "system" : "reduced"; ctx.actions.prefs.setMotion(next); toast(next === "reduced" ? "모션 줄이기 켬 · 이동 없이 페이드만" : "모션 줄이기 끔 · 시스템 설정을 따라요"); } },
       { g: "실행", ic: "moon", label: "테마 전환", run: () => toggleTheme(must("#d-theme")) },
+    );
+    // Live: the agent is not connected yet, so there is one honest row instead of the story's scripted asks.
+    if (live) out.push({ g: "에이전트에게 묻기", ic: "orb", label: "에이전트 · 아직 연결 전", sub: "제안·요약·퀴즈", run: agentUnavailable });
+    else out.push(
       { g: "에이전트에게 묻기", ic: "orb", label: "퀴즈 3 범위로 연습문제 3개 만들어 줘", sub: "보드에 카드로", agent: "board-quiz", run: () => agentRun("board-quiz") },
       { g: "에이전트에게 묻기", ic: "orb", label: `${m.board.title} 보드 정리해 줘`, sub: "연결 찾기 · 묶기", agent: "board-arrange", run: () => agentRun("board-arrange") },
       { g: "에이전트에게 묻기", ic: "orb", label: "13주차 전사 요약해서 노트에 넣어 줘", sub: "AI 블록", agent: "note-summary", run: () => agentRun("note-summary") },
     );
     return out;
   }
+  function agentUnavailable() { toast(esc(app.m().availability.agent.reason || "에이전트는 아직 연결 전이에요"), { orb: true }); }
   function agentRun(kind: CmdRow["agent"]) {
     if (kind === "board-quiz" || kind === "board-arrange") { app.go("board"); life.timeout(() => app.board.agent(kind), reduced() ? 60 : 480); }
     else if (kind === "note-summary") { app.go("notes", app.m().notes.defaultId); life.timeout(() => app.notes.ai("note-summary"), reduced() ? 60 : 480); }
@@ -333,7 +381,9 @@ export function initShell(app: AppD): Shell {
     const box = must("#d-cmd-list"), qv = q.trim();
     const all = rows();
     const match = all.filter(r => !qv || (r.label + (r.sub ?? "") + r.g).includes(qv));
-    if (qv.length > 6 && !match.some(r => r.agent)) match.push({ g: "에이전트에게 묻기", ic: "orb", label: `“${qv}”`, sub: "에이전트에게 묻기", agent: "free", run: () => agentRun("free") });
+    if (qv.length > 6 && !match.some(r => r.agent)) match.push(app.live()
+      ? { g: "에이전트에게 묻기", ic: "orb", label: `“${qv}”`, sub: "에이전트 · 아직 연결 전", run: agentUnavailable }
+      : { g: "에이전트에게 묻기", ic: "orb", label: `“${qv}”`, sub: "에이전트에게 묻기", agent: "free", run: () => agentRun("free") });
     let g: string | null = null, html = '<span class="cmd-hl" id="d-cmd-hl"></span>';
     match.forEach((r, i) => {
       if (r.g !== g) { g = r.g; html += `<div class="cmd-g">${esc(g)}</div>`; }
@@ -394,19 +444,25 @@ export function initShell(app: AppD): Shell {
   life.on(must("#d-cmd"), "pointerdown", (e: PointerEvent) => { if (e.target === must("#d-cmd")) closeCmd(); });
 
   // ---------- ⌘J agent panel ----------
+  /** A need's button word: the settings view is where every live need (and nothing else) goes. */
+  const needWord = (n: ViewModel["needs"][number]) => n.target.kind === "view" && n.target.view === "settings" ? "설정 열기"
+    : n.key === "login" ? "이어받기" : n.key === "draft" ? "검토" : "고르기";
+  /** Live: what core says is missing, in the panel's own caption style. */
+  const why = (text: string) => text ? `<p class="t-cap muted pn-note">${esc(text)}</p>` : "";
   function renderPanel() {
     const m = app.m(), p = must("#d-panel");
     const working = must("#d-think").classList.contains("working");
-    const needs = m.needs.map(n => `<div class="pn-row pn-need"><span class="need-rule"></span><div class="grow"><b>${esc(n.title)}</b><small>${esc(n.consequence)}</small></div><button type="button" class="btn sm ${n.rank === 1 ? "" : "ghost"}" data-need="${esc(n.id)}">${n.key === "login" ? "이어받기" : n.key === "draft" ? "검토" : "고르기"}</button></div>`).join("");
+    const needs = m.needs.map(n => `<div class="pn-row pn-need"><span class="need-rule"></span><div class="grow"><b>${esc(n.title)}</b><small>${esc(n.consequence)}</small></div><button type="button" class="btn sm ${n.rank === 1 ? "" : "ghost"}" data-need="${esc(n.id)}">${needWord(n)}</button></div>`).join("");
     const fleet = m.courses.map(c => `<div class="pn-row"><span class="sw ${cc(c)}"></span><div class="grow"><b>${esc(c.name)}</b><small>${esc(c.caption)}</small></div>${stChip(c)}</div>`).join("");
     const act = m.activity.map(a => `<div class="pn-row ${a.undone ? "undone" : ""}"><span class="num muted">${esc(a.time)}</span><div class="grow"><b>${esc(a.text)}</b>${a.undone ? "<small>되돌림</small>" : ""}</div>${a.turn !== null && !a.undone && m.undo?.turn === a.turn ? `<button type="button" class="btn sm quiet" data-undo="${a.turn}">${icon("undo", "s")}되돌리기</button>` : ""}</div>`).join("");
     const tools = m.tools.map(t => `<span class="pn-tool ${t.allowed ? "" : "deny"}">${icon(t.allowed ? "check" : "lock", "s")}${esc(t.name)}<small>${esc(t.detail)}</small></span>`).join("");
     const ss = session(m), collecting = m.loading || m.run.phase === "collecting";
+    if (m.source === "live") { p.innerHTML = livePanel(m, working, needs, fleet, act, ss); const rb = $("#d-readback", p); if (rb) ctx.ui.renderReadback(rb); return; }
     p.innerHTML = `<div class="pn-h">${orb(working ? "working" : "")}<h3 class="t-section">에이전트</h3><button type="button" class="btn sm quiet icon" id="d-pn-x" aria-label="닫기">${icon("x")}</button></div>
       <div class="pn-body">
         <section class="pn-s pn-conn"><h5>연결</h5><div class="pn-row"><span class="sdot ${ss.dot === "need" ? "need-badge" : ss.dot === "open" ? "open" : ""}" aria-hidden="true"></span><div class="grow"><b>LMS · 학교 세션 · 경로</b><small>${esc(ss.line.replace(/^연결 · /, ""))}</small></div><button type="button" class="btn sm ghost" data-conn data-lms-connections aria-haspopup="dialog" aria-controls="lms-connections-dialog">${icon("link", "s")}연결 열기</button></div></section>
         <section class="pn-s"><h5>지금</h5><div class="pn-row"><span class="think ${working ? "working" : ""}">${orb()}<span class="lbl">${working ? esc(must("#d-think-l").textContent) : collecting ? "07:30 수집 중 · 끝난 과목부터 보여줘요" : "쉬는 중 · 다음 수집 내일 07:30"}</span></span></div></section>
-        <section class="pn-s" id="d-pn-needs"><h5>필요해요 <span class="need-badge">${m.needs.length}</span></h5>${needs || '<p class="t-cap muted">기다리는 것이 없어요</p>'}</section>
+        <section class="pn-s" id="d-pn-needs"><h5>필요해요 ${needBadge(m)}</h5>${needs || '<p class="t-cap muted">기다리는 것이 없어요</p>'}</section>
         <section class="pn-s"><h5>수집 · run ${esc(m.run.id)} · ${esc(m.run.verdict)} ${esc(m.run.ratio)}</h5>${fleet}<p class="t-cap muted pn-note">${esc(m.run.summary)}</p></section>
         <section class="pn-s"><h5>활동 · 실행 단위로 되돌리기</h5>${act}</section>
         <section class="pn-s"><h5>권한 · 에이전트가 할 수 있는 것</h5><div class="pn-tools">${tools}</div></section>
@@ -415,6 +471,24 @@ export function initShell(app: AppD): Shell {
       </div>
       <div class="composer"><textarea rows="1" placeholder="무엇이든 물어보세요, / 로 기능" aria-label="에이전트에게"></textarea><div class="cbar"><span class="t-cap muted">에이전트는 제출하지 않아요</span><span class="grow"></span><button type="button" class="send" aria-label="보내기">${icon("send")}</button></div></div>`;
     ctx.ui.renderReadback(must("#d-readback", p));
+  }
+  /** The ⌘J panel on the normal URL: the account, what core knows, and an honest line for everything not connected
+   *  yet (no run id, no 07:30, no usage figures, no tool map). The 수집 section lists the stored round per course when
+   *  there is one (core's words, the account panel's); only without a round does the 수집 기록 line say it is not read. */
+  function livePanel(m: ViewModel, working: boolean, needs: string, fleet: string, act: string, ss: ReturnType<typeof session>): string {
+    // an empty live queue is not "nothing waits": core's reason says what the queue cannot know (or that it is read)
+    const av = m.availability, needsWhy = av.needs.reason || "기다리는 것이 없어요";
+    const ratio = measuredRatio(m.run), round = m.run.round !== null;
+    return `<div class="pn-h">${orb(working ? "working" : "")}<h3 class="t-section">에이전트</h3><button type="button" class="btn sm quiet icon" id="d-pn-x" aria-label="닫기">${icon("x")}</button></div>
+      <div class="pn-body">
+        <section class="pn-s pn-conn"><h5>학생 계정</h5><div class="pn-row"><span class="sdot ${ss.dot === "need" ? "need-badge" : ss.dot === "open" ? "open" : ""}" aria-hidden="true"></span><div class="grow"><b>연결 · 시간표 · 강의 노트</b><small>${esc(ss.line)}</small></div><button type="button" class="btn sm ghost" data-conn>${icon("link", "s")}설정 열기</button></div>${m.run.session.reason ? `<p class="t-cap muted pn-note">서버가 알려 준 사유 · ${esc(m.run.session.reason)}</p>` : ""}</section>
+        <section class="pn-s"><h5>지금</h5><div class="pn-row"><span class="think ${working ? "working" : ""}">${orb()}<span class="lbl">${working ? esc(must("#d-think-l").textContent) : esc(idleThink(m))}</span></span></div>${why(av.agent.reason)}</section>
+        <section class="pn-s" id="d-pn-needs"><h5>필요해요 ${needBadge(m)}</h5>${needs || `<p class="t-cap muted">${esc(needsWhy)}</p>`}</section>
+        <section class="pn-s"><h5>수집 · ${esc(m.run.verdict)}${ratio ? ` <span class="num">${esc(ratio)}</span>` : ""}</h5>${fleet}<p class="t-cap muted pn-note">${esc(m.run.summary)}</p>${why(av.run.state === "ok" ? av.run.reason : "")}</section>
+        <section class="pn-s"><h5>활동 · 실행 단위로 되돌리기</h5>${act || '<p class="t-cap muted">아직 에이전트 활동이 없어요</p>'}</section>
+        <section class="pn-s"><h5>사용량</h5>${why(av.usage.reason)}</section>
+        ${round ? "" : '<section class="pn-s"><h5>수집 기록</h5><div class="pn-readback" id="d-readback"></div></section>'}
+      </div>`;
   }
   app.togglePanel = (force?: boolean) => {
     const p = must("#d-panel"), open = force ?? p.hidden;
@@ -466,6 +540,8 @@ export function initShell(app: AppD): Shell {
   }
   app.openTakeover = () => {
     const m = app.m();
+    // Live has no login hand-off sheet: the school login happens on the real account panel in 설정.
+    if (m.source === "live") { app.go("settings"); return; }
     if (m.run.handoff.phase !== "waiting" && m.run.handoff.phase !== "verifying") { toast("이어받을 로그인이 없어요 · 모든 과목이 연결돼 있어요"); return; }
     const s = must("#d-sheet");
     s.innerHTML = sheetBody(); s.hidden = false;

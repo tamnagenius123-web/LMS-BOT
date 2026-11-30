@@ -49,6 +49,7 @@ export function initBoard(app: AppC): ViewMod {
 
   // ---------- markup ----------
   function shell() {
+    const live = app.live(), why = esc(m().availability.agent.reason);
     must("#v-board").innerHTML = `
     <div class="wb" id="c-wb">
       <div class="wb-vp" id="c-wb-vp" tabindex="0" aria-label="보드 캔버스. 끌어서 이동, 스페이스+끌기로 화면 이동, ⌘± 확대">
@@ -60,9 +61,9 @@ export function initBoard(app: AppC): ViewMod {
       </div>
       <header class="wb-head">
         <div class="wb-name"><span class="ic"></span><span class="t-section" id="c-wb-title"></span><span class="t-cap" id="c-wb-sub"></span></div>
-        <div class="presence" title="지금 이 보드에 있는 사람"><span class="p me">하</span><span class="p ag"><span class="orb" id="c-wb-orb"></span></span></div>
+        <div class="presence" title="지금 이 보드에 있는 사람"><span class="p me">${live ? "나" : "하"}</span><span class="p ag"><span class="orb" id="c-wb-orb"></span></span></div>
         <div class="r">
-          <button class="btn btn-acc" id="c-wb-tidy" type="button"><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>
+          <button class="btn btn-acc" id="c-wb-tidy" type="button"${live ? ` title="${why}"` : ""}><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>
           <div class="zoom"><button class="zout" type="button" aria-label="축소" data-z="-1">−</button><button class="num" id="c-wb-zoom" type="button" title="1 = 화면에 맞추기">100%</button><button class="zin" type="button" aria-label="확대" data-z="1">+</button></div>
           <button class="btn btn-ghost" type="button" id="c-wb-export">내보내기</button>
         </div>
@@ -72,8 +73,9 @@ export function initBoard(app: AppC): ViewMod {
       <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" hidden>수집함</button>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${TOOLS.map(([k, l, p]) => `<button class="tb" type="button" data-tool="${k}" aria-pressed="${k === "v"}" title="${l} (${k.toUpperCase()})" aria-label="${l}"><svg viewBox="0 0 20 20">${p}</svg><kbd>${k.toUpperCase()}</kbd></button>`).join("")}
-        <span class="sep"></span><button class="btn btn-acc ag" type="button" id="c-wb-ask"><span class="orb orb-ic"></span>에이전트</button>
+        <span class="sep"></span><button class="btn btn-acc ag" type="button" id="c-wb-ask"${live ? ` title="${why}"` : ""}><span class="orb orb-ic"></span>에이전트</button>
       </div>
+      ${live ? '<div class="wb-live-empty" id="c-wb-empty" hidden><p class="t-ui"></p><p class="t-cap muted">스티키 <kbd>S</kbd> · 텍스트 <kbd>T</kbd> · 프레임 <kbd>F</kbd>로 직접 붙여요</p><button class="btn btn-sm" type="button" data-wb-sticky>스티키 붙이기</button></div>' : ""}
       <div class="wb-think" id="c-wb-think" hidden><span class="think"><span class="orb working"></span><span id="c-wbt-l">보드 읽는 중</span><span class="t-mono" id="c-wbt-t">0:00</span></span></div>
       <div class="wb-review" id="c-wb-review" hidden></div>
       <div class="wb-selbar" id="c-wb-selbar" hidden></div>
@@ -99,7 +101,7 @@ export function initBoard(app: AppC): ViewMod {
     const chip = moved ? '<span class="agent-chip"><span class="orb"></span>AI가 옮김</span>' : propChip(it);
     if (it.type === "sticky") {
       const prop = !!it.pending && !moved;
-      return `<div class="sticky-in ${prop ? "prop" : ""}">${it.pending ? chip + '<div class="st-gap"></div>' : ""}<div class="t-sticky" ${prop ? "" : 'contenteditable="true" spellcheck="false"'} data-ph="메모">${esc(it.text)}</div><span class="by">${prop ? "에이전트 제안" : it.by === "agent" ? "에이전트" : "하린"}</span>${propActs(it)}</div>`;
+      return `<div class="sticky-in ${prop ? "prop" : ""}">${it.pending ? chip + '<div class="st-gap"></div>' : ""}<div class="t-sticky" ${prop ? "" : 'contenteditable="true" spellcheck="false"'} data-ph="메모">${esc(it.text)}</div><span class="by">${prop ? "에이전트 제안" : it.by === "agent" ? "에이전트" : app.live() ? "나" : "하린"}</span>${propActs(it)}</div>`;
     }
     if (it.type === "text") return `<div class="t-title wtext-ed" contenteditable="true" spellcheck="false">${esc(it.text)}</div>${propActs(it)}`;
     if (it.type === "note") {
@@ -143,6 +145,9 @@ export function initBoard(app: AppC): ViewMod {
     drawLinks();
     renderReview();
     renderTray();
+    // live: an empty board says so (core's reason), with the student's own tools as the way in
+    const empty = $("#c-wb-empty");
+    if (empty) { const av = m().availability.board; empty.hidden = av.state !== "empty"; must("p.t-ui", empty).textContent = av.reason; }
   }
   function mountItem(it: BoardItemView, animate: boolean) {
     let el = elOf(it.id);
@@ -424,7 +429,7 @@ export function initBoard(app: AppC): ViewMod {
   function selAction(k: string) {
     if (k === "link" || k === "group" || k === "ask") void tidy();
     else if (k === "quiz") quiz();
-    else if (k === "note") ctx.go("notes", "lec13");
+    else if (k === "note") ctx.go("notes", app.live() ? null : "lec13");
     else if (k === "date") ctx.go("calendar");
   }
 
@@ -558,7 +563,7 @@ export function initBoard(app: AppC): ViewMod {
     l.innerHTML = tray.length ? tray.map(({ item: x, placed }) => {
       const c = m().courses.find(cc => cc.id === x.courseId);
       return `<div class="titem c-${c?.swatch ?? "mint"} ${placed ? "on-board" : ""}" data-tid="${esc(x.id)}" tabindex="0" role="button" aria-label="${esc(x.title)} — ${placed ? "보드에 있음" : "보드로 끌기"}"><span class="tag ${x.kind === "영상에서만" ? "dashed" : "line"}">${esc(x.kind)}</span> <span class="t-cap muted">${esc(c?.name ?? "")}${placed ? " · 보드에 있음" : ""}</span><b>${esc(x.title)}</b><div class="src"><b>원문</b>${srcParts(x.source.label)}</div></div>`;
-    }).join("") : '<p class="t-cap muted tray-empty">오늘 온 것이 아직 없어요.</p>';
+    }).join("") : app.live() ? `<p class="t-cap muted tray-empty">${esc(m().availability.inbox.reason)}</p>` : '<p class="t-cap muted tray-empty">오늘 온 것이 아직 없어요.</p>';
   }
   function cardFor(id: string, at: Pt): BoardItem | null {
     const t = B().tray.find(x => x.item.id === id); if (!t) return null;
@@ -736,8 +741,14 @@ export function initBoard(app: AppC): ViewMod {
     const fe = document.activeElement;
     if (app.view === "board" && (!fe || fe === document.body || fe.id === "c-wb-tidy" || fe.id === "c-wb-ask")) vp.focus({ preventScroll: true });
   }
+  /** Live: no agent is connected yet; say so instead of proposing (core's propose would only announce the same). */
+  function agentOff(): boolean {
+    if (!app.live()) return false;
+    app.toast(m().availability.agent.reason, { mono: "연결 전" });
+    return true;
+  }
   async function tidy() {
-    if (busy || app.view !== "board") return;
+    if (busy || app.view !== "board" || agentOff()) return;
     const open = boardProp();
     if (open) { app.toast("먼저 지난 제안을 수락하거나 거절해 주세요"); return; }
     setSel([]);
@@ -746,6 +757,7 @@ export function initBoard(app: AppC): ViewMod {
     app.log(`보드 ‘${B().title}’ · 정리 제안 (${p.summary})`);
   }
   function quiz() {
+    if (agentOff()) return;
     const p = ctx.actions.agent.propose({ kind: "board-quiz" });
     if (!p) { app.toast("이미 제안한 퀴즈 카드가 보드에 있어요"); return; }
     app.log(`보드 ‘${B().title}’ · 퀴즈 카드 제안 (${p.summary})`);
@@ -800,6 +812,7 @@ export function initBoard(app: AppC): ViewMod {
       if (col) [...sel].map(itemById).forEach(i => { if (i && i.type === "sticky" && !i.pending) apply({ op: "update-item", id: i.id, color: (col.dataset.color ?? "lemon") as Swatch }); });
     });
     bindTray();
+    $("[data-wb-sticky]")?.addEventListener("click", () => app.cmds.addSticky?.());
   }
   life.on(window, "keydown", e => {
     if (app.view !== "board" || app.overlays.cmdk.isOpen() || app.overlays.takeover.isOpen() || document.querySelector("dialog[open]")) return;

@@ -70,8 +70,8 @@ export function initBoard(app: AppD): ViewMod {
       return `<div class="wsticky c-${it.color} ${it.by === "agent" ? "by-agent" : ""}${ghost}${moved}" data-id="${esc(it.id)}" style="${pos};width:${it.by === "agent" ? 210 : 190}px;min-height:140px;--rot:${it.rot}deg"><div class="ws-text t-sticky">${lines}</div>${it.by === "agent" ? `<span class="drv ${it.pending ? "ghost" : ""}">${orb()}${it.pending ? "제안" : "파생 · 확정"}</span>` : ""}</div>`;
     }
     if (it.type === "note") {
-      const page = m().notes.pages[it.noteId], c = page ? page.course : app.course("ec");
-      return `<div class="wcard wnote ${cc(c)}${ghost}${moved}" data-id="${esc(it.id)}" style="${pos};width:${CARD_W}px"><div class="wn-cover"></div><div class="wc-in"><span class="wc-k">${icon("note", "s")}노트<span class="sw"></span>${esc(c.name)}</span><b class="wc-title">${esc(it.title)}</b>${it.lines.map(l => `<span class="wc-body">${esc(l)}</span>`).join("")}<button type="button" class="lnk wn-open" data-open-note="${esc(it.noteId)}">노트 열기 ${icon("chev", "s")}</button></div></div>`;
+      const page = m().notes.pages[it.noteId], c = page ? page.course : app.live() ? undefined : app.course("ec");
+      return `<div class="wcard wnote ${cc(c)}${ghost}${moved}" data-id="${esc(it.id)}" style="${pos};width:${CARD_W}px"><div class="wn-cover"></div><div class="wc-in"><span class="wc-k">${icon("note", "s")}노트<span class="sw"></span>${esc(c?.name ?? "과목 모름")}</span><b class="wc-title">${esc(it.title)}</b>${it.lines.map(l => `<span class="wc-body">${esc(l)}</span>`).join("")}<button type="button" class="lnk wn-open" data-open-note="${esc(it.noteId)}">노트 열기 ${icon("chev", "s")}</button></div></div>`;
     }
     if (it.type === "text") return `<div class="wtext${ghost}" data-id="${esc(it.id)}" style="${pos}"><span class="t-section">${esc(it.text)}</span></div>`;
     const c = app.course(it.courseId), k = KINDS[it.kind] ?? ["notice", it.kind, "note"];
@@ -108,7 +108,8 @@ export function initBoard(app: AppD): ViewMod {
       else world.appendChild(fresh);
     }
     must("#d-wb-empty", host).hidden = board.items.length + board.frames.length > 0;
-    must("#d-wb-count", host).textContent = `카드 ${board.items.length}`;
+    // live: the student's own board; an empty one is said, not printed as '카드 0'
+    must("#d-wb-count", host).textContent = app.live() && !board.items.length ? "비어 있음" : `카드 ${board.items.length}`;
     drawLinks();
     renderTray();
     renderReview();
@@ -296,6 +297,14 @@ export function initBoard(app: AppD): ViewMod {
     if (!list) return;
     const vm = m(), items = vm.board.tray.filter(t => !t.placed);
     const onBoard = new Set(vm.board.items.flatMap(i => i.type === "note" ? [i.noteId] : []));
+    if (vm.source === "live") {
+      // nothing is collected on the normal URL yet: the tray says so instead of '모두 보드에 있어요'
+      const own = vm.notes.tree.flatMap(g => g.notes).filter(n => !onBoard.has(n.id));
+      const html = `<p class="tray-g">오늘 모은 것 · 모름</p><p class="t-cap muted tray-e">${esc(vm.availability.inbox.reason)}</p>`
+        + (own.length ? `<p class="tray-g">내 노트</p>` + own.map(n => `<div class="tray-it c-mint" data-note="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.title)} · 보드에 놓기"><span class="wc-k">${icon("note", "s")}${esc(n.kind)}</span><b>${esc(n.title)}</b><span class="t-cap muted">내 노트</span></div>`).join("") : "");
+      if (list.dataset.html !== html) { list.innerHTML = html; list.dataset.html = html; }
+      return;
+    }
     const notes = (vm.notes.tree.find(g => g.course.id === "ec")?.notes ?? []).filter(n => !onBoard.has(n.id));
     const html = `<p class="tray-g">오늘 모은 것 · ${items.length}</p>` + (items.length ? items.map(({ item: it, sentFromToday }) => {
       const c = app.course(it.courseId), src = it.source;
@@ -347,6 +356,7 @@ export function initBoard(app: AppD): ViewMod {
       return;
     }
     const sa = b.dataset.sa;
+    if (app.live() && sa && sa !== "date") { agentUnavailable(); return; }
     if (sa === "link" || sa === "group" || sa === "ask") void agent("board-arrange");
     else if (sa === "quiz") void agent("board-quiz");
     else if (sa === "note") { const lec = m().notes.defaultId; toast("선택한 카드는 노트에서 원문 클립으로 쓸 수 있어요", { action: "노트 열기", onAction: () => app.go("notes", lec) }); }
@@ -642,8 +652,11 @@ export function initBoard(app: AppD): ViewMod {
   life.add(() => { dead = true; if (busy) yieldAgent(); busy = null; });
   /** Await one beat of the choreography; stop the run if the view was unmounted meanwhile. */
   async function beat(p: Promise<unknown>): Promise<void> { await p; if (dead) throw new Gone("option d unmounted"); }
+  /** Live: the agent is not connected yet; say so (core's reason) instead of '이미 정리한 보드예요'. */
+  function agentUnavailable() { toast(esc(m().availability.agent.reason || "에이전트는 아직 연결 전이에요"), { orb: true }); }
   async function agent(kind: "board-arrange" | "board-quiz") {
     if (busy || app.view !== "board") return;
+    if (app.live()) { agentUnavailable(); return; }
     if (pendingProposal()) { flashReview(); return; }
     select([]);
     const before = new Map(B().items.map(i => [i.id, { x: i.x, y: i.y }]));
@@ -847,7 +860,7 @@ export function initBoard(app: AppD): ViewMod {
     if (b.id === "d-agent-btn") { void agent("board-arrange"); return; }
     if (b.id === "d-empty-agent") { ctx.actions.board.reset(); life.timeout(() => { fit(null, false); void agent("board-arrange"); }, 300); return; }
     if (b.id === "d-tray-btn") { toggleTray(); return; }
-    if (b.id === "exportBtn") { toast(`${esc(B().title)}를 PNG로 내보냈어요 · 원문 줄 포함 (데모)`); return; }
+    if (b.id === "exportBtn") { toast(app.live() ? "내보내기는 아직 연결 전이에요 · 보드는 이 브라우저에 저장돼 있어요" : `${esc(B().title)}를 PNG로 내보냈어요 · 원문 줄 포함 (데모)`); return; }
     if (b.dataset.z === "+") zoomAt(1.2, null, null, true); else if (b.dataset.z === "-") zoomAt(1 / 1.2, null, null, true); else if (b.dataset.z === "fit") fit(null, true);
   }
 
@@ -861,6 +874,7 @@ export function initBoard(app: AppD): ViewMod {
   return {
     mount(el) {
       host = el;
+      const live = app.live();
       host.innerHTML = `
       <div class="wb" id="d-wb" tabindex="0" aria-label="보드 캔버스">
         <div class="wb-world" id="d-world"><svg class="wb-links" id="d-links" aria-hidden="true"><defs>
@@ -871,7 +885,7 @@ export function initBoard(app: AppD): ViewMod {
       <header class="wb-head">
         <div class="wb-name"><button type="button" class="btn quiet sm icon" id="d-tray-btn" aria-label="수집함 열기/닫기" aria-expanded="true">${icon("board")}</button><h2 class="t-section">${esc(B().title)}</h2><span class="t-cap muted">${esc(B().subtitle.replace(/^보드 · /, ""))} · <span id="d-wb-count" class="num"></span></span></div>
         <div class="wb-right">
-          <span class="avs"><span class="av me" title="나">하</span><span class="av ag" title="에이전트">${orb()}</span></span>
+          <span class="avs"><span class="av me" title="나">${live ? "나" : "하"}</span>${live ? "" : `<span class="av ag" title="에이전트">${orb()}</span>`}</span>
           <div class="zoom"><button type="button" class="btn quiet sm icon" data-z="-" aria-label="축소">${icon("zout")}</button><button type="button" class="zp num" data-z="fit" title="맞춤 (1)" id="d-zp">100%</button><button type="button" class="btn quiet sm icon" data-z="+" aria-label="확대">${icon("zin")}</button></div>
           <button type="button" class="btn sm ghost" id="exportBtn">${icon("share", "s")}내보내기</button>
         </div>
@@ -883,14 +897,16 @@ export function initBoard(app: AppD): ViewMod {
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${[["v", "pointer", "선택", "V"], ["h", "hand", "손", "H"], ["s", "sticky", "스티키", "S"], ["t", "text", "텍스트", "T"], ["a", "arrow", "화살표", "A"], ["f", "frame", "프레임", "F"]].map(([k, ic, n, key]) => `<button type="button" class="tl-b" data-tool="${k}" aria-pressed="${k === "v"}" title="${n} (${key})" aria-label="${n}">${icon(ic ?? "", "l")}<kbd>${key}</kbd></button>`).join("")}
         <span class="tl-sep"></span>
-        <button type="button" class="tl-agent" id="d-agent-btn" title="에이전트에게 정리 맡기기 (⌘↵)">${orb()}<span>정리 맡기기</span><kbd>⌘↵</kbd></button>
+        <button type="button" class="tl-agent" id="d-agent-btn" title="${live ? "에이전트 · 아직 연결 전" : "에이전트에게 정리 맡기기 (⌘↵)"}"${live ? ' aria-disabled="true"' : ""}>${orb()}<span>${live ? "에이전트 연결 전" : "정리 맡기기"}</span>${live ? "" : "<kbd>⌘↵</kbd>"}</button>
       </div>
-      <div class="selbar" id="d-selbar" hidden>
+      <div class="selbar" id="d-selbar" hidden>${live ? `<span class="t-cap muted sb-live">${orb()}에이전트 연결 전</span>` : `
         <button type="button" data-sa="ask">${orb()}에이전트에게 묻기</button><span class="tl-sep"></span>
-        <button type="button" data-sa="sum">${icon("sum", "s")}요약</button><button type="button" data-sa="link">${icon("link", "s")}연결 찾기</button><button type="button" data-sa="group">${icon("group", "s")}주제별 묶기</button><button type="button" data-sa="note">${icon("note", "s")}노트로 만들기</button><button type="button" data-sa="quiz">${icon("quiz", "s")}퀴즈</button><button type="button" data-sa="date">${icon("cal", "s")}날짜 제안</button><span class="tl-sep"></span><span class="sb-colors">${COLORS.map(c => `<button type="button" class="sb-c c-${c}" data-color="${c}" aria-label="스티키 색 ${c}"></button>`).join("")}</span>
+        <button type="button" data-sa="sum">${icon("sum", "s")}요약</button><button type="button" data-sa="link">${icon("link", "s")}연결 찾기</button><button type="button" data-sa="group">${icon("group", "s")}주제별 묶기</button><button type="button" data-sa="note">${icon("note", "s")}노트로 만들기</button><button type="button" data-sa="quiz">${icon("quiz", "s")}퀴즈</button><button type="button" data-sa="date">${icon("cal", "s")}날짜 제안</button>`}<span class="tl-sep"></span><span class="sb-colors">${COLORS.map(c => `<button type="button" class="sb-c c-${c}" data-color="${c}" aria-label="스티키 색 ${c}"></button>`).join("")}</span>
       </div>
       <div class="wb-review" id="d-review" hidden></div>
-      <div class="wb-empty" id="d-wb-empty" hidden><p class="t-title">오늘 모은 카드를 여기로 끌어와 보세요</p><p class="t-label muted">왼쪽 수집함에서 카드를 끌어 놓으면 원문 줄도 함께 와요.</p><button type="button" class="btn volt" id="d-empty-agent">${orb()}기본 보드로 되돌리고 에이전트가 배치해 보기</button></div>`;
+      <div class="wb-empty" id="d-wb-empty" hidden>${live
+        ? `<p class="t-title">아직 붙인 것이 없어요</p><p class="t-label muted">${esc(m().availability.board.reason)}</p><p class="t-label muted">S로 스티키, T로 텍스트, F로 프레임을 직접 붙여 보세요. 수집함은 공지·과제를 읽어 오는 기능이 연결되면 채워져요.</p>`
+        : `<p class="t-title">오늘 모은 카드를 여기로 끌어와 보세요</p><p class="t-label muted">왼쪽 수집함에서 카드를 끌어 놓으면 원문 줄도 함께 와요.</p><button type="button" class="btn volt" id="d-empty-agent">${orb()}기본 보드로 되돌리고 에이전트가 배치해 보기</button>`}</div>`;
       wb = must("#d-wb", host); world = must("#d-world", host); links = must<SVGSVGElement>("#d-links", host);
       for (const it of B().items) landed.add(it.id);
       reconcile();

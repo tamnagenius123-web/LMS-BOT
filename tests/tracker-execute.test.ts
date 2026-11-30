@@ -62,9 +62,16 @@ test("split children are registered after the parent, which then depends on them
 test("rendering touches only the changed units and the revision line of the real board", () => {
   const text = readFileSync(new URL("../docs/design/demo-snippets/roadmap/units.json", import.meta.url), "utf8");
   const real = JSON.parse(text) as BoardDocument;
-  const target = computeFrontier(buildGraph(real as unknown as Board)).ready.find((id) => real.units.find((u) => u.unit_id === id)?.block === null);
-  assert.ok(target, "the live board has a ready, unblocked unit");
-  const r = applyBoardPatch(real, { expectedRevision: real.revision, reason: "t", ops: [{ op: "claim", unit_id: target, owner: "synthetic-agent" }] });
+  // The live board changes under every merge: claim a ready unit when one exists, otherwise release a held one.
+  // Either edit rewrites one unit of the real board's text, which is what this test is about.
+  const ready = computeFrontier(buildGraph(real as unknown as Board)).ready.find((id) => real.units.find((u) => u.unit_id === id)?.block === null);
+  const held = real.units.find((u) => u.state === "claimed" && u.block === null && typeof u.claim?.owner === "string");
+  const op = ready !== undefined
+    ? { op: "claim" as const, unit_id: ready, owner: "synthetic-agent" }
+    : held !== undefined && held.claim !== null ? { op: "release" as const, unit_id: held.unit_id, owner: held.claim.owner } : undefined;
+  assert.ok(op, "the live board has a ready unit to claim or a held unit to release");
+  const target = op.unit_id;
+  const r = applyBoardPatch(real, { expectedRevision: real.revision, reason: "t", ops: [op] });
   assert.equal(r.ok, true);
   if (!r.ok) return;
   const out = renderBoardEdit(text, real, r.doc);

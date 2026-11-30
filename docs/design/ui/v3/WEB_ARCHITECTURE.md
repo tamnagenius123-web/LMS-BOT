@@ -7,6 +7,8 @@ x-lms-scope: inventory-only
 
 이 문서는 실제로 지은 것을 적는다. 기준은 2026-11-30 마스코트·연결 통합 단위다 (HEAD `9b25550` 위 작업 트리). 앞선 통합 단위(HEAD `d5f1bb1`)에서 바뀐 것은 아래 '이번 라운드에 바뀐 것'에 있다.
 
+**DP03.2 (2026-11-30, base `ac732998` 위 작업 트리).** 일반 주소가 이 워크스페이스를 실제 학생 데이터로 연다 (live 모드). 출처 → ViewModel 매핑, availability, 임베드 훅, 계정 패널 포털, 펜싱, 백엔드 공백은 [`LIVE.md`](LIVE.md)가 정본이다. 이 문서에는 계약·경로·검사에 닿는 것만 적었다 ('DP03.2에서 바뀐 것').
+
 ## 목표
 
 `apps/web`은 오프라인 학생 앱이고, 결과물은 단일 `dist/index.html`이다. 이 앱을 v3 워크스페이스로 바꿨다. 시안 A·B·C·D는 앱 안에서 고르는 **옵션 a–d**로 함께 실었다. 넷 다 동작하며, 최종 선택은 소유자가 한다.
@@ -30,14 +32,14 @@ node apps/web/build.mjs          # apps/web/dist/index.html 한 파일 (스크�
 open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보기가 바로 뜬다. 서버가 필요 없다
 ```
 
-- 진입점은 main의 LIVE-01B를 따른다: 게이트웨이가 서빙하는 일반 주소는 학생 실제 시간표(`src/student-live.ts`)를 열고, 합성 데이터로 도는 이 워크스페이스(옵션 a–d)는 `?mode=preview` 또는 `file:`에서만 뜬다. 합성 데이터를 실제처럼 보이지 않게 하는 진실성 규칙이다 (결정 행 270).
+- 진입점 (DP03.2): 게이트웨이가 서빙하는 일반 주소는 이 워크스페이스를 **live 모드**로 연다. 실제 출처는 `GET /api/student/overview`와 `GET /api/student/connection`뿐이고, 출처가 없는 영역은 합성 값 대신 정직한 빈·미연결 상태다. 합성 이야기는 `?mode=preview` 또는 `file:`에서만 뜬다 (LIVE-01B, 결정 행 270). 예전 학생 화면(`src/student-live.ts`)은 그대로 계정 패널 안에 있다. 자세한 것은 [`LIVE.md`](LIVE.md)에 있다.
 
-- 서체는 jsDelivr에서 받는다. 오프라인에서는 시스템 서체로 대체되고, 기능은 그대로다.
-- 빌드 결과는 약 1.60 MB다 (2026-11-30 04:10 KST 측정, 1,601,250 B). 마스코트 6장(256px WebP, data URL 약 80 KB)이 들어 있다.
+- 서체는 jsDelivr에서 받는다. 오프라인에서는 시스템 서체로 대체되고, 기능은 그대로다. 일반 주소(live)는 원격 서체를 빼고 대체 서체로 그린다 (아래 '서체').
+- 빌드 결과는 약 2.29 MB다 (2026-11-30 DP03.2 작업 트리에서 2,294,063 B. 04:10 KST에는 1,601,250 B였다). 마스코트 6장(256px WebP, data URL 약 80 KB)이 들어 있다.
 
 **옵션.** 오른쪽 아래 옵션 칩에서 새로고침 없이 바꾼다. C는 데스크톱에서 칩을 사이드바 아래에 둔다.
 - 결정 순서는 `?ui=a|b|c|d` → 저장된 선택(`lms-bot.v1.ui`) → 기본값 **c**다.
-- 같은 칩 안에 '모션 줄이기'와 '검토 상태' 선택이 있다.
+- 같은 칩 안에 '모션 줄이기'와 '검토 상태' 선택이 있다. live에서는 검토 상태 선택이 숨고, '실제 학생 데이터 · 없는 정보는 ‘아직 연결 전’으로 보여요'가 보인다.
 
 **화면 주소.** 해시로 정한다.
 
@@ -47,13 +49,17 @@ open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보
 | `#board` | 보드 |
 | `#notes`, `#notes/<노트 id>` | 노트 (예: `#notes/lec13`, `#notes/study`) |
 | `#calendar`, `#calendar/week`, `#calendar/month`, `#calendar/plan` | 캘린더 |
-| `#courses` | 과목 |
+| `#courses`, `#courses/<과목 id>` | 과목 (b·d는 과목 허브) |
+| `#settings` | 설정: 학생 계정 패널, 화면(테마·모션), live는 데이터 상태 |
+
+- 해시의 첫 `/`(또는 예전 `:`)만 화면과 하위를 가른다. 그래서 실제 과목 id(`2026-2:CSE2010:01`)도 하위 하나다. `ctx.go`는 하위를 퍼센트 인코딩해서 쓰고(`routeHash`), `resolveRoute`는 한 번 디코딩한다.
+- live에서 해시가 비었으면 첫 답으로 정한다: 연결 전 학생은 `#settings`, 그 밖은 오늘이다 (해시를 쓰지 않는다).
 
 **검토용 주소 인자.** 이번 로드에만 적용된다.
 
 | 인자 | 값 | 무엇을 바꾸나 |
 |---|---|---|
-| `?state=` | `auth` | 6과목 모두 인증 대기. 새 항목은 모름, 지난 수집 기준이다 |
+| `?state=` | `auth` | 6과목 모두 인증 대기. 새 항목은 모름, 지난 수집 기준이다. **미리보기에서만** 듣는다. 일반 주소는 무시한다 |
 | | `empty` | 오늘 끝. 6과목 수집됨, 새 항목 0 |
 | | `loading` | 수집 중. 끝난 수집의 시간·비용은 보이지 않는다 |
 | | `error` | 6과목 모두 실패. '07:30 수집 — 6과목 모두 못 읽었어요'가 첫 필요 항목이다 |
@@ -67,17 +73,33 @@ open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보
 
 ```sh
 NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
-  [--options a,b,c,d] [--views today,board,notes,calendar,courses] [--port 8931] [--no-build]
+  [--options a,b,c,d] [--views today,board,notes,calendar,courses,settings] [--port 8931] [--no-build] \
+  [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
 ```
 
-빌드한 뒤 `dist/index.html`을 127.0.0.1에 띄운다. 옵션 × 화면마다 다음을 찍는다.
+빌드한 뒤 `dist/index.html`을 127.0.0.1에 띄운다. **미리보기**(`?mode=preview`)는 옵션 × 화면마다 다음을 찍는다.
 - 1440 라이트, 390 라이트, 1440 다크
 - `?state=auth`: 오늘·캘린더 화면, 두 폭 모두
 - 모션 줄이기: 오늘·보드 화면
 
 - 옵션마다 오늘 화면에서 연결 입구 경로를 1440·390 두 폭으로 한 번씩 연다.
 
-옵션 넷 × 화면 다섯이면 84장, 연결 경로 8개를 더해 92개 렌더다. 무엇을 검사하는지는 아래 '검증'에 있다. 실패가 하나라도 있으면 종료 코드는 1이다.
+**live**(일반 주소, DP03.2)는 학생 API를 `page.route`로 흉내 낸 세 상태에서 찍는다. 실제 게이트웨이에는 닿지 않는다.
+- signed-out: 연결 화면 `unconnected`, overview 401.
+- unverified: 연결됐지만 학교 로그인 확인 `unavailable`(게이트웨이의 차단 사유 그대로), overview 403.
+- ready: 확인됨·수집 요청됨, overview에 누가 봐도 시험용인 세 과목('테스트 과목 A–C').
+- checking (DP03.2 r2): ready와 같은 답을 6초 붙잡고 2초에 읽는다. live 부팅은 800ms 뒤 첫 답을 기다리지 않고 그리므로, 그 화면은 아무 답도 오지 않은 '확인 중'이다.
+- awaiting (r2): 확인됨·수집 전, overview 200 `awaiting_collection` (학교 로그인이 확인된 세션인데 저장된 시간표가 없다).
+- collected (r2): 확인됨, 세 시험 과목 위의 저장된 라운드 `collection.result` partial (A 수집 완료, B 실패 source_unavailable, C 로그인 확인 필요 reauth_required). 게이트웨이는 다 모으지 못한 라운드를 collection 'blocked'·reason null로 기록한다. 'committed'에 partial을 붙이면 student-connect 파서가 거절하므로, 그 짝은 페이지가 놓일 수 있는 상태가 아니다.
+- 브라우저 시계는 2026-09-15(화) 10:17 KST로 고정한다. 합성 이야기의 날짜·시각이 화면에 나오면 그것은 누수다.
+- 상태 × 옵션마다 오늘·설정·과목은 1440·390, 보드·노트·캘린더는 1440, 빈 해시(기본 경로)는 1440이다.
+
+- rollover (r2 감사 수리): 확인됨·committed, 시간표에 없는 지난 학기 과목 하나 위의 collected 라운드, overview는 세 시험 과목. 학기가 바뀐 뒤 연결 화면에 남는 모양이다.
+- late (r2 감사 수리): collected와 같은 답인데 overview가 연결보다 300ms 늦게 온다 (실제 네트워크의 보통 순서).
+- down (r2 감사 #2 수리): 확인됨·committed, 세 시험 과목 모두 위의 collected 라운드, overview 503.
+- early (r2 감사 #2 수리): down과 같은 연결인데 overview(ready, 세 시험 과목)가 6초 늦게 오고 2초에 읽는다 (시간표가 오기 전 첫 그림).
+
+옵션 넷 × 화면 여섯이면 미리보기 렌더 96장에 연결 경로 8개, live 상태 열 × 40 = 400개, 합쳐서 504개다. 무엇을 검사하는지는 아래 '검증'에 있다. 실패가 하나라도 있으면 종료 코드는 1이다.
 
 ## 모듈 배치
 
@@ -86,8 +108,10 @@ apps/web/
   index.html            최소 셸: <div id="app">, 공용 대화상자 3개(자료 추가·원문 보기·자료함), 연결 대화상자와 떠 있는 '연결' 버튼,
                         데모 readback 슬롯, 알림 영역, 저장 경고(닫기 버튼)
   build.mjs             esbuild 번들 하나. 옵션 CSS는 css-text 플러그인으로 문자열로 묶는다 (@import·woff2는 dataurl, https는 외부)
-  scripts/check.mjs     로컬 화면 검사 (CI 밖)
-  src/main.ts           부트스트랩만: boot({ fixtures, options: [a, b, c, d], baseCss, readback })
+  scripts/check.mjs     로컬 화면 검사 (CI 밖). 미리보기 + live(학생 API 흉내) 두 모드
+  src/main.ts           부트스트랩만: 미리보기는 boot({ mode: "preview", fixtures, options, baseCss, readback }), 일반 주소는 bootLive
+  src/live/boot.ts      일반 주소 진입: student-live를 #lms-account에 한 번 mount → connection 첫 답(최대 800ms) → boot({ mode: "live", source })
+  src/live/source.ts    LiveSource: overview(student-live 훅으로 받음)·connection 스냅샷, 계정 변경·pagehide 펜싱
   src/material.ts       그대로 (tests/web-material.test.ts)
   src/demo.ts           수집 시연 렌더러 (ctx.ui.renderReadback). 행 클래스는 lms-rb-*
   src/connections.ts    main의 BK05.2 연결 화면 모델·렌더러 (tests/web-connections.test.ts). 클래스는 lms-conn__*
@@ -95,6 +119,7 @@ apps/web/
   src/core/types.ts     계약 타입의 유일한 정의 (OptionUI, AppContext, Actions, ViewModel, BoardOp, NoteOp, Proposal …)
   src/core/fixtures.ts  합성 데모 이야기 (6과목, 인증 대기 1, 실패 1, 휴강, 영상 공지, D-1, 보드·노트·에이전트 대본)
   src/core/model.ts     순수 함수: fixtures + AppState + 자료 분석 + readback → ViewModel. 검토 상태(?state=)도 여기서 만든다
+  src/core/live-model.ts 순수 함수: overview + connection + 시계 + 학생 자신의 AppState → live ViewModel. fixture를 import하지 않는다
   src/core/store.ts     localStorage 어댑터: 접두사, 이전, 쓰기 실패 경고, 탭 동기화
   src/core/actions.ts   순수 리듀서(보드·노트 op와 역연산, 에이전트 제안 수락/하나씩/거절/턴 되돌리기) + 부수효과 래퍼
   src/core/motion.ts    모션 토큰(EASE, DUR, SPRING, STAGGER), 모션 줄이기, animate/exit/flip 도우미
@@ -106,7 +131,8 @@ apps/web/
   src/core/base.css     옵션 밑에 늘 깔리는 층: 대화상자, 칩, 저장 경고, 마스코트 등장, 연결 버튼 도킹, readback의 중립 모양
   src/options/<id>/     옵션 a–d. index.ts(OptionUI), app.ts(옵션 내부 상태), shell·today·board·notes·calendar(·courses·overlays).ts,
                         kit.ts(DOM·모션 도우미), style.css + css/(fonts·app·today·board·notes·calendar …)
-tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test.ts   DOM 없는 core 테스트 (pnpm test)
+  src/options/<id>/settings.ts  설정 화면 (DP03.2). c·d는 live 오늘 화면을 today-live.ts로 따로 둔다
+tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test.ts, web-live-model.test.ts   DOM 없는 core 테스트 (pnpm test)
 ```
 
 옵션 크기 (TS / CSS 줄 수, 2026-11-30 04시): a 3,047 / 1,596 · b 3,336 / 1,775 · c 3,335 / 1,741 · d 3,925 / 1,833. core TS는 2,316줄이다.
@@ -129,6 +155,7 @@ tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test
 **네 옵션이 같이 따르는 것.**
 - 보드는 첫 프레임에서 100%로 연다. 전체 맞춤은 학생이 고를 때만 한다 (`1` 키, 맞춤 버튼).
 - 오늘 화면의 '지금 필요해요' 띠는 `data-lms-region="needs"`를 달고, 높이는 160px 이하다.
+- 필요해요 수를 찍는 요소(사이드바 알약, 폰 탭 배지, ⌘J 패널 제목의 수)는 `data-lms-count="needs"`를 단다 (DP03.2 r2). check.mjs `count` 검사가 이 요소의 글자를 core의 availability와 맞춰 본다.
 - 출석은 어느 화면에도 없다.
 
 ## 계약
@@ -141,7 +168,16 @@ tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test
 **`AppContext`**: `model`(커밋마다 새로 만든다), `subscribe(model, change)`, `route`/`go`/`onRoute`, `actions`, `ui`.
 - `change.scopes`는 run, inbox, board, notes, calendar, plan, todos, study, materials, agent, prefs, review 중에서 온다.
 - `change.source`는 action, sync(다른 탭), effect(타이머) 중 하나다.
-- `ui`는 `announce`, `renderReadback`, `theme`, `reducedMotion`, `openConnections(returnFocus?)`를 준다.
+- `ui`는 `announce`, `renderReadback`, `theme`, `reducedMotion`, `openConnections(returnFocus?)`, `accountSlot(el)`을 준다.
+  - `openConnections`는 live에서 `go("settings")`다 (live에는 합성 연결 대화상자가 없다).
+  - `accountSlot(el) → park()`는 계정 패널 하나(`#lms-account`)를 `el`로 옮긴다. 다시 mount하지 않는다. 마지막 슬롯만 패널을 가지고, core는 옵션을 바꾸기 전과 슬롯이 문서에서 떨어졌을 때 스스로 park한다. 옵션 관례: 보일 때 `park ??= ctx.ui.accountSlot(slot)`, 떠날 때 `park?.(); park = null`. 패널을 가진 슬롯 위에 park 없이 innerHTML을 쓰지 않는다. 미리보기 패널의 `.lms-account__title`은 옵션 제목과 겹치면 숨겨도 된다 ([`LIVE.md`](LIVE.md) §5).
+- `model.source`는 `preview` 또는 `live`이고, CSS 훅은 `html[data-source]`다. `model.availability[area]`는 `{ state: ok|empty|loading|unavailable, reason }`이다. 미리보기는 모두 ok이고, live는 출처가 없는 영역에 한국어 이유를 준다. 옵션은 그 자리에 이유를 그리고, 출처가 없는 값을 0이나 '없음'으로 그리지 않는다 (`LIVE.md` §4).
+- `model.needsCount`(`NeedsCount { n, complete, badge, phrase, clear }`)는 필요해요 수를 찍는 유일한 값이다. 옵션은 `needs.length`를 찍지 않는다: 확인 중에는 n이 null('확인 중')이고, live 대기열은 계정 일만 담아 live의 0은 '—' · '계정 할 일 없음 · 나머지는 모름'이다. 초록·숨김·'없어요'는 `clear`일 때만 쓴다 (`LIVE.md` §3).
+- `model.run.round`(`{ retained } | null`, DP03.2 r2)는 `run.ratio`·`counts`·과목 낱말 뒤에 잰 라운드가 있는지 말한다. 미리보기는 늘 `{ retained: false }`(이야기의 수집), live는 학교 로그인이 확인된 계정의 저장된 라운드(`collection.result`)가 시간표 과목 위에 있을 때만이다. 없으면 null이고 ratio는 '모름'(과목이 없으면 '—')이다. `retained`는 새 시도가 실패하고 남긴 이전 라운드('이전 n/t'). 옵션은 ratio 글자를 파싱하지 않고 이것을 읽는다.
+- `CourseView.detail`(r2)은 캡션에서 상태 낱말과 '새 항목 모름'을 뺀 그 과목 자신의 사유다: 실패 사유, '이전 수집 결과', 결과가 없는 이유('이번 수집 결과에 없어요', '수집이 막혔어요' …). 할 말이 없으면 ''이고, 미리보기는 ''이다. 옵션은 캡션을 자르지 않고 이것을 쓴다.
+- `ctx.ui.renderReadback(host)`는 live에서 저장된 라운드를 과목별로(칩과 같은 낱말) 그리거나 없는 이유(`availability.run.reason`)를 그린다 (`live-model.ts` `liveReadback`). 라운드 옆에 '아직 연결 전'을 말하지 않는다.
+- `model.study.state`는 `none | draft | confirmed`다 (V-13). 미리보기에서 draft는 복습 노트의 과목이 이번 수집에서 수집됐을 때만이다 (live 이야기, empty, 인계 재개 뒤 auth). auth·loading·error는 none이고, live는 늘 none이다. none이면 `actions.study.confirm`이 false를 내고, 옵션은 확정할 초안 대신 빈 상태를 그린다. 하위 워커 s-ec2는 '복습 노트 만들기', 계획 p1은 '… · 초안 아직 없음'이 되고, 초안 필요 항목은 없다.
+- `model.passed`와 `actions.agent.pass(id)`: 학생이 넘긴 옵션 쪽 제안을 영구히 기록한다. 같은 id를 다시 넘겨도 같고, `agent.passed`로 저장되며, 탭 사이에 동기화된다. d의 유령 제안은 id `d.ghost-hint`다. 예전 sessionStorage 키 `lms-bot.v1.d.ghost-passed`는 미리보기에서 한 번만 옮긴다.
 - `model.mascot`은 `{ pose, src, word }`다. 아래 '마스코트'에 있다.
 
 **검토 상태.** core가 ViewModel을 바꿔서 만든다. 옵션은 상태를 꾸며내지 않는다.
@@ -229,6 +265,7 @@ main의 BK05.2 연결 대화상자(`src/connections-shell.ts`)는 옵션 호스�
 ## 서체
 
 눈누 웹폰트 코드(jsDelivr)로만 받는다. 오프라인에서는 시스템 서체로 대체된다.
+- **일반 주소(live)는 받지 않는다 (DP03.2).** 학생 페이지는 자기 출처 밖으로 요청하지 않는다. core가 live에서 옵션 CSS의 원격 `@font-face`·`@import`를 빼고 넣으므로(`withoutRemoteFonts`), 글자는 각 옵션의 대체 서체 스택으로 그린다. 노트북 E2E(요청 출처가 앱 하나뿐)와 check.mjs `origin` 검사가 지킨다. 셀프 호스팅이 들어오면 live에도 디자인 서체가 돌아온다.
 - a는 시안의 LevelUp 태그 셀프 호스팅 서브셋(8 KB)을 뺐고, jsDelivr 원본(845 KB)을 쓴다.
 - c는 Moneygraphy-Pixel(라이선스에 '저작권자 확인' 단서)을 갈무리11 Bold(OFL)로 바꿨다. 갈무리11은 위에 적었듯 숫자·라틴·기호만 그린다.
 - 서브셋과 셀프 호스팅은 후속 단위로 남긴다. 대상은 Nelna 2.9 MB, Wanted Sans 1.26 MB, D의 Pretendard·Dance VF다.
@@ -268,6 +305,24 @@ CI(`.github/workflows/ci.yml`)도 이 세 가지를 돌린다.
 |---|---|
 | connections | 도킹한 옵션(`html[data-connections="docked"]`)에서 떠 있는 '연결' 버튼이 보인다. 또는 `[data-lms-connections]` 입구(화면에 없으면 `[data-lms-connections-via]`를 먼저 누른다)를 실제 마우스로 눌러도 `#lms-connections-dialog`가 열리지 않는다 (Playwright 실행 가능성: 보이고, 덮이지 않음). 또는 대화상자 안 글자 조각이 겹치거나, 버튼 중심을 hit-test하면 다른 요소가 잡히거나, Esc로 닫히지 않는다. 도킹하지 않은 옵션은 떠 있는 버튼이 보이고 같은 일을 해야 한다 |
 
+live(일반 주소, DP03.2) 렌더마다 검사하는 것 (흉내 낸 학생 API, 고정 시계 2026-09-15 10:17 KST):
+
+| 검사 | 실패 조건 |
+|---|---|
+| console | 콘솔·페이지 오류가 났다. 또는 흉내 내지 않은 앱 출처 요청이 400 이상으로 답했다. 흉내 낸 401·403·503에 대한 'Failed to load resource'는 세기만 한다 |
+| hangul · hscroll | 미리보기와 같다 |
+| mascot | 오늘(빈 해시가 오늘로 갈 때 포함)에 정확히 1개가 아니다. 다른 렌더에서 2개 이상이다 |
+| overview | 한 번 로드에 `GET /api/student/overview`가 정확히 1번이 아니다 (student-live의 한 번 읽기를 v3가 같이 쓴다) |
+| account | 오늘·설정에서 `#lms-account`가 보이지 않거나 실제 `#live-connection`을 담지 않았다. 어디서든 `#live-connection`이 2개 이상이다 |
+| leak | 스크립트를 뺀 페이지 글자(숨은 화면 포함)와 title·aria-label·placeholder·alt에 미리보기 fixture 표지가 있다. 표지는 시작할 때 `core/fixtures.ts`를 esbuild로 읽어 만든다: 과목 이름·강의실, 노트 id·제목, 원문 id·제목, 수집 id, 보드 제목, 이야기의 날짜(11–12월)·시각(정각 제외, 캘린더 시간 축이 정각을 눈금으로 쓴다). 여기에 인물 '하린'과 '데모 데이터 · 합성'을 더한다 (94개) |
+| origin | 자기 출처 밖으로 요청했다 |
+| route | 빈 해시: signed-out은 `#settings`로, 그 밖은 해시를 쓰지 않는다 |
+| held | (checking) 읽기 전에 붙잡은 답이 하나라도 왔다. 그러면 그 렌더는 확인 중 상태가 아니다 |
+| count | (DP03.2 r2, 진실성) 셀 수 없는 영역에 센 0이 그려졌다. 셀 수 있는지는 core가 정한다: 상태의 흉내 답을 페이지와 같은 읽기 함수(student-live `loadStudentOverview`, student-connect `loadStudentConnection`, live/source `toLiveConnection`)와 `buildLiveViewModel`에 시작할 때 넣어 본다 (checking은 둘 다 null). availability가 ok·empty면 셀 수 있다. 단 needs는 `needsCount.clear`일 때만(live의 0은 계정 일만 센 것), run은 잰 라운드(`run.round`)가 있을 때만이다. 보는 곳: 옵션의 수 요소 `[data-lms-count="<영역>"]`와 `[data-lms-region="<영역>"]` 글자 안의 홀로 선 0·00, 그리고 보이는 페이지 글자와 title·aria-label 안의 영역 문구 — 필요해요 0 · 필요해요 없음(needs), 0과목 · 과목 0 · 시간표 0(courses), 새로 온 것 0 · 새 항목 0 · 0건 · 새로 온 것이 없어요(inbox), 마감 0 · 마감 없음(deadlines), 복습 0(study), 0/n(run), $0(usage). '0이 아니라 모름'은 정직한 말이라 세지 않는다 |
+| done | (r2 감사 수리, 진실성) core가 시간표 과목을 하나도 모으지 않았다고 하는데(`run.counts.collected` 0, 시작할 때 같은 방법으로 core에 묻는다) 계정 패널(`#lms-account`, 라운드 자체를 말한다) 밖의 보이는 글자·title·aria-label에 '수집 완료'·'수집이 완료'가 있다 |
+| settled | (r2 감사 수리) checking 밖의 상태에서 core가 loading인 영역이 없는데 계정 패널 밖에 '확인하고 있어요'가 남아 있다. 첫 그림 뒤에 온 답(late: overview가 연결보다 늦게 옴)이 모든 카드에 닿았는지 본다 |
+| scoped | (r2 감사 #2 수리, 진실성) core가 과목이 있는 시간표를 읽지 않았는데(`availability.courses`가 ok가 아님, 시작할 때 core에 묻는다) 계정 패널 밖의 보이는 글자·title·aria-label에 '이 시간표의 과목이 없'이 있다. 읽지 않은 과목에 대한 주장이다 |
+
 2026-11-30 마스코트·연결 통합 결과 (HEAD `9b25550` 위 작업 트리, node v22.23.5, 04:10 KST 무렵):
 - `pnpm typecheck` 깨끗, `pnpm test` 573/573 (이번 단계 전 567), 빌드 1,601,250 B.
 - `check.mjs` 92/92 깨끗 (렌더 84 + 연결 경로 8).
@@ -303,6 +358,126 @@ CI(`.github/workflows/ci.yml`)도 이 세 가지를 돌린다.
 - 오늘·캘린더는 `?state=auth` 두 폭
 - 팔레트 압축 PNG
 
+## DP03.2에서 바뀐 것
+
+일반 주소에서 이 워크스페이스를 실제 학생 데이터로 연다 (live 모드). 설계는 [`LIVE.md`](LIVE.md)에 있다. 기준은 base `ac732998` 위 작업 트리, node v22.23.5, 2026-11-30 KST다.
+
+**core (통합자).** 빨간 테스트를 먼저 남기고 고쳤다.
+- 진입: `src/live/boot.ts`·`source.ts`, `boot()`의 preview·live 입력, student-live의 덧붙이기 훅 (`root`·`onOverview`·`onAccount`, `fenceOverview`).
+- 모델: `core/live-model.ts`, `ViewModel.source`·`availability`, 과목의 `meetings`, `run.session.reason`, NeedKey `account`.
+- 경로: `settings`, `ctx.ui.accountSlot`. 해시의 첫 `/`만 가르고 하위를 인코딩한다 (`routeHash`, d 요청).
+- 상태: V-13 `StudyView.state`, `agent.passed`, live 저장 접두사 `lms-bot.v1.live.`.
+- live의 run.ratio는 '0/n'이 아니라 '모름'이다 (a 요청).
+- live는 원격 서체를 받지 않는다 (`withoutRemoteFonts`). 노트북 E2E가 이 원인을 잡았다.
+- check.mjs에 live 모드와 settings 화면을 더했다.
+
+**옵션 (각 작성자).** 네 옵션 모두 다음을 더했다.
+- 설정 화면: 학생 계정 슬롯과 화면 설정. live에서는 데이터 상태도 보인다.
+- 오늘 화면의 학생 계정 슬롯.
+- live 분기: 모든 화면이 `model.source`와 `availability`를 따른다.
+- V-13 빈 상태.
+
+d는 유령 제안을 `agent.passed`로 옮겼다. 옵션별로 live에서 지운 합성 문구와 검증은 각 작성자의 보고에 있다.
+
+**결과** (빌드 sha256 `5f21b5fa79d02d0b…`, 2,294,063 B):
+- `pnpm typecheck` 깨끗. `pnpm test` 1361/1361 (base `ac732998`에서 1337).
+- `check.mjs` 224/224 깨끗.
+  - 미리보기: 렌더 96 + 연결 경로 8. 화면 여섯에는 새로 생긴 settings가 들어 있다.
+  - live: 120.
+    - 세 상태 모두에서 렌더마다 overview 요청은 정확히 1번이다. 오늘·설정의 계정 패널은 네 옵션 모두 보였다.
+    - fixture 표지(94개) 0, 다른 출처 요청 0.
+    - 빈 해시는 signed-out이면 `#settings`로 갔고, 그 밖은 해시를 쓰지 않았다.
+- 음성 대조: 고장 하나를 소스에 넣고 빌드해 해당 부분만 돌렸다. 여섯 다 FAIL이 났고, 복원한 소스의 sha256이 같았으며, 다시 빌드한 결과의 sha256도 같았다.
+
+| 넣은 고장 | 결과 |
+|---|---|
+| 일반 주소가 미리보기 이야기로 부팅 | console·overview(0번)·account·leak(하린·7f3a·기말 지도 …)·origin FAIL |
+| v3가 overview를 한 번 더 읽음 | overview FAIL (2번) |
+| live에서 원격 서체 제거를 끔 | origin FAIL (cdn.jsdelivr.net) |
+| 계정 패널을 슬롯에 옮기고도 숨김 | account FAIL |
+| 연결 전 학생이 오늘에 남음 | route FAIL |
+| live 과목 이름 하나를 fixture 이름으로 | leak FAIL ('경제학 기초') |
+
+- 다른 레인의 브라우저 검증은 테스트를 고치지 않고 이 빌드로 돌렸다. Chromium은 root에서 `--no-sandbox` 없이는 뜨지 않아, 그 인자만 덧붙이는 스크래치 래퍼를 썼다.
+  - `tests/student-overview-chromium.ts`: PASS. overview 상태는 `[401]`에서 `[401,200]`으로 바뀌었다.
+  - `tests/student-notebooks-chromium.mjs`: PASS. `tests/course-notes-browser.mjs`의 `verifyCourseNotes`도 이 안에서 돈다.
+    - 처음 돌렸을 때 기능 단계는 모두 통과했지만, 마지막 '요청 출처는 앱 하나' 단언에서 `cdn.jsdelivr.net` 때문에 FAIL이 났다.
+    - 원인을 고쳤다: live에서 원격 서체를 뺐다 (위 '서체').
+  - `tests/recording-chromium.mjs`: 단언은 여섯 번 모두 PASS였다.
+    - 여섯 번 가운데 세 번은 끝정리의 `rmSync`가 Chromium 프로필의 `Default/Network Persistent State` 쓰기와 겹쳐 ENOTEMPTY로 끝났다.
+    - DP03.2 전의 일반 주소(student-live만 붙인 스크래치 빌드)도 세 번 가운데 한 번 같은 이유로 끝났다. 그래서 테스트의 끝정리 경합으로 보고 테스트는 고치지 않았다.
+- `node workers/gateway/build.mjs` 뒤 `workers/gateway/verify-student-web.mjs`는 그대로 돌리면 `cloudflare:workers` import에서 멈춘다. 이것은 PK02.3(`db977748`)의 Durable Object 이후 생긴 문제이고, DP03.2와 무관하다.
+  - `scripts/verify-student-web-bundle.mjs`와 같은 import 스텁(스크래치 `--import`)을 붙이면 PASS다.
+  - `scripts/verify-student-web-bundle.mjs`도 PASS다. 영수증의 html sha256은 `5f21b5fa…`다.
+
+## DP03.2 2라운드에서 바뀐 것
+
+1라운드 감사(fail)의 blocker와 main 병합(`309aee15`)에서 온 변화를 흡수했다. 기준은 병합 커밋 `3d9df096` 위 작업 트리, node v22.23.5, 2026-12-01 KST다. 매핑의 정본은 [`LIVE.md`](LIVE.md) §3–§6이다.
+
+**core.**
+- overview `awaiting_collection`: main이 이 값을 더하자 `coursesAvailability`의 전수 switch가 undefined를 내서, 네 옵션이 모두 TypeError로 멈췄다 (tsc TS2366). 지금은 unavailable(과목 수 모름)·세션 valid·설정으로 가는 필요해요 하나다. disconnected도 unavailable이다.
+- 저장된 라운드 `collection.result`: 과목은 `courseKey === 과목 id`로 맞춘다. 낱말은 계정 패널과 같다 (`assertAgrees`).
+- `needsCount`: 필요해요 수는 이것만 찍는다.
+- 통합자가 받은 옵션 요청:
+  - `RunView.round`·`CourseView.detail`: 네 옵션이 ratio·캡션 글자를 파싱하던 곳을 이것으로 옮겼다.
+  - live `renderReadback`은 저장된 라운드를 그린다 (`liveReadback`).
+  - run 이유에서 '과목별 결과는 아직 연결 전'을 뺐다.
+
+**옵션.**
+- 네 옵션 모두 `needsCount`, awaiting·라운드·확인 중 상태를 각자 그렸다 (각 레인의 보고).
+- 통합자는 a·b 오늘 칩과 c 미리보기 칩의 `role="listitem"` 버튼을 `role="group"` 안의 보통 버튼으로 바꿨다. c live는 c 레인이 먼저 바꿨다.
+  - 이유: main의 course-notices E2E가 칩과 계정 패널의 과목 줄을 함께 잡았다. 또 스크린 리더에 버튼이라는 사실이 숨었다.
+- 필요해요 수 요소에 `data-lms-count="needs"`를 달았다.
+
+**check.mjs.**
+- live 상태를 여섯으로 늘렸다 (checking·awaiting·collected 추가).
+- `held`·`count` 검사를 더했다. 위 '검증' 표에 있다.
+
+**결과** (빌드 sha256 `b00fcb93d95dc794…`, 2,331,636 B):
+- `pnpm typecheck` 깨끗. `pnpm test` 1531/1531 (lane 보고 1528 + 통합자 테스트 3).
+- `check.mjs --modes preview,live` (상태 여섯): 344/344 깨끗.
+  - 미리보기 렌더 96 + 연결 경로 8, 모두 깨끗.
+  - live 240/240 (상태 여섯 × 40). 렌더마다 overview 요청은 정확히 1번이고, fixture 표지(94개)·다른 출처 요청·센 0(count)은 모두 0이다. checking의 held는 40/40이다.
+- 첫 전체 실행 (빌드 `c6dcfd9d…`)은 336/344였다. 새 상태 checking에서만 `hangul` FAIL이 8개 났다.
+  - a 사이드바 알약의 '확인 중'이 11px이었다 (7렌더).
+  - d 보드 레일 알약의 '확인 중'이 10px이었다 (1렌더).
+  - 숫자만 담던 칸에 core의 `needsCount.badge` 한글이 들어온 것이 원인이다.
+  - 고친 것: a는 12px로 올렸다. d 레일은 12px이면 단추를 넘쳐서, 확인 중일 때 레일에서는 글자를 숨기고 속이 빈 중립 점을 둔다. 알약의 title·aria-label은 그대로 '필요해요 확인 중'이다. 둘 다 미리보기에는 나오지 않는 상태다.
+  - 위 최종 전체 실행(344/344)이 이 고침을 포함한다.
+- 미리보기 바이트 비교 (통합자 변경 전 빌드 `1a86a49b…` 대 지금, **기준이 잘못됐다**: 그 빌드는 레인 변경 뒤라 d 레인의 유령 ✓/✕ 변경을 보지 못했다. 아래 'r2 감사 수리'에서 origin/main 빌드를 기준으로 다시 쟀다): 글자는 64/64 같다. 바이트가 다른 19건도 check.mjs 문턱(픽셀당 |ΔR|+|ΔG|+|ΔB| > 24)을 넘는 픽셀은 없다. 16건은 전·후 한 쌍에서 0픽셀이고, 3건(b 과목, b·d 오늘 loading)은 같은 빌드를 두 번 찍은 차이 이하다 (애니메이션). 뒤에 바뀐 a·d CSS는 미리보기에 없는 상태(loading·unknown)에만 걸리고, 같은 방법으로 a·d 6장이 같았다. 화면 여섯 × 1440·390, 오늘 × `?state=` 넷이고, 글자와 스크린숏 바이트를 비교했다.
+- live 글자 비교 (a–d × ready·awaiting·partial·complete·retained·unverified × 오늘·과목·설정·⌘J 패널 = 96렌더, 같음 61): 바뀐 것은 다음 셋뿐이다.
+  - run 이유 문구.
+  - b ⌘J 패널의 수집 기록. 이제 저장된 라운드를 과목별로 그린다.
+  - a의 이어서 남긴 라운드 캡션. 칩이 이미 보여 주는 '수집 완료'를 한 번 덜 쓴다.
+- 음성 대조 (A–L 12/12): 소스에 고장 하나를 넣고 빌드해, 겨냥한 검사만 돌렸다. A–F는 1라운드 것을 이 트리에서 다시 돌렸다. 복원한 소스의 sha256은 같았다.
+
+| 넣은 고장 | 결과 |
+|---|---|
+| G: a 알약이 `needs.length`를 찍음 | checking에서 count FAIL (`#need-n «0»`, '필요해요 0') |
+| H: core 배지가 live 0을 '0'으로 | count FAIL (`#needsCount «0»`) |
+| I: c가 없는 시간표를 `0과목`으로 셈 | awaiting에서 count FAIL ('0과목') |
+| J: core 캡션이 '새 항목 0' | collected에서 count FAIL (inbox '새 항목 0') |
+| K: c가 라운드 없이 `0/3`을 찍음 | count FAIL ('0/3'). 첫 실행에서는 놓쳤다. 홀로 선 0 패턴이 0 바로 뒤의 '/'를 거절하는 조건(lookahead)을 달고 있어 분수의 0을 보지 못했다. run 문구를 따로 쓴 뒤 FAIL이 났다 |
+| L: d 필요해요 띠에 맨 0 | count FAIL (region `#d-needs-wrap «0 할 일»`) |
+
+- 옛 빌드 (r2 core 뒤, 옵션 수정 전 `r2-core.html`), `--scenarios checking,awaiting,ready`: count FAIL 84렌더 중 20. 모두 a·b·c의 '필요해요 0'이다. 1라운드 감사 blocker 3과 비차단 1이 이것이다.
+- 브라우저 E2E (이 빌드, 테스트는 고치지 않음, `--no-sandbox` 스크래치 래퍼): student-overview, student-notebooks(course-notes-browser 포함), recording, course-notices, first-collection-student-journey, student-connection 모두 PASS·exit 0. 직전 빌드 `c6dcfd9d`에서는 memory-original, protected-notebook-search, student-source-detail, course-notes-editor, student-browser-acceptance도 PASS였다. recording은 그 빌드의 첫 실행에서 단언 PASS 뒤 끝정리 ENOTEMPTY(VX02 경합)였고, 다시 돌린 두 번은 exit 0이었다.
+- 게이트웨이:
+  - `node workers/gateway/build.mjs`: 성공. 영수증 html sha256은 빌드와 같다.
+  - `scripts/verify-student-web-bundle.mjs`는 그대로 돌리면 `cloudflare:workers`에 `WorkerEntrypoint`가 없다며 멈춘다. main의 b59eb5b3이 gateway에 `WorkerEntrypoint`를 들였는데, 스크립트의 스텁은 `DurableObject`만 낸다. 스텁에 `WorkerEntrypoint`를 더한 스크래치 사본은 PASS다 (요청 8, html sha 같음).
+  - `workers/gateway/verify-student-web.mjs`도 같은 스텁(스크래치 `--import`)으로 PASS다. 둘 다 게이트웨이 레인의 일이다.
+
+### r2 감사 수리
+
+2라운드 감사(fail)의 blocker 셋을 고쳤다. 기준은 `3d9df096` 위 작업 트리, 빌드 sha256 `e9a410e5ca5f527e…` (2,332,196 B), node v22.23.5.
+- **core (진실성):** 시간표 과목을 하나도 덮지 않는 저장된 라운드(학기가 바뀐 뒤의 지난 학기 라운드 등)가 네 옵션에서 '수집 완료 · 0/3'과 done 마스코트로 그려졌다. `roundWords`가 라운드의 성공 낱말을 시간표 과목으로 센다: 수집 완료·complete·done은 시간표 과목을 모두 모았을 때만, 일부·부분 완료는 하나라도 모았을 때만, 하나도 덮지 않으면 round null·ratio 모름·'결과 모름'이다. 실패·로그인 낱말과 세션·필요해요는 계정의 사실이라 그대로다 ([`LIVE.md`](LIVE.md) §3). red 테스트 3개(`tests/web-live-model.test.ts` 끝, 불변식 포함)를 먼저 남겼다.
+- **b 오늘:** overview가 연결보다 늦게 오면(실제 네트워크의 보통 순서) '오늘 수업' 카드가 '시간표를 확인하고 있어요'에 머물렀다. `onChange`의 행 FLIP 가지가 자기 목록을 따로 들고 `renderDayline`을 빠뜨렸다. 이제 FLIP 가지와 `renderAll`이 같은 `renderView`를 부른다.
+- **d 미리보기 회귀:** r2 d 레인이 유령 제안의 ✓/✕를 데스크톱에도 보이게 한 CSS가 미리보기를 바꿨다 (d 노트 1440 픽셀 1.5%). 되돌렸다. 유령 제안은 live에 나오지 않으므로 live 전용 규칙도 두지 않았다 (죽은 코드). 데스크톱 마우스로 넘기기는 [`LIVE.md`](LIVE.md) §8의 남은 것이다.
+- **check.mjs:** live 상태 rollover·late와 검사 `done`·`settled`를 더했다. 수리 전 빌드(`b00fcb93…`)에서 rollover 40/40렌더가 done으로(28렌더는 count의 0/3으로도), late의 b 오늘·기본 3렌더가 settled로 FAIL했다.
+- **결과:** `npx tsc --noEmit -p .` 깨끗. `pnpm -s test` 1534/1534. `check.mjs` (미리보기 + live 상태 여덟) 424/424 깨끗 (live 320/320, done 320 · settled 280 · held 40 ok). 브라우저 E2E: student-overview, student-notebooks(course-notes-browser 포함), course-notices, student-connection, first-collection-student-journey PASS·exit 0. recording은 PASS 뒤 Chrome 프로필 rmdir ENOTEMPTY로 한 번 exit 1, 다시 돌려 exit 0 (origin/main 빌드에서도 4번 중 1번 나는 정리 단계 문제).
+- **r2 감사 #2 수리 (진실성):** 저장된 라운드가 있고 overview가 아직 안 왔거나(연결이 먼저 오는 보통 순서의 첫 그림) 503·403이면, core가 run 이유로 '저장된 수집 기록에 이 시간표의 과목이 없어 과목별 결과는 모름'이라고 했다. 같은 화면의 패널은 '수집이 완료됐어요'였다. 원인은 `covered`를 `courseViews`(ready가 아니면 `[]`)로 센 것이다. 읽지 않은 시간표와 '읽었는데 라운드가 하나도 덮지 않음'이 같은 상태였다. 이제 `runReason`이 시간표를 아는 만큼만 말한다: 읽는 중 / 읽지 못함 / 저장된 시간표 없음 / 빈 시간표 / 과목 있는 시간표에서만 그 문장. `roundWords`는 overview를 읽기 전 성공 낱말을 '확인 중'으로 둔다 ([`LIVE.md`](LIVE.md) §3). red 테스트 1개와 불변식 한 줄을 먼저 남겼다 (27/29 → 29/29). check.mjs에 live 상태 down·early와 검사 `scoped`를 더했다. 수리 전 빌드(`e9a410e5…`)에서 down·early 80렌더 중 22렌더가 `scoped`로 FAIL했다. 수리 뒤 빌드 `f5cb0a7d…`: `npx tsc --noEmit -p .` 깨끗, `pnpm -s test` 1535/1535, `check.mjs` (미리보기 + live 상태 열) 504/504 깨끗 (live 400/400, scoped 400 ok). 브라우저 E2E는 같다 (recording은 정리 단계 ENOTEMPTY로 한 번 exit 1, 다시 돌려 exit 0).
+- **미리보기 대 origin/main** (`ee57d6ad` 빌드 `c2b82d1c…`, a–d × 오늘·보드·노트·캘린더·과목 × 1440·390, 그리고 오늘·노트 × `?state=` 넷): 기본과 `?state=empty`는 글자가 nav의 '설정'·'G S'만 다르고, 바뀐 픽셀도 nav 상자 안이다 (d 노트 1440: 1.537% → 0.118%). `?state=auth·loading·error`는 그 위에 의도한 V-13(초안 없음) 문구만 다르다. a 노트 390의 '초안 준비됨 · 확인 필요'·'0:00' 차이는 같은 빌드끼리 찍어도 나는 시점 차이다.
+
 ## 이번 라운드에 바뀐 것
 
 검증 에이전트의 발견(V-·V-F·V-DEF 번호)을 옵션 작성자와 통합자가 나눠 고쳤다. 근거는 `decisions.tsv` 2026-11-30 04시 행에 있다.
@@ -336,12 +511,10 @@ core 요청 가운데 이번 통합에 넣지 않은 것이다. 근거는 `decis
 
 **후속 단위.** 저장 스키마, 계약, 제품 결정 가운데 하나 이상이 필요하다.
 - `notes.create`와 페이지 단위 NoteOp. 지금 store는 fixture 노트 id만 읽는다. c의 '새 페이지'와 d의 '+'가 이것을 기다린다.
-- 보드 시점과 옵션별 UI 상태의 저장. 학생이 넘긴 에이전트 제안의 영구 기록(d 요청 `agent.passed`)도 여기에 든다. 지금 d는 탭 단위 sessionStorage에 둔다.
-- `settings` 경로 (D의 설정 화면 이식). 세 심사위원이 모두 요청했다. 연결 대화상자는 이제 네 옵션 안의 입구에서 열린다.
+- 보드 시점과 옵션별 UI 상태의 저장. (학생이 넘긴 제안의 영구 기록 `agent.passed`, `settings` 경로, V-13 복습 노트 '초안 없음' 상태는 DP03.2에서 닫혔다.)
 - `plan.rejectAgent`, 캘린더 학습 블록 수락·제거.
 - 수락한 에이전트 턴을 새로고침 뒤에도 보존하기.
 - 과목별 단계 시각과 인계 확인 진행, 세션별 확인 진행 (c 요청: LMS와 강의 영상 서버를 하나씩). BA10 이벤트가 필요하다.
-- 복습 노트 초안의 '아직 없음' 상태 (V-13). loading·auth·error에서도 07:32 초안이 확정할 수 있는 초안으로 보인다. core가 '이번 수집에서 초안이 만들어졌는가'를 내고 네 옵션이 빈 상태를 그려야 닫힌다. 한쪽만 고치면 화면은 그대로다.
 - 새 제안 종류 (board-link·board-summarize).
 - 월 보기 데이터.
 - `BoardItemView` 크기와 `Block.body`.
