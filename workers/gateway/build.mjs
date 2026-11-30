@@ -21,7 +21,7 @@ await build({
     contents: `
       import gateway from "./src/index.ts";
       import { withStudentWeb } from "./src/web-serving.ts";
-      export { UserRuntimeDO } from "./src/durable/user-runtime-do.ts";
+      export { UserRuntimeDORuntime as UserRuntimeDO } from "./src/durable/user-runtime-object.ts";
       const compressed = Uint8Array.from(atob(${JSON.stringify(payload)}), c => c.charCodeAt(0));
       export default withStudentWeb(gateway, () =>
         new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"))
@@ -36,6 +36,10 @@ await build({
   minify: true,
   format: "esm",
   target: "es2022",
+  // "cloudflare:workers" is provided by the Workers runtime (the deployed
+  // Durable Object class imports DurableObject from it); esbuild must leave
+  // the specifier in the bundle instead of trying to resolve it.
+  external: ["cloudflare:workers"],
 });
 
 const evidence = (bytes) => ({
