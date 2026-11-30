@@ -19,11 +19,17 @@
 // Terminal states are absorbing. Silence is never consent. Approval records
 // an agreed plan only; authority moves solely through `commit`, a separate
 // all-or-nothing transaction revalidated against the current authority.
+// A commit is attempted at most once: an aborted commit (for example a
+// receiver hash that does not match the holder's content) is the final
+// receipt of that negotiation, and a retry replays it. Recovery is a new
+// negotiation, which repeats the holder's consent against the current
+// generation — a failed handoff confirmation means the two sides disagree
+// about the content, and that is not settled by retrying until it matches.
 
 import type { Result } from "./canonical.js";
 import { digest, fail, ok } from "./canonical.js";
 import type { AuthorityState, CooldownKind, LeaseError, LeasePolicy } from "./lease.js";
-import { DEFAULT_LEASE_POLICY, addDelegation, carveOut, currentGeneration, handoff, isLive } from "./lease.js";
+import { DEFAULT_LEASE_POLICY, addDelegation, advanceClock, carveOut, currentGeneration, handoff, isLive } from "./lease.js";
 import type { NormalScope } from "./scope.js";
 import { normalizeScopes, setCovers, setsOverlap } from "./scope.js";
 
@@ -114,6 +120,7 @@ export interface World {
 }
 
 export type NegotiationError =
+  | "CLOCK_REGRESSION"
   | "NO_LIVE_CLAIM"
   | "STALE_GENERATION"
   | "MANIFEST_MISMATCH"
@@ -215,7 +222,10 @@ function hasCycle(children: readonly SplitChild[]): boolean {
  * then a generation change is always detected before later timers fire,
  * and a response is valid only strictly before its phase deadline. */
 export function tick(world: World, nowMs: number, policy: NegotiationPolicy = DEFAULT_NEGOTIATION_POLICY): World {
-  let w = world;
+  // A regressing or non-finite time fires nothing (authoritative clock).
+  const clocked = advanceClock(world.authority, nowMs);
+  if (clocked === null) return world;
+  let w: World = clocked === world.authority ? world : { ...world, authority: clocked };
   for (const n of Object.values(world.negotiations)) {
     if (n.status === "closed") continue;
     let m: Negotiation = n;
@@ -235,6 +245,10 @@ export function tick(world: World, nowMs: number, policy: NegotiationPolicy = DE
 }
 
 export function step(world0: World, cmd: Command, nowMs: number, policy: NegotiationPolicy = DEFAULT_NEGOTIATION_POLICY): NegStep {
+  // Every command is admitted against the authoritative clock: a message
+  // stamped before the latest accepted time (e.g. a response "before" its
+  // own request was admitted) is refused, never back-dated.
+  if (advanceClock(world0.authority, nowMs) === null) return stay(world0, "CLOCK_REGRESSION");
   const world = tick(world0, nowMs, policy);
   if (cmd.type === "open") return open(world, cmd, nowMs, policy);
   const n = world.negotiations[cmd.id];
