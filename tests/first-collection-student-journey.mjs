@@ -45,7 +45,7 @@ try {
     "The signed-in student's timetable must be empty before the first collection");
   const timetable = page.locator("#live-course-list");
   const course = timetable.getByRole("listitem").filter({ hasText: courseName });
-  await timetable.getByText(/아직 수집된 시간표가 없어요|LMS가 아직 연결되지 않았어요/).waitFor();
+  await page.locator("#live-retry:enabled").waitFor();
   assert.equal(await timetable.getByRole("listitem").count(), 0, "A course is already displayed before the first collection");
   assert.equal(await page.getByRole("button", { name: noticeTitle, exact: true }).count(), 0);
   console.log("PASS student form verified the synthetic login");
