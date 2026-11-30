@@ -1,0 +1,41 @@
+/* Fonts — trial A 「드롭」. Rules for #1186, #1269, #1994, #1522 are copied from noonnu font pages
+   (via v3/type/css/fonts-a.css). DropPunct is a DERIVED rule (not noonnu): the #1269 file limited to
+   the punctuation Partial Sans draws as empty glyphs, listed first in the display stack. */
+
+/* noonnu #1186 파셜산스 — https://noonnu.cc/font_page/1186 */
+@font-face {
+  font-family: 'PartialSans';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2307-1@1.1/PartialSansKR-Regular.woff2') format('woff2');
+  font-weight: normal;
+  font-display: swap;
+}
+/* DERIVED (not noonnu): — · – → fall through to Wanted Sans */
+@font-face {
+  font-family: 'DropPunct';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611030107@font-variable-1269/variable-1269/WantedSansVariable.woff2') format('woff2');
+  font-weight: 400 1000;
+  font-display: swap;
+  unicode-range: U+2013, U+2014, U+00B7, U+2192;
+}
+/* noonnu #1269 Wanted Sans — https://noonnu.cc/font_page/1269 */
+@font-face {
+  font-family: 'WantedSansVariable';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611030107@font-variable-1269/variable-1269/WantedSansVariable.woff2') format('woff2');
+  font-weight: 400 1000;
+  font-display: swap;
+}
+/* noonnu #1994 레벨업 Bold Italic — https://noonnu.cc/font_page/1994 */
+@font-face {
+  font-family: 'LevelUp-BoldItalic';
+  src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2610132210@levelup-italic/levelup-italic/LevelUp-BoldItalic.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+/* noonnu #1522 낼나 예샘체 — https://noonnu.cc/font_page/1522 — 3 MB, only used by board stickies
+   (the board view is display:none until opened, so the file is fetched on first 보드 visit). */
+@font-face {
+  font-family: 'Nelna_Yesam-Rg';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/2410-2@1.0/Nelna_Yesam-Rg.woff2') format('woff2');
+  font-weight: normal;
+  font-display: swap;
+}

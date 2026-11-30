@@ -1,3 +1,13 @@
+---
+type: Design
+title: "LMS-BOT architecture"
+description: "Design baseline defining the implementation contracts for LMS-BOT."
+tags: [design, baseline]
+x-lms-profile: "1"
+x-lms-id: lms.design.core
+x-lms-status: draft
+---
+
 # DESIGN.md — LMS-BOT architecture
 
 **Status:** design baseline, 2026-11-29, Asia/Seoul. **Design authority:** Astra Pro. **Specification owner:** Muse. This document defines implementation contracts; it does not report an implementation, installation, paid execution, deployment, or repository change.
@@ -319,6 +329,8 @@ Place this capability under course automation settings and course status, with v
 
 ## 7. Provider abstraction, routing, and cost
 
+> **Supplement — 2026-11-30 (addition to §7, from the Astra Round 4 design delta):** Four components that this section's earlier text sometimes runs together are separate, and Round 4 keeps them separate. The **Decider** chooses only among predefined options for genuinely ambiguous bounded questions; it does not select models, executors or effort levels. The **model router** is the BK10 registry policy (`packages/contracts/src/model-routing.ts`): deterministic assignment of the cheapest priced model clearing the tier bar, with the owner's chat defaults pinned. The **executor router** assigns each task stage to a permitted executor type (main agent, subagent lane, browser agent, Python kernel, deterministic plugin, Decider) under the capability boundaries of Round 4 §3.2. The **effort router** sets the thinking budget for a stage under the effort policy (Round 4 units ER01/ER02). A change to one component is not a change to the others, and none of them may bypass the paid counter or the draft-only boundary. Source: `docs/design/astra-round4-original/ROUND4_DELTA.md` §§0.2, 3.1, 7.3; audit checks 1 and 10.
+
 ### 7.1 One model interface
 
 ```ts
@@ -358,6 +370,10 @@ Only configured API keys are candidates. A missing key is a visible connection s
 Speech is a separate `SpeechPort.transcribe(audioRef, profile, languageHints)` contract, implemented through `models.transcribeAudio`. Media owns chunking and stitching; the models broker owns authenticated STT dispatch and usage. A generation adapter does not imply speech support. Reconcile `speechProfiles` against the original pipeline and verified provider capabilities; a missing compatible speech credential yields `speech_provider_required`. Do not silently send recordings to an unconfigured service. Offline uploads can use this path without an online-video connection.
 
 ### 7.2 Routing table
+
+> **Supplement — 2026-11-30 (supersedes the Compute/effort column of the routing table below, from the Astra Round 5 design delta):** The three effort labels used in this table (low / medium / high) are superseded by the computable five-level effort policy of Round 5 T0 (delta §1.5), the policy basis of the registered ER01/ER02 units. Levels and budgets: Low 8K (ordinal 0), Medium 16K (1), High 64K (2), XHigh 96K (3), Max 128K (4); the budget is the requested reasoning allowance, not a promise that a provider exposes an identical token control. Base level B(t) by task type: Collection Low; Transcription Low / STT-only; Notice and calendar extraction Medium; Study-page generation High; Essay drafting High; Presentation building High; Problem-set solving High; Spreadsheet modelling High; Professor-email drafting Medium; Recording/rolling transcription Low / STT-only; Live verification High. A stage may carry a different level from its parent task, and deterministic stages acquire no paid reasoning call merely because the parent is High. The selected level is **L = min(4, max(0, B(t) + D + S + R + E + F))**, where D is the difficulty adjustment (hard, independently evidenced: +1; unresolved: block if critical, otherwise +1), S the stakes adjustment (high: +1), R the reversibility adjustment (externally consequential: +1), E the evidence adjustment (partial but usable: +1; material conflict: +1, applied once per stage, not per conflicting source; missing-critical: block), and F the verified-failure adjustment (one substantive failure: +1; two or more: +2 — a transient network failure, authentication expiry, rate limit, cancellation or provider outage is not a substantive failure).
+>
+> A stage is hard when at least one criterion is independently established: its task-specific capability requirement exceeds the standard tier; its benchmark/evaluation contract identifies it as a hard case; it requires high-stakes numerical or formal verification; two substantive reasoning/verification attempts have failed; or a required cross-source reconciliation exceeds the registered standard complexity threshold (the numeric threshold is recorded in ER02's policy revision, never selected by the model during execution). **Flash rule: hard ∧ flash ⇒ L = Max** — if the flash model does not support Max it is excluded, and no lower effort is accepted as a substitute. Escalation follows newly verified signals; de-escalation is asymmetric — a successful verification does not lower the current stage, a retry returns to base only when the previous failure was non-substantive, a later task instance may step down only after two independently successful ordinary runs with no unresolved regression, a model's assertion of confidence cannot lower effort, and deadline pressure never lowers required effort. After selection, admission resolves BK10 candidates, task-capability evidence (MR03) and effort-variant eligibility (MR04), estimates exposure (MR05), and requests a BK04 reservation; dispatch happens only after the reservation succeeds, and an unreservable level leaves the stage `waiting_budget` rather than silently reducing effort. Every dispatch records an EffortExecutionReceipt, and `providerEffectiveEffortObserved=false` is an honest state when the provider does not report effective effort. The table below is retained unchanged as the historical record; where its labels and this policy disagree, this policy governs. Source: `docs/design/astra-round5-original/ROUND5_DELTA.md` §1.5; Round 5 `AUDIT.md` check 2 (the Round 4 audit's held §7.2 replacement is discharged in substance by T0).
 
 | Task/stage | Route | Compute/effort | Why / authority |
 |---|---|---|---|

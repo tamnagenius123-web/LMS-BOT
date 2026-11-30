@@ -1,0 +1,310 @@
+// Option C 「크롬」 — 캘린더, ported from trial C js/calendar.js onto core: the planner week (lib .week/.col/.event
+// restyled) where the 휴강 comes from the notice body and today's classes of unread courses show 확인 못 함; date
+// candidates the student confirms by button or by dragging onto the day (only a matching day lights up); the
+// student's own materials' dates with their 원문 line; and the plan Gantt on LCD (drag bars by day, dependency
+// connectors, locked ◆ LMS deadlines, '마감 뒤로 밀림' never in the alert colour, agent bars accepted as a batch).
+import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekEventView } from "../../core/types.js";
+import type { AppC, ViewMod } from "./app.js";
+import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
+import { toMin } from "./shell.js";
+
+const H0 = 9, H1 = 19, PX = 56, CW = 64;
+const WEEK0 = "2026-11-30";
+type Mode = "week" | "plan";
+type MatDate = { m: MaterialView; d: MaterialView["analysis"]["dates"][number]; day: number | null };
+
+export function initCalendar(app: AppC): ViewMod {
+  const { ctx, life } = app;
+  const m = () => app.m();
+  let mode: Mode = "week", dirty = true, drag = false;
+  const filters = new Set<string>();
+  const Y = (x: number) => (x - H0) * PX;
+
+  /** Material dates inside the visible week land on its days; the rest list in the side. */
+  function matDates(vm: ViewModel): MatDate[] {
+    const base = Date.parse(WEEK0 + "T00:00:00+09:00");
+    return vm.materials.flatMap(x => x.analysis.dates.map(d => {
+      const t = d.date ? Date.parse(d.date + "T00:00:00+09:00") : NaN;
+      const day = Number.isFinite(t) ? Math.round((t - base) / 86400000) : NaN;
+      return { m: x, d, day: day >= 0 && day < 7 ? day : null };
+    }));
+  }
+  const fmtH = (x: number) => `${String(Math.floor(x)).padStart(2, "0")}:${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;
+
+  function render() {
+    const vm = m(), mobile = innerWidth <= 760;
+    if (!filters.size) vm.courses.forEach(c => filters.add(c.id));
+    const days = mobile ? [vm.clock.dayIndex, vm.clock.dayIndex + 1] : [0, 1, 2, 3, 4];
+    const open = vm.candidates.filter(c => !c.confirmed);
+    const md = matDates(vm), farMats = md.filter(x => x.day === null);
+    const dl = new Set(vm.week.allDay.filter(a => a.kind === "milestone" || a.kind === "deadline").map(a => vm.week.days[a.day]?.date ?? -1));
+    for (const d of vm.deadlines) { const n = /\/(\d+)/.exec(d.when)?.[1]; if (n) dl.add(Number(n)); }
+    const today = vm.week.days[vm.clock.dayIndex]?.date ?? 3;
+    must("#v-calendar").innerHTML = `<div class="cal">
+      <aside class="cal-side">
+        <div class="mini"><div class="mh"><span>2026년 12월</span><span class="t-mono muted">${esc(vm.clock.weekLabel.replace(/^.*\s/, ""))}</span></div><div class="mg">${["월", "화", "수", "목", "금", "토", "일"].map(d => `<span class="dw">${d}</span>`).join("")}${[30, ...Array.from({ length: 34 }, (_, i) => i + 1)].map((d, i) => { const out = i === 0 || d > 31, n = d > 31 ? d - 31 : d; return `<span class="${out ? "out" : ""} ${i < 7 ? "wk" : ""} ${n === today && !out ? "td" : ""} ${dl.has(n) && !out ? "dl" : ""}">${n}</span>`; }).join("")}</div></div>
+        <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${c.id}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div></div>
+        <div><h4>날짜 후보 <span class="t-mono">${open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
+          ${vm.candidates.filter(c => c.confirmed).map(c => `<div class="cand-done"><span class="tag ink">${I.ok}확정 · 내가</span><span>${esc(c.title)} · ${esc(c.confirmed?.label ?? "")}</span><button class="btn-link" type="button" data-unconfirm="${esc(c.id)}">되돌리기</button></div>`).join("")}</div></div>
+        ${vm.materials.length ? `<div><h4>내 자료 일정 <span class="t-mono">${md.length}</span></h4><div class="mat-list">${farMats.length ? farMats.slice(0, 6).map(x => `<button type="button" class="mat-row" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="t-mono">${esc(x.d.date ?? "날짜 미정")}</span><span class="grow-1">${esc(x.m.material.title)}</span>${x.d.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("") : '<p class="t-cap muted">이번 주에 모두 올렸어요.</p>'}</div></div>` : ""}
+        <div class="t-cap muted side-note">학교 시간표 수업은 옮길 수 없어요. 후보와 내 블록만 움직여요.</div>
+      </aside>
+      <section class="cal-main">
+        <div class="cal-h"><h2>${esc(mode === "plan" ? vm.plan.range : vm.week.label)}</h2><span class="t-mono ks">${esc(vm.clock.weekLabel)}</span>
+          <div class="r"><button class="btn btn-ghost btn-sm" type="button" data-wk>오늘</button><div class="segm" role="tablist" id="c-cal-seg"><span class="ind"></span>${([["week", "주"], ["month", "월"], ["plan", "플랜"]] as const).map(([k, l]) => `<button role="tab" type="button" aria-selected="${mode === k}" data-mode="${k}">${l}</button>`).join("")}</div></div></div>
+        <div id="c-cal-body">${mode === "plan" ? planHTML(vm) : weekHTML(vm, days, md)}</div>
+      </section></div>`;
+    bindBody();
+    requestAnimationFrame(() => moveSeg(true));
+    dirty = false;
+  }
+  function candHTML(c: CandidateView, vm: ViewModel): string {
+    const s = vm.sources[c.sourceId], course = vm.courses.find(x => x.id === c.courseId);
+    const drag = c.options.some(o => o.day !== null);
+    return `<div class="cand c-${course?.swatch ?? "lemon"}" data-cand="${esc(c.id)}" tabindex="0" aria-label="${esc(c.title)} — ${drag ? "날짜 칸으로 끌어서 확정" : "날짜 없음"}">
+      <span class="tag dashed">${c.kind === "영상에서만" ? I.play : ""}${esc(c.kind)}</span> <span class="t-cap muted">${esc(course?.name ?? "")}</span><b>${esc(c.title.split(" · ")[1] ?? c.title)}</b>
+      <div class="why">${esc(c.why)}</div>${s ? srcLine(s) : ""}
+      <div class="opts">${c.nodate ? '<span class="t-cap muted">확정 공지가 오면 자동으로 바뀌어요</span>' : c.options.map(o => `<button class="btn btn-ghost btn-xs" type="button" data-pick="${esc(c.id)}" data-day="${o.day ?? ""}" data-label="${esc(o.label)}">${esc(o.label)}로 확정</button>`).join("")}</div></div>`;
+  }
+  function evHTML(e: WeekEventView, vm: ViewModel): string {
+    const c = vm.courses.find(x => x.id === e.courseId);
+    const tall = e.end - e.start > 1.1;
+    const st = e.state === "cancelled" ? `<span class="st"><span class="tag ink">${I.hatch}휴강</span></span>` : e.state === "unknown" ? `<span class="st"><span class="tag line">${I.lock}확인 못 함</span></span>` : e.state === "study" && tall ? '<span class="st"><span class="tag line">내 블록</span></span>' : "";
+    const cls = e.state === "cancelled" ? "cancel" : e.state === "unknown" ? "need" : e.state === "study" ? "mine" : "";
+    const room = e.day === vm.clock.dayIndex ? vm.classes.find(x => x.courseId === e.courseId)?.note.split(" · ")[1] : null;
+    return `<div class="event c-${c?.swatch ?? "mint"} ${cls}" style="top:${Y(e.start)}px;height:${Math.max(Y(e.end) - Y(e.start), 30)}px" data-ev="${esc(e.id)}" tabindex="0" role="button" aria-label="${esc(e.title)} ${fmtH(e.start)}–${fmtH(e.end)}">
+      <b>${esc(e.title)}</b><br><small>${fmtH(e.start)}–${fmtH(e.end)}</small>${room && e.state === "class" ? `<br><small class="ev-note">${esc(room)}</small>` : ""}${st}</div>`;
+  }
+  function weekHTML(vm: ViewModel, days: number[], md: MatDate[]): string {
+    const hours = Array.from({ length: H1 - H0 }, (_, i) => H0 + i), now = toMin(vm.clock.time) / 60;
+    const agentRows = vm.plan.rows.filter((r): r is Extract<PlanRowView, { kind: "task" }> => r.kind === "task" && r.who === "agent");
+    const pins = (d: number) => {
+      const out: string[] = [];
+      for (const a of vm.week.allDay.filter(x => x.day === d)) {
+        const hot = a.kind === "milestone" || a.kind === "deadline";
+        const dd = hot ? vm.deadlines.find(x => x.courseId === a.courseId && a.text.includes(x.title))?.dday : null;
+        out.push(`<button type="button" class="pin ${hot ? "" : "soft"} ${a.kind}" ${a.sourceId ? `data-src="${esc(a.sourceId)}"` : ""} title="${esc(a.note ?? a.text)}">${hot ? `<span class="num">${esc(dd ?? "◆")}</span>◆ ` : a.kind === "video" ? '<span class="num">▶</span>' : a.kind === "superseded" ? '<span class="num">변경</span>' : ""}<span class="pin-t">${esc(a.text)}</span></button>`);
+      }
+      for (const c of vm.candidates.filter(x => x.confirmed?.day === d)) out.push(`<button type="button" class="pin soft conf" data-unconfirm="${esc(c.id)}" title="되돌리기"><span class="num">${I.ok}</span><span class="pin-t">${esc(c.title.split(" · ")[1] ?? c.title)} · 확정</span></button>`);
+      for (const x of md.filter(y => y.day === d)) out.push(`<button type="button" class="pin soft mat ${x.d.needsReview ? "review" : ""}" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="num">자료</span><span class="pin-t">${esc(x.m.material.title)}${x.d.needsReview ? " · 확인 필요" : ""}</span></button>`);
+      if (d === vm.clock.dayIndex) for (const r of agentRows) out.push(`<span class="pin ghost-pin"><span class="agent-chip"><span class="orb"></span>제안</span><span class="pin-t">${esc(r.name)}</span><button class="btn btn-acc btn-xs" type="button" data-plan-accept>수락</button></span>`);
+      return out.join("");
+    };
+    const lines = (d: number) => vm.week.allDay.filter(a => a.day === d && a.kind === "milestone").map(a => { const t = /(\d{2}):(\d{2})/.exec(a.text); return t ? `<div class="dlmark" style="top:${Y(Number(t[1]) + Number(t[2]) / 60)}px"><b>◆ ${esc(a.text.replace(/^\d{2}:\d{2}\s*/, ""))} 마감 ${t[1]}:${t[2]}</b></div>` : ""; }).join("");
+    const weTotal = vm.week.allDay.filter(a => a.day >= 5).length + md.filter(x => (x.day ?? 0) >= 5).length;
+    return `<div class="legend"><span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span></div>
+      <div class="wk" style="--days:${days.length}">
+        <div class="wk-h"><div></div>${days.map(i => { const d = vm.week.days[i]; return `<div class="${d?.today ? "today-h" : ""}">${esc(d?.dow ?? "")} <span class="dn">${d?.date ?? ""}</span>${d?.today ? '<span class="tag acc today-tag">오늘</span>' : ""}</div>`; }).join("")}<div class="we we-h">토·일</div></div>
+        <div class="wk-ad"><div>종일</div>${days.map(i => `<div data-ad="${i}">${pins(i)}</div>`).join("")}<div class="we-a"></div></div>
+        <div class="week" style="height:${(H1 - H0) * PX}px">
+          <div class="time">${hours.map(hh => `<span style="top:${(hh - H0) * PX}px">${String(hh).padStart(2, "0")}</span>`).join("")}</div>
+          ${days.map(i => `<div class="col ${vm.week.days[i]?.today ? "td" : ""}" data-day="${i}">${vm.week.events.filter(e => e.day === i && filters.has(e.courseId)).map(e => evHTML(e, vm)).join("")}${lines(i)}
+            ${vm.week.days[i]?.today ? `<div class="now-line" style="top:${Y(now)}px"><span></span><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`).join("")}
+          <div class="col we"><span>${weTotal ? `일정 ${weTotal}` : "일정 없음"}</span></div>
+        </div></div>`;
+  }
+
+  // ---------- plan gantt ----------
+  function planHTML(vm: ViewModel): string {
+    const rows = vm.plan.rows;
+    let yy = 0;
+    const ys = rows.map(r => { const y = yy; yy += r.kind === "group" ? 32 : 40; return y; });
+    const ghost = vm.plan.agentCount > 0;
+    const bars = rows.map((r, i) => {
+      if (r.kind !== "task") return "";
+      return `<div class="bar ${r.who === "agent" ? "ghost" : ""}" data-bar="${esc(r.id)}" style="left:${r.start * CW + 3}px;width:${r.span * CW - 6}px;top:${(ys[i] ?? 0) + 7}px" tabindex="0" role="slider" aria-label="${esc(r.name)}" aria-valuetext="${esc(vm.plan.days[r.start] ?? "")}일 시작"><span class="pg" style="width:${r.progress * 100}%"></span>${esc(r.name)}<span class="pct">${Math.round(r.progress * 100)}%</span></div>`;
+    }).join("");
+    const ms = rows.map((r, i) => r.kind === "milestone" ? `<span class="ms" style="left:${r.at * CW}px;top:${(ys[i] ?? 0) + 12}px" title="${esc(r.name)} — 잠김"></span><span class="msl" style="left:${r.at * CW}px;top:${(ys[i] ?? 0) + 11}px">◆ ${esc(r.name)} <span class="num">${esc(r.lock)}</span></span>` : "").join("");
+    return `<div class="gantt" id="c-gantt">
+      <div class="gantt-head"><b>플랜</b> <span class="t-mono g-sub">LMS 마감 ◆은 잠김 · 막대는 끌어서 옮기기 · 올리면 앞뒤 단계가 켜져요</span></div>
+      <div class="gantt-grid">
+        <div class="gantt-lanes"><div class="group g-pad"></div>${rows.map(r => r.kind === "group" ? `<div class="group">${esc(r.label)}</div>` : `<div class="lane">${r.kind === "milestone" ? "◆ " : ""}${esc(r.name)}</div>`).join("")}</div>
+        <div class="gantt-chart" id="c-g-chart">
+          <div class="gantt-days">${vm.plan.days.map((d, i) => `<span class="${vm.plan.dows[i] === "토" || vm.plan.dows[i] === "일" ? "we" : ""}">${i === vm.plan.todayIndex ? `<b class="g-today">${esc(d)}</b>` : esc(d)} ${esc(vm.plan.dows[i] ?? "")}</span>`).join("")}</div>
+          <div class="g-rows" style="height:${yy}px" id="c-g-rows"><svg class="deps" id="c-g-deps"></svg>${bars}${ms}</div>
+          <div class="today" style="left:${vm.plan.todayIndex * CW + CW * (toMin(vm.clock.time) / 1440)}px"><b>${esc(vm.plan.days[vm.plan.todayIndex] ?? "")}일 ${esc(vm.clock.time)}</b></div>
+        </div></div>
+      <div class="gantt-foot">${ghost ? `<span class="agent-chip"><span class="orb"></span>에이전트 제안 ${vm.plan.agentCount}</span><span>점선 막대 · LMS 마감 기준으로 넣었어요</span><button class="btn btn-acc btn-xs" type="button" data-plan-accept>수락</button>` : `<span class="agent-chip ok">${I.ok}모두 내 블록</span>`}<button class="btn btn-ghost btn-xs" type="button" data-plan-reset>처음대로</button><span class="g-hint">끌어서 옮기기 · ←→ 키로 하루씩</span></div></div>`;
+  }
+  function drawDeps(active: string | null = null) {
+    const svg = $("#c-g-deps"), rowsEl = $("#c-g-rows"); if (!svg || !rowsEl) return;
+    const r0 = rowsEl.getBoundingClientRect();
+    const box = (id: string) => { const e = $(`[data-bar="${CSS.escape(id)}"]`, rowsEl); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left - r0.left, r: r.right - r0.left, y: r.top - r0.top + r.height / 2 }; };
+    $$(".late", rowsEl).forEach(x => x.remove());
+    let d = "";
+    const rows = m().plan.rows;
+    for (const r of rows) {
+      if (r.kind === "task") for (const dep of r.deps) {
+        const a = box(dep), z = box(r.id); if (!a || !z) continue;
+        d += `<path class="${active && (active === r.id || active === dep) ? "hlx" : ""}" d="M${a.r} ${a.y} H ${a.r + 10} V ${z.y} H ${z.l}"/>`;
+      }
+      if (r.kind === "milestone") for (const dep of r.deps) {
+        const last = box(dep); if (!last) continue;
+        const ms = $(`.ms[title^="${CSS.escape(r.name)}"]`, rowsEl), mr = ms?.getBoundingClientRect();
+        const mx = r.at * CW, my = mr ? mr.top - r0.top + mr.height / 2 : last.y;
+        const late = last.r > mx + 2;
+        d += `<path class="${late ? "broken" : ""} ${active === dep ? "hlx" : ""}" d="M${last.r} ${last.y} C ${last.r + 16} ${last.y}, ${mx - 16} ${my}, ${mx - 8} ${my}"/>`;
+        if (late) rowsEl.append(h("span", { class: "late", style: `left:${last.r}px;top:${last.y}px` }, "마감 뒤로 밀림"));
+      }
+    }
+    svg.innerHTML = d;
+  }
+  function bindPlan() {
+    drawDeps();
+    $$("#c-g-rows .bar").forEach(bar => {
+      const id = bar.dataset.bar ?? "";
+      const rel = () => { const rows = m().plan.rows, me = rows.find(r => r.kind === "task" && r.id === id); const pre = me?.kind === "task" ? me.deps : []; const post = rows.filter(r => r.kind === "task" && r.deps.includes(id)).map(r => (r as { id: string }).id); return { pre, post }; };
+      const hl = (on: boolean) => {
+        $("#c-gantt")?.classList.toggle("hl", on);
+        $$("#c-g-rows .bar").forEach(x => x.classList.remove("hlx", "pre", "post"));
+        if (on) { bar.classList.add("hlx"); const r = rel(); r.pre.forEach(p => $(`[data-bar="${CSS.escape(p)}"]`)?.classList.add("hlx", "pre")); r.post.forEach(p => $(`[data-bar="${CSS.escape(p)}"]`)?.classList.add("hlx", "post")); }
+        drawDeps(on ? id : null);
+      };
+      bar.addEventListener("pointerenter", () => { if (!drag) hl(true); });
+      bar.addEventListener("pointerleave", () => { if (!drag) hl(false); });
+      bar.addEventListener("focus", () => hl(true)); bar.addEventListener("blur", () => hl(false));
+      if (bar.classList.contains("ghost")) return;
+      bar.addEventListener("pointerdown", e => {
+        e.preventDefault(); bar.setPointerCapture(e.pointerId); drag = true; hl(true); bar.classList.add("dragging");
+        const sx = e.clientX, sl = parseFloat(bar.style.left);
+        const mv = (ev: PointerEvent) => { const left = Math.max(3, Math.round((sl + ev.clientX - sx - 3) / CW) * CW + 3); if (left !== parseFloat(bar.style.left)) { bar.style.left = left + "px"; drawDeps(id); } };
+        const up = () => {
+          bar.removeEventListener("pointermove", mv); bar.removeEventListener("pointerup", up);
+          drag = false; bar.classList.remove("dragging");
+          const start = Math.round((parseFloat(bar.style.left) - 3) / CW);
+          ctx.actions.plan.move(id, start);
+          life.timeout(() => { if ($("#c-g-rows .late")) app.toast("마감 뒤로 밀렸어요 · LMS 마감은 그대로예요", { mono: "◆ 잠김" }); }, 30);
+        };
+        bar.addEventListener("pointermove", mv); bar.addEventListener("pointerup", up);
+      });
+      bar.addEventListener("keydown", e => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        const row = m().plan.rows.find(r => r.kind === "task" && r.id === id); if (row?.kind !== "task") return;
+        ctx.actions.plan.move(id, row.start + (e.key === "ArrowLeft" ? -1 : 1));
+        life.timeout(() => $<HTMLElement>(`[data-bar="${CSS.escape(id)}"]`)?.focus(), 0);
+      });
+    });
+  }
+
+  // ---------- interactions ----------
+  function moveSeg(instant = false) {
+    const seg = $("#c-cal-seg"); if (!seg) return;
+    const on = $<HTMLElement>('[aria-selected="true"]', seg), ind = $(".ind", seg); if (!on || !ind) return;
+    if (instant) ind.style.transition = "none";
+    ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft - 3}px)`;
+    if (instant) { void ind.offsetWidth; ind.style.transition = ""; }
+  }
+  function setMode(next: Mode, viaRoute = false) {
+    if (next === mode && !viaRoute) return;
+    mode = next;
+    const body = $("#c-cal-body");
+    if (!body || reduced()) { render(); return; }
+    $$("[data-mode]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.mode === mode))); moveSeg();
+    void done(exitAnim(body, [{ opacity: 1 }, { opacity: 0, transform: "translateY(-4px)" }], 160)).then(() => {
+      render();
+      anim($("#c-cal-body"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { dur: 280 });
+    });
+  }
+  function bindBody() { if (mode === "plan") bindPlan(); }
+  function pop(ev: HTMLElement) {
+    $$(".ev-pop").forEach(p => p.remove());
+    const vm = m(), e = vm.week.events.find(x => x.id === ev.dataset.ev); if (!e) return;
+    const host = $(".cal-main"); if (!host) return;
+    const hr = host.getBoundingClientRect(), r = ev.getBoundingClientRect(), s = e.sourceId ? vm.sources[e.sourceId] : undefined;
+    const item = s ? vm.board.tray.find(t => t.item.sourceId === s.id) : undefined;
+    const p = h("div", { class: "ev-pop pane", role: "dialog", "aria-label": e.title });
+    const body = e.state === "cancelled" && s ? `<p>${quoteHTML(s)}</p>${srcLine(s)}${s.note ? `<p class="t-cap muted">${esc(s.note)}</p>` : ""}`
+      : e.state === "unknown" ? "<p>로그인 전이라 오늘 공지를 확인하지 못했어요. 수업은 시간표대로 표시해요.</p>"
+      : e.state === "study" ? "<p>내가 넣은 공부 블록이에요. 플랜에서 옮길 수 있어요.</p>"
+      : `<p>학교 시간표에서 가져온 수업이에요. 옮길 수 없어요.</p>${s ? srcLine(s) : ""}`;
+    p.innerHTML = `<h5>${esc(e.title)}</h5><span class="t-mono ks muted">${fmtH(e.start)}–${fmtH(e.end)} · ${esc(vm.week.days[e.day]?.dow ?? "")} ${vm.week.days[e.day]?.date ?? ""}</span>${body}
+      <div class="acts">${e.state === "unknown" ? '<button class="btn btn-sm" type="button" data-tk>로그인 이어받기</button>' : ""}${item && !item.placed ? `<button class="btn btn-ghost btn-sm" type="button" data-toboard="${esc(item.item.id)}">보드에 올리기</button>` : ""}${e.state === "study" ? '<button class="btn btn-ghost btn-sm" type="button" data-mode-go="plan">플랜에서 보기</button>' : ""}</div>`;
+    p.style.left = Math.min(r.right - hr.left + 8, hr.width - 340) + "px"; p.style.top = r.top - hr.top + "px";
+    host.style.position = "relative"; host.append(p);
+    anim(p, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { dur: 200, ease: E.sheet });
+  }
+  function confirmCand(id: string, day: number | null, label: string) {
+    const c = m().candidates.find(x => x.id === id); if (!c) return;
+    ctx.actions.calendar.confirm(id, day, label);
+    const pin = $(`[data-unconfirm="${CSS.escape(id)}"].pin`); anim(pin, [{ transform: "scale(.9)", opacity: 0 }, { transform: "none", opacity: 1 }], { dur: 490, ease: E.snap });
+    app.log(`캘린더 · ${c.title} 날짜를 학생이 확정 (${label}) — ${m().sources[c.sourceId]?.chip ?? "원문"} 근거`);
+    app.toast(`${c.title.split(" · ")[1] ?? c.title} ${label}로 확정했어요 · 학생 확정`, { undo: () => ctx.actions.calendar.unconfirm(id) });
+  }
+  const sec = must("#v-calendar");
+  sec.addEventListener("click", e => {
+    const md = closest(e, "[data-mode]");
+    if (md) { if (md.dataset.mode === "month") { app.toast("월 보기는 데모에서 주·플랜만 열려요"); return; } ctx.go("calendar", md.dataset.mode ?? "week"); return; }
+    const mg = closest(e, "[data-mode-go]"); if (mg) { ctx.go("calendar", "plan"); return; }
+    const f = closest(e, "[data-f]");
+    if (f) { const id = f.dataset.f ?? ""; if (filters.has(id)) filters.delete(id); else filters.add(id); if (!filters.size) filters.add(id); render(); return; }
+    const pk = closest(e, "[data-pick]"); if (pk) { confirmCand(pk.dataset.pick ?? "", pk.dataset.day ? Number(pk.dataset.day) : null, pk.dataset.label ?? ""); return; }
+    const un = closest(e, "[data-unconfirm]"); if (un) { ctx.actions.calendar.unconfirm(un.dataset.unconfirm ?? ""); app.toast("확정을 되돌렸어요 · 다시 후보로"); return; }
+    if (closest(e, "[data-plan-accept]")) { const ids = ctx.actions.plan.acceptAgent(); app.log(`플랜 · 에이전트 제안 ${ids.length}개를 내 블록으로`); app.toast("플랜에 넣었어요 · 내 블록", { undo: () => ctx.actions.plan.restoreAgent(ids) }); return; }
+    if (closest(e, "[data-plan-reset]")) { ctx.actions.plan.reset(); return; }
+    if (closest(e, "[data-wk]")) { $(".now-line, .gantt .today")?.scrollIntoView({ block: "center", inline: "center", behavior: reduced() ? "auto" : "smooth" }); return; }
+    if (closest(e, "[data-tk]")) { app.overlays.takeover.open(); return; }
+    const tb = closest(e, "[data-toboard]");
+    if (tb) {
+      const t = m().board.tray.find(x => x.item.id === tb.dataset.toboard); if (!t) return;
+      const x = t.item, inv = ctx.actions.board.apply({ op: "add-item", item: { id: "c-" + x.id, type: "card", x: 64, y: Math.max(0, ...m().board.items.map(i => i.y)) + 240, kind: x.kind, courseId: x.courseId, title: x.title, body: x.summary, sourceId: x.source.id, sourceLabel: "원문 · " + x.source.label, timecode: x.source.timecode, from: x.id, by: "student" } });
+      $$(".ev-pop").forEach(p => p.remove());
+      app.toast(`보드 ‘${m().board.title}’에 올렸어요 · 원문 유지`, { undo: inv ? () => ctx.actions.board.apply(inv) : undefined });
+      return;
+    }
+    const ev = closest(e, ".event[data-ev]"); if (ev) { pop(ev); return; }
+    if (!closest(e, ".ev-pop")) $$(".ev-pop").forEach(p => p.remove());
+  });
+  sec.addEventListener("keydown", e => { const ev = closest(e, ".event[data-ev]"); if (ev && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pop(ev); } if (e.key === "Escape") $$(".ev-pop").forEach(p => p.remove()); });
+  // drag a candidate onto its day (only the matching day lights up; others explain)
+  sec.addEventListener("pointerdown", e => {
+    const cand = closest(e, ".cand[data-cand]"); if (!cand || closest(e, "button") || e.button !== 0 || mode !== "week") return;
+    const c = m().candidates.find(x => x.id === cand.dataset.cand); if (!c || c.nodate) return;
+    e.preventDefault();
+    const r = cand.getBoundingClientRect(), g = cand.cloneNode(true) as HTMLElement;
+    g.classList.add("cand-ghost"); Object.assign(g.style, { width: r.width + "px" });
+    root().append(g); cand.style.visibility = "hidden";
+    const off = { x: e.clientX - r.left, y: e.clientY - r.top }, okDays = new Set(c.options.filter(o => o.day !== null).map(o => String(o.day)));
+    let vx = 0, tilt = 0, last = e.clientX, over: HTMLElement | null = null;
+    const place = (x: number, y: number) => { g.style.transform = `translate(${x - off.x}px, ${y - off.y}px) rotate(${reduced() ? 0 : tilt}deg) scale(1.03)`; };
+    place(e.clientX, e.clientY);
+    const mv = (ev: PointerEvent) => {
+      vx += ((ev.clientX - last) - vx) * 0.3; last = ev.clientX; tilt += (Math.max(-6, Math.min(6, vx * 0.5)) - tilt) * 0.2; place(ev.clientX, ev.clientY);
+      over = $$(".week .col[data-day]").find(col => { const b = col.getBoundingClientRect(); return ev.clientX > b.left && ev.clientX < b.right && ev.clientY > b.top - 60 && ev.clientY < b.bottom; }) ?? null;
+      $$(".week .col").forEach(col => col.classList.toggle("drop", col === over && okDays.has(col.dataset.day ?? "")));
+    };
+    const up = () => {
+      removeEventListener("pointermove", mv); removeEventListener("pointerup", up);
+      $$(".week .col").forEach(col => col.classList.remove("drop"));
+      const day = over?.dataset.day;
+      if (over && day && okDays.has(day)) {
+        const tb = over.getBoundingClientRect(), opt = c.options.find(o => String(o.day) === day);
+        void done(g.animate([{ transform: g.style.transform }, { transform: `translate(${tb.left + 5}px, ${tb.top}px) scale(.6)`, opacity: 0.2 }], { duration: reduced() ? 1 : 490, easing: E.snap, fill: "forwards" }))
+          .then(() => { g.remove(); confirmCand(c.id, Number(day), opt?.label ?? ""); });
+      } else {
+        if (over) app.toast(`이 후보는 ${c.options.map(o => o.label).join(" 또는 ")}만 맞아요`);
+        void done(g.animate([{ transform: g.style.transform }, { transform: `translate(${r.left}px, ${r.top}px)` }], { duration: reduced() ? 1 : 280, easing: E.io, fill: "forwards" })).then(() => { g.remove(); cand.style.visibility = ""; });
+      }
+    };
+    addEventListener("pointermove", mv); addEventListener("pointerup", up);
+  });
+  life.on(document, "pointerdown", e => { if (!(e.target as Element).closest?.(".ev-pop, .event")) $$(".ev-pop").forEach(p => p.remove()); });
+  let lastW = innerWidth;
+  life.on(window, "resize", () => { if (app.view === "calendar" && (innerWidth <= 760) !== (lastW <= 760)) render(); lastW = innerWidth; });
+
+  return {
+    show(sub) {
+      const want: Mode = sub === "plan" ? "plan" : "week";
+      if (dirty || !$("#v-calendar .cal")) { mode = want; render(); }
+      else if (want !== mode) setMode(want, true);
+    },
+    onChange(_vm: ViewModel, c: Change) {
+      if (!c.scopes.some(s => ["calendar", "plan", "run", "review", "materials", "inbox", "board"].includes(s))) return;
+      if (app.view !== "calendar") { dirty = true; return; }
+      if (drag) return;
+      const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.bar : undefined;
+      render();
+      if (focused) $<HTMLElement>(`[data-bar="${CSS.escape(focused)}"]`)?.focus();
+    },
+  };
+}

@@ -1,0 +1,134 @@
+/* Core base layer: always present, under every option. Neutral looks for the shared dialogs, the option
+   chooser, the storage warning and the readback panel. Options restyle these hooks; they never rename them. */
+:root {
+  --lms-bg: #ffffff; --lms-fg: #111214; --lms-soft: #55575e; --lms-line: #e3e3de; --lms-field: #f3f3f0;
+  --lms-accent: #d4ff3f; --lms-accent-ink: #0d0e10; --lms-mark: #f1ffb8; --lms-warn: #8a3b12;
+  --lms-font: "Pretendard Variable", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --lms-switcher-lift: 0px;
+  /* The chooser chip: an option with its own chip colours remaps these instead of restyling the classes. */
+  --lms-switcher-bg: var(--lms-fg); --lms-switcher-fg: var(--lms-bg);
+}
+:root[data-theme="dark"] {
+  --lms-bg: #16171a; --lms-fg: #f1f1ed; --lms-soft: #a6a8ae; --lms-line: #2c2d32; --lms-field: #1f2024; --lms-mark: #3a4410;
+  color-scheme: dark;
+}
+:root[data-theme="light"] { color-scheme: light; }
+
+/* Reduced motion is fewer and softer, not zero: loops stop after one pass. */
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
+  animation-iteration-count: 1 !important; scroll-behavior: auto !important;
+}
+
+.lms-sr { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* Full width up to 560px (a centred shrink-to-fit box capped itself at 50vw: five lines at 390, V-F06) and closable. */
+.lms-warning { position: fixed; z-index: 2147483000; left: 50%; top: 12px; transform: translateX(-50%); box-sizing: border-box; width: min(560px, calc(100vw - 32px));
+  display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 10px 8px 10px 14px; border-radius: 10px;
+  background: var(--lms-fg); color: var(--lms-bg); font: 600 13px/1.5 var(--lms-font); word-break: keep-all; }
+.lms-warning[hidden] { display: none; }
+.lms-warning__text { flex: 1; margin: 0; }
+.lms-warning__close { flex: none; width: 28px; height: 28px; margin: -4px 0; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; }
+.lms-warning__close:focus-visible { outline: 2px solid var(--lms-bg); outline-offset: -2px; }
+
+/* ---------- dialogs ---------- */
+.lms-dialog { width: min(640px, calc(100vw - 24px)); max-height: min(86vh, 900px); padding: 0; border: 0; border-radius: 16px;
+  background: var(--lms-bg); color: var(--lms-fg); font: 400 15px/1.6 var(--lms-font); word-break: keep-all;
+  box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .35), 0 0 0 1px var(--lms-line); }
+.lms-dialog::backdrop { background: rgba(13, 14, 16, .32); }
+.lms-dialog[open] { animation: lms-pop var(--lms-dur-popover, 200ms) var(--lms-ease-out, ease-out); }
+@keyframes lms-pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+:root[data-motion="reduced"] .lms-dialog[open] { animation: lms-fade 120ms linear; }
+@keyframes lms-fade { from { opacity: 0; } }
+.lms-dialog__head { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 12px; padding: 18px 20px 12px; background: inherit; }
+.lms-dialog__title { flex: 1; margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.lms-dialog__close { width: 36px; height: 36px; border: 0; border-radius: 10px; background: var(--lms-field); color: inherit; font-size: 20px; cursor: pointer; }
+.lms-dialog__body, .lms-dialog form { padding: 0 20px 20px; overflow-wrap: anywhere; }
+.lms-dialog__note { margin: 0 0 12px; color: var(--lms-soft); font-size: 13px; }
+.lms-field { display: grid; gap: 6px; margin: 0 0 12px; font-size: 13px; font-weight: 600; }
+.lms-field small { color: var(--lms-soft); font-weight: 500; }
+.lms-field input, .lms-field select, .lms-field textarea { width: 100%; box-sizing: border-box; padding: 10px 12px; border: 1px solid var(--lms-line); border-radius: 10px;
+  background: var(--lms-field); color: inherit; font: 400 15px/1.5 var(--lms-font); }
+.lms-field textarea { resize: vertical; min-height: 140px; }
+.lms-form__row { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; }
+.lms-form__hint { margin: -6px 0 12px; color: var(--lms-soft); font-size: 12px; }
+.lms-form__error { min-height: 1.5em; margin: 0 0 8px; color: var(--lms-warn); font-size: 13px; font-weight: 600; }
+:root[data-theme="dark"] .lms-form__error { color: #ffb38a; }
+.lms-form__end { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.lms-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 0; border-radius: 10px; cursor: pointer;
+  background: var(--lms-fg); color: var(--lms-bg); font: 700 14px/1 var(--lms-font); transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-btn:active { transform: scale(var(--lms-press-scale, .97)); }
+.lms-btn--primary { background: var(--lms-accent); color: var(--lms-accent-ink); }
+.lms-btn--ghost { background: transparent; color: inherit; box-shadow: inset 0 0 0 1px var(--lms-line); }
+.lms-link { padding: 4px 0; border: 0; background: none; color: inherit; font: 600 13px/1.4 var(--lms-font); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lms-link:disabled { opacity: .4; cursor: default; }
+.lms-source__meta { margin: 0 20px 6px; color: var(--lms-soft); font-size: 13px; }
+.lms-source__text { margin: 0 20px 12px; padding: 14px 16px; border-radius: 12px; background: var(--lms-field); white-space: pre-wrap; max-height: 50vh; overflow: auto; }
+.lms-source__note { margin: 0 20px 20px; color: var(--lms-soft); font-size: 13px; }
+mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; border-radius: 3px; box-shadow: inset 0 -2px 0 var(--lms-accent); }
+.lms-mat__head { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
+.lms-mat__item, .lms-mat__date, .lms-mat__unit { padding: 12px 0; border-top: 1px solid var(--lms-line); }
+.lms-mat__item { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
+.lms-mat__item small { display: block; color: var(--lms-soft); font-size: 12px; }
+.lms-mat__title { padding: 0; border: 0; background: none; color: inherit; font: 700 15px/1.4 var(--lms-font); text-align: left; cursor: pointer; }
+.lms-mat__dates h3, .lms-mat__units h3 { margin: 16px 0 8px; font-size: 15px; }
+.lms-mat__date-top, .lms-mat__unit-top { display: flex; gap: 8px; align-items: center; justify-content: space-between; font-size: 13px; color: var(--lms-soft); }
+.lms-mat__text { margin: 6px 0; }
+.lms-mat__publish { display: grid; gap: 8px; justify-items: start; padding: 12px; border-radius: 12px; background: var(--lms-field); }
+.lms-mat__progress { display: flex; gap: 10px; align-items: center; font-size: 13px; }
+.lms-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lms-badge { display: inline-flex; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.lms-badge--review { background: var(--lms-fg); color: var(--lms-bg); }
+.lms-read { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; }
+.lms-pager { display: flex; gap: 14px; align-items: center; justify-content: center; padding-top: 12px; font-size: 13px; }
+.lms-empty { color: var(--lms-soft); font-size: 14px; }
+@media (max-width: 520px) { .lms-form__row { grid-template-columns: 1fr; } .lms-dialog { border-radius: 14px; } }
+
+/* ---------- option chooser ---------- */
+.lms-switcher { position: fixed; z-index: 2147482000; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom, 0px) + var(--lms-switcher-lift));
+  display: grid; justify-items: end; gap: 8px; font: 600 13px/1.4 var(--lms-font); color: var(--lms-fg); }
+.lms-switcher__toggle { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border: 0; border-radius: 999px; cursor: pointer;
+  background: var(--lms-switcher-bg); color: var(--lms-switcher-fg); font: inherit; box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .45);
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-switcher__toggle:active { transform: scale(var(--lms-press-scale, .97)); }
+/* No lime text on the chip in either theme (owner decision 6: lime is a fill with black ink, or text on dark only). */
+.lms-switcher__kicker { color: inherit; opacity: .7; font-weight: 800; }
+.lms-switcher__panel { width: 260px; padding: 14px; border-radius: 16px; background: var(--lms-bg); box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .4), 0 0 0 1px var(--lms-line); }
+.lms-switcher__panel[hidden] { display: none; }
+.lms-switcher.is-open .lms-switcher__panel { animation: lms-pop var(--lms-dur-popover, 200ms) var(--lms-ease-out, ease-out); }
+.lms-switcher__label { margin: 0 0 8px; color: var(--lms-soft); font-size: 12px; }
+.lms-switcher__options { display: grid; gap: 4px; margin-bottom: 10px; }
+.lms-switcher__opt { display: flex; gap: 10px; align-items: center; min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.lms-switcher__opt:hover { background: var(--lms-field); }
+.lms-switcher__opt b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--lms-field); }
+.lms-switcher__opt[aria-checked="true"] b { background: var(--lms-accent); color: var(--lms-accent-ink); }
+.lms-switcher__row { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 36px; font-size: 13px; }
+.lms-switcher__row select { padding: 4px 8px; border: 1px solid var(--lms-line); border-radius: 8px; background: var(--lms-field); color: inherit; font: inherit; }
+.lms-switcher__note { margin: 6px 0 0; color: var(--lms-soft); font-size: 12px; font-weight: 500; }
+/* An ink ring in both themes: a lime ring alone disappears on the white dialog (owner decision 6: lime is a fill under ink). */
+.lms-switcher :focus-visible, .lms-dialog :focus-visible { outline: 2px solid var(--lms-fg); outline-offset: 2px; }
+
+/* ---------- mascot (core/mascot.ts) ---------- */
+/* Decorative and never in the way; options size and place it. One entry spring per pose, no loop:
+   the snap spring (bounce .15, 380ms) from the motion tokens, a fade only under reduced motion. */
+.lms-mascot { display: block; flex: none; max-width: 100%; height: auto; object-fit: contain; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+.lms-mascot[data-enter] { transform-origin: 50% 100%; animation: lms-mascot-in var(--lms-spring-snap-dur, 380ms) var(--lms-spring-snap, ease-out) both; }
+@keyframes lms-mascot-in { from { opacity: 0; transform: translateY(8%) scale(.84); } }
+:root[data-motion="reduced"] .lms-mascot[data-enter] { animation: lms-fade var(--lms-dur-reduced-fade, 150ms) linear both; }
+
+/* ---------- connections entry ---------- */
+/* An option with its own 연결 entry (OptionUI.connectionsEntry) docks main's floating button away. */
+:root[data-connections="docked"] #lms-open-connections { display: none; }
+
+/* ---------- readback (수집 시연) ---------- */
+.lms-readback { font-variant-numeric: tabular-nums; }
+.lms-readback .trace-nav { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
+.lms-readback .trace-nav button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--lms-field); color: inherit; font: 600 13px/1 var(--lms-font); cursor: pointer; }
+.lms-readback .trace-nav button[aria-pressed="true"] { background: var(--lms-fg); color: var(--lms-bg); }
+/* Row classes are namespaced (lms-rb-*): the library's and options' generic .event / .unit rules must not reach them. */
+.lms-readback .lms-rb-row, .lms-readback .lms-rb-unit { padding: 10px 0; border-top: 1px solid var(--lms-line); }
+.lms-readback .lms-rb-top { display: flex; gap: 8px; justify-content: space-between; align-items: center; }
+.lms-readback .subtle, .lms-readback .trace-meeting { margin: 4px 0; color: var(--lms-soft); font-size: 13px; }
+.lms-readback .needs-review, .lms-readback .source-type { padding: 2px 8px; border-radius: 999px; background: var(--lms-field); font-size: 12px; font-weight: 700; }
+.lms-readback .trace-quote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--lms-fg); }
+.lms-readback h2, .lms-readback h3, .lms-readback h4 { margin: 8px 0; }
+.lms-readback .unit-text { white-space: pre-wrap; }

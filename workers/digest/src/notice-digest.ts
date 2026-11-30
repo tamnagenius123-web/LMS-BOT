@@ -1,4 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
 import type {
@@ -486,8 +486,7 @@ export class NoticeDigestStore {
       state: data.sourceStatus,
       producer: { pluginId: "notice-digest", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: [sourceRef], evidenceRefs, data };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
+    await this.deps.vault.putArtifact(artifact);
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
       if (current?.artifact.revisionId === contentHash) return ref;
@@ -505,17 +504,10 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-// Exact shape only, like every registration: an unknown key is a refusal.
-// The named ref must belong to the input's own tenant — a ref naming
-// another tenant is a shape failure here, before any read.
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 export function isExtractDateCandidatesInput(value: unknown): value is ExtractDateCandidatesInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "source"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
-    && isOwnRef(input.source, input.tenantId);
+    && sameTenantRef(input.source, input.tenantId);
 }
 
 const manifest: PluginManifest = {

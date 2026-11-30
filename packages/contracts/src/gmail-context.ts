@@ -1,23 +1,4 @@
 // Gmail professor-context contract (GW03).
-// Design source: ASTRA_ROUND3_DELTA §6.1 (GW03) — read only
-// user-selected professor threads or explicitly configured
-// course-related messages; extract source-linked announcement/date
-// candidates; preserve original message IDs, timestamps and source
-// hashes; never scan or ingest the entire inbox by default.
-//
-// The selection is the boundary: a read names either the exact thread
-// IDs the user selected, or one course with the exact sender addresses
-// configured for it. The GmailReadPort seam exposes only those two
-// reads — no list-all or inbox-search method exists, so whole-inbox
-// ingestion is unrepresentable rather than merely discouraged.
-//
-// Epistemic status: a Gmail message is evidence of what the sender
-// wrote, not proof of a confirmed LMS announcement. Every record this
-// unit emits carries that status literally; nothing here promotes a
-// sender statement to a confirmed announcement. Date expressions are
-// U43's DateCandidates (packages/contracts/src/digest.ts), extracted
-// deterministically from the body — classification and summary remain
-// model work for a later unit (SPEC §5), exactly as in U43.
 
 import type { DateCandidate } from "./digest.js";
 

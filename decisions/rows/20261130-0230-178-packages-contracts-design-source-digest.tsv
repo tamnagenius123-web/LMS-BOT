@@ -1,0 +1,1 @@
+2026-11-30 02:30 KST	packages/contracts에서 단위 배너와 Design source 머리글을 통째로 삭제한다. digest.ts의 날짜 해석 규칙은 남겨 둔다	머리글은 단위 번호와 설계 문서 이름을 반복했고, 같은 규칙이 타입과 테스트에 있다. 자정과 상대 시각처럼 타입만으로 안 보이는 날짜 규칙은 digest.ts에 남긴다	pstack no-comments	packages/contracts/src 20 files, 393 comment lines removed; tsc --noEmit clean; 74 contract tests pass (node v22.23.4)

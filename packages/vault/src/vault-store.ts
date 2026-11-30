@@ -148,6 +148,14 @@ export class VaultStore {
     return refs;
   }
 
+  // Unpublish the head. Committed object bytes and manifests stay, so a
+  // revision that was on the head remains readable by its exact ref.
+  async deleteHead(tenantId: string, artifactId: string): Promise<boolean> {
+    const key = headKey(tenantId, artifactId);
+    if (!(await this.objects.get(key))) return false;
+    return this.objects.delete(key);
+  }
+
   private async headRevision(tenantId: string, artifactId: string): Promise<string | null> {
     const head = await this.objects.get(headKey(tenantId, artifactId));
     return head ? decode(head.body) : null;

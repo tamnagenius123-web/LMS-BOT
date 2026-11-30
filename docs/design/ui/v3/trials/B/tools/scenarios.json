@@ -1,0 +1,77 @@
+[
+ {
+  "name": "m3-agent",
+  "title": "M3 agent cursor arranges the board (정리 맡기기)",
+  "url": "index.html?drop=0&reset=1#board",
+  "pre": 1500,
+  "trigger": "LMSB.board.tidy()",
+  "frames": 20,
+  "every": 260
+ },
+ {
+  "name": "m1-drop",
+  "title": "M1 morning drop",
+  "url": "index.html?drop=0&reset=1",
+  "pre": 1200,
+  "trigger": "LMSB.play.drop()",
+  "frames": 12,
+  "every": 110
+ },
+ {
+  "name": "m6-takeover",
+  "title": "M6 login hand-off: sheet -> server check -> resumed, chip morph, new rows drop",
+  "url": "index.html?drop=0&reset=1",
+  "pre": 1200,
+  "trigger": "(async()=>{LMSB.play.takeover(); await new Promise(r=>setTimeout(r,900)); LMSB.play.takeoverDone();})()",
+  "frames": 16,
+  "every": 300
+ },
+ {
+  "name": "m7-cmdk",
+  "title": "M7 command bar: click-open from button, type, ArrowDown to agent row (run preview) -> thinking pill -> board cards",
+  "url": "index.html?drop=0&reset=1",
+  "pre": 1200,
+  "trigger": "(async()=>{const S=(t)=>new Promise(r=>setTimeout(r,t)); LMSB.openCmd(document.querySelector('.search-btn')); await S(450); const i=document.querySelector('#cmdkInput'); i.value='퀴'; i.dispatchEvent(new Event('input')); await S(220); i.value='퀴즈'; i.dispatchEvent(new Event('input')); await S(450); i.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true})); await S(500); i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));})()",
+  "frames": 20,
+  "every": 230
+ },
+ {
+  "name": "v1-conn",
+  "title": "V1 hover a course chip -> connector to its rows, others dim",
+  "url": "index.html?drop=0&reset=1",
+  "pre": 1200,
+  "mouse": [
+   {
+    "move": [
+     740,
+     420
+    ]
+   },
+   {
+    "move": [
+     750,
+     425
+    ],
+    "steps": 2
+   }
+  ],
+  "frames": 6,
+  "every": 80,
+  "clip": [
+   240,
+   180,
+   1200,
+   720
+  ]
+ },
+ {
+  "name": "m9-ai",
+  "title": "M9 AI block in a note: thinking pill -> streamed words -> 근거 chips -> accept/reject",
+  "url": "index.html?drop=0&reset=1#notes/quiz",
+  "pre": 1200,
+  "setup": "document.querySelector('.b-ai').scrollIntoView({block:'center'})",
+  "trigger": "LMSB.notes.runAI()",
+  "frames": 12,
+  "every": 280
+ }
+]

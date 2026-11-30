@@ -11,7 +11,10 @@ export interface PaidCounterOptions {
   // BK04 route sub-budgets: a partition of capUSD by route capability
   // (DELTA memo §4). The parts sum to at most the cap — they partition
   // the total, never multiply it. A routed call (runRouted) additionally
-  // requires a configured sub-budget for its route.
+  // requires a configured sub-budget for its route. The keys are the
+  // BK01 capabilities; since the 2026-11-30 split, lecture-stt and
+  // transcription are separate keys, so a partition that funds general
+  // transcription must name it inside the same cap, not beside it.
   subBudgetsUSD?: Partial<Record<RouteCapability, number>>;
 }
 // BK04 receipt sidecar types. The payer is the user: BYOK spend is the
@@ -20,10 +23,20 @@ export interface PaidCounterOptions {
 export type PaidPayer = "user";
 export interface NativeUsage { amount: number; unit: string }
 export interface MeteredNative<T> extends Metered<T> { native?: NativeUsage }
+function validCharge(accountedUSD: number, native: NativeUsage | undefined): boolean {
+  return Number.isFinite(accountedUSD) && accountedUSD >= 0 &&
+    (native === undefined || (native !== null && Number.isFinite(native.amount) && native.amount >= 0 &&
+      typeof native.unit === "string" && native.unit.length > 0));
+}
 export interface PaidCallContext {
   route: RouteCapability;
   connectionId?: string;      // the BK01 connection the call is billed to
   credentialVersion?: number; // its BK02 envelope version, frozen at admission
+}
+/** The authenticated caller supplies a stable attempt ID and digest of the requested work. */
+export interface PaidAttemptContext extends PaidCallContext {
+  attemptId: string;
+  requestDigest: string;
 }
 export interface PaidReceipt {
   reservationId: string; day: string; route: RouteCapability | null;
@@ -33,6 +46,30 @@ export interface PaidReceipt {
   status: "reserved" | "settled" | "unknown" | "overrun";
   createdAt: number; settledAt: number | null;
 }
+export type PaidAttemptResult<T> =
+  | { kind: "executed"; value: T; receipt: PaidReceipt }
+  | { kind: "replayed"; receipt: PaidReceipt };
+
+type Execution<T> =
+  | { kind: "executed"; value: T; reservation: string }
+  | { kind: "replayed"; receipt: PaidReceipt };
+
+function receiptFromRow(row: Record<string, unknown>): PaidReceipt {
+  return {
+    reservationId: String(row.reservation), day: String(row.day),
+    route: row.route === null ? null : String(row.route) as RouteCapability,
+    connectionId: row.connection_id === null ? null : String(row.connection_id),
+    credentialVersion: row.credential_version === null ? null : Number(row.credential_version),
+    payer: "user", boundUSD: Number(row.bound_usd),
+    accountedUSD: row.accounted_usd === null ? null : Number(row.accounted_usd),
+    nativeAmount: row.native_amount === null ? null : Number(row.native_amount),
+    nativeUnit: row.native_unit === null ? null : String(row.native_unit),
+    status: String(row.status) as PaidReceipt["status"],
+    createdAt: Number(row.created_at),
+    settledAt: row.settled_at === null ? null : Number(row.settled_at),
+  };
+}
+
 // One row per tenant: the day bucket, the debit, and the single open reservation (id, bound, start).
 // Fail-closed within a day: an unknown outcome keeps its full bound and an overrun freezes spending.
 // A new day starts from zero.
@@ -73,7 +110,16 @@ export class SqlitePaidCounter implements PaidMeter {
       reservation TEXT PRIMARY KEY, tenant TEXT NOT NULL, day TEXT NOT NULL, route TEXT,
       connection_id TEXT, credential_version INTEGER, payer TEXT NOT NULL,
       bound_usd REAL NOT NULL, accounted_usd REAL, native_amount REAL, native_unit TEXT,
-      status TEXT NOT NULL, created_at INTEGER NOT NULL, settled_at INTEGER)`);
+      status TEXT NOT NULL, created_at INTEGER NOT NULL, settled_at INTEGER, settlement_version INTEGER)`);
+    sql.run(`CREATE TABLE IF NOT EXISTS paid_attempts (
+      tenant TEXT NOT NULL, attempt_id TEXT NOT NULL, request_digest TEXT NOT NULL,
+      reservation TEXT NOT NULL UNIQUE, PRIMARY KEY (tenant, attempt_id))`);
+    // Only new admissions can attest that all their settlement writes are atomic.
+    // Leave earlier receipts unmarked, including rows from an interrupted old callback.
+    sql.transaction(() => {
+      if (!sql.rows("PRAGMA table_info(paid_receipts)").some(column => column.name === "settlement_version"))
+        sql.run("ALTER TABLE paid_receipts ADD COLUMN settlement_version INTEGER");
+    });
   }
   async run<T>(boundUSD: number, call: () => Promise<Metered<T>>): Promise<T> {
     return this.execute(null, boundUSD, call);
@@ -85,23 +131,24 @@ export class SqlitePaidCounter implements PaidMeter {
   async runRouted<T>(context: PaidCallContext, boundUSD: number, call: () => Promise<MeteredNative<T>>): Promise<T> {
     return this.execute(context, boundUSD, call);
   }
+  /** An already-admitted attempt returns durable status, never the transient callback value. */
+  async runRoutedAttempt<T>(context: PaidAttemptContext, boundUSD: number,
+    call: () => Promise<MeteredNative<T>>): Promise<PaidAttemptResult<T>> {
+    for (const key of [context.attemptId, context.requestDigest])
+      if (typeof key !== "string" || !key.trim() || key.length > 256)
+        throw new ModelFault("budget_wait", "invalid browser attempt identity");
+    const result = await this.perform(context, boundUSD, call, context);
+    if (result.kind === "replayed") return result;
+    const receipt = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
+      this.tenant, result.reservation)[0];
+    if (!receipt) throw new ModelFault("budget_wait", "browser attempt receipt unavailable");
+    return { kind: "executed", value: result.value, receipt: receiptFromRow(receipt) };
+  }
   receipts(day?: string): PaidReceipt[] {
     const rows = day === undefined
       ? this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? ORDER BY created_at, reservation", this.tenant)
       : this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND day=? ORDER BY created_at, reservation", this.tenant, day);
-    return rows.map(row => ({
-      reservationId: String(row.reservation), day: String(row.day),
-      route: row.route === null ? null : String(row.route) as RouteCapability,
-      connectionId: row.connection_id === null ? null : String(row.connection_id),
-      credentialVersion: row.credential_version === null ? null : Number(row.credential_version),
-      payer: "user", boundUSD: Number(row.bound_usd),
-      accountedUSD: row.accounted_usd === null ? null : Number(row.accounted_usd),
-      nativeAmount: row.native_amount === null ? null : Number(row.native_amount),
-      nativeUnit: row.native_unit === null ? null : String(row.native_unit),
-      status: String(row.status) as PaidReceipt["status"],
-      createdAt: Number(row.created_at),
-      settledAt: row.settled_at === null ? null : Number(row.settled_at),
-    }));
+    return rows.map(receiptFromRow);
   }
   routeUsage(day: string): Partial<Record<RouteCapability, number>> {
     const usage: Partial<Record<RouteCapability, number>> = {};
@@ -109,18 +156,69 @@ export class SqlitePaidCounter implements PaidMeter {
       usage[String(row.route) as RouteCapability] = Number(row.used);
     return usage;
   }
+  /** Reconcile an authenticated billing result against this tenant's persisted reservation.
+   * Route, day and bound come from the original receipt. A duplicate returns its original disposition. */
+  settleReceipt(reservationId: string, accountedUSD: number, native?: NativeUsage): "settled" | "overrun" {
+    if (!validCharge(accountedUSD, native)) throw new ModelFault("budget_wait", "invalid receipt charge");
+    return this.sql.transaction(() => {
+      const record = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
+        this.tenant, reservationId)[0];
+      if (!record) throw new ModelFault("budget_wait", "unknown reservation");
+      const nativeAmount = native?.amount ?? null, nativeUnit = native?.unit ?? null;
+      if (record.status === "settled" || record.status === "overrun") {
+        if (record.accounted_usd !== accountedUSD || record.native_amount !== nativeAmount || record.native_unit !== nativeUnit)
+          throw new ModelFault("budget_wait", "conflicting receipt for a settled reservation");
+        return record.status;
+      }
+      if (record.status !== "reserved" && record.status !== "unknown") throw new ModelFault("budget_wait", "invalid receipt state");
+      if (record.settlement_version !== 1) throw new ModelFault("budget_wait", "legacy hold needs reconciliation");
+      const bound = Number(record.bound_usd), day = String(record.day);
+      if (!Number.isFinite(bound) || bound <= 0) throw new ModelFault("budget_wait", "invalid stored reservation bound");
+      const excess = Math.max(0, accountedUSD - bound), overrun = excess > 0 ? 1 : 0;
+      const status = overrun ? "overrun" : "settled";
+      this.sql.run("UPDATE paid_counter SET used=used-?+?, frozen=MAX(frozen,?), overrun=overrun+? WHERE tenant=? AND day=?",
+        bound, accountedUSD, overrun, excess, this.tenant, day);
+      if (record.route !== null)
+        this.sql.run("UPDATE paid_counter_routes SET used=used-?+?, frozen=MAX(frozen,?) WHERE tenant=? AND day=? AND route=?",
+          bound, accountedUSD, overrun, this.tenant, day, String(record.route));
+      this.sql.run("UPDATE paid_receipts SET status=?, accounted_usd=?, native_amount=?, native_unit=?, settled_at=? WHERE tenant=? AND reservation=?",
+        status, accountedUSD, nativeAmount, nativeUnit, this.now(), this.tenant, reservationId);
+      return status;
+    });
+  }
   private async execute<T>(context: PaidCallContext | null, boundUSD: number,
     call: () => Promise<MeteredNative<T>>): Promise<T> {
-    if (!Number.isFinite(boundUSD) || boundUSD <= 0 || boundUSD > this.capUSD) throw new ModelFault("budget_wait", "invalid charge bound");
+    const result = await this.perform(context, boundUSD, call);
+    if (result.kind !== "executed") throw new ModelFault("budget_wait", "unexpected unkeyed replay");
+    return result.value;
+  }
+  private async perform<T>(context: PaidCallContext | null, boundUSD: number,
+    call: () => Promise<MeteredNative<T>>, attempt?: PaidAttemptContext): Promise<Execution<T>> {
+    if (!Number.isFinite(boundUSD) || boundUSD <= 0) throw new ModelFault("budget_wait", "invalid charge bound");
     const route = context?.route ?? null;
     const subBudget = route === null ? undefined : this.subBudgets[route];
-    if (route !== null && subBudget === undefined)
-      throw new ModelFault("budget_wait", `no sub-budget configured for route ${route}`);
     if (context?.credentialVersion !== undefined
       && (!Number.isInteger(context.credentialVersion) || context.credentialVersion < 0))
       throw new ModelFault("budget_wait", "invalid credential version");
     const day = this.day(), reservation = randomUUID(), createdAt = this.now();
-    this.sql.transaction(() => {
+    const replay = this.sql.transaction(() => {
+      if (attempt) {
+        const link = this.sql.rows("SELECT request_digest, reservation FROM paid_attempts WHERE tenant=? AND attempt_id=?",
+          this.tenant, attempt.attemptId)[0];
+        if (link) {
+          const receipt = this.sql.rows("SELECT * FROM paid_receipts WHERE tenant=? AND reservation=?",
+            this.tenant, String(link.reservation))[0];
+          if (!receipt) throw new ModelFault("budget_wait", "browser attempt receipt unavailable");
+          if (link.request_digest !== attempt.requestDigest || receipt.route !== route || receipt.bound_usd !== boundUSD
+            || receipt.connection_id !== (context?.connectionId ?? null)
+            || receipt.credential_version !== (context?.credentialVersion ?? null))
+            throw new ModelFault("budget_wait", "conflicting browser attempt");
+          return receiptFromRow(receipt);
+        }
+      }
+      if (boundUSD > this.capUSD) throw new ModelFault("budget_wait", "invalid charge bound");
+      if (route !== null && subBudget === undefined)
+        throw new ModelFault("budget_wait", `no sub-budget configured for route ${route}`);
       this.sql.run("INSERT OR IGNORE INTO paid_counter(tenant,day,used,busy,frozen,overrun) VALUES(?,?,0,0,0,0)", this.tenant, day);
       const row = this.sql.rows("SELECT * FROM paid_counter WHERE tenant=?", this.tenant)[0]!;
       // A crashed call never clears busy. Once stale it is recovered: the lock goes, its bound stays debited.
@@ -141,51 +239,39 @@ export class SqlitePaidCounter implements PaidMeter {
         if (Number(routeRow.used) + boundUSD > subBudget!) throw new ModelFault("budget_wait", `sub-budget for route ${route} reached`);
         this.sql.run("UPDATE paid_counter_routes SET used=used+? WHERE tenant=? AND day=? AND route=?", boundUSD, this.tenant, day, route);
       }
-      this.sql.run("INSERT INTO paid_receipts(reservation,tenant,day,route,connection_id,credential_version,payer,bound_usd,status,created_at) VALUES(?,?,?,?,?,?,?,?,'reserved',?)",
+      this.sql.run("INSERT INTO paid_receipts(reservation,tenant,day,route,connection_id,credential_version,payer,bound_usd,status,created_at,settlement_version) VALUES(?,?,?,?,?,?,?,?,'reserved',?,1)",
         reservation, this.tenant, day, route, context?.connectionId ?? null,
         context?.credentialVersion ?? null, "user", boundUSD, createdAt);
+      if (attempt)
+        this.sql.run("INSERT INTO paid_attempts(tenant,attempt_id,request_digest,reservation) VALUES(?,?,?,?)",
+          this.tenant, attempt.attemptId, attempt.requestDigest, reservation);
       this.sql.run("UPDATE paid_counter SET day=?,used=?,busy=1,frozen=0,overrun=?,reservation=?,bound=?,since=? WHERE tenant=?",
         day, used + boundUSD, sameDay ? Number(row.overrun) : 0, reservation, boundUSD, this.now(), this.tenant);
     });
-    let receiptSettled = false;
-    const settleReceipt = (status: PaidReceipt["status"], accountedUSD: number | null, native?: NativeUsage) => {
-      receiptSettled = true;
-      this.sql.run("UPDATE paid_receipts SET status=?, accounted_usd=?, native_amount=?, native_unit=?, settled_at=? WHERE reservation=?",
-        status, accountedUSD, native?.amount ?? null, native?.unit ?? null, this.now(), reservation);
-    };
-    const settleRoute = (statement: string, ...values: number[]) => {
-      if (route !== null)
-        this.sql.run(`UPDATE paid_counter_routes SET ${statement} WHERE tenant=? AND day=? AND route=?`, ...values, this.tenant, day, route);
-    };
+    if (replay) return { kind: "replayed", receipt: replay };
+    let invalidCharge = false;
     try {
       const { value, accountedUSD, native } = await call();
-      // Settle against the day bucket that took the debit; a bucket that has rolled over is left alone.
-      const settle = (statement: string, ...values: number[]) =>
-        this.sql.run(`UPDATE paid_counter SET ${statement} WHERE tenant=? AND day=?`, ...values, this.tenant, day);
-      const nativeValid = native === undefined || (Number.isFinite(native.amount) && native.amount >= 0
-        && typeof native.unit === "string" && native.unit.length > 0);
-      if (!Number.isFinite(accountedUSD) || accountedUSD < 0 || !nativeValid) {
-        settle("frozen=1");
-        settleRoute("frozen=1");
-        settleReceipt("unknown", null);
+      if (!validCharge(accountedUSD, native)) {
+        invalidCharge = true;
         throw new ModelFault("budget_wait", "charge unknown; full bound kept and paid calls stopped for today");
       }
-      settle("used=used-?+?", boundUSD, accountedUSD);
-      settleRoute("used=used-?+?", boundUSD, accountedUSD);
-      if (accountedUSD > boundUSD) {
-        settle("frozen=1,overrun=overrun+?", accountedUSD - boundUSD);
-        settleRoute("frozen=1");
-        settleReceipt("overrun", accountedUSD, native);
+      if (this.settleReceipt(reservation, accountedUSD, native) === "overrun")
         throw new ModelFault("budget_wait", "charge bound disproved; overrun recorded and paid calls stopped for today");
-      }
-      settleReceipt("settled", accountedUSD, native);
-      return value;
+      return { kind: "executed", value, reservation };
     } catch (fault) {
-      // A call that threw has an unknown outcome: the full bound stays
-      // debited (tenant and route) and the receipt says so. The settle
-      // paths above already recorded their own receipt before throwing.
-      if (!receiptSettled)
-        settleReceipt("unknown", null);
+      this.sql.transaction(() => {
+        // A late callback cannot undo a definitive receipt from another connection.
+        const row = this.sql.rows("SELECT status FROM paid_receipts WHERE tenant=? AND reservation=?", this.tenant, reservation)[0];
+        if (row?.status !== "reserved" && row?.status !== "unknown") return;
+        if (invalidCharge) {
+          this.sql.run("UPDATE paid_counter SET frozen=1 WHERE tenant=? AND day=?", this.tenant, day);
+          if (route !== null)
+            this.sql.run("UPDATE paid_counter_routes SET frozen=1 WHERE tenant=? AND day=? AND route=?", this.tenant, day, route);
+        }
+        this.sql.run("UPDATE paid_receipts SET status='unknown', settled_at=? WHERE tenant=? AND reservation=? AND status='reserved'",
+          this.now(), this.tenant, reservation);
+      });
       throw fault;
     } finally {
       // An unknown outcome keeps the full debit. Only the reservation's owner releases the lock.

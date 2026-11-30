@@ -1,4 +1,4 @@
-import { artifactRef, assertEvidencePack, refKey } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef, assertEvidencePack, refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import { ModelFault, ROUTES } from "../../../packages/contracts/src/model.js";
@@ -257,8 +257,7 @@ export class StudyPageBuildStore {
       state: status,
       producer: { pluginId: "study-page-builder", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: input.members.map(artifactRef), evidenceRefs: [...evidenceRefs.values()], data };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored; commitHead decides */ }
+    await this.deps.vault.putArtifact(artifact);
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
       if (current?.artifact.revisionId === contentHash) return ref;
@@ -463,16 +462,12 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 export function isBuildStudyPageInput(value: unknown): value is BuildStudyPageInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "courseKey", "weekKey", "members"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
     && text(input.courseKey) && text(input.weekKey)
     && Array.isArray(input.members) && input.members.length <= 64
-    && input.members.every(m => isOwnRef(m, input.tenantId));
+    && input.members.every(m => sameTenantRef(m, input.tenantId));
 }
 
 const manifest: PluginManifest = {

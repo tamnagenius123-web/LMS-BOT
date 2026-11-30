@@ -1,4 +1,4 @@
-import { artifactRef } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import { ModelFault, PaidCallActive } from "../../../packages/contracts/src/model.js";
@@ -189,8 +189,7 @@ export class MediaTranscribeStore {
       provenance: { state: "derived", method: "metered chunk STT dispatch (F3-R5)" }, state,
       producer: { pluginId: "media-transcribe", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: [chunk, artifactRef(input.bundle)], evidenceRefs: [], data };
-    try { await this.deps.vault.putArtifact(artifact); }
-    catch { /* the revision is already stored (an earlier attempt stopped after the write); commitHead decides */ }
+    await this.deps.vault.putArtifact(artifact);
     for (let attempt = 0; attempt < 3; attempt++) {
       const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
       if (current?.artifact.revisionId === contentHash) return ref;
@@ -208,13 +207,6 @@ const hasShape = (value: unknown, keys: ReadonlySet<string>): Record<string, unk
   const input = fields(value);
   return input && Object.keys(input).every(key => keys.has(key)) ? input : null;
 };
-// Exact shape only, like every registration: an unknown key is a refusal.
-// The named ref must belong to the input's own tenant — a ref naming
-// another tenant is a shape failure here, before any read.
-const isOwnRef = (value: unknown, tenantId: unknown): value is ArtifactRef => {
-  const ref = hasShape(value, new Set(["tenantId", "artifactId", "revisionId"]));
-  return !!ref && text(ref.artifactId) && text(ref.revisionId) && ref.tenantId === tenantId;
-};
 const PROVIDERS = new Set(["openai", "anthropic", "openrouter"]);
 const bool = (value: unknown): value is boolean => typeof value === "boolean";
 // Shape only: whether the profile is usable and verified is the speech
@@ -231,7 +223,7 @@ const isSpeechProfile = (value: unknown): value is SpeechProfile => {
 export function isTranscribeChunksInput(value: unknown): value is TranscribeChunksInput {
   const input = hasShape(value, new Set(["tenantId", "userId", "runId", "bundle", "profile"]));
   return !!input && text(input.tenantId) && text(input.userId) && text(input.runId)
-    && isOwnRef(input.bundle, input.tenantId) && isSpeechProfile(input.profile);
+    && sameTenantRef(input.bundle, input.tenantId) && isSpeechProfile(input.profile);
 }
 
 const manifest: PluginManifest = {

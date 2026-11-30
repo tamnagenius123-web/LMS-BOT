@@ -1,0 +1,1 @@
+2026-11-30 00:41 KST	Release the v3 workspace with A/B/C/D and C as the production default	Keep all four functional views and existing Connections without replacing a valid URL or saved choice	Owner direction; dots and Codex lanes	PR #65 d5f1bb1f provenance; web-actions/store/connections tests

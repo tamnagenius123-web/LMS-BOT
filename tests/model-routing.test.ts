@@ -66,9 +66,11 @@ test("owner chat defaults resolve exactly: Terra medium, Sonnet medium", () => {
   assert.equal(openai.effort, "medium");
   assert.equal(openai.aaIntelligenceIndexAtEffort, 38.11);
   const anthropic = resolveChatDefault("anthropic-api-key")!;
-  assert.equal(anthropic.modelId, "claude-sonnet-5");
+  assert.equal(anthropic.modelId, "claude-sonnet-5-5");
   assert.equal(anthropic.effort, "medium");
-  // AA publishes no index for Claude Sonnet 5: unmeasured, not borrowed.
+  // AA measures Sonnet 5.5 at max effort (II 54.73); no medium-effort
+  // measurement is recorded, so the at-effort field stays unmeasured
+  // rather than borrowing the max-effort number.
   assert.equal(anthropic.aaIntelligenceIndexAtEffort, null);
   assert.equal(resolveChatDefault("ssu-baze"), null);
   assert.equal(CHAT_SESSION_DEFAULTS.length, 2);

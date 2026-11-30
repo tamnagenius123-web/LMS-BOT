@@ -63,7 +63,7 @@ test("readback for a user with no connections reports every capability as a gap"
   try {
     const readback = s.service.statusReadback(TENANT, USER);
     assert.deepEqual(readback.connections, []);
-    assert.deepEqual(readback.gaps.map(g => g.capability), ["generation", "decider", "speech"]);
+    assert.deepEqual(readback.gaps.map(g => g.capability), ["generation", "decider", "lecture-stt", "transcription", "image"]);
     assert.ok(readback.gaps.every(g => g.code === "no_connection"));
   } finally { s.close(); }
 });
@@ -151,11 +151,15 @@ test("OpenRouter validation makes Decider and STT capability status explicit fro
     assert.equal(report.connection.capabilityObservations.decider, "verified");
     // The pinned STT model is absent from the served list: observed
     // unavailable, not silently assumed.
-    assert.equal(report.connection.capabilityObservations.speech, "unavailable");
+    assert.equal(report.connection.capabilityObservations["lecture-stt"], "unavailable");
     assert.ok(calls.every(u => !u.includes("chat/completions") && !u.includes("decisions")));
     const readback = s.service.statusReadback(TENANT, USER);
-    assert.equal(readback.gaps.find(g => g.capability === "speech")?.code, "missing_route");
+    assert.equal(readback.gaps.find(g => g.capability === "lecture-stt")?.code, "missing_route");
     assert.equal(readback.gaps.find(g => g.capability === "decider"), undefined);
+    // General transcription is not observed by this check, and the
+    // active OpenRouter connection resolves it — no gap is reported.
+    assert.equal(report.connection.capabilityObservations.transcription, undefined);
+    assert.equal(readback.gaps.find(g => g.capability === "transcription"), undefined);
   } finally { s.close(); }
 });
 

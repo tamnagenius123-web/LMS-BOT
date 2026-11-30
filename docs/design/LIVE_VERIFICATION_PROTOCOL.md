@@ -1,3 +1,12 @@
+---
+type: Protocol
+title: "LMS-BOT 실검증 프로토콜 — 기준선은 실제 워크플로우"
+description: "Live-verification protocol: the comparison baseline is the owner's actual manual workflow, measured on identical inputs for improvement, convenience and whether RSI actually happens."
+tags: [live-verification, protocol]
+x-lms-profile: "1"
+x-lms-id: lms.design.live-verification-protocol
+x-lms-status: draft
+---
 # LMS-BOT 실검증 프로토콜 — 기준선은 실제 워크플로우
 
 소유자 지시 (2026-11-29 22:08 KST): 실 테스트의 비교 기준은 합성 증거가 아니라 **지금 실제로 일하는 방식**이다.
@@ -28,6 +37,19 @@
 | 날짜 | 계정 | 단계 | 입력(과목/대상) | 기준선: 소요·개입·비용 | 서비스: 소요·개입·비용 | 차이 | 편의성 메모 (막힌 곳/놀란 곳) | 판정 |
 |---|---|---|---|---|---|---|---|---|---|
 | | | | | | | | | |
+
+## 단계 영수증 확장 (Round 4 보충, 2026-11-30)
+
+서비스 실행의 단계 영수증(stage receipt)은 위 측정 양식의 행과 함께 다음을 기록한다 (Astra Round 4 델타 §7.3 보충; 단위 OR04의 영수증 스키마):
+
+- 작업 DAG: 단계 그래프와 실제 실행 경로, 병목 단계
+- 노력 선택: 단계별로 요청된 노력 수준과 실제 적용된(model-effective) 노력
+- 실행자: 단계별 실행자 종류(메인/서브에이전트/브라우저/Python/결정론 플러그인/Decider)
+- 모델 라우트: 제공자·모델·라우트 리비전과 정산 영수증 참조
+- 첫 초안 지연: 접수부터 첫 사용 가능 초안 전달까지의 시간
+- 점진 전달 이벤트: 초안 전달, 필수 게이트 판정, 비동기 다듬질 완료의 시각과 결과
+
+노력 필드는 ER01/ER02가 랜딩된 뒤에 실값이 된다. 그 전까지는 "실측 필요"로 비워 둔다 — 추정으로 채우지 않는다.
 
 ## RSI 체크 (서비스 실행 시)
 
