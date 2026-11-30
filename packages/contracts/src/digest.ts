@@ -65,6 +65,8 @@ export interface DateCandidate {
 }
 
 export interface NoticeDateDigestData {
+  // Digests published before semester caching have no extraction key.
+  cacheKey?: string;
   source: ArtifactRef;
   sourceKind: "notice" | "transcript";
   itemId: string; courseKey: string;

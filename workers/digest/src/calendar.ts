@@ -153,6 +153,10 @@ export class CalendarStore {
     }
 
     const changes: CalendarEventChange[] = [];
+    // A newer notice or a withdrawal can precede the replacement digest.
+    if (!sameTenantRef(digest.source, input.tenantId)
+      || await vault.headRevision(input.tenantId, digest.source.artifactId) !== digest.source.revisionId)
+      return { status: "refused", reason: "the digest source is no longer current" };
     const seen = new Set<number>();
     const publish = async (data: CalendarEventData,
       change: CalendarEventChange["change"]): Promise<void> => {
