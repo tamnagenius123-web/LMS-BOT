@@ -4,8 +4,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
+import { verifyFormalBuild } from "../../formal/ci/formal-receipt.mjs";
 
 const workerDir = new URL("./", import.meta.url);
+verifyFormalBuild(fileURLToPath(new URL("../../", workerDir)), process.env);
 const appDir = new URL("../../apps/web/", workerDir);
 const receiptUrl = new URL("dist/student-web-receipt.json", workerDir);
 await rm(receiptUrl, { force: true });
