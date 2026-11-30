@@ -6,6 +6,8 @@ import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
+import { handleStudentNotebooks } from "./student-notebooks.js";
+import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv,
   type AuthorityBindings } from "./durable/authority-env.js";
@@ -56,6 +58,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // optional direct audit port for non-browser action surfaces.
 export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings {
   USER_KNOWLEDGE?: KnowledgeNamespace;
+  VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
@@ -206,7 +209,12 @@ export default {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname === "/api/student/course-search") {
       const ports = resolveBrowserEnv(env);
-      return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+      return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
+        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE));
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));

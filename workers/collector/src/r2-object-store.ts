@@ -23,7 +23,7 @@ export interface R2BucketLike {
     options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } },
   ): Promise<{ etag: string } | null>;
   delete(key: string): Promise<void>;
-  list(options?: { prefix?: string; cursor?: string }): Promise<{
+  list(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
     objects: readonly { key: string }[];
     truncated: boolean;
     cursor?: string;
@@ -65,6 +65,12 @@ export function r2ObjectStore(bucket: R2BucketLike): ObjectStorePort {
         onlyIf: { etagMatches: current.etag },
       });
       return stored ? { etag: await etagOf(body) } : null;
+    },
+
+    async listPage(prefix, cursor, limit) {
+      const page = await bucket.list({ prefix, cursor, limit });
+      if (page.objects.length > limit || (page.truncated && (!page.cursor || page.cursor === cursor))) throw new Error("invalid object listing");
+      return { keys: page.objects.map(object => object.key), cursor: page.truncated ? page.cursor! : null };
     },
 
     async list(prefix) {
