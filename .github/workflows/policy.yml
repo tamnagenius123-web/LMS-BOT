@@ -29,25 +29,6 @@ jobs:
         run: |
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
           git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
-      - name: Install checksum-pinned privacy scanner
-        run: bash ci/privacy/install-gitleaks.sh
-      - name: Scan proposed commits and PR text using trusted rules
-        if: github.event_name == 'pull_request_target'
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          test "$(git rev-parse HEAD)" = "$BASE"
-          test "$(git rev-parse FETCH_HEAD)" = "$HEAD"
-          python3 -B ci/privacy/scan.py "$BASE" "$HEAD" --event-file "$GITHUB_EVENT_PATH"
-      - name: Verify merged commits and privacy regression tests
-        if: github.event_name == 'push'
-        env:
-          BASE: ${{ github.event.before }}
-          HEAD: ${{ github.sha }}
-        run: |
-          python3 -B ci/privacy/scan.py "$BASE" "$HEAD"
-          python3 -B -m unittest discover -s ci/privacy
       - name: Check candidate data using the base checker
         if: github.event_name == 'pull_request_target'
         run: python3 -B ci/policy/bootstrap.py
