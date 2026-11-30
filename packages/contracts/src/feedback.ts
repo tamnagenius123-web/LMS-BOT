@@ -2,7 +2,7 @@
 // client's only free-form identifier is that opaque, server-checked UUID.
 export const feedbackControls = {
   study: ["read-mark", "source", "page"],
-  schedule: ["source", "page"],
+  schedule: ["source", "page", "refresh"],
 } as const;
 export type FeedbackSurface = keyof typeof feedbackControls;
 export type FeedbackControl = typeof feedbackControls[FeedbackSurface][number];

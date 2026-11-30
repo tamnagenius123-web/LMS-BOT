@@ -42,6 +42,7 @@ const messages = {
 } as const;
 
 import { mountStudentConnection } from "./student-connect.js";
+import { mountScheduleFeedback } from "./schedule-feedback.js";
 
 export function mountStudentLive(doc: Document): void {
   const root = doc.querySelector<HTMLElement>("#app");
@@ -66,6 +67,11 @@ export function mountStudentLive(doc: Document): void {
   doc.head.append(styles);
   const status = root.querySelector<HTMLElement>("#live-course-list")!;
   const retry = root.querySelector<HTMLButtonElement>("#live-retry")!;
+  const preferences = doc.createElement("section");
+  preferences.hidden = true;
+  preferences.setAttribute("aria-label", "시간표 사용 기록 설정");
+  retry.parentElement!.after(preferences);
+  const feedback = mountScheduleFeedback(preferences);
   const refresh = async () => {
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
@@ -83,7 +89,10 @@ export function mountStudentLive(doc: Document): void {
     if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
     status.replaceChildren(list, time);
   };
-  retry.addEventListener("click", () => void refresh());
-  mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => void refresh());
+  retry.addEventListener("click", () => { feedback.manualRefresh(); void refresh(); });
+  mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+    void feedback.refresh();
+    void refresh();
+  });
   void refresh();
 }
