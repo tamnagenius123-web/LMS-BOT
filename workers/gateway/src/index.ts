@@ -1,10 +1,15 @@
 import type { ActionRegistration, AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
+import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
+import type { DeploymentSecretPresence } from "../../../packages/providers/src/env-provider.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { handleBrowserTask } from "./browser-auth.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
-import { runtimeBrowserEnv, type UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
+import {
+  runtimeBrowserEnv, runtimeProviderEnv,
+  type ProviderEnvPorts, type UserRuntimeNamespaceLike,
+} from "./durable/user-runtime-do.js";
 
 // Gateway worker (README: 진입·라우팅, 공개 진입점, 인증 인계). The fetch
 // surface routes health, the browser-task hand-off and the single action
@@ -35,9 +40,10 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 };
 
 // The gateway's deployment environment: the browser-auth ports, the
-// USER_RUNTIME state-object namespace (DP01 declares the binding), and
-// an optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv {
+// env-provider ports (BE04), the USER_RUNTIME state-object namespace
+// (DP01 declares the binding), and an optional direct audit port for
+// non-browser action surfaces.
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts {
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   AUDIT?: AuditPort;
 }
@@ -48,6 +54,12 @@ export interface GatewayEnv extends StudentOverviewEnv {
 function resolveBrowserEnv(env: GatewayEnv): BrowserAuthEnv {
   if (env.APP_SESSIONS && env.BROWSER_TASKS && env.BROWSER_ADMISSION && env.BROWSER_AUDIT) return env;
   if (env.USER_RUNTIME) return runtimeBrowserEnv(env.USER_RUNTIME);
+  return env;
+}
+
+function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
+  if (env.PROVIDER_STATUS && env.PROVIDER_VALIDATE) return env;
+  if (env.USER_RUNTIME) return runtimeProviderEnv(env.USER_RUNTIME);
   return env;
 }
 
@@ -82,13 +94,72 @@ function isEnvelope(body: unknown): body is ActionEnvelope {
     && (b.pluginId === undefined || typeof b.pluginId === "string");
 }
 
+interface ProvidersStatusInput { tenantId: string; userId: string }
+interface ProvidersValidateInput { tenantId: string; userId: string; connectionId: string }
+interface ProvidersStatusOutput {
+  presence: DeploymentSecretPresence;
+  readback: ConnectionStatusReadback;
+}
+
+const providersManifest: PluginManifest = {
+  id: "providers", version: "0.1.0", contractVersion: "1",
+  inputs: ["ProvidersStatusInput", "ProvidersValidateInput"],
+  outputs: ["ProvidersStatusOutput", "ValidationReport"],
+  capabilities: ["read-source"], stages: {},
+};
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const isProvidersStatusInput = (input: unknown): input is ProvidersStatusInput =>
+  isRecord(input) && nonEmpty(input.tenantId) && nonEmpty(input.userId);
+const isProvidersValidateInput = (input: unknown): input is ProvidersValidateInput =>
+  isRecord(input) && nonEmpty(input.tenantId) && nonEmpty(input.userId) && nonEmpty(input.connectionId);
+
+// The provider actions (BE04): the read surface of the env-provider
+// port. Status answers presence (names only) plus the BK05.1 readback;
+// the registration it performs inside the state object is the trusted
+// deployment registration of the Worker's own secrets, and its report —
+// fingerprints included — never leaves the object: the action output is
+// the presence/readback projection. Validate runs the documented
+// non-generation checks only (catalog and key reads; no paid call).
+// Both are nonReplayable: a stored outcome may no longer be true.
+function providersStatusAction(ports: Required<ProviderEnvPorts>): ActionRegistration<ProvidersStatusInput, ProvidersStatusOutput> {
+  return {
+    id: "providers.status", manifest: providersManifest, capabilities: providersManifest.capabilities,
+    validateInput: isProvidersStatusInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
+    execute: async input => {
+      const status = await ports.PROVIDER_STATUS(input.tenantId, input.userId);
+      return { presence: status.presence, readback: status.readback };
+    },
+  };
+}
+function providersValidateAction(ports: Required<ProviderEnvPorts>): ActionRegistration<ProvidersValidateInput, ValidationReport> {
+  return {
+    id: "providers.validate", manifest: providersManifest, capabilities: providersManifest.capabilities,
+    validateInput: isProvidersValidateInput, inputTenant: input => input.tenantId, inputUser: input => input.userId,
+    nonReplayable: true,
+    execute: async input => {
+      const { report } = await ports.PROVIDER_VALIDATE(input.tenantId, input.userId, input.connectionId);
+      return report;
+    },
+  };
+}
+
 // The gateway-local action registry. Ping is the only gateway-local
-// action; domain actions live in their workers and are reached over the
-// service bindings (DP01). An envelope without actionId keeps the
-// legacy ping behavior.
-const gatewayActions = new Map<string, ActionRegistration<PingInput, PingOutput>>([
-  [pingAction.id, pingAction],
-]);
+// action besides the provider reads; domain actions live in their
+// workers and are reached over the service bindings (DP01). An
+// envelope without actionId keeps the legacy ping behavior.
+function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration<unknown, unknown>> {
+  const actions: ActionRegistration<unknown, unknown>[] = [pingAction];
+  const ports = resolveProviderEnv(env);
+  if (ports.PROVIDER_STATUS && ports.PROVIDER_VALIDATE) {
+    const required = ports as Required<ProviderEnvPorts>;
+    actions.push(providersStatusAction(required), providersValidateAction(required));
+  }
+  return new Map(actions.map((action) => [action.id, action]));
+}
 
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
@@ -108,7 +179,9 @@ export default {
       const audit = env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT;
       if (!audit)
         return json({ ok: false, code: "action_unavailable", reason: "the gateway audit store is not configured" }, 503);
-      const action = body.actionId ? gatewayActions.get(body.actionId) : pingAction;
+      const action = body.actionId ? gatewayActions(env).get(body.actionId) : pingAction;
+      if (!action && body.actionId?.startsWith("providers."))
+        return json({ ok: false, code: "action_unavailable", reason: "the provider env is not configured" }, 503);
       if (!action)
         return json({ ok: false, code: "unknown_action", reason: `no action registered as ${body.actionId}` }, 404);
       // The gateway requires a non-empty capability set (core registry rule),
@@ -116,11 +189,12 @@ export default {
       // exactly that. Real capability grants arrive with the auth hand-off unit;
       // they are never taken from request JSON beyond identity fields.
       const auth: AuthContext = { tenantId: body.tenantId, userId: body.userId, enabledCapabilities: ["read-source"] };
-      // Input arrives as untyped JSON; the gateway's validateInput runs before
-      // anything reads it, so the cast only satisfies the generic signature.
+      // Input arrives as untyped JSON; the action's validateInput runs
+      // before anything reads it. The plugin id defaults to the action's
+      // own manifest (ping's for the legacy envelope without actionId).
       const result = await dispatchAction(auth, {
-        actionId: action.id, pluginId: body.pluginId ?? manifest.id, tenantId: body.tenantId,
-        requestId: body.requestId, resourceRefs: [], input: body.input as PingInput,
+        actionId: action.id, pluginId: body.pluginId ?? action.manifest.id, tenantId: body.tenantId,
+        requestId: body.requestId, resourceRefs: [], input: body.input,
       }, action, audit, now);
       return json(result, result.ok ? 200 : 403);
     }
