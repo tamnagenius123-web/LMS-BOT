@@ -21,6 +21,11 @@ test("the build reads only the receipt published for its checkout and formal run
   const run = api.formalRun(root, env);
   const receipt = { schemaVersion: 1, job: "ci", run, generatedAt: "2026-11-30T11:00:00Z", audits: [], certificates: [] };
   assert.throws(() => api.readFormalReceipt(root, env, run, true), /missing/);
+  const eventPath = join(temp, "event.json");
+  writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: "0".repeat(40) } } }));
+  assert.throws(() => api.verifyFormalBuild(root, {
+    ...env, GITHUB_EVENT_NAME: "pull_request", GITHUB_EVENT_PATH: eventPath,
+  }), /missing formal receipt/, "an unavailable shallow base requires the same full check as the producer");
   const { path } = api.publishFormalReceipt(root, env, receipt);
   const digest = readFileSync(env.GITHUB_ENV, "utf8").trim().split("=")[1];
   const buildEnv = { ...env, LMS_FORMAL_RECEIPT_SHA256: digest };

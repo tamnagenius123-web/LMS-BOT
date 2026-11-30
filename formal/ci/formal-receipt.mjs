@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, sep } from "node:path";
-import { needsLean } from "../../ci/affected/scope.mjs";
+import { changedFiles, needsLean } from "../../ci/affected/scope.mjs";
 import { verifyFormalCertificates } from "./formal-certificates.mjs";
 
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -68,8 +68,7 @@ export function verifyFormalBuild(root, env) {
   if (env.GITHUB_EVENT_NAME === "pull_request") {
     const base = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")).pull_request.base.sha;
     assert.match(base, /^[a-f0-9]{40}$/);
-    files = execFileSync("git", ["diff", "--name-only", "--no-renames", base, "HEAD"],
-      { cwd: root, encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
+    files = changedFiles(base);
   }
   const receipt = readFormalReceipt(root, env, run, needsLean(files, registry));
   if (!receipt) return;
