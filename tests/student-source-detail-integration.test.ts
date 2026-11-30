@@ -39,8 +39,9 @@ test("an actual connected student opens a collected search result in full withou
   const historical = await f.request("/api/student/source-detail", intent);
   assert.equal(historical.status, 200); assert.equal((await historical.json()).body, DETAIL_BODY);
   const limited = await f.connect(false);
-  assert.equal((await f.request("/api/student/source-detail", intent, limited)).status, 403);
-  const peer = await f.connect();
+  assert.equal(limited, null, "an unverified connect issues no session (#753)");
+  assert.equal((await f.request("/api/student/source-detail", intent, "")).status, 401);
+  const peer = await f.connect(); assert.ok(peer);
   const denied = await f.request("/api/student/source-detail", intent, peer);
   assert.ok([404, 409].includes(denied.status)); assert.deepEqual(await denied.json(), {});
   const disconnected = await f.request("/api/student/disconnect", {}); assert.equal(disconnected.status, 200);
