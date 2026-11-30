@@ -148,3 +148,25 @@ test("course search rechecks the indexed original at payment and the verified se
   assert.equal(revoked.status, 403);
   assert.deepEqual(revoked.body, {});
 });
+
+test("publication withdrawal during the final session read also closes an immutable source snapshot", async t => {
+  const f = await fixture(t);
+  let completed = false;
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => { await complete(...args); completed = true; };
+  const open = f.env.COURSE_RETRIEVAL.open;
+  f.env.COURSE_RETRIEVAL.open = async (...args) => {
+    const view = await open(...args);
+    if (!view) return null;
+    const row = view.current({ tenantId: view.ctx.tenantId, userId: view.ctx.userId }, f.hit.ref);
+    return { ...view, current: () => row };
+  };
+  const read = f.env.APP_SESSIONS.readSession;
+  f.env.APP_SESSIONS.readSession = async () => {
+    if (completed) f.state.published = false;
+    return read();
+  };
+  const response = await f.send();
+  assert.equal(response.status, 409);
+  assert.deepEqual(response.body, {});
+});

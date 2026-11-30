@@ -91,14 +91,20 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
     const source = env.COURSE_RETRIEVAL;
     if (!source || !audit) return reply({}, 503);
     const intent = parsed.data, owner = { tenantId: auth.tenantId, userId: auth.userId };
-    const open = async () => {
+    const readNotebook = async () => {
       const view = await source.open(owner, intent.notebookId);
-      const current = await readAppSession(token, sessions);
-      if (!current || current.tenantId !== owner.tenantId || current.userId !== owner.userId ||
-          !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) throw new AuthorityChanged();
       return view && view.ctx.tenantId === owner.tenantId && view.ctx.userId === owner.userId &&
         view.ctx.scope.kind === "notebook" && view.ctx.scope.notebookId === intent.notebookId &&
         view.ctx.sourceSet.notebookId === intent.notebookId ? view : null;
+    };
+    const open = async () => {
+      const before = await readNotebook();
+      const current = await readAppSession(token, sessions);
+      if (!current || current.tenantId !== owner.tenantId || current.userId !== owner.userId ||
+          !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) throw new AuthorityChanged();
+      // A remote notebook catalog may return immutable snapshots. Discard the earlier snapshot:
+      // a source can be removed while the independent session store is being read.
+      return before && readNotebook();
     };
     const actionId = "retrieval.course-search";
     const requestId = "course-search:" + await hashValue([owner.userId, intent.requestId]);
