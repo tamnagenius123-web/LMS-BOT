@@ -19,7 +19,7 @@ test("the build reads only the receipt published for its checkout and formal run
     GITHUB_EVENT_NAME: "push", GITHUB_RUN_ID: "17", GITHUB_RUN_ATTEMPT: "2", GITHUB_SHA: sha,
     RUNNER_TEMP: temp, GITHUB_ENV: join(temp, "next-step") };
   const run = api.formalRun(root, env);
-  const receipt = { schemaVersion: 1, job: "ci", run, generatedAt: "2026-11-30T11:00:00Z", audits: [], certificates: [] };
+  const receipt = { schemaVersion: 2, job: "ci", run, generatedAt: "2026-11-30T11:00:00Z", audits: [], certificates: [], conformanceReceipts: [] };
   assert.throws(() => api.readFormalReceipt(root, env, run, true), /missing/);
   const eventPath = join(temp, "event.json");
   writeFileSync(eventPath, JSON.stringify({ pull_request: { base: { sha: "0".repeat(40) } } }));
