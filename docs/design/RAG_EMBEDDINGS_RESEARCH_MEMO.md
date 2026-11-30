@@ -1,3 +1,17 @@
+---
+type: Research memo
+title: "RAG and embeddings research memo"
+description: "RAG-1 research memo recommending a typed hybrid retrieval service inside the gateway and UserKnowledgeDO ownership model, with Qwen3-Embedding-8B as the primary hosted embedding profile at 1,024 dimensions."
+tags: [rag, embeddings, research]
+x-lms-profile: "1"
+x-lms-id: lms.design.rag-embeddings-memo
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.architecture}
+  - {kind: cites, target: lms.design.learner-memory}
+  - {kind: cites, target: lms.design.runtime-24x7}
+  - {kind: cites, target: lms.design.per-user-rsi}
+---
 # LMS-BOT RAG and Embeddings — Research Memo
 
 **Decision date:** 2026-11-29, Asia/Seoul  

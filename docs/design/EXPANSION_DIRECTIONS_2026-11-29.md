@@ -1,3 +1,12 @@
+---
+type: Memo
+title: "확장 방향 — 설계 입력 메모 (2026-11-29)"
+description: "Design-input memo recording the owner's four expansion directions of 2026-11-29 (Google Workspace integration, the humanizer family, user voice-style analysis and application, server-side recording with realtime transcription) before unitization."
+tags: [expansion, memo]
+x-lms-profile: "1"
+x-lms-id: lms.design.expansion-directions
+x-lms-status: draft
+---
 # 확장 방향 — 설계 입력 메모 (2026-11-29)
 
 소유자가 2026-11-29 22:08 KST에 지시한 확장 방향 4건을 **설계 입력**으로 기록한다.
