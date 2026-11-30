@@ -71,6 +71,11 @@ export interface AuthorityState {
   readonly epochs: Readonly<Record<string, number>>;
   readonly cooldowns: readonly Cooldown[];
   readonly verdicts: readonly Verdict[];
+  /** Authoritative clock: the latest time any operation was accepted at.
+   * Time never runs backwards here — a replayed message with an earlier
+   * timestamp would otherwise revive an expired grant next to a newer one
+   * (formal finding `clock_regression_breaks_single_writer`). */
+  readonly clockMs: number;
 }
 
 export interface LeasePolicy {
@@ -85,9 +90,10 @@ export const DEFAULT_LEASE_POLICY: LeasePolicy = {
   maxGeneration: Number.MAX_SAFE_INTEGER,
 };
 
-export const EMPTY_AUTHORITY: AuthorityState = { grants: {}, epochs: {}, cooldowns: [], verdicts: [] };
+export const EMPTY_AUTHORITY: AuthorityState = { grants: {}, epochs: {}, cooldowns: [], verdicts: [], clockMs: 0 };
 
 export type LeaseError =
+  | "CLOCK_REGRESSION"
   | "CONFLICT"
   | "STALE_GENERATION"
   | "LEASE_LOST"
@@ -134,6 +140,13 @@ function addCooldown(s: AuthorityState, c: Cooldown): AuthorityState {
 
 const unchanged = <T>(s: AuthorityState, code: LeaseError, detail?: string): Step<T> => ({ state: s, result: fail(code, detail) });
 
+/** Admit `nowMs` against the authoritative clock: non-finite or earlier
+ * times are refused; an accepted time becomes the new clock reading. */
+export function advanceClock(s: AuthorityState, nowMs: number): AuthorityState | null {
+  if (!Number.isFinite(nowMs) || nowMs < s.clockMs) return null;
+  return nowMs === s.clockMs ? s : { ...s, clockMs: nowMs };
+}
+
 export interface AcquireCmd {
   readonly resource: string;
   readonly agent: string;
@@ -148,24 +161,26 @@ export interface AcquireCmd {
 }
 
 /** Atomic acquisition (P01) or lazy CAS recovery of an expired grant (P03/legacy L09). */
-export function acquire(s: AuthorityState, cmd: AcquireCmd, nowMs: number, policy: LeasePolicy = DEFAULT_LEASE_POLICY): Step<Grant> {
+export function acquire(s0: AuthorityState, cmd: AcquireCmd, nowMs: number, policy: LeasePolicy = DEFAULT_LEASE_POLICY): Step<Grant> {
+  const s = advanceClock(s0, nowMs);
+  if (s === null) return unchanged(s0, "CLOCK_REGRESSION");
   const existing = s.grants[cmd.resource];
-  if (isLive(existing, nowMs)) return unchanged(s, "CONFLICT", existing.holder);
+  if (isLive(existing, nowMs)) return unchanged(s0, "CONFLICT", existing.holder);
   const gen = currentGeneration(s, cmd.resource);
-  if (existing !== undefined && cmd.expectedGeneration !== gen) return unchanged(s, "STALE_GENERATION");
-  if (cmd.expectedGeneration !== undefined && cmd.expectedGeneration !== gen) return unchanged(s, "STALE_GENERATION");
-  if (cooldownActive(s, cmd.resource, cmd.agent, nowMs) && cmd.ownerOverrideRef === undefined) return unchanged(s, "COOLDOWN");
+  if (existing !== undefined && cmd.expectedGeneration !== gen) return unchanged(s0, "STALE_GENERATION");
+  if (cmd.expectedGeneration !== undefined && cmd.expectedGeneration !== gen) return unchanged(s0, "STALE_GENERATION");
+  if (cooldownActive(s, cmd.resource, cmd.agent, nowMs) && cmd.ownerOverrideRef === undefined) return unchanged(s0, "COOLDOWN");
   const scope = normalizeScopes(cmd.writeScope);
-  if (!scope.ok) return unchanged(s, "SCOPE_INVALID", scope.code);
+  if (!scope.ok) return unchanged(s0, "SCOPE_INVALID", scope.code);
   // Units whose resources overlap never run concurrently (single writer
   // across resources, not only within one resource's generations).
   for (const other of Object.values(s.grants)) {
     if (other.resource !== cmd.resource && isLive(other, nowMs) && authorityOverlaps(resourceAuthority(other), { include: scope.value, exclude: [] })) {
-      return unchanged(s, "SCOPE_OVERLAP", other.resource);
+      return unchanged(s0, "SCOPE_OVERLAP", other.resource);
     }
   }
   const next = bump(s, cmd.resource, policy);
-  if (next === null) return unchanged(s, "GENERATION_EXHAUSTED");
+  if (next === null) return unchanged(s0, "GENERATION_EXHAUSTED");
   const grant: Grant = {
     resource: cmd.resource, holder: cmd.agent, generation: next, expiresAtMs: nowMs + cmd.ttlMs,
     manifestHash: cmd.manifestHash, contentHash: cmd.contentHash, writeScope: scope.value, carved: [], delegations: [],
@@ -183,9 +198,11 @@ function holderGrant(s: AuthorityState, resource: string, agent: string, generat
   return ok(g);
 }
 
-export function heartbeat(s: AuthorityState, resource: string, agent: string, generation: number, ttlMs: number, nowMs: number): Step<Grant> {
+export function heartbeat(s0: AuthorityState, resource: string, agent: string, generation: number, ttlMs: number, nowMs: number): Step<Grant> {
+  const s = advanceClock(s0, nowMs);
+  if (s === null) return unchanged(s0, "CLOCK_REGRESSION");
   const r = holderGrant(s, resource, agent, generation, nowMs);
-  if (!r.ok) return { state: s, result: r };
+  if (!r.ok) return { state: s0, result: r };
   const g = { ...r.value, expiresAtMs: Math.max(r.value.expiresAtMs, nowMs + ttlMs) };
   return { state: withGrant(s, g, resource), result: ok(g) };
 }
@@ -232,6 +249,7 @@ export interface WriteReceipt {
 /** Fenced protected write (P01): only a current, unexpired grant of the exact
  * generation, and only inside the principal's write authority. */
 export function commitWrite(s: AuthorityState, resource: string, agent: string, generation: number, paths: readonly string[], nowMs: number): Result<WriteReceipt, LeaseError> {
+  if (advanceClock(s, nowMs) === null) return fail("CLOCK_REGRESSION");
   const g = s.grants[resource];
   if (g === undefined) return fail("NO_GRANT");
   if (g.generation !== generation) return fail("STALE_GENERATION");
@@ -244,9 +262,11 @@ export function commitWrite(s: AuthorityState, resource: string, agent: string, 
   return ok({ resource, agent, generation, paths: wanted.value.map((w) => w.path) });
 }
 
-function close(s: AuthorityState, resource: string, agent: string, generation: number, nowMs: number, cooldown: CooldownKind | null, policy: LeasePolicy): Step<null> {
+function close(s0: AuthorityState, resource: string, agent: string, generation: number, nowMs: number, cooldown: CooldownKind | null, policy: LeasePolicy): Step<null> {
+  const s = advanceClock(s0, nowMs);
+  if (s === null) return unchanged(s0, "CLOCK_REGRESSION");
   const r = holderGrant(s, resource, agent, generation, nowMs);
-  if (!r.ok) return { state: s, result: r };
+  if (!r.ok) return { state: s0, result: r };
   let s2 = withGrant(s, null, resource);
   if (cooldown !== null) s2 = addCooldown(s2, { resource, agent, untilMs: nowMs + policy.cooldownMs[cooldown], kind: cooldown });
   return { state: s2, result: ok(null) };
@@ -273,12 +293,14 @@ export interface HandoffCmd {
 
 /** Cooperative transfer: same-content confirmation, generation + 1, delegations
  * dropped, previous-generation verdicts no longer reusable, old holder fenced. */
-export function handoff(s: AuthorityState, cmd: HandoffCmd, nowMs: number, policy: LeasePolicy = DEFAULT_LEASE_POLICY): Step<Grant> {
+export function handoff(s0: AuthorityState, cmd: HandoffCmd, nowMs: number, policy: LeasePolicy = DEFAULT_LEASE_POLICY): Step<Grant> {
+  const s = advanceClock(s0, nowMs);
+  if (s === null) return unchanged(s0, "CLOCK_REGRESSION");
   const r = holderGrant(s, cmd.resource, cmd.from, cmd.generation, nowMs);
-  if (!r.ok) return { state: s, result: r };
-  if (cmd.offeredHash !== cmd.acceptedHash || cmd.offeredHash !== r.value.contentHash) return unchanged(s, "HANDOFF_HASH_MISMATCH");
+  if (!r.ok) return { state: s0, result: r };
+  if (cmd.offeredHash !== cmd.acceptedHash || cmd.offeredHash !== r.value.contentHash) return unchanged(s0, "HANDOFF_HASH_MISMATCH");
   const next = bump(s, cmd.resource, policy);
-  if (next === null) return unchanged(s, "GENERATION_EXHAUSTED");
+  if (next === null) return unchanged(s0, "GENERATION_EXHAUSTED");
   const g: Grant = { ...r.value, holder: cmd.to, generation: next, expiresAtMs: nowMs + cmd.ttlMs, delegations: [] };
   let s2 = withGrant({ ...s, epochs: { ...s.epochs, [cmd.resource]: next } }, g, cmd.resource);
   s2 = addCooldown(s2, { resource: cmd.resource, agent: cmd.from, untilMs: nowMs + policy.cooldownMs[cmd.cooldown], kind: cmd.cooldown });
@@ -289,6 +311,7 @@ export function handoff(s: AuthorityState, cmd: HandoffCmd, nowMs: number, polic
  * generation, from a durable checkpoint — never pretending the unavailable
  * old holder acknowledged a hash. */
 export function recover(s: AuthorityState, cmd: AcquireCmd & { readonly checkpointHash: string }, nowMs: number, policy: LeasePolicy = DEFAULT_LEASE_POLICY): Step<Grant> {
+  if (advanceClock(s, nowMs) === null) return unchanged(s, "CLOCK_REGRESSION");
   const g = s.grants[cmd.resource];
   if (g === undefined) return unchanged(s, "NO_GRANT");
   if (nowMs < g.expiresAtMs) return unchanged(s, "NOT_EXPIRED");
@@ -297,28 +320,32 @@ export function recover(s: AuthorityState, cmd: AcquireCmd & { readonly checkpoi
   return acquire(s, { ...cmd, contentHash: cmd.checkpointHash }, nowMs, policy);
 }
 
-export function addDelegation(s: AuthorityState, resource: string, generation: number, d: Delegation, nowMs: number): Step<Grant> {
+export function addDelegation(s0: AuthorityState, resource: string, generation: number, d: Delegation, nowMs: number): Step<Grant> {
+  const s = advanceClock(s0, nowMs);
+  if (s === null) return unchanged(s0, "CLOCK_REGRESSION");
   const g = s.grants[resource];
-  if (g === undefined) return unchanged(s, "NO_GRANT");
-  if (g.generation !== generation) return unchanged(s, "STALE_GENERATION");
-  if (!isLive(g, nowMs)) return unchanged(s, "LEASE_LOST");
-  if (d.collaborator === g.holder) return unchanged(s, "CONFLICT");
-  if (d.mode === "share" && d.writeScopes.length > 0) return unchanged(s, "SCOPE_DENIED");
-  if (!setCovers(g.writeScope, d.writeScopes) || !setCovers(g.writeScope, d.readScopes)) return unchanged(s, "SCOPE_DENIED");
-  if (setsOverlap(d.writeScopes, [...g.carved, ...g.delegations.flatMap((x) => x.writeScopes)])) return unchanged(s, "SCOPE_OVERLAP");
+  if (g === undefined) return unchanged(s0, "NO_GRANT");
+  if (g.generation !== generation) return unchanged(s0, "STALE_GENERATION");
+  if (!isLive(g, nowMs)) return unchanged(s0, "LEASE_LOST");
+  if (d.collaborator === g.holder) return unchanged(s0, "CONFLICT");
+  if (d.mode === "share" && d.writeScopes.length > 0) return unchanged(s0, "SCOPE_DENIED");
+  if (!setCovers(g.writeScope, d.writeScopes) || !setCovers(g.writeScope, d.readScopes)) return unchanged(s0, "SCOPE_DENIED");
+  if (setsOverlap(d.writeScopes, [...g.carved, ...g.delegations.flatMap((x) => x.writeScopes)])) return unchanged(s0, "SCOPE_OVERLAP");
   const g2 = { ...g, delegations: [...g.delegations, d].sort((a, b) => compareIds(a.negotiationId, b.negotiationId)) };
   return { state: withGrant(s, g2, resource), result: ok(g2) };
 }
 
 /** Split carve-out: the parent keeps ownership but loses the child scopes;
  * children start with no grant (pending) and must be acquired normally. */
-export function carveOut(s: AuthorityState, resource: string, generation: number, childScopes: readonly NormalScope[], nowMs: number): Step<Grant> {
+export function carveOut(s0: AuthorityState, resource: string, generation: number, childScopes: readonly NormalScope[], nowMs: number): Step<Grant> {
+  const s = advanceClock(s0, nowMs);
+  if (s === null) return unchanged(s0, "CLOCK_REGRESSION");
   const g = s.grants[resource];
-  if (g === undefined) return unchanged(s, "NO_GRANT");
-  if (g.generation !== generation) return unchanged(s, "STALE_GENERATION");
-  if (!isLive(g, nowMs)) return unchanged(s, "LEASE_LOST");
-  if (!childScopes.every((c) => permits(resourceAuthority(g), c))) return unchanged(s, "SCOPE_DENIED");
-  if (setsOverlap(childScopes, g.delegations.flatMap((d) => d.writeScopes))) return unchanged(s, "SCOPE_OVERLAP");
+  if (g === undefined) return unchanged(s0, "NO_GRANT");
+  if (g.generation !== generation) return unchanged(s0, "STALE_GENERATION");
+  if (!isLive(g, nowMs)) return unchanged(s0, "LEASE_LOST");
+  if (!childScopes.every((c) => permits(resourceAuthority(g), c))) return unchanged(s0, "SCOPE_DENIED");
+  if (setsOverlap(childScopes, g.delegations.flatMap((d) => d.writeScopes))) return unchanged(s0, "SCOPE_OVERLAP");
   const g2 = { ...g, carved: [...g.carved, ...childScopes] };
   return { state: withGrant(s, g2, resource), result: ok(g2) };
 }

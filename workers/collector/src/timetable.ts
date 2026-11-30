@@ -3,12 +3,15 @@ import { artifactRef, refKey } from "../../../packages/contracts/src/artifacts.j
 import type { CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
+import { courseKeyOf, escapeTimetableKeyPart as escapeSeparator, normalizeCoursePart as clean } from "../../../packages/contracts/src/timetable.js";
 import type {
   CourseBinding, CourseBindingSet, CourseMappingRecord, Timetable, TimetableCourse, TimetableMeeting,
   TimetableReadInput, TimetableReadOutput, TimetableRecord, TimetableSyncInput, TimetableSyncOutput, Weekday,
 } from "../../../packages/contracts/src/timetable.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
+
+export { courseKeyOf };
 
 // Timetable import and course binding (F2, unit U29): a captured u-Saint
 // timetable response plus observed mapping records in, a stored Timetable
@@ -40,15 +43,6 @@ export interface CollectionScope {
 }
 
 const DAY_ORDER: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-// Identity components are compared and keyed in one normal form: Unicode NFC,
-// trimmed, inner whitespace runs collapsed — "X1 " and "X1" are one course.
-// A composed key escapes its separator (and the escape character) inside each
-// component, so ("A/B","C") and ("A","B/C") stay two keys. A component with
-// neither "/" nor "%" keeps its bytes: existing stored keys do not move.
-const clean = (value: string): string => value.normalize("NFC").trim().replace(/\s+/g, " ");
-const escapeSeparator = (value: string): string => value.replace(/[%/]/g, c => encodeURIComponent(c));
-export const courseKeyOf = (term: string, courseCode: string, section: string): string =>
-  [term, courseCode, section].map(part => escapeSeparator(clean(part))).join("/");
 
 // Duplicate rows for one identity merge into one course: meetings are
 // unioned with exact duplicates dropped, then sorted into a deterministic
