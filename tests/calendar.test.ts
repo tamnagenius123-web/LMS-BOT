@@ -111,6 +111,20 @@ function setup() {
 const applyInput = (digest: ArtifactRef, timetable?: ArtifactRef): ApplyCalendarInput =>
   ({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", digest, ...(timetable ? { timetable } : {}) });
 
+for (const change of ["advance", "withdraw"]) {
+  test(`calendar refuses a head digest after source ${change}, without creating an event`, async () => {
+    const h = setup();
+    const source = await h.publishNotice("item-1", DEADLINE_BODY);
+    const digest = await h.extract(source);
+    if (change === "advance") await h.publishNotice("item-1", "새 공지입니다.");
+    else await h.vault.deleteHead(source.tenantId, source.artifactId);
+    const result = await h.apply(applyInput(digest), "stale-source");
+    expectOk(result);
+    assert.equal(result.value.status, "refused");
+    assert.deepEqual(await h.eventHeads(), []);
+  });
+}
+
 test("a resolved candidate publishes one confirmed event, linked to its exact occurrence and source span", async () => {
   const h = setup();
   const timetable = await h.publishTimetable();
