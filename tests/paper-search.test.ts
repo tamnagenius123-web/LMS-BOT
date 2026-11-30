@@ -3,6 +3,7 @@ import test from "node:test";
 import { searchPapers, type ExaHit, type PaperQuery } from "../packages/providers/src/paper-search.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
+import { ModelFault } from "../packages/contracts/src/model.js";
 
 const query: PaperQuery = {
   query: "attention", category: "research paper",
@@ -47,5 +48,18 @@ test("a failed search keeps the reservation and returns no card", async () => {
     async rerank() { throw new Error("unused"); },
   }, meter, 0.01, 0.007), /exa down/);
   assert.equal(meter.receipts()[0]?.status, "unknown");
+  assert.equal(meter.receipts().length, 1);
+});
+
+test("an exhausted shared budget stops paper interpretation and every external stage", async () => {
+  const meter = counter();
+  await meter.run(5, async () => ({ value: null, accountedUSD: 5 }));
+  const calls = { interpret: 0, search: 0, rerank: 0 };
+  await assert.rejects(searchPapers("public fixture paper", {
+    async interpret() { calls.interpret++; return query; },
+    async search() { calls.search++; return hits; },
+    async rerank() { calls.rerank++; return { order: [], rejected: [] }; },
+  }, meter, 0.01, 0.007), (error: unknown) => error instanceof ModelFault && error.code === "budget_wait");
+  assert.deepEqual(calls, { interpret: 0, search: 0, rerank: 0 });
   assert.equal(meter.receipts().length, 1);
 });
