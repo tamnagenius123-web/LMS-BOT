@@ -22,6 +22,7 @@ function setup(provider: "openai" | "openrouter" = "openrouter", funded = true) 
   connections.switchRoute(c.tenantId, c.userId, "embedding", c.connectionId);
   const model = provider === "openrouter" ? QWEN_EMBEDDING_MODEL : OPENAI_EMBEDDING_MODEL;
   const policy: EmbeddingTerms = { model, modelRevision: "fixture-model", priceSnapshot: "fixture-price",
+    billing: provider === "openrouter" ? "openrouter-credits" : "direct-openai",
     startsAtMs: 100, endsAtMs: 110, endpoint: provider === "openrouter" ? "nebius" : "openai",
     usdPerMillion: 0.02, upperUSDPerMillion: 0.03, tokenizer: { revision: "test-tokenizer", countInput: () => 20 } };
   const profile = hostedEmbeddingProfile({ ...policy, tokenizerRevision: policy.tokenizer.revision, payerRef: c.connectionId });
@@ -30,7 +31,7 @@ function setup(provider: "openai" | "openrouter" = "openrouter", funded = true) 
   const calls: { url: string; options: RequestInit | undefined }[] = [];
   const axis = Array.from({length: 1024}, (_, i) => Number(i === 0));
   const body = { model, id: "gen-fixture", provider: provider === "openrouter" ? "Nebius" : "openai",
-    data: [{ index: 0, embedding: axis }], usage: { prompt_tokens: 20, cost: 0.0000004 } };
+    data: [{ index: 0, embedding: axis }], usage: { prompt_tokens: 20, cost: 0.0000004, is_byok: false } };
   let reply = (_url: string) => Response.json(body, { headers: { "x-request-id": "req-fixture" } });
   const open = () => {
     const meter = new SqlitePaidCounter(sql, c.tenantId, () => "2026-11-30", { capUSD: 5, subBudgetsUSD: funded ? { embedding: 0.1 } : {} });
@@ -86,7 +87,7 @@ test("a receipt-only OpenRouter response verifies the exact request and endpoint
     try {
       s.setReply(url => url.endsWith("/embeddings") ? Response.json({ id: "gen-fixture", model: s.body.model, data: s.body.data })
         : Response.json({ data: { id: valid ? "gen-fixture" : "gen-other", provider_name: "Nebius", model: s.body.model,
-          total_cost: 0.0000004, native_tokens_prompt: 20 } }));
+          total_cost: 0.0000004, native_tokens_prompt: 20, is_byok: false } }));
       const { factory, meter } = s.open();
       assert.equal((await factory.embed(s.request)).mode, valid ? "dense" : "lexical");
       assert.equal(meter.receipts()[0]?.status, valid ? "settled" : "unknown");
@@ -109,6 +110,32 @@ test("revoking the selected route while the batch is in flight settles the bill 
     assert.equal(meter.receipts()[0]?.accountedUSD, s.body.usage.cost);
     assert.equal((await factory.embed(s.request)).mode, "lexical");
     assert.equal(s.calls.length, 1);
+  } finally { s.close(); }
+});
+
+test("contradictory receipt model suppresses vectors but settles the observed router charge", async () => {
+  const s = setup();
+  try {
+    s.setReply(url => url.endsWith("/embeddings") ? Response.json({ id: "gen-fixture", model: s.body.model, data: s.body.data })
+      : Response.json({ data: { id: "gen-fixture", model: "different", provider_name: "Nebius", total_cost: 0.0000004,
+        native_tokens_prompt: 20, is_byok: false } }));
+    const { factory, meter } = s.open();
+    assert.equal((await factory.embed(s.request)).mode, "lexical");
+    assert.equal(meter.receipts()[0]?.accountedUSD, 0.0000004);
+  } finally { s.close(); }
+});
+
+test("revocation before the receipt lookup prevents reuse of the credential", async () => {
+  const s = setup();
+  try {
+    s.setReply(() => {
+      s.connections.disconnect(s.c.tenantId, s.c.userId, s.c.connectionId);
+      return Response.json({ model: s.body.model, id: "gen-fixture", data: s.body.data });
+    });
+    const { factory, meter } = s.open();
+    assert.equal((await factory.embed(s.request)).mode, "lexical");
+    assert.equal(meter.receipts()[0]?.status, "unknown");
+    assert.deepEqual(s.calls.map(c => c.options?.method ?? "GET"), ["POST"]);
   } finally { s.close(); }
 });
 
@@ -136,6 +163,20 @@ test("direct pricing cannot settle the usage of an unexpected model at the selec
     const { factory, meter } = s.open();
     assert.equal((await factory.embed(s.request)).mode, "lexical");
     assert.equal(meter.receipts()[0]?.status, "unknown");
+  } finally { s.close(); }
+});
+
+test("a router fee alone cannot settle a call billed to a separate upstream provider key", async () => {
+  const s = setup();
+  try {
+    s.body.usage.is_byok = true;
+    s.body.usage.cost = 0;
+    const { factory, meter } = s.open();
+    assert.equal((await factory.embed(s.request)).mode, "lexical");
+    assert.equal(meter.receipts()[0]?.status, "unknown");
+    assert.equal(meter.receipts()[0]?.accountedUSD, null);
+    assert.equal((await factory.embed(s.request)).mode, "lexical");
+    assert.equal(s.calls.length, 1);
   } finally { s.close(); }
 });
 

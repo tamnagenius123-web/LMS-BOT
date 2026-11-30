@@ -8,6 +8,7 @@ import { hostedEmbeddingProfile, prepareEmbeddingBatch, readEmbeddingVectors, ty
   type EmbeddingTokenizer, type EncoderPins } from "./embedding-batch.js";
 
 export interface EmbeddingTerms extends Pick<EncoderPins, "model" | "modelRevision" | "priceSnapshot"> {
+  billing: "openrouter-credits" | "direct-openai";
   endpoint: string; providerName?: string; startsAtMs: number; endsAtMs: number;
   /** The selected endpoint's verified rate and maximum accepted rate, in USD per million input tokens. */
   usdPerMillion: number; upperUSDPerMillion: number; tokenizer: EmbeddingTokenizer;
@@ -34,6 +35,7 @@ function routeFor(options: EmbeddingOptions, tenantId: string, userId: string) {
   const terms = options.termsFor(c);
   const now = (options.now ?? Date.now)();
   if (route.status !== "resolved" || !terms || route.modelPin !== terms.model || c.pricingRevision !== terms.priceSnapshot ||
+      terms.billing !== (c.provider === "openrouter" ? "openrouter-credits" : "direct-openai") ||
       ![now, terms.startsAtMs, terms.endsAtMs, terms.usdPerMillion, terms.upperUSDPerMillion].every(Number.isFinite) ||
       now < terms.startsAtMs || now >= terms.endsAtMs || terms.usdPerMillion <= 0 || terms.upperUSDPerMillion < terms.usdPerMillion ||
       !(c.provider === "openai" ? terms.endpoint === "openai" : /^[a-z0-9-]+(?:\/[a-z0-9.-]+)?$/.test(terms.endpoint))) return null;
@@ -50,7 +52,7 @@ function object(value: unknown): Record<string, unknown> {
 function nonnegative(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0;
 }
-async function send(http: typeof fetch, secret: string, router: boolean, terms: EmbeddingTerms, input: string[]) {
+async function send(http: typeof fetch, secret: string, router: boolean, terms: EmbeddingTerms, input: string[], stillAuthorized: () => boolean) {
   const headers = { authorization: "Bearer " + secret, "content-type": "application/json" };
   const response = await http(router ? "https://openrouter.ai/api/v1/embeddings" : "https://api.openai.com/v1/embeddings", {
     method: "POST", headers, redirect: "error", body: JSON.stringify({ input, model: terms.model, dimensions: 1024, encoding_format: "float",
@@ -61,14 +63,19 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
   let provider = router ? body.provider : "openai";
   let tokens = usage.prompt_tokens;
   let cost = usage.cost;
+  let byok = usage.is_byok;
+  let consistent = true;
   // The normal embeddings response may omit provider metadata. This read cannot purchase more vectors.
   if (router && typeof requestId === "string" && /^gen-[A-Za-z0-9-]{1,124}$/.test(requestId) &&
-      (!provider || !nonnegative(cost) || !Number.isSafeInteger(tokens))) {
+      (!provider || !nonnegative(cost) || !Number.isSafeInteger(tokens) || typeof byok !== "boolean") && stillAuthorized()) {
     try {
       const receipt = await http("https://openrouter.ai/api/v1/generation?id=" + encodeURIComponent(requestId), { headers, redirect: "error" });
       if (receipt.ok) {
         const detail = object(object(await receipt.json()).data);
         if (detail.id === requestId) {
+          consistent = (detail.model == null || detail.model === body.model) && (provider == null || detail.provider_name == null ||
+            String(provider).toLowerCase() === String(detail.provider_name).toLowerCase());
+          if (typeof detail.is_byok === "boolean") byok = byok == null || byok === detail.is_byok ? detail.is_byok : null;
           provider ??= detail.provider_name;
           if (!nonnegative(cost)) cost = detail.total_cost;
           if (!Number.isSafeInteger(tokens)) tokens = detail.native_tokens_prompt ?? detail.tokens_prompt;
@@ -77,9 +84,11 @@ async function send(http: typeof fetch, secret: string, router: boolean, terms: 
     } catch { /* A failed receipt read preserves any independently reported charge. */ }
   }
   const measured = typeof tokens === "number" && Number.isSafeInteger(tokens) && tokens > 0;
-  const accountedUSD = router ? cost : measured && body.model === terms.model ? Number(tokens) * terms.usdPerMillion / 1_000_000 : null;
+  // Provider-key charges can be invoiced outside OpenRouter. A router fee alone cannot settle them.
+  const accountedUSD = router ? (byok === false ? cost : null)
+    : measured && body.model === terms.model ? Number(tokens) * terms.usdPerMillion / 1_000_000 : null;
   if (!nonnegative(accountedUSD)) throw new ModelFault("provider_failed", "embedding charge unknown");
-  const vectors = response.ok && body.model === terms.model && typeof provider === "string" &&
+  const vectors = response.ok && consistent && body.model === terms.model && typeof provider === "string" &&
     provider.toLowerCase() === (terms.providerName ?? terms.endpoint).toLowerCase() && typeof requestId === "string" &&
     (router ? /^gen-[A-Za-z0-9-]{1,124}$/ : /^[A-Za-z0-9_-]{1,128}$/).test(requestId) && measured
     ? readEmbeddingVectors(body.data, input.length) : null;
@@ -104,13 +113,14 @@ export async function embedSelectedBatch(tenantId: string, userId: string, reque
     const key = await keyFor(c);
     if (!key) return lexical("unavailable");
     const bound = batch.inputTokens * terms.upperUSDPerMillion / 1_000_000;
+    const stillAuthorized = () => routeFor(options, tenantId, userId)?.binding === binding;
     const result = await routed.runRoutedAttempt({ route: "embedding", connectionId: c.connectionId,
       credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, async () => {
-      if (routeFor(options, tenantId, userId)?.binding !== binding) return { value: null, accountedUSD: 0 };
-      return send(http, key, c.provider === "openrouter", terms, batch.input);
+      if (!stillAuthorized()) return { value: null, accountedUSD: 0 };
+      return send(http, key, c.provider === "openrouter", terms, batch.input, stillAuthorized);
     });
     if (result.kind === "replayed") return lexical("prior-attempt");
-    if (!result.value || routeFor(options, tenantId, userId)?.binding !== binding ||
+    if (!result.value || !stillAuthorized() ||
         !sameEmbeddingProfile(profile, request.index)) return lexical("unverified-response");
     return { mode: "dense", profile, ...result.value, reservationId: result.receipt.reservationId };
   } catch (e) {
