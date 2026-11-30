@@ -130,3 +130,29 @@ The first deployment ran on a broad account token. The standing route is now nar
 - 검증은 CI 기준이다(이 환경에서는 신선한 클론의 로컬 실행이 차단됨): PR #502의 ci·policy 그린, 머지 후 main 푸시 ci의 ALL 스위트 그린. 신규 스위트 `tests/student-overview-wiring.test.ts`가 USER_RUNTIME 바인딩만으로 세션이 해석되는 경로를 고정한다.
 
 남은 경계는 셋이다. (1) STUDENT_OVERVIEW의 프로덕션 소스 — 수집기의 커밋된 시간표 읽기 모델인데 그 OBJECTS 포트에는 아직 R2 어댑터가 없다(env-provider 단위). 검증된 세션은 이제 입구가 아니라 이 경계에서 정직한 503을 받는다. (2) 게이트웨이 재배포 — 이 기록 시점의 프로덕션 워커는 아직 PR #502 이전 코드라, 재배포 전까지 라이브 응답은 기존의 일괄 503 그대로다. 재배포에는 신선한 클론에서 게이트웨이 빌드를 실행하는 승인이 필요해 이 패스에서는 실행하지 않았고, 재배포 뒤 스모크(무쿠키 401 확인 포함)를 이 절에 덧붙인다. (3) 소유자 계정 실증은 여전히 소유자 단계다.
+
+### 9.7 BE04 환경변수 비밀 제공자 포트 랜딩과 비밀 등록 완료 (2026-11-30)
+
+§9.3이 연기한 등록이 소비 코드와 함께 완료됐다. 단위 BE04(청구 PR #500)가 두 PR로 랜딩됐다: PR #504 — `packages/providers`의 env-provider 포트(배포 비밀 인벤토리·존재 확인·SHA-256 지문 기반 비공개 존재 검증·멱등 등록/회전)와 게이트웨이 Durable Object 배선, 게이트웨이 번들의 `node:crypto` 외부화 + `nodejs_compat` 플래그; PR #512 — 게이트웨이 `/actions`에 `providers.status`·`providers.validate` 액션 배선(등록 보고의 지문은 표면 밖으로 나가지 않고 존재/읽기 투영만 반환). §9.6 경계 (2)의 재배포도 이 패스에서 함께 수행됐다.
+
+등록 위치는 게이트웨이 워커 하나뿐이다 — 아키텍처상 게이트웨이가 비밀 중개자이며 도메인 워커는 자격 물질을 들지 않는다. 등록된 비밀 이름(값은 어떤 산출물에도 없음):
+
+| 비밀 이름 | 출처 |
+|---|---|
+| `LMS_BOT_MASTER_KEY` | 배포 시점에 생성한 래핑 키(32바이트 난수, base64). 게이트웨이 워커 비밀에만 존재한다 — 유실 시 배포 연결은 재등록이 필요하다 |
+| `SSU_API_KEY` | 소유자 키 파일의 동명 라벨 |
+| `OPENAI_API_KEY` | 소유자 키 파일의 동명 라벨 |
+| `OPENROUTER_API_KEY` | 소유자 키 파일의 동명 라벨 |
+| `ANTHROPIC_API_KEY` | 소유자 키 파일의 라벨은 `ANTROPIC_API_KEY`(철자 누락)였고, 포트의 계약 이름인 정규 이름으로 등록했다 |
+
+키 파일의 LMS ID/PW 라벨은 워커 비밀이 아니므로 어디에도 등록하지 않았다(로그인은 Secure Vault가 정본). 게이트웨이 재배포 버전은 `b0e6cd7e-21d9-43b0-bdf7-8d51e300faed`다.
+
+스모크(재배포·등록 뒤):
+
+| 확인 | 결과 |
+|---|---|
+| `GET /health` × 5 (gateway·collector·media·digest·study) | 전부 200 |
+| `POST /actions` `providers.status` | 200 — 존재 5종 전부 true, 배포 연결 4종(deployment-openai·deployment-anthropic·deployment-openrouter·deployment-ssu-baze)이 DO 금고에 봉인 등록되고 읽기 모델에 표시됨 |
+| `POST /actions` `providers.validate` × 4 | 전부 `verified` — 실키를 포트 경유로 쓴 문서화된 카탈로그/키 읽기(OpenAI·Anthropic `/v1/models`, OpenRouter auth/key, BAZE 게이트웨이 카탈로그). 유료 모델 호출은 하지 않았다 |
+
+이로써 §9.5의 "비밀 제공자 포트 랜딩과 그 단위에서의 비밀 등록" 항목은 닫힌다. 키 파일(api.txt) 삭제는 소유자의 행위이며 이 기록 이후로 막힌 것이 없다. §9.6 경계 (1)(STUDENT_OVERVIEW의 R2 읽기 모델 바인딩)과 (3)(소유자 계정 실증)은 그대로 열려 있다.
