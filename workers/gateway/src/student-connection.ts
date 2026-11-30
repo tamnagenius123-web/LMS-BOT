@@ -160,6 +160,7 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
   // A typed school login is not application identity. Preserve a verified
   // legacy session's exact owner, but never infer an old owner from this form.
   const token = sessionCookie(request);
+  if (token && !env.APP_SESSIONS) return json({ status: "unavailable" }, 503);
   let existing;
   try { existing = token && env.APP_SESSIONS ? await readAppSession(token, env.APP_SESSIONS) : null; }
   catch { return json({ status: "unavailable" }, 503); }
@@ -214,9 +215,12 @@ export async function handleStudentConnectionStatus(request: Request, env: Stude
   const ports = env.STUDENT_CONNECTION;
   if (!ports) return json({ status: "unavailable" }, 503);
   const token = sessionCookie(request);
-  if (!token || !env.APP_SESSIONS) return json(UNCONNECTED_VIEW);
+  if (!token) return json(UNCONNECTED_VIEW);
+  if (!env.APP_SESSIONS) return json({ status: "unavailable" }, 503);
   try {
     const session = await readAppSession(token, env.APP_SESSIONS);
+    // A late passive read must not erase a newer cookie issued in another tab.
+    // Explicit connect/disconnect actions own cookie replacement and clearing.
     if (!session) return json(UNCONNECTED_VIEW);
     return json(connectionView(await ports.connectionStatus(session.tenantId, session.userId)));
   } catch {

@@ -107,15 +107,17 @@ test("a verified connection says the login was verified and offers collection", 
   ]);
 });
 
-test("a sealed-but-unverified connection never claims verification and keeps the reason verbatim", () => {
+test("a sealed-but-unverified connection offers verification recovery without collection or internal details", () => {
   const presentation = describeConnection(view({
     state: "connected", loginId: "fixture-student", credential: "sealed",
     verification: { status: "unavailable", reason: BLOCKED_REASON },
   }));
   assert.ok(!presentation.lines.some((line) => line.includes("확인됐어요")),
     "an unverified connection must not read as verified");
-  assert.ok(presentation.lines.some((line) => line.includes("아직 서버에서 확인하지 못했어요")));
-  assert.ok(presentation.lines.includes(BLOCKED_REASON));
+  assert.match(presentation.headline, /로그인 확인.*기다/);
+  assert.ok(presentation.lines.some((line) => line.includes("안전하게 저장")));
+  assert.ok(!presentation.lines.includes(BLOCKED_REASON));
+  assert.deepEqual(presentation.actions.map(action => action.id), ["retry", "reload", "disconnect"]);
 });
 
 test("a blocked collection shows the collector's reason verbatim and offers a retry", () => {
@@ -145,6 +147,7 @@ test("the connection readback is same-origin and uncached; failures are unavaila
     assert.equal(path, "/api/student/connection");
     assert.equal(options?.credentials, "same-origin");
     assert.equal(options?.cache, "no-store");
+    assert.equal(options?.redirect, "error");
     return Response.json(view());
   };
   assert.deepEqual(await loadStudentConnection(fetcher), { kind: "view", view: view() });
@@ -164,6 +167,7 @@ test("connect posts the credential once and passes the answered view through", a
   const fetcher: typeof fetch = async (path, options) => {
     assert.equal(path, "/api/student/connect");
     assert.equal(options?.method, "POST");
+    assert.equal(options?.redirect, "error");
     assert.deepEqual(JSON.parse(String(options?.body)), { loginId: "fixture-student", password: "fixture-password" });
     return Response.json(failed);
   };
@@ -189,15 +193,166 @@ test("collect and disconnect post to their routes and pass the view through", as
   const collectFetcher: typeof fetch = async (path, options) => {
     assert.equal(path, "/api/student/collect");
     assert.equal(options?.method, "POST");
+    assert.equal(options?.redirect, "error");
     return Response.json(committed);
   };
   assert.deepEqual(await requestStudentCollection(collectFetcher), { kind: "view", view: committed });
   const disconnectFetcher: typeof fetch = async (path, options) => {
     assert.equal(path, "/api/student/disconnect");
     assert.equal(options?.method, "POST");
+    assert.equal(options?.redirect, "error");
     return Response.json(view());
   };
   assert.deepEqual(await requestStudentDisconnect(disconnectFetcher), { kind: "view", view: view() });
   const noSession: typeof fetch = async () => Response.json({ status: "sign_in_required" }, { status: 401 });
-  assert.deepEqual(await requestStudentCollection(noSession), { kind: "unavailable" });
+  assert.deepEqual(await requestStudentCollection(noSession), { kind: "sign_in_required" });
+});
+
+test("only the exact known HTTP status and error code pair offers account recovery", async () => {
+  const readers = [loadStudentConnection, requestStudentCollection, requestStudentDisconnect,
+    (fetcher: typeof fetch) => submitStudentConnection(fetcher, "fixture-student", "fixture-password")];
+  for (const [status, kind] of [[401, "sign_in_required"], [403, "verification_required"],
+    [409, "identity_mapping_required"]] as const) {
+    for (const read of readers) {
+      assert.deepEqual(await read(async () => Response.json({ status: kind }, { status })), { kind });
+      assert.deepEqual(await read(async () => Response.json({ status: "unknown" }, { status })), { kind: "unavailable" });
+      assert.deepEqual(await read(async () => Response.json({ status: kind }, { status: 503 })), { kind: "unavailable" });
+    }
+  }
+});
+
+class UiElement extends EventTarget {
+  children: UiElement[] = [];
+  value = "";
+  name = "";
+  textContent = "";
+  hidden = false;
+  constructor(readonly tag: string) { super(); }
+  setAttribute() {}
+  focus() {}
+  append(...nodes: UiElement[]) { this.children.push(...nodes); }
+  replaceChildren(...nodes: UiElement[]) { this.children = nodes; }
+}
+
+const flushUi = () => new Promise<void>(resolve => setImmediate(resolve));
+function mountUi(events: string[]) {
+  const elements: UiElement[] = [], section = new UiElement("section");
+  const doc = { createElement(tag: string) { const element = new UiElement(tag); elements.push(element); return element; } };
+  mountStudentConnection(doc as unknown as Document, section as unknown as HTMLElement,
+    () => events.push("changed"), () => events.push("changing"));
+  return {
+    form: () => elements.find(element => element.tag === "form")!,
+    input: (name: string) => elements.find(element => element.name === name)!,
+    actions: () => section.children[1]!.children,
+    text: () => section.children[0]!.children.map(element => element.textContent).join(" "),
+    click(label: RegExp) {
+      const button = section.children[1]!.children.find(element => label.test(element.textContent));
+      assert.ok(button, "recovery action must be visible");
+      button.dispatchEvent(new Event("click"));
+    },
+  };
+}
+
+test("pending students retry verification with the current login and cookie, clearing the password without disconnecting", async t => {
+  const events: string[] = [], paths: string[] = [];
+  const pending = view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+    verification: { status: "unavailable", reason: BLOCKED_REASON } });
+  t.mock.method(globalThis, "fetch", async (path: string, options?: RequestInit) => {
+    paths.push(path);
+    if (path === "/api/student/connect") {
+      assert.equal(options?.credentials, "same-origin");
+      assert.deepEqual(JSON.parse(String(options?.body)), { loginId: "fixture-student", password: "fixture-password" });
+    }
+    return Response.json(pending);
+  });
+  const ui = mountUi(events);
+  await flushUi();
+  assert.ok(!ui.actions().some(button => /수집/.test(button.textContent)));
+  ui.click(/로그인 다시 확인/);
+  assert.equal(ui.form().hidden, false);
+  assert.equal(ui.input("loginId").value, "fixture-student");
+  ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  assert.equal(ui.input("password").value, "");
+  assert.deepEqual(events, ["changing"]);
+  await flushUi();
+  assert.deepEqual(events, ["changing", "changed"]);
+  assert.deepEqual(paths, ["/api/student/connection", "/api/student/connect"]);
+  assert.equal(ui.form().hidden, true);
+  assert.match(ui.text(), /로그인 확인.*기다/);
+});
+
+test("disconnect immediately closes a pending retry form and clears its password while the request is in flight", async t => {
+  const events: string[] = [];
+  let finish!: () => void;
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/disconnect") {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return Response.json(view());
+    }
+    return Response.json(view({ state: "connected", loginId: "fixture-student", credential: "sealed" }));
+  });
+  const ui = mountUi(events);
+  await flushUi();
+  ui.click(/로그인 다시 확인/);
+  ui.input("password").value = "fixture-password";
+  ui.form().children[2]!.textContent = "이전 입력을 확인해 주세요.";
+  ui.click(/연결 해제/);
+  assert.equal(ui.form().hidden, true);
+  assert.equal(ui.input("password").value, "");
+  assert.equal(ui.form().children[2]!.textContent, "");
+  assert.deepEqual(events, ["changing"]);
+  finish();
+  await flushUi();
+  assert.equal(ui.form().hidden, true);
+  assert.equal(ui.input("password").value, "");
+  assert.match(ui.text(), /연결되어 있지 않아요/);
+  assert.deepEqual(events, ["changing", "changed"]);
+});
+
+test("an identity mismatch explains account recovery without retrying credentials or replacing the current login", async t => {
+  const paths: string[] = [], events: string[] = [];
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    paths.push(path);
+    return path === "/api/student/connect"
+      ? Response.json({ status: "identity_mapping_required" }, { status: 409 })
+      : Response.json(view({ state: "connected", loginId: "existing-student", credential: "sealed",
+        verification: { status: "verified", reason: null } }));
+  });
+  const ui = mountUi(events);
+  await flushUi();
+  ui.input("loginId").value = "another-student";
+  ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.match(ui.text(), /현재 연결된 계정.*달라/);
+  assert.match(ui.text(), /연결을 해제/);
+  assert.equal(ui.input("password").value, "");
+  assert.equal(paths.filter(path => path === "/api/student/connect").length, 1);
+  ui.click(/현재 계정으로 다시 연결/);
+  assert.equal(ui.input("loginId").value, "existing-student");
+  assert.equal(ui.input("password").value, "");
+  assert.deepEqual(events, ["changing", "changed"]);
+});
+
+test("collection refusals offer sign-in or verification recovery instead of another collection attempt", async t => {
+  let code = "verification_required";
+  t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/collect"
+    ? Response.json({ status: code }, { status: code === "sign_in_required" ? 401 : 403 })
+    : Response.json(view({ state: "connected", loginId: "fixture-student", credential: "sealed",
+      verification: { status: "verified", reason: null } })));
+  const ui = mountUi([]);
+  await flushUi();
+  ui.click(/수집 시작/);
+  await flushUi();
+  assert.match(ui.text(), /학교 로그인 확인이 필요/);
+  assert.ok(!ui.actions().some(button => /수집/.test(button.textContent)));
+  ui.click(/상태 다시 확인/);
+  await flushUi();
+  code = "sign_in_required";
+  ui.click(/수집 시작/);
+  await flushUi();
+  assert.match(ui.text(), /다시 로그인/);
+  ui.click(/계정 연결/);
+  assert.equal(ui.form().hidden, false);
 });
