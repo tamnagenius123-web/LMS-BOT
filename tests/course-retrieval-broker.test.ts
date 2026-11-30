@@ -100,7 +100,7 @@ test("the route rejects forged scope, partial sessions and notebook access chang
   assert.equal((await f.send({}, "https://foreign.invalid")).status, 403);
   assert.equal((await f.send({ notebookId: "another" })).status, 404);
   f.state.verified = false;
-  assert.equal((await f.send({ semantic: true })).status, 403);
+  assert.equal((await f.send({ semantic: true })).status, 401);
   f.state.verified = true;
   f.ctx.userId = "another";
   assert.equal((await f.send({ semantic: true })).status, 404);
