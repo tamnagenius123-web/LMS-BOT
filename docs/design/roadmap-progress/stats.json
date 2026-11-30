@@ -1,11 +1,11 @@
 {
-  "generated_from": "units.json revision 225 + GitHub PR merged_at timeline",
-  "units_revision": 225,
+  "generated_from": "units.json revision 226 + GitHub PR merged_at timeline",
+  "units_revision": 226,
   "total_units": 226,
   "states": {
     "merged": 129,
-    "claimed": 16,
-    "unclaimed": 71,
+    "claimed": 17,
+    "unclaimed": 70,
     "blocked_source": 9,
     "blocked_authorization": 1
   },
@@ -13,9 +13,9 @@
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-11-30T21:17:13+09:00",
-  "merged_prs_total": 692,
+  "merged_prs_total": 709,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T22:16:33+09:00",
+  "last_pr_merge_kst": "2026-12-01T00:17:45+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -46,7 +46,9 @@
     "11-30 19:00": 27,
     "11-30 20:00": 29,
     "11-30 21:00": 26,
-    "11-30 22:00": 6
+    "11-30 22:00": 13,
+    "11-30 23:00": 8,
+    "12-01 00:00": 2
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -70,8 +72,7 @@
     }
   },
   "ready_to_start": [
-    "MR06",
-    "SK03"
+    "MR06"
   ],
   "blocked_clusters": {
     "Live SSU observation blanks": 3,
@@ -185,8 +186,8 @@
       "total": 48,
       "states": {
         "merged": 28,
-        "unclaimed": 18,
-        "claimed": 2
+        "unclaimed": 17,
+        "claimed": 3
       }
     },
     "1.0.0": {
