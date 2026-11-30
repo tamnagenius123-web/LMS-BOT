@@ -33,6 +33,7 @@ export interface StudentConnectionState {
   sealed: boolean;
   loginId: string | null;
   record: StudentConnectionRecord | null;
+  generation?: number;
 }
 
 // Reasons cross back to the client, so they are bounded at the store:

@@ -22,6 +22,14 @@ class_name = "UserRuntimeDO"
 name = "USER_KNOWLEDGE"
 class_name = "UserKnowledgeDO"
 
+[[durable_objects.bindings]]
+name = "USER_IDENTITY"
+class_name = "UserIdentityDO"
+
+[[durable_objects.bindings]]
+name = "USER_SECRET"
+class_name = "UserSecretDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRuntimeDO"]
@@ -29,6 +37,10 @@ new_sqlite_classes = ["UserRuntimeDO"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["UserKnowledgeDO"]
+
+[[migrations]]
+tag = "be01-identity-secret-v1"
+new_sqlite_classes = ["UserIdentityDO", "UserSecretDO"]
 
 [[r2_buckets]]
 binding = "VAULT"
