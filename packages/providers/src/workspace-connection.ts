@@ -80,7 +80,9 @@ export class WorkspaceConnectionService {
       throw new WorkspaceConnectionRefusal("consent_not_found", `no pending consent ${consentId} for this tenant/user`);
     if (state !== consent.state)
       throw new WorkspaceConnectionRefusal("consent_state_mismatch", "the callback state does not match the issued consent nonce");
-    const epoch = consent.authorityEpoch ?? 0;
+    const epoch = consent.authorityEpoch;
+    if (epoch === undefined)
+      throw new WorkspaceConnectionRefusal("consent_not_found", "legacy consent cannot prove current authority; start a fresh consent");
     this.assertAuthority(epoch);
     this.sql.run("DELETE FROM workspace_consents WHERE tenant_id = ? AND user_id = ? AND consent_id = ?",
       this.tenantId, this.userId, consentId);

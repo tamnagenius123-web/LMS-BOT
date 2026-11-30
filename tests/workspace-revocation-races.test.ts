@@ -81,6 +81,28 @@ test("an in-flight initial consent cannot overwrite revoke and same-clock versio
   } finally { s.close(); }
 });
 
+test("unfenced legacy consent cannot reactivate a revoked connection; fresh consent is required", async () => {
+  const s = setup();
+  try {
+    const { consent } = s.service().beginConnect(["drive"]);
+    // Before epoch fencing, revocation left pending consent in this exact format.
+    s.sql.run("UPDATE workspace_consents SET metadata = ? WHERE tenant_id = ? AND user_id = ? AND consent_id = ?",
+      JSON.stringify(consent), ref.tenantId, ref.userId, consent.consentId);
+    const disabled = { ...ref, status: "disabled", grantedScopes: [], credentialVersion: 0,
+      accessTokenExpiresAt: null, consentedAt: 1_700_000_000_000, updatedAt: 1_700_000_000_000 };
+    s.sql.run("INSERT INTO workspace_connections VALUES (?, ?, ?, ?)",
+      ref.tenantId, ref.userId, ref.connectionId, JSON.stringify(disabled));
+    let exchanges = 0;
+    s.oauth.exchangeCode = async () => { exchanges++; return grant(); };
+    await assert.rejects(s.service().completeConnect(consent.consentId, consent.state, "synthetic-old-code"), stale);
+    assert.equal(exchanges, 0);
+    assert.deepEqual(s.service().readback().connection, disabled);
+    assert.equal(s.credentials.retrieve(ref), null);
+    assert.equal((await s.connect()).status, "active");
+    assert.equal(exchanges, 1);
+  } finally { s.close(); }
+});
+
 for (const outcome of ["success", "failure"] as const) test(`late refresh ${outcome} cannot overwrite revoke and same-clock reconnect`, async () => {
   const s = setup(), refresh = deferred<Omit<GoogleTokenGrant, "grantedScopeUris">>();
   try {
