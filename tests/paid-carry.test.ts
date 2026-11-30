@@ -62,7 +62,7 @@ test("a late prior-day overrun blocks new calls in the current bucket", async t 
   await assert.rejects(meter.run(1, async () => assert.fail("unfrozen late overrun")), refused);
 });
 
-test("an old callback clock cannot rewind a newer day or release another reservation", async t => {
+test("an old callback clock cannot rewind a newer day or change its settled usage", async t => {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
   let now = 0;
@@ -92,4 +92,17 @@ test("an unresolved legacy lock without a receipt stays held for reconciliation"
   await assert.rejects(meter.run(1, async () => assert.fail("unreceipted rollover")), refused);
   assert.deepEqual({ ...sql.rows("SELECT day,used,busy FROM paid_counter")[0] }, { day: "old", used: 2, busy: 1 });
   assert.deepEqual(meter.receipts(), []);
+});
+
+test("a stale admission clock cannot reopen an earlier budget day", async t => {
+  const { sql, close } = nodeSqlitePort();
+  t.after(close);
+  let day = "2026-01-20";
+  const open = () => new SqlitePaidCounter(sql, "clock", () => day, { capUSD: 1 });
+  await open().run(1, charge(1));
+  day = "2026-01-19";
+  await assert.rejects(open().run(1, async () => assert.fail("clock rewound")), refused);
+  day = "2026-01-20";
+  await assert.rejects(open().run(1e-9, async () => assert.fail("current exposure erased")), refused);
+  assert.deepEqual({ ...sql.rows("SELECT day,used FROM paid_counter")[0] }, { day, used: 1 });
 });
