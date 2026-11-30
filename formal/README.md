@@ -20,6 +20,12 @@ The ranked theorem index is [claims.json](claims.json). The research memo and it
 
 The TypeScript paths in each entry identify contracts or decisions constrained by the model. They are not evidence of implementation conformance. In particular, the current vault's immutable artifacts and the study page's revision checks do not establish all learner-memory deletion behavior. Independent TypeScript/model replay has its own status.
 
+## Proof certificates in CI
+
+The formal job generates one certificate per kernel-checked theorem after the registered replays succeed. Each certificate identifies the exact checkout, workflow run and attempt, Lean statement revision, proof and local model dependencies. Its implementation and fixture digests use UTF-8 text with LF line endings. On pull requests the checkout is GitHub's tested merge commit. The gateway build verifies the receipt for that same checkout and run. The certificate JSON is available in the formal step's run log. Running the checker locally produces a diagnostic.
+
+The memory fixture covers ownership and restore, and the promotion fixture exercises the production plugin registry and gateway. Both claims retain whole-claim conformance `not-run`. Budget reports `observed-budget-subset-with-gaps`. Deferred retrieval has no certificate.
+
 ## Browser action conformance
 
 The [action fixture](../tests/formal-conformance/action-traces.json) runs through Lean’s admitted-grant transitions and two TypeScript boundaries. The Decider facade and browser candidate resolver accept an offered read and refuse an unoffered choice, a candidate from an older control epoch and a submission operation. In the browser task gateway, seven deliveries cover an authorized read, its idempotent replay, revocation between requests, revocation after audit commit, missing read permission and a prohibited stored task. Every observed handoff to the SQLite pending queue has an earlier committed authorization row for the same request. A successful replay returns the stored result without another handoff.
