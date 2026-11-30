@@ -18,7 +18,7 @@ import {
   type OpenRouterSpeechOptions, type SpeechAudioPort,
 } from "./openrouter-speech.js";
 import { guardedSpeechPort } from "./speech-gate.js";
-import { embedSelectedBatch, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
+import { embedSelectedBatch, type EmbeddingAuthority, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
 
 export type ProviderFactoryRefusalCode =
   | RouteRefusalCode
@@ -130,10 +130,10 @@ export class TenantProviderFactory {
       throw new ProviderFactoryRefusal(route.code, route.reason);
   }
 
-  embed(request: EmbeddingRequest): Promise<EmbeddingResult> {
+  embed(request: EmbeddingRequest, authority?: EmbeddingAuthority): Promise<EmbeddingResult> {
     return embedSelectedBatch(this.tenantId, this.userId, request, this.deps.embedding, this.deps.meter,
       connection => this.keyVaultFor(connection).resolve(this.tenantId, connection.secretRef, connection.provider),
-      this.deps.http ?? fetch);
+      this.deps.http ?? fetch, authority);
   }
 
   private keyVaultFor(connection: ProviderConnection): KeyVaultPort {
