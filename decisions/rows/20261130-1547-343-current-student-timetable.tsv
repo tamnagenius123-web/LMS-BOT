@@ -1,0 +1,1 @@
+2026-11-30 15:47 KST	Invalidate the live timetable on account refresh and page suspension, and revalidate the active session on return.	A delayed earlier overview otherwise overwrites the signed-out state or discloses the previous student's courses after browser history navigation.	dhkim0066	DP03.1 #665, tests/web-student-live.test.ts
