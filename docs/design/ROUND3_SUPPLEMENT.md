@@ -1,3 +1,14 @@
+---
+type: Supplement
+title: "ROUND3_SUPPLEMENT — Astra Pro 라운드3 랜딩 보충 노트"
+description: "Landing supplement for the Round 3 delta: the landing tally of registrations, state transitions and scope replacements that resolve the audit blockers; where it conflicts with the original, this note wins."
+tags: [supplement, round-3]
+x-lms-profile: "1"
+x-lms-id: lms.design.round3-supplement
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.round3-delta}
+---
 # ROUND3_SUPPLEMENT — Astra Pro 라운드3 랜딩 보충 노트
 
 **일자:** 2026-11-29 (KST). **대상 원본 (불변 보존):** `ASTRA_ROUND3_DELTA.md` (Astra Pro 설계 세션 델타, sha256 `21c9698edd56045179879790a2d172e3788739757e8dd1409fb41b72f7880fc9`). 원본은 고치지 않는다. 이 노트와 원본이 충돌하면 **이 노트가 이긴다.**

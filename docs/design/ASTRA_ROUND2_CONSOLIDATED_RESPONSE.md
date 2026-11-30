@@ -1,3 +1,16 @@
+---
+type: Consolidated response
+title: "Astra Round 2 consolidated response"
+description: "Cover response of the Round 2 commission, consolidating eight follow-ups and the Decider correction into three memos: BYOK/Decider dispositions, Prime/Foundry/feedback research, and Lean/INORI/sparse-memory research."
+tags: [astra, round-2]
+x-lms-profile: "1"
+x-lms-id: lms.design.round2-response
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.byok-decider-memo}
+  - {kind: cites, target: lms.design.prime-foundry-feedback}
+  - {kind: cites, target: lms.design.lean-inori-sparse-memory}
+---
 Completed the consolidated work as three separate memos, incorporating all eight follow-ups and the latest Decider correction.
 
 | Document | Contents |
