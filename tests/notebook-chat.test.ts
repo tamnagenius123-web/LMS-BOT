@@ -176,3 +176,77 @@ test("transcript citations use the indexed segment bounds, not narrower unaligne
   assert.equal((await at(10, 20)).status, "grounded");
   assert.deepEqual(await at(18, 19), { status: "unavailable" });
 });
+
+
+test("trusted session service saves and reopens exact references without accepting identity from the request", async () => {
+  const { createNotebookNoteService } = await import("../workers/study/src/notebook-note-service.js");
+  const f = await fixture();
+  const service = createNotebookNoteService({ objects: f.objects, index: f.index, access: f.access }, owner);
+  const { tenantId: _tenant, ...pin } = f.input;
+  const { tenantId: _sourceTenant, ...evidence } = f.evidence;
+  const input = { ...pin, citations: [{ evidence, quote: "핵심 설명" }] };
+  assert.deepEqual(await service.save({ ...input, userId: "foreign" }), { status: "invalid_request" });
+  assert.deepEqual(await service.save({ ...input, citations: f.input.citations }), { status: "invalid_request" });
+  const saved = await service.save(input);
+  assert.equal(saved.status, "saved");
+  if (saved.status !== "saved") return;
+  assert.deepEqual(await service.save(input), saved);
+  const request = { notebookId, noteId: saved.noteId };
+  const read = await service.read(request);
+  assert.equal(read.status, "prepared");
+  if (read.status === "prepared") assert.equal(read.note.citations[0]?.quote, "핵심 설명");
+  f.revoke();
+  assert.deepEqual(await service.read(request), { status: "unavailable" });
+});
+
+test("trusted session service rejects malformed requests before entering the repository", async () => {
+  const { createNotebookNoteService } = await import("../workers/study/src/notebook-note-service.js");
+  const objects = new MemoryObjectStore();
+  objects.get = async () => assert.fail("invalid request touched storage");
+  const service = createNotebookNoteService({ objects, index: new ArtifactProjection(nodeSqlitePort().sql),
+    access: { async canRead() { return assert.fail("invalid request touched source access"); } } }, owner);
+  for (const input of [null, [], {}, { notebookId, sourceSetRevisionId: "x", citations: [{}] },
+    { notebookId, sourceSetRevisionId: "x", citations: Array(21).fill({}) },
+    { notebookId, sourceSetRevisionId: "x", citations: [{ quote: "a", evidence: {
+      artifactId: "a", revisionId: "b", anchor: { kind: "span", start: 0.5, end: 1 },
+    } }] },
+  ]) assert.deepEqual(await service.save(input), { status: "invalid_request" });
+  assert.deepEqual(await service.read({ notebookId, noteId: "unsupported" }), { status: "invalid_request" });
+});
+
+test("a search result pin saves the authoritative bounded source span, not a UI excerpt", async () => {
+  const { createNotebookNoteService } = await import("../workers/study/src/notebook-note-service.js");
+  const body = "시험 범위 " + "가".repeat(290) + " 끝";
+  const f = await fixture(body);
+  const service = createNotebookNoteService({ objects: f.objects, index: f.index, access: f.access }, owner);
+  const selected = { notebookId, sourceSetRevisionId: f.input.sourceSetRevisionId, citations: [{
+    artifactId: f.evidence.artifactId, revisionId: f.evidence.revisionId,
+    anchor: { kind: "span", start: 0, end: body.length },
+  }] };
+  assert.deepEqual(await service.saveFromPins({ ...selected, excerpt: body.slice(0, 240) }), { status: "invalid_request" });
+  const saved = await service.saveFromPins(selected);
+  assert.equal(saved.status, "saved");
+  if (saved.status !== "saved") return;
+  assert.deepEqual(await service.saveFromPins(selected), saved);
+  const read = await service.read({ notebookId, noteId: saved.noteId });
+  assert.equal(read.status, "prepared");
+  if (read.status === "prepared") assert.equal(read.note.citations[0]?.quote, body);
+  f.revoke();
+  assert.deepEqual(await service.saveFromPins(selected), { status: "unavailable" });
+});
+
+test("an owner-bound notebook without a search index derives staleness from the committed vault head", async () => {
+  const f = await fixture();
+  const repo = new NotebookSourceSetRepository(f.objects, f.vault, null, owner, f.access);
+  const pinned = await groundNotebookAnswer(repo, f.input);
+  assert.equal(pinned.status, "grounded");
+  if (pinned.status === "grounded") assert.equal(pinned.citations[0]?.stale, false);
+  await f.add("r2", "현재 표시되는 다른 본문.", "r1");
+  const old = await groundNotebookAnswer(repo, f.input);
+  assert.equal(old.status, "grounded");
+  if (old.status === "grounded") assert.deepEqual(old.citations, [
+    { evidence: f.evidence, quote: "핵심 설명", stale: true },
+  ]);
+  await f.vault.deleteHead(owner.tenantId, f.evidence.artifactId);
+  assert.deepEqual(await groundNotebookAnswer(repo, f.input), { status: "unavailable" });
+});

@@ -10,10 +10,17 @@ import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
+import { createNotebookNoteService } from "../../study/src/notebook-note-service.js";
 
+const noteSpan = pin.extend({ anchor: z.strictObject({
+  kind: z.literal("span"), start: z.int().nonnegative(), end: z.int().positive(),
+}).refine(a => a.end > a.start && a.end - a.start <= 2000) });
 const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.enum(["list-notebooks", "list-sources"]), requestId: id, cursor: z.string().min(1).max(2048).optional() }),
   z.strictObject({ action: z.literal("read"), requestId: id, notebookId: id }),
+  z.strictObject({ action: z.literal("save-note"), requestId: id, notebookId: id,
+    sourceSetRevisionId: id, citations: z.array(noteSpan).min(1).max(20) }),
+  z.strictObject({ action: z.literal("read-note"), requestId: id, notebookId: id, noteId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ action: z.literal("select"), requestId: id, notebookId: id, expectedRevisionId: id.nullable(),
     sources: z.array(pin).max(MAX_NOTEBOOK_SELECTION).refine(rows => new Set(rows.map(ref => JSON.stringify([ref.artifactId, ref.revisionId]))).size === rows.length) }),
 ]);
@@ -42,13 +49,22 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
     const originals = new ObservedNotebookOriginals(objects, vault);
     const notebooks = new NotebookSourceSetRepository(objects, vault, null, owner, originals);
+    const notes = createNotebookNoteService({ objects, index: null, access: originals }, owner);
     const actionId = "student.notebooks." + intent.action;
     const result = await dispatchAction(auth, { actionId, pluginId: "notebooks", tenantId: owner.tenantId,
       requestId: "notebooks:" + await hashValue([owner.userId, intent.requestId]), resourceRefs: [], input: intent }, {
       id: actionId, capabilities: ["read-source"], manifest: { id: "notebooks", version: "1", contractVersion: "1",
         capabilities: ["read-source"], inputs: ["NotebookIntent"], outputs: ["AccessResult"], stages: {} },
       inputTenant: () => owner.tenantId, validateInput: (value): value is typeof intent => value === intent,
-      nonReplayable: true, secretResult: ["revisionId"], execute: async (value): Promise<{ status: number; revisionId?: string }> => {
+      nonReplayable: true, secretInput: ["citations", "noteId"], secretResult: ["revisionId", "noteId"],
+      execute: async (value): Promise<{ status: number; revisionId?: string; noteId?: string }> => {
+        if (value.action === "save-note") {
+          const { notebookId, sourceSetRevisionId, citations } = value;
+          if (!await notebooks.readCurrentSourceSet(owner.tenantId, notebookId, sourceSetRevisionId)) return { status: 409 };
+          const saved = await notes.saveFromPins({ notebookId, sourceSetRevisionId, citations }, authorize);
+          return saved.status === "saved" ? { status: 200, noteId: saved.noteId }
+            : { status: saved.status === "invalid_request" ? 400 : 404 };
+        }
         if (value.action !== "select") return { status: 200 };
         await authorize();
         try {
@@ -65,6 +81,12 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
     if (!result.ok) return reply({}, result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503);
     await authorize();
     if (result.value.status !== 200) return reply({}, result.value.status);
+    if (intent.action === "save-note") return reply({ noteId: result.value.noteId }, 200);
+    if (intent.action === "read-note") {
+      const note = await notes.read({ notebookId: intent.notebookId, noteId: intent.noteId });
+      await authorize();
+      return note.status === "prepared" ? reply(note, 200) : reply({}, 404);
+    }
     let body: unknown;
     if (intent.action === "list-notebooks") body = await notebooks.listCurrentNotebooks(intent.cursor);
     else if (intent.action === "list-sources") {

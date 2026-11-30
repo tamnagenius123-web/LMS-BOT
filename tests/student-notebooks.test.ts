@@ -36,6 +36,22 @@ test("verified students list and select only their observed originals in indepen
   assert.equal((await send({ action: "read", notebookId: "common" })).status, 404);
   const kept = await select([one], null); assert.equal(kept.status, 200);
   const revision = kept.data.sourceSet.revisionId;
+  const noteInput = { action: "save-note", notebookId: "common", sourceSetRevisionId: revision,
+    citations: [{ ...one, anchor: { kind: "span", start: 0, end: 7 } }] };
+  assert.equal((await send({ ...noteInput, excerpt: "not trustworthy" })).status, 400);
+  const note = await send(noteInput);
+  assert.equal(note.status, 200);
+  assert.match(note.data.noteId, /^[a-f0-9]{64}$/);
+  assert.deepEqual((await send(noteInput)).data, note.data);
+  const readNote = { action: "read-note", notebookId: "common", noteId: note.data.noteId };
+  assert.equal((await send(readNote)).data.note.citations[0].quote, "private");
+  actor = b;
+  assert.equal((await send(readNote)).status, 404);
+  actor = a;
+  verified = false;
+  assert.equal((await send(readNote)).status, 401);
+  verified = true;
+
   assert.deepEqual(kept.data.sourceSet.sources, [artifactRef({ ...one, tenantId: "ssu" })]);
   assert.deepEqual((await send({ action: "list-notebooks" })).data.notebooks, ["common"]);
   assert.equal((await select([], "obsolete")).status, 409);

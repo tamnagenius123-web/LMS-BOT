@@ -4,7 +4,7 @@ import type { NotebookOwner, NotebookSourceSetRepository } from "../../../packag
 import { hashValue } from "../../../packages/core/src/collection.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 
-type NotebookSources = Pick<NotebookSourceSetRepository, "readSourceSetRevision" | "retrieve">;
+type NotebookSources = Pick<NotebookSourceSetRepository, "readSourceSetRevision" | "retrieveSelected">;
 type Citation = { evidence: EvidenceRef; quote: string };
 export interface NotebookAnswerInput {
   tenantId: string;
@@ -78,7 +78,7 @@ async function resolveCitations(repo: NotebookSources, pin: NotebookPin, candida
       set.revisionId !== pin.sourceSetRevisionId) return unavailable();
     const pins = new Set(set.sources.map(refKey));
     if (candidates.some(c => !pins.has(refKey(c.evidence)))) return unavailable();
-    const result = await repo.retrieve(set);
+    const result = await repo.retrieveSelected(set, candidates.map(c => c.evidence));
     if (result.tenantId !== set.tenantId || result.notebookId !== set.notebookId ||
       result.sourceSetRevisionId !== set.revisionId) return unavailable();
     const sources = new Map(result.members.map(m => [refKey(m.ref), m]));
@@ -156,9 +156,23 @@ export class NotebookNoteStore {
       return unavailable();
     const draft = await prepareNotebookNote(this.sources, input);
     if (draft.status !== "prepared") return draft;
+    return this.persist(input, draft.note.citations.map(c => c.evidence));
+  }
+  // Search displays a cropped excerpt. Only the committed source may supply the
+  // exact persisted span; a former result or pasted excerpt is not proof.
+  async saveFromPins(request: NotebookPin & { citations: readonly EvidenceRef[] }, authorize?: () => Promise<void>) {
+    const input = structuredClone(request);
+    if (input.tenantId !== this.owner.tenantId || !input.notebookId || !input.citations.every(isSpanEvidence))
+      return unavailable();
+    const result = await resolveCitations(this.sources, input, input.citations.map(evidence => ({ evidence })));
+    return result.status === "grounded" ? this.persist(input, result.citations.map(c => c.evidence), authorize) : result;
+  }
+  private async persist(input: NotebookPin, citations: readonly EvidenceRef[], authorize?: () => Promise<void>):
+    Promise<{ status: "saved"; noteId: string } | Unavailable> {
     const pointers: SavedNotePointers = { version: 1, sourceSetRevisionId: input.sourceSetRevisionId,
-      citations: draft.note.citations.map(c => c.evidence) };
+      citations };
     const noteId = await hashValue(pointers), key = await this.key(input.notebookId, noteId);
+    await authorize?.();
     const stored = await this.objects.putIfMatch(key, new TextEncoder().encode(JSON.stringify(pointers)), null);
     if (!stored) {
       // A CAS loss is a replay only when its persisted record is identical.

@@ -47,10 +47,13 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
 
   let selected: z.infer<typeof selection> | null = null;
   let pending: AbortController | null = null;
+  let noteRequests = new AbortController();
   function clearResults() {
     detail.clear();
     pending?.abort();
     pending = null;
+    noteRequests.abort();
+    noteRequests = new AbortController();
     list.replaceChildren();
     pages.replaceChildren();
     pages.hidden = true;
@@ -86,6 +89,70 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   });
   input.addEventListener("input", clearResults);
   semantic.addEventListener("change", () => { clearResults(); details.hidden = !semantic.checked; });
+  function appendNoteActions(row: HTMLElement, source: z.infer<typeof ref>, pin: z.infer<typeof selection>) {
+    if (source.anchor.end - source.anchor.start > 2000) return;
+    const { artifactId, revisionId, anchor } = source;
+    const save = el("button", "인용 저장"), open = el("button", "저장한 인용 열기");
+    save.type = open.type = "button";
+    open.hidden = true;
+    const message = el("span"), excerpt = el("div");
+    message.setAttribute("aria-live", "polite");
+    excerpt.setAttribute("aria-label", "저장한 인용");
+    row.append(save, open, message, excerpt);
+    const signal = noteRequests.signal;
+    const current = () => !signal.aborted && selected === pin && row.isConnected && !doc.hidden;
+    const send = (command: object) => fetcher("/api/student/notebooks", {
+      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { "content-type": "application/json" },
+      signal: AbortSignal.any([signal, AbortSignal.timeout(12_000)]),
+      body: JSON.stringify({ notebookId: pin.notebookId, requestId: crypto.randomUUID(), ...command }),
+    });
+    let noteId: string | undefined;
+    save.addEventListener("click", async () => {
+      if (!current()) return;
+      save.disabled = true;
+      try {
+        const res = await send({ action: "save-note", sourceSetRevisionId: pin.sourceSetRevisionId,
+          citations: [{ artifactId, revisionId, anchor }] });
+        if (!current()) return;
+        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
+        if (!res.ok) throw new Error("note save unavailable");
+        const saved = z.object({ noteId: z.string().regex(/^[a-f0-9]{64}$/) }).parse(await res.json());
+        if (!current()) return;
+        noteId = saved.noteId;
+        open.hidden = false;
+        message.textContent = "인용을 저장했어요.";
+      } catch { if (current()) message.textContent = "인용을 저장하지 못했어요. 자료 선택을 확인해 주세요."; }
+      finally { if (current()) save.disabled = false; }
+    });
+    open.addEventListener("click", async () => {
+      if (!current() || !noteId) return;
+      open.disabled = true;
+      excerpt.replaceChildren();
+      try {
+        const res = await send({ action: "read-note", noteId });
+        if (!current()) return;
+        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
+        if (!res.ok) throw new Error("note read unavailable");
+        const result = z.object({ status: z.literal("prepared"), note: z.object({ notebookId: id, sourceSetRevisionId: id,
+          citations: z.array(z.object({ evidence: ref, quote: z.string().max(2000), stale: z.boolean() })).length(1),
+        }) }).parse(await res.json());
+        if (!current()) return;
+        const cited = result.note.citations[0]!;
+        if (result.note.notebookId !== pin.notebookId || result.note.sourceSetRevisionId !== pin.sourceSetRevisionId ||
+            cited.evidence.tenantId !== source.tenantId || cited.evidence.artifactId !== artifactId ||
+            cited.evidence.revisionId !== revisionId || cited.evidence.anchor.start !== anchor.start ||
+            cited.evidence.anchor.end !== anchor.end || cited.quote.length !== anchor.end - anchor.start) {
+          invalidateSelection(409); return;
+        }
+        for (const line of result.note.citations) {
+          excerpt.append(el("blockquote", line.quote));
+          if (line.stale) excerpt.append(el("p", "더 최신 원문이 있어요. 이 인용은 저장 당시 버전입니다."));
+        }
+      } catch { if (current()) message.textContent = "저장한 인용을 읽을 수 없어요."; }
+      finally { if (current()) open.disabled = false; }
+    });
+  }
   async function run(preparing: boolean, requestedPage = 0) {
     clearResults();
     const query = input.value.trim();
@@ -95,7 +162,8 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     status.textContent = preparing ? "선택 자료를 준비하고 있어요…" : "검색 중…";
     submit.disabled = prepare.disabled = true;
     try {
-      const pin = { ...selected, requestId: crypto.randomUUID() };
+      const active = selected;
+      const pin = { ...active, requestId: crypto.randomUUID() };
       const res = await fetcher("/api/student/course-search", { method: "POST", credentials: "same-origin",
         cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
@@ -126,6 +194,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
             source: { artifactId: hit.ref.artifactId, revisionId: hit.ref.revisionId } }, title);
         });
         li.append(title, el("p", hit.excerpt));
+        appendNoteActions(li, hit.ref, active);
         list.append(li);
       }
       const method = page.mode === "dense" ? "의미 검색" : "단어 검색";
