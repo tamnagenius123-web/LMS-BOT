@@ -6,6 +6,7 @@ import { studentNotebookPinSchema as pin } from "../../../packages/contracts/src
 import { studentCourseIdSchema, timetableCourseKeySchema, timetableTermFromKey } from "../../../packages/contracts/src/timetable.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
 import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
@@ -24,6 +25,28 @@ const enrollment = z.object({ tenantId: id, userId: id, status: z.enum(["ready",
 const reply = (data: unknown, status: number) => Response.json(data, { status, headers: { "cache-control": "private, no-store" } });
 class UnavailableNotice extends Error {
   constructor(readonly status: number) { super(); }
+}
+
+const pageCursor = z.strictObject({ version: z.literal(2), scope: z.string().regex(/^[a-f0-9]{64}$/),
+  phase: z.enum(["owner", "legacy"]), cursor: z.string().min(1).nullable() });
+type PagePosition = Pick<z.infer<typeof pageCursor>, "phase" | "cursor">;
+function readCursor(value: string | undefined, scope: string): PagePosition {
+  if (value === undefined) return { phase: "owner", cursor: null };
+  let decoded: z.infer<typeof pageCursor>;
+  try {
+    if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
+    const bytes = Uint8Array.from(atob(value.replaceAll("-", "+").replaceAll("_", "/")), char => char.charCodeAt(0));
+    decoded = pageCursor.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  } catch { throw new UnavailableNotice(400); }
+  if (decoded.scope !== scope) throw new UnavailableNotice(409);
+  return { phase: decoded.phase, cursor: decoded.cursor };
+}
+function writeCursor(position: PagePosition | null, scope: string): string | null {
+  if (position === null) return null;
+  const value = btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify({ version: 2, scope, ...position }))))
+    .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+  if (value.length > 2048) throw new Error("course cursor too long");
+  return value;
 }
 
 export async function handleCourseNotices(request: Request, bucket: R2BucketLike | undefined,
@@ -93,16 +116,46 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     };
 
     const target = await currentBinding();
-    const page = intent.action === "list" ? await originals.listRefs(owner, intent.cursor, 4)
-      : { refs: [{ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId }], cursor: null };
+    const namespace = await collectionNamespace(owner), legacyPrefix = `raw/${encodeURIComponent(target.sourceId)}/`;
+    const supersededLegacy = async (ref: ArtifactRef) => intent.action === "list" &&
+      ref.artifactId.startsWith(legacyPrefix) && await vault.headRevision(owner.tenantId, `${namespace}/${ref.artifactId}`) !== null;
+    const currentHead = async (ref: ArtifactRef) => {
+      const revision = await vault.headRevision(ref.tenantId, ref.artifactId);
+      if (intent.action === "list" && revision !== null && revision !== ref.revisionId)
+        throw new UnavailableNotice(409);
+      return revision === ref.revisionId;
+    };
     const readNotice = async (ref: ArtifactRef) => {
+      // A current owner publication takes precedence even before its personal grant is available.
+      // Never fall back to an older shared body after an owner publication loses access or changes kind.
+      if (await supersededLegacy(ref)) return null;
+      if (!await currentHead(ref)) return null;
       const source = await originals.readObserved(owner, ref);
+      if (!await currentHead(ref)) return null;
       if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
         source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(confirmMemoryEvidence && intent.action === "read" && source.data.kind === "assignment")) ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
-      return await vault.headRevision(ref.tenantId, ref.artifactId) === ref.revisionId ? source : null;
+      return source;
     };
-    const candidates = await Promise.all(page.refs.map(readNotice));
+    let candidates: Awaited<ReturnType<typeof readNotice>>[];
+    let next: string | null = null;
+    if (intent.action === "list") {
+      const scope = await hashValue(["course-notice-page-v2", owner.tenantId, owner.userId, intent.courseKey, target.sourceId, target.service]);
+      let position: PagePosition | null = readCursor(intent.cursor, scope);
+      candidates = [];
+      // Both collector layouts share one bounded scan; no observation index or migration writes.
+      for (let scanned = 0; scanned < 4; scanned++) {
+        await authorize();
+        const prefix = position.phase === "owner" ? `${namespace}/${legacyPrefix}` : legacyPrefix;
+        const page = await vault.listHeadRefsPage(owner.tenantId, prefix, position.cursor ?? undefined, 4);
+        candidates = await Promise.all(page.refs.map(readNotice));
+        position = page.cursor !== null ? { phase: position.phase, cursor: page.cursor }
+          : position.phase === "owner" ? { phase: "legacy", cursor: null } : null;
+        next = writeCursor(position, scope);
+        // Consume a whole raw page so its continuation never skips a matching notice.
+        if (candidates.some(source => source !== null) || position === null) break;
+      }
+    } else candidates = [await readNotice({ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId })];
     if (confirmMemoryEvidence) {
       const status = await confirmMemoryEvidence();
       if (status !== 200) return reply({}, status);
@@ -112,8 +165,11 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     // A changed original or withdrawn grant during the enrollment read cannot be served.
     const checked = await Promise.all(candidates.filter(source => source !== null).map(async source => {
       const observed = await originals.readObserved(owner, source);
-      return observed && await vault.headRevision(owner.tenantId, source.artifactId) === source.revisionId ? observed : null;
+      if (await supersededLegacy(source)) throw new UnavailableNotice(409);
+      return await currentHead(source) ? observed : null;
     }));
+    const finalBinding = await currentBinding();
+    if (finalBinding.sourceId !== target.sourceId || finalBinding.service !== target.service) return reply({}, 409);
     await authorize();
     if (intent.action === "read") {
       const source = checked[0];
@@ -125,7 +181,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
       revisionId: source.revisionId, title: source.data.title }] : []);
-    return reply({ notices, cursor: page.cursor }, 200);
+    return reply({ notices, cursor: next }, 200);
   } catch (error) {
     return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
   }
