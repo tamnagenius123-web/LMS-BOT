@@ -32,4 +32,5 @@ async function probeRuntime(): Promise<void> {
 }
 
 if (process.argv[2] === "--korean-terms") await runKoreanAnalysis();
+else if (process.argv[2] === "--embedding-tokens") await (await import("./embedding-tokenizers.js")).runEmbeddingTokenCount();
 else await probeRuntime();
