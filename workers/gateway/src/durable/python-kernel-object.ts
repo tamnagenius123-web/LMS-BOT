@@ -118,6 +118,10 @@ export class PythonKernelDO extends DurableObject {
         redirect: "error", signal: AbortSignal.timeout(PYTHON_CELL_TIMEOUT_SECONDS * 1000),
       }));
       const receipt = parsePythonCellReceipt(cell, await readReceipt(response));
+      // Only the gateway and vault can attest external effects. This private
+      // image has no tool bridge from which to resolve those attestations.
+      if (receipt.outputRef !== null || receipt.auditIds.length > 0)
+        throw new Error("kernel reported an unverified external effect");
       if (this.#live !== state || !container.running) throw new Error("kernel stopped during cell");
       if (receipt.outcome === "completed" || receipt.outcome === "raised") {
         state.status = "ready";
