@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { refKey } from "../packages/contracts/src/artifacts.js";
+import { ObjectAudit } from "../packages/vault/src/object-audit.js";
 import { studentCollectionFixture, COLLECTION_TERM } from "./student-collection-fixture.js";
 
-test("audit admission failure prevents school timetable reads and any collection storage", async t => {
+test("audit admission failure prevents school timetable reads and learning-data publication", async t => {
   const f = studentCollectionFixture(); t.after(f.close);
-  const cookie = await f.connect();
+  const cookie = await f.connect(), owner = await f.owner(cookie);
   const source = f.collectorEnv.STUDENT_COLLECTION_SOURCE!;
   let captures = 0;
   f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(scope) {
@@ -18,7 +20,80 @@ test("audit admission failure prevents school timetable reads and any collection
   assert.equal((await response.json()).collection.status, "blocked");
   assert.equal(captures, 0);
   assert.deepEqual(f.calls, []);
-  assert.deepEqual(await f.objects.list(""), []);
+  assert.deepEqual(await f.vault.listHeads(owner.tenantId), []);
+  assert.deepEqual(await f.originals.listRefs(owner), { refs: [], cursor: null });
+  assert.deepEqual(await f.objects.list("collection-state/"), []);
+  assert.deepEqual(await f.objects.list("obj/"), []);
+});
+
+test("the execution lease prevents a second same-generation capture while the first sync is pending", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const source = f.collectorEnv.STUDENT_COLLECTION_SOURCE!;
+  let captures = 0;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(scope) {
+    const opened = await source.open(scope);
+    assert.ok(opened?.timetable);
+    return { ...opened, async timetable() { captures++; return opened.timetable!(); } };
+  } };
+  let entered!: () => void, release!: () => void, held = false;
+  const waiting = new Promise<void>(resolve => { entered = resolve; });
+  const resumed = new Promise<void>(resolve => { release = resolve; });
+  f.collectorEnv.OBJECTS = { ...f.objects, async putIfMatch(key, body, etag) {
+    if (!held && key.startsWith("head/") && key.includes("/timetable")) {
+      held = true; entered(); await resumed;
+    }
+    return f.objects.putIfMatch(key, body, etag);
+  } };
+  const first = f.request("/api/student/collect", cookie, {});
+  let completed: Response;
+  try {
+    await waiting;
+    assert.equal(captures, 1);
+    const second = await f.request("/api/student/collect", cookie, {});
+    assert.equal(second.status, 200);
+    const view = await second.json();
+    assert.equal(captures, 1, "a concurrent request must not fetch another timetable before owning the execution lease");
+    assert.equal(view.collection.status, "blocked");
+    assert.match(view.collection.reason, /진행 중/);
+    assert.deepEqual(f.calls, [], "the pending preparation has not dispatched either course");
+  } finally { release(); completed = await first; }
+  assert.equal(completed.status, 200);
+  const result = await completed.json();
+  assert.equal(result.collection.status, "committed");
+  assert.equal(result.collection.result.status, "collected");
+  const artifacts = await Promise.all((await f.vault.listHeads(owner.tenantId)).map(ref => f.vault.readRevision(ref)));
+  assert.equal(artifacts.filter(artifact => artifact?.kind === "CollectionSnapshot").length, 1);
+  assert.equal(captures, 1);
+});
+
+test("a failed preparation preserves the interrupted predecessor for the next healthy retry", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const audit = new ObjectAudit(f.objects);
+  f.collectorEnv.AUDIT = { record: record => audit.record(record), async complete(tenant, requestId, outcome) {
+    if (!requestId.includes("/prepare/")) throw new Error("synthetic collection outcome audit failure");
+    return audit.complete(tenant, requestId, outcome);
+  } };
+  const interrupted = await f.request("/api/student/collect", cookie, {});
+  assert.equal((await interrupted.json()).collection.status, "blocked");
+  const stored = await Promise.all((await f.vault.listHeads(owner.tenantId)).map(ref => f.vault.readRevision(ref)));
+  const snapshot = stored.find(artifact => artifact?.kind === "CollectionSnapshot");
+  assert.ok(snapshot, "the first round committed before its audit completion failed");
+  const originals = stored.filter(artifact => artifact?.kind === "RawItem");
+  assert.equal(originals.length, 2);
+  f.collectorEnv.AUDIT = { async record() { throw new Error("synthetic preparation admission failure"); }, async complete() {} };
+  const preparationFailed = await f.request("/api/student/collect", cookie, {});
+  assert.equal((await preparationFailed.json()).collection.status, "blocked");
+  delete f.collectorEnv.AUDIT;
+  const healthy = await f.request("/api/student/collect", cookie, {});
+  assert.equal(healthy.status, 200);
+  const view = await healthy.json();
+  assert.equal(view.collection.status, "committed");
+  assert.equal(view.collection.result.status, "collected");
+  assert.ok(await f.vault.readRevision(snapshot));
+  for (const original of originals) assert.ok(await f.originals.readObserved(owner, original!));
+  assert.deepEqual((await f.originals.listRefs(owner)).refs.map(refKey).sort(), originals.map(original => refKey(original!)).sort());
 });
 
 test("a revoked first sync cannot retry a head conflict over a newer connection's timetable", async t => {

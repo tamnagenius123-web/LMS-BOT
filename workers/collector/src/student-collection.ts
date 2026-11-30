@@ -22,8 +22,8 @@ export interface StudentCollectionEnv extends CollectorPorts {
 }
 const inputSchema = z.strictObject({ tenantId: z.string().min(1), userId: z.string().min(1),
   sessionDigest: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) });
-interface RoundPointer { roundId: string; sequence: number; generation: number; targets: readonly CourseTarget[] }
-interface Running extends RoundPointer { requestId: string; authority: StudentCollectionAuthority; startedAt: number; interrupted?: true }
+interface RoundPointer { roundId: string; sequence: number; generation: number; targets: readonly CourseTarget[]; recoverable?: true }
+interface Running extends RoundPointer { requestId: string; authority: StudentCollectionAuthority; startedAt: number; prepared: boolean; interrupted?: true }
 interface Runs { owner: { tenantId: string; userId: string }; sequence: number; last: RoundPointer | null; active: Running | null }
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const sameTargets = (a: readonly CourseTarget[], b: readonly CourseTarget[]) => JSON.stringify(a) === JSON.stringify(b);
@@ -64,12 +64,27 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     && Date.now() - active.startedAt < RUN_LEASE_MS && await auth.current(active.authority);
   try {
     if (!await auth.current(authority)) return json({ ok: false, reason: reason.authority }, 403);
-    if (await busy((await readRuns()).value.active))
+    const prior = await readRuns(), priorActive = prior.value.active;
+    if (await busy(priorActive))
       return json({ ok: false, reason: "이 계정의 수집이 진행 중이에요. 잠시 후 상태를 확인해 주세요." });
+    const previous: RoundPointer | null = priorActive?.prepared
+      ? { roundId: priorActive.roundId, sequence: priorActive.sequence, generation: priorActive.generation,
+        targets: priorActive.targets, recoverable: true } : prior.value.last;
+    const roundId = crypto.randomUUID(), sequence = prior.value.sequence + 1, requestId = `${namespace}/${sequence}/${roundId}`;
+    const running: Running = { roundId, sequence, generation: authority.generation, targets: [], prepared: false,
+      requestId, authority, startedAt: Date.now() };
+    if (!await objects.putIfMatch(key, bytes({ ...prior.value, sequence, last: previous, active: running }), prior.etag))
+      return json({ ok: false, reason: "다른 수집 요청이 먼저 시작됐어요. 잠시 후 상태를 확인해 주세요." });
+    activeId = requestId;
+    const leaseCurrent = async () => {
+      const row = (await readRuns()).value.active;
+      return row?.requestId === requestId && !row.interrupted && Date.now() - row.startedAt < RUN_LEASE_MS;
+    };
     const source = await env.STUDENT_COLLECTION_SOURCE.open(owner);
     if (!source || source.owner.tenantId !== owner.tenantId || source.owner.userId !== owner.userId || !source.timetable)
       return json({ ok: false, reason: reason.source }, 503);
-    const sourceCurrent = async () => await auth.current(authority) && await source.current();
+    const connectionCurrent = async () => await auth.current(authority) && await source.current();
+    const sourceCurrent = async () => await leaseCurrent() && await connectionCurrent();
     if (!await sourceCurrent()) return json({ ok: false, reason: reason.authority }, 403);
     // Fence publication retries too: an old capture must not retry a head conflict
     // after a replacement connection has already published its current timetable.
@@ -111,39 +126,34 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       return json({ ok: false, reason: scope?.unresolved.length
         ? `시간표의 ${scope.unresolved.length}개 과목에서 정확한 학교 자료 연결을 확인하지 못했어요.`
         : "수집할 현재 수강 과목과 학교 자료 연결을 아직 확인하지 못했어요." });
+    const readModel = new TimetableStore(new VaultStore(objects), { now, release });
     const currentBindings = async () => {
-      const current = await timetables.collectionScope(input);
+      const current = await readModel.collectionScope(input);
       return !!current && refKey(current.timetableRef) === refKey(scope.timetableRef)
         && refKey(current.bindingsRef) === refKey(scope.bindingsRef);
     };
-    const prior = await readRuns(), priorActive = prior.value.active;
-    if (await busy(priorActive)) return json({ ok: false, reason: "이 계정의 수집이 진행 중이에요. 잠시 후 상태를 확인해 주세요." });
-    const previous = priorActive ?? prior.value.last;
     if (previous && !sameTargets(previous.targets, scope.targets))
       return json({ ok: false, reason: "이전 수집과 현재 과목 연결이 달라요. 이전 범위를 임의로 이어서 수집할 수 없어 확인이 필요해요." });
     if (!await sourceCurrent() || !await currentBindings()) return json({ ok: false, reason: reason.changed }, 403);
-    const roundId = crypto.randomUUID(), sequence = prior.value.sequence + 1, requestId = `${namespace}/${sequence}/${roundId}`;
-    const running: Running = { roundId, sequence, generation: authority.generation, targets: scope.targets,
-      requestId, authority, startedAt: Date.now() };
-    if (!await objects.putIfMatch(key, bytes({ ...prior.value, sequence, active: running }), prior.etag))
-      return json({ ok: false, reason: "다른 수집 요청이 먼저 시작됐어요. 잠시 후 상태를 확인해 주세요." });
-    activeId = requestId;
-    const current = async () => {
-      const row = (await readRuns()).value.active;
-      return row?.requestId === requestId && !row.interrupted && Date.now() - row.startedAt < RUN_LEASE_MS
-        && await sourceCurrent() && await currentBindings();
-    };
+    const preparedState = await readRuns();
+    if (preparedState.value.active?.requestId !== requestId
+      || !await objects.putIfMatch(key, bytes({ ...preparedState.value,
+        active: { ...running, targets: scope.targets, prepared: true } }), preparedState.etag))
+      throw new Error("collection preparation superseded");
+    const current = async () => await sourceCurrent() && await currentBindings();
     const check = async () => { if (!await current()) throw new CollectionError("reauth_required"); };
     const store = new PersistentCollectionStore(objects, owner, scope.targets, { requestLimit, current });
     let earlier = previous ? await store.loadSnapshot(owner.tenantId, previous.roundId) : null;
-    if (priorActive && !earlier) earlier = await store.recoverSnapshot(priorActive.roundId, now, release);
+    if (previous?.recoverable && !earlier) earlier = await store.recoverSnapshot(previous.roundId, now, release);
     if (previous && !earlier) throw new Error("stored round missing");
     const data: CollectionSnapshot | undefined = earlier?.data;
     const awaiting = data?.results.filter(course => course.status === "awaiting-auth").map(course => course.target.courseKey) ?? [];
     const failed = data?.results.some(course => course.status === "failed") ?? false;
     if (awaiting.length && previous!.generation >= authority.generation && !failed) {
       const state = await readRuns();
-      await objects.putIfMatch(key, bytes({ ...state.value, active: null }), state.etag);
+      if (state.value.active?.requestId !== requestId || !await current()
+        || !await objects.putIfMatch(key, bytes({ ...state.value, active: null, last: previous }), state.etag))
+        throw new Error("collection preparation superseded");
       activeId = undefined;
       return json({ ok: false, reason: "학교 로그인을 다시 확인해야 수집을 이어갈 수 있어요. 로그인 다시 확인을 눌러 주세요." });
     }
@@ -180,9 +190,11 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       last: { roundId, sequence, generation: authority.generation, targets: scope.targets } }), state.etag))
       throw new Error("collection completion superseded");
     activeId = undefined;
-    if (!await sourceCurrent() || !await currentBindings()) return json({ ok: false, reason: reason.changed }, 403);
+    if (!await connectionCurrent() || !await currentBindings()) return json({ ok: false, reason: reason.changed }, 403);
     return json({ ok: true, result: receipt });
   } catch {
+    return json({ ok: false, reason: reason.unavailable }, 503);
+  } finally {
     if (activeId) {
       try {
         const state = await readRuns();
@@ -190,6 +202,5 @@ export async function handleStudentCollection(request: Request, env: StudentColl
           await objects.putIfMatch(key, bytes({ ...state.value, active: { ...state.value.active, interrupted: true } }), state.etag);
       } catch { /* Retain the durable active intent for lease-expiry recovery. */ }
     }
-    return json({ ok: false, reason: reason.unavailable }, 503);
   }
 }

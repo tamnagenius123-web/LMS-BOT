@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CollectionSnapshot } from "../packages/contracts/src/collection.js";
+import type { AuditEntry, AuditRecord } from "../packages/contracts/src/gateway.js";
 import { collectionNamespace } from "../packages/vault/src/collection-store.js";
 import { authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
 import { studentCollectionFixture } from "./student-collection-fixture.js";
@@ -10,6 +11,16 @@ function signal() {
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+async function auditRecords(f: ReturnType<typeof studentCollectionFixture>): Promise<AuditRecord[]> {
+  const keys = await f.objects.list("action-audit/");
+  return Promise.all(keys.map(async key => {
+    const stored = await f.objects.get(key); assert.ok(stored);
+    return (JSON.parse(new TextDecoder().decode(stored.body)) as AuditEntry).record;
+  }));
+}
+const assertRoundAudits = (records: readonly AuditRecord[]) =>
+  assert.deepEqual(records.map(record => record.actionId).sort(), ["lms-watch.fanout", "student-collection.prepare"]);
 
 for (const change of ["disconnect", "reconnect"] as const) {
   test(`a body paused before ${change} cannot publish results or observations under the old generation`, { timeout: 30_000 }, async t => {
@@ -67,7 +78,7 @@ test("a concurrent student request waits without issuing another course read or 
   assert.equal(result.collection.result.sequence, 1);
   assert.equal(f.calls.filter(call => call.kind === "list").length, 2);
   assert.equal(f.calls.filter(call => call.kind === "body").length, 2);
-  assert.equal((await f.objects.list("action-audit/")).length, 1);
+  assertRoundAudits(await auditRecords(f));
   assert.equal((await f.originals.listRefs(owner)).refs.length, 2);
   const persisted = await (await f.request("/api/student/connection", cookie)).json();
   assert.deepEqual(persisted.collection.result, result.collection.result);
@@ -119,6 +130,8 @@ test("an interrupted actual registry recovers committed originals after reconnec
   };
   const active = (await readRun()).active!;
   assert.ok(active.roundId);
+  const firstAudits = await auditRecords(f);
+  assertRoundAudits(firstAudits);
   assert.equal(await f.vault.readHead(owner.tenantId, namespace + "/collection/" + active.roundId), null);
   const replacement = await f.connect(cookie);
   release.resolve();
@@ -145,5 +158,7 @@ test("an interrupted actual registry recovers committed originals after reconnec
   const finished = await readRun();
   assert.equal(finished.active, null);
   assert.equal(finished.last?.roundId, view.collection.result.roundId);
-  assert.equal((await f.objects.list("action-audit/")).length, 2);
+  const allAudits = await auditRecords(f), firstRequestIds = new Set(firstAudits.map(record => record.requestId));
+  assertRoundAudits(allAudits.filter(record => firstRequestIds.has(record.requestId)));
+  assertRoundAudits(allAudits.filter(record => !firstRequestIds.has(record.requestId)));
 });
