@@ -9,12 +9,16 @@ import type { TenantProviderFactory } from "../../../packages/providers/src/prov
 import type { CourseLexicalIndex } from "../../../packages/vault/src/retrieval/lexical-index.js";
 import type { NotebookCourseReceipt } from "../../../packages/vault/src/retrieval/notebook-course-catalog.js";
 import type { NotebookCoursePort } from "./durable/user-knowledge.js";
-import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+import { readAppSession, sessionCookie, sessionDigest, type BrowserAuthEnv } from "./browser-auth.js";
+import type { UserRuntimeDO } from "./durable/user-runtime-do.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 const intentSchema = z.strictObject({ requestId: browserRefSchema, notebookId: browserRefSchema,
   query: z.string().trim().min(1).max(512), limit: z.int().min(1).max(30), semantic: z.boolean().default(false),
   sourceSetRevisionId: browserRefSchema.optional(), includeExcerpts: z.boolean().optional() });
+const prepareSchema = z.strictObject({ action: z.literal("prepare"), requestId: browserRefSchema,
+  notebookId: browserRefSchema, sourceSetRevisionId: browserRefSchema });
+const courseRequest = z.union([intentSchema, prepareSchema]);
 type Owner = Pick<RetrievalContext, "tenantId" | "userId">;
 
 export interface CourseSearchView {
@@ -34,7 +38,9 @@ export interface CourseRetrievalEnv {
   COURSE_RETRIEVAL?: { open(owner: Owner, notebookId: string): Promise<CourseSearchView | null> };
 }
 type Found = { mode: "dense" | "lexical"; receipt: RetrievalReceipt };
-type SearchResult = Found | { mode: "notebook"; receipt: NotebookCourseReceipt } | { mode: "changed" };
+type SearchResult = Found | { mode: "notebook"; receipt: NotebookCourseReceipt;
+  method: "lexical" } | { mode: "notebook"; receipt: NotebookCourseReceipt; method: "dense"; indexRevision: string }
+  | { mode: "prepared"; state: "ready" | "more" | "unavailable" } | { mode: "changed" };
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 
 function denseFor(view: CourseSearchView) {
@@ -81,7 +87,8 @@ async function search(intent: z.infer<typeof intentSchema>, attemptId: string,
 }
 
 export async function handleCourseSearch(request: Request, env: CourseRetrievalEnv,
-  sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined, notebooks?: NotebookCoursePort): Promise<Response> {
+  sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined, notebooks?: NotebookCoursePort,
+  semanticNotebook?: UserRuntimeDO["semanticNotebook"]): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply({}, 403);
   const token = sessionCookie(request);
@@ -91,10 +98,10 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
     const auth = await readAppSession(token, sessions);
     if (!auth) return reply({}, 401);
     if (!mayManageOwnStudentMemory(auth) || !auth.enabledCapabilities.includes("read-source")) return reply({}, 403);
-    const parsed = intentSchema.safeParse(await request.json().catch(() => null));
+    const parsed = courseRequest.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return reply({}, 400);
     const intent = parsed.data, owner = { tenantId: auth.tenantId, userId: auth.userId };
-    const source = intent.includeExcerpts ? undefined : env.COURSE_RETRIEVAL;
+    const source = "action" in intent || intent.includeExcerpts ? undefined : env.COURSE_RETRIEVAL;
     if (!audit || (!source && !notebooks)) return reply({}, 503);
     const readNotebook = async () => {
       const view = await source?.open(owner, intent.notebookId);
@@ -114,15 +121,32 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
       // a source can be removed while the independent session store is being read.
       return before && readNotebook();
     };
-    const actionId = "retrieval.course-search";
-    const requestId = "course-search:" + await hashValue([owner.userId, intent.requestId]);
+    const preparing = "action" in intent;
+    const actionId = preparing ? "retrieval.course-prepare" : "retrieval.course-search";
+    const requestId = (preparing ? "course-prepare:" : "course-search:") + await hashValue([owner.userId, intent.requestId]);
     const execute = async (): Promise<SearchResult | null> => {
+      if ("action" in intent) {
+        await requireSession();
+        if (!await notebooks!.notebookRevisionCurrent(owner, intent.notebookId, intent.sourceSetRevisionId)) return { mode: "changed" };
+        const prepared = await semanticNotebook?.(owner, await sessionDigest(token), { kind: "prepare", requestId,
+          notebookId: intent.notebookId, sourceSetRevisionId: intent.sourceSetRevisionId });
+        return { mode: "prepared", state: prepared?.kind === "prepare" ? prepared.state : "unavailable" };
+      }
       if (source) return search(intent, requestId, open);
       await requireSession();
+      if (intent.semantic && intent.sourceSetRevisionId && semanticNotebook) {
+        const { notebookId, sourceSetRevisionId, query, limit } = intent;
+        if (!await notebooks!.notebookRevisionCurrent(owner, notebookId, sourceSetRevisionId)) return { mode: "changed" };
+        const result = await semanticNotebook(owner, await sessionDigest(token),
+          { kind: "query", requestId, notebookId, sourceSetRevisionId, query, limit }).catch(() => null);
+        if (result?.kind === "query" && result.indexRevision && result.receipt?.sourceSetRevisionId === sourceSetRevisionId && result.receipt.hits.length) {
+          return { mode: "notebook", method: "dense", receipt: result.receipt, indexRevision: result.indexRevision };
+        }
+      }
       const receipt = await notebooks!.searchNotebook(owner, intent.notebookId, intent.query, intent.limit);
       if (!receipt) return null;
       if (intent.sourceSetRevisionId && receipt.sourceSetRevisionId !== intent.sourceSetRevisionId) return { mode: "changed" };
-      return { mode: "notebook", receipt };
+      return { mode: "notebook", method: "lexical", receipt };
     };
     const result = await dispatchAction(auth, { actionId, pluginId: "retrieval", tenantId: owner.tenantId,
       requestId, resourceRefs: [], input: intent }, {
@@ -134,16 +158,31 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
     if (!result.ok) return reply({}, result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503);
     if (!result.value) return reply({}, 404);
     if (result.value.mode === "changed") return reply({}, 409);
+    if (result.value.mode === "prepared" && "action" in intent) {
+      await requireSession();
+      if (!await notebooks!.notebookRevisionCurrent(owner, intent.notebookId, intent.sourceSetRevisionId)) return reply({}, 409);
+      await requireSession();
+      return reply({ state: result.value.state }, 200);
+    }
+    if (result.value.mode === "prepared" || "action" in intent) return reply({}, 503);
     if (result.value.mode === "notebook") {
       await requireSession();
       const matches = await notebooks!.discloseNotebook(owner, intent.notebookId, result.value.receipt, intent.query);
       if (!matches) return reply({}, 409);
+      if (result.value.method === "dense") {
+        const verified = await semanticNotebook?.(owner, await sessionDigest(token), { kind: "current", requestId,
+          notebookId: intent.notebookId, sourceSetRevisionId: result.value.receipt.sourceSetRevisionId, indexRevision: result.value.indexRevision });
+        if (verified?.kind !== "current" || !verified.current) {
+          await requireSession();
+          return reply({}, 409);
+        }
+      }
       // A session can expire or switch accounts while the knowledge shard reads the selected originals.
       await requireSession();
       if (!await notebooks!.notebookRevisionCurrent(owner, intent.notebookId, result.value.receipt.sourceSetRevisionId)) return reply({}, 409);
       // Bracket the final remote publication check with reads of the same authenticated session.
       await requireSession();
-      return reply({ mode: "lexical", evidence: matches.map(hit => hit.ref), ...(intent.includeExcerpts && { matches }) }, 200);
+      return reply({ mode: result.value.method, evidence: matches.map(hit => hit.ref), ...(intent.includeExcerpts && { matches }) }, 200);
     }
     const latest = await open();
     if (!latest) return reply({}, 404);

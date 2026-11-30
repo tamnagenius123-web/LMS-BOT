@@ -22,7 +22,8 @@ export interface EmbeddingOptions {
 export interface EmbeddingRequest {
   attemptId: string; index: EmbeddingProfile; items: readonly EmbeddingInput[];
 }
-export type EmbeddingAuthority = Pick<ProviderConnection, "tenantId" | "userId"> & { current(): Promise<boolean> };
+export type EmbeddingCheckPhase = "dispatch" | "readback";
+export type EmbeddingAuthority = Pick<ProviderConnection, "tenantId" | "userId"> & { current(phase?: EmbeddingCheckPhase): Promise<boolean> };
 export type EmbeddingResult =
   | { mode: "dense"; profile: EmbeddingProfile; vectors: number[][]; requestId: string; provider: string; reservationId: string }
   | { mode: "lexical"; reason: "unavailable" | "profile-or-input" | "budget" | "unverified-response" | "prior-attempt" };
@@ -49,6 +50,10 @@ function routeFor(options: EmbeddingOptions, tenantId: string, userId: string) {
 
 function object(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+export function selectedEmbeddingProfile(tenantId: string, userId: string, options: EmbeddingOptions): EmbeddingProfile | null {
+  return routeFor(options, tenantId, userId)?.profile ?? null;
 }
 
 export function selectedIndexTokenizer(tenantId: string, userId: string, options: EmbeddingOptions | undefined,
@@ -129,15 +134,16 @@ export async function embedSelectedBatch(tenantId: string, userId: string, reque
     const key = await keyFor(c);
     if (!key) return lexical("unavailable");
     const bound = batch.inputTokens * terms.upperUSDPerMillion / 1_000_000;
-    const stillAuthorized = async () => {
-      try { return (!authority || await authority.current()) && routeFor(options, tenantId, userId)?.binding === binding; }
+    const stillAuthorized = async (phase: EmbeddingCheckPhase) => {
+      try { return (!authority || await authority.current(phase)) && routeFor(options, tenantId, userId)?.binding === binding; }
       catch { return false; }
     };
+    const mayReadBack = () => stillAuthorized("readback");
     const result = await routed.runAuthorizedRoutedAttempt({ route: "embedding", connectionId: c.connectionId,
-      credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, stillAuthorized,
-      () => send(http, key, c.provider === "openrouter", terms, batch, stillAuthorized));
+      credentialVersion: c.credentialVersion, attemptId, requestDigest }, bound, () => stillAuthorized("dispatch"),
+      () => send(http, key, c.provider === "openrouter", terms, batch, mayReadBack));
     if (result.kind === "replayed") return lexical("prior-attempt");
-    if (!result.value || !await stillAuthorized() ||
+    if (!result.value || !await mayReadBack() ||
         !sameEmbeddingProfile(profile, request.index)) return lexical("unverified-response");
     return { mode: "dense", profile, ...result.value, reservationId: result.receipt.reservationId };
   } catch (e) {

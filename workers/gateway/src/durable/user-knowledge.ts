@@ -3,6 +3,7 @@ import type { LearnerScope } from "../../../../packages/contracts/src/learner-me
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { NotebookCourseCatalog } from "../../../../packages/vault/src/retrieval/notebook-course-catalog.js";
+import { NotebookDenseCatalog } from "../../../../packages/vault/src/retrieval/notebook-dense-catalog.js";
 import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
 import { EpisodicMemoryStore } from "../../../../packages/vault/src/learner-memory/episodes.js";
 import { LearnerMemoryProjection } from "../../../../packages/vault/src/learner-memory/projection.js";
@@ -15,7 +16,16 @@ export interface NotebookCoursePort {
   discloseNotebook: NotebookCourseCatalog["disclose"];
   notebookRevisionCurrent: NotebookCourseCatalog["current"];
 }
-type BrokerPort = MemoryPort & NotebookCoursePort;
+export interface NotebookDensePort {
+  notebookRevisionCurrent: NotebookCourseCatalog["current"];
+  denseSources: NotebookDenseCatalog["sources"];
+  denseDocuments: NotebookDenseCatalog["documents"];
+  denseBatchState: NotebookDenseCatalog["batchState"];
+  densePublish: NotebookDenseCatalog["publish"];
+  denseCoverage: NotebookDenseCatalog["coverage"];
+  denseSearch: NotebookDenseCatalog["search"];
+}
+type BrokerPort = MemoryPort & NotebookCoursePort & NotebookDensePort;
 type Owner = Parameters<MemoryBroker["handle"]>[0];
 export interface KnowledgeNamespace {
   idFromName(name: string): { toString(): string };
@@ -36,14 +46,22 @@ export function knowledgePort(namespace: KnowledgeNamespace): BrokerPort {
     searchNotebook: async (owner, ...args) => (await stub(owner)).searchNotebook(owner, ...args),
     discloseNotebook: async (owner, ...args) => (await stub(owner)).discloseNotebook(owner, ...args),
     notebookRevisionCurrent: async (owner, ...args) => (await stub(owner)).notebookRevisionCurrent(owner, ...args),
+    denseSources: async (owner, ...args) => (await stub(owner)).denseSources(owner, ...args),
+    denseDocuments: async (owner, ...args) => (await stub(owner)).denseDocuments(owner, ...args),
+    denseBatchState: async (owner, ...args) => (await stub(owner)).denseBatchState(owner, ...args),
+    densePublish: async (owner, ...args) => (await stub(owner)).densePublish(owner, ...args),
+    denseCoverage: async (owner, ...args) => (await stub(owner)).denseCoverage(owner, ...args),
+    denseSearch: async (owner, ...args) => (await stub(owner)).denseSearch(owner, ...args),
   };
 }
 
 export class UserKnowledgeMemory implements BrokerPort {
   private readonly broker: MemoryBroker;
   private readonly courses: NotebookCourseCatalog;
+  private readonly dense: NotebookDenseCatalog;
   constructor(sql: SqlPort, objects: ObjectStorePort, private readonly serves: (tenantId: string) => Promise<boolean>) {
     this.courses = new NotebookCourseCatalog(sql, objects);
+    this.dense = new NotebookDenseCatalog(sql, objects);
     const entries = new LearnerMemoryStore(new VaultStore(objects), objects, new LearnerMemoryProjection(sql));
     const episodes = new EpisodicMemoryStore(sql, objects);
     this.broker = new MemoryBroker(sql, entries, episodes, { async generate() { throw Error("memory generation unavailable"); } });
@@ -77,5 +95,29 @@ export class UserKnowledgeMemory implements BrokerPort {
   }
   async notebookRevisionCurrent(...args: Parameters<NotebookCourseCatalog["current"]>) {
     return await this.serves(args[0].tenantId) && this.courses.current(...args);
+  }
+  async denseSources(...args: Parameters<NotebookDenseCatalog["sources"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.sources(...args);
+  }
+  async denseDocuments(...args: Parameters<NotebookDenseCatalog["documents"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.documents(...args);
+  }
+  async denseBatchState(...args: Parameters<NotebookDenseCatalog["batchState"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.batchState(...args);
+  }
+  async densePublish(...args: Parameters<NotebookDenseCatalog["publish"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.publish(...args);
+  }
+  async denseCoverage(...args: Parameters<NotebookDenseCatalog["coverage"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.coverage(...args);
+  }
+  async denseSearch(...args: Parameters<NotebookDenseCatalog["search"]>) {
+    if (!await this.serves(args[0].tenantId)) throw Error("knowledge shard mismatch");
+    return this.dense.search(...args);
   }
 }

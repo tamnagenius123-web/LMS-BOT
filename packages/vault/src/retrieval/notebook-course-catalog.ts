@@ -46,6 +46,13 @@ export class NotebookCourseCatalog {
     return typeof sourceSetRevisionId === "string" && !!sourceSetRevisionId && !!await this.readSet(owner, notebookId, sourceSetRevisionId);
   }
 
+  /** Visit only current collector-granted course originals. Callers may release their derived results
+   * only after the entire notebook passes the same publication fence as lexical disclosure. */
+  visitOriginals(owner: NotebookOwner, notebookId: string, revision: string | undefined,
+    visit: (source: Artifact<RawItem>) => void) {
+    return this.readSet(owner, notebookId, revision, source => { if (isNoticeOrAssignment(source)) visit(source); });
+  }
+
   async search(owner: NotebookOwner, notebookId: string, query: string, limit: number): Promise<NotebookCourseReceipt | null> {
     if (!query.trim() || query.length > 512 || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) return null;
     const ranked = notebookPassageRanking(this.sql, query, limit);

@@ -33,7 +33,8 @@ function setup(provider: "openai" | "openrouter" = "openrouter", funded: boolean
   const axis = Array.from({length: 1024}, (_, i) => Number(i === 0));
   const body = { model, id: "gen-fixture", provider: provider === "openrouter" ? "Nebius" : "openai",
     data: [{ index: 0, embedding: axis }], usage: { prompt_tokens: 20, cost: 0.0000004, is_byok: false } };
-  let reply = (_url: string, _init?: RequestInit) => Response.json(body, { headers: { "x-request-id": "req-fixture" } });
+  let reply: (url: string, init?: RequestInit) => Response | Promise<Response> =
+    () => Response.json(body, { headers: { "x-request-id": "req-fixture" } });
   const open = () => {
     const meter = new SqlitePaidCounter(sql, c.tenantId, () => "2026-11-30", { capUSD: 5,
       subBudgetsUSD: funded === false ? {} : { embedding: typeof funded === "number" ? funded : 0.1 } });
@@ -68,7 +69,7 @@ test("selected Qwen batch is routed, paid once on the shared counter and never p
   } finally { s.close(); }
 });
 
-function documentJob(s: ReturnType<typeof setup>) {
+function documentJob(s: ReturnType<typeof setup>, beforeReply?: () => Promise<void>) {
   const source = { tenantId: s.c.tenantId, artifactId: "notice", revisionId: "r1" };
   const candidate = { corpus: "course", ref: { ...source, anchor: { kind: "body" } }, contentHash: "one" } as const;
   const lengths = [600, 400, 2, 2, 2, 2, 2, 2, 2];
@@ -83,7 +84,11 @@ function documentJob(s: ReturnType<typeof setup>) {
       assert.deepEqual(ref, source);
       return { contentHash: "one", passages: [...chunks, { ...chunks[0]!, id: "oversize", mode: "lexical-only" }] };
     },
-    async state(batch) { return saved.has(batch.id) ? "indexed" : flags.allowed && saved.size < flags.stopAfter ? "eligible" : "paused"; },
+    async state(batch, phase) {
+      if (!flags.allowed) return "paused";
+      if (saved.has(batch.id)) return "indexed";
+      return phase === "readback" || saved.size < flags.stopAfter ? "eligible" : "paused";
+    },
     async publishIfCurrent(batch, result) {
       if (flags.failPublish || !flags.allowed) return false;
       assert.equal(result.vectors.length, batch.passageIds.length);
@@ -91,7 +96,8 @@ function documentJob(s: ReturnType<typeof setup>) {
       return true;
     },
   };
-  s.setReply((_url, init) => {
+  s.setReply(async (_url, init) => {
+    await beforeReply?.();
     const inputs = JSON.parse(String(init?.body)).input as string[];
     const tokens = inputs.reduce((n, input) => n + input.length, 0);
     return Response.json({ ...s.body, data: inputs.map((_, index) => ({ index, embedding: s.axis })),
@@ -134,6 +140,53 @@ test("interrupted publication and lost authority stop indexing without re-purcha
   } finally { s.close(); }
 });
 
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test("foreground arrival during a document send keeps the paid batch and yields before the next one", async () => {
+  const s = setup();
+  const sent = signal(), reply = signal();
+  try {
+    const { job, target, flags, saved } = documentJob(s, async () => { sent.resolve(); await reply.promise; });
+    const work = s.open().factory.indexDocuments(job, target);
+    await sent.promise;
+    flags.stopAfter = 0;
+    reply.resolve();
+    const yielded = await work;
+    assert.equal(yielded.status, "paused");
+    assert.equal(yielded.indexed, 2);
+    assert.deepEqual([...saved.values()], [["chunk-0", "chunk-1"]]);
+    assert.deepEqual(s.open().meter.receipts().map(r => [r.status, r.nativeAmount]), [["settled", 1000]]);
+    assert.equal((await s.open().factory.embed(s.request)).mode, "dense");
+    assert.match(JSON.parse(String(s.calls[1]?.options?.body)).input[0], /^Instruct:/);
+    flags.stopAfter = Infinity;
+    assert.deepEqual(await s.open().factory.indexDocuments(job, target), { status: "complete", indexed: 9, lexicalOnly: 1 });
+    assert.equal(s.calls.length, 4);
+    assert.deepEqual([...saved.values()].map(ids => ids.length), [2, 6, 1]);
+  } finally { reply.resolve(); s.close(); }
+});
+
+test("withdrawing source access during the same document send settles the cost and withholds publication", async () => {
+  const s = setup();
+  const sent = signal(), reply = signal();
+  try {
+    const { job, target, flags, saved } = documentJob(s, async () => { sent.resolve(); await reply.promise; });
+    const work = s.open().factory.indexDocuments(job, target);
+    await sent.promise;
+    flags.allowed = false;
+    reply.resolve();
+    assert.deepEqual(await work, { status: "paused", reason: "unverified-response", indexed: 0, lexicalOnly: 1 });
+    assert.deepEqual(s.open().meter.receipts().map(r => [r.status, r.nativeAmount]), [["settled", 1000]]);
+    assert.equal(saved.size, 0);
+    flags.allowed = true;
+    assert.deepEqual(await s.open().factory.indexDocuments(job, target), { status: "paused", reason: "prior-attempt", indexed: 0, lexicalOnly: 1 });
+    assert.equal(s.calls.length, 1);
+  } finally { reply.resolve(); s.close(); }
+});
+
 test("a document job stops before the next unaffordable batch and validates all source pointers before purchase", async () => {
   const s = setup("openrouter", 0.0000300);
   try {
@@ -168,13 +221,17 @@ test("a shorter-than-submitted response is settled at its reported usage and sup
 test("a zero-dollar reservation refused before transport can resume; a delivered zero-dollar request cannot repeat", async () => {
   const s = setup();
   try {
-    const { job, target, saved } = documentJob(s);
-    let checks = 0;
+    const { job, target, flags, saved } = documentJob(s);
+    let admissions = 0;
     const state = target.state;
-    target.state = async batch => ++checks === 2 ? "paused" : state(batch);
+    target.state = async (batch, phase) => {
+      if (phase === "dispatch" && ++admissions === 2) flags.stopAfter = 0;
+      return state(batch, phase);
+    };
     assert.equal((await s.open().factory.indexDocuments(job, target)).status, "paused");
     assert.equal(s.calls.length, 0);
     assert.equal(s.open().meter.receipts()[0]?.accountedUSD, 0);
+    flags.stopAfter = Infinity;
     assert.equal((await s.open().factory.indexDocuments(job, target)).status, "complete");
     assert.equal(saved.size, 3);
     s.body.usage.cost = 0;

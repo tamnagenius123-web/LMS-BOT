@@ -17,5 +17,11 @@ export class UserKnowledgeDORuntime extends DurableObject {
   searchNotebook(...args: Parameters<UserKnowledgeMemory["searchNotebook"]>) { return this.impl.searchNotebook(...args); }
   discloseNotebook(...args: Parameters<UserKnowledgeMemory["discloseNotebook"]>) { return this.impl.discloseNotebook(...args); }
   notebookRevisionCurrent(...args: Parameters<UserKnowledgeMemory["notebookRevisionCurrent"]>) { return this.impl.notebookRevisionCurrent(...args); }
+  denseSources(...args: Parameters<UserKnowledgeMemory["denseSources"]>) { return this.impl.denseSources(...args); }
+  denseDocuments(...args: Parameters<UserKnowledgeMemory["denseDocuments"]>) { return this.impl.denseDocuments(...args); }
+  denseBatchState(...args: Parameters<UserKnowledgeMemory["denseBatchState"]>) { return this.impl.denseBatchState(...args); }
+  densePublish(...args: Parameters<UserKnowledgeMemory["densePublish"]>) { return this.impl.densePublish(...args); }
+  denseCoverage(...args: Parameters<UserKnowledgeMemory["denseCoverage"]>) { return this.impl.denseCoverage(...args); }
+  denseSearch(...args: Parameters<UserKnowledgeMemory["denseSearch"]>) { return this.impl.denseSearch(...args); }
   fetch() { return Response.json({ error: "rpc_only" }, { status: 404 }); }
 }

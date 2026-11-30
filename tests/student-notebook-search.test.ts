@@ -9,9 +9,11 @@ import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
-import { knowledgeShard, UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.js";
-import gateway from "../workers/gateway/src/index.js";
+import { knowledgePort, knowledgeShard, UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.js";
+import gateway, { type GatewayEnv } from "../workers/gateway/src/index.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
+import { seedNotebookOriginal } from "./student-notebook-fixture.js";
+import { fundedNotebookRuntime } from "./student-notebook-semantic-fixture.js";
 
 async function scenario(t: TestContext) {
   const owner = { tenantId: "ssu", userId: "student-a" };
@@ -50,14 +52,16 @@ async function scenario(t: TestContext) {
     };
     return knowledge;
   } } };
-  const send = async (extra: object = {}) => {
+  const command = async (input: object, overrides: Partial<GatewayEnv> = {}) => {
     const origin = "https://student.example";
     const response = await gateway.fetch(new Request(origin + "/api/student/course-search", { method: "POST",
       headers: { origin, cookie: "__Host-lms-session=" + "f".repeat(43) },
-      body: JSON.stringify({ requestId: crypto.randomUUID(), notebookId: "semester", query: "중간고사", limit: 5, ...extra }) }), env);
+      body: JSON.stringify({ requestId: crypto.randomUUID(), notebookId: "semester", ...input }) }), { ...env, ...overrides });
     return { status: response.status, body: await response.json() };
   };
-  return { send, state, audit, sourceSet, notebooks, item, runtime, sessions: env.APP_SESSIONS };
+  const send = (extra: object = {}) => command({ query: "중간고사", limit: 5, ...extra });
+  return { send, command, state, audit, sourceSet, notebooks, item, runtime, sessions: env.APP_SESSIONS,
+    owner, vault, access, knowledge: knowledgePort(env.USER_KNOWLEDGE) };
 }
 
 test("student search resolves the deployed knowledge binding and returns an opt-in excerpt of an observed original", async t => {
@@ -106,4 +110,110 @@ test("revoking the student during the final remote publication check withholds t
   const f = await scenario(t);
   f.state.logoutAtFinalFence = true;
   assert.deepEqual(await f.send({ includeExcerpts: true }), { status: 403, body: {} });
+});
+
+test("explicit prepare buys one batch, resumes on a new request and shares exact coverage across this owner's notebooks", async t => {
+  const f = await scenario(t), paid = await fundedNotebookRuntime(f.runtime.sql, f.owner, f.knowledge);
+  const other = await seedNotebookOriginal(f.vault, f.access, f.owner, "homework", true, "과제 제출", "assignment", "과제 마감은 금요일입니다.");
+  const set = (await f.notebooks.publishSourceSet({ tenantId: f.owner.tenantId, notebookId: "semester",
+    sources: [artifactRef(f.item), { tenantId: f.owner.tenantId, ...other }] })).sourceSet;
+  const selected = { notebookId: set.notebookId, sourceSetRevisionId: set.revisionId };
+  const query = { ...selected, query: "중간고사", limit: 5, includeExcerpts: true };
+  const prepare = { ...selected, requestId: "prepare-first", action: "prepare" };
+  const send = (input: object) => f.command(input, paid.ports);
+  assert.deepEqual(await send({ ...prepare, query: "unexpected" }), { status: 400, body: {} });
+  assert.equal((await send(query)).body.mode, "lexical");
+  assert.equal((await send({ ...query, semantic: true })).body.mode, "lexical");
+  assert.equal(paid.calls.length, 0);
+  assert.deepEqual(await send(prepare), { status: 200, body: { state: "more" } });
+  assert.equal(paid.calls.length, 1);
+  assert.deepEqual(await send(prepare), { status: 200, body: { state: "more" } });
+  assert.equal(paid.calls.length, 1);
+  assert.deepEqual(await send({ ...prepare, requestId: "prepare-next" }), { status: 200, body: { state: "ready" } });
+  assert.equal(paid.calls.length, 2);
+  assert.equal((await send(query)).body.mode, "lexical");
+  assert.equal(paid.calls.length, 2);
+  const dense = await send({ ...query, semantic: true });
+  assert.equal(dense.status, 200);
+  assert.equal(dense.body.mode, "dense");
+  assert.ok(dense.body.matches.some((hit: { excerpt: string }) => hit.excerpt.includes("중간고사에는 3장")));
+  assert.deepEqual(paid.calls[2], [query.query]);
+  const shared = (await f.notebooks.publishSourceSet({ tenantId: f.owner.tenantId, notebookId: "second", sources: [artifactRef(f.item)] })).sourceSet;
+  assert.deepEqual(await send({ action: "prepare", notebookId: shared.notebookId, sourceSetRevisionId: shared.revisionId }),
+    { status: 200, body: { state: "ready" } });
+  assert.equal(paid.calls.length, 3);
+  assert.deepEqual(paid.receipts().map(r => r.status), ["settled", "settled", "settled"]);
+  await paid.setUser("student-b");
+  const peer = await send({ ...query, semantic: true });
+  assert.ok(peer.status === 404 || peer.status === 409);
+  assert.deepEqual(peer.body, {});
+  assert.equal(paid.calls.length, 3);
+});
+
+test("switching accounts during a paid document send settles it once and keeps the source out of dense results", async t => {
+  const f = await scenario(t), paid = await fundedNotebookRuntime(f.runtime.sql, f.owner, f.knowledge);
+  const selected = { notebookId: f.sourceSet.notebookId, sourceSetRevisionId: f.sourceSet.revisionId };
+  const prepare = { ...selected, action: "prepare", requestId: "original-request" };
+  paid.hooks.beforeResponse = () => paid.setUser("student-b");
+  assert.deepEqual(await f.command(prepare, paid.ports), { status: 403, body: {} });
+  assert.equal(paid.calls.length, 1);
+  assert.deepEqual(paid.receipts().map(r => r.status), ["settled"]);
+  await paid.setUser(f.owner.userId);
+  const retry = await f.command({ ...prepare, requestId: "reopened" }, paid.ports);
+  assert.deepEqual(retry, { status: 200, body: { state: "unavailable" } });
+  const query = await f.command({ ...selected, query: "중간고사", semantic: true, limit: 5 }, paid.ports);
+  assert.equal(query.body.mode, "lexical");
+  assert.equal(paid.calls.length, 1);
+});
+
+test("withdrawing the funded embedding policy after audit prevents returning an already hydrated dense result", async t => {
+  const f = await scenario(t), paid = await fundedNotebookRuntime(f.runtime.sql, f.owner, f.knowledge);
+  const selected = { sourceSetRevisionId: f.sourceSet.revisionId };
+  assert.deepEqual(await f.command({ ...selected, action: "prepare" }, paid.ports), { status: 200, body: { state: "ready" } });
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => { await complete(...args); paid.withdraw(); };
+  assert.deepEqual(await f.command({ ...selected, query: "중간고사", limit: 3, semantic: true, includeExcerpts: true }, paid.ports),
+    { status: 409, body: {} });
+  assert.equal(paid.calls.length, 2);
+});
+
+function barrier() {
+  let arrive!: () => void, release!: () => void;
+  const entered = new Promise<void>(r => { arrive = r; });
+  const released = new Promise<void>(r => { release = r; });
+  return { entered, release, wait() { arrive(); return released; } };
+}
+
+test("a live foreground lease yields the next document request while the in-flight batch still publishes", { timeout: 10_000 }, async t => {
+  const f = await scenario(t), paid = await fundedNotebookRuntime(f.runtime.sql, f.owner, f.knowledge);
+  const send = (input: object) => f.command(input, paid.ports);
+  assert.deepEqual((await send({ action: "prepare", sourceSetRevisionId: f.sourceSet.revisionId })).body, { state: "ready" });
+  const sources = [artifactRef(f.item)];
+  for (const id of ["next", "last"]) {
+    const pin = await seedNotebookOriginal(f.vault, f.access, f.owner, id, true, "중간고사 공지", "notice");
+    sources.push({ tenantId: f.owner.tenantId, ...pin });
+  }
+  const { sourceSet } = await f.notebooks.publishSourceSet({ tenantId: f.owner.tenantId, notebookId: f.sourceSet.notebookId, sources });
+  const prepare = { action: "prepare", sourceSetRevisionId: sourceSet.revisionId };
+
+  const document = barrier(), foreground = barrier();
+  paid.hooks.beforeResponse = async () => { if (paid.calls.length === 2) await document.wait(); };
+  const coverage = f.knowledge.denseCoverage.bind(f.knowledge);
+  f.knowledge.denseCoverage = async (...args) => { await foreground.wait(); return coverage(...args); };
+  try {
+    const indexing = send(prepare);
+    await document.entered;
+    const query = send({ semantic: true, query: "중간고사", limit: 2, sourceSetRevisionId: sourceSet.revisionId });
+    await foreground.entered;
+    document.release();
+    assert.deepEqual(await indexing, { status: 200, body: { state: "more" } });
+    assert.deepEqual(await send(prepare), { status: 200, body: { state: "more" } });
+    assert.equal(paid.calls.length, 2);
+    foreground.release();
+    assert.equal((await query).body.mode, "dense");
+    assert.deepEqual(paid.calls[2], ["중간고사"]);
+    assert.deepEqual(await send(prepare), { status: 200, body: { state: "ready" } });
+    assert.equal(paid.calls.length, 4);
+    assert.deepEqual(paid.receipts().map(r => r.status), ["settled", "settled", "settled", "settled"]);
+  } finally { document.release(); foreground.release(); }
 });

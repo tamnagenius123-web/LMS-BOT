@@ -7,7 +7,7 @@ const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
 const ref = studentNotebookPinSchema.extend({ tenantId: id,
   anchor: z.object({ kind: z.literal("span"), start: z.int().min(0), end: z.int().positive() })
     .refine(a => a.start < a.end) });
-const response = z.object({ mode: z.literal("lexical"), matches: z.array(z.object({
+const response = z.object({ mode: z.enum(["lexical", "dense"]), matches: z.array(z.object({
   ref, title: z.string().max(160), excerpt: z.string().max(240),
 })).max(10) });
 
@@ -20,12 +20,19 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   };
   const panel = el("section"), form = el("form"), label = el("label", "공지·과제 검색");
   const input = el("input"), submit = el("button", "검색"), status = el("p"), list = el("ol");
+  const semantic = el("input"), optIn = el("label", "의미 검색 사용"), details = el("div");
+  semantic.type = "checkbox";
+  optIn.prepend(semantic);
+  const prepare = el("button", "선택 자료 색인 준비");
+  prepare.type = "button";
+  details.hidden = true;
+  details.append(el("p", "의미 검색은 검색어를, 색인 준비는 선택한 공지·과제의 본문 일부를 설정된 AI 제공자에게 보냅니다. 두 작업 모두 사용료가 발생할 수 있어요."), prepare);
   input.type = "search";
   input.maxLength = 512;
   input.required = true;
   input.autocomplete = "off";
   label.append(input);
-  form.append(label, submit);
+  form.append(label, submit, optIn, details);
   status.setAttribute("role", "status");
   panel.setAttribute("aria-label", "선택한 노트북의 공지·과제 검색");
   panel.hidden = true;
@@ -40,11 +47,14 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     list.replaceChildren();
     status.textContent = "";
     submit.disabled = false;
+    prepare.disabled = false;
   }
   function reset() {
     clearResults();
     selected = null;
     input.value = "";
+    semantic.checked = false;
+    details.hidden = true;
     panel.hidden = true;
   }
   section.addEventListener(NOTEBOOK_SELECTION_EVENT, event => {
@@ -56,45 +66,60 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     panel.hidden = false;
   });
   input.addEventListener("input", clearResults);
-  form.addEventListener("submit", async event => {
-    event.preventDefault();
+  semantic.addEventListener("change", () => { clearResults(); details.hidden = !semantic.checked; });
+  async function run(preparing: boolean) {
     clearResults();
     const query = input.value.trim();
-    if (!query || !selected || doc.hidden) return;
+    if (!selected || doc.hidden || (preparing ? !semantic.checked : !query)) return;
     const controller = new AbortController();
     pending = controller;
-    status.textContent = "검색 중…";
-    submit.disabled = true;
+    status.textContent = preparing ? "선택 자료를 준비하고 있어요…" : "검색 중…";
+    submit.disabled = prepare.disabled = true;
     try {
+      const pin = { ...selected, requestId: crypto.randomUUID() };
       const res = await fetcher("/api/student/course-search", { method: "POST", credentials: "same-origin",
         cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
-        body: JSON.stringify({ ...selected, query, requestId: crypto.randomUUID(), limit: 10, includeExcerpts: true }) });
+        body: JSON.stringify(preparing ? { ...pin, action: "prepare" } : {
+          ...pin, query, limit: 10, includeExcerpts: true, ...(semantic.checked && { semantic: true }),
+        }) });
       if (pending !== controller) return;
       if (!res.ok) {
         if ([401, 403, 404, 409].includes(res.status)) {
           input.value = "";
           selected = null;
           input.disabled = true;
+          semantic.checked = false;
+          details.hidden = true;
           status.textContent = res.status === 401 || res.status === 403
             ? "계정 연결을 확인한 뒤 노트북을 다시 열어 주세요." : "자료 선택이 바뀌었어요. 노트북을 다시 열어 주세요.";
         } else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
         return;
       }
-      const page = response.parse(await res.json());
+      const body: unknown = await res.json();
       if (pending !== controller || doc.hidden) return;
+      if (preparing) {
+        const { state } = z.object({ state: z.enum(["ready", "more", "unavailable"]) }).parse(body);
+        status.textContent = { ready: "의미 검색 자료가 준비됐어요.", more: "자료가 더 있어요. 다음 묶음을 준비하려면 색인 준비를 다시 눌러 주세요.",
+          unavailable: "지금은 색인을 준비할 수 없어요. 단어 검색을 이용할 수 있어요." }[state];
+        return;
+      }
+      const page = response.parse(body);
       for (const hit of page.matches) {
         const li = el("li");
         li.append(el("strong", hit.title || "제목 없는 자료"), el("p", hit.excerpt));
         list.append(li);
       }
-      status.textContent = page.matches.length ? `검색 결과 ${page.matches.length}건` : "일치하는 공지나 과제가 없어요.";
+      const method = page.mode === "dense" ? "의미 검색" : "단어 검색";
+      status.textContent = page.matches.length ? `${method} 결과 ${page.matches.length}건` : `${method}에서 일치하는 공지나 과제가 없어요.`;
     } catch {
       if (pending === controller) status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
     } finally {
-      if (pending === controller) { pending = null; submit.disabled = !selected; }
+      if (pending === controller) { pending = null; submit.disabled = prepare.disabled = !selected; }
     }
-  });
+  }
+  form.addEventListener("submit", event => { event.preventDefault(); void run(false); });
+  prepare.addEventListener("click", () => { void run(true); });
   doc.addEventListener("visibilitychange", () => { if (doc.hidden) reset(); });
   doc.defaultView?.addEventListener("pagehide", reset);
   return reset;
