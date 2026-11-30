@@ -131,6 +131,8 @@ The first deployment ran on a broad account token. The standing route is now nar
 
 남은 경계는 셋이다. (1) STUDENT_OVERVIEW의 프로덕션 소스 — 수집기의 커밋된 시간표 읽기 모델인데 그 OBJECTS 포트에는 아직 R2 어댑터가 없다(env-provider 단위). 검증된 세션은 이제 입구가 아니라 이 경계에서 정직한 503을 받는다. (2) 게이트웨이 재배포 — 이 기록 시점의 프로덕션 워커는 아직 PR #502 이전 코드라, 재배포 전까지 라이브 응답은 기존의 일괄 503 그대로다. 재배포에는 신선한 클론에서 게이트웨이 빌드를 실행하는 승인이 필요해 이 패스에서는 실행하지 않았고, 재배포 뒤 스모크(무쿠키 401 확인 포함)를 이 절에 덧붙인다. (3) 소유자 계정 실증은 여전히 소유자 단계다.
 
+재배포 확인 (2026-11-30 10:25 KST — 이 레인이 수행하지 않았고 관측으로 확인했다): 프로덕션 게이트웨이가 PR #502를 포함한 현재 main으로 재배포된 상태다. 스모크 결과: `GET /health` 200; `GET /` 200 · 1,607,255 bytes · sha256 `ce1954d4…` (교체 전 1,143,167 bytes · `1e6b0e6e…`), 메타 설명의 "(데모 데이터 · 합성)" 문구 제거가 라이브 문서에서 확인됨; `GET /api/student/overview` 무쿠키 401 `sign_in_required` (교체 전 일괄 503), 형식만 맞는 미등록 쿠키도 401 — Durable Object의 세션 읽기가 실제로 수행된 뒤의 판정이다; `POST /actions` ping 200; `POST /browser/tasks` Origin 없음 403. 남은 경계는 둘이다: STUDENT_OVERVIEW의 프로덕션 소스(env-provider 단위)와 소유자 계정 실증(검증된 세션과 수집된 시간표에서의 200·연결 상태 확인).
+
 ### 9.7 BE04 환경변수 비밀 제공자 포트 랜딩과 비밀 등록 완료 (2026-11-30)
 
 §9.3이 연기한 등록이 소비 코드와 함께 완료됐다. 단위 BE04(청구 PR #500)가 두 PR로 랜딩됐다: PR #504 — `packages/providers`의 env-provider 포트(배포 비밀 인벤토리·존재 확인·SHA-256 지문 기반 비공개 존재 검증·멱등 등록/회전)와 게이트웨이 Durable Object 배선, 게이트웨이 번들의 `node:crypto` 외부화 + `nodejs_compat` 플래그; PR #512 — 게이트웨이 `/actions`에 `providers.status`·`providers.validate` 액션 배선(등록 보고의 지문은 표면 밖으로 나가지 않고 존재/읽기 투영만 반환). §9.6 경계 (2)의 재배포도 이 패스에서 함께 수행됐다.
