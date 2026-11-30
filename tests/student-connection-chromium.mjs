@@ -27,7 +27,9 @@ try {
     COLLECT_DISPATCH: async (tenantId, userId) => {
       assert.deepEqual({ tenantId, userId }, verifiedOwners.at(-1));
       collections++;
-      return { ok: true };
+      return { ok: true, result: { roundId: "synthetic-round-" + collections, sequence: collections, status: "collected",
+        snapshotRef: { tenantId, artifactId: "synthetic-snapshot", revisionId: String(collections) },
+        courses: [{ courseKey: "synthetic-course", status: "collected" }] } };
     },
   };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });

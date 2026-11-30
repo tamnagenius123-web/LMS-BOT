@@ -199,7 +199,7 @@ test("collection and disconnect refuse an unknown session without changing cooki
       const f = authorityFixture(); t.after(f.close);
       let dispatches = 0;
       const response = await gateway.fetch(request(path, "__Host-lms-session=" + "b".repeat(64), {}), {
-        ...f.env, COLLECT_DISPATCH: async () => { dispatches++; return { ok: true as const }; },
+        ...f.env, COLLECT_DISPATCH: async () => { dispatches++; return { ok: false as const, reason: "must not dispatch" }; },
       });
       assert.equal(response.status, 401);
       assert.deepEqual(await response.json(), { status: "sign_in_required" });
