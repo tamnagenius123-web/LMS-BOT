@@ -1,8 +1,8 @@
 {
     "schema": "tracker-coordination-events/v1",
-    "asOf": "2026-11-30T15:24:00Z",
-    "boardRevision": 226,
-    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812).",
+    "asOf": "2026-11-30T20:28:00Z",
+    "boardRevision": 228,
+    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim.",
     "events": [
         {
             "kind": "heartbeat",
@@ -197,6 +197,14 @@
             "agentId": "dots-direct / SK03 parent evidence reconciliation / generation 1 / resources: SK03 parent board record and merged children evidence only; excludes SK03.3–SK03.13, PR #475, renderer or external export execution; expires 2026-12-01T12:00:00+09:00; base a6310d667d87",
             "signal": "progress",
             "unitId": "SK03"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261130-026",
+            "at": "2026-11-30T20:28:00Z",
+            "agentId": "claude (UI lane, session gifted-pasteur) / v3 first-run onboarding / generation 1 / resources: apps/web/src/core/onboarding/** (new), apps/web/src/core/types.ts, context.ts, store.ts, actions.ts and live-model.ts (onboarding contract and record, connect target, signed-out default route), apps/web/src/live/**, apps/web/index.html (#lms-onboarding layer), apps/web/src/options/** (region tags, token bridge, replay link), apps/web/scripts/check.mjs (onboarding mode), tests/web-onboarding*.test.ts; apps/web/src/student-connect.ts and apps/web/src/student-live.ts only through additive return values (a ConnectionHandle wrapping the existing connect and collect actions) with no change to their markup, copy or requests; excludes gateway and collector code, VX02 recording, memory surfaces and course notices; expires 2026-12-02T21:00:00+09:00; base 2b384614",
+            "signal": "progress",
+            "unitId": "DP03.3"
         }
     ]
 }
