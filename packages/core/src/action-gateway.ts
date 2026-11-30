@@ -2,6 +2,9 @@ import type { ActionRegistration, ActionRequest, AuditEntry, AuditPort, AuthCont
 import { hashValue } from "./collection.js";
 import { exactCapabilities } from "./plugin-registry.js";
 
+/** A trusted executor refused admission after repeating its authority check at the write boundary. */
+export class AuthorityChanged extends Error {}
+
 // Never the message: an error text can carry a credential or user data into the audit store.
 function failureLabel(error: unknown): string {
   if (!(error instanceof Error)) return "non-error throw";
@@ -79,7 +82,11 @@ export async function dispatchAction<I, O>(
   }
   let result: GatewayResult<O>;
   try { result = { ok: true, value: await action.execute(request.input) }; }
-  catch (error) { result = { ok: false, code: "execution_failed", reason: `action failed (${failureLabel(error)}); recorded in audit` }; }
+  catch (error) {
+    result = error instanceof AuthorityChanged
+      ? { ok: false, code: "permission_denied", reason: "authority changed before dispatch" }
+      : { ok: false, code: "execution_failed", reason: `action failed (${failureLabel(error)}); recorded in audit` };
+  }
   try {
     await audit.complete(auth.tenantId, request.requestId,
       { execution: result.ok ? "succeeded" : "failed", completedAt: now(),

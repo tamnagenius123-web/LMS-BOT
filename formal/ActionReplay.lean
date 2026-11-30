@@ -15,6 +15,7 @@ private structure ChoiceCase where
 private structure RequestCase where
   name : String
   operation : String
+  revokeAfterAudit : Bool
   permissions : List Bool
   deriving FromJson
 
@@ -57,6 +58,10 @@ private def handoffs (c : RequestCase) : Except String (List Bool) := do
       state := next
     let g := grant state.authority 7 op
     if let some admitted := step state (.admit g) then state := admitted
+    if c.revokeAfterAudit then
+      let some revoked := step state (.rotate (authority (state.authority.controlEpoch + 1) false))
+        | throw "invalid in-flight revocation"
+      state := revoked
     let sent := step state (.dispatch g)
     out := out.push sent.isSome
     if let some next := sent then state := next

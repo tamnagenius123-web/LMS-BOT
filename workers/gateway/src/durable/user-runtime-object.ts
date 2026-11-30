@@ -68,8 +68,8 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.putTask(task);
   }
 
-  admit(task: BrowserTask): Promise<void> {
-    return this.impl.admit(task);
+  admitCurrent(...args: Parameters<UserRuntimeDO["admitCurrent"]>) {
+    return this.impl.admitCurrent(...args);
   }
 
   recordAudit(record: AuditRecord): Promise<AuditEntry | null> {
