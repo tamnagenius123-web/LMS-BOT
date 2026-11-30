@@ -3,7 +3,7 @@
 // or shown), the circle-reveal theme switch (M10) and the global keys. Ported from trial B js/app.js + index.html.
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { ViewId, ViewModel } from "../../core/types.js";
-import { cname, course, hm, hours, statusHTML, sw, VIEW_NAME, type AppB } from "./app.js";
+import { cname, course, hm, hours, isLive, liveAccountLine, statusHTML, sw, unavailHTML, VIEW_NAME, type AppB } from "./app.js";
 import { $, $$, anim, clamp, closest, done, E, enter, esc, ICON, must, reduced, setTicker, sleep, thinkPill, toast, type ThinkPill } from "./kit.js";
 
 type VT = { finished: Promise<void>; ready: Promise<void> };
@@ -33,13 +33,18 @@ const SYMBOLS: Record<string, string> = {
   grip: [5, 10, 15].map(y => `<circle cx="7.5" cy="${y}" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="${y}" r="1.1" fill="currentColor" stroke="none"/>`).join(""),
   link: '<path d="M8.6 11.4a3.2 3.2 0 0 0 4.5 0l2.6-2.6a3.2 3.2 0 0 0-4.5-4.5l-.9.9M11.4 8.6a3.2 3.2 0 0 0-4.5 0l-2.6 2.6a3.2 3.2 0 0 0 4.5 4.5l.9-.9"/>',
   expand: '<path d="M3.5 8V3.5H8M16.5 12v4.5H12M3.5 3.5l5 5M16.5 16.5l-5-5"/>', flag: '<path d="M5 17V3.5M5 4h9.5l-2 3.5 2 3.5H5"/>',
-  retry: '<path d="M15.5 9.5a5.5 5.5 0 1 1-1.8-4.1M15.6 3.6v3.6H12"/>', eye: '<path d="M2.5 10s2.8-5.2 7.5-5.2 7.5 5.2 7.5 5.2-2.8 5.2-7.5 5.2S2.5 10 2.5 10z"/><circle cx="10" cy="10" r="2.2"/>',
+  retry: '<path d="M15.5 9.5a5.5 5.5 0 1 1-1.8-4.1M15.6 3.6v3.6H12"/>',
+  gear: '<circle cx="10" cy="10" r="2.6"/><path d="M10 2.6v2.1M10 15.3v2.1M2.6 10h2.1M15.3 10h2.1M4.8 4.8l1.5 1.5M13.7 13.7l1.5 1.5M4.8 15.2l1.5-1.5M13.7 6.3l1.5-1.5"/><circle cx="10" cy="10" r="5.2"/>',
+  // 모름 / 아직 연결 전: a dashed ring — nothing to show yet, never a done mark
+  unk: '<circle cx="10" cy="10" r="6.6" stroke-dasharray="2.6 2.4"/><path d="M7.4 10h5.2"/>', eye: '<path d="M2.5 10s2.8-5.2 7.5-5.2 7.5 5.2 7.5 5.2-2.8 5.2-7.5 5.2S2.5 10 2.5 10z"/><circle cx="10" cy="10" r="2.2"/>',
   // original hand-drawn agent mark: an irregular ring with an inner spark
   agent: '<path d="M10.2 2.6c4.3-.1 7.4 3.2 7.2 7.6-.2 4.1-3.4 7.2-7.6 7.1-4.1-.1-7.2-3.3-7.1-7.5.1-4 3.3-7.1 7.5-7.2z" fill="currentColor" stroke="none"/><path d="M10 6.2l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="#0a0b0d" stroke="none"/>',
 };
-const NAV: [ViewId, string, string][] = [["today", "today", "G T"], ["board", "board", "G B"], ["notes", "notes", "G N"], ["calendar", "cal", "G C"], ["courses", "course", "G K"]];
+const NAV: [ViewId, string, string][] = [["today", "today", "G T"], ["board", "board", "G B"], ["notes", "notes", "G N"], ["calendar", "cal", "G C"], ["courses", "course", "G K"], ["settings", "gear", "G S"]];
 
-export function shellHTML(): string {
+/** `live`: the normal URL — the account row names no person (the synthetic student is preview only) and the composer
+ *  promises nothing the agent cannot do yet. */
+export function shellHTML(live = false): string {
   const sprite = `<svg class="b-sprite" width="0" height="0" aria-hidden="true"><defs>${Object.entries(SYMBOLS).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 20 20">${v}</symbol>`).join("")}</defs></svg>`;
   const nav = NAV.map(([v, ic, k]) => `<a class="nav-item" href="#${v}" data-nav="${v}">${ICON(ic)}<span class="nl">${VIEW_NAME[v]}</span><span class="count" data-count="${v}"></span><kbd>${k}</kbd></a>`).join("");
   const views = NAV.map(([v]) => `<section class="view" id="v-${v}" data-view="${v}" aria-label="${VIEW_NAME[v]}" hidden></section>`).join("");
@@ -53,7 +58,7 @@ export function shellHTML(): string {
       <div class="side-sec" id="sideMats"></div>
       <div class="side-foot">
         <button class="needs-pill" type="button" data-act="needs-first" aria-label="필요해요 · 첫 번째 할 일"><i class="np-dot" aria-hidden="true"></i><span>필요해요</span><b class="np-count num" id="needsCount"></b><span class="np-top" id="needsTop"></span></button>
-        <button class="account" type="button" data-act="connections" data-lms-connections aria-label="연결 · 학교 계정과 세션" title="연결 · 학교 계정과 세션"><span class="av" aria-hidden="true">하</span><span class="acc-t"><b>하린</b><small id="sessLine"></small></span><span class="acc-conn" aria-hidden="true">${ICON("link")}<span>연결</span></span><i class="sess" id="sessDot" aria-hidden="true"></i></button>
+        <button class="account" type="button" data-act="connections" data-lms-connections aria-label="연결 · 학교 계정과 세션" title="연결 · 학교 계정과 세션"><span class="av" aria-hidden="true">${live ? ICON("link") : "하"}</span><span class="acc-t"><b>${live ? "학생 계정" : "하린"}</b><small id="sessLine"></small></span><span class="acc-conn" aria-hidden="true">${ICON("link")}<span>연결</span></span><i class="sess" id="sessDot" aria-hidden="true"></i></button>
       </div>
     </aside>
     <main class="panel" id="panel">
@@ -75,8 +80,8 @@ export function shellHTML(): string {
       <div class="ap-body" id="apBody"></div>
       <form class="composer ap-composer" id="apComposer" autocomplete="off">
         <div class="ci-chip run-prev" id="runPrev" hidden></div>
-        <textarea rows="2" placeholder="무엇이든 물어보세요 · 예: 퀴즈 3 연습문제" aria-label="에이전트에게 묻기"></textarea>
-        <div class="bar"><span class="mono dim">근거 범위: 오늘 수집분</span><span class="grow"></span><button class="send" type="submit" aria-label="보내기">${ICON("arrow")}</button></div>
+        <textarea rows="2" placeholder="${live ? "에이전트에게 묻기 · 아직 연결 전이에요" : "무엇이든 물어보세요 · 예: 퀴즈 3 연습문제"}" aria-label="에이전트에게 묻기"></textarea>
+        <div class="bar"><span class="mono dim">${live ? "제안 기능 연결 전" : "근거 범위: 오늘 수집분"}</span><span class="grow"></span><button class="send" type="submit" aria-label="보내기">${ICON("arrow")}</button></div>
       </form>
     </aside>
   </div>
@@ -103,6 +108,7 @@ export interface Shell { paint(): void; show(view: ViewId, sub: string | null, f
 /** The school session as core's run.session states it (valid only after a fresh collection); this only words it
  *  (BA10: uncertain never renders as confirmed). */
 function sessionLine(vm: ViewModel): string {
+  if (isLive(vm)) return liveAccountLine(vm);
   switch (vm.run.session.state) {
     case "valid": return "세션 모두 유효";
     case "expired": return vm.review === "auth" || vm.run.handoff.scope === "all" ? "학교 세션 만료 · 확인 필요" : "세션 1개 확인 필요";
@@ -122,30 +128,42 @@ export function initShell(app: AppB): Shell {
     const now = hours(vm.clock.time);
     return vm.classes.filter(c => c.state !== "cancelled" && c.start > now).sort((a, b) => a.start - b.start)[0] ?? null;
   }
+  /** Live: the timetable knows weekday and period wording only, so the chip names today's meetings, never a clock
+   *  time or '다음'; without a readable timetable it is hidden rather than saying '수업 끝'. */
+  function liveChip(vm: ViewModel): string | null {
+    if (vm.availability.courses.state !== "ok") return null;
+    const today = vm.courses.flatMap(c => c.meetings.filter(x => x.day === vm.clock.dayIndex).map(x => ({ c, x })))
+      .sort((a, b) => (parseInt(a.x.period, 10) || 99) - (parseInt(b.x.period, 10) || 99));
+    const first = today[0];
+    if (!first) return `<span class="lbl">오늘 수업 없음</span><span class="dim">시간표 기준</span>`;
+    return `${sw(app, first.c.id)}<span class="lbl">오늘 수업</span><b class="mono">${esc(first.x.period)}</b><span>${esc(first.c.name)}</span>${today.length > 1 ? `<span class="dim">+${today.length - 1}</span>` : ""}`;
+  }
   function paintChrome() {
     const vm = m();
     const [mo, d] = vm.clock.iso.slice(5, 10).split("-").map(Number);
     must("#crumbDate").textContent = `${vm.clock.weekLabel} · ${mo}/${d}(${vm.clock.dateLabel.slice(-1)})`;
     must("#nowStamp").textContent = vm.clock.time;
     must("#demoTag").textContent = vm.demoLabel;
-    const nx = nextClass(vm), chip = must("#nextChip");
-    chip.innerHTML = nx ? `${sw(app, nx.courseId)}<span class="lbl">다음 수업</span><b class="mono">${hm(nx.start)}</b><span>${esc(nx.title)}</span>` : `<span class="lbl">오늘 수업 끝</span>`;
+    const nx = nextClass(vm), chip = must("#nextChip"), live = isLive(vm), lc = live ? liveChip(vm) : null;
+    chip.innerHTML = live ? lc ?? "" : nx ? `${sw(app, nx.courseId)}<span class="lbl">다음 수업</span><b class="mono">${hm(nx.start)}</b><span>${esc(nx.title)}</span>` : `<span class="lbl">오늘 수업 끝</span>`;
+    chip.hidden = live && lc === null;
     chip.dataset.go = "calendar";
     for (const [v] of NAV) {
       const el = must(`.nav [data-count="${v}"]`);
       el.textContent = v === "today" ? (vm.inbox.length ? String(vm.inbox.length) : "") : bumps[v] ? "+" + bumps[v] : "";
     }
-    // pins: the board, the lecture note, the review note (all live from the model)
-    const lec = vm.notes.pages["lec13"], study = vm.notes.pages[vm.study.noteId];
+    // pins: the board, the lecture note, the review note (all live from the model; V-13: no draft → '초안 없음')
+    const lec = vm.notes.pages[vm.notes.defaultId], study = vm.notes.pages[vm.study.noteId];
     must("#sidePins").innerHTML = `<div class="side-h">고정</div>
-      <a class="pin" href="#board">${sw(app, "ec")}${esc(vm.board.title)}<span class="pin-k">보드</span></a>
-      ${lec ? `<a class="pin" href="#notes/${lec.id}">${sw(app, lec.courseId)}${esc(lec.title)}<span class="pin-k">노트</span></a>` : ""}
-      ${study ? `<a class="pin" href="#notes/study">${sw(app, study.courseId)}${esc(study.title)}<span class="pin-k">${vm.study.confirmed ? "복습" : "확인"}</span></a>` : ""}`;
+      <a class="pin" href="#board">${live ? `<i class="sw" style="--c:var(--lime)"></i>` : sw(app, "ec")}${esc(vm.board.title)}<span class="pin-k">보드</span></a>
+      ${lec ? `<a class="pin" href="#notes/${esc(lec.id)}">${sw(app, lec.courseId)}${esc(lec.title)}<span class="pin-k">노트</span></a>` : ""}
+      ${study ? `<a class="pin" href="#notes/study">${sw(app, study.courseId)}${esc(study.title)}<span class="pin-k">${vm.study.state === "none" ? "초안 없음" : vm.study.confirmed ? "복습" : "확인"}</span></a>` : ""}`;
     must("#sideMats").innerHTML = `<div class="side-h">내 자료</div>
       <button class="pin" type="button" data-act="mat-add">${ICON("plus")}자료 추가<span class="pin-k">붙여넣기</span></button>
       <button class="pin" type="button" data-act="mat-lib">${ICON("notes")}자료함<span class="pin-k num">${vm.materials.length}</span></button>`;
-    must("#needsCount").textContent = String(vm.needs.length);
-    must("#needsTop").textContent = vm.needs[0]?.primary ?? "없어요";
+    const checking = vm.availability.needs.state === "loading";
+    must("#needsCount").textContent = checking ? "" : String(vm.needs.length);
+    must("#needsTop").textContent = checking ? "확인 중" : vm.needs[0]?.primary ?? "없어요";
     must(".needs-pill").classList.toggle("clear", !vm.needs.length);
     must("#sessLine").textContent = sessionLine(vm);
     must("#sessDot").classList.toggle("ok", sessionOk(vm));
@@ -220,6 +238,7 @@ export function initShell(app: AppB): Shell {
 
   // ---------- retry ----------
   app.retry = courseId => {
+    if (isLive(m())) { ctx.actions.run.retry(courseId); return; } // live: core opens 설정 and says why (no per-course retry yet)
     const name = cname(app, courseId), tp = app.setAgent(true, `${name}만 다시`);
     ctx.actions.run.retry(courseId);
     const off = ctx.subscribe((vm, ch) => {
@@ -269,6 +288,8 @@ export function initShell(app: AppB): Shell {
     }, 1000) as unknown as number;
   }
   app.openTakeover = () => {
+    // live: there is no server-browser hand-off yet; the student's account lives in 설정
+    if (isLive(m())) { app.go("settings"); return; }
     const sh = must("#takeover");
     if (m().run.handoff.phase === "none" || m().run.handoff.phase === "resumed") { toast("이어받을 로그인이 없어요 · 세션 모두 유효"); return; }
     closing = false; sh.hidden = false; paintTakeover();
@@ -294,8 +315,25 @@ export function initShell(app: AppB): Shell {
   }));
 
   // ---------- agent panel (⌘J) ----------
+  /** Live panel: the same sections, each drawing real data or core's reason for what is not connected yet. */
+  function livePanelHTML(vm: ViewModel) {
+    const av = vm.availability, reason = vm.run.session.reason;
+    return `
+      <section class="ap-sec"><h4 class="sec-s">지금</h4><div class="ap-now">${agentTP ? `<span class="dim">작업 중 · ${esc(agentLabel)}</span>` : `<span class="agent-pill idle"><span class="orb"></span>${esc(vm.mascot.word)} · ${esc(vm.run.summary)}</span>`}</div></section>
+      <section class="ap-sec"><h4 class="sec-s">연결</h4><div class="ap-conn"><span class="ap-conn-t"><i class="sess${sessionOk(vm) ? " ok" : ""}" aria-hidden="true"></i>${esc(sessionLine(vm))}</span><button class="btn quiet sm" type="button" data-act="connections" data-lms-connections>${ICON("gear")}설정에서 보기</button></div>
+        ${reason ? `<p class="ap-reason mono" title="서버가 보낸 사유 그대로">${esc(reason)}</p>` : ""}</section>
+      <section class="ap-sec"><h4 class="sec-s">필요해요 <span class="mono">${av.needs.state === "loading" ? "" : vm.needs.length}</span></h4>
+        ${av.needs.state === "loading" ? unavailHTML(av.needs.reason) : vm.needs.map((n, i) => `<div class="ap-need${i === 0 ? " top" : ""}"><span class="mono rk">${n.rank}</span><div><b>${esc(n.title)}</b><small>${esc(n.why)}</small></div><button class="btn ${i === 0 ? "plate" : "quiet"} sm" type="button" data-need="${n.id}">${esc(n.primary)}</button></div>`).join("") || `<p class="dim">지금 필요한 건 없어요.</p>`}
+      </section>
+      <section class="ap-sec"><h4 class="sec-s">수집 · ${esc(vm.run.verdict)}</h4>${av.courses.state === "ok" ? vm.courses.map(c => `<div class="ap-w">${sw(app, c.id)}<span>${esc(c.name)}</span>${statusHTML(c)}</div>`).join("") : unavailHTML(av.courses.reason)}
+        ${av.run.reason ? unavailHTML(av.run.reason) : ""}</section>
+      <section class="ap-sec"><h4 class="sec-s">활동</h4>${vm.activity.map(a => `<div class="ap-log${a.undone ? " undone" : ""}"><span class="mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn !== null && !a.undone ? `<button class="btn quiet sm" type="button" data-turn="${a.turn}">되돌리기</button>` : ""}</div>`).join("") || unavailHTML(av.agent.reason)}</section>
+      <section class="ap-sec"><h4 class="sec-s">사용량</h4>${unavailHTML(av.usage.reason)}</section>
+      <section class="ap-sec readback-sec"><h4 class="sec-s">수집 기록</h4><div id="apReadback"></div></section>`;
+  }
   function renderPanel() {
     const vm = m();
+    if (isLive(vm)) { must("#apBody").innerHTML = livePanelHTML(vm); ctx.ui.renderReadback(must("#apReadback")); return; }
     const tools = vm.tools, allowed = tools.filter(t => t.allowed), locked = tools.filter(t => !t.allowed);
     must("#apBody").innerHTML = `
       <section class="ap-sec"><h4 class="sec-s">지금</h4><div class="ap-now">${agentTP ? `<span class="dim">작업 중 · ${esc(agentLabel)}</span>` : `<span class="agent-pill idle"><span class="orb"></span>${esc(vm.mascot.word)} · ${esc(vm.run.summary)}</span>`}</div></section>
@@ -326,7 +364,8 @@ export function initShell(app: AppB): Shell {
   life.on(composer, "input", () => {
     const v = must<HTMLTextAreaElement>("textarea", composer).value.trim(), prev = must("#runPrev");
     prev.hidden = !v;
-    if (v) prev.innerHTML = `<span class="ci-dots"><b></b><b></b></span><span>건드리는 것: ${/퀴즈|문제/.test(v) ? "보드 ‘기말 지도’ · 카드 3" : /정리|보드/.test(v) ? "보드 ‘기말 지도’" : "노트 ‘13주차 · 탄력성’"}</span><span class="mono">제안으로만</span>`;
+    if (v && isLive(m())) prev.innerHTML = `<span>${esc(m().availability.agent.reason)}</span>`;
+    else if (v) prev.innerHTML = `<span class="ci-dots"><b></b><b></b></span><span>건드리는 것: ${/퀴즈|문제/.test(v) ? "보드 ‘기말 지도’ · 카드 3" : /정리|보드/.test(v) ? "보드 ‘기말 지도’" : "노트 ‘13주차 · 탄력성’"}</span><span class="mono">제안으로만</span>`;
   });
   life.on(composer, "submit", e => {
     e.preventDefault();
@@ -338,6 +377,8 @@ export function initShell(app: AppB): Shell {
 
   // ---------- agent entry points shared by ⌘K and the panel ----------
   async function runAgent(kind: "quiz" | "tidy" | "note" | "date", q: string, row: HTMLElement | null) {
+    // live: no agent to run yet — say so plainly instead of a scripted think pill and a proposal that never comes
+    if (isLive(m())) { closeCmd(); toast(esc(m().availability.agent.reason)); return; }
     const label = { quiz: "퀴즈 3 범위 읽는 중", tidy: "보드 읽는 중", note: "노트·공지 읽는 중", date: "강의 전사 찾는 중" }[kind];
     let tp: ThinkPill | null = null;
     if (row) { row.classList.add("running"); row.innerHTML = `<span class="ck-think"></span>`; tp = thinkPill(must(".ck-think", row), label); }
@@ -373,18 +414,35 @@ export function initShell(app: AppB): Shell {
     ctx.actions.prefs.setMotion(next);
     toast(next === "reduced" ? "모션 줄이기 켬 · 이동·회전 없이 짧은 페이드만" : "모션 줄이기 끔 · 시스템 설정을 따라요");
   };
+  const go = NAV.map(([v, ic, k]): Cmd => ({ g: "이동", t: VIEW_NAME[v], ic, k, run: () => app.go(v) }));
+  /** Live ⌘K: real destinations and the student's own tools; the agent row says it is not connected yet. */
+  function liveCommands(vm: ViewModel): Cmd[] {
+    const note = vm.notes.pages[vm.notes.defaultId], why = () => toast(esc(m().availability.agent.reason));
+    return [
+      { g: "최근", t: vm.board.title, s: "보드", ic: "board", k: "", run: () => app.go("board") },
+      ...(note ? [{ g: "최근", t: note.title, s: "노트", ic: "notes", k: "", run: () => app.go("notes", note.id) }] : []),
+      { g: "에이전트에게 묻기", t: "에이전트 제안", s: "아직 연결 전", ic: "agent", k: "", run: why },
+      ...go,
+      { g: "실행", t: "설정 · 학생 계정 연결", ic: "link", k: "", run: () => ctx.ui.openConnections() },
+      { g: "실행", t: "자료 추가 · 공지나 강의노트 붙여넣기", ic: "plus", k: "", run: () => ctx.actions.materials.openAdd() },
+      { g: "실행", t: "자료함 열기", s: `${vm.materials.length}개`, ic: "notes", k: "", run: () => ctx.actions.materials.open("") },
+      { g: "실행", t: "테마 바꾸기", ic: "sun", k: "", run: () => toggleTheme($(".theme-btn")) },
+      { g: "실행", t: vm.prefs.motion === "reduced" ? "모션 줄이기 끄기" : "모션 줄이기", ic: "pause", k: "", run: toggleMotion },
+    ];
+  }
   function commands(): Cmd[] {
     const vm = m(), failed = vm.courses.filter(c => c.status === "failed");
+    if (isLive(vm)) return liveCommands(vm);
     const login = vm.run.handoff.phase === "waiting";
     return [
       { g: "최근", t: vm.board.title, s: "보드", ic: "board", k: "", run: () => app.go("board") },
-      { g: "최근", t: vm.notes.pages["lec13"]?.title ?? "강의 노트", s: "노트", ic: "notes", k: "", run: () => app.go("notes", "lec13") },
+      { g: "최근", t: vm.notes.pages[vm.notes.defaultId]?.title ?? "강의 노트", s: "노트", ic: "notes", k: "", run: () => app.go("notes", vm.notes.defaultId) },
       // the agent group sits right under 최근, so the first ↓ from an empty ⌘K reaches it (judge note on trial B)
       { g: "에이전트에게 묻기", t: "퀴즈 3 범위로 연습문제 3개 만들어 줘", ic: "agent", k: "↵", agent: "quiz" },
       { g: "에이전트에게 묻기", t: `${vm.board.title} 보드 정리 맡기기`, ic: "agent", k: "⌘↵", agent: "tidy" },
       { g: "에이전트에게 묻기", t: "13주차 노트 요약해 줘", ic: "agent", k: "", agent: "note" },
       { g: "에이전트에게 묻기", t: "쪽지시험 날짜 후보 보여 줘", ic: "agent", k: "", agent: "date" },
-      ...(["today", "board", "notes", "calendar", "courses"] as ViewId[]).map((v, i): Cmd => ({ g: "이동", t: VIEW_NAME[v], ic: NAV[i]![1], k: NAV[i]![2], run: () => app.go(v) })),
+      ...go,
       { g: "실행", t: "자료 추가 · 공지나 강의노트 붙여넣기", ic: "plus", k: "", run: () => ctx.actions.materials.openAdd() },
       { g: "실행", t: "자료함 열기", s: `${vm.materials.length}개`, ic: "notes", k: "", run: () => ctx.actions.materials.open("") },
       { g: "실행", t: "연결 · 학교 계정과 세션", ic: "link", k: "", run: () => ctx.ui.openConnections() },
@@ -397,7 +455,8 @@ export function initShell(app: AppB): Shell {
   function cmdList(q: string): Cmd[] {
     const qq = q.trim();
     const list = commands().filter(c => !qq || (c.t + (c.s ?? "")).includes(qq) || c.g.includes(qq));
-    if (qq && !list.some(c => c.agent)) list.push({ g: "에이전트에게 묻기", t: `“${qq}”`, ic: "agent", k: "↵", agent: /정리/.test(qq) ? "tidy" : /노트|요약/.test(qq) ? "note" : "quiz", q: qq });
+    if (qq && isLive(m())) { if (!list.some(c => c.g === "에이전트에게 묻기")) list.push({ g: "에이전트에게 묻기", t: `“${qq}”`, s: "아직 연결 전", ic: "agent", k: "", run: () => toast(esc(m().availability.agent.reason)) }); }
+    else if (qq && !list.some(c => c.agent)) list.push({ g: "에이전트에게 묻기", t: `“${qq}”`, ic: "agent", k: "↵", agent: /정리/.test(qq) ? "tidy" : /노트|요약/.test(qq) ? "note" : "quiz", q: qq });
     return list;
   }
   const runPreview = (c: Cmd) => `<span class="ci-chip"><span class="ci-dots"><b></b><b></b><b></b></span><span>건드리는 것: ${c.agent === "tidy" ? "보드 ‘기말 지도’" : c.agent === "note" ? "노트 ‘13주차 · 탄력성’" : c.agent === "date" ? "캘린더 후보" : "보드 ‘기말 지도’ · 카드 3"}</span><span>근거: 퀴즈 3 공지 · ▶ 31:05</span></span><span class="dim cmdk-note">제안으로만 놓여요 · ↵ 수락 / Esc 거절</span>`;
@@ -509,7 +568,7 @@ export function initShell(app: AppB): Shell {
     if (e.key === "[") { $<HTMLElement>("[data-act='rail']")?.click(); return; }
     if (gChord && Date.now() - gChord < 900) {
       gChord = 0;
-      const v = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses" } as Record<string, ViewId>)[k];
+      const v = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses", s: "settings" } as Record<string, ViewId>)[k];
       if (v) { e.preventDefault(); app.go(v); }
       return;
     }

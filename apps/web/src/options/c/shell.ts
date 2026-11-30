@@ -2,22 +2,25 @@
 // nav pill, top bar with the now-stamp and the agent thinking pill, phone tab bar, view switching through the
 // hash router (#today …), the theme spread (M10), the 모션 줄이기 toggle and global keys (⌘K, ⌘J, G-chords, ⌘Z).
 import { mascotEl, setMascot } from "../../core/mascot.js";
-import type { NeedKey, ViewId, ViewModel } from "../../core/types.js";
+import type { CourseView, NeedKey, ViewId, ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
 import { $, $$, anim, closest, cState, E, esc, glyph, I, must, ORDER, reduced, viewTransition } from "./kit.js";
 
-export const VIEWS: ViewId[] = ["today", "board", "notes", "calendar", "courses"];
-const TITLES: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목" };
+export const VIEWS: ViewId[] = ["today", "board", "notes", "calendar", "courses", "settings"];
+const TITLES: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목", settings: "설정" };
 const NAV_ICON: Record<ViewId, string> = {
   today: '<path d="M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5z"/><path d="M6.5 13.5v-3h3v3"/>',
   board: '<rect x="2" y="2.5" width="12" height="11" rx="2"/><rect x="4.5" y="5" width="3.5" height="3" rx=".5"/><path d="M9.5 9.5 11.5 11"/>',
   notes: '<path d="M4 2.5h5.5l2.5 2.5v8.5H4z"/><path d="M6 7.5h4M6 10h4"/>',
   calendar: '<rect x="2.5" y="3.5" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3"/>',
   courses: '<path d="M2.5 4.5 8 2.5l5.5 2L8 6.5z"/><path d="M4.5 5.5v3.5c0 1.1 1.6 2 3.5 2s3.5-.9 3.5-2V5.5"/>',
+  settings: '<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6l1.4 1.4M11 11l1.4 1.4M3.6 12.4 5 11M11 5l1.4-1.4"/>',
 };
-const KEY: Record<ViewId, string> = { today: "G T", board: "G B", notes: "G N", calendar: "G C", courses: "G K" };
+const KEY: Record<ViewId, string> = { today: "G T", board: "G B", notes: "G N", calendar: "G C", courses: "G K", settings: "G S" };
 
-export function shellHTML(): string {
+/** `live`: the normal URL. The sidebar's person is the student's own account (no synthetic name) and the pinned note
+ *  appears only when the student has a note. */
+export function shellHTML(live = false): string {
   return `<a class="skip" href="#c-views">본문으로 건너뛰기</a>
   <div class="app" id="c-app">
     <aside class="side" aria-label="사이드바">
@@ -28,14 +31,14 @@ export function shellHTML(): string {
       </nav>
       <div><div class="side-h">고정</div><div class="side-list">
         <a href="#board"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="9" height="9" rx="2"/></svg><span class="grow" id="c-pin-board"></span></a>
-        <a href="#notes/lec13"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 1.5h4l2 2v7H3z"/></svg><span class="grow" id="c-pin-note"></span></a>
+        <a href="${live ? "#notes" : "#notes/lec13"}" id="c-pin-note-a"${live ? " hidden" : ""}><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 1.5h4l2 2v7H3z"/></svg><span class="grow" id="c-pin-note"></span></a>
         <button type="button" data-mat-lib><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M1.5 3.5h9v7h-9zM3.5 1.5h5"/></svg><span class="grow">내 자료함</span><span class="t-mono muted" id="c-mat-n"></span></button>
       </div></div>
       <div><div class="side-h" id="c-side-h"></div><div class="side-list" id="c-side-courses"></div>
         <div class="side-list side-sum"><a href="#courses"><span class="grow" id="c-side-sum"></span>${I.arrow}</a></div></div>
       <div class="side-foot">
         <button class="need-pill" id="c-need-pill" type="button" aria-label="필요해요 큐 열기"><span class="dot"></span><span class="lbl">필요해요</span><span class="count" id="c-need-count"></span></button>
-        <button class="acct" type="button" id="c-acct" data-c-conn data-lms-connections title="연결 열기 · LMS 연결과 세션"><span class="avatar-px" aria-hidden="true">하<span class="sess" id="c-sess"></span></span><span class="who"><b>하린</b><span id="c-acct-sub"></span></span><span class="rail-cap" aria-hidden="true">연결</span></button>
+        <button class="acct" type="button" id="c-acct" data-c-conn data-lms-connections title="${live ? "설정 열기 · 학생 계정과 LMS 세션" : "연결 열기 · LMS 연결과 세션"}"><span class="avatar-px" aria-hidden="true">${live ? "나" : "하"}<span class="sess" id="c-sess"></span></span><span class="who"><b>${live ? "내 학생 계정" : "하린"}</b><span id="c-acct-sub"></span></span><span class="rail-cap" aria-hidden="true">연결</span></button>
         <div class="side-tools">
           <button class="icon-btn" id="c-theme-btn" type="button" aria-label="테마 바꾸기" title="테마 바꾸기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" id="c-theme-ic"><circle cx="8" cy="8" r="3.2"/><g class="rays"><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke-linecap="round"/></g></svg></button>
           <button class="icon-btn" id="c-reduce-btn" type="button" aria-pressed="false" aria-label="모션 줄이기" title="모션 줄이기"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 8h3l1.5-3 3 6L11 8h3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
@@ -68,6 +71,8 @@ export function shellHTML(): string {
 
 /** What the agent is doing right now, from the model (never a made-up transcription); the ⌘J panel's 지금 line. */
 export function agentNow(m: ViewModel): { label: string; t: string; working: boolean } {
+  // live: no agent runs yet, so it never claims to be working or resting until a scheduled run
+  if (m.source === "live") return { label: m.loading ? "학생 계정 확인 중" : "에이전트 연결 전", t: "", working: m.loading };
   const hand = m.run.handoff.phase, busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
   if (m.loading) return { label: "수집 중 · 끝난 과목부터", t: m.run.ratio, working: true };
   if (hand === "verifying") return { label: "확인 중 · 로그인 세션", t: m.run.ratio, working: true };
@@ -81,6 +86,11 @@ const WAITS_ON: Partial<Record<NeedKey, string>> = { login: "로그인 이어받
 /** The top-bar pill's detail beside core's status word (ViewModel.mascot.word): what the agent is on, or what it waits
  *  for. `t` stays empty unless the text right before it says what it counts. */
 export function agentDetail(m: ViewModel): { text: string; t: string } {
+  if (m.source === "live") {
+    // live: what the student can do next (always in settings), else the collection word core states; no schedule
+    if (m.loading) return { text: "학생 계정 확인 중", t: "" };
+    return { text: m.needs[0]?.primary ?? m.run.label, t: "" };
+  }
   const hand = m.run.handoff.phase, top = m.needs[0], busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
   const pending = m.proposals.reduce((n, p) => n + p.pending, 0);
   if (m.loading) return { text: "수집 · 끝난 과목부터", t: m.run.ratio };
@@ -105,6 +115,20 @@ export function lmsSession(m: ViewModel): { tone: "ok" | "need" | "run" | "unkno
 /** The school server did not answer this run at all: no school session can be claimed valid. */
 export const schoolSilent = (m: ViewModel) => m.run.collected === 0 && m.run.counts.failed > 0 && m.run.handoff.phase === "none";
 
+/** Live: today's meetings from the timetable (weekday and period wording only; never a clock time). */
+export function todayMeetings(m: ViewModel): { course: CourseView; period: string }[] {
+  if (m.availability.courses.state !== "ok") return [];
+  return m.courses.flatMap(c => c.meetings.filter(x => x.day === m.clock.dayIndex).map(x => ({ course: c, period: x.period })));
+}
+/** Live: what the timetable can say about today, in one short phrase (the next-class chip, the 오늘 수업 pane). */
+export function timetableWord(m: ViewModel): string {
+  const s = m.availability.courses.state;
+  return s === "loading" ? "시간표 확인 중" : s === "empty" ? "시간표 없음" : s === "unavailable" ? "시간표 모름" : "시간표상 오늘 수업 없음";
+}
+/** Live: a count only the timetable knows (모름 while it cannot be read; 0 only when it answered with none). */
+export const courseCount = (m: ViewModel): string =>
+  m.availability.courses.state === "ok" || m.availability.courses.state === "empty" ? `${m.courses.length}과목` : "과목 모름";
+
 export function initShell(app: AppC) {
   const { ctx, life } = app;
   const html = document.documentElement;
@@ -124,6 +148,7 @@ export function initShell(app: AppC) {
     must("#c-app").classList.toggle("is-today", view === "today"); // 오늘 already shows every course in its strip
     must("#c-crumb").textContent = TITLES[view];
     document.title = `${TITLES[view]} · LMS-BOT`;
+    if (app.view !== view) { try { app.views[app.view]?.hide?.(); } catch (e) { console.error(e); } }
     app.view = view;
     moveInd();
     const first = !shown.has(view); shown.add(view);
@@ -140,12 +165,19 @@ export function initShell(app: AppC) {
     must("#c-stamp").textContent = m.clock.stamp;
     must("#c-demo").textContent = m.demoLabel;
     must("#c-pin-board").textContent = `${m.board.title} · ${m.board.subtitle.replace(/^보드 · /, "")}`;
-    must("#c-pin-note").textContent = m.notes.pages["lec13"]?.title ?? "강의 노트";
+    if (m.source === "live") {
+      // live: the pin follows the student's own first note; none yet, so no pin
+      const pin = must<HTMLAnchorElement>("#c-pin-note-a"), first = m.notes.pages[m.notes.defaultId];
+      pin.hidden = !first; pin.href = first ? `#notes/${encodeURIComponent(first.id)}` : "#notes";
+      must("#c-pin-note").textContent = first?.title ?? "";
+    } else must("#c-pin-note").textContent = m.notes.pages["lec13"]?.title ?? "강의 노트";
     const mat = must("#c-mat-n"); mat.textContent = m.materials.length ? String(m.materials.length) : "";
     must("#c-side-h").textContent = `과목 · ${m.run.label}`;
     const list = [...m.courses].sort((a, b) => ORDER[cState(a)] - ORDER[cState(b)]);
-    must("#c-side-sum").textContent = `${m.courses.length}과목 · 과목 보기`;
-    must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(c.statusWord)}">${glyph(cState(c))}</span></a>`).join("");
+    must("#c-side-sum").textContent = `${m.source === "live" ? courseCount(m) : `${m.courses.length}과목`} · 과목 보기`;
+    must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(c.statusWord)}">${glyph(cState(c))}</span></a>`).join("")
+      // live: no course list yet says why in one word (the 오늘 sidebar shows the count line instead)
+      || (m.source === "live" ? `<a href="#settings" class="side-none"><span class="grow">${esc(timetableWord(m))}</span></a>` : "");
     const q = m.needs.length;
     must("#c-need-count").textContent = String(q); must("#c-tab-need").textContent = String(q);
     must("#c-tab-need").hidden = !q;
@@ -154,13 +186,20 @@ export function initShell(app: AppC) {
     const sess = lmsSession(m);
     const sessText = sess.tone === "need" ? sess.word : `LMS 세션 ${sess.word}`;
     must("#c-acct-sub").textContent = `연결 · ${sessText}`;
-    must("#c-acct").setAttribute("aria-label", `연결 열기 · 하린 · ${sessText}`);
+    must("#c-acct").setAttribute("aria-label", m.source === "live" ? `설정 열기 · 내 학생 계정 · ${sessText}` : `연결 열기 · 하린 · ${sessText}`);
     must("#c-sess").style.background = sess.tone === "ok" ? "" : sess.tone === "need" ? "var(--need)" : "var(--muted)";
-    const next = m.classes.find(c => c.state !== "cancelled" && c.start * 60 > toMin(m.clock.time));
     const nx = must<HTMLAnchorElement>("#c-next");
-    const course = next && m.courses.find(c => c.id === next.courseId);
-    nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
-    nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
+    if (m.source === "live") {
+      // live: the timetable knows weekdays and period wording only, so the chip names today's meeting, never a time
+      const t = todayMeetings(m)[0];
+      nx.className = `next-chip c-${t?.course.swatch ?? "mint"}`;
+      nx.innerHTML = t ? `<span class="sw"></span>오늘 수업 ${esc(t.course.name)} <span class="num">${esc(t.period)}</span>` : `<span class="sw"></span>${esc(timetableWord(m))}`;
+    } else {
+      const next = m.classes.find(c => c.state !== "cancelled" && c.start * 60 > toMin(m.clock.time));
+      const course = next && m.courses.find(c => c.id === next.courseId);
+      nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
+      nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
+    }
     setMascot(mascot, m.mascot);
     const d = agentDetail(m);
     must("#c-think-w").textContent = m.mascot.word; must("#c-think-lbl").textContent = d.text; must("#c-think-t").textContent = d.t;
@@ -212,7 +251,7 @@ export function initShell(app: AppC) {
     if (e.key === "/" && app.view !== "notes") { e.preventDefault(); app.overlays.cmdk.open(); return; }
     if (k === "g") { gArmed = Date.now(); return; }
     if (Date.now() - gArmed < 900) {
-      const to = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses" } as Record<string, ViewId>)[k];
+      const to = ({ t: "today", b: "board", n: "notes", c: "calendar", k: "courses", s: "settings" } as Record<string, ViewId>)[k];
       if (to) { e.preventDefault(); e.stopImmediatePropagation(); gArmed = 0; ctx.go(to); }
     }
   }, true);

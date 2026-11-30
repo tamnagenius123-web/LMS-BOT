@@ -100,8 +100,33 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
   };
 }
 
-export function mountStudentLive(doc: Document, options: { recording?: RecordingPorts } = {}): void {
-  const root = doc.querySelector<HTMLElement>("#app");
+/** DP03.2 embed hook: forwards each overview read to `onOverview` only while it is the latest read and no account
+ *  change started after it; the timetable itself still receives every result and keeps its own fence. */
+export function fenceOverview(read: () => Promise<StudentOverview>, onOverview: (overview: StudentOverview) => void) {
+  let latest = 0;
+  return {
+    async read() {
+      const mine = ++latest;
+      const result = await read();
+      if (mine === latest) onOverview(result);
+      return result;
+    },
+    invalidate() { latest++; },
+  };
+}
+
+export interface StudentLiveOptions {
+  recording?: RecordingPorts;
+  /** DP03.2: mount into this element instead of #app (the v3 shell's persistent account panel). */
+  root?: HTMLElement;
+  /** DP03.2: the timetable's own overview reads (no extra request), latest only, none from before an account change. */
+  onOverview?: (overview: StudentOverview) => void;
+  /** DP03.2: the connection surface's account-change callbacks. */
+  onAccount?: (phase: "changing" | "changed") => void;
+}
+
+export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}): void {
+  const root = options.root ?? doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
   root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
   const styles = doc.createElement("style");
@@ -147,7 +172,8 @@ export function mountStudentLive(doc: Document, options: { recording?: Recording
   mountCourseSearch(memory);
   const notes = doc.createElement("section");
   preferences.before(notes);
-  const timetable = mountStudentTimetable(status, retry, loadStudentOverview, mountCourseNotes(notes));
+  const fence = options.onOverview ? fenceOverview(loadStudentOverview, options.onOverview) : null;
+  const timetable = mountStudentTimetable(status, retry, fence ? fence.read : loadStudentOverview, mountCourseNotes(notes));
   const recordingSection = doc.createElement("section");
   recordingSection.className = "live-memory";
   recordingSection.setAttribute("aria-label", "녹음 및 전사");
@@ -160,12 +186,15 @@ export function mountStudentLive(doc: Document, options: { recording?: Recording
     notebooks.changed();
     void feedback.refresh();
     void timetable.changed();
+    options.onAccount?.("changed");
   }, () => {
     recording.invalidate();
     memoryReview.changing();
     clearHistory();
     notebooks.changing();
     timetable.changing();
+    fence?.invalidate();
+    options.onAccount?.("changing");
   });
   void timetable.refresh();
 }

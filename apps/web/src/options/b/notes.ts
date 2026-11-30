@@ -3,7 +3,7 @@
 // Esc reject, 근거 chips that open the 원문), the locked 복습 page bound to its draft hash (hold 900ms), and the
 // reader for materials the student added (date lines marked from analyzeMaterial offsets, read marks).
 import type { Block, BlockView, Change, MaterialView, NoteOp, NotePageView, ViewModel } from "../../core/types.js";
-import { cname, quietly, sw, type AppB, type ViewMod } from "./app.js";
+import { cname, isLive, quietly, sw, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, anim, closest, E, enter, esc, evidenceHTML, flip, ICON, must, onControl, reduced, sleep, thinkPill, toast, undoToast } from "./kit.js";
 
 type AIKind = "note-summary" | "note-quiz" | "note-continue";
@@ -17,7 +17,9 @@ let uid = 0;
 const nid = () => "b" + Date.now().toString(36) + (uid++).toString(36);
 
 export function initNotes(app: AppB): ViewMod {
-  const { ctx, life } = app, m = () => app.m();
+  const { ctx, life } = app, m = () => app.m(), live = isLive(m());
+  /** Live: no agent yet — every AI entry says so (core's reason) instead of streaming a scripted block. */
+  const agentOff = () => toast(esc(m().availability.agent.reason));
   const host = must("#v-notes");
   host.innerHTML = `<div class="notes"><aside class="tree notes-tree" aria-label="노트 목록" id="noteTree"></aside><div class="note-scroll" id="noteScroll"></div></div>`;
   const scroll = must("#noteScroll");
@@ -45,8 +47,8 @@ export function initNotes(app: AppB): ViewMod {
     }).join("");
     const mats = vm.materials.filter(x => match(x.material.title));
     must("#noteTree").innerHTML = `<input type="search" placeholder="노트 찾기" aria-label="노트 찾기" value="${esc(query)}" id="noteFind">
-      <div class="tree-h">고정</div>${pin("lec13", "", "노트")}${pin(vm.study.noteId, "", vm.study.confirmed ? "확정" : "확인", vm.study.confirmed ? "" : "need-s")}
-      <div class="tree-h">과목</div>${groups}
+      <div class="tree-h">고정</div>${pin(vm.notes.defaultId, "", "노트")}${vm.study.state === "none" ? pin(vm.study.noteId, "", "초안 없음") : pin(vm.study.noteId, "", vm.study.confirmed ? "확정" : "확인", vm.study.confirmed ? "" : "need-s")}
+      <div class="tree-h">과목</div>${groups || (live ? `<p class="tree-empty dim">${esc(vm.availability.notes.reason)}</p>` : "")}
       <div class="tree-h">내 자료 <span class="mono">${vm.materials.length}</span></div>
       ${mats.map(x => `<button type="button" data-note="mat-${esc(x.id)}" class="${current === "mat-" + x.id ? "active" : ""}"><span><i class="sw" style="--c:var(--lime)"></i>${esc(x.material.title)}</span><small>${x.read.length}/${x.analysis.units.length}</small></button>`).join("")}
       <button type="button" data-act="mat-add"><span>${ICON("plus")}자료 추가</span><small>붙여넣기</small></button>`;
@@ -94,7 +96,7 @@ export function initNotes(app: AppB): ViewMod {
       case "segment": {
         const s = src(b.sourceIds?.[0]);
         inner = `<div class="b-seg"><button class="seg-play" type="button" aria-label="${esc(s?.timecode ?? "")}부터 재생">${ICON("play")}</button><div class="seg-m"><div class="seg-h"><span class="mono tc">▶ ${esc(s?.timecode ?? "")}</span><span class="dim">${esc(s?.title ?? "강의 영상")}</span></div>
-          <p>“${clipBody(b)}”</p><div class="seg-bar"><span></span></div><div class="src">${s ? `<button class="src-l" type="button" data-src="${s.id}">원문 · ${esc(b.caption ?? s.label)}</button>` : ""}</div></div><div class="seg-frame" aria-hidden="true"><span>${esc(page()?.week ?? "")}주차</span><b>ε</b></div></div>`;
+          <p>“${clipBody(b)}”</p><div class="seg-bar"><span></span></div><div class="src">${s ? `<button class="src-l" type="button" data-src="${s.id}">원문 · ${esc(b.caption ?? s.label)}</button>` : ""}</div></div><div class="seg-frame" aria-hidden="true"><span>${esc(page()?.week ?? "")}주차</span><b>${live ? esc(page()?.course.glyph ?? "") : "ε"}</b></div></div>`;
         break;
       }
       case "ai": inner = aiHTML(b); break;
@@ -116,20 +118,32 @@ export function initNotes(app: AppB): ViewMod {
           <span class="prop"><span class="pk">유형</span><span class="pv">${esc(p.kind)}</span></span>${dl ? `<span class="prop"><span class="pk">마감</span><span class="pv mono">${esc(dl.when)}</span></span>` : ""}
           <span class="prop"><span class="pk">근거</span><span class="pv">${p.sourceCount}</span></span><span class="grow"></span><span class="mono dim" id="noteSaved">저장됨 · ${esc(p.savedAt)} · 버전 ${p.version}</span></div>
         <div class="blocks" id="blocks">${p.blocks.map(blockHTML).join("")}</div>
-        <div class="page-foot"><button class="btn quiet sm" type="button" data-ai-run="note-summary">${ICON("agent")}요약 제안</button><button class="btn quiet sm" type="button" data-ai-run="note-quiz">${ICON("agent")}퀴즈로</button><button class="btn quiet sm" type="button" data-ai-run="note-continue">${ICON("agent")}이어 쓰기</button><span class="grow"></span><button class="btn quiet sm" type="button" data-reset-note>${ICON("undo")}처음대로</button></div>
+        <div class="page-foot">${live ? `<span class="dim">${esc(vm.availability.agent.reason)}</span>` : `<button class="btn quiet sm" type="button" data-ai-run="note-summary">${ICON("agent")}요약 제안</button><button class="btn quiet sm" type="button" data-ai-run="note-quiz">${ICON("agent")}퀴즈로</button><button class="btn quiet sm" type="button" data-ai-run="note-continue">${ICON("agent")}이어 쓰기</button><span class="grow"></span><button class="btn quiet sm" type="button" data-reset-note>${ICON("undo")}처음대로</button>`}</div>
       </div></article>
       <aside class="margin">
-        <div class="mg-card agent"><div class="mg-h"><span class="ai-orb sm">${ICON("agent")}</span><b>에이전트</b><span class="mono dim">${esc(prop?.created ?? vm.study.drafted)}</span></div>
+        <div class="mg-card agent"><div class="mg-h"><span class="ai-orb sm">${ICON("agent")}</span><b>에이전트</b><span class="mono dim">${esc(prop?.created ?? (vm.study.state === "none" ? "" : vm.study.drafted))}</span></div>
           <p>${prop ? `${esc(prop.title)} 제안이 기다려요 · ${esc(prop.summary)}. 수락하기 전엔 내 블록에 섞이지 않아요.` : "제안은 AI 블록으로만 들어와요. 학생이 쓴 블록은 덮어쓰지 않아요."}</p>${chips(prop?.steps[0] && "noteId" in prop.steps[0].op && prop.steps[0].op.op === "insert" ? prop.steps[0].op.block.sourceIds : sources.slice(0, 2))}</div>
         <div class="mg-card"><div class="mg-h"><b>근거</b><span class="mono dim">${sources.length}</span></div>${sources.length ? `<ul class="mg-src">${sources.map(id => { const s = src(id); return s ? `<li><button class="srcchip" type="button" data-src="${s.id}" data-hl="${s.id}">${esc(s.chip)}</button><span>${esc(s.title)}</span></li>` : ""; }).join("")}</ul>` : `<p class="dim">원문에서 온 블록이 아직 없어요.</p>`}</div>
         <div class="mg-card ver"><div class="mg-h"><b>버전 기록</b></div><ul><li><span class="mono">${esc(p.savedAt)}</span> 버전 ${p.version}</li><li><span class="mono">AI</span> 확정 블록 ${p.blocks.filter(b => b.type === "ai" && !b.pending).length}</li></ul></div>
       </aside>`;
   }
+  /** V-13: no draft this run (preview: the course was not collected; live: no draft service) — an honest empty page,
+   *  never units to read or a draft to confirm. */
+  function studyNoneHTML(p: NotePageView, vm: ViewModel) {
+    const why = live ? vm.availability.study.reason : `${p.course.name} 수업을 이번 수집에서 아직 읽지 못해 복습 노트 초안이 없어요 · ${p.course.statusWord}`;
+    return `<article class="page study study-none" id="page">
+      <div class="study-head"><div class="sh-l">
+        <p class="kicker"><a class="back-link" href="#notes/${esc(vm.notes.defaultId)}">${ICON("chev")}노트</a><span class="kind">${ICON("flag")}복습 노트</span><span class="ci-course">${sw(app, p.courseId)}${esc(p.course.name)} · ${p.week}주차</span></p>
+        <h1 class="pg-title">${esc(p.title)}</h1>
+        <div class="props"><span class="prop"><span class="pk">상태</span><span class="pv" id="studyState"><span class="status wait">${ICON("unk")}초안 없음</span></span></span></div></div></div>
+      <div class="study-empty">${unavailHTML(why)}<p class="dim">초안이 생기면 여기서 읽고 꾹 눌러 확정해요. 확정하기 전에는 아무것도 저장하지 않아요.</p></div></article>`;
+  }
   function studyHTML(p: NotePageView, vm: ViewModel) {
+    if (vm.study.state === "none") return studyNoneHTML(p, vm);
     const st = vm.study, reads = st.read.length, n = st.units.length;
     return `<article class="page study${st.confirmed ? " confirmed" : ""}" id="page">
       <div class="study-head"><div class="sh-l">
-        <p class="kicker"><a class="back-link" href="#notes/lec13">${ICON("chev")}노트</a><span class="kind">${ICON("flag")}복습 노트</span><span class="ci-course">${sw(app, p.courseId)}${esc(p.course.name)} · ${p.week}주차</span></p>
+        <p class="kicker"><a class="back-link" href="#notes/${esc(vm.notes.defaultId)}">${ICON("chev")}노트</a><span class="kind">${ICON("flag")}복습 노트</span><span class="ci-course">${sw(app, p.courseId)}${esc(p.course.name)} · ${p.week}주차</span></p>
         <h1 class="pg-title">${esc(p.title)}</h1>
         <div class="props"><span class="prop"><span class="pk">상태</span><span class="pv" id="studyState">${st.confirmed ? `<span class="status done">${ICON("check")}확정 · 초안 ${esc(st.draftHash)}</span>` : `<span class="needs-chip">확인 필요</span><span class="mono dim">초안 ${esc(st.draftHash)}</span>`}</span></span>
           <span class="prop"><span class="pk">작성</span><span class="pv"><span class="derived">${ICON("agent")}파생 · 에이전트 ${esc(st.drafted)}</span></span></span>
@@ -170,6 +184,13 @@ export function initNotes(app: AppB): ViewMod {
       ${a.units.map(u => `<div class="mat-unit${mv.read.includes(u.id) ? " read" : ""}"><p>${esc(u.text)}</p><div class="ufoot"><button class="src-l" type="button" data-mat-src="${esc(mv.id)}" data-start="${u.start}" data-end="${u.end}">원문 줄</button><label class="todo rc"><input type="checkbox" data-unit-read="${esc(u.id)}" ${mv.read.includes(u.id) ? "checked" : ""}><span class="box">${ICON("check")}</span><span class="tt">읽었어요</span></label></div></div>`).join("")}
       </div></article><aside class="margin"><div class="mg-card"><div class="mg-h"><b>원문 그대로</b></div><p class="dim">날짜는 원문 위치(오프셋) 그대로 표시해요. 모호한 날짜는 ‘확인 필요’로 남겨요.</p></div></aside>`;
   }
+  /** Live with no note pages: what is missing (core's reason) and where the real course notes are written. */
+  function emptyHTML(vm: ViewModel) {
+    return `<article class="page memo" id="page"><div class="page-in"><p class="kicker"><span class="kind">${ICON("notes")}노트</span><span class="mono dim">${esc(vm.demoLabel)}</span></p>
+        <h1 class="pg-title">노트</h1>${unavailHTML(vm.availability.notes.reason)}
+        <div class="page-foot"><a class="btn plate sm" href="#settings">${ICON("gear")}설정에서 강의 노트 쓰기</a><button class="btn quiet sm" type="button" data-act="mat-add">${ICON("plus")}자료 추가</button></div></div></article>
+      <aside class="margin"><div class="mg-card"><div class="mg-h"><b>여기 있는 것</b><span class="mono dim">${vm.materials.length}</span></div><p class="dim">붙여넣은 내 자료는 이 브라우저에만 저장돼요 · 왼쪽 목록에서 열어 날짜와 읽기 단위를 봐요.</p></div></aside>`;
+  }
   function render(animate = false) {
     const vm = m();
     renderTree(vm);
@@ -179,7 +200,7 @@ export function initNotes(app: AppB): ViewMod {
       scroll.innerHTML = mv ? materialHTML(mv) : `<div class="page memo"><div class="page-in"><p class="lms-empty">이 자료는 지워졌어요.</p></div></div>`;
     } else {
       const p = page() ?? vm.notes.pages[vm.notes.defaultId];
-      if (!p) return;
+      if (!p) { scroll.dataset.note = "empty"; scroll.innerHTML = emptyHTML(vm); host.querySelector(".notes")?.classList.remove("study-mode"); return; }
       current = p.id;
       scroll.dataset.note = p.id === vm.study.noteId ? "study" : "memo";
       scroll.innerHTML = p.id === vm.study.noteId ? studyHTML(p, vm) : memoHTML(p, vm);
@@ -264,7 +285,7 @@ export function initNotes(app: AppB): ViewMod {
     if (!blk || !ed) return;
     const id = blk.dataset.id ?? "", b = bv(id);
     if (!b) return;
-    if (e.key === " " && !ed.innerText.trim() && b.type === "p") { e.preventDefault(); idleAI = { blockId: id, prompt: "이 노트 요약해 줘" }; render(); const inp = $<HTMLInputElement>("[data-ai-in]", scroll); inp?.focus(); inp?.select(); return; }
+    if (e.key === " " && !ed.innerText.trim() && b.type === "p" && !live) { e.preventDefault(); idleAI = { blockId: id, prompt: "이 노트 요약해 줘" }; render(); const inp = $<HTMLInputElement>("[data-ai-in]", scroll); inp?.focus(); inp?.select(); return; }
     if (e.key === "Enter" && !e.shiftKey && (["p", "h1", "h2", "h3", "todo", "quote"] as Block["type"][]).includes(b.type)) { e.preventDefault(); flush(id); insertAfter(id, newBlock(b.type === "todo" ? "todo" : "p")); return; }
     if (e.key === "Backspace" && !ed.innerText.trim() && (page()?.blocks.length ?? 0) > 1) {
       e.preventDefault();
@@ -302,6 +323,7 @@ export function initNotes(app: AppB): ViewMod {
     const b = bv(slash.id);
     if (!s || !b) return;
     const el = $(`.blk[data-id="${CSS.escape(b.id)}"] [contenteditable]`, scroll), txt = (el?.innerText ?? b.text).replace(/(^|\s)\/[^\s/]*$/, "$1").trim();
+    if (s.t === "ai" && live) { agentOff(); return; }
     if (s.t === "ai") { applyOp({ op: "update", noteId: current, blockId: b.id, patch: { text: "" } }, { quiet: true }); idleAI = { blockId: b.id, prompt: txt || "이 노트 요약해 줘" }; render(); $<HTMLInputElement>("[data-ai-in]", scroll)?.focus(); return; }
     applyOp({ op: "update", noteId: current, blockId: b.id, patch: { type: s.t, text: s.t === "math" ? txt || "TR = P × Q" : s.t === "callout" ? txt || "중요한 것" : txt, ...(s.t === "todo" ? { checked: false } : {}) } });
     enter($(`.blk[data-id="${CSS.escape(b.id)}"]`, scroll), { y: 4, dur: 180 });
@@ -312,6 +334,7 @@ export function initNotes(app: AppB): ViewMod {
   // ---------- AI blocks (M9): real proposals, streamed in ----------
   const kindFor = (q: string): AIKind => /퀴즈|문제/.test(q) ? "note-quiz" : /이어/.test(q) ? "note-continue" : "note-summary";
   async function runAI(kind: AIKind, afterId: string | null) {
+    if (live) { idleAI = null; agentOff(); return; }
     if (current.startsWith("mat-") || current === m().study.noteId) current = "lec13";
     const p = quietly(app, () => ctx.actions.agent.propose({ kind, noteId: current, afterBlockId: afterId }));
     if (!p) { idleAI = null; render(); toast("이 노트에 같은 제안이 이미 기다리고 있어요 · 먼저 수락하거나 거절해 주세요"); $(".blk.pend", scroll)?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); return; }

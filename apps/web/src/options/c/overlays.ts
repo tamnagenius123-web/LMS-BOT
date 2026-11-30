@@ -26,24 +26,34 @@ export function initOverlays(app: AppC) {
   let cmd: HTMLElement | null = null, sel = 0, filtered: (Row & { i: number; free?: boolean })[] = [];
   function rows(): Row[] {
     const vm = m(), go = (v: Parameters<typeof ctx.go>[0], sub?: string) => () => ctx.go(v, sub ?? null);
-    const failed = vm.courses.find(c => c.status === "failed");
+    const failed = vm.courses.find(c => c.status === "failed"), live = vm.source === "live";
+    const first = live ? vm.notes.pages[vm.notes.defaultId] : undefined;
     const out: Row[] = [
-      { g: "최근", ic: I.file, lb: vm.notes.pages["lec13"]?.title ?? "강의 노트", sub: "강의 노트", k: "↵", run: go("notes", "lec13") },
-      { g: "최근", ic: I.file, lb: vm.notes.pages[vm.study.noteId]?.title ?? "복습 노트", sub: `복습 노트 · ${vm.study.confirmed ? "확정" : "초안"}`, k: "↵", run: go("notes", "study") },
+      // live: only the student's own pages (none until notes can be made); preview: the story's lecture and review notes
+      ...(live ? first ? [{ g: "최근", ic: I.file, lb: first.title, sub: first.kind, k: "↵", run: go("notes", first.id) }] : []
+        : [{ g: "최근", ic: I.file, lb: vm.notes.pages["lec13"]?.title ?? "강의 노트", sub: "강의 노트", k: "↵", run: go("notes", "lec13") },
+          // V-13: with no draft this run the row says so (the page shows the empty state, never a draft to confirm)
+          { g: "최근", ic: I.file, lb: vm.notes.pages[vm.study.noteId]?.title ?? "복습 노트", sub: `복습 노트 · ${vm.study.state === "none" ? "초안 아직 없음" : vm.study.confirmed ? "확정" : "초안"}`, k: "↵", run: go("notes", "study") }]),
       { g: "최근", ic: ic.board, lb: vm.board.title, sub: vm.board.subtitle, k: "↵", run: go("board") },
       { g: "이동", ic: ic.go, lb: "오늘", k: "G T", run: go("today") },
       { g: "이동", ic: ic.go, lb: "보드", k: "G B", run: go("board") },
       { g: "이동", ic: ic.go, lb: "노트", k: "G N", run: go("notes") },
       { g: "이동", ic: ic.go, lb: "캘린더", k: "G C", run: go("calendar") },
       { g: "이동", ic: ic.go, lb: "과목", k: "G K", run: go("courses") },
+      { g: "이동", ic: ic.go, lb: "설정", sub: live ? "학생 계정 · 세션 · 화면" : "세션 · 권한 · 화면", k: "G S", run: go("settings") },
       { g: "실행", ic: I.plus, lb: "자료 추가", sub: "공지·강의노트 붙여넣기", k: "", run: () => ctx.actions.materials.openAdd() },
       { g: "실행", ic: I.file, lb: "자료함", sub: `이 브라우저에 저장한 자료 ${vm.materials.length}`, k: "", run: () => ctx.actions.materials.open("") },
       { g: "실행", ic: I.plus, lb: "새 스티키", sub: "보드", k: "S", run: () => { ctx.go("board"); life.timeout(() => app.cmds.addSticky?.(), 360); } },
     ];
     if (vm.run.handoff.phase === "waiting") out.push({ g: "실행", ic: ic.key, lb: "로그인 이어받기", sub: vm.courses.filter(c => c.status === "awaiting-auth").map(c => c.name).join(" · "), k: "L", run: () => app.overlays.takeover.open() });
     if (failed) out.push({ g: "실행", ic: ic.redo, lb: "다시 수집", sub: `${failed.name}만`, k: "R", run: () => ctx.actions.run.retry(failed.id) });
-    out.push({ g: "실행", ic: ic.link, lb: "연결", sub: "LMS 연결 · 세션 · 경로", k: "", run: () => ctx.ui.openConnections() });
-    out.push({ g: "실행", ic: ic.gear, lb: "설정", sub: "세션 · 권한 · 화면", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
+    out.push({ g: "실행", ic: ic.link, lb: "연결", sub: live ? "학생 계정 연결 · 설정에서" : "LMS 연결 · 세션 · 경로", k: "", run: () => ctx.ui.openConnections() });
+    if (live) {
+      // live: no agent is connected yet, so asking says that in place (no scripted thinking, no made-up evidence)
+      out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "에이전트에게 묻기", sub: vm.availability.agent.reason, k: "⌘↵", run: () => { close(); app.toast(vm.availability.agent.reason, { mono: "연결 전" }); } });
+      return out;
+    }
+    out.push({ g: "실행", ic: ic.gear, lb: "설정 패널", sub: "⌘J · 세션 · 권한 · 화면", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
     out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "퀴즈 3 범위로 연습문제 3개 만들어 줘", sub: "보드에 카드로 · 제안", k: "⌘↵", run: (row, label) => void agentRun(row, label) });
     out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "이 보드 주제별로 묶어 줘", sub: "보드 정리 · 제안", k: "", run: () => { close(); ctx.go("board"); life.timeout(() => app.cmds.tidy?.(), 480); } });
     return out;
@@ -80,7 +90,7 @@ export function initOverlays(app: AppC) {
     filtered.forEach((r, k) => {
       if (r.g !== g) { g = r.g; out += `<div class="cmdk-g">${esc(g)}</div>`; }
       out += `<button class="cmdk-row" role="option" data-k="${k}" data-lb="${esc(r.lb)}" type="button"><span class="ic ${r.agent ? "agent" : ""}">${r.ic}</span><span class="lb">${esc(r.lb)}${r.sub ? `<small>${esc(r.sub)}</small>` : ""}</span>${r.k ? `<kbd>${esc(r.k)}</kbd>` : ""}</button>`;
-      if (r.agent && k === filtered.findIndex(x => x.agent)) out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
+      if (r.agent && k === filtered.findIndex(x => x.agent) && m().source !== "live") out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
     });
     list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + out;
     $$(".cmdk-row", list).forEach(b => {
@@ -142,6 +152,7 @@ export function initOverlays(app: AppC) {
     // 연결 (main's Connections dialog) is one tap from either panel mode; c's own session/permission page is 설정.
     const conn = `<button class="btn btn-ghost btn-xs ap-conn" type="button" data-c-conn data-lms-connections title="LMS 연결 · 세션 · 경로">${ic.link}연결</button>`;
     const head = (title: string, sub: string, lead: string, other: string) => `<div class="ap-h">${lead}<b>${title}</b><span class="t-cap muted">${sub}</span><div class="r">${conn}${other}<button class="icon-btn" data-close aria-label="닫기" type="button">${I.x}</button></div></div>`;
+    if (vm.source === "live") return livePanelHTML(vm, head);
     if (mode === "conn") {
       const sess = lmsSession(vm), silent = schoolSilent(vm);
       const tag = (x: { tone: string; word: string }) => x.tone === "ok" ? statusTag("ok", x.word) : x.tone === "need" ? statusTag("need", `${x.word} · 이어받기`) : x.tone === "run" ? statusTag("run", x.word) : `<span class="tag line">${esc(x.word)}</span>`;
@@ -178,6 +189,24 @@ export function initOverlays(app: AppC) {
       </div>
       <div class="ap-compose"><div class="composer"><textarea rows="2" placeholder="에이전트에게 이어서 묻기 — 예: 금융시장론 왜 실패했어?" aria-label="에이전트에게 묻기"></textarea><div class="bar"><span class="ci-chip"><span class="ci-dots"><b></b><b class="off"></b><b class="off"></b></span>읽기만 · 예상 <span class="num">US$0.01</span></span><span class="grow"></span><button class="send" type="button" aria-label="보내기">${I.arrow}</button></div></div></div>`;
   }
+  /** Live ⌘J: what core knows now (needs, the timetable's courses, the student's own turns), and in each area with no
+   *  source yet its reason; no sub-workers, usage figures, scripted readback or answer that the agent did not give. */
+  function livePanelHTML(vm: ViewModel, head: (title: string, sub: string, lead: string, other: string) => string): string {
+    const now = agentNow(vm), av = vm.availability;
+    const acts = [...app.logs.map(l => ({ time: l.time, text: l.text, turn: null as number | null, undone: false })), ...vm.activity];
+    const courses = av.courses.state === "ok"
+      ? `<div class="mini-fleet">${vm.courses.map(c => `<div class="mf c-${c.swatch}"><span class="sw"></span><span>${esc(c.name)}</span>${statusTag(cState(c), c.statusWord)}<span class="t-mono">${esc(c.next)}</span></div>`).join("")}</div>`
+      : `<p class="t-cap muted ap-note">${esc(av.courses.reason)}</p>`;
+    return head("에이전트", "실제 데이터 · ⌘J", `<span class="orb ${now.working ? "working" : ""}"></span>`, `<button class="icon-btn" data-go-settings aria-label="설정 열기" title="설정" type="button">${ic.gear}</button>`) + `
+      <div class="ap-body">
+        <div class="ap-sec"><h3>지금</h3><span class="think think-static"><span class="orb ${now.working ? "working" : ""}"></span><span>${esc(now.label)}</span></span><p class="t-cap muted ap-note">${esc(av.agent.reason)}</p></div>
+        <div class="ap-sec"><h3>필요해요 <span class="t-mono">${av.needs.state === "loading" ? "--" : vm.needs.length}</span></h3>${vm.needs.length ? vm.needs.map((n, i) => `<div class="qrow ${i === 0 ? "top" : ""}"><span class="rk">${n.rank}</span><span class="tx">${esc(n.title)}<small>${esc(n.chip)} · ${esc(n.meta)}</small></span><button class="btn ${i === 0 ? "" : "btn-ghost"} btn-xs" type="button" data-q="${esc(n.id)}">설정 열기</button></div>`).join("") : `<p class="t-cap muted ap-note">${esc(av.needs.state === "loading" ? av.needs.reason : "지금 기다리는 게 없어요.")}</p>`}</div>
+        <div class="ap-sec"><h3>수집 <span class="t-mono">${esc(vm.run.verdict)}</span></h3>${courses}<p class="t-cap muted ap-note">${esc(av.run.reason)}</p></div>
+        <div class="ap-sec"><h3>활동 <span class="t-mono">턴마다 되돌리기</span></h3>${acts.length ? `<div class="log">${acts.map(a => `<div class="log-row"><span class="t-mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn != null ? (a.undone ? '<span class="t-cap muted">되돌림</span>' : `<button class="btn-link" type="button" data-undo="${a.turn}">되돌리기</button>`) : "<span></span>"}</div>`).join("")}</div>` : '<p class="t-cap muted ap-note">에이전트가 한 일이 아직 없어요.</p>'}</div>
+        <div class="ap-sec"><h3>사용량 <span class="t-mono">${esc(vm.usage.spent)}</span></h3><p class="t-cap muted ap-note">${esc(av.usage.reason)}</p></div>
+        <div class="ap-sec"><h3>수집 기록</h3><details class="rb-wrap"><summary class="btn btn-ghost btn-xs">기록 펼치기</summary><div class="rb-host"></div></details></div>
+      </div>`;
+  }
   function renderPanel() {
     panelEl.innerHTML = panelHTML(m());
     const rb = $<HTMLDetailsElement>(".rb-wrap", panelEl);
@@ -185,9 +214,15 @@ export function initOverlays(app: AppC) {
   }
   panelEl.addEventListener("click", e => {
     if (closest(e, "[data-close]")) { toggle(false); return; }
+    if (closest(e, "[data-go-settings]")) { toggle(false); ctx.go("settings"); return; }
     const pm = closest(e, "[data-pmode]"); if (pm) { mode = pm.dataset.pmode === "conn" ? "conn" : "agent"; renderPanel(); return; }
     const q = closest(e, "[data-q]");
-    if (q) { const n = m().needs.find(x => x.id === q.dataset.q); if (!n) return; if (n.target.kind === "handoff") app.overlays.takeover.open(); else if (n.target.kind === "view") ctx.go(n.target.view, n.target.sub ?? null); return; }
+    if (q) {
+      const n = m().needs.find(x => x.id === q.dataset.q); if (!n) return;
+      if (n.target.kind === "handoff") app.overlays.takeover.open();
+      else if (n.target.kind === "view") { if (m().source === "live") toggle(false); ctx.go(n.target.view, n.target.sub ?? null); }
+      return;
+    }
     const un = closest(e, "[data-undo]");
     if (un) { const ok = ctx.actions.agent.undo(Number(un.dataset.undo)); app.toast(ok ? "그 턴을 통째로 되돌렸어요" : "이미 되돌린 턴이에요", { mono: "턴 단위" }); return; }
     if (closest(e, ".send")) {

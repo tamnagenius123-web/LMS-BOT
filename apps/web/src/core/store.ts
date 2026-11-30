@@ -1,10 +1,18 @@
 // localStorage adapter. Prefix lms-bot.v1., the one-time idempotent move off the retired 「조간」 prefix,
 // a write-failure warning, persisted board / notes / option / motion, and storage-event sync.
+// Live mode (DP03.2) keeps the student's own data under lms-bot.v1.live. so the synthetic preview's edits never reach
+// the normal URL (and back); option, theme and motion stay shared under lms-bot.v1. (the `prefs` store argument).
 // DOM-free: callers pass a StorageLike (window.localStorage in the app, a fake in tests).
 import type { AppState, BoardDoc, MaterialRecord, MotionPref, NoteDoc, OptionId, Scope, ThemePref } from "./types.js";
 import { OPTION_IDS } from "./actions.js";
 
 export const PREFIX = "lms-bot.v1.";
+/** The normal URL's user data (board, notes, materials, marks, agent decisions). */
+export const LIVE_PREFIX = "lms-bot.v1.live.";
+/** Option d's inline ghost suggestion, as an AppState.passed id. */
+export const PASSED_GHOST_HINT = "d.ghost-hint";
+/** Where option d kept that choice per tab before agent.passed existed (sessionStorage, value "1"). */
+export const LEGACY_GHOST_KEY = "lms-bot.v1.d.ghost-passed";
 /** Keys written before 2026-11-29 use the retired 「조간」 prefix. */
 export const LEGACY_PREFIX = "lms-bot.edition.v1.";
 export const WARN_WRITE = "브라우저에 저장할 수 없습니다. 현재 탭에서만 이용할 수 있으며 새로고침하면 변경 내용이 사라집니다.";
@@ -39,29 +47,32 @@ export function migrateLegacy(storage: StorageLike): number {
 
 export interface Store {
   readonly available: boolean;
+  /** The key prefix this store reads and writes (PREFIX or LIVE_PREFIX). */
+  readonly prefix: string;
   get(key: string): string | null;
   /** Writes (or removes with null); on failure warns once per call and returns false. */
   set(key: string, value: string | null): boolean;
   keys(prefix: string): string[];
 }
-export function createStore(storage: StorageLike | null, warn: (message: string) => void): Store {
+export function createStore(storage: StorageLike | null, warn: (message: string) => void, prefix: string = PREFIX): Store {
   return {
     available: storage !== null,
-    get(key) { try { return storage ? storage.getItem(PREFIX + key) : null; } catch { return null; } },
+    prefix,
+    get(key) { try { return storage ? storage.getItem(prefix + key) : null; } catch { return null; } },
     set(key, value) {
       try {
         if (!storage) throw new Error("storage");
-        if (value === null) storage.removeItem(PREFIX + key); else storage.setItem(PREFIX + key, value);
+        if (value === null) storage.removeItem(prefix + key); else storage.setItem(prefix + key, value);
         return true;
       } catch { warn(WARN_WRITE); return false; }
     },
-    keys(prefix) {
+    keys(sub) {
       const out: string[] = [];
       try {
         if (!storage) return out;
         for (let i = 0; i < storage.length; i++) {
           const k = storage.key(i);
-          if (k?.startsWith(PREFIX + prefix)) out.push(k.slice(PREFIX.length));
+          if (k?.startsWith(prefix + sub)) out.push(k.slice(prefix.length));
         }
       } catch { /* blocked storage reads as empty */ }
       return out;
@@ -88,8 +99,9 @@ function isNote(v: unknown, id: string): v is NoteDoc {
 const THEMES: readonly ThemePref[] = ["system", "light", "dark"];
 const MOTIONS: readonly MotionPref[] = ["system", "reduced"];
 
-/** Reads everything persisted into `base` (a fresh initialState). Malformed values keep their keys and warn. */
-export function loadState(store: Store, base: AppState, warn: (message: string) => void): AppState {
+/** Reads everything persisted into `base` (a fresh initialState). Malformed values keep their keys and warn.
+ *  `prefs` is where option, theme and motion live (the same store in preview; the shared one in live). */
+export function loadState(store: Store, base: AppState, warn: (message: string) => void, prefs: Store = store): AppState {
   const s = structuredClone(base);
   let corrupt = false;
   const read = <T>(key: string, guard: (v: unknown) => v is T): T | undefined => {
@@ -107,9 +119,9 @@ export function loadState(store: Store, base: AppState, warn: (message: string) 
     if (marks) s.marks[m.id] = marks;
     if (store.get("published." + m.id) === m.id) s.published.push(m.id);
   }
-  const option = store.get("ui");
+  const option = prefs.get("ui");
   if (option && (OPTION_IDS as readonly string[]).includes(option)) s.prefs.option = option as OptionId;
-  const theme = store.get("theme"), motion = store.get("motion");
+  const theme = prefs.get("theme"), motion = prefs.get("motion");
   if (theme && (THEMES as readonly string[]).includes(theme)) s.prefs.theme = theme as ThemePref;
   if (motion && (MOTIONS as readonly string[]).includes(motion)) s.prefs.motion = motion as MotionPref;
   const board = read("board.main", isBoard);
@@ -130,14 +142,16 @@ export function loadState(store: Store, base: AppState, warn: (message: string) 
   if (study) s.study = study;
   const decided = read("agent.decided", isStrArr);
   if (decided) s.decided = decided;
+  const passed = read("agent.passed", isStrArr);
+  if (passed) s.passed = passed;
   if (corrupt) warn(WARN_CORRUPT);
   return s;
 }
 
 /** Writes the slices a change touched. Materials that could not be saved stay tab-only. */
-export function persist(store: Store, s: AppState, scopes: Scope[]): void {
+export function persist(store: Store, s: AppState, scopes: Scope[], prefs: Store = store): void {
   const has = (x: Scope) => scopes.includes(x);
-  if (has("prefs")) { store.set("ui", s.prefs.option); store.set("theme", s.prefs.theme); store.set("motion", s.prefs.motion); }
+  if (has("prefs")) { prefs.set("ui", s.prefs.option); prefs.set("theme", s.prefs.theme); prefs.set("motion", s.prefs.motion); }
   if (has("board")) store.set("board.main", JSON.stringify(s.board));
   if (has("notes")) for (const n of Object.values(s.notes)) store.set("note." + n.id, JSON.stringify(n));
   if (has("inbox")) store.set("inbox.done", JSON.stringify(s.inboxDone));
@@ -145,7 +159,7 @@ export function persist(store: Store, s: AppState, scopes: Scope[]): void {
   if (has("calendar")) store.set("calendar.confirmed", JSON.stringify(s.candidates));
   if (has("plan")) store.set("plan", JSON.stringify(s.plan));
   if (has("study")) store.set("study", JSON.stringify(s.study));
-  if (has("agent")) store.set("agent.decided", JSON.stringify(s.decided));
+  if (has("agent")) { store.set("agent.decided", JSON.stringify(s.decided)); store.set("agent.passed", JSON.stringify(s.passed)); }
   if (has("materials")) for (const m of s.materials) {
     if (s.unsaved.includes(m.id)) continue;
     const marks = JSON.stringify(s.marks[m.id] ?? []);
@@ -161,18 +175,30 @@ export function deleteRecord(store: Store, id: string): boolean {
   return true;
 }
 
-/** Applies a storage event from another tab. Returns the scopes to refresh, or null when the key is not ours. */
-export function syncFromStorage(store: Store, s: AppState, key: string | null, base: AppState, warn: (m: string) => void): { state: AppState; scopes: Scope[] } | null {
+/** One-time import of option d's tab-scoped choice (LEGACY_GHOST_KEY = "1") into AppState.passed. Returns the new
+ *  state, or null when there is nothing to import (absent, blocked, or already imported). */
+export function importLegacyPassed(session: Pick<StorageLike, "getItem"> | null, s: AppState): AppState | null {
+  let raw: string | null = null;
+  try { raw = session?.getItem(LEGACY_GHOST_KEY) ?? null; } catch { return null; }
+  if (raw !== "1" || s.passed.includes(PASSED_GHOST_HINT)) return null;
+  return { ...s, passed: [...s.passed, PASSED_GHOST_HINT] };
+}
+
+/** Applies a storage event from another tab. Returns the scopes to refresh, or null when the key is not ours
+ *  (a live tab ignores preview keys and the other way round; option, theme and motion come from `prefs`). */
+export function syncFromStorage(store: Store, s: AppState, key: string | null, base: AppState, warn: (m: string) => void, prefs: Store = store): { state: AppState; scopes: Scope[] } | null {
   if (key === null) {
     // Storage cleared elsewhere: reload from the empty store, keep tab-only materials.
-    const fresh = loadState(store, base, warn);
+    const fresh = loadState(store, base, warn, prefs);
     const keep = s.materials.filter(m => s.unsaved.includes(m.id));
     return { state: { ...fresh, review: s.review, handoff: s.handoff, materials: [...fresh.materials, ...keep], unsaved: keep.map(m => m.id) },
       scopes: ["materials", "board", "notes", "inbox", "todos", "calendar", "plan", "study", "prefs", "agent"] };
   }
-  if (!key.startsWith(PREFIX)) return null;
-  const k = key.slice(PREFIX.length);
-  const fresh = loadState(store, base, warn);
+  const pk = key.startsWith(prefs.prefix) ? key.slice(prefs.prefix.length) : null;
+  if (pk === "ui" || pk === "theme" || pk === "motion") return { state: { ...s, prefs: loadState(store, base, warn, prefs).prefs }, scopes: ["prefs"] };
+  if (!key.startsWith(store.prefix)) return null;
+  const k = key.slice(store.prefix.length);
+  const fresh = loadState(store, base, warn, prefs);
   const keepUnsaved = (list: MaterialRecord[]) => [...list, ...s.materials.filter(m => s.unsaved.includes(m.id))];
   if (k.startsWith("record.") || k.startsWith("marks.") || k.startsWith("published."))
     return { state: { ...s, materials: keepUnsaved(fresh.materials), marks: { ...fresh.marks, ...Object.fromEntries(s.unsaved.map(id => [id, s.marks[id] ?? []])) }, published: [...fresh.published, ...s.published.filter(id => s.unsaved.includes(id))] }, scopes: ["materials"] };
@@ -184,6 +210,6 @@ export function syncFromStorage(store: Store, s: AppState, key: string | null, b
   if (k === "plan") return { state: { ...s, plan: fresh.plan }, scopes: ["plan"] };
   if (k === "study") return { state: { ...s, study: fresh.study }, scopes: ["study"] };
   if (k === "agent.decided") return { state: { ...s, decided: fresh.decided, proposals: s.proposals.filter(p => !fresh.decided.includes(p.id)) }, scopes: ["agent"] };
-  if (k === "ui" || k === "theme" || k === "motion") return { state: { ...s, prefs: fresh.prefs }, scopes: ["prefs"] };
+  if (k === "agent.passed") return { state: { ...s, passed: fresh.passed }, scopes: ["agent"] };
   return null;
 }

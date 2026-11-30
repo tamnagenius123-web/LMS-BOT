@@ -2,11 +2,12 @@
 // rows with their 원문 line, and the rail (classes, deadlines, own to-dos, materials, continue). Ported from
 // trial D js/today.js; rows, counts and states come from ctx.model, every change from ctx.actions.
 import type { Change, CourseView, InboxItemView, NeedView, ViewModel } from "../../core/types.js";
-import type { AppD, ViewMod } from "./app.js";
+import { courseSub, type AppD, type ViewMod } from "./app.js";
 import {
   $, $$, anim, beat, cc, closest, done, draw, E, esc, hm, icon, KIND, kindWord, materialQuote, must, orb, quoteHtml,
   reduced, reel, roundedPath, splitGlyphs, srcLine, srcRef, stagger, stChip, STATUS_ORDER, svgEl, toast, toHours,
 } from "./kit.js";
+import { initTodayLive } from "./today-live.js";
 
 const H0 = 9, H1 = 17, PX = 54;
 
@@ -32,19 +33,21 @@ export function initToday(app: AppD): ViewMod {
   }
 
   // ---------- needs-you ----------
-  const NEED_ICON = { login: "lock", budget: "clock", draft: "note", candidate: "cal", retry: "retry" } as const;
-  const NEED_WORD = { login: "로그인", budget: "한도", draft: "초안 확인", candidate: "날짜 후보", retry: "수집 멈춤" } as const;
+  const NEED_ICON = { login: "lock", budget: "clock", draft: "note", candidate: "cal", retry: "retry", account: "lock" } as const;
+  const NEED_WORD = { login: "로그인", budget: "한도", draft: "초안 확인", candidate: "날짜 후보", retry: "수집 멈춤", account: "계정" } as const;
   function needHTML(n: NeedView, all: NeedView[]) {
-    const vm = m(), rest = all.length - 1;
+    const vm = m(), rest = all.length - 1, live = vm.source === "live";
     const parts = n.meta.split(" → ");
+    // live needs name no course (they are about the student account): an account mark, never a course's colour
+    const mark = live && !n.courseIds.length ? `<span class="tk">${icon("link", "s")}</span>` : `<span class="sw ${cc(app.course(n.courseIds[0] ?? ""))}"></span>`;
     const trace = n.key === "login"
       ? `<ol class="nd-trace" aria-label="멈춘 기록">${parts.map((t, i) => `<li><span class="tk">${icon(i === parts.length - 1 ? "pause" : i === 0 ? "clock" : "retry", "s")}</span>${i === 0 ? `<span class="num">${esc(vm.run.handoff.since)}</span> ` : ""}${esc(t)}</li>`).join("")}</ol>`
-      : `<div class="nd-trace nd-trace-c"><span class="sw ${cc(app.course(n.courseIds[0] ?? ""))}"></span>${esc(n.meta)}</div>`;
+      : `<div class="nd-trace nd-trace-c">${mark}${esc(n.meta)}</div>`;
     const wait = n.wait ? ` · <span class="num">${esc(vm.run.handoff.since)}</span>부터 <b class="num" id="d-nd-wait">${esc(n.wait)}</b> 대기` : "";
     return `<section class="needs" id="d-needs" data-need="${esc(n.id)}" aria-label="지금 필요해요">
       <span class="need-rule"></span>
       <div class="nd-main">
-        <div class="nd-top"><span class="need-chip">${icon(NEED_ICON[n.key], "s")}${esc(n.chip)}</span><span class="t-cap muted">${NEED_WORD[n.key]} · 대기열 1/${all.length}</span></div>
+        <div class="nd-top"><span class="need-chip">${icon(NEED_ICON[n.key], "s")}${esc(n.chip)}</span><span class="t-cap muted">${live ? "학생 계정" : NEED_WORD[n.key]} · 대기열 1/${all.length}</span></div>
         <h2 class="t-title nd-title">${esc(n.title)}</h2>
         <p class="t-label soft nd-cons">${esc(n.why)}${wait}</p>
       </div>
@@ -168,6 +171,9 @@ export function initToday(app: AppD): ViewMod {
       </article>`;
     }).join("")}${vm.materials.length > 3 ? `<button type="button" class="lnk" data-mat-lib>자료함에서 ${vm.materials.length - 3}개 더 ${icon("chev", "s")}</button>` : ""}</div>`;
   }
+
+  /** The normal URL's 오늘 (today-live.ts): built from core's live model only, sharing the band, chips and materials. */
+  const lv = initTodayLive(app, { needHTML, chipHTML, matsHTML });
 
   // ---------- agents room: fleet tree × pipeline gantt ----------
   const STAGE_NAMES = ["로그인", "목록", "본문", "요약"];
@@ -407,6 +413,7 @@ export function initToday(app: AppD): ViewMod {
     if (b.id === "d-replay") { app.today.drop(true); return; }
     if (b.id === "d-clear-filter") { S.filter = null; renderRows(true); refreshChips(false); return; }
     if (b.id === "d-undo-all") { for (const t of m().board.tray) ctx.actions.inbox.restore(t.item.id); return; }
+    if (b.classList.contains("cchip") && app.live()) { app.go("courses", courseSub(b.dataset.course ?? "")); return; }
     if (b.classList.contains("cchip")) {
       S.filter = S.filter === b.dataset.course ? null : b.dataset.course ?? null;
       unwire(); renderRows(false); refreshChips(false);
@@ -460,7 +467,7 @@ export function initToday(app: AppD): ViewMod {
     if (bar && !bar.contains(rel)) chainHi(bar, false);
   }
   function wire(chip: HTMLElement) {
-    if (S.roomOpen || window.innerWidth < 720) return;
+    if (S.roomOpen || window.innerWidth < 720 || app.live()) return;
     wiredFor = chip.dataset.course ?? null;
     const svg = must<SVGSVGElement>("#d-wires", host), hr = host.getBoundingClientRect();
     svg.innerHTML = "";
@@ -558,6 +565,7 @@ export function initToday(app: AppD): ViewMod {
     const t = e.target instanceof Element ? e.target : null;
     if (t?.closest("input, textarea, select, [contenteditable='true']") || !must("#d-cmd").hidden || !must("#d-sheet").hidden || document.querySelector("dialog[open]")) return;
     const rows = $$<HTMLElement>(".item", host), k = e.key.toLowerCase();
+    if (app.live()) return; // no rows and no agents room on the normal URL
     if (k === "f") { e.preventDefault(); toggleRoom(); return; }
     if (!rows.length) return;
     if (k === "j" || (k === "arrowdown" && t?.closest(".item"))) { e.preventDefault(); S.kbd = true; S.sel = Math.min(rows.length - 1, S.sel + 1); markSel(true); }
@@ -636,6 +644,7 @@ export function initToday(app: AppD): ViewMod {
 
   // ---------- agents room ----------
   function toggleRoom(force?: boolean) {
+    if (app.live()) return;
     const open = force ?? !S.roomOpen;
     if (open === S.roomOpen) return;
     unwire();
@@ -753,7 +762,7 @@ export function initToday(app: AppD): ViewMod {
 
   // ---------- morning drop (M1, D version: jersey numerals + dancing title, then the slit opens) ----------
   function drop(force: boolean) {
-    if (app.view !== "today") return;
+    if (app.view !== "today" || app.live()) return;
     const cur = must("#d-curtain"), vm = m();
     cur.innerHTML = `<div class="dc-in"><p class="dc-date t-label"><span class="num">12/3</span> 목 · <span class="num">07:30</span> 수집</p>
       <h2 class="t-hero dc-title" id="d-dc-title">오늘의 드롭</h2>
@@ -811,7 +820,7 @@ export function initToday(app: AppD): ViewMod {
   return {
     mount(el) {
       host = el;
-      render();
+      if (app.live()) lv.build(el); else render();
       host.addEventListener("click", onClick);
       host.addEventListener("pointerover", onOver);
       host.addEventListener("pointerout", onOut);
@@ -827,11 +836,17 @@ export function initToday(app: AppD): ViewMod {
       life.on(window, "resize", () => { if (S.roomOpen) drawWires(false); });
     },
     show(_sub, first) {
+      if (app.live()) { lv.show(); return; }
       if (!first && S.pendingResume) { resume(); return; }
       if (!first) { render(); anim($("#d-today", host), [{ opacity: 0 }, { opacity: 1 }], { duration: 200, fill: "none" }); }
     },
+    hide() { if (app.live()) lv.hide(); },
     change(vm, c, mine) {
       if (!host) return;
+      if (vm.source === "live") {
+        if (app.view === "today" && c.scopes.some(s => ["run", "inbox", "calendar", "board", "materials", "notes", "study", "agent"].includes(s))) lv.paint();
+        return;
+      }
       const phaseChanged = vm.run.handoff.phase !== S.phase;
       const prev = S.phase;
       S.phase = vm.run.handoff.phase;

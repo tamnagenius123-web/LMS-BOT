@@ -20,9 +20,27 @@ export function initCalendar(app: AppC): ViewMod {
   const filters = new Set<string>();
   const Y = (x: number) => (x - H0) * PX;
 
+  /** Monday of the shown week (YYYY-MM-DD, KST): the story's fixed week in the preview, the browser clock's in live. */
+  function week0(vm: ViewModel): string {
+    if (vm.source !== "live") return WEEK0;
+    return new Date(Date.parse(vm.clock.iso) - vm.clock.dayIndex * 86400000 + 9 * 3600000).toISOString().slice(0, 10);
+  }
+  /** The mini month: the story's December in the preview; live draws the clock's month around today. */
+  function miniHTML(vm: ViewModel, today: number, dl: Set<number>): string {
+    const head = ["월", "화", "수", "목", "금", "토", "일"].map(d => `<span class="dw">${d}</span>`).join("");
+    if (vm.source !== "live") return `<div class="mini"><div class="mh"><span>2026년 12월</span><span class="t-mono muted">${esc(vm.clock.weekLabel.replace(/^.*\s/, ""))}</span></div><div class="mg">${head}${[30, ...Array.from({ length: 34 }, (_, i) => i + 1)].map((d, i) => { const out = i === 0 || d > 31, n = d > 31 ? d - 31 : d; return `<span class="${out ? "out" : ""} ${i < 7 ? "wk" : ""} ${n === today && !out ? "td" : ""} ${dl.has(n) && !out ? "dl" : ""}">${n}</span>`; }).join("")}</div></div>`;
+    const y = Number(vm.clock.iso.slice(0, 4)), mo = Number(vm.clock.iso.slice(5, 7)), td = Number(vm.clock.iso.slice(8, 10));
+    const lead = (new Date(Date.UTC(y, mo - 1, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(y, mo, 0)).getUTCDate(), prev = new Date(Date.UTC(y, mo - 1, 0)).getUTCDate();
+    const row = Math.floor((lead + td - 1) / 7), cells = Math.ceil((lead + days) / 7) * 7;
+    return `<div class="mini"><div class="mh"><span>${y}년 ${mo}월</span><span class="t-mono muted">${esc(vm.clock.weekLabel)}</span></div><div class="mg">${head}${Array.from({ length: cells }, (_, i) => {
+      const n = i - lead + 1, out = n < 1 || n > days, label = n < 1 ? prev + n : n > days ? n - days : n;
+      return `<span class="${out ? "out" : ""} ${Math.floor(i / 7) === row ? "wk" : ""} ${!out && n === td ? "td" : ""}">${label}</span>`;
+    }).join("")}</div></div>`;
+  }
+
   /** Material dates inside the visible week land on its days; the rest list in the side. */
   function matDates(vm: ViewModel): MatDate[] {
-    const base = Date.parse(WEEK0 + "T00:00:00+09:00");
+    const base = Date.parse(week0(vm) + "T00:00:00+09:00");
     return vm.materials.flatMap(x => x.analysis.dates.map(d => {
       const t = d.date ? Date.parse(d.date + "T00:00:00+09:00") : NaN;
       const day = Number.isFinite(t) ? Math.round((t - base) / 86400000) : NaN;
@@ -34,7 +52,8 @@ export function initCalendar(app: AppC): ViewMod {
   function render() {
     const vm = m(), mobile = innerWidth <= 760;
     if (!filters.size) vm.courses.forEach(c => filters.add(c.id));
-    const days = mobile ? [vm.clock.dayIndex, vm.clock.dayIndex + 1] : [0, 1, 2, 3, 4];
+    const d0 = Math.min(vm.clock.dayIndex, 5), days = mobile ? [d0, d0 + 1] : [0, 1, 2, 3, 4];
+    const live = vm.source === "live", av = vm.availability;
     const open = vm.candidates.filter(c => !c.confirmed);
     const md = matDates(vm), farMats = md.filter(x => x.day === null);
     const dl = new Set(vm.week.allDay.filter(a => a.kind === "milestone" || a.kind === "deadline").map(a => vm.week.days[a.day]?.date ?? -1));
@@ -42,9 +61,9 @@ export function initCalendar(app: AppC): ViewMod {
     const today = vm.week.days[vm.clock.dayIndex]?.date ?? 3;
     must("#v-calendar").innerHTML = `<div class="cal">
       <aside class="cal-side">
-        <div class="mini"><div class="mh"><span>2026년 12월</span><span class="t-mono muted">${esc(vm.clock.weekLabel.replace(/^.*\s/, ""))}</span></div><div class="mg">${["월", "화", "수", "목", "금", "토", "일"].map(d => `<span class="dw">${d}</span>`).join("")}${[30, ...Array.from({ length: 34 }, (_, i) => i + 1)].map((d, i) => { const out = i === 0 || d > 31, n = d > 31 ? d - 31 : d; return `<span class="${out ? "out" : ""} ${i < 7 ? "wk" : ""} ${n === today && !out ? "td" : ""} ${dl.has(n) && !out ? "dl" : ""}">${n}</span>`; }).join("")}</div></div>
-        <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${c.id}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div></div>
-        <div><h4>날짜 후보 <span class="t-mono">${open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
+        ${miniHTML(vm, today, dl)}
+        <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${esc(c.id)}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div>${live && av.courses.state !== "ok" ? `<p class="t-cap muted cand-none">${esc(av.courses.reason)}</p>` : ""}</div>
+        <div><h4>날짜 후보 <span class="t-mono">${live ? "모름" : open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : live ? `<p class="t-cap muted cand-none">날짜 후보는 공지 본문에서 찾아요. ${esc(av.inbox.reason)}</p>` : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
           ${vm.candidates.filter(c => c.confirmed).map(c => `<div class="cand-done"><span class="tag ink">${I.ok}확정 · 내가</span><span>${esc(c.title)} · ${esc(c.confirmed?.label ?? "")}</span><button class="btn-link" type="button" data-unconfirm="${esc(c.id)}">되돌리기</button></div>`).join("")}</div></div>
         ${vm.materials.length ? `<div><h4>내 자료 일정 <span class="t-mono">${md.length}</span></h4><div class="mat-list">${farMats.length ? farMats.slice(0, 6).map(x => `<button type="button" class="mat-row" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="t-mono">${esc(x.d.date ?? "날짜 미정")}</span><span class="grow-1">${esc(x.m.material.title)}</span>${x.d.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("") : '<p class="t-cap muted">이번 주에 모두 올렸어요.</p>'}</div></div>` : ""}
         <div class="t-cap muted side-note">학교 시간표 수업은 옮길 수 없어요. 후보와 내 블록만 움직여요.</div>
@@ -52,6 +71,7 @@ export function initCalendar(app: AppC): ViewMod {
       <section class="cal-main">
         <div class="cal-h"><h2>${esc(mode === "plan" ? vm.plan.range : vm.week.label)}</h2><span class="t-mono ks">${esc(vm.clock.weekLabel)}</span>
           <div class="r"><button class="btn btn-ghost btn-sm" type="button" data-wk>오늘</button><div class="segm" role="tablist" id="c-cal-seg"><span class="ind"></span>${([["week", "주"], ["month", "월"], ["plan", "플랜"]] as const).map(([k, l]) => `<button role="tab" type="button" aria-selected="${mode === k}" data-mode="${k}">${l}</button>`).join("")}</div></div></div>
+        ${live ? `<div class="cal-why ${av.calendar.state === "ok" ? "" : "gap"}"><p class="t-cap">${esc(av.calendar.reason)}</p>${av.calendar.state === "ok" || av.calendar.state === "loading" ? "" : '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>'}</div>` : ""}
         <div id="c-cal-body">${mode === "plan" ? planHTML(vm) : weekHTML(vm, days, md)}</div>
       </section></div>`;
     bindBody();
@@ -92,7 +112,10 @@ export function initCalendar(app: AppC): ViewMod {
     };
     const lines = (d: number) => vm.week.allDay.filter(a => a.day === d && a.kind === "milestone").map(a => { const t = /(\d{2}):(\d{2})/.exec(a.text); return t ? `<div class="dlmark" style="top:${Y(Number(t[1]) + Number(t[2]) / 60)}px"><b>◆ ${esc(a.text.replace(/^\d{2}:\d{2}\s*/, ""))} 마감 ${t[1]}:${t[2]}</b></div>` : ""; }).join("");
     const weTotal = vm.week.allDay.filter(a => a.day >= 5).length + md.filter(x => (x.day ?? 0) >= 5).length;
-    return `<div class="legend"><span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span></div>
+    const live = vm.source === "live";
+    // live: the week knows the timetable's weekdays and periods only (종일 줄의 과목 칩); no times, no 휴강 judgement yet
+    const weWord = !live ? (weTotal ? `일정 ${weTotal}` : "일정 없음") : vm.availability.courses.state !== "ok" ? "모름" : weTotal ? `수업 ${weTotal}` : "수업 없음";
+    return `<div class="legend">${live ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
       <div class="wk" style="--days:${days.length}">
         <div class="wk-h"><div></div>${days.map(i => { const d = vm.week.days[i]; return `<div class="${d?.today ? "today-h" : ""}">${esc(d?.dow ?? "")} <span class="dn">${d?.date ?? ""}</span>${d?.today ? '<span class="tag acc today-tag">오늘</span>' : ""}</div>`; }).join("")}<div class="we we-h">토·일</div></div>
         <div class="wk-ad"><div>종일</div>${days.map(i => `<div data-ad="${i}">${pins(i)}</div>`).join("")}<div class="we-a"></div></div>
@@ -100,13 +123,17 @@ export function initCalendar(app: AppC): ViewMod {
           <div class="time">${hours.map(hh => `<span style="top:${(hh - H0) * PX}px">${String(hh).padStart(2, "0")}</span>`).join("")}</div>
           ${days.map(i => `<div class="col ${vm.week.days[i]?.today ? "td" : ""}" data-day="${i}">${vm.week.events.filter(e => e.day === i && filters.has(e.courseId)).map(e => evHTML(e, vm)).join("")}${lines(i)}
             ${vm.week.days[i]?.today ? `<div class="now-line" style="top:${Y(now)}px"><span></span><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`).join("")}
-          <div class="col we"><span>${weTotal ? `일정 ${weTotal}` : "일정 없음"}</span></div>
+          <div class="col we"><span>${esc(weWord)}</span></div>
         </div></div>`;
   }
 
   // ---------- plan gantt ----------
   function planHTML(vm: ViewModel): string {
     const rows = vm.plan.rows;
+    if (vm.source === "live" && !rows.length) {
+      return `<div class="gantt" id="c-gantt"><div class="gantt-head"><b>플랜</b> <span class="t-mono g-sub">${esc(vm.plan.range)}</span></div>
+        <div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">플랜</span><span class="tag line">비어 있음</span></div><h3>${esc(vm.availability.deadlines.reason)}</h3><p class="t-cap muted">플랜은 LMS 마감과 내가 넣은 공부 블록으로 채워져요.</p></div></div></div>`;
+    }
     let yy = 0;
     const ys = rows.map(r => { const y = yy; yy += r.kind === "group" ? 32 : 40; return y; });
     const ghost = vm.plan.agentCount > 0;
@@ -234,7 +261,7 @@ export function initCalendar(app: AppC): ViewMod {
   const sec = must("#v-calendar");
   sec.addEventListener("click", e => {
     const md = closest(e, "[data-mode]");
-    if (md) { if (md.dataset.mode === "month") { app.toast("월 보기는 데모에서 주·플랜만 열려요"); return; } ctx.go("calendar", md.dataset.mode ?? "week"); return; }
+    if (md) { if (md.dataset.mode === "month") { app.toast(app.live() ? "월 보기는 아직 없어요 · 주·플랜만 열려요" : "월 보기는 데모에서 주·플랜만 열려요"); return; } ctx.go("calendar", md.dataset.mode ?? "week"); return; }
     const mg = closest(e, "[data-mode-go]"); if (mg) { ctx.go("calendar", "plan"); return; }
     const f = closest(e, "[data-f]");
     if (f) { const id = f.dataset.f ?? ""; if (filters.has(id)) filters.delete(id); else filters.add(id); if (!filters.size) filters.add(id); render(); return; }

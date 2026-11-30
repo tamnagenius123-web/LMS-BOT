@@ -1,6 +1,9 @@
 // 오늘: identity · needs-you · status strip (+fleet), inbox triage, rail, dark room (numerals + plan Gantt),
 // takeover sheet (M6), morning drop (M1), check-off (M8). Ported from trial A js/today.js; every number,
 // status and item comes from ctx.model and every change goes through ctx.actions.
+// Live (DP03.2, model.source 'live'): the same bands over the student's real timetable and account state; every band
+// without a real source draws core's availability reason (새 항목은 0이 아니라 모름), and the account panel sits under
+// the summary so the real student surfaces are on the default route.
 import type { Change, CourseView, InboxItemView, NeedView, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import {
@@ -33,13 +36,19 @@ export function initToday(app: AppA) {
       <svg class="fleet-wires" id="fleet-wires" aria-hidden="true"></svg>
     </div>
     <div class="body">
+      <div class="body-main">
       <section aria-label="받은 것">
         <div class="inbox-h"><span class="t-section">받은 것</span><div class="tabs" id="inbox-tabs" role="tablist" aria-label="받은 것 필터"></div><span class="sp"></span>
           <div class="keys-hint"><span><kbd>J</kbd><kbd>K</kbd> 이동</span><span><kbd>B</kbd> 보드</span><span><kbd>N</kbd> 노트</span><span><kbd>E</kbd> 원문</span><span><kbd>⌫</kbd> 봤어요</span></div></div>
         <div class="inbox" id="inbox" role="list"></div>
       </section>
+      <section class="a-acct-sec" id="today-acct-sec" aria-labelledby="today-acct-h" hidden>
+        <div class="sec-h"><span class="t-section" id="today-acct-h">학생 계정</span><span class="t-cap muted">연결 · 시간표 · 강의 노트 · 기억 · 녹음</span><span class="sp"></span><button class="btn btn-ghost btn-sm" type="button" data-go-settings>${icon("gear")}설정</button></div>
+        <div class="a-acct" id="today-acct"></div>
+      </section>
+      </div>
       <aside class="rail-col" aria-label="오늘 일정">
-        <div class="rcard"><h4>오늘 수업 <span class="sp"></span><span class="t-cap">12/3 목</span></h4><div class="tl" id="tl"></div></div>
+        <div class="rcard"><h4>오늘 수업 <span class="sp"></span><span class="t-cap" id="tl-date">12/3 목</span></h4><div class="tl" id="tl"></div></div>
         <div class="rcard"><h4>다가오는 마감 <span class="sp"></span><span class="t-cap">제출은 LMS에서 직접</span></h4><div class="dl" id="dl"></div></div>
         <div class="rcard"><h4>내 할 일 <span class="sp"></span><span class="t-cap" id="todo-count"></span></h4><div class="todo-list" id="todos"></div><div class="done-list" id="done-list"></div></div>
         <div class="rcard cont" id="cont"></div>
@@ -61,10 +70,23 @@ export function initToday(app: AppA) {
     phase: app.m().run.handoff.phase, ratio: app.m().run.ratio, wait: app.m().run.handoff.wait, inboxIds: app.m().inbox.map(i => i.id).join() };
   const m = () => app.m();
   const ok = () => m().courses.filter(c => c.status === "collected").length;
+  const live = () => app.live();
+  /** An honest stand-in for a band with no real source: what is missing, in core's words. */
+  const unavail = (tag: string, reason: string, extra = "") => `<div class="a-unavail"><span class="tag line">${esc(tag)}</span><p>${esc(reason)}</p>${extra}</div>`;
+  const toSettings = (label: string) => `<button class="btn btn-ghost btn-sm" type="button" data-go-settings>${icon("gear")}${esc(label)}</button>`;
+  const knownCourses = () => { const st = m().availability.courses.state; return st === "ok" || st === "empty"; };
 
   // ---------------- band 1: identity ----------------
   function renderIdent() {
     const vm = m(), n = vm.inbox.length, cancel = vm.inbox.filter(i => i.kind === "휴강").length, t = must("#ident-title");
+    if (live()) {
+      const [, mo = "", d = ""] = /^\d{4}-(\d{2})-(\d{2})/.exec(vm.clock.iso) ?? [];
+      must(".drop-no .no").textContent = `No.${mo}${d}`;
+      t.innerHTML = `새로 온 것 <span class="muted" style="margin-left:8px">모름</span><span class="sep">/</span><span>${knownCourses() ? `시간표 ${vm.courses.length}과목` : esc(vm.run.verdict)}</span>`;
+      must("#ident-sub").textContent = vm.run.summary;
+      renderReceipt();
+      return;
+    }
     if (vm.loading) t.innerHTML = `수집 중 <span class="muted" style="margin-left:8px">07:30</span><span class="sep">/</span><span>끝난 과목부터</span>`;
     else if (vm.run.stale) t.innerHTML = `새로 온 것 <span class="muted" style="margin-left:8px">모름</span><span class="sep">/</span><span>지난 수집 ${n}건</span>`;
     else if (!n) t.innerHTML = `새로 온 것&nbsp;<span class="tk" id="tk-n"></span>건<span class="sep">/</span><span>오늘 끝</span>`;
@@ -76,6 +98,13 @@ export function initToday(app: AppA) {
   function dotClass(c: CourseView) { return c.status === "collected" ? "" : c.status === "failed" ? "fail" : c.status === "awaiting-auth" ? "wait" : "run"; }
   function renderReceipt() {
     const r = m().run;
+    if (live()) {
+      // Live: no run id, window, ratio or per-course result exists yet; the timetable count is the one real figure.
+      must("#receipt").innerHTML = `<span class="t-cap">${esc(r.label)} · ${esc(app.reason("run") || r.summary)}</span>
+        <span class="verdict">${esc(r.verdict)} <span class="big t-num">${knownCourses() ? `${m().courses.length}과목` : "모름"}</span></span>
+        ${m().courses.length ? `<span class="ci-chip" title="과목별 결과 · 새 항목 모름"><span class="ci-dots">${m().courses.map(c => `<b class="unk" title="${esc(c.name)} · ${esc(c.statusWord)}"></b>`).join("")}</span><span>새 항목 모름</span></span>` : ""}`;
+      return;
+    }
     const parts = ([[r.collected, "수집"], [r.counts["awaiting-auth"], "인증 대기"], [r.counts.failed, "실패"], [r.counts.collecting + r.counts.verifying, "진행 중"], [r.counts["awaiting-budget"], "한도 대기"]] as [number, string][])
       .filter(([n], i) => i === 0 || n).map(([n, l]) => n + " " + l).join(" · ");
     must("#receipt").innerHTML = `<span class="t-cap">${esc(r.label)} · run ${esc(r.id)} · ${esc(r.window)}</span>
@@ -129,6 +158,12 @@ export function initToday(app: AppA) {
     return login ? ["wait", "필요해요 1"] : r.phase === "complete" ? ["done", "완료"] : ["", r.verdict];
   }
   function renderStrip() {
+    if (live()) {
+      const vm = m(), av = vm.availability.courses;
+      must("#strip").innerHTML = av.state === "ok" ? vm.courses.map(chipHTML).join("")
+        : unavail(av.state === "loading" ? "확인 중" : av.state === "empty" ? "시간표 없음" : "시간표 못 읽음", av.reason, toSettings("설정에서 학생 계정 보기"));
+      return;
+    }
     const vm = m(), r = vm.run, [cls, word] = parentStatus();
     must("#strip").innerHTML = `<article class="agent-card parent-card" id="parent-card">
         <h4>${esc(r.label)} <span class="status ${cls}">${esc(word ?? "")}</span></h4>
@@ -190,6 +225,7 @@ export function initToday(app: AppA) {
   strip.addEventListener("click", e => {
     const c = closest(e, ".cchip"); if (!c) return;
     const id = c.dataset.course ?? "";
+    if (live()) { app.go("courses"); return; } // nothing to filter: the inbox has no real source yet
     if (S.fleet) { if (app.course(id).status === "awaiting-auth") openTakeover(c); return; }
     S.course = S.course === id ? null : id;
     renderInbox(true); $$(".cchip").forEach(x => x.classList.toggle("filt", x.dataset.course === S.course));
@@ -237,7 +273,7 @@ export function initToday(app: AppA) {
     });
   }
   async function toggleFleet(on = !S.fleet) {
-    if (on === S.fleet) return;
+    if (on === S.fleet || (on && live())) return; // live: no sub-workers exist (agent area not connected)
     const wrap = must("#strip-wrap"), chips = $$("#strip .cchip");
     hoverChip(null, false);
     if (on && wrap.getBoundingClientRect().top > innerHeight * 0.6) wrap.scrollIntoView({ block: "start", behavior: "auto" });
@@ -280,6 +316,13 @@ export function initToday(app: AppA) {
   }
   function renderInbox(animateRows: boolean) {
     const vm = m(), tabs = must("#inbox-tabs");
+    if (live()) {
+      tabs.innerHTML = "";
+      must("#inbox").innerHTML = unavail("새 항목 모름", app.reason("inbox"));
+      S.sel = -1; S.inboxIds = "";
+      app.mascot.place();
+      return;
+    }
     tabs.innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" aria-selected="${S.filter === k}" data-f="${k}">${l}<span class="n">${vm.inbox.filter(it => matches(it, k)).length}</span></button>`).join("");
     requestAnimationFrame(() => tabsIndicator(tabs));
     const box = must("#inbox"), items = visibleItems();
@@ -385,6 +428,7 @@ export function initToday(app: AppA) {
   // ---------------- rail ----------------
   const nowH = () => { const [h = 9, mm = 41] = m().clock.time.split(":").map(Number); return h + mm / 60; };
   function renderRail() {
+    if (live()) { renderRailLive(); return; }
     const vm = m(), H0 = 9, H1 = 17, H = 300 / (H1 - H0);
     let h = "";
     for (let t = H0; t <= H1; t++) h += `<span class="hr" style="top:${(t - H0) * H}px">${String(t).padStart(2, "0")}</span><span class="hl" style="top:${(t - H0) * H}px"></span>`;
@@ -397,8 +441,29 @@ export function initToday(app: AppA) {
     must("#dl").innerHTML = vm.deadlines.map(d => `<div class="dl-row ${d.far ? "far" : ""}"><span class="dn t-num">${esc(d.dday)}</span><div><b>${esc(d.title)} <span class="t-cap muted" style="font-weight:500">· ${esc(app.course(d.courseId).name)}</span></b><small>${esc(d.when)} · ${esc(d.note)}</small></div></div>`).join("");
     renderTodos(); renderCont();
   }
+  /** Live rail: today's meetings by weekday and period only (no clock time is invented), the rest says what is missing. */
+  function renderRailLive() {
+    const vm = m(), [, mo = "", d = ""] = /^\d{4}-(\d{2})-(\d{2})/.exec(vm.clock.iso) ?? [];
+    must("#tl-date").textContent = `${Number(mo)}/${Number(d)} ${vm.clock.dateLabel.split(" ").pop() ?? ""}`;
+    const tl = must("#tl"); tl.classList.add("a-list");
+    const today = vm.courses.flatMap(c => c.meetings.filter(x => x.day === vm.clock.dayIndex).map(x => ({ c, x })));
+    tl.innerHTML = vm.availability.courses.state !== "ok" ? `<p class="a-note">${esc(vm.availability.classes.reason)}</p>`
+      : (today.length ? today.map(({ c, x }) => `<div class="a-meet"><span class="sw sw-${c.swatch}"></span><b>${esc(c.name)}</b><span class="t-cap">${esc(x.period)}${c.room ? " · " + esc(c.room) : ""}</span></div>`).join("")
+        : `<p class="a-note">오늘은 시간표에 수업이 없어요.</p>`) + `<p class="a-note">${esc(app.reason("classes"))}</p>`;
+    must("#dl").innerHTML = `<p class="a-note">${esc(app.reason("deadlines"))}</p>`;
+    must("#todos").innerHTML = `<p class="a-note">할 일은 공지·과제 본문에서 만들어요 · 읽어 오는 기능이 아직 연결 전이에요</p>`;
+    must("#done-list").innerHTML = "";
+    must("#todo-count").textContent = "모름";
+    renderCont();
+  }
   function renderCont() {
     const s = m().study;
+    // V-13: no draft this run (live: always) — an honest empty state, never a draft to confirm.
+    if (s.state === "none") {
+      const why = live() ? app.reason("study") : `이번 수집에서 ${app.page(s.noteId)?.course.name ?? "이 과목"} 본문을 아직 못 읽어 초안이 없어요`;
+      must("#cont").innerHTML = `<h4 style="margin-bottom:4px">이어서</h4><b>복습 노트 초안 없음</b><p class="a-note">${esc(why)}</p>`;
+      return;
+    }
     must("#cont").innerHTML = `<h4 style="margin-bottom:4px">이어서</h4><b>${esc(app.page(s.noteId)?.title ?? "")}</b>
       <div class="progress"><span style="width:${s.percent}%"></span></div>
       <div class="row2"><span>읽음 ${s.read.length}/${s.units.length} · 확인 문제 ${s.checked.length}/${s.questions.length}${s.confirmed ? " · 확정" : ""}</span><a href="#notes" data-note="${s.noteId}" class="t-num" style="color:var(--ink)">열기 →</a></div>`;
@@ -434,6 +499,18 @@ export function initToday(app: AppA) {
   // ---------------- dark room ----------------
   function renderRoom() {
     const vm = m(), h = vm.run.handoff;
+    if (live()) {
+      must("#room-meta").textContent = `${vm.run.label} · ${vm.demoLabel}`;
+      must("#n-wait-cap").innerHTML = `시간표 · <b>${esc(knownCourses() ? "학생 계정" : vm.availability.courses.state === "loading" ? "확인 중" : "못 읽음")}</b>`;
+      must("#n-wait").textContent = knownCourses() ? String(vm.courses.length) : "모름";
+      must("#n-wait").classList.toggle("a-word", !knownCourses());
+      must("#n-col").classList.add("a-word"); must("#n-due").classList.add("a-word");
+      must("#n-col-cap").innerHTML = `새 항목 · <b>공지·과제 읽기 연결 전</b>`;
+      must("#n-col").textContent = "모름";
+      must("#n-due-cap").innerHTML = `다음 마감 · <b>연결 전</b>`;
+      must("#n-due").textContent = "모름";
+      return;
+    }
     must("#room-meta").textContent = `${vm.run.label} · run ${vm.run.id} · ${vm.courses.length}과목 병렬`;
     must("#n-wait").textContent = h.phase === "none" ? "0:00" : h.wait;
     must("#n-col").textContent = vm.run.ratio;
@@ -563,10 +640,13 @@ export function initToday(app: AppA) {
     window.scrollTo(0, 0);
     const vm = m(), n = vm.inbox.length;
     const cur = document.createElement("div"); cur.id = "drop-curtain";
+    // Live: the count of new items is unknown (no notice reader yet), so the drop says 모름 and never 0.
+    const meta = live() ? `<span class="tag agent">새 항목 모름</span><span>${knownCourses() ? `시간표 ${vm.courses.length}과목` : esc(vm.run.verdict)} · ${vm.needs.length ? "필요해요 " + vm.needs.length : "필요해요 없음"}</span>`
+      : `<span class="tag agent">새로 ${n}건</span><span>휴강 ${vm.inbox.filter(i => i.kind === "휴강").length} · 마감 ${esc(vm.deadlines[0]?.dday ?? "")} · ${vm.needs.length ? "필요해요 " + vm.needs.length : "필요해요 없음"}</span>`;
     cur.innerHTML = `<div class="dc-kick"><span class="logo-mark"></span>LMS-BOT · ${esc(vm.clock.dateLabel)} · ${esc(vm.run.label)}</div>
       <div class="dc-body"><div id="dc-title">오늘의 드롭</div>
-      <div id="dc-meta"><span class="tag agent">새로 ${n}건</span><span>휴강 ${vm.inbox.filter(i => i.kind === "휴강").length} · 마감 ${esc(vm.deadlines[0]?.dday ?? "")} · ${vm.needs.length ? "필요해요 " + vm.needs.length : "필요해요 없음"}</span></div></div>
-      <div class="dc-numbox"><span id="dc-num">${String(n).padStart(2, "0")}</span></div>`;
+      <div id="dc-meta">${meta}</div></div>
+      <div class="dc-numbox"><span id="dc-num">${live() ? "??" : String(n).padStart(2, "0")}</span></div>`;
     root().append(cur);
     const gs = splitGlyphs(must("#dc-title", cur));
     const finishAll = () => document.getAnimations().forEach(a => {
@@ -604,7 +684,17 @@ export function initToday(app: AppA) {
   must("#drop-title").onclick = () => void morningDrop();
 
   // ---------------- wiring ----------------
-  function renderAll() { renderIdent(); renderNeeds(); renderStrip(); renderInbox(false); renderRail(); renderRoom(); }
+  function renderAll() {
+    host.classList.toggle("is-live", live());
+    renderIdent(); renderNeeds(); renderStrip(); renderInbox(false); renderRail(); renderRoom();
+  }
+  /** Live: the account panel under the summary (the default route's way to the real student surfaces). */
+  function placeAccount() {
+    const sec = must("#today-acct-sec");
+    sec.hidden = !live();
+    if (live() && app.view === "today") app.account.claim(must("#today-acct"));
+  }
+  life.on(root(), "click", (e: Event) => { if (closest(e, "#v-today [data-go-settings]")) { e.preventDefault(); app.go("settings"); } });
   life.on(root(), "click", (e: Event) => {
     if (!closest(e, "[data-expand-fleet]")) return;
     e.preventDefault();
@@ -614,9 +704,13 @@ export function initToday(app: AppA) {
   must("#fleet-close").onclick = () => void toggleFleet(false);
   life.on(window, "resize", () => { if (S.fleet) drawFleetWires(false); tabsIndicator($("#inbox-tabs")); });
   renderAll();
-  app.gantt.mount(must("#gantt-today"), { title: "이번 주 플랜" });
+  // Live: no plan rows exist (deadlines are not read yet), so the room says why instead of drawing an empty Gantt.
+  if (live()) must("#gantt-today").innerHTML = `<div class="a-unavail a-unavail--room"><b>이번 주 플랜</b><p>${esc(app.reason("deadlines"))} · 공부 블록은 마감이 들어오면 만들어요</p></div>`;
+  else app.gantt.mount(must("#gantt-today"), { title: "이번 주 플랜" });
 
   function onChange(vm: ViewModel, c: Change) {
+    // Live: every snapshot change can add or drop whole bands (courses arrive, the account changes); redraw them all.
+    if (live()) { if (app.origin !== "today") { renderAll(); placeAccount(); } return; }
     const h = vm.run.handoff;
     if (c.scopes.includes("review")) { S.phase = h.phase; S.ratio = vm.run.ratio; S.wait = h.wait; S.folded = false; renderAll(); return; }
     if (h.phase !== S.phase) {
@@ -638,7 +732,7 @@ export function initToday(app: AppA) {
 
   app.today = {
     openTakeover, morningDrop, toggleFleet,
-    onShow() { renderAll(); requestAnimationFrame(() => tabsIndicator($("#inbox-tabs"))); },
+    onShow() { renderAll(); placeAccount(); requestAnimationFrame(() => tabsIndicator($("#inbox-tabs"))); },
     onChange,
     dispose() { void sheet?.close(); },
   };

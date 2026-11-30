@@ -1,7 +1,7 @@
 // Option B 「스튜디오」 — the object every view module shares: the core context, the lifecycle, course lookups,
 // and the shell services (agent pill, takeover sheet, panel, ⌘K, fly-to-nav) that shell.ts fills in.
 import type { AppContext, Change, CourseView, StageMark, StatusTone, ViewId, ViewModel } from "../../core/types.js";
-import { ICON, type Life, type ThinkPill } from "./kit.js";
+import { esc, ICON, type Life, type ThinkPill } from "./kit.js";
 
 export interface ViewMod {
   /** Called when the view becomes visible (and on a sub-route change). */
@@ -41,15 +41,45 @@ export interface AppB {
   fly(from: HTMLElement, dest: ViewId, i?: number): void;
   /** Re-collect one course (core retries; the pill and toast are the shell's). */
   retry(courseId: string): void;
+  /** Core's one account panel (ctx.ui.accountSlot): 설정 holds it, and so does 오늘 on the normal URL. */
+  account: AccountHolder;
+}
+export interface AccountHolder {
+  /** Moves the panel into `el` (a DOM move; a no-op while `el` already holds it). */
+  claim(el: HTMLElement): void;
+  /** Parks it back outside the option (call before `el` leaves or is re-rendered). */
+  release(): void;
 }
 
 export function createApp(ctx: AppContext, root: HTMLElement, life: Life): AppB {
   const noop = () => undefined;
+  let park: (() => void) | null = null, holder: HTMLElement | null = null;
+  const account: AccountHolder = {
+    claim(el) {
+      if (holder === el && park && el.querySelector(":scope > .lms-account:not([hidden])")) return;
+      park = ctx.ui.accountSlot(el); holder = el;
+    },
+    release() { park?.(); park = null; holder = null; },
+  };
   return {
     ctx, life, root, m: () => ctx.model, view: ctx.route.view, sub: ctx.route.sub, quiet: false, focusCand: null, mods: {}, hooks: {},
-    go: (v, s = null) => ctx.go(v, s), setAgent: () => null, openTakeover: noop, togglePanel: noop, openCmd: noop, fly: noop, retry: noop,
+    go: (v, s = null) => ctx.go(v, s), setAgent: () => null, openTakeover: noop, togglePanel: noop, openCmd: noop, fly: noop, retry: noop, account,
   };
 }
+/** The normal URL over the student's real data (core model.source); preview is the synthetic story. */
+export const isLive = (vm: ViewModel) => vm.source === "live";
+/** Live: the student account in this option's words, from core's session state and verdict (BA10: '확인됨' only when
+ *  the server verified the login and the timetable answered; not connected is never worded as a login to redo). */
+export function liveAccountLine(vm: ViewModel): string {
+  switch (vm.run.session.state) {
+    case "valid": return "학교 로그인 확인됨";
+    case "expired": return vm.run.verdict === "연결 전" ? "학생 계정 연결 전" : "학교 로그인 필요";
+    case "checking": return "학생 계정 확인 중";
+    case "unknown": return "학교 세션 모름";
+  }
+}
+/** One honest line for an area without real data: what is missing, in core's own words (availability.reason). */
+export const unavailHTML = (reason: string, cls = "") => `<p class="b-unavail${cls ? " " + cls : ""}">${ICON("unk")}<span>${esc(reason)}</span></p>`;
 /** Run an own edit without re-rendering the surface that made it. */
 export function quietly<T>(app: AppB, fn: () => T): T {
   app.quiet = true;
@@ -71,7 +101,7 @@ export const PIPE: Record<StageMark, string> = { done: "ok", wait: "need", fail:
 export const pipeHTML = (c: CourseView) => `<span class="cc-pipe" aria-hidden="true">${c.stages.map(s => `<i class="${PIPE[s]}"></i>`).join("")}</span>`;
 /** Status order for the strip: needs-you first, then failures, then running, then collected. */
 export const TONE_ORDER: Record<StatusTone, number> = { need: 0, fail: 1, run: 2, queue: 3, ok: 4 };
-export const VIEW_NAME: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목" };
+export const VIEW_NAME: Record<ViewId, string> = { today: "오늘", board: "보드", notes: "노트", calendar: "캘린더", courses: "과목", settings: "설정" };
 /** "13.5" → "13:30" */
 export const hm = (h: number) => `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60)).padStart(2, "0")}`;
 export const hours = (t: string) => { const [h, m] = t.split(":").map(Number); return (h ?? 0) + (m ?? 0) / 60; };

@@ -2,12 +2,17 @@
 // here once (AGENTS.md: 계약 타입은 한 곳에서만). Options import types from this file only.
 import type { DemoReadback } from "../../../../packages/contracts/src/demo-readback.js";
 import type { MaterialAnalysis, MaterialInput } from "../material.js";
+// The two student read shapes stay defined by their own surfaces (LIVE-01B student-live.ts, BE07 student-connect.ts);
+// core re-exports them so options and the live model import every contract from this file only.
+import type { StudentConnectionView } from "../student-connect.js";
+import type { StudentCourse, StudentOverview } from "../student-live.js";
 
-export type { DemoReadback, MaterialAnalysis, MaterialInput };
+export type { DemoReadback, MaterialAnalysis, MaterialInput, StudentConnectionView, StudentCourse, StudentOverview };
 
 // ---------- routing, preferences ----------
 export type OptionId = "a" | "b" | "c" | "d";
-export type ViewId = "today" | "board" | "notes" | "calendar" | "courses";
+/** `settings` (DP03.2) hosts the account panel through ctx.ui.accountSlot. */
+export type ViewId = "today" | "board" | "notes" | "calendar" | "courses" | "settings";
 /** Review states a reviewer opens with ?state=; "live" is the normal story. */
 export type ReviewState = "live" | "auth" | "empty" | "loading" | "error";
 export type ThemePref = "system" | "light" | "dark";
@@ -70,8 +75,10 @@ export interface InboxFixture {
   /** Arrives only after the login hand-off resumes collection. */
   afterResume: boolean;
 }
-/** `retry`: the whole run stopped (every course failed); it is the top need, never an empty queue. */
-export type NeedKey = "login" | "budget" | "draft" | "candidate" | "retry";
+/** `retry`: the whole run stopped (every course failed); it is the top need, never an empty queue.
+ *  `account` (live only): connect, reconnect or start collecting from the student account; its target is always the
+ *  settings view, never the synthetic login hand-off sheet. */
+export type NeedKey = "login" | "budget" | "draft" | "candidate" | "retry" | "account";
 export interface NeedFixture {
   id: string; key: NeedKey; chip: string; title: string; meta: string;
   why: string; consequence: string; primary: string; target: Target; courseIds: string[];
@@ -81,12 +88,14 @@ export interface DeadlineFixture { id: string; dday: string; title: string; cour
 export interface TodoFixture { id: string; text: string; courseId: string }
 export type PlanFixture =
   | { kind: "group"; label: string }
-  | { kind: "task"; id: string; name: string; courseId: string; start: number; span: number; progress: number; who: "me" | "agent"; deps: string[] }
+  | { kind: "task"; id: string; name: string; courseId: string; start: number; span: number; progress: number; who: "me" | "agent"; deps: string[]; study?: true }
   | { kind: "milestone"; id: string; name: string; courseId: string; at: number; deps: string[]; lock: string };
 export interface WeekEventFixture { id: string; day: number; courseId: string; title: string; start: number; end: number; kind: "class" | "study"; cancelled: boolean; sourceId: string | null }
-export interface AllDayFixture { id: string; day: number; text: string; courseId: string; kind: "deadline" | "milestone" | "video" | "superseded" | "note"; note: string | null; sourceId: string | null }
+/** `class` (live only): a timetable meeting known by weekday and period wording only; `text` never carries a clock time. */
+export interface AllDayFixture { id: string; day: number; text: string; courseId: string; kind: "deadline" | "milestone" | "video" | "superseded" | "note" | "class"; note: string | null; sourceId: string | null }
 export interface CandidateFixture { id: string; courseId: string; kind: ItemKind; title: string; why: string; sourceId: string; options: { label: string; day: number | null }[] }
-export interface SubWorkerFixture { id: string; parent: string; name: string; detail: string; status: "wait" | "scheduled" | "done" | "review"; word: string; time: string; action: string | null }
+/** `study`: this worker writes the study-note draft (V-13: renamed while StudyView.state is 'none'). */
+export interface SubWorkerFixture { id: string; parent: string; name: string; detail: string; status: "wait" | "scheduled" | "done" | "review"; word: string; time: string; action: string | null; study?: true }
 export interface ToolFixture { name: string; allowed: boolean; detail: string }
 export interface ActivityFixture { time: string; text: string }
 
@@ -195,6 +204,8 @@ export interface AppState {
   proposals: Proposal[];
   turns: TurnRecord[];
   decided: string[];
+  /** Agent suggestions the student passed on (option-local ids such as store.ts PASSED_GHOST_HINT); persisted as agent.passed. */
+  passed: string[];
   nextTurn: number;
   materials: MaterialRecord[];
   marks: Record<string, string[]>;
@@ -206,12 +217,17 @@ export interface AppState {
 // ---------- view model ----------
 /** `collectedAt` and `cost` are measured figures: '' and '$—' for a course this run did not finish (waiting, queued,
  *  collecting, or failed outside the live story), never the fixture's numbers next to 인증 대기 · 실패 · 대기. */
+/** One timetable meeting: `day` 0–6 is 월–일, `period` is the source's own period wording (never a clock time). */
+export interface CourseMeeting { day: number; dow: string; period: string }
 export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "newCount"> {
   status: CourseStatus; statusWord: string; tone: StatusTone;
   /** null = 모름 (not collected this run); never 0 for an unread course. */
   newCount: number | null;
   stages: StageMark[];
   caption: string;
+  /** Live: the meetings parsed from the timetable's schedule text ([] when it has none). Preview: [] (the story uses
+   *  classes and week events). */
+  meetings: CourseMeeting[];
 }
 export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
@@ -238,6 +254,9 @@ export interface HandoffView {
  *  valid only after a fresh collection; expired while the login hand-off waits; checking while it is verified or
  *  a run is still collecting; unknown when the school server did not answer. Options word it in their own copy. */
 export type SessionState = "valid" | "expired" | "checking" | "unknown";
+/** `reason`: the server's own words (verbatim, may be English) when the session state comes from a server answer
+ *  that said why; null otherwise. Show it as secondary detail, never as the status word. */
+export interface SessionView { state: SessionState; word: string; reason: string | null }
 export interface RunView {
   /** `window`, `duration` and `cost` are the finished run's figures only in the live and empty stories;
    *  a run that is collecting, stopped at login or failed shows its start only and '—' / '$—'. */
@@ -251,7 +270,7 @@ export interface RunView {
   summary: string;
   handoff: HandoffView;
   /** `word`: 유효 · 로그인 필요 · 확인 중 · 모름. */
-  session: { state: SessionState; word: string };
+  session: SessionView;
 }
 export type PendingMark = { proposalId: string; stepId: string } | null;
 /** `movedFrom`: where a pending agent move picked the item up (draw the ghost path from here). */
@@ -266,7 +285,11 @@ export interface BoardView {
 }
 export type BlockView = Block & { pending: PendingMark };
 export interface NotePageView extends Omit<NoteDoc, "blocks"> { blocks: BlockView[]; course: CourseView; sourceCount: number }
-export interface StudyView extends StudyFixture { read: number[]; checked: number[]; confirmed: boolean; percent: number; label: string }
+/** V-13. `none`: no draft exists for this run (preview: the study course was not collected this run — auth before the
+ *  hand-off resumes, loading, error; live: always), so draw an empty state and never a confirmable draft.
+ *  `draft`: a draft the student can read and confirm. `confirmed`: the student confirmed this draft hash. */
+export type StudyState = "none" | "draft" | "confirmed";
+export interface StudyView extends StudyFixture { read: number[]; checked: number[]; confirmed: boolean; percent: number; label: string; state: StudyState }
 export interface ProposalView extends Proposal { pending: number; accepted: number }
 export interface MaterialView extends MaterialRecord { analysis: MaterialAnalysis; read: string[]; published: boolean; unsaved: boolean }
 /** The six mascot stickers (docs/design/ui/v3/mascot/README.md). */
@@ -277,9 +300,35 @@ export type MascotArt = Record<MascotPose, string>;
  *  and must be rendered as visible text; the image itself is decorative. */
 export interface MascotView { pose: MascotPose; src: string; word: string }
 
+// ---------- data source (DP03.2) ----------
+/** preview: the synthetic story (?mode=preview, file:). live: the normal URL over the student's real data. */
+export type DataSource = "preview" | "live";
+/** ViewModel areas whose data can be missing on the normal URL. */
+export type Area = "inbox" | "needs" | "run" | "courses" | "classes" | "deadlines" | "calendar" | "board" | "notes" | "study" | "usage" | "agent";
+/** ok: real data to draw · empty: the real source answered with nothing · loading: still reading ·
+ *  unavailable: no real source yet. `reason` is Korean UI copy naming what is missing ('' when ok and nothing to add).
+ *  Preview sets every area ok with reason ''. */
+export interface Availability { state: "ok" | "empty" | "loading" | "unavailable"; reason: string }
+/** The live connection read: the server's view, 'unavailable' when it could not be read, null while loading. */
+export type LiveConnection = StudentConnectionView | "unavailable" | null;
+/** What the normal URL knows right now. overview null = still loading (or cleared by an account change). */
+export interface LiveSnapshot { overview: StudentOverview | null; connection: LiveConnection }
+/** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
+export interface LiveSource {
+  snapshot(): LiveSnapshot;
+  /** Called after every snapshot change; returns the unsubscribe. */
+  subscribe(listener: () => void): () => void;
+  /** The persistent account panel (student-live's surfaces) that ctx.ui.accountSlot moves into an option. */
+  readonly accountHost: HTMLElement;
+}
+
 export interface ViewModel {
+  /** Where every value below came from. Live values come only from the student's real sources or local edits. */
+  source: DataSource;
+  /** Per-area honesty flags: draw an empty or unavailable state with `reason` instead of the area's normal UI. */
+  availability: Record<Area, Availability>;
   review: ReviewState;
-  /** Everything except user materials is synthetic demo data. */
+  /** Preview: everything except user materials is synthetic demo data. Live: names the real source, never 합성. */
   demoLabel: string;
   loading: boolean;
   clock: { iso: string; dateLabel: string; weekLabel: string; time: string; stamp: string; dayIndex: number };
@@ -309,7 +358,9 @@ export interface ViewModel {
   materials: MaterialView[];
   readback: DemoReadback | null;
   prefs: AppState["prefs"];
-  /** Pose derived by core from the run, the hand-off and the needs queue (model.ts mascotPose). */
+  /** Agent suggestions the student passed on (durable; see Actions.agent.pass). */
+  passed: string[];
+  /** Pose derived by core from the run, the hand-off and the needs queue (model.ts mascotPose; live: live-model.ts). */
   mascot: MascotView;
 }
 
@@ -329,13 +380,16 @@ export interface Actions {
     restore(id: string): void;
   };
   run: {
-    /** Student says the school login is done; core verifies independently, then resumes. */
+    /** Student says the school login is done; core verifies independently, then resumes.
+     *  Live: no hand-off exists, so it opens the settings view and says so (never a faked resume). */
     confirmLogin(): void;
+    /** Live: there is no per-course retry yet; it opens the settings view and says so. */
     retry(courseId: string): void;
   };
   todos: { setDone(id: string, done: boolean): void; reset(): void };
   calendar: { confirm(candidateId: string, day: number | null, label: string): void; unconfirm(candidateId: string): void };
   plan: { move(id: string, start: number): void; acceptAgent(): string[]; restoreAgent(ids: string[]): void; reset(): void };
+  /** `confirm` refuses (false) while StudyView.state is 'none' or the hash is not the draft's. */
   study: { toggleRead(index: number): void; toggleCheck(index: number): void; confirm(draftHash: string): boolean };
   board: {
     /** Applies a student op; returns its inverse for the option's own undo stack. */
@@ -344,10 +398,13 @@ export interface Actions {
   };
   notes: { apply(op: NoteOp): NoteOp | null; reset(noteId: string): void };
   agent: {
+    /** Live: the agent is not connected yet, so it announces that and returns null (never a scripted proposal). */
     propose(request: ProposalRequest): Proposal | null;
     accept(proposalId: string, stepId?: string): void;
     reject(proposalId: string, stepId?: string): void;
     undo(turn: number): boolean;
+    /** Records that the student passed on an option-local suggestion (idempotent, persisted, synced across tabs). */
+    pass(id: string): void;
   };
   materials: {
     openAdd(): void;
@@ -380,8 +437,16 @@ export interface AppContext {
     theme(): "light" | "dark";
     reducedMotion(): boolean;
     /** Opens main's 연결 (Connections) dialog. On close focus returns to `returnFocus` when given, else to the control
-     *  focused at the call. Pass `returnFocus` when that control is gone by then (a ⌘K row that closes its palette). */
+     *  focused at the call. Pass `returnFocus` when that control is gone by then (a ⌘K row that closes its palette).
+     *  Live: there is no synthetic dialog; it goes to the settings view, where the real account panel lives. */
     openConnections(returnFocus?: HTMLElement): void;
+    /** Moves the one account panel into `el` (a DOM move, never a re-mount) and returns the function that parks it
+     *  back, hidden, outside the option host. Only the latest slot holds the panel: an older slot's park function
+     *  becomes a no-op. Core also parks it before an option switch and whenever its slot leaves the document.
+     *  Live: the student's real account surfaces (connection, timetable, course notes, memory, recording).
+     *  Preview: an honest note that the preview is not connected to a real account, with a button that opens the
+     *  synthetic Connections dialog. Hook: the panel is `.lms-account` (data-source="preview"|"live"). */
+    accountSlot(el: HTMLElement): () => void;
   };
 }
 

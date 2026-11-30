@@ -8,6 +8,8 @@
 </head>
 <body>
   <div id="app" class="lms-app"><noscript>LMS-BOT을 쓰려면 브라우저의 JavaScript를 켜 주세요.</noscript></div>
+  <!-- The one account panel (ctx.ui.accountSlot): live mounts the student surfaces here once; options move it into their settings view. -->
+  <div id="lms-account-park" hidden><div id="lms-account" class="lms-account"></div></div>
 
   <nav aria-label="워크스페이스 설정"><button type="button" id="lms-open-connections" class="lms-btn lms-btn--ghost" aria-haspopup="dialog" aria-controls="lms-connections-dialog" hidden>연결</button></nav>
   <dialog id="lms-connections-dialog" class="lms-dialog" aria-labelledby="lms-connections-heading">

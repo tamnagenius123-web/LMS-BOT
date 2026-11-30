@@ -2,7 +2,7 @@
 // 모름 is never 0, next class/deadline, the 4-stage pipeline), the 경제학 기초 lecture hub (player with ★ key
 // segments, verbatim transcript, key-segment cards that go to the board or the note with their timecode), and the
 // student's own materials. Attendance is not handled here (owner decision).
-import type { BoardItem, Change, Source, ViewModel } from "../../core/types.js";
+import type { BoardItem, Change, CourseView, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $$, anim, cState, closest, E, esc, I, must, PIPE, statusTag } from "./kit.js";
 
@@ -17,7 +17,35 @@ export function initCourses(app: AppC): ViewMod {
   function lines(s: Source) {
     return s.body.split("\n").map(l => /^\[(\d+:\d+)\]\s*(.*)$/.exec(l)).filter((x): x is RegExpExecArray => !!x).map(x => ({ t: x[1] ?? "", text: x[2] ?? "" }));
   }
+  /** Live: each card is what the timetable said (name, weekday + period, room) and core's collection words; new items
+   *  and deadlines are 모름 / 연결 전 until a source exists. No lecture hub: there is no video or transcript source. */
+  function liveCard(c: CourseView): string {
+    const where = [c.schedule, c.room].filter(Boolean).join(" · ") || "시간표에 요일·강의실 없음";
+    return `<button class="ccard c-${c.swatch}" type="button" data-c="${esc(c.id)}">
+        <div class="row2">${statusTag(cState(c), c.statusWord)}</div>
+        <h3>${esc(c.name)}</h3>
+        <div class="row2"><span class="bignum">${c.newCount == null ? "?" : c.newCount}</span><span class="t-cap muted cc-lh">새 항목${c.newCount == null ? "<br>모름 (0 아님)" : ""}</span></div>
+        <div class="kv"><span>다음 수업</span><span class="t-mono ks">${esc(c.next || "모름")}</span><span>다음 마감</span><span>연결 전</span><span>수업</span><span>${esc(where)}</span></div>
+        <p class="t-cap muted cc-cap">${esc(c.caption)}</p></button>`;
+  }
+  function renderLive() {
+    const vm = m(), av = vm.availability.courses;
+    const body = av.state === "ok" ? `<div class="cgrid">${vm.courses.map(liveCard).join("")}</div>`
+      : `<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">시간표</span><span class="tag line">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span></div><h3>${esc(av.reason)}</h3></div>${av.state === "loading" ? "" : '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>'}</div>`;
+    must("#v-courses").innerHTML = `<div class="view-inner">
+      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${esc(av.state === "ok" || av.state === "empty" ? `${vm.courses.length}과목` : "과목 모름")} · ${esc(vm.run.label)}</span></div>
+      ${body}
+      ${av.state === "ok" ? `<p class="t-cap muted live-why">${esc(vm.availability.run.reason)}</p>` : ""}
+      ${matSection(vm)}
+    </div>`;
+    dirty = false;
+  }
+  function matSection(vm: ViewModel): string {
+    return `<div class="sec-h hub-h"><h2 class="t-section">내 자료</h2><span class="t-mono ks muted">${vm.materials.length} · 직접 붙여넣은 공지·강의노트 · 이 브라우저에만</span><span class="r"><button class="btn btn-ghost btn-sm" type="button" data-mat-lib>자료함</button><button class="btn btn-sm" type="button" data-mat-add>자료 추가</button></span></div>
+      <div class="mat-grid">${vm.materials.length ? vm.materials.slice(0, 6).map(x => `<button class="ccard c-lilac mat-card" type="button" data-mat-open="${esc(x.id)}"><div class="row2"><span class="tag line">${I.file}내 자료</span><span class="t-mono muted">${x.material.kind === "notice" ? "공지" : "강의노트"}</span></div><h3>${esc(x.material.title)}</h3><span class="t-cap muted">${esc(x.material.course)} · 날짜 ${x.analysis.dates.length}${x.analysis.dates.some(d => d.needsReview) ? " · 확인 필요" : ""} · ${x.published ? `읽음 ${x.read.length}/${x.analysis.units.length}` : "복습 초안"}</span></button>`).join("") : '<p class="t-cap muted">아직 없어요. 공지나 강의노트를 붙여넣으면 날짜 후보와 읽기 단위를 만들어 드려요.</p>'}</div>`;
+  }
   function render() {
+    if (app.live()) { renderLive(); return; }
     const vm = m(), hub = vm.courses.find(c => c.id === HUB);
     const seg0 = vm.segments[0], src = seg0 ? vm.sources[seg0.sourceId] : undefined;
     const total = toSec(/(\d+:\d+)/.exec(vm.fleet.subWorkers.find(w => w.parent === HUB && w.status === "done")?.detail ?? "")?.[1] ?? "52:10");
@@ -40,8 +68,7 @@ export function initCourses(app: AppC): ViewMod {
           <div class="tr-src">${`<div class="src"><b>원문</b><span>${esc(src.label)}</span><span class="sep">·</span><button type="button" data-src="${esc(src.id)}">본문 확인</button></div>`}</div></div>
         <div class="segs-row">${vm.segments.map(s => `<div class="kseg" role="group" aria-label="핵심 구간 ${esc(s.timecode)}"><button type="button" class="kseg-seek" data-seek="${esc(s.timecode)}"><span class="t-mono">★ ${esc(s.timecode)}</span><b>${esc(s.title)}</b><span class="why">${esc(s.why)}</span></button><span class="derived"><span class="orb orb-mini"></span>파생 · 고른 이유 있음</span><span class="acts"><button class="btn btn-ghost btn-xs" type="button" data-to="board" data-tc="${esc(s.timecode)}">보드에</button><button class="btn btn-ghost btn-xs" type="button" data-to="notes" data-tc="${esc(s.timecode)}">노트에</button></span></div>`).join("")}</div>
       </div>` : ""}
-      <div class="sec-h hub-h"><h2 class="t-section">내 자료</h2><span class="t-mono ks muted">${vm.materials.length} · 직접 붙여넣은 공지·강의노트 · 이 브라우저에만</span><span class="r"><button class="btn btn-ghost btn-sm" type="button" data-mat-lib>자료함</button><button class="btn btn-sm" type="button" data-mat-add>자료 추가</button></span></div>
-      <div class="mat-grid">${vm.materials.length ? vm.materials.slice(0, 6).map(x => `<button class="ccard c-lilac mat-card" type="button" data-mat-open="${esc(x.id)}"><div class="row2"><span class="tag line">${I.file}내 자료</span><span class="t-mono muted">${x.material.kind === "notice" ? "공지" : "강의노트"}</span></div><h3>${esc(x.material.title)}</h3><span class="t-cap muted">${esc(x.material.course)} · 날짜 ${x.analysis.dates.length}${x.analysis.dates.some(d => d.needsReview) ? " · 확인 필요" : ""} · ${x.published ? `읽음 ${x.read.length}/${x.analysis.units.length}` : "복습 초안"}</span></button>`).join("") : '<p class="t-cap muted">아직 없어요. 공지나 강의노트를 붙여넣으면 날짜 후보와 읽기 단위를 만들어 드려요.</p>'}</div>
+      ${matSection(vm)}
     </div>`;
     dirty = false;
   }
@@ -74,6 +101,7 @@ export function initCourses(app: AppC): ViewMod {
     if (closest(e, "[data-play]")) { app.toast(`${cur}부터 재생 · 전사 줄이 같이 움직여요`, { mono: "데모" }); return; }
     const card = closest(e, ".ccard[data-c]"); if (!card) return;
     const c = m().courses.find(x => x.id === card.dataset.c); if (!c) return;
+    if (app.live()) { app.toast("과목 허브(공지 · 강의 영상)는 아직 연결 전이에요 · 강의 노트는 설정에서 써요", { mono: c.name }); return; }
     if (c.status === "awaiting-auth") app.overlays.takeover.open();
     else if (c.status === "failed") ctx.actions.run.retry(c.id);
     else if (c.id === HUB) document.querySelector(".hub")?.scrollIntoView({ block: "start", behavior: "smooth" });
