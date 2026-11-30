@@ -1,7 +1,7 @@
 import { refKey, type ArtifactRef } from "../../../contracts/src/artifacts.js";
 import { admitRetrieval, type PublicationLookup, type RetrievalContext } from "../../../contracts/src/retrieval.js";
 import { hashValue } from "../../../core/src/collection.js";
-import { KOREAN_ANALYZER, koreanQueryTerms, koreanTerms } from "../../../core/src/retrieval/korean-terms.js";
+import { KOREAN_ANALYZER, KOREAN_MORPH_ANALYZER, koreanQueryTerms, koreanTerms, type KoreanAnalyzerRevision } from "../../../core/src/retrieval/korean-terms.js";
 import type { SourcePassage } from "../../../core/src/retrieval/source-passages.js";
 import { budgetKey, chunkPassage, type PassageBudget } from "../../../core/src/retrieval/token-chunks.js";
 import type { SqlPort } from "../sql.js";
@@ -17,8 +17,10 @@ export class CourseLexicalIndex {
   readonly chunkerRevision: string;
   private readonly budget: PassageBudget | undefined;
 
-  constructor(private readonly sql: SqlPort, private readonly generation: string, budget?: PassageBudget) {
+  constructor(private readonly sql: SqlPort, private readonly generation: string, budget?: PassageBudget,
+    private readonly analyzer: KoreanAnalyzerRevision = KOREAN_ANALYZER) {
     if (!generation.trim()) throw new Error("missing index generation");
+    if (analyzer !== KOREAN_ANALYZER && analyzer !== KOREAN_MORPH_ANALYZER) throw new Error("unknown Korean analyzer revision");
     this.chunkerRevision = budget ? JSON.stringify([PASSAGE_REVISION, budgetKey(budget)]) : PASSAGE_REVISION;
     this.budget = budget && { ...budget };
     sql.run(`CREATE TABLE IF NOT EXISTS course_lex_head (
@@ -35,13 +37,13 @@ export class CourseLexicalIndex {
     sql.transaction(() => {
       const config = sql.rows("SELECT chunker,analyzer FROM course_lex_config WHERE gen=?", generation)[0];
       if (config) {
-        if (config.chunker !== this.chunkerRevision || config.analyzer !== KOREAN_ANALYZER) throw new Error("incompatible index generation");
+        if (config.chunker !== this.chunkerRevision || config.analyzer !== analyzer) throw new Error("incompatible index generation");
         return;
       }
-      if (budget && sql.rows("SELECT 1 FROM course_lex_head WHERE gen=? LIMIT 1", generation).length) {
+      if ((budget || analyzer !== KOREAN_ANALYZER) && sql.rows("SELECT 1 FROM course_lex_head WHERE gen=? LIMIT 1", generation).length) {
         throw new Error("existing lexical passages require their original chunker");
       }
-      sql.run("INSERT INTO course_lex_config VALUES(?,?,?)", generation, this.chunkerRevision, KOREAN_ANALYZER);
+      sql.run("INSERT INTO course_lex_config VALUES(?,?,?)", generation, this.chunkerRevision, analyzer);
     });
   }
 
@@ -69,11 +71,11 @@ export class CourseLexicalIndex {
       return chunks.map(({ id, candidate, kind, representation, representationHash, start, end, fidelity, support, mode, input }) => {
         const locator: PassageLocator = { id, candidate, kind, representation, representationHash, start, end, fidelity,
           ...(support ? { support } : {}), ...(mode ? { mode } : {}) };
-        return { id, locator: JSON.stringify(locator), terms: koreanTerms(input).sort() };
+        return { id, locator: JSON.stringify(locator), terms: koreanTerms(input, this.analyzer).sort() };
       });
     }).sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     if (new Set(rows.map(r => r.id)).size !== rows.length) throw new Error("duplicate course passage");
-    const manifest = await hashValue([source.contentHash, KOREAN_ANALYZER, this.chunkerRevision, rows]);
+    const manifest = await hashValue([source.contentHash, this.analyzer, this.chunkerRevision, rows]);
     return this.sql.transaction(() => {
       const head = this.sql.rows("SELECT rev,manifest,withdrawn FROM course_lex_head WHERE tenant=? AND actor=? AND gen=? AND source=?", ...partition)[0];
       if (head?.rev === source.revisionId && !head.withdrawn && head.manifest === manifest) return "unchanged";
@@ -103,13 +105,13 @@ export class CourseLexicalIndex {
   search(ctx: RetrievalContext, query: string, limit: number, current: PublicationLookup) {
     if (ctx.indexRevision !== this.generation || ctx.chunkerRevision !== this.chunkerRevision ||
         (this.budget && ctx.profile.tokenizerRevision !== this.budget.tokenizerRevision) ||
-        ctx.analyzerRevision !== KOREAN_ANALYZER || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) {
+        ctx.analyzerRevision !== this.analyzer || !Number.isSafeInteger(limit) || limit < 1 || limit > 30) {
       throw new Error("invalid lexical retrieval limits or generation");
     }
-    const terms = koreanQueryTerms(query);
+    const terms = koreanQueryTerms(query, this.analyzer);
     const sources = ctx.sourceSet.sources.map(r => [r.artifactId, r.revisionId]);
     const ranked = this.sql.rows(`SELECT p.locator,
-        SUM(CASE substr(t.term,1,2) WHEN 'e:' THEN 16 WHEN 's:' THEN 8 WHEN 'd:' THEN 5 ELSE 1 END) AS score
+        SUM(CASE substr(t.term,1,2) WHEN 'e:' THEN 16 WHEN 'a:' THEN 12 WHEN 's:' THEN 8 WHEN 'm:' THEN 6 WHEN 'd:' THEN 5 ELSE 1 END) AS score
       FROM course_lex_term t JOIN json_each(?) q ON q.value=t.term
       JOIN json_each(?) s ON json_extract(s.value,'$[0]')=t.source AND json_extract(s.value,'$[1]')=t.rev
       JOIN course_lex_passage p USING (tenant,actor,gen,source,rev,id)
