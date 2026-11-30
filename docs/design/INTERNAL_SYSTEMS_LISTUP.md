@@ -1572,6 +1572,8 @@ No not-run claim used as a production guarantee.
 
 8. Reserved for the owner: Which proof classes may become build-load-bearing and what assurance level is sufficient.
 
+[Owner decision — 2026-11-30 09:22 KST, resolving blank B09 and the reservation in field 8 above: a proof class may become build-load-bearing only when it has both (i) a CI-verified entry in formal/claims.json and (ii) observed conformance evidence. On current evidence, governed_execution_preserves_exposure may be load-bearing only within its observed scope (conformance: observed-budget-subset-with-gaps; fixture tests/formal-conformance/budget-traces.json); canonical_memory_consumption_safe and promotion_preserves_boundary are model-checked with conformance not-run and are advisory only until their conformance runs; deferred-optional classes (indexed_retrieval_refines_reference) are never load-bearing. The original field-8 text is retained above; this note records the ruling, it does not rewrite the contract. Recorded in decisions/rows/20261130-0922-272-b09-load-bearing-proof-classes.tsv.]
+
 9. Voiding conditions: Changes to Lean toolchain, claim schema, production binding model or accepted proof assurance policy.
 
 10. Effort shape: Multi-round formal research, mechanism design and conformance implementation.
