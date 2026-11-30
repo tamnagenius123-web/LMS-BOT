@@ -170,3 +170,26 @@ test("publication withdrawal during the final session read also closes an immuta
   assert.equal(response.status, 409);
   assert.deepEqual(response.body, {});
 });
+
+test("session revocation during the final remote course lookup withholds evidence", async t => {
+  const f = await fixture(t);
+  let completed = false, sessionReadAfterAudit = false, revoked = false;
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => { await complete(...args); completed = true; };
+  const read = f.env.APP_SESSIONS.readSession;
+  f.env.APP_SESSIONS.readSession = async () => {
+    const session = await read();
+    if (completed) sessionReadAfterAudit = true;
+    return session;
+  };
+  const open = f.env.COURSE_RETRIEVAL.open;
+  f.env.COURSE_RETRIEVAL.open = async (...args) => {
+    const view = await open(...args);
+    if (completed && sessionReadAfterAudit) { f.state.verified = false; revoked = true; }
+    return view;
+  };
+  const response = await f.send();
+  assert.equal(revoked, true);
+  assert.equal(response.status, 403);
+  assert.deepEqual(response.body, {});
+});
