@@ -3,13 +3,15 @@
   "source": {
     "repository": "distributed-agent-orchestration",
     "path": "kernel/src",
-    "commit": "55f7fab29782ea9dfae96f5617791488c1f97bfc"
+    "commit": "cc205ae3c5cfc7bcf8748aaf371dfefa36beda1b"
   },
   "requested": [
+    "budget",
     "negotiation",
     "yield"
   ],
   "files": {
+    "budget.ts": "3c5124d3dacddfc20978ca85c1539d3a8a521d501b1c01b95640b03aed01ce7d",
     "canonical.ts": "64a9a6b48c3e9a20d0bae487f81c3e4877814e11b464faef2493b010d2df3025",
     "lease.ts": "da95ecfb70ddab93cd3c6239b1e94921f0f18e897deb4b3b07ef3ecbf66bda4c",
     "negotiation.ts": "4255b3ef5f733fb6b734ebb5cc1b3e74d57b84154b86d02d14a74ff9210cce7e",
