@@ -10,13 +10,16 @@ import { initCalendar } from "./calendar.js";
 import { initCourses } from "./courses.js";
 import { $, setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
+import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
 
 let current: { app: AppD; off: () => void } | null = null;
 
-/** The morning drop plays once per tab session (keyed by date); ?drop=1 always, ?drop=0 or a review state never. */
-function shouldDrop(): boolean {
+/** The morning drop plays once per tab session (keyed by date); ?drop=1 always, ?drop=0 or a review state never.
+ *  The normal URL never plays it: the drop is the synthetic story's 07:30 collection (DP03.2). */
+function shouldDrop(ctx: AppContext): boolean {
+  if (ctx.model.source === "live") return false;
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;
   if (q.get("drop") === "0" || q.has("state")) return false;
@@ -30,14 +33,15 @@ function shouldDrop(): boolean {
 
 export const optionD: OptionUI = {
   id: "d", name: "놀이터", css,
-  // D's own 연결 entries (sidebar account row, the agent panel's 연결 row, ⌘K) call ctx.ui.openConnections()
+  // D's own 연결 entries (sidebar account row, the agent panel's 연결 row, ⌘K) call ctx.ui.openConnections(); on the
+  // normal URL that is the 설정 view, where the real account panel lives
   connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const app = createApp(ctx);
     setRoot(root);
-    root.innerHTML = shellHTML();
+    root.innerHTML = shellHTML(ctx.model.source === "live");
     const shell = initShell(app);
-    app.views = { today: initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app) };
+    app.views = { today: initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app), settings: initSettings(app) };
     const offModel = ctx.subscribe((m, c) => {
       const origin: Owner | null = app.origin;
       try { shell.change(m, c); } catch (e) { console.error(e); }
@@ -50,7 +54,7 @@ export const optionD: OptionUI = {
     shell.show(ctx.route.view, ctx.route.sub, true);
     requestAnimationFrame(shell.moveInd);
     void document.fonts?.ready.then(() => shell.moveInd());
-    if (ctx.route.view === "today" && shouldDrop()) app.life.timeout(() => app.today.drop(false), 80);
+    if (ctx.route.view === "today" && shouldDrop(ctx)) app.life.timeout(() => app.today.drop(false), 80);
     current = { app, off: () => { offModel(); offRoute(); } };
   },
   unmount() {

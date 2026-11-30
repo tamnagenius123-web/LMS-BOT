@@ -1,0 +1,175 @@
+// Option C 「크롬」 — 오늘 on the normal URL (DP03.2): the same chrome (identity band with LCD cells, needs-you band,
+// course strip, rail) over only what the student's real sources say. Courses and today's meetings come from the
+// timetable (weekday + period wording, never a clock time); the connection and collection words come from core.
+// Everything without a source says so in its place with core's availability reason: new items are 모름 (never 0),
+// deadlines, the review-note draft and the agent are 연결 전. Below the summary sits the student's account panel
+// (ctx.ui.accountSlot) so the real surfaces are on the default route. Its holder is built once and never repainted.
+import type { Change, NeedView, ViewModel } from "../../core/types.js";
+import type { AppC, ViewMod } from "./app.js";
+import { $, anim, cState, closest, E, esc, frag, h, I, must, receive, statusTag } from "./kit.js";
+import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
+import { matsHTML } from "./today.js";
+
+/** Server reasons arrive verbatim and may already end a sentence. */
+const sentence = (s: string) => /[.!?。…]$/.test(s.trim()) ? s.trim() : s.trim() + ".";
+
+export function initTodayLive(app: AppC): ViewMod {
+  const { ctx } = app;
+  const m = () => app.m();
+  const sec = must("#v-today");
+  let built = false, collapsed: string | null = null;
+
+  function build() {
+    sec.innerHTML = `<div class="view-inner tday tday-live" id="c-today">
+      <section class="idband" id="c-live-id" aria-label="오늘 요약"></section>
+      <div class="needs-wrap" id="c-needs-wrap" data-lms-region="needs"></div>
+      <section class="strip-wrap" id="c-strip-wrap" aria-label="과목"></section>
+      <div class="today-body">
+        <div class="live-main">
+          <section aria-label="새로 온 것"><div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num">모름</span></div><div class="rows" id="c-rows"></div></section>
+          <section class="pane acct-frame" aria-labelledby="c-acct-h">
+            <div class="set-acct-h"><h2 class="t-ui" id="c-acct-h">학생 계정</h2><span class="tag line">실제 데이터</span><a class="btn-link acct-more" href="#settings">설정에서 보기</a></div>
+            <p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>
+            <div class="acct-slot" id="c-today-slot"></div>
+          </section>
+          <div class="mats" id="c-mats"></div>
+        </div>
+        <aside class="trail" id="c-trail" aria-label="오늘 수업과 마감"></aside>
+      </div></div>`;
+    built = true;
+  }
+
+  // ---------- identity band: words from core, counts only where a source answered ----------
+  /** The hero names the cause in the timetable's own words: '아직 저장된 시간표가 없어요' (awaiting_collection),
+   *  'LMS가 아직 연결되지 않았어요', '시간표 서비스가 응답하지 않아요' …; never '읽지 못했어요' for a timetable that
+   *  simply is not stored yet. */
+  function heroText(vm: ViewModel): string {
+    const av = vm.availability.courses;
+    if (vm.loading) return "학생 계정 확인 중";
+    if (av.state === "ok") return `시간표 ${vm.courses.length}과목 · 새 소식 모름`;
+    if (av.state === "empty") return "시간표가 비어 있어요";
+    return headOf(av.reason) || "시간표를 읽지 못했어요";
+  }
+  /** The summary under the hero, without repeating the hero's opening clause ('시간표 3과목', '아직 저장된 시간표가 없어요'). */
+  function daySum(vm: ViewModel, hero: string): string {
+    const s = vm.run.summary, first = headOf(s);
+    return first && hero.startsWith(first) && s.startsWith(first + " · ") ? s.slice(first.length + 3) : s;
+  }
+  /** Cell 2: like the preview's 수집 cell, the stored round's measured ratio (n/t) with core's verdict; without a round
+   *  the timetable's course count (??/-- while it cannot be read or is still read; never a measured-looking 00). */
+  function courseCell(vm: ViewModel): { num: string; cap: string; tone: string } {
+    const s = vm.availability.courses.state, ratio = measuredRatio(vm);
+    if (ratio) return { num: ratio.replace(/^이전 /, ""), cap: `${retainedRound(vm) ? "이전 결과" : "수집"} · ${vm.run.verdict}`, tone: vm.run.phase };
+    if (s === "ok" || s === "empty") return { num: String(vm.courses.length).padStart(2, "0"), cap: "시간표 과목", tone: "" };
+    return { num: s === "loading" ? "--" : "??", cap: s === "loading" ? "시간표 · 확인 중" : "시간표 · 모름", tone: "" };
+  }
+  function paintIdent(vm: ViewModel) {
+    const el = must("#c-live-id"), before = $("#c-hero")?.getAttribute("aria-label") ?? $("#c-hero")?.textContent ?? "";
+    const cc = courseCell(vm), sess = lmsSession(vm), hero = heroText(vm);
+    el.innerHTML = `<div class="id-l">
+        <div class="kick t-mono ks"><span class="dot" style="background:${sess.tone === "ok" ? "var(--ok)" : sess.tone === "need" ? "var(--need)" : "var(--muted)"}"></span><span>${esc(vm.demoLabel)}</span><span>·</span><span>LMS 세션 ${esc(sess.word)}</span></div>
+        <h1 class="t-hero" id="c-hero">${esc(hero)}</h1>
+        <p class="daysum" id="c-daysum">${esc(daySum(vm, hero))}</p>
+      </div>
+      <div class="lcd lcd-row" role="group" aria-label="숫자 요약">
+        <div class="cell"><span class="k"></span><span class="lcd-num">??</span><span class="cap">새로 온 것 · 모름</span></div>
+        <div class="cell" data-run="${esc(cc.tone)}"><span class="k"></span><span class="lcd-num">${esc(cc.num)}</span><span class="cap">${esc(cc.cap)}</span></div>
+        <div class="cell"><span class="k"></span><span class="lcd-num">—</span><span class="cap">마감 · 연결 전</span></div>
+      </div>`;
+    if (before && before !== hero) receive($("#c-hero"));
+  }
+
+  // ---------- needs-you: at most one, always to 설정 ----------
+  function needHTML(n: NeedView, q: number): string {
+    return `<section class="needs" id="c-needs" aria-label="지금 필요해요" role="region"><div>
+        <div class="n-top"><span class="needs-chip">${n.key === "retry" ? I.x : I.lock}${esc(n.chip)}</span><span class="t-label soft">${esc(n.meta)}</span><span class="t-mono">1 / ${q}</span></div>
+        <h2>${esc(n.title)}</h2>
+        <p class="why">${esc(sentence(n.why))}<span class="long"> ${esc(sentence(n.consequence))}</span></p></div>
+      <div class="n-r"><div class="acts"><button class="btn" id="c-n-go" type="button">${esc(n.primary)}</button><button class="btn btn-ghost" id="c-n-later" type="button">나중에</button></div></div></section>`;
+  }
+  function renderNeeds() {
+    const wrap = must("#c-needs-wrap"), vm = m(), top = vm.needs[0], av = vm.availability.needs;
+    wrap.replaceChildren();
+    if (!top) {
+      // checking: a spinner and core's reason; a live empty queue: one quiet line that says the rest is 모름 (never cleared)
+      if (av.state === "loading") wrap.append(h("p", { class: "needs-wait t-cap muted" }, h("span", { class: "spin" }), av.reason));
+      else if (av.reason) wrap.append(h("p", { class: "needs-none t-cap muted" }, h("span", { class: "ring", "aria-hidden": "true" }), av.reason));
+      return;
+    }
+    if (collapsed === top.id) {
+      const pill = h("button", { class: "needs-pill", type: "button", id: "c-needs-pill" },
+        h("span", { class: "needs-chip", html: (top.key === "retry" ? I.x : I.lock) + esc(top.chip) }), h("span", {}, top.title), h("span", { class: "kbd" }, "펼치기"));
+      pill.addEventListener("click", () => { collapsed = null; renderNeeds(); });
+      wrap.append(pill); return;
+    }
+    const band = frag(needHTML(top, vm.needs.length));
+    wrap.append(band);
+    $("#c-n-go", band)?.addEventListener("click", () => { if (top.target.kind === "view") ctx.go(top.target.view, top.target.sub ?? null); });
+    $("#c-n-later", band)?.addEventListener("click", () => { collapsed = top.id; renderNeeds(); });
+  }
+
+  // ---------- course strip: the timetable as read, or the reason it cannot be shown ----------
+  function renderStrip() {
+    const wrap = must("#c-strip-wrap"), vm = m(), av = vm.availability.courses;
+    wrap.classList.toggle("gap", av.state !== "ok");
+    if (av.state !== "ok") {
+      const tag = av.state === "loading" ? `<span class="tag run"><span class="busy"></span>확인 중</span>` : `<span class="tag line">${av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span>`;
+      // the needs band above already carries the step into 설정; the button stays only when no need does
+      const toSettings = av.state !== "loading" && !vm.needs.some(n => n.target.kind === "view" && n.target.view === "settings");
+      wrap.innerHTML = `<div class="row unknown"><div><div class="row-meta"><span class="t-label">시간표</span>${tag}</div><h3>${esc(av.reason)}</h3></div>${toSettings ? '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>' : ""}</div>`;
+      return;
+    }
+    // each chip: core's word for this course (a stored round's 수집 완료 · 로그인 확인 필요 · 수집 실패, a retained round
+    // marked 이전), then 새 항목 모름 (no notice is read); the caption (with the fault) is the chip's title and the 과목 card
+    const ratio = measuredRatio(vm);
+    // plain buttons in a labelled group: role="listitem" on a <button> would hide that it is a button (and the account
+    // panel's own timetable list is the page's one list of these courses)
+    wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" title="${esc(c.caption)}">
+        <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
+        <span class="cc-bot">${statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
+        <span class="cc-meet t-cap">${esc(c.next ? `다음 ${c.next}` : "시간표에 요일 없음")}</span></button>`).join("")}</div>
+      <div class="strip-sum"><span class="v">${esc(vm.run.verdict)}</span>${ratio ? `<span class="num">${esc(ratio)}</span>` : ""}<span class="sum-room">${esc(courseCount(vm))}</span></div>`;
+  }
+
+  // ---------- main column: new items are unknown; the student's own materials are real ----------
+  function renderRows() {
+    const vm = m();
+    must("#c-rows").innerHTML = `<div class="row unknown"><div><div class="row-meta"><span class="t-label">공지 · 과제</span><span class="tag line">${I.lock}연결 전</span></div><h3>${esc(vm.availability.inbox.reason)}</h3></div></div>`;
+    must("#c-mats").innerHTML = matsHTML(vm.materials);
+  }
+
+  // ---------- rail: today's meetings (no times), then what is not connected yet ----------
+  function renderRail() {
+    const vm = m(), meet = todayMeetings(vm), ok = vm.availability.courses.state === "ok";
+    const day = /\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel;
+    const list = ok ? (meet.length
+      ? `<div class="meets">${meet.map(x => `<a href="#calendar" class="meet c-${x.course.swatch}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
+      : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
+    must("#c-trail").innerHTML = `
+      <div class="pane"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
+      <div class="pane"><h3 class="t-ui">마감</h3><p class="t-cap muted live-why">${esc(vm.availability.deadlines.reason)}</p></div>
+      <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(vm.availability.study.reason)}</p></div>`;
+  }
+
+  function paint() {
+    if (!built) return;
+    const vm = m();
+    paintIdent(vm); renderNeeds(); renderStrip(); renderRows(); renderRail();
+  }
+
+  sec.addEventListener("click", e => { const c = closest(e, "#c-strip .cchip[data-course]"); if (c) ctx.go("courses"); });
+
+  return {
+    show(_sub, first) {
+      if (!built) build();
+      paint();
+      app.account.show(must("#c-today-slot"));
+      if (first) anim($("#c-live-id"), [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { dur: 320, ease: E.out });
+    },
+    hide() { if (built) app.account.hide(must("#c-today-slot")); },
+    onChange(_vm: ViewModel, c: Change) {
+      if (!built) return;
+      if (c.scopes.some(s => ["run", "inbox", "calendar", "study", "materials", "review", "agent", "board", "notes", "plan", "todos"].includes(s))) paint();
+    },
+  };
+}

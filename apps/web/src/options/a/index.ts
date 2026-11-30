@@ -9,6 +9,7 @@ import { initCalendar } from "./calendar.js";
 import { initGantt } from "./gantt.js";
 import { setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
+import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
 
@@ -38,11 +39,11 @@ export const optionA: OptionUI = {
     wrap.innerHTML = shellHTML(app);
     initGantt(app);
     const shell = initShell(app);
-    initToday(app); initBoard(app); initNotes(app); initCalendar(app);
+    initToday(app); initBoard(app); initNotes(app); initCalendar(app); initSettings(app);
     const offModel = ctx.subscribe((m, c) => {
       shell.onChange();
       if (c.scopes.includes("plan") && app.origin !== "gantt") app.gantt.sync(true);
-      for (const mod of [app.today, app.board, app.notes, app.calendar, app.courses]) {
+      for (const mod of [app.today, app.board, app.notes, app.calendar, app.courses, app.settings]) {
         try { mod.onChange(m, c); } catch (e) { console.error(e); }
       }
     });
@@ -56,6 +57,7 @@ export const optionA: OptionUI = {
     if (!current) return;
     const { app, off } = current;
     off();
+    app.account.release();
     app.today.dispose?.();
     app.life.dispose();
     document.getAnimations().forEach(a => { try { a.cancel(); } catch { /* gone */ } });

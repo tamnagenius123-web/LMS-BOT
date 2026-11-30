@@ -2,8 +2,8 @@
 // pipeline, 새 항목 never 0 when unread — 모름), and the hub: belt pipeline, lecture player with ★ key segments
 // and a transcript synced to the real 전사 lines, segment cards that go to the board or the note with their
 // 원문, the course's notices, and the run Gantt. Attendance is deliberately absent (owner decision).
-import type { Change, Source, ViewModel } from "../../core/types.js";
-import { cname, pipeHTML, statusHTML, sw, TONE_ORDER, type AppB, type ViewMod } from "./app.js";
+import type { Change, CourseView, Source, ViewModel } from "../../core/types.js";
+import { cname, isLive, liveRound, liveWhy, pipeHTML, statusHTML, sw, TONE_ORDER, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { renderRunGantt } from "./today.js";
 import { $, $$, anim, closest, esc, evidenceHTML, ICON, must, reduced, toast } from "./kit.js";
 
@@ -14,15 +14,46 @@ export function initCourses(app: AppB): ViewMod {
   const { ctx, life } = app, m = () => app.m();
   const host = must("#v-courses");
   host.innerHTML = `<div class="courses" id="crsRoot"></div>`;
-  const rootEl = must("#crsRoot");
-  let sel = "ec", t = 0, playing = 0;
+  const rootEl = must("#crsRoot"), live = isLive(m());
+  let sel = live ? "" : "ec", t = 0, playing = 0;
 
   const videoOf = (vm: ViewModel, id: string): Source | undefined => Object.values(vm.sources).find(s => s.courseId === id && s.kind === "video");
   const lines = (s: Source) => s.body.split("\n").map(l => l.match(/^\[(\d+:\d+)\]\s*(.*)$/)).filter((x): x is RegExpMatchArray => !!x).map(x => ({ s: secs(x[1]!), tc: x[1]!, text: x[2]! }));
   function duration(vm: ViewModel, v: Source) { const d = vm.study.integrity.match(/전사 (\d+:\d+)/); return d && vm.study.units.some(u => u.quote?.sourceId === v.id) ? secs(d[1]!) : Math.max(...lines(v).map(l => l.s)) + 90; }
 
+  const matsHTML = (vm: ViewModel) => vm.materials.length ? `<section class="crs-mats"><header class="sec-head"><h2 class="sec">내 자료</h2><span class="mono dim">${vm.materials.length}</span><span class="grow"></span><button class="btn quiet sm" type="button" data-act="mat-add">${ICON("plus")}자료 추가</button></header>
+        <div class="crs-grid">${vm.materials.map(x => `<button class="crs-card mat" type="button" data-mat="${esc(x.id)}"><span class="cc-name"><i class="sw" style="--c:var(--lime)"></i><span>${esc(x.material.title)}</span></span><span class="crs-meta"><span>${esc(x.material.course)}</span><span>날짜 <b class="num">${x.analysis.dates.length}</b> · 읽음 <b class="num">${x.read.length}/${x.analysis.units.length}</b></span></span></button>`).join("")}</div></section>` : "";
+  const cardHTML = (k: CourseView) => { const why = live ? liveWhy(k) : ""; return `<button class="crs-card${k.id === sel ? " on" : ""}${k.tone === "need" ? " need" : ""}" type="button" data-crs="${k.id}">
+          <span class="cc-name">${sw(app, k.id)}<span>${esc(k.name)}</span></span>${statusHTML(k)}
+          <span class="crs-meta">${why ? `<span class="crs-why">${esc(why)}</span>` : ""}<span>새 <b class="num">${k.newCount === null ? "모름" : k.newCount}</b></span><span>${live ? "가까운 수업" : "다음 수업"} <b>${esc(k.next || (live ? "모름" : ""))}</b></span><span>${esc(k.due)}</span></span>${pipeHTML(k)}</button>`; };
+  /** Live: where this course's recovery happens (core: every live need targets 설정) — never a per-course retry here. */
+  const liveFix = (c: CourseView) => c.status === "failed" ? `<button class="btn quiet sm" type="button" data-go="settings">${ICON("retry")}설정에서 다시 수집</button>`
+    : c.status === "awaiting-auth" ? `<button class="btn plate sm" type="button" data-go="settings">설정에서 로그인 확인 ${ICON("arrow")}</button>` : "";
+  /** Live: the timetable is the one real source — cards and a hub that show its weekday·period and room, and say in
+   *  core's words what is not connected yet (notices, videos, the run record). No course list → the reason, no throw.
+   *  A stored round (collection.result) adds each course's last result: its status, the fault, and where to fix it. */
+  function liveRender(vm: ViewModel) {
+    const av = vm.availability, c = vm.courses.find(x => x.id === sel) ?? vm.courses[0], round = liveRound(vm.run);
+    sel = c?.id ?? "";
+    const count = av.courses.state === "ok" ? String(vm.courses.length) : av.courses.state === "empty" ? "없음" : "모름";
+    const why = c ? liveWhy(c) : "";
+    rootEl.innerHTML = `
+      <header class="crs-top"><div><p class="kicker"><span>과목 ${count}</span><span class="mono">학생 계정 시간표 · ${esc(vm.run.verdict)}${round ? ` · ${esc(vm.run.ratio)}` : ""}</span></p><h1 class="pg-title">과목</h1></div></header>
+      ${c ? `<div class="crs-grid">${vm.courses.map(cardHTML).join("")}</div>
+      <section class="hub">
+        <header class="hub-h"><div><p class="kicker">${sw(app, c.id)}<span>${esc(c.name)}</span><span class="mono">${esc(c.room || "강의실 정보 없음")}</span></p><h2 class="hub-t">${esc(c.name)}</h2></div><span class="grow"></span>${statusHTML(c)}${liveFix(c)}</header>
+        <div class="crs-meet"><span class="sec-s">시간표</span>${c.meetings.length ? `<ul>${c.meetings.map(x => `<li><b>${esc(x.dow)}</b><span class="mono">${esc(x.period)}</span></li>`).join("")}</ul>` : `<p class="dim">${esc(c.schedule || "요일·교시 정보가 없어요")}</p>`}
+          ${unavailHTML(av.classes.state === "ok" ? av.calendar.reason : av.classes.reason)}</div>
+        <div class="crs-live-miss">${c.status === "queued" ? unavailHTML(c.caption)
+          : `<p class="crs-round"><span class="sec-s">수집 결과</span>${statusHTML(c)}${why ? `<span>${esc(why)}</span>` : ""}<span class="dim">새 항목 모름</span></p>`}${unavailHTML(av.inbox.reason)}${unavailHTML(av.run.reason || av.courses.reason)}</div>
+      </section>` : unavailHTML(av.courses.reason, "crs-unavail")}
+      ${matsHTML(vm)}`;
+  }
   function render() {
-    const vm = m(), c = vm.courses.find(x => x.id === sel) ?? vm.courses[0]!;
+    const vm = m();
+    if (live) { liveRender(vm); return; }
+    const c = vm.courses.find(x => x.id === sel) ?? vm.courses[0];
+    if (!c) { rootEl.innerHTML = `<header class="crs-top"><h1 class="pg-title">과목</h1></header>${matsHTML(vm)}`; return; }
     sel = c.id;
     const v = videoOf(vm, c.id), tr = v ? lines(v) : [], segs = vm.segments.filter(s => s.sourceId === v?.id), D = v ? duration(vm, v) : 0;
     if (v && (!t || t > D)) t = secs(v.timecode ?? tr[0]?.tc ?? "0:00");
@@ -30,9 +61,7 @@ export function initCourses(app: AppB): ViewMod {
     const collected = c.status === "collected";
     rootEl.innerHTML = `
       <header class="crs-top"><div><p class="kicker"><span>과목 ${vm.courses.length}</span><span class="mono">2026-2학기 · ${esc(vm.run.label)}</span></p><h1 class="pg-title">과목</h1></div></header>
-      <div class="crs-grid">${[...vm.courses].sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]).map(k => `<button class="crs-card${k.id === sel ? " on" : ""}${k.tone === "need" ? " need" : ""}" type="button" data-crs="${k.id}">
-          <span class="cc-name">${sw(app, k.id)}<span>${esc(k.name)}</span></span>${statusHTML(k)}
-          <span class="crs-meta"><span>새 <b class="num">${k.newCount === null ? "모름" : k.newCount}</b></span><span>다음 수업 <b>${esc(k.next)}</b></span><span>${esc(k.due)}</span></span>${pipeHTML(k)}</button>`).join("")}</div>
+      <div class="crs-grid">${[...vm.courses].sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]).map(cardHTML).join("")}</div>
       <section class="hub">
         <header class="hub-h"><div><p class="kicker">${sw(app, c.id)}<span>${esc(c.name)}</span><span class="mono">${esc(c.schedule)} · ${esc(c.room)}</span></p><h2 class="hub-t">${esc(v?.title.replace(/^.*· /, "") ?? c.name)}</h2></div><span class="grow"></span>
           ${statusHTML(c)}<span class="mono dim">${esc(c.collectedAt)}</span>${c.status === "failed" ? `<button class="btn quiet sm" type="button" data-retry="${c.id}">${ICON("retry")}이 과목만 다시</button>` : c.status === "awaiting-auth" ? `<button class="btn plate sm" type="button" data-act="takeover">로그인 이어받기 ${ICON("arrow")}</button>` : ""}</header>
@@ -50,8 +79,7 @@ export function initCourses(app: AppB): ViewMod {
         ${notices.length ? `<div class="crs-notices"><span class="sec-s">공지 · 본문에서 판정</span>${notices.map(s => `<div class="b-clip"><div class="clip-h"><span class="orig">원문</span><span class="dim mono">${esc(s.chip)}</span><b>${esc(s.title)}</b></div><p>${evidenceHTML(s)}</p><div class="src"><button class="src-l" type="button" data-src="${s.id}">원문 · ${esc(s.label)}</button></div></div>`).join("")}</div>` : ""}
         <div id="crsGantt"></div>
       </section>
-      ${vm.materials.length ? `<section class="crs-mats"><header class="sec-head"><h2 class="sec">내 자료</h2><span class="mono dim">${vm.materials.length}</span><span class="grow"></span><button class="btn quiet sm" type="button" data-act="mat-add">${ICON("plus")}자료 추가</button></header>
-        <div class="crs-grid">${vm.materials.map(x => `<button class="crs-card mat" type="button" data-mat="${esc(x.id)}"><span class="cc-name"><i class="sw" style="--c:var(--lime)"></i><span>${esc(x.material.title)}</span></span><span class="crs-meta"><span>${esc(x.material.course)}</span><span>날짜 <b class="num">${x.analysis.dates.length}</b> · 읽음 <b class="num">${x.read.length}/${x.analysis.units.length}</b></span></span></button>`).join("")}</div></section>` : ""}`;
+      ${matsHTML(vm)}`;
     renderRunGantt(app, must("#crsGantt"));
     sync();
   }
@@ -101,7 +129,7 @@ export function initCourses(app: AppB): ViewMod {
         app.fly(to.closest<HTMLElement>(".seg-card") ?? to, "board");
         toast(`<span>보드 ‘${esc(vm.board.title)}’에 구간을 올렸어요 · 원문 연결 유지</span><a class="btn quiet sm" href="#board">보기</a>`);
       } else {
-        const note = Object.values(vm.notes.pages).find(n => n.courseId === sel && n.kind === "강의 노트") ?? vm.notes.pages["lec13"];
+        const note = Object.values(vm.notes.pages).find(n => n.courseId === sel && n.kind === "강의 노트") ?? vm.notes.pages[vm.notes.defaultId];
         if (!note) return;
         ctx.actions.notes.apply({ op: "insert", noteId: note.id, afterId: note.blocks.at(-2)?.id ?? null, block: { id: "seg-" + Date.now().toString(36), type: "segment", text: line, sourceIds: [v.id], caption: `${v.title} · ${seg.timecode} · 전사`, by: "student", provenance: "user-confirmed" } });
         app.fly(to.closest<HTMLElement>(".seg-card") ?? to, "notes");
