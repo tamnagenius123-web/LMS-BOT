@@ -1,0 +1,151 @@
+import { z } from "zod";
+import type { MemoryReviewItem } from "../../../../packages/contracts/src/memory-review.js";
+
+const text = z.string().min(1);
+const scope = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("user") }), z.object({ kind: z.literal("course"), courseKey: text }),
+  z.object({ kind: z.literal("concept"), courseKey: text, conceptId: text }),
+  z.object({ kind: z.literal("notebook"), notebookId: text }),
+]);
+const anchor = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("body") }), z.object({ kind: z.literal("page"), page: z.number() }),
+  z.object({ kind: z.literal("time"), startSeconds: z.number(), endSeconds: z.number() }),
+  z.object({ kind: z.literal("span"), start: z.number(), end: z.number() }),
+]);
+const pageSchema = z.object({ items: z.array(z.object({ operationId: text, artifactId: text, revisionId: text,
+  contentHash: text, state: z.enum(["proposed", "confirmed", "active_derived", "contested"]), statement: text,
+  scope, reason: z.string().nullable(), expiresAt: z.string().nullable(),
+  evidence: z.array(z.object({ artifactId: text, revisionId: text, anchor })) })).max(20),
+  next: text.nullable(), canManage: z.boolean() });
+
+const states = { proposed: "확인 대기", confirmed: "내가 확인한 기억", active_derived: "근거에서 추론한 내용", contested: "재검토가 필요한 기억" };
+const scopeLabel = (s: MemoryReviewItem["scope"]) =>
+  s.kind === "user" ? "내 학습 전반" : s.kind === "course" ? "과목 · " + s.courseKey
+    : s.kind === "notebook" ? "노트북 · " + s.notebookId : "과목 · " + s.courseKey + " / 개념 · " + s.conceptId;
+const anchorLabel = (a: MemoryReviewItem["evidence"][number]["anchor"]) =>
+  a.kind === "body" ? "본문" : a.kind === "page" ? a.page + "쪽" : a.kind === "time"
+    ? a.startSeconds + "–" + a.endSeconds + "초" : "문자 " + a.start + "–" + a.end;
+
+async function post(path: string, body: object, fetcher: typeof fetch) {
+  return fetcher(path, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+    signal: AbortSignal.timeout(10_000), headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({ requestId: crypto.randomUUID(), ...body }) });
+}
+
+export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {
+  const doc = section.ownerDocument;
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, value = "") => {
+    const node = doc.createElement(tag);
+    node.textContent = value;
+    return node;
+  };
+  const button = (label: string, action: () => void) => {
+    const node = el("button", label);
+    node.type = "button";
+    node.addEventListener("click", action);
+    return node;
+  };
+  const panel = el("details");
+  const status = el("p"), content = el("div"), nav = el("div");
+  status.setAttribute("role", "status");
+  panel.append(el("summary", "내 기억"), status, content, nav);
+  section.append(panel);
+  let generation = 0;
+  function clear() {
+    generation++;
+    status.textContent = "";
+    content.replaceChildren();
+    nav.replaceChildren();
+  }
+  function display(item: MemoryReviewItem, canManage: boolean, current: number) {
+    const card = el("article");
+    card.append(el("h3", states[item.state]), el("p", item.statement), el("p", "적용 범위 · " + scopeLabel(item.scope)));
+    if (item.reason) card.append(el("p", "제안 이유 · " + item.reason));
+    if (item.expiresAt) card.append(el("p", "확인 기한 · " + new Date(item.expiresAt).toLocaleString("ko-KR")));
+    if (item.evidence.length) {
+      const refs = el("details");
+      refs.append(el("summary", "연결된 근거 " + item.evidence.length + "개"));
+      for (const ref of item.evidence)
+        refs.append(el("p", [ref.artifactId, ref.revisionId, anchorLabel(ref.anchor)].join(" · ")));
+      card.append(refs);
+    }
+    if (!canManage) return card;
+    const exact = { operationId: item.operationId, artifactId: item.artifactId, revisionId: item.revisionId, contentHash: item.contentHash };
+    const submit = async (body: object, expected: string, label: string, visible = current) => {
+      if (generation !== visible) return;
+      const own = ++generation;
+      content.replaceChildren();
+      nav.replaceChildren();
+      status.textContent = "요청을 확인 중이에요.";
+      try {
+        const response = await post("/memory/proposals", body, fetcher);
+        const value = await response.json();
+        if (own !== generation) return;
+        if (response.ok && value?.state === expected) return void refresh(null, label);
+        if (value?.state === "deletion-pending") {
+          status.textContent = "이 기억은 숨겨졌어요. 저장된 사본을 지우는 중이에요.";
+          // Reuse the same deletion id/options while the cleanup is pending.
+          nav.append(button("삭제 다시 확인", () => { void submit(body, expected, label, own); }));
+          return;
+        }
+        await refresh(null, response.status === 409 ? "기억이 바뀌었어요. 현재 내용을 다시 확인해 주세요." :
+          "변경을 확인할 수 없어요. 현재 상태를 확인해 주세요.");
+      } catch { if (own === generation) await refresh(null, "응답을 받지 못했어요. 현재 상태를 다시 확인해 주세요."); }
+    };
+    if (item.state === "proposed") {
+      const editor = el("details");
+      const input = el("textarea");
+      const label = el("label", "저장할 문구");
+      input.value = item.statement;
+      input.maxLength = 512;
+      label.append(input);
+      editor.append(el("summary", "수정해서 저장"), label, button("수정한 문구 저장", () => {
+        if (input.value.trim()) void submit({ ...exact, action: "edit-and-keep", statement: input.value },
+          "edit-and-keep", "수정한 문구를 기억에 저장했어요.");
+      }));
+      for (const [action, name, message] of [
+        ["keep", "이 문구 저장", "확인한 문구를 기억에 저장했어요."],
+        ["not-now", "나중에", "제안을 보류했어요."],
+        ["dont-remember", "기억하지 않기", "이 근거의 제안을 거절했어요."],
+      ] as const) card.append(button(name, () => { void submit({ ...exact, action }, action, message); }));
+      card.append(editor);
+    } else {
+      const options = el("details"), include = el("input"), label = el("label", "연결된 대화 기록도 삭제");
+      include.type = "checkbox";
+      label.prepend(include);
+      options.append(el("summary", "삭제 범위 선택"), el("p", "별도로 올린 강의 원본은 유지돼요."), label,
+        button("선택한 범위 삭제", () => { void submit({ action: "delete", operationId: item.operationId,
+          artifactId: item.artifactId, deletionId: crypto.randomUUID(), includeEpisodes: include.checked }, "deleted",
+          include.checked ? "기억과 선택한 대화 기록을 삭제했어요." : "기억을 삭제했어요. 대화 기록은 유지돼요."); }));
+      card.append(options);
+    }
+    return card;
+  }
+  async function refresh(after: string | null = null, message = "") {
+    clear();
+    if (!panel.open || doc.hidden) return;
+    const current = generation;
+    status.textContent = "기억을 불러오는 중이에요.";
+    try {
+      const response = await post("/memory/review", after ? { after } : {}, fetcher);
+      if (current !== generation) return;
+      if (!response.ok) {
+        status.textContent = response.status === 401 ? "학생 계정에 로그인해 주세요." :
+          response.status === 403 ? "이 세션에는 기억을 읽을 권한이 없어요." : "기억 서비스를 사용할 수 없어요.";
+      } else {
+        const page = pageSchema.parse(await response.json());
+        if (current !== generation) return;
+        status.textContent = [message, !page.items.length && !page.next ? "이 페이지에 표시할 기억이 없어요." : "",
+          page.canManage ? "" : "현재 세션에서는 기억을 읽을 수만 있어요."].filter(Boolean).join(" ");
+        for (const item of page.items) content.append(display(item, page.canManage, current));
+        if (page.next) nav.append(button("다음 기억 보기", () => { void refresh(page.next); }));
+      }
+    } catch { if (current !== generation) return; status.textContent = "기억을 불러오지 못했어요."; }
+    nav.append(button("기억 다시 확인", () => { void refresh(); }));
+  }
+  panel.addEventListener("toggle", () => { void refresh(); });
+  doc.addEventListener("visibilitychange", () => { void refresh(); });
+  doc.defaultView?.addEventListener("pagehide", clear);
+  doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) void refresh(); });
+  return () => { void refresh(); };
+}

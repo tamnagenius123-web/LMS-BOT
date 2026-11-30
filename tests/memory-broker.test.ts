@@ -13,6 +13,43 @@ import { MAX_PENDING_PROPOSALS } from "../packages/contracts/src/learner-memory.
 import type { SweepLearnerCopies } from "../packages/vault/src/learner-memory/store.js";
 import { LearnerDependentCopies } from "../packages/vault/src/learner-memory/dependent-copies.js";
 
+test("review reads only the verified owner's published cards and binds exact decisions", async t => {
+  const f = fixture(t);
+  const pending = (await f.send(f.capture)).data.card;
+  f.actor.enabledCapabilities = ["read-source"];
+  let n = 0;
+  const review = async (extra: object = {}) => {
+    const response = await gateway.fetch(new Request(origin + "/memory/review", { method: "POST",
+      headers: { origin, cookie: "__Host-lms-session=" + "s".repeat(43) },
+      body: JSON.stringify({ requestId: "review-" + ++n, ...extra }) }), f.env);
+    return { status: response.status, value: await response.json(), cache: response.headers.get("cache-control") };
+  };
+  const read = await review();
+  assert.equal(read.status, 200);
+  assert.equal(read.cache, "private, no-store");
+  assert.equal(read.value.canManage, false);
+  const [card] = read.value.items;
+  assert.equal(card.state, "proposed");
+  assert.equal(card.statement, pending.candidate.data.statement);
+  assert.equal(card.contentHash, pending.candidate.contentHash);
+  assert.equal(card.revisionId, pending.candidate.revisionId);
+  assert.equal(card.evidence[0].artifactId, pending.candidate.evidenceRefs[0].artifactId);
+  assert.equal((await review({ userId: "another" })).status, 400);
+  f.actor.userId = "another";
+  assert.deepEqual((await review()).value.items, []);
+  f.actor.userId = "student-a";
+  f.actor.enabledCapabilities = [];
+  assert.equal((await review()).status, 403);
+  f.actor.enabledCapabilities = ["read-source", "write-internal"];
+  assert.equal((await f.send({ action: "edit-and-keep", statement: "My exact edit", artifactId: card.artifactId,
+    revisionId: card.revisionId, contentHash: card.contentHash })).status, 200);
+  const saved = await review();
+  assert.equal(saved.value.canManage, true);
+  assert.equal(saved.value.items[0].state, "confirmed");
+  assert.equal(saved.value.items[0].statement, "My exact edit");
+  assert.notEqual(saved.value.items[0].revisionId, card.revisionId);
+});
+
 const origin = "https://memory.example";
 function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { now(): string; expiresAt: string },
   sweep?: SweepLearnerCopies) {
@@ -51,6 +88,23 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
   const capture = { action: "propose", sessionId: "session-a", turnRevision: "turn-a" };
   return { entries, actor, env, sql, send, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
 }
+
+test("page assembly drops a card erased or expired while another entry was being read", async t => {
+  let now = "2026-01-01T00:00:00Z";
+  const f = fixture(t, undefined, { now: () => now, expiresAt: "2026-01-02T00:00:00Z" }, async () => {});
+  const first = (await f.send(f.capture)).data.card.candidate;
+  const second = (await f.send({ ...f.capture, operationId: "proposal-b", turnRevision: "another" })).data.card.candidate;
+  const read = f.entries.readCurrentEntry.bind(f.entries);
+  f.entries.readCurrentEntry = async (tenantId, artifactId) => {
+    const value = await read(tenantId, artifactId);
+    if (artifactId === second.artifactId) {
+      await f.send({ action: "delete", deletionId: "del-during-read", artifactId: first.artifactId, includeEpisodes: false });
+      now = "2026-01-03T00:00:00Z";
+    }
+    return value;
+  };
+  assert.deepEqual((await f.env.MEMORY_BROKER.review(f.actor, "")).items, []);
+});
 
 test("the owner erases a proposal, search copies, and saved dependencies before restore serves memory", async t => {
   let target = "";
