@@ -61,11 +61,11 @@ export async function searchPapers(
   boundUSD: number,
   settledUSD: number,
 ): Promise<PaperSearchResult> {
-  const query = normalize(await ports.interpret(request));
   const paid = await counter.run(boundUSD, async () => {
+    const query = normalize(await ports.interpret(request));
     const hits = await ports.search(query);
     const ranked = await ports.rerank(query, hits);
-    return { value: { hits, ranked }, accountedUSD: settledUSD };
+    return { value: { query, hits, ranked }, accountedUSD: settledUSD };
   });
   const byUrl = new Map(paid.hits.map(hit => [hit.url, hit]));
   const rejected = new Map<string, string>();
@@ -83,7 +83,7 @@ export async function searchPapers(
     cards.push({ url: hit.url, title: hit.title, year: hit.year, highlights: [...hit.highlights] });
   }
   return {
-    query,
+    query: paid.query,
     cards,
     rejected: [...rejected].map(([url, reason]) => ({ url, reason })),
   };
