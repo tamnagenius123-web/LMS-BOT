@@ -33,38 +33,38 @@ const goodPort: DecisionPort = {
 };
 
 test("no port wired: NOT_RUN receipt, deterministic core unaffected", async () => {
-  const result = await consultDecider(packet, { port: null, meter: null, monthToDateUSD: null, currentSnapshotHash: "hash-1" });
+  const result = await consultDecider(packet, { port: null, meter: null, spentToDateUSD: null, currentSnapshotHash: "hash-1" });
   assert.equal(result.status, "not_run");
   if (result.status === "not_run") assert.equal(result.reason, "decider_unconfigured");
 });
 
 test("a packet for a different snapshot abstains as stale before any call", async () => {
-  const result = await consultDecider(packet, { port: goodPort, meter: fakeMeter([]), monthToDateUSD: 0, currentSnapshotHash: "hash-2" });
+  const result = await consultDecider(packet, { port: goodPort, meter: fakeMeter([]), spentToDateUSD: 0, currentSnapshotHash: "hash-2" });
   assert.equal(result.status, "abstained");
   if (result.status === "abstained") assert.equal(result.reason, "STALE_SNAPSHOT");
 });
 
-test("D4: when the monthly sub-cap cannot be verified the Decider stays disabled", async () => {
-  const noMeter = await consultDecider(packet, { port: goodPort, meter: null, monthToDateUSD: 0, currentSnapshotHash: "hash-1" });
+test("when the total cap cannot be verified the Decider stays disabled", async () => {
+  const noMeter = await consultDecider(packet, { port: goodPort, meter: null, spentToDateUSD: 0, currentSnapshotHash: "hash-1" });
   assert.equal(noMeter.status, "not_run");
   if (noMeter.status === "not_run") assert.equal(noMeter.reason, "cap_unverifiable");
-  const noFigure = await consultDecider(packet, { port: goodPort, meter: fakeMeter([]), monthToDateUSD: null, currentSnapshotHash: "hash-1" });
+  const noFigure = await consultDecider(packet, { port: goodPort, meter: fakeMeter([]), spentToDateUSD: null, currentSnapshotHash: "hash-1" });
   assert.equal(noFigure.status, "not_run");
   if (noFigure.status === "not_run") assert.equal(noFigure.reason, "cap_unverifiable");
 });
 
-test("D4: an exhausted US$1/month sub-cap abstains without calling", async () => {
+test("an exhausted US$3 total cap abstains without calling", async () => {
   const bounds: number[] = [];
-  const result = await consultDecider(packet, { port: goodPort, meter: fakeMeter(bounds), monthToDateUSD: 1, currentSnapshotHash: "hash-1" });
+  const result = await consultDecider(packet, { port: goodPort, meter: fakeMeter(bounds), spentToDateUSD: 3, currentSnapshotHash: "hash-1" });
   assert.equal(result.status, "abstained");
   if (result.status === "abstained") assert.equal(result.reason, "DECIDER_BUDGET_EXHAUSTED");
   assert.deepEqual(bounds, []);
 });
 
-test("happy path: the call is metered at the remaining sub-cap and advised from the receipt", async () => {
+test("happy path: the call is metered at the remaining cap and advised from the receipt", async () => {
   const bounds: number[] = [];
-  const result = await consultDecider(packet, { port: goodPort, meter: fakeMeter(bounds), monthToDateUSD: 0.25, currentSnapshotHash: "hash-1" });
-  assert.deepEqual(bounds, [0.75]);
+  const result = await consultDecider(packet, { port: goodPort, meter: fakeMeter(bounds), spentToDateUSD: 0.25, currentSnapshotHash: "hash-1" });
+  assert.deepEqual(bounds, [2.75]);
   assert.equal(result.status, "advised");
   if (result.status === "advised") {
     assert.equal(result.choiceId, "b");
@@ -82,7 +82,7 @@ test("a choice outside the candidate allowlist fails closed through the facade",
       receipt: { providerRequestId: "req-2", inputTokens: 1, outputTokens: 0, accountedUSD: 0.001, accounting: "conservative-upper-bound" },
     }),
   };
-  const result = await consultDecider(packet, { port: roguePort, meter: fakeMeter([]), monthToDateUSD: 0, currentSnapshotHash: "hash-1" });
+  const result = await consultDecider(packet, { port: roguePort, meter: fakeMeter([]), spentToDateUSD: 0, currentSnapshotHash: "hash-1" });
   assert.equal(result.status, "abstained");
   if (result.status === "abstained") assert.equal(result.reason, "invalid_choice");
 });

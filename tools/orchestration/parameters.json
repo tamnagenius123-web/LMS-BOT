@@ -108,10 +108,14 @@
   "budget": {
     "usdCeiling": {
       "class": "parameter",
-      "value": null,
-      "owner": "owner-approved only",
-      "note": "Product spend caps live in the product budget code, not in this coordination layer; the tracker Decider sub-cap is US$1/month inside US$20 (decision D4).",
-      "source": "tools/tracker/README.md"
+      "value": 3,
+      "unit": "USD",
+      "period": "total, no reset",
+      "scope": "every paid call of the orchestration layer (today: the tracker residual Decider)",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:02 KST",
+      "enforcement": "tools/tracker/src/spend-ledger.ts — kernel budget.ts reservations replayed from tools/orchestration/state/spend/; reserved at the paid price, no refund on unknown outcome",
+      "supersedes": "decision D4 (US$1/month tracker Decider sub-cap)"
     },
     "wipCeilingMinutes": {
       "class": "parameter",
@@ -207,12 +211,46 @@
     },
     "mode": {
       "class": "parameter",
-      "value": "not live: BA07.1/BA07.2 blocked_source; tools/ adapter returns NOT_RUN",
-      "source": "units.json, tools/tracker/src/decider.ts"
+      "value": "live",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:02 KST",
+      "note": "live for the tracker residual Decider only (CLI consult --live with LMS_BOT_LIVE_PAID=1); product units BA07.1/BA07.2 keep their own board state"
     },
     "residualAmbiguityOnly": {
       "class": "invariant",
       "value": "cannot be broadened"
+    },
+    "route": {
+      "class": "parameter",
+      "value": "perplexity/pplx-decider-v1.3:free",
+      "approvedBy": "owner",
+      "approvedAt": "2026-11-30 22:02 KST",
+      "reason": "The unsuffixed pinned route returned 404 (No endpoints found) on this account; the :free route resolved to perplexity/pplx-decider-v1.3-20261112, the same pinned line. Owner chose this route over the v1.2 downgrade.",
+      "measuredAt": "2026-11-30 22:02 KST"
+    },
+    "endpoint": {
+      "class": "parameter",
+      "value": "https://openrouter.ai/api/alpha/decisions",
+      "source": "docs/design/DECIDER_SKILL.md §0"
+    },
+    "minChoiceProbability": {
+      "class": "parameter",
+      "value": 0.7,
+      "source": "orchestration kernel decider.ts YES_THRESHOLD; below it the answer is unsettled and nothing acts"
+    },
+    "timeoutMs": {
+      "class": "parameter",
+      "value": 30000
+    },
+    "reserveUsdPerMillionInput": {
+      "class": "parameter",
+      "value": 0.02,
+      "source": "docs/design/DECIDER_SKILL.md §0 (v1.3 input price; output free) — reserved even on the free route"
+    },
+    "maxInputBytes": {
+      "class": "parameter",
+      "value": 24000,
+      "source": "docs/design/DECIDER_SKILL.md §2.2"
     }
   },
   "om": {
