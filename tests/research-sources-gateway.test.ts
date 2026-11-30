@@ -6,12 +6,15 @@ import { ModelFault } from "../packages/contracts/src/model.js";
 import { ResearchSourceChanged, type ResearchSourceReadback } from "../packages/providers/src/research-sources.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
+import { readAppSession } from "../workers/gateway/src/browser-auth.js";
+import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-env.js";
+import { authorityFixture } from "./gateway-authority-fixture.js";
 
 function fixture(t: TestContext, userId = "student") {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
   const owner = { tenantId: "ssu", userId };
-  const state = { verified: true, session: true, capabilities: ["read-source", "write-internal"],
+  const state = { verified: true, session: true, capabilities: ["read-source"],
     published: true, missing: false, reads: 0, checks: 0, opens: 0, error: null as Error | null,
     refresh: [] as boolean[], sessionOwner: owner, storeOwner: owner };
   const readback: ResearchSourceReadback = { cacheKey: "private-cache-key", notebookId: "private-notebook",
@@ -55,6 +58,54 @@ function fixture(t: TestContext, userId = "student") {
   return { env, state, owner, readback, audit, sql, send };
 }
 
+test("a session issued by verified student connect reads research without a write grant", async t => {
+  const f = fixture(t);
+  const authorities = authorityFixture();
+  t.after(authorities.close);
+  Object.assign(f.env, authorities.env);
+  delete f.env.APP_SESSIONS;
+  const origin = "https://fixture.invalid";
+  const connect = async (verified: boolean) => {
+    const response = await gateway.fetch(new Request(origin + "/api/student/connect", {
+      method: "POST", headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify({ loginId: "fixture-research-login", password: "synthetic-connect-fixture" }),
+    }), { ...f.env, ...(verified && { LMS_VERIFY: { verify: async () => ({ status: "verified" as const }) } }) });
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get("set-cookie")?.split(";")[0];
+    assert.ok(cookie);
+    return cookie;
+  };
+  const limited = await connect(false), verified = await connect(true);
+  const sessions = authorityBrowserEnv(authorities.env).APP_SESSIONS!;
+  const limitedSession = await readAppSession(limited.split("=")[1]!, sessions);
+  const verifiedSession = await readAppSession(verified.split("=")[1]!, sessions);
+  assert.ok(limitedSession); assert.ok(verifiedSession);
+  assert.deepEqual(limitedSession.enabledCapabilities, []);
+  assert.equal(limitedSession.studentMemoryVerified, undefined);
+  assert.deepEqual(verifiedSession.enabledCapabilities, ["read-source"]);
+  assert.equal(verifiedSession.studentMemoryVerified, true);
+  assert.match(verifiedSession.tenantId, /^app:[0-9a-f]{32}$/);
+  assert.equal(verifiedSession.userId, verifiedSession.tenantId);
+  assert.notEqual(limitedSession.tenantId, verifiedSession.tenantId);
+  Object.assign(f.owner, { tenantId: verifiedSession.tenantId, userId: verifiedSession.userId });
+  f.readback.snapshot.tenantId = f.owner.tenantId;
+  for (const item of f.readback.sources) item.source.tenantId = f.owner.tenantId;
+  assert.equal((await f.send({}, { cookie: limited })).status, 403);
+  assert.equal(f.state.opens, 0, "a later verified connect does not upgrade the earlier session");
+  const response = await f.send({}, { cookie: verified });
+  assert.equal(response.status, 200);
+  const { cacheKey: _private, ...publicReadback } = f.readback;
+  assert.deepEqual(response.body, publicReadback);
+  assert.equal((await f.send({ refresh: true }, { cookie: verified })).status, 200);
+  assert.deepEqual(f.state.refresh, [false, true]);
+  assert.equal(f.sql.rows("SELECT * FROM action_audit WHERE action_id = 'research.sources'").length, 1);
+  const disconnected = await gateway.fetch(new Request(origin + "/api/student/disconnect", {
+    method: "POST", headers: { origin, cookie: verified },
+  }), f.env);
+  assert.equal(disconnected.status, 200);
+  assert.equal((await f.send({}, { cookie: verified })).status, 401);
+});
+
 test("research metadata uses the verified session owner, a redacted audited action and a fresh final source check", async t => {
   const f = fixture(t);
   const response = await f.send();
@@ -96,7 +147,7 @@ test("the research route refuses foreign origins, HTTP, missing sessions and unv
   f.state.verified = false;
   assert.equal((await f.send()).status, 401);
   f.state.verified = true;
-  for (const caps of [["read-source"], ["write-internal"]]) {
+  for (const caps of [[], ["write-internal"]]) {
     f.state.capabilities = caps;
     assert.equal((await f.send()).status, 403);
   }
@@ -190,7 +241,7 @@ test("a source withdrawn during the final session read is checked after that rea
   assert.deepEqual(response.body, {});
 });
 
-for (const change of ["session", "owner", "read-source", "write-internal"] as const) {
+for (const change of ["session", "owner", "read-source", "verification"] as const) {
   test(`a ${change} change during final source validation prevents research disclosure`, async t => {
     const f = fixture(t);
     const open = f.env.RESEARCH_SOURCES!.open;
@@ -200,6 +251,7 @@ for (const change of ["session", "owner", "read-source", "write-internal"] as co
         const current = await store.isCurrent(...args);
         if (change === "session") f.state.session = false;
         else if (change === "owner") f.state.sessionOwner = { ...f.owner, userId: "another" };
+        else if (change === "verification") f.state.verified = false;
         else f.state.capabilities = f.state.capabilities.filter(cap => cap !== change);
         return current;
       } };
