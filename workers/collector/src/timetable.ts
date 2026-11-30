@@ -1,5 +1,5 @@
 import type { ArtifactRef, EvidenceRef, Provenance } from "../../../packages/contracts/src/artifacts.js";
-import { refKey } from "../../../packages/contracts/src/artifacts.js";
+import { artifactRef, refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { CourseTarget } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
@@ -35,6 +35,12 @@ export { courseKeyOf };
 // chain (F2-R7).
 
 export interface TimetablePorts { now(): string; release: string }
+export interface CollectionScope {
+  timetableRef: ArtifactRef;
+  bindingsRef: ArtifactRef;
+  targets: readonly CourseTarget[];
+  unresolved: readonly { courseKey: string; reason: string }[];
+}
 
 const DAY_ORDER: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
@@ -131,6 +137,20 @@ export class TimetableStore {
     return { status: "found", timetable: timetable.data as Timetable,
       bindings: bindingSet && source && refKey(source) === refKey(timetable)
         ? (bindingSet.data as CourseBindingSet).bindings : [] };
+  }
+
+  async collectionScope(input: TimetableReadInput): Promise<CollectionScope | null> {
+    const timetable = await this.vault.readHead(input.tenantId, artifactIdOf("timetable", input.userId, input.term));
+    const bindings = await this.vault.readHead(input.tenantId, artifactIdOf("bindings", input.userId, input.term));
+    if (!timetable || !bindings || !bindings.inputRefs[0] || refKey(bindings.inputRefs[0]) !== refKey(timetable)) return null;
+    const courses = (timetable.data as Timetable).courses, values = (bindings.data as CourseBindingSet).bindings;
+    if (courses.length !== values.length || values.some(b => !courses.some(c => c.courseKey ===
+      (b.status === "bound" ? b.target.courseKey : b.courseKey)))) return null;
+    if (await this.vault.headRevision(timetable.tenantId, timetable.artifactId) !== timetable.revisionId
+      || await this.vault.headRevision(bindings.tenantId, bindings.artifactId) !== bindings.revisionId) return null;
+    return { timetableRef: artifactRef(timetable), bindingsRef: artifactRef(bindings),
+      targets: values.flatMap(b => b.status === "bound" ? [b.target] : []),
+      unresolved: values.flatMap(b => b.status === "unresolved" ? [{ courseKey: b.courseKey, reason: b.reason }] : []) };
   }
 
   private async publish<T>(input: TimetableSyncInput, kind: string, artifactId: string, data: T,

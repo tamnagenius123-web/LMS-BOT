@@ -1,3 +1,6 @@
+import type { StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
+import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
+
 // BE07: the student account connection surface of the live workspace —
 // the entry the 2026-11-30 live E2E measurement found missing. The
 // gateway's connection endpoints seal the submitted LMS credential and
@@ -18,7 +21,7 @@ export interface StudentConnectionView {
   loginId: string | null;
   credential: "sealed" | "absent";
   verification: { status: VerificationStatus; reason: string | null };
-  collection: { status: CollectionStatus; reason: string | null };
+  collection: { status: CollectionStatus; reason: string | null; result?: StudentCollectionResult };
   updatedAt: string | null;
 }
 
@@ -58,12 +61,16 @@ export function parseConnectionView(value: unknown): StudentConnectionView | nul
   const verification = parseStatusPair(value.verification, VERIFICATION_STATUSES);
   const collection = parseStatusPair(value.collection, COLLECTION_STATUSES);
   if (!verification || !collection) return null;
+  const hasResult = isRecord(value.collection) && Object.hasOwn(value.collection, "result");
+  const result = hasResult ? parseStudentCollectionResult((value.collection as Record<string, unknown>).result) : null;
+  if (hasResult && (!result || (collection.status !== (result.status === "collected" ? "committed" : "blocked")
+    && !(collection.status === "blocked" && collection.reason)))) return null;
   return {
     state: value.state as StudentConnectionView["state"],
     loginId: value.loginId,
     credential: value.credential,
     verification: { status: verification.status as VerificationStatus, reason: verification.reason },
-    collection: { status: collection.status as CollectionStatus, reason: collection.reason },
+    collection: { status: collection.status as CollectionStatus, reason: collection.reason, ...(result ? { result } : {}) },
     updatedAt: value.updatedAt,
   };
 }
@@ -136,6 +143,33 @@ const COLLECT_LABELS: Record<CollectionStatus, string> = {
   not_started: "수집 시작", blocked: "수집 다시 시도", committed: "다시 수집",
 };
 
+function describeRound(result: StudentCollectionResult): ConnectionPresentation {
+  const headlines: Record<StudentCollectionResult["status"], string> = {
+    collected: "수집이 완료됐어요.",
+    partial: result.courses.some(course => course.status === "collected") ? "일부 과목의 수집을 마쳤어요." : "수집이 일부만 진행됐어요.",
+    "awaiting-auth": "수집하려면 학교 로그인 확인이 필요해요.", failed: "수집을 마치지 못했어요.",
+  };
+  const courseLabels = { collected: "수집 완료", "awaiting-auth": "로그인 확인 필요", failed: "수집 실패" };
+  const faults = { reauth_required: "학교 로그인을 다시 확인해 주세요.", source_unavailable: "학교 자료에 접근하지 못했어요.",
+    request_budget_exhausted: "오늘 수집할 수 있는 양을 모두 사용했어요. 다음 날 다시 시도해 주세요.",
+    invalid_output: "학교 자료를 확인하지 못했어요.", conflicting_target: "시간표의 과목 연결을 확인해 주세요.",
+    page_limit_reached: "남은 자료는 다음 수집에서 이어서 확인할 수 있어요." };
+  const lines = result.courses.map(course => `${course.courseKey}: ${courseLabels[course.status]}`
+    + (course.fault ? ` — ${faults[course.fault]}` : ""));
+  const actions: ConnectionPresentation["actions"] = [];
+  if (result.status === "collected") actions.push({ id: "collect", label: "다시 수집" });
+  else if (result.courses.some(course => course.status === "failed")) {
+    lines.push("이미 저장된 자료는 유지돼요. 실패한 과목만 다시 수집할 수 있어요.");
+    actions.push({ id: "collect", label: "실패한 과목 다시 수집" });
+  }
+  if (result.courses.some(course => course.status === "awaiting-auth")) {
+    lines.push("로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요.");
+    actions.push({ id: "retry", label: "로그인 다시 확인" }, { id: "reload", label: "상태 다시 확인" });
+  }
+  actions.push({ id: "disconnect", label: "연결 해제" });
+  return { headline: headlines[result.status], lines, actions };
+}
+
 type ConnectionViewSource = "session" | "submission";
 
 // An unverified submission has no new session. An existing session can
@@ -179,10 +213,22 @@ export function describeConnection(
       ],
     };
   }
+  if (view.collection.result) {
+    const previous = describeRound(view.collection.result);
+    if (view.collection.status !== "blocked" || !view.collection.reason) return previous;
+    return {
+      headline: "수집을 마치지 못했어요.",
+      lines: [view.collection.reason === "source_unavailable"
+        ? "학교 자료에 접근하지 못했어요. 잠시 후 다시 시도해 주세요."
+        : "새 수집 결과를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+      "아래는 이전에 저장된 수집 결과예요.", ...previous.lines],
+      actions: previous.actions.map(action => action.id === "collect" && view.collection.result!.status === "collected"
+        ? { id: "collect", label: "수집 다시 시도" } : action),
+    };
+  }
   const lines = ["학교 로그인이 확인됐어요."];
   if (view.collection.status === "blocked") {
-    lines.push("수집이 막혀 있어요.");
-    if (view.collection.reason) lines.push(view.collection.reason);
+    lines.push("수집을 마치지 못했어요. 잠시 후 다시 시도해 주세요.", "학교 로그인이 풀렸다면 로그인 확인을 다시 진행해 주세요.");
   } else if (view.collection.status === "committed") {
     lines.push("수집이 완료됐어요.");
   } else {
@@ -193,6 +239,7 @@ export function describeConnection(
     lines,
     actions: [
       { id: "collect", label: COLLECT_LABELS[view.collection.status] },
+      ...(view.collection.status === "blocked" ? [{ id: "retry" as const, label: "로그인 다시 확인" }] : []),
       { id: "disconnect", label: "연결 해제" },
     ],
   };

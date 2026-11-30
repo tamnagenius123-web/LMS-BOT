@@ -151,12 +151,12 @@ test("a delayed collection cannot mark a newer connection committed", async t =>
   const collecting = new Promise<void>(resolve => { entered = resolve; });
   const wait = new Promise<void>(resolve => { finish = resolve; });
   const stale = gateway.fetch(request("/api/student/collect", {}, cookie), { ...f.env,
-    COLLECT_DISPATCH: async () => { entered(); await wait; return { ok: true }; },
+    COLLECT_DISPATCH: async () => { entered(); await wait; return { ok: false, reason: "synthetic stale dispatch" }; },
   });
   await collecting;
   const newer = await gateway.fetch(request("/api/student/connect", credential, cookie), { ...f.env, LMS_VERIFY: verified });
   finish();
-  assert.equal(newer.status, 200); assert.equal((await stale).status, 503);
+  assert.equal(newer.status, 200); assert.equal((await stale).status, 403);
   const status = await gateway.fetch(request("/api/student/connection", undefined, cookieOf(newer)), f.env);
   assert.equal((await status.json()).collection.status, "not_started");
 });
@@ -191,7 +191,7 @@ test("a stale authenticated collection cannot adopt a replacement connection's g
   const stale = gateway.fetch(request("/api/student/collect", {}, cookie), { ...f.env,
     APP_SESSIONS: { async readSession(digest, hint) {
       const session = await sessions.readSession(digest, hint); entered(); await wait; return session;
-    } }, COLLECT_DISPATCH: async () => { dispatches++; return { ok: true }; },
+    } }, COLLECT_DISPATCH: async () => { dispatches++; return { ok: false, reason: "must not dispatch" }; },
   });
   await authenticated;
   const newer = await gateway.fetch(request("/api/student/connect", credential, cookie), f.env);

@@ -28,7 +28,9 @@ try {
     COLLECT_DISPATCH: async (tenantId, userId) => {
       assert.deepEqual({ tenantId, userId }, verifiedOwners.at(-1));
       collections++;
-      return { ok: true };
+      return { ok: true, result: { roundId: "synthetic-round-" + collections, sequence: collections, status: "collected",
+        snapshotRef: { tenantId, artifactId: "synthetic-snapshot", revisionId: String(collections) },
+        courses: [{ courseKey: "synthetic-course", status: "collected" }] } };
     },
   };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
@@ -81,7 +83,7 @@ try {
   assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인"]);
   assert.equal(collections, 0);
   assert.equal(await passwordInput.inputValue(), "");
-  assert.equal(await cookie(), undefined);
+  assert.equal(await cookie(), undefined, "unverified authentication must not issue an app session");
   await panel.getByRole("button", { name: "로그인 다시 확인", exact: true }).click();
   assert.equal(await idInput.inputValue(), loginId);
   assert.equal(await passwordInput.inputValue(), "");
@@ -103,6 +105,8 @@ try {
   assert.deepEqual({ tenantId: verified.tenantId, userId: verified.userId }, verifiedOwners.at(-1));
   assert.equal(verified.studentMemoryVerified, true);
   assert.deepEqual(verified.enabledCapabilities, ["read-source"]);
+  for (const pendingOwner of verifiedOwners.slice(0, -1))
+    assert.notDeepEqual(verifiedOwners.at(-1), pendingOwner, "unverified input cannot select an earlier application owner");
   assert.deepEqual(submissions, [loginId, loginId, loginId]);
   await collectButton().click();
   await panel.getByText("수집이 완료됐어요.", { exact: true }).waitFor();
@@ -139,6 +143,8 @@ try {
       await panel.getByText("학교 로그인 확인을 기다리고 있어요.", { exact: true }).waitFor();
       assert.deepEqual(await panel.getByRole("button").allTextContents(), ["로그인 다시 확인"]);
       assert.equal((await cookie()).value, staleCookie);
+      assert.equal(await readAppSession(staleCookie, authorityBrowserEnv(fixture.env).APP_SESSIONS), null);
+      assert.equal(connectStatuses.at(-1), 200);
       assert.equal(submissions.length, before + 1);
       await panel.getByRole("button", { name: "로그인 다시 확인", exact: true }).click();
       assert.equal(await idInput.inputValue(), "synthetic-recovery-" + index);

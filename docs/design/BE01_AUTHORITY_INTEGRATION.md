@@ -25,7 +25,7 @@ Identity and Secret object names hash the internal tenant, and both objects inde
 - Runtime retains its existing logical tenant/user partitioning, task records, audit and admission transaction. For opaque app sessions, it holds only a derived immutable admission grant; public app-session reads go to Identity. A revoked digest cannot be granted again.
 - Knowledge and R2 ownership remain unchanged. No existing school-derived data is copied into a new opaque application owner.
 
-`GET /api/student/connection` reads the owner's durable connection state. Unavailable or interactive school verification produces a progress-only session with no `read-source` capability. A successful verifier grants the same `(tenantId, userId, read-source)` contract already consumed by overview, browser and memory routes; memory additionally requires the existing per-session verification receipt. The source-driven live verifier remains unbound.
+`GET /api/student/connection` reads the owner's durable connection state. Following #778, unavailable or interactive school verification returns its state in the immediate response without issuing an application session; an unauthenticated status reload is unconnected. A successful verifier grants the same `(tenantId, userId, read-source)` contract already consumed by overview, browser and memory routes; memory additionally requires the existing per-session verification receipt. The source-driven live verifier remains unbound.
 
 ## Revocation and concurrency
 
@@ -56,7 +56,7 @@ The integrated HTTP regressions distinguish initial unverified legacy sessions (
 
 ## Student connection recovery and current deployment
 
-The connection panel now offers verification retry, status refresh and disconnect while school verification is unavailable; collection is offered only after verification. Retrying keeps the existing application owner and rotates its session after verification. It does not recover another owner's data from a typed school ID. The panel explains the pending state without exposing internal adapter names. School rejection and additional-authentication reasons remain visible.
+After a submission with unavailable verification or a required school action, the connection panel shows the next manual retry. It clears the password and preserves the school's additional-authentication instructions. Only successful verification issues a session and enables collection. A still-authenticated owner who reads a previously pending connection can disconnect it. An unauthenticated retry cannot recover an earlier owner from a typed school ID.
 
 The client recognizes only the exact HTTP/error pairs `401/sign_in_required`, `403/verification_required` and `409/identity_mapping_required`, and offers the corresponding sign-in, verification or existing-account recovery action. Unknown errors remain unavailable. Passwords are cleared on submission, cancel and disconnect; no recovery action replays credentials. Requests reject redirects.
 
@@ -73,11 +73,34 @@ The browser runner uses an existing Playwright installation and optionally `LMS_
 
 On 2026-11-30, unauthenticated public GET readback returned 200 for `/health`, `/` and `/api/student/connection` at the official gateway URL. The HTML revision was `355567c7bc2997678c941e00985cc9a224a82e2b0bf0ab8fb1107427537877ea`, matching the recorded #565 deployment in [DEPLOY_PREP §9.9](../deploy/DEPLOY_PREP.md). These observations do not establish that the newer connection, notebook or search code is deployed. No credentials were submitted in this readback.
 
+## First collection and stored outcomes
+
+The normal collect button sends no course IDs, school dates or source locations. The gateway builds the private `/internal/student-collection` envelope from the verified session's exact owner, original session digest and connection generation. The collector's named `STUDENT_COLLECTION_AUTHORITY.current` RPC exposes only a validity result; it receives no Identity/Secret namespace access. The built gateway exports that entrypoint, and the collector configuration declares its service binding for a future release.
+
+Before reading a timetable, the collector acquires an owner-scoped CAS execution lease and admits `student-collection.prepare` through the existing action gateway. A trusted authenticated school source must return the current term's timetable capture and observed mappings. The real `TimetableStore.sync` publishes both heads; collection pins the exact timetable and binding revisions. Missing source/configuration, empty enrollment or unresolved mappings leaves an explicit waiting reason. Browser-provided course data is never used to fill these gaps.
+
+The real `lms-watch.fanout` action uses an R2-backed `PersistentCollectionStore` and persistent `ObjectAudit`. Each owner's raw items, snapshots, seen ledger, request budget and checkpoints have a separate namespace, including legacy users sharing a tenant. Raw publication first records a durable intent, reconciles the Vault head, and finalizes the seen ledger by CAS. After interruption, recovery reads actual stored refs; it never invents a completed scan or an observed original. A failed preparation retains the previous interrupted round so repeated outages cannot erase its recovery pointer.
+
+Only a stored snapshot readback produces a successful receipt. The panel distinguishes complete, partial, awaiting school authentication, failed and unavailable attempts; course faults remain attached to the stored result. A later attempt failure retains and labels the previous stored result instead of presenting it as this attempt's success. Monotonic receipt sequences reject late results. Retry uses the same frozen targets and checkpoints; awaiting-auth courses resume only after a newer verified connection generation. Changed target sets are explicitly blocked rather than silently broadening an earlier round; a separately specified enrollment-change workflow is still required.
+
+Authority and lease checks fence source reads, storage operations, publication retries, observation and final receipt. R2 writes and Identity revocation are not a cross-service transaction: an interrupted call can leave immutable historical bytes or an intent, and no atomic cancellation claim is made. A newer preparation cannot be overwritten by an old generation's publication retry, and a same-generation second request cannot start another capture while the first owns its lease.
+
+`student-collection-integration.test.ts`, `student-collection-fencing.test.ts` and `student-collection-sync-fencing.test.ts` exercise the real HTTP, SQLite and persistent object-store path with synthetic school responses: initially empty storage, first sync, partial retry, reauthentication, restart, concurrent requests, interrupted recovery and audit/publication failures. `collection-store.test.ts`, `object-audit.test.ts`, `student-collection-authority.test.ts` and `student-collection-result.test.ts` cover their storage and RPC boundaries.
+
+The explicit mobile acceptance uses a fresh Chromium context, the built student HTML, actual gateway/collector routes and initially empty persistent stores. Only verification, capture and school upstream responses are synthetic. It follows login → first collection → timetable → the selected course's notice title/body → course-note save → storage/auth reconstruction → reload and exact note readback:
+
+```sh
+node workers/gateway/build.mjs
+node --import tsx tests/first-collection-student-journey.mjs
+```
+
+Use the same existing Playwright/`LMS_CHROMIUM_BIN` setup described above. The fixture's second course has a distinct notice so a cross-course lookup cannot satisfy the assertion accidentally.
+
 The repository and recorded deployment still leave these operational dependencies open:
 
 - The gateway calls `LMS_VERIFY ?? blockedLmsVerification`; no production school-verification adapter is composed.
-- The collector service and R2 bindings are recorded, but its entrypoint maps only `VAULT` to `OBJECTS`. Action dispatch also requires `AUDIT` or `SQL`.
-- Collection fan-out additionally requires `COLLECTION_SOURCE` (or `STUDENT_COLLECTION_SOURCE` with `OBJECTS`) and `COLLECTION_STORE`; these production ports are not composed by the current entrypoint/configuration.
-- The current `collectorCollectPort` sends only `tenantId`/`userId` as fan-out input, while `isFanoutInput` requires a collection round including `roundId`, `day` and `targetCourses`. A separate collection integration must resolve the verified student's real bound course set and valid round before dispatch; it must not invent courses or treat this owner-only envelope as a completed collection.
+- The new student endpoint composes R2 audit/collection storage from the existing `VAULT` binding, but its trusted `STUDENT_COLLECTION_SOURCE` (including current-term capture) is not backed by an observed production school adapter. BA11's school verification/timetable observation remains external.
+- `COLLECTION_REQUEST_LIMIT` must be explicitly configured from an authorized school-read budget. No quota is guessed in `wrangler.toml`. The current academic term and exact mappings must be supplied by the trusted school source.
+- The new gateway entrypoint and collector binding require a separate approved release and deployed readback. The deployment owner subsequently recorded the `6e1bd0c` gateway release in #779 after #764's `7ab7540` candidate. This collection work neither changes those releases nor calls the live service.
 
-Updating the web bundle alone therefore cannot establish school authentication or populate real timetable/notice originals. Deployment and the designated account tester's real authentication/collection readback remain separate work; this recovery change performs neither.
+Updating the web bundle alone therefore cannot establish school authentication or populate real timetable/notice originals. Deployment and the designated account tester's real authentication/collection readback remain separate work. This synthetic product evidence does not complete BE01's deployed readback, BA11's school observation or BA12.1's original acceptance conditions, and adds no completed item to the original 223-item count.

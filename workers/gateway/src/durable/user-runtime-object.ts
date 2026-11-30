@@ -11,6 +11,7 @@ import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envel
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 import { UserRuntimeDO, type UserRuntimeStateLike } from "./user-runtime-do.js";
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
+import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type {
   CollectionStatus, StudentConnectionState, VerificationStatus,
 } from "./student-connection.js";
@@ -141,8 +142,8 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.studentRecordVerification(tenantId, userId, status, reason, expectedEpoch);
   }
 
-  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
-    return this.impl.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch);
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult): Promise<void> {
+    return this.impl.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch, result);
   }
 
   studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
