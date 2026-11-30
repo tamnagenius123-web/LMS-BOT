@@ -12,7 +12,12 @@ await rm(receiptUrl, { force: true });
 const require = createRequire(new URL("package.json", appDir));
 const { build } = require("esbuild");
 execFileSync(process.execPath, [fileURLToPath(new URL("build.mjs", appDir))], { stdio: "inherit" });
+const evidence = (bytes) => ({
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+  bytes: bytes.length,
+});
 const html = await readFile(new URL("dist/index.html", appDir));
+const htmlEvidence = evidence(html);
 const payload = gzipSync(html, { level: 9 }).toString("base64");
 await mkdir(new URL("dist/", workerDir), { recursive: true });
 await build({
@@ -23,8 +28,10 @@ await build({
       import { withStudentWeb } from "./src/web-serving.ts";
       export { UserRuntimeDORuntime as UserRuntimeDO } from "./src/durable/user-runtime-object.ts";
       const compressed = Uint8Array.from(atob(${JSON.stringify(payload)}), c => c.charCodeAt(0));
-      export default withStudentWeb(gateway, () =>
-        new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip"))
+      export default withStudentWeb(
+        gateway,
+        () => new Blob([compressed]).stream().pipeThrough(new DecompressionStream("gzip")),
+        ${JSON.stringify(htmlEvidence.sha256)},
       );
     `,
     resolveDir: fileURLToPath(workerDir),
@@ -46,13 +53,9 @@ await build({
   external: ["cloudflare:workers", "node:crypto"],
 });
 
-const evidence = (bytes) => ({
-  sha256: createHash("sha256").update(bytes).digest("hex"),
-  bytes: bytes.length,
-});
 const bundle = await readFile(new URL("dist/worker.mjs", workerDir));
 await writeFile(receiptUrl, JSON.stringify({
   schemaVersion: 1,
-  html: evidence(html),
+  html: htmlEvidence,
   worker: evidence(bundle),
 }, null, 2) + "\n");

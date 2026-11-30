@@ -6,19 +6,20 @@ interface Worker<Env> {
 export function withStudentWeb<Env>(
   gateway: Worker<Env>,
   readHtml: () => BodyInit,
+  htmlRevision?: string,
 ): Worker<Env> {
   return {
     async fetch(request, env) {
       const { pathname } = new URL(request.url);
       if ((request.method === "GET" || request.method === "HEAD") &&
           (pathname === "/" || pathname === "/index.html")) {
-        return new Response(request.method === "HEAD" ? null : readHtml(), {
-          headers: {
-            "content-type": "text/html; charset=utf-8",
-            "cache-control": "no-cache",
-            "x-content-type-options": "nosniff",
-          },
+        const headers = new Headers({
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-cache",
+          "x-content-type-options": "nosniff",
         });
+        if (htmlRevision !== undefined) headers.set("x-lms-web-revision", htmlRevision);
+        return new Response(request.method === "HEAD" ? null : readHtml(), { headers });
       }
       return gateway.fetch(request, env);
     },
