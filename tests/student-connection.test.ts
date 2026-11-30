@@ -63,6 +63,35 @@ function runtimeWith(env: Record<string, string | undefined> = { LMS_BOT_MASTER_
 
 const verified: LmsVerificationPort = { verify: async () => ({ status: "verified" }) };
 
+test("student memory access requires successful identity verification on this particular app session", async t => {
+  const { namespace, db } = runtimeWith();
+  t.after(() => db.close());
+  const env = { USER_RUNTIME: namespace, MEMORY_BROKER: {
+    async review() { return { items: [], next: null }; }, async handle() { return { status: 200 }; },
+  } };
+  let id = 0;
+  const read = (path: string, cookie: string) => gateway.fetch(new Request(origin + path, { method: "POST",
+    headers: { origin, cookie }, body: JSON.stringify({ requestId: "read-" + ++id,
+      ...(path === "/memory/projections" ? { action: "read-projection", kind: "user" } : {}) }) }), env);
+  const limited = cookieOf(await connect(env));
+  const granted = cookieOf(await connect({ ...env, LMS_VERIFY: verified }));
+  for (const path of ["/memory/review", "/memory/projections"]) {
+    assert.equal((await read(path, limited)).status, 403);
+    assert.equal((await read(path, granted)).status, 200);
+  }
+  const review = await (await read("/memory/review", granted)).json() as { canManage: boolean; decisionPath: string };
+  assert.equal(review.canManage, true);
+  assert.equal(review.decisionPath, "/api/student/memory/decisions");
+  const decide = (cookie: string, path: string, action: object) => gateway.fetch(new Request(origin + path, { method: "POST",
+    headers: { origin, cookie }, body: JSON.stringify({ requestId: "decision-" + ++id, operationId: "mine", ...action }) }), env);
+  const keep = { action: "keep", artifactId: "exact-entry", revisionId: "exact-rev", contentHash: "exact-hash" };
+  assert.equal((await decide(limited, review.decisionPath, keep)).status, 403);
+  assert.equal((await decide(granted, review.decisionPath, keep)).status, 200);
+  assert.equal((await decide(granted, "/memory/proposals", keep)).status, 403);
+  assert.equal((await decide(granted, review.decisionPath, { action: "propose", sessionId: "one", turnRevision: "one" })).status, 400);
+  assert.equal((await decide(granted, review.decisionPath, { ...keep, userId: "another" })).status, 400);
+});
+
 function connect(env: unknown, body: unknown = { loginId: LOGIN_ID, password: PASSWORD }): Promise<Response> {
   return gateway.fetch(new Request(origin + "/api/student/connect", {
     method: "POST",
