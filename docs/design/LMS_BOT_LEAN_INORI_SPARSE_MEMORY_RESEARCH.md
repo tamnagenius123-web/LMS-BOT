@@ -1,15 +1,3 @@
----
-type: Research memo
-title: "Lean, INORI grades and sparse memory research memo"
-description: "Research memo ranking the Lean theorem program with proof/implementation boundaries and CI integration, applying the INORI grading structure, and designing sparse-attention retrieval over learner memory."
-tags: [research, lean, inori]
-x-lms-profile: "1"
-x-lms-id: lms.design.lean-inori-sparse-memory
-x-lms-status: draft
-x-lms-relations:
-  - {kind: cites, target: lms.design.byok-decider-memo}
-  - {kind: cites, target: lms.design.prime-foundry-feedback}
----
 # LMS-BOT — Lean, INORI grades and sparse memory research memo
 
 **Date:** 2026-11-29, Asia/Seoul. **Status:** proposed implementation delta; no Lean project, proof, benchmark or new runtime has been executed in this review.

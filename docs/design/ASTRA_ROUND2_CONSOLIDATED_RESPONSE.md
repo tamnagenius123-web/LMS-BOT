@@ -9,7 +9,6 @@ x-lms-status: draft
 x-lms-relations:
   - {kind: cites, target: lms.design.byok-decider-memo}
   - {kind: cites, target: lms.design.prime-foundry-feedback}
-  - {kind: cites, target: lms.design.lean-inori-sparse-memory}
 ---
 Completed the consolidated work as three separate memos, incorporating all eight follow-ups and the latest Decider correction.
 

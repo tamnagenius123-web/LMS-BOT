@@ -1,17 +1,3 @@
----
-type: Supplement
-title: "ROUND2_SUPPLEMENT — Astra Pro 라운드2 랜딩 보충 노트"
-description: "Landing supplement for the Round 2 originals: the paid counter's canonical home in the vault, the units.json source path, and the BA07 split-as-replacement; where it conflicts with an original, this note wins."
-tags: [supplement, round-2]
-x-lms-profile: "1"
-x-lms-id: lms.design.round2-supplement
-x-lms-status: draft
-x-lms-relations:
-  - {kind: cites, target: lms.design.byok-decider-memo}
-  - {kind: cites, target: lms.design.prime-foundry-feedback}
-  - {kind: cites, target: lms.design.lean-inori-sparse-memory}
-  - {kind: cites, target: lms.design.round2-response}
----
 # ROUND2_SUPPLEMENT — Astra Pro 라운드2 랜딩 보충 노트
 
 **일자:** 2026-11-29 (KST). **대상 원본 (불변 보존):** `LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md` (DELTA), `LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md` (PRIME), `LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md` (LEAN), `ASTRA_ROUND2_CONSOLIDATED_RESPONSE.md` (요약 전사본 — 메모 파일이 정본이며 전사본이 다르면 메모가 이긴다).
