@@ -44,7 +44,8 @@ def interpreter(channel, null_fd):
             os.dup2(output_fd, 2)
             os.close(output_fd)
             try:
-                exec(compile(source.read(MAX_BYTES + 1), "<cell>", "exec"), namespace)
+                cell = source.read(MAX_BYTES + 1).decode("utf-8")
+                exec(compile(cell, "<cell>", "exec"), namespace)
                 outcome = b"C"
             except BaseException as error:
                 os.write(2, (type(error).__name__[:120] + "\n").encode("utf-8", "replace"))
@@ -132,11 +133,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path != "/cells":
             return self.empty(404)
-        if not self.server.healthy:
-            return self.empty(503)
         if not self.server.gate.acquire(blocking=False):
             return self.empty(409)
         try:
+            if not self.server.healthy:
+                return self.empty(503)
             lengths = self.headers.get_all("Content-Length", [])
             if len(lengths) != 1 or not lengths[0].isascii() or not lengths[0].isdecimal() or self.headers.get("Transfer-Encoding"):
                 return self.empty(400)
