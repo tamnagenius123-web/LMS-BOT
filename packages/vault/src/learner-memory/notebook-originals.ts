@@ -39,13 +39,38 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
   }
 
   async canRead(owner: NotebookOwner, ref: ArtifactRef): Promise<boolean> {
-    if (!owner.tenantId || !owner.userId || ref.tenantId !== owner.tenantId) return false;
+    return !!await this.readObserved(owner, ref);
+  }
+
+  async readObserved(owner: NotebookOwner, ref: ArtifactRef): Promise<Artifact<RawItem> | null> {
+    if (!owner.tenantId || !owner.userId || ref.tenantId !== owner.tenantId) return null;
     const principal = await principalKey(owner);
-    const row = await this.objects.get(await pathFor(principal, ref));
-    if (!row) return false;
+    const key = await pathFor(principal, ref);
+    const row = await this.objects.get(key);
+    if (!row) return null;
     const evidence = JSON.parse(new TextDecoder().decode(row.body)) as Observation;
-    if (evidence.principal !== principal || refKey(evidence.ref) !== refKey(ref)) return false;
-    const source = await this.vault.readRevision(ref);
-    return !!source && await publicationHash(source) === evidence.publication;
+    if (evidence.principal !== principal || refKey(evidence.ref) !== refKey(ref)) return null;
+    const source = await this.vault.readStableRevision(ref, async artifact => artifact.kind === "RawItem" &&
+      await publicationHash(artifact) === evidence.publication && (await this.objects.get(key))?.etag === row.etag);
+    return source as Artifact<RawItem> | null;
+  }
+
+  async list(owner: NotebookOwner, cursor?: string) {
+    if (!owner.tenantId || !owner.userId || !this.objects.listPage) throw new Error("source catalog unavailable");
+    const principal = await principalKey(owner), directory = prefix(owner.tenantId, principal);
+    const page = await this.objects.listPage(directory, cursor, 20);
+    const candidates: ArtifactRef[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(directory)) continue;
+      const stored = await this.objects.get(key);
+      if (!stored) continue;
+      const row = JSON.parse(new TextDecoder().decode(stored.body)) as Observation;
+      if (row.principal === principal && row.ref.tenantId === owner.tenantId && await pathFor(principal, row.ref) === key)
+        candidates.push(artifactRef(row.ref));
+    }
+    const granted = await Promise.all(candidates.map(ref => this.readObserved(owner, ref)));
+    const sources = granted.flatMap(source => source ? [{ ...artifactRef(source),
+      title: typeof source.data.title === "string" ? [...source.data.title.slice(0, 320)].slice(0, 160).join("") : "" }] : []);
+    return { sources, cursor: page.cursor };
   }
 }

@@ -1,0 +1,151 @@
+// Explicit browser E2E. See apps/web/README.md for the build and browser requirements.
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import gateway from "../workers/gateway/src/index.ts";
+import { knowledgeShard, UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.ts";
+import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
+import { r2ObjectStore } from "../workers/collector/src/r2-object-store.ts";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.ts";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
+import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.ts";
+import { VaultStore } from "../packages/vault/src/vault-store.ts";
+import { fakeR2Bucket } from "./fake-r2-bucket.ts";
+import { seedNotebookOriginal } from "./student-notebook-fixture.ts";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
+const app = withStudentWeb(gateway, () => html);
+const origin = "https://notebooks.invalid", id = "synthetic-notes";
+const owner = { tenantId: "ssu", userId: "fixture-owner" };
+const peer = { ...owner, userId: "fixture-peer" };
+const tokens = ["a".repeat(43), "b".repeat(43)];
+const digest = token => createHash("sha256").update(token).digest("hex");
+const sessions = new Map([[digest(tokens[0]), owner], [digest(tokens[1]), peer]]);
+const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+const db = nodeSqlitePort();
+try {
+  const bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
+  const grants = new ObservedNotebookOriginals(objects, vault);
+  const answer = "기말고사 일정은 목요일로 변경되었습니다.";
+  const original = await seedNotebookOriginal(vault, grants, owner, "retired(1)", true, "<b>합성 원본</b>", "notice",
+    "수업 안내입니다. ".repeat(48) + answer);
+  await seedNotebookOriginal(vault, grants, owner, "keep", true, "남은 자료");
+  const shard = await knowledgeShard(owner.tenantId);
+  const env = { VAULT: bucket, AUDIT: new SqliteAudit(db.sql), USER_KNOWLEDGE: {
+    idFromName: name => name,
+    get(id) {
+      assert.equal(id, shard);
+      return new UserKnowledgeMemory(db.sql, objects, async tenant => await knowledgeShard(tenant) === shard);
+    },
+  }, APP_SESSIONS: {
+    async readSession(digest) {
+      const account = sessions.get(digest);
+      return account && { ...account, enabledCapabilities: ["read-source"], studentMemoryVerified: true,
+        expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
+    },
+  } };
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const useSession = token => ctx.addCookies([{ name: "__Host-lms-session", value: token, url: origin, secure: true, httpOnly: true }]);
+  await useSession(tokens[0]);
+  const actions = [], requests = [];
+  const disconnect = Promise.withResolvers();
+  const connection = { state: "connected", loginId: null, credential: "sealed", verification: { status: "verified", reason: null },
+    collection: { status: "not_started", reason: null }, updatedAt: null };
+  await ctx.route("**/*", async route => {
+    const req = route.request(), url = new URL(req.url());
+    requests.push(url.origin);
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/student/connection") return route.fulfill({ json: connection });
+    if (url.pathname === "/api/student/disconnect") {
+      await disconnect.promise;
+      return route.fulfill({ json: { ...connection, state: "unconnected", credential: "absent" } });
+    }
+    if (url.pathname === "/api/student/notebooks" || url.pathname === "/api/student/course-search") actions.push(req.postDataJSON());
+    const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
+    return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(5_000);
+  await page.addInitScript(() => {
+    window.notebookEvents = [];
+    document.addEventListener("student-notebook-change", e => window.notebookEvents.push(e.detail));
+  });
+  await page.goto(origin);
+  const summary = page.getByText("노트북 자료 선택", { exact: true });
+  const name = page.getByLabel("노트북 ID", { exact: true });
+  const originalBox = page.getByRole("checkbox", { name: /합성 원본/ });
+  const keepBox = page.getByRole("checkbox", { name: /남은 자료/ });
+  const open = async () => {
+    await summary.click();
+    await name.fill(id);
+    await page.getByRole("button", { name: "노트북 열기", exact: true }).click();
+  };
+  const save = async () => {
+    await page.getByRole("button", { name: "선택 저장", exact: true }).click();
+    await page.getByText("자료 선택을 저장했어요.", { exact: true }).waitFor();
+    return page.evaluate(() => window.notebookEvents.at(-1));
+  };
+  const active = () => page.evaluate(() => window.notebookEvents.at(-1));
+  const cleared = { notebookId: null, sourceSetRevisionId: null };
+  assert.equal(actions.length, 0);
+  await open();
+  await originalBox.check(); await keepBox.check();
+  assert.equal(await page.locator("fieldset b").count(), 0);
+  assert.equal(await page.getByText(answer, { exact: false }).count(), 0);
+  const first = await save();
+  assert.equal(first.notebookId, id); assert.ok(first.sourceSetRevisionId);
+  await page.reload(); await open(); await originalBox.waitFor();
+  assert.equal(await originalBox.isChecked(), true);
+  assert.deepEqual(await active(), first);
+  const searchPanel = page.getByRole("region", { name: "선택한 노트북의 공지·과제 검색" });
+  const query = searchPanel.getByRole("searchbox");
+  assert.equal(actions.filter(a => a.query).length, 0);
+  await query.fill("기말고사");
+  await query.press("Enter");
+  await searchPanel.locator("li p").filter({ hasText: answer }).waitFor();
+  assert.ok((await searchPanel.locator("li p").textContent()).length <= 240);
+  assert.equal(await searchPanel.locator("li b").count(), 0);
+  assert.equal(actions.find(a => a.query).sourceSetRevisionId, first.sourceSetRevisionId);
+  await originalBox.uncheck();
+  assert.deepEqual(await active(), cleared);
+  assert.equal(await searchPanel.count(), 0);
+  await summary.click();
+  await open();
+  await searchPanel.waitFor();
+  await summary.click();
+  assert.deepEqual(await active(), cleared);
+  assert.equal(await searchPanel.count(), 0);
+
+  await vault.deleteHead(owner.tenantId, original.artifactId);
+  await page.reload(); await open();
+  await page.getByText(/일부 자료를 더 이상 읽을 수 없어요/).waitFor();
+  assert.equal(await searchPanel.count(), 0);
+  await keepBox.waitFor();
+  assert.deepEqual(await active(), cleared);
+  assert.equal(await keepBox.isChecked(), true);
+  assert.equal(await originalBox.count(), 0);
+  const repaired = await save();
+  assert.equal(repaired.notebookId, id); assert.notEqual(repaired.sourceSetRevisionId, first.sourceSetRevisionId);
+  const writes = actions.filter(a => a.action === "select");
+  assert.deepEqual(writes.map(a => a.expectedRevisionId), [null, first.sourceSetRevisionId]);
+  assert.deepEqual(writes[1].sources.map(r => r.artifactId), ["raw/course/keep"]);
+
+  await page.getByRole("button", { name: "연결 해제", exact: true }).click();
+  assert.equal(await summary.isVisible(), false);
+  assert.equal(await page.getByText("남은 자료", { exact: true }).count(), 0);
+  assert.deepEqual(await active(), cleared);
+  sessions.delete(digest(tokens[0]));
+  disconnect.resolve();
+  await page.getByText("학생 계정이 연결되어 있지 않아요.", { exact: true }).waitFor();
+  await useSession(tokens[1]);
+  await page.reload(); await open();
+  await page.getByText("선택할 수 있는 수집 자료가 없어요.", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("checkbox").count(), 0);
+  assert.deepEqual(await active(), cleared);
+  const peers = await save();
+  assert.equal(peers.notebookId, id); assert.notEqual(peers.sourceSetRevisionId, repaired.sourceSetRevisionId);
+  assert.deepEqual([...new Set(requests)], [origin]);
+  console.log("PASS built student workspace: select, reload, search a verified excerpt, repair deleted sources and switch accounts");
+} finally { await browser.close(); db.close(); }

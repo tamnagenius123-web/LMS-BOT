@@ -45,6 +45,8 @@ import { mountStudentConnection } from "./student-connect.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
 import { mountEpisodeHistory } from "./memory/history.js";
+import { mountCourseSearch } from "./memory/course-search.js";
+import { mountNotebookSources } from "./memory/notebooks.js";
 
 /** Only the latest visible session read may update this student's timetable. */
 export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview) {
@@ -115,6 +117,7 @@ export function mountStudentLive(doc: Document): void {
     .live-memory p{white-space:pre-wrap;overflow-wrap:anywhere}.live-memory button{margin:.25rem .35rem .25rem 0}
     .live-memory textarea{display:block;box-sizing:border-box;width:100%;min-height:5rem;font:inherit}
     .live-memory label[hidden]{display:none}.live-memory select{padding:.55rem;font:inherit}
+    .notebook-source-list{margin:1rem 0;min-width:0}.notebook-source-list label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:.2rem .5rem;padding:.4rem;overflow-wrap:anywhere}.notebook-source-list small{grid-column:2}
   `;
   doc.head.append(styles);
   const status = root.querySelector<HTMLElement>("#live-course-list")!;
@@ -130,13 +133,21 @@ export function mountStudentLive(doc: Document): void {
   preferences.after(memory);
   const memoryReview = mountMemoryReview(memory);
   const clearHistory = mountEpisodeHistory(memory);
+  const notebooks = mountNotebookSources(memory);
+  mountCourseSearch(memory);
   const timetable = mountStudentTimetable(status, retry);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
   mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     memoryReview.changed();
     clearHistory();
+    notebooks.changed();
     void feedback.refresh();
     void timetable.changed();
-  }, () => { memoryReview.changing(); clearHistory(); timetable.changing(); });
+  }, () => {
+    memoryReview.changing();
+    clearHistory();
+    notebooks.changing();
+    timetable.changing();
+  });
   void timetable.refresh();
 }
