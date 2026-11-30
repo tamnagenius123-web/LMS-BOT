@@ -27,7 +27,9 @@ try {
     COLLECT_DISPATCH: async (tenantId, userId) => {
       assert.deepEqual({ tenantId, userId }, verifiedOwners.at(-1));
       collections++;
-      return { ok: true };
+      return { ok: true, result: { roundId: "synthetic-round-" + collections, sequence: collections, status: "collected",
+        snapshotRef: { tenantId, artifactId: "synthetic-snapshot", revisionId: String(collections) },
+        courses: [{ courseKey: "synthetic-course", status: "collected" }] } };
     },
   };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
@@ -80,8 +82,7 @@ try {
   assert.equal(await panel.getByRole("button", { name: /수집/ }).count(), 0);
   assert.equal(collections, 0);
   assert.equal(await passwordInput.inputValue(), "");
-  const limited = await session();
-  assert.deepEqual(limited.enabledCapabilities, []);
+  assert.equal(await cookie(), undefined, "unverified authentication must not issue an app session");
   await panel.getByRole("button", { name: "로그인 다시 확인", exact: true }).click();
   assert.equal(await idInput.inputValue(), loginId);
   assert.equal(await passwordInput.inputValue(), "");
@@ -90,9 +91,8 @@ try {
   await submit(loginId);
   await collectButton().waitFor();
   const verified = await session(), oldCookie = (await cookie()).value;
-  assert.deepEqual([verified.tenantId, verified.userId], [limited.tenantId, limited.userId]);
   assert.equal(verified.studentMemoryVerified, true);
-  assert.deepEqual(verifiedOwners.slice(0, 2), [verifiedOwners[0], verifiedOwners[0]]);
+  assert.notDeepEqual(verifiedOwners[0], verifiedOwners[1], "unverified input cannot select an earlier application owner");
   assert.deepEqual(submissions, [loginId, loginId]);
   await collectButton().click();
   await panel.getByText("수집이 완료됐어요.", { exact: true }).waitFor();
@@ -129,16 +129,23 @@ try {
     else await panel.getByText("학교 로그인 확인을 기다리고 있어요.", { exact: true }).waitFor();
     assert.equal(connectStatuses.at(-1), 200);
     assert.equal(submissions.length, before + 1 + index);
-    assert.notEqual((await session()).tenantId, limited.tenantId);
+    if (verifierAvailable) assert.notEqual((await session()).tenantId, verified.tenantId);
+    else assert.equal(await readAppSession((await cookie())?.value, authorityBrowserEnv(fixture.env).APP_SESSIONS), null);
     assert.equal(await passwordInput.inputValue(), "");
     if (!verifierAvailable) {
       await panel.getByRole("button", { name: "로그인 다시 확인", exact: true }).click();
       assert.equal(await idInput.inputValue(), "synthetic-recovery-" + index);
       await passwordInput.fill(password);
+      await panel.getByRole("button", { name: "연결 해제", exact: true }).click();
+      await panel.getByText("다시 로그인해 주세요.", { exact: true }).waitFor();
+      assert.equal(await passwordInput.inputValue(), "");
+      assert.equal(await panel.locator("form").isVisible(), false);
+      assert.equal((await cookie()).value, staleCookie, "an unverified attempt has no session to disconnect");
+    } else {
+      await disconnect();
     }
-    await disconnect();
   }
   assert.deepEqual([...new Set(origins)], [origin]);
   assert.deepEqual(errors, []);
-  console.log("PASS built student connection: pending retry preserves owner, verified collection, disconnect, malformed-cookie connect and explicit revoked-cookie re-entry without credential replay");
+  console.log("PASS built student connection: unverified attempts issue no session, verified collection, disconnect, malformed-cookie connect and explicit revoked-cookie re-entry without credential replay");
 } finally { await browser.close(); fixture.close(); }

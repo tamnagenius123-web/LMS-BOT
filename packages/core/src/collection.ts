@@ -113,7 +113,7 @@ async function collectCourse(target: CourseTarget, input: CollectionRound, ports
         const seen = latest !== null && latest === await revisionIdOf(chain.at(-2) ?? null, contentHash);
         const artifact: Artifact<RawItem> = {
           schemaVersion: "1", tenantId: target.tenantId,
-          artifactId: `raw/${encodeURIComponent(target.sourceId)}/${encodeURIComponent(raw.itemId)}`,
+          artifactId: `${ports.artifactNamespace ? ports.artifactNamespace + "/" : ""}raw/${encodeURIComponent(target.sourceId)}/${encodeURIComponent(raw.itemId)}`,
           revisionId: seen ? latest : await revisionIdOf(latest, contentHash), kind: "RawItem", courseKey: target.courseKey,
           ...(raw.weekKey ? { weekKey: raw.weekKey } : {}), observedAt: ports.now(), contentHash,
           provenance: { state: "original", sourceLocator: raw.sourceLocator }, state: "complete",
@@ -223,7 +223,7 @@ export async function collectRound(input: CollectionRound, ports: CollectionPort
   const refs = uniqueRefs(results.flatMap(r => r.snapshot.artifactRefs));
   const contentHash = await hashValue(data);
   const artifact: Artifact<CollectionSnapshot> = { schemaVersion: "1", tenantId: input.tenantId,
-    artifactId: `collection/${encodeURIComponent(input.roundId)}`, revisionId: contentHash, kind: "CollectionSnapshot",
+    artifactId: `${ports.artifactNamespace ? ports.artifactNamespace + "/" : ""}collection/${encodeURIComponent(input.roundId)}`, revisionId: contentHash, kind: "CollectionSnapshot",
     observedAt: ports.now(), contentHash, provenance: { state: "derived", method: "fixed-target reconciliation" },
     state: status === "collected" ? "complete" : status === "failed" ? "failed" : "partial",
     producer: { pluginId: "lms-watch", version: "1.0.0", runId: input.roundId, release: ports.release }, inputRefs: refs,
