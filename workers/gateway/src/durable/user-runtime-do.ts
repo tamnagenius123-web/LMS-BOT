@@ -12,6 +12,11 @@ import { browserTaskActionId, currentAppSession, type BrowserAuthEnv, type Queue
 import { hashValue } from "../../../../packages/core/src/collection.js";
 import { doSqlPort, type DoStorageLike } from "./do-sql.js";
 import { TaskScheduleStore } from "./task-schedule-store.js";
+import { semanticNotebook, type NotebookSemanticInput, type NotebookSemanticResult } from "./notebook-semantic.js";
+import type { NotebookDensePort } from "./user-knowledge.js";
+import type { CourseEmbeddingBindings } from "./course-embedding-runtime.js";
+import type { CourseOwner } from "./course-embedding-policy.js";
+import { isAppTenant } from "./authority-scope.js";
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
 import {
   StudentConnectionStore,
@@ -133,6 +138,7 @@ export class UserRuntimeDO {
   constructor(
     state: UserRuntimeStateLike,
     private readonly env: Readonly<Record<string, string | undefined>> = {},
+    private readonly embedding?: Pick<CourseEmbeddingBindings, "assets" | "http"> & { knowledge: NotebookDensePort },
   ) {
     this.sql = doSqlPort(state.storage);
     this.feedback = new FeedbackInbox(this.sql);
@@ -153,6 +159,15 @@ export class UserRuntimeDO {
 
   async studentFeedback(owner: {tenantId: string; userId: string}, command: FeedbackCommand): Promise<FeedbackReply> {
     return this.feedback.execute(owner, command);
+  }
+
+  async semanticNotebook(owner: CourseOwner, digest: string, input: NotebookSemanticInput): Promise<NotebookSemanticResult> {
+    if (!this.embedding) {
+      if (input.kind === "prepare") return { kind: "prepare", state: "unavailable" };
+      return input.kind === "current" ? { kind: "current", current: false } : { kind: "query", receipt: null };
+    }
+    return semanticNotebook(owner, digest, input, { ...this.embedding, sql: this.sql, env: this.env,
+      readSession: key => isAppTenant(owner.tenantId) ? this.sessionFences.current(key) : this.sessions.current(key) }, this.embedding.knowledge);
   }
 
   readSession(digest: string): Promise<unknown> {
@@ -327,6 +342,7 @@ export class UserRuntimeDO {
 }
 
 export interface UserRuntimeStubLike {
+  semanticNotebook?: UserRuntimeDO["semanticNotebook"];
   studentFeedback: UserRuntimeDO["studentFeedback"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;

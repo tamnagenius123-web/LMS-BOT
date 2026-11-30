@@ -1,4 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
+import { r2ObjectStore, type R2BucketLike } from "../../../collector/src/r2-object-store.js";
+import { knowledgePort, type KnowledgeNamespace } from "./user-knowledge.js";
 import type { BrowserTask } from "../../../../packages/contracts/src/browser.js";
 import type { AuditCompletion, AuditEntry, AuditRecord } from "../../../../packages/contracts/src/gateway.js";
 import type {
@@ -37,7 +39,10 @@ export class UserRuntimeDORuntime extends DurableObject {
         if (typeof value === "string") strings[name] = value;
       }
     }
-    this.impl = new UserRuntimeDO(ctx, strings);
+    const bindings = env as { VAULT?: R2BucketLike; USER_KNOWLEDGE?: KnowledgeNamespace } | null;
+    this.impl = new UserRuntimeDO(ctx, strings, bindings?.USER_KNOWLEDGE ? {
+      knowledge: knowledgePort(bindings.USER_KNOWLEDGE), assets: bindings.VAULT && r2ObjectStore(bindings.VAULT),
+    } : undefined);
   }
 
   fetch(request: Request): Promise<Response> {
@@ -46,6 +51,10 @@ export class UserRuntimeDORuntime extends DurableObject {
 
   studentFeedback(...args: Parameters<UserRuntimeDO["studentFeedback"]>) {
     return this.impl.studentFeedback(...args);
+  }
+
+  semanticNotebook(...args: Parameters<UserRuntimeDO["semanticNotebook"]>) {
+    return this.impl.semanticNotebook(...args);
   }
 
   readSession(digest: string): Promise<unknown> {

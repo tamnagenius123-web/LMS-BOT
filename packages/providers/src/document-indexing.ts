@@ -3,7 +3,7 @@ import type { EmbeddingProfile } from "../../contracts/src/retrieval.js";
 import { hashValue } from "../../core/src/collection.js";
 import type { BudgetedPassage } from "../../core/src/retrieval/token-chunks.js";
 import { MAX_EMBEDDING_INPUTS, MAX_EMBEDDING_TOKENS, type EmbeddingTokenizer } from "./embedding-batch.js";
-import type { EmbeddingAuthority, EmbeddingRequest, EmbeddingResult } from "./embedding-broker.js";
+import type { EmbeddingAuthority, EmbeddingCheckPhase, EmbeddingRequest, EmbeddingResult } from "./embedding-broker.js";
 
 type Owner = Pick<EmbeddingAuthority, "tenantId" | "userId">;
 type Passage = Pick<BudgetedPassage, "id" | "input" | "mode" | "candidate">;
@@ -19,8 +19,8 @@ export interface CourseDocumentBatch extends CourseDocumentJob, Owner {
 export interface CourseDocumentTarget {
   /** Private source owner supplies the ordered, immutable manifest and exact rendered inputs. */
   read(owner: Owner, source: ArtifactRef): Promise<{ contentHash: string; passages: readonly Passage[] } | null>;
-  /** Evaluate current source access, generation, input digest and foreground priority for this owner. */
-  state(batch: CourseDocumentBatch): Promise<"indexed" | "eligible" | "paused">;
+  /** Check source access, generation and input digest in both phases. Foreground work pauses new dispatches. */
+  state(batch: CourseDocumentBatch, phase: EmbeddingCheckPhase): Promise<"indexed" | "eligible" | "paused">;
   /** Publish vectors and the coverage marker together only while the exact batch is current. */
   publishIfCurrent(batch: CourseDocumentBatch, result: Dense): Promise<boolean>;
 }
@@ -64,11 +64,11 @@ export async function indexCourseDocuments(owner: Owner, job: CourseDocumentJob,
     const id = await hashValue(["course-document-batch", owner.tenantId, owner.userId, job.indexRevision, refKey(job.source), ordinal]);
     const passageIds = docs.map(d => d.id);
     const batch = { ...job, ...owner, id, passageIds, sourceHash: source.contentHash, inputDigest: await hashValue(docs) };
-    const state = await target.state(batch);
+    const state = await target.state(batch, "dispatch");
     if (state === "paused") return pause("source");
     if (state === "eligible") {
       const result = await embed({ attemptId: id, index: job.index, items: docs.map(d => ({ role: "document", text: d.text })) },
-        { ...owner, current: async () => await target.state(batch) === "eligible" });
+        { ...owner, current: async (phase = "dispatch") => await target.state(batch, phase) === "eligible" });
       if (result.mode === "lexical") return pause(result.reason);
       if (!await target.publishIfCurrent(batch, result)) return pause("publication");
     } else if (state !== "indexed") return pause("source");
