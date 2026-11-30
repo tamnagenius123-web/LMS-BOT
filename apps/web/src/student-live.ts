@@ -42,6 +42,7 @@ const messages = {
 } as const;
 
 import { mountStudentConnection } from "./student-connect.js";
+import { mountCourseNotices } from "./course-notices.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
 import { mountEpisodeHistory } from "./memory/history.js";
@@ -51,12 +52,14 @@ import { mountStudentRecording } from "./voice/recording-mount.js";
 import type { RecordingPorts } from "./voice/recording-coordinator.js";
 
 /** Only the latest visible session read may update this student's timetable. */
-export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview) {
+export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElement, read = loadStudentOverview, fetcher: typeof fetch = fetch) {
   const doc = status.ownerDocument;
+  const notices = mountCourseNotices(doc, fetcher);
   let generation = 0, suspended = doc.hidden, accountChanging = false;
   const refresh = async () => {
     if (suspended || accountChanging || doc.hidden) return;
     const current = ++generation;
+    notices.clear();
     retry.disabled = true;
     status.textContent = "시간표를 확인 중이에요.";
     const result = await read();
@@ -67,15 +70,23 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     const list = doc.createElement("ul");
     for (const course of result.courses) {
       const item = doc.createElement("li");
-      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ");
+      item.textContent = [course.name, course.schedule, course.room].filter(Boolean).join(" · ") + " ";
+      const open = doc.createElement("button");
+      open.type = "button";
+      open.textContent = "수집된 공지";
+      open.addEventListener("click", () => {
+        if (current === generation && !suspended && !accountChanging && !doc.hidden) notices.open(course.id, course.name, open);
+      });
+      item.append(open);
       list.append(item);
     }
     const time = doc.createElement("p");
     if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
-    status.replaceChildren(list, time);
+    status.replaceChildren(list, time, notices.panel);
   };
   const clear = () => {
     ++generation;
+    notices.clear();
     status.replaceChildren();
     retry.disabled = true;
   };

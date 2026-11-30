@@ -55,10 +55,11 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
     return source as Artifact<RawItem> | null;
   }
 
-  async list(owner: NotebookOwner, cursor?: string) {
+  /** Enumerate possible references in this owner's observations. Resolve each with readObserved before disclosure. */
+  async listRefs(owner: NotebookOwner, cursor?: string, limit = 20) {
     if (!owner.tenantId || !owner.userId || !this.objects.listPage) throw new Error("source catalog unavailable");
     const principal = await principalKey(owner), directory = prefix(owner.tenantId, principal);
-    const page = await this.objects.listPage(directory, cursor, 20);
+    const page = await this.objects.listPage(directory, cursor, limit);
     const candidates: ArtifactRef[] = [];
     for (const key of page.keys) {
       if (!key.startsWith(directory)) continue;
@@ -68,7 +69,12 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
       if (row.principal === principal && row.ref.tenantId === owner.tenantId && await pathFor(principal, row.ref) === key)
         candidates.push(artifactRef(row.ref));
     }
-    const granted = await Promise.all(candidates.map(ref => this.readObserved(owner, ref)));
+    return { refs: candidates, cursor: page.cursor };
+  }
+
+  async list(owner: NotebookOwner, cursor?: string) {
+    const page = await this.listRefs(owner, cursor);
+    const granted = await Promise.all(page.refs.map(ref => this.readObserved(owner, ref)));
     const sources = granted.flatMap(source => source ? [{ ...artifactRef(source),
       title: typeof source.data.title === "string" ? [...source.data.title.slice(0, 320)].slice(0, 160).join("") : "" }] : []);
     return { sources, cursor: page.cursor };
