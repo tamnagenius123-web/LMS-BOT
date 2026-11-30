@@ -11,7 +11,8 @@ import { SqliteAudit } from "../packages/vault/src/sql-audit.ts";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
 import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.ts";
 import { VaultStore } from "../packages/vault/src/vault-store.ts";
-import { fakeR2Bucket } from "./fake-r2-bucket.ts";
+import { persistentFixtureBucket } from "./student-overview-fixture.ts";
+import { verifyCourseNotes } from "./course-notes-browser.mjs";
 import { seedNotebookOriginal } from "./student-notebook-fixture.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -25,15 +26,25 @@ const digest = token => createHash("sha256").update(token).digest("hex");
 const sessions = new Map([[digest(tokens[0]), owner], [digest(tokens[1]), peer]]);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 const db = nodeSqlitePort();
+const storage = persistentFixtureBucket();
 try {
-  const bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
+  const bucket = storage.bucket, objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
   const grants = new ObservedNotebookOriginals(objects, vault);
   const answer = "기말고사 일정은 목요일로 변경되었습니다.";
   const original = await seedNotebookOriginal(vault, grants, owner, "retired(1)", true, "<b>합성 원본</b>", "notice",
     "수업 안내입니다. ".repeat(48) + answer);
   await seedNotebookOriginal(vault, grants, owner, "keep", true, "남은 자료");
   const shard = await knowledgeShard(owner.tenantId);
-  const env = { VAULT: bucket, AUDIT: new SqliteAudit(db.sql), USER_KNOWLEDGE: {
+  const courseId = "shared-course";
+  const members = new Set([owner.userId, peer.userId]);
+  const env = { VAULT: bucket, AUDIT: new SqliteAudit(db.sql), STUDENT_OVERVIEW: {
+    async readOverview(tenantId, userId) {
+      assert.equal(tenantId, owner.tenantId);
+      assert.ok(userId === owner.userId || userId === peer.userId);
+      return { status: "ready", tenantId, userId, updatedAt: null, courses: members.has(userId)
+        ? [{ id: courseId, name: "합성 공통 강의", schedule: null, room: null }] : [] };
+    },
+  }, USER_KNOWLEDGE: {
     idFromName: name => name,
     get(id) {
       assert.equal(id, shard);
@@ -50,6 +61,12 @@ try {
   const useSession = token => ctx.addCookies([{ name: "__Host-lms-session", value: token, url: origin, secure: true, httpOnly: true }]);
   await useSession(tokens[0]);
   const actions = [], requests = [];
+  let readGate;
+  const holdRead = () => {
+    const received = Promise.withResolvers(), release = Promise.withResolvers();
+    readGate = { received, release };
+    return { received: received.promise, release: release.resolve };
+  };
   const disconnect = Promise.withResolvers();
   const connection = { state: "connected", loginId: null, credential: "sealed", verification: { status: "verified", reason: null },
     collection: { status: "not_started", reason: null }, updatedAt: null };
@@ -64,6 +81,12 @@ try {
     }
     if (url.pathname === "/api/student/notebooks" || url.pathname === "/api/student/course-search") actions.push(req.postDataJSON());
     const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
+    if (readGate && url.pathname === "/api/student/course-notes" && req.postDataJSON().action === "read") {
+      const gate = readGate;
+      readGate = undefined;
+      gate.received.resolve();
+      await gate.release.promise;
+    }
     return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
   });
   const page = await ctx.newPage();
@@ -73,6 +96,9 @@ try {
     document.addEventListener("student-notebook-change", e => window.notebookEvents.push(e.detail));
   });
   await page.goto(origin);
+  await verifyCourseNotes({ page, courseId, reopen: storage.reopen, holdRead,
+    asOwner: () => useSession(tokens[0]), asPeer: () => useSession(tokens[1]),
+    removeOwnerCourse: () => members.delete(owner.userId), restoreOwnerCourse: () => members.add(owner.userId) });
   const summary = page.getByText("노트북 자료 선택", { exact: true });
   const name = page.getByLabel("노트북 ID", { exact: true });
   const originalBox = page.getByRole("checkbox", { name: /합성 원본/ });
@@ -161,4 +187,4 @@ try {
   assert.equal(peers.notebookId, id); assert.notEqual(peers.sourceSetRevisionId, repaired.sourceSetRevisionId);
   assert.deepEqual([...new Set(requests)], [origin]);
   console.log("PASS built student workspace: select, reload, search a verified excerpt, repair deleted sources and switch accounts");
-} finally { await browser.close(); db.close(); }
+} finally { await browser.close(); db.close(); storage.close(); }
