@@ -1,3 +1,5 @@
+import { artifactRef } from "../../../contracts/src/artifacts.js";
+import { hashValue } from "../../../core/src/collection.js";
 import {
   assertLearnerProjection, codePointLength, projectionCap, type LearnerEntry, type LearnerProjection,
   type ProjectionKind,
@@ -35,7 +37,11 @@ export async function materializeReadableProjection(
   };
   for (let attempt = 0; attempt < 3; attempt++) {
     const heads = await select();
-    const generation = await generateReadableProjection(kind, tenantId, now(), heads.map(entry => ({
+    const entryRevisions = heads.map(artifactRef);
+    const key = await hashValue([tenantId, userId, kind, entryRevisions, "wiki-projection/v1",
+      "verbatim-wiki-renderer/v1", "confirmed-global-current/v1", projectionCap(kind)]);
+    const cached = heads.length > 0 && copies.hasProjectionReceipt(tenantId, copyId, key);
+    const generation = cached ? null : await generateReadableProjection(kind, tenantId, now(), heads.map(entry => ({
       entry, currentPointer: true, renderedLine: kind === "user" ? entry.data.statement
         : entry.data.statement + " ([wiki](wiki/" + encodeURIComponent(entry.artifactId) + "/" + encodeURIComponent(entry.revisionId) + ".md))",
     })));
@@ -47,9 +53,20 @@ export async function materializeReadableProjection(
     const deleted = new Set((await entries.listDeletions(tenantId)).map(record => record.entryId));
     const at = Date.parse(now());
     if (heads.some(entry => deleted.has(entry.artifactId) || !readableAt(entry, userId, kind, at))) continue;
-    if (generation.status === "generated" && heads.length)
-      copies.save(tenantId, "projection", copyId, heads.map(entry => entry.artifactId), generation.result.body);
-    else copies.discard(tenantId, "projection", copyId);
+    if (!generation) {
+      // Load the body only after the last asynchronous authority check.
+      const hit = copies.readProjection(tenantId, copyId, key);
+      if (!hit) continue;
+      const { body, contentHash, generatedAt } = hit;
+      return { status: "generated", result: { body, projection: {
+        tenantId, kind, entryRevisions, bodyCodePoints: codePointLength(body), contentHash, generatedAt,
+      } } };
+    }
+    if (generation.status === "generated" && heads.length) {
+      const { body, projection } = generation.result;
+      copies.save(tenantId, "projection", copyId, heads.map(entry => entry.artifactId), body,
+        { key, contentHash: projection.contentHash, generatedAt: projection.generatedAt });
+    } else copies.discard(tenantId, "projection", copyId);
     return generation;
   }
   throw new Error("learner projection heads changed during generation");
