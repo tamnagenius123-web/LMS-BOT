@@ -8,6 +8,8 @@ export interface MemoryReviewItem {
   revisionId: string;
   contentHash: string;
   state: "proposed" | "confirmed" | "active_derived" | "contested";
+  /** Publication timestamp of the confirmed revision shown on this card. */
+  updatedAt?: string;
   statement: string;
   scope: LearnerScope;
   reason: string | null;

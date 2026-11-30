@@ -145,6 +145,7 @@ export class MemoryBroker {
       else if (state === "confirmed" && entry.data.confirmation?.userId !== owner.userId) continue;
       else if (state !== "confirmed" && state !== "active_derived" && state !== "contested") continue;
       items.push({ operationId, artifactId, revisionId: entry.revisionId, contentHash: entry.contentHash, state,
+        ...(state === "confirmed" ? { updatedAt: entry.observedAt } : {}),
         statement: entry.data.statement, scope: entry.data.scope, reason: proposal?.reason ?? null,
         expiresAt: proposal?.expiresAt ?? null, evidence: entry.evidenceRefs.map(({ artifactId, revisionId, anchor }) =>
           ({ artifactId, revisionId, anchor })) });
