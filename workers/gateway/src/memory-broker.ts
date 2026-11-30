@@ -76,11 +76,11 @@ export class MemoryBroker {
     for (const row of rows) {
       const user = String(row.user), op = String(row.op);
       if (await entryIdOf(record.tenantId, user, op) !== record.entryId) continue;
-      this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=?", record.tenantId, user, op);
       if (record.includeEpisodes && !episodeErased && this.episodes.fenceKnownEpisode) {
         await this.episodes.fenceKnownEpisode({ tenantId: record.tenantId, userId: user }, String(row.episode_key));
         episodeErased = true;
       }
+      this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=?", record.tenantId, user, op);
       this.sql.run("UPDATE memory_proposals SET phase='deleted',proposal=NULL,result=?,decision_hash=NULL,expires_ms=NULL WHERE tenant=? AND user=? AND op=?",
         JSON.stringify(forgotten), record.tenantId, user, op);
     }
