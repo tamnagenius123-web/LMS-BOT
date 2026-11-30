@@ -162,6 +162,10 @@ test("editing a confirmed memory requires its exact head, preserves sources, and
   assert.notEqual(updated!.revisionId, prior!.revisionId);
   assert.equal(f.sql.rows("SELECT revision FROM memory_edit_times").length, 0);
   assert.equal((await f.project("user")).data.projection.result.body, edit.statement);
+  const more = ["First change", "Second change"].map(statement =>
+    decide({ ...target(updated!), action: "edit-confirmed", statement }));
+  assert.deepEqual((await Promise.all(more)).map(result => result.status).sort(), [200, 409]);
+  assert.equal(f.sql.rows("SELECT revision FROM memory_edit_times").length, 0);
 });
 
 test("the personal files regenerate from authenticated current heads, exclude unconfirmed or foreign content and forget deleted entries", async t => {

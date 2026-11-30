@@ -189,7 +189,10 @@ export class MemoryBroker {
           if (await this.entries.deletionFor(tenantId, entryId)) return forgotten;
           if (!(error instanceof StaleLearnerRevision)) throw error;
           const winner = await this.entries.readCurrentEntry(tenantId, entryId);
-          if (winner?.revisionId !== revisionId) return { status: 409 };
+          if (winner?.revisionId !== revisionId) {
+            this.sql.run("DELETE FROM memory_edit_times WHERE tenant=? AND user=? AND op=? AND revision=?", ...key, revisionId);
+            return { status: 409 };
+          }
         }
       }
       await materializeReadableProjection(this.entries, this.copies, tenantId, userId, projectionKindFor(current), this.now);
