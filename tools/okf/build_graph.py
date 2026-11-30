@@ -117,6 +117,14 @@ def impact(base, head):
                     "old_path":old["path"],"new_path":new["path"]})
             if old["body_sha256"] != new["body_sha256"]:
                 changes.append({"id":ident,"cause":"body_changed","old_path":old["path"],"new_path":new["path"]})
+            fields = {
+                key: {"old": old[key], "new": new[key]}
+                for key in ("description", "status", "tags", "title", "type")
+                if old[key] != new[key]
+            }
+            if fields:
+                changes.append({"id": ident, "cause": "metadata_changed",
+                                "old_path": old["path"], "new_path": new["path"], "fields": fields})
     for edge in sorted(he-be):
         changes.append({"id":edge[0],"cause":"edge_added","edge":{"source":edge[0],"kind":edge[1],"target":edge[2]}})
     for edge in sorted(be-he):
