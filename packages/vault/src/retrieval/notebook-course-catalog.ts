@@ -43,7 +43,7 @@ export class NotebookCourseCatalog {
   }
 
   async current(owner: NotebookOwner, notebookId: string, sourceSetRevisionId: string): Promise<boolean> {
-    return !!await this.readSet(owner, notebookId, sourceSetRevisionId);
+    return typeof sourceSetRevisionId === "string" && !!sourceSetRevisionId && !!await this.readSet(owner, notebookId, sourceSetRevisionId);
   }
 
   async search(owner: NotebookOwner, notebookId: string, query: string, limit: number): Promise<NotebookCourseReceipt | null> {

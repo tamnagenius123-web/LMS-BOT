@@ -39,14 +39,15 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
   }
   function clearPanel() {
     clearEditor(); name.value = ""; names.replaceChildren(); bookCursor = null; moreBooks.hidden = true;
+    emit(null, null);
   }
-  function reset() { clearPanel(); panel.open = false; emit(null, null); }
+  function reset() { clearPanel(); panel.open = false; }
   const request = (body: object) => fetcher("/api/student/notebooks", { method: "POST", credentials: "same-origin", cache: "no-store",
     redirect: "error", signal: AbortSignal.timeout(12_000), headers: { "content-type": "application/json" },
     body: JSON.stringify({ requestId: crypto.randomUUID(), ...body }) });
   function fail(version: number, code = 503) {
     if (version !== generation) return;
-    clearPanel(); emit(null, null);
+    clearPanel();
     status.textContent = code === 401 || code === 403 ? "학생 계정을 다시 확인해 주세요."
       : code === 409 ? "노트북이 변경됐어요. 다시 열어 현재 자료를 확인해 주세요."
       : code === 404 ? "선택한 자료를 지금 읽을 수 없어요. 노트북을 다시 열어 주세요." : "노트북 자료를 불러올 수 없어요. 다시 시도해 주세요.";
@@ -70,7 +71,8 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
       box.onchange = () => {
         if (!box.checked) selected.delete(k);
         else if (selected.size < MAX_NOTEBOOK_SELECTION) selected.set(k, { artifactId: source.artifactId, revisionId: source.revisionId });
-        else { box.checked = false; status.textContent = "자료는 " + MAX_NOTEBOOK_SELECTION + "개까지 선택할 수 있어요."; }
+        else { box.checked = false; status.textContent = "자료는 " + MAX_NOTEBOOK_SELECTION + "개까지 선택할 수 있어요."; return; }
+        emit(null, null);
       };
       choices.append(item);
     }

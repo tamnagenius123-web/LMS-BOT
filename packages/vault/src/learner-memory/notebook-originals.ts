@@ -50,9 +50,9 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
     if (!row) return null;
     const evidence = JSON.parse(new TextDecoder().decode(row.body)) as Observation;
     if (evidence.principal !== principal || refKey(evidence.ref) !== refKey(ref)) return null;
-    const source = await this.vault.readRevision(ref);
-    if (source?.kind !== "RawItem" || await publicationHash(source) !== evidence.publication) return null;
-    return (await this.objects.get(key))?.etag === row.etag ? source as Artifact<RawItem> : null;
+    const source = await this.vault.readStableRevision(ref, async artifact => artifact.kind === "RawItem" &&
+      await publicationHash(artifact) === evidence.publication && (await this.objects.get(key))?.etag === row.etag);
+    return source as Artifact<RawItem> | null;
   }
 
   async list(owner: NotebookOwner, cursor?: string) {

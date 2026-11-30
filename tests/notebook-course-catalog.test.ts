@@ -174,3 +174,17 @@ test("losing an observed grant while reading the exact original discards its byt
   const observed = new ObservedNotebookOriginals(f.objects, f.vault);
   assert.equal(await observed.readObserved(owner, ref), null);
 });
+
+test("unpublishing the vault head while reading its original withholds a notebook receipt", async t => {
+  const f = await fixture(t), ref = await f.put("one", "notice", "원문 시험");
+  const { sourceSet } = await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: book, sources: [ref] });
+  const read = f.objects.get.bind(f.objects);
+  let removed = false;
+  f.objects.get = async key => {
+    const value = await read(key);
+    if (!removed && key.startsWith("obj/")) { removed = true; await f.vault.deleteHead(owner.tenantId, ref.artifactId); }
+    return value;
+  };
+  assert.equal(await f.catalog.current(owner, book, sourceSet.revisionId), false);
+  assert.ok(removed);
+});

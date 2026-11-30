@@ -1,8 +1,10 @@
 import { z } from "zod";
+import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
+import { studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
+import { NOTEBOOK_SELECTION_EVENT } from "./notebooks.js";
 
-const id = z.string().min(1).max(256);
 const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
-const ref = z.object({ tenantId: id, artifactId: z.string().min(1).max(1024), revisionId: id,
+const ref = studentNotebookPinSchema.extend({ tenantId: id,
   anchor: z.object({ kind: z.literal("span"), start: z.int().min(0), end: z.int().positive() })
     .refine(a => a.start < a.end) });
 const response = z.object({ mode: z.literal("lexical"), matches: z.array(z.object({
@@ -45,7 +47,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     input.value = "";
     panel.hidden = true;
   }
-  section.addEventListener("student-notebook-change", event => {
+  section.addEventListener(NOTEBOOK_SELECTION_EVENT, event => {
     reset();
     const next = selection.safeParse((event as CustomEvent<unknown>).detail);
     if (!next.success || doc.hidden) return;

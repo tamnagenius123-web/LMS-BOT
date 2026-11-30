@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import gateway from "../workers/gateway/src/index.ts";
+import { knowledgeShard, UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.ts";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.ts";
@@ -27,9 +28,16 @@ const db = nodeSqlitePort();
 try {
   const bucket = fakeR2Bucket(), objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
   const grants = new ObservedNotebookOriginals(objects, vault);
-  const original = await seedNotebookOriginal(vault, grants, owner, "retired(1)", true, "<b>합성 원본</b>");
+  const original = await seedNotebookOriginal(vault, grants, owner, "retired(1)", true, "<b>합성 원본</b>", "notice");
   await seedNotebookOriginal(vault, grants, owner, "keep", true, "남은 자료");
-  const env = { VAULT: bucket, AUDIT: new SqliteAudit(db.sql), APP_SESSIONS: {
+  const shard = await knowledgeShard(owner.tenantId);
+  const env = { VAULT: bucket, AUDIT: new SqliteAudit(db.sql), USER_KNOWLEDGE: {
+    idFromName: name => name,
+    get(id) {
+      assert.equal(id, shard);
+      return new UserKnowledgeMemory(db.sql, objects, async tenant => await knowledgeShard(tenant) === shard);
+    },
+  }, APP_SESSIONS: {
     async readSession(digest) {
       const account = sessions.get(digest);
       return account && { ...account, enabledCapabilities: ["read-source"], studentMemoryVerified: true,
@@ -52,7 +60,7 @@ try {
       await disconnect.promise;
       return route.fulfill({ json: { ...connection, state: "unconnected", credential: "absent" } });
     }
-    if (url.pathname === "/api/student/notebooks") actions.push(req.postDataJSON());
+    if (url.pathname === "/api/student/notebooks" || url.pathname === "/api/student/course-search") actions.push(req.postDataJSON());
     const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
     return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
   });
@@ -89,10 +97,28 @@ try {
   await page.reload(); await open(); await originalBox.waitFor();
   assert.equal(await originalBox.isChecked(), true);
   assert.deepEqual(await active(), first);
+  const searchPanel = page.getByRole("region", { name: "선택한 노트북의 공지·과제 검색" });
+  const query = searchPanel.getByRole("searchbox");
+  assert.equal(actions.filter(a => a.query).length, 0);
+  await query.fill("합성");
+  await query.press("Enter");
+  await searchPanel.getByText("private material retired(1)", { exact: true }).waitFor();
+  assert.equal(await searchPanel.locator("li b").count(), 0);
+  assert.equal(actions.find(a => a.query).sourceSetRevisionId, first.sourceSetRevisionId);
+  await originalBox.uncheck();
+  assert.deepEqual(await active(), cleared);
+  assert.equal(await searchPanel.count(), 0);
+  await summary.click();
+  await open();
+  await searchPanel.waitFor();
+  await summary.click();
+  assert.deepEqual(await active(), cleared);
+  assert.equal(await searchPanel.count(), 0);
 
   await vault.deleteHead(owner.tenantId, original.artifactId);
   await page.reload(); await open();
   await page.getByText(/일부 자료를 더 이상 읽을 수 없어요/).waitFor();
+  assert.equal(await searchPanel.count(), 0);
   await keepBox.waitFor();
   assert.deepEqual(await active(), cleared);
   assert.equal(await keepBox.isChecked(), true);
@@ -118,5 +144,5 @@ try {
   const peers = await save();
   assert.equal(peers.notebookId, id); assert.notEqual(peers.sourceSetRevisionId, repaired.sourceSetRevisionId);
   assert.deepEqual([...new Set(requests)], [origin]);
-  console.log("PASS built student workspace: exact selection, reload, deleted-source repair, account transition and independent same-ID notebooks");
+  console.log("PASS built student workspace: select, reload, search a verified excerpt, repair deleted sources and switch accounts");
 } finally { await browser.close(); db.close(); }
