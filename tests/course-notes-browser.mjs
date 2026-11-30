@@ -105,14 +105,23 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
   const held = holdRead();
   const late = response("read");
   await region.getByRole("button", { name: chosenTitle, exact: true }).click();
-  await held.received;
-  await transition("pagehide");
-  await asPeer();
-  await transition("pageshow");
-  await choose();
-  held.release();
-  await (await late).finished();
-  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  let timer;
+  try {
+    await Promise.race([held.received, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("owner read never reached the response gate")), 5_000);
+    })]);
+    await transition("pagehide");
+    await asPeer();
+    await transition("pageshow");
+    await choose();
+  } finally {
+    clearTimeout(timer);
+    held.release();
+  }
+  // The application discards this stale response without reading its body.
+  assert.equal((await late).status(), 200);
+  // A fresh round trip in the same page yields to its completed fetch continuation.
+  await command({ action: "list" });
   assert.equal(await editorValue(), "");
   assert.equal(await region.getByRole("button", { name: chosenTitle }).count(), 0);
   await asOwner();
