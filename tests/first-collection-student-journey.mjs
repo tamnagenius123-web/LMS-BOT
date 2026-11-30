@@ -41,7 +41,7 @@ try {
   const overview = await overviewRequest.response();
   assert.ok(overview?.ok(), "The signed-in student's overview did not load");
   const initial = await overview.json();
-  assert.ok(["ready", "disconnected"].includes(initial.status) && Array.isArray(initial.courses) && !initial.courses.length,
+  assert.ok(initial.status === "awaiting_collection" && Array.isArray(initial.courses) && !initial.courses.length,
     "The signed-in student's timetable must be empty before the first collection");
   const timetable = page.locator("#live-course-list");
   const course = timetable.getByRole("listitem").filter({ hasText: courseName });
