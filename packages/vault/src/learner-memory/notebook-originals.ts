@@ -1,0 +1,51 @@
+import { artifactRef, refKey, type Artifact, type ArtifactRef } from "../../../contracts/src/artifacts.js";
+import type { RawItem } from "../../../contracts/src/collection.js";
+import { hashValue } from "../../../core/src/collection.js";
+import type { ObjectStorePort } from "../object-store.js";
+import type { VaultStore } from "../vault-store.js";
+import type { NotebookOwner, NotebookSourceAccess } from "./notebooks.js";
+
+interface Observation { principal: string; ref: ArtifactRef; publication: string }
+const principalKey = (owner: NotebookOwner) => hashValue(["notebook-original-owner-v1", owner.tenantId, owner.userId]);
+const prefix = (tenantId: string, principal: string) => `memory/${encodeURIComponent(tenantId)}/observed-originals/${principal}/`;
+const pathFor = async (principal: string, ref: ArtifactRef) => prefix(ref.tenantId, principal) + await hashValue(refKey(ref));
+
+// An unchanged body can be seen in a later round. Observation time and run metadata differ across rounds.
+const publicationHash = (a: Artifact<unknown>) => {
+  const { observedAt: _time, producer, ...content } = a;
+  return hashValue([producer.pluginId, producer.version, content]);
+};
+
+/** Immutable, content-free proof of which exact original a principal's authenticated source actually returned. */
+export class ObservedNotebookOriginals implements NotebookSourceAccess {
+  constructor(private readonly objects: ObjectStorePort, private readonly vault: VaultStore) {}
+
+  async observe(owner: NotebookOwner, fresh: Artifact<RawItem>, current: () => Promise<boolean>): Promise<void> {
+    if (!owner.tenantId || !owner.userId || fresh.tenantId !== owner.tenantId || fresh.kind !== "RawItem" ||
+      fresh.state !== "complete" || fresh.provenance.state !== "original" || fresh.data.bodyFetched !== true ||
+      fresh.producer.pluginId !== "lms-watch" || fresh.data.tenantId !== owner.tenantId || !await current())
+      throw new Error("verified collection required");
+    const ref = artifactRef(fresh), principal = await principalKey(owner);
+    const committed = await this.vault.readRevision(ref), publication = await publicationHash(fresh);
+    if (!committed || await publicationHash(committed) !== publication) throw new Error("observed original is not committed");
+    const key = await pathFor(principal, ref);
+    const evidence: Observation = { principal, ref, publication };
+    const body = JSON.stringify(evidence);
+    if (!await current()) throw new Error("collection authorization changed");
+    if (!await this.objects.putIfMatch(key, new TextEncoder().encode(body), null)) {
+      const existing = await this.objects.get(key);
+      if (!existing || new TextDecoder().decode(existing.body) !== body) throw new Error("conflicting original observation");
+    }
+  }
+
+  async canRead(owner: NotebookOwner, ref: ArtifactRef): Promise<boolean> {
+    if (!owner.tenantId || !owner.userId || ref.tenantId !== owner.tenantId) return false;
+    const principal = await principalKey(owner);
+    const row = await this.objects.get(await pathFor(principal, ref));
+    if (!row) return false;
+    const evidence = JSON.parse(new TextDecoder().decode(row.body)) as Observation;
+    if (evidence.principal !== principal || refKey(evidence.ref) !== refKey(ref)) return false;
+    const source = await this.vault.readRevision(ref);
+    return !!source && await publicationHash(source) === evidence.publication;
+  }
+}
