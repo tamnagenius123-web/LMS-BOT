@@ -212,7 +212,8 @@ export class MemoryBroker {
       const retained = await this.episodes.readEpisodeByKey(owner, episodeKey);
       if (await this.entries.deletionFor(tenantId, entryId)) return { status: 410 };
       const live = row();
-      if (!retained || retained.tenantId !== tenantId || retained.userId !== userId || retained.evidence.tenantId !== tenantId
+      if (!retained || (retained.expiresAt != null && Date.parse(retained.expiresAt) <= Date.parse(this.now()))
+        || retained.tenantId !== tenantId || retained.userId !== userId || retained.evidence.tenantId !== tenantId
         || !final.evidenceRefs.some(ref => ref.artifactId === retained.evidence.artifactId && ref.revisionId === retained.evidence.revisionId
           && JSON.stringify(ref.anchor) === JSON.stringify(retained.evidence.anchor))
         || !live || live.phase !== journal.phase || (live.phase === "pending" && live.expires_ms != null
@@ -442,6 +443,8 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
     inputTenant: () => auth.tenantId, validateInput: (value): value is Input => value === input.data,
     nonReplayable: true, secretInput: ["statement"], secretResult: ["card", "projection", "episode"],
     execute: async value => {
+      // Audit only the authorized access. Resolve the retained text after the audit has committed.
+      if (isEvidence) return { status: 200 } as Reply;
       if (isStudentDecision) {
         const current = await readAppSession(token, env.APP_SESSIONS!);
         if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
@@ -453,11 +456,19 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
   }, audit, time);
   if (!result.ok) return Response.json({ ok: false, code: result.code }, {
     status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });
+  let output = result.value;
   if (isProjection || isEvidence) {
-    const current = await readAppSession(token, env.APP_SESSIONS).catch(() => null);
-    if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
-      || !mayAccessStudentMemory(current) || !current.enabledCapabilities.includes("read-source"))
-      return Response.json({ ok: false }, { status: 403 });
+    const mayDisclose = async () => {
+      const current = await readAppSession(token, env.APP_SESSIONS!).catch(() => null);
+      return current && current.tenantId === auth.tenantId && current.userId === auth.userId
+        && mayAccessStudentMemory(current) && current.enabledCapabilities.includes("read-source");
+    };
+    if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
+    if (isEvidence) {
+      try { output = await broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, input.data); }
+      catch { return Response.json({ ok: false }, { status: 503 }); }
+      if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
+    }
   }
-  return Response.json(result.value, { status: result.value.status, headers: { "cache-control": "private, no-store" } });
+  return Response.json(output, { status: output.status, headers: { "cache-control": "private, no-store" } });
 }

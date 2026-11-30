@@ -9,21 +9,21 @@ import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js"
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, now = Date.now) {
   const { sql, close } = nodeSqlitePort();
   t.after(close);
-  const objects = new MemoryObjectStore(), episodes = new EpisodicMemoryStore(sql, objects);
+  const objects = new MemoryObjectStore(), episodes = new EpisodicMemoryStore(sql, objects, now);
   const entries = new LearnerMemoryStore(new VaultStore(objects), objects);
   const owner = { tenantId: "ssu", userId: "learner" }, scope = { kind: "user" } as const;
   const actor = { ...owner, studentMemoryVerified: true as boolean, enabledCapabilities: ["read-source"] };
-  const record = { ...owner, source: "conversation", permission: "permitted", scope, recordedAt: new Date().toISOString(), pinned: false,
+  const record = { ...owner, source: "conversation", permission: "permitted", scope, recordedAt: new Date(now()).toISOString(), pinned: false,
     episode: { tenantId: owner.tenantId, sessionId: "session", turnRevision: "rev" }, text: "practice recall only", entryKind: "goal",
     evidence: { tenantId: owner.tenantId, artifactId: "event", revisionId: "rev", anchor: { kind: "body" } } };
   const audit = new SqliteAudit(sql);
   const openBroker = () => new MemoryBroker(sql, entries, episodes, { async generate() { return {
     provider: "openai", model: "synthetic", effort: "low", text: JSON.stringify({ statement: "Confirm this example.", reason: "requested" }),
     receipt: { providerRequestId: "fixture", inputTokens: 0, outputTokens: 0, accountedUSD: 0, accounting: "conservative-upper-bound" } }; } },
-    undefined, undefined, { async readPermittedTurn() { return record; } });
+    () => new Date(now()).toISOString(), undefined, { async readPermittedTurn() { return record; } });
   const env = { MEMORY_BROKER: openBroker(), APP_SESSIONS: { async readSession() {
     const { studentMemoryVerified, ...auth } = actor;
     return { ...auth, ...(studentMemoryVerified && { studentMemoryVerified: true }), expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
@@ -104,6 +104,46 @@ test("a student opens only the retained source episode of the exact current memo
   assert.equal(unavailable.status, 404);
   assert.ok(!JSON.stringify(unavailable.data).includes(f.record.text));
   assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(f.record.text));
+});
+
+test("erasure while the evidence access audit completes prevents disclosure of the prior text", async t => {
+  const f = fixture(t);
+  await f.episodes.capture(f.owner, f.record);
+  f.actor.enabledCapabilities.push("write-internal");
+  const { candidate } = (await f.send({ action: "propose", operationId: "mine", ...f.target }, "/memory/proposals")).data.card;
+  f.actor.enabledCapabilities = ["read-source"];
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => {
+    await complete(...args);
+    await f.episodes.erase(f.owner, f.target.sessionId, f.target.turnRevision);
+  };
+  const response = await f.send({ action: "read-evidence", operationId: "mine", artifactId: candidate.artifactId,
+    revisionId: candidate.revisionId, contentHash: candidate.contentHash }, "/memory/evidence");
+  assert.equal(response.status, 404);
+  assert.ok(!JSON.stringify(response.data).includes(f.record.text));
+  assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(f.record.text));
+});
+
+test("a confirmed memory cannot disclose an episode that expires at the final read", async t => {
+  let now = Date.now();
+  const f = fixture(t, () => now);
+  await f.episodes.capture(f.owner, f.record);
+  f.actor.enabledCapabilities.push("write-internal");
+  const { candidate } = (await f.send({ action: "propose", operationId: "mine", ...f.target }, "/memory/proposals")).data.card;
+  await f.send({ action: "keep", operationId: "mine", artifactId: candidate.artifactId, revisionId: candidate.revisionId,
+    contentHash: candidate.contentHash }, "/api/student/memory/decisions");
+  const [saved] = (await f.env.MEMORY_BROKER.review(f.owner, "")).items;
+  const read = f.episodes.readEpisodeByKey.bind(f.episodes);
+  let reads = 0;
+  f.episodes.readEpisodeByKey = async (...args) => {
+    const result = await read(...args);
+    if (++reads === 2 && result?.expiresAt) now = Date.parse(result.expiresAt);
+    return result;
+  };
+  const response = await f.send({ action: "read-evidence", operationId: "mine", artifactId: saved!.artifactId,
+    revisionId: saved!.revisionId, contentHash: saved!.contentHash }, "/memory/evidence");
+  assert.equal(response.status, 404);
+  assert.ok(!JSON.stringify(response.data).includes(f.record.text));
 });
 
 test("authority lost while the search audit commits prevents any history disclosure", async t => {
