@@ -10,7 +10,8 @@ const ref = studentNotebookPinSchema.extend({ tenantId: id,
     .refine(a => a.start < a.end) });
 const response = z.object({ mode: z.enum(["lexical", "dense"]), matches: z.array(z.object({
   ref, title: z.string().max(160), excerpt: z.string().max(240),
-})).max(10) });
+})).max(10), pagination: z.object({ page: z.int().nonnegative(), pageCount: z.int().nonnegative(),
+  requiresSelectionNarrowing: z.literal(true).optional() }).optional() });
 
 export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {
   const doc = section.ownerDocument;
@@ -37,7 +38,10 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   status.setAttribute("role", "status");
   panel.setAttribute("aria-label", "선택한 노트북의 공지·과제 검색");
   panel.hidden = true;
-  panel.append(form, status, list);
+  const pages = el("nav");
+  pages.setAttribute("aria-label", "검색 결과 페이지");
+  pages.hidden = true;
+  panel.append(form, status, list, pages);
   const detail = mountSourceDetail(panel, fetcher, invalidateSelection);
   section.append(panel);
 
@@ -48,6 +52,8 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     pending?.abort();
     pending = null;
     list.replaceChildren();
+    pages.replaceChildren();
+    pages.hidden = true;
     status.textContent = "";
     submit.disabled = false;
     prepare.disabled = false;
@@ -80,7 +86,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
   });
   input.addEventListener("input", clearResults);
   semantic.addEventListener("change", () => { clearResults(); details.hidden = !semantic.checked; });
-  async function run(preparing: boolean) {
+  async function run(preparing: boolean, requestedPage = 0) {
     clearResults();
     const query = input.value.trim();
     if (!selected || doc.hidden || (preparing ? !semantic.checked : !query)) return;
@@ -94,7 +100,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
         body: JSON.stringify(preparing ? { ...pin, action: "prepare" } : {
-          ...pin, query, limit: 10, includeExcerpts: true, ...(semantic.checked && { semantic: true }),
+          ...pin, query, limit: 10, includeExcerpts: true, ...(semantic.checked ? { semantic: true } : { page: requestedPage }),
         }) });
       if (pending !== controller) return;
       if (!res.ok) {
@@ -124,6 +130,20 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
       }
       const method = page.mode === "dense" ? "의미 검색" : "단어 검색";
       status.textContent = page.matches.length ? `${method} 결과 ${page.matches.length}건` : `${method}에서 일치하는 공지나 과제가 없어요.`;
+      if (page.pagination && page.pagination.pageCount > 1) {
+        const { page: current, pageCount } = page.pagination;
+        status.textContent += ` · ${current + 1}/${pageCount}페이지`;
+        for (const [label, target] of [["이전 결과", current - 1], ["다음 결과", current + 1]] as const) {
+          const button = el("button", label);
+          button.type = "button";
+          button.disabled = target < 0 || target >= pageCount;
+          button.addEventListener("click", () => void run(false, target));
+          pages.append(button);
+        }
+        pages.hidden = false;
+      }
+      if (page.pagination?.requiresSelectionNarrowing)
+        status.textContent += " · 일치하는 자료가 많아 일부 근거만 표시했어요. 노트북의 선택 자료를 나눠 검색해 주세요.";
     } catch {
       if (pending === controller) status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
     } finally {

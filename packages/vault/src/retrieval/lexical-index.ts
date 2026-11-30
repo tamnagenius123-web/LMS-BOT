@@ -1,6 +1,7 @@
 import { refKey, type ArtifactRef } from "../../../contracts/src/artifacts.js";
 import { admitRetrieval, type PublicationLookup, type RetrievalContext } from "../../../contracts/src/retrieval.js";
 import { hashValue } from "../../../core/src/collection.js";
+import { BoundedCourseSearch } from "../../../core/src/retrieval/bounded-course-search.js";
 import { KOREAN_ANALYZER, KOREAN_MORPH_ANALYZER, koreanQueryTerms, koreanTerms, type KoreanAnalyzerRevision } from "../../../core/src/retrieval/korean-terms.js";
 import type { SourcePassage } from "../../../core/src/retrieval/source-passages.js";
 import { budgetKey, chunkPassage, type PassageBudget } from "../../../core/src/retrieval/token-chunks.js";
@@ -54,19 +55,25 @@ export function notebookExcerpt(sql: SqlPort, query?: string) {
  * no terms or locators from a private notebook are persisted by this read. */
 export function notebookPassageRanking(sql: SqlPort, query: string, limit: number) {
   const scoreText = notebookScore(sql, query);
-  const top: { id: Buffer; score: number; candidate: SourcePassage["candidate"] }[] = [];
+  const search = new BoundedCourseSearch();
+  let matchingSources = 0;
   function add(passages: readonly SourcePassage[]) {
+    let matched = false;
     for (const passage of passages) {
       const score = scoreText(passage.header + "\n" + passage.text);
-      if (!score) continue;
-      const id = Buffer.from(passage.id); // Match SQLite BINARY tie ordering over UTF-8 IDs.
-      const before = top.findIndex(row => score > row.score || (score === row.score && id.compare(row.id) < 0));
-      if (before >= 0) top.splice(before, 0, { id, score, candidate: passage.candidate });
-      else if (top.length < limit) top.push({ id, score, candidate: passage.candidate });
-      if (top.length > limit) top.pop();
+      if (score <= 0) continue;
+      matched = true;
+      search.add({ id: passage.id, score, ref: passage.candidate.ref, contentHash: passage.candidate.contentHash });
     }
+    // The catalog supplies one complete set of passages per distinct pinned original.
+    if (matched) matchingSources++;
   }
-  return { add, hits: () => top.map(row => ({ ref: row.candidate.ref, contentHash: row.candidate.contentHash })) };
+  function result() {
+    const ranked = search.plan(limit);
+    return { hits: ranked.visible.map(({ ref, contentHash }) => ({ ref, contentHash })),
+      coverage: { matchingSources, ...(ranked.requiresSelectionNarrowing && { requiresSelectionNarrowing: true as const }) } };
+  }
+  return { add, result };
 }
 type Owner = Pick<RetrievalContext, "tenantId" | "userId">;
 type PassageLocator = Pick<SourcePassage, "id" | "candidate" | "kind" | "representation" | "representationHash" | "start" | "end" | "fidelity"> &

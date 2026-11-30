@@ -5,6 +5,7 @@ import { admitRetrieval, assertRetrievalDisclosure, sameEmbeddingProfile, type E
   type PublicationLookup, type RetrievalCandidate, type RetrievalContext, type RetrievalReceipt } from "../../../packages/contracts/src/retrieval.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { COURSE_SEARCH_SHORTLIST_LIMIT } from "../../../packages/core/src/retrieval/bounded-course-search.js";
 import type { TenantProviderFactory } from "../../../packages/providers/src/provider-factory.js";
 import type { CourseLexicalIndex } from "../../../packages/vault/src/retrieval/lexical-index.js";
 import type { NotebookCourseReceipt } from "../../../packages/vault/src/retrieval/notebook-course-catalog.js";
@@ -15,7 +16,9 @@ import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 const intentSchema = z.strictObject({ requestId: browserRefSchema, notebookId: browserRefSchema,
   query: z.string().trim().min(1).max(512), limit: z.int().min(1).max(30), semantic: z.boolean().default(false),
-  sourceSetRevisionId: browserRefSchema.optional(), includeExcerpts: z.boolean().optional() });
+  sourceSetRevisionId: browserRefSchema.optional(), includeExcerpts: z.boolean().optional(),
+  page: z.int().min(0).max(COURSE_SEARCH_SHORTLIST_LIMIT - 1).optional() }).refine(intent => intent.page === undefined
+    || (intent.includeExcerpts && !!intent.sourceSetRevisionId && !intent.semantic));
 const prepareSchema = z.strictObject({ action: z.literal("prepare"), requestId: browserRefSchema,
   notebookId: browserRefSchema, sourceSetRevisionId: browserRefSchema });
 const courseRequest = z.union([intentSchema, prepareSchema]);
@@ -143,7 +146,8 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
           return { mode: "notebook", method: "dense", receipt: result.receipt, indexRevision: result.indexRevision };
         }
       }
-      const receipt = await notebooks!.searchNotebook(owner, intent.notebookId, intent.query, intent.limit);
+      const limit = intent.page === undefined ? intent.limit : COURSE_SEARCH_SHORTLIST_LIMIT;
+      const receipt = await notebooks!.searchNotebook(owner, intent.notebookId, intent.query, limit);
       if (!receipt) return null;
       if (intent.sourceSetRevisionId && receipt.sourceSetRevisionId !== intent.sourceSetRevisionId) return { mode: "changed" };
       return { mode: "notebook", method: "lexical", receipt };
@@ -167,7 +171,11 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
     if (result.value.mode === "prepared" || "action" in intent) return reply({}, 503);
     if (result.value.mode === "notebook") {
       await requireSession();
-      const matches = await notebooks!.discloseNotebook(owner, intent.notebookId, result.value.receipt, intent.query);
+      const receipt = result.value.receipt;
+      const pageCount = Math.ceil(receipt.hits.length / intent.limit);
+      const pageStart = (intent.page ?? 0) * intent.limit;
+      const visible = intent.page === undefined ? receipt : { ...receipt, hits: receipt.hits.slice(pageStart, pageStart + intent.limit) };
+      const matches = await notebooks!.discloseNotebook(owner, intent.notebookId, visible, intent.query);
       if (!matches) return reply({}, 409);
       if (result.value.method === "dense") {
         const verified = await semanticNotebook?.(owner, await sessionDigest(token), { kind: "current", requestId,
@@ -182,7 +190,10 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
       if (!await notebooks!.notebookRevisionCurrent(owner, intent.notebookId, result.value.receipt.sourceSetRevisionId)) return reply({}, 409);
       // Bracket the final remote publication check with reads of the same authenticated session.
       await requireSession();
-      return reply({ mode: result.value.method, evidence: matches.map(hit => hit.ref), ...(intent.includeExcerpts && { matches }) }, 200);
+      if (intent.page !== undefined && intent.page >= Math.max(1, pageCount)) return reply({}, 400);
+      return reply({ mode: result.value.method, evidence: matches.map(hit => hit.ref), ...(intent.includeExcerpts && { matches }),
+        ...(intent.page !== undefined && { pagination: { page: intent.page, pageCount,
+          ...(receipt.coverage?.requiresSelectionNarrowing && { requiresSelectionNarrowing: true }) } }) }, 200);
     }
     const latest = await open();
     if (!latest) return reply({}, 404);
