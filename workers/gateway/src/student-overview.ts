@@ -48,13 +48,17 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
     return json({ status: "forbidden" }, 403);
   if (url.search !== "" || request.body !== null) return json({ status: "bad_request" }, 400);
   const { APP_SESSIONS, STUDENT_OVERVIEW } = env;
-  if (!APP_SESSIONS || !STUDENT_OVERVIEW) return json({ status: "unavailable" }, 503);
+  if (!APP_SESSIONS) return json({ status: "unavailable" }, 503);
   const token = sessionCookie(request);
   if (!token) return json({ status: "sign_in_required" }, 401);
   try {
     const session = await readAppSession(token, APP_SESSIONS);
     if (!session) return json({ status: "sign_in_required" }, 401);
     if (!session.enabledCapabilities.includes("read-source")) return json({ status: "forbidden" }, 403);
+    // The read-model source is bound separately from the session store;
+    // a verified session still gets the truthful unavailable state,
+    // never fixture data dressed as a timetable.
+    if (!STUDENT_OVERVIEW) return json({ status: "unavailable" }, 503);
     const raw = await STUDENT_OVERVIEW.readOverview(session.tenantId, session.userId);
     if (raw === null) {
       const absent: StudentOverview = { status: "disconnected", courses: [], updatedAt: null };
