@@ -18,7 +18,8 @@ import {
   type OpenRouterSpeechOptions, type SpeechAudioPort,
 } from "./openrouter-speech.js";
 import { guardedSpeechPort } from "./speech-gate.js";
-import { embedSelectedBatch, type EmbeddingAuthority, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
+import { embedSelectedBatch, selectedIndexTokenizer, type EmbeddingAuthority, type EmbeddingOptions, type EmbeddingRequest, type EmbeddingResult } from "./embedding-broker.js";
+import { indexCourseDocuments, type CourseDocumentJob, type CourseDocumentTarget } from "./document-indexing.js";
 
 export type ProviderFactoryRefusalCode =
   | RouteRefusalCode
@@ -134,6 +135,12 @@ export class TenantProviderFactory {
     return embedSelectedBatch(this.tenantId, this.userId, request, this.deps.embedding, this.deps.meter,
       connection => this.keyVaultFor(connection).resolve(this.tenantId, connection.secretRef, connection.provider),
       this.deps.http ?? fetch, authority);
+  }
+
+  indexDocuments(job: CourseDocumentJob, target: CourseDocumentTarget) {
+    const owner = { tenantId: this.tenantId, userId: this.userId };
+    const tokenizer = selectedIndexTokenizer(this.tenantId, this.userId, this.deps.embedding, job.index);
+    return indexCourseDocuments(owner, job, target, tokenizer, (request, authority) => this.embed(request, authority));
   }
 
   private keyVaultFor(connection: ProviderConnection): KeyVaultPort {
