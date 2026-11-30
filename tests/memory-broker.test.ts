@@ -89,7 +89,7 @@ function fixture(t: TestContext, beforeModel?: () => Promise<void>, timing?: { n
   };
   const capture = { action: "propose", sessionId: "session-a", turnRevision: "turn-a" };
   const project = (kind: string) => send({ action: "read-projection", kind }, {}, "/memory/projections");
-  return { entries, actor, env, sql, send, project, signal, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
+  return { entries, objects, actor, env, sql, send, project, signal, capture, openBroker, count: () => modelCalls, setModel: (s: string) => { modelText = s; } };
 }
 
 test("page assembly drops a card erased or expired while another entry was being read", async t => {
@@ -125,6 +125,47 @@ test("a verified student's own-memory decision binds owner and candidate without
   assert.equal((await decide({ ...exact, revisionId: "stale" })).status, 409);
   assert.equal((await decide(exact)).status, 200);
   assert.equal((await f.env.MEMORY_BROKER.review(f.actor, "")).items[0]?.state, "confirmed");
+});
+
+test("editing a confirmed memory requires its exact head, preserves sources, and replays without a second revision", async t => {
+  let now = "2026-01-01T00:00:00Z";
+  const f = fixture(t, undefined, { now: () => now, expiresAt: "2099-01-01T00:00:00Z" }, async () => {}, true);
+  const candidate = (await f.send(f.capture)).data.card.candidate;
+  const target = (row: { artifactId: string; revisionId: string; contentHash: string }) => ({
+    operationId: "proposal-a", artifactId: row.artifactId, revisionId: row.revisionId, contentHash: row.contentHash });
+  f.actor.enabledCapabilities = ["read-source"];
+  const decide = (body: object) => f.send(body, {}, "/api/student/memory/decisions");
+  assert.equal((await decide({ ...target(candidate), action: "keep" })).status, 200);
+  const [prior] = (await f.env.MEMORY_BROKER.review(f.actor, "")).items;
+  const edit = { ...target(prior!), action: "edit-confirmed", statement: "My revised wording" };
+  f.actor.userId = "another";
+  assert.equal((await decide(edit)).status, 404);
+  f.actor.userId = "student-a";
+  assert.equal((await decide({ ...edit, contentHash: "wrong" })).status, 409);
+  const put = f.objects.putIfMatch.bind(f.objects);
+  let failHead = true;
+  f.objects.putIfMatch = async (key, body, etag) => {
+    if (failHead && key.startsWith("head/")) { failHead = false; throw Error("interrupted head commit"); }
+    return put(key, body, etag);
+  };
+  assert.equal((await decide(edit)).status, 503);
+  now = "2026-01-02T00:00:00Z";
+  f.env.MEMORY_BROKER = f.openBroker();
+  const saved = await decide(edit);
+  assert.equal(saved.status, 200);
+  const retry = await decide(edit);
+  assert.deepEqual(retry, saved);
+  assert.equal((await decide({ ...edit, statement: "Obsolete competing edit" })).status, 409);
+  const [updated] = (await f.env.MEMORY_BROKER.review(f.actor, "")).items;
+  assert.equal(updated!.statement, edit.statement);
+  assert.deepEqual(updated!.evidence, prior!.evidence);
+  assert.notEqual(updated!.revisionId, prior!.revisionId);
+  assert.equal(f.sql.rows("SELECT revision FROM memory_edit_times").length, 0);
+  assert.equal((await f.project("user")).data.projection.result.body, edit.statement);
+  const more = ["First change", "Second change"].map(statement =>
+    decide({ ...target(updated!), action: "edit-confirmed", statement }));
+  assert.deepEqual((await Promise.all(more)).map(result => result.status).sort(), [200, 409]);
+  assert.equal(f.sql.rows("SELECT revision FROM memory_edit_times").length, 0);
 });
 
 test("the personal files regenerate from authenticated current heads, exclude unconfirmed or foreign content and forget deleted entries", async t => {
