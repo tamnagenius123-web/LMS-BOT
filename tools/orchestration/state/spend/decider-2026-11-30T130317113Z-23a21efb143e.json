@@ -1,0 +1,10 @@
+{
+  "receiptId": "decider-2026-11-30T130317113Z-23a21efb143e",
+  "route": "perplexity/pplx-decider-v1.3:free",
+  "packetHash": "23a21efb143edfb08b4783ccb37cfec30a734b1974a20dc24e20067ba0282cd1",
+  "maxChargeNano": "7980",
+  "resolvedModel": null,
+  "at": "2026-11-30T13:03:17.262Z",
+  "status": "unknown",
+  "actualNano": null
+}

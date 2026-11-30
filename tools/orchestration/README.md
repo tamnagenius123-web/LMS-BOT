@@ -53,3 +53,31 @@ types: `respond` (accept / reject / yield), `counter`, `accept_counter`,
 / defer — supervisors are agents whose profile lists role `supervisor`),
 `withdraw`, `commit` (a takeover commit carries the receiver's
 `acceptedHash`, which must equal the holder's recorded content).
+
+## Live residual Decider and the US$3 budget (owner activation, 2026-11-30)
+
+The owner turned the tracker's residual Decider on and set the
+orchestration layer's paid budget to **US$3 in total, with no reset**
+(this supersedes decision D4's US$1/month sub-cap). Both are recorded
+in `parameters.json` (`decider.*`, `budget.usdCeiling`).
+
+- **Route.** The pinned model is `perplexity/pplx-decider-v1.3`.
+  - The unsuffixed route answers 404 on this account.
+  - The owner approved the `perplexity/pplx-decider-v1.3:free` route, which resolves to `perplexity/pplx-decider-v1.3-20261112`.
+  - A resolved model outside the `perplexity/pplx-decider-v1.3` line is rejected. There is no fallback model.
+- **Budget.** Every live call is admitted against the spend ledger in `state/spend/`: one write-ahead record file per call.
+  - The record is replayed through the kernel's reservation reducer (`kernel/budget.ts`).
+  - Each call reserves its maximum at the paid price ($0.02/M input), even on the free route.
+  - It settles from the provider's reported usage.
+  - A call with an unknown outcome keeps its maximum: there is no refund.
+  - Commit the record files with your PR; the merged history is the ledger.
+- **Run.**
+  ```
+  NODE_USE_ENV_PROXY=1 LMS_BOT_LIVE_PAID=1 OPENROUTER_API_KEY=<surrogate> \
+    node --import tsx tools/tracker/src/cli.ts consult \
+    --board docs/design/demo-snippets/roadmap/units.json --packet <packet.json> --live
+  ```
+  - The key is a surrogate swapped by the egress proxy, as for `scripts/run-live-openrouter-speech.py`.
+  - `NODE_USE_ENV_PROXY=1` makes Node's `fetch` use that proxy. Without it the request goes out direct and gets a 401.
+  - Without every switch, the result is the NOT_RUN receipt.
+- **What the Decider may do.** It only picks among the packet's candidates. A choice probability below 0.7 counts as unsettled, and nothing acts on it.
