@@ -77,6 +77,34 @@ class Policy(unittest.TestCase):
                               base_row_files=GENERATED_TEXTS,
                               head_row_files={k: v + "\n" for k, v in shrunk.items()}))
 
+    def test_board_version_sections(self):
+        board_path = "docs/design/demo-snippets/roadmap/units.json"
+        versions_path = "docs/design/ROADMAP_VERSIONS.md"
+        board = json.dumps({"units": [{"unit_id": "X01", "version": "1.6.0"}]})
+        doc_without = "## v1.5.0 — Backend binding and scenario integration\n"
+        doc_with = doc_without + "\n## v1.6.0 — Next stage\n"
+        # Registering units for a section-less version fails, naming the section.
+        errs = check(BODY, [board_path], "", "", head_board=board, head_versions=doc_without)
+        self.assertTrue(any("## v1.6.0 — " in e for e in errs), errs)
+        # A board whose versions all have sections passes.
+        self.assertEqual(check(BODY, [board_path], "", "",
+                               head_board=board, head_versions=doc_with), [])
+        # Adding the section in the same change passes.
+        self.assertEqual(check(BODY, [board_path, versions_path], "", "",
+                               head_board=board, head_versions=doc_with), [])
+        # Only the missing version is named when several are registered.
+        board2 = json.dumps({"units": [{"unit_id": "X01", "version": "1.5.0"},
+                                        {"unit_id": "X02", "version": "1.6.0"}]})
+        errs = check(BODY, [board_path], "", "", head_board=board2, head_versions=doc_without)
+        self.assertTrue(any("for v1.6.0" in e for e in errs), errs)
+        self.assertFalse(any("for v1.5.0" in e for e in errs), errs)
+        # The guard stays silent when the board is not part of the change.
+        self.assertEqual(check(BODY, ["docs/example.md"], "", "",
+                               head_board=board, head_versions=doc_without), [])
+        # An unparsable board fails closed.
+        self.assertTrue(check(BODY, [board_path], "", "",
+                              head_board="{nope", head_versions=doc_with))
+
     def test_entrypoint_runs_base_checker_on_exact_head(self):
         entry = Path(__file__).with_name("bootstrap.py").resolve()
         with tempfile.TemporaryDirectory() as td:
