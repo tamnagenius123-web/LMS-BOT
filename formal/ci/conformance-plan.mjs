@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { changedFiles } from "../../ci/affected/scope.mjs";
+import { execFileSync } from "node:child_process";
+import { changedFiles, resolveCheckedOutBase } from "../../ci/affected/scope.mjs";
 
 const memory = "canonical_memory_consumption_safe";
 const promotion = "promotion_preserves_boundary";
@@ -12,9 +12,13 @@ const budgetActions = fixtureDir + "actions.ts";
 
 export function conformanceChangedPaths(root, env) {
   if (env.GITHUB_EVENT_NAME !== "pull_request") return null;
-  const base = JSON.parse(readFileSync(env.GITHUB_EVENT_PATH, "utf8")).pull_request.base.sha;
-  assert.match(base, /^[0-9a-f]{40}$/);
-  return changedFiles(base, root);
+  try {
+    const base = resolveCheckedOutBase(env, (rev) => execFileSync(
+      "git", ["rev-parse", "--verify", rev], { cwd: root, encoding: "utf8" }).trim());
+    return base ? changedFiles(base, root) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function selectConformanceClaims(registry, changedPaths) {
