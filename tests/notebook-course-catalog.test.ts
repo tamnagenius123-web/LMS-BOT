@@ -9,13 +9,22 @@ import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js"
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { NotebookCourseCatalog } from "../packages/vault/src/retrieval/notebook-course-catalog.js";
 import { CourseLexicalIndex } from "../packages/vault/src/retrieval/lexical-index.js";
+import { NotebookDenseCatalog, notebookDenseGeneration } from "../packages/vault/src/retrieval/notebook-dense-catalog.js";
+import { chunkPassage } from "../packages/core/src/retrieval/token-chunks.js";
+import { indexCourseDocuments, type CourseDocumentTarget } from "../packages/providers/src/document-indexing.js";
+import { hostedEmbeddingProfile } from "../packages/providers/src/embedding-batch.js";
+import { OPENAI_EMBEDDING_MODEL } from "../packages/contracts/src/provider-connection.js";
+import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
+import { fakeR2Bucket } from "./fake-r2-bucket.js";
+import type { ObjectStorePort } from "../packages/vault/src/object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 
 const owner = { tenantId: "fixture", userId: "one" }, peer = { ...owner, userId: "two" };
 const book = "same-name";
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, objects: ObjectStorePort = new MemoryObjectStore()) {
   const db = nodeSqlitePort(); t.after(db.close);
-  const objects = new MemoryObjectStore(), vault = new VaultStore(objects);
+  const vault = new VaultStore(objects);
   const grants = new ObservedNotebookOriginals(objects, vault);
   const repo = (user = owner) => new NotebookSourceSetRepository(objects, vault, null, user, grants);
   const catalog = new NotebookCourseCatalog(db.sql, objects);
@@ -209,3 +218,101 @@ test("long original excerpts show the answer to exact and inflected queries, wit
     else assert.equal(hit.excerpt, body.slice(0, 240));
   }
 });
+
+async function checkDenseReuseAndWithdrawal(t: TestContext, withdrawal: "observed grant" | "published original") {
+  const f = await fixture(t, r2ObjectStore(fakeR2Bucket()));
+  const one = await f.put("one", "notice", "# 첫째\n중간고사 범위입니다.\n# 둘째\n완전히 다른 수업 장소입니다.");
+  const { sourceSet } = await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: book, sources: [one] });
+  const dense = new NotebookDenseCatalog(f.db.sql, f.objects), terms = { revision: "fixture-tokenizer", countInput: (s: string) => s.length };
+  const profile = hostedEmbeddingProfile({ model: OPENAI_EMBEDDING_MODEL, modelRevision: "fixture-model", tokenizerRevision: terms.revision, priceSnapshot: "price", payerRef: "owner-route" });
+  const pin = { notebookId: book, sourceSetRevisionId: sourceSet.revisionId, profile, indexRevision: await notebookDenseGeneration(owner, book, profile) };
+  assert.equal(await dense.coverage(owner, pin), false);
+  assert.deepEqual(await dense.sources(owner, pin), [one]);
+  assert.equal(await dense.sources(peer, pin), null);
+  assert.equal(await dense.documents(peer, pin, one), null);
+  assert.equal(await dense.documents(owner, { ...pin, indexRevision: "unregistered" }, one), null);
+  const doc = await dense.documents(owner, pin, one); assert.ok(doc);
+  const chunks = doc.passages.flatMap(p => chunkPassage(p, { tokenizerRevision: terms.revision, maxTokens: 1000, countInput: terms.countInput }));
+  const layout = chunks.map(p => ({ id: p.id, mode: p.mode, tokens: terms.countInput(p.input) }));
+  const axis = (i: number) => Array.from({ length: 1024 }, (_, j) => Number(i === j));
+  let sent = 0;
+  const meter = new SqlitePaidCounter(f.db.sql, "fixture-ledger", () => "2026-11-30", { capUSD: 1, subBudgetsUSD: { embedding: 1 } });
+  const job = { source: one, indexRevision: pin.indexRevision, index: profile };
+  const target: CourseDocumentTarget = { read: async () => ({ contentHash: doc.contentHash, passages: chunks }),
+    state: async b => {
+      assert.equal(await dense.batchState(owner, pin, { ...b, inputDigest: "substituted" }, layout), "paused");
+      assert.equal(await dense.batchState(owner, pin, b, [...layout].reverse()), "paused");
+      assert.equal(await dense.batchState(peer, pin, b, layout), "paused");
+      return dense.batchState(owner, pin, b, layout);
+    },
+    publishIfCurrent: async (b, r) => {
+      assert.equal(await dense.publish(owner, pin, b, layout, { ...r, vectors: [axis(5)] }), false);
+      assert.equal(await dense.publish(owner, pin, b, layout, r), true);
+      assert.equal(await dense.publish(owner, pin, b, layout, { ...r, reservationId: "other" }), false);
+      return dense.publish(owner, pin, b, layout, r);
+    } };
+  const index = (work = job, destination = target) => indexCourseDocuments(owner, work, destination, terms, async req => {
+    const attempt = await meter.runRoutedAttempt({ route: "embedding", connectionId: profile.payerRef, credentialVersion: 1,
+      attemptId: req.attemptId, requestDigest: await hashValue(req.items) }, 0.001, async () => {
+      sent++; return { value: req.items.map((_, i) => axis(i)), accountedUSD: 0.0001 };
+    });
+    if (attempt.kind === "replayed") return { mode: "lexical", reason: "prior-attempt" };
+    return { mode: "dense", profile, vectors: attempt.value, requestId: "synthetic-provider", provider: "fixture", reservationId: attempt.receipt.reservationId };
+  });
+  assert.equal((await index()).status, "complete"); assert.equal((await index()).status, "complete"); assert.equal(sent, 1);
+  assert.equal(await dense.coverage(owner, pin), true);
+  const receipt = await new NotebookDenseCatalog(f.db.sql, f.objects).search(owner, pin, axis(1), 1); assert.ok(receipt);
+  assert.deepEqual(receipt.hits[0]?.ref, doc.passages[1]!.candidate.ref);
+  assert.ok(!(JSON.stringify(receipt).includes("장소")));
+  assert.match((await f.catalog.disclose(owner, book, receipt))![0]!.excerpt, /장소/);
+  const sibling = "another-book";
+  const selected = await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: sibling, sources: [one] });
+  const otherPin = { ...pin, notebookId: sibling, sourceSetRevisionId: selected.sourceSet.revisionId,
+    indexRevision: await notebookDenseGeneration(owner, sibling, profile) };
+  assert.equal(await dense.search(peer, pin, axis(1), 1), null);
+  assert.equal(await dense.search(owner, { ...pin, profile: { ...profile, payerRef: "another" } }, axis(1), 1), null);
+  await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: book, sources: [] });
+  assert.equal(await dense.coverage(owner, pin), false);
+  assert.equal(await dense.search(owner, pin, axis(1), 1), null);
+  assert.equal(await f.catalog.disclose(owner, book, receipt), null);
+  assert.equal(await dense.coverage(owner, otherPin), true, "the sibling keeps its still-selected paid vectors");
+  const otherTarget: CourseDocumentTarget = { ...target, state: b => dense.batchState(owner, otherPin, b, layout),
+    publishIfCurrent: (b, r) => dense.publish(owner, otherPin, b, layout, r) };
+  assert.equal((await index({ ...job, indexRevision: otherPin.indexRevision }, otherTarget)).status, "complete");
+  assert.equal(sent, 1);
+  assert.deepEqual(meter.receipts().map(r => [r.status, r.accountedUSD]), [["settled", 0.0001]]);
+  await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: sibling, sources: [] });
+  assert.equal(await dense.coverage(owner, otherPin), false);
+  const restored = await f.repo().publishSourceSet({ tenantId: owner.tenantId, notebookId: sibling, sources: [one] });
+  otherPin.sourceSetRevisionId = restored.sourceSet.revisionId;
+  assert.equal(await dense.coverage(owner, otherPin), true, "deselecting every notebook does not consume another paid attempt on reselection");
+  assert.equal((await index(job, otherTarget)).status, "complete"); assert.equal(sent, 1);
+  const stamp = await dense.coverageStamp(owner, otherPin);
+  assert.equal(stamp?.count, 2);
+  assert.equal(await dense.coverageStamp(peer, otherPin), null);
+  f.db.sql.run("CREATE TEMP TABLE saved_vectors AS SELECT * FROM notebook_dense_vector");
+  f.db.sql.run("DELETE FROM notebook_dense_vector WHERE chunk=?", layout[0]!.id);
+  assert.equal(await dense.coverage(owner, otherPin), true);
+  const partial = await dense.coverageStamp(owner, otherPin);
+  assert.equal(partial?.count, 1); assert.notEqual(partial!.digest, stamp!.digest);
+  f.db.sql.run("DELETE FROM notebook_dense_vector");
+  f.db.sql.run("INSERT INTO notebook_dense_vector SELECT * FROM saved_vectors ORDER BY chunk DESC");
+  assert.deepEqual(await new NotebookDenseCatalog(f.db.sql, f.objects).coverageStamp(owner, otherPin), stamp);
+  f.db.sql.run("UPDATE notebook_dense_vector SET seal=? WHERE chunk=?", "broken", layout[0]!.id);
+  assert.equal(await dense.coverageStamp(owner, otherPin), null, "one corrupted row invalidates the original stamp");
+  f.db.sql.run("UPDATE notebook_dense_vector SET vector=?", JSON.stringify(axis(5)));
+  assert.equal(await dense.coverage(owner, otherPin), false, "a replaced vector cannot authorize a query purchase");
+  if (withdrawal === "published original") {
+    await f.vault.deleteHead(owner.tenantId, one.artifactId);
+  } else {
+    const [grant] = await f.objects.list("memory/fixture/observed-originals/");
+    assert.ok(grant); await f.objects.delete(grant);
+  }
+  assert.equal(await dense.coverage(owner, otherPin), false);
+  assert.equal(f.db.sql.rows("SELECT count(*) AS n FROM notebook_dense_vector")[0]?.n, 0);
+}
+
+for (const withdrawal of ["observed grant", "published original"] as const) {
+  test(`an owner's notebooks reuse one purchase and evict that revision after losing the ${withdrawal}`,
+    t => checkDenseReuseAndWithdrawal(t, withdrawal));
+}
