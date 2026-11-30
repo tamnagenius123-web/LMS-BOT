@@ -16,12 +16,14 @@ import { semanticNotebook, type NotebookSemanticInput, type NotebookSemanticResu
 import type { NotebookDensePort } from "./user-knowledge.js";
 import type { CourseEmbeddingBindings } from "./course-embedding-runtime.js";
 import type { CourseOwner } from "./course-embedding-policy.js";
+import { isAppTenant } from "./authority-scope.js";
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
 import {
   StudentConnectionStore,
   type CollectionStatus, type StudentConnectionState, type VerificationStatus,
 } from "./student-connection.js";
 import { UserRuntimeAdmission } from "./user-runtime.js";
+import { SessionFences } from "./session-fences.js";
 import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 
@@ -58,6 +60,12 @@ export class AppSessionStore {
 
   async deleteSession(digest: string): Promise<void> {
     this.sql.run("DELETE FROM app_sessions WHERE digest = ?", digest);
+  }
+
+  revokeOwnerSessions(tenantId: string, userId: string): void {
+    this.sql.run(`DELETE FROM app_sessions WHERE CASE WHEN json_valid(session_json)
+      THEN json_extract(session_json, '$.tenantId') = ? AND json_extract(session_json, '$.userId') = ?
+      ELSE 0 END`, tenantId, userId);
   }
 }
 
@@ -120,6 +128,7 @@ export class UserRuntimeDO {
   private readonly sql: SqlPort;
   private readonly feedback: FeedbackInbox;
   private readonly sessions: AppSessionStore;
+  private readonly sessionFences: SessionFences;
   private readonly tasks: BrowserTaskStore;
   private readonly audit: SqliteAudit;
   private readonly admissions = new Map<string, UserRuntimeAdmission>();
@@ -134,10 +143,14 @@ export class UserRuntimeDO {
     this.sql = doSqlPort(state.storage);
     this.feedback = new FeedbackInbox(this.sql);
     this.sessions = new AppSessionStore(this.sql);
+    this.sessionFences = new SessionFences(this.sql);
     this.tasks = new BrowserTaskStore(this.sql);
     this.audit = new SqliteAudit(this.sql);
     this.schedules = new TaskScheduleStore(this.sql);
     this.studentConnections = new StudentConnectionStore(this.sql, this.env);
+    this.sql.run(`CREATE TABLE IF NOT EXISTS legacy_connection_epochs (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, epoch INTEGER NOT NULL,
+      PRIMARY KEY (tenant_id, user_id)) STRICT`);
   }
 
   async fetch(): Promise<Response> {
@@ -154,19 +167,45 @@ export class UserRuntimeDO {
       return input.kind === "current" ? { kind: "current", current: false } : { kind: "query", receipt: null };
     }
     return semanticNotebook(owner, digest, input, { ...this.embedding, sql: this.sql, env: this.env,
-      readSession: key => this.readSession(key) }, this.embedding.knowledge);
+      readSession: key => isAppTenant(owner.tenantId) ? this.sessionFences.current(key) : this.sessions.current(key) }, this.embedding.knowledge);
   }
 
   readSession(digest: string): Promise<unknown> {
     return this.sessions.readSession(digest);
   }
 
-  putSession(digest: string, session: unknown): Promise<void> {
+  async putSession(digest: string, session: unknown, expectedEpoch?: number): Promise<void> {
+    if (expectedEpoch !== undefined) {
+      const parsed = currentAppSession(session);
+      if (!parsed) throw new TypeError("invalid legacy session");
+      this.assertConnectionEpoch(parsed.tenantId, parsed.userId, expectedEpoch);
+    }
     return this.sessions.putSession(digest, session);
   }
 
   deleteSession(digest: string): Promise<void> {
     return this.sessions.deleteSession(digest);
+  }
+
+  async revokeOwnerSessions(tenantId: string, userId: string): Promise<void> {
+    this.sessions.revokeOwnerSessions(tenantId, userId);
+  }
+
+  async beginStudentConnection(tenantId: string, userId: string, sourceDigest: string): Promise<number> {
+    return this.sql.transaction(() => {
+      const session = currentAppSession(this.sessions.current(sourceDigest));
+      if (!session || session.tenantId !== tenantId || session.userId !== userId || !session.studentMemoryVerified)
+        throw new Error("legacy source session is no longer current");
+      return this.advanceConnectionEpoch(tenantId, userId);
+    });
+  }
+
+  async setSessionFence(digest: string, session: unknown): Promise<void> {
+    this.sessionFences.grant(digest, session);
+  }
+
+  async revokeSessionFences(tenantId: string, userId: string): Promise<void> {
+    this.sessionFences.revoke(tenantId, userId);
   }
 
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown> {
@@ -181,7 +220,8 @@ export class UserRuntimeDO {
     const task = browserTaskSchema.parse(input);
     const digest = await hashValue([browserTaskActionId, "gateway", task.tenantId, [], task]);
     return this.admissionFor(task).admitIfCurrent(task, () => {
-      const session = currentAppSession(this.sessions.current(authority.sessionDigest));
+      const session = currentAppSession(task.tenantId.startsWith("app:")
+        ? this.sessionFences.current(authority.sessionDigest) : this.sessions.current(authority.sessionDigest));
       if (!session || session.tenantId !== task.tenantId || session.userId !== task.userId
           || !session.enabledCapabilities.includes("read-source")) return false;
       const current = this.tasks.current(task.tenantId, task.userId, task.parentRunId, task.taskId);
@@ -229,28 +269,53 @@ export class UserRuntimeDO {
   // boundary exactly once, at submission, on its way into the vault;
   // nothing secret is ever read back across it — status reads return
   // presence, the submitted loginId and recorded outcomes only.
-  async studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void> {
+  async studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial, expectedEpoch?: number): Promise<void> {
+    this.assertConnectionEpoch(tenantId, userId, expectedEpoch);
     this.studentConnections.sealCredential(tenantId, userId, material);
   }
 
   async studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState> {
-    return this.studentConnections.connectionState(tenantId, userId);
+    return { ...this.studentConnections.connectionState(tenantId, userId), generation: this.connectionEpoch(tenantId, userId) };
   }
 
-  async studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void> {
+  async studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
+    this.assertConnectionEpoch(tenantId, userId, expectedEpoch);
     this.studentConnections.recordVerification(tenantId, userId, status, reason);
   }
 
-  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void> {
+  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
+    this.assertConnectionEpoch(tenantId, userId, expectedEpoch);
     this.studentConnections.recordCollection(tenantId, userId, status, reason);
   }
 
-  async studentRevokeCredential(tenantId: string, userId: string): Promise<boolean> {
+  async studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
+    this.sql.transaction(() => this.advanceConnectionEpoch(tenantId, userId, expectedEpoch));
     return this.studentConnections.revokeCredential(tenantId, userId);
   }
 
-  async studentDisconnect(tenantId: string, userId: string): Promise<boolean> {
+  async studentDisconnect(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
+    this.sql.transaction(() => this.advanceConnectionEpoch(tenantId, userId, expectedEpoch));
     return this.studentConnections.disconnect(tenantId, userId);
+  }
+
+  private connectionEpoch(tenantId: string, userId: string): number {
+    const [row] = this.sql.rows("SELECT epoch FROM legacy_connection_epochs WHERE tenant_id = ? AND user_id = ?", tenantId, userId);
+    return row ? Number(row.epoch) : 0;
+  }
+
+  private assertConnectionEpoch(tenantId: string, userId: string, expectedEpoch?: number): void {
+    if (expectedEpoch !== undefined && (!Number.isSafeInteger(expectedEpoch) || expectedEpoch < 0
+        || expectedEpoch !== this.connectionEpoch(tenantId, userId))) throw new Error("legacy connection epoch changed");
+  }
+
+  private advanceConnectionEpoch(tenantId: string, userId: string, expectedEpoch?: number): number {
+    this.assertConnectionEpoch(tenantId, userId, expectedEpoch);
+    const epoch = this.connectionEpoch(tenantId, userId) + 1;
+    if (!Number.isSafeInteger(epoch)) throw new Error("legacy connection epoch exhausted");
+    this.sql.run(`INSERT INTO legacy_connection_epochs VALUES (?, ?, ?)
+      ON CONFLICT(tenant_id, user_id) DO UPDATE SET epoch = excluded.epoch`, tenantId, userId, epoch);
+    this.sessions.revokeOwnerSessions(tenantId, userId);
+    return epoch;
   }
 
   private providerEnv(): DeploymentProviderEnv {
@@ -279,8 +344,12 @@ export class UserRuntimeDO {
 export interface UserRuntimeStubLike {
   semanticNotebook?: UserRuntimeDO["semanticNotebook"];
   studentFeedback: UserRuntimeDO["studentFeedback"];
+  setSessionFence(digest: string, session: unknown): Promise<void>;
+  revokeSessionFences(tenantId: string, userId: string): Promise<void>;
+  revokeOwnerSessions(tenantId: string, userId: string): Promise<void>;
+  beginStudentConnection(tenantId: string, userId: string, sourceDigest: string): Promise<number>;
   readSession(digest: string): Promise<unknown>;
-  putSession(digest: string, session: unknown): Promise<void>;
+  putSession(digest: string, session: unknown, expectedEpoch?: number): Promise<void>;
   readTask(tenantId: string, userId: string, parentRunId: string, taskId: string): Promise<unknown>;
   putTask(task: BrowserTask): Promise<void>;
   admitCurrent(task: BrowserTask, authority: QueueAuthority): Promise<boolean>;
@@ -291,12 +360,12 @@ export interface UserRuntimeStubLike {
   providerStatus(tenantId: string, userId: string): Promise<DeploymentProviderStatus>;
   providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation>;
   deleteSession(digest: string): Promise<void>;
-  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void>;
+  studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial, expectedEpoch?: number): Promise<void>;
   studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
-  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void>;
-  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void>;
-  studentRevokeCredential(tenantId: string, userId: string): Promise<boolean>;
-  studentDisconnect(tenantId: string, userId: string): Promise<boolean>;
+  studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null, expectedEpoch?: number): Promise<void>;
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number): Promise<void>;
+  studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean>;
+  studentDisconnect(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean>;
 }
 
 export interface UserRuntimeNamespaceLike {
@@ -338,10 +407,11 @@ export interface ProviderEnvPorts {
 // the state object instead of failing closed. Handlers consume this
 // port, never the object, so tests inject the same shape directly.
 export interface StudentConnectionPorts {
+  prepareIdentity?(tenantId: string, userId: string, sourceDigest?: string): Promise<void>;
   sealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void>;
   connectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
   recordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void>;
-  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null): Promise<void>;
+  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number): Promise<void>;
   revokeCredential(tenantId: string, userId: string): Promise<boolean>;
   disconnect(tenantId: string, userId: string): Promise<boolean>;
   putSession(digest: string, session: unknown): Promise<void>;
@@ -357,7 +427,7 @@ export function runtimeStudentConnectionEnv(
     sealCredential: (tenantId, userId, material) => stub.studentSealCredential(tenantId, userId, material),
     connectionStatus: (tenantId, userId) => stub.studentConnectionStatus(tenantId, userId),
     recordVerification: (tenantId, userId, status, reason) => stub.studentRecordVerification(tenantId, userId, status, reason),
-    recordCollection: (tenantId, userId, status, reason) => stub.studentRecordCollection(tenantId, userId, status, reason),
+    recordCollection: (tenantId, userId, status, reason, expectedEpoch) => stub.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch),
     revokeCredential: (tenantId, userId) => stub.studentRevokeCredential(tenantId, userId),
     disconnect: (tenantId, userId) => stub.studentDisconnect(tenantId, userId),
     putSession: (digest, session) => stub.putSession(digest, session),

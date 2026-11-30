@@ -189,6 +189,7 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
     const { mode, receipt } = result.value;
     try { assertRetrievalDisclosure(latest.ctx, receipt, latest.current); }
     catch { return reply({}, 409); }
+    await requireSession();
     return reply({ mode, evidence: receipt.accepted.map(hit => hit.ref) }, 200);
   } catch (error) { return reply({}, error instanceof AuthorityChanged ? 403 : 503); }
 }

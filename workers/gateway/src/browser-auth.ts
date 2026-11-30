@@ -21,7 +21,7 @@ export interface QueueAuthority { sessionDigest: string; auditId: string }
 export const browserTaskActionId = "gateway.browser-task";
 
 export interface BrowserAuthEnv {
-  APP_SESSIONS?: { readSession(digest: string): Promise<unknown> };
+  APP_SESSIONS?: { readSession(digest: string, tenantHint?: string): Promise<unknown> };
   BROWSER_TASKS?: { readTask(tenantId: string, userId: string, runId: string, taskId: string): Promise<unknown> };
   BROWSER_ADMISSION?: { admitCurrent(task: BrowserTask, authority: QueueAuthority): Promise<boolean> };
   BROWSER_AUDIT?: AuditPort;
@@ -36,6 +36,10 @@ export function sessionCookie(request: Request): string | null {
   return /^[A-Za-z0-9_-]{32,128}$/.test(token) ? token : null;
 }
 
+export function sessionTenant(token: string): string | undefined {
+  return /^[a-f0-9]{32}_[a-f0-9]{64}$/.test(token) ? "app:" + token.slice(0, 32) : undefined;
+}
+
 export async function sessionDigest(token: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
@@ -44,11 +48,13 @@ export async function sessionDigest(token: string): Promise<string> {
 export function currentAppSession(raw: unknown) {
   const session = sessionSchema.safeParse(raw);
   if (!session.success || Date.parse(session.data.expiresAt) <= Date.now()) return null;
+  // Legacy school-ID cookies issued without verification never established ownership.
+  if (session.data.tenantId === "ssu" && session.data.studentMemoryVerified !== true) return null;
   return session.data;
 }
 
 export async function readAppSession(token: string, sessions: NonNullable<BrowserAuthEnv["APP_SESSIONS"]>) {
-  return currentAppSession(await sessions.readSession(await sessionDigest(token)));
+  return currentAppSession(await sessions.readSession(await sessionDigest(token), sessionTenant(token)));
 }
 
 const now = () => new Date().toISOString();
@@ -66,7 +72,7 @@ export async function handleBrowserTask(request: Request, env: BrowserAuthEnv): 
 
   try {
     const digest = await sessionDigest(token);
-    const session = currentAppSession(await APP_SESSIONS.readSession(digest));
+    const session = currentAppSession(await APP_SESSIONS.readSession(digest, sessionTenant(token)));
     if (!session) return failure(401, "unauthenticated");
     const { tenantId, userId, enabledCapabilities } = session;
     const body = requestSchema.safeParse(await request.json().catch(() => null));

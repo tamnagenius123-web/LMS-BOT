@@ -100,7 +100,7 @@ test("the route rejects forged scope, partial sessions and notebook access chang
   assert.equal((await f.send({}, "https://foreign.invalid")).status, 403);
   assert.equal((await f.send({ notebookId: "another" })).status, 404);
   f.state.verified = false;
-  assert.equal((await f.send({ semantic: true })).status, 403);
+  assert.equal((await f.send({ semantic: true })).status, 401);
   f.state.verified = true;
   f.ctx.userId = "another";
   assert.equal((await f.send({ semantic: true })).status, 404);
@@ -168,5 +168,28 @@ test("publication withdrawal during the final session read also closes an immuta
   };
   const response = await f.send();
   assert.equal(response.status, 409);
+  assert.deepEqual(response.body, {});
+});
+
+test("session revocation during the final remote course lookup withholds evidence", async t => {
+  const f = await fixture(t);
+  let completed = false, sessionReadAfterAudit = false, revoked = false;
+  const complete = f.audit.complete.bind(f.audit);
+  f.audit.complete = async (...args) => { await complete(...args); completed = true; };
+  const read = f.env.APP_SESSIONS.readSession;
+  f.env.APP_SESSIONS.readSession = async () => {
+    const session = await read();
+    if (completed) sessionReadAfterAudit = true;
+    return session;
+  };
+  const open = f.env.COURSE_RETRIEVAL.open;
+  f.env.COURSE_RETRIEVAL.open = async (...args) => {
+    const view = await open(...args);
+    if (completed && sessionReadAfterAudit) { f.state.verified = false; revoked = true; }
+    return view;
+  };
+  const response = await f.send();
+  assert.equal(revoked, true);
+  assert.equal(response.status, 403);
   assert.deepEqual(response.body, {});
 });

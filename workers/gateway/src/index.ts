@@ -4,11 +4,13 @@ import type { ConnectionStatusReadback, ValidationReport } from "../../../packag
 import type { DeploymentSecretPresence } from "../../../packages/providers/src/env-provider.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { collectorOverviewPort, type CollectorBindingLike } from "./collector-overview.js";
-import { handleBrowserTask } from "./browser-auth.js";
+import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
 import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
+import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv,
+  type AuthorityBindings } from "./durable/authority-env.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleMemoryReview } from "./memory-review.js";
 import { knowledgePort, type KnowledgeNamespace } from "./durable/user-knowledge.js";
@@ -16,10 +18,7 @@ import { handleEpisodeHistory } from "./episode-history.js";
 import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.js";
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
-import {
-  runtimeBrowserEnv, runtimeProviderEnv, runtimeStudentConnectionEnv,
-  type ProviderEnvPorts, type UserRuntimeNamespaceLike,
-} from "./durable/user-runtime-do.js";
+import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
   collectorCollectPort, handleStudentCollect, handleStudentConnect,
   handleStudentConnectionStatus, handleStudentDisconnect,
@@ -58,7 +57,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv, ResearchSourcesEnv {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
   USER_KNOWLEDGE?: KnowledgeNamespace;
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
@@ -70,15 +69,14 @@ export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, Studen
 // USER_RUNTIME binding; otherwise the env passes through untouched and
 // the handlers fail closed on the missing ports.
 function resolveBrowserEnv(env: GatewayEnv): BrowserAuthEnv {
-  if (env.APP_SESSIONS && env.BROWSER_TASKS && env.BROWSER_ADMISSION && env.BROWSER_AUDIT) return env;
-  if (env.USER_RUNTIME) return runtimeBrowserEnv(env.USER_RUNTIME);
-  return env;
+  return authorityBrowserEnv(env);
 }
 
 function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
   if (env.PROVIDER_STATUS && env.PROVIDER_VALIDATE) return env;
-  if (env.USER_RUNTIME) return runtimeProviderEnv(env.USER_RUNTIME);
-  return env;
+  const bound = authorityProviderEnv(env);
+  return { PROVIDER_STATUS: env.PROVIDER_STATUS ?? bound.PROVIDER_STATUS,
+    PROVIDER_VALIDATE: env.PROVIDER_VALIDATE ?? bound.PROVIDER_VALIDATE };
 }
 
 // The overview's session port resolves exactly like the browser-task
@@ -108,7 +106,7 @@ function resolveOverviewEnv(env: GatewayEnv): GatewayEnv {
 function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
   const sessions = resolveBrowserEnv(env).APP_SESSIONS;
   const connection = env.STUDENT_CONNECTION
-    ?? (env.USER_RUNTIME ? runtimeStudentConnectionEnv(env.USER_RUNTIME) : undefined);
+    ?? authorityStudentConnectionEnv(env);
   const dispatch = env.COLLECT_DISPATCH
     ?? (env.COLLECTOR ? collectorCollectPort(env.COLLECTOR) : undefined);
   if (!sessions && !connection && !dispatch) return env;
@@ -272,7 +270,19 @@ export default {
       // so the liveness action declares read-source and this entrypoint grants
       // exactly that. Real capability grants arrive with the auth hand-off unit;
       // they are never taken from request JSON beyond identity fields.
-      const auth: AuthContext = { tenantId: body.tenantId, userId: body.userId, enabledCapabilities: ["read-source"] };
+      let auth: AuthContext = { tenantId: body.tenantId, userId: body.userId, enabledCapabilities: ["read-source"] };
+      if (action.id !== "gateway.ping") {
+        if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin)
+          return json({ ok: false, code: "permission_denied" }, 403);
+        const token = sessionCookie(request), sessions = resolveBrowserEnv(env).APP_SESSIONS;
+        try {
+          const session = token && sessions ? await readAppSession(token, sessions) : null;
+          if (!session) return json({ ok: false, code: "unauthenticated" }, 401);
+          if (session.tenantId !== body.tenantId || session.userId !== body.userId)
+            return json({ ok: false, code: "permission_denied" }, 403);
+          auth = session;
+        } catch { return json({ ok: false, code: "action_unavailable" }, 503); }
+      }
       // Input arrives as untyped JSON; the action's validateInput runs
       // before anything reads it. The plugin id defaults to the action's
       // own manifest (ping's for the legacy envelope without actionId).
