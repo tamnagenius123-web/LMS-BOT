@@ -73,6 +73,39 @@ test("deleting a learner claim erases its original episode only on the explicit 
   }
 });
 
+test("a student opens only the retained source episode of the exact current memory card", async t => {
+  const f = fixture(t);
+  await f.episodes.capture(f.owner, f.record);
+  f.actor.enabledCapabilities.push("write-internal");
+  const { candidate } = (await f.send({ action: "propose", operationId: "mine", ...f.target }, "/memory/proposals")).data.card;
+  f.actor.enabledCapabilities = ["read-source"];
+  const exact = { operationId: "mine", artifactId: candidate.artifactId, revisionId: candidate.revisionId, contentHash: candidate.contentHash };
+  const source = (target: object = exact) => f.send({ ...target, action: "read-evidence" }, "/memory/evidence");
+  assert.equal((await source()).data.episode.text, f.record.text);
+  f.actor.userId = "other";
+  assert.equal((await source()).status, 404);
+  f.actor.userId = f.owner.userId;
+  assert.equal((await source({ ...exact, revisionId: "old" })).status, 409);
+  assert.equal((await source({ ...exact, sessionId: "caller-selected" })).status, 400);
+  const kept = await f.send({ ...exact, action: "keep" }, "/api/student/memory/decisions");
+  const [current] = (await f.env.MEMORY_BROKER.review(f.owner, "")).items;
+  assert.equal(kept.status, 200);
+  assert.equal((await source()).status, 409);
+  const saved = { ...exact, revisionId: current!.revisionId, contentHash: current!.contentHash };
+  assert.equal((await source(saved)).data.episode.text, f.record.text);
+  const read = f.entries.readCurrentEntry.bind(f.entries);
+  let reads = 0;
+  f.entries.readCurrentEntry = async (...args) => {
+    const current = await read(...args);
+    if (++reads === 2) await f.episodes.erase(f.owner, f.target.sessionId, f.target.turnRevision);
+    return current;
+  };
+  const unavailable = await source(saved);
+  assert.equal(unavailable.status, 404);
+  assert.ok(!JSON.stringify(unavailable.data).includes(f.record.text));
+  assert.ok(!JSON.stringify(f.sql.rows("SELECT * FROM action_audit")).includes(f.record.text));
+});
+
 test("authority lost while the search audit commits prevents any history disclosure", async t => {
   const f = fixture(t);
   await f.episodes.capture(f.owner, f.record);
