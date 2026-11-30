@@ -4,14 +4,16 @@ Authority: [Round 3 original §6.1](../ASTRA_ROUND3_DELTA.md), including its GW0
 
 ## Measured source and commands
 
-Product commit `82c4c9440b4b71c9c55ff0ec137b04ddce4de830`, based on `618eb6d010871464cadf8ef0c5295acc30cf590d`, was verified locally on Windows with Node **24.22.3**, the repository's minimum supported version:
+Product commit `fcbd77013bd4f36ecb935cc73712955d933045c2`, based on `618eb6d010871464cadf8ef0c5295acc30cf590d`, was verified locally on Windows with Node **24.22.3**, the repository's minimum supported version:
 
 - `pnpm typecheck`: passed.
-- `pnpm test:affected --base 618eb6d010871464cadf8ef0c5295acc30cf590d`: **SELECTED 8/194** product suites, **64 passed, 0 failed, 0 skipped**.
-- `node workers/gateway/build.mjs`: passed. This builds the existing application; it does not mount a Workspace flow.
+- `pnpm test:affected --base 618eb6d010871464cadf8ef0c5295acc30cf590d`: **SELECTED 8/194** product suites, **65 passed, 0 failed, 0 skipped**.
+- `node workers/gateway/build.mjs`: passed at `82c4c9440b4b71c9c55ff0ec137b04ddce4de830`; the later legacy-consent guard is package-only. This builds the existing application; it does not mount a Workspace flow.
+- `python -B -m unittest discover -s ci/policy -p 'test_*.py' -v`: **8 passed**, with `PYTHONUTF8=1` on Windows. The initial non-UTF-8 run failed the exact-head bootstrap fixture; UTF-8 matches hosted Linux without changing CI.
+- `python -B tools/okf/validate.py --root docs/design`: **0 errors, 0 warnings**, with the pinned PyYAML 6.0.3; 19 pre-existing unmigrated documents.
 - `git diff --check`: passed.
 
-Before the fixes, the two new Calendar boundary cases failed with missing rejection, and all nine new authority race cases failed against the prior connection implementation. The same cases pass after the fixes. The two new four-service integration cases verify existing behavior together and are not described as new RED regressions. Initial race reproduction used Node 24.18.0; the final aggregate run above used 24.22.3.
+Before the fixes, the two new Calendar boundary cases failed with missing rejection, and all nine initial authority race cases failed against the prior connection implementation. Independent review then reproduced an unfenced legacy-consent bypass; the tenth authority case failed before its fix. The same cases pass after the fixes. The two new four-service integration cases verify existing behavior together and are not described as new RED regressions. Initial race reproduction used Node 24.18.0; the final aggregate run above used 24.22.3.
 
 ## Original acceptance and observed boundaries
 
@@ -31,4 +33,4 @@ The integration suite is `tests/workspace-consent-integration.test.ts`; race and
 
 At the measured source, Workspace services have no student OAuth/consent/revoke HTTP route and the standalone GW06.2 panel is not mounted in `student-live.ts`. This PR does not make the feature available on the deployed site. Student gateway composition, the separately owned page integration, real provider verification and phone-side event visibility remain required. **GW06 is not a whole-unit completion claim.** GitHub merge and deployment are separate events.
 
-The existing GW06.1 orchestration, GW06.2 page, CI configuration and public connection contracts are unchanged. The new internal epoch table is created idempotently by the existing service constructor; pending consent metadata from before this change is treated as epoch zero and cannot pass a later revocation fence.
+The existing GW06.1 orchestration, GW06.2 page, CI configuration and public connection contracts are unchanged. The new internal epoch table is created idempotently by the existing service constructor. Pending consent metadata without an authority epoch is refused before OAuth exchange and requires fresh consent, so a previously revoked legacy connection cannot be restored on upgrade.
