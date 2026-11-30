@@ -54,4 +54,23 @@ export class ObservedNotebookOriginals implements NotebookSourceAccess {
     if (source?.kind !== "RawItem" || await publicationHash(source) !== evidence.publication) return null;
     return (await this.objects.get(key))?.etag === row.etag ? source as Artifact<RawItem> : null;
   }
+
+  async list(owner: NotebookOwner, cursor?: string) {
+    if (!owner.tenantId || !owner.userId || !this.objects.listPage) throw new Error("source catalog unavailable");
+    const principal = await principalKey(owner), directory = prefix(owner.tenantId, principal);
+    const page = await this.objects.listPage(directory, cursor, 20);
+    const candidates: ArtifactRef[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(directory)) continue;
+      const stored = await this.objects.get(key);
+      if (!stored) continue;
+      const row = JSON.parse(new TextDecoder().decode(stored.body)) as Observation;
+      if (row.principal === principal && row.ref.tenantId === owner.tenantId && await pathFor(principal, row.ref) === key)
+        candidates.push(artifactRef(row.ref));
+    }
+    const granted = await Promise.all(candidates.map(ref => this.readObserved(owner, ref)));
+    const sources = granted.flatMap(source => source ? [{ ...artifactRef(source),
+      title: typeof source.data.title === "string" ? [...source.data.title.slice(0, 320)].slice(0, 160).join("") : "" }] : []);
+    return { sources, cursor: page.cursor };
+  }
 }

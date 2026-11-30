@@ -210,6 +210,10 @@ The visible graph is a projection of entries and evidence, not a numerical score
 
 Each notebook has an explicit source set. Source-grounded chat retrieves only authorized members at exact revisions and produces citations. A notebook can be a course/week or a user-chosen collection; source reuse is by reference. Saving an answer makes a **derived note** that retains its citation map. It becomes a confirmed personal memory only through a separate deliberate Keep action. “Saved note” does not mean “verified source.”
 
+In the student workspace, open **노트북 자료 선택**, enter or choose a notebook ID, and open it. Select up to 20 source revisions and press **선택 저장**. Reopening the notebook restores the saved selection. Two students at the same school can use the same notebook ID independently. The catalog obtains each title from the committed original observed by that student's authenticated collection session. A collection deployment without that session-bound source can return an empty catalog.
+
+When an original disappears, the editor shows the remaining available pins. Saving them creates a new revision of the same notebook. Until then the picker clears the selection used by search. Concurrent edits prompt the student to reopen the notebook. Switching accounts or leaving the page clears the editor and its active revision.
+
 The exact project intended by the bare name **open-notebooklm** must be distinguished from the owner's stated interaction requirements. The implementation requirement is source-grounded chat, saved cited answers and per-notebook source sets; source identification is recorded in the reference reconciliation below rather than silently borrowing a different project's feature list.
 
 ## 6. Progressive disclosure and Decider input

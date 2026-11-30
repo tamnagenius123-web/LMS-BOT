@@ -40,6 +40,8 @@ export type NotebookOwner = Pick<AuthContext, "tenantId" | "userId">;
 export interface NotebookSourceAccess {
   canRead(owner: NotebookOwner, ref: ArtifactRef): Promise<boolean>;
 }
+export class NotebookSourceUnavailable extends Error {}
+export class NotebookSelectionConflict extends Error {}
 export interface NotebookSourceSetPublication {
   status: "committed" | "already-committed"; sourceSet: NotebookSourceSet;
 }
@@ -124,11 +126,12 @@ export class NotebookSourceSetRepository {
   }
 
   private async requirePermitted(set: NotebookSourceSetDraft): Promise<void> {
-    if (!await this.permitted(set)) throw new Error("notebook source unavailable");
+    if (!await this.permitted(set)) throw new NotebookSourceUnavailable("notebook source unavailable");
   }
 
   async publishSourceSet(
     input: NotebookSourceSetDraft,
+    edit?: { expectedRevisionId: string | null; authorize(): Promise<void> },
   ): Promise<NotebookSourceSetPublication> {
     const draft = { notebookId: input.notebookId, tenantId: input.tenantId, sources: input.sources.map(artifactRef) };
     if (!draft.notebookId) throw new Error("notebook source set needs a notebook id");
@@ -149,6 +152,7 @@ export class NotebookSourceSetRepository {
         }
         parentRevisionId = head.stored.sourceSet.revisionId;
       }
+      if (edit && edit.expectedRevisionId !== parentRevisionId) throw new NotebookSelectionConflict("notebook head changed");
       const sourceSet: NotebookSourceSet = {
         ...draft, revisionId: await revisionIdOf(parentRevisionId, contentHash),
       };
@@ -169,6 +173,7 @@ export class NotebookSourceSetRepository {
         notebookId: draft.notebookId, revisionId: sourceSet.revisionId,
       }));
       await this.requirePermitted(draft);
+      await edit?.authorize();
       const swapped = await this.objects.putIfMatch(prefix + "head.json", headBody, head?.etag ?? null);
       if (!swapped) continue; // the head moved; mint again on the new head
       await this.requirePermitted(draft);
@@ -187,6 +192,34 @@ export class NotebookSourceSetRepository {
     if (!await this.permitted(head.stored.sourceSet)) return null;
     const latest = await this.objects.get(await this.prefix(notebookId) + "head.json");
     return latest?.etag === head.etag ? head.stored.sourceSet : null;
+  }
+
+  // The owner can repair their notebook after a pin disappears. Never return unavailable pins
+  // or describe a partial edit view as the committed source set.
+  async readSelectionForEdit(notebookId: string) {
+    const tenantId = this.owner.tenantId;
+    const head = await this.readHeadRaw(tenantId, notebookId);
+    if (!head) return null;
+    const { sourceSet } = head.stored;
+    const sources: ArtifactRef[] = [];
+    for (const ref of sourceSet.sources) if (await this.access.canRead(this.owner, ref)) sources.push(ref);
+    if ((await this.readHeadRaw(tenantId, notebookId))?.etag !== head.etag)
+      throw new NotebookSelectionConflict("notebook head changed");
+    if (sources.length === sourceSet.sources.length) return { sourceSet };
+    return { reselection: { notebookId, expectedRevisionId: sourceSet.revisionId, sources } };
+  }
+
+  async listCurrentNotebooks(cursor?: string): Promise<{ notebooks: string[]; cursor: string | null }> {
+    if (!this.objects.listPage) throw new Error("notebook catalog unavailable");
+    const directory = `memory/${part(this.owner.tenantId)}/notebook-owners/${await this.namespace}/notebooks/`;
+    const page = await this.objects.listPage(directory, cursor, 20), names: string[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(directory)) continue;
+      const match = /^([^/]+)\/head\.json$/.exec(key.slice(directory.length));
+      if (match) names.push(decodeURIComponent(match[1]!));
+    }
+    const current = await Promise.all(names.map(name => this.readHeadRaw(this.owner.tenantId, name)));
+    return { notebooks: names.filter((_name, i) => current[i] !== null), cursor: page.cursor };
   }
 
   // One exact historical revision, or null. Only revisions on the
