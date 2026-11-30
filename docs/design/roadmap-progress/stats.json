@@ -1,20 +1,21 @@
 {
-  "generated_from": "units.json revision 212 + GitHub PR merged_at timeline",
-  "units_revision": 212,
+  "generated_from": "units.json revision 213 + GitHub PR merged_at timeline",
+  "units_revision": 213,
   "total_units": 224,
   "states": {
     "merged": 125,
-    "claimed": 15,
+    "claimed": 14,
     "unclaimed": 75,
-    "blocked_source": 9
+    "blocked_source": 9,
+    "blocked_authorization": 1
   },
   "merged_units_on_curve": 125,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-11-30T19:29:40+09:00",
-  "merged_prs_total": 632,
+  "merged_prs_total": 636,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-11-30T20:01:24+09:00",
+  "last_pr_merge_kst": "2026-11-30T20:08:52+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -43,7 +44,7 @@
     "11-30 16:00": 20,
     "11-30 17:00": 2,
     "11-30 19:00": 27,
-    "11-30 20:00": 1
+    "11-30 20:00": 5
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -231,8 +232,9 @@
     "1.5.0": {
       "total": 11,
       "states": {
-        "claimed": 2,
+        "blocked_authorization": 1,
         "merged": 8,
+        "claimed": 1,
         "unclaimed": 1
       }
     }
