@@ -5668,6 +5668,20 @@
    }
   ],
   "followUps": []
+ },
+ {
+  "unit_id": "DP03.1",
+  "version": "1.5.0",
+  "title": "Keep the live timetable bound to the current student across account changes and history restoration",
+  "predecessors": ["DP03", "BE07"],
+  "lane": "web",
+  "state": "claimed",
+  "claim": {"owner": "dhkim0066 (student timetable)"},
+  "block": null,
+  "observation": {"sequence": 0, "pr": null},
+  "implementationScope": "Clear the production timetable when the page leaves, and load the current session on return. Earlier overview responses cannot replace a later account's courses, room or status. Exercise the live student workspace using synthetic accounts and delayed responses.",
+  "evidence": [{"kind": "design", "ref": "docs/spec/SPEC_DRAFT_v2.md F2; DP03 #502 and BE07 #565", "note": "The production page reads the authenticated student's committed timetable and refreshes it after a connection change."}],
+  "followUps": []
  }
  ]
 }
