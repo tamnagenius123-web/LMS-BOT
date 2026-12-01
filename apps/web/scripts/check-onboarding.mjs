@@ -827,7 +827,8 @@ export async function runOnboarding(env) {
   //      '[' never reach the hidden option: after each, the stage is up at the same step, the hash unchanged and the record
   //      not done; once it lands no option palette or panel (or option d's pinned rail) is open in #app. The stage's own
   //      keys still work: Enter and Space (focus on <body>) cut 00's proof card to its end; at the live gate keys typed in
-  //      the id field reach it (shortcut characters included), Esc there keeps the gate, Enter in the password field
+  //      the id field reach it (shortcut characters included), Esc there keeps the gate (read ~0.6 s later, past a landing's
+  //      reveal: the stage still at the gate and the record at the gate, not completed), Enter in the password field
   //      submits (one POST /connect, answered as a wrong password is); Esc outside the form is 나중에 연결 (lands). Landings
   //      (repair r6): 'g c' and Ctrl+K ~100 ms after the Esc at 00 and at the gate, while the landing still shows the stage
   //      and #app is inert, reach nothing (today, no palette); once today is uncovered 'g c' reaches the option (#calendar).
@@ -912,9 +913,13 @@ export async function runOnboarding(env) {
       await c.click(id);
       await page.keyboard.type("ab/gc[");
       for (const k of ["Control+k", "Control+j", "Escape"]) { await page.keyboard.press(k); await sleep(120); }
-      const typed = await id.inputValue(), s = await at(), open = await page.evaluate(OPTION_OVERLAYS);
-      judge("K1", typed === "ab/gc[" && s.up && s.step === "gate" && s.active === "loginId" && !open.length,
-        `gate id field: typed=${JSON.stringify(typed)} stage=${s.up ? s.step : "closed"} focus=${s.active} open in #app=${open.join(",") || "none"}`);
+      // Read past the landing's reveal, had that Esc landed (repair r6, checks-1): the record says so at once, the stage
+      // only once the landing has uncovered today.
+      await sleep(480);
+      const r = await c.record(), s = await at(), open = await page.evaluate(OPTION_OVERLAYS);
+      const typed = await page.evaluate(() => document.querySelector("#live-connection input[name='loginId']")?.value ?? null);
+      judge("K1", typed === "ab/gc[" && s.up && s.step === "gate" && s.active === "loginId" && !open.length && r?.step === "gate" && !r?.completed,
+        `gate id field: typed=${JSON.stringify(typed)} stage=${s.up ? s.step : "closed"} focus=${s.active} open in #app=${open.join(",") || "none"} record=${r?.step}/${r?.completed}/${r?.exit}`);
       // Enter in the password field submits (the wrong-password answer keeps the gate)
       await id.fill("test-student");
       await c.click(page.locator("#lms-onboarding input[name='password']"));
