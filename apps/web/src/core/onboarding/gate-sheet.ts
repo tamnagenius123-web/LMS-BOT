@@ -3,7 +3,8 @@
 // - The section: the real #live-connection (its form holds the app's only password field) is borrowed by a DOM move
 //   (createSectionSlot, through context.ts connectSlot) and given back on close. Nothing here reads, keeps or redraws
 //   what the student types; the handle (ConnectionHandle) is the only way in. Closing does what the form's 취소 does
-//   (handle.closeForm), so no typed password stays behind.
+//   (handle.closeForm), so no typed password stays behind. While a gate holds it, its id field is also described by that
+//   gate's trust line (describeIdField, repair r6).
 // - The words: gateView(livePhase(snapshot), …) and nothing else (flow.ts). The preview: previewGateView with the
 //   preview's own not-connected notice in the slot, never '연결됨'.
 // - The first read: [첫 읽기 시작] calls handle.collect() on the student's click; nothing here ever calls it by itself.
@@ -50,6 +51,23 @@ export function createSectionSlot(section: HTMLElement): SectionSlot {
     guard() { if (holder && !holder.isConnected) restore(); },
   };
 }
+
+/** While a gate holds the section, the id field (the one the gate's form focuses first) is also described by the gate's
+ *  trust line (who runs the site, what happens to the password), so a screen reader says it when focus lands there
+ *  (repair r6, the UX re-audit). Additive: the field's own aria-describedby stays as it was; the returned function takes
+ *  back only `id`, when the gate gives the section back. */
+export function describeIdField(section: HTMLElement, id: string): () => void {
+  const field = section.querySelector<HTMLElement>("input[name='loginId']");
+  if (!field) return () => {};
+  const ids = () => (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  if (!ids().includes(id)) field.setAttribute("aria-describedby", [...ids(), id].join(" "));
+  return () => {
+    const rest = ids().filter(x => x !== id);
+    if (rest.length) field.setAttribute("aria-describedby", rest.join(" ")); else field.removeAttribute("aria-describedby");
+  };
+}
+/** The trust line's id in each gate (the stage's 04 cell, this sheet): what describeIdField points the id field at. */
+export const TRUST_LINE_ID = { stage: "lms-onb-gate-trust", sheet: "lms-gate-trust" } as const;
 
 // ---------- what the sheet's buttons do (DOM-free) ----------
 /** Standalone there is no landing stage: the gate's `land` (and an automatic landing A) becomes 오늘로 가기. */
@@ -204,7 +222,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   const { doc, live, memory } = d;
   const win = doc.defaultView;
   let opened = false, scheduled = false, shown: GateView | null = null, quietUntil = 0;
-  let restore: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
+  let restore: (() => void) | null = null, undescribe: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
@@ -278,8 +296,12 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     part.chip.textContent = v.chip;
     part.word.textContent = v.word;
     part.title.textContent = v.title;
-    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", l.trust ? "lms-gate__trust" : "", l.text)));
-    part.lines.firstElementChild?.setAttribute("id", "lms-gate-desc");
+    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => {
+      const line = make("p", l.trust ? "lms-gate__trust" : "", l.text);
+      if (l.trust) line.id = TRUST_LINE_ID.sheet; // the id field's description while the sheet holds it
+      return line;
+    }));
+    part.lines.querySelector(":scope > :not(.lms-gate__trust)")?.setAttribute("id", "lms-gate-desc");
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);
     part.why.hidden = !aux.length;
@@ -378,7 +400,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     root = el; panel = build(el); opened = true; shown = null; quietUntil = 0;
     // code-2: an answer given before this opening is not replayed as if it were current (the form comes back).
     memory.opened();
-    if (handle) restore = d.slot(part.slot); else part.slot.append(d.previewNotice());
+    if (handle) { restore = d.slot(part.slot); undescribe = describeIdField(handle.section, TRUST_LINE_ID.sheet); }
+    else part.slot.append(d.previewNotice());
     // aria-modal is the contract; inert keeps the option and the chooser out of reach of focus and assistive tech too.
     inerted = ["#app", ".lms-switcher"].map(s => doc.querySelector<HTMLElement>(s)).filter((x): x is HTMLElement => !!x && !x.inert);
     for (const x of inerted) x.inert = true;
@@ -396,6 +419,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     // Every way out (나중에 연결, Esc, 닫기, the scrim, a route change) does what the form's 취소 does before the section
     // goes back: a password typed here never waits in the page for the next opening (security-1).
     live?.connection?.closeForm();
+    undescribe?.(); undescribe = null;
     restore?.(); restore = null;
     for (const off of unbind.splice(0)) off();
     for (const x of inerted.splice(0)) x.inert = false;

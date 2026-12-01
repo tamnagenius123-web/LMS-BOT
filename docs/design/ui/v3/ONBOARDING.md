@@ -223,6 +223,7 @@ interface ConnectionHandle {
 - 구역 자기 [수집 시작]으로 보낸 요청도 첫 읽기다. 게이트는 `collecting()`을 보고 '첫 읽기를 요청하고 있어요'라고 말하며, 그동안 동의 문구와 [첫 읽기 시작]을 보이지 않는다. 게이트가 날아가는 동안 그리지 못했어도(제출 확인 답 뒤 연결을 다시 읽는 사이에 눌러 바로 답이 옴, 게이트가 닫힌 채 설정에서 누름) `collectsSent()`가 늘었으므로 다음 live 변화에서 첫 읽기로 친다(repair r4 gate-2). 막힘·실패 과목·라운드 없는 committed에서 구역의 [수집 다시 시도]·[다시 수집]이 도는 동안 게이트는 '다시 읽기를 요청하고 있어요'라고 한다(gate-6). 그 요청은 첫 읽기가 아니라서 답 뒤에는 서버의 상태가 말한다.
 - U2 구현 (`core/onboarding/gate-sheet.ts`, DOM 없는 부분은 `tests/web-onboarding-gate.test.ts`):
   - `createSectionSlot(section)` → `{ slot(el) → restore, guard() }`. context.ts `connectSlot`이 감싸고, `guardAccount()`가 커밋·경로·live 변화마다 `guard()`도 부른다.
+  - `describeIdField(section, id)` → 되돌리기 (repair r6, UX 재감사): 게이트(무대 04 칸 `TRUST_LINE_ID.stage` = `lms-onb-gate-trust`, 단독 시트 `TRUST_LINE_ID.sheet` = `lms-gate-trust`)가 구역을 빌릴 때 아이디 칸의 `aria-describedby`에 그 게이트의 신뢰 블록 id를 더하고, 구역을 돌려줄 때 그 id만 뺀다. 칸이 원래 가진 `aria-describedby`는 그대로다(더하기만): 게이트 밖 구역 마크업은 바뀌지 않는다. 포커스가 아이디 칸에 내려앉으면 화면 읽기가 신뢰 블록을 함께 읽는다.
   - `sheetButtons(view)`: 시트의 버튼은 `gateView`의 `primary`·`exit`뿐이다. 단독 시트에는 착지 무대가 없으므로 `land`와 자동 착지 A(`canLand:"auto"`)는 [오늘로 가기](닫고 `#today`), `later`는 닫기.
   - `shouldOpenForm(prev, next)`: 폼 화면이 처음 보일 때만 `openForm()`. 같은 화면을 다시 그릴 때는 부르지 않는다(입력 중인 값과 오류를 지우지 않는다).
   - `firstReadAfter(state, phase, notStarted)`: [첫 읽기 시작]을 누르고 `collect()`가 true면(또는 첫 읽기가 갈 길인 자리에서 구역이 collect를 보냈으면) `sent`, 답 뒤 구역이 다시 읽을 때(checking) `answering`, 그다음 답이 온 phase에서 `idle`. 그래서 거절된 요청 뒤에 '요청하고 있어요'에 갇히지 않는다. 답이 온 phase가 verified인데 수집이 여전히 not_started면(503·시간 초과) `missed`: 게이트가 '첫 읽기가 시작되지 않았어요'라고 하고 [첫 읽기 시작]을 다시 내민다(학생의 클릭으로만, repair R14). `missed`는 서버가 not_started라고 하는 동안만이고, 그 연결이 끝나면(새 제출, '연결 해제'로 `submission()`이 null, 세션 없는 phase: signed-out·rejected·needs-user·unverified·reauth) `idle`로 돌아간다. 새 계정에는 동의 문구와 함께 '학교 로그인을 확인했어요'가 다시 나온다(repair r4 gate-1). 시트가 닫혀 있어도 live 변화를 따라간다.
@@ -379,7 +380,7 @@ interface ConnectionHandle {
 | O10 위생 | 콘솔 오류 0, hscroll 0, 12px 미만 한글 0 (건너뛰기, 게이트 단독 시트, `?theme=dark` 포함) |
 | O11 모션 줄이기 | transform·translate 키프레임 0, 무한 애니메이션 0, 마지막 화면 글자가 줄이지 않은 경로와 같음 |
 | O12 가림 없음 | 단계 핵심 요소 중심을 `elementFromPoint`로 찍으면 자기 자신. 마스코트 사각형이 글자 사각형과 겹치지 않음. 무대를 끝까지 내리면 장면 글자가 독 아래에 없음. 예시 선택(02 고르기, 03 보드) 뒤 고른 컨트롤과 토스트 버튼이 스크롤 없이 그 자리에서 자기 자신. core 층 안에 구역 폼이 열려 있으면 폼의 보이는 칸과 버튼이 모두 스크롤 없이 그 자리에서 자기 자신(독·위 막대 아래나 화면 밖이면 FAIL). 착지 독이 떠 있는 동안 오늘의 스크롤러를 끝까지 내리면 `#app` 글자가 착지 독 아래에 없음. 착지 독은 오르는 동안 옆으로 움직이지 않음 |
-| O13 포커스 | 전이 뒤 `activeElement`가 그 단계 h2 또는 지정 요소. 390 게이트 시트에서 Tab이 시트 밖으로 안 나감 |
+| O13 포커스 | 전이 뒤 `activeElement`가 그 단계 h2 또는 지정 요소. 390 게이트 시트에서 Tab이 시트 밖으로 안 나감. 게이트(무대 04·단독 시트)가 구역을 빌린 동안 아이디 칸의 접근 가능한 설명(Chromium이 계산한 값, CDP Accessibility)에 신뢰 블록 첫 문장이 있고, 돌려준 뒤 그 칸의 `aria-describedby`는 빌리기 전과 같다 (repair r6: `gate` 묶음 O8 a·b·c, `gate2` (f)) |
 | O14 하나만 | 게이트의 '나중에 연결' 1개 이하, 단계가 넘어간 뒤 토스트 0 |
 | O15 드롭 | 첫 방문 무대가 떠 있는 동안 옵션 a·b·c·d의 아침 드롭 커튼 없음 |
 | O16 대비 | 무대의 18px 미만 글자 4.5:1 이상 |

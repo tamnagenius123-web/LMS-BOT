@@ -4,7 +4,8 @@
 //   preview's own not-connected notice in the form's place, never '연결됨';
 // - the real #live-connection section, borrowed by a DOM move through context.ts connectSlot (never re-mounted) and given
 //   back when the gate closes; its form opens by itself where the view asks (signed-out, a refused attempt, reauth) —
-//   handle.openForm() focuses the id field. Nothing here reads, keeps or redraws what the student types.
+//   handle.openForm() focuses the id field, which the cell's trust line describes while it holds the section
+//   (describeIdField, repair r6). Nothing here reads, keeps or redraws what the student types.
 // - the gate's body button: [첫 읽기 시작] calls handle.collect() on the student's click only (never by itself), or
 //   [다시 연결하기] reopens the form. The dock (stage.ts) holds the gate's one other button: 나중에 연결, or the landing
 //   (오늘로 가기 · 예시 워크스페이스로 계속); stageGateButtons says which goes where.
@@ -17,7 +18,7 @@
 // gates), so a first read the stage sent is known to the sheet opened after it, and the other way round.
 import { animate, SPRING } from "../motion.js";
 import type { GateView } from "./flow.js";
-import { shouldOpenForm, type GateMemory } from "./gate-sheet.js";
+import { describeIdField, shouldOpenForm, TRUST_LINE_ID, type GateMemory } from "./gate-sheet.js";
 import type { DockWords } from "./stage-beats.js";
 import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
@@ -133,7 +134,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
   el.append(head, title, lines, why, steps, acts, slot);
 
   let shown: GateView | null = null, started = false, scheduled = false, formWanted = false;
-  let restore: (() => void) | null = null, unsubscribe: (() => void) | null = null;
+  let restore: (() => void) | null = null, undescribe: (() => void) | null = null, unsubscribe: (() => void) | null = null;
   const off: (() => void)[] = [];
 
   const showsNow = () => el.isConnected && !el.closest("[hidden]");
@@ -155,7 +156,11 @@ export function createStageGate(d: StageGateDeps): StageGate {
     el.dataset.pose = v.pose;
     chip.textContent = v.chip;
     title.textContent = v.title;
-    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", l.trust ? "lms-gate__trust" : "", l.text)));
+    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => {
+      const line = make("p", l.trust ? "lms-gate__trust" : "", l.text);
+      if (l.trust) line.id = TRUST_LINE_ID.stage; // the id field's description while this cell holds it
+      return line;
+    }));
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);
     why.hidden = !aux.length;
@@ -212,7 +217,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
       if (started) return;
       started = true;
       const handle = live?.connection ?? null;
-      if (handle) restore = d.slot(slot);
+      if (handle) { restore = d.slot(slot); undescribe = describeIdField(handle.section, TRUST_LINE_ID.stage); }
       else if (!live) slot.append(d.previewNotice());
       else console.error("onboarding gate: the connection section is not mounted");
       // code-2: an answer given before 04 opened (the standalone sheet, a step back and forth) is not replayed as current.
@@ -248,6 +253,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
       if (!started) return;
       started = false;
       unsubscribe?.(); unsubscribe = null;
+      undescribe?.(); undescribe = null;
       restore?.(); restore = null;
       for (const f of off.splice(0)) f();
     },

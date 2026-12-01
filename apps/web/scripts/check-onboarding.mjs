@@ -44,7 +44,9 @@
 //       hit-test to themselves where they stand (no scroll); while the landing's dock is up, with today's scrollers at
 //       their full scroll no #app text sits under it; the landing dock rises without moving sideways
 //   O13 after each move focus is on the step's h2 (#lms-onb-step-title), at the gate on the id field (live) or the
-//       gate's heading (preview), after an exit inside #app; at 390 Tab never leaves the gate sheet
+//       gate's heading (preview), after an exit inside #app; at 390 Tab never leaves the gate sheet; (repair r6, groups
+//       gate and gate2 (f)) while a gate holds the section the id field's computed description (CDP Accessibility)
+//       carries the gate's trust line, and given back its aria-describedby is what it was before the gate borrowed it
 //   O14 at most one visible 나중에 연결 at the gate; no toast once the step has moved
 //   O15 while the first-visit stage is up, no option's morning-drop curtain plays (?drop=1) and the day key is unspent;
 //       the control (?drop=1&onboarding=0, preview) must see the curtain, or the rule cannot be trusted
@@ -565,6 +567,27 @@ export async function runOnboarding(env) {
     await frame("resumed-03", { moved: true });
   });
 
+  /** O13 (repair r6, the UX re-audit): the section's id field as a screen reader meets it — its aria-describedby and the
+   *  description Chromium computes from it (CDP Accessibility), and whether a gate holds it. While a gate (the stage's 04
+   *  cell or the sheet) holds the section, the description carries the gate's trust line; given back, the attribute is
+   *  what the section's own markup had before any gate borrowed it. */
+  const TRUST_FIRST = "LMS-BOT은 바이브코딩 대회 출품작이에요";
+  const idField = async page => {
+    const dom = await page.evaluate(() => {
+      const f = document.querySelector("#live-connection input[name='loginId']");
+      return { found: !!f, inGate: !!f?.closest("#lms-onboarding"), attr: f?.getAttribute("aria-describedby") ?? null };
+    });
+    let desc = null;
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      const { root } = await cdp.send("DOM.getDocument", { depth: 0 });
+      const { nodeId } = await cdp.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#live-connection input[name='loginId']" });
+      if (nodeId) desc = (await cdp.send("Accessibility.getPartialAXTree", { nodeId, fetchRelatives: false })).nodes[0]?.description?.value ?? "";
+    } finally { await cdp.detach().catch(() => undefined); }
+    return { ...dom, desc, trust: !!desc?.includes(TRUST_FIRST) };
+  };
+  const described = f => `in gate=${f.inGate} aria-describedby=${JSON.stringify(f.attr)} description=${JSON.stringify((f.desc ?? "").slice(0, 40))}`;
+
   /** O8: a submit made in the gate (live mocks). */
   const gateRun = (kind, option, width) => journey(`o8${kind}-${option}-${width}`, { mode: "live", option, width }, async c => {
     const { page, g, judge, frame } = c;
@@ -581,8 +604,11 @@ export async function runOnboarding(env) {
       g.onConnect = () => ({ answer, after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
     }
     await loaded(c); await sleep(1200);
+    const own = (await idField(page)).attr; // the section's own markup, before any gate borrowed it
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
     await frame("gate", { moved: true });
+    const held = await idField(page);
+    judge("O13", held.inGate && held.trust, `stage gate: the focused id field's description carries the trust line: ${described(held)}`);
     await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
     await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
     await page.locator("#lms-onboarding input[name='password']").press("Enter");
@@ -603,11 +629,15 @@ export async function runOnboarding(env) {
       }, TEST_COURSES.map(t => t.name), { timeout: 4000 }).then(h => h.jsonValue(), () => null);
       const fl = await frame("landing-a", { moved: true });
       judge("O8", shown && before === 0 && after === 1 && !!chips, `(a) [첫 읽기 시작] shown=${shown} collect POSTs before=${before} after=${after} 착지 A chips=${JSON.stringify(chips)} stage=${fl.mode}/${fl.step}`);
+      const home = await idField(page);
+      judge("O13", !home.inGate && home.attr === own, `(a) landed: the section home with its own aria-describedby (${JSON.stringify(own)}): ${described(home)}`);
     } else if (kind === "b") {
       const title = fa.text.includes("지금은 학교 로그인을 확인할 수 없어요");
       if (await c.button("오늘로 가기").isVisible()) await c.click(c.button("오늘로 가기"));
       const landed = await page.waitForFunction(() => document.body.innerText.includes("아직 아무것도 읽지 않았어요"), null, { timeout: 2500 }).then(() => true, () => false);
       const fl = await frame("landing-b", { moved: true });
+      const home = await idField(page);
+      judge("O13", !home.inGate && home.attr === own, `(b) landed: the section home with its own aria-describedby (${JSON.stringify(own)}): ${described(home)}`);
       const text = await page.evaluate(() => document.body.innerText);
       judge("O8", title && landed && collects() === 0 && !/저장했어요/.test(fa.text + text), `(b) gate title=${title} 착지 B=${landed} collect POSTs=${collects()} 저장했어요=${/저장했어요/.test(fa.text + text)} stage=${fl.mode}/${fl.step}`);
     } else {
@@ -992,16 +1022,21 @@ export async function runOnboarding(env) {
     if (kind === "f") {
       g.onConnect = () => ({ answer: attempt("unconnected", { status: "unavailable", reason: BLOCKED_REASON }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
       await loaded(c); await sleep(1600);
+      const own = (await idField(page)).attr; // the section's own markup, before any gate borrowed it
       const needs = () => page.locator('#app [data-lms-region="needs"] button:visible', { hasText: "하러 가기" }).first();
       await needs().click({ timeout: 4000 }); await sleep(500);
+      const held = await idField(page);
       await submit();
       await page.waitForFunction(t => document.querySelector("#lms-onboarding .lms-gate__title")?.textContent === t, UNVERIFIED_TITLE, { timeout: 3000 }).catch(() => undefined);
       const answered = await page.evaluate(truthProbe);
       await shot("answered");
       await c.click(page.locator("#lms-onboarding .lms-gate__btn", { hasText: "오늘로 가기" }));
       await sleep(600);
+      const home = await idField(page);
       await needs().click({ timeout: 4000 }); await sleep(800);
-      const again = await page.evaluate(truthProbe);
+      const again = await page.evaluate(truthProbe), heldAgain = await idField(page);
+      judge("O13", held.inGate && held.trust && !home.inGate && home.attr === own && heldAgain.inGate && heldAgain.trust,
+        `(f) sheet: opened ${described(held)} · closed (own ${JSON.stringify(own)}) ${described(home)} · reopened ${described(heldAgain)}`);
       await shot("reopened");
       judge("O8", answered.title === UNVERIFIED_TITLE && again.mode === "gate" && again.title !== UNVERIFIED_TITLE && again.formOpen && again.pwEmpty === true && collects() === 0,
         `(f) answered ${said(answered)} · reopened mode=${again.mode} ${said(again)} form open=${again.formOpen} password empty=${again.pwEmpty} collect POSTs=${collects()}`);
