@@ -25,6 +25,11 @@ test("truth-4 / ux-1 at the stage gate: the section's own [수집 시작] while 
   // The answer: the source clears and re-reads; the server still says not_started, so the read did not go through.
   p.answered();
   p.at(CHECKING);
+  // The section is idle again and the re-read is still out: only the memory (the first read is being answered) can
+  // refuse a click on [첫 읽기 시작] now (repair r6, checks-3).
+  assert.equal(p.w.busy, false);
+  assert.equal(p.memory.firstRead(), false, "while the first read's answer is read again, a click sends nothing");
+  assert.equal(p.w.posts, 1, "still one collect POST");
   const missed = p.at(NOT_STARTED);
   assert.equal(missed.title, "첫 읽기가 시작되지 않았어요", "never back to '누르기 전에는' once a request went out");
   assert.ok(!consent(missed));
@@ -86,6 +91,10 @@ test("first read: one click, one POST — none while the section is busy, none t
   assert.equal(p.memory.view().primary?.action, "first-read", "still offered: nothing was asked");
   p.w.busy = false;
   assert.equal(p.memory.firstRead(), true);
+  // The section is idle again with no live change yet, so the memory still says sent: only the memory can refuse the
+  // second click (repair r6, checks-3; before, the busy fake section refused it whatever the memory said).
+  p.answered();
+  assert.equal(p.w.busy, false);
   assert.equal(p.memory.firstRead(), false, "already asked");
   assert.equal(p.w.posts, 1);
 });
