@@ -91,10 +91,10 @@
 // Screenshots: <screenshot-dir>/live-<scenario>-<option>-<view>-<width>.png (view 'default' for the empty hash).
 //
 // ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O18, K1–K2,
-// R3C1–R3C6, R5A–R5E, R7A–R7D, R8A–R8D and overview (docs/design/ui/v3/ONBOARDING.md §13; groups main, dark, reduced,
+// R3C1–R3C6, R5A–R5E, R7A–R7D, R8A–R8E and overview (docs/design/ui/v3/ONBOARDING.md §13; groups main, dark, reduced,
 // exits — with overview, LIVE.md §5's one exception: 04 reads the overview once more, repair r8 —, drop, gate, needs and
 // the repair groups gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D —
-// r7 at 360×740 too — and r8 R8A–R8D at 1366×768, 1280×720, 1280×732, 1536×738, 390×560, 360×740 and 390×844), in
+// r7 at 360×740 too — and r8 R8A–R8E at 1366×768, 1280×720, 1280×732, 1536×738, 390×560, 360×740 and 390×844), in
 // scripts/check-onboarding.mjs, which only this mode loads; --groups picks journeys (all of them without it).
 // The summary goes to <screenshot-dir>/report.json. Exit code 1 when any check fails.
 import { execFileSync, execSync } from "node:child_process";

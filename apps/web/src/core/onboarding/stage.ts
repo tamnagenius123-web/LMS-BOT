@@ -663,7 +663,8 @@ export function createStage(d: StageDeps): Stage {
     }
     if (moving) {
       // A step the student moved to: its heading takes focus and the one line is announced (00's first open takes nothing).
-      // 04 has placed itself (placeGate): the heading's own scroll would cut that smooth placement short (repair r8).
+      // 04 has placed itself (placeGate): the heading's own scroll would cut that smooth placement short (repair r8). It
+      // is above the viewport here when the student scrolled 03 down, the gate's cell opening above them (r10, R8E).
       view.heading.focus({ preventScroll: true });
       d.announce(view.title);
       if (step !== "gate" && view.heading.getBoundingClientRect().top < 0) view.heading.scrollIntoView({ block: "nearest" });
