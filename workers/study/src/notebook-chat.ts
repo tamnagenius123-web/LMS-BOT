@@ -147,8 +147,21 @@ export class NotebookNoteStore {
   constructor(private readonly objects: ObjectStorePort, private readonly sources: NotebookSources, owner: NotebookOwner) {
     this.owner = Object.freeze({ ...owner });
   }
+  private async prefix(notebookId: string): Promise<string> {
+    return `notebook-notes/${await hashValue([this.owner.tenantId, this.owner.userId, notebookId])}/`;
+  }
   private async key(notebookId: string, noteId: string): Promise<string> {
-    return `notebook-notes/${await hashValue([this.owner.tenantId, this.owner.userId, notebookId])}/${noteId}.json`;
+    return (await this.prefix(notebookId)) + noteId + ".json";
+  }
+  async list(notebookId: string, cursor?: string): Promise<{ noteIds: string[]; cursor: string | null }> {
+    if (!notebookId || !this.objects.listPage) throw new Error("note listing unavailable");
+    const prefix = await this.prefix(notebookId);
+    const page = await this.objects.listPage(prefix, cursor, 20);
+    const noteIds = page.keys.flatMap(key => {
+      const match = key.startsWith(prefix) && /^([a-f0-9]{64})\.json$/.exec(key.slice(prefix.length));
+      return match ? [match[1]!] : [];
+    });
+    return { noteIds, cursor: page.cursor };
   }
   async save(request: NotebookAnswerInput): Promise<{ status: "saved"; noteId: string } | Unavailable> {
     const input = structuredClone(request);
