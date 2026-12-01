@@ -469,7 +469,9 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-dock__bar { top: 4px; left: 12px; right: 12px; }
   .lms-onb-dock__mascot { grid-area: mascot; align-self: center; width: 44px; height: 44px; margin: 5px 0 0; }
   .lms-onb-dock__acts { grid-area: acts; margin-top: 5px; }
-  .lms-onb-dock .lms-onb-btn--primary { flex: 1; min-height: 44px; }
+  /* every dock button is a 44px target (§12), the quiet ones too (나중에 연결, 고르지 않고 다음, 오늘로 가기) */
+  .lms-onb-dock .lms-onb-btn { min-height: 44px; }
+  .lms-onb-dock .lms-onb-btn--primary { flex: 1; }
   .lms-onb-dock__skip, .lms-onb-toast__btn { min-height: 44px; }
 }
 
@@ -521,8 +523,10 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-land *, .lms-onb-land *::before, .lms-onb-land *::after { box-sizing: border-box; }
 .lms-onb-land :focus-visible { outline: 2px solid var(--lms-ui-accent); outline-offset: 2px; }
 .lms-onb-land [tabindex="-1"]:focus { outline: none; }
-.lms-onb-landdock { position: absolute; left: 50%; bottom: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px;
-  width: min(720px, 100vw - 48px); padding: 14px 14px 14px 20px; border: 1px solid transparent; border-radius: 18px; transform: translateX(-50%);
+/* Centred by its insets and auto margins, never by a transform: its rise animates transform, which would otherwise drop
+   the centring while it rises and jump the dock from the right half to the middle at the end. */
+.lms-onb-landdock { position: absolute; left: 0; right: 0; bottom: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px;
+  width: min(720px, 100vw - 48px); margin: 0 auto; padding: 14px 14px 14px 20px; border: 1px solid transparent; border-radius: 18px;
   background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); box-shadow: var(--lms-ui-shadow-pop); pointer-events: auto; }
 :root[data-theme="dark"] .lms-onb-landdock { border-color: var(--lms-ui-line); }
 .lms-onb-landdock__text { min-width: 0; }
@@ -564,7 +568,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-gate .live-connect-form { max-width: none; }
   /* While a gate field is focused the dock shrinks to its button row (the keyboard needs the room). */
   #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
-  .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; padding: 12px; transform: none; }
+  .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; margin: 0; padding: 12px; }
   .lms-onb-landdock__title { font-size: 16px; }
   .lms-onb-landdock__desc { font-size: 13px; }
   .lms-onb-landdock__acts { justify-content: stretch; }

@@ -188,11 +188,13 @@ export function createLanding(d: LandingDeps): Landing {
       if (!t) return; t.addEventListener(type, fn, capture); unbind.push(() => t.removeEventListener(type, fn, capture));
     };
     on(layer, "keydown", e => { if ((e as KeyboardEvent).key === "Escape") { e.stopPropagation(); fold(); } });
+    on(win, "resize", () => room());
     // The landing belongs to today: another view folds it (the tour's regions are not there).
     on(win, "hashchange", () => { if (!/^#?(today)?$/.test(location.hash)) fold(); });
     return layer;
   }
   function removeLayer(): void {
+    unroom();
     follow?.(); follow = null; outline = null;
     motion.clear();
     for (const off of unbind.splice(0)) off();
@@ -215,6 +217,36 @@ export function createLanding(d: LandingDeps): Landing {
   // ----- the landing's dock -----
   interface Dock { el: HTMLElement; kick: HTMLElement; title: HTMLElement; desc: HTMLElement; acts: HTMLElement }
   let dock: Dock | null = null;
+
+  // The dock floats over today, so today's scrollers keep its height free at their end while it is up: the last of
+  // today (an option's 수집 기록, 자료 추가, 내 보드) scrolls clear of it, as the stage's scene does of its own dock.
+  // The scrollers are #app's vertical scroll containers at least 40% of the window tall (an option's page pane), and
+  // the document when it scrolls or #app has none. Their own padding comes back when the layer goes.
+  const roomed = new Map<HTMLElement, string>();
+  let roomObs: ResizeObserver | null = null;
+  function scrollers(): HTMLElement[] {
+    const tall = (win?.innerHeight ?? 0) * 0.4;
+    const inApp = [...doc.querySelectorAll<HTMLElement>("#app *")].filter(e => e.clientHeight >= tall && /auto|scroll/.test(getComputedStyle(e).overflowY) && shown(e));
+    const top = doc.scrollingElement instanceof HTMLElement ? doc.scrollingElement : null;
+    return top && (!inApp.length || top.scrollHeight > top.clientHeight + 1) ? [top, ...inApp] : inApp;
+  }
+  function room(): void {
+    if (!dock?.el.isConnected) return;
+    for (const [el, was] of roomed) el.style.paddingBottom = was; // measure from the option's own padding
+    // From the window's bottom to the dock's top, by layout (its rise is a transform), and a 16px gap.
+    const need = Math.ceil((parseFloat(getComputedStyle(dock.el).bottom) || 0) + dock.el.offsetHeight) + 16;
+    const next = scrollers();
+    for (const el of [...roomed.keys()]) if (!next.includes(el)) roomed.delete(el);
+    for (const el of next) {
+      if (!roomed.has(el)) roomed.set(el, el.style.paddingBottom);
+      el.style.paddingBottom = `${Math.round((parseFloat(getComputedStyle(el).paddingBottom) || 0) + need)}px`;
+    }
+  }
+  function unroom(): void {
+    roomObs?.disconnect(); roomObs = null;
+    for (const [el, was] of roomed) el.style.paddingBottom = was;
+    roomed.clear();
+  }
   function buildDock(): Dock {
     const el = make("div", "lms-onb-landdock");
     el.setAttribute("role", "group");
@@ -226,6 +258,8 @@ export function createLanding(d: LandingDeps): Landing {
     const acts = make("div", "lms-onb-landdock__acts");
     el.append(text, acts);
     ensureLayer().append(el);
+    // its first measure, and every change of its height (the tour's words, a narrower window)
+    if (typeof ResizeObserver === "function") { roomObs = new ResizeObserver(() => room()); roomObs.observe(el); }
     return { el, kick, title, desc, acts };
   }
   const btn = (label: string, primary: boolean, run: () => void) => {
@@ -381,6 +415,8 @@ export function createLanding(d: LandingDeps): Landing {
     return box;
   }
   function guard(): void {
+    // the option may have redrawn today under the dock (a live answer, an option switch): its scrollers again
+    if (layer && dock) room();
     const p = phase();
     if (slotSpent(p)) spent = true;
     const show = slotShows({ mode: d.mode, phase: p, record: d.record(), spent });

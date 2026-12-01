@@ -147,6 +147,11 @@ export function createStage(d: StageDeps): Stage {
     if (c === "board") showToast("board");
     else if (c === "unboard") toast(false);
     else d.announce(dock?.title.textContent ?? "");
+    // The choice stays in view above the dock and its toast: at 390 the board toast would otherwise rise over card 1's
+    // own buttons, the ones the student just pressed.
+    const chosen = c === "board" || c === "unboard" ? scene?.querySelector<HTMLElement>(".lms-onb-act--board")
+      : scene?.querySelector<HTMLElement>(".lms-onb-cand[aria-pressed='true']");
+    if (chosen) beats.reveal(chosen);
   }
 
   function host(): HTMLElement {
