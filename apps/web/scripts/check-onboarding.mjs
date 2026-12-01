@@ -577,10 +577,20 @@ export async function runOnboarding(env) {
       judge("O6", !fr.stageUp, `reload after 00 ${how}: stage=${fr.mode}/${fr.step}`);
     }
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    // overview (live, LIVE.md §5 with its one exception, repair r8 merge-1): this load reads the overview once; opening
+    // the stage's 04 reads it once more (LiveSource.refresh, repair R15), so 00 → 바로 연결 is exactly two GETs.
+    const ov = () => c.calls("GET /api/student/overview"), ov0 = ov();
     await loaded(c); await sleep(1200);
+    const ovBefore = ov() - ov0;
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
     const fc = await frame("connect-now", { moved: true, arrival: true });
     judge("O6", fc.stageUp && fc.step === "gate", `00 바로 연결: stage=${fc.mode}/${fc.step}`);
+    if (mode === "live") {
+      for (const t0 = Date.now(); ov() - ov0 < 2 && Date.now() - t0 < 2000;) await sleep(50);
+      await sleep(300); // a third read would land here
+      judge("overview", ovBefore === 1 && ov() - ov0 === 2,
+        `00 바로 연결: GET /api/student/overview ×${ovBefore} for the load before 04, ×${ov() - ov0} once 04 opened (1 and 2 expected)`);
+    }
     await page.keyboard.press("Escape"); await sleep(400);
     // 02's resume: pick, reload → the same step's end state with the resume toast; no transform motion 300 ms after load
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
