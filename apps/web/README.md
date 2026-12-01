@@ -17,7 +17,7 @@
 | 일반 주소 (게이트웨이가 서빙하는 `/`) | **live**. 옵션 a–d 워크스페이스를 학생의 실제 데이터로 연다. 출처는 `GET /api/student/overview`(student-live가 한 번 읽음)와 `GET /api/student/connection`뿐이다. 출처가 없는 영역은 '아직 연결 전'·'모름'으로 그리고, 합성 값은 쓰지 않는다. 기존 학생 화면(`src/student-live.ts`: 연결·시간표·강의 노트·노트북·메모리·녹음)은 그대로 계정 패널에 있다. 옵션의 설정 화면(`#settings`)과 오늘 화면이 그 패널을 보인다. 다른 출처(원격 서체 포함)로는 요청하지 않는다 |
 | `?mode=preview`, `file:` | **미리보기**. 합성 이야기 (6과목, 인증 대기, 휴강, 영상 공지, 대본 에이전트) |
 
-live에서 해시가 비었으면 학생 계정이 연결 전일 때 `#settings`, 그 밖에는 오늘을 연다. 학생 데이터는 `lms-bot.v1.live.*`에 저장하고, 옵션·테마·모션 선택은 두 모드가 함께 쓴다.
+live에서 해시가 비었으면 무엇이든 답이 온 뒤 오늘을 연다. 연결 전 학생도 오늘에 서고, 첫 방문이면 그 위에 첫 실행 무대가 뜬다(아래 '첫 실행 온보딩'). DP03.2까지는 연결 전이면 `#settings`였다. 학생 데이터는 `lms-bot.v1.live.*`에 저장하고, 옵션·테마·모션 선택은 두 모드가 함께 쓴다.
 
 옵션은 이 순서로 정해진다: `?ui=a|b|c|d` → 저장된 선택(`lms-bot.v1.ui`) → 기본값 `c`. 오른쪽 아래 옵션 칩에서 새로고침 없이 바꿀 수 있고, 같은 칩에 '모션 줄이기'와 '검토 상태'(미리보기만)도 있다.
 
@@ -29,8 +29,20 @@ live에서 해시가 비었으면 학생 계정이 연결 전일 때 `#settings`
 | `?theme=` | `light`, `dark` |
 | `?motion=` | `reduced` |
 | `?drop=` | `0` (아침 드롭 건너뛰기), `1` (항상 재생) |
+| `?onboarding=` | `0` (첫 실행 무대를 띄우지 않음: 검사·리뷰·다른 레인 E2E), `1` (기록과 상관없이 00부터. 완료 기록은 그대로) |
 
 화면 주소는 해시로 정한다: `#today`, `#board`, `#notes[/<노트 id>]` (예: `#notes/study`, `#notes/lec13`), `#calendar[/week|/month|/plan]`, `#courses[/<과목 id>]`, `#settings`. 첫 `/`만 화면과 하위를 가르므로 `2026-2:CSE2010:01` 같은 실제 과목 id도 하위 하나다 (`ctx.go`가 인코딩한다).
+
+## 첫 실행 온보딩 (DP03.3)
+
+설계 정본은 [`docs/design/ui/v3/ONBOARDING.md`](../../docs/design/ui/v3/ONBOARDING.md)다.
+
+- 이 브라우저·모드에서 처음이면 `#app` 위에 core 무대 `#lms-onboarding`이 뜬다: 00 도착(증거 카드), 01–03 예시 워크스페이스, 04 연결 게이트, 착지. 무대가 떠 있는 동안 `#app`은 inert·숨김이고 `html[data-lms-onb]`이 있다. 흐름·무대·게이트는 `src/core/onboarding/`에만 있다.
+- 기록: 미리보기 `lms-bot.v1.onboarding`, 일반 주소 `lms-bot.v1.live.onboarding`. 단계와 예시 선택만 담고 아이디·비밀번호·연결 결과는 담지 않는다.
+- 예시는 `src/core/onboarding/example.ts` 하나에만 있고 ViewModel에 들어가지 않는다. 예시를 그린 칸마다 `[data-lms-example]`과 보이는 '예시' 칩이 있다.
+- 일반 주소의 연결은 오늘 위에서 한다: 필요해요 띠의 account 일(`{kind:"connect"}`)이 게이트 시트를 열고, 계정 패널의 `#live-connection` 구역을 빌려 온다. 첫 수집은 자동으로 하지 않는다. 게이트의 [첫 읽기 시작]을 학생이 누를 때만 `POST /api/student/collect`를 한 번 보낸다.
+- 옵션은 다섯 가지만 한다: 오늘 요소의 `data-lms-region` 태그와 과목 칩의 `data-lms-item`, live 오늘의 빈 `data-lms-slot="example"` 하나, `--lms-ui-*` 토큰 다리, 설정 '화면' 카드의 [처음 안내 다시 보기]·[이름표 다시 보기], `shouldDrop()` 첫 줄의 `html[data-lms-onb]` 가드.
+- 앱을 띄우는 다른 레인의 브라우저 E2E는 첫 로드 주소에 `?onboarding=0`을 단다. 새로고침은 그 주소를 그대로 쓴다.
 
 ## 명령
 
@@ -60,7 +72,8 @@ NODE_PATH=$(npm root -g) node --import tsx tests/student-notebooks-chromium.mjs
 ```sh
 NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
   [--options a,b,c,d] [--views today,board,notes,calendar,courses,settings] [--port 8931] [--no-build] \
-  [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
+  [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early] \
+  [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,needs]]
 ```
 
 이 스크립트는 빌드한 뒤 `dist/index.html`을 127.0.0.1에 띄운다. **미리보기**는 옵션 × 화면마다 다음 렌더를 찍는다.
@@ -103,9 +116,9 @@ NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
 | account | 오늘·설정에서 계정 패널(`#lms-account`)이 안 보이거나 실제 `#live-connection`이 없다. 어디서든 `#live-connection`이 2개 이상이다 |
 | leak | 페이지 글자(스크립트 제외)나 title·aria-label·placeholder·alt에 미리보기 fixture 표지가 있다. 표지는 `src/core/fixtures.ts`에서 읽는다: 과목 이름·강의실, 노트 id·제목, 원문 id·제목, 수집 id, 보드 제목, 이야기의 날짜·시각(정각 제외). 여기에 인물 '하린'과 미리보기 표시를 더한다 |
 | origin | 페이지가 자기 출처 밖으로 요청했다 (원격 서체 포함) |
-| route | 빈 해시: signed-out은 `#settings`, 그 밖은 해시를 쓰지 않는다 |
+| route | 빈 해시: 어느 상태든 해시를 쓰지 않는다 (오늘). DP03.2까지 signed-out은 `#settings`였다 |
 | held | checking: 읽기 전에 붙잡은 답이 왔다 |
-| count | 셀 수 없는 영역에 센 0이 보인다 (진실성). 셀 수 있는지는 core가 정한다: 상태의 흉내 답을 페이지와 같은 읽기 함수와 `buildLiveViewModel`에 넣어 availability가 ok·empty인 영역만 (needs는 `needsCount.clear`, run은 `run.round`일 때만). `[data-lms-count]`·`[data-lms-region]` 글자의 홀로 선 0, 그리고 '필요해요 0' · '0과목' · '새 항목 0' · '0건' · '마감 없음' · '0/n' 같은 영역 문구를 본다. '0이 아니라 모름'은 세지 않는다 |
+| count | 셀 수 없는 영역에 센 0이 보인다 (진실성). 셀 수 있는지는 core가 정한다: 상태의 흉내 답을 페이지와 같은 읽기 함수와 `buildLiveViewModel`에 넣어 availability가 ok·empty인 영역만 (needs는 `needsCount.clear`, run은 `run.round`일 때만). `[data-lms-count]`·`[data-lms-region]` 글자의 홀로 선 0, 그리고 '필요해요 0' · '0과목' · '새 항목 0' · '0건' · '마감 없음' · '0/n' 같은 영역 문구를 본다. '0이 아니라 모름'·'0건이 아니라'는 어느 층에서도 세지 않는다 (core의 받은 것 사유가 옵션의 inbox 영역 안에 그대로 보인다) |
 | done | core가 시간표 과목을 하나도 모으지 않았다고 하는데(`run.counts.collected` 0) 계정 패널(`#lms-account`) 밖의 보이는 글자·title·aria-label에 '수집 완료'·'수집이 완료'가 있다 (진실성) |
 | settled | checking 밖에서 core가 loading인 영역이 없는데 계정 패널 밖에 '확인하고 있어요'가 남아 있다 (늦게 온 답이 카드에 닿지 않았다) |
 | scoped | core가 과목이 있는 시간표를 읽지 않았는데(`availability.courses`가 ok가 아님) 계정 패널 밖의 보이는 글자·title·aria-label에 '이 시간표의 과목이 없'이 있다 (읽지 않은 과목에 대한 주장, 진실성) |
@@ -117,6 +130,19 @@ NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
 - 요약: `<dir>/report.json`
 
 실패한 렌더가 하나라도 있으면 종료 코드는 1이다.
+
+미리보기와 live 렌더는 모두 `?onboarding=0`으로 연다. **onboarding**(`--modes onboarding`, 스스로 고를 때만)은 첫 실행 무대를 따로 잰다. 규칙은 `scripts/check-onboarding.mjs` 머리말과 [`ONBOARDING.md`](../../docs/design/ui/v3/ONBOARDING.md) §13의 O1–O17이다. 옵션 a–d × 1440·390, 미리보기와 live signed-out 흉내에서 저장소를 비운 새 컨텍스트로 걷는다.
+
+| 묶음 (`--groups`) | 걷는 것 |
+|---|---|
+| main | 00 → 01 → 02(날짜 고름) → 03(보드에) → 04 게이트 → 나중에 연결(live) / 예시 워크스페이스로 계속(미리보기) → 새로고침. 안정 프레임마다 O3·O4·O5·O7·O9·O10·O12·O14·O16, 00에서 O1·O2·O15, 전이마다 O13, 클릭 수 O6 |
+| dark · reduced | main을 1440 `?theme=dark`, 모션 줄이기로 (O10, O11: 움직이는 키프레임 0 · 게이트 글자가 main과 같음) |
+| exits | 00 건너뛰기, 00 Esc, 00 바로 연결, 02 고른 뒤 새로고침(재개) (O6, O13) |
+| drop | `?drop=1` 첫 방문에 아침 드롭 커튼 없음, `?drop=1&onboarding=0` 대조군은 커튼을 봐야 한다 (O15) |
+| gate | live 게이트 안 제출: (a) 확인됨·수집 전 → 클릭 전 collect POST 0, [첫 읽기 시작] 뒤 1, 착지 A 칩 = 시험 과목 이름 (b) 확인 불가 → 착지 B (c) 거부 → 게이트에 머묾, 비밀번호 빈 칸 (O8) |
+| needs | live signed-out·unverified를 `?onboarding=0`으로 열고 필요해요 버튼을 실제 마우스로 눌러 게이트 (O17), 390에서 Tab 가둠 (O13) |
+
+시작할 때 무대 말뭉치(예시·00·박자·무대 낱말) × fixture 표지 = 0을 단언한다 (`onb-corpus`). 행은 같은 `report.json`에 `mode: "onboarding"`으로, 스크린숏은 `onb-<여정>-<번호>-<프레임>.png`로 남는다.
 
 ## 녹음 통합 (VX02)
 

@@ -175,7 +175,9 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 - `fenceOverview(read, onOverview)`: 가장 최근 읽기만 넘기고, 계정 변경이 시작되기 전에 출발한 읽기는 버린다.
 - 결과로 **한 번 로드에 overview 요청은 정확히 한 번**이다. `tests/student-overview-chromium.ts`(상태 `[401]` → `[401,200]`)와 check.mjs `overview` 검사가 지킨다.
 
-**설정 경로.** `ViewId`에 `settings`가 있다. `#settings`는 네 옵션 모두 설정 화면이다 (a `settings.ts`, b `settings.ts`, c `settings.ts`, d `settings.ts`). 사이드바, 폰 탭바(6칸), ⌘K '이동 · 설정', G S 단축키로 들어간다. live에서는 모든 연결 입구(`ctx.ui.openConnections()`)가 `go("settings")`다. live에는 합성 연결 대화상자가 없다.
+**설정 경로.** `ViewId`에 `settings`가 있다. `#settings`는 네 옵션 모두 설정 화면이다 (a `settings.ts`, b `settings.ts`, c `settings.ts`, d `settings.ts`). 사이드바, 폰 탭바(6칸), ⌘K '이동 · 설정', G S 단축키로 들어간다. live에서는 옵션의 연결 화면 입구(`ctx.ui.openConnections()`)가 `go("settings")`다. live에는 합성 연결 대화상자가 없다.
+
+**연결 게이트** (DP03.3, [`ONBOARDING.md`](ONBOARDING.md) §9). 필요해요의 account 일(`{kind:"connect"}`)과 첫 실행 무대의 04는 설정으로 가지 않는다. `ctx.ui.openConnect`가 그 자리에 게이트를 열고, 계정 패널에서 `#live-connection` 구역만 빌려 와(`connectSlot`, accountSlot과 같은 토큰 규칙) 닫을 때 돌려준다. 폼과 비밀번호 칸은 그 구역 하나뿐이다. 첫 수집은 게이트의 [첫 읽기 시작]을 학생이 누를 때만 보낸다. retry 일은 여전히 설정 화면이다.
 
 **계정 패널 포털** `ctx.ui.accountSlot(el) → park()`:
 - 패널 하나(`#lms-account`)를 `el`로 **옮긴다**. DOM 이동이지 다시 mount하는 것이 아니다. 그래서 입력 중인 값과 overview 한 번 읽기가 유지된다.
@@ -230,7 +232,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 
 `scoped` 검사(진실성, r2 감사 #2): core가 과목이 있는 시간표를 읽지 않았으면(`availability.courses`가 ok가 아님 — 읽기 전·503·403·저장된 시간표 없음) 계정 패널 밖의 보이는 글자·title·aria-label에 '이 시간표의 과목이 없'이 없어야 한다. 수리 전 빌드(`e9a410e5…`)에서 down·early 80렌더 중 22렌더(a 오늘·과목·기본, b 오늘·기본, c 설정, d 설정)가 FAIL했다.
 
-`count` 검사(진실성): 셀 수 없는 영역에 센 0이 그려지면 FAIL이다. 셀 수 있는지는 check.mjs가 정하지 않고 core에 묻는다: 상태의 흉내 답을 페이지와 같은 읽기 함수와 `buildLiveViewModel`에 넣어(esbuild로 묶음) availability가 ok·empty인 영역만 셀 수 있다. needs는 `needsCount.clear`일 때만, run은 `run.round`가 있을 때만이다. 보는 곳은 옵션의 수 요소 `[data-lms-count="needs"]`(네 옵션의 알약·탭 배지·⌘J 제목), `[data-lms-region]` 글자의 홀로 선 0·00, 보이는 페이지 글자·title·aria-label의 영역 문구(필요해요 0 · 필요해요 없음 · 0과목 · 새 항목 0 · 0건 · 새로 온 것이 없어요 · 마감 없음 · 복습 0 · 0/n · $0)다. '0이 아니라 모름'은 세지 않는다. 음성 대조 여섯 개(옵션이 needs.length를 찍음, core 배지 0, 없는 시간표의 0과목, 캡션의 '새 항목 0', 라운드 없는 0/3, 필요해요 띠의 맨 0)가 모두 이 검사로 FAIL한다. 옛 빌드(r2 core 뒤, 옵션 수정 전)에서는 a·b·c의 '필요해요 0'이 84렌더 중 20렌더에서 걸린다.
+`count` 검사(진실성): 셀 수 없는 영역에 센 0이 그려지면 FAIL이다. 셀 수 있는지는 check.mjs가 정하지 않고 core에 묻는다: 상태의 흉내 답을 페이지와 같은 읽기 함수와 `buildLiveViewModel`에 넣어(esbuild로 묶음) availability가 ok·empty인 영역만 셀 수 있다. needs는 `needsCount.clear`일 때만, run은 `run.round`가 있을 때만이다. 보는 곳은 옵션의 수 요소 `[data-lms-count="needs"]`(네 옵션의 알약·탭 배지·⌘J 제목), `[data-lms-region]` 글자의 홀로 선 0·00, 보이는 페이지 글자·title·aria-label의 영역 문구(필요해요 0 · 필요해요 없음 · 0과목 · 새 항목 0 · 0건 · 새로 온 것이 없어요 · 마감 없음 · 복습 0 · 0/n · $0)다. '0이 아니라 모름'·'0건이 아니라'는 어느 층에서도 세지 않는다 (DP03.3 U6: 옵션이 받은 것을 `data-lms-region="inbox"`로 달자 core 사유 '새 항목은 0이 아니라 모름'이 그 영역 안에 그대로 보였다). 음성 대조 여섯 개(옵션이 needs.length를 찍음, core 배지 0, 없는 시간표의 0과목, 캡션의 '새 항목 0', 라운드 없는 0/3, 필요해요 띠의 맨 0)가 모두 이 검사로 FAIL한다. 옛 빌드(r2 core 뒤, 옵션 수정 전)에서는 a·b·c의 '필요해요 0'이 84렌더 중 20렌더에서 걸린다.
 
 ## 7. 없는 것과 이유 (백엔드)
 

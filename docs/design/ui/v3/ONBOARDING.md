@@ -50,7 +50,7 @@ x-lms-scope: inventory-only
 | U4 (완료) | `core/onboarding/stage-beats.ts`·`stage.ts`·`controller.ts`(예시 선택 명령)·`onboarding.css` | 01–03 예시 워크스페이스, 자라는 내비, 날기 호, 독 문구 (§10 박자 구현) |
 | U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
 | U6 (완료) | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 (§4·§5). check.mjs count 규칙의 region·count 층도 '0이 아니라' 정직한 표현을 셈에서 뺀다 |
-| U7 | `scripts/check.mjs`, 다른 레인의 브라우저 E2E | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O17, 음성 대조군 |
+| U7 (U7-pre 완료: 옵트아웃·모드·문서) | `scripts/check.mjs`·`check-onboarding.mjs`, 다른 레인의 브라우저 E2E | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O17, 음성 대조군. U7-final은 U4·U5 뒤 빨간 규칙을 초록으로 |
 
 ## 3. 계약 (`core/types.ts`에만 정의)
 
@@ -353,6 +353,18 @@ interface ConnectionHandle {
 | O17 needs → 게이트 | live signed-out·unverified에서 `onboarding=0`으로 연 오늘의 needs 버튼을 실제 마우스로 누르면 `#lms-onboarding[data-mode="gate"]`가 열리고 그 안에 `#live-connection`, 경로는 `#settings`로 바뀌지 않음. a–d × 1440·390 |
 
 음성 대조군: 예시 칩 하나 빼기 → O3 FAIL, 말뭉치에 '데이터 분석 입문' → 시작 단언·O4 FAIL, 무대 밖 보이는 input 하나 → O5 FAIL, 독 여백 예약 끄기 → O12 FAIL(390, 03), 게이트가 클릭 없이 collect → O8(a) FAIL.
+
+**구현** (U7-pre, `apps/web/scripts/check-onboarding.mjs`; check.mjs는 `--modes onboarding`일 때만 이 모듈을 읽으므로 기본 모드는 그대로다). 규칙은 §4의 DOM 계약과 §9–§10의 말로만 찾는다. 그래서 단독 게이트 시트(U2·U3)와 무대 안 게이트(U5)를 같은 규칙으로 잰다. 판정 세부:
+- 묶음(`--groups`): main(00 → 01 → 02 고름 → 03 보드에 → 04 → 나중에 연결 / 예시 워크스페이스로 계속 → 새로고침), dark, reduced, exits(00 건너뛰기·Esc·바로 연결, 02 재개), drop, gate(O8 a·b·c), needs(O17). 시작할 때 말뭉치(`exampleStrings`·`arriveStrings`·`beatStrings`·`stageStrings`) × 표지 = 0 (`onb-corpus`).
+- 안정 프레임 = `#lms-onboarding` 안의 유한 애니메이션이 끝난 때(옵션 뒤쪽 움직임은 기다리지 않는다).
+- O2 시간은 load 이벤트 뒤 Node 쪽 시계로 잰다(live는 `page.clock`이 페이지 시계를 가짜로 바꾼다).
+- O3 '예시' 칩은 `[data-lms-example]` 안의 보이는 '예시'로 시작하는 글자. '예시 화면'은 01–03 프레임과, 예시를 거쳐 닿은 04에서 요구한다. 04는 무대 안 게이트(`data-mode="stage"`)여야 한다. needs 띠의 단독 게이트에는 요구하지 않는다.
+- O5 입력칸은 무대·게이트가 떠 있는 프레임에서 보이고 `[inert]` 밖인 것만 센다.
+- O12 겹침은 그 점에서 마스코트와 글자가 둘 다 그려질 때만이다(불투명 층이 하나를 덮으면 겹침이 아니다: 스크롤된 장면 위의 독, 옵션 마스코트 위의 게이트 시트). 독 아래 가림은 무대를 끝까지 내린 상태에서 장면 글자가 독 상자와 겹치는지로 본다.
+- O11은 `#app` 밖(무대·게이트·착지, core의 몫)의 움직이는 키프레임만 판정한다. 옵션 자신의 움직임은 메모로만 남긴다(옵션 규칙은 check.mjs `motion`).
+- O16 배경은 글자에서 위로 올라가며 겹친 반투명 층을 합성해 처음 만나는 불투명 배경이다. 그라디언트로 그린 강조(판정 근거 구간의 형광)는 그 첫 색을 배경으로 본다.
+- O15는 옵션 커튼 표지(a `#drop-curtain`, b `#curtain` 불투명, c·d `.dropping`, d `#d-curtain`)로 본다. 대조군(`?drop=1&onboarding=0`, 미리보기)이 커튼을 보지 못하면 규칙 자체가 FAIL이다.
+- 착지 말(A·B·C)은 무대 밖 core 층에 있어도 되도록 페이지 전체 글자에서 찾는다.
 
 **다른 레인의 브라우저 E2E**: 첫 로드 URL에 `?onboarding=0`만 더하고 단언은 바꾸지 않는다. 막히는 것은 `tests/student-connection-chromium.mjs`(goto)와 `tests/first-collection-student-journey.mjs`(goto)다. 나머지는 검증된 세션이거나 CDP 클릭이라 막히지 않는다(넣어도 무방).
 
