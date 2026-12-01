@@ -301,16 +301,21 @@ export function createLanding(d: LandingDeps): Landing {
     l.inert = on;
   }
   /** cover()'s triggers while the dock is up: the page's nodes and the open/hidden/modal state of its parts, the window's
-   *  size, and a transition's end (a panel sliding in). removeLayer() drops them with the layer. */
+   *  size, a scroll of the document or of any scroller (a panel in the page's flow moves with it while no node changes:
+   *  b's sticky agent panel, repair r9b; scroll does not bubble, so it is caught on the way down), and a transition's
+   *  end (a panel sliding in). Each goes through coverSoon: one pass a frame however many fire. removeLayer() drops
+   *  them with the layer. */
   function watchCover(): void {
     closedSeen = new WeakSet(); // this dock's own: a panel left open before it went up (a tour asked for later) does not count
     noteClosed();
     const obs = new MutationObserver(coverSoon);
     obs.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open", "class", "inert", "aria-hidden", "aria-modal"] });
     win?.addEventListener("resize", coverSoon);
+    doc.addEventListener("scroll", coverSoon, { capture: true, passive: true });
     doc.addEventListener("transitionend", coverSoon, true);
     unbind.push(() => {
-      obs.disconnect(); win?.removeEventListener("resize", coverSoon); doc.removeEventListener("transitionend", coverSoon, true);
+      obs.disconnect(); win?.removeEventListener("resize", coverSoon);
+      doc.removeEventListener("scroll", coverSoon, true); doc.removeEventListener("transitionend", coverSoon, true);
       if (coverFrame) cancelAnimationFrame(coverFrame);
       coverFrame = 0;
     });
