@@ -38,11 +38,17 @@ try {
   const next = region.getByRole("button", { name: "다음 결과" }), prev = region.getByRole("button", { name: "이전 결과" });
   await next.waitFor();
   assert.equal(await prev.isDisabled(), true);
-  const titles = region.locator("ol li button");
+  const titles = region.getByRole("button", { name: /원문 열기$/ });
   const first = await titles.allTextContents();
   assert.equal(new Set(first).size, 10);
+  const citation = region.getByRole("button", { name: "인용 저장", exact: true }).first();
+  await citation.click();
+  await region.getByText("인용을 저장했어요.", { exact: true }).waitFor();
+  await region.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
+  await region.locator("blockquote").waitFor();
   await next.click();
   await region.getByRole("status").filter({ hasText: "2/" }).waitFor();
+  assert.equal(await region.locator("blockquote").count(), 0);
   const second = await titles.allTextContents();
   const shown = new Set([...first, ...second]);
   assert.deepEqual(shown, new Set(["frequent", ...fixture.witnesses.map((_,i) => "witness-" + i)]));

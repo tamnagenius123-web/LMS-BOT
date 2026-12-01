@@ -48,11 +48,20 @@ export interface ConnectionHandle {
    *  student typed, an error it shows, and the focus), so a gate repaint never wipes it. Core calls it only where the
    *  gate says the form is the next step. */
   openForm(): void;
+  /** Same as the form's 취소: hides the form and empties the password field and the form's error. Core calls it whenever
+   *  the gate closes, so a password typed in the gate never waits in the page for its next opening (the browser never
+   *  holds or replays a credential). While a submit is in flight it only empties the password field (the student may
+   *  have retyped it while waiting) and leaves the form's visibility and error to the answer. */
+  closeForm(): void;
   /** Same as the section's 수집 시작: POST /api/student/collect once. Returns false, sending nothing, while another
    *  request of the section is in flight. Core calls it only from the student's own click on [첫 읽기 시작], never by
    *  itself: a collection costs money. */
   collect(): boolean;
-  /** The last submit from this page; null before any. */
+  /** A collect request of the section is in flight, sent by its own 수집 시작 or by collect(): the gate's [첫 읽기 시작]
+   *  and the section's button send the same request, so the gate reads this to say what is running whichever was used. */
+  collecting(): boolean;
+  /** The last submit from this page; null before any, and again from the moment 연결 해제 starts (the account that answer
+   *  spoke for is being removed, so it is never read as the current state). */
   submission(): ConnectionSubmission | null;
 }
 
@@ -268,7 +277,7 @@ export function describeConnection(
   if (view.collection.status === "blocked") {
     lines.push("수집을 마치지 못했어요. 잠시 후 다시 시도해 주세요.", "학교 로그인이 풀렸다면 로그인 확인을 다시 진행해 주세요.");
   } else if (view.collection.status === "committed") {
-    lines.push("수집이 완료됐어요.");
+    lines.push("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.");
   } else {
     lines.push("아직 수집을 시작하지 않았어요.");
   }
@@ -345,7 +354,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   form.append(idLabel, passwordLabel, formError, formButtons);
   section.replaceChildren(status, actionsRow, form);
 
-  let busy = false;
+  let busy = false, collecting = false;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
   // DP03.3: the last submit from this page, for the onboarding gate (ConnectionHandle.submission). Never the login id.
   let submitted: ConnectionSubmission | null = null;
@@ -394,24 +403,30 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     if (id === "reload") return reloadState();
     if (busy) return;
     busy = true;
+    // DP03.3: which request is in flight, for the onboarding gate (ConnectionHandle.collecting).
+    collecting = id === "collect";
     if (id === "disconnect") {
       form.hidden = true;
       passwordInput.value = "";
       formError.textContent = "";
+      // DP03.3: the last submit's answer spoke for the account being removed; core never reads it again.
+      submitted = null;
       onChanging();
     }
     status.textContent = id === "collect" ? "수집 중이에요." : "연결을 해제 중이에요.";
     actionsRow.replaceChildren();
     render(id === "collect" ? await requestStudentCollection() : await requestStudentDisconnect());
     busy = false;
+    collecting = false;
     onChanged();
   };
 
-  cancelButton.addEventListener("click", () => {
+  const cancelForm = () => {
     form.hidden = true;
     passwordInput.value = "";
     formError.textContent = "";
-  });
+  };
+  cancelButton.addEventListener("click", cancelForm);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -453,11 +468,13 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   return {
     section,
     openForm() { if (form.hidden) void runAction("connect"); },
+    closeForm() { passwordInput.value = ""; if (!submitted?.pending) cancelForm(); },
     collect() {
       if (busy) return false;
       void runAction("collect");
       return true;
     },
+    collecting: () => collecting,
     submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
       state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
   };

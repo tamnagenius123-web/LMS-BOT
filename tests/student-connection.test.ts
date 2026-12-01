@@ -330,8 +330,10 @@ test("a connected session reads its timetable and a new school-ID submission can
     headers: { cookie: cookieOf(connected) },
   }), env as never);
   assert.equal(overview.status, 200);
-  assert.deepEqual(await overview.json(), {
-    status: "ready", updatedAt: null,
+  const body = await overview.json() as { updatedAt: string };
+  assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
+  assert.deepEqual(body, {
+    status: "ready", updatedAt: body.updatedAt,
     courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }],
   });
 

@@ -281,11 +281,25 @@ export class NotebookSourceSetRepository {
   // set is validated first, so a hand-built set with a foreign member
   // fails before any source is read.
   async retrieve(input: NotebookSourceSet): Promise<NotebookRetrieval> {
+    return this.retrieveChecked(input);
+  }
+
+  // Keep the complete source-set authorization checks while materializing
+  // only the cited artifacts. A historical pin is never promoted to a new head.
+  async retrieveSelected(input: NotebookSourceSet, refs: readonly ArtifactRef[]):
+    Promise<Omit<NotebookRetrieval, "complete">> {
+    const { complete: _unused, ...subset } = await this.retrieveChecked(input, new Set(refs.map(refKey)));
+    return subset;
+  }
+
+  private async retrieveChecked(input: NotebookSourceSet, requested?: ReadonlySet<string>): Promise<NotebookRetrieval> {
     const set = await this.owned(input);
     await this.requireCurrentMembers(set);
+    const selected = requested ? set.sources.filter(source => requested.has(refKey(source))) : set.sources;
+    if (requested && (!requested.size || selected.length !== requested.size)) throw new Error("notebook evidence is not selected");
     const members: RetrievedNotebookSource[] = [];
-    for (const source of set.sources) {
-      members.push(await this.retrieveMember(source));
+    for (const source of selected) {
+      members.push(await this.retrieveMember(source, requested !== undefined));
     }
     await this.requireCurrentMembers(set);
     return {
@@ -320,7 +334,7 @@ export class NotebookSourceSetRepository {
     return { ref: artifactRef(member), artifact: retrieved.artifact, anchor: cited.anchor };
   }
 
-  private async retrieveMember(source: ArtifactRef): Promise<RetrievedNotebookSource> {
+  private async retrieveMember(source: ArtifactRef, trackVaultHead = false): Promise<RetrievedNotebookSource> {
     const row = this.index?.readBack(source.tenantId, source.artifactId) ?? null;
     const indexedRevisionId = row?.revisionId ?? null;
     const stale = indexedRevisionId !== null && indexedRevisionId !== source.revisionId;
@@ -332,7 +346,11 @@ export class NotebookSourceSetRepository {
       };
     }
     const artifact = await this.vault.readRevision(source);
-    if (!artifact) {
+    // The existing student picker uses no search index. A selected citation
+    // can still mark an authorized pin stale against the committed vault head.
+    const vaultHead = !this.index && trackVaultHead && artifact
+      ? await this.vault.headRevision(source.tenantId, source.artifactId) : undefined;
+    if (!artifact || vaultHead === null) {
       return {
         ref: artifactRef(source), status: "unavailable", artifact: null,
         indexedRevisionId, stale,
@@ -341,7 +359,7 @@ export class NotebookSourceSetRepository {
     }
     return {
       ref: artifactRef(source), status: "available", artifact,
-      indexedRevisionId, stale, reason: null,
+      indexedRevisionId, stale: vaultHead === undefined ? stale : vaultHead !== source.revisionId, reason: null,
     };
   }
 
