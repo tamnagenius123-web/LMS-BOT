@@ -234,7 +234,9 @@ export function boot(input: BootInput): AppContext {
   // after. The record is committed as an effect (persisted, never reacted to by the flow itself); another tab's
   // completion (sync), actions.onboarding.replay and .tour (action) reach the flow through the same listeners as options.
   // The stage's gate (04) borrows the section through connectSlot like the sheet; the landing (05) uncovers today, and
-  // its example slot's buttons are the standalone gate, the paste dialog and the replay.
+  // its example slot's buttons are the standalone gate, the paste dialog and the replay. The sheet and the stage are both
+  // made before createSwitcher: each adds its window capture keydown guard when made, so it runs before every option's
+  // shortcut listener (repair r2, R1-stage-keys-leak).
   landing = createLanding({
     doc: document, mode: input.mode, live, record: () => state.onboarding, announce,
     openConnect: from => gate.open(from), openAdd: () => actions.materials.openAdd(), replay: () => actions.onboarding.replay(),
