@@ -118,7 +118,7 @@ U6 다리는 각 옵션 `options/<o>/style.css` 끝 'DP03.3' 절에 있다. core
 - 키: 미리보기 `lms-bot.v1.onboarding`, 일반 주소 `lms-bot.v1.live.onboarding`. 두 모드는 서로의 기록을 보지 않는다.
 - 가드: `flow.ts isOnboardingRecord`. 정확히 §3 필드만, 값은 모두 열거형(자유 글자 없음), `step:"done"`이면 `completed:true`. 모르는 필드(아이디·비밀번호처럼 보이는 것 포함)나 틀린 step은 거부한다. 손상된 기록은 키를 보존하고 경고(`WARN_CORRUPT`) 한 번, `null`로 읽는다. 다음 진짜 기록이 덮어쓸 때까지 그대로 둔다.
 - 저장소 단계: localStorage → sessionStorage → 페이지 메모리 (`tieredStorage`). 한 번 예외를 낸 단계는 그 페이지 동안 버린다. 이 폴백은 경고를 내지 않는다(막힌 저장소는 core가 이미 경고한다). 매 방문마다 처음부터 뜨는 것은 받아들인다. 건너뛰기가 늘 보이므로 비용이 작다.
-- 동기화: 다른 탭의 쓰기는 `syncFromStorage`가 키를 정확히 맞춰 `"onboarding"` 범위로 알린다(미리보기 탭에는 live 키가 `"live.onboarding"`으로 보이므로 자기 키가 아니다). 다른 탭에서 `completed:true`가 오면 이 탭의 무대는 애니메이션 없이 착지 끝 상태로 닫는다.
+- 동기화: 다른 탭의 쓰기는 `syncFromStorage`가 키를 정확히 맞춰 `"onboarding"` 범위로 알린다(미리보기 탭에는 live 키가 `"live.onboarding"`으로 보이므로 자기 키가 아니다). 다른 탭에서 `completed:true`가 오면 이 탭의 무대는 애니메이션 없이 착지 끝 상태로 닫는다. 다른 탭이 단계나 예시 선택을 바꾸면 이 탭의 무대를 그 기록대로 정적으로 다시 그린다(쓰기 없음): 보이는 단계와 기록의 단계가 늘 같아서 이 탭의 버튼이 움직인다(repair R13).
 - **먼저 쓰고 움직인다.** 전이가 시작되는 순간 목표 단계를 기록한다. 애니메이션 도중 새로고침하면 결과 상태에 정적으로 내린다.
 
 **리듀서** `reduceOnboarding(record, event, now)` — 멱등이다. 바뀌는 것이 없으면 같은 객체를 돌려준다(쓰기 없음).
@@ -298,7 +298,7 @@ interface ConnectionHandle {
 - 세 층. `controller.ts createOnboardingFlow(deps)`는 DOM이 없다: `shouldOnboard`로 정하고, `reduceOnboarding`으로 **먼저 쓰고**, `StageHost`(`show(step, {resume, from})`, `close("static"|"exit")`, `toast(on)`)를 움직인다. `stage.ts createStage`가 그 DOM이고, `stage-arrive.ts`가 00이다. context.ts `boot()`가 셋을 잇는다: `flow.start()`는 `createSwitcher` **앞**(판정, `html[data-lms-onb]`, `#today` 고정), `flow.mounted()`는 뒤(그리기).
 - 명령(`StageCommand`): `advance`(한 칸 앞), `connect-now`, `skip`(건너뛰기·Esc), `restart`(재개 토스트의 [처음부터]), 그리고 U4의 예시 선택 `pick-this-week`·`pick-next-week`·`unpick`·`board`·`unboard`(기록만 쓰고 단계를 옮기지 않는다). 버튼은 `data-command`와 함께 `stage.ts run(c)` → `deps.command(c)`를 부른다.
 - 라우팅: 무대가 떠 있는 동안 `#today`(replaceState라 hashchange 없음, 빈 해시는 그대로). 다른 해시가 오면 `skip`을 쓰고 정적으로 닫고 그 경로를 따른다. live가 아직 기다리는 중(`wait`)에 학생이 다른 화면으로 가면 이번 로드는 무대를 열지 않는다.
-- 동기화: 기록 쓰기는 `commit(…, ["onboarding"], "effect")`. 흐름은 effect에 반응하지 않는다. `sync`에서 `completed`면 정적으로 닫고, `action`에서 step이 arrive면(`actions.onboarding.replay`) 00부터 연다.
+- 동기화: 기록 쓰기는 `commit(…, ["onboarding"], "effect")`. 흐름은 effect에 반응하지 않는다. `sync`에서 `completed`면 정적으로 닫고, 단계나 예시가 이 탭이 그린 것과 다르면 그 기록대로 정적으로 다시 그린다(R13). `action`에서 step이 arrive면(`actions.onboarding.replay`) 00부터 연다. 무대가 게이트에 있으면 늦게 온 연결 답으로 닫지 않는다(게이트가 그 연결을 보여 준다, R15).
 - live 대기: phase가 checking이면 `html[data-lms-onb="wait"]`(옵션은 보이고 쓸 수 있다)로 `LIVE_WAIT_MS`까지 기다린다. 마감에 연 무대는 늦게 온 연결 답(`returning`)에 정적으로 닫힌다.
 - 게이트 단계: U5 전까지는 무대를 정적으로 닫고 단독 시트(`gate.open(null, closed)`)가 대신한다. 시트가 닫히면 `later`, 이 페이지에서 구역 폼을 제출했으면(`submit` capture → `submitted`) `land`. **U5는 `controller.ts toGate()`와 `stage.ts show()`의 gate 분기를 무대 게이트로 바꾼다.**
 - DOM: `#lms-onboarding[data-mode="stage"][data-step][role="region"][aria-label="LMS-BOT 처음 안내"]` > `.lms-onb__scene`(한 칸 grid, 떠나는 단계는 `.is-leaving`으로 새 단계 위에서 퇴장) + `.lms-onb__dockwrap`(fixed, 재개 토스트 `.lms-onb-toast` + 독 `.lms-onb-dock`). 독 높이는 `--lms-onb-dock-h`(ResizeObserver)로 장면 아래에 예약한다. 독 제목 `h2#lms-onb-step-title[tabindex=-1]`이 01–03의 단계 h2다.
@@ -388,3 +388,7 @@ interface ConnectionHandle {
 6. 옵션 `--muted` 대비 미달(c 라이트 `#6f7482`는 캔버스에서 3.88:1). 온보딩은 `--lms-ui-ink-2`로 피했다. 옵션 토큰 수정은 후속.
 7. 네 옵션 모두 live 오늘에 계정 패널 전체가 있다. 착지 뒤 연결 UI가 needs 띠와 패널 두 곳에 있다. 패널을 설정으로만 보낼지는 후속.
 8. 서버 쪽 온보딩 진행 저장, 사람 대상 첫인상 테스트(5초 테스트, 게이트까지 시간, 진실성 질문)는 아직 없다.
+9. ★ (repair R1) 00의 '지금 되는 것' 줄은 원 스펙 §10의 00 카피에 없던 것이다. 진실성(소유자 결정 3)이 스펙 문구를 이긴다고 판단해 더했다. 부제의 약속을 줄일지, 이 줄로 충분한지는 소유자 판단.
+10. ★ (repair R2) 신뢰 블록의 '숭실대 공식 서비스가 아니에요'는 코드가 아니라 README.md:3('바이브코딩 대회 출품작')에서 나온 사실이다. 운영 주체 문구는 소유자 확인.
+11. H1 '너는 고르기만'은 반말이고 나머지 카피는 해요체다. 스펙 카피라 그대로 두었다(repair R12 메모).
+12. (repair R16) 연결이 있는 학생의 실행이 끝나면 기록의 exit는 'returning'이다('later'가 아니다). 다시 보기로 본 연결된 학생도 'returning'이 되므로 그 값의 뜻은 '끝날 때 연결이 있었음'으로 넓어졌다.

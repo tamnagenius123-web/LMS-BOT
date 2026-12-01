@@ -268,13 +268,16 @@ test("route lock: another view while the stage is up closes it as 건너뛰기 a
   assert.deepEqual(h.log, ["write done completed skipped exit later", "close", "attr null"]);
 });
 
-test("storage sync: another tab completing closes this stage statically without writing; other changes are ignored", () => {
+test("storage sync: another tab completing closes this stage statically without writing; another tab's step is drawn here statically", () => {
   const h = harness({ record: rec({ step: "body" }) });
   boot(h); h.clear();
   h.flow.changed(change("sync", ["materials"]));
+  assert.deepEqual(h.log, [], "other scopes are not the stage's");
   h.record = rec({ step: "video" });
   h.flow.changed(change("sync"));
-  assert.deepEqual(h.log, [], "another tab moving steps does not move this one");
+  assert.deepEqual(h.log, ["show video resume", "toast false"],
+    "repair R13: another tab moving steps redraws this one at the record's step, statically, writing nothing (its buttons act on what it shows)");
+  h.clear();
   h.record = rec({ step: "done", completed: true, exit: "later" });
   h.flow.changed(change("effect"));
   assert.deepEqual(h.log, [], "this tab's own writes are effects, never reacted to");

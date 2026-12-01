@@ -44,6 +44,11 @@ export function isOnboardingRecord(v: unknown): v is OnboardingRecord {
     && (v.tour === "pending" || v.tour === "done") && typeof v.updatedAt === "number" && Number.isFinite(v.updatedAt) && v.updatedAt >= 0;
 }
 
+/** A phase that means the student has a connection (a stored one, whatever its state): verified, unverified, rejected,
+ *  needs-user, reauth. Signed-out, an unreadable state and checking are not. */
+const CONNECTED: ReadonlySet<LivePhase> = new Set<LivePhase>(["verified", "unverified", "rejected", "needs-user", "reauth"]);
+export function hasConnection(phase: LivePhase | null): boolean { return phase !== null && CONNECTED.has(phase); }
+
 // ---------- first-run decision (SPEC §3.3) ----------
 /** How long a first live visit waits for the first answer before it opens 00 anyway (00 is true for everyone). It
  *  counts from boot(), which live/boot.ts already delays by up to 800 ms. */
@@ -100,12 +105,13 @@ export type OnboardingEvent =
   | { type: "board"; boarded: boolean }
   /** The section's form was submitted inside the gate (whatever the outcome). */
   | { type: "submitted" }
-  /** [건너뛰기] or Esc in 00–03 (at the gate it is 나중에 연결). */
-  | { type: "skip" }
+  /** [건너뛰기] or Esc in 00–03 (at the gate it is 나중에 연결). `connected`: the student has a connection now
+   *  (hasConnection), so the run's exit is 'returning', never 'later'. */
+  | { type: "skip"; connected?: boolean }
   /** The gate's [나중에 연결]. */
-  | { type: "later" }
+  | { type: "later"; connected?: boolean }
   /** The landing starts from the gate (A, B or C, or a static landing after a reload). */
-  | { type: "land" }
+  | { type: "land"; connected?: boolean }
   /** An already-connected student: never shown. */
   | { type: "returning" }
   /** The landing's tour: offered again (actions.onboarding.tour) or finished/folded. */
@@ -123,6 +129,10 @@ function patch(r: OnboardingRecord, fields: Fields, now: number): OnboardingReco
   return same ? r : { ...next, updatedAt: now };
 }
 const DONE = { step: "done", completed: true } as const;
+/** How a run that reached done ended: a submit made here stays a fact; a student who has a connection is 'returning'
+ *  (an older run's 'later' is not this run's); otherwise 나중에. */
+const exitOf = (r: OnboardingRecord, connected: boolean | undefined): NonNullable<OnboardingRecord["exit"]> =>
+  r.exit === "connect" ? "connect" : connected ? "returning" : "later";
 
 function transition(r: OnboardingRecord, e: OnboardingEvent, now: number): OnboardingRecord {
   switch (e.type) {
@@ -133,11 +143,11 @@ function transition(r: OnboardingRecord, e: OnboardingEvent, now: number): Onboa
     case "board": return r.step === "board" ? patch(r, { example: { ...r.example, boarded: e.boarded } }, now) : r;
     case "submitted": return r.step === "gate" ? patch(r, { exit: "connect" }, now) : r;
     case "skip":
-      if (r.step === "gate") return transition(r, { type: "later" }, now);
-      return r.step === "done" ? r : patch(r, { ...DONE, skipped: true, exit: "later" }, now);
+      if (r.step === "gate") return transition(r, { type: "later", connected: e.connected }, now);
+      return r.step === "done" ? r : patch(r, { ...DONE, skipped: true, exit: e.connected ? "returning" : "later" }, now);
     // A submit made here stays a fact whatever exit follows it.
-    case "later": return r.step === "gate" ? patch(r, { ...DONE, exit: r.exit === "connect" ? "connect" : "later" }, now) : r;
-    case "land": return r.step === "gate" ? patch(r, { ...DONE, exit: r.exit ?? "later" }, now) : r;
+    case "later": return r.step === "gate" ? patch(r, { ...DONE, exit: exitOf(r, e.connected) }, now) : r;
+    case "land": return r.step === "gate" ? patch(r, { ...DONE, exit: exitOf(r, e.connected) }, now) : r;
     case "returning": return r.completed ? r : patch(r, { ...DONE, exit: "returning", tour: "done" }, now);
     case "tour": return r.completed ? patch(r, { tour: e.state }, now) : r;
     case "replay": return patch(r, { step: "arrive", skipped: false, example: { pick: null, boarded: false }, tour: "pending" }, now);
