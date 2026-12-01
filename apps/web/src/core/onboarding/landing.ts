@@ -80,7 +80,7 @@ export function landingWords(kind: LandingKind, gate: GateView | null): LandingW
 /** Phases that mean a connection exists: the example slot empties for good. (checking and a server that does not answer
  *  are not answers: a submit passes through both on its way back to signed-out.) */
 const SPENT: ReadonlySet<LivePhase> = new Set(["verified", "unverified", "rejected", "needs-user", "reauth"]);
-export function slotSpent(phase: LivePhase | null): boolean { return phase !== null && SPENT.has(phase); }
+function slotSpent(phase: LivePhase | null): boolean { return phase !== null && SPENT.has(phase); }
 /** The live today's example slot: after 나중에 / 건너뛰기 (exit later, landed), while signed out, until a connection
  *  existed on this page. */
 export function slotShows(i: { mode: DataSource; phase: LivePhase | null; record: OnboardingRecord | null; spent: boolean }): boolean {

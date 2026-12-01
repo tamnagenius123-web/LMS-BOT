@@ -24,7 +24,7 @@ import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
 
 // ---------- DOM-free ----------
-export const GATE_WORDS = {
+const GATE_WORDS = {
   /** The cell's tag, the needs band's own word. */
   tag: "필요해요",
   dock: {

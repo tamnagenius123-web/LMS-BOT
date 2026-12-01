@@ -29,7 +29,7 @@ export type WorkStep = BeatStep | "gate";
 type Example = OnboardingRecord["example"];
 
 /** The workspace's own words (the example's are in example.ts). */
-export const BEATS = {
+const BEATS = {
   navLabel: "예시 화면 메뉴",
   mark: "LMS-BOT",
   nav: { today: "오늘", calendar: "캘린더", board: "보드" },
