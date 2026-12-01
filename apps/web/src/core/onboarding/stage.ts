@@ -52,6 +52,8 @@ const REDUCED_DELAY = 0.35;
  *  placeGate keeps REVEAL_GAP above the dock (as beats.reveal does). */
 const KEEP_GAP = 12, KEEP_SMOOTH_MS = 700, REVEAL_GAP = 16;
 const NARROW = "(max-width: 640px)";
+/** Over 640 px 03's board toast is a row of the dock (showToast); there it leaves with its step at once (show). */
+const TOAST_IN_DOCK = "(min-width: 641px)";
 /** Landing A starts by itself this long after the gate says 내 시간표를 찾았어요 (a cut, or the dock's button, hurries it). */
 const AUTO_LAND_MS = 1400;
 
@@ -603,9 +605,12 @@ export function createStage(d: StageDeps): Stage {
     if (!open) openRoot();
     const el = root!, prev = view, moving = how.from !== null;
     el.dataset.step = step;
-    // 03's toast never outlives its step, and goes at once: over 640 px it is a row of the dock, and 04 places its gate
-    // against the dock in this same task (repair r8: its 160ms fade left the dock 52px taller while placeGate measured)
-    if (toastEl?.dataset.kind === "board") { toastEl.remove(); toastEl = null; }
+    // 03's toast never outlives its step. Over 640 px it is a row of the dock and 04 places its gate against the dock in
+    // this same task, so it goes at once (repair r8: its 160ms fade left the dock 52px taller while placeGate measured);
+    // at 390 it stands above the dock and fades out as before (r8 review: going at once there moved nothing but the fade).
+    if (toastEl?.dataset.kind === "board") {
+      if (doc.defaultView?.matchMedia(TOAST_IN_DOCK).matches) { toastEl.remove(); toastEl = null; } else toast(false);
+    }
     if (step !== "gate") closeGate(); // 처음부터 from the gate: the section goes home
     if (step === "arrive") {
       drop(prev, moving);
@@ -681,7 +686,7 @@ export function createStage(d: StageDeps): Stage {
     // 03's board toast above a wide dock sat on 02's candidate chips and the card's lines (repair r3 C5): over 640 px it is
     // a row of the dock itself, so it covers no scene text and the scene reserves its height with the dock's. At 390 it
     // stays above the dock (the reveal keeps the chosen control clear of it).
-    if (kind === "board" && dock && doc.defaultView?.matchMedia("(min-width: 641px)").matches) dock.el.append(t);
+    if (kind === "board" && dock && doc.defaultView?.matchMedia(TOAST_IN_DOCK).matches) dock.el.append(t);
     else dockWrap.prepend(t);
     toastEl = t;
     if (kind === "board") motion.play(animate(t, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: BEAT.moves.toast, fill: "backwards" }));
