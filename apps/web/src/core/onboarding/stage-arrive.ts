@@ -1,17 +1,21 @@
 // DP03.3 U3: 00 arrive — the first five seconds (docs/design/ui/v3/ONBOARDING.md §10 '00 도착'). What it is, why, and
 // what to press, in words and in a working example at once:
 // - the slogan (학교 LMS는 에이전트가 읽고, / 너는 고르기만), the mascot (idle-wave, the one on screen), two buttons;
+// - what works today, from LIVE_CAPABILITIES (arriveToday): the pitch says what the agent is built to do, this line says
+//   what a connection reads now (repair R1: truthfulness, owner decision 3, wins over the spec's wording);
+// - every word and both buttons are painted in the first frame; only the proof card moves (repair R6);
 // - the proof card (P3's zero-click graft): an example notice whose title says nothing turns, with no input, into the
 //   verdict read from its body — 휴강, with the highlighted source span, the struck original title and the source line.
 //   It plays once per page lifetime and ends within PROOF's budget; a resume, a replay of the stage or an activation
 //   input (stage.ts cut) draws its end state. '↻ 다시 보기' plays it again.
 // Every example cell carries [data-lms-example] and a visible '예시' chip; nothing here enters the ViewModel.
+import { LIVE_CAPABILITIES } from "../live-model.js";
 import { mascotEl } from "../mascot.js";
 import { animate, EASE, exit, SPRING } from "../motion.js";
 import { EXAMPLE } from "./example.js";
 import type { StageCommand } from "./controller.js";
 import type { StageMotion } from "./stage.js";
-import type { MascotArt } from "../types.js";
+import type { LiveCapabilities, MascotArt } from "../types.js";
 
 export const ARRIVE = {
   mark: "LMS-BOT",
@@ -21,11 +25,19 @@ export const ARRIVE = {
   /** Two fixed lines at 1440 (the break sits after the second word group); three at 390. */
   h1: ["학교 LMS는", "에이전트가 읽고,", "너는", "고르기만"],
   sub: { before: "공지·과제·강의 영상을 ", strong: "제목 말고 본문까지", after: " 읽고, 꼭 볼 것만 '오늘' 한 화면에 모아요." },
-  primary: "예시로 먼저 보기 · 3단계",
+  /** Three example scenes, then 연결: the dock's bar (1/3 · 2/3 · 3/3 · 연결) counts the same. */
+  primary: "예시 3장면 보기 · 그다음 연결",
   secondary: "바로 학교 계정 연결",
   foot: "과제 제출과 날짜 확정은 언제나 직접 해요.",
   replay: "다시 보기",
 } as const;
+
+/** What a connection reads today, from LIVE_CAPABILITIES; lecture video has no capability at all (준비 중). */
+export function arriveToday(caps: LiveCapabilities): string {
+  const now = [caps.timetable ? "내 시간표" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감" : null].filter((x): x is string => x !== null);
+  const later = [caps.timetable ? null : "시간표", caps.notices ? null : "공지 본문", caps.deadlines ? null : "마감", "강의 영상"].filter((x): x is string => x !== null);
+  return `${now.length ? `지금 읽을 수 있는 것은 ${now.join("·")}예요` : "지금은 아직 읽을 수 있는 것이 없어요"} · ${later.join("·")}은 준비 중이에요`;
+}
 
 /** Every visible string of 00 (the marker check, tests/web-onboarding-controller.test.ts). */
 export function arriveStrings(): string[] {
@@ -36,6 +48,7 @@ export function arriveStrings(): string[] {
     else if (typeof v === "object" && v !== null) Object.values(v).forEach(walk);
   };
   walk(ARRIVE);
+  out.push(arriveToday(LIVE_CAPABILITIES));
   return out;
 }
 
@@ -72,7 +85,7 @@ export function createProofCard(doc: Document, motion: StageMotion, opts: { repl
   sweep.setAttribute("aria-hidden", "true");
   const meta = make("div", "lms-onb-proof__meta");
   const stamp = make("span", "lms-onb-proof__stamp", EXAMPLE.cancelledTag);
-  meta.append(make("span", "lms-onb-proof__course", n.course), make("span", "lms-onb-tag", n.kind), make("span", "lms-onb-ex", EXAMPLE.chip), stamp);
+  meta.append(make("span", "lms-onb-proof__course", n.course), make("span", "lms-onb-proof__day", n.day), make("span", "lms-onb-tag", n.kind), make("span", "lms-onb-ex", EXAMPLE.chip), stamp);
   let replay: HTMLButtonElement | null = null;
   if (opts.replay) {
     replay = make("button", "lms-onb-proof__replay", ARRIVE.replay); // '↻' is drawn by CSS
@@ -167,9 +180,6 @@ export interface ArriveDeps {
   art: MascotArt;
   motion: StageMotion;
   command(c: StageCommand): void;
-  /** Preview only: hold the first frame for the option's display font (never past 1,000 ms after navigation, at most
-   *  1,200 ms), so the slogan does not swap faces mid-entrance. The normal URL has no remote fonts and never waits. */
-  waitFonts: boolean;
 }
 export interface StepView {
   readonly el: HTMLElement;
@@ -205,57 +215,37 @@ export function renderArrive(host: HTMLElement, d: ArriveDeps, how: { resume: bo
   const col = make("div", "lms-onb-arrive__col");
   const lead = make("div", "lms-onb-arrive__lead");
   const mascot = mascotEl({ pose: "idle-wave", src: d.art["idle-wave"], word: "" }, 104, { className: "lms-onb-arrive__mascot" });
-  mascot.removeAttribute("data-enter"); // the entrance below plays it (or nothing, on a resume)
+  mascot.removeAttribute("data-enter"); // drawn at rest: only the proof card moves on 00
   const eyebrow = make("p", "lms-onb-eyebrow");
-  eyebrow.append(make("span", "lms-onb-eyebrow__chip", ARRIVE.eyebrow.chip), doc.createTextNode(ARRIVE.eyebrow.text));
+  eyebrow.append(make("span", "lms-onb-eyebrow__chip", ARRIVE.eyebrow.chip), make("span", "lms-onb-eyebrow__text", ARRIVE.eyebrow.text));
   lead.append(mascot, eyebrow);
   const h1 = make("h1", "lms-onb-h1");
   h1.id = "lms-onb-h1"; h1.tabIndex = -1;
-  const words = ARRIVE.h1.map((w, i) => {
-    const s = make("span", "lms-onb-h1__w");
-    if (i === ARRIVE.h1.length - 1) s.append(make("mark", "lms-onb-h1__pick", w)); else s.textContent = w;
-    return s;
-  });
-  // '너는 고르기만' never splits (390: 학교 LMS는 / 에이전트가 읽고, / 너는 고르기만).
+  // Two lines at 1440 (학교 LMS는 에이전트가 읽고, / 너는 고르기만), three at 390 (학교 LMS는 / 에이전트가 읽고, / 너는
+  // 고르기만): the breaks are <br>s, and '너는 고르기만' never splits.
+  const [w0, w1, w2, w3] = ARRIVE.h1;
   const pair = make("span", "lms-onb-h1__pair");
-  pair.append(words[2]!, " ", words[3]!);
-  h1.append(words[0]!, " ", words[1]!, make("br", "lms-onb-h1__br"), pair);
+  pair.append(`${w2} `, make("mark", "lms-onb-h1__pick", w3));
+  h1.append(`${w0} `, make("br", "lms-onb-h1__br390"), w1, make("br", "lms-onb-h1__br"), pair);
   const sub = make("p", "lms-onb-sub");
   sub.append(ARRIVE.sub.before, make("b", "", ARRIVE.sub.strong), ARRIVE.sub.after);
+  const today = make("p", "lms-onb-today", arriveToday(LIVE_CAPABILITIES));
   const playIt = !how.resume && !proofPlayed;
   const proof = createProofCard(doc, motion, { replay: true, play: playIt });
   const band = make("div", "lms-onb-arrive__band");
   const acts = make("div", "lms-onb-arrive__acts");
   acts.append(button("lms-onb-btn lms-onb-btn--primary", ARRIVE.primary, "advance"), button("lms-onb-btn lms-onb-btn--quiet", ARRIVE.secondary, "connect-now"));
   band.append(acts, make("p", "lms-onb-foot", ARRIVE.foot));
-  col.append(lead, h1, sub, proof.el, band);
+  col.append(lead, h1, sub, today, proof.el, band);
   el.append(top, col);
   host.append(el);
 
+  // The words, the mascot and both buttons are there in the first frame (a late face swaps in place); the proof card is
+  // the one thing that moves: it rises, then plays (PROOF counts from this frame). An activation input ends it (its own
+  // settle).
   if (!how.resume) {
-    let started = false;
-    const offStill = motion.settle(() => show(true));
-    // still: an activation input during the font hold draws everything at rest (the card's end state included).
-    const show = (still: boolean) => {
-      if (started) return;
-      started = true; offStill();
-      el.classList.remove("is-waiting");
-      if (still) { proof.end(); return; }
-      const rise = (t: Element, delay: number, y = 8) => motion.play(animate(t, [{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, transform: "none" }], { delay, fill: "backwards" }));
-      motion.play(animate(mascot, [{ opacity: 0, transform: "translateY(8%) scale(.84)" }, { opacity: 1, transform: "none" }],
-        { duration: SPRING.snap.duration, easing: SPRING.snap.easing, fill: "backwards" }));
-      rise(eyebrow, 40, 6);
-      words.forEach((w, i) => rise(w, Math.min(60 + i * 50, 300)));
-      rise(sub, 120); rise(proof.el, 300); rise(band, 420);
-      if (playIt) proof.play(PROOF.start);
-    };
-    const navMs = typeof performance === "object" ? performance.now() : 0;
-    const hold = d.waitFonts && doc.fonts ? Math.min(1200, Math.max(0, 1000 - navMs)) : 0;
-    if (hold > 0) {
-      el.classList.add("is-waiting");
-      void doc.fonts.ready.then(() => show(false), () => show(false));
-      motion.later(hold, () => show(false));
-    } else show(false);
+    motion.play(animate(proof.el, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { delay: 120, fill: "backwards" }));
+    if (playIt) proof.play(PROOF.start);
   }
 
   return {

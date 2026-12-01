@@ -665,6 +665,31 @@ test("handle.collecting() is true while a collect of the section is in flight, f
   assert.equal(ui.handle.collecting(), false);
 });
 
+test("handle.reload reads the connection again and redraws the section like 다시 확인 — no new request, nothing while busy, no callback (DP03.3 R15)", async t => {
+  const calls: string[] = [];
+  let connected = false, finish: (() => void) | null = null;
+  t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+    calls.push(`${init?.method ?? "GET"} ${path}`);
+    if (path === "/api/student/collect") { await new Promise<void>(resolve => { finish = resolve; }); return Response.json(view()); }
+    return Response.json(connected ? view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } }) : view());
+  });
+  const events: string[] = [];
+  const ui = mountUi(events);
+  await flushUi();
+  assert.match(ui.text(), /연결되어 있지 않아요/);
+  connected = true; // connected in another tab: the session cookie is shared
+  ui.handle.reload();
+  await flushUi();
+  assert.deepEqual(calls, ["GET /api/student/connection", "GET /api/student/connection"], "the section's own read, nothing new");
+  assert.match(ui.text(), /계정이 연결되어 있어요/, "the section redraws from the answer");
+  assert.deepEqual(events, [], "a re-read is not an account change: no callback");
+  assert.equal(ui.handle.collect(), true);
+  ui.handle.reload();
+  await flushUi();
+  assert.equal(calls.filter(c => c === "GET /api/student/connection").length, 2, "nothing while another request of the section is in flight");
+  finish!(); await flushUi();
+});
+
 test("the handle never exposes what was typed: submission() is the attempt's state and verification, set before each callback", async t => {
   const answer = view({ state: "connected", loginId: "test-student", credential: "sealed",
     verification: { status: "unavailable", reason: BLOCKED_REASON } });
@@ -689,7 +714,7 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   assert.deepEqual(ui.handle.submission(), settled);
   assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
     "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
-  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "openForm", "section", "submission"]);
+  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "openForm", "reload", "section", "submission"]);
   const exposed = JSON.stringify([ui.handle.submission(), Object.entries(ui.handle).filter(([k]) => k !== "section")]);
   assert.doesNotMatch(exposed, /test-student|typed-secret|loginId|password/);
   const copy = ui.handle.submission()!;

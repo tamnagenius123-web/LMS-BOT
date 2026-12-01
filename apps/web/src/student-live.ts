@@ -142,8 +142,9 @@ export interface StudentLiveOptions {
   onAccount?: (phase: "changing" | "changed") => void;
 }
 
-/** What a mount hands back (DP03.3): the connection section's handle, for the onboarding gate (live/boot.ts). */
-export interface StudentLiveMount { connection: ConnectionHandle }
+/** What a mount hands back (DP03.3): the connection section's handle, for the onboarding gate (live/boot.ts), and the
+ *  timetable's re-read — what the panel's [다시 확인] does, without its usage record (repair R15). */
+export interface StudentLiveMount { connection: ConnectionHandle; refresh(): void }
 
 export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}): StudentLiveMount {
   const root = options.root ?? doc.querySelector<HTMLElement>("#app");
@@ -217,5 +218,5 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
     options.onAccount?.("changing");
   });
   void timetable.refresh();
-  return { connection };
+  return { connection, refresh: () => { void timetable.refresh(); } };
 }

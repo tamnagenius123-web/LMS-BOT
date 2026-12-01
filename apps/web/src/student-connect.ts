@@ -63,6 +63,9 @@ export interface ConnectionHandle {
   /** The last submit from this page; null before any, and again from the moment 연결 해제 starts (the account that answer
    *  spoke for is being removed, so it is never read as the current state). */
   submission(): ConnectionSubmission | null;
+  /** Same as the section's 다시 확인 (reload): reads GET /api/student/connection again and redraws the section; nothing
+   *  while another request of the section is in flight. Core calls it when the onboarding gate opens (DP03.3 repair R15). */
+  reload(): void;
 }
 
 export type ConnectionRead =
@@ -475,6 +478,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       return true;
     },
     collecting: () => collecting,
+    reload() { void reloadState(); },
     submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
       state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
   };

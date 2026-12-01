@@ -268,13 +268,16 @@ test("route lock: another view while the stage is up closes it as 건너뛰기 a
   assert.deepEqual(h.log, ["write done completed skipped exit later", "close", "attr null"]);
 });
 
-test("storage sync: another tab completing closes this stage statically without writing; other changes are ignored", () => {
+test("storage sync: another tab completing closes this stage statically without writing; another tab's step is drawn here statically", () => {
   const h = harness({ record: rec({ step: "body" }) });
   boot(h); h.clear();
   h.flow.changed(change("sync", ["materials"]));
+  assert.deepEqual(h.log, [], "other scopes are not the stage's");
   h.record = rec({ step: "video" });
   h.flow.changed(change("sync"));
-  assert.deepEqual(h.log, [], "another tab moving steps does not move this one");
+  assert.deepEqual(h.log, ["show video resume", "toast false"],
+    "repair R13: another tab moving steps redraws this one at the record's step, statically, writing nothing (its buttons act on what it shows)");
+  h.clear();
   h.record = rec({ step: "done", completed: true, exit: "later" });
   h.flow.changed(change("effect"));
   assert.deepEqual(h.log, [], "this tab's own writes are effects, never reacted to");
@@ -317,7 +320,7 @@ test("stage motion: an activation input finishes running animations, cancels pen
 test("00 arrive and the stage's own copy: says what it is (숭실대 LMS), the slogan, and shares no fixture marker", async () => {
   assert.equal(ARRIVE.h1.join(" "), "학교 LMS는 에이전트가 읽고, 너는 고르기만");
   assert.equal(ARRIVE.eyebrow.chip, "숭실대 LMS");
-  assert.equal(ARRIVE.primary, "예시로 먼저 보기 · 3단계");
+  assert.equal(ARRIVE.primary, "예시 3장면 보기 · 그다음 연결", "repair R5: three scenes, then 연결 — the dock's bar counts the same");
   assert.equal(ARRIVE.secondary, "바로 학교 계정 연결");
   assert.ok(!/\d+\s*초/.test(arriveStrings().join("\n")), "no unmeasured time in the copy (SPEC §8.3)");
   const markers = await fixtureMarkers();

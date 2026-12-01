@@ -93,8 +93,8 @@ export function beatStrings(): string[] {
 // ---------- the example rows that follow the pick ----------
 type Candidate = (typeof EXAMPLE.video.candidates)[number];
 const candidateOf = (p: OnboardingPick): Candidate => EXAMPLE.video.candidates.find(c => c.pick === p) ?? EXAMPLE.video.candidates[0]!;
-/** A candidate chip: '이번 주 금 · 내일', '다음 주 금 · D-8'. */
-export function candidateText(c: Candidate): string { return c.label.includes(" · ") ? c.label : `${c.label} · ${c.dday}`; }
+/** A candidate chip: the day and the reading it follows ('다음 주 금 · 오늘 기준', '이번 주 금(내일) · 강의한 주 기준'). */
+export function candidateText(c: Candidate): string { return c.label; }
 /** 마감's one row: a candidate until the student picks. */
 export function deadlineRow(pick: OnboardingPick | null): { badge: string; text: string; picked: boolean } {
   if (!pick) return { badge: EXAMPLE.summary.quizUnpicked, text: EXAMPLE.video.deadline.candidate, picked: false };

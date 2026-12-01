@@ -16,7 +16,11 @@
 //   reveals today. A submit made in the gate is recorded as exit "connect", never its outcome. The landing's dock offers
 //   the tour, so landing spends the offer (tour "done"); actions.onboarding.tour (settings' '이 화면 둘러보기') asks
 //   again: the flow opens the tour on today and spends the request at once, so a reload never leaves it stuck.
-import { reduceOnboarding, shouldOnboard, type OnboardingDecision, type OnboardingEvent } from "./flow.js";
+// - Repair round 1: another tab moving the record (sync) re-shows this stage at the record's step, statically, so the
+//   buttons this tab shows always match the record (R13); a run that ends while the student has a connection records
+//   'returning', never 'later' (R16); a stage at its gate is not closed as 'returning' when the gate's re-read finds a
+//   connection — the gate shows it, and lands A by itself when the timetable is there (R15).
+import { hasConnection, reduceOnboarding, shouldOnboard, type OnboardingDecision, type OnboardingEvent } from "./flow.js";
 import type { Change, DataSource, LivePhase, OnboardingRecord, OnboardingStep, ViewId } from "../types.js";
 
 /** The steps the stage draws (done is the landing, after the stage). */
@@ -102,6 +106,10 @@ const NEXT: Partial<Record<OnboardingStep, "body" | "video" | "board" | "gate">>
 
 export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
   let state: OnboardingFlow["state"] = "idle", mounted = false, landPending = false;
+  /** What the stage shows now (the step and the example's choices), to tell another tab's write from this tab's own. */
+  let shown: { step: StageStep; example: string } | null = null;
+  const showing = (step: StageStep) => { shown = { step, example: JSON.stringify(record()?.example ?? null) }; };
+  const connected = () => d.mode === "live" && hasConnection(d.phase());
   let pending: Extract<OnboardingDecision, { kind: "show" }> | null = null, cancelWait: (() => void) | null = null;
 
   const record = () => d.record();
@@ -145,13 +153,14 @@ export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
     const r = dispatch(p.resume ? { type: "open" } : record() ? { type: "replay" } : { type: "open" });
     const step = p.resume ? p.step : "arrive";
     if (!r) return;
+    showing(step);
     d.stage.show(step, { resume: p.resume, from: null });
     d.stage.toast(p.resume && step !== "arrive");
   }
 
   /** No landing: a route change, another tab, a returning student. */
   function finish(): void {
-    state = "idle";
+    state = "idle"; shown = null;
     d.stage.close();
     d.attr(null);
   }
@@ -159,7 +168,7 @@ export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
   /** The record is done: the stage lands; html[data-lms-onb] goes when the landing reveals today. The landing's dock
    *  offers the tour, so the offer is spent first (write first, then move). */
   function land(still: boolean): void {
-    state = "idle";
+    state = "idle"; shown = null;
     dispatch({ type: "tour", state: "done" });
     d.stage.land({ still }, () => d.attr(null));
   }
@@ -169,6 +178,7 @@ export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
     const from = record()?.step ?? null, r = dispatch(e);
     if (!r || r.step === from) return;
     if (r.step === "done") { land(false); return; }
+    showing(r.step);
     d.stage.show(r.step, { resume: false, from });
     d.stage.toast(false);
   }
@@ -181,30 +191,42 @@ export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
       const step = record()?.step;
       const choice = CHOICE[c];
       // An example choice: the reducer keeps it to its own step (pick in 02, board in 03); the stage redraws from the record.
-      if (choice) { dispatch(choice); return; }
+      if (choice) { dispatch(choice); if (shown) showing(shown.step); return; }
       if (c === "advance") { const to = step ? NEXT[step] : undefined; if (to) move({ type: "advance", to }); }
       else if (c === "connect-now") move({ type: "connect-now" });
-      else if (c === "skip") move({ type: "skip" });
+      else if (c === "skip") move({ type: "skip", connected: connected() });
       else if (c === "restart") move({ type: "replay" });
       // The gate's two exits; the reducer keeps both to the gate step.
-      else if (c === "later") move({ type: "later" });
-      else if (c === "land") move({ type: "land" });
+      else if (c === "later") move({ type: "later", connected: connected() });
+      else if (c === "land") move({ type: "land", connected: connected() });
     },
     route(view) {
       if (state === "wait") { stopWaiting(); state = "idle"; d.attr(null); return; }
       if (state !== "stage" || view === "today") return;
-      dispatch({ type: "skip" });
+      dispatch({ type: "skip", connected: connected() });
       finish();
     },
     changed(change) {
       if (!change.scopes.includes("onboarding")) return;
       const r = record();
-      if (change.source === "sync") { if (state === "stage" && r?.completed) finish(); return; }
+      if (change.source === "sync") {
+        if (state !== "stage") return;
+        if (r?.completed) { finish(); return; }
+        // Another tab moved the record (a step, or the example's choices): draw it here too, statically, so this tab's
+        // buttons act on what it shows. Nothing is written.
+        if (r && r.step !== "done" && (r.step !== shown?.step || JSON.stringify(r.example) !== shown.example)) {
+          showing(r.step);
+          d.stage.show(r.step, { resume: true, from: null });
+          d.stage.toast(false);
+        }
+        return;
+      }
       if (change.source !== "action" || state === "stage") return;
       if (r?.step === "arrive") {
         // actions.onboarding.replay: the record is already at 00 (the action wrote it).
         stopWaiting();
         state = "stage"; d.attr("stage"); d.lockToday();
+        showing("arrive");
         d.stage.show("arrive", { resume: false, from: null });
         d.stage.toast(false);
       } else if (r?.step === "done" && r.completed && r.tour === "pending" && state === "idle") {
@@ -216,8 +238,9 @@ export function createOnboardingFlow(d: FlowDeps): OnboardingFlow {
     },
     live() {
       if (state === "wait") { settle(decide()); return; }
-      // A stage opened on the deadline before any answer: a connected student arriving late never sees it.
-      if (state === "stage" && decide().kind === "returning") { dispatch({ type: "returning" }); finish(); }
+      // A stage opened on the deadline before any answer: a connected student arriving late never sees it. At the gate
+      // the gate itself shows the connection it found (its re-read when 04 opens), so the stage stays.
+      if (state === "stage" && record()?.step !== "gate" && decide().kind === "returning") { dispatch({ type: "returning" }); finish(); }
     },
     submitted() {
       const r = record();

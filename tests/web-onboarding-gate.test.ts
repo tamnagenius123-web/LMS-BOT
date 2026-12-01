@@ -8,6 +8,7 @@ import type {
   ConnectionHandle, ConnectionSubmission, LiveConnection, LivePhase, StudentConnectionView, StudentOverview,
 } from "../apps/web/src/core/types.js";
 import { createLiveSource } from "../apps/web/src/live/source.js";
+import type { StudentCollectionResult } from "../packages/contracts/src/student-collection.js";
 
 // DP03.3 U2: the standalone connection gate's DOM-free seams. The section is borrowed by a DOM move (never re-mounted)
 // with accountSlot's token rule; the sheet's buttons come from gateView and nothing else; the live source carries the
@@ -94,6 +95,10 @@ const view = (patch: Partial<StudentConnectionView> = {}): StudentConnectionView
 });
 const UNCONNECTED = view({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null } });
 const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [{ id: "t:1", name: "테스트 과목 A", schedule: "월 1-2", room: null }] };
+/** A first read that went through (#843): committed with its stored round. */
+const COLLECTED: StudentConnectionView["collection"] = { status: "committed", reason: null, result: {
+  roundId: "test-round", sequence: 1, snapshotRef: { tenantId: "app:test", artifactId: "test/round", revisionId: "1" }, status: "collected",
+  courses: [{ courseKey: "t:1", status: "collected" }] } as StudentCollectionResult };
 const g = (...args: Parameters<typeof gateView>) => gateView(...args);
 
 test("sheet buttons: the gate's own primary and exit, mapped to what a standalone sheet can do", () => {
@@ -102,7 +107,7 @@ test("sheet buttons: the gate's own primary and exit, mapped to what a standalon
     "before a connection the form's own [연결하기] is the main action; the sheet adds only [나중에 연결]");
   assert.deepEqual(sheetButtons(g("verified", view(), { status: "awaiting_collection" }, caps)), [
     { command: "first-read", label: "첫 읽기 시작", primary: true }, { command: "today", label: "오늘로 가기", primary: false }]);
-  assert.deepEqual(sheetButtons(g("verified", view({ collection: { status: "committed", reason: null } }), READY, caps)),
+  assert.deepEqual(sheetButtons(g("verified", view({ collection: COLLECTED }), READY, caps)),
     [{ command: "today", label: "오늘로 가기", primary: true }], "no landing stage here: a found timetable goes to today on the student's click");
   assert.deepEqual(sheetButtons(g("needs-user", view({ state: "needs_user_action", verification: { status: "needs_user_action", reason: null } }), null, caps)),
     [{ command: "open-form", label: "다시 연결하기", primary: true }, { command: "close", label: "나중에 연결", primary: false }]);
@@ -151,7 +156,7 @@ test("first read seen: a collect of the section in flight while the gate offers 
 
 test("truth-4 / ux-1: the section's [수집 시작] in the verified + not_started gate — never the consent words while it runs, never '나중에 연결' after", () => {
   const caps = LIVE_CAPABILITIES, awaiting: StudentOverview = { status: "awaiting_collection" };
-  const committed = view({ collection: { status: "committed", reason: null } });
+  const committed = view({ collection: COLLECTED });
   // [phase, connection, overview, the section's collecting()] in the order the page sees them; the sheet's own memory
   // (first read) follows the same steps as gate-sheet: firstReadAfter at each snapshot, firstReadSeen at each paint.
   const moments: [LivePhase, LiveConnection, StudentOverview | null, boolean][] = [
@@ -229,7 +234,7 @@ test("code-1: what the sheet shows after a verified submit — a later re-read t
 test("the live source's connection handle is null until student-live has mounted, then the one attached", () => {
   const source = createLiveSource({} as HTMLElement, async () => ({ kind: "unavailable" }));
   assert.equal(source.connection, null);
-  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, closeForm() {}, collect: () => true, collecting: () => false, submission: () => null };
+  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, closeForm() {}, collect: () => true, collecting: () => false, submission: () => null, reload() {} };
   source.attach(handle);
   assert.equal(source.connection, handle);
   assert.deepEqual(source.snapshot(), { overview: null, connection: null }, "attaching reads nothing and changes no snapshot");

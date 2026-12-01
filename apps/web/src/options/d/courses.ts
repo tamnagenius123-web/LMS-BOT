@@ -27,7 +27,14 @@ export function initCourses(app: AppD): ViewMod {
     const av = vm.availability.courses, ratio = measuredRatio(vm.run);
     return `<header class="pg-h"><h1 class="t-page">과목</h1><span class="t-label muted">${av.state === "ok" ? `${vm.courses.length}과목 · 학생 계정 시간표 · 수집 ${esc(vm.run.verdict)}${ratio ? ` <span class="num">${esc(ratio)}</span>` : ""}` : `학생 계정 시간표 · ${esc(liveCourseCount(vm))}`}</span></header>
       ${av.state === "ok" ? `<p class="cal-why">${icon("eye", "s")}<span>새 항목은 0이 아니라 모름이에요 · ${esc(vm.availability.inbox.reason.split(" · ")[0] ?? "")}</span></p>`
-        : `<div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">${av.state === "loading" ? "시간표를 확인하고 있어요" : av.state === "empty" ? "아직 시간표가 없어요" : "시간표를 볼 수 없어요"}</b><p class="t-label soft">${esc(av.reason)}</p>${av.state === "loading" ? "" : `<p><a class="btn sm" href="#settings" data-go="settings">${icon("link", "s")}${esc(vm.needs[0]?.primary ?? "설정에서 학생 계정 보기")}</a></p>`}</div></div>`}`;
+        : `<div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">${av.state === "loading" ? "시간표를 확인하고 있어요" : av.state === "empty" ? "아직 시간표가 없어요" : "시간표를 볼 수 없어요"}</b><p class="t-label soft">${esc(av.reason)}</p>${av.state === "loading" ? "" : `<p>${needLink(vm)}</p>`}</div></div>`}`;
+  }
+  /** The first need's own way on: an account need opens the connection gate in place (its target is connect, like
+   *  every other site of it); anything else is the settings link it has always been. */
+  function needLink(vm: ViewModel): string {
+    const n = vm.needs[0];
+    if (n?.target.kind === "connect") return `<button type="button" class="btn sm" data-need-connect>${icon("link", "s")}${esc(n.primary)}</button>`;
+    return `<a class="btn sm" href="#settings" data-go="settings">${icon("link", "s")}${esc(n?.primary ?? "설정에서 학생 계정 보기")}</a>`;
   }
   function indexHTML(vm: ViewModel) {
     const live = vm.source === "live";
@@ -132,6 +139,8 @@ export function initCourses(app: AppD): ViewMod {
       return;
     }
     if (closest(e, "[data-back]")) { app.go("courses"); return; }
+    const connect = closest<HTMLElement>(e, "[data-need-connect]");
+    if (connect) { ctx.ui.openConnect(connect); return; }
     if (closest(e, "[data-room]")) { app.go("today"); life.timeout(() => app.today.toggleRoom(), 420); return; }
     const lms = closest<HTMLElement>(e, "[data-lms]");
     if (lms) { e.preventDefault(); toast(`${icon("ext", "s")} LMS 과제 페이지는 학교 사이트에서 열려요 · 제출은 거기서 직접`); return; }

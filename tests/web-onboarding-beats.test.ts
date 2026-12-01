@@ -107,9 +107,10 @@ test("dock words: 01 works then is done; 02 waits for the student until a pick; 
 
 // ---------- the example rows that follow the pick ----------
 test("02: two candidates until the student picks; the deadline row, the card's repeat line and the summary follow the pick", () => {
-  const [thisWeek, nextWeek] = EXAMPLE.video.candidates;
-  assert.equal(candidateText(thisWeek!), "이번 주 금 · 내일");
-  assert.equal(candidateText(nextWeek!), "다음 주 금 · D-8");
+  // repair R3: the quoted words' own reading ('다음 주 금') first; each says which reading it follows
+  const [nextWeek, thisWeek] = EXAMPLE.video.candidates;
+  assert.equal(candidateText(nextWeek!), "다음 주 금 · 오늘 기준");
+  assert.equal(candidateText(thisWeek!), "이번 주 금(내일) · 강의한 주 기준");
   assert.deepEqual(deadlineRow(null), { badge: "후보", text: "쪽지시험 · 후보 2개 · 예시", picked: false });
   assert.deepEqual(deadlineRow("this-week"), { badge: "D-1", text: "쪽지시험 · 이번 주 금 · 직접 고름", picked: true });
   assert.deepEqual(deadlineRow("next-week"), { badge: "D-8", text: "쪽지시험 · 다음 주 금 · 직접 고름", picked: true });

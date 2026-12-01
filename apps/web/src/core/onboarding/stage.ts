@@ -290,9 +290,12 @@ export function createStage(d: StageDeps): Stage {
         if (!open || root?.dataset.step !== "gate" || !dock) return;
         paintDock("gate", "rest");
         if (v.canLand === "auto" && prev?.canLand !== "auto") autoLand();
-        // A real answer (a new title): the gate's top comes back into view, unless the student is typing in the form.
+        // A real answer (a new title): the gate's top comes back into view, unless the student is typing in the form. A
+        // field the section just hid with its form (the answer to a submit) is not being typed in, even while it still
+        // holds focus until the browser moves it.
         const a = doc.activeElement;
-        if (prev && prev.title !== v.title && gate && beats && !(a instanceof Element && a.matches("input, textarea, select") && gate.el.contains(a))) beats.reveal(gate.el);
+        const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
+        if (prev && prev.title !== v.title && gate && beats && !typing) beats.reveal(gate.el);
       },
     });
     return gate.el;
@@ -348,7 +351,7 @@ export function createStage(d: StageDeps): Stage {
       if (beats) el.scrollTop = 0; // 처음부터 from a scrolled workspace: 00 starts at its top
       beats = null;
       if (dock) dock.el.hidden = true;
-      view = renderArrive(scene!, { doc, art: d.art, motion, command: run, waitFonts: d.mode === "preview" }, { resume: how.resume });
+      view = renderArrive(scene!, { doc, art: d.art, motion, command: run }, { resume: how.resume });
     } else {
       const still = how.resume || !moving;
       let mascotFrom: DOMRect | null = null, mascotSrc: HTMLElement | undefined;
@@ -369,6 +372,9 @@ export function createStage(d: StageDeps): Stage {
       if (step === "gate") gateCell(), gate!.start({ still });
       const working = step === "body" && how.from === "arrive" && !still;
       const parts = paintDock(step, still ? "still" : working ? "working" : "rest");
+      // The gate's first view may already be the found timetable (a connected student replaying): landing A starts by
+      // itself then too, not only when an answer changes the view.
+      if (step === "gate" && gate?.view?.canLand === "auto") autoLand();
       if (working) {
         // 01's agent acts (stage-beats.ts BEAT.body), then says 완료; a cut settles it at once.
         const done = () => { off(); if (open && root?.dataset.step === "body") paintDock("body", "rest"); };
