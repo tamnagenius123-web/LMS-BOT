@@ -3,7 +3,7 @@
 //
 //   node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b,c,d] [--views today,board] [--port 8931] [--no-build]
 //                                   [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
-//                                   [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,needs]]
+//                                   [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,needs,r3c]]
 //
 // PREVIEW (?mode=preview, the synthetic story).
 // Builds dist/index.html, serves it on 127.0.0.1, and for every option × view renders 1440 and 390 (light),
