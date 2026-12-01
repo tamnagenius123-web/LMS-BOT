@@ -7,6 +7,8 @@
 // - The words: gateView(livePhase(snapshot), …) and nothing else (flow.ts). The preview: previewGateView with the
 //   preview's own not-connected notice in the slot, never '연결됨'.
 // - The first read: [첫 읽기 시작] calls handle.collect() on the student's click; nothing here ever calls it by itself.
+//   The section's own 수집 시작 sends the same request, so a collect in flight (handle.collecting) counts as the first
+//   read wherever the gate offers it.
 // - Layout (onboarding.css): wide, a panel dropping under the top bar (≤720px) over a scrim; ≤640px, a bottom sheet that
 //   rides above the on-screen keyboard (visualViewport) and scrolls a focused field into view. role=dialog, aria-modal,
 //   focus kept inside, Esc / 닫기 return focus to the opener. No mascot: the option's own pill already shows the one on
@@ -71,6 +73,12 @@ export function firstReadAfter(state: FirstRead, phase: LivePhase): FirstRead {
   if (state === "sent" && phase === "checking") return "answering";
   if (state === "answering" && phase !== "checking") return "idle";
   return state;
+}
+/** The section's own 수집 시작 sends the same request as [첫 읽기 시작] (ConnectionHandle.collecting). While the gate
+ *  offers the first read (`offered`: its view's primary is first-read), a collect in flight is that first read whichever
+ *  button sent it, so the gate never keeps saying nothing is fetched beside the section's '수집 중이에요.'. */
+export function firstReadSeen(state: FirstRead, collecting: boolean, offered: boolean): FirstRead {
+  return state === "idle" && collecting && offered ? "sent" : state;
 }
 /** Whether the last submit's answer (ConnectionHandle.submission) is spent, so the gate passes no submission to
  *  gateView. An answer stands in for the phase only until the server's own state answers after it: a verified answer
@@ -161,6 +169,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     part.why.append(make("summary", "", "자세히"), part.whyBody);
     part.steps = make("ol", "lms-gate__steps");
     part.slot = make("div", "lms-gate__slot");
+    // The section's own buttons change what runs (its 수집 시작 sets collecting() before any live change): repaint after
+    // the click, once the section's own handler has run.
+    part.slot.addEventListener("click", e => { if ((e.target as Element | null)?.closest?.("button")) schedule(); });
     part.acts = make("div", "lms-gate__acts");
     part.acts.addEventListener("click", e => {
       const b = (e.target as Element).closest<HTMLButtonElement>("button[data-command]");
@@ -174,9 +185,15 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
 
   function view(): GateView {
     if (!live) return previewGateView(LIVE_CAPABILITIES);
-    const snap = live.snapshot(), phase = livePhase(snap), sub = live.connection?.submission() ?? null;
+    const snap = live.snapshot(), phase = livePhase(snap), handle = live.connection, sub = handle?.submission() ?? null;
     spent = answerSpent(spent, sub, phase);
-    return gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, requested: first !== "idle" });
+    const at = (requested: boolean) => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, requested });
+    const v = at(first !== "idle");
+    // truth-4 / ux-1: the section's own 수집 시작, pressed while this view offers [첫 읽기 시작], is that first read.
+    const seen = firstReadSeen(first, handle?.collecting() ?? false, v.primary?.action === "first-read");
+    if (seen === first) return v;
+    first = seen;
+    return at(true);
   }
   function paint(): void {
     if (!opened || !panel) return;

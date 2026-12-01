@@ -592,6 +592,33 @@ test("handle.collect sends exactly one POST /api/student/collect, and nothing mo
   assert.deepEqual(events, ["changed"]);
 });
 
+test("handle.collecting() is true while a collect of the section is in flight, from its own 수집 시작 or from collect(), and only then", async t => {
+  const verified = view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } });
+  const pending: (() => void)[] = [];
+  const hold = () => new Promise<void>(resolve => { pending.push(resolve); });
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/collect") { await hold(); return Response.json({ ...verified, collection: { status: "committed", reason: null } }); }
+    if (path === "/api/student/disconnect") { await hold(); return Response.json(view()); }
+    return Response.json(verified);
+  });
+  const ui = mountUi([]);
+  await flushUi();
+  assert.equal(ui.handle.collecting(), false, "nothing in flight");
+  ui.click(/수집 시작/);
+  assert.equal(ui.handle.collecting(), true, "the section's own button sends the same request as the gate's [첫 읽기 시작]");
+  assert.equal(ui.handle.collect(), false, "and the gate's button sends nothing more");
+  pending.shift()!(); await flushUi();
+  assert.equal(ui.handle.collecting(), false, "settled");
+  assert.equal(ui.handle.collect(), true);
+  assert.equal(ui.handle.collecting(), true);
+  pending.shift()!(); await flushUi();
+  assert.equal(ui.handle.collecting(), false);
+  ui.click(/연결 해제/);
+  assert.equal(ui.handle.collecting(), false, "another request of the section is not a collect");
+  pending.shift()!(); await flushUi();
+  assert.equal(ui.handle.collecting(), false);
+});
+
 test("the handle never exposes what was typed: submission() is the attempt's state and verification, set before each callback", async t => {
   const answer = view({ state: "connected", loginId: "test-student", credential: "sealed",
     verification: { status: "unavailable", reason: BLOCKED_REASON } });
@@ -616,7 +643,7 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   assert.deepEqual(ui.handle.submission(), settled);
   assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
     "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
-  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "openForm", "section", "submission"]);
+  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "openForm", "section", "submission"]);
   const exposed = JSON.stringify([ui.handle.submission(), Object.entries(ui.handle).filter(([k]) => k !== "section")]);
   assert.doesNotMatch(exposed, /test-student|typed-secret|loginId|password/);
   const copy = ui.handle.submission()!;

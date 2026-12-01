@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { LIVE_CAPABILITIES } from "../apps/web/src/core/live-model.js";
 import { gateView, previewGateView } from "../apps/web/src/core/onboarding/flow.js";
-import { createSectionSlot, firstReadAfter, sheetButtons, shouldOpenForm } from "../apps/web/src/core/onboarding/gate-sheet.js";
+import { createSectionSlot, firstReadAfter, sheetButtons, shouldOpenForm, type FirstRead } from "../apps/web/src/core/onboarding/gate-sheet.js";
 import * as sheet from "../apps/web/src/core/onboarding/gate-sheet.js";
 import type {
   ConnectionHandle, ConnectionSubmission, LiveConnection, LivePhase, StudentConnectionView, StudentOverview,
@@ -140,6 +140,42 @@ test("first read: the gate says it is asking only until the section has re-read 
     assert.equal(firstReadAfter("answering", phase), "idle", `settled at ${phase}: a refused request offers the button again`);
 });
 
+// ---------- truth-4 / ux-1: the section's own [수집 시작] sends the same request as [첫 읽기 시작] ----------
+test("first read seen: a collect of the section in flight while the gate offers the first read is that first read", () => {
+  const seen = sheet.firstReadSeen;
+  assert.equal(seen("idle", true, true), "sent", "whichever button sent it");
+  assert.equal(seen("idle", false, true), "idle", "nothing in flight: the gate still offers the button");
+  assert.equal(seen("idle", true, false), "idle", "a re-collect where the gate offers no first read is not the first read");
+  for (const state of ["sent", "answering"] as const) assert.equal(seen(state, true, true), state, "already asked");
+});
+
+test("truth-4 / ux-1: the section's [수집 시작] in the verified + not_started gate — never the consent words while it runs, never '나중에 연결' after", () => {
+  const caps = LIVE_CAPABILITIES, awaiting: StudentOverview = { status: "awaiting_collection" };
+  const committed = view({ collection: { status: "committed", reason: null } });
+  // [phase, connection, overview, the section's collecting()] in the order the page sees them; the sheet's own memory
+  // (first read) follows the same steps as gate-sheet: firstReadAfter at each snapshot, firstReadSeen at each paint.
+  const moments: [LivePhase, LiveConnection, StudentOverview | null, boolean][] = [
+    ["verified", view(), awaiting, false],      // the gate offers [첫 읽기 시작]
+    ["verified", view(), awaiting, true],       // the section's own 수집 시작 is pressed: no snapshot changes, the sheet repaints
+    ["checking", null, null, false],            // the answer: onChanged clears the source and it re-reads
+    ["verified", committed, awaiting, false],   // the re-read answers
+  ];
+  let first: FirstRead = "idle";
+  const views = moments.map(([phase, c, o, collecting]) => {
+    if (first !== "idle") first = firstReadAfter(first, phase);
+    const at = (requested: boolean) => gateView(phase, c, o, caps, { submission: null, requested });
+    let v = at(first !== "idle");
+    const next = sheet.firstReadSeen(first, collecting, v.primary?.action === "first-read");
+    if (next !== first) { first = next; v = at(true); }
+    return v;
+  });
+  const consent = (v: (typeof views)[number]) => v.lines.some(l => l.text.includes("누르기 전에는 학교 LMS에서 아무것도 가져오지 않아요"));
+  assert.deepEqual(views.map(v => v.title), ["학교 로그인을 확인했어요", "첫 읽기를 요청하고 있어요", "첫 읽기를 요청하고 있어요", "읽기를 요청했어요"]);
+  assert.deepEqual(views.map(consent), [true, false, false, false], "the consent words only before anything was sent");
+  assert.deepEqual(views.map(v => v.primary?.action ?? null), ["first-read", null, null, "land"], "no dead [첫 읽기 시작] while the request runs");
+  assert.ok(views.every(v => v.exit?.label !== "나중에 연결"), "a connected student is never offered 나중에 연결");
+});
+
 // ---------- code-1: a submit's answer is honoured only until the server's own state answers after it ----------
 const VERIFIED_ANSWER: ConnectionSubmission = { pending: false, answer: { state: "connected", verification: { status: "verified", reason: null } } };
 const REFUSED_ANSWER: ConnectionSubmission = { pending: false, answer: { state: "failed", verification: { status: "rejected", reason: "거부" } } };
@@ -193,7 +229,7 @@ test("code-1: what the sheet shows after a verified submit — a later re-read t
 test("the live source's connection handle is null until student-live has mounted, then the one attached", () => {
   const source = createLiveSource({} as HTMLElement, async () => ({ kind: "unavailable" }));
   assert.equal(source.connection, null);
-  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, closeForm() {}, collect: () => true, submission: () => null };
+  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, closeForm() {}, collect: () => true, collecting: () => false, submission: () => null };
   source.attach(handle);
   assert.equal(source.connection, handle);
   assert.deepEqual(source.snapshot(), { overview: null, connection: null }, "attaching reads nothing and changes no snapshot");
