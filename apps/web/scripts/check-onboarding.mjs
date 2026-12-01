@@ -828,7 +828,9 @@ export async function runOnboarding(env) {
   //      not done; once it lands no option palette or panel (or option d's pinned rail) is open in #app. The stage's own
   //      keys still work: Enter and Space (focus on <body>) cut 00's proof card to its end; at the live gate keys typed in
   //      the id field reach it (shortcut characters included), Esc there keeps the gate, Enter in the password field
-  //      submits (one POST /connect, answered as a wrong password is); Esc outside the form is 나중에 연결 (lands).
+  //      submits (one POST /connect, answered as a wrong password is); Esc outside the form is 나중에 연결 (lands). Landings
+  //      (repair r6): 'g c' and Ctrl+K ~100 ms after the Esc at 00 and at the gate, while the landing still shows the stage
+  //      and #app is inert, reach nothing (today, no palette); once today is uncovered 'g c' reaches the option (#calendar).
   //   K2 (groups connected) a verified student with a stored round and a ready overview, on the default URL (no
   //      ?onboarding; drop=0 only keeps the option's morning curtain out of the frame) with empty storage: sampled every
   //      100 ms from navigation, the stage never shows, #app is never inert and the hash stays ''; the record ends
@@ -857,12 +859,27 @@ export async function runOnboarding(env) {
           `${where} '${seq.join(" ")}' (focus on body=${onBody}): stage=${s.up ? s.step : "closed"} hash=${JSON.stringify(s.hash)} (was ${JSON.stringify(h0)}) record=${r?.step}/${r?.exit}`);
       }
     };
+    /** Keys while a landing plays (repair r6, keys-landing-window): ~100 ms after the key that lands, the stage is still on
+     *  screen and #app inert until the landing uncovers today (LAND.reveal); 'g c' and Ctrl+K then reach nothing (landed
+     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing. */
+    const landingKeys = async where => {
+      await sleep(100);
+      for (const k of ["g", "c", "Control+k"]) await page.keyboard.press(k);
+      const mid = await page.evaluate(() => { const s = document.querySelector("#lms-onboarding");
+        return { onb: document.documentElement.dataset.lmsOnb ?? null, inert: !!document.querySelector("#app")?.inert, up: !!s && !s.hidden && s.dataset.mode === "stage" }; });
+      judge("K1", mid.onb === "stage" && mid.inert && mid.up,
+        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up}`);
+    };
     /** After a landing: today, no stage, and nothing the keys could have opened in the hidden option. */
     const landed = async where => {
       await page.waitForFunction(() => !document.querySelector("#app")?.inert && !document.documentElement.dataset.lmsOnb, null, { timeout: 6000 }).catch(() => undefined);
       const f = await frame(where, { moved: true }), open = await page.evaluate(OPTION_OVERLAYS), r = await c.record();
       judge("K1", onToday(f) && !open.length && r?.completed === true,
         `${where}: today=${onToday(f)} hash=${JSON.stringify(f.hash)} stage=${f.mode}/${f.step} open in #app=${open.join(",") || "none"} record=${JSON.stringify(r)}`);
+      // and once today is uncovered the option's own keys are back: 'g c' goes to its calendar
+      await page.keyboard.press("g"); await page.keyboard.press("c"); await sleep(300);
+      const hash = await page.evaluate(() => location.hash);
+      judge("K1", hash === "#calendar", `${where}: 'g c' after the landing reached the option: hash=${JSON.stringify(hash)}`);
     };
     // 00: Enter, then Space (after ↻ 다시 보기 replays the card), with focus on <body> cut the proof card to its end
     await loaded(c);
@@ -879,6 +896,7 @@ export async function runOnboarding(env) {
     await chords("00", "arrive");
     await frame("00-keys");
     await body(); await page.keyboard.press("Escape");
+    await landingKeys("00 Esc");
     await landed("00-esc-landed");
     // the gate, on a fresh first visit: the same chords with focus on <body>
     if (mode === "live") g.onConnect = () => ({ answer: attempt("failed", { status: "rejected", reason: "아이디 또는 비밀번호가 올바르지 않습니다." }),
@@ -910,6 +928,7 @@ export async function runOnboarding(env) {
     await frame("gate-keys");
     // Esc outside the form = 나중에 연결
     await body(); await page.keyboard.press("Escape");
+    await landingKeys("gate Esc");
     await landed("gate-esc-landed");
   });
 

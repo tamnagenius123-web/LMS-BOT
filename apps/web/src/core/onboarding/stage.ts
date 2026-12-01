@@ -129,6 +129,9 @@ export function createStage(d: StageDeps): Stage {
   let open = false, root: HTMLElement | null = null, scene: HTMLElement | null = null, view: StepView | null = null, beats: BeatsView | null = null;
   let dockWrap: HTMLElement | null = null, dock: DockParts | null = null, toastEl: HTMLElement | null = null, resize: ResizeObserver | null = null;
   let unbind: (() => void)[] = [], gate: StageGate | null = null;
+  /** land() until the landing uncovers today: the stage has handed itself over (open is false) but is still on screen
+   *  and #app still inert, so keys still never reach the option (repair r6, keys-landing-window). */
+  let landing = false;
   /** The open form's keep (keepForm below): its listeners while the gate is up; smoothUntil: a smooth reveal runs. */
   let keepOff: (() => void) | null = null, smoothUntil = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -193,7 +196,7 @@ export function createStage(d: StageDeps): Stage {
     scene = make("div", "lms-onb__scene");
     dockWrap = make("div", "lms-onb__dockwrap");
     el.append(scene, dockWrap);
-    root = el; open = true;
+    root = el; open = true; landing = false; // a replay over a landing: the new stage owns the keys
     guard();
     bind();
     displayFace();
@@ -217,8 +220,10 @@ export function createStage(d: StageDeps): Stage {
   // Keys (repair r2, R1-stage-keys-leak): while the stage is up every key is the stage's, wherever focus is (00 leaves it
   // on <body>), and no option shortcut ever sees it. Options bind theirs on window or document, some in the capture phase,
   // when they mount; boot() makes the stage before createSwitcher mounts any option, and listeners on one target and
-  // phase run in the order they were added, so this one runs first (gate-sheet.ts does the same for the sheet).
-  doc.defaultView?.addEventListener("keydown", e => { if (open) keys(e); }, true);
+  // phase run in the order they were added, so this one runs first (gate-sheet.ts does the same for the sheet). While a
+  // landing plays, until it uncovers today, the stage is still what is on screen: keys still stop here, and do nothing
+  // else (no skip, no cut: the landing plays out).
+  doc.defaultView?.addEventListener("keydown", e => { if (open) keys(e); else if (landing) e.stopImmediatePropagation(); }, true);
   function keys(k: KeyboardEvent): void {
     const t = k.target;
     // A modal <dialog> opened from the stage (the preview gate's 연결 화면 미리 보기) keeps its own keys.
@@ -537,7 +542,9 @@ export function createStage(d: StageDeps): Stage {
     s.el.querySelector(".lms-onb-toast")?.remove();
     // While the examples leave the dock may say so (landing.ts decides: only once a connection was tried).
     const say = (line: string) => { if (parts) { parts.title.textContent = line; parts.desc.textContent = ""; } };
+    landing = true;
     d.landing.play({ root: s.el, gate: s.gate?.view ?? null, say, leave: () => finish(s.el, s.gate) }, how, () => {
+      landing = false;
       doc.querySelector<HTMLElement>("#app")?.removeAttribute("inert");
       reveal();
     });
