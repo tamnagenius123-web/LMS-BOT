@@ -111,51 +111,76 @@ export interface GateParts {
  *  and after each answer: the first window below that fits in `band` (between the top bar and the dock), brought into
  *  view the nearest way inside the band less `gap` (top, bottom), or centred in the band when it fits only without the
  *  gaps (more of the gate wins over the margins). With the form open: the chip → the [연결하기] row; the title → that
- *  row; the chip → the id field's row; the title → that row (390 844: title, trust block, id row; the form's buttons
- *  come up once the student touches it, keepForm); on arrival, at any width, the trust block's first line → the id
- *  field's row (who runs it and where the password goes win over the intro lines and the title, which may go above:
- *  360 740), then the id field's row alone — on arrival the gate has focused that field, so it and its label always
- *  stand in the band (repair r7 U1, WCAG 2.2 2.4.11; 360 740 left it under the dock); on arrival, only when not even
- *  that row fits, the title → the trust block's first line; after an answer the title → its first line. Without a
- *  form: the cell, then the title → its first line. Last, the title alone. A title left above its window goes wholly
- *  under the top bar when the window still fits after it, never a sliver of its glyphs at the bar's edge (r7). */
+ *  row; on arrival over 640 px the trust block's first line → that row (repair r8: 1280 720, where the title cannot
+ *  stand with the row; who runs it and where the password goes win over the intro lines and the title, as at 360);
+ *  the chip → the id field's row; the title → that row (390 844: title, trust block, id row; the form's buttons come up
+ *  once the student touches it, keepForm); on arrival, at any width, the trust block's first line → the id field's row
+ *  (360 740: the title may go above), then the id field's row alone — on arrival the gate has focused that field, so
+ *  it and its label always stand in the band (repair r7 U1, WCAG 2.2 2.4.11); after an answer the title → its first
+ *  line. Without a form: the cell, then the title → its first line. Last, the title alone. A window with the [연결하기]
+ *  row keeps it `how.keep` above the band's bottom, as keepForm does (less keepForm's own 1px slack), so the student's
+ *  first touch or key moves nothing (r8; 1366 768 centred chip → row with 0px to spare and keepForm then took 15px).
+ *  On arrival nothing the gate names above its window (the chip, the title, the first line, the trust line) is left as
+ *  a sliver at the top bar's edge: it stands in the band or goes wholly under the bar, the window's top entering the
+ *  top gap if it must (r7 kept the title so; r8 the chip at 1366 768 too). After an answer the chip and title are the
+ *  window's top. */
 const TITLE_EDGE = 2;
 /** How 04 is placed: `arrive` no attempt answered yet; `wide` over 640 px; `keep` the gap keepForm keeps between the
  *  form's [연결하기] row and the band's bottom (repair r8: a window with that row leaves it, so keepForm never moves). */
 export interface PlaceHow { arrive: boolean; wide?: boolean; keep?: number }
 export function gatePlacement(p: GateParts, band: Extent, how: PlaceHow, gap: Extent = [0, 0]): number {
   const span = (a: Extent | null, b: Extent | null): Extent | null => a && b ? [a[0], b[1]] : null;
+  /** A window and the gap it keeps under it (one with the [연결하기] row: keepForm's, less its 1px slack). */
+  const under = Math.max(0, (how.keep ?? 0) - 1), row = (w: Extent | null) => [w, under] as const, rest = (w: Extent | null) => [w, 0] as const;
   const windows = p.field ? [
-    span(p.head, p.row), span(p.title, p.row), span(p.head, p.field), span(p.title, p.field),
-    how.arrive ? span(p.trust, p.field) : null,
-    how.arrive ? p.field : null,
-    how.arrive ? span(p.title, p.trust) : null,
-    span(p.title, p.first),
-  ] : [span(p.head, p.cell), span(p.title, p.first)];
-  const inner: Extent = [band[0] + gap[0], band[1] - gap[1]];
-  /** dy, plus what still shows of a title above window `w` under the band's top (and TITLE_EDGE more: the parts are
-   *  laid-out offsets in whole pixels, the drawn title is not), if `w` stays at or under `floor`. */
-  const clear = (w: Extent, dy: number, floor: number): number => {
-    const cut = p.title[1] - dy - (band[0] - TITLE_EDGE);
-    return p.title[0] < w[0] && p.title[0] - dy < band[0] && cut > 0 && w[0] - dy - cut >= floor ? dy + cut : dy;
-  };
-  for (const w of windows) {
+    row(span(p.head, p.row)), row(span(p.title, p.row)),
+    row(how.arrive && how.wide ? span(p.trust, p.row) : null),
+    rest(span(p.head, p.field)), rest(span(p.title, p.field)),
+    rest(how.arrive ? span(p.trust, p.field) : null),
+    rest(how.arrive ? p.field : null),
+    rest(span(p.title, p.first)),
+  ] : [rest(span(p.head, p.cell)), rest(span(p.title, p.first))];
+  for (const [w, keep] of windows) {
     if (!w) continue;
-    const h = w[1] - w[0];
-    if (h <= inner[1] - inner[0]) return clear(w, w[0] < inner[0] ? w[0] - inner[0] : w[1] > inner[1] ? w[1] - inner[1] : 0, inner[0]);
-    if (h <= band[1] - band[0]) return clear(w, w[0] - (band[0] + (band[1] - band[0] - h) / 2), band[0]);
+    const h = w[1] - w[0], floor = band[1] - keep, inner: Extent = [band[0] + gap[0], Math.min(band[1] - gap[1], floor)];
+    let dy: number;
+    if (h <= inner[1] - inner[0]) dy = w[0] < inner[0] ? w[0] - inner[0] : w[1] > inner[1] ? w[1] - inner[1] : 0;
+    else if (h <= floor - band[0]) dy = Math.min(w[0] - band[0], Math.max(w[1] - floor, w[0] - (band[0] + (band[1] - band[0] - h) / 2)));
+    else continue;
+    const above = (how.arrive ? [p.head, p.title, p.first, p.trust] : [p.title]).filter(x => !!x && x[0] < w[0]);
+    return unslice(dy, above, band[0], w[1] - floor, w[0] - band[0]);
   }
-  return p.title[0] - inner[0];
+  return p.title[0] - (band[0] + gap[0]);
+}
+/** The scroll nearest `dy` within [lo, hi] at which none of `parts` is a sliver under the band's top `top`: each stands
+ *  in the band or wholly above it (TITLE_EDGE past its edge: the parts are laid-out offsets in whole pixels, the drawn
+ *  glyphs are not). `dy` itself when it already is, or when no such scroll is in [lo, hi]. */
+function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo: number, hi: number): number {
+  const sliver = (d: number) => parts.some(x => !!x && x[0] - d < top && x[1] - d > top - TITLE_EDGE);
+  if (!sliver(dy)) return dy;
+  let best = dy, off = Infinity;
+  for (const x of parts) {
+    if (!x) continue;
+    for (const d of [x[0] - top, x[1] - top + TITLE_EDGE]) {
+      if (d < lo || d > hi || Math.abs(d - dy) >= off || sliver(d)) continue;
+      best = d; off = Math.abs(d - dy);
+    }
+  }
+  return best;
 }
 
 /** The open form as keepForm reads it (viewport px): the focused field's row (its label too), the [연결하기] row, and
  *  the gate's chip row and title above them. */
 export interface FormParts { field: Extent; row: Extent; head: Extent | null; title: Extent | null }
 /** keepForm's move (px, + = down): the [연결하기] row ends `keep` above the band's bottom and the focused field's row starts
- *  `keep` under its top; when both cannot, the field's row wins. */
+ *  `keep` under its top; when both cannot, the field's row wins. The move never leaves the chip or the title half under
+ *  the top bar (repair r8: 1280 720's first key left the title at 30–60 under a 56px bar): it goes on until they are
+ *  wholly under it while the field's row stays clear, else stops where they stand wholly in the band. */
 export function formKeep(p: FormParts, band: Extent, keep: number): number {
   const lo = band[0] + keep, hi = band[1] - keep, f = p.field, r = p.row;
-  return f[0] < lo ? f[0] - lo : r[1] > hi ? Math.min(r[1] - hi, f[0] - lo) : 0;
+  const dy = f[0] < lo ? f[0] - lo : r[1] > hi ? Math.min(r[1] - hi, f[0] - lo) : 0;
+  if (Math.abs(dy) <= 1) return dy;
+  return dy > 0 ? unslice(dy, [p.head, p.title], band[0], 0, f[0] - lo) : unslice(dy, [p.head, p.title], band[0], -Infinity, dy);
 }
 
 export const STAGE_WORDS = {
@@ -450,7 +475,8 @@ export function createStage(d: StageDeps): Stage {
     engaged = false;
     const p = gateParts(g);
     if (!p) return;
-    const dy = gatePlacement(p, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo" }, [KEEP_GAP, REVEAL_GAP]);
+    const wide = !doc.defaultView?.matchMedia(NARROW).matches;
+    const dy = gatePlacement(p, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo", wide, keep: KEEP_GAP }, [KEEP_GAP, REVEAL_GAP]);
     const smooth = !still && !motion.reduced && Math.abs(dy) > 1;
     smoothUntil = smooth ? performance.now() + KEEP_SMOOTH_MS : 0;
     if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: smooth ? "smooth" : "auto" });

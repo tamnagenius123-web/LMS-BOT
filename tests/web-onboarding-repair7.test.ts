@@ -35,7 +35,7 @@ test("U1 arrival at 360 740: the focused id row and the trust block's first line
   assert.equal(N360.field![1] - dy, BAND360[1] - GAP[1] - 3);
 });
 
-test("U1: a title left above the window is never cut by the top bar's edge; it stays when clearing it would push the window out", () => {
+test("U1: a title left above the window is never cut by the top bar's edge; it stays only when clearing it would push the window out of the band", () => {
   // title → id row is 463px, the band 460: the trust line → id row (385px) comes up the nearest way (31px), which would
   // leave the title's last 7px under the top bar; it goes 9px further, wholly under it (2px past the edge)
   const p: GateParts = { head: [40, 64], title: [72, 98], first: [102, 140], trust: [150, 176], field: [470, 535], row: [600, 640], cell: [30, 660] };
@@ -43,10 +43,17 @@ test("U1: a title left above the window is never cut by the top bar's edge; it s
   assert.equal(dy, 40);
   assert.equal(p.title[1] - dy, band[0] - 2, "the title ends 2px above the band's top");
   assert.ok(inBand(p.field, band, dy) && inBand(p.trust, band, dy));
-  // the window fills the band less its gaps: clearing the title would push the trust line into the top gap, so it stays
+  // the window fills the band less its gaps: clearing the title pushes the trust line into the top gap, still in the band
+  // (repair r8: r7 left the title's last 7px under the bar here — the sliver R7A fails in the browser)
   const tight: GateParts = { ...p, trust: [103, 129] }, d2 = gatePlacement(tight, band, { arrive: true }, GAP);
-  assert.equal(d2, 31, "the nearest way, untouched");
+  assert.equal(d2, 40, "on past the title, 9px further than the nearest way");
+  assert.equal(tight.title[1] - d2, band[0] - 2, "the title ends 2px above the band's top");
   assert.ok(inBand(tight.field, band, d2) && inBand(tight.trust, band, d2));
+  // only a window that fills the whole band keeps a sliver: clearing the title would push the window out of it
+  const full: GateParts = { ...p, title: [80, 106], first: null, trust: [107, 133], field: [474, 539] }, fb = [60, 492] as const;
+  const d3 = gatePlacement(full, fb, { arrive: true }, GAP);
+  assert.equal(d3, 47, "the window exactly in the band, untouched");
+  assert.ok(inBand(full.trust, fb, d3) && inBand(full.field, fb, d3));
 });
 
 test("U1 arrival at 390 844: unchanged — the title, the trust block's first line and the id row all in the band", () => {
