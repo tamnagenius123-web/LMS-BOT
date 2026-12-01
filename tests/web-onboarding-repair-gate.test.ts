@@ -52,10 +52,11 @@ test("R2: before a password is typed the gate says who runs the site and what ha
   assert.equal(verified.lines.filter(l => l.trust).length, 0, "no password asked: no trust block");
 });
 
-test("R12: '서버 기능이 연결되면 시작해요' is gone; what is not ready says 곧 지원해요", () => {
+test("R12: '서버 기능이 연결되면 시작해요' is gone; what is not ready says 준비 중 (r3 D6: no time word)", () => {
   const v = gateView("signed-out", UNCONNECTED, { status: "sign_in_required" }, LIVE_CAPABILITIES);
   assert.doesNotMatch(textOf(v), /서버 기능이 연결되면/);
-  assert.match(textOf(v), /곧 지원해요/);
+  assert.match(textOf(v), /준비 중 · 공지 본문 읽기/);
+  assert.doesNotMatch(textOf(v), /곧 지원해요/);
 });
 
 test("R15 (source): refresh() reads the connection, the section and the timetable again", async () => {
