@@ -105,6 +105,57 @@ export function answerSpent(spent: boolean, sub: ConnectionSubmission | null, ph
   return sub.answer.verification.status === "verified" || !NO_SESSION.has(phase);
 }
 
+// ---------- what a gate remembers between paints (DOM-free) ----------
+/** One memory for both gates (the stage's 04 cell, gate.ts, and this sheet), so a truth fix reaches both at once (DP03.3
+ *  repair r2: the U2 fixes truth-4 / ux-1 and code-1 had reached the sheet only). It holds the first-read state and
+ *  whether the last submit's answer is spent; the view comes from gateView and nothing else. */
+export interface GateMemory {
+  /** Every snapshot of the live source, the gate open or not: firstReadAfter moves the first read, answerSpent spends
+   *  the answer (a verified answer is spent at the first stored phase, so it must see that phase when it comes). */
+  observe(): void;
+  /** The view to paint now: the unspent answer and the first read; a collect of the section in flight where this view
+   *  offers [첫 읽기 시작] is that first read (truth-4 / ux-1), so the view is computed again with it. The preview's
+   *  view without a live source. */
+  view(): GateView;
+  /** The student's click on [첫 읽기 시작], and only that: handle.collect() once; nothing while the first read is asked
+   *  or the section is busy (collect() returns false and sends nothing). True when the request went out. */
+  firstRead(): boolean;
+  /** The gate opens (code-2): an answer already there was given to an earlier opening, so it is spent and the gate paints
+   *  the current connection (signed-out: the form, again). A submit still in flight is not answered yet and stays this
+   *  opening's. */
+  opened(): void;
+}
+export function createGateMemory(live: LiveSource | null): GateMemory {
+  let first: FirstRead = "idle", spent = false;
+  const submission = () => live?.connection?.submission() ?? null;
+  return {
+    observe() {
+      if (!live) return;
+      const snap = live.snapshot(), phase = livePhase(snap);
+      spent = answerSpent(spent, submission(), phase);
+      if (first !== "idle") first = firstReadAfter(first, phase, stillNotStarted(snap.connection));
+    },
+    view() {
+      if (!live) return previewGateView(LIVE_CAPABILITIES);
+      const snap = live.snapshot(), phase = livePhase(snap), sub = submission();
+      spent = answerSpent(spent, sub, phase);
+      const at = () => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, ...firstReadContext(first) });
+      const v = at();
+      const seen = firstReadSeen(first, live.connection?.collecting() ?? false, v.primary?.action === "first-read");
+      if (seen === first) return v;
+      first = seen;
+      return at();
+    },
+    firstRead() {
+      const handle = live?.connection;
+      if (!handle || (first !== "idle" && first !== "missed") || !handle.collect()) return false;
+      first = "sent";
+      return true;
+    },
+    opened() { spent = !!submission()?.answer; },
+  };
+}
+
 // ---------- the sheet ----------
 export interface GateSheetDeps {
   doc: Document;
@@ -132,7 +183,8 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([di
 export function createGateSheet(d: GateSheetDeps): GateSheet {
   const { doc, live } = d;
   const win = doc.defaultView;
-  let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle", spent = false;
+  let opened = false, scheduled = false, shown: GateView | null = null;
+  const memory = createGateMemory(live);
   let restore: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let onClosed: (() => void) | null = null;
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
@@ -141,12 +193,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
 
   // Every snapshot moves the first-read state and spends the submit's answer, open or not, so no answer is missed while
   // the sheet is closed.
-  live?.subscribe(() => {
-    const snap = live.snapshot(), phase = livePhase(snap);
-    spent = answerSpent(spent, live.connection?.submission() ?? null, phase);
-    if (first !== "idle") first = firstReadAfter(first, phase, stillNotStarted(snap.connection));
-    schedule();
-  });
+  live?.subscribe(() => { memory.observe(); schedule(); });
   // ux-2: the sheet is modal, so while it is open every key is its own, wherever focus is (a click on its text, or a
   // [취소] that hides the focused button, drops focus to <body>), and no option shortcut ever sees it. Options bind theirs
   // on window or document, some in the capture phase, when they mount; core's boot makes this sheet before any option
@@ -206,22 +253,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     return p;
   }
 
-  function view(): GateView {
-    if (!live) return previewGateView(LIVE_CAPABILITIES);
-    const snap = live.snapshot(), phase = livePhase(snap), handle = live.connection, sub = handle?.submission() ?? null;
-    spent = answerSpent(spent, sub, phase);
-    const at = (requested: boolean) => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES,
-      { submission: spent ? null : sub, ...firstReadContext(first), requested });
-    const v = at(firstReadContext(first).requested);
-    // truth-4 / ux-1: the section's own 수집 시작, pressed while this view offers [첫 읽기 시작], is that first read.
-    const seen = firstReadSeen(first, handle?.collecting() ?? false, v.primary?.action === "first-read");
-    if (seen === first) return v;
-    first = seen;
-    return at(true);
-  }
   function paint(): void {
     if (!opened || !panel) return;
-    const v = view(), prev = shown;
+    const v = memory.view(), prev = shown;
     shown = v;
     panel.dataset.pose = v.pose;
     part.chip.textContent = v.chip;
@@ -260,7 +294,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   }
   function run(c: SheetCommand): void {
     const handle = live?.connection ?? null;
-    if (c === "first-read") { if (handle && (first === "idle" || first === "missed") && handle.collect()) first = "sent"; schedule(); }
+    if (c === "first-read") { memory.firstRead(); schedule(); }
     else if (c === "open-form") handle?.openForm();
     else if (c === "close") close();
     else { close(); d.go("today"); }
@@ -325,6 +359,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     const active = doc.activeElement;
     opener = returnFocus ?? (active instanceof HTMLElement && active !== doc.body ? active : null);
     root = el; panel = build(el); opened = true; shown = null;
+    // code-2: an answer given before this opening is not replayed as if it were current (the form comes back).
+    memory.opened();
     if (handle) restore = d.slot(part.slot); else part.slot.append(d.previewNotice());
     // aria-modal is the contract; inert keeps the option and the chooser out of reach of focus and assistive tech too.
     inerted = ["#app", ".lms-switcher"].map(s => doc.querySelector<HTMLElement>(s)).filter((x): x is HTMLElement => !!x && !x.inert);
