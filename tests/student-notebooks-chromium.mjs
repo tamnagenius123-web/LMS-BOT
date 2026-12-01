@@ -61,7 +61,7 @@ try {
   const useSession = token => ctx.addCookies([{ name: "__Host-lms-session", value: token, url: origin, secure: true, httpOnly: true }]);
   await useSession(tokens[0]);
   const actions = [], requests = [];
-  let readGate;
+  let readGate, citeGate, wrongCitation = false;
   const holdRead = () => {
     const received = Promise.withResolvers(), release = Promise.withResolvers();
     readGate = { received, release };
@@ -81,6 +81,20 @@ try {
     }
     if (url.pathname === "/api/student/notebooks" || url.pathname === "/api/student/course-search") actions.push(req.postDataJSON());
     const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
+    if (url.pathname === "/api/student/notebooks" && req.postDataJSON().action === "read-note") {
+      if (wrongCitation) {
+        wrongCitation = false;
+        const body = await response.json();
+        body.note.notebookId = "wrong-notebook";
+        return route.fulfill({ status: 200, json: body });
+      }
+      if (citeGate) {
+        const gate = citeGate;
+        citeGate = undefined;
+        gate.received.resolve();
+        await gate.release.promise;
+      }
+    }
     if (readGate && url.pathname === "/api/student/course-notes" && req.postDataJSON().action === "read") {
       const gate = readGate;
       readGate = undefined;
@@ -137,6 +151,41 @@ try {
   assert.equal(await searchPanel.locator("li b").count(), 0);
   assert.equal(actions.find(a => a.query).sourceSetRevisionId, first.sourceSetRevisionId);
   assert.notEqual(actions.find(a => a.query).semantic, true);
+  await searchPanel.getByRole("button", { name: "인용 저장", exact: true }).click();
+  await searchPanel.getByText("인용을 저장했어요.", { exact: true }).waitFor();
+  const saveNote = actions.find(a => a.action === "save-note");
+  assert.equal(saveNote.sourceSetRevisionId, first.sourceSetRevisionId);
+  assert.equal(saveNote.citations[0].artifactId, original.artifactId);
+  assert.equal(JSON.stringify(saveNote).includes(answer), false);
+  await searchPanel.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
+  await searchPanel.getByLabel("저장한 인용").getByText(answer, { exact: false }).waitFor();
+  assert.ok(actions.some(a => a.action === "read-note"));
+  const searchAndSave = async () => {
+    await query.fill("기말고사");
+    await query.press("Enter");
+    await searchPanel.getByRole("button", { name: "인용 저장", exact: true }).click();
+    await searchPanel.getByText("인용을 저장했어요.", { exact: true }).waitFor();
+  };
+  wrongCitation = true;
+  await searchPanel.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
+  await searchPanel.getByText(/자료 선택이 바뀌었어요/).waitFor();
+  assert.equal(await searchPanel.locator("blockquote").count(), 0);
+  await page.reload(); await open(); await searchPanel.waitFor(); await searchAndSave();
+  const gate = { received: Promise.withResolvers(), release: Promise.withResolvers() };
+  citeGate = gate;
+  await searchPanel.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
+  await gate.received.promise;
+  await originalBox.uncheck();
+  gate.release.resolve();
+  assert.equal(await searchPanel.count(), 0);
+  await page.reload(); await open(); await searchPanel.waitFor(); await searchAndSave();
+  sessions.delete(digest(tokens[0]));
+  await searchPanel.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
+  await searchPanel.getByText(/계정 연결을 확인한 뒤/).waitFor();
+  assert.equal(await searchPanel.locator("blockquote").count(), 0);
+  sessions.set(digest(tokens[0]), owner);
+  await page.reload(); await open(); await searchPanel.waitFor();
+  await query.fill("기말고사");
   const beforeOptIn = actions.length;
   await meaning.check();
   assert.equal(actions.length, beforeOptIn);
@@ -186,5 +235,5 @@ try {
   const peers = await save();
   assert.equal(peers.notebookId, id); assert.notEqual(peers.sourceSetRevisionId, repaired.sourceSetRevisionId);
   assert.deepEqual([...new Set(requests)], [origin]);
-  console.log("PASS built student workspace: select, reload, search a verified excerpt, repair deleted sources and switch accounts");
+  console.log("PASS built student workspace: separate prose notes and exact cited notes, revoked note suppression, source selection repair and account switch");
 } finally { await browser.close(); db.close(); storage.close(); }

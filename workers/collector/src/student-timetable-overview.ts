@@ -15,7 +15,8 @@ export function timetableOverviewPort(store: Pick<TimetableStore, "read">, term:
       const result = await store.read({ tenantId, userId, term });
       if (result.status === "absent") return null;
       return {
-        tenantId, userId, status: "ready" as const, updatedAt: null,
+        // The committed content timestamp, not the latest collection attempt.
+        tenantId, userId, status: "ready" as const, updatedAt: result.observedAt,
         courses: result.timetable.courses.map(course => ({
           id: course.courseKey,
           name: course.title,

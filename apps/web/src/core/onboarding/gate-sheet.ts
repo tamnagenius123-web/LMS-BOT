@@ -2,19 +2,23 @@
 // stage (docs/design/ui/v3/ONBOARDING.md §9 '게이트 단독 모드').
 // - The section: the real #live-connection (its form holds the app's only password field) is borrowed by a DOM move
 //   (createSectionSlot, through context.ts connectSlot) and given back on close. Nothing here reads, keeps or redraws
-//   what the student types; the handle (ConnectionHandle) is the only way in.
+//   what the student types; the handle (ConnectionHandle) is the only way in. Closing does what the form's 취소 does
+//   (handle.closeForm), so no typed password stays behind.
 // - The words: gateView(livePhase(snapshot), …) and nothing else (flow.ts). The preview: previewGateView with the
 //   preview's own not-connected notice in the slot, never '연결됨'.
 // - The first read: [첫 읽기 시작] calls handle.collect() on the student's click; nothing here ever calls it by itself.
+//   The section's own 수집 시작 sends the same request, so a collect in flight (handle.collecting) counts as the first
+//   read wherever the gate offers it.
 // - Layout (onboarding.css): wide, a panel dropping under the top bar (≤720px) over a scrim; ≤640px, a bottom sheet that
 //   rides above the on-screen keyboard (visualViewport) and scrolls a focused field into view. role=dialog, aria-modal,
-//   focus kept inside, Esc / 닫기 return focus to the opener. No mascot: the option's own pill already shows the one on
-//   screen; the status is a text chip.
+//   focus kept inside, Esc / 닫기 return focus to the opener. While it is open its keys are its own wherever focus is (a
+//   window capture listener added before any option mounts), so no option shortcut fires behind it. No mascot: the
+//   option's own pill already shows the one on screen; the status is a text chip.
 import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, EASE } from "../motion.js";
 import type { GateAction, GateView } from "./flow.js";
 import { gateView, previewGateView } from "./flow.js";
-import type { LivePhase, LiveSource, ViewId } from "../types.js";
+import type { ConnectionSubmission, LivePhase, LiveSource, ViewId } from "../types.js";
 
 // ---------- the borrowed section ----------
 /** Borrows one node into a slot and gives it back to where it was (SPEC §3.5-2). Only the latest slot holds it: an older
@@ -71,6 +75,25 @@ export function firstReadAfter(state: FirstRead, phase: LivePhase): FirstRead {
   if (state === "answering" && phase !== "checking") return "idle";
   return state;
 }
+/** The section's own 수집 시작 sends the same request as [첫 읽기 시작] (ConnectionHandle.collecting). While the gate
+ *  offers the first read (`offered`: its view's primary is first-read), a collect in flight is that first read whichever
+ *  button sent it, so the gate never keeps saying nothing is fetched beside the section's '수집 중이에요.'. */
+export function firstReadSeen(state: FirstRead, collecting: boolean, offered: boolean): FirstRead {
+  return state === "idle" && collecting && offered ? "sent" : state;
+}
+/** Whether the last submit's answer (ConnectionHandle.submission) is spent, so the gate passes no submission to
+ *  gateView. An answer stands in for the phase only until the server's own state answers after it: a verified answer
+ *  (the session exists) at the first phase that is not checking, so a later re-read (after a collect, a resume) that is
+ *  still checking or fails is never dressed as '학교 로그인을 확인했어요'; any answer once a stored phase answers (a
+ *  session exists and its record speaks). Without a session the phase returns to signed-out, through a transient
+ *  server-unavailable, so a refused or unverified answer stays the only record of the attempt. A new attempt starts over. */
+const NO_SESSION: ReadonlySet<LivePhase> = new Set<LivePhase>(["checking", "server-unavailable", "signed-out"]);
+export function answerSpent(spent: boolean, sub: ConnectionSubmission | null, phase: LivePhase): boolean {
+  if (!sub?.answer) return false;
+  if (spent) return true;
+  if (phase === "checking") return false;
+  return sub.answer.verification.status === "verified" || !NO_SESSION.has(phase);
+}
 
 // ---------- the sheet ----------
 export interface GateSheetDeps {
@@ -99,18 +122,26 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([di
 export function createGateSheet(d: GateSheetDeps): GateSheet {
   const { doc, live } = d;
   const win = doc.defaultView;
-  let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle";
+  let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle", spent = false;
   let restore: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let onClosed: (() => void) | null = null;
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
 
-  // Every snapshot moves the first-read state, open or not, so no answer is missed while the sheet is closed.
+  // Every snapshot moves the first-read state and spends the submit's answer, open or not, so no answer is missed while
+  // the sheet is closed.
   live?.subscribe(() => {
-    if (first !== "idle") first = firstReadAfter(first, livePhase(live.snapshot()));
+    const phase = livePhase(live.snapshot());
+    spent = answerSpent(spent, live.connection?.submission() ?? null, phase);
+    if (first !== "idle") first = firstReadAfter(first, phase);
     schedule();
   });
+  // ux-2: the sheet is modal, so while it is open every key is its own, wherever focus is (a click on its text, or a
+  // [취소] that hides the focused button, drops focus to <body>), and no option shortcut ever sees it. Options bind theirs
+  // on window or document, some in the capture phase, when they mount; core's boot makes this sheet before any option
+  // mounts, and listeners on one target and phase run in the order they were added, so this one runs first.
+  win?.addEventListener("keydown", e => { if (opened) trap(e); }, true);
 
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
     const el = doc.createElement(tag); el.className = css; if (text) el.textContent = text; return el;
@@ -130,6 +161,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     scrim.addEventListener("click", () => close());
     const p = make("div", "lms-gate");
     p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "true"); p.setAttribute("aria-labelledby", "lms-gate-title");
+    // A click on the sheet's own text keeps focus in the dialog instead of dropping it to <body> (never in the Tab order).
+    p.tabIndex = -1;
     const head = make("div", "lms-gate__head");
     part.chip = make("span", "lms-gate__chip");
     part.word = make("span", "lms-gate__word");
@@ -147,6 +180,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     part.why.append(make("summary", "", "자세히"), part.whyBody);
     part.steps = make("ol", "lms-gate__steps");
     part.slot = make("div", "lms-gate__slot");
+    // The section's own buttons change what runs (its 수집 시작 sets collecting() before any live change): repaint after
+    // the click, once the section's own handler has run.
+    part.slot.addEventListener("click", e => { if ((e.target as Element | null)?.closest?.("button")) schedule(); });
     part.acts = make("div", "lms-gate__acts");
     part.acts.addEventListener("click", e => {
       const b = (e.target as Element).closest<HTMLButtonElement>("button[data-command]");
@@ -160,9 +196,15 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
 
   function view(): GateView {
     if (!live) return previewGateView(LIVE_CAPABILITIES);
-    const snap = live.snapshot();
-    return gateView(livePhase(snap), snap.connection, snap.overview, LIVE_CAPABILITIES,
-      { submission: live.connection?.submission() ?? null, requested: first !== "idle" });
+    const snap = live.snapshot(), phase = livePhase(snap), handle = live.connection, sub = handle?.submission() ?? null;
+    spent = answerSpent(spent, sub, phase);
+    const at = (requested: boolean) => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, requested });
+    const v = at(first !== "idle");
+    // truth-4 / ux-1: the section's own 수집 시작, pressed while this view offers [첫 읽기 시작], is that first read.
+    const seen = firstReadSeen(first, handle?.collecting() ?? false, v.primary?.action === "first-read");
+    if (seen === first) return v;
+    first = seen;
+    return at(true);
   }
   function paint(): void {
     if (!opened || !panel) return;
@@ -211,21 +253,29 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   }
 
   function trap(e: KeyboardEvent): void {
-    // Option shortcuts never see keys typed in the sheet.
-    e.stopPropagation();
+    // A modal <dialog> opened from the sheet keeps its own keys.
+    const t = e.target;
+    if (t instanceof Element && !root?.contains(t) && t.closest("dialog[open]")) return;
+    // No page listener after this one sees the key (no option shortcut, wherever focus is); the browser's own handling
+    // of it (typing, Enter in the form, Space on a button) is untouched.
+    e.stopImmediatePropagation();
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
     if (e.key !== "Tab" || !panel) return;
     const f = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest("[hidden]"));
     if (!f.length) { e.preventDefault(); return; }
     const at = doc.activeElement, firstEl = f[0]!, lastEl = f[f.length - 1]!;
-    if (e.shiftKey && (at === firstEl || !panel.contains(at))) { e.preventDefault(); lastEl.focus(); }
-    else if (!e.shiftKey && (at === lastEl || !panel.contains(at))) { e.preventDefault(); firstEl.focus(); }
+    // The panel itself and its title can hold focus (a click on the sheet's text) without being in the Tab order, so
+    // anything that is not one of the focusables, apart from the title, counts as outside: Shift+Tab from the panel
+    // would otherwise leave the page.
+    const outside = !(at instanceof HTMLElement) || !f.includes(at);
+    if (e.shiftKey && (at === firstEl || (outside && at !== part.title))) { e.preventDefault(); lastEl.focus(); }
+    else if (!e.shiftKey && (at === lastEl || (outside && at !== part.title))) { e.preventDefault(); firstEl.focus(); }
   }
   function bind(): void {
     const on = <T extends EventTarget>(t: T | null | undefined, type: string, fn: (e: Event) => void) => {
       if (!t) return; t.addEventListener(type, fn); unbind.push(() => t.removeEventListener(type, fn));
     };
-    on(panel, "keydown", e => trap(e as KeyboardEvent));
+    // Keys: the window capture listener made with the sheet (above), not the panel's, so they reach trap() from <body> too.
     // Focus that leaves the sheet (not into a modal dialog opened from it) comes back to its heading.
     on(doc, "focusin", e => {
       const t = e.target as Node | null;
@@ -273,6 +323,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   function close(): void {
     if (!opened) return;
     opened = false; shown = null;
+    // Every way out (나중에 연결, Esc, 닫기, the scrim, a route change) does what the form's 취소 does before the section
+    // goes back: a password typed here never waits in the page for the next opening (security-1).
+    live?.connection?.closeForm();
     restore?.(); restore = null;
     for (const off of unbind.splice(0)) off();
     for (const x of inerted.splice(0)) x.inert = false;
