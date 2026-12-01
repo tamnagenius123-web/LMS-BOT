@@ -604,7 +604,9 @@ test("handle.collect sends exactly one POST /api/student/collect, and nothing mo
   assert.deepEqual(calls, ["GET /api/student/connection", "POST /api/student/collect"]);
   finish(); await flushUi();
   assert.deepEqual(calls.filter(c => c.endsWith("/collect")), ["POST /api/student/collect"]);
-  assert.match(ui.text(), /수집이 완료/, "the section repaints itself as its own button would");
+  // #843 (BE07): a committed answer without a result round is no longer called complete; the section says so instead.
+  assert.match(ui.text(), /이전 수집 결과를 확인할 수 없어요/, "the section repaints itself from the answer as its own button would");
+  assert.doesNotMatch(ui.text(), /아직 수집을 시작하지 않았어요/, "the pre-collect line is gone");
   assert.deepEqual(events, ["changed"]);
 });
 
