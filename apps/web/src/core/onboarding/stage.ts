@@ -232,6 +232,8 @@ export function createStage(d: StageDeps): Stage {
   /** The open form's keep (keepForm below): its listeners while the gate is up; smoothUntil: a smooth reveal runs;
    *  engaged: the student touched the form (a tap, a key, typing) since the gate last placed itself (repair r5). */
   let keepOff: (() => void) | null = null, smoothUntil = 0, engaged = false;
+  /** Where a smooth placement is taking the stage's scroll while it runs (until smoothUntil; placeGate). */
+  let placeTo: number | null = null;
   /** The dock at 04 knows whether the gate's title is on screen (repair r5 M2); a scroll re-checks it once a frame. */
   let dockSeen = false, seenFrame = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -475,11 +477,19 @@ export function createStage(d: StageDeps): Stage {
     engaged = false;
     const p = gateParts(g);
     if (!p) return;
+    // A smooth placement still on its way (the gate's first view, then the form it opens a moment later) is measured
+    // where it ends: from mid-way the next window may already look in view and the first one's target would stand
+    // (repair r8: 1280 720's 03 → 04 kept the checking view's scroll and left [연결하기] under the dock).
+    const now = root.scrollTop, from = placeTo !== null && performance.now() < smoothUntil ? placeTo : now, off = from - now;
+    const at = (e: Extent | null): Extent | null => e && [e[0] - off, e[1] - off];
+    const q: GateParts = off ? { head: at(p.head)!, title: at(p.title)!, first: at(p.first), trust: at(p.trust), field: at(p.field), row: at(p.row), cell: at(p.cell)! } : p;
     const wide = !doc.defaultView?.matchMedia(NARROW).matches;
-    const dy = gatePlacement(p, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo", wide, keep: KEEP_GAP }, [KEEP_GAP, REVEAL_GAP]);
-    const smooth = !still && !motion.reduced && Math.abs(dy) > 1;
+    const to = from + gatePlacement(q, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo", wide, keep: KEEP_GAP }, [KEEP_GAP, REVEAL_GAP]);
+    if (off && Math.abs(to - from) <= 1) return; // the running placement already ends there
+    const smooth = !still && !motion.reduced && Math.abs(to - now) > 1;
     smoothUntil = smooth ? performance.now() + KEEP_SMOOTH_MS : 0;
-    if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: smooth ? "smooth" : "auto" });
+    placeTo = smooth ? to : null;
+    if (Math.abs(to - now) > 1) root.scrollTo({ top: Math.round(to), behavior: smooth ? "smooth" : "auto" });
     if (smooth) setTimeout(() => keepForm(), KEEP_SMOOTH_MS + 20);
   }
   /** While the section's form is open in the gate and focus is in it, its submit row ([연결하기] [취소]) ends above the
@@ -643,9 +653,10 @@ export function createStage(d: StageDeps): Stage {
     }
     if (moving) {
       // A step the student moved to: its heading takes focus and the one line is announced (00's first open takes nothing).
+      // 04 has placed itself (placeGate): the heading's own scroll would cut that smooth placement short (repair r8).
       view.heading.focus({ preventScroll: true });
       d.announce(view.title);
-      if (view.heading.getBoundingClientRect().top < 0) view.heading.scrollIntoView({ block: "nearest" });
+      if (step !== "gate" && view.heading.getBoundingClientRect().top < 0) view.heading.scrollIntoView({ block: "nearest" });
     }
   }
 
