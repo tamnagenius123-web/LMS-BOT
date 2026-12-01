@@ -20,6 +20,7 @@ const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read"), requestId: id, notebookId: id }),
   z.strictObject({ action: z.literal("save-note"), requestId: id, notebookId: id,
     sourceSetRevisionId: id, citations: z.array(noteSpan).min(1).max(20) }),
+  z.strictObject({ action: z.literal("list-notes"), requestId: id, notebookId: id, cursor: z.string().min(1).max(2048).optional() }),
   z.strictObject({ action: z.literal("read-note"), requestId: id, notebookId: id, noteId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ action: z.literal("select"), requestId: id, notebookId: id, expectedRevisionId: id.nullable(),
     sources: z.array(pin).max(MAX_NOTEBOOK_SELECTION).refine(rows => new Set(rows.map(ref => JSON.stringify([ref.artifactId, ref.revisionId]))).size === rows.length) }),
@@ -88,7 +89,8 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
       return note.status === "prepared" ? reply(note, 200) : reply({}, 404);
     }
     let body: unknown;
-    if (intent.action === "list-notebooks") body = await notebooks.listCurrentNotebooks(intent.cursor);
+    if (intent.action === "list-notes") body = await notes.list(intent.notebookId, intent.cursor);
+    else if (intent.action === "list-notebooks") body = await notebooks.listCurrentNotebooks(intent.cursor);
     else if (intent.action === "list-sources") {
       const { sources, cursor } = await originals.list(owner, intent.cursor);
       body = { sources: sources.map(({ artifactId, revisionId, title }) => ({ artifactId, revisionId, title })), cursor };

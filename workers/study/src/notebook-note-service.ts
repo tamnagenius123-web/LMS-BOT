@@ -76,6 +76,9 @@ export function createNotebookNoteService(ports: NotebookNotePorts, verifiedOwne
       return notes.saveFromPins({ tenantId: owner.tenantId, notebookId: input.notebookId,
         sourceSetRevisionId: input.sourceSetRevisionId, citations }, authorize);
     },
+    async list(notebookId: string, cursor?: string) {
+      return notes.list(notebookId, cursor);
+    },
     async read(input: unknown) {
       if (!shape(input, ["notebookId", "noteId"]) || !id(input.notebookId) ||
           typeof input.noteId !== "string" || !/^[a-f0-9]{64}$/.test(input.noteId)) return invalid();

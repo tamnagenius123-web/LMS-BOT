@@ -250,3 +250,25 @@ test("an owner-bound notebook without a search index derives staleness from the 
   await f.vault.deleteHead(owner.tenantId, f.evidence.artifactId);
   assert.deepEqual(await groundNotebookAnswer(repo, f.input), { status: "unavailable" });
 });
+
+test("saved note catalog pages only owner and notebook IDs without reading pointers or extracts", async () => {
+  const f = await fixture("abcdefghijklmnopqrstuvwxyz");
+  const notes = new NotebookNoteStore(f.objects, f.repo, owner);
+  const expected: string[] = [];
+  for (let start = 0; start < 21; start++) {
+    const note = await notes.saveFromPins({ ...f.input, citations: [{ ...f.evidence, anchor: { kind: "span", start, end: start + 1 } }] });
+    assert.equal(note.status, "saved");
+    if (note.status === "saved") expected.push(note.noteId);
+  }
+  const first = await notes.list(notebookId);
+  assert.equal(first.noteIds.length, 20);
+  assert.ok(first.cursor);
+  const second = await notes.list(notebookId, first.cursor!);
+  assert.equal(second.cursor, null);
+  assert.deepEqual([...first.noteIds, ...second.noteIds].sort(), expected.sort());
+  const other = new NotebookNoteStore(f.objects, f.repo, { ...owner, userId: "other" });
+  assert.deepEqual(await other.list(notebookId), { noteIds: [], cursor: null });
+  assert.deepEqual(await notes.list("other"), { noteIds: [], cursor: null });
+  f.revoke();
+  assert.deepEqual(await notes.read(notebookId, expected[0]!), { status: "unavailable" });
+});
