@@ -1,7 +1,11 @@
 // check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2,
-// R3C1–R3C6, R5A–R5E and R7A–R7D of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a); the repair
-// groups (gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D) run
-// without --groups too. Loaded by check.mjs only for this mode, so the preview and live modes run exactly as before.
+// R3C1–R3C6, R5A–R5E, R7A–R7D and overview of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a)
+// (and 'run': a journey that throws fails its row). Groups (--groups; every one of them without it): main, dark,
+// reduced, exits (O6, O13, the rising dock's O12; overview, repair r8), drop (O15), gate (O8 a–c, O13), needs (O17,
+// O13) and the repair groups gate2 (O8 d–f), gate3 (O12, O3), gate4 (O8 g1–g6), keys (K1), connected (K2), r3c
+// (R3C1–R3C6), r5 (R5A–R5E), r7 (R7A–R7D); every journey row also carries the frame and record rules (O3–O5, O7, O9,
+// O10, O12, O14, O16, O18) of the frames it walked. Loaded by check.mjs only for this mode, so the preview and live
+// modes run exactly as before.
 // Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740), preview
 // (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0 only where a journey
 // needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet and 설정 journeys).
@@ -76,11 +80,16 @@
 //       gate shows its title and trust block first, R5A) — after the form opens, after a reload at the gate — and with
 //       the viewport at 508; (O3) the preview gate has no button that opens the synthetic developer dialog
 //   r5 (repair r5, block at the end): R5A the gate's arrival view, R5B its view after a refusal, R5C no line said twice
-//       (the section's status inside a gate, the dock beside the gate's title; 설정 unchanged). O12's open-form rule on
+//       (the section's status inside a gate, the dock beside the gate's title; 설정 unchanged), R5D (main path) 03's board
+//       button says '보드에 올렸어요' and is pressed once the dock boarded it, R5E (03 boarded and 04) the example menu's
+//       visible badges read '예시 n', with '예시' drawn over 640 px. O12's open-form rule on
 //       a stage frame where the gate arrives or answers (expect.arrival) judges the whole form when it fits under the
 //       gate's title in the band, else the focused field only
 //   O18 (§12) every visible target of core's layers (the stage, the gate, the landing's dock, the live example slot) is
 //       at least 32×32 px wide (> 640px) and 44×44 px narrow
+//   overview (group exits, live; repair r8 merge-1) 00 → 바로 학교 계정 연결 on a fresh load sends GET
+//       /api/student/overview once before 04 and exactly twice once 04 has opened (LiveSource.refresh, repair R15): the
+//       one exception to LIVE.md §5's one read per load, which check.mjs's live 'overview' row keeps with ?onboarding=0
 //   r7 (repair r7, block at the end): R7A the gate's arrival keeps the focused id field and the first trust line in
 //       the band at 360×740 and 390×844 (WCAG 2.2 2.4.11), R7B the landing dock steps aside under an option's palette or
 //       panel and comes back, R7C the example menu reads '캘린더 · 예시 1', R7D the id field is described by the trust
