@@ -90,8 +90,9 @@
 //              outside the account panel: an answer that landed after the first paint reached every card
 // Screenshots: <screenshot-dir>/live-<scenario>-<option>-<view>-<width>.png (view 'default' for the empty hash).
 //
-// ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O18
-// (docs/design/ui/v3/ONBOARDING.md §13), in scripts/check-onboarding.mjs, which only this mode loads; --groups picks journeys.
+// ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O18, K1–K2 and
+// R3C1–R3C6 (docs/design/ui/v3/ONBOARDING.md §13; repair groups gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2,
+// r3c), in scripts/check-onboarding.mjs, which only this mode loads; --groups picks journeys (all of them without it).
 // The summary goes to <screenshot-dir>/report.json. Exit code 1 when any check fails.
 import { execFileSync, execSync } from "node:child_process";
 import { createServer } from "node:http";

@@ -1,8 +1,9 @@
-// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18 of
-// docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a). Loaded by check.mjs only for this mode, so
-// the preview and live modes run exactly as before. Every journey is a fresh browser context (empty storage), options
-// a–d × 1440 · 390, preview (?mode=preview) and the normal URL over the mocked signed-out gateway; no load carries
-// ?onboarding=0 except O17's (it opens the gate from the needs band of a page without the stage).
+// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2 and
+// R3C1–R3C6 of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a); the repair groups (gate2 O8
+// d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6) run without --groups too. Loaded by check.mjs only
+// for this mode, so the preview and live modes run exactly as before. Every journey is a fresh browser context (empty
+// storage), options a–d × 1440 · 390, preview (?mode=preview) and the normal URL over the mocked signed-out gateway; no
+// load carries ?onboarding=0 except O17's (it opens the gate from the needs band of a page without the stage).
 // The rules read only the DOM contract (§4: #lms-onboarding[data-mode][data-step], [data-lms-example], html[data-lms-onb],
 // [data-lms-region], [data-lms-item], [data-lms-slot="example"], [data-lms-mascot] / [data-lms-mascot-flight],
 // #live-connection) plus the visible words of §9–§10 and the stage's own buttons ([data-command] in 00–03); the gate and
@@ -53,6 +54,17 @@
 //   O16 stage text under 18px has 4.5:1 against its nearest opaque background
 //   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
 //       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
+//   K1  (group keys, repair r2, r6) while the stage is up, at 00 and at its gate with focus on <body>, Ctrl+K, '/',
+//       Ctrl+J, 'g c' and '[' never reach the hidden option (same step, hash and record); 'g c' and Ctrl+K ~100 ms into
+//       a landing (the stage still on screen, #app inert) reach nothing; after a landing no option palette or panel is
+//       open in #app and 'g c' reaches the option again; the stage's own keys still work (Enter and Space cut 00's proof
+//       card; live: typing in the gate's id field, Esc there keeps the gate and the record, Enter in the password field
+//       submits once; Esc outside the form is 나중에 연결)
+//   K2  (group connected, repair r2) a verified student with a stored round on the default URL: sampled every 100 ms
+//       from navigation the stage never shows, #app is never inert and the hash stays ''; the record ends exit 'returning'
+//   R3C1–R3C6 (group r3c, repair r3 lane C) 00's identity line from the first frame; the dock's n/3 counter agrees with
+//       its bar and the last cell says 연결; 00's skip names what it skips; the proof card's '원래 제목' label and ↻ row;
+//       (> 640 px) 03's board toast covers no scene text or dock content; the LCD's tiles padded alike, D-n's D in the UI face
 //   gate4 (repair r4, O8 g1–g6): the page's one gate memory — a fresh account after 연결 해제 hears no old first read;
 //       the section's own [수집 시작] during the re-read counts; the stage's lost first read is the sheet's too; 04 after
 //       the sheet's verdict paints the current connection; a double-click on the sheet's [첫 읽기 시작] keeps it open; the
