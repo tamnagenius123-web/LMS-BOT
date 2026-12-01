@@ -15,7 +15,7 @@ import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, EASE } from "../motion.js";
 import type { GateAction, GateView } from "./flow.js";
 import { gateView, previewGateView } from "./flow.js";
-import type { LivePhase, LiveSource, ViewId } from "../types.js";
+import type { ConnectionSubmission, LivePhase, LiveSource, ViewId } from "../types.js";
 
 // ---------- the borrowed section ----------
 /** Borrows one node into a slot and gives it back to where it was (SPEC §3.5-2). Only the latest slot holds it: an older
@@ -72,6 +72,19 @@ export function firstReadAfter(state: FirstRead, phase: LivePhase): FirstRead {
   if (state === "answering" && phase !== "checking") return "idle";
   return state;
 }
+/** Whether the last submit's answer (ConnectionHandle.submission) is spent, so the gate passes no submission to
+ *  gateView. An answer stands in for the phase only until the server's own state answers after it: a verified answer
+ *  (the session exists) at the first phase that is not checking, so a later re-read (after a collect, a resume) that is
+ *  still checking or fails is never dressed as '학교 로그인을 확인했어요'; any answer once a stored phase answers (a
+ *  session exists and its record speaks). Without a session the phase returns to signed-out, through a transient
+ *  server-unavailable, so a refused or unverified answer stays the only record of the attempt. A new attempt starts over. */
+const NO_SESSION: ReadonlySet<LivePhase> = new Set<LivePhase>(["checking", "server-unavailable", "signed-out"]);
+export function answerSpent(spent: boolean, sub: ConnectionSubmission | null, phase: LivePhase): boolean {
+  if (!sub?.answer) return false;
+  if (spent) return true;
+  if (phase === "checking") return false;
+  return sub.answer.verification.status === "verified" || !NO_SESSION.has(phase);
+}
 
 // ---------- the sheet ----------
 export interface GateSheetDeps {
@@ -98,15 +111,18 @@ const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([di
 export function createGateSheet(d: GateSheetDeps): GateSheet {
   const { doc, live } = d;
   const win = doc.defaultView;
-  let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle";
+  let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle", spent = false;
   let restore: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
 
-  // Every snapshot moves the first-read state, open or not, so no answer is missed while the sheet is closed.
+  // Every snapshot moves the first-read state and spends the submit's answer, open or not, so no answer is missed while
+  // the sheet is closed.
   live?.subscribe(() => {
-    if (first !== "idle") first = firstReadAfter(first, livePhase(live.snapshot()));
+    const phase = livePhase(live.snapshot());
+    spent = answerSpent(spent, live.connection?.submission() ?? null, phase);
+    if (first !== "idle") first = firstReadAfter(first, phase);
     schedule();
   });
 
@@ -158,9 +174,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
 
   function view(): GateView {
     if (!live) return previewGateView(LIVE_CAPABILITIES);
-    const snap = live.snapshot();
-    return gateView(livePhase(snap), snap.connection, snap.overview, LIVE_CAPABILITIES,
-      { submission: live.connection?.submission() ?? null, requested: first !== "idle" });
+    const snap = live.snapshot(), phase = livePhase(snap), sub = live.connection?.submission() ?? null;
+    spent = answerSpent(spent, sub, phase);
+    return gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, requested: first !== "idle" });
   }
   function paint(): void {
     if (!opened || !panel) return;

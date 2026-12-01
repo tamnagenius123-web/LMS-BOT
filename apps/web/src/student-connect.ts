@@ -57,7 +57,8 @@ export interface ConnectionHandle {
    *  request of the section is in flight. Core calls it only from the student's own click on [첫 읽기 시작], never by
    *  itself: a collection costs money. */
   collect(): boolean;
-  /** The last submit from this page; null before any. */
+  /** The last submit from this page; null before any, and again from the moment 연결 해제 starts (the account that answer
+   *  spoke for is being removed, so it is never read as the current state). */
   submission(): ConnectionSubmission | null;
 }
 
@@ -403,6 +404,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       form.hidden = true;
       passwordInput.value = "";
       formError.textContent = "";
+      // DP03.3: the last submit's answer spoke for the account being removed; core never reads it again.
+      submitted = null;
       onChanging();
     }
     status.textContent = id === "collect" ? "수집 중이에요." : "연결을 해제 중이에요.";

@@ -624,6 +624,33 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   assert.equal(ui.handle.submission()!.answer!.state, "connected", "a caller cannot change what the handle reports");
 });
 
+test("연결 해제 drops the last submit's answer before it tells core: submission() is null from 'changing' on", async t => {
+  const verified = view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } });
+  let finish!: () => void;
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/connect") return Response.json(verified);
+    if (path === "/api/student/disconnect") { await new Promise<void>(resolve => { finish = resolve; }); return Response.json(view()); }
+    return Response.json(view());
+  });
+  const seen: unknown[] = [];
+  let handle: ReturnType<typeof mountUi>["handle"] | null = null;
+  const ui = mountUi([], () => seen.push(["changed", handle!.submission()]), () => seen.push(["changing", handle!.submission()]));
+  handle = ui.handle;
+  await flushUi();
+  ui.handle.openForm();
+  ui.input("loginId").value = "test-student";
+  ui.input("password").value = "typed-secret";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.equal(ui.handle.submission()?.answer?.verification.status, "verified");
+  seen.length = 0;
+  ui.click(/연결 해제/);
+  assert.deepEqual(seen, [["changing", null]], "the account it answered for is being removed: the gate never reads it again");
+  finish(); await flushUi();
+  assert.deepEqual(seen, [["changing", null], ["changed", null]]);
+  assert.match(ui.text(), /연결되어 있지 않아요/);
+});
+
 test("a submit whose answer is not a view (invalid input, unreadable) settles with no answer", async t => {
   t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/connect"
     ? Response.json({ status: "bad_request" }, { status: 400 }) : Response.json(view()));

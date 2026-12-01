@@ -3,7 +3,10 @@ import test from "node:test";
 import { LIVE_CAPABILITIES } from "../apps/web/src/core/live-model.js";
 import { gateView, previewGateView } from "../apps/web/src/core/onboarding/flow.js";
 import { createSectionSlot, firstReadAfter, sheetButtons, shouldOpenForm } from "../apps/web/src/core/onboarding/gate-sheet.js";
-import type { ConnectionHandle, StudentConnectionView, StudentOverview } from "../apps/web/src/core/types.js";
+import * as sheet from "../apps/web/src/core/onboarding/gate-sheet.js";
+import type {
+  ConnectionHandle, ConnectionSubmission, LiveConnection, LivePhase, StudentConnectionView, StudentOverview,
+} from "../apps/web/src/core/types.js";
 import { createLiveSource } from "../apps/web/src/live/source.js";
 
 // DP03.3 U2: the standalone connection gate's DOM-free seams. The section is borrowed by a DOM move (never re-mounted)
@@ -135,6 +138,55 @@ test("first read: the gate says it is asking only until the section has re-read 
   assert.equal(firstReadAfter("answering", "checking"), "answering");
   for (const phase of ["verified", "signed-out", "server-unavailable", "unverified"] as const)
     assert.equal(firstReadAfter("answering", phase), "idle", `settled at ${phase}: a refused request offers the button again`);
+});
+
+// ---------- code-1: a submit's answer is honoured only until the server's own state answers after it ----------
+const VERIFIED_ANSWER: ConnectionSubmission = { pending: false, answer: { state: "connected", verification: { status: "verified", reason: null } } };
+const REFUSED_ANSWER: ConnectionSubmission = { pending: false, answer: { state: "failed", verification: { status: "rejected", reason: "거부" } } };
+const UNVERIFIED_ANSWER: ConnectionSubmission = { pending: false, answer: { state: "unconnected", verification: { status: "unavailable", reason: null } } };
+const PENDING: ConnectionSubmission = { pending: true, answer: null };
+
+test("answer spent: a verified answer bridges the phase while it catches up, never a later re-read; a refused one only while no session speaks", () => {
+  const spent = sheet.answerSpent;
+  assert.equal(spent(false, null, "verified"), false, "no submit, nothing to spend");
+  assert.equal(spent(true, PENDING, "checking"), false, "a new attempt starts over");
+  assert.equal(spent(true, { pending: false, answer: null }, "signed-out"), false, "an attempt with no view in its answer has nothing to spend");
+  assert.equal(spent(false, VERIFIED_ANSWER, "checking"), false, "the session exists and the phase is still catching up");
+  for (const phase of ["verified", "reauth", "server-unavailable", "signed-out"] as const)
+    assert.equal(spent(false, VERIFIED_ANSWER, phase), true, `the server answered (${phase}): the answer is no longer the news`);
+  assert.equal(spent(true, VERIFIED_ANSWER, "checking"), true, "a later re-read (after a collect, a resume) never brings it back");
+  for (const sub of [REFUSED_ANSWER, UNVERIFIED_ANSWER]) {
+    for (const phase of ["checking", "server-unavailable", "signed-out"] as const)
+      assert.equal(spent(false, sub, phase), false, `no session (${phase}): the answer is the only record of the attempt`);
+    for (const phase of ["rejected", "needs-user", "unverified", "verified"] as const)
+      assert.equal(spent(false, sub, phase), true, `a stored phase speaks for the account (${phase})`);
+  }
+});
+
+test("code-1: what the sheet shows after a verified submit — a later re-read that is still checking or fails is never '학교 로그인을 확인했어요'", () => {
+  const caps = LIVE_CAPABILITIES, awaiting: StudentOverview = { status: "awaiting_collection" };
+  // The live moments in the order the page sees them, with the section's submission() at each (what gate-sheet passes on).
+  const moments: [LivePhase, LiveConnection, StudentOverview | null, ConnectionSubmission | null][] = [
+    ["checking", null, null, PENDING],                                // submit → 'changing'
+    ["checking", null, null, VERIFIED_ANSWER],                        // the answer → 'changed', the phase re-reads
+    ["verified", view(), awaiting, VERIFIED_ANSWER],                  // the phase caught up
+    ["checking", null, null, VERIFIED_ANSWER],                        // a later re-read (after a collect, a resume)
+    ["server-unavailable", "unavailable", null, VERIFIED_ANSWER],     // and it fails
+  ];
+  let used = false;
+  const titles = moments.map(([phase, c, o, sub]) => {
+    used = sheet.answerSpent(used, sub, phase);
+    return gateView(phase, c, o, caps, { submission: used ? null : sub, requested: false }).title;
+  });
+  assert.deepEqual(titles, ["학교 로그인을 확인하고 있어요", "학교 로그인을 확인했어요", "학교 로그인을 확인했어요", "연결 상태를 확인하고 있어요", "연결 상태를 확인하지 못했어요"]);
+  // The refused attempt keeps its words through the transient server-unavailable and signed-out that follow it.
+  used = false;
+  const refused = (["checking", "server-unavailable", "signed-out"] as const).map(phase => {
+    used = sheet.answerSpent(used, REFUSED_ANSWER, phase);
+    return gateView(phase, phase === "checking" ? null : phase === "server-unavailable" ? "unavailable" : UNCONNECTED, null, caps,
+      { submission: used ? null : REFUSED_ANSWER, requested: false }).title;
+  });
+  assert.deepEqual(refused, ["학교 로그인이 거부됐어요", "학교 로그인이 거부됐어요", "학교 로그인이 거부됐어요"]);
 });
 
 // ---------- the live source carries the handle ----------
