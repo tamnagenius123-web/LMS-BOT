@@ -18,7 +18,7 @@
 // gates), so a first read the stage sent is known to the sheet opened after it, and the other way round.
 import { animate, SPRING } from "../motion.js";
 import type { GateView } from "./flow.js";
-import { describeIdField, shouldOpenForm, TRUST_LINE_ID, type GateMemory } from "./gate-sheet.js";
+import { describeIdField, shouldOpenForm, TRUST_LINE_ID, trustBlock, type GateMemory } from "./gate-sheet.js";
 import type { DockWords } from "./stage-beats.js";
 import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
@@ -158,11 +158,8 @@ export function createStageGate(d: StageGateDeps): StageGate {
     el.dataset.pose = v.pose;
     chip.textContent = v.chip;
     title.textContent = v.title;
-    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => {
-      const line = make("p", l.trust ? "lms-gate__trust" : "", l.text);
-      if (l.trust) line.id = TRUST_LINE_ID.stage; // the id field's description while this cell holds it
-      return line;
-    }));
+    // the trust block's first lines describe the id field while this cell holds it
+    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => l.trust ? trustBlock(doc, l.text, TRUST_LINE_ID.stage) : make("p", "", l.text)));
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);
     why.hidden = !aux.length;

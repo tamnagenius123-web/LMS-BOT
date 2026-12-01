@@ -1,10 +1,14 @@
 // DP03.3 repair r7 — the final UX/a11y re-audit's nonblocking items. U1 (WCAG 2.2 2.4.11): on arrival the stage's gate
 // has focused the id field, so gatePlacement keeps that field and its label inside the band between the top bar and the
 // dock at every width — at 360 740 the title → id row window does not fit, and the trust block's first line → id row wins
-// (the title may go above); at 390 844 the title, the trust block and the id row all stand in it as before. The browser
-// half is check-onboarding.mjs group r7 (R7A).
+// (the title may go above); at 390 844 the title, the trust block and the id row all stand in it as before. U4: the id
+// field's description is the trust block's first two lines, not all three (trustBlock). The browser half is
+// check-onboarding.mjs group r7 (R7A–R7D; U2 the landing dock under an option's palette and U3 the menu's separator are
+// browser-only).
 import assert from "node:assert/strict";
 import test from "node:test";
+import { TRUST } from "../apps/web/src/core/onboarding/flow.js";
+import { TRUST_LINE_ID, trustBlock } from "../apps/web/src/core/onboarding/gate-sheet.js";
 import { gatePlacement, type GateParts } from "../apps/web/src/core/onboarding/stage.js";
 
 type Ext = readonly [number, number];
@@ -62,4 +66,28 @@ test("U1 arrival in a band too short for the trust line → id row: the focused 
 test("U1 is arrival only: after an answer the title and its first line still win when title → id row does not fit (R5B)", () => {
   const dy = gatePlacement(N360, [52, 400], { arrive: false }, GAP);
   assert.ok(inBand(N360.title, [52, 400], dy) && inBand(N360.first, [52, 400], dy), `after ${dy}`);
+});
+
+/** A document that only makes elements (what trustBlock uses): each keeps its class, id, text and appended children. */
+interface Made { tag: string; className: string; id: string; textContent: string; kids: (Made | string)[] }
+const fakeDoc = () => ({
+  createElement: (tag: string) => {
+    const n = { tag, className: "", id: "", textContent: "", kids: [] as (Made | string)[], append(...xs: (Made | string)[]) { n.kids.push(...xs); } };
+    return n;
+  },
+}) as unknown as Document;
+const text = (n: Made | string): string => typeof n === "string" ? n : n.textContent + n.kids.map(text).join("");
+
+test("U4: the id field's description is the trust block's first two lines; the block still says all three, as one block", () => {
+  for (const id of [TRUST_LINE_ID.stage, TRUST_LINE_ID.sheet]) {
+    const block = trustBlock(fakeDoc(), TRUST.join("\n"), id) as unknown as Made;
+    assert.equal(block.tag, "p");
+    assert.equal(block.className, "lms-gate__trust");
+    assert.equal(block.id, "", "the id is not on the whole block");
+    const described = block.kids.filter((k): k is Made => typeof k !== "string" && k.id === id);
+    assert.equal(described.length, 1, `exactly one part carries ${id}`);
+    assert.equal(described[0]!.textContent, `${TRUST[0]}\n${TRUST[1]}`, "who runs the site, where the password goes");
+    assert.ok(!described[0]!.textContent.includes(TRUST[2]), "not what happens later");
+    assert.equal(text(block), TRUST.join("\n"), "drawn as before: the three lines in order");
+  }
 });
