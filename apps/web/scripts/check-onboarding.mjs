@@ -52,8 +52,13 @@
 //   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
 //       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
 //   gate3 (r3 lane D, O12): at 390, normal and reduced motion, the stage gate's [연결하기] and [취소] (and the focused
-//       field) hit-test to themselves once the form opens, after a reload at the gate, and with the viewport at 508;
-//       (O3) the preview gate has no button that opens the synthetic developer dialog (#lms-connections-dialog)
+//       field) hit-test to themselves once the student taps the id field the gate focused (repair r5: before that the
+//       gate shows its title and trust block first, R5A) — after the form opens, after a reload at the gate — and with
+//       the viewport at 508; (O3) the preview gate has no button that opens the synthetic developer dialog
+//   r5 (repair r5, block at the end): R5A the gate's arrival view, R5B its view after a refusal, R5C no line said twice
+//       (the section's status inside a gate, the dock beside the gate's title; 설정 unchanged). O12's open-form rule on
+//       a stage frame where the gate arrives or answers (expect.arrival) judges the whole form when it fits under the
+//       gate's title in the band, else the focused field only
 //   O18 (§12) every visible target of core's layers (the stage, the gate, the landing's dock, the live example slot) is
 //       at least 32×32 px wide (> 640px) and 44×44 px narrow
 // Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
@@ -239,13 +244,24 @@ const inPlaceProbe = sel => {
 
 /** In-page: the section's form, when it is open inside core's layer (the gate opened it and gave the id field focus),
  *  stands clear where it is: each visible field and button of the form hit-tests to itself at its centre, nothing
- *  scrolled first (O12 at 04 and in the gate sheet). null when no form is open there. */
-const formInPlaceProbe = () => {
-  const form = document.querySelector("#lms-onboarding #live-connection form:not([hidden])");
+ *  scrolled first (O12 at 04 and in the gate sheet). null when no form is open there. `arrival` (the stage's gate as it
+ *  arrives or answers, before the student touches the form; repair r5 M1, ONBOARDING.md §10): the gate shows its title
+ *  first, so the whole form is judged when it fits under the title between the top bar and the dock, else the field the
+ *  gate focused only — the buttons come clear once the student touches the form (group gate3). */
+const formInPlaceProbe = arrival => {
+  const root = document.querySelector("#lms-onboarding"), form = document.querySelector("#lms-onboarding #live-connection form:not([hidden])");
   const seen = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest("[hidden]") && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
   if (!form || !seen(form)) return null;
+  let els = [...form.querySelectorAll("input, button")].filter(seen);
+  if (arrival && root?.dataset.mode === "stage") {
+    const top = root.querySelector(".lms-onb-top"), wrap = root.querySelector(".lms-onb__dockwrap"), nav = root.querySelector(".lms-onb-nav");
+    const navTop = nav && seen(nav) && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top : innerHeight;
+    const lo = top && seen(top) ? top.getBoundingClientRect().bottom : 0, hi = Math.min(innerHeight, wrap && seen(wrap) ? wrap.getBoundingClientRect().top : innerHeight, navTop);
+    const title = root.querySelector(".lms-gate__title"), row = form.querySelector(":scope > .live-actions");
+    if (!(title && row && row.getBoundingClientRect().bottom - title.getBoundingClientRect().top <= hi - lo)) els = els.filter(el => el === document.activeElement);
+  }
   const bad = [];
-  for (const el of [...form.querySelectorAll("input, button")].filter(seen)) {
+  for (const el of els) {
     const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
     const h = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
     if (!h || !(h === el || el.contains(h))) bad.push(`${el.getAttribute("name") ?? el.textContent.trim().slice(0, 10)} ${h ? "under " + (String(h.className) || h.tagName).split(" ")[0] : "out of view"} (y ${Math.round(y)})`);
@@ -396,7 +412,7 @@ export async function runOnboarding(env) {
       // after an example choice: the chosen control and the toast's own button stand clear where they are (U3)
       if (expect.choice && f.stageUp) { const bad = await page.evaluate(inPlaceProbe, expect.choice); judge("O12", !bad.length, `${at} in place: ${bad.join(" / ")}`); }
       // the form the gate opened (its id field focused) stands clear of the dock and the top bar where it is (integration)
-      const form = f.stageUp ? await page.evaluate(formInPlaceProbe) : null;
+      const form = f.stageUp ? await page.evaluate(formInPlaceProbe, !!expect.arrival) : null;
       if (form) judge("O12", !form.length, `${at} the open form in place: ${form.join(" / ")}`);
       judge("O18", !f.smallTargets.length, `${at} targets under ${width <= 640 ? 44 : 32}px: ${f.smallTargets.join(" / ")}`);
       if (f.stageUp && expect.moved) judge("O14", f.toasts === 0, `${at} ${f.toasts} toast(s) after the step moved`);
@@ -472,7 +488,7 @@ export async function runOnboarding(env) {
     const f3 = await go(c.dock(), "03");
     judge("O13", f3.activeIn.stepTitle, `03: focus=${f3.active}`);
     clicks++; await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
-    const fg = await go(c.dock(), "gate", { screen: true });
+    const fg = await go(c.dock(), "gate", { screen: true, arrival: true });
     judge("O6", fg.stageUp && fg.step === "gate" && clicks <= 6, `gate: reached=${fg.stageUp && fg.step === "gate"} in ${clicks} clicks`);
     // 04 is the stage's own gate (§10: the '필요해요' cell under the summary band), not the needs band's standalone sheet
     judge("O3", fg.mode === "stage", `gate: drawn as data-mode=${fg.mode}, not in the stage`);
@@ -539,7 +555,7 @@ export async function runOnboarding(env) {
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
     await loaded(c); await sleep(1200);
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
-    const fc = await frame("connect-now", { moved: true });
+    const fc = await frame("connect-now", { moved: true, arrival: true });
     judge("O6", fc.stageUp && fc.step === "gate", `00 바로 연결: stage=${fc.mode}/${fc.step}`);
     await page.keyboard.press("Escape"); await sleep(400);
     // 02's resume: pick, reload → the same step's end state with the resume toast; no transform motion 300 ms after load
@@ -578,13 +594,13 @@ export async function runOnboarding(env) {
     }
     await loaded(c); await sleep(1200);
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
-    await frame("gate", { moved: true });
+    await frame("gate", { moved: true, arrival: true });
     await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
     await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
     await page.locator("#lms-onboarding input[name='password']").press("Enter");
     await page.waitForFunction(() => !document.querySelector("#live-connection form:not([hidden]) input[name=password]") || document.querySelector("#lms-onboarding")?.innerText.includes("거부"), null, { timeout: 3000 }).catch(() => undefined);
     await sleep(900);
-    const fa = await frame("answered");
+    const fa = await frame("answered", { arrival: true });
     if (kind === "a") {
       const before = collects();
       const shown = await c.button("첫 읽기 시작").isVisible();
@@ -654,18 +670,23 @@ export async function runOnboarding(env) {
     }
     return bad;
   };
-  /** D2: at 390 (normal and reduced motion) the stage gate's form buttons stand clear of the dock once the form opens,
-   *  after a reload at the gate, and while the id field has focus with the viewport shrunk to 508 (the keyboard). */
+  /** D2: at 390 (normal and reduced motion) the stage gate's form buttons stand clear of the dock once the student touches
+   *  the form — a tap on the id field the gate focused — after the form opens and after a reload at the gate, and while
+   *  the id field has focus with the viewport shrunk to 508 (the keyboard). Repair r5 M1: before that touch the gate
+   *  shows its title and trust block first (R5A), so the tap is the student's own, as on a phone. */
   const gate3Run = (option, reduced) => journey(`gate3-${option}-390${reduced ? "-reduced" : ""}`, { mode: "live", option, width: 390, reduced }, async c => {
     const { page, judge } = c;
+    const tap = async () => { await c.click(page.locator("#lms-onboarding input[name='loginId']")); await sleep(600); };
     await loaded(c); await sleep(1200);
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
     await sleep(1500);
+    await tap();
     let bad = await page.evaluate(formButtonsProbe);
-    judge("O12", !bad.length, `opened: ${bad.join(" / ")}`);
+    judge("O12", !bad.length, `opened, the id field tapped: ${bad.join(" / ")}`);
     await loaded(c); await sleep(1800);
+    await tap();
     bad = await page.evaluate(formButtonsProbe);
-    judge("O12", !bad.length, `reloaded at the gate: ${bad.join(" / ")}`);
+    judge("O12", !bad.length, `reloaded at the gate, the id field tapped: ${bad.join(" / ")}`);
     await page.locator("#lms-onboarding input[name='loginId']").focus();
     await page.setViewportSize({ width: 390, height: 508 }); await sleep(1200);
     bad = await page.evaluate(formButtonsProbe);
@@ -801,7 +822,7 @@ export async function runOnboarding(env) {
       const t = await page.evaluate(r3cToast);
       judge("R3C5", !!t && !t.hits.length && t.chip !== null && t.chip >= 0, `03 boarded: toast over=${t?.hits.join(" / ")} picked chip's clearance above the dock and toast=${t?.chip}`);
     }
-    await c.click(c.dock()); await frame("gate", { screen: true });
+    await c.click(c.dock()); await frame("gate", { screen: true, arrival: true });
     await dockAgrees("gate");
   });
 
@@ -882,7 +903,7 @@ export async function runOnboarding(env) {
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
     await loaded(c); await sleep(1200);
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
-    await frame("gate", { moved: true });
+    await frame("gate", { moved: true, arrival: true });
     await chords("gate", "gate");
     if (mode === "live") {
       // typing reaches the id field, shortcut characters and chords included; Esc in the field keeps the gate
@@ -903,7 +924,7 @@ export async function runOnboarding(env) {
       const posts = c.calls("POST /api/student/connect"), s2 = await at();
       judge("K1", posts === 1 && s2.up && s2.step === "gate", `gate Enter in the password field: POST /connect ×${posts} stage=${s2.up ? s2.step : "closed"}`);
     }
-    await frame("gate-keys");
+    await frame("gate-keys", { arrival: true });
     // Esc outside the form = 나중에 연결
     await body(); await page.keyboard.press("Escape");
     await landed("gate-esc-landed");
@@ -1038,4 +1059,138 @@ export async function runOnboarding(env) {
     for (const w of W) await gate3PreviewRun(o, w);
   }
   if (want("r3c")) for (const mode of ["preview", "live"]) for (const o of options) for (const w of W) await r3cRun(mode, o, w);
+
+  // ---------- group r5 (DP03.3 repair r5): the gate's arrival view, its answer, and the words it does not repeat ----------
+  //   R5A arrival at the stage gate (live; 00 바로 학교 계정 연결, the main path 03 → 04, and a reload at the gate): the
+  //       gate's title and the first line of its trust block sit inside the band between the top bar and the dock (and
+  //       the 390 tabbar while it shows); the id field's row (its label and field) is never under the top bar; over 640 px
+  //       the id row is inside the band too, and the [연결하기] row as well when the gate from its chip to that row fits
+  //   R5B after a rejected submit (the gateway's answer: 200, state failed, verification rejected, reason null): the
+  //       gate's new title and its first line are inside the band, and the id row too when title → id row fits in it
+  //   R5C inside a gate (the stage's cell and the standalone sheet) the section's status shows no line the gate already
+  //       says in its own words — signed out, not 'LMS 계정을 연결하면 시간표 수집을 시작할 수 있어요.'; refused, neither
+  //       '학교 로그인이 거부되어 연결에 실패했어요.' nor '거부 사유가 전달되지 않았어요.' — and while the gate's title is
+  //       inside the band the dock's words hold neither the gate's title nor its first line. Outside a gate (설정 · 학생
+  //       계정) the section still shows those lines: nothing changes there.
+  const R5_UNCONNECTED = "LMS 계정을 연결하면 시간표 수집을 시작할 수 있어요.", R5_REFUSED = ["학교 로그인이 거부되어 연결에 실패했어요.", "거부 사유가 전달되지 않았어요."];
+  const R5_REJECTED_TITLE = "학교 로그인이 거부됐어요";
+  /** In-page: where the gate's parts stand against the band between the stage's top bar and its dock (and the 390
+   *  tabbar while it shows), and the visible words of the section's status and of the dock. */
+  const r5Probe = () => {
+    const root = document.querySelector("#lms-onboarding");
+    const seen = el => !!el && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest("[hidden]") && el.getClientRects().length > 0;
+    const span = el => { if (!seen(el)) return null; const r = el.getBoundingClientRect(); return [r.top, r.bottom]; };
+    const stage = root?.dataset.mode === "stage", gate = root?.querySelector(".lms-onb-gate, .lms-gate");
+    const top = stage ? root.querySelector(".lms-onb-top") : null, wrap = stage ? root.querySelector(".lms-onb__dockwrap") : null, nav = stage ? root.querySelector(".lms-onb-nav") : null;
+    const navTop = seen(nav) && nav.getBoundingClientRect().top > innerHeight / 2 ? nav.getBoundingClientRect().top : innerHeight;
+    const band = [seen(top) ? top.getBoundingClientRect().bottom : 0, Math.min(innerHeight, seen(wrap) ? wrap.getBoundingClientRect().top : innerHeight, navTop)];
+    const trustEl = gate?.querySelector(".lms-gate__trust");
+    let trust = null;
+    if (seen(trustEl)) { const rg = document.createRange(); rg.selectNodeContents(trustEl); const q = [...rg.getClientRects()].filter(r => r.height > 1 && r.width > 1); if (q.length) trust = [q[0].top, q[0].bottom]; }
+    const first = [...(gate?.querySelectorAll(".lms-gate__lines p:not(.lms-gate__trust)") ?? [])].find(seen);
+    const form = gate?.querySelector("#live-connection form:not([hidden])");
+    const id = form?.querySelector("input[name=loginId]");
+    const own = el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+    const visText = el => el ? [el, ...el.querySelectorAll("*")].filter(e => seen(e) && own(e)).map(own).join(" ") : "";
+    const title = gate?.querySelector(".lms-gate__title"), dock = stage ? root.querySelector(".lms-onb-dock") : null;
+    return { mode: root && !root.hidden ? root.dataset.mode ?? null : null, band, head: span(gate?.querySelector(".lms-onb-needs__head, .lms-gate__head")),
+      title: span(title), titleText: title?.textContent ?? null, first: span(first), firstText: first?.textContent ?? null, trust,
+      idRow: span(id?.closest("label") ?? id), row: span(form?.querySelector(":scope > .live-actions")), formOpen: seen(form),
+      status: visText(gate?.querySelector("#live-connection [role=status]")),
+      dock: seen(dock) ? [dock.querySelector(".lms-onb-dock__title"), dock.querySelector(".lms-onb-dock__desc")].filter(seen).map(e => e.textContent).join(" ") : "" };
+  };
+  const r5In = (s, band) => !!s && s[0] >= band[0] - 0.5 && s[1] <= band[1] + 0.5;
+  const r5Fits = (a, b, band) => !!a && !!b && b[1] - a[0] <= band[1] - band[0];
+  const r5Fmt = s => s ? `${Math.round(s[0])}–${Math.round(s[1])}` : "none";
+  const r5Where = p => `band ${r5Fmt(p.band)} chip ${r5Fmt(p.head)} title ${r5Fmt(p.title)} first line ${r5Fmt(p.first)} first trust line ${r5Fmt(p.trust)} id row ${r5Fmt(p.idRow)} [연결하기] row ${r5Fmt(p.row)} form open=${p.formOpen}`;
+  /** R5C's dock half: while the gate's title is inside the band the dock repeats neither it nor the gate's first line. */
+  const r5Dock = (c, p, at) => {
+    const echo = r5In(p.title, p.band) && [p.titleText, p.firstText].filter(Boolean).filter(t => p.dock.includes(t));
+    c.judge("R5C", !echo || !echo.length, `${at}: the gate's title is on screen and the dock repeats «${(echo || []).join(" / ")}» (dock «${p.dock}»)`);
+  };
+  const r5Arrival = (c, p, at, width) => {
+    const wide = width > 640;
+    c.judge("R5A", p.mode === "stage" && p.formOpen && r5In(p.title, p.band) && r5In(p.trust, p.band) && !!p.idRow && p.idRow[0] >= p.band[0] - 0.5
+      && (!wide || (r5In(p.idRow, p.band) && (!r5Fits(p.head, p.row, p.band) || r5In(p.row, p.band)))), `${at}: ${r5Where(p)}`);
+    c.judge("R5C", !p.status.includes(R5_UNCONNECTED), `${at}: the section's status inside the gate says «${p.status}»`);
+    r5Dock(c, p, at);
+  };
+  const r5Reject = () => ({ answer: attempt("failed", { status: "rejected", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+  const r5Submit = async page => {
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await page.waitForFunction(t => document.querySelector("#lms-onboarding .lms-gate__title")?.textContent === t, R5_REJECTED_TITLE, { timeout: 3000 }).catch(() => undefined);
+  };
+  const r5Gate = (path, option, width, reduced) => journey(`r5-${path}-${option}-${width}${reduced ? "-reduced" : ""}`, { mode: "live", option, width, reduced }, async c => {
+    const { page, g, frame } = c;
+    g.onConnect = r5Reject;
+    await loaded(c); await sleep(1200);
+    if (path === "connect") await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    else {
+      await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+      await c.click(c.dock()); await frame("02");
+      await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+      await c.click(c.dock()); await frame("03");
+      await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+      await c.click(c.dock());
+    }
+    await sleep(700); // a smooth placement is a scroll, not an animation the frame waits for
+    await frame("gate", { moved: true, arrival: true, screen: path === "main" });
+    r5Arrival(c, await page.evaluate(r5Probe), "arrived", width);
+    if (path !== "connect") return;
+    await loaded(c); await sleep(1800);
+    await frame("reloaded", { arrival: true });
+    r5Arrival(c, await page.evaluate(r5Probe), "reloaded at the gate", width);
+    await r5Submit(page);
+    await sleep(700);
+    await frame("rejected", { arrival: true });
+    const p = await page.evaluate(r5Probe);
+    c.judge("R5B", p.titleText === R5_REJECTED_TITLE && p.formOpen && r5In(p.title, p.band) && r5In(p.first, p.band) && (!r5Fits(p.title, p.idRow, p.band) || r5In(p.idRow, p.band)),
+      `rejected: «${p.titleText}» ${r5Where(p)}`);
+    c.judge("R5C", R5_REFUSED.every(t => !p.status.includes(t)), `rejected: the section's status inside the gate says «${p.status}»`);
+    r5Dock(c, p, "rejected");
+  });
+  /** R5C in the standalone sheet (today's needs button, onboarding=0): signed out, then refused. */
+  const r5Sheet = (option, width) => journey(`r5-sheet-${option}-${width}`, { mode: "live", option, width, query: "onboarding=0" }, async c => {
+    const { page, g, judge, frame } = c;
+    g.onConnect = r5Reject;
+    await loaded(c); await sleep(1600);
+    await page.locator('#app [data-lms-region="needs"] button:visible', { hasText: "하러 가기" }).first().click({ timeout: 4000 }); await sleep(600);
+    await frame("sheet", { record: false });
+    let p = await page.evaluate(r5Probe);
+    judge("R5C", p.mode === "gate" && p.formOpen && !p.status.includes(R5_UNCONNECTED), `sheet: mode=${p.mode} form open=${p.formOpen} status «${p.status}»`);
+    await r5Submit(page);
+    await frame("sheet-rejected", { record: false });
+    p = await page.evaluate(r5Probe);
+    judge("R5C", p.titleText === R5_REJECTED_TITLE && R5_REFUSED.every(t => !p.status.includes(t)), `sheet rejected: «${p.titleText}» status «${p.status}»`);
+  });
+  /** R5C's control: outside a gate (설정 · 학생 계정, onboarding=0) the section shows its own lines as before. */
+  const r5Settings = (option, width) => journey(`r5-settings-${option}-${width}`, { mode: "live", option, width, query: "onboarding=0" }, async c => {
+    const { page, g, judge } = c;
+    // the option's own page (no stage): only the section is judged here, so a frame is a screenshot, not the stage rules
+    const shot = label => page.screenshot({ path: join(outDir, `onb-r5-settings-${option}-${width}-${label}.png`) });
+    g.onConnect = r5Reject;
+    await loaded(c, "#settings"); await sleep(1600);
+    const status = () => page.evaluate(() => {
+      const s = document.querySelector("#app #live-connection [role=status]");
+      return s && s.checkVisibility() ? s.innerText : null;
+    });
+    await shot("signed-out");
+    const before = await status();
+    judge("R5C", !!before && before.includes(R5_UNCONNECTED), `settings: the section's status «${before}»`);
+    await c.click(page.locator("#app #live-connection button", { hasText: "계정 연결" }).first());
+    await page.locator("#app #live-connection input[name='loginId']").fill("test-student");
+    await page.locator("#app #live-connection input[name='password']").fill(PASSWORD);
+    await page.locator("#app #live-connection input[name='password']").press("Enter");
+    await page.waitForFunction(t => document.querySelector("#app #live-connection [role=status]")?.innerText.includes(t), R5_REFUSED[0], { timeout: 3000 }).catch(() => undefined);
+    await shot("rejected");
+    const after = await status();
+    judge("R5C", !!after && R5_REFUSED.every(t => after.includes(t)), `settings rejected: the section's status «${after}»`);
+    judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
+  });
+  if (want("r5")) for (const o of options) {
+    for (const w of W) for (const reduced of [false, true]) for (const path of ["connect", "main"]) await r5Gate(path, o, w, reduced);
+    for (const w of W) { await r5Sheet(o, w); await r5Settings(o, w); }
+  }
 }
