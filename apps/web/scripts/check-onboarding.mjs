@@ -52,7 +52,8 @@
 //   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
 //       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
 //   gate3 (r3 lane D, O12): at 390, normal and reduced motion, the stage gate's [연결하기] and [취소] (and the focused
-//       field) hit-test to themselves once the student taps the id field the gate focused (repair r5: before that the
+//       field) hit-test to themselves, between the top bar and the dock (r5: a button below the folded dock, where the
+//       tabbar stepped away, does not count), once the student taps the id field the gate focused (repair r5: before that the
 //       gate shows its title and trust block first, R5A) — after the form opens, after a reload at the gate — and with
 //       the viewport at 508; (O3) the preview gate has no button that opens the synthetic developer dialog
 //   r5 (repair r5, block at the end): R5A the gate's arrival view, R5B its view after a refusal, R5C no line said twice
@@ -654,19 +655,24 @@ export async function runOnboarding(env) {
 
   // ---------- group gate3 (repair r3, lane D) ----------
   /** In-page: the open form's [연결하기] and [취소], and the focused field, hit-test to themselves where they stand
-   *  (nothing scrolled first). */
+   *  (nothing scrolled first) and stand between the top bar and the dock (repair r5: at 390 the tabbar steps away while
+   *  a field has focus, so a button below the folded dock still hit-tests; keepForm puts the row above the dock). */
   const formButtonsProbe = () => {
-    const form = document.querySelector("#lms-onboarding #live-connection form:not([hidden])");
+    const root = document.querySelector("#lms-onboarding"), form = root?.querySelector("#live-connection form:not([hidden])");
     if (!form) return ["no open form"];
     const want = [...form.querySelectorAll("button")].filter(b => ["연결하기", "취소"].includes(b.textContent.trim()));
     const a = document.activeElement;
     if (a && form.contains(a) && a.matches("input")) want.push(a);
     if (want.filter(b => b.tagName === "BUTTON").length < 2) return ["[연결하기]/[취소] missing"];
+    const top = root.querySelector(".lms-onb-top"), wrap = root.querySelector(".lms-onb__dockwrap");
+    const lo = top?.checkVisibility() ? top.getBoundingClientRect().bottom : 0, hi = wrap?.checkVisibility() ? wrap.getBoundingClientRect().top : innerHeight;
     const bad = [];
     for (const el of want) {
       const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
       const h = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
-      if (!h || !(h === el || el.contains(h))) bad.push(`${el.getAttribute("name") ?? el.textContent.trim()} ${h ? "under " + String(h.className || h.tagName).split(" ")[0] : "out of view"} (y ${Math.round(y)})`);
+      const name = el.getAttribute("name") ?? el.textContent.trim();
+      if (!h || !(h === el || el.contains(h))) bad.push(`${name} ${h ? "under " + String(h.className || h.tagName).split(" ")[0] : "out of view"} (y ${Math.round(y)})`);
+      else if (r.top < lo - 0.5 || r.bottom > hi + 0.5) bad.push(`${name} outside the band ${Math.round(lo)}–${Math.round(hi)} (${Math.round(r.top)}–${Math.round(r.bottom)})`);
     }
     return bad;
   };
