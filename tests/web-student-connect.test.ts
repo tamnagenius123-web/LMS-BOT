@@ -650,17 +650,23 @@ test("handle.collecting() is true while a collect of the section is in flight, f
   const ui = mountUi([]);
   await flushUi();
   assert.equal(ui.handle.collecting(), false, "nothing in flight");
+  assert.equal(ui.handle.collectsSent(), 0);
   ui.click(/수집 시작/);
   assert.equal(ui.handle.collecting(), true, "the section's own button sends the same request as the gate's [첫 읽기 시작]");
+  assert.equal(ui.handle.collectsSent(), 1, "counted as it goes out, whichever button sent it");
   assert.equal(ui.handle.collect(), false, "and the gate's button sends nothing more");
+  assert.equal(ui.handle.collectsSent(), 1, "a refused collect() sends nothing and counts nothing");
   pending.shift()!(); await flushUi();
   assert.equal(ui.handle.collecting(), false, "settled");
+  assert.equal(ui.handle.collectsSent(), 1, "the count outlives the request: a gate that never saw it in flight still knows it was sent");
   assert.equal(ui.handle.collect(), true);
   assert.equal(ui.handle.collecting(), true);
+  assert.equal(ui.handle.collectsSent(), 2);
   pending.shift()!(); await flushUi();
   assert.equal(ui.handle.collecting(), false);
   ui.click(/연결 해제/);
   assert.equal(ui.handle.collecting(), false, "another request of the section is not a collect");
+  assert.equal(ui.handle.collectsSent(), 2, "nor counted as one");
   pending.shift()!(); await flushUi();
   assert.equal(ui.handle.collecting(), false);
 });
@@ -714,7 +720,7 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   assert.deepEqual(ui.handle.submission(), settled);
   assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
     "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
-  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "openForm", "reload", "section", "submission"]);
+  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "collectsSent", "openForm", "reload", "section", "submission"]);
   const exposed = JSON.stringify([ui.handle.submission(), Object.entries(ui.handle).filter(([k]) => k !== "section")]);
   assert.doesNotMatch(exposed, /test-student|typed-secret|loginId|password/);
   const copy = ui.handle.submission()!;

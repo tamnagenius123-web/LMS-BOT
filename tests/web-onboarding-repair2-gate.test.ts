@@ -4,48 +4,10 @@
 // as if it were current. The browser half is check-onboarding.mjs group gate2 (O8 d, e, f).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createGateMemory } from "../apps/web/src/core/onboarding/gate-sheet.js";
-import type { GateView } from "../apps/web/src/core/onboarding/flow.js";
-import type {
-  ConnectionHandle, ConnectionSubmission, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview,
-} from "../apps/web/src/core/types.js";
-
-const view = (patch: Partial<StudentConnectionView> = {}): StudentConnectionView => ({
-  state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null },
-  collection: { status: "not_started", reason: null }, updatedAt: null, ...patch,
-});
-const UNCONNECTED = view({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null } });
-const AWAITING: StudentOverview = { status: "awaiting_collection" };
-const SIGNED_OUT: LiveSnapshot = { connection: UNCONNECTED, overview: { status: "sign_in_required" } };
-const CHECKING: LiveSnapshot = { connection: null, overview: null };
-const NOT_STARTED: LiveSnapshot = { connection: view(), overview: AWAITING };
-const VERIFIED: ConnectionSubmission = { pending: false, answer: { state: "connected", verification: { status: "verified", reason: null } } };
-const UNVERIFIED: ConnectionSubmission = { pending: false, answer: { state: "unconnected", verification: { status: "unavailable", reason: "not bound yet" } } };
-const PENDING: ConnectionSubmission = { pending: true, answer: null };
-const CONSENT = "누르기 전에는 학교 LMS에서 아무것도 가져오지 않아요";
-const consent = (v: GateView) => v.lines.some(l => l.text.includes(CONSENT));
-
-/** The page as the gate sees it: the live source's snapshot and the section's handle. Every snapshot change reaches the
- *  memory (the gates subscribe); a click on the section's own buttons changes only what the handle says. */
-function page() {
-  const w = { snap: CHECKING, sub: null as ConnectionSubmission | null, busy: false, collecting: false, posts: 0 };
-  const handle: ConnectionHandle = {
-    section: {} as HTMLElement, openForm() {}, closeForm() {}, reload() {},
-    collect: () => { if (w.busy) return false; w.posts++; w.busy = w.collecting = true; return true; },
-    collecting: () => w.collecting,
-    submission: () => w.sub && { pending: w.sub.pending, answer: w.sub.answer && { ...w.sub.answer, verification: { ...w.sub.answer.verification } } },
-  };
-  const live: LiveSource = { accountHost: {} as HTMLElement, connection: handle, snapshot: () => w.snap, subscribe: () => () => undefined, refresh() {} };
-  const memory = createGateMemory(live);
-  /** A snapshot change (the source emits), with the section's state at that moment. */
-  const at = (snap: LiveSnapshot, sub: ConnectionSubmission | null = w.sub) => { w.sub = sub; w.snap = snap; memory.observe(); return memory.view(); };
-  /** The section's request answered (onChanged clears the source and it re-reads). */
-  const answered = () => { w.busy = w.collecting = false; };
-  return { w, memory, at, answered };
-}
+import { CHECKING, consent, gatePage, NOT_STARTED, PENDING, SIGNED_OUT, UNVERIFIED, VERIFIED } from "./onboarding-gate-page.js";
 
 test("truth-4 / ux-1 at the stage gate: the section's own [수집 시작] while the gate offers the first read is that first read", () => {
-  const p = page();
+  const p = gatePage();
   p.memory.opened();
   p.at(CHECKING, PENDING);
   p.at(CHECKING, VERIFIED);
@@ -54,7 +16,7 @@ test("truth-4 / ux-1 at the stage gate: the section's own [수집 시작] while 
   assert.ok(consent(offered) && offered.primary?.action === "first-read", "before anything is sent: the consent line and [첫 읽기 시작]");
   // The section's own 수집 시작: no snapshot changes, the gate repaints after the click.
   assert.equal(p.w.posts, 0);
-  p.w.posts++; p.w.busy = p.w.collecting = true;
+  assert.equal(p.sectionCollect(), true);
   const running = p.memory.view();
   assert.equal(running.title, "첫 읽기를 요청하고 있어요");
   assert.ok(!consent(running) && running.primary === null, "while it runs: no consent line, no [첫 읽기 시작]");
@@ -69,7 +31,7 @@ test("truth-4 / ux-1 at the stage gate: the section's own [수집 시작] while 
 });
 
 test("code-1 at the stage gate: a verified answer, then 503 for the collect and every read — the gate leaves '학교 로그인을 확인했어요'", () => {
-  const p = page();
+  const p = gatePage();
   p.memory.opened();
   p.at(CHECKING, PENDING);
   assert.equal(p.at(CHECKING, VERIFIED).title, "학교 로그인을 확인했어요", "the answer bridges the phase while it catches up");
@@ -86,7 +48,7 @@ test("code-1 at the stage gate: a verified answer, then 503 for the collect and 
 });
 
 test("code-2: a gate that opens paints the current connection, never an answer given before it opened", () => {
-  const p = page();
+  const p = gatePage();
   // The attempt, answered while a gate was open: its verdict is the news.
   p.memory.opened();
   p.at(CHECKING, PENDING);
@@ -107,7 +69,7 @@ test("code-2: a gate that opens paints the current connection, never an answer g
 });
 
 test("code-2: a submit still in flight when the gate opens is this opening's, and its answer shows", () => {
-  const p = page();
+  const p = gatePage();
   p.at(CHECKING, PENDING);
   p.memory.opened();
   p.at(CHECKING, UNVERIFIED);
@@ -115,7 +77,7 @@ test("code-2: a submit still in flight when the gate opens is this opening's, an
 });
 
 test("first read: one click, one POST — none while the section is busy, none twice", () => {
-  const p = page();
+  const p = gatePage();
   p.memory.opened();
   p.at(NOT_STARTED);
   p.w.busy = true;                                 // another request of the section (a re-read) is in flight

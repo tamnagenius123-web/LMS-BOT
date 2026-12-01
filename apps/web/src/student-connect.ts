@@ -60,6 +60,10 @@ export interface ConnectionHandle {
   /** A collect request of the section is in flight, sent by its own 수집 시작 or by collect(): the gate's [첫 읽기 시작]
    *  and the section's button send the same request, so the gate reads this to say what is running whichever was used. */
   collecting(): boolean;
+  /** How many collect requests the section has sent on this page (its own 수집 시작 · 다시 수집 · 수집 다시 시도, or
+   *  collect()), counted as each goes out. The gate compares it between live changes, so a request it never saw in
+   *  flight (pressed while no gate was open, or answered before the gate repainted) still counts as sent. */
+  collectsSent(): number;
   /** The last submit from this page; null before any, and again from the moment 연결 해제 starts (the account that answer
    *  spoke for is being removed, so it is never read as the current state). */
   submission(): ConnectionSubmission | null;
@@ -357,7 +361,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   form.append(idLabel, passwordLabel, formError, formButtons);
   section.replaceChildren(status, actionsRow, form);
 
-  let busy = false, collecting = false;
+  let busy = false, collecting = false, collects = 0;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
   // DP03.3: the last submit from this page, for the onboarding gate (ConnectionHandle.submission). Never the login id.
   let submitted: ConnectionSubmission | null = null;
@@ -408,6 +412,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     busy = true;
     // DP03.3: which request is in flight, for the onboarding gate (ConnectionHandle.collecting).
     collecting = id === "collect";
+    if (collecting) collects++;
     if (id === "disconnect") {
       form.hidden = true;
       passwordInput.value = "";
@@ -478,6 +483,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
       return true;
     },
     collecting: () => collecting,
+    collectsSent: () => collects,
     reload() { void reloadState(); },
     submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
       state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
