@@ -139,6 +139,10 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   background: var(--lms-ui-bg); color: var(--lms-ui-ink); font: 400 15px/1.5 var(--lms-ui-font-ui); text-align: left;
   word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; letter-spacing: 0; font-synthesis: weight style;
 }
+/* At 04 the stage places its own scroll (stage.ts placeGate, keepForm): Chrome's scroll anchoring would move it first —
+   the gate's cell opening above the anchor, a refused answer's form closing — and the placement then scrolled back
+   (repair r8: 218 → 489 → 166 on 03 → 04 at 1366 768, 568 → 826 → 252 after a refusal at 360 740). */
+#lms-onboarding[data-mode="stage"][data-step="gate"] { overflow-anchor: none; }
 /* A display webfont that loaded (c's single-weight face in the preview) draws at its own weight, never faux-bolded; the
    fallback faces (the normal URL, an option without the face) keep their real or synthesized bold (stage.ts sets it). */
 #lms-onboarding[data-mode="stage"][data-display-face] { font-synthesis: none; }
