@@ -247,7 +247,8 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-nav__item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: var(--lms-ui-ink-2); font: 600 14px/1 var(--lms-ui-font-ui); }
 .lms-onb-nav__item[aria-current="page"] { background: var(--lms-ui-pane); color: var(--lms-ui-ink); box-shadow: 0 0 0 1px var(--lms-ui-line), 0 2px 6px -2px rgba(10, 12, 18, .18); }
 .lms-onb-nav__label { flex: 1; white-space: nowrap; }
-.lms-onb-nav__badge { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--lms-ui-need); color: #0a0c12; font: 750 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-nav__badge { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--lms-ui-need); color: #0a0c12; font: 750 12px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-nav__ex { font-weight: 650; } /* '예시 1' (repair r5 o3): the count is the example's, not the student's */
 .lms-onb-ico { flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--lms-onb-ico) center / contain no-repeat; mask: var(--lms-onb-ico) center / contain no-repeat; }
 .lms-onb-ico[data-ico="today"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7 8 2.5 13.5 7v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z'/%3E%3Cpath d='M6.5 13.5v-4h3v4'/%3E%3C/svg%3E"); }
 .lms-onb-ico[data-ico="calendar"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3.5' width='11' height='10' rx='1.5'/%3E%3Cpath d='M2.5 6.5h11M5.5 2v3M10.5 2v3'/%3E%3C/svg%3E"); }
@@ -462,6 +463,8 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-nav__item[aria-current="page"] { background: none; box-shadow: none; }
   .lms-onb-nav__label { flex: none; }
   .lms-onb-nav__badge { position: absolute; top: 5px; left: calc(50% + 5px); min-width: 18px; height: 18px; padding: 0 5px; }
+  /* the tabbar badge has no room for the word: assistive tech still reads '예시 1' (the top bar's '예시 화면' chip shows) */
+  .lms-onb-nav__ex { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .lms-onb-ws__main { min-height: 0; }
   .lms-onb-top { height: 52px; padding: 0 16px; }
   .lms-onb-next { padding-left: 10px; }

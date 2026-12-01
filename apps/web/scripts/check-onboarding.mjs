@@ -1078,6 +1078,10 @@ export async function runOnboarding(env) {
   //       '학교 로그인이 거부되어 연결에 실패했어요.' nor '거부 사유가 전달되지 않았어요.' — and while the gate's title is
   //       inside the band the dock's words hold neither the gate's title nor its first line. Outside a gate (설정 · 학생
   //       계정) the section still shows those lines: nothing changes there.
+  //   R5D (main path, 03 after the dock's 보드에) the card's board button says it is on the board ('보드에 올렸어요',
+  //       pressed), as the dock and the toast do, not a bare '보드에'
+  //   R5E (main path, 03 after 보드에 and at 04) every visible badge of the example's menu names itself an example in its
+  //       text ('예시 1', never a bare '1' read as a real count); over 640 px the '예시' is visible too
   const R5_UNCONNECTED = "LMS 계정을 연결하면 시간표 수집을 시작할 수 있어요.", R5_REFUSED = ["학교 로그인이 거부되어 연결에 실패했어요.", "거부 사유가 전달되지 않았어요."];
   const R5_REJECTED_TITLE = "학교 로그인이 거부됐어요";
   /** In-page: where the gate's parts stand against the band between the stage's top bar and its dock (and the 390
@@ -1121,6 +1125,13 @@ export async function runOnboarding(env) {
     c.judge("R5C", !p.status.includes(R5_UNCONNECTED), `${at}: the section's status inside the gate says «${p.status}»`);
     r5Dock(c, p, at);
   };
+  /** R5E: the example menu's visible badges ('캘린더 1', '보드 1') say they are examples. */
+  const r5Badges = async (c, at, width, required = true) => {
+    const badges = await c.page.evaluate(() => [...document.querySelectorAll("#lms-onboarding .lms-onb-nav__badge")]
+      .filter(e => e.checkVisibility() && e.getClientRects().length).map(e => ({ text: e.textContent.replace(/\s+/g, " ").trim(), shown: e.innerText.replace(/\s+/g, " ").trim() })));
+    c.judge("R5E", (badges.length > 0 || !required) && badges.every(x => /^예시 \d+$/.test(x.text) && (width <= 640 || /^예시 \d+$/.test(x.shown))),
+      `${at}: badges ${badges.map(x => `«${x.text}» shown «${x.shown}»`).join(" / ") || "none visible"}`);
+  };
   const r5Reject = () => ({ answer: attempt("failed", { status: "rejected", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
   const r5Submit = async page => {
     await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
@@ -1139,11 +1150,15 @@ export async function runOnboarding(env) {
       await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
       await c.click(c.dock()); await frame("03");
       await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+      const b = await page.evaluate(() => { const e = document.querySelector("#lms-onboarding .lms-onb-act--board"); return e && { text: e.textContent.trim(), pressed: e.getAttribute("aria-pressed") }; });
+      c.judge("R5D", b?.text === "보드에 올렸어요" && b?.pressed === "true", `03 boarded: the card's board button «${b?.text}» pressed=${b?.pressed}`);
+      await r5Badges(c, "03 boarded", width);
       await c.click(c.dock());
     }
     await sleep(700); // a smooth placement is a scroll, not an animation the frame waits for
     await frame("gate", { moved: true, arrival: true, screen: path === "main" });
     r5Arrival(c, await page.evaluate(r5Probe), "arrived", width);
+    if (path === "main") await r5Badges(c, "gate", width, false); // 390: the tabbar steps away while the id field has focus
     if (path !== "connect") return;
     await loaded(c); await sleep(1800);
     await frame("reloaded", { arrival: true });

@@ -48,6 +48,11 @@ export const BEATS = {
   repick: "다시 고르기",
   source: "원문",
   acts: { board: "보드에", seen: "봤어요" },
+  /** The card's board button once the example is on the board (repair r5 o2: it said a bare 보드에 beside the dock's
+   *  올렸어요). Still the same toggle (aria-pressed): a press takes the example off again. */
+  boarded: "보드에 올렸어요",
+  /** The example menu's badges say they are examples ('예시 1', repair r5 o3); at 390 the word is for assistive tech only. */
+  badge: "예시",
 } as const;
 
 // ---------- the dock's words for 01–03 (stage.ts paints them) ----------
@@ -226,7 +231,7 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
     li.dataset.nav = key;
     const ico = make("i", "lms-onb-ico"); ico.dataset.ico = ICON[key];
     li.append(ico, make("span", "lms-onb-nav__label", BEATS.nav[key]));
-    if (key !== "today") li.append(make("b", "lms-onb-nav__badge", "1"));
+    if (key !== "today") { const b = make("b", "lms-onb-nav__badge"); b.append(make("span", "lms-onb-nav__ex", BEATS.badge), " 1"); li.append(b); }
     list.append(li);
     return li;
   };
@@ -396,6 +401,7 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
     navCal.hidden = !e.pick;
     navBoard.hidden = !e.boarded;
     boardBtn.setAttribute("aria-pressed", String(e.boarded));
+    boardBtn.textContent = e.boarded ? BEATS.boarded : BEATS.acts.board;
   }
 
   // ----- FLIP (translate only) over the regions that stay -----
