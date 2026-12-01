@@ -11,7 +11,7 @@ import {
   ConnectionService, documentedValidationChecks,
 } from "../packages/providers/src/connection-service.js";
 import {
-  applyLocalSwitch, connectionsView, demoConnectionReadback,
+  applyLocalSwitch, connectionsView, demoConnectionReadback, withRo,
 } from "../apps/web/src/connections.js";
 
 // BK05.2 — Connections UI view model. The UI consumes BK05.1's status
@@ -293,4 +293,15 @@ test("the bundled demo readback is internally consistent with the route registry
   assert.equal(view.routes.length, 5);
   assert.equal(route(view, "generation").selectedLabel, "OpenRouter · API 키");
   assert.equal(route(view, "generation").state, "ready");
+});
+
+// DP03.3 repair r5 T: the switch button's particle follows the label's last syllable ('API 키로', never '키으로').
+test("switch label: 로 after a vowel or ㄹ, 으로 after another final consonant, (으)로 after a non-Hangul end", () => {
+  assert.equal(withRo("OpenAI · API 키"), "OpenAI · API 키로");
+  assert.equal(withRo("로컬 모델"), "로컬 모델로", "final ㄹ takes 로");
+  assert.equal(withRo("Anthropic · 구독 연결"), "Anthropic · 구독 연결로", "final ㄹ takes 로");
+  assert.equal(withRo("OpenAI · 구독 계정"), "OpenAI · 구독 계정으로", "final ㅇ takes 으로");
+  assert.equal(withRo("Whisper 서버"), "Whisper 서버로");
+  assert.equal(withRo("OpenAI"), "OpenAI(으)로", "a non-Hangul end keeps the safe form");
+  assert.equal(withRo("모델 2"), "모델 2(으)로");
 });

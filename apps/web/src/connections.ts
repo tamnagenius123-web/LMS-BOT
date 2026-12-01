@@ -306,6 +306,15 @@ export function demoConnectionReadback(): ConnectionStatusReadback {
 
 // --- Rendering ---------------------------------------------------------
 
+/** `word` + 로/으로 by its last syllable (DP03.3 repair r5): 로 after a vowel or a final ㄹ ('API 키로', '연결로'), 으로
+ *  after any other final consonant ('계정으로'); a word that does not end in a Hangul syllable keeps the safe '(으)로'. */
+export function withRo(word: string): string {
+  const code = word.trimEnd().codePointAt(word.trimEnd().length - 1) ?? 0;
+  if (code < 0xac00 || code > 0xd7a3) return `${word}(으)로`;
+  const final = (code - 0xac00) % 28;
+  return `${word}${final === 0 || final === 8 ? "로" : "으로"}`;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, css = "") {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -345,7 +354,7 @@ export function renderConnections(
         if (candidate.selected) {
           actions.append(el("span", `${candidate.label} 선택됨`, "lms-conn__meta"));
         } else if (candidate.selectable) {
-          const pick = el("button", `${candidate.label}으로 전환`, "lms-link lms-conn__switch");
+          const pick = el("button", `${withRo(candidate.label)} 전환`, "lms-link lms-conn__switch");
           pick.type = "button";
           pick.addEventListener("click", () => onSwitch(route.id, candidate.connectionId));
           actions.append(pick);
