@@ -87,6 +87,28 @@ test("keepForm never leaves the chip or the title half under the top bar: on pas
   assert.equal(formKeep({ head: [30, 54], title: [64, 94], field: [414, 479], row: [576, 616] }, BAND1366, KEEP), 0);
 });
 
+test("keepForm goes on past the chip and the title whenever the field's row stays clear, so [연결하기] keeps KEEP_GAP above the dock (r8 review r8rev-3)", () => {
+  // The review's case: the full move (58) would leave the title a sliver; stopping short at 44 left the row 2px under the dock
+  const p = { head: [66, 90], title: [100, 130], field: [300, 365], row: [600, 640] } as const, band = [56, 594] as const;
+  const dy = formKeep(p, band, KEEP);
+  assert.ok(p.row[1] - dy <= band[1] - KEEP, `[연결하기] ends ${band[1] - (p.row[1] - dy)}px above the dock after ${dy} (KEEP_GAP ${KEEP})`);
+  assert.ok(p.field[0] - dy >= band[0] + KEEP, `the focused field's row stays clear (${p.field[0] - dy})`);
+  for (const k of ["head", "title"] as const) assert.ok(whole(p[k], band, dy), `${k} ${at(p[k], dy)} after ${dy}`);
+  // 1280×720–746 after the student wheels the stage back up and types (the review's browser case is DESK at scroll 44 in
+  // 1280×732's band): wherever the row sits under the dock, the student's key brings it up with its gap, never a sliver
+  for (const bottom of [594, 606, 614, 620]) {
+    const b = [56, bottom] as const;
+    for (let s = 0; s <= 300; s += 1) {
+      const q = { head: at(DESK.head, s)!, title: at(DESK.title, s)!, field: at(DESK.field, s)!, row: at(DESK.row, s)! };
+      if (q.row[1] <= b[1] - KEEP + 1 || q.field[0] < b[0] + KEEP) continue; // nothing to bring up (1px is no move), or the field's own
+      const d = formKeep(q, b, KEEP), where = `band ${b} at scroll ${s}: moved ${d}`;
+      assert.ok(q.row[1] - d <= b[1] - KEEP, `${where}, [연결하기] ends ${b[1] - (q.row[1] - d)}px above the dock`);
+      assert.ok(q.field[0] - d >= b[0] + KEEP, `${where}, the field's row at ${q.field[0] - d}`);
+      for (const k of ["head", "title"] as const) assert.ok(whole(q[k], b, d), `${where}, ${k} at ${at(q[k], d)}`);
+    }
+  }
+});
+
 // ---------- checks-2: the short 390 arrival after r7 ----------
 /** 390 844's gate (repair5's NARROW), laid out 400px lower: the audit's 'gate below the band'. */
 const N390: GateParts = { head: [0, 24], title: [32, 57], first: [61, 118], trust: [170, 196], field: [566, 631], row: [724, 768], cell: [-12, 784] };

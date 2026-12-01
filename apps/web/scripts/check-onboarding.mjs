@@ -1,13 +1,13 @@
 // check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2,
-// R3C1–R3C6, R5A–R5E, R7A–R7D, R8A–R8C and overview of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1
+// R3C1–R3C6, R5A–R5E, R7A–R7D, R8A–R8D and overview of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1
 // on O8(a) (and 'run': a journey that throws fails its row). Groups (--groups; every one of them without it): main, dark,
 // reduced, exits (O6, O13, the rising dock's O12; overview, repair r8), drop (O15), gate (O8 a–c, O13), needs (O17,
 // O13) and the repair groups gate2 (O8 d–f), gate3 (O12, O3), gate4 (O8 g1–g6), keys (K1), connected (K2), r3c
-// (R3C1–R3C6), r5 (R5A–R5E), r7 (R7A–R7D), r8 (R8A–R8C); every journey row also carries the frame and record rules
+// (R3C1–R3C6), r5 (R5A–R5E), r7 (R7A–R7D), r8 (R8A–R8D); every journey row also carries the frame and record rules
 // (O3–O5, O7, O9, O10, O12, O14, O16, O18) of the frames it walked. Loaded by check.mjs only for this mode, so the
 // preview and live modes run exactly as before.
 // Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740; r8 1366×768,
-// 1280×720, 390×560, 360×740 and 390×844), preview
+// 1280×720, 1280×732, 1536×738, 390×560, 360×740 and 390×844), preview
 // (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0 only where a journey
 // needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet and 설정 journeys).
 // The rules read only the DOM contract (§4: #lms-onboarding[data-mode][data-step], [data-lms-example], html[data-lms-onb],
@@ -97,7 +97,8 @@
 //       block's first two lines
 //   r8 (repair r8 A, block at the end): R8A the gate's arrival at 1366×768, 1280×720 and 390×560 (the focused id row,
 //       the [연결하기] row KEEP_GAP above the dock when it fits, no sliver at the top bar), R8B no scroll on the first
-//       touch after it, R8C the stage's scroll goes one way while the gate arrives and answers
+//       touch after it, R8C the stage's scroll goes one way while the gate arrives and answers, R8D a key after the
+//       student scrolled the stage back up brings [연결하기] KEEP_GAP above the dock with no sliver at the top bar
 // Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
 import { join } from "node:path";
 import { markerHits } from "./fixture-markers.mjs";
@@ -1660,6 +1661,12 @@ export async function runOnboarding(env) {
   //       03's last frame — for 2.5 s) and while it answers (from the Enter that submits, 2.6 s: 360×740 refused, 390×844
   //       verified): never back against its overall direction by more than 4 px (final audit arrival-3: Chrome's scroll
   //       anchoring, show()'s heading scrollIntoView, a placement measured against 03's leaving toast).
+  //   R8D keepForm after the student scrolled the stage back (live, 00 바로 학교 계정 연결, 1280×732 and 1536×738: the
+  //       wheel takes the stage 200 px up so the [연결하기] row is under the dock, then a key in the focused id field):
+  //       the field's row stays in the band, the chip and the title are in the band or wholly under the top bar, and —
+  //       whenever that row and [연결하기] fit the band with KEEP_GAP each and going on past the title leaves the
+  //       field's row clear — the [연결하기] row is in the band and KEEP_GAP (±1) above its bottom (r8 review r8rev-3:
+  //       keepForm stopped short of the title and left the row 2 px under the dock at 1280×732, 4 px above it at 1536×738).
   const R8_KEEP = 12, R8_SLACK = 4;
   /** In-page: the stage's scrollTop at every animation frame until window.__r8Stop(); `gateOnly`: only while it shows 04
    *  (00 → 04 swaps the whole scene and starts the new one at its top, and Playwright may have scrolled 00 to reach its
@@ -1755,11 +1762,33 @@ export async function runOnboarding(env) {
     r8Monotonic(c, await r8Stop(page), `${kind} answer`);
     await frame("answered", { arrival: true });
   });
+  /** R8D: arrive by 00 바로 연결, wheel the stage 200 px back up, type one key into the focused id field. */
+  const r8Scrollback = (option, width, height) => journey(`r8-scrollback-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    await frame("gate", { moved: true, arrival: true });
+    await page.mouse.move(width / 2, 300);
+    await page.mouse.wheel(0, -200); await sleep(900);
+    const before = await page.evaluate(r5Probe);
+    await page.keyboard.type("t");
+    await sleep(800);
+    const p = await page.evaluate(r5Probe), f = await page.evaluate(r7Focus), band = p.band, h = band[1] - band[0];
+    const under = !!before.row && before.row[1] > before.band[1] - R8_KEEP + 1 + 0.5; // the wheel left [연결하기] to keepForm
+    const both = !!f.row && !!p.row && p.row[1] - f.row[0] + 2 * R8_KEEP <= h;
+    const goOn = !!f.row && !!p.title && f.row[0] - p.title[1] >= R8_KEEP + 2; // past the title, the field's row stays clear
+    const sliced = [["chip", p.head], ["title", p.title]].filter(([, s]) => r8Sliver(s, band)).map(([k]) => k);
+    const rowKept = !!p.row && r5In(p.row, band) && p.row[1] <= band[1] - R8_KEEP + 1 + 0.5;
+    c.judge("R8D", f.name === "loginId" && f.inGate && under && r5In(f.row, band) && !sliced.length && (!(both && goOn) || rowKept),
+      `wheeled back: [연결하기] ${r5Fmt(before.row)} under the keep line=${under} · after a key: focus «${f.name}» focused row ${r5Fmt(f.row)} · slivers at the top bar=[${sliced.join(", ")}] · both fit=${both} go on allowed=${goOn} · [연결하기] row ${r8Kept(p, band)} · ${r5Where(p)}`);
+  });
   if (want("r8")) for (const o of options) {
     for (const [w, h] of [[1366, 768], [1280, 720]]) for (const path of ["connect", "main"]) await r8Gate(path, o, w, h);
     await r8Gate("connect", o, 1280, 720, true);
     await r8Gate("connect", o, 390, 560);
     await r8Answer("rejected", o, 360, 740);
     await r8Answer("verified", o, 390, 844);
+    for (const [w, h] of [[1280, 732], [1536, 738]]) await r8Scrollback(o, w, h);
   }
 }
