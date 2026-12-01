@@ -77,8 +77,9 @@
 //              0건 · 새로 온 것이 없어요 (inbox), 마감 0 · 마감 없음 (deadlines), 복습 0 (study), 0/n (run), $0 (usage).
 //              '0이 아니라 모름' (or '0건이 아니라') is the honest wording, not a count, in every layer: core's own inbox
 //              reason prints it inside a tagged inbox region (DP03.3 U6). countControls() checks at start that a real
-//              zero beside it (a title or aria-label outside the region, the region's own text, a count element) is
-//              still counted and the honest wording is not; a miss stops the run (DP03.3 repair r2).
+//              zero beside it (a title or aria-label outside the region, the region's own text, a count element; before
+//              or after it on the same line, or at the end of the line before) is still counted and the honest wording is
+//              not; a miss stops the run (DP03.3 repair r2, r3, r6).
 //   done       truthfulness: when core counts no timetable course collected (run.counts.collected 0), no '수집 완료' or
 //              '수집이 완료' in the page's visible text or title/aria-label outside the account panel (#lms-account words
 //              the stored round itself, student-connect describeRound)
@@ -259,6 +260,10 @@ function countControls() {
     // the text layer joins values with '\n': a real zero at a line's end never borrows the next line's '아니' (DP03.3 r3)
     ["aria-label '새 항목 0', then a value starting with '아니'", [region(HONEST), page("새 항목 0", "아니요, 나중에")], true],
     ["the region: a real 0 at a line's end, then '이 아니…' on the next line", [region(`공지 0\n이 아니면 다시 확인`), page()], true],
+    // a real zero BEFORE the honest wording on the same line: the exemption reads only what follows its own zero, never a
+    // later '아니' on the line (DP03.3 r6, audit-r2 checks-4)
+    ["title '받은 공지 0건 · ' then the honest reason on the same line", [region(HONEST), page(`받은 공지 0건 · ${HONEST}`)], true],
+    ["the region: a real 0, then the honest reason on the same line", [region(`공지 0건 · ${HONEST}`), page()], true],
   ];
   const wrong = cases.filter(([, items, caught]) => (countFindings(items, none).length > 0) !== caught).map(([label, , caught]) => `${label}: ${caught ? "missed" : "counted"}`);
   if (wrong.length) throw new Error(`count rule negative controls: ${wrong.join(" · ")}`);
