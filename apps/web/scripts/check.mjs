@@ -74,7 +74,8 @@
 //              [data-lms-region="<area>"] text for a standalone 0 or 00; the page's visible text plus title/aria-label for
 //              area phrases — 필요해요 0 · 필요해요 없음 (needs), 0과목 · 과목 0 · 시간표 0 (courses), 새로 온 것 0 · 새 항목 0 ·
 //              0건 · 새로 온 것이 없어요 (inbox), 마감 0 · 마감 없음 (deadlines), 복습 0 (study), 0/n (run), $0 (usage).
-//              '0이 아니라 모름' is the honest wording, not a count.
+//              '0이 아니라 모름' (or '0건이 아니라') is the honest wording, not a count, in every layer: core's own inbox
+//              reason prints it inside a tagged inbox region (DP03.3 U6).
 //   done       truthfulness: when core counts no timetable course collected (run.counts.collected 0), no '수집 완료' or
 //              '수집이 완료' in the page's visible text or title/aria-label outside the account panel (#lms-account words
 //              the stored round itself, student-connect describeRound)
@@ -196,7 +197,6 @@ async function countableAreas() {
 }
 /** A standalone 0 (or 00): not part of a larger number, ratio, date or time. */
 const Z = String.raw`(?<![\d/.:,])0+(?![\d/.:,])`;
-const ZERO = new RegExp(Z);
 const PHRASES = [
   ["needs", `필요해요\\s*${Z}`], ["needs", "필요해요\\s*없(?:음|어요)"],
   ["courses", `${Z}\\s*과목`], ["courses", `(?:과목|시간표)\\s*${Z}`],
@@ -207,16 +207,23 @@ const PHRASES = [
   ["run", String.raw`(?<![\d/.:,])0+\s*/\s*\d`],
   ["usage", `\\$${Z}`],
 ].map(([area, src]) => [area, new RegExp(src, "g")]);
+/** '0이 아니라 모름', '0건이 아니라', '0이 아닌': the honest wording names the zero to deny it (the text after `end`). */
+const denied = (text, end) => /^\s*(?:건|개)?\s*(?:이|가|은|는)?\s*아니/.test(text.slice(end, end + 10));
+/** A standalone zero in an element's own text that is a count, not the honest wording that denies it. */
+const countedZero = text => [...text.matchAll(new RegExp(Z, "g"))].find(m => !denied(text, m.index + m[0].length));
 /** Counted zeros for areas core does not let count. `items` come from countProbe. */
 function countFindings(items, countable) {
   const out = [];
   for (const it of items) {
-    if (it.layer !== "text") { if (countable[it.area] === false && ZERO.test(it.text)) out.push(`${it.area} ${it.layer} ${it.at} «${it.text.trim().slice(0, 40)}»`); continue; }
+    if (it.layer !== "text") {
+      const m = countable[it.area] === false ? countedZero(it.text) : undefined;
+      if (m) out.push(`${it.area} ${it.layer} ${it.at} «${it.text.slice(Math.max(0, m.index - 16), m.index + m[0].length + 8).replace(/\s+/g, " ").trim()}»`);
+      continue;
+    }
     for (const [area, re] of PHRASES) {
       if (countable[area] !== false) continue;
       for (const m of it.text.matchAll(re)) {
-        // '0건이 아니라 모름', '0이 아닌': the honest wording names the zero to deny it
-        if (/^\s*(?:이|가|은|는)?\s*아니/.test(it.text.slice(m.index + m[0].length, m.index + m[0].length + 8))) continue;
+        if (denied(it.text, m.index + m[0].length)) continue;
         out.push(`${area} «${it.text.slice(Math.max(0, m.index - 12), m.index + m[0].length + 8).replace(/\s+/g, " ").trim()}»`);
       }
     }
