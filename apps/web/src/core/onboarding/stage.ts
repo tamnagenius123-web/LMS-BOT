@@ -120,7 +120,10 @@ export interface GateParts {
  *  form: the cell, then the title → its first line. Last, the title alone. A title left above its window goes wholly
  *  under the top bar when the window still fits after it, never a sliver of its glyphs at the bar's edge (r7). */
 const TITLE_EDGE = 2;
-export function gatePlacement(p: GateParts, band: Extent, how: { arrive: boolean }, gap: Extent = [0, 0]): number {
+/** How 04 is placed: `arrive` no attempt answered yet; `wide` over 640 px; `keep` the gap keepForm keeps between the
+ *  form's [연결하기] row and the band's bottom (repair r8: a window with that row leaves it, so keepForm never moves). */
+export interface PlaceHow { arrive: boolean; wide?: boolean; keep?: number }
+export function gatePlacement(p: GateParts, band: Extent, how: PlaceHow, gap: Extent = [0, 0]): number {
   const span = (a: Extent | null, b: Extent | null): Extent | null => a && b ? [a[0], b[1]] : null;
   const windows = p.field ? [
     span(p.head, p.row), span(p.title, p.row), span(p.head, p.field), span(p.title, p.field),
@@ -143,6 +146,16 @@ export function gatePlacement(p: GateParts, band: Extent, how: { arrive: boolean
     if (h <= band[1] - band[0]) return clear(w, w[0] - (band[0] + (band[1] - band[0] - h) / 2), band[0]);
   }
   return p.title[0] - inner[0];
+}
+
+/** The open form as keepForm reads it (viewport px): the focused field's row (its label too), the [연결하기] row, and
+ *  the gate's chip row and title above them. */
+export interface FormParts { field: Extent; row: Extent; head: Extent | null; title: Extent | null }
+/** keepForm's move (px, + = down): the [연결하기] row ends `keep` above the band's bottom and the focused field's row starts
+ *  `keep` under its top; when both cannot, the field's row wins. */
+export function formKeep(p: FormParts, band: Extent, keep: number): number {
+  const lo = band[0] + keep, hi = band[1] - keep, f = p.field, r = p.row;
+  return f[0] < lo ? f[0] - lo : r[1] > hi ? Math.min(r[1] - hi, f[0] - lo) : 0;
 }
 
 export const STAGE_WORDS = {
@@ -459,8 +472,9 @@ export function createStage(d: StageDeps): Stage {
     const box = (el: Element | null | undefined) => el?.getClientRects().length ? el.getBoundingClientRect() : null;
     const r = box(row), f = box(input?.closest("label") ?? input);
     if (!r || !f) return;
-    const [lo, hi] = band(KEEP_GAP, KEEP_GAP);
-    const dy = f.top < lo ? f.top - lo : r.bottom > hi ? Math.min(r.bottom - hi, f.top - lo) : 0;
+    const ext = (q: DOMRect | null): Extent | null => q && [q.top, q.bottom];
+    const dy = formKeep({ field: [f.top, f.bottom], row: [r.top, r.bottom], head: ext(box(gate.el.querySelector(".lms-onb-needs__head"))), title: ext(box(gate.heading)) },
+      band(0, 0), KEEP_GAP);
     if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: "auto" });
   }
   /** keepForm's triggers: the student's own touch of the form (a tap, a button, typing; keys() marks a key), the gate's
