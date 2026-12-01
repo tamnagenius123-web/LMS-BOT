@@ -577,9 +577,9 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-gate .live-connect-form { max-width: none; }
   /* While a gate field is focused the dock shrinks to its button row (the keyboard needs the room). */
   #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
-  /* …and the example's tabbar steps away, so the folded dock sits on the keyboard, not on the field (repair R9). */
+  /* …and the example's tabbar steps away (repair R9). The dock keeps its place: the press that blurs the field lands on
+     the dock's own buttons, and a dock that moved back on blur would slide them out from under the pointer. */
   #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-nav { display: none; }
-  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb__dockwrap { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
   .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; padding: 12px; transform: none; }
   .lms-onb-landdock__title { font-size: 16px; }
   .lms-onb-landdock__desc { font-size: 13px; }
