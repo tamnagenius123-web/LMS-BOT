@@ -117,9 +117,9 @@ try {
   const name = page.getByLabel("노트북 ID", { exact: true });
   const originalBox = page.getByRole("checkbox", { name: /합성 원본/ });
   const keepBox = page.getByRole("checkbox", { name: /남은 자료/ });
-  const open = async () => {
+  const open = async (notebookId = id) => {
     await summary.click();
-    await name.fill(id);
+    await name.fill(notebookId);
     await page.getByRole("button", { name: "노트북 열기", exact: true }).click();
   };
   const save = async () => {
@@ -159,7 +159,8 @@ try {
   assert.equal(JSON.stringify(saveNote).includes(answer), false);
   await searchPanel.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
   await searchPanel.getByLabel("저장한 인용").getByText(answer, { exact: false }).waitFor();
-  assert.ok(actions.some(a => a.action === "read-note"));
+  const originalNoteId = actions.find(a => a.action === "read-note").noteId;
+  const originalQuote = await searchPanel.getByLabel("저장한 인용").locator("blockquote").textContent();
   const searchAndSave = async () => {
     await query.fill("기말고사");
     await query.press("Enter");
@@ -185,6 +186,21 @@ try {
   assert.equal(await searchPanel.locator("blockquote").count(), 0);
   sessions.set(digest(tokens[0]), owner);
   await page.reload(); await open(); await searchPanel.waitFor();
+  const savedPanel = searchPanel.getByRole("region", { name: "저장한 인용 목록" });
+  const discover = () => savedPanel.getByRole("button", { name: "저장한 인용 목록", exact: true }).click();
+  const reopen = () => savedPanel.getByRole("button", { name: "저장한 인용 열기", exact: true }).click();
+  await discover(); await reopen();
+  await savedPanel.getByText(answer, { exact: false }).waitFor();
+  assert.equal(await savedPanel.locator("blockquote").count(), 1);
+  assert.equal(await savedPanel.locator("blockquote").textContent(), originalQuote);
+  assert.equal(actions.filter(a => a.action === "read-note").at(-1).noteId, originalNoteId);
+  await page.reload(); await open("another-notebook"); await save(); await searchPanel.waitFor();
+  await discover();
+  await savedPanel.getByText("저장한 인용이 없어요.").waitFor();
+  assert.equal(await savedPanel.locator("blockquote").count(), 0);
+  await page.reload(); await open(); await searchPanel.waitFor();
+  await discover(); await reopen();
+  await savedPanel.getByText(answer, { exact: false }).waitFor();
   await query.fill("기말고사");
   const beforeOptIn = actions.length;
   await meaning.check();
@@ -216,7 +232,10 @@ try {
   assert.equal(await originalBox.count(), 0);
   const repaired = await save();
   assert.equal(repaired.notebookId, id); assert.notEqual(repaired.sourceSetRevisionId, first.sourceSetRevisionId);
-  const writes = actions.filter(a => a.action === "select");
+  await discover(); await reopen();
+  await searchPanel.getByText(/자료 선택이 바뀌었어요/).waitFor();
+  assert.equal(await savedPanel.locator("blockquote").count(), 0);
+  const writes = actions.filter(a => a.action === "select" && a.notebookId === id);
   assert.deepEqual(writes.map(a => a.expectedRevisionId), [null, first.sourceSetRevisionId]);
   assert.deepEqual(writes[1].sources.map(r => r.artifactId), ["raw/course/keep"]);
 
@@ -234,6 +253,9 @@ try {
   assert.deepEqual(await active(), cleared);
   const peers = await save();
   assert.equal(peers.notebookId, id); assert.notEqual(peers.sourceSetRevisionId, repaired.sourceSetRevisionId);
+  await discover();
+  await savedPanel.getByText("저장한 인용이 없어요.").waitFor();
+  assert.equal(await savedPanel.locator("blockquote").count(), 0);
   assert.deepEqual([...new Set(requests)], [origin]);
   console.log("PASS built student workspace: separate prose notes and exact cited notes, revoked note suppression, source selection repair and account switch");
 } finally { await browser.close(); db.close(); storage.close(); }

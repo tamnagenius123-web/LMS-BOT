@@ -45,7 +45,11 @@ test("verified students list and select only their observed originals in indepen
   assert.deepEqual((await send(noteInput)).data, note.data);
   const readNote = { action: "read-note", notebookId: "common", noteId: note.data.noteId };
   assert.equal((await send(readNote)).data.note.citations[0].quote, "private");
+  const listNotes = { action: "list-notes", notebookId: "common" };
+  assert.deepEqual((await send(listNotes)).data, { noteIds: [note.data.noteId], cursor: null });
+  assert.deepEqual((await send({ ...listNotes, notebookId: "other" })).data.noteIds, []);
   actor = b;
+  assert.deepEqual((await send(listNotes)).data.noteIds, []);
   assert.equal((await send(readNote)).status, 404);
   actor = a;
   verified = false;
