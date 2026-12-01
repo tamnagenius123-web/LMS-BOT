@@ -317,7 +317,7 @@ test("stage motion: an activation input finishes running animations, cancels pen
 test("00 arrive and the stage's own copy: says what it is (숭실대 LMS), the slogan, and shares no fixture marker", async () => {
   assert.equal(ARRIVE.h1.join(" "), "학교 LMS는 에이전트가 읽고, 너는 고르기만");
   assert.equal(ARRIVE.eyebrow.chip, "숭실대 LMS");
-  assert.equal(ARRIVE.primary, "예시로 먼저 보기 · 3단계");
+  assert.equal(ARRIVE.primary, "예시 3장면 보기 · 그다음 연결", "repair R5: three scenes, then 연결 — the dock's bar counts the same");
   assert.equal(ARRIVE.secondary, "바로 학교 계정 연결");
   assert.ok(!/\d+\s*초/.test(arriveStrings().join("\n")), "no unmeasured time in the copy (SPEC §8.3)");
   const markers = await fixtureMarkers();

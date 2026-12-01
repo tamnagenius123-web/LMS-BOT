@@ -55,7 +55,8 @@
 .lms-gate__close { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -4px -8px -4px 0; padding: 0; border: 0; border-radius: 10px;
   background: transparent; color: var(--lms-ui-ink-2); font: 400 22px/1 var(--lms-ui-font-ui); cursor: pointer; }
 .lms-gate__close:hover { background: var(--lms-ui-field); color: var(--lms-ui-ink); }
-.lms-gate__title { margin: 10px 0 6px; color: var(--lms-ui-ink); font: 800 22px/1.25 var(--lms-ui-font-display); letter-spacing: -.02em; }
+/* Korean headings take the UI face: the heavy display face is hard to read in Korean at these sizes (repair R7). */
+.lms-gate__title { margin: 10px 0 6px; color: var(--lms-ui-ink); font: 800 22px/1.25 var(--lms-ui-font-ui); letter-spacing: -.02em; }
 /* The heading takes focus only as the sheet's starting point (tabindex -1, never in the Tab order): no ring, whatever an
    option's global :focus-visible rule says. */
 .lms-gate .lms-gate__title:focus, .lms-gate .lms-gate__title:focus-visible { outline: none; box-shadow: none; }
@@ -161,7 +162,6 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 
 /* ---------- 00 arrive: a centred 880px column ---------- */
 .lms-onb-arrive { display: flex; flex-direction: column; min-height: 100%; }
-.lms-onb-arrive.is-waiting { visibility: hidden; } /* preview only: the first frame waits (≤ 1,000 ms after navigation) for the face */
 .lms-onb-arrive__top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 16px 0 28px; }
 .lms-onb-mark { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; }
 .lms-onb-mark__word { color: var(--lms-ui-ink); font: 800 16px/1 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: .02em; white-space: nowrap; }
@@ -175,14 +175,16 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-arrive__mascot { width: 104px; height: 104px; }
 .lms-onb-eyebrow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--lms-ui-ink-2); font: 650 16px/1.3 var(--lms-ui-font-ui); }
 .lms-onb-eyebrow__chip { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font-weight: 800; }
-/* The slogan holds in the fallback face too (the normal URL has no remote fonts): -0.02em, 1.12, two fixed lines (the line
-   may be wider than the 880 column: c's display face is wide). */
-.lms-onb-h1 { width: max-content; max-width: calc(100vw - 48px); margin: 16px 0 0; color: var(--lms-ui-ink); font: 800 60px/1.12 var(--lms-ui-font-display);
-  font-variation-settings: "YEAR" 1979; letter-spacing: -.02em; }
-.lms-onb-h1__w, .lms-onb-h1__pair { display: inline-block; white-space: nowrap; }
+/* The slogan in the UI face (repair R7: the display face is hard to read in Korean), -0.02em, 1.12, two fixed lines. */
+.lms-onb-h1 { width: max-content; max-width: calc(100vw - 48px); margin: 16px 0 0; color: var(--lms-ui-ink); font: 800 60px/1.12 var(--lms-ui-font-ui); letter-spacing: -.02em; }
+.lms-onb-h1__pair { display: inline-block; white-space: nowrap; }
+.lms-onb-h1__br390 { display: none; }
 .lms-onb-h1__pick { padding: 0 .12em; border-radius: 8px; background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); box-shadow: inset 0 0 0 2px var(--lms-ui-ink); }
 .lms-onb-sub { max-width: 38em; margin: 18px 0 0; color: var(--lms-ui-ink-2); font: 500 18px/1.6 var(--lms-ui-font-ui); text-wrap: balance; }
 .lms-onb-sub b { color: var(--lms-ui-ink); font-weight: 750; }
+/* What works today (LIVE_CAPABILITIES), right under the pitch (repair R1). */
+.lms-onb-today { max-width: 40em; margin: 12px 0 0; padding: 6px 12px; border-radius: 10px; background: var(--lms-ui-field); box-shadow: inset 0 0 0 1px var(--lms-ui-line);
+  color: var(--lms-ui-ink); font: 600 14px/1.45 var(--lms-ui-font-ui); }
 .lms-onb-arrive__band { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 28px; }
 .lms-onb-arrive__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
 .lms-onb-foot { margin: 0; color: var(--lms-ui-ink-2); font: 500 14px/1.4 var(--lms-ui-font-ui); }
@@ -194,6 +196,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lms-ui-accent) 75%, transparent), transparent); }
 .lms-onb-proof__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; }
 .lms-onb-proof__course { margin-right: 2px; color: var(--lms-ui-ink); font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-proof__day { margin-right: 2px; color: var(--lms-ui-ink-2); font: 600 13px/1.3 var(--lms-ui-font-ui); white-space: nowrap; }
 .lms-onb-proof__stamp { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane);
   font: 800 12px/1 var(--lms-ui-font-ui); transform-origin: 50% 60%; }
 .lms-onb-proof__replay { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -4px -8px -4px auto; padding: 0 8px; border: 0; border-radius: 8px;
@@ -256,7 +259,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 /* 03: the summary band (kick, display headline, the LCD numbers) */
 .lms-onb-sum { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 28px; }
 .lms-onb-sum__kick { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--lms-ui-ink-2); font: 650 13px/1.3 var(--lms-ui-font-ui); }
-.lms-onb-sum__h { margin: 10px 0 0; color: var(--lms-ui-ink); font: 800 40px/1.12 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: -.02em; }
+.lms-onb-sum__h { margin: 10px 0 0; color: var(--lms-ui-ink); font: 800 40px/1.12 var(--lms-ui-font-ui); letter-spacing: -.02em; }
 .lms-onb-sum__w { display: inline-block; }
 .lms-onb-sum__sub { max-width: 40em; margin: 10px 0 0; color: var(--lms-ui-ink-2); font: 500 15px/1.55 var(--lms-ui-font-ui); }
 .lms-onb-lcd { display: grid; grid-template-columns: repeat(3, minmax(104px, auto)); margin: 0; overflow: hidden; border-radius: var(--lms-ui-radius); background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); }
@@ -272,7 +275,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 /* 새로 온 것: the header with the LMS → 에이전트가 읽음 pill, then the cards */
 .lms-onb-inbox { grid-column: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .lms-onb-inbox__h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; }
-.lms-onb-inbox__title { margin: 0; color: var(--lms-ui-ink); font: 800 22px/1.2 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: -.01em; }
+.lms-onb-inbox__title { margin: 0; color: var(--lms-ui-ink); font: 800 22px/1.2 var(--lms-ui-font-ui); letter-spacing: -.01em; }
 .lms-onb-inbox__n { font-family: var(--lms-ui-font-num); font-weight: 400; }
 .lms-onb-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 10px 0 4px; border: 1px solid var(--lms-ui-line); border-radius: 14px;
   background: var(--lms-ui-pane); color: var(--lms-ui-ink-2); font: 650 12px/1 var(--lms-ui-font-ui); }
@@ -408,6 +411,10 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-arrive__mascot { width: 64px; height: 64px; }
   .lms-onb-h1 { width: auto; max-width: none; margin-top: 10px; font-size: 34px; line-height: 1.16; }
   .lms-onb-h1__br { display: none; }
+  .lms-onb-h1__br390 { display: inline; }
+  /* Density (≤ 24 text elements at 390): the eyebrow keeps its chip; '대신 읽어 주는 에이전트' is the slogan's own words. */
+  .lms-onb-eyebrow__text { display: none; }
+  .lms-onb-today { margin-top: 10px; padding: 6px 10px; font-size: 13px; }
   .lms-onb-sub { margin-top: 12px; font-size: 15px; line-height: 1.55; }
   .lms-onb-proof { width: 100%; margin-top: 18px; padding: 12px 14px 14px; }
   .lms-onb-proof__title { font-size: 18px; }

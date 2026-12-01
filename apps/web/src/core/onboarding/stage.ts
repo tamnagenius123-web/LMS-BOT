@@ -335,7 +335,7 @@ export function createStage(d: StageDeps): Stage {
       if (beats) el.scrollTop = 0; // 처음부터 from a scrolled workspace: 00 starts at its top
       beats = null;
       if (dock) dock.el.hidden = true;
-      view = renderArrive(scene!, { doc, art: d.art, motion, command: run, waitFonts: d.mode === "preview" }, { resume: how.resume });
+      view = renderArrive(scene!, { doc, art: d.art, motion, command: run }, { resume: how.resume });
     } else {
       const still = how.resume || !moving;
       let mascotFrom: DOMRect | null = null, mascotSrc: HTMLElement | undefined;

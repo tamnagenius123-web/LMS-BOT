@@ -415,7 +415,7 @@ test("example corpus: periods only, judgments from the body with the source line
   const v = EXAMPLE.video;
   assert.ok(v.transcript.some(line => line.text.includes(v.span)), "the quiz comes from the transcript");
   assert.equal(v.candidates.length, 2, "two candidates; the date is the student's pick");
-  assert.deepEqual(v.candidates.map(c => c.pick), ["this-week", "next-week"]);
+  assert.deepEqual(v.candidates.map(c => c.pick), ["next-week", "this-week"], "repair R3: the quoted words' own reading first");
   assert.match(v.deadline.candidate, /후보/);
   assert.deepEqual(EXAMPLE.courses, ["자료구조", "현대소설의 이해", "통계학 입문"]);
   assert.ok(EXAMPLE.classes.every(c => /^\d-\d교시$/.test(c.period)), "periods only");
