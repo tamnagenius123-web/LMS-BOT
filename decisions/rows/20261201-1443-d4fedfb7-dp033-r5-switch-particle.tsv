@@ -1,0 +1,1 @@
+2026-12-01 14:43 KST	connections.ts 전환 버튼의 조사를 라벨 마지막 음절로 고른다(withRo): 받침 없음·ㄹ 받침은 '로', 다른 받침은 '으로', 한글 음절로 끝나지 않으면 '(으)로'.	`${label}으로 전환`이 'OpenAI · API 키으로 전환'을 그렸다(도우미 확인).	claude (UI lane)	commit 0bfecda2; T-red.log → T-green.log (tests/web-connections.test.ts); 주체: Claude (DP03.3 repair r5 레인)

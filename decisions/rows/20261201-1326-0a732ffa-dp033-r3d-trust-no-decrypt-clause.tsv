@@ -1,0 +1,1 @@
+2026-12-01 13:26 KST	신뢰 블록에 '읽기를 시작할 때만 서버가 풀어서 학교에 로그인해요' 같은 절을 넣지 않는다	코드로 확인되지 않는다: 수집 경로의 STUDENT_COLLECTION_SOURCE는 구현이 없는 선택 포트이고(workers/collector/src/composition.ts:22, student-collection.ts:48,82) LMS_VERIFY도 미연결이다(workers/gateway/src/student-connection.ts:52-56). 저장 자격증명을 푸는 코드가 아직 없다	claude (UI lane)	07151c55 D4 guard test; flow.ts TRUST 머리말과 ONBOARDING.md 신뢰 블록 줄

@@ -1,0 +1,1 @@
+2026-12-01 13:20 KST	App-shot은 다시 커밋하지 않는다.	레인 변경은 키 처리와 게이트 문구/상태 계산이며 app-shot 프레임(00·01·02·03·게이트·나중에 연결)의 화면은 바뀌지 않았다. 새 매트릭스 프레임으로 재생성해 비교하니 18/20 동일, a·b 게이트 1440은 13/11픽셀이 채널값 1 차이(렌더링 잡음)였다.	claude (UI lane)	I/appshots-compare.txt, I/appshots/ (repo 밖), 원본 프레임 I/final/onb-*/onb-live-*-07-gate.png vs …/dp033/u7/final
