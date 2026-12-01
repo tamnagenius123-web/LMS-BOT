@@ -3,6 +3,7 @@
 //
 //   node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b,c,d] [--views today,board] [--port 8931] [--no-build]
 //                                   [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
+//                                   [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,needs]]
 //
 // PREVIEW (?mode=preview, the synthetic story).
 // Builds dist/index.html, serves it on 127.0.0.1, and for every option × view renders 1440 and 390 (light),
@@ -85,6 +86,9 @@
 //   settled    (every scenario but checking) when core flags no area as loading, no '확인하고 있어요' is left on the page
 //              outside the account panel: an answer that landed after the first paint reached every card
 // Screenshots: <screenshot-dir>/live-<scenario>-<option>-<view>-<width>.png (view 'default' for the empty hash).
+//
+// ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O17
+// (docs/design/ui/v3/ONBOARDING.md §13), in scripts/check-onboarding.mjs, which only this mode loads; --groups picks journeys.
 // The summary goes to <screenshot-dir>/report.json. Exit code 1 when any check fails.
 import { execFileSync, execSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -245,7 +249,7 @@ const server = createServer((req, res) => {
   if ((req.url ?? "/").split("?")[0].replace(/\/$/, "/index.html") === "/index.html") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(html); }
   else { res.writeHead(404); res.end(); }
 });
-const MARKERS = MODES.includes("live") ? await fixtureMarkers() : [];
+const MARKERS = MODES.includes("live") || MODES.includes("onboarding") ? await fixtureMarkers() : [];
 const { countable: COUNTABLE, core: CORE } = MODES.includes("live") ? await countableAreas() : { countable: {}, core: {} };
 await new Promise(r => server.listen(PORT, "127.0.0.1", r));
 await mkdir(outDir, { recursive: true });
@@ -542,9 +546,12 @@ try {
       if (["today", "settings", "courses"].includes(v)) await liveRun(scen, o, v, 390);
     }
   }
+  if (MODES.includes("onboarding")) await (await import("./check-onboarding.mjs")).runOnboarding({ browser, port: PORT, outDir, options: OPTIONS, results,
+    markers: MARKERS, probe, liveProbe, view, TEST_COURSES, BLOCKED_REASON, LIVE_NOW, web, groups: flag("groups", null)?.split(",") ?? null });
 } finally { await browser.close(); server.close(); }
 const failed = results.filter(r => Object.values(r.checks).includes("FAIL"));
 const live = results.filter(r => r.mode === "live"), liveFailed = failed.filter(r => r.mode === "live");
 await writeFile(join(outDir, "report.json"), JSON.stringify({ when: new Date().toISOString(), total: results.length, failed: failed.length, markers: MARKERS, results }, null, 2));
-console.log(`\n${results.length - failed.length}/${results.length} renders clean (${results.filter(r => r.connections).length} of them 연결 paths; live ${live.length - liveFailed.length}/${live.length}, ${MARKERS.length} fixture markers) · report ${join(outDir, "report.json")}`);
+const onb = results.filter(r => r.mode === "onboarding"), onbFailed = failed.filter(r => r.mode === "onboarding");
+console.log(`\n${results.length - failed.length}/${results.length} renders clean (${results.filter(r => r.connections).length} of them 연결 paths; live ${live.length - liveFailed.length}/${live.length}, ${MARKERS.length} fixture markers${onb.length ? `; onboarding ${onb.length - onbFailed.length}/${onb.length}` : ""}) · report ${join(outDir, "report.json")}`);
 process.exit(failed.length ? 1 : 0);

@@ -1,0 +1,514 @@
+// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O17 of
+// docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a). Loaded by check.mjs only for this mode, so
+// the preview and live modes run exactly as before. Every journey is a fresh browser context (empty storage), options
+// a–d × 1440 · 390, preview (?mode=preview) and the normal URL over the mocked signed-out gateway; no load carries
+// ?onboarding=0 except O17's (it opens the gate from the needs band of a page without the stage).
+// The rules read only the DOM contract (§4: #lms-onboarding[data-mode][data-step], [data-lms-example], html[data-lms-onb],
+// [data-lms-region], [data-lms-item], [data-lms-slot="example"], [data-lms-mascot] / [data-lms-mascot-flight],
+// #live-connection) plus the visible words of §9–§10 and the stage's own buttons ([data-command] in 00–03); the gate and
+// the landings are found by their words, so the standalone gate sheet (U2/U3) and the stage's own gate (U5) are judged alike.
+//   O1  first visit: #lms-onboarding[data-step="arrive"] shown, #app inert, no visible text in #app
+//   O2  first five seconds: visible text elements on screen ≤ 30 (1440) / 24 (390), targets ≤ 6, text ≥ 16px names
+//       '숭실' and 'LMS', and with no input the proof card's title turns to the verdict within 3.0 s of the load event
+//   O3  every visible [data-lms-example] holds a visible '예시' chip; from 01 through 04 a visible '예시 화면' chip
+//   O4  (live) [data-lms-example] only inside #lms-onboarding or [data-lms-slot="example"]; no fixture marker in the page
+//       (check.mjs leak) at any frame; at start, the stage corpus (example, 00, beats, stage words) × markers = 0
+//   O5  while the stage or gate is up, no visible reachable input/textarea outside #live-connection; ≤ 1 password field
+//       anywhere; no storage key or value holds test-student or the typed password
+//   O6  the main path reaches the gate in ≤ 6 clicks; 00 건너뛰기 and 00 Esc each land on today with no stage and
+//       completed:true, and a reload shows no stage; 00 바로 학교 계정 연결 → data-step="gate"; 02 pick + reload → the
+//       same step's end state, the resume toast, and 300 ms after load no running transform animation; the gate's
+//       나중에 연결 (live) lands on today, completed:true; the preview gate's primary lands on 착지 C
+//   O7  the record sits under the mode's own key only (lms-bot.v1.onboarding / lms-bot.v1.live.onboarding), passes
+//       core's guard (flow.ts isOnboardingRecord, bundled) and has exactly §3's fields
+//   O8  (live mocks) (a) verified + not_started: 0 POST /api/student/collect before [첫 읽기 시작], exactly 1 after, then
+//       착지 A with the strip's [data-lms-item] words = the test course names; (b) the unverified answer, then 401s: the
+//       gate says '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B ('아직 아무것도 읽지 않았어요'), no
+//       collect, never '저장했어요'; (c) the rejected answer, then 401s: still at the gate, the refusal shown, password empty
+//   O9  exactly one visible [data-lms-mascot] in every frame; a flight copy carries data-lms-mascot-flight only
+//   O10 no console/page error, no horizontal scroll, no visible Hangul under 12px (skip path, gate sheet, dark included)
+//   O11 reduced motion along the main path: no transform/translate/scale/rotate keyframes outside #app (the stage, gate
+//       and landing are core's; the option's own motion is logged as a note, not judged), no infinite animation, and
+//       the gate's words equal the unreduced run's
+//   O16 (below) composites translucent layers up to the first opaque one; a gradient highlight counts as its first colour
+//   O12 each step's key elements (card titles, candidate chips, board button, gate h2, form submit) hit-test to
+//       themselves once scrolled to centre; at the stage's full scroll no scene text sits under the dock; the mascot's
+//       box overlaps no text box
+//   O13 after each move focus is on the step's h2 (#lms-onb-step-title), at the gate on the id field (live) or the
+//       gate's heading (preview), after an exit inside #app; at 390 Tab never leaves the gate sheet
+//   O14 at most one visible 나중에 연결 at the gate; no toast once the step has moved
+//   O15 while the first-visit stage is up, no option's morning-drop curtain plays (?drop=1) and the day key is unspent;
+//       the control (?drop=1&onboarding=0, preview) must see the curtain, or the rule cannot be trusted
+//   O16 stage text under 18px has 4.5:1 against its nearest opaque background
+//   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
+//       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
+// Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
+import { join } from "node:path";
+import { markerHits } from "./fixture-markers.mjs";
+
+const PASSWORD = "onb-check-secret-pw";
+const NAV_MS = { settle: 4500 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/** In-page: everything one stable frame is judged on (no field value is read but the password's emptiness). */
+const frameProbe = () => {
+  const root = document.querySelector("#lms-onboarding"), app = document.querySelector("#app");
+  const seen = el => !!el && el.isConnected && el.checkVisibility({ opacityProperty: true, visibilityProperty: true })
+    && !el.closest("[hidden], dialog:not([open])") && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
+  const ownText = el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+  const desc = el => !el ? null : el === document.body ? "body" : el.id ? "#" + el.id : el.tagName.toLowerCase() + (el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : "");
+  const leaves = scope => [...(scope?.querySelectorAll("*") ?? [])].filter(el => !el.closest("script, style, template") && ownText(el) && seen(el));
+  const onScreen = el => { const r = el.getBoundingClientRect(); return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
+  const stageUp = !!root && !root.hidden && seen(root) && !!root.dataset.mode;
+  const step = stageUp ? root.dataset.step ?? null : null, mode = stageUp ? root.dataset.mode : null;
+  // examples
+  const examples = [...document.querySelectorAll("[data-lms-example]")];
+  const chipless = examples.filter(seen).filter(ex => ![...ex.querySelectorAll("*")].some(c => /^예시(\s|$)/.test(ownText(c)) && seen(c))).map(desc);
+  const stray = examples.filter(ex => !ex.closest("#lms-onboarding, [data-lms-slot='example']")).map(desc);
+  const screenChip = stageUp && [...root.querySelectorAll("*")].some(c => ownText(c) === "예시 화면" && seen(c));
+  // fields
+  const fields = [...document.querySelectorAll("input:not([type=hidden]), textarea")].filter(el => seen(el) && !el.closest("#live-connection") && !el.closest("[inert]")).map(desc);
+  const pw = document.querySelector('#live-connection input[type="password"]');
+  // mascots
+  const mascots = [...document.querySelectorAll("[data-lms-mascot]")].filter(seen);
+  const badFlight = document.querySelectorAll("[data-lms-mascot-flight][data-lms-mascot]").length;
+  const textRects = [];
+  for (const el of leaves(document.body)) for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) {
+    const rg = document.createRange(); rg.selectNodeContents(n);
+    for (const r of rg.getClientRects()) if (r.width > 1 && r.height > 1) textRects.push({ r, el, t: n.textContent.trim().slice(0, 16) });
+  }
+  // A real overlap: at the overlap's centre both the mascot and the text are painted, i.e. no opaque layer (or other image)
+  // lies over either one there. The fixed dock over the scrolled scene, or the gate sheet over the option's mascot,
+  // hides one of them: not an overlap (the dock rule judges the first). pointer-events are lifted for the probe only.
+  const opaque = e => { const m = getComputedStyle(e).backgroundColor.match(/rgba?\(([^)]+)\)/); const p = m ? m[1].split(/[ ,/]+/).filter(Boolean).map(Number) : [0, 0, 0, 0]; return (p[3] ?? 1) >= 0.99; };
+  const covered = (x, other, stack) => {
+    const i = stack.indexOf(x);
+    return i < 0 || stack.slice(0, i).some(e => e !== other && !e.contains(x) && !x.contains(e) && !other.contains(e) && (opaque(e) || e.tagName === "IMG"));
+  };
+  const overlaps = [];
+  for (const m of mascots) {
+    const a = m.getBoundingClientRect();
+    for (const { r, el, t } of textRects) {
+      const x0 = Math.max(a.left, r.left), x1 = Math.min(a.right, r.right), y0 = Math.max(a.top, r.top), y1 = Math.min(a.bottom, r.bottom);
+      if (x1 - x0 <= 2 || y1 - y0 <= 2) continue;
+      const pe = [m.style.pointerEvents, el.style.pointerEvents];
+      m.style.pointerEvents = "auto"; el.style.pointerEvents = "auto";
+      const stack = document.elementsFromPoint((x0 + x1) / 2, (y0 + y1) / 2);
+      m.style.pointerEvents = pe[0]; el.style.pointerEvents = pe[1];
+      if (!covered(m, el, stack) && !covered(el, m, stack)) overlaps.push(t);
+    }
+  }
+  // contrast (stage text under 18px against the nearest opaque background; semi-transparent layers composited)
+  const rgba = s => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return [0, 0, 0, 0]; const p = m[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p[3] ?? 1]; };
+  const over = (top, bottom) => { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + bottom[i] * (1 - a)).concat(1); };
+  const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  // a highlight drawn as a gradient (the verdict span's mark) is that element's background too: its first colour stop
+  const paint = e => { const cs = getComputedStyle(e), g = /gradient/.test(cs.backgroundImage) && cs.backgroundImage.match(/rgba?\([^)]+\)/); return g ? rgba(g[0]) : rgba(cs.backgroundColor); };
+  const bgOf = el => {
+    const layers = [];
+    for (let e = el; e; e = e.parentElement) { const c = paint(e); if (c[3] > 0) layers.push(c); if (c[3] >= 0.99) break; }
+    let base = layers.length && layers[layers.length - 1][3] >= 0.99 ? layers.pop() : [255, 255, 255, 1];
+    for (const l of layers.reverse()) base = over(l, base);
+    return base;
+  };
+  const lowContrast = [];
+  if (stageUp) for (const el of leaves(root)) {
+    const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize);
+    if (fs >= 18 || !/[가-힣A-Za-z0-9]/.test(ownText(el))) continue;
+    const bg = bgOf(el), fg = over(rgba(cs.color), bg), L1 = lum(fg), L2 = lum(bg);
+    const ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+    if (ratio < 4.5) lowContrast.push(`${ratio.toFixed(2)} «${ownText(el).slice(0, 18)}» ${fs}px`);
+  }
+  // O1 / O2
+  const appText = app ? leaves(app).filter(onScreen).length : 0;
+  const stageLeaves = stageUp ? leaves(root).filter(onScreen) : [];
+  const targets = stageUp ? [...root.querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea, [tabindex]:not([tabindex='-1'])")].filter(el => seen(el) && onScreen(el) && !el.closest("[inert]")).length : 0;
+  const large = stageLeaves.filter(el => parseFloat(getComputedStyle(el).fontSize) >= 16).map(el => el.textContent).join(" ");
+  const toasts = stageUp ? [...root.querySelectorAll(".lms-onb-toast")].filter(seen).length : 0;
+  const buttons = word => [...document.querySelectorAll("#lms-onboarding button")].filter(b => seen(b) && b.textContent.trim() === word).length;
+  const a = document.activeElement;
+  return {
+    stageUp, step, mode, onb: document.documentElement.dataset.lmsOnb ?? null, hash: location.hash,
+    appInert: !!app?.inert, appText, textElements: stageLeaves.length, targets, large,
+    chipless: chipless.slice(0, 4), stray: stray.slice(0, 4), examples: examples.filter(seen).length, screenChip,
+    fields: fields.slice(0, 4), passwords: document.querySelectorAll('input[type="password"]').length, passwordEmpty: pw ? pw.value === "" : null,
+    mascots: mascots.length, badFlight, overlaps: [...new Set(overlaps)].slice(0, 4), lowContrast: lowContrast.slice(0, 6),
+    toasts, later: buttons("나중에 연결"), active: desc(a), activeIn: { stage: !!(root && a && root.contains(a)), app: !!(app && a && app.contains(a)),
+      stepTitle: a?.id === "lms-onb-step-title", loginId: a?.getAttribute?.("name") === "loginId", heading: /^H[1-3]$/.test(a?.tagName ?? "") },
+    text: stageUp ? root.innerText : "", proofTitle: root?.querySelector(".lms-onb-proof__title")?.textContent ?? null,
+    hscroll: document.documentElement.scrollWidth - innerWidth,
+  };
+};
+
+/** In-page, run after frameProbe (it scrolls): key elements hit-test to themselves once centred; at the stage's full
+ *  scroll no scene text sits under the dock. Scroll positions are restored. */
+const hitProbe = () => {
+  const root = document.querySelector("#lms-onboarding");
+  const seen = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest("[hidden]") && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
+  if (!root || root.hidden) return { unhit: [], covered: [] };
+  const keys = [...root.querySelectorAll(".lms-onb-proof__title, .lms-onb-card__title, .lms-onb-cand, .lms-onb-act--board, h2, #live-connection form:not([hidden]) button[type=submit]")].filter(seen);
+  const saved = [root.scrollTop, scrollY], unhit = [];
+  for (const el of keys) {
+    el.scrollIntoView({ block: "center", inline: "nearest" });
+    const r = el.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (!h || !(h === el || el.contains(h))) unhit.push(`${el.className || el.tagName} «${el.textContent.trim().slice(0, 16)}» under ${h ? h.className || h.tagName : "nothing"}`);
+  }
+  const covered = [], scene = root.querySelector(".lms-onb__scene"), dock = root.querySelector(".lms-onb__dockwrap");
+  if (root.dataset.mode === "stage" && scene && dock) {
+    root.scrollTop = root.scrollHeight;
+    const boxes = [...dock.children].filter(seen).map(c => c.getBoundingClientRect());
+    const fixedUp = el => { for (let e = el; e && e !== root; e = e.parentElement) if (/fixed|sticky/.test(getComputedStyle(e).position)) return true; return false; };
+    for (const el of scene.querySelectorAll("*")) {
+      if (![...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()) || !seen(el) || fixedUp(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.bottom <= 0 || r.top >= innerHeight) continue;
+      if (boxes.some(b => Math.min(b.right, r.right) - Math.max(b.left, r.left) > 2 && Math.min(b.bottom, r.bottom) - Math.max(b.top, r.top) > 2)) covered.push(el.textContent.trim().slice(0, 18));
+    }
+  }
+  root.scrollTop = saved[0]; scrollTo(0, saved[1]);
+  return { unhit: unhit.slice(0, 4), covered: [...new Set(covered)].slice(0, 4) };
+};
+
+/** Init script: every animation the page starts (WAAPI or CSS) that moves, scales or turns something; the drop curtains. */
+const recorderInit = () => {
+  const moved = new Set(), log = window.__onbMoves = [];
+  const moves = kfs => kfs.some(k => ["transform", "translate", "scale", "rotate"].some(p => k[p] !== undefined && k[p] !== "none"));
+  const note = a => {
+    if (moved.has(a)) return; moved.add(a);
+    try {
+      const t = a.effect?.target;
+      if (moves(a.effect?.getKeyframes?.() ?? [])) log.push({ on: String(t?.className || t?.tagName || "?").slice(0, 40), option: !!t?.closest?.("#app") });
+    } catch { /* detached */ }
+  };
+  const orig = Element.prototype.animate;
+  Element.prototype.animate = function (...args) { const a = orig.apply(this, args); note(a); return a; };
+  setInterval(() => document.getAnimations?.().forEach(note), 40);
+  window.__onbDrop = { curtain: false };
+  const look = () => {
+    if (document.getElementById("drop-curtain") || document.querySelector(".dropping") || document.getElementById("curtain")?.style.opacity === "1"
+      || (document.getElementById("d-curtain") && !document.getElementById("d-curtain").hidden)) window.__onbDrop.curtain = true;
+  };
+  new MutationObserver(look).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "style", "hidden"] });
+};
+
+export async function runOnboarding(env) {
+  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, BLOCKED_REASON, LIVE_NOW, web, groups } = env;
+  const origin = `http://127.0.0.1:${port}`;
+  const want = g => !groups || groups.includes(g);
+  const SIGNED_OUT = { connection: [200, { state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null }],
+    overview: [401, { status: "sign_in_required" }], other: [401, { status: "sign_in_required" }] };
+  const UNVERIFIED = { connection: [200, view({ verification: { status: "unavailable", reason: BLOCKED_REASON }, collection: { status: "not_started", reason: null } })],
+    overview: [403, { status: "forbidden" }], other: [403, { status: "forbidden" }] };
+  const NO_SESSION = { connection: [401, { status: "sign_in_required" }], overview: [401, { status: "sign_in_required" }], other: [401, { status: "sign_in_required" }] };
+
+  // ---------- core, bundled: the guard and the stage corpus ----------
+  const { build } = await import("esbuild");
+  const entry = ["export { isOnboardingRecord } from './src/core/onboarding/flow.ts';", "export { exampleStrings } from './src/core/onboarding/example.ts';",
+    "export { arriveStrings } from './src/core/onboarding/stage-arrive.ts';", "export { beatStrings } from './src/core/onboarding/stage-beats.ts';",
+    "export { stageStrings } from './src/core/onboarding/stage.ts';"].join("\n");
+  const out = await build({ stdin: { contents: entry, resolveDir: web, loader: "ts" }, bundle: true, format: "esm", platform: "neutral", write: false, logLevel: "silent" });
+  const core = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
+  const corpus = [...core.exampleStrings(), ...core.arriveStrings(), ...core.beatStrings(), ...core.stageStrings()];
+  const corpusHits = markerHits(corpus.join("\n"), markers);
+  report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
+  const FIELDS = "completed,example,exit,skipped,step,tour,updatedAt,v";
+
+  function report(row, notes, extra = "") {
+    results.push({ ...row, mode: "onboarding", notes });
+    const bad = Object.entries(row.checks).filter(([, v]) => v === "FAIL").map(([k]) => k);
+    const why = bad.map(k => `${k}: ${(notes[k] ?? []).slice(0, 2).join(" | ")}`).join(" ;; ");
+    console.log(`${bad.length ? "FAIL" : " ok "} ${row.name.padEnd(34)} ${Object.entries(row.checks).map(([k, v]) => k + ":" + v).join(" ")}${extra ? "  " + extra : ""}${bad.length ? "  " + why.slice(0, 900) : ""}`);
+  }
+
+  /** One journey: a fresh context, its page, a stateful mock gateway (live), and the row its frames are judged into. */
+  async function journey(name, { mode, option, width, theme = "", reduced = false, query = "", gw = SIGNED_OUT }, walk) {
+    const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference" });
+    await ctx.addInitScript(recorderInit);
+    const page = await ctx.newPage(), errors = [], g = { ...gw, calls: [], onConnect: null, onCollect: null };
+    page.on("console", m => { if (m.type() === "error" && !(mode === "live" && /^Failed to load resource/.test(m.text()))) errors.push(m.text().slice(0, 160)); });
+    page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 160)));
+    if (mode === "live") {
+      await page.clock.setFixedTime(LIVE_NOW);
+      const answer = async route => {
+        const req = route.request(), u = new URL(req.url()), key = req.method() + " " + u.pathname;
+        g.calls.push(key);
+        let a;
+        if (key === "POST /api/student/connect") { const n = g.onConnect?.(); a = n ? n.answer : [400, { status: "invalid" }]; if (n) Object.assign(g, n.after); await sleep(250); }
+        else if (key === "POST /api/student/collect") { const n = g.onCollect?.(); a = n ? n.answer : g.other; if (n) Object.assign(g, n.after); }
+        else if (key === "GET /api/student/connection") a = g.connection;
+        else if (key === "GET /api/student/overview") a = g.overview;
+        else a = g.other;
+        await route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) }).catch(() => undefined);
+      };
+      await page.route(`${origin}/api/**`, answer);
+      await page.route(`${origin}/memory/**`, answer);
+    }
+    const q = new URLSearchParams({ ui: option });
+    if (theme) q.set("theme", theme);
+    const url = (mode === "preview" ? `${origin}/index.html?mode=preview&${q}` : `${origin}/?${q}`) + (query ? "&" + query : "");
+    const row = { name, checks: {} }, notes = {};
+    const judge = (rule, ok, detail) => {
+      if (ok) { if (row.checks[rule] !== "FAIL") row.checks[rule] = "ok"; return; }
+      row.checks[rule] = "FAIL"; (notes[rule] ??= []).push(detail);
+    };
+    let frames = 0;
+    /** One stable frame: wait for the stage's finite animations, then judge every rule that holds at any frame. */
+    const frame = async (label, expect = {}) => {
+      // the stage's and gate's own finite animations (an option's ambient motion behind them never settles a frame)
+      await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity
+        && a.effect?.target?.closest?.("#lms-onboarding")), null, { timeout: NAV_MS.settle, polling: 100 }).catch(() => undefined);
+      await sleep(120);
+      const f = await page.evaluate(frameProbe), p = await page.evaluate(probe), h = await page.evaluate(hitProbe);
+      const store = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.entries(sessionStorage) }));
+      await page.screenshot({ path: join(outDir, `onb-${name}-${String(++frames).padStart(2, "0")}-${label}.png`) });
+      const at = `${label}:`;
+      const onStage = f.stageUp && f.mode === "stage";
+      judge("O9", p.mascots === 1 && f.badFlight === 0, `${at} mascots=${p.mascots} flight+mascot=${f.badFlight}`);
+      judge("O10", !errors.length && p.hscroll <= 0 && !p.small.length, `${at} errors=${errors.slice(0, 2).join(" / ")} hscroll=${p.hscroll} small=${p.small.slice(0, 2).join(" / ")}`);
+      // '예시 화면' through 01–03 and at the 04 the example led to (expect.screen); the needs band's standalone gate shows no example
+      const screen = expect.screen || (onStage && ["body", "video", "board"].includes(f.step ?? ""));
+      judge("O3", !f.chipless.length && (!screen || f.screenChip),
+        `${at} examples without a visible 예시 chip=${f.chipless.join(",")} 예시 화면=${f.screenChip} step=${f.step} mode=${f.mode}`);
+      if (mode === "live") {
+        const l = await page.evaluate(liveProbe, markers);
+        judge("O4", !f.stray.length && !l.leaks.length, `${at} stray=${f.stray.join(",")} leaks=${l.leaks.slice(0, 4).join(",")}`);
+      }
+      const raw = JSON.stringify(store);
+      if (f.stageUp) judge("O5", !f.fields.length, `${at} fields outside #live-connection=${f.fields.join(",")}`);
+      judge("O5", f.passwords <= 1 && !raw.includes("test-student") && !raw.includes(PASSWORD), `${at} passwords=${f.passwords} storage holds the id or password`);
+      // O7: the mode's own key, core's guard, exactly §3's fields; never the other mode's key
+      const mine = mode === "live" ? "lms-bot.v1.live.onboarding" : "lms-bot.v1.onboarding", other = mode === "live" ? "lms-bot.v1.onboarding" : "lms-bot.v1.live.onboarding";
+      const kv = new Map([...store.session, ...store.local]);
+      if (kv.has(mine)) {
+        let rec = null; try { rec = JSON.parse(kv.get(mine)); } catch { /* judged below */ }
+        judge("O7", !!rec && core.isOnboardingRecord(rec) && Object.keys(rec).sort().join() === FIELDS && Object.keys(rec.example ?? {}).sort().join() === "boarded,pick",
+          `${at} ${mine}=${String(kv.get(mine)).slice(0, 120)}`);
+      } else if (expect.record !== false) judge("O7", !f.stageUp, `${at} no ${mine} while the stage is up`);
+      judge("O7", !kv.has(other), `${at} the other mode's key ${other} is written`);
+      if (onStage) {
+        judge("O12", !h.unhit.length && !h.covered.length && !f.overlaps.length, `${at} unhit=${h.unhit.join(" / ")} under the dock=${h.covered.join(",")} mascot over text=${f.overlaps.join(",")}`);
+        judge("O16", !f.lowContrast.length, `${at} ${f.lowContrast.join(" / ")}`);
+      } else if (f.stageUp) {
+        judge("O12", !h.unhit.length && !f.overlaps.length, `${at} unhit=${h.unhit.join(" / ")} mascot over text=${f.overlaps.join(",")}`);
+        judge("O16", !f.lowContrast.length, `${at} ${f.lowContrast.join(" / ")}`);
+      }
+      if (f.stageUp && expect.moved) judge("O14", f.toasts === 0, `${at} ${f.toasts} toast(s) after the step moved`);
+      if (f.stageUp && f.step === "gate") judge("O14", f.later <= 1, `${at} ${f.later}× 나중에 연결`);
+      return f;
+    };
+    const ctl = {
+      page, g, errors, judge, frame, url,
+      click: async loc => { await loc.click({ timeout: 4000 }); },
+      dock: () => page.locator("#lms-onboarding .lms-onb-dock button[data-command]:not([data-command='skip'])").first(),
+      button: word => page.locator("#lms-onboarding button:visible", { hasText: word }).first(),
+      record: () => page.evaluate(k => { try { return JSON.parse(localStorage.getItem(k) ?? sessionStorage.getItem(k) ?? "null"); } catch { return null; } }, mode === "live" ? "lms-bot.v1.live.onboarding" : "lms-bot.v1.onboarding"),
+      calls: key => g.calls.filter(c => c === key).length,
+    };
+    try {
+      await walk(ctl);
+    } catch (e) { judge("run", false, e.message.split("\n")[0].slice(0, 200)); }
+    report(row, notes);
+    await ctx.close();
+  }
+
+  /** Lands on today with no stage: hash '' or #today and #app usable. */
+  const onToday = f => !f.stageUp && (f.hash === "" || f.hash === "#today") && !f.appInert;
+  const loaded = async (c, query) => {
+    await c.page.goto(query === undefined ? c.url : c.url + query, { waitUntil: "load" });
+    await c.page.evaluate(() => document.fonts.ready);
+  };
+
+  /** The main path 00 → 01 → 02 (pick) → 03 (board) → gate, judged at every frame; then the gate's exit. */
+  const mainPath = (mode, option, width, opts = {}) => journey(`${mode}-${option}-${width}${opts.theme ? "-dark" : ""}${opts.reduced ? "-reduced" : ""}`, { mode, option, width, ...opts }, async c => {
+    const { page, judge, frame } = c;
+    // O2: with no input the proof card turns within 3.0 s of the load event (timed from here: page.clock fakes the page's own clocks)
+    await page.goto(c.url, { waitUntil: "load" });
+    const t0 = Date.now();
+    let turnAt = null;
+    while (Date.now() - t0 < 4500) {
+      if (await page.evaluate(() => document.querySelector("#lms-onboarding .lms-onb-proof__title")?.textContent) === "자료구조, 오늘 3-4교시 휴강") { turnAt = Date.now() - t0; break; }
+      await sleep(30);
+    }
+    await page.evaluate(() => document.fonts.ready);
+    const f0 = await frame("00");
+    const drop = await page.evaluate(o => ({ curtain: window.__onbDrop.curtain, key: sessionStorage.getItem(`lms-bot.v1.${o}.drop`) }), option);
+    judge("O1", f0.stageUp && f0.mode === "stage" && f0.step === "arrive" && f0.appInert && f0.appText === 0, `00: stage=${f0.mode}/${f0.step} #app inert=${f0.appInert} visible text in #app=${f0.appText}`);
+    const maxText = width === 390 ? 24 : 30;
+    judge("O2", f0.textElements <= maxText && f0.targets <= 6 && f0.large.includes("숭실") && f0.large.includes("LMS") && turnAt !== null && turnAt <= 3000,
+      `00: text elements=${f0.textElements}/${maxText} targets=${f0.targets}/6 ≥16px has 숭실=${f0.large.includes("숭실")} LMS=${f0.large.includes("LMS")} card turned at=${turnAt === null ? "never" : Math.round(turnAt) + "ms"}`);
+    judge("O15", !drop.curtain && !drop.key, `00: curtain=${drop.curtain} day key=${drop.key}`);
+    let clicks = 0;
+    const go = async (loc, label, expect) => { clicks++; await c.click(loc); return frame(label, { moved: true, ...expect }); };
+    const f1 = await go(page.locator("#lms-onboarding [data-command='advance']").first(), "01");
+    judge("O13", f1.activeIn.stepTitle, `01: focus=${f1.active}`);
+    const f2 = await go(c.dock(), "02");
+    judge("O13", f2.activeIn.stepTitle, `02: focus=${f2.active}`);
+    clicks++; await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked");
+    const f3 = await go(c.dock(), "03");
+    judge("O13", f3.activeIn.stepTitle, `03: focus=${f3.active}`);
+    clicks++; await c.click(c.dock()); await frame("03-boarded");
+    const fg = await go(c.dock(), "gate", { screen: true });
+    judge("O6", fg.stageUp && fg.step === "gate" && clicks <= 6, `gate: reached=${fg.stageUp && fg.step === "gate"} in ${clicks} clicks`);
+    // 04 is the stage's own gate (§10: the '필요해요' cell under the summary band), not the needs band's standalone sheet
+    judge("O3", fg.mode === "stage", `gate: drawn as data-mode=${fg.mode}, not in the stage`);
+    judge("O13", mode === "live" ? fg.activeIn.loginId : fg.activeIn.stage && fg.activeIn.heading, `gate: focus=${fg.active}`);
+    const moves = await page.evaluate(() => window.__onbMoves.slice());
+    if (opts.reduced) {
+      const loops = (await page.evaluate(probe)).loops;
+      // the stage's, the gate's and the landing's own motion (core); the option's motion is the option's rule (check.mjs motion)
+      const own = moves.filter(m => !m.option).map(m => m.on), optionMoves = [...new Set(moves.filter(m => m.option).map(m => m.on))];
+      judge("O11", !own.length && !loops.length, `transform keyframes on ${[...new Set(own)].slice(0, 6).join(",")}; infinite=${loops.join(",")} (option's own, not judged here: ${optionMoves.join(",") || "none"})`);
+      if (optionMoves.length) console.log(`     note ${mode}-${option}-${width}-reduced: under reduced motion the option moved ${optionMoves.join(", ")} (inside #app)`);
+      // the unreduced run of the same option and width walks first in the same invocation (groups main + reduced)
+      const base = gateWords.get(`${mode}-${option}-${width}`);
+      if (base !== undefined) judge("O11", base === fg.text, `the gate's words differ from the unreduced run`);
+      else console.log(`     note ${mode}-${option}-${width}-reduced: no unreduced run in this invocation, the gate's words were not compared`);
+    } else gateWords.set(`${mode}-${option}-${width}`, fg.text);
+    if (opts.reduced || opts.theme) return;
+    // the gate's exit: live 나중에 연결 → today, completed; preview 예시 워크스페이스로 계속 → 착지 C
+    if (mode === "live") {
+      await c.click(c.button("나중에 연결"));
+      const fl = await frame("later", { moved: true });
+      const r = await c.record();
+      judge("O6", onToday(fl) && r?.completed === true && r?.exit === "later", `later: today=${onToday(fl)} hash=${fl.hash} stage=${fl.mode} record=${JSON.stringify(r)}`);
+      judge("O13", fl.activeIn.app, `later: focus=${fl.active}`);
+    } else {
+      await c.click(c.button("예시 워크스페이스로 계속"));
+      // the landing's words may sit in the stage or in a landing layer of core's own: read the whole page
+      const landed = await page.waitForFunction(() => document.body.innerText.includes("여기부터는 예시 워크스페이스예요"), null, { timeout: 2500 }).then(() => true, () => false);
+      const fc = await frame("landing-c", { moved: true });
+      const r = await c.record();
+      judge("O6", landed && r?.completed === true, `preview gate → 착지 C: dock '여기부터는 예시 워크스페이스예요'=${landed} record=${JSON.stringify(r)} stage=${fc.mode}/${fc.step}`);
+    }
+    await page.reload({ waitUntil: "load" }); await sleep(1600);
+    const fr = await frame("reloaded");
+    judge("O6", !fr.stageUp, `reload after completing: stage=${fr.mode}/${fr.step}`);
+  });
+  const gateWords = new Map();
+
+  /** 00's other ways out: 건너뛰기, Esc, 바로 학교 계정 연결; and 02's resume. */
+  const exitsRun = (mode, option, width) => journey(`exits-${mode}-${option}-${width}`, { mode, option, width }, async c => {
+    const { page, judge, frame } = c;
+    for (const [how, act] of [["skip", () => c.click(page.locator("#lms-onboarding [data-command='skip']").first())], ["esc", () => page.keyboard.press("Escape")]]) {
+      await page.context().clearCookies(); await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); }).catch(() => undefined);
+      await loaded(c); await sleep(1200);
+      await act();
+      const f = await frame(how, { moved: true });
+      const r = await c.record();
+      judge("O6", onToday(f) && r?.completed === true, `00 ${how}: today=${onToday(f)} hash=${f.hash} stage=${f.mode}/${f.step} record=${JSON.stringify(r)}`);
+      judge("O13", f.activeIn.app, `00 ${how}: focus=${f.active}`);
+      await page.reload({ waitUntil: "load" }); await sleep(1600);
+      const fr = await frame(`${how}-reloaded`);
+      judge("O6", !fr.stageUp, `reload after 00 ${how}: stage=${fr.mode}/${fr.step}`);
+    }
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    const fc = await frame("connect-now", { moved: true });
+    judge("O6", fc.stageUp && fc.step === "gate", `00 바로 연결: stage=${fc.mode}/${fc.step}`);
+    await page.keyboard.press("Escape"); await sleep(400);
+    // 02's resume: pick, reload → the same step's end state with the resume toast; no transform motion 300 ms after load
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("r-01");
+    await c.click(c.dock()); await frame("r-02");
+    await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("r-02-picked");
+    await page.reload({ waitUntil: "load" });
+    await page.waitForFunction(() => document.querySelector("#lms-onboarding")?.dataset.step, null, { timeout: 4000 }).catch(() => undefined);
+    await sleep(300);
+    const moving = await page.evaluate(() => document.getAnimations().filter(a => a.playState === "running" && a.effect?.target?.closest?.("#lms-onboarding")
+      && (a.effect?.getKeyframes?.() ?? []).some(k => k.transform || k.translate || k.scale)).map(a => String(a.effect.target.className || a.effect.target.tagName).slice(0, 30)));
+    const fr = await frame("resumed");
+    const st = await page.evaluate(() => ({ pressed: document.querySelector("#lms-onboarding [data-pick='this-week']")?.getAttribute("aria-pressed"),
+      toast: [...document.querySelectorAll("#lms-onboarding .lms-onb-toast")].some(t => t.checkVisibility() && t.textContent.includes("지난번 보던 곳부터")) }));
+    judge("O6", fr.step === "video" && st.pressed === "true" && st.toast && !moving.length, `resume: step=${fr.step} pick pressed=${st.pressed} toast=${st.toast} stage transform animations 300ms after load=${moving.join(",") || 0}`);
+    await c.click(c.dock());
+    await frame("resumed-03", { moved: true });
+  });
+
+  /** O8: a submit made in the gate (live mocks). */
+  const gateRun = (kind, option, width) => journey(`o8${kind}-${option}-${width}`, { mode: "live", option, width }, async c => {
+    const { page, g, judge, frame } = c;
+    const collects = () => c.calls("POST /api/student/collect");
+    if (kind === "a") {
+      const notStarted = [200, view({ collection: { status: "not_started", reason: null } })];
+      g.onConnect = () => ({ answer: notStarted, after: { connection: notStarted, overview: [200, { status: "awaiting_collection", courses: [], updatedAt: null }], other: [503, { status: "unavailable" }] } });
+      g.onCollect = () => ({ answer: [200, view({})], after: { connection: [200, view({})], overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }] } });
+    } else {
+      const answer = kind === "b" ? [200, view({ verification: { status: "unavailable", reason: BLOCKED_REASON }, collection: { status: "not_started", reason: null } })]
+        : [200, view({ state: "failed", credential: "absent", verification: { status: "rejected", reason: "아이디 또는 비밀번호가 올바르지 않습니다." }, collection: { status: "not_started", reason: null } })];
+      g.onConnect = () => ({ answer, after: NO_SESSION });
+    }
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await frame("gate", { moved: true });
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await page.waitForFunction(() => !document.querySelector("#live-connection form:not([hidden]) input[name=password]") || document.querySelector("#lms-onboarding")?.innerText.includes("거부"), null, { timeout: 3000 }).catch(() => undefined);
+    await sleep(900);
+    const fa = await frame("answered");
+    if (kind === "a") {
+      const before = collects();
+      const shown = await c.button("첫 읽기 시작").isVisible();
+      if (shown) await c.click(c.button("첫 읽기 시작"));
+      await sleep(1500);
+      const after = collects();
+      const chips = await page.waitForFunction(names => {
+        const s = document.querySelector("#lms-onboarding");
+        const open = s && !s.hidden && s.dataset.mode && s.dataset.step === "gate";
+        const words = [...document.querySelectorAll('#app [data-lms-region="strip"] [data-lms-item]')].filter(e => e.checkVisibility()).map(e => e.textContent);
+        return !open && !document.querySelector("#app")?.inert && names.every((n, i) => words[i]?.includes(n)) ? words : false;
+      }, TEST_COURSES.map(t => t.name), { timeout: 4000 }).then(h => h.jsonValue(), () => null);
+      const fl = await frame("landing-a", { moved: true });
+      judge("O8", shown && before === 0 && after === 1 && !!chips, `(a) [첫 읽기 시작] shown=${shown} collect POSTs before=${before} after=${after} 착지 A chips=${JSON.stringify(chips)} stage=${fl.mode}/${fl.step}`);
+    } else if (kind === "b") {
+      const title = fa.text.includes("지금은 학교 로그인을 확인할 수 없어요");
+      if (await c.button("오늘로 가기").isVisible()) await c.click(c.button("오늘로 가기"));
+      const landed = await page.waitForFunction(() => document.body.innerText.includes("아직 아무것도 읽지 않았어요"), null, { timeout: 2500 }).then(() => true, () => false);
+      const fl = await frame("landing-b", { moved: true });
+      const text = await page.evaluate(() => document.body.innerText);
+      judge("O8", title && landed && collects() === 0 && !/저장했어요/.test(fa.text + text), `(b) gate title=${title} 착지 B=${landed} collect POSTs=${collects()} 저장했어요=${/저장했어요/.test(fa.text + text)} stage=${fl.mode}/${fl.step}`);
+    } else {
+      judge("O8", fa.stageUp && fa.step === "gate" && fa.text.includes("거부") && fa.passwordEmpty === true && collects() === 0,
+        `(c) at gate=${fa.stageUp && fa.step === "gate"} refusal shown=${fa.text.includes("거부")} password empty=${fa.passwordEmpty}`);
+    }
+  });
+
+  /** O15: ?drop=1 on a first visit with the stage up; the control without the stage must see the curtain. */
+  const dropRun = (mode, option, control) => journey(`drop-${mode}-${option}${control ? "-control" : ""}`, { mode, option, width: 1440, query: control ? "drop=1&onboarding=0" : "drop=1" }, async c => {
+    await loaded(c); await sleep(2600);
+    const d = await c.page.evaluate(o => ({ curtain: window.__onbDrop.curtain, onb: document.documentElement.dataset.lmsOnb ?? null }), option);
+    if (control) c.judge("O15", d.curtain, `control ?drop=1&onboarding=0 saw no curtain: the detector is blind for ${option}`);
+    else { const f = await c.frame("drop"); c.judge("O15", !d.curtain && f.stageUp, `?drop=1 with the stage up: curtain=${d.curtain} stage=${f.mode}/${f.step}`); }
+  });
+
+  /** O17: today's needs button (onboarding=0) opens the gate; at 390 Tab stays in it (O13). */
+  const needsRun = (scen, option, width) => journey(`o17-${scen}-${option}-${width}`, { mode: "live", option, width, query: "onboarding=0", gw: scen === "signed-out" ? SIGNED_OUT : UNVERIFIED }, async c => {
+    const { page, judge, frame } = c;
+    await loaded(c); await sleep(1600);
+    await page.locator('#app [data-lms-region="needs"] button:visible', { hasText: "하러 가기" }).first().click({ timeout: 4000 });
+    await sleep(500);
+    const f = await frame("gate", { record: false });
+    const inGate = await page.evaluate(() => !!document.querySelector('#lms-onboarding[data-mode="gate"] #live-connection'));
+    judge("O17", f.stageUp && f.mode === "gate" && inGate && f.hash !== "#settings", `gate=${f.mode} #live-connection inside=${inGate} hash=${f.hash}`);
+    if (width === 390) {
+      const inside = [];
+      for (let i = 0; i < 14; i++) { await page.keyboard.press(i % 5 === 4 ? "Shift+Tab" : "Tab"); inside.push(await page.evaluate(() => !!document.querySelector("#lms-onboarding")?.contains(document.activeElement))); }
+      judge("O13", inside.every(Boolean), `390 gate sheet: Tab left the sheet at press ${inside.indexOf(false) + 1}`);
+    }
+  });
+
+  const W = [1440, 390];
+  for (const mode of ["preview", "live"]) for (const o of options) {
+    if (want("main")) for (const w of W) await mainPath(mode, o, w);
+    if (want("dark")) await mainPath(mode, o, 1440, { theme: "dark" });
+    if (want("reduced")) await mainPath(mode, o, 1440, { reduced: true });
+    if (want("exits")) for (const w of W) await exitsRun(mode, o, w);
+    if (want("drop")) { await dropRun(mode, o, false); if (mode === "preview") await dropRun(mode, o, true); }
+  }
+  for (const o of options) {
+    if (want("gate")) for (const w of W) for (const k of ["a", "b", "c"]) await gateRun(k, o, w);
+    if (want("needs")) for (const w of W) for (const s of ["signed-out", "unverified"]) await needsRun(s, o, w);
+  }
+}
