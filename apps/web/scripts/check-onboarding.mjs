@@ -231,6 +231,22 @@ const inPlaceProbe = sel => {
   return bad;
 };
 
+/** In-page: the section's form, when it is open inside core's layer (the gate opened it and gave the id field focus),
+ *  stands clear where it is: each visible field and button of the form hit-tests to itself at its centre, nothing
+ *  scrolled first (O12 at 04 and in the gate sheet). null when no form is open there. */
+const formInPlaceProbe = () => {
+  const form = document.querySelector("#lms-onboarding #live-connection form:not([hidden])");
+  const seen = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest("[hidden]") && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
+  if (!form || !seen(form)) return null;
+  const bad = [];
+  for (const el of [...form.querySelectorAll("input, button")].filter(seen)) {
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const h = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+    if (!h || !(h === el || el.contains(h))) bad.push(`${el.getAttribute("name") ?? el.textContent.trim().slice(0, 10)} ${h ? "under " + (String(h.className) || h.tagName).split(" ")[0] : "out of view"} (y ${Math.round(y)})`);
+  }
+  return bad;
+};
+
 /** Init script: every animation the page starts (WAAPI or CSS) that moves, scales or turns something; the drop curtains. */
 const recorderInit = () => {
   const moved = new Set(), log = window.__onbMoves = [];
@@ -373,6 +389,9 @@ export async function runOnboarding(env) {
       if (land) judge("O12", !land.covered.length, `${at} under the landing dock ${land.dock.join(",")} at full scroll=${land.covered.join(",")}`);
       // after an example choice: the chosen control and the toast's own button stand clear where they are (U3)
       if (expect.choice && f.stageUp) { const bad = await page.evaluate(inPlaceProbe, expect.choice); judge("O12", !bad.length, `${at} in place: ${bad.join(" / ")}`); }
+      // the form the gate opened (its id field focused) stands clear of the dock and the top bar where it is (integration)
+      const form = f.stageUp ? await page.evaluate(formInPlaceProbe) : null;
+      if (form) judge("O12", !form.length, `${at} the open form in place: ${form.join(" / ")}`);
       judge("O18", !f.smallTargets.length, `${at} targets under ${width <= 640 ? 44 : 32}px: ${f.smallTargets.join(" / ")}`);
       if (f.stageUp && expect.moved) judge("O14", f.toasts === 0, `${at} ${f.toasts} toast(s) after the step moved`);
       if (f.stageUp && f.step === "gate") judge("O14", f.later <= 1, `${at} ${f.later}× 나중에 연결`);

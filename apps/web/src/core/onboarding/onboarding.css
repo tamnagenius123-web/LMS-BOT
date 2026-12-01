@@ -66,7 +66,8 @@
 /* The server's own words, verbatim, behind 자세히. */
 .lms-gate__why { margin: 6px 0 0; color: var(--lms-ui-ink-2); font-size: 13px; }
 .lms-gate__why[hidden] { display: none; }
-.lms-gate__why summary { width: max-content; padding: 4px 0; font-weight: 650; cursor: pointer; }
+/* A target like any other (§12): at least 32px here, 44px at 640 and under (below). */
+.lms-gate__why summary { width: max-content; min-width: 32px; min-height: 32px; padding: 6px 0; line-height: 20px; box-sizing: border-box; font-weight: 650; cursor: pointer; }
 .lms-gate__why-body p { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--lms-ui-field); font: 400 13px/1.5 var(--lms-ui-font-ui); }
 /* Next to the form, before a password is typed: who runs the site and what happens to the password (flow.ts TRUST). */
 .lms-gate__lines .lms-gate__trust { margin: 10px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--lms-ui-field); box-shadow: inset 3px 0 0 var(--lms-ui-ink);

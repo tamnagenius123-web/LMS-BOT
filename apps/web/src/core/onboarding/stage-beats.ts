@@ -170,8 +170,9 @@ export interface BeatsView extends StepView {
   to(step: WorkStep, how: { still: boolean }): void;
   /** The record's example choice changed: redraw with the choice's motion (a flight, a nav item, a badge). */
   chose(c: StageCommand): void;
-  /** Brings `el` into view once, clear of the top bar, the dock and the 390 tabbar (04: the gate). */
-  reveal(el: HTMLElement, still?: boolean): void;
+  /** Brings `el` into view once, clear of the top bar, the dock and the 390 tabbar (04: the gate), and `keep` with it
+   *  (04: the form the gate opened). */
+  reveal(el: HTMLElement, still?: boolean, keep?: HTMLElement): void;
 }
 
 const NARROW = "(max-width: 640px)";
@@ -395,11 +396,16 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
     }
   }
   /** At a beat's start only: the new region comes into view once, clear of the top bar, the dock (and its toast) and the
-   *  390 tabbar. `still` (a resume): at once, so the step's choice is in view in its first frame. */
-  function reveal(el: HTMLElement, still = false): void {
+   *  390 tabbar. `still` (a resume): at once, so the step's choice is in view in its first frame. `keep`: a part of `el`
+   *  that must stand clear too (04: the form the gate opened), even when that leaves `el`'s top above the top bar. */
+  function reveal(el: HTMLElement, still = false, keep?: HTMLElement): void {
     const r = el.getBoundingClientRect(), dockTop = doc.querySelector(".lms-onb__dockwrap")?.getBoundingClientRect().top ?? innerHeight;
-    const lo = top.getBoundingClientRect().bottom + 12, hi = Math.min(dockTop, narrow() ? nav.getBoundingClientRect().top : innerHeight) - 16;
-    const dy = r.bottom > hi ? Math.min(r.bottom - hi, r.top - lo) : r.top < lo ? r.top - lo : 0;
+    // The tabbar steps away while a gate field has focus (onboarding.css): a hidden bar bounds nothing.
+    const navTop = narrow() && nav.getClientRects().length ? nav.getBoundingClientRect().top : innerHeight;
+    const lo = top.getBoundingClientRect().bottom + 12, hi = Math.min(dockTop, navTop) - 16;
+    let dy = r.bottom > hi ? Math.min(r.bottom - hi, r.top - lo) : r.top < lo ? r.top - lo : 0;
+    const k = keep?.getClientRects().length ? keep.getBoundingClientRect() : null;
+    if (k && k.bottom - dy > hi) dy = Math.min(k.bottom - hi, k.top - lo);
     if (Math.abs(dy) > 1) d.layer.scrollBy({ top: Math.round(dy), behavior: still || motion.reduced ? "auto" : "smooth" });
   }
 

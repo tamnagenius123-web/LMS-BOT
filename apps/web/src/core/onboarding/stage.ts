@@ -295,11 +295,16 @@ export function createStage(d: StageDeps): Stage {
         // holds focus until the browser moves it.
         const a = doc.activeElement;
         const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
-        if (prev && prev.title !== v.title && gate && beats && !typing) beats.reveal(gate.el);
+        // After this paint: the gate opens the form (its id field takes focus) right after telling the stage, and a
+        // focus that lands during a smooth scroll stops it. The form it opened comes into view with it.
+        if (prev && prev.title !== v.title && gate && beats && !typing) queueMicrotask(() => { if (open && gate && beats && root?.dataset.step === "gate") beats.reveal(gate.el, false, formIn(gate)); });
       },
     });
     return gate.el;
   }
+  /** The section's form while it is open in the gate: with the trust lines beside it the gate is taller than the band
+   *  between the top bar and the dock, and the form (the field the gate focused, 연결하기) is what must stand clear. */
+  const formIn = (g: StageGate): HTMLElement | undefined => g.el.querySelector<HTMLElement>("form:not([hidden])") ?? undefined;
   function closeGate(): void { release(gate); gate = null; }
   /** Every way the stage's gate gives the borrowed section back (a step back, 나중에 연결, Esc, the landing, a route change)
    *  first does what the form's 취소 does, as the standalone sheet does on close: a password typed at 04 never waits in
@@ -390,7 +395,7 @@ export function createStage(d: StageDeps): Stage {
         // top under the top bar, its title and the field above the dock (at 390 the dock folds to its button row while a
         // field has focus).
         const into = g.enter();
-        if (still) requestAnimationFrame(() => b.reveal(g.el, true)); else b.reveal(g.el);
+        if (still) requestAnimationFrame(() => b.reveal(g.el, true, formIn(g))); else b.reveal(g.el, false, formIn(g));
         if (into === "form" && moving) { d.announce(view.title); return; }
       }
     }
