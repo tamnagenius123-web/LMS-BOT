@@ -273,7 +273,7 @@ export function createStage(d: StageDeps): Stage {
       : scene?.querySelector<HTMLElement>(".lms-onb-cand[aria-pressed='true']");
     // Over 640 px the board toast is a row of the dock, so the dock grows: 02's picked chip stays clear of it too while
     // the board button does (repair r3 C5).
-    const picked = c === "board" && doc.defaultView?.matchMedia("(min-width: 641px)").matches ? scene?.querySelector<HTMLElement>(".lms-onb-cand[aria-pressed='true']") ?? undefined : undefined;
+    const picked = c === "board" && doc.defaultView?.matchMedia(TOAST_IN_DOCK).matches ? scene?.querySelector<HTMLElement>(".lms-onb-cand[aria-pressed='true']") ?? undefined : undefined;
     if (chosen) beats.reveal(chosen, false, picked);
   }
 
@@ -607,7 +607,9 @@ export function createStage(d: StageDeps): Stage {
     el.dataset.step = step;
     // 03's toast never outlives its step. Over 640 px it is a row of the dock and 04 places its gate against the dock in
     // this same task, so it goes at once (repair r8: its 160ms fade left the dock 52px taller while placeGate measured);
-    // at 390 it stands above the dock and fades out as before (r8 review: going at once there moved nothing but the fade).
+    // at 640 px and under it stands above the dock and leaves with toast(false) as before r8 (r8 review: going at once
+    // there moved nothing). On 03 → 04 the focused gate field hides it at once (onboarding.css, max-width 640px), so
+    // that path paints no fade there, the same as before r8 (r10 verification v10-1).
     if (toastEl?.dataset.kind === "board") {
       if (doc.defaultView?.matchMedia(TOAST_IN_DOCK).matches) { toastEl.remove(); toastEl = null; } else toast(false);
     }
