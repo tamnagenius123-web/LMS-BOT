@@ -1,8 +1,9 @@
 // check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2,
-// R3C1–R3C6, R5A–R5E and R7A–R7D of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a); the repair
-// groups (gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D) run
-// without --groups too. Loaded by check.mjs only for this mode, so the preview and live modes run exactly as before.
-// Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740), preview
+// R3C1–R3C6, R5A–R5E, R7A–R7D and R8A–R8C of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a);
+// the repair groups (gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D,
+// r8 R8A–R8C) run without --groups too. Loaded by check.mjs only for this mode, so the preview and live modes run exactly
+// as before. Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740; r8
+// 1366×768, 1280×720, 390×560, 360×740 and 390×844), preview
 // (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0 only where a journey
 // needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet and 설정 journeys).
 // The rules read only the DOM contract (§4: #lms-onboarding[data-mode][data-step], [data-lms-example], html[data-lms-onb],
@@ -85,6 +86,9 @@
 //       the band at 360×740 and 390×844 (WCAG 2.2 2.4.11), R7B the landing dock steps aside under an option's palette or
 //       panel and comes back, R7C the example menu reads '캘린더 · 예시 1', R7D the id field is described by the trust
 //       block's first two lines
+//   r8 (repair r8 A, block at the end): R8A the gate's arrival at 1366×768, 1280×720 and 390×560 (the focused id row,
+//       the [연결하기] row KEEP_GAP above the dock when it fits, no sliver at the top bar), R8B no scroll on the first
+//       touch after it, R8C the stage's scroll goes one way while the gate arrives and answers
 // Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
 import { join } from "node:path";
 import { markerHits } from "./fixture-markers.mjs";
@@ -1616,5 +1620,123 @@ export async function runOnboarding(env) {
     for (const [w, h] of [[360, 740], [390, 844]]) for (const reduced of [false, true]) for (const path of ["connect", "main"]) await r7Gate(path, o, w, h, reduced);
     await r7Nav1440(o);
     for (const w of W) { await r7Land(o, w); await r7Sheet(o, w); }
+  }
+
+  // ---------- group r8 (DP03.3 repair r8 A: the gate's arrival at desktop heights, and without a bounce) ----------
+  //   R8A arrival at the stage gate (live; 00 바로 학교 계정 연결 then reloaded at the gate, and the main path 03 → 04;
+  //       1366×768 and 1280×720, normal and reduced motion, and 390×560): focus is on the id field (O13) and its row (label
+  //       and field) stands in the band between the top bar and the dock (and the tabbar while it shows); the trust
+  //       block's first line too whenever trust line → that row fits the band; the chip, the title, the gate's first line
+  //       and the trust line are each in the band or wholly under the top bar, never a sliver at its edge; over 640 px
+  //       the [연결하기] row is in the band and KEEP_GAP (12 px, keepForm's own ±1) above its bottom whenever trust line →
+  //       that row (+12) fits the band, and the title (the chip) is in the band whenever title (chip) → that row (+12) fits.
+  //   R8B the student's first touch after that arrival (over 640 px; a key typed into the focused id field on the connect
+  //       path, a tap on that field after the reload and on the main path): the stage's scroll moves at most 4 px in the
+  //       next 800 ms (keepForm has nothing left to bring up), and the chip and the title are then in the band or wholly
+  //       under the top bar, never half (final audit arrival-2: +137 px at 1280×720, +15 px at 1366×768).
+  //   R8C the stage's scroll goes one way while the gate arrives (its scrollTop at every animation frame from the click
+  //       that opens 04 — 바로 연결, the dock's button at 03 — for 2.5 s) and while it answers (from the Enter that submits,
+  //       2.6 s: 360×740 refused, 390×844 verified): never back against its overall direction by more than 4 px (final
+  //       audit arrival-3: Chrome's scroll anchoring, show()'s heading scrollIntoView, a placement measured against 03's
+  //       leaving toast).
+  const R8_KEEP = 12, R8_SLACK = 4;
+  /** In-page: the stage's scrollTop at every animation frame until window.__r8Stop(). */
+  const r8Sample = () => {
+    const root = document.querySelector("#lms-onboarding"), log = window.__r8 = [];
+    let on = true;
+    window.__r8Stop = () => { on = false; return log; };
+    const tick = () => { if (!on) return; log.push(root?.scrollTop ?? -1); requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  };
+  const r8Stop = page => page.evaluate(() => window.__r8Stop?.() ?? []);
+  /** The farthest the log goes back against its overall direction (start → end; no direction: its whole spread). */
+  const r8Back = log => {
+    const dir = Math.sign((log[log.length - 1] ?? 0) - (log[0] ?? 0));
+    let hi = -Infinity, lo = Infinity, back = 0;
+    for (const s of log) {
+      hi = Math.max(hi, s); lo = Math.min(lo, s);
+      back = Math.max(back, dir > 0 ? hi - s : dir < 0 ? s - lo : hi - lo);
+    }
+    return Math.round(back);
+  };
+  const r8Fmt = log => { const r = log.map(Math.round); return r.length ? `${r[0]} → ${r[r.length - 1]} (min ${Math.min(...r)} max ${Math.max(...r)}, ${r.length} frames)` : "no frames"; };
+  /** Partly under the top bar: starts above the band and ends inside it. */
+  const r8Sliver = (s, band) => !!s && s[0] < band[0] - 0.5 && s[1] > band[0] + 0.5;
+  const r8Kept = (p, band) => p.row ? `${Math.round(band[1] - p.row[1])}px above the band's bottom` : "not shown";
+  const r8Arrival = async (c, at, width) => {
+    const p = await c.page.evaluate(r5Probe), f = await c.page.evaluate(r7Focus), band = p.band, h = band[1] - band[0];
+    const sliced = [["chip", p.head], ["title", p.title], ["first line", p.first], ["trust line", p.trust]].filter(([, s]) => r8Sliver(s, band)).map(([k]) => k);
+    const trustFits = !!p.trust && !!f.row && f.row[1] - p.trust[0] <= h;
+    const fitsKeep = s => !!s && !!p.row && p.row[1] - s[0] + R8_KEEP <= h;
+    const rowKept = !!p.row && r5In(p.row, band) && p.row[1] <= band[1] - R8_KEEP + 1 + 0.5;
+    const wideOk = width <= 640 || ((!fitsKeep(p.trust) || rowKept) && (!fitsKeep(p.title) || r5In(p.title, band)) && (!fitsKeep(p.head) || r5In(p.head, band)));
+    c.judge("R8A", p.mode === "stage" && f.name === "loginId" && f.inGate && r5In(f.row, band) && (!trustFits || r5In(p.trust, band)) && !sliced.length && wideOk,
+      `${at}: focus «${f.name}» in the gate's section=${f.inGate} focused row ${r5Fmt(f.row)} · slivers at the top bar=[${sliced.join(", ")}] · trust → row fits=${trustFits} · [연결하기] row ${r8Kept(p, band)} · ${r5Where(p)}`);
+  };
+  /** R8B: the first key or tap, the scroll over the next 800 ms, and the chip and title after it. */
+  const r8Touch = async (c, how, at) => {
+    const { page } = c;
+    await page.evaluate(r8Sample);
+    if (how === "key") await page.keyboard.type("t");
+    else await page.locator("#lms-onboarding input[name='loginId']").click({ timeout: 4000 });
+    await sleep(800);
+    const log = await r8Stop(page), p = await page.evaluate(r5Probe);
+    const moved = log.length ? Math.round(Math.max(...log) - Math.min(...log)) : 0;
+    const sliced = [["chip", p.head], ["title", p.title]].filter(([, s]) => r8Sliver(s, p.band)).map(([k]) => k);
+    c.judge("R8B", log.length > 0 && moved <= R8_SLACK && !sliced.length,
+      `${at} (${how}): the stage scrolled ${moved}px (${r8Fmt(log)}) · half under the top bar=[${sliced.join(", ")}] · ${r5Where(p)}`);
+  };
+  const r8Monotonic = (c, log, at) => {
+    const back = r8Back(log);
+    c.judge("R8C", log.length > 5 && back <= R8_SLACK, `${at}: the stage's scroll went back ${back}px against its way: ${r8Fmt(log)} [${log.map(Math.round).join(",").slice(0, 300)}]`);
+  };
+  const r8Gate = (path, option, width, height, reduced = false) => journey(`r8-gate-${path}-${option}-${width}x${height}${reduced ? "-reduced" : ""}`, { mode: "live", option, width, height, reduced }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    if (path === "main") {
+      await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+      await c.click(c.dock()); await frame("02");
+      await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+      await c.click(c.dock()); await frame("03");
+      await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+    }
+    await page.evaluate(r8Sample);
+    await c.click(path === "main" ? c.dock() : page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    r8Monotonic(c, await r8Stop(page), path === "main" ? "03 → 04" : "00 바로 연결 → 04");
+    await frame("gate", { moved: true, arrival: true, screen: path === "main" });
+    await r8Arrival(c, "arrived", width);
+    if (width > 640) await r8Touch(c, path === "main" ? "tap" : "key", "arrived, the first touch");
+    if (path !== "connect") return;
+    await loaded(c); await sleep(1800);
+    await frame("reloaded", { arrival: true });
+    await r8Arrival(c, "reloaded at the gate", width);
+    if (width > 640) await r8Touch(c, "tap", "reloaded, the first touch");
+  });
+  /** R8C after an answer (00 바로 연결, both fields filled, Enter): 360×740 refused, 390×844 verified. */
+  const r8Answer = (kind, option, width, height) => journey(`r8-answer-${kind}-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, g, frame } = c;
+    const verified = [200, view({ collection: { status: "not_started", reason: null } })];
+    g.onConnect = kind === "rejected" ? r5Reject
+      : () => ({ answer: verified, after: { connection: verified, overview: [200, { status: "awaiting_collection", courses: [], updatedAt: null }], other: [503, { status: "unavailable" }] } });
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    await frame("gate", { moved: true, arrival: true });
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await sleep(600);
+    await page.evaluate(r8Sample);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await sleep(2600);
+    r8Monotonic(c, await r8Stop(page), `${kind} answer`);
+    await frame("answered", { arrival: true });
+  });
+  if (want("r8")) for (const o of options) {
+    for (const [w, h] of [[1366, 768], [1280, 720]]) for (const path of ["connect", "main"]) await r8Gate(path, o, w, h);
+    await r8Gate("connect", o, 1280, 720, true);
+    await r8Gate("connect", o, 390, 560);
+    await r8Answer("rejected", o, 360, 740);
+    await r8Answer("verified", o, 390, 844);
   }
 }
