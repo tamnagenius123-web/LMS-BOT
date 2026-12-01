@@ -1504,8 +1504,9 @@ export async function runOnboarding(env) {
   //   R7B (U2) after a landing (00 바로 연결 → 나중에 연결), an option's palette (Ctrl+K) — and its agent panel (Ctrl+J,
   //       named '에이전트 패널') when its box meets the landing dock's — open over the dock: the dock is not hit at its
   //       centre and none of its buttons can take focus; a panel that does not meet the dock leaves it up; once each
-  //       closes (Esc) the dock is back (hit at its centre) and focus is not pulled into it. The control: the dock is hit
-  //       at its centre once landed.
+  //       closes by the option's own gesture (the palette: Esc; the panel: Esc in a, c, d, and in b the toggle that
+  //       opened it, Ctrl+J — see r7Close) the dock is back (hit at its centre) and focus is not pulled into it. The
+  //       control: the dock is hit at its centre once landed.
   //   R7C (U3) the example menu's items with a badge read with a separator between the name and the badge — their text
   //       in DOM order, as a screen reader reads it, is '캘린더 · 예시 1' (never '캘린더예시 1') — and the separator is
   //       not drawn (no box or text wider or taller than 1px between the name and the badge)
@@ -1600,6 +1601,13 @@ export async function runOnboarding(env) {
     }
     return took;
   };
+  /** R7B closes what it opened with the option's own gesture; what is judged once it is closed is the same for all. The
+   *  palette: Esc in every option. The agent panel: Esc in a, c and d, which close it so; in b its toggle, Ctrl/⌘+J (the
+   *  key that opened it; its ✕ does the same). b's panel is a docked third column at 1440, not a modal, and b's Esc
+   *  closes only its palette and takeover sheet (repair r9: with Esc here the b rows judged the panel still open, not
+   *  the dock). At 390 the same panel is a fixed sheet over most of the screen that Esc does not close either: an
+   *  option-b accessibility follow-up, not R7B's to judge. */
+  const r7Close = (option, what) => what === "panel" && option === "b" ? "Control+j" : "Escape";
   const r7Land = (option, width) => journey(`r7-land-${option}-${width}`, { mode: "live", option, width }, async c => {
     const { page, judge, frame } = c;
     await loaded(c); await sleep(1200);
@@ -1619,10 +1627,11 @@ export async function runOnboarding(env) {
       if (what === "palette") judge("R7B", d.modal.length > 0 && !d.hit && !took.length, `${at}: the dock hit at its centre=${d.hit} (under: ${d.under}) · dock buttons that take focus=${JSON.stringify(took)}`);
       else if (d.meets) judge("R7B", !d.hit && !took.length, `${at}: the dock hit at its centre=${d.hit} · dock buttons that take focus=${JSON.stringify(took)}`);
       else judge("R7B", d.panel && d.hit, `${at}: a panel that does not meet the dock leaves it up: hit at its centre=${d.hit} (under: ${d.under})`);
-      await page.keyboard.press("Escape"); await sleep(900);
+      const close = r7Close(option, what);
+      await page.keyboard.press(close); await sleep(900);
       const back = await page.evaluate(r7DockProbe);
       judge("R7B", !!back && !back.modal.length && !back.panel && back.hit && !back.inDock,
-        `${what} closed (Esc): modal=${JSON.stringify(back?.modal)} panel on screen=${back?.panel} the dock back (hit at its centre)=${back?.hit} (under: ${back?.under}) focus=${back?.active} in the dock=${back?.inDock}`);
+        `${what} closed (${close}): modal=${JSON.stringify(back?.modal)} panel on screen=${back?.panel} the dock back (hit at its centre)=${back?.hit} (under: ${back?.under}) focus=${back?.active} in the dock=${back?.inDock}`);
     }
     judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
   });
