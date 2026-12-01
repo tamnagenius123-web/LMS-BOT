@@ -899,7 +899,8 @@ export async function runOnboarding(env) {
   // ---------- keys, connected (DP03.3 repair r2: R1-stage-keys-leak and the connected default URL) ----------
   //   K1 (groups keys) while the stage is up, at 00 and at its gate with focus on <body>, Ctrl+K, '/', Ctrl+J, 'g c' and
   //      '[' never reach the hidden option: after each, the stage is up at the same step, the hash unchanged and the record
-  //      not done; once it lands no option palette or panel (or option d's pinned rail) is open in #app. The stage's own
+  //      not done; once it lands no option palette or panel (nor option d's pinned rail, nor option b's sidebar folded to
+  //      its rail by '[': #b-app.rail-mode, repair r8 checks-1) is open in #app. The stage's own
   //      keys still work: Enter and Space (focus on <body>) cut 00's proof card to its end; at the live gate keys typed in
   //      the id field reach it (shortcut characters included), Esc there keeps the gate (read ~0.6 s later, past a landing's
   //      reveal: the stage still at the gate and the record at the gate, not completed), Enter in the password field
@@ -911,7 +912,8 @@ export async function runOnboarding(env) {
   //      100 ms from navigation, the stage never shows, #app is never inert and the hash stays ''; the record ends
   //      completed with exit 'returning'.
   const OPTION_OVERLAYS = () => ["#app .cmdk-wrap", "#app #c-cmdk:not([hidden])", "#app #cmdk:not([hidden])", "#app #d-cmd:not([hidden])",
-    "#app #apanel.open", "#app .panel-open", "#app #agentPanel:not([hidden])", "#app #d-panel:not([hidden])", "#app .is-rail"]
+    "#app #apanel.open", "#app .panel-open", "#app #agentPanel:not([hidden])", "#app #d-panel:not([hidden])", "#app .is-rail",
+    "#app .rail-mode"]
     .filter(s => [...document.querySelectorAll(s)].some(e => e.checkVisibility()));
   const CHORDS = [["Control+k"], ["/"], ["Control+j"], ["g", "c"], ["["]];
   const keysRun = (mode, option) => journey(`keys-${mode}-${option}-1440`, { mode, option, width: 1440 }, async c => {
