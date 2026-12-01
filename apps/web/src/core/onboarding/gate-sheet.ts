@@ -18,7 +18,7 @@ import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, EASE } from "../motion.js";
 import type { GateAction, GateView } from "./flow.js";
 import { gateView, previewGateView } from "./flow.js";
-import type { ConnectionSubmission, LivePhase, LiveSource, ViewId } from "../types.js";
+import type { ConnectionSubmission, LiveConnection, LivePhase, LiveSource, ViewId } from "../types.js";
 
 // ---------- the borrowed section ----------
 /** Borrows one node into a slot and gives it back to where it was (SPEC §3.5-2). Only the latest slot holds it: an older
@@ -68,18 +68,28 @@ export function shouldOpenForm(prev: GateView | null, next: GateView): boolean {
   return next.form && (!prev || !prev.form || prev.title !== next.title);
 }
 /** [첫 읽기 시작] on this page: sent → the section re-reads after the answer (checking) → idle again at the next
- *  answered phase, so a refused or unanswered request never leaves the gate saying it is still asking. */
-export type FirstRead = "idle" | "sent" | "answering";
-export function firstReadAfter(state: FirstRead, phase: LivePhase): FirstRead {
+ *  answered phase, so a refused or unanswered request never leaves the gate saying it is still asking. DP03.3 repair
+ *  R14: answered at a verified phase whose collection is still not_started (`notStarted`), the request did not go through
+ *  (a 503, a timeout): 'missed' — the gate says so and offers the click again until it is pressed. */
+export type FirstRead = "idle" | "sent" | "answering" | "missed";
+export function firstReadAfter(state: FirstRead, phase: LivePhase, notStarted = false): FirstRead {
   if (state === "sent" && phase === "checking") return "answering";
-  if (state === "answering" && phase !== "checking") return "idle";
+  if (state === "answering" && phase !== "checking") return phase === "verified" && notStarted ? "missed" : "idle";
   return state;
+}
+/** gateView's GateContext from the first-read state: in flight, or answered without going through. */
+export function firstReadContext(state: FirstRead): { requested: boolean; missed: boolean } {
+  return { requested: state === "sent" || state === "answering", missed: state === "missed" };
+}
+/** The snapshot's connection is verified and its collection still not_started (for firstReadAfter). */
+export function stillNotStarted(connection: LiveConnection): boolean {
+  return typeof connection === "object" && connection !== null && connection.verification.status === "verified" && connection.collection.status === "not_started";
 }
 /** The section's own 수집 시작 sends the same request as [첫 읽기 시작] (ConnectionHandle.collecting). While the gate
  *  offers the first read (`offered`: its view's primary is first-read), a collect in flight is that first read whichever
  *  button sent it, so the gate never keeps saying nothing is fetched beside the section's '수집 중이에요.'. */
 export function firstReadSeen(state: FirstRead, collecting: boolean, offered: boolean): FirstRead {
-  return state === "idle" && collecting && offered ? "sent" : state;
+  return (state === "idle" || state === "missed") && collecting && offered ? "sent" : state;
 }
 /** Whether the last submit's answer (ConnectionHandle.submission) is spent, so the gate passes no submission to
  *  gateView. An answer stands in for the phase only until the server's own state answers after it: a verified answer
@@ -132,9 +142,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   // Every snapshot moves the first-read state and spends the submit's answer, open or not, so no answer is missed while
   // the sheet is closed.
   live?.subscribe(() => {
-    const phase = livePhase(live.snapshot());
+    const snap = live.snapshot(), phase = livePhase(snap);
     spent = answerSpent(spent, live.connection?.submission() ?? null, phase);
-    if (first !== "idle") first = firstReadAfter(first, phase);
+    if (first !== "idle") first = firstReadAfter(first, phase, stillNotStarted(snap.connection));
     schedule();
   });
   // ux-2: the sheet is modal, so while it is open every key is its own, wherever focus is (a click on its text, or a
@@ -161,6 +171,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     scrim.addEventListener("click", () => close());
     const p = make("div", "lms-gate");
     p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "true"); p.setAttribute("aria-labelledby", "lms-gate-title");
+    // The gate's first line describes it (repair R18; paint() gives that line the id).
+    p.setAttribute("aria-describedby", "lms-gate-desc");
     // A click on the sheet's own text keeps focus in the dialog instead of dropping it to <body> (never in the Tab order).
     p.tabIndex = -1;
     const head = make("div", "lms-gate__head");
@@ -198,8 +210,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     if (!live) return previewGateView(LIVE_CAPABILITIES);
     const snap = live.snapshot(), phase = livePhase(snap), handle = live.connection, sub = handle?.submission() ?? null;
     spent = answerSpent(spent, sub, phase);
-    const at = (requested: boolean) => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, requested });
-    const v = at(first !== "idle");
+    const at = (requested: boolean) => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES,
+      { submission: spent ? null : sub, ...firstReadContext(first), requested });
+    const v = at(firstReadContext(first).requested);
     // truth-4 / ux-1: the section's own 수집 시작, pressed while this view offers [첫 읽기 시작], is that first read.
     const seen = firstReadSeen(first, handle?.collecting() ?? false, v.primary?.action === "first-read");
     if (seen === first) return v;
@@ -214,7 +227,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     part.chip.textContent = v.chip;
     part.word.textContent = v.word;
     part.title.textContent = v.title;
-    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", "", l.text)));
+    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", l.trust ? "lms-gate__trust" : "", l.text)));
+    part.lines.firstElementChild?.setAttribute("id", "lms-gate-desc");
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);
     part.why.hidden = !aux.length;
@@ -246,7 +260,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   }
   function run(c: SheetCommand): void {
     const handle = live?.connection ?? null;
-    if (c === "first-read") { if (handle && first === "idle" && handle.collect()) first = "sent"; schedule(); }
+    if (c === "first-read") { if (handle && (first === "idle" || first === "missed") && handle.collect()) first = "sent"; schedule(); }
     else if (c === "open-form") handle?.openForm();
     else if (c === "close") close();
     else { close(); d.go("today"); }
@@ -292,6 +306,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
       if (!vv || !win || !panel) return;
       panel.style.setProperty("--lms-gate-lift", `${Math.max(0, Math.round(win.innerHeight - vv.height - vv.offsetTop))}px`);
       panel.style.setProperty("--lms-gate-vh", `${Math.round(vv.height)}px`);
+      // The keyboard opening (the visual viewport shrinking) keeps the focused field in view (repair R9).
+      const f = doc.activeElement;
+      if (narrow?.matches && f instanceof HTMLElement && panel.contains(f) && f.matches("input, textarea, select")) f.scrollIntoView({ block: "center" });
     };
     on(vv, "resize", lift); on(vv, "scroll", lift);
     lift();

@@ -414,6 +414,10 @@ export interface LiveSource {
   readonly accountHost: HTMLElement;
   /** The connection section's handle (DP03.3 gate), attached once student-live has mounted; null until then. */
   readonly connection: ConnectionHandle | null;
+  /** Reads everything again — the connection, the section's own state and the timetable — with the requests the account
+   *  panel's own 다시 확인 buttons send (no new endpoint). The snapshot clears first, so nothing stale is shown while the
+   *  answers come. DP03.3 repair R15: the onboarding gate calls it when 04 opens. */
+  refresh(): void;
 }
 
 export interface ViewModel {

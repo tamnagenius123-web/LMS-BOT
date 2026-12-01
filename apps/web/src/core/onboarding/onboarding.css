@@ -68,6 +68,9 @@
 .lms-gate__why[hidden] { display: none; }
 .lms-gate__why summary { width: max-content; padding: 4px 0; font-weight: 650; cursor: pointer; }
 .lms-gate__why-body p { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--lms-ui-field); font: 400 13px/1.5 var(--lms-ui-font-ui); }
+/* Next to the form, before a password is typed: who runs the site and what happens to the password (flow.ts TRUST). */
+.lms-gate__lines .lms-gate__trust { margin: 10px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--lms-ui-field); box-shadow: inset 3px 0 0 var(--lms-ui-ink);
+  color: var(--lms-ui-ink); font: 500 13px/1.55 var(--lms-ui-font-ui); white-space: pre-line; }
 /* ① → ② → ③: a cell changes only on a real answer (no timer, no percent). */
 .lms-gate__steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
 .lms-gate__step { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-content: start; align-items: center; padding: 10px 12px;
@@ -98,6 +101,8 @@
 .lms-gate .live-connect-form input { width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--lms-ui-line); border-radius: 10px;
   background: var(--lms-ui-field); color: var(--lms-ui-ink); font: 400 16px/1.4 var(--lms-ui-font-ui); }
 .lms-gate .live-connect-form .live-actions { margin-top: 4px; }
+/* While the section's form is open its own [계정 연결] row repeats it: the form's buttons are the ones to press. */
+.lms-gate #live-connection:has(> .live-connect-form:not([hidden])) > .live-actions { display: none; }
 /* The form's [연결하기] and the gate's own primary are the one accent on the sheet at a time. */
 .lms-gate #live-connection .live-connect-form button[type="submit"], .lms-gate__btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); border-color: rgba(10, 12, 18, .16); }
 /* The preview: its own not-connected notice where the live form would be (context.ts previewNotice). */
@@ -118,6 +123,7 @@
   .lms-gate__note { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; }
   .lms-gate #live-connection button, .lms-gate .lms-account__notice button, .lms-gate__btn { min-height: 44px; }
   .lms-gate__acts { flex-direction: column; align-items: stretch; }
+  .lms-gate__why summary { min-width: 44px; min-height: 44px; padding: 12px 0; line-height: 20px; box-sizing: border-box; }
 }
 
 /* ---------- the first-run stage (U3; core/onboarding/controller.ts, stage.ts, stage-arrive.ts) ---------- */
@@ -571,6 +577,9 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-gate .live-connect-form { max-width: none; }
   /* While a gate field is focused the dock shrinks to its button row (the keyboard needs the room). */
   #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
+  /* …and the example's tabbar steps away, so the folded dock sits on the keyboard, not on the field (repair R9). */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-nav { display: none; }
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb__dockwrap { bottom: calc(8px + env(safe-area-inset-bottom, 0px)); }
   .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; padding: 12px; transform: none; }
   .lms-onb-landdock__title { font-size: 16px; }
   .lms-onb-landdock__desc { font-size: 13px; }

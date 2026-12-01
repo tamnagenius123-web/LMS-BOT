@@ -14,7 +14,7 @@
 import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, SPRING } from "../motion.js";
 import { gateView, previewGateView, type GateView } from "./flow.js";
-import { firstReadAfter, shouldOpenForm, type FirstRead } from "./gate-sheet.js";
+import { firstReadAfter, firstReadContext, shouldOpenForm, stillNotStarted, type FirstRead } from "./gate-sheet.js";
 import type { DockWords } from "./stage-beats.js";
 import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
@@ -53,10 +53,17 @@ export function stageGateButtons(v: GateView): StageGateButtons {
   if (v.canLand === "auto") return { body, dock: { command: "land", label: TO_TODAY, quiet: false } };
   return { body, dock: null };
 }
-/** The dock at 04: the step is 연결 (the progress chip says so), the status word and pose are the gate's own. */
+/** The dock at 04: the step is 연결 (the progress chip says so), the status word and pose are the gate's own. On the way
+ *  in (no attempt answered yet: ① is still todo) the dock frames the step ('학교 계정 연결 · 예시는 여기까지예요'); once an
+ *  answer drives the gate it says what the gate says — its title and first line — so at 390, with the gate's title
+ *  scrolled away, the dock never keeps the entry words beside a refused or unverified answer (repair R10). */
 export function gateDockWords(v: GateView, mode: DataSource): DockWords {
   const b = stageGateButtons(v).dock;
-  return { pose: v.pose, word: v.word, title: GATE_WORDS.dock.title, desc: mode === "preview" ? GATE_WORDS.dock.preview : GATE_WORDS.dock.live,
+  const entry = mode === "preview" || v.steps[0]?.state === "todo";
+  const first = v.lines.find(l => !l.aux && !l.trust)?.text ?? "";
+  return { pose: v.pose, word: v.word,
+    title: entry ? GATE_WORDS.dock.title : v.title,
+    desc: mode === "preview" ? GATE_WORDS.dock.preview : entry ? GATE_WORDS.dock.live : first,
     primary: b?.label ?? "", command: b?.command ?? "later", quiet: b?.quiet ?? true };
 }
 
@@ -125,7 +132,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
     if (!live) return previewGateView(LIVE_CAPABILITIES);
     const snap = live.snapshot();
     return gateView(livePhase(snap), snap.connection, snap.overview, LIVE_CAPABILITIES,
-      { submission: live.connection?.submission() ?? null, requested: first !== "idle" });
+      { submission: live.connection?.submission() ?? null, ...firstReadContext(first) });
   }
   const showsNow = () => el.isConnected && !el.closest("[hidden]");
   /** The gate opening the form itself: the id field takes focus without the keyboard's scroll (the stage brings the
@@ -146,7 +153,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
     el.dataset.pose = v.pose;
     chip.textContent = v.chip;
     title.textContent = v.title;
-    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", "", l.text)));
+    lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", l.trust ? "lms-gate__trust" : "", l.text)));
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);
     why.hidden = !aux.length;
@@ -193,7 +200,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
   function run(action: "first-read" | "open-form"): void {
     const handle = live?.connection ?? null;
     // The student's click, and only that, asks for the first read (one POST; nothing while the section is busy).
-    if (action === "first-read") { if (handle && first === "idle" && handle.collect()) first = "sent"; schedule(); }
+    if (action === "first-read") { if (handle && (first === "idle" || first === "missed") && handle.collect()) first = "sent"; schedule(); }
     else handle?.openForm();
   }
 
@@ -207,17 +214,28 @@ export function createStageGate(d: StageGateDeps): StageGate {
       else if (!live) slot.append(d.previewNotice());
       else console.error("onboarding gate: the connection section is not mounted");
       if (live) unsubscribe = live.subscribe(() => {
-        if (first !== "idle") first = firstReadAfter(first, livePhase(live.snapshot()));
+        const snap = live.snapshot();
+        if (first !== "idle") first = firstReadAfter(first, livePhase(snap), stillNotStarted(snap.connection));
         schedule();
       });
-      // A focused field rides above the 390 keyboard (and the dock).
-      const narrow = doc.defaultView?.matchMedia(NARROW);
+      // A focused field rides above the 390 keyboard (and the dock): when it takes focus, and again when the keyboard
+      // opens and the visual viewport shrinks under it (repair R9).
+      const win = doc.defaultView, narrow = win?.matchMedia(NARROW);
       const onFocus = (e: Event) => {
         const t = e.target;
         if (!opening && narrow?.matches && t instanceof HTMLElement && t.matches("input, textarea, select")) t.scrollIntoView({ block: "center" });
       };
+      const onViewport = () => {
+        const f = doc.activeElement;
+        if (narrow?.matches && f instanceof HTMLElement && el.contains(f) && f.matches("input, textarea, select")) f.scrollIntoView({ block: "center" });
+      };
       el.addEventListener("focusin", onFocus);
       off.push(() => el.removeEventListener("focusin", onFocus));
+      const vv = win?.visualViewport;
+      if (vv) { vv.addEventListener("resize", onViewport); off.push(() => vv.removeEventListener("resize", onViewport)); }
+      // 04 opening reads the connection again (repair R15): a connection made in another tab while the stage was at 01–03
+      // is never shown as signed-out. The source clears first, so the gate says 확인하고 있어요 until the answers come.
+      live?.refresh();
       paint(!how.still);
     },
     enter() {

@@ -18,6 +18,7 @@ import type {
   ConnectionSubmission, LiveConnection, LivePhase, OnboardingRecord, RegionName, StudentConnectionView, StudentOverview,
 } from "../apps/web/src/core/types.js";
 import { fixtureMarkers, markerHits } from "../apps/web/scripts/fixture-markers.mjs";
+import type { StudentCollectionResult } from "../packages/contracts/src/student-collection.js";
 
 const BLOCKED = "live LMS login verification is not bound yet (test)";
 const COURSES = [
@@ -30,6 +31,10 @@ const view = (patch: Partial<StudentConnectionView> = {}): StudentConnectionView
   collection: { status: "not_started", reason: null }, updatedAt: null, ...patch,
 });
 const UNCONNECTED = view({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null } });
+/** A first read that went through (#843): committed with its stored round. */
+const COLLECTED = view({ collection: { status: "committed", reason: null, result: {
+  roundId: "test-round", sequence: 1, snapshotRef: { tenantId: "app:test", artifactId: "test/round", revisionId: "1" }, status: "collected",
+  courses: [{ courseKey: "test-2026-2:TST1001:01", status: "collected" }, { courseKey: "test-2026-2:TST1002:01", status: "collected" }, { courseKey: "test-2026-2:TST1003:01", status: "collected" }] } as StudentCollectionResult } });
 const OVERVIEWS: (StudentOverview | null)[] = [null, { status: "ready", courses: COURSES, updatedAt: null }, { status: "awaiting_collection" },
   { status: "unavailable" }, { status: "sign_in_required" }, { status: "reauth_required" }];
 const CONNECTIONS: LiveConnection[] = [null, "unavailable", UNCONNECTED,
@@ -78,7 +83,7 @@ test("stage gate: signed-out asks for the form with 나중에 연결 in the dock
   const refused = gateView("signed-out", UNCONNECTED, { status: "sign_in_required" }, LIVE_CAPABILITIES, { submission: answered("failed", "rejected"), requested: false });
   assert.equal(refused.form, true, "a refused attempt reopens the form");
   assert.deepEqual(stageGateButtons(refused), { body: null, dock: { command: "later", label: "나중에 연결", quiet: true } });
-  const ready = gateView("verified", view({ collection: { status: "committed", reason: null } }), { status: "ready", courses: COURSES, updatedAt: null }, LIVE_CAPABILITIES);
+  const ready = gateView("verified", COLLECTED, { status: "ready", courses: COURSES, updatedAt: null }, LIVE_CAPABILITIES);
   assert.equal(ready.canLand, "auto");
   assert.deepEqual(stageGateButtons(ready).dock, { command: "land", label: "오늘로 가기", quiet: false }, "landing A starts by itself; the button only hurries it");
   assert.deepEqual(stageGateButtons(previewGateView(LIVE_CAPABILITIES)), { body: null, dock: { command: "land", label: "예시 워크스페이스로 계속", quiet: false } });
@@ -114,7 +119,7 @@ test("landing kind: verified → A, an unverified answer here or a stored unveri
 });
 
 test("landing words: A 이제 내 '오늘'이에요 with a receipt from the gate's steps, B never claims anything was saved, C says it is all example", () => {
-  const ready = gateView("verified", view({ collection: { status: "committed", reason: null } }), { status: "ready", courses: COURSES, updatedAt: null }, LIVE_CAPABILITIES);
+  const ready = gateView("verified", COLLECTED, { status: "ready", courses: COURSES, updatedAt: null }, LIVE_CAPABILITIES);
   const a = landingWords("verified", ready);
   assert.equal(a.title, "이제 내 '오늘'이에요");
   assert.equal(a.desc, "학교 로그인 확인 ✓ · 시간표에서 과목 찾기(3과목) ✓ · 공지 본문 읽기 · 준비 중");
@@ -131,7 +136,7 @@ test("landing words: A 이제 내 '오늘'이에요 with a receipt from the gate
   assert.match(later.desc, /필요해요/);
   assert.equal(later.kicker, null, "after 나중에 the live today's example slot holds an example: nothing claims they are all gone");
   // A without a gate (a replay by a connected student that skipped): still a receipt, never a bare 0
-  const noTable = gateView("verified", view({ collection: { status: "committed", reason: null } }), null, LIVE_CAPABILITIES);
+  const noTable = gateView("verified", COLLECTED, null, LIVE_CAPABILITIES);
   assert.ok(!/\b0\s*과목/.test(landingWords("verified", noTable).desc));
 });
 

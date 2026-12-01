@@ -315,10 +315,10 @@ function previewNotice(): HTMLElement {
   box.className = "lms-account__notice";
   const note = document.createElement("p");
   note.className = "lms-account__note";
-  note.textContent = "미리보기는 실제 학생 계정과 연결되지 않아요. 여기 보이는 과목과 공지는 모두 합성 데이터예요. 실제 계정은 일반 주소에서 연결해요.";
+  note.textContent = "미리보기는 실제 학생 계정과 연결되지 않아요. 여기 보이는 과목과 공지는 모두 예시예요. 실제 계정은 일반 주소에서 연결해요.";
   const open = document.createElement("button");
   open.type = "button"; open.className = "lms-btn lms-btn--ghost lms-account__open";
-  open.textContent = "연결 화면 열기 (합성)";
+  open.textContent = "연결 화면 미리 보기 · 예시";
   open.addEventListener("click", () => openConnections(open));
   box.append(note, open);
   return box;
