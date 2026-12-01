@@ -275,6 +275,9 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   border-left: 1px solid color-mix(in srgb, var(--lms-ui-on-dock) 14%, transparent); }
 .lms-onb-lcd__cell:first-child { border-left: 0; }
 .lms-onb-lcd__v { margin: 0; overflow: hidden; font: 400 48px/.95 var(--lms-ui-font-num); letter-spacing: -.02em; white-space: nowrap; }
+/* repair r3 C6: a D-n's 'D-' in the UI face (the wide number face draws D like 0), the tile and 마감's badge alike */
+.lms-onb-lcd__d { font: 800 .62em/1 var(--lms-ui-font-ui); letter-spacing: 0; vertical-align: .12em; }
+.lms-onb-due__dd .lms-onb-lcd__d { margin-right: 1px; font-size: .8em; vertical-align: 0; }
 .lms-onb-lcd__k { color: var(--lms-ui-on-dock-2); font: 650 12px/1.25 var(--lms-ui-font-ui); }
 .lms-onb-lcd__cell[data-hot="true"] { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
 .lms-onb-lcd__cell[data-hot="true"] .lms-onb-lcd__k { color: var(--lms-ui-on-accent); }
@@ -344,7 +347,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-class__tag { position: relative; margin-left: auto; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font: 800 12px/22px var(--lms-ui-font-ui); }
 .lms-onb-due { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px; border: 1.5px dashed var(--lms-ui-line); border-radius: 10px; }
 .lms-onb-due[data-picked="true"] { border-color: transparent; border-style: solid; background: var(--lms-ui-field); }
-.lms-onb-due__dd { flex: none; display: inline-grid; place-items: center; min-width: 52px; height: 34px; padding: 0 8px; border-radius: 8px; background: var(--lms-ui-pane);
+.lms-onb-due__dd { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 52px; height: 34px; padding: 0 8px; border-radius: 8px; background: var(--lms-ui-pane);
   box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); color: var(--lms-ui-ink); font: 650 14px/1 var(--lms-ui-font-ui); white-space: nowrap; }
 .lms-onb-due[data-picked="true"] .lms-onb-due__dd { background: var(--lms-ui-dock); box-shadow: none; color: var(--lms-ui-on-dock); font: 400 16px/1 var(--lms-ui-font-num); }
 :root[data-theme="dark"] .lms-onb-due[data-picked="true"] .lms-onb-due__dd { box-shadow: inset 0 0 0 1px var(--lms-ui-line); }
@@ -367,15 +370,19 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb__dockwrap { position: fixed; z-index: 2; left: 50%; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(760px, 100vw - 48px);
   transform: translateX(-50%); pointer-events: none; }
 .lms-onb__dockwrap > * { pointer-events: auto; }
-.lms-onb-dock { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 18px 12px 12px;
+.lms-onb-dock { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 24px 12px 12px;
   border: 1px solid transparent; border-radius: 18px; background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); box-shadow: var(--lms-ui-shadow-pop); }
 .lms-onb-dock[hidden] { display: none; }
 :root[data-theme="dark"] .lms-onb-dock { border-color: var(--lms-ui-line); }
 .lms-onb-dock :focus-visible { outline-color: var(--lms-ui-accent); }
-.lms-onb-dock__bar { position: absolute; top: 8px; left: 82px; right: 16px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0; padding: 0; list-style: none; }
+/* The bar (repair r3 C2): three example cells, the chip's n/3, then the word 연결 as the fourth cell (the dock's top
+   padding holds it). */
+.lms-onb-dock__bar { position: absolute; top: 5px; left: 82px; right: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 4px 6px; margin: 0; padding: 0; list-style: none; }
 .lms-onb-dock__bar li { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
 .lms-onb-dock__bar li[data-cell="done"] { background: var(--lms-ui-on-dock-2); }
 .lms-onb-dock__bar li[data-cell="on"] { background: var(--lms-ui-accent); }
+.lms-onb-dock__bar li:last-child { height: auto; padding: 0 2px; background: none; color: var(--lms-ui-on-dock-2); font: 700 12px/14px var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-dock__bar li:last-child[data-cell="on"] { color: var(--lms-ui-accent); background: none; }
 .lms-onb-dock__mascot { align-self: center; width: 56px; height: 56px; margin: 0; } /* inside the dock: it never covers the workspace above */
 .lms-onb-dock__mascot .lms-mascot { width: 100%; height: 100%; }
 .lms-onb-dock__text { min-width: 0; }
@@ -396,8 +403,12 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 /* 02 before a pick: the card's chips are the main action, so the dock's way past them is quiet */
 .lms-onb-dock .lms-onb-btn--ghost { border-color: color-mix(in srgb, var(--lms-ui-on-dock) 22%, transparent); background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
 .lms-onb-dock .lms-onb-btn--ghost:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
-/* 01–03 at 1440: the dock centres on the main column, clear of the sidebar */
+/* 01–03 at 1440: the dock centres on the main column, clear of the sidebar. Over 640 px 03's board toast is a row of the
+   dock (stage.ts showToast, repair r3 C5): above the dock it sat on 02's candidate chips. */
 @media (min-width: 641px) {
+  .lms-onb-dock > .lms-onb-toast { grid-column: 2 / -1; justify-self: start; margin: 6px 0 0; padding: 4px 4px 4px 12px; border-color: color-mix(in srgb, var(--lms-ui-on-dock) 20%, transparent);
+    background: color-mix(in srgb, var(--lms-ui-on-dock) 8%, transparent); color: var(--lms-ui-on-dock); box-shadow: none; }
+  .lms-onb-dock > .lms-onb-toast .lms-onb-toast__btn { min-height: 32px; background: color-mix(in srgb, var(--lms-ui-on-dock) 14%, transparent); color: var(--lms-ui-on-dock); }
   #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"], [data-step="gate"]) .lms-onb__dockwrap { left: calc(50% + 110px); width: min(760px, 100vw - 220px - 48px); }
 }
 .lms-onb-dock__skip { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-on-dock-2); font: 650 13px/1 var(--lms-ui-font-ui);
@@ -419,16 +430,22 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-h1 { width: auto; max-width: none; margin-top: 10px; font-size: 34px; line-height: 1.16; }
   .lms-onb-h1__br { display: none; }
   .lms-onb-h1__br390 { display: inline; }
-  /* Density (≤ 24 text elements at 390): the eyebrow keeps its chip; '대신 읽어 주는 에이전트' is the slogan's own words. */
-  .lms-onb-eyebrow__text { display: none; }
+  /* The identity line stays whole at 390 (repair r3 C1): '숭실대 LMS' alone read like the school's own page. It wraps
+     beside the 64px mascot, so nothing under it moves. */
+  .lms-onb-eyebrow { gap: 4px 8px; }
   .lms-onb-today { margin-top: 10px; padding: 6px 10px; font-size: 13px; }
   .lms-onb-sub { margin-top: 12px; font-size: 15px; line-height: 1.55; }
   .lms-onb-proof { width: 100%; margin-top: 18px; padding: 12px 14px 14px; }
   .lms-onb-proof__title { font-size: 18px; }
   .lms-onb-proof__text { font-size: 14px; }
-  .lms-onb-proof__replay { min-height: 44px; margin: -8px -10px -8px auto; padding: 0 10px; }
-  /* Density (≤ 24 text elements at 390): the struck line keeps only the struck title. */
-  .lms-onb-proof__was { display: none; }
+  /* Density (≤ 24 text elements at 390, repair r3 C1·C4): the identity line and '원래 제목 ·' stay; the card's [공지] tag
+     goes (the source line says 학교 LMS 공지) and ↻ draws without its word (the button keeps its name), so the top row
+     holds ↻ without wrapping. */
+  .lms-onb-arrive .lms-onb-proof .lms-onb-tag { display: none; }
+  .lms-onb-proof__meta { flex-wrap: nowrap; }
+  .lms-onb-proof__replayword { display: none; }
+  .lms-onb-proof__replay { flex: none; justify-content: center; min-width: 44px; min-height: 44px; margin: -8px -10px -8px auto; padding: 0; }
+  .lms-onb-proof__replay::before { width: 18px; height: 18px; }
   .lms-onb-arrive__band { position: sticky; bottom: 0; align-items: stretch; gap: 6px; margin: auto -16px 0; padding: 18px 16px calc(10px + env(safe-area-inset-bottom, 0px));
     background: linear-gradient(color-mix(in srgb, var(--lms-ui-bg) 0%, transparent), var(--lms-ui-bg) 16px); }
   .lms-onb-arrive__acts { flex-direction: column; gap: 2px; }
@@ -473,7 +490,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb__dockwrap { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; transform: none; }
   /* ≤ 136px tall (J1-6): the words take the full width (chip row, title, at most two lines of description) and the
      mascot sits beside the 44px button row, inside the dock (it covers nothing above it) */
-  .lms-onb-dock { grid-template-columns: 44px minmax(0, 1fr); grid-template-areas: "meta meta" "title title" "desc desc" "mascot acts"; gap: 0 10px; padding: 8px 12px 6px; }
+  .lms-onb-dock { grid-template-columns: 44px minmax(0, 1fr); grid-template-areas: "meta meta" "title title" "desc desc" "mascot acts"; gap: 0 10px; padding: 20px 12px 6px; }
   .lms-onb-dock__text { display: contents; }
   .lms-onb-dock__meta { grid-area: meta; gap: 6px; }
   .lms-onb-dock__chip { line-height: 16px; }
@@ -481,6 +498,8 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-dock__title { grid-area: title; margin-top: 1px; font-size: 15px; line-height: 1.2; }
   .lms-onb-dock__desc { grid-area: desc; display: -webkit-box; overflow: hidden; margin-top: 1px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; }
   .lms-onb-dock__bar { top: 4px; left: 12px; right: 12px; }
+  /* the gate's field focused: the bar folds away (below), so does its room */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-dock { padding-top: 8px; }
   .lms-onb-dock__mascot { grid-area: mascot; align-self: center; width: 44px; height: 44px; margin: 5px 0 0; }
   .lms-onb-dock__acts { grid-area: acts; margin-top: 5px; }
   /* every dock button is a 44px target (§12), the quiet ones too (나중에 연결, 고르지 않고 다음, 오늘로 가기) */

@@ -103,6 +103,20 @@ export function deadlineRow(pick: OnboardingPick | null): { badge: string; text:
 }
 /** The card's repeat of the pick ('이번 주 금으로 정했어요'). */
 export function pickedLine(pick: OnboardingPick): string { return `${candidateOf(pick).day}${BEATS.pickedTail}`; }
+/** A number tile's words split for drawing (repair r3 C6): a D-n's 'D-' in the UI face, its digits in the number face, so
+ *  the wide display face never draws D-8 as 0-8. */
+export function tileParts(value: string): { lead: string; rest: string } {
+  const m = /^(D-)(\d+)$/.exec(value);
+  return m ? { lead: m[1]!, rest: m[2]! } : { lead: "", rest: value };
+}
+/** Draws a tile's value into `el` (tileParts). */
+function fillTile(el: HTMLElement, value: string): void {
+  const { lead, rest } = tileParts(value);
+  if (!lead) { el.textContent = rest; return; }
+  const d = el.ownerDocument.createElement("span");
+  d.className = "lms-onb-lcd__d"; d.textContent = lead;
+  el.replaceChildren(d, rest);
+}
 /** 03's LCD: 새로 온 것 · 휴강 · 쪽지시험 (D-n once picked, 후보 until then). */
 export function lcdCells(pick: OnboardingPick | null): { value: string; label: string }[] {
   const [fresh, cancelled] = EXAMPLE.summary.lcd;
@@ -172,7 +186,7 @@ export interface BeatsView extends StepView {
   chose(c: StageCommand): void;
   /** Brings `el` into view once, clear of the top bar, the dock and the 390 tabbar (04: the gate), and `keep` with it
    *  (04: the form the gate opened). */
-  reveal(el: HTMLElement, still?: boolean, keep?: HTMLElement): void;
+  reveal(el: HTMLElement, still?: boolean, keep?: HTMLElement, also?: HTMLElement): void;
 }
 
 const NARROW = "(max-width: 640px)";
@@ -375,10 +389,10 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
     repick.hidden = !e.pick;
     note.dataset.picked = String(!!e.pick);
     const row = deadlineRow(e.pick);
-    dueBadge.textContent = row.badge; dueText.textContent = row.text;
+    fillTile(dueBadge, row.badge); dueText.textContent = row.text;
     due.dataset.picked = String(row.picked);
     due.dataset.hot = String(e.pick === "this-week");
-    lcdCells(e.pick).forEach((c, i) => { const x = lcdVals[i]!; x.dd.textContent = c.value; x.dt.textContent = c.label; x.cell.dataset.hot = String(i === 2 && e.pick === "this-week"); });
+    lcdCells(e.pick).forEach((c, i) => { const x = lcdVals[i]!; fillTile(x.dd, c.value); x.dt.textContent = c.label; x.cell.dataset.hot = String(i === 2 && e.pick === "this-week"); });
     navCal.hidden = !e.pick;
     navBoard.hidden = !e.boarded;
     boardBtn.setAttribute("aria-pressed", String(e.boarded));
@@ -397,8 +411,9 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
   }
   /** At a beat's start only: the new region comes into view once, clear of the top bar, the dock (and its toast) and the
    *  390 tabbar. `still` (a resume): at once, so the step's choice is in view in its first frame. `keep`: a part of `el`
-   *  that must stand clear too (04: the form the gate opened), even when that leaves `el`'s top above the top bar. */
-  function reveal(el: HTMLElement, still = false, keep?: HTMLElement): void {
+   *  that must stand clear too (04: the form the gate opened), even when that leaves `el`'s top above the top bar.
+   *  `also`: another element kept clear only while `el` stays clear too (03's board: 02's picked chip, repair r3 C5). */
+  function reveal(el: HTMLElement, still = false, keep?: HTMLElement, also?: HTMLElement): void {
     const r = el.getBoundingClientRect(), dockTop = doc.querySelector(".lms-onb__dockwrap")?.getBoundingClientRect().top ?? innerHeight;
     // The tabbar steps away while a gate field has focus (onboarding.css): a hidden bar bounds nothing.
     const navTop = narrow() && nav.getClientRects().length ? nav.getBoundingClientRect().top : innerHeight;
@@ -406,6 +421,8 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
     let dy = r.bottom > hi ? Math.min(r.bottom - hi, r.top - lo) : r.top < lo ? r.top - lo : 0;
     const k = keep?.getClientRects().length ? keep.getBoundingClientRect() : null;
     if (k && k.bottom - dy > hi) dy = Math.min(k.bottom - hi, k.top - lo);
+    const a = also?.getClientRects().length ? also.getBoundingClientRect() : null;
+    if (a && a.bottom - dy > hi && r.top - (a.bottom - hi) >= lo) dy = a.bottom - hi;
     if (Math.abs(dy) > 1) d.layer.scrollBy({ top: Math.round(dy), behavior: still || motion.reduced ? "auto" : "smooth" });
   }
 

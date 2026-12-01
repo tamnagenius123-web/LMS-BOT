@@ -691,6 +691,120 @@ export async function runOnboarding(env) {
     judge("O3", !opened.length, `preview gate opens the developer dialog from: ${opened.join(" / ")}`);
   });
 
+  // ---------- group r3c (repair round 3, lane C): 00's first frame, the beats' counter, the dock's toast ----------
+  //   R3C1 00 (1440 · 390): the identity line — '숭실대 LMS' and the words that say it is an agent ('에이전트') — is
+  //        visible on screen as one line (one element's visible text), inside the viewport; 00's first frame still holds
+  //        the h1, the sub, the today line and both CTAs inside the viewport
+  //   R3C2 01 · 02 · 03 · 04: the dock's counter 'n/3' and its progress bar agree — the bar's last cell carries the
+  //        visible word '연결' and the cells before it are as many as the counter's denominator
+  //   R3C3 00's skip button ([data-command="skip"]) says what it skips (not a bare '건너뛰기')
+  //   R3C4 00's proof card (end state): the '원래 제목' label is visible, and the replay button shares its row with another
+  //        visible text of the card (it never sits alone on a line)
+  //   R3C5 (> 640 px) 03 after 보드에: the toast's box (+4 px) holds no visible scene text and overlaps none of the dock's
+  //        own words or buttons, and 02's picked date chip stands clear above the dock (and its toast)
+  //   R3C6 03's LCD: the numeric tiles share one padding (all zero-padded or none), and a D-n tile draws its 'D' in the
+  //        stage's UI face (--lms-ui-font-ui), not the number face (it never reads as 0-n)
+  const r3cArrive = () => {
+    const root = document.querySelector("#lms-onboarding .lms-onb-arrive");
+    if (!root) return null;
+    const seen = el => !!el && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
+    const own = el => [...el.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim();
+    const inView = el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight + 0.5 && r.right <= innerWidth + 0.5; };
+    const visText = el => [el, ...el.querySelectorAll("*")].filter(e => seen(e) && own(e)).map(own).join(" ");
+    const ident = [...root.querySelectorAll("p, div, span, header")].filter(e => !e.closest("h1, .lms-onb-proof, button") && !e.querySelector("h1, p, div, button, [data-lms-example]") && seen(e) && inView(e))
+      .map(visText).find(t => t.includes("숭실대 LMS") && t.includes("에이전트")) ?? null;
+    const first = [".lms-onb-h1", ".lms-onb-sub", ".lms-onb-today", "[data-command='advance']", "[data-command='connect-now']"]
+      .filter(s => { const e = root.querySelector(s); return !e || !seen(e) || !inView(e); });
+    const skip = root.querySelector("[data-command='skip']");
+    const card = root.querySelector("[data-lms-example]");
+    const leaves = card ? [...card.querySelectorAll("*")].filter(e => seen(e) && own(e)) : [];
+    const was = leaves.some(e => own(e).startsWith("원래 제목"));
+    const btn = card ? [...card.querySelectorAll("button")].find(seen) : null;
+    let replayRow = null;
+    if (btn) {
+      const b = btn.getBoundingClientRect(), cy = (b.top + b.bottom) / 2;
+      replayRow = leaves.filter(e => !btn.contains(e)).some(e => { const r = e.getBoundingClientRect(); return r.top <= cy && cy <= r.bottom; });
+    }
+    return { ident, first, skip: skip && seen(skip) ? skip.textContent.trim() : null, was, replay: !!btn, replayRow, hscroll: document.documentElement.scrollWidth - innerWidth };
+  };
+  const r3cDock = () => {
+    const d = document.querySelector("#lms-onboarding .lms-onb-dock");
+    if (!d || d.hidden) return null;
+    const seen = el => !!el && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
+    // 390, a gate field focused: the dock folds to its button row by design (the bar too); nothing to compare
+    const a = document.activeElement;
+    if (a?.matches?.("#live-connection input") && !seen(d.querySelector("ol, ul"))) return { folded: true };
+    const chip = [...d.querySelectorAll("*")].map(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join("").trim()).find(t => /^(예시 )?\d\/\d/.test(t)) ?? null;
+    const bar = d.querySelector("ol, ul");
+    const cells = bar ? [...bar.children] : [];
+    const last = cells.at(-1);
+    return { chip, cells: cells.length, last: last && seen(last) ? last.textContent.trim() : null };
+  };
+  const r3cToast = () => {
+    const t = document.querySelector("#lms-onboarding .lms-onb-toast"), dock = document.querySelector("#lms-onboarding .lms-onb-dock");
+    if (!t || !dock) return null;
+    const seen = el => !!el && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    const r = t.getBoundingClientRect(), pad = 4;
+    const hits = [];
+    for (const el of document.querySelectorAll("#lms-onboarding .lms-onb__scene *, #lms-onboarding .lms-onb-dock *")) {
+      if (t.contains(el) || el.contains(t)) continue;
+      if (!seen(el)) continue;
+      for (const n of el.childNodes) if (n.nodeType === 3 && n.textContent.trim()) {
+        const rg = document.createRange(); rg.selectNodeContents(n);
+        for (const q of rg.getClientRects()) if (q.width > 1 && q.height > 1 && q.right > r.left - pad && q.left < r.right + pad && q.bottom > r.top - pad && q.top < r.bottom + pad) hits.push(n.textContent.trim().slice(0, 18));
+      }
+      if (el.matches("button, [data-lms-mascot]") && el.closest(".lms-onb-dock")) { const q = el.getBoundingClientRect(); if (q.width && q.right > r.left && q.left < r.right && q.bottom > r.top && q.top < r.bottom) hits.push(el.textContent.trim().slice(0, 18) || "mascot"); }
+    }
+    const chip = document.querySelector("#lms-onboarding .lms-onb-cand[aria-pressed='true']"), wrap = document.querySelector("#lms-onboarding .lms-onb__dockwrap");
+    const cb = chip?.getBoundingClientRect(), top = Math.min(wrap.getBoundingClientRect().top, r.top);
+    return { hits: [...new Set(hits)], chip: cb ? Math.round(top - cb.bottom) : null };
+  };
+  const r3cLcd = () => [...document.querySelectorAll("#lms-onboarding .lms-onb-lcd dd")].map(dd => {
+    const fam = e => getComputedStyle(e).fontFamily.split(",")[0].trim().replace(/["']/g, "");
+    const ui = getComputedStyle(dd).getPropertyValue("--lms-ui-font-ui").split(",")[0].trim().replace(/["']/g, ""), text = dd.textContent.trim();
+    let dFace = null, digitFace = null;
+    for (const e of [dd, ...dd.querySelectorAll("*")]) for (const n of e.childNodes) if (n.nodeType === 3) {
+      if (/D/.test(n.textContent)) dFace = fam(e);
+      if (/\d/.test(n.textContent)) digitFace = fam(e);
+    }
+    return { text, dFace, digitFace, ui };
+  });
+  const r3cRun = (mode, option, width) => journey(`r3c-${mode}-${option}-${width}`, { mode, option, width }, async c => {
+    const { page, judge, frame } = c;
+    await loaded(c);
+    const a0 = await page.evaluate(r3cArrive); // the first frame: before the card has played
+    await frame("00");
+    const a = await page.evaluate(r3cArrive);
+    judge("R3C1", !!a0?.ident && !!a?.ident && !a0.first.length && a.hscroll <= 0, `00: identity line on screen=${JSON.stringify(a?.ident)} first frame missing=${a0?.first.join(",")} hscroll=${a?.hscroll}`);
+    judge("R3C3", !!a?.skip && a.skip !== "건너뛰기" && /건너뛰기/.test(a.skip), `00: skip says «${a?.skip}»`);
+    judge("R3C4", !!a?.was && !!a?.replay && a.replayRow === true, `00: 원래 제목 label=${a?.was} replay=${a?.replay} replay shares a row=${a?.replayRow}`);
+    const dockAgrees = async label => {
+      const k = await page.evaluate(r3cDock);
+      const den = k?.chip ? Number(k.chip.match(/\/(\d)/)[1]) : null;
+      if (k?.folded) return;
+      judge("R3C2", !!k && k.last === "연결" && (den === null ? label === "gate" : k.cells - 1 === den), `${label}: counter=${k?.chip} cells=${k?.cells} last cell says «${k?.last}»`);
+    };
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+    await dockAgrees("01");
+    await c.click(c.dock()); await frame("02");
+    await dockAgrees("02");
+    await c.click(page.locator("#lms-onboarding [data-pick='next-week']").first()); await frame("02-picked");
+    await c.click(c.dock()); await frame("03");
+    await dockAgrees("03");
+    const lcd = await page.evaluate(r3cLcd);
+    const nums = lcd.filter(x => /^\d+$/.test(x.text)), padded = nums.filter(x => /^0\d/.test(x.text)).length;
+    const dd = lcd.filter(x => /^D-\d/.test(x.text));
+    judge("R3C6", (padded === 0 || padded === nums.length) && dd.length > 0 && dd.every(x => x.dFace === x.ui),
+      `03: LCD ${lcd.map(x => `${x.text}[D:${x.dFace} digits:${x.digitFace} ui:${x.ui}]`).join(" ")}`);
+    await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+    if (width > 640) {
+      const t = await page.evaluate(r3cToast);
+      judge("R3C5", !!t && !t.hits.length && t.chip !== null && t.chip >= 0, `03 boarded: toast over=${t?.hits.join(" / ")} picked chip's clearance above the dock and toast=${t?.chip}`);
+    }
+    await c.click(c.dock()); await frame("gate", { screen: true });
+    await dockAgrees("gate");
+  });
+
   const W = [1440, 390];
   for (const mode of ["preview", "live"]) for (const o of options) {
     if (want("main")) for (const w of W) await mainPath(mode, o, w);
@@ -923,4 +1037,5 @@ export async function runOnboarding(env) {
     for (const reduced of [false, true]) await gate3Run(o, reduced);
     for (const w of W) await gate3PreviewRun(o, w);
   }
+  if (want("r3c")) for (const mode of ["preview", "live"]) for (const o of options) for (const w of W) await r3cRun(mode, o, w);
 }

@@ -20,7 +20,8 @@ import type { LiveCapabilities, MascotArt } from "../types.js";
 export const ARRIVE = {
   mark: "LMS-BOT",
   markDesc: "숭실대 LMS를 대신 읽는 에이전트",
-  skip: "건너뛰기",
+  /** Names what it skips (repair r3 C3): a bare 건너뛰기 at the top corner did not say it leaves the 안내 (not the site). */
+  skip: "안내 건너뛰기",
   eyebrow: { chip: "숭실대 LMS", text: "대신 읽어 주는 에이전트" },
   /** Two fixed lines at 1440 (the break sits after the second word group); three at 390. */
   h1: ["학교 LMS는", "에이전트가 읽고,", "너는", "고르기만"],
@@ -88,7 +89,11 @@ export function createProofCard(doc: Document, motion: StageMotion, opts: { repl
   meta.append(make("span", "lms-onb-proof__course", n.course), make("span", "lms-onb-proof__day", n.day), make("span", "lms-onb-tag", n.kind), make("span", "lms-onb-ex", EXAMPLE.chip), stamp);
   let replay: HTMLButtonElement | null = null;
   if (opts.replay) {
-    replay = make("button", "lms-onb-proof__replay", ARRIVE.replay); // '↻' is drawn by CSS
+    // '↻' is drawn by CSS; the word sits in its own span so 390 can draw the icon alone (repair r3 C4: the card's top
+    // row holds it without wrapping) while the button keeps its name.
+    replay = make("button", "lms-onb-proof__replay");
+    replay.append(make("span", "lms-onb-proof__replayword", ARRIVE.replay));
+    replay.setAttribute("aria-label", ARRIVE.replay);
     replay.type = "button";
     replay.addEventListener("click", () => play(0));
     meta.append(replay);
