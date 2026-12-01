@@ -582,6 +582,34 @@ test("handle.closeForm does what 취소 does: the form hides and the password an
   assert.deepEqual([ui.form().hidden, ui.input("password").value, error()], [true, "", ""]);
 });
 
+for (const [name, answer] of [
+  ["unavailable (network)", () => { throw new TypeError("synthetic network failure"); }],
+  ["invalid_input (400)", () => Response.json({ status: "bad_request" }, { status: 400 })],
+  ["refused view (200)", () => Response.json(view({ state: "failed", loginId: "test-student", verification: { status: "rejected", reason: "synthetic" } }))],
+] as const) {
+  test(`handle.closeForm during an in-flight submit empties a password retyped while it waits (answer: ${name})`, async t => {
+    let finish!: () => void;
+    t.mock.method(globalThis, "fetch", async (path: string) => {
+      if (path === "/api/student/connect") { await new Promise<void>(resolve => { finish = resolve; }); return answer(); }
+      return Response.json(view());
+    });
+    const ui = mountUi([]);
+    await flushUi();
+    ui.handle.openForm();
+    ui.input("loginId").value = "test-student";
+    ui.input("password").value = "first-try-secret";
+    ui.form().dispatchEvent(new Event("submit"));
+    assert.equal(ui.form().hidden, false, "the form stays visible and editable while the submit runs");
+    ui.input("password").value = "second-try-secret";  // retyped during '연결 중이에요.'
+    ui.handle.closeForm();                              // the gate closes: Esc, ×, 나중에, scrim or a route change
+    assert.equal(ui.input("password").value, "", "closing the gate leaves no typed password behind");
+    finish(); await flushUi(); await flushUi();
+    assert.equal(ui.input("password").value, "", "nor after the answer");
+    ui.handle.openForm();
+    assert.equal(ui.input("password").value, "", "nor on the next opening, so one click cannot send it again");
+  });
+}
+
 test("handle.collect sends exactly one POST /api/student/collect, and nothing more while it is in flight", async t => {
   const calls: string[] = [];
   let finish!: () => void;

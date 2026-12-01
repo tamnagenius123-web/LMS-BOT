@@ -50,8 +50,8 @@ export interface ConnectionHandle {
   openForm(): void;
   /** Same as the form's 취소: hides the form and empties the password field and the form's error. Core calls it whenever
    *  the gate closes, so a password typed in the gate never waits in the page for its next opening (the browser never
-   *  holds or replays a credential). Does nothing while a submit is in flight: the password field is already empty then,
-   *  and the answer decides what the form shows. */
+   *  holds or replays a credential). While a submit is in flight it only empties the password field (the student may
+   *  have retyped it while waiting) and leaves the form's visibility and error to the answer. */
   closeForm(): void;
   /** Same as the section's 수집 시작: POST /api/student/collect once. Returns false, sending nothing, while another
    *  request of the section is in flight. Core calls it only from the student's own click on [첫 읽기 시작], never by
@@ -468,7 +468,7 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   return {
     section,
     openForm() { if (form.hidden) void runAction("connect"); },
-    closeForm() { if (!submitted?.pending) cancelForm(); },
+    closeForm() { passwordInput.value = ""; if (!submitted?.pending) cancelForm(); },
     collect() {
       if (busy) return false;
       void runAction("collect");
