@@ -1635,17 +1635,19 @@ export async function runOnboarding(env) {
   //       next 800 ms (keepForm has nothing left to bring up), and the chip and the title are then in the band or wholly
   //       under the top bar, never half (final audit arrival-2: +137 px at 1280×720, +15 px at 1366×768).
   //   R8C the stage's scroll goes one way while the gate arrives (its scrollTop at every animation frame from the click
-  //       that opens 04 — 바로 연결, the dock's button at 03 — for 2.5 s) and while it answers (from the Enter that submits,
-  //       2.6 s: 360×740 refused, 390×844 verified): never back against its overall direction by more than 4 px (final
-  //       audit arrival-3: Chrome's scroll anchoring, show()'s heading scrollIntoView, a placement measured against 03's
-  //       leaving toast).
+  //       that opens 04 — 바로 연결, from 04's first frame, since 00 → 04 swaps the scene; the dock's button at 03, from
+  //       03's last frame — for 2.5 s) and while it answers (from the Enter that submits, 2.6 s: 360×740 refused, 390×844
+  //       verified): never back against its overall direction by more than 4 px (final audit arrival-3: Chrome's scroll
+  //       anchoring, show()'s heading scrollIntoView, a placement measured against 03's leaving toast).
   const R8_KEEP = 12, R8_SLACK = 4;
-  /** In-page: the stage's scrollTop at every animation frame until window.__r8Stop(). */
-  const r8Sample = () => {
+  /** In-page: the stage's scrollTop at every animation frame until window.__r8Stop(); `gateOnly`: only while it shows 04
+   *  (00 → 04 swaps the whole scene and starts the new one at its top, and Playwright may have scrolled 00 to reach its
+   *  button; 03 → 04 keeps the workspace, so its last frame at 03 counts). */
+  const r8Sample = gateOnly => {
     const root = document.querySelector("#lms-onboarding"), log = window.__r8 = [];
     let on = true;
     window.__r8Stop = () => { on = false; return log; };
-    const tick = () => { if (!on) return; log.push(root?.scrollTop ?? -1); requestAnimationFrame(tick); };
+    const tick = () => { if (!on) return; if (!gateOnly || root?.dataset.step === "gate") log.push(root?.scrollTop ?? -1); requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
   };
   const r8Stop = page => page.evaluate(() => window.__r8Stop?.() ?? []);
@@ -1676,7 +1678,7 @@ export async function runOnboarding(env) {
   /** R8B: the first key or tap, the scroll over the next 800 ms, and the chip and title after it. */
   const r8Touch = async (c, how, at) => {
     const { page } = c;
-    await page.evaluate(r8Sample);
+    await page.evaluate(r8Sample, true);
     if (how === "key") await page.keyboard.type("t");
     else await page.locator("#lms-onboarding input[name='loginId']").click({ timeout: 4000 });
     await sleep(800);
@@ -1700,7 +1702,7 @@ export async function runOnboarding(env) {
       await c.click(c.dock()); await frame("03");
       await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
     }
-    await page.evaluate(r8Sample);
+    await page.evaluate(r8Sample, path !== "main");
     await c.click(path === "main" ? c.dock() : page.locator("#lms-onboarding [data-command='connect-now']").first());
     await sleep(2500);
     r8Monotonic(c, await r8Stop(page), path === "main" ? "03 → 04" : "00 바로 연결 → 04");
@@ -1726,7 +1728,7 @@ export async function runOnboarding(env) {
     await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
     await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
     await sleep(600);
-    await page.evaluate(r8Sample);
+    await page.evaluate(r8Sample, true);
     await page.locator("#lms-onboarding input[name='password']").press("Enter");
     await sleep(2600);
     r8Monotonic(c, await r8Stop(page), `${kind} answer`);
