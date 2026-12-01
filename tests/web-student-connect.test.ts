@@ -318,14 +318,17 @@ test("only the exact known HTTP status and error code pair offers account recove
 
 class UiElement extends EventTarget {
   static focused: UiElement | null = null;
+  /** The options of the last focus() call (DP03.3 repair r5: the gate's own focus does not scroll). */
+  static focusOptions: FocusOptions | undefined = undefined;
   children: UiElement[] = [];
+  attributes = new Map<string, string>();
   value = "";
   name = "";
   textContent = "";
   hidden = false;
   constructor(readonly tag: string) { super(); }
-  setAttribute() {}
-  focus() { UiElement.focused = this; }
+  setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  focus(options?: FocusOptions) { UiElement.focused = this; UiElement.focusOptions = options; }
   append(...nodes: UiElement[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: UiElement[]) { this.children = nodes; }
 }
@@ -760,4 +763,61 @@ test("a submit whose answer is not a view (invalid input, unreadable) settles wi
   await flushUi();
   assert.deepEqual(ui.handle.submission(), { pending: false, answer: null });
   assert.equal(ui.form().hidden, false, "the form stays open with its error");
+});
+
+// ---------- DP03.3 repair r5 M2: the status element names its presentation (an additive, invisible hook) ----------
+test("the status element names the presentation it shows (data-presentation), for every state and every request in flight", async t => {
+  const replies: Record<string, StudentConnectionView | null> = { "/api/student/connection": view() };
+  let hold: (() => void) | null = null;
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/collect" || path === "/api/student/connect") await new Promise<void>(resolve => { hold = resolve; });
+    const reply = replies[path] ?? null;
+    return reply ? Response.json(reply) : Response.json({ status: "sign_in_required" }, { status: 401 });
+  });
+  const ui = mountUi([]);
+  const named = () => ui.section.children[0]!.attributes.get("data-presentation");
+  await flushUi();
+  assert.equal(named(), "unconnected", "signed out");
+  // a refused submit: the gateway's real answer carries no reason
+  replies["/api/student/connect"] = view({ state: "failed", loginId: "test-student", verification: { status: "rejected", reason: null } });
+  ui.handle.openForm();
+  ui.input("loginId").value = "test-student"; ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  assert.equal(named(), "connecting", "while the submit runs");
+  hold!(); await flushUi();
+  assert.equal(named(), "rejected", "refused without a reason: the gate's own words say all of it");
+  assert.match(ui.text(), /학교 로그인이 거부되어 연결에 실패했어요\. 거부 사유가 전달되지 않았어요\./, "the section's words are unchanged (BE07)");
+  replies["/api/student/connect"] = view({ state: "failed", loginId: "test-student", verification: { status: "rejected", reason: "아이디 또는 비밀번호가 올바르지 않습니다." } });
+  ui.handle.openForm();
+  ui.input("loginId").value = "test-student"; ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  hold!(); await flushUi();
+  assert.equal(named(), "rejected-reason", "a school's reason is its own presentation: a gate keeps it");
+  // a session: verified, then a collect in flight, then the recovery answers
+  replies["/api/student/connection"] = view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } });
+  ui.handle.reload(); await flushUi();
+  assert.equal(named(), "verified");
+  replies["/api/student/collect"] = null; // 401 sign_in_required
+  assert.equal(ui.handle.collect(), true);
+  assert.equal(named(), "collecting", "while the collect runs");
+  hold!(); await flushUi();
+  assert.equal(named(), "sign-in-required");
+  const kinds = new Set<string>();
+  for (const v of [view({ state: "connected", loginId: "x", credential: "sealed", verification: { status: "unavailable", reason: BLOCKED_REASON } }),
+    view({ state: "needs_user_action", loginId: "x", credential: "sealed", verification: { status: "needs_user_action", reason: null } })]) kinds.add(describeConnection(v).kind);
+  kinds.add(describeConnection(view({ verification: { status: "unavailable", reason: BLOCKED_REASON } }), "submission").kind);
+  assert.deepEqual([...kinds], ["unverified", "needs-user", "unverified-attempt"]);
+});
+
+test("handle.openForm({ preventScroll: true }) focuses the id field without scrolling; the section's own 계정 연결 still scrolls it into view", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(view()));
+  const ui = mountUi([]);
+  await flushUi();
+  ui.handle.openForm({ preventScroll: true });
+  assert.equal(UiElement.focused, ui.input("loginId"));
+  assert.deepEqual(UiElement.focusOptions, { preventScroll: true }, "the gate's own focus leaves the scroll to the stage");
+  ui.handle.closeForm();
+  ui.click(/계정 연결/);
+  assert.equal(UiElement.focused, ui.input("loginId"));
+  assert.ok(!UiElement.focusOptions?.preventScroll, "the section's button focuses as before");
 });

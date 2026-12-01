@@ -543,6 +543,14 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-gate__acts { justify-content: flex-start; margin-top: 14px; }
 /* While the section's form is open its own [계정 연결] row repeats it: the form's buttons are the ones to press. */
 .lms-onb-gate #live-connection:has(> .live-connect-form:not([hidden])) > .live-actions { display: none; }
+/* Inside a gate (this cell and the standalone sheet) the section's status lines the gate already says in its own words
+   are not shown (repair r5 M2): a refusal's headline and its no-reason fallback ('거부 사유가 전달되지 않았어요' read as a
+   fault beside the gate's '학교가 … 로그인을 받지 않았어요'), and the signed-out line that says 수집 where the gate says
+   첫 읽기. The school's own reason, and every other presentation (requests in flight, recovery, errors), stay. The names
+   are the section's own data-presentation (student-connect.ts); its words and its place in 설정 are unchanged. */
+:is(.lms-gate, .lms-onb-gate) #live-connection [role="status"][data-presentation="rejected"] > p,
+:is(.lms-gate, .lms-onb-gate) #live-connection [role="status"][data-presentation="rejected-reason"] > p:first-child,
+:is(.lms-gate, .lms-onb-gate) #live-connection [role="status"][data-presentation="unconnected"] > p:not(:first-child) { display: none; }
 .lms-onb-gate .lms-onb-gate__btn { min-height: 44px; padding: 0 20px; font-size: 15px; background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); border-color: rgba(10, 12, 18, .16); }
 /* At the gate the example around it stays in view, quieter: it takes no input. */
 .lms-onb-ws[data-beat="gate"] :is(.lms-onb-inbox, .lms-onb-rail) { opacity: .72; }
