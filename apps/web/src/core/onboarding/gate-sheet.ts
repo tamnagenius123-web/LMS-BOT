@@ -2,7 +2,8 @@
 // stage (docs/design/ui/v3/ONBOARDING.md §9 '게이트 단독 모드').
 // - The section: the real #live-connection (its form holds the app's only password field) is borrowed by a DOM move
 //   (createSectionSlot, through context.ts connectSlot) and given back on close. Nothing here reads, keeps or redraws
-//   what the student types; the handle (ConnectionHandle) is the only way in.
+//   what the student types; the handle (ConnectionHandle) is the only way in. Closing does what the form's 취소 does
+//   (handle.closeForm), so no typed password stays behind.
 // - The words: gateView(livePhase(snapshot), …) and nothing else (flow.ts). The preview: previewGateView with the
 //   preview's own not-connected notice in the slot, never '연결됨'.
 // - The first read: [첫 읽기 시작] calls handle.collect() on the student's click; nothing here ever calls it by itself.
@@ -269,6 +270,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   function close(): void {
     if (!opened) return;
     opened = false; shown = null;
+    // Every way out (나중에 연결, Esc, 닫기, the scrim, a route change) does what the form's 취소 does before the section
+    // goes back: a password typed here never waits in the page for the next opening (security-1).
+    live?.connection?.closeForm();
     restore?.(); restore = null;
     for (const off of unbind.splice(0)) off();
     for (const x of inerted.splice(0)) x.inert = false;

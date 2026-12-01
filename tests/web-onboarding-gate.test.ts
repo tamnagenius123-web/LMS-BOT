@@ -141,7 +141,7 @@ test("first read: the gate says it is asking only until the section has re-read 
 test("the live source's connection handle is null until student-live has mounted, then the one attached", () => {
   const source = createLiveSource({} as HTMLElement, async () => ({ kind: "unavailable" }));
   assert.equal(source.connection, null);
-  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, collect: () => true, submission: () => null };
+  const handle: ConnectionHandle = { section: {} as HTMLElement, openForm() {}, closeForm() {}, collect: () => true, submission: () => null };
   source.attach(handle);
   assert.equal(source.connection, handle);
   assert.deepEqual(source.snapshot(), { overview: null, connection: null }, "attaching reads nothing and changes no snapshot");

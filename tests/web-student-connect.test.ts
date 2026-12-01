@@ -533,6 +533,39 @@ test("handle.openForm opens the form like 계정 연결: id focused, password em
     ["test-student", "typed-secret", "아이디와 비밀번호를 확인해 주세요.", ui.input("password")]);
 });
 
+test("handle.closeForm does what 취소 does: the form hides and the password and its error are emptied; a submit in flight is left alone", async t => {
+  let finish!: () => void;
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/connect") {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return Response.json({ status: "bad_request" }, { status: 400 });
+    }
+    return Response.json(view());
+  });
+  const ui = mountUi([]);
+  await flushUi();
+  const error = () => ui.form().children[2]!.textContent;
+  ui.handle.openForm();
+  ui.input("loginId").value = "test-student";
+  ui.input("password").value = "typed-secret";
+  ui.form().children[2]!.textContent = "아이디와 비밀번호를 확인해 주세요.";
+  ui.handle.closeForm();
+  assert.deepEqual([ui.form().hidden, ui.input("password").value, error()], [true, "", ""],
+    "a gate that closes leaves no typed password waiting for its next opening");
+  ui.handle.openForm();
+  assert.deepEqual([ui.form().hidden, ui.input("password").value], [false, ""], "the next opening starts with an empty password");
+  // While a submit is in flight the field is already empty, and the answer decides what the form shows.
+  ui.input("loginId").value = "test-student";
+  ui.input("password").value = "typed-secret";
+  ui.form().dispatchEvent(new Event("submit"));
+  ui.handle.closeForm();
+  assert.deepEqual([ui.form().hidden, ui.input("password").value], [false, ""]);
+  finish(); await flushUi();
+  assert.deepEqual([ui.form().hidden, error()], [false, "아이디와 비밀번호를 확인해 주세요."], "the answer's own error still shows");
+  ui.handle.closeForm();
+  assert.deepEqual([ui.form().hidden, ui.input("password").value, error()], [true, "", ""]);
+});
+
 test("handle.collect sends exactly one POST /api/student/collect, and nothing more while it is in flight", async t => {
   const calls: string[] = [];
   let finish!: () => void;
@@ -583,7 +616,7 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   assert.deepEqual(ui.handle.submission(), settled);
   assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
     "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
-  assert.deepEqual(Object.keys(ui.handle).sort(), ["collect", "openForm", "section", "submission"]);
+  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "openForm", "section", "submission"]);
   const exposed = JSON.stringify([ui.handle.submission(), Object.entries(ui.handle).filter(([k]) => k !== "section")]);
   assert.doesNotMatch(exposed, /test-student|typed-secret|loginId|password/);
   const copy = ui.handle.submission()!;
