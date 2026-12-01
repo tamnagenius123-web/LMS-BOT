@@ -46,6 +46,8 @@ export interface MotionClock {
   reduced(): boolean;
 }
 const REDUCED_DELAY = 0.35;
+/** keepForm (04): the gap kept between the form's buttons and the dock / top bar, and how long a smooth reveal runs. */
+const KEEP_GAP = 12, KEEP_SMOOTH_MS = 700;
 /** Landing A starts by itself this long after the gate says 내 시간표를 찾았어요 (a cut, or the dock's button, hurries it). */
 const AUTO_LAND_MS = 1400;
 
@@ -121,6 +123,8 @@ export function createStage(d: StageDeps): Stage {
   let open = false, root: HTMLElement | null = null, scene: HTMLElement | null = null, view: StepView | null = null, beats: BeatsView | null = null;
   let dockWrap: HTMLElement | null = null, dock: DockParts | null = null, toastEl: HTMLElement | null = null, resize: ResizeObserver | null = null;
   let unbind: (() => void)[] = [], gate: StageGate | null = null;
+  /** The open form's keep (keepForm below): its listeners while the gate is up; smoothUntil: a smooth reveal runs. */
+  let keepOff: (() => void) | null = null, smoothUntil = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
     const e = doc.createElement(tag); e.className = css; if (text) e.textContent = text; return e;
   };
@@ -284,7 +288,8 @@ export function createStage(d: StageDeps): Stage {
 
   // ---------- 04: the gate in the workspace ----------
   function gateCell(): HTMLElement {
-    gate ??= createStageGate({
+    if (gate) return gate.el;
+    gate = createStageGate({
       doc, live: d.live, motion, slot: d.slot, previewNotice: d.previewNotice, announce: d.announce,
       changed(v, prev) {
         if (!open || root?.dataset.step !== "gate" || !dock) return;
@@ -297,15 +302,62 @@ export function createStage(d: StageDeps): Stage {
         const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
         // After this paint: the gate opens the form (its id field takes focus) right after telling the stage, and a
         // focus that lands during a smooth scroll stops it. The form it opened comes into view with it.
-        if (prev && prev.title !== v.title && gate && beats && !typing) queueMicrotask(() => { if (open && gate && beats && root?.dataset.step === "gate") beats.reveal(gate.el, false, formIn(gate)); });
+        if (prev && prev.title !== v.title && gate && beats && !typing) queueMicrotask(() => { if (open && gate && beats && root?.dataset.step === "gate") revealGate(beats, gate, false); });
       },
     });
+    keepOff = watchForm(gate.el);
     return gate.el;
+  }
+  /** The gate comes into view with its open form (BeatsView.reveal); a smooth scroll is left to finish before keepForm
+   *  checks the form's buttons again. */
+  function revealGate(b: BeatsView, g: StageGate, still: boolean): void {
+    const smooth = !still && !motion.reduced;
+    smoothUntil = smooth ? performance.now() + KEEP_SMOOTH_MS : 0;
+    b.reveal(g.el, still, formIn(g));
+    if (smooth) setTimeout(keepForm, KEEP_SMOOTH_MS + 20);
+  }
+  /** While the section's form is open in the gate and focus is in it, its submit row ([연결하기] [취소]) ends above the
+   *  dock, the 390 tabbar and the on-screen keyboard's edge (visualViewport). It runs whenever the layout under the form
+   *  changes — the form opening and its field taking focus after the reveal, the dock folding to its button row, the
+   *  keyboard resizing the viewport, focus moving between the fields — in the moving, reduced-motion and still paths
+   *  alike; the student's own scrolling never runs it. The focused field has priority: when the row cannot fit as well,
+   *  the field stays under the top bar. */
+  function keepForm(): void {
+    if (!open || !root || root.dataset.step !== "gate" || !gate || performance.now() < smoothUntil) return;
+    const form = formIn(gate), a = doc.activeElement;
+    if (!form || !(a instanceof HTMLElement) || !form.contains(a)) return;
+    const row = form.querySelector<HTMLElement>(":scope > .live-actions") ?? form.querySelector<HTMLElement>("button[type=submit]")?.parentElement ?? null;
+    const field = a.matches("input, textarea, select") ? a : form.querySelector<HTMLElement>("input:not([type=hidden])");
+    const box = (el: Element | null | undefined) => el?.getClientRects().length ? el.getBoundingClientRect() : null;
+    const r = box(row), f = box(field);
+    if (!r || !f) return;
+    const vv = globalThis.visualViewport, edge = vv ? Math.min(innerHeight, vv.offsetTop + vv.height) : innerHeight;
+    const lo = (box(root.querySelector(".lms-onb-top"))?.bottom ?? 0) + KEEP_GAP;
+    const hi = Math.min(edge, box(dockWrap)?.top ?? edge, box(root.querySelector(".lms-onb-nav"))?.top ?? edge) - KEEP_GAP;
+    const dy = f.top < lo ? f.top - lo : r.bottom > hi ? Math.min(r.bottom - hi, f.top - lo) : 0;
+    if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: "auto" });
+  }
+  /** keepForm's triggers: the gate's and the dock's size, focus coming into the gate, the (visual) viewport's size. */
+  function watchForm(el: HTMLElement): () => void {
+    let frame = 0;
+    const soon = () => { if (!frame) frame = requestAnimationFrame(() => { frame = 0; keepForm(); }); };
+    const focused = (e: Event) => { if (e.target instanceof Node && el.contains(e.target)) soon(); };
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(soon) : null;
+    ro?.observe(el);
+    if (dockWrap) ro?.observe(dockWrap);
+    const vv = globalThis.visualViewport;
+    doc.addEventListener("focusin", focused);
+    addEventListener("resize", soon);
+    vv?.addEventListener("resize", soon);
+    return () => {
+      ro?.disconnect(); cancelAnimationFrame(frame);
+      doc.removeEventListener("focusin", focused); removeEventListener("resize", soon); vv?.removeEventListener("resize", soon);
+    };
   }
   /** The section's form while it is open in the gate: with the trust lines beside it the gate is taller than the band
    *  between the top bar and the dock, and the form (the field the gate focused, 연결하기) is what must stand clear. */
   const formIn = (g: StageGate): HTMLElement | undefined => g.el.querySelector<HTMLElement>("form:not([hidden])") ?? undefined;
-  function closeGate(): void { release(gate); gate = null; }
+  function closeGate(): void { keepOff?.(); keepOff = null; release(gate); gate = null; }
   /** Every way the stage's gate gives the borrowed section back (a step back, 나중에 연결, Esc, the landing, a route change)
    *  first does what the form's 취소 does, as the standalone sheet does on close: a password typed at 04 never waits in
    *  the page for the next opening (U1+U2 review security-1). */
@@ -395,7 +447,7 @@ export function createStage(d: StageDeps): Stage {
         // top under the top bar, its title and the field above the dock (at 390 the dock folds to its button row while a
         // field has focus).
         const into = g.enter();
-        if (still) requestAnimationFrame(() => b.reveal(g.el, true, formIn(g))); else b.reveal(g.el, false, formIn(g));
+        if (still) requestAnimationFrame(() => revealGate(b, g, true)); else revealGate(b, g, false);
         if (into === "form" && moving) { d.announce(view.title); return; }
       }
     }
@@ -434,6 +486,7 @@ export function createStage(d: StageDeps): Stage {
     motion.clear();
     for (const off of unbind.splice(0)) off();
     resize?.disconnect(); resize = null;
+    keepOff?.(); keepOff = null;
     root = null; scene = null; view = null; beats = null; dock = null; dockWrap = null; toastEl = null; gate = null;
     return { el, gate: g };
   }
