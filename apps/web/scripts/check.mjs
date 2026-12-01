@@ -214,7 +214,9 @@ const PHRASES = [
   ["usage", `\\$${Z}`],
 ].map(([area, src]) => [area, new RegExp(src, "g")]);
 /** '0이 아니라 모름', '0건이 아니라', '0이 아닌': the honest wording names the zero to deny it (the text after `end`). */
-const denied = (text, end) => /^\s*(?:건|개)?\s*(?:이|가|은|는)?\s*아니/.test(text.slice(end, end + 10));
+/** The honest wording right after a zero ('0이 아니라', '0건은 아니…'), on the same line: the text layer joins values with
+ *  '\n', so a real zero at a line's end never borrows the next value's '아니' (DP03.3 repair r3). */
+const denied = (text, end) => /^[^\S\n]*(?:건|개)?[^\S\n]*(?:이|가|은|는)?[^\S\n]*아니/.test(text.slice(end, end + 10));
 /** A standalone zero in an element's own text that is a count, not the honest wording that denies it. */
 const countedZero = text => [...text.matchAll(new RegExp(Z, "g"))].find(m => !denied(text, m.index + m[0].length));
 /** Counted zeros for areas core does not let count. `items` come from countProbe. */
@@ -254,6 +256,9 @@ function countControls() {
     ["aria-label '필요해요 0' beside the honest inbox reason", [region(HONEST), page("필요해요 0")], true],
     ["the region: the honest reason, then a real 0", [region(`${HONEST} · 공지 0건`), page()], true],
     ["a count element 0 beside the honest reason", [region(HONEST), { layer: "count", area: "inbox", text: "0", at: "span.count" }, page()], true],
+    // the text layer joins values with '\n': a real zero at a line's end never borrows the next line's '아니' (DP03.3 r3)
+    ["aria-label '새 항목 0', then a value starting with '아니'", [region(HONEST), page("새 항목 0", "아니요, 나중에")], true],
+    ["the region: a real 0 at a line's end, then '이 아니…' on the next line", [region(`공지 0\n이 아니면 다시 확인`), page()], true],
   ];
   const wrong = cases.filter(([, items, caught]) => (countFindings(items, none).length > 0) !== caught).map(([label, , caught]) => `${label}: ${caught ? "missed" : "counted"}`);
   if (wrong.length) throw new Error(`count rule negative controls: ${wrong.join(" · ")}`);
