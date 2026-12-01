@@ -95,7 +95,7 @@ try {
     window.notebookEvents = [];
     document.addEventListener("student-notebook-change", e => window.notebookEvents.push(e.detail));
   });
-  await page.goto(origin);
+  await page.goto(origin + "/?onboarding=0");
   await verifyCourseNotes({ page, courseId, reopen: storage.reopen, holdRead,
     asOwner: () => useSession(tokens[0]), asPeer: () => useSession(tokens[1]),
     removeOwnerCourse: () => members.delete(owner.userId), restoreOwnerCourse: () => members.add(owner.userId) });

@@ -76,7 +76,7 @@ try {
     await connectButton().waitFor();
   };
 
-  await page.goto(origin);
+  await page.goto(origin + "/?onboarding=0");
   await connectButton().click();
   await submit(loginId);
   await panel.getByText("지금은 학교 로그인을 확인할 수 없어요.", { exact: true }).waitFor();

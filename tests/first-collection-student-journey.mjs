@@ -29,7 +29,7 @@ try {
   page.setDefaultTimeout(8_000);
   const noteReply = action => page.waitForResponse(response => new URL(response.url()).pathname === "/api/student/course-notes"
     && response.request().method() === "POST" && response.request().postDataJSON()?.action === action);
-  await page.goto(COLLECTION_ORIGIN);
+  await page.goto(COLLECTION_ORIGIN + "/?onboarding=0");
   await page.getByRole("button", { name: "계정 연결", exact: true }).click();
   await page.getByLabel("LMS 아이디").fill("synthetic-student");
   await page.getByLabel("비밀번호").fill("synthetic-password");

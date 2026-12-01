@@ -27,7 +27,7 @@ try {
   });
   await signIn(f.cookie);
   const page = await ctx.newPage(); page.setDefaultTimeout(5_000);
-  await page.goto(DETAIL_ORIGIN);
+  await page.goto(DETAIL_ORIGIN + "/?onboarding=0");
   const review = page.getByRole("region", { name: "내 기억", exact: true });
   await review.getByText("내 기억", { exact: true }).click();
   await review.getByText("연결된 근거 1개", { exact: true }).click();

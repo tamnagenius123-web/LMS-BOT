@@ -28,7 +28,7 @@ try {
   });
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
-  await page.goto(fixture.origin);
+  await page.goto(fixture.origin + "/?onboarding=0");
   await page.getByText("노트북 자료 선택", { exact: true }).click();
   await page.getByLabel("노트북 ID", { exact: true }).fill("large");
   await page.getByRole("button", { name: "노트북 열기" }).click();

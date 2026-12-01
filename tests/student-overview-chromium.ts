@@ -109,7 +109,7 @@ try {
     }
     throw new Error("Expected actual live-mode DOM state was never rendered");
   }
-  await cdp("Page.navigate", { url: origin + "/" });
+  await cdp("Page.navigate", { url: origin + "/?onboarding=0" });
   const denied = await waitForContent("학생 계정 연결이 필요해요");
   assert.ok(!denied.includes(f.names.owner) && !denied.includes(f.names.peer));
   assert.deepEqual(f.reads, []);
@@ -120,7 +120,7 @@ try {
     path: "/", secure: true, httpOnly: true, sameSite: "Strict",
   });
   assert.equal(set.success, true, "Synthetic Secure cookie did not install");
-  await cdp("Page.navigate", { url: origin + "/" });
+  await cdp("Page.navigate", { url: origin + "/?onboarding=0" });
   const ready = await waitForContent(f.names.owner);
   assert.match(ready, /월 3-4.*FIXTURE-ROOM/s);
   assert.ok(!ready.includes(f.names.peer));

@@ -89,7 +89,7 @@ try {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(5_000);
-  const [overview] = await Promise.all([page.waitForResponse(origin + "/api/student/overview"), page.goto(origin)]);
+  const [overview] = await Promise.all([page.waitForResponse(origin + "/api/student/overview"), page.goto(origin + "/?onboarding=0")]);
   assert.equal(overview.status(), 200, "student overview must accept the timetable's stored course key");
   assert.ok((await overview.json()).courses.some(course => course.id === courseKey));
   const course = page.getByRole("listitem").filter({ hasText: courseName });
