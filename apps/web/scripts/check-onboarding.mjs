@@ -1647,7 +1647,7 @@ export async function runOnboarding(env) {
 
   // ---------- group r8 (DP03.3 repair r8 A: the gate's arrival at desktop heights, and without a bounce) ----------
   //   R8A arrival at the stage gate (live; 00 바로 학교 계정 연결 then reloaded at the gate, and the main path 03 → 04;
-  //       1366×768 and 1280×720, normal and reduced motion, and 390×560): focus is on the id field (O13) and its row (label
+  //       1366×768 and 1280×720 (1280×720's connect path in reduced motion too), and 390×560): focus is on the id field (O13) and its row (label
   //       and field) stands in the band between the top bar and the dock (and the tabbar while it shows); the trust
   //       block's first line too whenever trust line → that row fits the band; the chip, the title, the gate's first line
   //       and the trust line are each in the band or wholly under the top bar, never a sliver at its edge; over 640 px
