@@ -57,15 +57,17 @@ export function stageGateButtons(v: GateView): StageGateButtons {
 }
 /** The dock at 04: the step is 연결 (the progress chip says so), the status word and pose are the gate's own. On the way
  *  in (no attempt answered yet: ① is still todo) the dock frames the step ('학교 계정 연결 · 예시는 여기까지예요'); once an
- *  answer drives the gate it says what the gate says — its title and first line — so at 390, with the gate's title
- *  scrolled away, the dock never keeps the entry words beside a refused or unverified answer (repair R10). */
-export function gateDockWords(v: GateView, mode: DataSource): DockWords {
+ *  answer drives the gate it says what the gate says — its title and first line — while the gate's title is off screen
+ *  (390, scrolled to the form), so the dock never keeps the entry words beside a refused or unverified answer (repair
+ *  R10); while that title is on screen (`titleSeen`) it names the step and says no more, never the same words twice
+ *  (repair r5 M2). */
+export function gateDockWords(v: GateView, mode: DataSource, titleSeen = false): DockWords {
   const b = stageGateButtons(v).dock;
-  const entry = mode === "preview" || v.steps[0]?.state === "todo";
+  const entry = mode === "preview" || v.steps[0]?.state === "todo", echo = !entry && !titleSeen;
   const first = v.lines.find(l => !l.aux && !l.trust)?.text ?? "";
   return { pose: v.pose, word: v.word,
-    title: entry ? GATE_WORDS.dock.title : v.title,
-    desc: mode === "preview" ? GATE_WORDS.dock.preview : entry ? GATE_WORDS.dock.live : first,
+    title: echo ? v.title : GATE_WORDS.dock.title,
+    desc: mode === "preview" ? GATE_WORDS.dock.preview : entry ? GATE_WORDS.dock.live : echo ? first : "",
     primary: b?.label ?? "", command: b?.command ?? "later", quiet: b?.quiet ?? true };
 }
 
@@ -135,15 +137,15 @@ export function createStageGate(d: StageGateDeps): StageGate {
   const off: (() => void)[] = [];
 
   const showsNow = () => el.isConnected && !el.closest("[hidden]");
-  /** The gate opening the form itself: the id field takes focus without the keyboard's scroll (the stage brings the
-   *  gate into view from its top, so its title stays readable); a field the student taps scrolls to the centre. */
+  /** The gate opening the form itself: the id field takes focus without any scroll (preventScroll, repair r5: the stage
+   *  places the gate, its title and trust block first); a field the student taps scrolls to the centre. */
   let opening = false;
   function openForm(): boolean {
     const handle = live?.connection;
     formWanted = false;
     if (!handle) return false;
     opening = true;
-    try { handle.openForm(); } finally { opening = false; }
+    try { handle.openForm({ preventScroll: true }); } finally { opening = false; }
     return el.contains(doc.activeElement);
   }
 
