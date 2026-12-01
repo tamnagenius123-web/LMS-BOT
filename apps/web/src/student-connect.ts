@@ -277,7 +277,7 @@ export function describeConnection(
   if (view.collection.status === "blocked") {
     lines.push("수집을 마치지 못했어요. 잠시 후 다시 시도해 주세요.", "학교 로그인이 풀렸다면 로그인 확인을 다시 진행해 주세요.");
   } else if (view.collection.status === "committed") {
-    lines.push("수집이 완료됐어요.");
+    lines.push("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.");
   } else {
     lines.push("아직 수집을 시작하지 않았어요.");
   }
