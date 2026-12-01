@@ -10,11 +10,13 @@
 //   (오늘로 가기 · 예시 워크스페이스로 계속); stageGateButtons says which goes where.
 // After a submit the cell follows the live phase and this page's own answer (ConnectionHandle.submission) through the
 // same gateView; a step cell changes only when a real answer arrives. The flow records only that a submit happened
-// (context.ts submit capture → flow.submitted), never its outcome.
-import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
+// (context.ts submit capture → flow.submitted), never its outcome. What the cell remembers between paints (the first
+// read, the answer spent) is the standalone sheet's own GateMemory (gate-sheet.ts createGateMemory, repair r2), so the
+// section's own 수집 시작 is the first read here too (truth-4 / ux-1) and a verified answer never outlives the server's
+// own later answer (code-1).
 import { animate, SPRING } from "../motion.js";
-import { gateView, previewGateView, type GateView } from "./flow.js";
-import { firstReadAfter, firstReadContext, shouldOpenForm, stillNotStarted, type FirstRead } from "./gate-sheet.js";
+import type { GateView } from "./flow.js";
+import { createGateMemory, shouldOpenForm } from "./gate-sheet.js";
 import type { DockWords } from "./stage-beats.js";
 import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
@@ -122,18 +124,16 @@ export function createStageGate(d: StageGateDeps): StageGate {
     const b = (e.target as Element).closest<HTMLButtonElement>("button[data-action]");
     if (b) run(b.dataset.action as "first-read" | "open-form");
   });
+  // The section's own buttons change what runs (its 수집 시작 sets collecting() before any live change): repaint after
+  // the click, once the section's own handler has run (as the sheet does).
+  slot.addEventListener("click", e => { if ((e.target as Element | null)?.closest?.("button")) schedule(); });
   el.append(head, title, lines, why, steps, acts, slot);
 
-  let shown: GateView | null = null, started = false, scheduled = false, formWanted = false, first: FirstRead = "idle";
+  let shown: GateView | null = null, started = false, scheduled = false, formWanted = false;
+  const memory = createGateMemory(live);
   let restore: (() => void) | null = null, unsubscribe: (() => void) | null = null;
   const off: (() => void)[] = [];
 
-  function compute(): GateView {
-    if (!live) return previewGateView(LIVE_CAPABILITIES);
-    const snap = live.snapshot();
-    return gateView(livePhase(snap), snap.connection, snap.overview, LIVE_CAPABILITIES,
-      { submission: live.connection?.submission() ?? null, ...firstReadContext(first) });
-  }
   const showsNow = () => el.isConnected && !el.closest("[hidden]");
   /** The gate opening the form itself: the id field takes focus without the keyboard's scroll (the stage brings the
    *  gate into view from its top, so its title stays readable); a field the student taps scrolls to the centre. */
@@ -148,7 +148,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
   }
 
   function paint(entrance: boolean): void {
-    const v = compute(), prev = shown;
+    const v = memory.view(), prev = shown;
     shown = v;
     el.dataset.pose = v.pose;
     chip.textContent = v.chip;
@@ -200,7 +200,7 @@ export function createStageGate(d: StageGateDeps): StageGate {
   function run(action: "first-read" | "open-form"): void {
     const handle = live?.connection ?? null;
     // The student's click, and only that, asks for the first read (one POST; nothing while the section is busy).
-    if (action === "first-read") { if (handle && (first === "idle" || first === "missed") && handle.collect()) first = "sent"; schedule(); }
+    if (action === "first-read") { memory.firstRead(); schedule(); }
     else handle?.openForm();
   }
 
@@ -213,11 +213,9 @@ export function createStageGate(d: StageGateDeps): StageGate {
       if (handle) restore = d.slot(slot);
       else if (!live) slot.append(d.previewNotice());
       else console.error("onboarding gate: the connection section is not mounted");
-      if (live) unsubscribe = live.subscribe(() => {
-        const snap = live.snapshot();
-        if (first !== "idle") first = firstReadAfter(first, livePhase(snap), stillNotStarted(snap.connection));
-        schedule();
-      });
+      // code-2: an answer given before 04 opened (the standalone sheet, a step back and forth) is not replayed as current.
+      memory.opened();
+      if (live) unsubscribe = live.subscribe(() => { memory.observe(); schedule(); });
       // A focused field rides above the 390 keyboard (and the dock): when it takes focus, and again when the keyboard
       // opens and the visual viewport shrinks under it (repair R9).
       const win = doc.defaultView, narrow = win?.matchMedia(NARROW);

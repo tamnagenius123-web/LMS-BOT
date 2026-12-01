@@ -76,7 +76,9 @@
 //              area phrases — 필요해요 0 · 필요해요 없음 (needs), 0과목 · 과목 0 · 시간표 0 (courses), 새로 온 것 0 · 새 항목 0 ·
 //              0건 · 새로 온 것이 없어요 (inbox), 마감 0 · 마감 없음 (deadlines), 복습 0 (study), 0/n (run), $0 (usage).
 //              '0이 아니라 모름' (or '0건이 아니라') is the honest wording, not a count, in every layer: core's own inbox
-//              reason prints it inside a tagged inbox region (DP03.3 U6).
+//              reason prints it inside a tagged inbox region (DP03.3 U6). countControls() checks at start that a real
+//              zero beside it (a title or aria-label outside the region, the region's own text, a count element) is
+//              still counted and the honest wording is not; a miss stops the run (DP03.3 repair r2).
 //   done       truthfulness: when core counts no timetable course collected (run.counts.collected 0), no '수집 완료' or
 //              '수집이 완료' in the page's visible text or title/aria-label outside the account panel (#lms-account words
 //              the stored round itself, student-connect describeRound)
@@ -234,6 +236,29 @@ function countFindings(items, countable) {
   }
   return [...new Set(out)];
 }
+/** Negative controls for the honest-wording exemption (DP03.3 repair r2, the audit's note on cdf58e91): core's inbox reason
+ *  '새 항목은 0이 아니라 모름' sits inside a tagged inbox region, and denied() exempts it in every layer. A real zero next
+ *  to it — a title or aria-label outside the region, the region's own text, a count element — is still counted. Checked
+ *  at start, on items shaped as countProbe makes them: a control the rule misses (or the honest wording it counts) stops
+ *  the run, since the count verdicts could not be trusted. */
+function countControls() {
+  const HONEST = "새 항목은 0이 아니라 모름", none = { needs: false, courses: false, inbox: false, deadlines: false, study: false, run: false, usage: false };
+  const region = text => ({ layer: "region", area: "inbox", text, at: "section.inbox" });
+  // the text layer: the page's visible text, then the title/aria-label values of shown elements, one per line
+  const page = (...attrs) => ({ layer: "text", area: null, text: ["오늘", HONEST, ...attrs].join("\n"), at: "body" });
+  const cases = [
+    ["the honest reason, in its region and on the page", [region(HONEST), page(HONEST)], false],
+    ["aria-label '새 항목 0' outside the region", [region(HONEST), page("새 항목 0")], true],
+    ["title '받은 공지 0건' outside the region", [region(HONEST), page("받은 공지 0건")], true],
+    ["aria-label '새 항목 0' after an honest aria-label", [region(HONEST), page(HONEST, "새 항목 0")], true],
+    ["aria-label '필요해요 0' beside the honest inbox reason", [region(HONEST), page("필요해요 0")], true],
+    ["the region: the honest reason, then a real 0", [region(`${HONEST} · 공지 0건`), page()], true],
+    ["a count element 0 beside the honest reason", [region(HONEST), { layer: "count", area: "inbox", text: "0", at: "span.count" }, page()], true],
+  ];
+  const wrong = cases.filter(([, items, caught]) => (countFindings(items, none).length > 0) !== caught).map(([label, , caught]) => `${label}: ${caught ? "missed" : "counted"}`);
+  if (wrong.length) throw new Error(`count rule negative controls: ${wrong.join(" · ")}`);
+}
+countControls();
 /** Strings that exist only in the synthetic story (scripts/fixture-markers.mjs: core/fixtures.ts bundled with esbuild,
  *  plus the preview persona and label). This scenario set's own live clock and test courses must not contain one. */
 async function fixtureMarkers() {
