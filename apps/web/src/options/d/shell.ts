@@ -444,9 +444,9 @@ export function initShell(app: AppD): Shell {
   life.on(must("#d-cmd"), "pointerdown", (e: PointerEvent) => { if (e.target === must("#d-cmd")) closeCmd(); });
 
   // ---------- ⌘J agent panel ----------
-  /** A need's button word: the settings view is where every live need (and nothing else) goes. */
+  /** A need's button word: a live retry need opens 설정, a live account need opens the connection gate (its own words). */
   const needWord = (n: ViewModel["needs"][number]) => n.target.kind === "view" && n.target.view === "settings" ? "설정 열기"
-    : n.key === "login" ? "이어받기" : n.key === "draft" ? "검토" : "고르기";
+    : n.target.kind === "connect" ? esc(n.primary) : n.key === "login" ? "이어받기" : n.key === "draft" ? "검토" : "고르기";
   /** Live: what core says is missing, in the panel's own caption style. */
   const why = (text: string) => text ? `<p class="t-cap muted pn-note">${esc(text)}</p>` : "";
   function renderPanel() {
@@ -510,6 +510,7 @@ export function initShell(app: AppD): Shell {
       app.togglePanel(false);
       if (need.target.kind === "handoff") app.openTakeover();
       else if (need.target.kind === "view") app.go(need.target.view, need.target.sub ?? null);
+      else if (need.target.kind === "connect") ctx.ui.openConnect();
       return;
     }
     if (b.dataset.undo) { const ok = ctx.actions.agent.undo(Number(b.dataset.undo)); toast(ok ? "에이전트 실행 하나를 통째로 되돌렸어요" : "이미 되돌린 실행이에요"); return; }

@@ -553,6 +553,7 @@ export function initShell(app: AppB): Shell {
     if (!n) return;
     if (n.target.kind === "handoff") app.openTakeover(from);
     else if (n.target.kind === "view") { app.togglePanel(false); app.go(n.target.view, n.target.sub ?? null); }
+    else if (n.target.kind === "connect") { app.togglePanel(false); ctx.ui.openConnect(from); }
     else toast(esc(n.target.label));
   }
 

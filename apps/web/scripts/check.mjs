@@ -59,10 +59,12 @@
 //              never more than one #live-connection anywhere
 //   leak       no preview fixture marker in the page's text or title/aria-label/placeholder/alt (scripts excluded): course
 //              names and rooms, note ids and titles, source ids and titles, the run id, the board title, the story's
-//              dates and times other than round hours (all read from core/fixtures.ts at start; a calendar's hour axis
-//              prints 09:00 … as a scale), the persona 하린 and the preview label
+//              dates and times other than round hours (all read from core/fixtures.ts at start through
+//              scripts/fixture-markers.mjs, shared with the onboarding corpus test; a calendar's hour axis prints 09:00 …
+//              as a scale), the persona 하린 and the preview label
 //   origin     the page requests nothing outside its own origin (no third-party fonts or scripts on the student page)
-//   route      empty hash: #settings for signed-out, otherwise no hash written (today)
+//   route      empty hash: no hash written (today) once anything answered, signed-out included (DP03.3: the first visit
+//              stands on today, where the onboarding stage and the needs band open the connection gate)
 //   held       (checking) no held answer landed before the read, so the render really is the checking state
 //   count      truthfulness: no counted zero renders for an area that is not countable. Countable comes from core itself:
 //              the scenario's answers go through student-live's and student-connect's own readers and buildLiveViewModel
@@ -90,6 +92,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
+import { fixtureMarkers as storyMarkers } from "./fixture-markers.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -126,7 +129,7 @@ const ROUND = { roundId: "test-round-1", sequence: 1, snapshotRef: { tenantId: "
 /** A collected round over every test course: the timetable's own round once the overview is read. */
 const COVERING = { ...ROUND, roundId: "test-round-2", status: "collected", courses: TEST_COURSES.map(c => ({ courseKey: c.id, status: "collected" })) };
 const LIVE = {
-  "signed-out": { defaultHash: "#settings",
+  "signed-out": { defaultHash: "",
     connection: [200, { state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null }],
     overview: [401, { status: "sign_in_required" }], other: [401, { status: "sign_in_required" }] },
   unverified: { defaultHash: "",
@@ -220,21 +223,10 @@ function countFindings(items, countable) {
   }
   return [...new Set(out)];
 }
-/** Strings that exist only in the synthetic story, read from core/fixtures.ts itself (bundled with esbuild), plus the
- *  preview persona (option markup) and the preview label (core/model.ts). */
+/** Strings that exist only in the synthetic story (scripts/fixture-markers.mjs: core/fixtures.ts bundled with esbuild,
+ *  plus the preview persona and label). This scenario set's own live clock and test courses must not contain one. */
 async function fixtureMarkers() {
-  const { build } = await import("esbuild");
-  const out = await build({ entryPoints: [join(web, "src/core/fixtures.ts")], bundle: true, format: "esm", platform: "neutral", write: false, logLevel: "silent" });
-  const { demoFixtures: f } = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
-  const all = JSON.stringify(f), month = Number(f.today.iso.slice(5, 7)), months = new Set([month, month === 1 ? 12 : month - 1]);
-  const dates = [...all.matchAll(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/g), ...all.matchAll(/(\d{1,2})월 (\d{1,2})일/g)]
-    .filter(m => months.has(Number(m[1]))).map(m => m[0]);
-  // Round hours (09:00, 18:00) are left out: a calendar's hour axis prints them as a scale, not as story data.
-  const times = [...all.matchAll(/(?<![\d:])\d{2}:\d{2}(?!\d)/g)].map(m => m[0]).filter(t => !t.endsWith(":00"));
-  const derived = [f.run.id, f.board.title, ...f.courses.flatMap(c => [c.name, c.room]), ...f.notes.flatMap(n => [n.id, n.title]),
-    ...f.sources.flatMap(s => [s.id, s.title]), ...dates, ...times].filter(m => typeof m === "string" && m.length >= 3);
-  // 하린 is the preview persona (option markup, two letters, so it is not length-filtered); the label is core/model.ts's.
-  const markers = [...new Set(["하린", "데모 데이터 · 합성", ...derived])];
+  const markers = await storyMarkers();
   const clash = markers.filter(m => [...LIVE_CLOCK_TEXT, ...TEST_COURSES.flatMap(c => [c.id, c.name, c.room ?? ""])].some(t => t.includes(m)));
   if (clash.length) throw new Error("live clock or test courses contain fixture markers: " + clash.join(", "));
   return markers;

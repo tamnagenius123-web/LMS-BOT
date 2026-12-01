@@ -59,11 +59,12 @@ export function initToday(app: AppD): ViewMod {
       <div class="nd-pop" id="d-nd-pop" hidden>${all.slice(1).map(x => `<button type="button" class="nd-pop-row" data-need-go="${esc(x.id)}"><span class="sw ${cc(app.course(x.courseIds[0] ?? ""))}"></span><span><b>${esc(x.title)}</b><small>${esc(x.consequence)}</small></span><span class="lnk">${esc(x.primary)} ${icon("chev", "s")}</span></button>`).join("")}</div>
     </section>`;
   }
-  function needAction(id: string | undefined) {
+  function needAction(id: string | undefined, from?: HTMLElement) {
     const n = m().needs.find(x => x.id === id);
     if (!n) return;
     if (n.target.kind === "handoff") app.openTakeover();
     else if (n.target.kind === "view") app.go(n.target.view, n.target.sub ?? null);
+    else if (n.target.kind === "connect") ctx.ui.openConnect(from);
   }
 
   // ---------- strip ----------
@@ -408,7 +409,7 @@ export function initToday(app: AppD): ViewMod {
     const b = closest<HTMLElement>(e, "button, a[data-act], [data-src]");
     if (!b || b.matches("[data-go], [data-mat-add], [data-mat-lib], [data-mat-src]")) return;
     const row = b.closest<HTMLElement>(".item"), act = b.dataset.act;
-    if (b.dataset.needGo) { const pop = $("#d-nd-pop", host); if (pop) pop.hidden = true; needAction(b.dataset.needGo); return; }
+    if (b.dataset.needGo) { const pop = $("#d-nd-pop", host); if (pop) pop.hidden = true; needAction(b.dataset.needGo, b); return; }
     if (b.id === "ndMore") { toggleNeedPop(b); return; }
     if (b.id === "d-room-btn" || b.id === "d-room-close") { toggleRoom(); return; }
     if (b.id === "d-replay") { app.today.drop(true); return; }

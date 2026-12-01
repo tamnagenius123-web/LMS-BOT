@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initialState, liveInitialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
-import { AREAS, buildLiveViewModel, liveDefaultView, liveReadback, parseMeetings, type LiveModelInput } from "../apps/web/src/core/live-model.js";
+import { AREAS, buildLiveViewModel, LIVE_CAPABILITIES, liveDefaultView, livePhase, liveReadback, parseMeetings, type LiveModelInput } from "../apps/web/src/core/live-model.js";
 import { buildViewModel } from "../apps/web/src/core/model.js";
 import type { LiveConnection, StudentConnectionView, StudentOverview, ViewModel } from "../apps/web/src/core/types.js";
 import { createLiveSource } from "../apps/web/src/live/source.js";
@@ -46,7 +46,10 @@ function assertNoFixture(vm: ViewModel, label: string) {
   assert.ok(Number.isFinite(vm.study.percent), label + ": study percent is a number");
   assert.equal(vm.study.state, "none", label + ": no study draft in live");
   assert.ok(vm.courses.every(c => c.newCount === null && c.status !== "collected"), label + ": unread courses say 모름");
-  assert.ok(vm.needs.every(n => n.target.kind === "view" && n.target.view === "settings"), label + ": live needs go to settings, never the hand-off sheet");
+  // DP03.3: an account need opens the connection gate in place; a retry need goes to the settings view; never the hand-off sheet.
+  assert.ok(vm.needs.every(n => n.key === "account" ? n.target.kind === "connect" : n.key === "retry" && n.target.kind === "view" && n.target.view === "settings"),
+    label + ": account needs → connect, retry needs → settings");
+  assert.ok(vm.needs.every(n => n.key !== "account" || !/설정/.test(n.primary + n.meta)), label + ": an account need's words do not send the student to 설정");
   assert.equal(vm.run.handoff.phase, "none", label);
   for (const area of ["inbox", "deadlines", "study", "usage", "agent"] as const)
     assert.equal(vm.availability[area].state, "unavailable", `${label}: ${area} has no real source yet`);
@@ -66,7 +69,7 @@ test("preview keeps the synthetic story and marks every area ok", () => {
   assert.equal(vm.run.session.reason, null);
 });
 
-test("signed out (overview 401, unconnected view): one account need to settings, nothing synthetic, mascot waits for the student", () => {
+test("signed out (overview 401, unconnected view): one account need to the gate, today by default, nothing synthetic, mascot waits for the student", () => {
   const vm = live({ status: "sign_in_required" }, UNCONNECTED);
   assertNoFixture(vm, "signed out");
   assert.equal(vm.courses.length, 0);
@@ -76,17 +79,19 @@ test("signed out (overview 401, unconnected view): one account need to settings,
   assert.equal(vm.run.session.state, "expired");
   assert.equal(vm.mascot.pose, "waiting-you");
   assert.equal(vm.loading, false);
-  assert.equal(liveDefaultView({ overview: { status: "sign_in_required" }, connection: UNCONNECTED }), "settings");
-  assert.equal(liveDefaultView({ overview: { status: "sign_in_required" }, connection: null }), "settings", "the overview's 401 already decides");
+  // DP03.3: a first visit stands on today (the onboarding stage opens over it), not on settings.
+  assert.equal(liveDefaultView({ overview: { status: "sign_in_required" }, connection: UNCONNECTED }), "today");
+  assert.equal(liveDefaultView({ overview: { status: "sign_in_required" }, connection: null }), "today", "the overview's 401 already decides");
+  assert.deepEqual(vm.needs[0]!.target, { kind: "connect" });
   assert.equal(vm.run.ratio, "—", "no 0/0");
 });
 
-test("unconnected while the overview is still loading: settings by default, the account need, never 완료", () => {
+test("unconnected while the overview is still loading: today by default, the account need, never 완료", () => {
   const vm = live(null, UNCONNECTED);
   assertNoFixture(vm, "unconnected");
   assert.equal(vm.needs[0]?.key, "account");
   assert.equal(vm.mascot.pose, "waiting-you");
-  assert.equal(liveDefaultView({ overview: null, connection: UNCONNECTED }), "settings");
+  assert.equal(liveDefaultView({ overview: null, connection: UNCONNECTED }), "today");
   assert.equal(liveDefaultView({ overview: null, connection: null }), null, "undecided until something answers");
 });
 
@@ -295,7 +300,7 @@ test("every overview status (main added awaiting_collection) with every connecti
   }
 });
 
-test("awaiting_collection (verified session, no stored timetable): session valid, one need to settings, count 모름, today by default", () => {
+test("awaiting_collection (verified session, no stored timetable): session valid, one need to the gate, count 모름, today by default", () => {
   const AWAIT: StudentOverview = { status: "awaiting_collection" };
   // The gateway answers awaiting_collection only for a session issued after a verified school login (#753:
   // studentMemoryVerified) whose timetable read model is still absent (workers/gateway/src/student-overview.ts).
@@ -314,6 +319,7 @@ test("awaiting_collection (verified session, no stored timetable): session valid
   assert.equal(vm.needs[0]!.key, "account");
   assert.match(vm.needs[0]!.title + vm.needs[0]!.primary, /수집/);
   assert.match(vm.needs[0]!.why, /아직 저장된 시간표가 없어요/, "the same fact student-live states in the account panel");
+  assert.deepEqual(vm.needs[0]!.target, { kind: "connect" }, "the gate holds the explicit first-read button");
   assert.equal(vm.mascot.pose, "waiting-you");
   assert.equal(vm.availability.needs.state, "ok");
   assert.equal(liveDefaultView({ overview: AWAIT, connection: view() }), "today", "connected: today, whose account slot holds the collect button");
@@ -405,7 +411,7 @@ test("collection.result partial: per-course words match the panel, a course outs
   assert.doesNotMatch(nvm.run.summary + nvm.run.verdict, /마쳤|완료/);
 });
 
-test("collection.result awaiting-auth: 로그인 확인 필요 per course, the session needs a login, one account need to settings", () => {
+test("collection.result awaiting-auth: 로그인 확인 필요 per course, the session needs a login, one account need to the gate", () => {
   const courses = [K0, K1, K2].map(courseKey => ({ courseKey, status: "awaiting-auth" as const, fault: "reauth_required" as const }));
   const v = withRound(round("awaiting-auth", courses));
   const vm = live(READY, v);
@@ -415,7 +421,7 @@ test("collection.result awaiting-auth: 로그인 확인 필요 per course, the s
   assert.equal(vm.run.verdict, "로그인 확인 필요");
   assert.equal(vm.run.phase, "stopped");
   assert.equal(vm.run.session.state, "expired");
-  assert.deepEqual(vm.needs.map(n => n.key), ["account"]);
+  assert.deepEqual(vm.needs.map(n => [n.key, n.target.kind]), [["account", "connect"]]);
   assert.match(vm.needs[0]!.primary, /로그인 다시 확인/);
   assert.equal(vm.run.handoff.phase, "none", "never the synthetic hand-off sheet");
   assert.equal(vm.mascot.pose, "waiting-you");
@@ -672,4 +678,37 @@ test("invariant over every overview × connection × stored round: 완료 words,
     if (UNSCOPED.test(vm.availability.run.reason + " " + r.summary))
       assert.ok(o?.status === "ready" && o.courses.length > 0 && r.round === null, `${label}: 'none of this timetable's courses' over a timetable that was not read`);
   }
+});
+
+test("DP03.3: livePhase is the one phase mapping (liveDefaultView and the onboarding gate read it), and every account need targets the gate", () => {
+  const cases: [StudentOverview | null, LiveConnection, string][] = [
+    [null, null, "checking"], [{ status: "sign_in_required" }, null, "signed-out"], [null, UNCONNECTED, "signed-out"], [null, "unavailable", "server-unavailable"],
+    [null, view({ state: "failed", verification: { status: "rejected", reason: null } }), "rejected"],
+    [null, view({ state: "needs_user_action", verification: { status: "needs_user_action", reason: null } }), "needs-user"],
+    [null, view({ verification: { status: "unavailable", reason: null } }), "unverified"], [{ status: "reauth_required" }, view(), "reauth"],
+    [READY, view(), "verified"],
+  ];
+  for (const [overview, connection, phase] of cases) {
+    assert.equal(livePhase({ overview, connection }), phase);
+    assert.equal(liveDefaultView({ overview, connection }), phase === "checking" ? null : "today", `${phase}: today once anything answered`);
+    const vm = live(overview, connection);
+    for (const n of vm.needs) {
+      if (n.key === "account") {
+        assert.deepEqual(n.target, { kind: "connect" }, `${phase}: ${n.id}`);
+        assert.doesNotMatch(n.primary + n.meta + n.why, /설정/, `${phase}: ${n.id} words follow the gate`);
+      } else assert.deepEqual(n.target, { kind: "view", view: "settings" }, `${phase}: ${n.id}`);
+    }
+  }
+  assert.deepEqual(live(null, "unavailable").needs.map(n => [n.key, n.target.kind]), [["retry", "view"]], "an unreadable state still goes to settings");
+});
+
+test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away and agrees with the availability flags", () => {
+  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: false, deadlines: false });
+  const vm = live(READY, view({ collection: { status: "committed", reason: null } }));
+  assert.equal(vm.availability.courses.state === "ok", LIVE_CAPABILITIES.timetable, "timetable: the courses of a ready overview");
+  assert.equal(vm.availability.inbox.state !== "unavailable", LIVE_CAPABILITIES.notices, "notices: inbox has no server source yet");
+  assert.match(vm.availability.inbox.reason, /아직 연결 전/);
+  assert.equal(vm.availability.deadlines.state !== "unavailable", LIVE_CAPABILITIES.deadlines);
+  assert.match(vm.availability.deadlines.reason, /아직 연결 전/);
+  assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");
 });

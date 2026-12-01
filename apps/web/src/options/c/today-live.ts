@@ -104,7 +104,10 @@ export function initTodayLive(app: AppC): ViewMod {
     }
     const band = frag(needHTML(top, vm.needs.length));
     wrap.append(band);
-    $("#c-n-go", band)?.addEventListener("click", () => { if (top.target.kind === "view") ctx.go(top.target.view, top.target.sub ?? null); });
+    $("#c-n-go", band)?.addEventListener("click", e => {
+      if (top.target.kind === "view") ctx.go(top.target.view, top.target.sub ?? null);
+      else if (top.target.kind === "connect") ctx.ui.openConnect(e.currentTarget as HTMLElement);
+    });
     $("#c-n-later", band)?.addEventListener("click", () => { collapsed = top.id; renderNeeds(); });
   }
 
@@ -114,8 +117,8 @@ export function initTodayLive(app: AppC): ViewMod {
     wrap.classList.toggle("gap", av.state !== "ok");
     if (av.state !== "ok") {
       const tag = av.state === "loading" ? `<span class="tag run"><span class="busy"></span>확인 중</span>` : `<span class="tag line">${av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span>`;
-      // the needs band above already carries the step into 설정; the button stays only when no need does
-      const toSettings = av.state !== "loading" && !vm.needs.some(n => n.target.kind === "view" && n.target.view === "settings");
+      // the needs band above already carries the next step (the gate or 설정); the button stays only without a need
+      const toSettings = av.state !== "loading" && !vm.needs.length;
       wrap.innerHTML = `<div class="row unknown"><div><div class="row-meta"><span class="t-label">시간표</span>${tag}</div><h3>${esc(av.reason)}</h3></div>${toSettings ? '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>' : ""}</div>`;
       return;
     }

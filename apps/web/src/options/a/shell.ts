@@ -499,9 +499,11 @@ export function initShell(app: AppA) {
       ? `<span class="t-section">과목</span><span class="cnt t-num">${known ? m.courses.length : "모름"}</span><span class="t-cap muted">학생 계정 시간표 · ${esc(m.run.verdict)}</span>`
       : `<span class="t-section">과목</span><span class="cnt t-num">${m.courses.length}</span><span class="t-cap muted">2026-2학기 · ${esc(m.run.label)} 기준</span>`;
     const grid = live && av.state !== "ok"
-      // the course count is 모름 here (never 0); the button is the account need's own words when there is one (live needs
-      // always lead to 설정), e.g. '설정에서 수집 시작' while no timetable is stored yet
-      ? `<div class="a-unavail"><span class="tag ${av.state === "loading" ? "run" : "line"}">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "시간표 모름"}</span><p>${esc(av.reason)}</p><button class="btn btn-ghost btn-sm" type="button" data-go-to="settings">${icon("gear")}${esc(m.needs[0]?.primary ?? "설정에서 학생 계정 보기")}</button></div>`
+      // the course count is 모름 here (never 0); the button is the need's own words and goes where the need goes (an
+      // account need opens the connection gate in place, a retry need 설정); without a need, 설정's account panel
+      ? `<div class="a-unavail"><span class="tag ${av.state === "loading" ? "run" : "line"}">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "시간표 모름"}</span><p>${esc(av.reason)}</p>${m.needs[0]
+        ? `<button class="btn btn-ghost btn-sm" type="button" data-course-need>${icon(m.needs[0].target.kind === "connect" ? "link" : "gear")}${esc(m.needs[0].primary)}</button>`
+        : `<button class="btn btn-ghost btn-sm" type="button" data-go-to="settings">${icon("gear")}설정에서 학생 계정 보기</button>`}</div>`
       : `<div class="kgrid">${m.courses.map(c => `<a class="course-card card${live ? " a-live" : ""}" href="#courses" data-k="${c.id}"><div class="k-top"><span class="k-sw sw-${c.swatch}">${esc(c.glyph)}</span><span class="sp"></span><span class="tag ${c.tone}">${icon(c.status === "collected" ? "check" : c.status === "awaiting-auth" ? "lock" : c.status === "failed" ? "x" : "clock")}${c.statusWord}</span></div>
           <h3>${esc(c.name)}</h3><div class="meta"><span>수업</span><span>${live ? esc([val(c.schedule), c.room].filter(Boolean).join(" · ")) : `${esc(c.schedule)} · ${esc(c.room)}`}</span><span>다음</span><span>${esc(val(c.next))}</span><span>마감</span><span>${esc(val(c.due))}</span>${live ? `<span>수집</span><span>${esc(captionDetail(c))}</span>` : ""}</div>
           <span class="newn t-num">${c.newCount === null ? "??" : String(c.newCount).padStart(2, "0")}</span>
@@ -518,6 +520,8 @@ export function initShell(app: AppA) {
     if (!live) ctx.ui.renderReadback(must("#courses-readback", w));
     $$<HTMLButtonElement>("[data-seg-src]", w).forEach(b => (b.onclick = () => { const s = m.segments[Number(b.dataset.segSrc)]; if (s) ctx.actions.openSource({ sourceId: s.sourceId }); }));
     $$<HTMLButtonElement>("[data-go-to]", w).forEach(b => (b.onclick = () => app.go(b.dataset.goTo ?? "today")));
+    const courseNeed = $<HTMLButtonElement>("[data-course-need]", w);
+    if (courseNeed) courseNeed.onclick = () => { const n = app.m().needs[0]; if (n) app.follow(n.target, courseNeed); };
     $$<HTMLButtonElement>("[data-mat]", w).forEach(b => (b.onclick = () => ctx.actions.materials.open(b.dataset.mat ?? "")));
     if (animateCards && !reduced()) $$(".course-card", w).forEach((c, i) => anim(c, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { dur: 280, delay: i * 40 }));
   }

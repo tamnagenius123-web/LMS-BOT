@@ -42,7 +42,7 @@ const messages = {
   unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",
 } as const;
 
-import { mountStudentConnection } from "./student-connect.js";
+import { mountStudentConnection, type ConnectionHandle } from "./student-connect.js";
 import { mountCourseNotices } from "./course-notices.js";
 import { mountScheduleFeedback } from "./schedule-feedback.js";
 import { mountMemoryReview } from "./memory/review.js";
@@ -142,7 +142,10 @@ export interface StudentLiveOptions {
   onAccount?: (phase: "changing" | "changed") => void;
 }
 
-export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}): void {
+/** What a mount hands back (DP03.3): the connection section's handle, for the onboarding gate (live/boot.ts). */
+export interface StudentLiveMount { connection: ConnectionHandle }
+
+export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}): StudentLiveMount {
   const root = options.root ?? doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
   root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button><a href="?mode=preview&ui=c">합성 데이터로 미리보기</a></div></main>';
@@ -197,7 +200,7 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
   memory.after(recordingSection);
   const recording = mountStudentRecording(recordingSection, options.recording);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
-  mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+  const connection = mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     memoryReview.changed();
     clearHistory();
     notebooks.changed();
@@ -214,4 +217,5 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
     options.onAccount?.("changing");
   });
   void timetable.refresh();
+  return { connection };
 }

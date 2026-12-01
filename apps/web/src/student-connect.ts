@@ -25,6 +25,46 @@ export interface StudentConnectionView {
   updatedAt: string | null;
 }
 
+/** What the last submit from this page came back with, without the login id (DP03.3). The gateway stores nothing for an
+ *  unverified or refused attempt and issues no session, so the live phase returns to signed-out after it; this is the
+ *  only way the onboarding gate can tell such an attempt from none. Memory only; never persisted. */
+export interface ConnectionSubmission {
+  /** The submit request is still in flight. */
+  pending: boolean;
+  /** The server's view of the attempt (state and verification only); null while pending, or when the answer carried no
+   *  view (invalid input, a failed request, a recovery status such as sign_in_required). */
+  answer: Pick<StudentConnectionView, "state" | "verification"> | null;
+}
+
+/** The connection section's handle for core's onboarding gate (DP03.3). Defined here, next to the form it drives; core
+ *  re-exports it (core/types.ts). Every method does what the section's own buttons already do; nothing new is drawn,
+ *  asked or sent. */
+export interface ConnectionHandle {
+  /** #live-connection: the only place the form (and the app's only password field) lives. Core moves this node into the
+   *  gate and back; it is never re-mounted. */
+  readonly section: HTMLElement;
+  /** Same as the section's 계정 연결 / 다시 연결하기: opens the form (the section fills the id as it does today; the
+   *  password field stays empty) and focuses the id field. A form that is already open is left as it is (what the
+   *  student typed, an error it shows, and the focus), so a gate repaint never wipes it. Core calls it only where the
+   *  gate says the form is the next step. */
+  openForm(): void;
+  /** Same as the form's 취소: hides the form and empties the password field and the form's error. Core calls it whenever
+   *  the gate closes, so a password typed in the gate never waits in the page for its next opening (the browser never
+   *  holds or replays a credential). While a submit is in flight it only empties the password field (the student may
+   *  have retyped it while waiting) and leaves the form's visibility and error to the answer. */
+  closeForm(): void;
+  /** Same as the section's 수집 시작: POST /api/student/collect once. Returns false, sending nothing, while another
+   *  request of the section is in flight. Core calls it only from the student's own click on [첫 읽기 시작], never by
+   *  itself: a collection costs money. */
+  collect(): boolean;
+  /** A collect request of the section is in flight, sent by its own 수집 시작 or by collect(): the gate's [첫 읽기 시작]
+   *  and the section's button send the same request, so the gate reads this to say what is running whichever was used. */
+  collecting(): boolean;
+  /** The last submit from this page; null before any, and again from the moment 연결 해제 starts (the account that answer
+   *  spoke for is being removed, so it is never read as the current state). */
+  submission(): ConnectionSubmission | null;
+}
+
 export type ConnectionRead =
   | { kind: "view"; view: StudentConnectionView }
   | { kind: "sign_in_required" | "verification_required" | "identity_mapping_required" }
@@ -276,7 +316,7 @@ const RECOVERY_PRESENTATIONS: Record<Exclude<ConnectionRead["kind"], "view">, Co
   },
 };
 
-export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void, onChanging: () => void): void {
+export function mountStudentConnection(doc: Document, section: HTMLElement, onChanged: () => void, onChanging: () => void): ConnectionHandle {
   const status = doc.createElement("div");
   status.setAttribute("role", "status");
   status.setAttribute("aria-live", "polite");
@@ -314,8 +354,10 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   form.append(idLabel, passwordLabel, formError, formButtons);
   section.replaceChildren(status, actionsRow, form);
 
-  let busy = false;
+  let busy = false, collecting = false;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
+  // DP03.3: the last submit from this page, for the onboarding gate (ConnectionHandle.submission). Never the login id.
+  let submitted: ConnectionSubmission | null = null;
 
   const render = (read: ConnectionRead, source: ConnectionViewSource = "session") => {
     actionsRow.replaceChildren();
@@ -361,29 +403,36 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     if (id === "reload") return reloadState();
     if (busy) return;
     busy = true;
+    // DP03.3: which request is in flight, for the onboarding gate (ConnectionHandle.collecting).
+    collecting = id === "collect";
     if (id === "disconnect") {
       form.hidden = true;
       passwordInput.value = "";
       formError.textContent = "";
+      // DP03.3: the last submit's answer spoke for the account being removed; core never reads it again.
+      submitted = null;
       onChanging();
     }
     status.textContent = id === "collect" ? "수집 중이에요." : "연결을 해제 중이에요.";
     actionsRow.replaceChildren();
     render(id === "collect" ? await requestStudentCollection() : await requestStudentDisconnect());
     busy = false;
+    collecting = false;
     onChanged();
   };
 
-  cancelButton.addEventListener("click", () => {
+  const cancelForm = () => {
     form.hidden = true;
     passwordInput.value = "";
     formError.textContent = "";
-  });
+  };
+  cancelButton.addEventListener("click", cancelForm);
 
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (busy) return;
     busy = true;
+    submitted = { pending: true, answer: null };
     onChanging();
     const loginId = idInput.value;
     const password = passwordInput.value;
@@ -393,6 +442,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     actionsRow.replaceChildren();
     void (async () => {
       const result = await submitStudentConnection(fetch, loginId, password);
+      submitted = { pending: false, answer: result.kind === "view"
+        ? { state: result.view.state, verification: { status: result.view.verification.status, reason: result.view.verification.reason } } : null };
       // A new session cookie can arrive even if the response body is unreadable.
       onChanged();
       if (result.kind === "view") {
@@ -414,4 +465,17 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   });
 
   void reloadState();
+  return {
+    section,
+    openForm() { if (form.hidden) void runAction("connect"); },
+    closeForm() { passwordInput.value = ""; if (!submitted?.pending) cancelForm(); },
+    collect() {
+      if (busy) return false;
+      void runAction("collect");
+      return true;
+    },
+    collecting: () => collecting,
+    submission: () => submitted && { pending: submitted.pending, answer: submitted.answer && {
+      state: submitted.answer.state, verification: { ...submitted.answer.verification } } },
+  };
 }

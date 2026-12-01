@@ -1,0 +1,344 @@
+---
+x-lms-scope: inventory-only
+---
+# 첫 실행 온보딩 — 구현 명세 (DP03.3)
+
+상태: **draft**. 보드 단위 DP03.3. 이 문서가 DP03.3 이후 단위(U2–U7)의 설계 정본이다. 원 스펙(onboarding 워크플로의 spec 단계 산출물, 프로토타입 P1·P3와 심사 3명)을 지금 코드에 맞춰 고쳐 옮겼다. 원 스펙과 다르면 이 문서가 이긴다.
+
+- 소유자 피드백: "첫 화면만 봤을 때 무슨 사이트인지 알기 어렵다. 필요한 UI를 그때그때 만들어 보여 주는 인터랙티브 온보딩으로 가야 할 듯."
+- 우승안: P1(빌드업 스토리) 뼈대에 P3의 0클릭 증거 카드를 첫 화면에 접목.
+- 목표 셋: 첫 5초 안에 '무엇·왜·지금 할 일'을 말과 실물로 보인다. 학교 계정 연결을 설정 화면 우회 없이 한 무대에서 끝낸다. 연결 뒤에는 예시를 모두 치우고 실제로 가진 데이터만 보인다.
+- 앱 전체 구조는 [`WEB_ARCHITECTURE.md`](WEB_ARCHITECTURE.md), 일반 주소의 실제 데이터는 [`LIVE.md`](LIVE.md)가 정본이다.
+
+## 1. 원 스펙에서 바뀐 것
+
+| # | 원 스펙 | 지금 정본 | 이유 |
+|---|---|---|---|
+| D1 | 검증 + `not_started`면 게이트가 `collect()`를 자동으로 1회 부른다. 카피 '연결하면 바로 첫 읽기를 요청해요' | 게이트가 주 버튼 **[첫 읽기 시작]** 을 보이고, 학생이 누를 때만 `handle.collect()`를 부른다. 누르기 전 카피는 '누르면 첫 읽기를 요청해요'. '연결하면 바로 첫 읽기를 요청해요'는 어디에도 쓰지 않는다 | 수집에는 비용이 든다. 지출은 소유자 권한 영역이다 |
+| D2 | 기본 토큰값만 c에서 | 디자인 방향 **C 「크롬」이 기본**이다. 무대 기본 토큰은 c 값이고 시각 조정도 c 먼저 한다. a·b·d는 토큰 다리로 바꿔 끼울 수 있어야 한다 | 소유자 방향 |
+| D3 | DP03.2 이전 모델 | `ViewModel.needsCount`, 영역별 `availability`, overview `awaiting_collection`, 저장된 수집 라운드(`collection.result`, `RunView.round`, `CourseView.detail`), check.mjs live 10시나리오를 모두 존중한다. check.mjs preview + live 504/504를 깨지 않는다 | DP03.2가 머지된 뒤 시작했다 |
+| F1 | 제출 뒤 phase가 unverified·rejected로 간다. 착지 B '로그인 정보는 저장했어요' | 게이트웨이는 검증되지 않거나 거부된 제출에 **세션도 기록도 남기지 않는다**(`workers/gateway/src/student-connection.ts`). 그래서 제출 뒤 phase는 checking → (잠깐) server-unavailable → signed-out으로 돌아간다. 게이트는 phase가 아니라 **이 페이지의 제출 답**(`ConnectionHandle.submission()`)으로 결과를 안다. '저장했어요'는 쓰지 않고 '이번 연결 시도는 저장되지 않았어요'라고 말한다 | 사실이 그렇다. '저장돼 있어요'는 저장된 연결(phase unverified)에서만 참이다 |
+| F2 | rejected면 폼이 저절로 다시 열린다(기존 동작) | 구역은 제출 답이 오면 폼을 닫는다. 게이트가 `form: true`인 화면에서 `openForm()`을 부른다 | 기존 동작이 아니었다 |
+| F3 | account needs 6가지 | 7가지: `need-account-relogin`(검증됨 + 라운드에 로그인 확인 필요 과목)도 account다. 대상은 connect, 게이트는 폼을 연다 | 코드에 있었다 |
+| F4 | Target 처리기 8곳 | 13곳(§8). U1이 타입 오류 4곳과 조용히 무시하던 needs 버튼 6곳을 `ctx.ui.openConnect(el)`로 고쳤다. 남은 곳은 U2 | 4곳은 타입체크도 if/else 사슬도 피했다 |
+| F5 | `#lms-onboarding`이 `#app` 앞, 무대 칸이 `data-lms-region` 사용 | 무대는 `#app` **뒤**에 둔다. 무대 칸은 `data-lms-region`을 쓰지 않는다 | check.mjs의 needs·count 탐침이 `[data-lms-region]`을 문서 전체에서 읽는다 |
+| F6 | 아침 드롭 가드 a·b·c | **a·b·c·d** 넷 모두. a는 일반 주소에서도 드롭을 재생한다. c의 `shouldDrop`은 `c/today.ts`에 있다 | 코드 사실 |
+| F7 | 부팅 후 2,500ms | live `boot()`는 이미 최대 800ms 늦게 시작한다. 2,500ms는 `boot()`부터 센다(로드 후 약 3.3초) | `live/boot.ts` |
+| F8 | `core/material.ts` | `src/material.ts`(`analyzeMaterial`) | 경로 |
+| F9 | c 토큰 `--lime` | c의 강조색은 `--acc`/`--acc-ink`, c 다크는 `[data-theme="dark"]`. b는 다크가 기본(`:root`가 다크) | 코드 사실 |
+| F10 | O5 '#live-connection 밖 input 0' | **보이는** 입력칸만 센다. 닫힌 대화상자·계정 패널 다른 면·스위처 체크박스에 input이 있다 | 문자 그대로는 오늘도 거짓이다 |
+
+## 2. 구조
+
+```
+<body>
+  #app (옵션 a–d)      ← 진짜 '오늘'. 무대가 떠 있는 동안 inert + visibility:hidden
+  #lms-account-park    ← 계정 패널(기존). 게이트가 #live-connection 구역만 빌려 간다
+  #lms-onboarding      ← core 무대 (도착, 박자 1–3, 게이트, 착지 독). #app 뒤
+  .lms-switcher        ← 리뷰용 옵션 고르기 (런타임에 body 끝). 무대가 떠 있는 동안 숨김
+```
+
+- **core 무대 하나 + 옵션 영역 태그.** 흐름·상태·무대·독·게이트·착지는 core(`apps/web/src/core/onboarding/`)에 하나만 있다. 옵션은 다섯 가지만 한다: 영역 태그, live 오늘의 예시 자리 하나, 토큰 다리 블록, 설정 화면의 '처음 안내 다시 보기' 링크, 아침 드롭 가드 한 줄.
+- 버린 안: 옵션마다 훅(흐름·진실성 규칙이 네 벌로 갈라진다), 예시 ViewModel(예시가 ViewModel을 지나면 '예시' 칩 하나만 빠져도 실제처럼 보이고, 옵션은 mount 때 `model.source`를 고정으로 본다).
+- **컨트롤러는 `core/context.ts` `boot()` 안에서 만든다.** ctx에는 phase가 없다. `live`, `state`, `commit`, `go`, `park`가 boot 안에 있다.
+
+| 단위 | 파일 | 내용 |
+|---|---|---|
+| U1 (완료) | `core/types.ts`, `core/onboarding/flow.ts`, `core/onboarding/example.ts`, `core/store.ts`, `core/actions.ts`, `core/live-model.ts`, `scripts/fixture-markers.mjs` | 계약, 순수 흐름, 예시 말뭉치, 기록 저장, 기본 경로와 needs 대상 |
+| U2 (완료) | `student-connect.ts`, `student-live.ts`, `live/boot.ts`, `live/source.ts`, `core/context.ts`, `core/onboarding/gate-sheet.ts`·`onboarding.css`, 옵션 Target 남은 곳 | `ConnectionHandle` 구현과 부착, `connectSlot`, `ui.openConnect` 게이트 단독 시트, 토큰 다리 기본값 |
+| U3 | `core/onboarding/controller.ts`, `stage-arrive.ts`, `onboarding.css`, `core/base.css`, `index.html` | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 00 도착 |
+| U4 | `core/onboarding/stage-beats.ts`, `onboarding.css` | 01–03, 자라는 내비, 날기 호 |
+| U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
+| U6 | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 |
+| U7 | `scripts/check.mjs`, 다른 레인의 브라우저 E2E | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O17, 음성 대조군 |
+
+## 3. 계약 (`core/types.ts`에만 정의)
+
+| 이름 | 모양 | 비고 |
+|---|---|---|
+| `RegionName` | `"hero" \| "needs" \| "strip" \| "inbox" \| "classes" \| "deadlines" \| "nav" \| "agent"` | 옵션 '오늘'의 영역 이름 |
+| `OnboardingStep` | `"arrive" \| "body" \| "video" \| "board" \| "gate" \| "done"` | 00 · 01 · 02 · 03 · 04 · 착지 |
+| `OnboardingPick` | `"this-week" \| "next-week"` | 예시 안의 날짜 선택 |
+| `OnboardingRecord` | `{ v: 1; step; completed; skipped; exit: "connect" \| "later" \| "returning" \| null; example: { pick; boarded }; tour: "pending" \| "done"; updatedAt }` | 연결 결과·아이디·비밀번호는 절대 담지 않는다 |
+| `AppState.onboarding` | `OnboardingRecord \| null` | null = 이 브라우저·모드에서 시작한 적 없음. ViewModel에는 없다 |
+| `Scope` | `+ "onboarding"` | |
+| `Target` | `+ { kind: "connect" }` | live account needs 전용 |
+| `Actions.onboarding` | `{ replay(): void; tour(): void }` | 기록을 `"onboarding"` 범위로 커밋. 무대는 그 action 변경을 보고 반응한다 |
+| `AppContext.ui.openConnect(returnFocus?)` | 게이트 단독 모드 | U2: `core/onboarding/gate-sheet.ts`. live는 실제 `#live-connection`을 빌린 시트, preview는 같은 시트에 미리보기 안내(§9) |
+| `LiveSource.connection` | `ConnectionHandle \| null` | mountStudentLive 뒤에 붙는다 (createLiveSource가 먼저 돈다) |
+| `LivePhase` | 8개 phase | `live-model.ts livePhase`가 유일한 매핑 |
+| `LiveCapabilities` | `{ timetable; notices; deadlines }` | `LIVE_CAPABILITIES = { timetable: true, notices: false, deadlines: false }` |
+| `ConnectionHandle`, `ConnectionSubmission` | `student-connect.ts`에 정의, types.ts가 다시 내보냄 | §9 |
+
+## 4. DOM · 속성 계약
+
+| 속성 | 누가 | 뜻 |
+|---|---|---|
+| `[data-lms-region="<RegionName>"]` | 옵션 | 이미 있는 '오늘' 요소에 단다. `nav`는 사이드 내비와 탭바 둘 다 달 수 있다(core는 보이는 쪽). 다시 그려지는(innerHTML) 노드라면 그 템플릿 안에 단다. 무대 칸은 이 속성을 쓰지 않는다 |
+| `.cchip[data-course]` | 옵션 (이미 있음) | 착지 A에서 실제 과목 칩이 등장하는 순서. 네 옵션 모두 이미 있다. 원 스펙의 `data-lms-item`은 만들지 않는다 |
+| `[data-lms-slot="example"]` | 옵션 | live 오늘에 빈 요소 하나. 다시 그려지는 노드 밖에 둔다 (a `.inbox-h`와 `#inbox` 사이, b `section.inbox`의 머리 뒤, c `.inbox-h`와 `#c-rows` 사이, d `#d-inbox` 앞 형제). 내용과 표시 여부는 core만 정한다 |
+| `[data-lms-example]` + `.lms-onb-ex` | core | 예시를 그리는 가장 작은 카드·칸. 그 안에 보이는 '예시' 칩. `#lms-onboarding` 또는 `[data-lms-slot="example"]` 안에만 있다 |
+| `html[data-lms-onb]` | core | 무대가 떠 있는 동안 있다. 옵션 mount 전에 세운다(`createSwitcher` 앞). live에서 phase가 checking이면 임시값 `"wait"`을 세우고, 무대를 안 열면 지운다 |
+| `#lms-onboarding[data-step]` | core | 지금 단계 (`OnboardingStep`) |
+| `#lms-onboarding[data-mode]` | core | `"stage"`(첫 실행 무대) 또는 `"gate"`(`openConnect` 단독 게이트) |
+| `[data-lms-mascot]` / `[data-lms-mascot-flight]` | core·옵션 | 화면당 보이는 `data-lms-mascot` 정확히 1개. 날아가는 복제본은 `data-lms-mascot-flight`만 단다 |
+
+**아침 드롭 가드** — 네 옵션의 `shouldDrop()` 첫 줄: `if (document.documentElement.dataset.lmsOnb) return false;` (a `a/index.ts`, b `b/index.ts`, c `c/today.ts`, d `d/index.ts`). `drop=1`보다, sessionStorage 키를 쓰기 전보다 먼저 돈다. 무대가 닫힌 뒤 다음 mount·옵션 전환부터는 예전처럼 하루 한 번.
+
+## 5. 토큰 다리
+
+core `base.css`에 기본값(c 라이트)을 두고 옵션 CSS가 라이트·다크 블록에서 덮는다. `var()`로 쓴 값은 다크를 저절로 따라가고, 글자 그대로 쓴 값(`--lms-ui-ink-2`)만 다크 값을 따로 준다.
+
+```css
+:root{
+  --lms-ui-bg:#e8eaee; --lms-ui-pane:#fff; --lms-ui-field:#f3f4f7;
+  --lms-ui-ink:#0a0c12; --lms-ui-ink-2:#5b606d; /* 4.5:1 이상 (캔버스에서 5.22:1) */
+  --lms-ui-line:#d9dce3; --lms-ui-accent:#d4ff3f; --lms-ui-on-accent:#0a0c12; --lms-ui-need:#ff5a1f;
+  --lms-ui-dock:#0d0f14; --lms-ui-on-dock:#f3f4f7; --lms-ui-on-dock-2:#b9bdc8;
+  --lms-ui-radius:14px; --lms-ui-shadow:0 10px 24px -14px rgba(10,12,18,.28);
+  --lms-ui-font-display:system-ui,sans-serif; --lms-ui-font-ui:system-ui,sans-serif; --lms-ui-font-num:ui-monospace,monospace;
+}
+```
+
+| 옵션 | 라이트 블록 | 다크 블록 | bg / pane | ink-2 | accent / on-accent | 글꼴 |
+|---|---|---|---|---|---|---|
+| a | `a/css/app.css` `:root` | `:root[data-theme=dark]` | `--canvas` / `--surface` | `--ink-soft` | `--lime` / `--lime-ink` | `--f-display`, `--f-ui` (num 없음) |
+| b | `b/css/tokens.css` `:root[data-theme=light]` | `:root` (다크 기본) | `--canvas` / `--card` | `--ink-soft` | `--lime` / `--lime-ink` | `--f-display`, `--f-ui`, `--f-num` |
+| c | `c/css/app.css` `:root` | `[data-theme="dark"]` | `--canvas` / `--pane` | `#5b606d` (다크 `--ink-soft`) | `--acc` / `--acc-ink` | `--f-display`, `--f-ui`, `--f-num` |
+| d | `d/css/d.css` `:root` | `:root[data-theme=dark]` | `--canvas` / `--surface` | `--ink-soft` | `--volt` / `--volt-ink` | `--f-display`, `--f-ui` |
+
+- 공통 이름: `--field`, `--ink`, `--line`, `--need`.
+- 일반 주소는 원격 글꼴을 쓰지 않는다(`switcher.ts withoutRemoteFonts`). 무대는 대체 글꼴에서도 버틴다: 자간 -0.02em, 행간 1.12, 두 줄 고정 줄바꿈. 글꼴을 기다리느라 첫 화면을 비워 두는 일은 미리보기에서만, 최대 1,200ms.
+- 독은 라이트에서 `--lms-ui-dock`(검정), 다크에서 `--lms-ui-pane`에 1px `--lms-ui-line`.
+
+## 6. 상태와 저장 (`core/store.ts`)
+
+- 키: 미리보기 `lms-bot.v1.onboarding`, 일반 주소 `lms-bot.v1.live.onboarding`. 두 모드는 서로의 기록을 보지 않는다.
+- 가드: `flow.ts isOnboardingRecord`. 정확히 §3 필드만, 값은 모두 열거형(자유 글자 없음), `step:"done"`이면 `completed:true`. 모르는 필드(아이디·비밀번호처럼 보이는 것 포함)나 틀린 step은 거부한다. 손상된 기록은 키를 보존하고 경고(`WARN_CORRUPT`) 한 번, `null`로 읽는다. 다음 진짜 기록이 덮어쓸 때까지 그대로 둔다.
+- 저장소 단계: localStorage → sessionStorage → 페이지 메모리 (`tieredStorage`). 한 번 예외를 낸 단계는 그 페이지 동안 버린다. 이 폴백은 경고를 내지 않는다(막힌 저장소는 core가 이미 경고한다). 매 방문마다 처음부터 뜨는 것은 받아들인다. 건너뛰기가 늘 보이므로 비용이 작다.
+- 동기화: 다른 탭의 쓰기는 `syncFromStorage`가 키를 정확히 맞춰 `"onboarding"` 범위로 알린다(미리보기 탭에는 live 키가 `"live.onboarding"`으로 보이므로 자기 키가 아니다). 다른 탭에서 `completed:true`가 오면 이 탭의 무대는 애니메이션 없이 착지 끝 상태로 닫는다.
+- **먼저 쓰고 움직인다.** 전이가 시작되는 순간 목표 단계를 기록한다. 애니메이션 도중 새로고침하면 결과 상태에 정적으로 내린다.
+
+**리듀서** `reduceOnboarding(record, event, now)` — 멱등이다. 바뀌는 것이 없으면 같은 객체를 돌려준다(쓰기 없음).
+
+| 사건 | 언제 | 결과 |
+|---|---|---|
+| `open` | 무대가 열림 | 기록이 없으면 새 기록(arrive), 있으면 그대로 (재개) |
+| `advance {to}` | [예시로 먼저 보기] · [다음] · [내 수업으로 채우기] | 한 칸 앞으로만 (arrive→body→video→board→gate) |
+| `connect-now` | 00 [바로 학교 계정 연결] | gate, `skipped:true` |
+| `pick {pick}` | 02 후보 칩 · [다시 고르기] · [고르지 않고 다음](null) | `example.pick` (video에서만) |
+| `board {boarded}` | 03 [휴강 카드 보드에 올려 보기] · 토스트 [되돌리기] | `example.boarded` (board에서만) |
+| `submitted` | 게이트 안에서 구역 폼 제출 (버블되는 `submit`) | `exit:"connect"` (성공 여부 아님) |
+| `skip` | 00–03 [건너뛰기]·Esc | done, completed, `skipped:true`, `exit:"later"`. 게이트에서는 `later`와 같다 |
+| `later` | 게이트 [나중에 연결]·Esc(폼 입력칸 밖) | done, completed, `exit:"later"` (이미 connect면 connect 유지) |
+| `land` | 게이트에서 착지 시작 (A·B·C, 새로고침 뒤 정적 착지) | done, completed, `exit` 없으면 later |
+| `returning` | 이미 연결된 학생 | done, completed, `exit:"returning"`, `tour:"done"`. 완료된 기록은 그대로 |
+| `tour {state}` | 둘러보기 제안·끝 | 완료된 기록에서만 |
+| `replay` | 다시 보기 | arrive, `skipped:false`, 예시 선택 비움, `tour:"pending"`. `completed`와 `exit`는 그대로 |
+
+기록이 없을 때 `open`·`replay` 말고 다른 사건은 새 기록을 바꿀 때만 기록을 만든다.
+
+## 7. 첫 실행 판정 (`shouldOnboard`)
+
+URL 파라미터는 이번 로드에만 적용하고 기록을 바꾸지 않는다(`?drop=`과 같은 방식). `onboarding=0`이 이기고, 명시적 `onboarding=1`은 `?state=`보다 이긴다.
+
+| 조건 | 결과 |
+|---|---|
+| `?onboarding=0` | 띄우지 않음 (검사·리뷰·다른 레인 E2E) |
+| `?onboarding=1` | 기록·phase와 상관없이 00부터 (`resume:false`, 기다리지 않음). 끝나도 completed는 그대로 |
+| `?state=…` | 띄우지 않음 |
+| 기록 `completed` | 띄우지 않음 |
+| 미리보기, 기록 없음 / 미완 | 띄움. 미완이면 그 step에서 정적 재개 (`resume:true`) |
+| 일반 주소, phase checking (또는 아직 없음) | `boot()`부터 2,500ms까지 기다림 (`{kind:"wait", ms}`). 넘으면 signed-out과 같다. 뒤늦게 연결됨 계열 답이 오면 무대를 닫고 `returning` |
+| 일반 주소, signed-out · server-unavailable | 띄움 (없으면 00, 미완이면 그 step 재개) |
+| 일반 주소, 그 밖, 기록이 gate + `exit:"connect"` | `land`: 착지를 정적으로 그리고 완료 |
+| 일반 주소, 그 밖 | `returning`: 띄우지 않고 기록 |
+
+## 8. 라우팅과 needs 대상
+
+- `liveDefaultView`: 무엇이든 답이 오면 `"today"`, 아직이면 null. signed-out도 오늘이다(해시를 쓰지 않는다). check.mjs `LIVE["signed-out"].defaultHash`는 `""`.
+- 무대가 떠 있는 동안 경로는 `#today`로 고정한다. 다른 해시로 바뀌면(뒤로 가기, 직접 입력) 무대를 '건너뛰기'로 닫고 그 경로를 존중한다.
+- **needs 대상** (`live-model.ts need()`, 대상을 정하는 유일한 곳): account 키 → `{ kind: "connect" }`, meta '학생 계정', 버튼 말 '…하러 가기'. retry 키 → 설정 화면, meta '설정 · 학생 계정'. DP03.2의 "needs는 항상 설정으로"를 바꾼다.
+
+| phase / 조건 | id | key | 버튼 말 |
+|---|---|---|---|
+| signed-out | need-account-connect | account | 계정 연결하러 가기 |
+| rejected | need-account-rejected | account | 다시 연결하러 가기 |
+| needs-user | need-account-action | account | 로그인 확인하러 가기 |
+| reauth | need-account-reauth | account | 다시 연결하러 가기 |
+| unverified | need-account-verify | account | 로그인 다시 확인하러 가기 |
+| verified + 라운드 로그인 확인 필요 | need-account-relogin | account | 로그인 다시 확인하러 가기 |
+| verified + not_started | need-account-collect | account | 수집 시작하러 가기 |
+| server-unavailable | need-account-unreadable | retry | 설정에서 다시 확인 |
+| verified + 막힘 | need-account-blocked | retry | 설정에서 다시 시도 |
+| verified + 실패 과목 | need-account-failed | retry | 설정에서 실패한 과목 다시 수집 |
+| verified + 요청했는데 시간표 없음 | need-account-timetable | retry | 설정에서 다시 수집 |
+
+**옵션 Target 처리기 13곳** (connect → `ctx.ui.openConnect(el)`):
+
+| # | 자리 | 상태 |
+|---|---|---|
+| 1 | a `app.ts` `follow()` (needs 띠, ⌘J, 받은 것) | U1 |
+| 2 | b `shell.ts` `actNeed()` (`[data-need]`, 알약) | U1 |
+| 3 | b `today.ts` 받은 것 CTA | 해당 없음 (미리보기 받은 것만, connect 없음) |
+| 4 | c `overlays.ts` ⌘J `[data-q]` | U1 |
+| 5 | c `overlays.ts` ⌘K '지금 필요해요' 행: 늘 `go("settings")` | U2 (need의 대상을 따른다) |
+| 6 | c `today.ts` `goNeed` (미리보기) | U1 |
+| 7 | c `today.ts` 받은 것 동사 | U1 |
+| 8 | c `today-live.ts` `#c-n-go` | U1 |
+| 9 | d `shell.ts` ⌘J 패널 `data-need` | U1 |
+| 10 | d `today.ts` `needAction` | U1 |
+| 11 | d `shell.ts` `needWord` (connect면 버튼 말 = `n.primary`) | U1 |
+| 12 | c `today-live.ts` 과목 띠 '설정 열기' (needs가 있으면 숨김) | U1 |
+| 13 | a `shell.ts` 과목 화면 버튼: 말은 `needs[0].primary`, 대상은 설정 | U2 (`[data-course-need]`가 그 need의 대상을 따른다. need가 없으면 '설정에서 학생 계정 보기') |
+
+말만 바꾼 곳(U2): c `overlays.ts` ⌘J 버튼은 connect need면 그 need의 말(`n.primary`), retry면 '설정 열기'. b `today.ts` 로딩 꼬리는 '학생 계정'. 게이트를 연 버튼을 `returnFocus`로 넘기도록 c `today.ts` `goNeed`, d `today.ts` `needAction`도 버튼을 받는다. 닫히는 패널 안의 버튼(c ⌘J·⌘K, d ⌘J)은 넘기지 않는다: 닫을 때 그 버튼이 없거나 숨어 있으면 게이트가 오늘 needs 띠의 버튼에 초점을 둔다.
+
+## 9. 연결 게이트
+
+**손잡이** (`student-connect.ts`, U2 구현):
+
+```ts
+interface ConnectionSubmission { pending: boolean; answer: Pick<StudentConnectionView, "state" | "verification"> | null }
+interface ConnectionHandle {
+  readonly section: HTMLElement;   // #live-connection: 폼과 앱의 유일한 비밀번호 칸
+  openForm(): void;                // '계정 연결'과 같다. 아이디 칸에 포커스, 비밀번호는 빈 채. 이미 열린 폼은 그대로 둔다
+  closeForm(): void;               // 폼의 '취소'와 같다. 폼을 숨기고 비밀번호 칸과 오류를 비운다. 게이트가 닫힐 때마다 부른다(제출 중에는 다시 입력된 비밀번호만 비우고, 폼의 표시와 오류는 답이 정한다)
+  collect(): boolean;              // '수집 시작'과 같다. 구역이 다른 요청 중이면 false(아무것도 안 보냄). [첫 읽기 시작] 클릭에서만 부른다
+  collecting(): boolean;           // 구역의 수집 요청이 진행 중인가(구역 자기 [수집 시작]이든 collect()든)
+  submission(): ConnectionSubmission | null;  // 이 페이지의 마지막 제출, loginId 없이, 메모리에만. '연결 해제'가 시작되면 다시 null
+}
+```
+
+- 구역만 빌려 온다: core 내부 `connectSlot(el)`이 `handle.section`을 원래 부모·다음 형제와 함께 기억하고 옮긴다. `accountSlot`과 같은 토큰 규칙(최신 자리만 유효, 자리가 문서를 떠나면 즉시 되돌림). check.mjs `account` 규칙(오늘·설정에서 `#lms-account` 안의 `#live-connection`)은 게이트가 열려 있으면 실패하므로, 게이트가 닫힌 안정 프레임에서만 잰다.
+- `.student-live button` 스타일은 옮겨진 구역을 따라오지 않는다. 게이트가 구역 버튼 스타일을 따로 준다(`onboarding.css` `.lms-gate #live-connection …`).
+- `submission()`은 제출 순간 `{pending:true}`가 되고(`onChanging` 전), 답이 오면 `onChanged` 전에 `{pending:false, answer}`가 된다. 그래서 게이트는 'changing'과 'changed' 어느 쪽에서 다시 그려도 그 시도를 안다. 돌려주는 값은 매번 복사본이다. '연결 해제'가 시작되면 null로 돌아간다. 그 답이 말하던 계정이 지워지는 중이므로, 지난 '확인했어요'가 현재 상태로 읽히지 않는다.
+- 게이트가 닫힐 때(Esc·닫기·나중에·막·경로 변화) `closeForm()`을 불러 입력한 비밀번호를 페이지에 남기지 않는다. 제출이 도는 동안 학생이 비밀번호를 다시 입력했어도 마찬가지다. 다음에 열거나 설정 화면에서 보아도 비밀번호 칸은 비어 있다. 포커스 가둠은 시트의 포커스 가능한 요소만 안으로 치므로, 본문을 클릭해 패널에 포커스가 있을 때 Shift+Tab을 눌러도 페이지 밖으로 나가지 않는다.
+- 구역 자기 [수집 시작]으로 보낸 요청도 첫 읽기다. 게이트는 `collecting()`을 보고 '첫 읽기를 요청하고 있어요'라고 말하며, 그동안 동의 문구와 [첫 읽기 시작]을 보이지 않는다.
+- U2 구현 (`core/onboarding/gate-sheet.ts`, DOM 없는 부분은 `tests/web-onboarding-gate.test.ts`):
+  - `createSectionSlot(section)` → `{ slot(el) → restore, guard() }`. context.ts `connectSlot`이 감싸고, `guardAccount()`가 커밋·경로·live 변화마다 `guard()`도 부른다.
+  - `sheetButtons(view)`: 시트의 버튼은 `gateView`의 `primary`·`exit`뿐이다. 단독 시트에는 착지 무대가 없으므로 `land`와 자동 착지 A(`canLand:"auto"`)는 [오늘로 가기](닫고 `#today`), `later`는 닫기.
+  - `shouldOpenForm(prev, next)`: 폼 화면이 처음 보일 때만 `openForm()`. 같은 화면을 다시 그릴 때는 부르지 않는다(입력 중인 값과 오류를 지우지 않는다).
+  - `firstReadAfter(state, phase)`: [첫 읽기 시작]을 누르고 `collect()`가 true면 `sent`, 답 뒤 구역이 다시 읽을 때(checking) `answering`, 그다음 답이 온 phase에서 `idle`. 그래서 거절된 요청 뒤에 '요청하고 있어요'에 갇히지 않는다. 페이지 수명 동안 유지되고 시트가 닫혀 있어도 live 변화를 따라간다.
+  - 다시 그리기는 마이크로태스크로 모은다. 구역은 자기 콜백 직후 폼을 숨기므로(`form.hidden = true`), 그 뒤에 `openForm()`이 돌아야 거절된 시도에서 폼이 다시 열린다.
+  - 시트는 `#lms-onboarding`(없으면 `#app` 바로 뒤에 만든다)에 `data-mode="gate"`, `data-step="gate"`로 그린다. 무대(`data-mode="stage"`)가 떠 있으면 열지 않는다. 열려 있는 동안 `#app`과 `.lms-switcher`는 `inert`, 키 입력은 시트가 만들어질 때(옵션이 마운트되기 전) 붙인 window 캡처 리스너가 먼저 받으므로 옵션 단축키로 새지 않고, 포커스가 `<body>`로 떨어져도 Esc와 Tab 가두기가 동작한다, 경로가 바뀌면 닫힌다.
+  - 서버 사유(`aux`)는 [자세히] 안에 원문으로만 보인다.
+
+**`gateView(phase, connection, overview, capabilities, { submission, requested })`** → `{ chip, title, lines, steps, pose, word, next, form, primary, exit, canLand }`. 모든 phase를 빠짐없이 다룬다(switch). `lines[].aux`가 참인 줄만 서버 사유이고 원문 그대로다. 상태 단어로 쓰지 않는다. collection 사유는 `collectReason` 규칙대로 한국어 원문만 보이고 내부 코드는 보이지 않는다.
+
+- 우선순위: 저장된 phase(rejected · needs-user · reauth · unverified · verified)가 이긴다. 세션이 없는 phase(signed-out · server-unavailable · checking)에서는 이 페이지의 제출 답이 먼저, 그다음 진행 중인 첫 읽기(`requested`), 그다음 phase다. 그래서 제출·수집 직후의 checking과 잠깐의 server-unavailable이 '연결 상태를 확인하지 못했어요'로 깜빡이지 않는다.
+- `next`: form(구역 폼) · primary(게이트 주 버튼) · section(구역 자기 버튼) · wait(다음 답) · land(착지 A 자동).
+- `exit`: 독의 다른 버튼 하나. 연결 전 [나중에 연결], 연결 뒤(또는 읽을 수 없을 때) [오늘로 가기].
+- `canLand`: `"auto"`는 착지 A만. unverified·server-unavailable·제출 결과 확인 불가는 `"button"`이고 버튼은 '오늘로 가기' 하나.
+
+| 상황 | 제목 | 다음 | 포즈 · 칩 |
+|---|---|---|---|
+| signed-out, 제출 전 | 이제 내 수업으로 채워 볼까요? | 폼(연다) · [나중에 연결] | waiting-you · 나를 기다림 |
+| 제출 중 | 학교 로그인을 확인하고 있어요 | 기다림 · [나중에 연결] | reading · 확인 중 |
+| 제출 답: 확인 불가 (오늘 모든 실제 제출) | 지금은 학교 로그인을 확인할 수 없어요 | [오늘로 가기] → 착지 B | oops · 로그인 확인 불가 |
+| 제출 답: 거부 | 학교 로그인이 거부됐어요 | 폼(다시 연다) · [나중에 연결] | waiting-you · 나를 기다림 |
+| 제출 답: 직접 로그인 필요 | 학교 로그인을 직접 마쳐 주세요 | [다시 연결하기] | waiting-you · 나를 기다림 |
+| 저장된 rejected / reauth | 학교 로그인이 거부됐어요 / LMS 연결이 만료됐어요 · 다시 인증해 주세요 | 폼(연다) | waiting-you · 나를 기다림 |
+| 저장된 needs-user | 학교 로그인을 직접 마쳐 주세요 | [다시 연결하기] | waiting-you · 나를 기다림 |
+| 저장된 unverified | 학교 로그인을 아직 확인하지 못했어요 ('로그인 정보는 저장돼 있지만…') | [오늘로 가기] → 착지 B | oops · 로그인 확인 불가 |
+| server-unavailable | 연결 상태를 확인하지 못했어요 | 구역의 [다시 확인] · [오늘로 가기] | oops · 서버 응답 없음 |
+| checking | 연결 상태를 확인하고 있어요 | 기다림 | reading · 확인 중 |
+| verified + not_started | 학교 로그인을 확인했어요 ('누르면 첫 읽기를 요청해요') | **[첫 읽기 시작]** · [오늘로 가기] | waiting-you · 나를 기다림 |
+| 첫 읽기 요청 중 | 첫 읽기를 요청하고 있어요 | 기다림 · [오늘로 가기] | reading · 작업 중 |
+| verified + overview 읽는 중 | 학교 로그인을 확인했어요 | 기다림 | reading · 작업 중 |
+| verified + 요청했는데 시간표 없음 | 읽기를 요청했어요 | [오늘로 가기] | reading · 작업 중 |
+| verified + ready | 내 시간표를 찾았어요 ('시간표에서 n과목을 찾았어요') | **착지 A (자동)** | done · 완료 |
+| verified + 막힘 | 읽기가 막혔어요 | [오늘로 가기] (다시 시도는 구역에서 직접) | oops · 오류 |
+| verified + 라운드 로그인 확인 필요 | 학교 로그인을 다시 확인해 주세요 | 폼(연다) · [오늘로 가기] | waiting-you · 나를 기다림 |
+| verified + 실패 과목 | 읽지 못한 과목이 있어요 / 읽기를 마치지 못했어요 | [오늘로 가기] | oops · 오류 |
+| verified + overview 읽을 수 없음 | 시간표를 읽지 못했어요 | [오늘로 가기] | oops · 오류 |
+
+- **단계 표시줄** ①학교 로그인 확인 → ②시간표에서 과목 찾기 → ③공지 본문 읽기. 칸은 실제 답이 올 때만 바뀐다(가짜 타이머·퍼센트 없음). ③은 `LIVE_CAPABILITIES.notices`가 false인 동안 '준비 중'. 과목 수는 '모름'이거나 'n과목'이고, 과목 없는 시간표는 '과목 없음'이라고 말로 쓴다(맨 0 없음).
+- **제출 전 카피** (live, signed-out): '연결은 학교 로그인만 확인해요 · 시간표와 공지는 연결한 뒤 [첫 읽기 시작]을 눌러야 읽기 시작해요', '첫 읽기로 보이는 것 · 내 시간표(과목·요일·교시)', '준비 중 · 공지 본문 읽기 · 마감 읽기 · 서버 기능이 연결되면 시작해요', '과제 제출은 하지 않아요 · 비밀번호는 봉인해 보관하고 화면에 다시 보여 주지 않아요 · 언제든 연결 해제할 수 있어요'. 앞 셋은 `LIVE_CAPABILITIES`에서 나온다.
+- **미리보기 게이트** (`previewGateView`): 폼 자리에 기존 미리보기 안내(`context.ts fillPreviewAccount`). 주 버튼 [예시 워크스페이스로 계속] → 착지 C. '연결됨' 흉내는 없다.
+- **게이트 단독 모드** (`ctx.ui.openConnect`, `data-mode="gate"`): 온보딩 뒤 needs 버튼·예시 자리·다시 보기가 연다. 1440은 위 막대 아래로 내려오는 판(최대 720px) + 반투명 막, 390은 아래 시트(`max-height: calc(100dvh - 24px)`, `visualViewport`에 맞춰 들어 올림, 입력칸 포커스 때 `scrollIntoView({block:"center"})`). `role="dialog" aria-modal="true"`, 포커스 가둠, Esc·닫기면 연 버튼으로 포커스. 마스코트 없음(옵션 알약의 마스코트가 이미 하나).
+- **제출 감지**: 게이트는 구역 폼의 `submit`(버블)을 보면 `submitted` 사건을 기록한다. 아이디·비밀번호는 읽지 않는다.
+
+## 10. 단계 (화면과 카피)
+
+공통: 위 막대(1440 56px, 390 52px; 왼쪽 '오늘'과 '예시 화면' 칩, 박자 1부터 오른쪽에 '다음 수업' 칩), 자라는 내비(1440 왼쪽 220px, 390 아래 56px 탭바; 박자 1에 '오늘' 하나), 독(유일한 내레이터, 마스코트 하나, 단계 칩 · 상태 칩 · 제목 · 설명 · 주 버튼 하나 · [건너뛰기] · 위 가장자리 4칸 막대). 상태 칩은 작업 중 · 나를 기다림 · 완료 · 확인 중 · 오류만 쓴다. '대기'는 쓰지 않는다.
+
+**00 도착** (첫 5초). 1440 가운데 880px 단: 워드마크 `LMS-BOT` + '숭실대 LMS를 대신 읽는 에이전트', 오른쪽 위 [건너뛰기]; 마스코트 idle-wave 104px; 눈썹 줄 검은 칩 `숭실대 LMS` + '대신 읽어 주는 에이전트'; H1 두 줄 60px **학교 LMS는 에이전트가 읽고, / 너는 고르기만** ('고르기만'에 강조색); 부제 18px **공지·과제·강의 영상을 제목 말고 본문까지 읽고, 꼭 볼 것만 '오늘' 한 화면에 모아요.**; 증거 카드 600px; 버튼 [예시로 먼저 보기 · 3단계](주) [바로 학교 계정 연결](보조); 바닥 줄 '과제 제출과 날짜 확정은 언제나 직접 해요.'. 390: H1 34px 세 줄, 마스코트 64px는 눈썹 줄과 한 줄, 버튼은 아래 고정 띠(주 52px 전체 폭, 보조 44px 텍스트 버튼).
+- 증거 카드(예시, 클릭 없이 한 번, 로드 후 3.0초 안에 끝): `자료구조` · [공지] · [예시] / **목요일 수업 안내** / '제목만 보면 평범한 공지예요' → 훑기 → 본문 한 줄(근거 구간 형광) → [휴강] 도장, 제목이 **자료구조, 오늘 3-4교시 휴강**으로, 취소선 '원래 제목 · 목요일 수업 안내', '에이전트 판단 · 제목엔 없고 본문에 있었어요', '원문 · 학교 LMS 공지 · 예시' → 끝에 '↻ 다시 보기'. 재생은 페이지 수명당 한 번, 재개·재방문은 끝 상태 정적.
+- 밀도: 보이는 글자 요소 1440 ≤ 30, 390 ≤ 24, 대상 ≤ 6. 포커스는 빼앗지 않는다.
+
+**01 제목 말고 본문 (1/3)**. 증거 카드가 같은 요소인 채로 '새로 온 것' 첫 자리로 이동. 오늘 수업 판(예시: 자료구조 3-4교시 · 현대소설의 이해 5-6교시 · 통계학 입문 7-8교시)에서 자료구조 행에 빗금·취소선·[휴강]. 위 막대 칩 '다음 수업 · 5-6교시 현대소설의 이해 · 예시'. 독 제목 **본문에서 찾은 휴강은 '오늘 수업'에서 바로 지워요**, 설명 '제목만 봤다면 놓쳤을 공지예요. 근거가 된 원문 줄은 늘 같이 남겨요.', [다음]. 카드 안에는 버튼이 없다.
+
+**02 영상에서만 나온 말 (2/3)**. 두 번째 카드 `현대소설의 이해` · [▶ 영상에서만] · [예시], **쪽지시험 예고 — 날짜는 직접 골라요**, 전사 '▶ 24:16 "다음 주 금요일에 쪽지시험 있어요"', 후보 칩 [이번 주 금 · 내일] [다음 주 금 · D-8]. 마감 판 '쪽지시험 · 후보 2개 · 예시'. 독 **날짜가 모호하면 후보까지만 올려요**, [고르지 않고 다음]. 고르면 칩 복제본이 마감 행(390: 새 '캘린더' 탭)으로, 행이 '… · D-1 · 직접 고름', 카드 안에 '이번 주 금으로 정했어요 · 다시 고르기', 내비에 캘린더 + 배지 1, 독 **고른 것만 확정돼요** [다음].
+
+**03 너는 고르기만 (3/3)**. 요약 띠(예시): '예시 · 아침에 읽은 것' / **오늘 새로 온 2건 · 휴강 1** / '에이전트가 공지 본문과 강의 영상을 읽고 골랐어요. 확정과 제출은 직접 해요.' / LCD `02` 새로 온 것 · `1` 휴강 · D-1/D-8/후보. 독 **모으는 건 에이전트, 고르고 옮기는 건 직접**, [휴강 카드 보드에 올려 보기] → 복제본이 새 보드 내비로, 토스트 '보드에 올렸어요 · 예시 [되돌리기]'(단계가 넘어가면 즉시 사라짐), 주 버튼이 [내 수업으로 채우기 →].
+
+**04 게이트**. 무대의 '필요해요' 칸이 요약 띠 아래에 열린다. 칩 '학교 계정 연결 · 한 번만', §9. 독 '연결', 설명 '예시는 여기까지예요. 연결하면 예시를 모두 치우고 내 수업만 보여 줘요.', 버튼은 `exit` 하나.
+
+**05 착지** (`done`이 되는 순간): 예시 먼저 퇴장(유령 복제 후 페이드, '예시는 모두 치웠어요') → `#app` inert·숨김 해제 → 무대 칸이 같은 이름의 `[data-lms-region]`으로 이동만 하는 FLIP → 무대 퇴장 → 마스코트가 보이는 `#app [data-lms-mascot]` 자리로 날아가 사라지고 옵션 마스코트가 나타남.
+- A (검증됨): 실제 과목 칩이 `.cchip[data-course]` 순서로 하나씩 등장(실제 항목의 등장일 뿐 가짜 진행이 아니다). 독 **이제 내 '오늘'이에요**, 영수증 줄은 게이트 `steps`에서 ('학교 로그인 확인 ✓ · 시간표에서 n과목 ✓ · 공지 본문 읽기 · 준비 중'). [설명 접고 시작] [이 화면 둘러보기 · 3곳].
+- B (확인 불가): 옵션 오늘은 live 모델의 정직한 상태 그대로. 제출 뒤라면(세션 없음) needs는 '학생 계정을 연결해 주세요'(connect), 저장된 unverified라면 '학교 로그인을 아직 확인하지 못했어요'(connect). 독 제목 **아직 아무것도 읽지 않았어요**, 설명 '학교 로그인을 확인할 수 있게 되면 맨 위 '필요해요'에서 이어서 할 수 있어요.' ('로그인 정보는 저장했어요'는 쓰지 않는다.)
+- C (미리보기): 이야기 워크스페이스. 독 **여기부터는 예시 워크스페이스예요**, '과목·공지는 모두 예시예요. 실제 연결은 일반 주소에서 해요.'
+- 둘러보기(학생이 원할 때만, 한 번에 1곳, 최대 3곳): needs '지금 내가 할 일이 있을 때만 여기 하나 떠요' → strip '시간표에서 찾은 과목이에요. 못 읽은 건 0이 아니라 '모름'이에요' → inbox '공지·과제를 본문까지 읽으면 여기 쌓여요'. 영역 바깥 4px 점선 윤곽선(pointer-events none, ResizeObserver). 설명은 독에, 영역 위에 글자를 얹지 않는다. 타이머로 넘기지 않는다. 끝나면 `tour:"done"`.
+
+**건너뛰기·나중에·재개·다시 보기**
+- 건너뛰기/Esc(00–03): `skip`. '나중에' 착지로, 둘러보기는 제안만.
+- 나중에 연결(게이트): `later`. live 오늘은 signed-out의 정직한 상태(needs '학생 계정을 연결해 주세요' → connect). 예시 자리를 core가 signed-out인 동안만 채운다: 점선 틀, 칩 '예시 · 연결하면 이렇게 보여요', 증거 카드(끝 상태) 1장, [학교 계정 연결] → `openConnect`, [공지 하나 붙여 넣어 보기 · 간이 판독] → `ctx.actions.materials.openAdd()`('간이 판독 · 에이전트 판단 아님', 결과는 학생 자신의 자료로 이 브라우저에만), [예시 다시 보기] → `actions.onboarding.replay()`. phase가 signed-out을 벗어나면 비우고 다시 채우지 않는다.
+- 재개(미완 + 새로고침): 그 단계 끝 상태를 정적으로, 토스트 '지난번 보던 곳부터 이어서 보여 줘요 [처음부터]'(→ `replay`), 단계가 넘어가면 사라짐.
+- 다시 보기 진입점: 각 옵션 설정 화면 '화면' 카드의 '처음 안내 다시 보기'(a `settings.ts`, b, c, d), 예시 자리 [예시 다시 보기], `?onboarding=1`, c·d ⌘K '처음 안내 다시 보기'. 이미 연결된 학생이면 04는 실제 phase대로(verified + ready면 바로 착지 A). 폼은 `gateView.form`일 때만 연다. 아이디는 구역이 직접 말한다.
+
+## 11. 예시 규칙 (`core/onboarding/example.ts`)
+
+- 예시는 이 모듈 하나에만 있다. 미리보기 픽스처(`core/fixtures.ts`)와 공유하지 않는다. 일반 주소 leak 규칙이 픽스처 문자열을 누출로 잡기 때문이다.
+- 말뭉치 × 픽스처 표지 = 0건 (`scripts/fixture-markers.mjs`를 check.mjs와 단위 테스트가 같이 쓴다; U1 기준 표지 94개). 표지에는 ASCII 단어(`study`, `lect` …)와 이야기의 시각(07:30, 09:41 …)이 있어서 보이는 영어 낱말(collect, select, lecture)이나 그런 시각을 무대에 쓰면 leak FAIL이다.
+- '어느 목요일 아침': 절대 날짜·시각 없이 교시만. 분:초는 강의 영상 위치(23:50, 24:16, 24:40)뿐이다.
+- 표시: 예시를 그리는 가장 작은 칸마다 `[data-lms-example]` + 보이는 '예시' 칩. 무대 위 막대에는 박자 1부터 착지 직전까지 '예시 화면' 칩.
+- 예시 안의 선택(날짜, 보드)은 `ctx.actions`를 부르지 않는다. 실제 캘린더·보드에 아무것도 쓰지 않는다.
+- 도메인 불변식은 예시에도: 판정은 본문 근거(제목에는 '휴강'이 없다)와 원문 줄, 날짜는 후보 둘, 제출 없음.
+
+## 12. 레이아웃 · 모션 · 접근성 (요점)
+
+- 레이아웃: 무대 골격 1440은 미니 사이드바 220 + 본문(최대 1120, 1fr + 레일 320), 390은 한 단 + 탭바 56. 칸 순서 요약 → 필요해요 → [새로 온 것 ‖ 오늘 수업 · 마감](390: 카드1 → 오늘 수업 → 카드2 → 마감, CSS `order`). 독 1440 아래 20px 띄워 가운데 `min(760px, 100vw - 사이드바 - 48px)`, 390 전체 폭 최대 136px(게이트 입력칸 포커스 동안 56px 막대). 본문 `padding-bottom`은 `--lms-onb-dock-h`(ResizeObserver) + 32px(390: + 탭바 + 16px). 무대 루트 `overflow-x: clip`, 화면 밖 대기 요소 없음. 대상 1440 ≥ 32px, 390 ≥ 44px.
+- 모션: `core/motion.ts`의 `animate`·`exit`·`flip`·`isReduced`만 쓴다(`flip`은 이미 있다). 들어올 때 `EASE.out`, 나갈 때 70% 시간. 에이전트 동작 하나 ≤ 560ms, 시퀀스 ≤ 2.6s, 입력을 막지 않는다. 활성화 입력(click, Enter/Space/Esc)이 오면 무대의 실행 중 애니메이션을 모두 `finish()`하고 대기 타이머를 취소한다. 스크롤로는 끊지 않는다. 위치 변화는 이동만 하는 FLIP, 날아가는 복제본만 scale. 루프 없음. 모션 줄이기면 이동·크기 키프레임을 버리고 150ms 불투명도만, 지연 ×0.35, 내용·순서는 같다.
+- 접근성: 무대 루트 `role="region" aria-label="LMS-BOT 처음 안내"`, 뒤의 `#app`은 `inert`(옵션 전환으로 새로 만들어지면 다시 건다). 단계가 바뀌면 그 단계 h2(`tabindex="-1"`)에 `focus({preventScroll:true})`; 게이트는 아이디 칸(`openForm()`), 착지 뒤는 옵션 오늘의 h1. `#lms-announce`에 단계 제목 한 줄만. Esc: 00–03 건너뛰기, 04 무대 안 나중에 연결(폼 입력칸에 포커스가 있으면 아무것도 안 함), 게이트 단독 닫기. 무대의 18px 미만 글자 4.5:1 이상. 마스코트 `alt=""`, `aria-hidden`.
+
+## 13. 수용 기준
+
+**단위 테스트 (U1, 통과)**: `tests/web-onboarding-flow.test.ts`(판정 표와 URL 파라미터, 리듀서 전이와 멱등성, gateView 전 phase × collection × overview × 제출 행렬과 서버 사유 격리, 명시적 첫 읽기, 기록 가드, 말뭉치 × 표지 = 0과 음성 대조), `tests/web-live-model.test.ts`(signed-out → today, account → connect·retry → settings, `LIVE_CAPABILITIES`), `tests/web-store.test.ts`(키 두 개, 손상 보존, 동기화, 폴백). U2 (통과): `tests/web-student-connect.test.ts`에 손잡이(`openForm`이 폼을 열고 비밀번호는 빈 채 아이디 칸에 초점, 열린 폼은 그대로, `collect()`가 POST 1회·진행 중이면 false, `submission()`에 loginId 없음·콜백 전에 갱신), `tests/web-onboarding-gate.test.ts`(구역 빌리기의 토큰·되돌림·guard, 시트 버튼, 폼 여는 시점, 첫 읽기 상태, live source 부착). 브라우저: 네 옵션 × 1440·390 × signed-out·unverified에서 오늘 needs 버튼을 실제로 눌러 게이트가 열리고 `#live-connection`이 그 안에 있고 경로가 `#settings`가 아니고 Esc가 초점을 돌려주는지 (U2 검증 스크립트, PR 본문).
+
+**check.mjs** (U7): 기존 렌더(`run`, `connections`, `liveRun`) 쿼리에 `onboarding=0`. 새 `--modes onboarding`(옵션 a–d × 1440·390, 미리보기와 live signed-out 모의)에서 안정 프레임마다:
+
+| 규칙 | 통과 조건 |
+|---|---|
+| O1 첫 방문 | `#lms-onboarding[data-step="arrive"]`가 보이고 `#app`은 inert, 보이는 글자 0 |
+| O2 첫 5초 | 글자 요소 1440 ≤ 30, 390 ≤ 24, 대상 ≤ 6, 16px 이상 글자에 '숭실'과 'LMS', 3.0초 안에 카드 제목 '자료구조, 오늘 3-4교시 휴강' |
+| O3 예시 표시 | 보이는 `[data-lms-example]`마다 보이는 '예시' 칩. 01–04 '예시 화면' 칩 |
+| O4 예시 격리 (live) | `[data-lms-example]`는 무대나 예시 자리 안에만. leak 규칙이 모든 단계에서 통과. 시작 때 말뭉치 × 표지 = 0 단언 |
+| O5 자격증명 | `#live-connection` 밖의 **보이는** `input`·`textarea` 0, `input[type=password]` ≤ 1. 모든 local/sessionStorage 값에 `test-student`와 입력한 비밀번호 문자열 없음 |
+| O6 경로 | 주 경로 클릭 6번 이하로 게이트. 00 건너뛰기·00 Esc·나중에 연결이 각각 `#today`·무대 없음·`completed:true`. 00 바로 연결 → `data-step="gate"`. 02에서 고른 뒤 새로고침하면 같은 단계 끝 상태와 재개 토스트, 로드 300ms 뒤 실행 중 transform 애니메이션 0. 완료 뒤 새로고침하면 무대 없음 |
+| O7 저장 | 키 두 개, 값이 가드를 통과, §3 필드뿐 |
+| O8 게이트 결과 (live 모의) | (a) verified + not_started: **클릭 전 POST `/api/student/collect` 0회, [첫 읽기 시작] 클릭 뒤 정확히 1회**, 착지 A의 과목 칩 글자 = `TEST_COURSES` 이름. (b) POST `/connect`가 확인 불가 답(`BLOCKED_REASON`)을 주고 이어서 GET connection 401·overview 401: 게이트가 '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B, collect POST 0회, '저장했어요' 없음. (c) POST `/connect`가 거부 답 + 401들: 게이트에 머물고 사유가 보이고 비밀번호 칸이 비어 있음 |
+| O9 마스코트 | 보이는 `[data-lms-mascot]` 정확히 1개, 복제본은 `data-lms-mascot-flight` |
+| O10 위생 | 콘솔 오류 0, hscroll 0, 12px 미만 한글 0 (건너뛰기, 게이트 단독 시트, `?theme=dark` 포함) |
+| O11 모션 줄이기 | transform·translate 키프레임 0, 무한 애니메이션 0, 마지막 화면 글자가 줄이지 않은 경로와 같음 |
+| O12 가림 없음 | 단계 핵심 요소 중심을 `elementFromPoint`로 찍으면 자기 자신. 마스코트 사각형이 글자 사각형과 겹치지 않음 |
+| O13 포커스 | 전이 뒤 `activeElement`가 그 단계 h2 또는 지정 요소. 390 게이트 시트에서 Tab이 시트 밖으로 안 나감 |
+| O14 하나만 | 게이트의 '나중에 연결' 1개 이하, 단계가 넘어간 뒤 토스트 0 |
+| O15 드롭 | 첫 방문 무대가 떠 있는 동안 옵션 a·b·c·d의 아침 드롭 커튼 없음 |
+| O16 대비 | 무대의 18px 미만 글자 4.5:1 이상 |
+| O17 needs → 게이트 | live signed-out·unverified에서 `onboarding=0`으로 연 오늘의 needs 버튼을 실제 마우스로 누르면 `#lms-onboarding[data-mode="gate"]`가 열리고 그 안에 `#live-connection`, 경로는 `#settings`로 바뀌지 않음. a–d × 1440·390 |
+
+음성 대조군: 예시 칩 하나 빼기 → O3 FAIL, 말뭉치에 '데이터 분석 입문' → 시작 단언·O4 FAIL, 무대 밖 보이는 input 하나 → O5 FAIL, 독 여백 예약 끄기 → O12 FAIL(390, 03), 게이트가 클릭 없이 collect → O8(a) FAIL.
+
+**다른 레인의 브라우저 E2E**: 첫 로드 URL에 `?onboarding=0`만 더하고 단언은 바꾸지 않는다. 막히는 것은 `tests/student-connection-chromium.mjs`(goto)와 `tests/first-collection-student-journey.mjs`(goto)다. 나머지는 검증된 세션이거나 CDP 클릭이라 막히지 않는다(넣어도 무방).
+
+## 14. 열린 질문 (소유자 확인 ★)
+
+1. ★ relogin need의 대상: U1은 account 규칙대로 connect(게이트가 폼을 연다)로 했다. 설정 화면이 낫다면 `need()` 한 줄이다.
+2. 본문 읽기는 아직 일반 주소에서 안 된다(`MISSING.inbox`). 게이트가 '준비 중'이라고 말한다. 서버 기능이 붙으면 `LIVE_CAPABILITIES` 한 값을 바꾼다.
+3. 오늘 실제 제출은 모두 확인 불가로 끝난다(BA12.1). 실제 학생이 보는 착지는 B다. A는 서버가 풀리면 열린다. 대회 시연은 미리보기(착지 C).
+4. 첫 수집에 걸리는 시간은 잰 적 없다. 카피에 시간을 적지 않는다.
+5. 일반 주소는 원격 글꼴이 없다. 디스플레이 글꼴 자체 호스팅은 소유자 판단.
+6. 옵션 `--muted` 대비 미달(c 라이트 `#6f7482`는 캔버스에서 3.88:1). 온보딩은 `--lms-ui-ink-2`로 피했다. 옵션 토큰 수정은 후속.
+7. 네 옵션 모두 live 오늘에 계정 패널 전체가 있다. 착지 뒤 연결 UI가 needs 띠와 패널 두 곳에 있다. 패널을 설정으로만 보낼지는 후속.
+8. 서버 쪽 온보딩 진행 저장, 사람 대상 첫인상 테스트(5초 테스트, 게이트까지 시간, 진실성 질문)는 아직 없다.

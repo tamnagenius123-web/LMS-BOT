@@ -3,11 +3,14 @@
 import type { DemoReadback } from "../../../../packages/contracts/src/demo-readback.js";
 import type { MaterialAnalysis, MaterialInput } from "../material.js";
 // The two student read shapes stay defined by their own surfaces (LIVE-01B student-live.ts, BE07 student-connect.ts);
-// core re-exports them so options and the live model import every contract from this file only.
-import type { StudentConnectionView } from "../student-connect.js";
+// core re-exports them so options and the live model import every contract from this file only. The connection
+// section's handle (DP03.3) is defined next to the form it drives, in student-connect.ts, the same way.
+import type { ConnectionHandle, ConnectionSubmission, StudentConnectionView } from "../student-connect.js";
 import type { StudentCourse, StudentOverview } from "../student-live.js";
 
-export type { DemoReadback, MaterialAnalysis, MaterialInput, StudentConnectionView, StudentCourse, StudentOverview };
+export type {
+  ConnectionHandle, ConnectionSubmission, DemoReadback, MaterialAnalysis, MaterialInput, StudentConnectionView, StudentCourse, StudentOverview,
+};
 
 // ---------- routing, preferences ----------
 export type OptionId = "a" | "b" | "c" | "d";
@@ -49,11 +52,13 @@ export interface Source {
   note: string | null;
 }
 
-/** Where a button takes the student. */
+/** Where a button takes the student. `connect` (DP03.3, live account needs only): opens the connection gate in place
+ *  through ctx.ui.openConnect(button), never by way of the settings view. */
 export type Target =
   | { kind: "view"; view: ViewId; sub?: string }
   | { kind: "handoff" }
-  | { kind: "lms"; label: string };
+  | { kind: "lms"; label: string }
+  | { kind: "connect" };
 
 // ---------- fixtures (synthetic story) ----------
 export interface CourseFixture {
@@ -78,7 +83,8 @@ export interface InboxFixture {
 /** `retry`: the whole run stopped (every course failed); it is the top need, never an empty queue. Live: collecting
  *  is blocked, failed for some courses, or stored no timetable yet, or the connection could not be read.
  *  `account` (live only): connect, reconnect, log in to the school again, or start collecting from the student account.
- *  Every live need targets the settings view, never the synthetic login hand-off sheet. */
+ *  Live targets (DP03.3): an `account` need targets `{ kind: "connect" }` (the gate, in place); a `retry` need targets the
+ *  settings view. Never the synthetic login hand-off sheet. */
 export type NeedKey = "login" | "budget" | "draft" | "candidate" | "retry" | "account";
 export interface NeedFixture {
   id: string; key: NeedKey; chip: string; title: string; meta: string;
@@ -213,6 +219,50 @@ export interface AppState {
   published: string[];
   unsaved: string[];
   prefs: { option: OptionId; theme: ThemePref; motion: MotionPref };
+  /** The first-run onboarding record of this browser and mode (DP03.3); null = never started here. Never in the ViewModel. */
+  onboarding: OnboardingRecord | null;
+}
+
+// ---------- onboarding (DP03.3: core-owned first run; docs/design/ui/v3/ONBOARDING.md) ----------
+/** A region of an option's 'today' that core reveals, outlines and moves the stage's cells into at the landing.
+ *
+ *  DOM contract (options only tag elements that already exist; core owns everything else):
+ *  - `[data-lms-region="<RegionName>"]` on the option's own 'today' elements. `nav` may be tagged twice (side nav and
+ *    tab bar); core uses the visible one. The stage's own cells never carry this attribute (check.mjs reads it
+ *    document-wide), and `#lms-onboarding` sits after `#app`.
+ *  - `[data-lms-slot="example"]`: one empty element on the live 'today' (outside any node the option repaints with
+ *    innerHTML). Core alone decides its content and whether it shows; it is emptied for good once the live phase
+ *    leaves signed-out.
+ *  - `[data-lms-example]`: every card or cell that draws example data carries a visible '예시' chip (`.lms-onb-ex`)
+ *    inside it, and lives only inside `#lms-onboarding` or `[data-lms-slot="example"]`.
+ *  - `html[data-lms-onb]`: present while the stage is up (core sets it before the option mounts, so it is already there
+ *    when an option decides its morning drop; value "wait" while the live phase is still being read). Every option's
+ *    `shouldDrop()` starts with `if (document.documentElement.dataset.lmsOnb) return false;`.
+ *  - `#lms-onboarding[data-step="<OnboardingStep>"][data-mode="stage"|"gate"]`: the stage root (`gate` = the gate
+ *    opened alone through ctx.ui.openConnect). Options never style or query inside it. */
+export type RegionName = "hero" | "needs" | "strip" | "inbox" | "classes" | "deadlines" | "nav" | "agent";
+/** 00 arrive · 01 body (제목 말고 본문) · 02 video (영상에서만 나온 말) · 03 board (너는 고르기만) · 04 gate · done (landed). */
+export type OnboardingStep = "arrive" | "body" | "video" | "board" | "gate" | "done";
+/** The example's throwaway date choice (02). Never written to the student's calendar or board. */
+export type OnboardingPick = "this-week" | "next-week";
+/** The browser's onboarding record (lms-bot.v1.onboarding · lms-bot.v1.live.onboarding). It never holds a connection
+ *  outcome, a login id or a password: the connection state always comes from the live model. The guard
+ *  (core/onboarding/flow.ts isOnboardingRecord) rejects any other field. */
+export interface OnboardingRecord {
+  v: 1;
+  step: OnboardingStep;
+  /** Landed (by any exit). True stops the stage from opening again; `step: "done"` always has it. */
+  completed: boolean;
+  /** Left before the three beats ended: 건너뛰기, Esc, or 바로 학교 계정 연결. */
+  skipped: boolean;
+  /** connect: the form was submitted in this browser's gate (whatever the outcome). later: 나중에 (or a landing without
+   *  a submit). returning: an already-connected student, never shown. */
+  exit: "connect" | "later" | "returning" | null;
+  /** Choices inside the example only. */
+  example: { pick: OnboardingPick | null; boarded: boolean };
+  /** Whether the landing still offers the three-region tour. */
+  tour: "pending" | "done";
+  updatedAt: number;
 }
 
 // ---------- view model ----------
@@ -339,6 +389,12 @@ export interface MascotView { pose: MascotPose; src: string; word: string }
 // ---------- data source (DP03.2) ----------
 /** preview: the synthetic story (?mode=preview, file:). live: the normal URL over the student's real data. */
 export type DataSource = "preview" | "live";
+/** The normal URL's account phase, mapped in one place (live-model.ts livePhase) from the connection view and the
+ *  overview's 401. The live model and the onboarding flow both read it; options never derive it. */
+export type LivePhase = "checking" | "signed-out" | "rejected" | "needs-user" | "reauth" | "unverified" | "server-unavailable" | "verified";
+/** What the normal URL can show right after a verified connection (live-model.ts LIVE_CAPABILITIES, which agrees with
+ *  the availability flags). The gate's and the landing's '지금 바로 보이는 것' and '준비 중' come from it. */
+export interface LiveCapabilities { timetable: boolean; notices: boolean; deadlines: boolean }
 /** ViewModel areas whose data can be missing on the normal URL. */
 export type Area = "inbox" | "needs" | "run" | "courses" | "classes" | "deadlines" | "calendar" | "board" | "notes" | "study" | "usage" | "agent";
 /** ok: real data to draw · empty: the real source answered with nothing · loading: still reading ·
@@ -356,6 +412,8 @@ export interface LiveSource {
   subscribe(listener: () => void): () => void;
   /** The persistent account panel (student-live's surfaces) that ctx.ui.accountSlot moves into an option. */
   readonly accountHost: HTMLElement;
+  /** The connection section's handle (DP03.3 gate), attached once student-live has mounted; null until then. */
+  readonly connection: ConnectionHandle | null;
 }
 
 export interface ViewModel {
@@ -404,7 +462,7 @@ export interface ViewModel {
 
 // ---------- context handed to an option ----------
 export type Scope =
-  | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review";
+  | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review" | "onboarding";
 export interface Change { scopes: Scope[]; source: "action" | "sync" | "effect" }
 export type SourceRef = { sourceId: string; span?: Span } | { materialId: string; start?: number; end?: number };
 
@@ -457,6 +515,10 @@ export interface Actions {
   openSource(ref: SourceRef): void;
   prefs: { setOption(id: OptionId): void; setTheme(theme: ThemePref): void; setMotion(motion: MotionPref): void };
   setReview(state: ReviewState): void;
+  /** DP03.3. `replay`: plays the first-run stage again from 00 (settings '처음 안내 다시 보기', ⌘K, the example slot); a
+   *  completed record stays completed. `tour`: offers the landing's three-region tour again (only after a landing).
+   *  Both commit the record under the 'onboarding' scope; core's stage reacts to that action change. */
+  onboarding: { replay(): void; tour(): void };
 }
 
 export interface AppContext {
@@ -478,6 +540,11 @@ export interface AppContext {
      *  focused at the call. Pass `returnFocus` when that control is gone by then (a ⌘K row that closes its palette).
      *  Live: there is no synthetic dialog; it goes to the settings view, where the real account panel lives. */
     openConnections(returnFocus?: HTMLElement): void;
+    /** DP03.3: opens the connection gate on its own (1440: a panel dropping from the top; 390: a bottom sheet;
+     *  core/onboarding/gate-sheet.ts), with the real #live-connection section inside (borrowed, given back on close);
+     *  focus returns to `returnFocus` (else the control focused at the call) on close. Preview: the same sheet holds the
+     *  preview's honest not-connected notice instead of a form. A `connect` target calls it. */
+    openConnect(returnFocus?: HTMLElement): void;
     /** Moves the one account panel into `el` (a DOM move, never a re-mount) and returns the function that parks it
      *  back, hidden, outside the option host. Only the latest slot holds the panel: an older slot's park function
      *  becomes a no-op. Core also parks it before an option switch and whenever its slot leaves the document.
