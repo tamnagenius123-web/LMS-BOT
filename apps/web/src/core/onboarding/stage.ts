@@ -600,7 +600,9 @@ export function createStage(d: StageDeps): Stage {
     if (!open) openRoot();
     const el = root!, prev = view, moving = how.from !== null;
     el.dataset.step = step;
-    if (toastEl?.dataset.kind === "board") toast(false); // 03's toast never outlives its step
+    // 03's toast never outlives its step, and goes at once: over 640 px it is a row of the dock, and 04 places its gate
+    // against the dock in this same task (repair r8: its 160ms fade left the dock 52px taller while placeGate measured)
+    if (toastEl?.dataset.kind === "board") { toastEl.remove(); toastEl = null; }
     if (step !== "gate") closeGate(); // 처음부터 from the gate: the section goes home
     if (step === "arrive") {
       drop(prev, moving);
