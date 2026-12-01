@@ -1,9 +1,10 @@
-// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2 and
-// R3C1–R3C6 of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a); the repair groups (gate2 O8
-// d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6) run without --groups too. Loaded by check.mjs only
-// for this mode, so the preview and live modes run exactly as before. Every journey is a fresh browser context (empty
-// storage), options a–d × 1440 · 390, preview (?mode=preview) and the normal URL over the mocked signed-out gateway; no
-// load carries ?onboarding=0 except O17's (it opens the gate from the needs band of a page without the stage).
+// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2,
+// R3C1–R3C6, R5A–R5E and R7A–R7D of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a); the repair
+// groups (gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D) run
+// without --groups too. Loaded by check.mjs only for this mode, so the preview and live modes run exactly as before.
+// Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740), preview
+// (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0 only where a journey
+// needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet and 설정 journeys).
 // The rules read only the DOM contract (§4: #lms-onboarding[data-mode][data-step], [data-lms-example], html[data-lms-onb],
 // [data-lms-region], [data-lms-item], [data-lms-slot="example"], [data-lms-mascot] / [data-lms-mascot-flight],
 // #live-connection) plus the visible words of §9–§10 and the stage's own buttons ([data-command] in 00–03); the gate and
@@ -80,6 +81,10 @@
 //       gate's title in the band, else the focused field only
 //   O18 (§12) every visible target of core's layers (the stage, the gate, the landing's dock, the live example slot) is
 //       at least 32×32 px wide (> 640px) and 44×44 px narrow
+//   r7 (repair r7, block at the end): R7A the gate's arrival keeps the focused id field and the first trust line in
+//       the band at 360×740 and 390×844 (WCAG 2.2 2.4.11), R7B the landing dock steps aside under an option's palette or
+//       panel and comes back, R7C the example menu reads '캘린더 · 예시 1', R7D the id field is described by the trust
+//       block's first two lines
 // Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
 import { join } from "node:path";
 import { markerHits } from "./fixture-markers.mjs";
@@ -344,8 +349,8 @@ export async function runOnboarding(env) {
   }
 
   /** One journey: a fresh context, its page, a stateful mock gateway (live), and the row its frames are judged into. */
-  async function journey(name, { mode, option, width, theme = "", reduced = false, query = "", gw = SIGNED_OUT }, walk) {
-    const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference" });
+  async function journey(name, { mode, option, width, height = width === 390 ? 844 : 900, theme = "", reduced = false, query = "", gw = SIGNED_OUT }, walk) {
+    const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, reducedMotion: reduced ? "reduce" : "no-preference" });
     await ctx.addInitScript(recorderInit);
     const page = await ctx.newPage(), errors = [], g = { ...gw, calls: [], onConnect: null, onCollect: null };
     page.on("console", m => { if (m.type() === "error" && !(mode === "live" && /^Failed to load resource/.test(m.text()))) errors.push(m.text().slice(0, 160)); });
@@ -1467,5 +1472,149 @@ export async function runOnboarding(env) {
   if (want("r5")) for (const o of options) {
     for (const w of W) for (const reduced of [false, true]) for (const path of ["connect", "main"]) await r5Gate(path, o, w, reduced);
     for (const w of W) { await r5Sheet(o, w); await r5Settings(o, w); }
+  }
+  // ---------- group r7 (DP03.3 repair r7: the final UX/a11y re-audit's nonblocking items) ----------
+  //   R7A (U1, WCAG 2.2 2.4.11) arrival at the stage gate at 360×740 and 390×844 (live; 00 바로 학교 계정 연결 and the
+  //       main path 03 → 04, normal and reduced motion, each then reloaded at the gate): focus is on the id field (O13)
+  //       and the focused field's row (its label and field) stands inside the band between the top bar and the dock (and
+  //       the tabbar while it shows), and so does the first line of the trust block; at 390×844 the gate's title too
+  //       (title → first trust line → id row, as R5A's 390 view). At 360 the title may go above, wholly: never a sliver
+  //       of it left showing under the top bar's edge.
+  //   R7B (U2) after a landing (00 바로 연결 → 나중에 연결), an option's palette (Ctrl+K) — and its agent panel (Ctrl+J,
+  //       named '에이전트 패널') when its box meets the landing dock's — open over the dock: the dock is not hit at its
+  //       centre and none of its buttons can take focus; a panel that does not meet the dock leaves it up; once each
+  //       closes (Esc) the dock is back (hit at its centre) and focus is not pulled into it. The control: the dock is hit
+  //       at its centre once landed.
+  //   R7C (U3) the example menu's items with a badge read with a separator between the name and the badge — their text
+  //       in DOM order, as a screen reader reads it, is '캘린더 · 예시 1' (never '캘린더예시 1') — and the separator is
+  //       not drawn (no box or text wider or taller than 1px between the name and the badge)
+  //   R7D (U4) while a gate (the stage's 04 cell, the standalone sheet) holds the section, the id field's computed
+  //       description (CDP Accessibility) holds the trust block's first two lines (who runs the site, where the password
+  //       goes) and not its third; the block itself still shows all three
+  const R7_TRUST = ["LMS-BOT은 바이브코딩 대회 출품작이에요", "비밀번호는 학교 로그인을 확인하려고 이 사이트 서버로 보내요", "저장된 비밀번호는 화면이나 응답에 다시 나오지 않아요"];
+  /** In-page: the focused element and its row (its label and field). */
+  const r7Focus = () => {
+    const a = document.activeElement, box = a && a !== document.body ? a.closest("label") ?? a : null, r = box?.getBoundingClientRect();
+    return { name: a?.getAttribute("name") ?? a?.tagName.toLowerCase() ?? null, inGate: !!a?.closest("#lms-onboarding #live-connection"), row: r ? [r.top, r.bottom] : null };
+  };
+  const r7Arrival = async (c, at, width) => {
+    const p = await c.page.evaluate(r5Probe), f = await c.page.evaluate(r7Focus);
+    const titleWhole = r5In(p.title, p.band) || (!!p.title && p.title[1] <= p.band[0] + 0.5); // in the band, or wholly under the top bar
+    c.judge("R7A", p.mode === "stage" && f.name === "loginId" && f.inGate && r5In(f.row, p.band) && r5In(p.trust, p.band) && titleWhole && (width !== 390 || r5In(p.title, p.band)),
+      `${at}: focus «${f.name}» in the gate's section=${f.inGate} focused row ${r5Fmt(f.row)} · ${r5Where(p)}`);
+  };
+  const r7Described = async (c, at) => {
+    const f = await idField(c.page), desc = f.desc ?? "";
+    const shown = await c.page.evaluate(() => [...document.querySelectorAll("#lms-onboarding .lms-gate__trust")].filter(e => e.checkVisibility()).map(e => e.textContent).join(" "));
+    c.judge("R7D", f.inGate && desc.includes(R7_TRUST[0]) && desc.includes(R7_TRUST[1]) && !desc.includes(R7_TRUST[2]) && R7_TRUST.every(t => shown.includes(t)),
+      `${at}: in gate=${f.inGate} aria-describedby=${JSON.stringify(f.attr)} description (${desc.length} chars) «${desc.slice(0, 24)}…${desc.slice(-28)}» · the block shows all three=${R7_TRUST.every(t => shown.includes(t))}`);
+  };
+  /** R7C: each visible menu item with a badge, its text in DOM order and whether anything between its name and its badge is drawn. */
+  const r7Nav = async (c, at) => {
+    const items = await c.page.evaluate(() => [...document.querySelectorAll("#lms-onboarding .lms-onb-nav__item")].filter(li => li.checkVisibility() && li.querySelector(".lms-onb-nav__badge")?.checkVisibility())
+      .map(li => {
+        const name = li.querySelector(".lms-onb-nav__label"), badge = li.querySelector(".lms-onb-nav__badge"), drawn = [];
+        for (let n = name?.nextSibling; n && n !== badge; n = n.nextSibling) {
+          const rg = document.createRange(); rg.selectNodeContents(n);
+          const boxes = n.nodeType === 1 ? (n.checkVisibility() ? [...n.getClientRects()] : []) : n.textContent.trim() ? [...rg.getClientRects()] : [];
+          if (boxes.some(b => b.width > 1 || b.height > 1)) drawn.push(n.textContent);
+        }
+        return { name: name?.textContent ?? "", text: li.textContent.replace(/\s+/g, " ").trim(), drawn };
+      }));
+    c.judge("R7C", items.length > 0 && items.every(x => x.text.startsWith(`${x.name} · `) && /^예시 \d+$/.test(x.text.slice(x.name.length + 3)) && !x.drawn.length),
+      `${at}: menu items ${items.map(x => `«${x.text}» drawn between name and badge=${JSON.stringify(x.drawn)}`).join(" / ") || "none with a badge"}`);
+  };
+  const r7Main = async c => {
+    const { page, frame } = c;
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+    await c.click(c.dock()); await frame("02");
+    await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+    await c.click(c.dock()); await frame("03");
+    await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+    await r7Nav(c, "03 boarded");
+    await c.click(c.dock());
+  };
+  const r7Gate = (path, option, width, height, reduced) => journey(`r7-gate-${path}-${option}-${width}x${height}${reduced ? "-reduced" : ""}`, { mode: "live", option, width, height, reduced }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    if (path === "connect") await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    else await r7Main(c);
+    await sleep(700); // a smooth placement is a scroll, not an animation the frame waits for
+    await frame("gate", { moved: true, arrival: true, screen: path === "main" });
+    await r7Arrival(c, "arrived", width);
+    await r7Described(c, "stage gate");
+    await loaded(c); await sleep(1800);
+    await frame("reloaded", { arrival: true });
+    await r7Arrival(c, "reloaded at the gate", width);
+  });
+  /** R7C over 640 px, where the badge's '예시' is drawn: the main path to 03 and on to 04. */
+  const r7Nav1440 = option => journey(`r7-nav-${option}-1440`, { mode: "live", option, width: 1440 }, async c => {
+    await loaded(c); await sleep(1200);
+    await r7Main(c);
+    await sleep(700);
+    await c.frame("gate", { moved: true, arrival: true, screen: true });
+    await r7Nav(c, "gate");
+  });
+  /** In-page: the landing dock against what of the page lies over its place. */
+  const r7DockProbe = () => {
+    const layer = document.querySelector("#lms-onb-land"), d = layer?.querySelector(".lms-onb-landdock");
+    if (!d) return null;
+    const r = d.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const modal = [...document.querySelectorAll("[aria-modal='true'], dialog[open]")].filter(e => !layer.contains(e) && e.checkVisibility({ visibilityProperty: true }) && e.getClientRects().length)
+      .map(e => e.getAttribute("aria-label") ?? e.className);
+    const panel = [...document.querySelectorAll("#app [aria-label='에이전트 패널']")].find(e => e.checkVisibility({ visibilityProperty: true }) && e.getClientRects().length);
+    const q = panel?.getBoundingClientRect(), onScreen = !!q && q.bottom > 1 && q.top < innerHeight - 1 && q.right > 1 && q.left < innerWidth - 1;
+    const meets = !!q && Math.min(q.right, r.right) - Math.max(q.left, r.left) > 1 && Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > 1;
+    return { hit: !!at && d.contains(at), under: at && !d.contains(at) ? (at.id ? "#" + at.id : at.tagName.toLowerCase() + "." + String(at.className).split(" ")[0]) : null,
+      modal, panel: onScreen, meets, inDock: d.contains(document.activeElement), active: document.activeElement?.id || document.activeElement?.tagName.toLowerCase() };
+  };
+  /** In-page: the dock's buttons that take focus when asked (each is given back to what had it). */
+  const r7Reach = () => {
+    const d = document.querySelector("#lms-onb-land .lms-onb-landdock"), prev = document.activeElement, took = [];
+    for (const b of d?.querySelectorAll("button") ?? []) {
+      b.focus({ preventScroll: true });
+      if (document.activeElement !== b) continue;
+      took.push(b.textContent.trim());
+      if (prev instanceof HTMLElement && prev !== document.body) prev.focus({ preventScroll: true }); else b.blur();
+    }
+    return took;
+  };
+  const r7Land = (option, width) => journey(`r7-land-${option}-${width}`, { mode: "live", option, width }, async c => {
+    const { page, judge, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await frame("gate", { moved: true, arrival: true });
+    await c.click(c.button("나중에 연결"));
+    const up = await page.waitForFunction(() => !!document.querySelector("#lms-onb-land .lms-onb-landdock") && !document.querySelector("#app")?.inert, null, { timeout: 4000 }).then(() => true, () => false);
+    await frame("landed", { moved: true });
+    const d0 = await page.evaluate(r7DockProbe);
+    judge("R7B", up && !!d0?.hit, `landed: the landing dock up=${up}, hit at its centre=${d0?.hit} (under: ${d0?.under})`);
+    for (const [key, what] of [["Control+k", "palette"], ["Control+j", "panel"]]) {
+      await page.keyboard.press(key); await sleep(900);
+      const d = await page.evaluate(r7DockProbe), took = await page.evaluate(r7Reach);
+      await page.screenshot({ path: join(outDir, `onb-r7-land-${option}-${width}-${what}.png`) });
+      if (!d) { judge("R7B", false, `${key}: the landing dock is gone (folded for good)`); break; }
+      const at = `${key} (${what} open: modal=${JSON.stringify(d.modal)} panel on screen=${d.panel} meets the dock=${d.meets})`;
+      if (what === "palette") judge("R7B", d.modal.length > 0 && !d.hit && !took.length, `${at}: the dock hit at its centre=${d.hit} (under: ${d.under}) · dock buttons that take focus=${JSON.stringify(took)}`);
+      else if (d.meets) judge("R7B", !d.hit && !took.length, `${at}: the dock hit at its centre=${d.hit} · dock buttons that take focus=${JSON.stringify(took)}`);
+      else judge("R7B", d.panel && d.hit, `${at}: a panel that does not meet the dock leaves it up: hit at its centre=${d.hit} (under: ${d.under})`);
+      await page.keyboard.press("Escape"); await sleep(900);
+      const back = await page.evaluate(r7DockProbe);
+      judge("R7B", !!back && !back.modal.length && !back.panel && back.hit && !back.inDock,
+        `${what} closed (Esc): modal=${JSON.stringify(back?.modal)} panel on screen=${back?.panel} the dock back (hit at its centre)=${back?.hit} (under: ${back?.under}) focus=${back?.active} in the dock=${back?.inDock}`);
+    }
+    judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
+  });
+  /** R7D in the standalone sheet (today's needs button, onboarding=0). */
+  const r7Sheet = (option, width) => journey(`r7-sheet-${option}-${width}`, { mode: "live", option, width, query: "onboarding=0" }, async c => {
+    await loaded(c); await sleep(1600);
+    await c.page.locator('#app [data-lms-region="needs"] button:visible', { hasText: "하러 가기" }).first().click({ timeout: 4000 }); await sleep(600);
+    await c.frame("sheet", { record: false });
+    await r7Described(c, "sheet");
+  });
+  if (want("r7")) for (const o of options) {
+    for (const [w, h] of [[360, 740], [390, 844]]) for (const reduced of [false, true]) for (const path of ["connect", "main"]) await r7Gate(path, o, w, h, reduced);
+    await r7Nav1440(o);
+    for (const w of W) { await r7Land(o, w); await r7Sheet(o, w); }
   }
 }

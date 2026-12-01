@@ -53,9 +53,9 @@ export function createSectionSlot(section: HTMLElement): SectionSlot {
 }
 
 /** While a gate holds the section, the id field (the one the gate's form focuses first) is also described by the gate's
- *  trust line (who runs the site, what happens to the password), so a screen reader says it when focus lands there
- *  (repair r6, the UX re-audit). Additive: the field's own aria-describedby stays as it was; the returned function takes
- *  back only `id`, when the gate gives the section back. */
+ *  trust line (who runs the site, where the password goes: trustBlock), so a screen reader says it when focus lands
+ *  there (repair r6, the UX re-audit). Additive: the field's own aria-describedby stays as it was; the returned function
+ *  takes back only `id`, when the gate gives the section back. */
 export function describeIdField(section: HTMLElement, id: string): () => void {
   const field = section.querySelector<HTMLElement>("input[name='loginId']");
   if (!field) return () => {};
@@ -68,6 +68,21 @@ export function describeIdField(section: HTMLElement, id: string): () => void {
 }
 /** The trust line's id in each gate (the stage's 04 cell, this sheet): what describeIdField points the id field at. */
 export const TRUST_LINE_ID = { stage: "lms-onb-gate-trust", sheet: "lms-gate-trust" } as const;
+/** How many of the trust block's lines (flow.ts TRUST, a line each) describe the id field: who runs the site and where
+ *  the password goes — what the student weighs as they type it (repair r7 U4: all three, ~190 characters, were read on
+ *  every focus). The third (a stored password never shows again; 연결 해제 deletes it) stays in the block, in reading
+ *  order before the form. */
+const DESCRIBED_LINES = 2;
+/** The gate's trust block, drawn as one block as before; `id` (TRUST_LINE_ID) is on its first DESCRIBED_LINES lines. */
+export function trustBlock(doc: Document, text: string, id: string): HTMLElement {
+  const block = doc.createElement("p"), said = doc.createElement("span"), lines = text.split("\n");
+  block.className = "lms-gate__trust";
+  said.id = id;
+  said.textContent = lines.slice(0, DESCRIBED_LINES).join("\n");
+  block.append(said);
+  if (lines.length > DESCRIBED_LINES) block.append("\n" + lines.slice(DESCRIBED_LINES).join("\n"));
+  return block;
+}
 
 // ---------- what the sheet's buttons do (DOM-free) ----------
 /** Standalone there is no landing stage: the gate's `land` (and an automatic landing A) becomes 오늘로 가기. */
@@ -296,11 +311,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     part.chip.textContent = v.chip;
     part.word.textContent = v.word;
     part.title.textContent = v.title;
-    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => {
-      const line = make("p", l.trust ? "lms-gate__trust" : "", l.text);
-      if (l.trust) line.id = TRUST_LINE_ID.sheet; // the id field's description while the sheet holds it
-      return line;
-    }));
+    // the trust block's first lines describe the id field while the sheet holds it
+    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => l.trust ? trustBlock(doc, l.text, TRUST_LINE_ID.sheet) : make("p", "", l.text)));
     part.lines.querySelector(":scope > :not(.lms-gate__trust)")?.setAttribute("id", "lms-gate-desc");
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);

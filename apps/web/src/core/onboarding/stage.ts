@@ -111,24 +111,36 @@ export interface GateParts {
  *  and after each answer: the first window below that fits in `band` (between the top bar and the dock), brought into
  *  view the nearest way inside the band less `gap` (top, bottom), or centred in the band when it fits only without the
  *  gaps (more of the gate wins over the margins). With the form open: the chip → the [연결하기] row; the title → that
- *  row; the chip → the id field's row; the title → that row; on arrival over 640 px the trust block → the id field's
- *  row (who runs it and where the password goes win over the intro lines); on arrival the title → the trust block's
- *  first line (390: the form's buttons come up once the student touches it, keepForm); after an answer the title → its
- *  first line. Without a form: the cell, then the title → its first line. Last, the title alone. */
-export function gatePlacement(p: GateParts, band: Extent, how: { arrive: boolean; wide: boolean }, gap: Extent = [0, 0]): number {
+ *  row; the chip → the id field's row; the title → that row (390 844: title, trust block, id row; the form's buttons
+ *  come up once the student touches it, keepForm); on arrival, at any width, the trust block's first line → the id
+ *  field's row (who runs it and where the password goes win over the intro lines and the title, which may go above:
+ *  360 740), then the id field's row alone — on arrival the gate has focused that field, so it and its label always
+ *  stand in the band (repair r7 U1, WCAG 2.2 2.4.11; 360 740 left it under the dock); on arrival, only when not even
+ *  that row fits, the title → the trust block's first line; after an answer the title → its first line. Without a
+ *  form: the cell, then the title → its first line. Last, the title alone. A title left above its window goes wholly
+ *  under the top bar when the window still fits after it, never a sliver of its glyphs at the bar's edge (r7). */
+const TITLE_EDGE = 2;
+export function gatePlacement(p: GateParts, band: Extent, how: { arrive: boolean }, gap: Extent = [0, 0]): number {
   const span = (a: Extent | null, b: Extent | null): Extent | null => a && b ? [a[0], b[1]] : null;
   const windows = p.field ? [
     span(p.head, p.row), span(p.title, p.row), span(p.head, p.field), span(p.title, p.field),
-    how.arrive && how.wide ? span(p.trust, p.field) : null,
+    how.arrive ? span(p.trust, p.field) : null,
+    how.arrive ? p.field : null,
     how.arrive ? span(p.title, p.trust) : null,
     span(p.title, p.first),
   ] : [span(p.head, p.cell), span(p.title, p.first)];
   const inner: Extent = [band[0] + gap[0], band[1] - gap[1]];
+  /** dy, plus what still shows of a title above window `w` under the band's top (and TITLE_EDGE more: the parts are
+   *  laid-out offsets in whole pixels, the drawn title is not), if `w` stays at or under `floor`. */
+  const clear = (w: Extent, dy: number, floor: number): number => {
+    const cut = p.title[1] - dy - (band[0] - TITLE_EDGE);
+    return p.title[0] < w[0] && p.title[0] - dy < band[0] && cut > 0 && w[0] - dy - cut >= floor ? dy + cut : dy;
+  };
   for (const w of windows) {
     if (!w) continue;
     const h = w[1] - w[0];
-    if (h <= inner[1] - inner[0]) return w[0] < inner[0] ? w[0] - inner[0] : w[1] > inner[1] ? w[1] - inner[1] : 0;
-    if (h <= band[1] - band[0]) return w[0] - (band[0] + (band[1] - band[0] - h) / 2);
+    if (h <= inner[1] - inner[0]) return clear(w, w[0] < inner[0] ? w[0] - inner[0] : w[1] > inner[1] ? w[1] - inner[1] : 0, inner[0]);
+    if (h <= band[1] - band[0]) return clear(w, w[0] - (band[0] + (band[1] - band[0] - h) / 2), band[0]);
   }
   return p.title[0] - inner[0];
 }
@@ -416,15 +428,16 @@ export function createStage(d: StageDeps): Stage {
       field: ext(input?.closest("label") ?? input), row: ext(form?.querySelector<HTMLElement>(":scope > .live-actions")) };
   }
   /** 04 comes into view (repair r5 M1): when it arrives (a step to it, a reload at it) and after each answer the stage
-   *  places the gate itself (gatePlacement: the chip → [연결하기] when it fits; the title and the trust block before the
-   *  form at 390; after an answer its title and first line, with the id field when both fit). The gate's own focus on
-   *  the id field does not scroll (preventScroll), and keepForm stays out until the student touches the form. */
+   *  places the gate itself (gatePlacement: the chip → [연결하기] when it fits; the title, the trust block and the id
+   *  field at 390; the trust block's first line and the focused id field, the title above, at 360 (r7); after an answer
+   *  its title and first line, with the id field when both fit). The gate's own focus on the id field does not scroll
+   *  (preventScroll), and keepForm stays out until the student touches the form. */
   function placeGate(g: StageGate, still: boolean): void {
     if (!root) return;
     engaged = false;
     const p = gateParts(g);
     if (!p) return;
-    const dy = gatePlacement(p, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo", wide: !doc.defaultView?.matchMedia(NARROW).matches }, [KEEP_GAP, REVEAL_GAP]);
+    const dy = gatePlacement(p, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo" }, [KEEP_GAP, REVEAL_GAP]);
     const smooth = !still && !motion.reduced && Math.abs(dy) > 1;
     smoothUntil = smooth ? performance.now() + KEEP_SMOOTH_MS : 0;
     if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: smooth ? "smooth" : "auto" });

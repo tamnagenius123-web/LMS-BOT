@@ -53,6 +53,8 @@ export const BEATS = {
   boarded: "보드에 올렸어요",
   /** The example menu's badges say they are examples ('예시 1', repair r5 o3); at 390 the word is for assistive tech only. */
   badge: "예시",
+  /** Between a menu item's name and its badge, for assistive tech only (repair r7 U3: it read '캘린더예시 1'). */
+  navSep: " · ",
 } as const;
 
 // ---------- the dock's words for 01–03 (stage.ts paints them) ----------
@@ -231,7 +233,10 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how
     li.dataset.nav = key;
     const ico = make("i", "lms-onb-ico"); ico.dataset.ico = ICON[key];
     li.append(ico, make("span", "lms-onb-nav__label", BEATS.nav[key]));
-    if (key !== "today") { const b = make("b", "lms-onb-nav__badge"); b.append(make("span", "lms-onb-nav__ex", BEATS.badge), " 1"); li.append(b); }
+    if (key !== "today") {
+      const b = make("b", "lms-onb-nav__badge"); b.append(make("span", "lms-onb-nav__ex", BEATS.badge), " 1");
+      li.append(make("span", "lms-sr", BEATS.navSep), b); // read '캘린더 · 예시 1', drawn '캘린더 [예시 1]'
+    }
     list.append(li);
     return li;
   };

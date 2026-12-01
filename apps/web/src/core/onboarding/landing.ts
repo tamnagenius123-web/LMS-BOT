@@ -260,7 +260,49 @@ export function createLanding(d: LandingDeps): Landing {
     ensureLayer().append(el);
     // its first measure, and every change of its height (the tour's words, a narrower window)
     if (typeof ResizeObserver === "function") { roomObs = new ResizeObserver(() => room()); roomObs.observe(el); }
+    watchCover();
     return { el, kick, title, desc, acts };
+  }
+
+  // ----- the dock steps aside for what the page opens over it (repair r7 U2) -----
+  // The layer sits over the whole page (above #app), so an option's palette, sheet or agent panel opened after the
+  // landing came up under the dock, and the dock's buttons stayed clickable behind a modal. While a modal is open
+  // outside this layer, or an open floating panel of #app lies over the dock's place, the dock (and the tour's outline)
+  // is unseen and inert; it comes back as they go. Focus is never moved: where it goes is the opener's to say.
+  let coverFrame = 0;
+  const waited = new WeakSet<Animation>();
+  const coverSoon = (): void => { if (!coverFrame) coverFrame = requestAnimationFrame(() => { coverFrame = 0; cover(); }); };
+  /** Generic signals, no option's own selectors: a visible [aria-modal="true"] or open <dialog> anywhere outside this
+   *  layer (a palette, a sheet, core's own dialogs), or a visible <aside> / [role=complementary] of #app laid out
+   *  position: fixed, neither aria-hidden nor inert (an open agent panel), whose box meets the dock's. A panel still
+   *  moving in is looked at again when its animations end. */
+  function cover(): void {
+    const l = layer;
+    if (!l || !dock?.el.isConnected) return;
+    const box = dock.el.getBoundingClientRect();
+    const meets = (q: DOMRect) => Math.min(q.right, box.right) - Math.max(q.left, box.left) > 1 && Math.min(q.bottom, box.bottom) - Math.max(q.top, box.top) > 1;
+    const modal = [...doc.querySelectorAll<HTMLElement>('[aria-modal="true"], dialog[open]')].some(e => !l.contains(e) && shown(e));
+    const panels = [...doc.querySelectorAll<HTMLElement>('#app aside, #app [role="complementary"]')]
+      .filter(e => shown(e) && !e.closest('[aria-hidden="true"], [inert]') && getComputedStyle(e).position === "fixed");
+    for (const p of panels) for (const a of p.getAnimations()) if (!waited.has(a)) { waited.add(a); void a.finished.then(coverSoon, coverSoon); }
+    const on = modal || panels.some(p => meets(p.getBoundingClientRect()));
+    if (on === (l.dataset.under !== undefined)) return;
+    if (on) l.dataset.under = ""; else delete l.dataset.under;
+    l.inert = on;
+  }
+  /** cover()'s triggers while the dock is up: the page's nodes and the open/hidden/modal state of its parts, the window's
+   *  size, and a transition's end (a panel sliding in). removeLayer() drops them with the layer. */
+  function watchCover(): void {
+    const obs = new MutationObserver(coverSoon);
+    obs.observe(doc.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open", "class", "inert", "aria-hidden", "aria-modal"] });
+    win?.addEventListener("resize", coverSoon);
+    doc.addEventListener("transitionend", coverSoon, true);
+    unbind.push(() => {
+      obs.disconnect(); win?.removeEventListener("resize", coverSoon); doc.removeEventListener("transitionend", coverSoon, true);
+      if (coverFrame) cancelAnimationFrame(coverFrame);
+      coverFrame = 0;
+    });
+    coverSoon();
   }
   const btn = (label: string, primary: boolean, run: () => void) => {
     const b = make("button", primary ? "lms-onb-btn lms-onb-btn--primary" : "lms-onb-btn lms-onb-btn--quiet", label);
