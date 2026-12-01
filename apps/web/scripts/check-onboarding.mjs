@@ -47,7 +47,7 @@ import { join } from "node:path";
 import { markerHits } from "./fixture-markers.mjs";
 
 const PASSWORD = "onb-check-secret-pw";
-const NAV_MS = { settle: 4500 };
+const NAV_MS = { settle: 6000 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 /** In-page: everything one stable frame is judged on (no field value is read but the password's emptiness). */
@@ -146,7 +146,11 @@ const hitProbe = () => {
   const root = document.querySelector("#lms-onboarding");
   const seen = el => el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && !el.closest("[hidden]") && (r => r.width > 0 && r.height > 0)(el.getBoundingClientRect());
   if (!root || root.hidden) return { unhit: [], covered: [] };
-  const keys = [...root.querySelectorAll(".lms-onb-proof__title, .lms-onb-card__title, .lms-onb-cand, .lms-onb-act--board, h2, #live-connection form:not([hidden]) button[type=submit]")].filter(seen);
+  // this step's key elements (SPEC §8.2 O12); what the step has made inert (the workspace behind the gate) is not a target
+  const KEYS = { arrive: ".lms-onb-proof__title", body: ".lms-onb-proof__title, .lms-onb-card__title",
+    video: ".lms-onb-proof__title, .lms-onb-card__title, .lms-onb-cand", board: ".lms-onb-proof__title, .lms-onb-card__title, .lms-onb-cand, .lms-onb-act--board",
+    gate: "h2, #live-connection form:not([hidden]) button[type=submit]" };
+  const keys = [...root.querySelectorAll(KEYS[root.dataset.step] ?? "h2")].filter(el => seen(el) && !el.closest("[inert]"));
   const saved = [root.scrollTop, scrollY], unhit = [];
   for (const el of keys) {
     el.scrollIntoView({ block: "center", inline: "nearest" });
@@ -254,10 +258,20 @@ export async function runOnboarding(env) {
     let frames = 0;
     /** One stable frame: wait for the stage's finite animations, then judge every rule that holds at any frame. */
     const frame = async (label, expect = {}) => {
-      // the stage's and gate's own finite animations (an option's ambient motion behind them never settles a frame)
-      await page.waitForFunction(() => !document.getAnimations().some(a => a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity
-        && a.effect?.target?.closest?.("#lms-onboarding")), null, { timeout: NAV_MS.settle, polling: 100 }).catch(() => undefined);
-      await sleep(120);
+      // core's own finite motion: the stage, the gate, the landing layer and its mascot flight, and what the landing moves
+      // in #app (the option's mascot, its [data-lms-region] cells). The option's ambient motion never settles a frame.
+      // Stable = quiet for 400 ms on end: a move that starts a frame or a timer after the click is not missed.
+      await page.evaluate(() => { window.__onbQuiet = 0; });
+      await page.waitForFunction(() => {
+        const busy = !!document.querySelector("[data-lms-mascot-flight]") || document.getAnimations().some(a => {
+          const t = a.effect?.target;
+          return a.playState === "running" && a.effect?.getComputedTiming().iterations !== Infinity
+            && (!t?.closest?.("#app") || !!t.closest("[data-lms-mascot], [data-lms-region]"));
+        });
+        // counted in polls (100 ms apart), not by the page's clock: page.clock fixes the live page's Date and timers' time
+        window.__onbQuiet = busy ? 0 : (window.__onbQuiet ?? 0) + 1;
+        return window.__onbQuiet >= 5;
+      }, null, { timeout: NAV_MS.settle, polling: 100 }).catch(() => undefined);
       const f = await page.evaluate(frameProbe), p = await page.evaluate(probe), h = await page.evaluate(hitProbe);
       const store = await page.evaluate(() => ({ local: Object.entries(localStorage), session: Object.entries(sessionStorage) }));
       await page.screenshot({ path: join(outDir, `onb-${name}-${String(++frames).padStart(2, "0")}-${label}.png`) });
