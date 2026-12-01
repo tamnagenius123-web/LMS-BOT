@@ -11,7 +11,7 @@ import {
   ConnectionService, documentedValidationChecks,
 } from "../packages/providers/src/connection-service.js";
 import {
-  applyLocalSwitch, connectionsView, demoConnectionReadback, withRo,
+  applyLocalSwitch, connectionsView, demoConnectionReadback, renderConnections, withRo, type UiRouteId,
 } from "../apps/web/src/connections.js";
 
 // BK05.2 — Connections UI view model. The UI consumes BK05.1's status
@@ -304,4 +304,34 @@ test("switch label: 로 after a vowel or ㄹ, 으로 after another final consona
   assert.equal(withRo("Whisper 서버"), "Whisper 서버로");
   assert.equal(withRo("OpenAI"), "OpenAI(으)로", "a non-Hangul end keeps the safe form");
   assert.equal(withRo("모델 2"), "모델 2(으)로");
+});
+
+/** The few element members renderConnections uses: text, class, type, click listeners and appended children. */
+interface Drawn { tag: string; textContent: string; className: string; type: string; kids: Drawn[]; clicks: (() => void)[] }
+const drawn = (tag: string): Drawn => {
+  const n = { tag, textContent: "", className: "", type: "", kids: [] as Drawn[], clicks: [] as (() => void)[],
+    append(...xs: Drawn[]) { n.kids.push(...xs); }, addEventListener(_: string, f: () => void) { n.clicks.push(f); } };
+  return n;
+};
+const walk = (n: Drawn): Drawn[] => [n, ...n.kids.flatMap(walk)];
+
+// DP03.3 repair r8 checks-3: the particle as the panel draws it. The helper test above cannot see renderConnections
+// going back to `${label}으로 전환` (the original 'API 키으로'); this reads the buttons it really draws.
+test("the rendered switch buttons say 'OpenAI · API 키로 전환' on the demo readback, never '키으로'", () => {
+  const g = globalThis as { document?: unknown };
+  const had = "document" in g, was = g.document;
+  g.document = { createElement: drawn };
+  try {
+    const root = drawn("div"), switched: [UiRouteId, string][] = [];
+    renderConnections(root as unknown as HTMLElement, connectionsView(demoConnectionReadback()), (r, id) => { switched.push([r, id]); });
+    const buttons = walk(root).filter(n => n.tag === "button" && n.className.split(" ").includes("lms-conn__switch"));
+    assert.deepEqual(buttons.map(b => b.textContent), ["OpenAI · API 키로 전환", "OpenAI · API 키로 전환", "OpenAI · API 키로 전환"],
+      "generation, transcription and embedding offer the OpenAI key");
+    assert.ok(walk(root).every(n => !n.textContent.includes("키으로")), "no '키으로' anywhere in the panel");
+    for (const b of buttons) assert.equal(b.type, "button");
+    buttons[0]!.clicks.forEach(f => f());
+    assert.deepEqual(switched, [["generation", "demo-openai"]], "the first button switches generation to the OpenAI key");
+  } finally {
+    if (had) g.document = was; else delete g.document;
+  }
 });

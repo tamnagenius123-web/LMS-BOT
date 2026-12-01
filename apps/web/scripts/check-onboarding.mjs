@@ -1,7 +1,11 @@
 // check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18, K1–K2,
-// R3C1–R3C6, R5A–R5E and R7A–R7D of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a); the repair
-// groups (gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D) run
-// without --groups too. Loaded by check.mjs only for this mode, so the preview and live modes run exactly as before.
+// R3C1–R3C6, R5A–R5E, R7A–R7D and overview of docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a)
+// (and 'run': a journey that throws fails its row). Groups (--groups; every one of them without it): main, dark,
+// reduced, exits (O6, O13, the rising dock's O12; overview, repair r8), drop (O15), gate (O8 a–c, O13), needs (O17,
+// O13) and the repair groups gate2 (O8 d–f), gate3 (O12, O3), gate4 (O8 g1–g6), keys (K1), connected (K2), r3c
+// (R3C1–R3C6), r5 (R5A–R5E), r7 (R7A–R7D); every journey row also carries the frame and record rules (O3–O5, O7, O9,
+// O10, O12, O14, O16, O18) of the frames it walked. Loaded by check.mjs only for this mode, so the preview and live
+// modes run exactly as before.
 // Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740), preview
 // (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0 only where a journey
 // needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet and 설정 journeys).
@@ -76,11 +80,16 @@
 //       gate shows its title and trust block first, R5A) — after the form opens, after a reload at the gate — and with
 //       the viewport at 508; (O3) the preview gate has no button that opens the synthetic developer dialog
 //   r5 (repair r5, block at the end): R5A the gate's arrival view, R5B its view after a refusal, R5C no line said twice
-//       (the section's status inside a gate, the dock beside the gate's title; 설정 unchanged). O12's open-form rule on
+//       (the section's status inside a gate, the dock beside the gate's title; 설정 unchanged), R5D (main path) 03's board
+//       button says '보드에 올렸어요' and is pressed once the dock boarded it, R5E (03 boarded and 04) the example menu's
+//       visible badges read '예시 n', with '예시' drawn over 640 px. O12's open-form rule on
 //       a stage frame where the gate arrives or answers (expect.arrival) judges the whole form when it fits under the
 //       gate's title in the band, else the focused field only
 //   O18 (§12) every visible target of core's layers (the stage, the gate, the landing's dock, the live example slot) is
 //       at least 32×32 px wide (> 640px) and 44×44 px narrow
+//   overview (group exits, live; repair r8 merge-1) 00 → 바로 학교 계정 연결 on a fresh load sends GET
+//       /api/student/overview once before 04 and exactly twice once 04 has opened (LiveSource.refresh, repair R15): the
+//       one exception to LIVE.md §5's one read per load, which check.mjs's live 'overview' row keeps with ?onboarding=0
 //   r7 (repair r7, block at the end): R7A the gate's arrival keeps the focused id field and the first trust line in
 //       the band at 360×740 and 390×844 (WCAG 2.2 2.4.11), R7B the landing dock steps aside under an option's palette or
 //       panel and comes back, R7C the example menu reads '캘린더 · 예시 1', R7D the id field is described by the trust
@@ -577,10 +586,20 @@ export async function runOnboarding(env) {
       judge("O6", !fr.stageUp, `reload after 00 ${how}: stage=${fr.mode}/${fr.step}`);
     }
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    // overview (live, LIVE.md §5 with its one exception, repair r8 merge-1): this load reads the overview once; opening
+    // the stage's 04 reads it once more (LiveSource.refresh, repair R15), so 00 → 바로 연결 is exactly two GETs.
+    const ov = () => c.calls("GET /api/student/overview"), ov0 = ov();
     await loaded(c); await sleep(1200);
+    const ovBefore = ov() - ov0;
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
     const fc = await frame("connect-now", { moved: true, arrival: true });
     judge("O6", fc.stageUp && fc.step === "gate", `00 바로 연결: stage=${fc.mode}/${fc.step}`);
+    if (mode === "live") {
+      for (const t0 = Date.now(); ov() - ov0 < 2 && Date.now() - t0 < 2000;) await sleep(50);
+      await sleep(300); // a third read would land here
+      judge("overview", ovBefore === 1 && ov() - ov0 === 2,
+        `00 바로 연결: GET /api/student/overview ×${ovBefore} for the load before 04, ×${ov() - ov0} once 04 opened (1 and 2 expected)`);
+    }
     await page.keyboard.press("Escape"); await sleep(400);
     // 02's resume: pick, reload → the same step's end state with the resume toast; no transform motion 300 ms after load
     await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -899,7 +918,8 @@ export async function runOnboarding(env) {
   // ---------- keys, connected (DP03.3 repair r2: R1-stage-keys-leak and the connected default URL) ----------
   //   K1 (groups keys) while the stage is up, at 00 and at its gate with focus on <body>, Ctrl+K, '/', Ctrl+J, 'g c' and
   //      '[' never reach the hidden option: after each, the stage is up at the same step, the hash unchanged and the record
-  //      not done; once it lands no option palette or panel (or option d's pinned rail) is open in #app. The stage's own
+  //      not done; once it lands no option palette or panel (nor option d's pinned rail, nor option b's sidebar folded to
+  //      its rail by '[': #b-app.rail-mode, repair r8 checks-1) is open in #app. The stage's own
   //      keys still work: Enter and Space (focus on <body>) cut 00's proof card to its end; at the live gate keys typed in
   //      the id field reach it (shortcut characters included), Esc there keeps the gate (read ~0.6 s later, past a landing's
   //      reveal: the stage still at the gate and the record at the gate, not completed), Enter in the password field
@@ -911,7 +931,8 @@ export async function runOnboarding(env) {
   //      100 ms from navigation, the stage never shows, #app is never inert and the hash stays ''; the record ends
   //      completed with exit 'returning'.
   const OPTION_OVERLAYS = () => ["#app .cmdk-wrap", "#app #c-cmdk:not([hidden])", "#app #cmdk:not([hidden])", "#app #d-cmd:not([hidden])",
-    "#app #apanel.open", "#app .panel-open", "#app #agentPanel:not([hidden])", "#app #d-panel:not([hidden])", "#app .is-rail"]
+    "#app #apanel.open", "#app .panel-open", "#app #agentPanel:not([hidden])", "#app #d-panel:not([hidden])", "#app .is-rail",
+    "#app .rail-mode"]
     .filter(s => [...document.querySelectorAll(s)].some(e => e.checkVisibility()));
   const CHORDS = [["Control+k"], ["/"], ["Control+j"], ["g", "c"], ["["]];
   const keysRun = (mode, option) => journey(`keys-${mode}-${option}-1440`, { mode, option, width: 1440 }, async c => {

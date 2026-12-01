@@ -1,5 +1,8 @@
 // DP03.3 U4: the first-run stage's beats 01–03 (docs/design/ui/v3/ONBOARDING.md §10 '01–03 박자'). The DOM itself is
-// walked in a browser (scratchpad dp033/u4/beats-walk.mjs); here: the example choices the stage writes through the flow
+// walked in a browser by apps/web/scripts/check-onboarding.mjs (`check.mjs --modes onboarding`, §13): groups main,
+// reduced and dark (00 → 01 → 02 pick → 03 board → 04, judged at every frame), exits (02's resume after a reload), r3c
+// (the dock's n/3 counter, 03's board toast), r5 (R5D the board button, R5E the menu badges) and r7 (R7C the menu's
+// read name). Here: the example choices the stage writes through the flow
 // (pick, board — only in their own step, never moving it), the dock's words per state, the copy (no fixture marker, no
 // English word, no '대기'), the beat timelines (each agent move ≤ 560 ms, each sequence ≤ 2.6 s), the example rows that
 // follow the pick, and the flight arc.

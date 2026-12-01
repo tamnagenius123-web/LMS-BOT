@@ -173,7 +173,8 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
   - `onOverview`: 시간표 자신의 overview 읽기 결과를 넘긴다. 요청을 더 만들지 않는다.
   - `onAccount('changing' | 'changed')`: 연결 화면의 계정 변경 알림을 넘긴다.
 - `fenceOverview(read, onOverview)`: 가장 최근 읽기만 넘기고, 계정 변경이 시작되기 전에 출발한 읽기는 버린다.
-- 결과로 **한 번 로드에 overview 요청은 정확히 한 번**이다. `tests/student-overview-chromium.ts`(상태 `[401]` → `[401,200]`)와 check.mjs `overview` 검사가 지킨다.
+- 결과로 **한 번 로드에 overview 요청은 정확히 한 번**이다. `tests/student-overview-chromium.ts`(상태 `[401]` → `[401,200]`)와 check.mjs `overview` 검사가 지킨다(둘 다 `?onboarding=0`으로 열어 첫 실행 무대 없이 잰다).
+  - 예외 하나 (DP03.3 repair R15): 첫 실행 무대의 04가 열릴 때 `LiveSource.refresh()`가 연결·구역·시간표를 다시 읽어 overview를 한 번 더 요청한다. 01–03 사이에 다른 탭에서 연결했으면 그 상태로 보이게 하려는 것이고, 계정 패널의 [다시 확인] 버튼들이 보내는 것과 같은 요청이다(새 엔드포인트 없음, `LiveSource.refresh` 계약)([`ONBOARDING.md`](ONBOARDING.md) §10 04 게이트). 그래서 무대가 뜬 로드에서 00 → 바로 학교 계정 연결은 **정확히 두 번**(04 전에 한 번, 04가 열린 뒤 한 번)이고, `check-onboarding.mjs` exits 묶음(live)의 `overview` 판정이 지킨다(repair r8 merge-1).
 
 **설정 경로.** `ViewId`에 `settings`가 있다. `#settings`는 네 옵션 모두 설정 화면이다 (a `settings.ts`, b `settings.ts`, c `settings.ts`, d `settings.ts`). 사이드바, 폰 탭바(6칸), ⌘K '이동 · 설정', G S 단축키로 들어간다. live에서는 옵션의 연결 화면 입구(`ctx.ui.openConnections()`)가 `go("settings")`다. live에는 합성 연결 대화상자가 없다.
 
