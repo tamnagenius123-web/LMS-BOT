@@ -1680,8 +1680,9 @@ export async function runOnboarding(env) {
    *  panel off the dock: the dock up, hit at its centre, every one of its buttons takes focus); then a palette is opened
    *  and closed there (Ctrl+K, Esc: a trigger of the dock's pass of its own, so the dock is up before the next scroll
    *  whatever the scroll did) and the document is wheeled 300 px back (the panel on the dock again: the dock not hit,
-   *  none of its buttons takes focus). Not back to the top: b changes its DOM as the page reaches the top (3–4
-   *  mutations at 1440), which would re-run the dock's pass on its own. Each judged scroll can fail alone. */
+   *  none of its buttons takes focus). Not back to the top: in the r9 regression verifier's runs b changed its DOM on
+   *  a scroll back to the top at 1440 (3–4 mutations, not every time), which re-runs the dock's pass on its own and
+   *  would hide a missing scroll trigger. Each judged scroll can fail alone. */
   const r7Scroll = () => journey("r7-scroll-b-1440", { mode: "live", option: "b", width: 1440 }, async c => {
     const { page, judge } = c;
     await r7Landing(c);
