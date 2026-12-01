@@ -201,24 +201,31 @@ export function createStage(d: StageDeps): Stage {
     root.toggleAttribute("data-display-face", loaded);
   }
 
+  // Keys (repair r2, R1-stage-keys-leak): while the stage is up every key is the stage's, wherever focus is (00 leaves it
+  // on <body>), and no option shortcut ever sees it. Options bind theirs on window or document, some in the capture phase,
+  // when they mount; boot() makes the stage before createSwitcher mounts any option, and listeners on one target and
+  // phase run in the order they were added, so this one runs first (gate-sheet.ts does the same for the sheet).
+  doc.defaultView?.addEventListener("keydown", e => { if (open) keys(e); }, true);
+  function keys(k: KeyboardEvent): void {
+    const t = k.target;
+    // A modal <dialog> opened from the stage (the preview gate's 연결 화면 미리 보기) keeps its own keys.
+    if (!root || (t instanceof Element && t.closest("dialog[open]"))) return;
+    // No page listener after this one sees the key; the browser's own handling of it (typing in the gate's fields, Enter
+    // submitting its form, Enter or Space on a button, Tab) is untouched.
+    k.stopImmediatePropagation();
+    if (k.key === "Escape") {
+      // At the gate Esc is 나중에 연결 (the flow reads skip so), but never while the student types in the form.
+      if (root.dataset.step === "gate" && t instanceof Element && t.closest("input, textarea, select")) return;
+      k.preventDefault(); motion.cut(); d.command("skip");
+    } else if (k.key === "Enter" || k.key === " ") motion.cut();
+  }
+
   function bind(): void {
     const on = <T extends EventTarget>(t: T, type: string, fn: (e: Event) => void, capture = false) => {
       t.addEventListener(type, fn, capture); unbind.push(() => t.removeEventListener(type, fn, capture));
     };
-    // Activation inputs cut the stage's motion to its end state; scrolling and pointer moves never do.
+    // Activation inputs cut the stage's motion to its end state (keys: keys() above); scrolling and pointer moves never do.
     on(root!, "click", () => motion.cut(), true);
-    on(doc, "keydown", e => {
-      const k = e as KeyboardEvent, t = k.target;
-      if (!open || !root || (t instanceof Element && t.closest("dialog[open]"))) return;
-      // At the gate Esc is 나중에 연결 (the flow reads skip so), but never while the student types in the form.
-      if (k.key === "Escape" && root.dataset.step === "gate" && t instanceof Element && t.closest("input, textarea, select")) return;
-      if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); motion.cut(); d.command("skip"); return; }
-      if (k.key === "Enter" || k.key === " ") motion.cut();
-      // Keys aimed at the hidden option (focus on body) never reach its shortcuts.
-      if (!(t instanceof Node) || !root.contains(t)) k.stopPropagation();
-    }, true);
-    // Keys typed in the stage stop here: the option's window/document shortcuts never see them.
-    on(root!, "keydown", e => e.stopPropagation());
     if (doc.fonts) on(doc.fonts, "loadingdone", displayFace);
   }
 
@@ -392,8 +399,9 @@ export function createStage(d: StageDeps): Stage {
         : { el: b.el, heading: parts.title, title: parts.title.textContent ?? "", leave: () => b.leave() };
       if (g) {
         // The form opens where the gate asks (its id field takes focus, SPEC §7); the gate then comes into view from its
-        // top under the top bar, its title and the field above the dock (at 390 the dock folds to its button row while a
-        // field has focus).
+        // top under the top bar, unless that leaves the open form under the dock: then the form wins (beats.reveal's
+        // keep), its fields and 연결하기 clear between the top bar and the dock, and the gate's title may scroll above the
+        // top bar (at 390 it does; the dock folds to its button row while a field has focus).
         const into = g.enter();
         if (still) requestAnimationFrame(() => b.reveal(g.el, true, formIn(g))); else b.reveal(g.el, false, formIn(g));
         if (into === "form" && moving) { d.announce(view.title); return; }
