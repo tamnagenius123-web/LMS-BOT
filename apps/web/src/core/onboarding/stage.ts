@@ -7,8 +7,9 @@
 //   A moving step plays out while the next one comes in.
 // - The dock (01–03): the only narrator and the one mascot on screen — step chip, status chip, title (the step's h2,
 //   focused on every move), one line, one primary button (its words and command follow the example's choices:
-//   stage-beats.ts dockWords), 건너뛰기, and the four-cell progress bar. One toast at a time sits on it: the resume
-//   toast, or 03's '보드에 올렸어요 · 예시 [되돌리기]'; any step change takes it away.
+//   stage-beats.ts dockWords), 건너뛰기, and the four-cell progress bar (three example cells, then the word 연결). One
+//   toast at a time sits on it: the resume toast, or 03's '보드에 올렸어요 · 예시 [되돌리기]' (over 640 px a row of the dock
+//   itself); any step change takes it away.
 // - Motion (createStageMotion): every timer and animation of the stage goes through one scope, so an activation input
 //   (click, Enter, Space, Esc) finishes what runs and settles every step to its end state; scrolling never does.
 // - U5: 04 is the workspace's '필요해요' cell holding the gate (gate.ts: the real #live-connection, borrowed); the dock
@@ -87,6 +88,8 @@ export const STAGE_WORDS = {
   skip: "건너뛰기",
   toast: "지난번 보던 곳부터 이어서 보여 줘요",
   restart: "처음부터",
+  /** The bar's fourth cell (repair r3 C2): three example scenes (the chip's n/3), then this word, as 00's primary says. */
+  barLast: "연결",
 } as const;
 /** Every visible string the stage itself adds beyond 00, the beats and the example (the marker check). */
 export function stageStrings(): string[] {
@@ -151,7 +154,10 @@ export function createStage(d: StageDeps): Stage {
     // own buttons, the ones the student just pressed.
     const chosen = c === "board" || c === "unboard" ? scene?.querySelector<HTMLElement>(".lms-onb-act--board")
       : scene?.querySelector<HTMLElement>(".lms-onb-cand[aria-pressed='true']");
-    if (chosen) beats.reveal(chosen);
+    // Over 640 px the board toast is a row of the dock, so the dock grows: 02's picked chip stays clear of it too while
+    // the board button does (repair r3 C5).
+    const picked = c === "board" && doc.defaultView?.matchMedia("(min-width: 641px)").matches ? scene?.querySelector<HTMLElement>(".lms-onb-cand[aria-pressed='true']") ?? undefined : undefined;
+    if (chosen) beats.reveal(chosen, false, undefined, picked);
   }
 
   function host(): HTMLElement {
@@ -230,7 +236,7 @@ export function createStage(d: StageDeps): Stage {
     el.setAttribute("aria-labelledby", "lms-onb-step-title");
     const bar = make("ol", "lms-onb-dock__bar");
     bar.setAttribute("aria-hidden", "true");
-    const cells = [0, 1, 2, 3].map(() => bar.appendChild(make("li", "")));
+    const cells = [0, 1, 2, 3].map(i => bar.appendChild(make("li", "", i === 3 ? STAGE_WORDS.barLast : "")));
     const slot = make("div", "lms-onb-dock__mascot");
     const mascot = mascotEl({ pose: "reading", src: d.art.reading, word: "" }, 64);
     slot.append(mascot);
@@ -420,7 +426,11 @@ export function createStage(d: StageDeps): Stage {
     t.setAttribute("role", "status");
     if (kind === "resume") t.append(make("p", "lms-onb-toast__text", STAGE_WORDS.toast), button("lms-onb-toast__btn", STAGE_WORDS.restart, "restart"));
     else t.append(make("p", "lms-onb-toast__text", EXAMPLE.board.toast), button("lms-onb-toast__btn", EXAMPLE.board.undo, "unboard"));
-    dockWrap.prepend(t);
+    // 03's board toast above a wide dock sat on 02's candidate chips and the card's lines (repair r3 C5): over 640 px it is
+    // a row of the dock itself, so it covers no scene text and the scene reserves its height with the dock's. At 390 it
+    // stays above the dock (the reveal keeps the chosen control clear of it).
+    if (kind === "board" && dock && doc.defaultView?.matchMedia("(min-width: 641px)").matches) dock.el.append(t);
+    else dockWrap.prepend(t);
     toastEl = t;
     if (kind === "board") motion.play(animate(t, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: BEAT.moves.toast, fill: "backwards" }));
   }

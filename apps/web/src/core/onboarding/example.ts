@@ -72,7 +72,7 @@ export const EXAMPLE = {
     title: "오늘 새로 온 2건 · 휴강 1",
     sub: "에이전트가 공지 본문과 강의 영상을 읽고 골랐어요. 확정과 제출은 직접 해요.",
     lcd: [
-      { value: "02", label: "새로 온 것" },
+      { value: "2", label: "새로 온 것" },
       { value: "1", label: "휴강" },
     ],
     quizLabel: "쪽지시험",

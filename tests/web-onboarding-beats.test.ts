@@ -116,9 +116,9 @@ test("02: two candidates until the student picks; the deadline row, the card's r
   assert.deepEqual(deadlineRow("next-week"), { badge: "D-8", text: "쪽지시험 · 다음 주 금 · 직접 고름", picked: true });
   assert.equal(pickedLine("this-week"), "이번 주 금으로 정했어요");
   assert.equal(pickedLine("next-week"), "다음 주 금으로 정했어요");
-  assert.deepEqual(lcdCells(null).map(c => c.value), ["02", "1", "후보"], "unpicked: the quiz stays a candidate");
-  assert.deepEqual(lcdCells("this-week").map(c => c.value), ["02", "1", "D-1"]);
-  assert.deepEqual(lcdCells("next-week").map(c => `${c.value} ${c.label}`), ["02 새로 온 것", "1 휴강", "D-8 쪽지시험"]);
+  assert.deepEqual(lcdCells(null).map(c => c.value), ["2", "1", "후보"], "unpicked: the quiz stays a candidate");
+  assert.deepEqual(lcdCells("this-week").map(c => c.value), ["2", "1", "D-1"]);
+  assert.deepEqual(lcdCells("next-week").map(c => `${c.value} ${c.label}`), ["2 새로 온 것", "1 휴강", "D-8 쪽지시험"]);
 });
 
 // ---------- copy ----------
