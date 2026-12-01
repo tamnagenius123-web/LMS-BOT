@@ -7,7 +7,10 @@
 // - tourStops: needs → strip → inbox, only the regions the option shows, at most three.
 // - slotShows: the live today's example slot is filled after 나중에 / 건너뛰기 while signed-out, and never once a
 //   connection exists.
-// The DOM itself is walked in a browser (scratchpad dp033/u5/u5-walk.mjs).
+// The DOM itself is walked in a browser by apps/web/scripts/check-onboarding.mjs (`check.mjs --modes onboarding`, §13):
+// groups main (04 → 나중에 연결 / 예시 워크스페이스로 계속 and the landing), exits (00 건너뛰기·Esc and 바로 연결),
+// gate (O8 a·b·c: 착지 A and B), gate2–gate4 and r5 (the stage's gate cell and the sheet), keys (the landings under
+// keys) and r7 (R7B the landing dock under an option's palette or panel).
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIVE_CAPABILITIES, livePhase } from "../apps/web/src/core/live-model.js";
