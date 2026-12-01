@@ -432,7 +432,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-h1__br390 { display: inline; }
   /* The identity line stays whole at 390 (repair r3 C1): '숭실대 LMS' alone read like the school's own page. It wraps
      beside the 64px mascot, so nothing under it moves. */
-  .lms-onb-eyebrow { gap: 4px 8px; font-size: 15px; }
+  .lms-onb-eyebrow { gap: 4px 8px; }
   .lms-onb-today { margin-top: 10px; padding: 6px 10px; font-size: 13px; }
   .lms-onb-sub { margin-top: 12px; font-size: 15px; line-height: 1.55; }
   .lms-onb-proof { width: 100%; margin-top: 18px; padding: 12px 14px 14px; }
