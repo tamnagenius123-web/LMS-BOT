@@ -261,8 +261,12 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     const f = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest("[hidden]"));
     if (!f.length) { e.preventDefault(); return; }
     const at = doc.activeElement, firstEl = f[0]!, lastEl = f[f.length - 1]!;
-    if (e.shiftKey && (at === firstEl || !panel.contains(at))) { e.preventDefault(); lastEl.focus(); }
-    else if (!e.shiftKey && (at === lastEl || !panel.contains(at))) { e.preventDefault(); firstEl.focus(); }
+    // The panel itself and its title can hold focus (a click on the sheet's text) without being in the Tab order, so
+    // anything that is not one of the focusables, apart from the title, counts as outside: Shift+Tab from the panel
+    // would otherwise leave the page.
+    const outside = !(at instanceof HTMLElement) || !f.includes(at);
+    if (e.shiftKey && (at === firstEl || (outside && at !== part.title))) { e.preventDefault(); lastEl.focus(); }
+    else if (!e.shiftKey && (at === lastEl || (outside && at !== part.title))) { e.preventDefault(); firstEl.focus(); }
   }
   function bind(): void {
     const on = <T extends EventTarget>(t: T | null | undefined, type: string, fn: (e: Event) => void) => {

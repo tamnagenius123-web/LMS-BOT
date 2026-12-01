@@ -203,7 +203,7 @@ interface ConnectionSubmission { pending: boolean; answer: Pick<StudentConnectio
 interface ConnectionHandle {
   readonly section: HTMLElement;   // #live-connection: 폼과 앱의 유일한 비밀번호 칸
   openForm(): void;                // '계정 연결'과 같다. 아이디 칸에 포커스, 비밀번호는 빈 채. 이미 열린 폼은 그대로 둔다
-  closeForm(): void;               // 폼의 '취소'와 같다. 폼을 숨기고 비밀번호 칸과 오류를 비운다. 게이트가 닫힐 때마다 부른다(제출 중에는 아무것도 안 함)
+  closeForm(): void;               // 폼의 '취소'와 같다. 폼을 숨기고 비밀번호 칸과 오류를 비운다. 게이트가 닫힐 때마다 부른다(제출 중에는 다시 입력된 비밀번호만 비우고, 폼의 표시와 오류는 답이 정한다)
   collect(): boolean;              // '수집 시작'과 같다. 구역이 다른 요청 중이면 false(아무것도 안 보냄). [첫 읽기 시작] 클릭에서만 부른다
   collecting(): boolean;           // 구역의 수집 요청이 진행 중인가(구역 자기 [수집 시작]이든 collect()든)
   submission(): ConnectionSubmission | null;  // 이 페이지의 마지막 제출, loginId 없이, 메모리에만. '연결 해제'가 시작되면 다시 null
@@ -213,7 +213,7 @@ interface ConnectionHandle {
 - 구역만 빌려 온다: core 내부 `connectSlot(el)`이 `handle.section`을 원래 부모·다음 형제와 함께 기억하고 옮긴다. `accountSlot`과 같은 토큰 규칙(최신 자리만 유효, 자리가 문서를 떠나면 즉시 되돌림). check.mjs `account` 규칙(오늘·설정에서 `#lms-account` 안의 `#live-connection`)은 게이트가 열려 있으면 실패하므로, 게이트가 닫힌 안정 프레임에서만 잰다.
 - `.student-live button` 스타일은 옮겨진 구역을 따라오지 않는다. 게이트가 구역 버튼 스타일을 따로 준다(`onboarding.css` `.lms-gate #live-connection …`).
 - `submission()`은 제출 순간 `{pending:true}`가 되고(`onChanging` 전), 답이 오면 `onChanged` 전에 `{pending:false, answer}`가 된다. 그래서 게이트는 'changing'과 'changed' 어느 쪽에서 다시 그려도 그 시도를 안다. 돌려주는 값은 매번 복사본이다. '연결 해제'가 시작되면 null로 돌아간다. 그 답이 말하던 계정이 지워지는 중이므로, 지난 '확인했어요'가 현재 상태로 읽히지 않는다.
-- 게이트가 닫힐 때(Esc·닫기·나중에·막·경로 변화) `closeForm()`을 불러 입력한 비밀번호를 페이지에 남기지 않는다. 다음에 열거나 설정 화면에서 보아도 비밀번호 칸은 비어 있다.
+- 게이트가 닫힐 때(Esc·닫기·나중에·막·경로 변화) `closeForm()`을 불러 입력한 비밀번호를 페이지에 남기지 않는다. 제출이 도는 동안 학생이 비밀번호를 다시 입력했어도 마찬가지다. 다음에 열거나 설정 화면에서 보아도 비밀번호 칸은 비어 있다. 포커스 가둠은 시트의 포커스 가능한 요소만 안으로 치므로, 본문을 클릭해 패널에 포커스가 있을 때 Shift+Tab을 눌러도 페이지 밖으로 나가지 않는다.
 - 구역 자기 [수집 시작]으로 보낸 요청도 첫 읽기다. 게이트는 `collecting()`을 보고 '첫 읽기를 요청하고 있어요'라고 말하며, 그동안 동의 문구와 [첫 읽기 시작]을 보이지 않는다.
 - U2 구현 (`core/onboarding/gate-sheet.ts`, DOM 없는 부분은 `tests/web-onboarding-gate.test.ts`):
   - `createSectionSlot(section)` → `{ slot(el) → restore, guard() }`. context.ts `connectSlot`이 감싸고, `guardAccount()`가 커밋·경로·live 변화마다 `guard()`도 부른다.
