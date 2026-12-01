@@ -1127,8 +1127,14 @@ export async function runOnboarding(env) {
   };
   /** R5E: the example menu's visible badges ('캘린더 1', '보드 1') say they are examples. */
   const r5Badges = async (c, at, width, required = true) => {
+    // shown: the words in boxes bigger than a pixel (a clipped 1px box, the 390 badge's '예시', is text, not shown)
     const badges = await c.page.evaluate(() => [...document.querySelectorAll("#lms-onboarding .lms-onb-nav__badge")]
-      .filter(e => e.checkVisibility() && e.getClientRects().length).map(e => ({ text: e.textContent.replace(/\s+/g, " ").trim(), shown: e.innerText.replace(/\s+/g, " ").trim() })));
+      .filter(e => e.checkVisibility() && e.getClientRects().length).map(e => ({ text: e.textContent.replace(/\s+/g, " ").trim(),
+        shown: (() => {
+          const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), out = [];
+          while (w.nextNode()) { const x = w.currentNode.parentElement; if (x?.checkVisibility() && (r => r.width > 2 && r.height > 2)(x.getBoundingClientRect())) out.push(w.currentNode.textContent); }
+          return out.join("").replace(/\s+/g, " ").trim();
+        })() })));
     c.judge("R5E", (badges.length > 0 || !required) && badges.every(x => /^예시 \d+$/.test(x.text) && (width <= 640 || /^예시 \d+$/.test(x.shown))),
       `${at}: badges ${badges.map(x => `«${x.text}» shown «${x.shown}»`).join(" / ") || "none visible"}`);
   };
