@@ -52,6 +52,8 @@ const REDUCED_DELAY = 0.35;
  *  placeGate keeps REVEAL_GAP above the dock (as beats.reveal does). */
 const KEEP_GAP = 12, KEEP_SMOOTH_MS = 700, REVEAL_GAP = 16;
 const NARROW = "(max-width: 640px)";
+/** Over 640 px 03's board toast is a row of the dock (showToast); there it leaves with its step at once (show). */
+const TOAST_IN_DOCK = "(min-width: 641px)";
 /** Landing A starts by itself this long after the gate says 내 시간표를 찾았어요 (a cut, or the dock's button, hurries it). */
 const AUTO_LAND_MS = 1400;
 
@@ -148,17 +150,17 @@ export function gatePlacement(p: GateParts, band: Extent, how: PlaceHow, gap: Ex
     else if (h <= floor - band[0]) dy = Math.min(w[0] - band[0], Math.max(w[1] - floor, w[0] - (band[0] + (band[1] - band[0] - h) / 2)));
     else continue;
     const above = (how.arrive ? [p.head, p.title, p.first, p.trust] : [p.title]).filter(x => !!x && x[0] < w[0]);
-    return unslice(dy, above, band[0], w[1] - floor, w[0] - band[0]);
+    return unslice(dy, above, band[0], w[1] - floor, w[0] - band[0]) ?? dy;
   }
   return p.title[0] - (band[0] + gap[0]);
 }
 /** The scroll nearest `dy` within [lo, hi] at which none of `parts` is a sliver under the band's top `top`: each stands
  *  in the band or wholly above it (TITLE_EDGE past its edge: the parts are laid-out offsets in whole pixels, the drawn
- *  glyphs are not). `dy` itself when it already is, or when no such scroll is in [lo, hi]. */
-function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo: number, hi: number): number {
+ *  glyphs are not). `dy` itself when it already is; null when no such scroll is in [lo, hi]. */
+function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo: number, hi: number): number | null {
   const sliver = (d: number) => parts.some(x => !!x && x[0] - d < top && x[1] - d > top - TITLE_EDGE);
   if (!sliver(dy)) return dy;
-  let best = dy, off = Infinity;
+  let best: number | null = null, off = Infinity;
   for (const x of parts) {
     if (!x) continue;
     for (const d of [x[0] - top, x[1] - top + TITLE_EDGE]) {
@@ -174,13 +176,16 @@ function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo:
 export interface FormParts { field: Extent; row: Extent; head: Extent | null; title: Extent | null }
 /** keepForm's move (px, + = down): the [연결하기] row ends `keep` above the band's bottom and the focused field's row starts
  *  `keep` under its top; when both cannot, the field's row wins. The move never leaves the chip or the title half under
- *  the top bar (repair r8: 1280 720's first key left the title at 30–60 under a 56px bar): it goes on until they are
- *  wholly under it while the field's row stays clear, else stops where they stand wholly in the band. */
+ *  the top bar (repair r8: 1280 720's first key left the title at 30–60 under a 56px bar). Up, it goes on until they
+ *  stand in the band. Down, it goes on until they are wholly under the bar whenever the field's row stays clear there
+ *  (the row then keeps its gap), and only else stops short where they stand wholly in the band (r8 review: the nearest
+ *  of the two stopped short at 1280 732 and left [연결하기] 2px under the dock). */
 export function formKeep(p: FormParts, band: Extent, keep: number): number {
-  const lo = band[0] + keep, hi = band[1] - keep, f = p.field, r = p.row;
+  const lo = band[0] + keep, hi = band[1] - keep, f = p.field, r = p.row, parts = [p.head, p.title];
   const dy = f[0] < lo ? f[0] - lo : r[1] > hi ? Math.min(r[1] - hi, f[0] - lo) : 0;
   if (Math.abs(dy) <= 1) return dy;
-  return dy > 0 ? unslice(dy, [p.head, p.title], band[0], 0, f[0] - lo) : unslice(dy, [p.head, p.title], band[0], -Infinity, dy);
+  if (dy < 0) return unslice(dy, parts, band[0], -Infinity, dy) ?? dy;
+  return unslice(dy, parts, band[0], dy, f[0] - lo) ?? unslice(dy, parts, band[0], 0, dy) ?? dy;
 }
 
 export const STAGE_WORDS = {
@@ -600,9 +605,12 @@ export function createStage(d: StageDeps): Stage {
     if (!open) openRoot();
     const el = root!, prev = view, moving = how.from !== null;
     el.dataset.step = step;
-    // 03's toast never outlives its step, and goes at once: over 640 px it is a row of the dock, and 04 places its gate
-    // against the dock in this same task (repair r8: its 160ms fade left the dock 52px taller while placeGate measured)
-    if (toastEl?.dataset.kind === "board") { toastEl.remove(); toastEl = null; }
+    // 03's toast never outlives its step. Over 640 px it is a row of the dock and 04 places its gate against the dock in
+    // this same task, so it goes at once (repair r8: its 160ms fade left the dock 52px taller while placeGate measured);
+    // at 390 it stands above the dock and fades out as before (r8 review: going at once there moved nothing but the fade).
+    if (toastEl?.dataset.kind === "board") {
+      if (doc.defaultView?.matchMedia(TOAST_IN_DOCK).matches) { toastEl.remove(); toastEl = null; } else toast(false);
+    }
     if (step !== "gate") closeGate(); // 처음부터 from the gate: the section goes home
     if (step === "arrive") {
       drop(prev, moving);
@@ -655,7 +663,8 @@ export function createStage(d: StageDeps): Stage {
     }
     if (moving) {
       // A step the student moved to: its heading takes focus and the one line is announced (00's first open takes nothing).
-      // 04 has placed itself (placeGate): the heading's own scroll would cut that smooth placement short (repair r8).
+      // 04 has placed itself (placeGate): the heading's own scroll would cut that smooth placement short (repair r8). It
+      // is above the viewport here when the student scrolled 03 down, the gate's cell opening above them (r10, R8E).
       view.heading.focus({ preventScroll: true });
       d.announce(view.title);
       if (step !== "gate" && view.heading.getBoundingClientRect().top < 0) view.heading.scrollIntoView({ block: "nearest" });
@@ -678,7 +687,7 @@ export function createStage(d: StageDeps): Stage {
     // 03's board toast above a wide dock sat on 02's candidate chips and the card's lines (repair r3 C5): over 640 px it is
     // a row of the dock itself, so it covers no scene text and the scene reserves its height with the dock's. At 390 it
     // stays above the dock (the reveal keeps the chosen control clear of it).
-    if (kind === "board" && dock && doc.defaultView?.matchMedia("(min-width: 641px)").matches) dock.el.append(t);
+    if (kind === "board" && dock && doc.defaultView?.matchMedia(TOAST_IN_DOCK).matches) dock.el.append(t);
     else dockWrap.prepend(t);
     toastEl = t;
     if (kind === "board") motion.play(animate(t, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: BEAT.moves.toast, fill: "backwards" }));
