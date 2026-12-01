@@ -54,6 +54,8 @@
 /* The heading takes focus only as the sheet's starting point (tabindex -1, never in the Tab order): no ring, whatever an
    option's global :focus-visible rule says. */
 .lms-gate .lms-gate__title:focus, .lms-gate .lms-gate__title:focus-visible { outline: none; box-shadow: none; }
+/* The panel itself takes focus only from a click on its own text (tabindex -1), so focus stays in the dialog: no ring. */
+.lms-gate:focus, .lms-gate:focus-visible { outline: none; }
 .lms-gate__lines p { margin: 2px 0; color: var(--lms-ui-ink-2); font-size: 14px; line-height: 1.55; }
 /* The server's own words, verbatim, behind 자세히. */
 .lms-gate__why { margin: 6px 0 0; color: var(--lms-ui-ink-2); font-size: 13px; }

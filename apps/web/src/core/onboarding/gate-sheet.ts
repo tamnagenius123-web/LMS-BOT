@@ -11,8 +11,9 @@
 //   read wherever the gate offers it.
 // - Layout (onboarding.css): wide, a panel dropping under the top bar (≤720px) over a scrim; ≤640px, a bottom sheet that
 //   rides above the on-screen keyboard (visualViewport) and scrolls a focused field into view. role=dialog, aria-modal,
-//   focus kept inside, Esc / 닫기 return focus to the opener. No mascot: the option's own pill already shows the one on
-//   screen; the status is a text chip.
+//   focus kept inside, Esc / 닫기 return focus to the opener. While it is open its keys are its own wherever focus is (a
+//   window capture listener added before any option mounts), so no option shortcut fires behind it. No mascot: the
+//   option's own pill already shows the one on screen; the status is a text chip.
 import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, EASE } from "../motion.js";
 import type { GateAction, GateView } from "./flow.js";
@@ -133,6 +134,11 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     if (first !== "idle") first = firstReadAfter(first, phase);
     schedule();
   });
+  // ux-2: the sheet is modal, so while it is open every key is its own, wherever focus is (a click on its text, or a
+  // [취소] that hides the focused button, drops focus to <body>), and no option shortcut ever sees it. Options bind theirs
+  // on window or document, some in the capture phase, when they mount; core's boot makes this sheet before any option
+  // mounts, and listeners on one target and phase run in the order they were added, so this one runs first.
+  win?.addEventListener("keydown", e => { if (opened) trap(e); }, true);
 
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
     const el = doc.createElement(tag); el.className = css; if (text) el.textContent = text; return el;
@@ -152,6 +158,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     scrim.addEventListener("click", () => close());
     const p = make("div", "lms-gate");
     p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "true"); p.setAttribute("aria-labelledby", "lms-gate-title");
+    // A click on the sheet's own text keeps focus in the dialog instead of dropping it to <body> (never in the Tab order).
+    p.tabIndex = -1;
     const head = make("div", "lms-gate__head");
     part.chip = make("span", "lms-gate__chip");
     part.word = make("span", "lms-gate__word");
@@ -242,8 +250,12 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   }
 
   function trap(e: KeyboardEvent): void {
-    // Option shortcuts never see keys typed in the sheet.
-    e.stopPropagation();
+    // A modal <dialog> opened from the sheet keeps its own keys.
+    const t = e.target;
+    if (t instanceof Element && !root?.contains(t) && t.closest("dialog[open]")) return;
+    // No page listener after this one sees the key (no option shortcut, wherever focus is); the browser's own handling
+    // of it (typing, Enter in the form, Space on a button) is untouched.
+    e.stopImmediatePropagation();
     if (e.key === "Escape") { e.preventDefault(); close(); return; }
     if (e.key !== "Tab" || !panel) return;
     const f = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(el => el.getClientRects().length && !el.closest("[hidden]"));
@@ -256,7 +268,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     const on = <T extends EventTarget>(t: T | null | undefined, type: string, fn: (e: Event) => void) => {
       if (!t) return; t.addEventListener(type, fn); unbind.push(() => t.removeEventListener(type, fn));
     };
-    on(panel, "keydown", e => trap(e as KeyboardEvent));
+    // Keys: the window capture listener made with the sheet (above), not the panel's, so they reach trap() from <body> too.
     // Focus that leaves the sheet (not into a modal dialog opened from it) comes back to its heading.
     on(doc, "focusin", e => {
       const t = e.target as Node | null;
