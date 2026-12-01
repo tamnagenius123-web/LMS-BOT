@@ -6,9 +6,10 @@
 // (R3C1–R3C6), r5 (R5A–R5E), r7 (R7A–R7D); every journey row also carries the frame and record rules (O3–O5, O7, O9,
 // O10, O12, O14, O16, O18) of the frames it walked. Loaded by check.mjs only for this mode, so the preview and live
 // modes run exactly as before.
-// Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740), preview
-// (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0 only where a journey
-// needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet and 설정 journeys).
+// Every journey is a fresh browser context (empty storage), options a–d × 1440 · 390 (r7 also 360×740, and c at
+// 1366×768), preview (?mode=preview) and the normal URL over the mocked signed-out gateway; a load carries ?onboarding=0
+// only where a journey needs the page without the stage (O15's control, O17, gate2 (f), gate4 g2·g5, r5's and r7's sheet
+// and 설정 journeys).
 // The rules read only the DOM contract (§4: #lms-onboarding[data-mode][data-step], [data-lms-example], html[data-lms-onb],
 // [data-lms-region], [data-lms-item], [data-lms-slot="example"], [data-lms-mascot] / [data-lms-mascot-flight],
 // #live-connection) plus the visible words of §9–§10 and the stage's own buttons ([data-command] in 00–03); the gate and
@@ -92,8 +93,8 @@
 //       one exception to LIVE.md §5's one read per load, which check.mjs's live 'overview' row keeps with ?onboarding=0
 //   r7 (repair r7, block at the end): R7A the gate's arrival keeps the focused id field and the first trust line in
 //       the band at 360×740 and 390×844 (WCAG 2.2 2.4.11), R7B the landing dock steps aside under an option's palette or
-//       panel and comes back, R7C the example menu reads '캘린더 · 예시 1', R7D the id field is described by the trust
-//       block's first two lines
+//       panel and comes back (c's in-flow panel at 1366×768 too; b's sticky panel as the page scrolls, repair r9b),
+//       R7C the example menu reads '캘린더 · 예시 1', R7D the id field is described by the trust block's first two lines
 // Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
 import { join } from "node:path";
 import { markerHits } from "./fixture-markers.mjs";
@@ -1506,7 +1507,12 @@ export async function runOnboarding(env) {
   //       centre and none of its buttons can take focus; a panel that does not meet the dock leaves it up; once each
   //       closes by the option's own gesture (the palette: Esc; the panel: Esc in a, c, d, and in b the toggle that
   //       opened it, Ctrl+J — see r7Close) the dock is back (hit at its centre) and focus is not pulled into it. The
-  //       control: the dock is hit at its centre once landed.
+  //       control: the dock is hit at its centre once landed. At 1440 and 390 for every option, and c at 1366×768
+  //       (r7-land-c-1366, repair r9b: c's panel is an in-flow grid column that meets the dock there, by 37 px). The
+  //       same judgement as the page scrolls (r7-scroll-b-1440, repair r9b): b's panel at 1440 is sticky in the page's
+  //       flow and moves with the document's scroll with no DOM change; real wheel input to the document's end (the
+  //       panel off the dock: the dock up, hit at its centre, every one of its buttons takes focus) and 300 px back
+  //       (the panel on the dock again: not hit, none takes focus) — see r7Scroll.
   //   R7C (U3) the example menu's items with a badge read with a separator between the name and the badge — their text
   //       in DOM order, as a screen reader reads it, is '캘린더 · 예시 1' (never '캘린더예시 1') — and the separator is
   //       not drawn (no box or text wider or taller than 1px between the name and the badge)
@@ -1608,7 +1614,8 @@ export async function runOnboarding(env) {
    *  the dock). At 390 the same panel is a fixed sheet over most of the screen that Esc does not close either: an
    *  option-b accessibility follow-up, not R7B's to judge. */
   const r7Close = (option, what) => what === "panel" && option === "b" ? "Control+j" : "Escape";
-  const r7Land = (option, width) => journey(`r7-land-${option}-${width}`, { mode: "live", option, width }, async c => {
+  /** 00 바로 연결 → 나중에 연결, and R7B's control: the dock is hit at its centre once landed. */
+  const r7Landing = async c => {
     const { page, judge, frame } = c;
     await loaded(c); await sleep(1200);
     await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
@@ -1618,6 +1625,10 @@ export async function runOnboarding(env) {
     await frame("landed", { moved: true });
     const d0 = await page.evaluate(r7DockProbe);
     judge("R7B", up && !!d0?.hit, `landed: the landing dock up=${up}, hit at its centre=${d0?.hit} (under: ${d0?.under})`);
+  };
+  const r7Land = (option, width, height) => journey(`r7-land-${option}-${width}`, { mode: "live", option, width, height }, async c => {
+    const { page, judge } = c;
+    await r7Landing(c);
     for (const [key, what] of [["Control+k", "palette"], ["Control+j", "panel"]]) {
       await page.keyboard.press(key); await sleep(900);
       const d = await page.evaluate(r7DockProbe), took = await page.evaluate(r7Reach);
@@ -1635,6 +1646,68 @@ export async function runOnboarding(env) {
     }
     judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
   });
+  /** Real wheel input from a still pointer, then the scroll let settle. The pointer is put down first (40% across,
+   *  300 px down: over today's page, clear of the dock) and given 600 ms for what its hover starts; from the first wheel
+   *  to the settle (the document's scrollTop the same for 3 polls 100 ms apart, then 300 ms for the dock's pass) nothing
+   *  else is done to the page. What else would re-run the dock's pass is counted outside its layer — the mutations its
+   *  MutationObserver listens for, transitionend, animationend — and logged with the step: a scroll that drew one of
+   *  them could not tell a missing scroll trigger. Gives the document's scrollTop and its end, and those counts. */
+  const r7Wheel = async (page, dy, times, gap) => {
+    await page.mouse.move(Math.round(page.viewportSize().width * 0.4), 300); await sleep(600);
+    await page.evaluate(() => {
+      const seen = window.__r7Seen = { mutations: 0, transitionend: 0, animationend: 0 }, mine = t => !!t?.closest?.("#lms-onb-land");
+      window.__r7Obs?.disconnect();
+      window.__r7Obs = new MutationObserver(rs => { for (const r of rs) if (!mine(r.target)) seen.mutations++; });
+      window.__r7Obs.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open", "class", "inert", "aria-hidden", "aria-modal"] });
+      if (!window.__r7Ev) { window.__r7Ev = true; for (const t of ["transitionend", "animationend"]) document.addEventListener(t, e => { if (!mine(e.target)) window.__r7Seen[t]++; }, true); }
+    });
+    for (let i = 0; i < times; i++) { await page.mouse.wheel(0, dy); await sleep(gap); }
+    for (let i = 0, same = 0, last = -1; i < 50 && same < 3; i++) {
+      await sleep(100);
+      const y = await page.evaluate(() => document.scrollingElement.scrollTop);
+      same = y === last ? same + 1 : 0; last = y;
+    }
+    await sleep(300);
+    return page.evaluate(() => {
+      window.__r7Obs?.disconnect();
+      const s = document.scrollingElement;
+      return { y: [Math.round(s.scrollTop), s.scrollHeight - s.clientHeight], ...window.__r7Seen };
+    });
+  };
+  /** R7B as the page scrolls (repair r9b). b's agent panel at 1440 is sticky in the page's flow and the landing pads the
+   *  document's end (room()), so the document's scroll moves the panel's box off the dock's place and back with no DOM
+   *  change. Landed, the panel opened (Ctrl+J: it meets the dock at the top), the document is wheeled to its end (the
+   *  panel off the dock: the dock up, hit at its centre, every one of its buttons takes focus); then a palette is opened
+   *  and closed there (Ctrl+K, Esc: a trigger of the dock's pass of its own, so the dock is up before the next scroll
+   *  whatever the scroll did) and the document is wheeled 300 px back (the panel on the dock again: the dock not hit,
+   *  none of its buttons takes focus). Not back to the top: b changes its DOM as the page reaches the top (3–4
+   *  mutations at 1440), which would re-run the dock's pass on its own. Each judged scroll can fail alone. */
+  const r7Scroll = () => journey("r7-scroll-b-1440", { mode: "live", option: "b", width: 1440 }, async c => {
+    const { page, judge } = c;
+    await r7Landing(c);
+    const look = async step => {
+      const d = await page.evaluate(r7DockProbe), took = await page.evaluate(r7Reach);
+      const n = await page.evaluate(() => document.querySelectorAll("#lms-onb-land .lms-onb-landdock button").length);
+      await page.screenshot({ path: join(outDir, `onb-r7-scroll-b-1440-${step}.png`) });
+      return { d, took, n };
+    };
+    const during = w => `scrollTop ${w.y[0]}/${w.y[1]}; while it scrolled, outside the dock's layer: ${w.mutations} mutations, ${w.transitionend} transitionend, ${w.animationend} animationend`;
+    await page.keyboard.press("Control+j"); await sleep(900);
+    const top = await look("1-panel-open");
+    if (!top.d) { judge("R7B", false, "Control+j: the landing dock is gone (folded for good)"); return; }
+    judge("R7B", top.d.panel && top.d.meets && !top.d.hit && !top.took.length,
+      `panel open at the top (Control+j): panel on screen=${top.d.panel} meets the dock=${top.d.meets} · the dock hit at its centre=${top.d.hit} · dock buttons that take focus=${JSON.stringify(top.took)}`);
+    const w1 = await r7Wheel(page, 400, 12, 60), end = await look("2-end");
+    judge("R7B", !!end.d && w1.y[0] >= w1.y[1] - 1 && end.d.panel && !end.d.meets && end.d.hit && end.n > 0 && end.took.length === end.n,
+      `wheeled to the document's end (${during(w1)}): panel on screen=${end.d?.panel} meets the dock=${end.d?.meets}; a panel that does not meet the dock leaves it up: hit at its centre=${end.d?.hit} (under: ${end.d?.under}) · dock buttons that take focus=${JSON.stringify(end.took)} of ${end.n}`);
+    await page.keyboard.press("Control+k"); await sleep(900);
+    await page.keyboard.press("Escape"); await sleep(900);
+    const pre = await page.evaluate(r7DockProbe);
+    const w2 = await r7Wheel(page, -100, 3, 80), back = await look("3-back");
+    judge("R7B", !!pre?.hit && !pre.modal.length && !!back.d && w2.y[0] > 0 && w2.y[0] < w1.y[0] && back.d.panel && back.d.meets && !back.d.hit && !back.took.length,
+      `wheeled 300 px back (${during(w2)}; before it a palette opened and closed there, the dock up=${pre?.hit} modal=${JSON.stringify(pre?.modal)}): panel on screen=${back.d?.panel} meets the dock=${back.d?.meets} · the dock hit at its centre=${back.d?.hit} (under: ${back.d?.under}) · dock buttons that take focus=${JSON.stringify(back.took)}`);
+    judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
+  });
   /** R7D in the standalone sheet (today's needs button, onboarding=0). */
   const r7Sheet = (option, width) => journey(`r7-sheet-${option}-${width}`, { mode: "live", option, width, query: "onboarding=0" }, async c => {
     await loaded(c); await sleep(1600);
@@ -1646,5 +1719,7 @@ export async function runOnboarding(env) {
     for (const [w, h] of [[360, 740], [390, 844]]) for (const reduced of [false, true]) for (const path of ["connect", "main"]) await r7Gate(path, o, w, h, reduced);
     await r7Nav1440(o);
     for (const w of W) { await r7Land(o, w); await r7Sheet(o, w); }
+    if (o === "b") await r7Scroll();
+    if (o === "c") await r7Land("c", 1366, 768);
   }
 }
