@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createGateMemory } from "../apps/web/src/core/onboarding/gate-sheet.js";
 import { createStage, type StageDeps } from "../apps/web/src/core/onboarding/stage.js";
 
 // DP03.3 repair r2 (R1-stage-keys-leak): options a, c and d bind their shortcuts (⌘K, /, ⌘J, g-chords, [) on window or
@@ -19,7 +20,7 @@ function fakeDoc() {
 }
 const deps = (doc: Document): StageDeps => ({
   doc, art: {} as StageDeps["art"], mode: "live", record: () => null, command: () => assert.fail("a closed stage runs no command"), announce: () => {},
-  live: null, slot: () => () => {}, previewNotice: () => { throw new Error("unused"); }, landing: {} as StageDeps["landing"],
+  live: null, gateMemory: createGateMemory(null), slot: () => () => {}, previewNotice: () => { throw new Error("unused"); }, landing: {} as StageDeps["landing"],
 });
 
 test("the stage's key guard is on window in the capture phase as soon as the stage is made, before any option mounts", () => {

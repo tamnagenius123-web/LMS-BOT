@@ -51,6 +51,10 @@
 //   O16 stage text under 18px has 4.5:1 against its nearest opaque background
 //   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
 //       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
+//   gate4 (repair r4, O8 g1–g6): the page's one gate memory — a fresh account after 연결 해제 hears no old first read;
+//       the section's own [수집 시작] during the re-read counts; the stage's lost first read is the sheet's too; 04 after
+//       the sheet's verdict paints the current connection; a double-click on the sheet's [첫 읽기 시작] keeps it open; the
+//       section's retry running is said as such (block at the end of runOnboarding)
 //   gate3 (r3 lane D, O12): at 390, normal and reduced motion, the stage gate's [연결하기] and [취소] (and the focused
 //       field) hit-test to themselves once the form opens, after a reload at the gate, and with the viewport at 508;
 //       (O3) the preview gate has no button that opens the synthetic developer dialog (#lms-connections-dialog)
@@ -1038,4 +1042,178 @@ export async function runOnboarding(env) {
     for (const w of W) await gate3PreviewRun(o, w);
   }
   if (want("r3c")) for (const mode of ["preview", "live"]) for (const o of options) for (const w of W) await r3cRun(mode, o, w);
+
+  // ---------- gate4 (DP03.3 repair r4): the page's one gate memory, tied to the connection ----------
+  // O8 (g1) the stage's gate: a verified + not_started submit, [첫 읽기 시작] answered 503 with the reads still fine
+  //        («첫 읽기가 시작되지 않았어요»), the section's 다시 확인 and 연결 해제 (200 unconnected view, then the signed-out reads), a new
+  //        verified submit for another account: «학교 로그인을 확인했어요» with the consent line and a lit [첫 읽기 시작],
+  //        1 collect POST in all;
+  //    (g2) the sheet: a verified submit whose next connection read is held 2.5 s; the section's own [수집 시작] in that
+  //        window, answered 503 at once: settled, «첫 읽기가 시작되지 않았어요», no consent line, 1 POST;
+  //    (g3) the stage's first read missed, [오늘로 가기], today's needs button opens the sheet: the sheet says the same
+  //        «첫 읽기가 시작되지 않았어요», no consent line; closed, 설정 '처음 안내 다시 보기', 00 바로 연결: the new 04 cell
+  //        says it too; 1 POST;
+  //    (g4) the stage after the sheet: 04 나중에 연결, today's example slot [학교 계정 연결] opens the sheet, an unverified
+  //        submit there, close, [예시 다시 보기], 00 바로 연결: 04 paints the current connection (the form), never the
+  //        sheet's old verdict;
+  //    (g5) the sheet: a double-click on [첫 읽기 시작] (the collect held 1.5 s) leaves the sheet open, 1 POST;
+  //    (g6) [첫 읽기 시작] answered by the gateway's blocked view (200, collection blocked with its reason, no round); the
+  //        section's [수집 다시 시도] held: the gate says «다시 읽기를 요청하고 있어요», no '다시 시도는 아래', ② not 막힘,
+  //        no lit [첫 읽기 시작]; 2 POSTs in all.
+  const g4Probe = () => {
+    const root = document.querySelector("#lms-onboarding");
+    const seen = el => !!el && el.checkVisibility() && !el.closest("[hidden]");
+    const gate = root?.querySelector(".lms-onb-gate, .lms-gate");
+    const lines = [...(gate?.querySelectorAll(".lms-gate__lines p") ?? [])].map(p => p.textContent);
+    return { mode: root && !root.hidden ? root.dataset.mode ?? null : null, title: gate?.querySelector(".lms-gate__title")?.textContent ?? null, lines,
+      consent: lines.some(t => t.includes("누르기 전에는")), steps: [...(gate?.querySelectorAll(".lms-gate__step") ?? [])].map(li => li.dataset.state),
+      lit: [...(root?.querySelectorAll("button") ?? [])].some(b => b.textContent.trim() === "첫 읽기 시작" && seen(b)),
+      formOpen: seen(root?.querySelector("#live-connection form:not([hidden]) input[name=password]")) };
+  };
+  const told = t => `mode=${t.mode} «${t.title}» consent=${t.consent} lit=${t.lit} steps=${t.steps.join(",")} form=${t.formOpen}`;
+  const MISSED_TITLE = "첫 읽기가 시작되지 않았어요", AWAITING_OVERVIEW = [200, { status: "awaiting_collection", courses: [], updatedAt: null }];
+  const gate4Run = (kind, option, width) => journey(`g4${kind}-${option}-${width}`, { mode: "live", option, width, query: ["g2", "g5"].includes(kind) ? "onboarding=0" : "" }, async c => {
+    const { page, g, judge } = c;
+    const collects = () => c.calls("POST /api/student/collect");
+    const shot = label => page.screenshot({ path: join(outDir, `onb-g4${kind}-${option}-${width}-${label}.png`) });
+    const look = () => page.evaluate(g4Probe);
+    const submit = async (id = "test-student") => {
+      await page.locator("#lms-onboarding input[name='loginId']").fill(id);
+      await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+      await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    };
+    const offered = () => page.waitForFunction(() => [...document.querySelectorAll("#lms-onboarding button")].some(b => b.textContent.trim() === "첫 읽기 시작" && b.checkVisibility()), null, { timeout: 5000 }).catch(() => undefined);
+    const section = word => page.locator("#lms-onboarding #live-connection button:visible", { hasText: word }).first();
+    const needs = () => page.locator('#app [data-lms-region="needs"] button:visible', { hasText: "하러 가기" }).first();
+    const toStage = async () => { await loaded(c); await sleep(1200); await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first()); await sleep(1800); };
+    const toSheet = async () => { await loaded(c); await sleep(1600); await needs().click({ timeout: 4000 }); await sleep(700); };
+    // The gateway, as the real one answers (workers/gateway/src/student-connection.ts): the connect stores the verified
+    // connection (not_started); the collect answers 503, the blocked view or the committed view with its stored round, as
+    // each kind sets it, optionally held; 연결 해제 answers the unconnected view and the session is gone (signed-out reads).
+    const NOT_STARTED = [200, view({ collection: { status: "not_started", reason: null } })];
+    const BLOCKED = [200, view({ collection: { status: "blocked", reason: "수집 서비스와 현재 로그인 연결을 확인할 수 없어요. 잠시 후 다시 시도해 주세요." } })];
+    const COMMITTED = [200, view({ collection: { status: "committed", reason: null, result: COVERING } })];
+    g.onConnect = () => ({ answer: NOT_STARTED, after: { connection: NOT_STARTED, overview: AWAITING_OVERVIEW, other: [503, { status: "unavailable" }] } });
+    const net = { collect: () => ({ answer: [503, { status: "unavailable" }] }), hold: null, connHold: 0 };
+    await page.route(`${origin}/api/student/collect`, async route => {
+      g.calls.push("POST /api/student/collect");
+      const n = net.collect();
+      if (net.hold) await net.hold;
+      if (n.after) Object.assign(g, n.after);
+      net.connHold = 0;
+      await route.fulfill({ status: n.answer[0], contentType: "application/json", body: JSON.stringify(n.answer[1]) }).catch(() => undefined);
+    });
+    await page.route(`${origin}/api/student/disconnect`, async route => {
+      g.calls.push("POST /api/student/disconnect");
+      Object.assign(g, { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(SIGNED_OUT.connection[1]) }).catch(() => undefined);
+    });
+    await page.route(`${origin}/api/student/connection`, async route => {
+      g.calls.push("GET /api/student/connection");
+      const a = g.connection;
+      if (net.connHold) await sleep(net.connHold);
+      await route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) }).catch(() => undefined);
+    });
+    /** A verified submit at the open gate, then [첫 읽기 시작] answered as `net.collect` says. */
+    const firstRead = async () => {
+      await submit(); await offered(); await sleep(400);
+      const before = await look();
+      await c.click(c.button("첫 읽기 시작")); await sleep(1800);
+      return before;
+    };
+    if (kind === "g1") {
+      await toStage();
+      const before = await firstRead(), missed = await look();
+      // The section drew the collect's 503 ('연결 상태를 확인하지 못했어요.', [다시 확인]); its own re-read brings 연결 해제 back.
+      if (await section("다시 확인").isVisible().catch(() => false)) { await c.click(section("다시 확인")); await sleep(600); }
+      await c.click(section("연결 해제")); await sleep(1500);
+      await page.waitForFunction(() => !!document.querySelector("#live-connection form:not([hidden]) input[name=password]")?.checkVisibility(), null, { timeout: 3000 }).catch(() => undefined);
+      const out = await look();
+      const OTHER = [200, view({ loginId: "other-student", collection: { status: "not_started", reason: null } })];
+      g.onConnect = () => ({ answer: OTHER, after: { connection: OTHER, overview: AWAITING_OVERVIEW } });
+      await submit("other-student"); await offered(); await sleep(600);
+      const fresh = await look();
+      await shot("fresh");
+      judge("O8", before.consent && missed.title === MISSED_TITLE && out.formOpen && fresh.title === VERIFIED_TITLE && fresh.consent && fresh.lit && collects() === 1,
+        `(g1) before ${told(before)} · missed ${told(missed)} · after 연결 해제 ${told(out)} · fresh account ${told(fresh)} · collect POSTs=${collects()}`);
+    } else if (kind === "g2") {
+      await toSheet();
+      g.onConnect = () => { net.connHold = 2500; return { answer: NOT_STARTED, after: { connection: NOT_STARTED, overview: AWAITING_OVERVIEW } }; };
+      await submit();
+      const own = section("수집 시작");
+      await own.waitFor({ state: "visible", timeout: 4000 }).catch(() => undefined);
+      const bridge = await look(), b0 = collects();
+      await own.click({ timeout: 4000 }).catch(() => undefined);
+      await sleep(3500);
+      const settled = await look();
+      await shot("settled");
+      judge("O8", bridge.mode === "gate" && b0 === 0 && collects() === 1 && settled.title === MISSED_TITLE && !settled.consent && settled.lit,
+        `(g2) while the read was held ${told(bridge)} POSTs=${b0} · settled ${told(settled)} · collect POSTs=${collects()}`);
+    } else if (kind === "g3") {
+      await toStage();
+      await firstRead();
+      const missed = await look();
+      await c.click(page.locator("#lms-onboarding .lms-onb-dock button", { hasText: "오늘로 가기" }).first()); await sleep(3500);
+      await needs().click({ timeout: 4000 }).catch(() => undefined); await sleep(1200);
+      const sheet = await look();
+      await shot("sheet");
+      // and back: the sheet closed, 설정's 처음 안내 다시 보기, 00 바로 연결 — a new 04 cell says the same
+      await page.locator("#lms-onboarding .lms-gate__close").click({ timeout: 4000 }).catch(() => undefined); await sleep(600);
+      await page.evaluate(() => { location.hash = "#settings"; }); await sleep(1200);
+      await page.locator('#app [data-onb="replay"]').first().click({ timeout: 4000 }); await sleep(1500);
+      await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first()); await sleep(2200);
+      const stage = await look();
+      await shot("stage-again");
+      judge("O8", missed.mode === "stage" && missed.title === MISSED_TITLE && sheet.mode === "gate" && sheet.title === MISSED_TITLE && !sheet.consent
+        && stage.mode === "stage" && stage.title === MISSED_TITLE && !stage.consent && collects() === 1,
+        `(g3) stage ${told(missed)} · the sheet opened after it ${told(sheet)} · 04 again after 처음 안내 다시 보기 ${told(stage)} · collect POSTs=${collects()}`);
+    } else if (kind === "g4") {
+      await toStage();
+      await c.click(page.locator("#lms-onboarding .lms-onb-dock button", { hasText: "나중에 연결" }).first()); await sleep(3000);
+      await page.locator('#app [data-lms-slot="example"] button:visible', { hasText: "학교 계정 연결" }).first().click({ timeout: 4000 }); await sleep(800);
+      g.onConnect = () => ({ answer: attempt("unconnected", { status: "unavailable", reason: BLOCKED_REASON }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+      await submit(); await sleep(1800);
+      const verdict = await look();
+      await page.locator("#lms-onboarding .lms-gate__close").click({ timeout: 4000 }); await sleep(800);
+      await page.locator('#app [data-lms-slot="example"] button:visible', { hasText: "예시 다시 보기" }).first().click({ timeout: 4000 }); await sleep(1500);
+      await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first()); await sleep(2200);
+      const again = await look();
+      await shot("stage-again");
+      judge("O8", verdict.mode === "gate" && verdict.title === UNVERIFIED_TITLE && again.mode === "stage" && again.title !== UNVERIFIED_TITLE && again.formOpen && collects() === 0,
+        `(g4) the sheet's verdict ${told(verdict)} · 04 after 예시 다시 보기 ${told(again)} · collect POSTs=${collects()}`);
+    } else if (kind === "g5") {
+      await toSheet();
+      let release = () => undefined;
+      net.hold = new Promise(r => { release = r; });
+      net.collect = () => ({ answer: COMMITTED, after: { connection: COMMITTED, overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }] } });
+      await submit(); await offered(); await sleep(400);
+      const before = await look();
+      await c.button("첫 읽기 시작").dblclick({ timeout: 4000 });
+      await sleep(250);
+      const after = await look();
+      await shot("dblclick");
+      release(); await sleep(1500);
+      judge("O8", before.mode === "gate" && before.lit && after.mode === "gate" && !after.lit && collects() === 1,
+        `(g5) before ${told(before)} · right after the double-click ${told(after)} · collect POSTs=${collects()}`);
+    } else {
+      await toStage();
+      net.collect = () => ({ answer: BLOCKED, after: { connection: BLOCKED } });
+      await firstRead();
+      const blocked = await look();
+      let release = () => undefined;
+      net.hold = new Promise(r => { release = r; });
+      net.collect = () => ({ answer: COMMITTED, after: { connection: COMMITTED, overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }] } });
+      const retry = section("수집 다시 시도"), has = await retry.isVisible().catch(() => false);
+      if (has) await c.click(retry);
+      await sleep(700);
+      const during = await look();
+      await shot("retry-running");
+      release(); await sleep(2000);
+      judge("O8", blocked.title === "읽기가 막혔어요" && has && during.title === "다시 읽기를 요청하고 있어요" && !during.lines.some(t => t.includes("다시 시도는 아래"))
+        && during.steps[1] !== "fail" && !during.lit && collects() === 2,
+        `(g6) blocked ${told(blocked)} · the section's [수집 다시 시도] shown=${has} · while it runs ${told(during)} lines=${JSON.stringify(during.lines)} · collect POSTs=${collects()}`);
+    }
+    judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
+  });
+  if (want("gate4")) for (const o of options) for (const w of W) for (const k of ["g1", "g2", "g3", "g4", "g5", "g6"]) await gate4Run(k, o, w);
 }

@@ -13,10 +13,11 @@
 // (context.ts submit capture → flow.submitted), never its outcome. What the cell remembers between paints (the first
 // read, the answer spent) is the standalone sheet's own GateMemory (gate-sheet.ts createGateMemory, repair r2), so the
 // section's own 수집 시작 is the first read here too (truth-4 / ux-1) and a verified answer never outlives the server's
-// own later answer (code-1).
+// own later answer (code-1). Since repair r4 that memory is the page's one (context.ts makes it and hands it to both
+// gates), so a first read the stage sent is known to the sheet opened after it, and the other way round.
 import { animate, SPRING } from "../motion.js";
 import type { GateView } from "./flow.js";
-import { createGateMemory, shouldOpenForm } from "./gate-sheet.js";
+import { shouldOpenForm, type GateMemory } from "./gate-sheet.js";
 import type { DockWords } from "./stage-beats.js";
 import type { StageMotion } from "./stage.js";
 import type { DataSource, LiveSource } from "../types.js";
@@ -74,6 +75,8 @@ export interface StageGateDeps {
   doc: Document;
   /** Live: the source (snapshot, the connection handle). Null in the preview. */
   live: LiveSource | null;
+  /** The page's one gate memory (context.ts, shared with the standalone sheet): the view comes from it. */
+  memory: GateMemory;
   motion: StageMotion;
   /** context.ts connectSlot: borrows the live section into the slot; the returned function gives it back. */
   slot(el: HTMLElement): () => void;
@@ -101,7 +104,7 @@ const NARROW = "(max-width: 640px)";
 const DOT: Record<GateView["steps"][number]["state"], string> = { done: "✓", fail: "!", todo: "", run: "", later: "", unknown: "?" };
 
 export function createStageGate(d: StageGateDeps): StageGate {
-  const { doc, live, motion } = d;
+  const { doc, live, motion, memory } = d;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
     const e = doc.createElement(tag); e.className = css; if (text) e.textContent = text; return e;
   };
@@ -130,7 +133,6 @@ export function createStageGate(d: StageGateDeps): StageGate {
   el.append(head, title, lines, why, steps, acts, slot);
 
   let shown: GateView | null = null, started = false, scheduled = false, formWanted = false;
-  const memory = createGateMemory(live);
   let restore: (() => void) | null = null, unsubscribe: (() => void) | null = null;
   const off: (() => void)[] = [];
 
@@ -215,7 +217,8 @@ export function createStageGate(d: StageGateDeps): StageGate {
       else console.error("onboarding gate: the connection section is not mounted");
       // code-2: an answer given before 04 opened (the standalone sheet, a step back and forth) is not replayed as current.
       memory.opened();
-      if (live) unsubscribe = live.subscribe(() => { memory.observe(); schedule(); });
+      // The memory follows every snapshot itself; the cell repaints after it.
+      if (live) unsubscribe = live.subscribe(schedule);
       // A focused field rides above the 390 keyboard (and the dock): when it takes focus, and again when the keyboard
       // opens and the visual viewport shrinks under it (repair R9).
       const win = doc.defaultView, narrow = win?.matchMedia(NARROW);

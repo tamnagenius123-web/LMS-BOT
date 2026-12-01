@@ -21,6 +21,7 @@ import { animate, EASE, isReduced } from "../motion.js";
 import { dockProgress } from "./flow.js";
 import { EXAMPLE } from "./example.js";
 import { createStageGate, gateDockWords, type StageGate } from "./gate.js";
+import type { GateMemory } from "./gate-sheet.js";
 import type { Landing } from "./landing.js";
 import { renderArrive, type StepView } from "./stage-arrive.js";
 import { BEAT, dockWords, flyArc, renderBeats, type BeatStep, type BeatsView, type Handoff, type WorkStep } from "./stage-beats.js";
@@ -107,8 +108,10 @@ export interface StageDeps {
   record(): OnboardingRecord | null;
   command(c: StageCommand): void;
   announce(message: string): void;
-  /** U5, the gate: the live source (null in the preview), context.ts connectSlot and the preview's notice. */
+  /** U5, the gate: the live source (null in the preview), the page's one gate memory (shared with the standalone sheet),
+   *  context.ts connectSlot and the preview's notice. */
   live: LiveSource | null;
+  gateMemory: GateMemory;
   slot(el: HTMLElement): () => void;
   previewNotice(): HTMLElement;
   /** U5, the landing (05) and the tour; the stage hands itself over in land(). */
@@ -303,7 +306,7 @@ export function createStage(d: StageDeps): Stage {
   function gateCell(): HTMLElement {
     if (gate) return gate.el;
     gate = createStageGate({
-      doc, live: d.live, motion, slot: d.slot, previewNotice: d.previewNotice, announce: d.announce,
+      doc, live: d.live, memory: d.gateMemory, motion, slot: d.slot, previewNotice: d.previewNotice, announce: d.announce,
       changed(v, prev) {
         if (!open || root?.dataset.step !== "gate" || !dock) return;
         paintDock("gate", "rest");

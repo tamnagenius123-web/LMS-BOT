@@ -9,7 +9,7 @@ import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
 import { createOnboardingFlow, type OnboardingFlow } from "./onboarding/controller.js";
-import { createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
+import { createGateMemory, createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
 import { createLanding, type Landing } from "./onboarding/landing.js";
 import { createStage, type Stage } from "./onboarding/stage.js";
 import {
@@ -227,7 +227,10 @@ export function boot(input: BootInput): AppContext {
     if (borrowed?.handle !== handle) borrowed = { handle, slot: createSectionSlot(handle.section) };
     return borrowed.slot.slot(el);
   }
-  const gate = createGateSheet({ doc: document, live, slot: connectSlot, previewNotice, go, announce });
+  // One gate memory for the page (repair r4): the sheet and the stage's 04 tell the same first read and the same answer.
+  // Made before the source's other listeners (below), so every live change reaches it before anything repaints.
+  const gateMemory = createGateMemory(live);
+  const gate = createGateSheet({ doc: document, live, memory: gateMemory, slot: connectSlot, previewNotice, go, announce });
 
   // ---------- the first-run stage (DP03.3; core/onboarding/controller.ts, stage.ts, gate.ts, landing.ts) ----------
   // Decided before the option mounts (html[data-lms-onb] is what every option's morning drop reads at mount), drawn
@@ -242,7 +245,7 @@ export function boot(input: BootInput): AppContext {
     openConnect: from => gate.open(from), openAdd: () => actions.materials.openAdd(), replay: () => actions.onboarding.replay(),
   });
   stage = createStage({ doc: document, art: MASCOT_ART, mode: input.mode, record: () => state.onboarding, command: c => onb?.command(c), announce,
-    live, slot: connectSlot, previewNotice, landing });
+    live, gateMemory, slot: connectSlot, previewNotice, landing });
   const flow = createOnboardingFlow({
     mode: input.mode, search: location.search,
     record: () => state.onboarding,
