@@ -642,4 +642,116 @@ export async function runOnboarding(env) {
     if (want("gate")) for (const w of W) for (const k of ["a", "b", "c"]) await gateRun(k, o, w);
     if (want("needs")) for (const w of W) for (const s of ["signed-out", "unverified"]) await needsRun(s, o, w);
   }
+
+  // ---------- keys, connected (DP03.3 repair r2: R1-stage-keys-leak and the connected default URL) ----------
+  //   K1 (groups keys) while the stage is up, at 00 and at its gate with focus on <body>, Ctrl+K, '/', Ctrl+J, 'g c' and
+  //      '[' never reach the hidden option: after each, the stage is up at the same step, the hash unchanged and the record
+  //      not done; once it lands no option palette or panel (or option d's pinned rail) is open in #app. The stage's own
+  //      keys still work: Enter and Space (focus on <body>) cut 00's proof card to its end; at the live gate keys typed in
+  //      the id field reach it (shortcut characters included), Esc there keeps the gate, Enter in the password field
+  //      submits (one POST /connect, answered as a wrong password is); Esc outside the form is 나중에 연결 (lands).
+  //   K2 (groups connected) a verified student with a stored round and a ready overview, on the default URL (no
+  //      ?onboarding; drop=0 only keeps the option's morning curtain out of the frame) with empty storage: sampled every
+  //      100 ms from navigation, the stage never shows, #app is never inert and the hash stays ''; the record ends
+  //      completed with exit 'returning'.
+  const OPTION_OVERLAYS = () => ["#app .cmdk-wrap", "#app #c-cmdk:not([hidden])", "#app #cmdk:not([hidden])", "#app #d-cmd:not([hidden])",
+    "#app #apanel.open", "#app .panel-open", "#app #agentPanel:not([hidden])", "#app #d-panel:not([hidden])", "#app .is-rail"]
+    .filter(s => [...document.querySelectorAll(s)].some(e => e.checkVisibility()));
+  const CHORDS = [["Control+k"], ["/"], ["Control+j"], ["g", "c"], ["["]];
+  const keysRun = (mode, option) => journey(`keys-${mode}-${option}-1440`, { mode, option, width: 1440 }, async c => {
+    const { page, g, judge, frame } = c;
+    const at = () => page.evaluate(() => {
+      const s = document.querySelector("#lms-onboarding"), a = document.activeElement;
+      return { up: !!s && !s.hidden && s.dataset.mode === "stage", step: s?.dataset.step ?? null, hash: location.hash,
+        phase: s?.querySelector(".lms-onb-proof")?.dataset.phase ?? null, active: a === document.body ? "body" : a?.getAttribute("name") ?? a?.tagName ?? null };
+    });
+    const body = () => page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur(); return document.activeElement === document.body; });
+    /** Each chord on its own, focus on <body>: the stage stays at `step`, the hash and the record's step stay. */
+    const chords = async (where, step) => {
+      const h0 = (await at()).hash;
+      for (const seq of CHORDS) {
+        const onBody = await body();
+        for (const k of seq) { await page.keyboard.press(k); await sleep(120); }
+        await sleep(150);
+        const s = await at(), r = await c.record();
+        judge("K1", onBody && s.up && s.step === step && s.hash === h0 && r?.step === step && !r?.completed,
+          `${where} '${seq.join(" ")}' (focus on body=${onBody}): stage=${s.up ? s.step : "closed"} hash=${JSON.stringify(s.hash)} (was ${JSON.stringify(h0)}) record=${r?.step}/${r?.exit}`);
+      }
+    };
+    /** After a landing: today, no stage, and nothing the keys could have opened in the hidden option. */
+    const landed = async where => {
+      await page.waitForFunction(() => !document.querySelector("#app")?.inert && !document.documentElement.dataset.lmsOnb, null, { timeout: 6000 }).catch(() => undefined);
+      const f = await frame(where, { moved: true }), open = await page.evaluate(OPTION_OVERLAYS), r = await c.record();
+      judge("K1", onToday(f) && !open.length && r?.completed === true,
+        `${where}: today=${onToday(f)} hash=${JSON.stringify(f.hash)} stage=${f.mode}/${f.step} open in #app=${open.join(",") || "none"} record=${JSON.stringify(r)}`);
+    };
+    // 00: Enter, then Space (after ↻ 다시 보기 replays the card), with focus on <body> cut the proof card to its end
+    await loaded(c);
+    await page.waitForFunction(() => document.querySelector("#lms-onboarding[data-step='arrive'] .lms-onb-proof"), null, { timeout: 6000 }).catch(() => undefined);
+    for (const key of ["Enter", "Space"]) {
+      if (key === "Space") { await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first()); await sleep(60); }
+      await body();
+      const before = (await at()).phase;
+      await page.keyboard.press(key); await sleep(60);
+      const after = await at();
+      judge("K1", before !== "end" && after.phase === "end" && after.up && after.step === "arrive",
+        `00 ${key} on body: proof card ${before} → ${after.phase} (end expected at once) stage=${after.up ? after.step : "closed"}`);
+    }
+    await chords("00", "arrive");
+    await frame("00-keys");
+    await body(); await page.keyboard.press("Escape");
+    await landed("00-esc-landed");
+    // the gate, on a fresh first visit: the same chords with focus on <body>
+    if (mode === "live") g.onConnect = () => ({ answer: attempt("failed", { status: "rejected", reason: "아이디 또는 비밀번호가 올바르지 않습니다." }),
+      after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+    await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await frame("gate", { moved: true });
+    await chords("gate", "gate");
+    if (mode === "live") {
+      // typing reaches the id field, shortcut characters and chords included; Esc in the field keeps the gate
+      const id = page.locator("#lms-onboarding input[name='loginId']");
+      await c.click(id);
+      await page.keyboard.type("ab/gc[");
+      for (const k of ["Control+k", "Control+j", "Escape"]) { await page.keyboard.press(k); await sleep(120); }
+      const typed = await id.inputValue(), s = await at(), open = await page.evaluate(OPTION_OVERLAYS);
+      judge("K1", typed === "ab/gc[" && s.up && s.step === "gate" && s.active === "loginId" && !open.length,
+        `gate id field: typed=${JSON.stringify(typed)} stage=${s.up ? s.step : "closed"} focus=${s.active} open in #app=${open.join(",") || "none"}`);
+      // Enter in the password field submits (the wrong-password answer keeps the gate)
+      await id.fill("test-student");
+      await c.click(page.locator("#lms-onboarding input[name='password']"));
+      await page.keyboard.type(PASSWORD);
+      await page.keyboard.press("Enter");
+      await page.waitForFunction(() => document.querySelector("#lms-onboarding")?.innerText.includes("거부"), null, { timeout: 3000 }).catch(() => undefined);
+      await sleep(400);
+      const posts = c.calls("POST /api/student/connect"), s2 = await at();
+      judge("K1", posts === 1 && s2.up && s2.step === "gate", `gate Enter in the password field: POST /connect ×${posts} stage=${s2.up ? s2.step : "closed"}`);
+    }
+    await frame("gate-keys");
+    // Esc outside the form = 나중에 연결
+    await body(); await page.keyboard.press("Escape");
+    await landed("gate-esc-landed");
+  });
+
+  const READY = { connection: [200, view({ collection: { status: "committed", reason: null, result: COVERING } })],
+    overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }], other: [503, { status: "unavailable" }] };
+  const connectedRun = option => journey(`connected-${option}-1440`, { mode: "live", option, width: 1440, gw: READY, query: "drop=0" }, async c => {
+    const { page, judge, frame } = c;
+    await page.goto(c.url, { waitUntil: "commit" });
+    const seen = [];
+    for (let i = 0; i < 40; i++) {
+      seen.push(await page.evaluate(() => { const s = document.querySelector("#lms-onboarding");
+        return { stage: !!s && !s.hidden && !!s.dataset.mode, hash: location.hash, inert: !!document.querySelector("#app")?.inert, onb: document.documentElement.dataset.lmsOnb ?? "-" }; }).catch(() => null));
+      await sleep(100);
+    }
+    const f = await frame("today"), r = await c.record(), s = seen.filter(Boolean);
+    const shown = s.filter(x => x.stage || x.inert).length, moved = [...new Set(s.map(x => x.hash).filter(h => h !== ""))];
+    const attrs = []; for (const x of s) if (attrs.at(-1) !== x.onb) attrs.push(x.onb);
+    judge("K2", s.length >= 30 && !shown && !moved.length && !f.stageUp && f.hash === "" && r?.completed === true && r?.exit === "returning",
+      `${s.length} samples: stage or inert #app in ${shown}, hashes=${moved.join(",") || "''"}, html[data-lms-onb] ${attrs.join("→")}; end hash=${JSON.stringify(f.hash)} record=${JSON.stringify(r)}`);
+  });
+
+  if (want("keys")) for (const mode of ["preview", "live"]) for (const o of options) await keysRun(mode, o);
+  if (want("connected")) for (const o of options) await connectedRun(o);
 }
