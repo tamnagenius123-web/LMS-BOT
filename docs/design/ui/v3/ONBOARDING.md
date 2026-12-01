@@ -48,9 +48,9 @@ x-lms-scope: inventory-only
 | U2 (완료) | `student-connect.ts`, `student-live.ts`, `live/boot.ts`, `live/source.ts`, `core/context.ts`, `core/onboarding/gate-sheet.ts`·`onboarding.css`, 옵션 Target 남은 곳 | `ConnectionHandle` 구현과 부착, `connectSlot`, `ui.openConnect` 게이트 단독 시트, 토큰 다리 기본값 |
 | U3 (완료) | `core/onboarding/controller.ts`·`stage.ts`·`stage-arrive.ts`·`onboarding.css`, `core/context.ts`, `index.html`, `scripts/check.mjs`(`onboarding=0`) | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 저장 동기화, 00 도착과 증거 카드, 독 (§10 무대 구현) |
 | U4 (완료) | `core/onboarding/stage-beats.ts`·`stage.ts`·`controller.ts`(예시 선택 명령)·`onboarding.css` | 01–03 예시 워크스페이스, 자라는 내비, 날기 호, 독 문구 (§10 박자 구현) |
-| U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
+| U5 (완료) | `core/onboarding/gate.ts`·`landing.ts`(신규), `stage.ts`·`stage-beats.ts`·`controller.ts`·`onboarding.css`, `core/context.ts` | 무대 안 게이트(04)와 [첫 읽기 시작], 착지(05) A·B·C·나중에, 둘러보기, live 오늘의 예시 자리 (§10 게이트·착지 구현) |
 | U6 (완료) | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 (§4·§5). check.mjs count 규칙의 region·count 층도 '0이 아니라' 정직한 표현을 셈에서 뺀다 |
-| U7 (U7-pre 완료: 옵트아웃·모드·문서) | `scripts/check.mjs`·`check-onboarding.mjs`, 다른 레인의 브라우저 E2E | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O17, 음성 대조군. U7-final은 U4·U5 뒤 빨간 규칙을 초록으로 |
+| U7 (완료) | `scripts/check.mjs`·`check-onboarding.mjs`, 다른 레인의 브라우저 E2E, 착지 독의 자리(`landing.ts`·`stage.ts`·`onboarding.css` 독 규칙) | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O18과 음성 대조군 9개, O8 모의를 게이트웨이의 실제 모양으로, 1차 감사의 독·착지 독 배치(U1–U6) |
 
 ## 3. 계약 (`core/types.ts`에만 정의)
 
@@ -81,6 +81,8 @@ x-lms-scope: inventory-only
 | `html[data-lms-onb]` | core | 무대가 떠 있는 동안 있다. 옵션 mount 전에 세운다(`createSwitcher` 앞). live에서 phase가 checking이면 임시값 `"wait"`을 세우고, 무대를 안 열면 지운다 |
 | `#lms-onboarding[data-step]` | core | 지금 단계 (`OnboardingStep`) |
 | `#lms-onboarding[data-mode]` | core | `"stage"`(첫 실행 무대) 또는 `"gate"`(`openConnect` 단독 게이트) |
+| `#lms-onboarding[data-landing]` | core | 착지 중(U5): 오늘을 드러내는 동안 무대가 투명해지고 입력을 받지 않다가 사라진다 |
+| `#lms-onb-land` | core | 착지 층(U5, 무대 뒤·단독 게이트 시트 아래): 착지 독, 둘러보기 윤곽선, 마스코트 날기 복제본. 접으면 DOM에서 빠진다 |
 | `[data-lms-mascot]` / `[data-lms-mascot-flight]` | core·옵션 | 화면당 보이는 `data-lms-mascot` 정확히 1개. 날아가는 복제본은 `data-lms-mascot-flight`만 단다 |
 
 **아침 드롭 가드** — 네 옵션의 `shouldDrop()` 첫 줄: `if (document.documentElement.dataset.lmsOnb) return false;` (a `a/index.ts`, b `b/index.ts`, c `c/today.ts`, d `d/index.ts`). `drop=1`보다, sessionStorage 키를 쓰기 전보다 먼저 돈다. 무대가 닫힌 뒤 다음 mount·옵션 전환부터는 예전처럼 하루 한 번.
@@ -295,11 +297,11 @@ interface ConnectionHandle {
 - 라우팅: 무대가 떠 있는 동안 `#today`(replaceState라 hashchange 없음, 빈 해시는 그대로). 다른 해시가 오면 `skip`을 쓰고 정적으로 닫고 그 경로를 따른다. live가 아직 기다리는 중(`wait`)에 학생이 다른 화면으로 가면 이번 로드는 무대를 열지 않는다.
 - 동기화: 기록 쓰기는 `commit(…, ["onboarding"], "effect")`. 흐름은 effect에 반응하지 않는다. `sync`에서 `completed`면 정적으로 닫고, `action`에서 step이 arrive면(`actions.onboarding.replay`) 00부터 연다.
 - live 대기: phase가 checking이면 `html[data-lms-onb="wait"]`(옵션은 보이고 쓸 수 있다)로 `LIVE_WAIT_MS`까지 기다린다. 마감에 연 무대는 늦게 온 연결 답(`returning`)에 정적으로 닫힌다.
-- 게이트 단계: U5 전까지는 무대를 정적으로 닫고 단독 시트(`gate.open(null, closed)`)가 대신한다. 시트가 닫히면 `later`, 이 페이지에서 구역 폼을 제출했으면(`submit` capture → `submitted`) `land`. **U5는 `controller.ts toGate()`와 `stage.ts show()`의 gate 분기를 무대 게이트로 바꾼다.**
+- 게이트 단계: U5부터 무대 안 '필요해요' 칸이다(아래 게이트·착지 구현). U3의 단독 시트 대역은 없어졌다(`gate-sheet.ts open`의 `closed` 인자는 이제 부르는 곳이 없다. U2 파일이라 감사 수정 병합 뒤 지운다).
 - DOM: `#lms-onboarding[data-mode="stage"][data-step][role="region"][aria-label="LMS-BOT 처음 안내"]` > `.lms-onb__scene`(한 칸 grid, 떠나는 단계는 `.is-leaving`으로 새 단계 위에서 퇴장) + `.lms-onb__dockwrap`(fixed, 재개 토스트 `.lms-onb-toast` + 독 `.lms-onb-dock`). 독 높이는 `--lms-onb-dock-h`(ResizeObserver)로 장면 아래에 예약한다. 독 제목 `h2#lms-onb-step-title[tabindex=-1]`이 01–03의 단계 h2다.
 - 단계 뷰(`StepView`): `{ el, heading, title, leave() }`. 학생이 옮긴 단계(`from !== null`)만 `heading`에 포커스하고 `title`을 알린다. 00 첫 열기는 아무것도 빼앗지 않는다. 00의 `StepView`는 `card`(증거 카드)와 `mascot`도 건넨다(01로 넘어갈 때 쓴다). 01–03은 아래 박자 구현.
 - 모션: `createStageMotion()`의 `later`(모션 줄이기면 지연 ×0.35)·`play`·`settle`만 쓴다. 활성화 입력(무대 click capture, 문서 keydown capture의 Enter·Space·Esc)이 `cut()`을 불러 실행 중 애니메이션을 끝내고 타이머를 지우고 각 단계의 `settle`(끝 상태)을 돌린다. 스크롤로는 끊지 않는다. 증거 카드는 `PROOF` 시간표(무대 첫 프레임부터: 시작 550, 본문 820, 판정 1240, 제목 1380, 끝 1760, ↻ 1960ms)로 페이지 수명당 한 번 재생한다.
-- 키: 문서 capture에서 Esc는 00–03 `skip`(열린 `<dialog>` 안은 제외). 무대 밖(body)을 향한 키는 전파를 멈추고, 무대 안의 키는 루트에서 멈춘다(옵션 단축키가 보지 않는다). **U5: 게이트 단계의 Esc는 '나중에 연결', 폼 입력칸에 포커스가 있으면 아무것도 안 함.**
+- 키: 문서 capture에서 Esc는 00–03 `skip`(열린 `<dialog>` 안은 제외). 무대 밖(body)을 향한 키는 전파를 멈추고, 무대 안의 키는 루트에서 멈춘다(옵션 단축키가 보지 않는다). 게이트 단계의 Esc는 '나중에 연결'(흐름이 skip을 later로 읽는다)이고, 폼 입력칸에 포커스가 있으면 아무것도 하지 않는다(U5).
 - 글꼴: 기본 토큰이 c의 글꼴 이름(`ClimateCrisisKRVF`, `SuitVariable`, `DepartureMono`)과 대체 글꼴이다. 무대는 `--lms-ui-font-display`의 첫 글꼴이 실제로 로드됐을 때만 `data-display-face`(→ `font-synthesis: none`, 한 굵기 글꼴을 가짜 굵게 하지 않음)를 단다. 일반 주소는 원격 글꼴이 없어 대체 글꼴이 800으로 그린다. 미리보기만 첫 프레임을 글꼴 준비까지(탐색 후 1,000ms 넘지 않게) 비워 둔다.
 - 숨김: `html[data-lms-onb="stage"]`이면 `#app { visibility: hidden }`(배치는 남아 착지가 잴 수 있다)과 `inert`(옵션 교체 뒤에도 `guard()`가 다시 건다), `.lms-switcher`·`#lms-open-connections` 숨김, 문서 스크롤 잠금.
 
@@ -315,6 +317,22 @@ interface ConnectionHandle {
 - 예시 표시: 카드1·카드2·오늘 수업·마감·요약 띠·다음 수업 칩·날아가는 카드가 각각 `[data-lms-example]` + 보이는 '예시' 칩. 위 막대 '예시 화면'은 01부터. 내비 배지('1')는 '예시 화면' 안의 숫자다.
 - 날기 호(`arcFrames`, `flyArc`)는 온보딩 전용이다(두 번째 호출자가 없어서 `core/motion.ts`에 올리지 않았다). 모션 줄이기면 날지 않고 결과만 페이드로 나타난다. 선(wire)도 그리지 않는다.
 
+**게이트·착지 구현 (U5)** — `gate.ts`, `landing.ts`.
+- 04: `stage-beats.ts`의 워크스페이스가 요약 띠 아래에 '필요해요' 칸(`section.lms-onb-needs`, `gate.ts createStageGate`)을 끼우고 나머지를 이동만 하는 FLIP으로 내린다(바로 연결이면 증거 카드가 같은 요소로 옮겨 오고 워크스페이스가 한 번에 선다). 칸은 `gateView(livePhase(snapshot), …, { submission, requested })` 하나로만 그린다. 단독 시트의 부품 클래스(`.lms-gate__title`·`__lines`·`__why`·`__steps`·`__slot`)를 같이 쓰지만 시트 코드는 건드리지 않는다(U2 감사 수정 병합 뒤 그리기를 합칠 수 있다).
+- 구역: `connectSlot`으로 실제 `#live-connection`을 빌려 오고 무대가 떠날 때 돌려준다. 폼은 `gateView.form`이 처음 보일 때만 `openForm()`(아이디 칸 포커스). 게이트가 직접 연 포커스는 스크롤하지 않고, 무대가 게이트를 위에서부터 보이게 올린다(390: 제목 · 아이디 칸 · [연결하기]가 위 막대와 접힌 독 사이에). 학생이 칸을 누르면 그 칸을 가운데로. 구역 자신의 [계정 연결] 줄은 폼이 열려 있는 동안 게이트 안에서만 숨긴다(CSS, 마크업 그대로).
+- 버튼 자리(`stageGateButtons`): 게이트 몸통에는 [첫 읽기 시작]·[다시 연결하기]만, 독에는 정확히 하나 — 연결 전 [나중에 연결](조용한 버튼, 주 행동은 폼의 [연결하기]), 착지로 가는 길이면 [오늘로 가기]·[예시 워크스페이스로 계속](주 버튼). 그래서 '나중에 연결'은 언제나 1개 이하다. 독 칩은 '연결', 제목 '학교 계정 연결', 상태 칩과 포즈는 `gateView`의 것, [건너뛰기]는 숨긴다. 390에서 게이트 입력칸에 포커스가 있으면 독은 버튼 줄만 남고 재개 토스트도 접힌다.
+- 첫 읽기: [첫 읽기 시작]을 누를 때만 `handle.collect()`(구역이 바쁘면 보내지 않음). 상태는 `firstReadAfter`로 움직인다. 제출은 문서 submit capture → `flow.submitted()` → 기록 `exit:"connect"`(결과는 쓰지 않는다).
+- 답이 오면(제목이 바뀌면) 게이트 위를 다시 보인다(학생이 칸에 입력 중이면 그대로). `canLand:"auto"`(내 시간표를 찾았어요)면 1,400ms 뒤 스스로 착지 A, 활성화 입력이나 독의 [오늘로 가기]가 앞당긴다.
+- 착지(`landing.ts play`): 기록은 done을 먼저 쓰고(착지 독이 둘러보기를 제안하므로 `tour:"done"`도 함께) 무대가 넘긴다. ① 무대의 예시 칸(`[data-lms-example]`, '예시 화면' 칩)이 50ms 간격 190ms로 먼저 나간다. ② 300ms에 무대 칸·마스코트 자리를 잰 뒤 오늘을 드러낸다(`html[data-lms-onb]` 제거, `#app` inert 해제, 무대 `data-landing` 투명). ③ 같은 이름의 옵션 영역(요약 → hero, 필요해요 → needs, 새로 온 것·00의 카드 → inbox, 오늘 수업 → classes, 마감 → deadlines, 내비 → nav)이 무대 칸 자리에서 이동만 하며 420ms로 들어오고 무대는 160ms에 흐려져 빠진다(구역은 그때 집으로). ④ 마스코트 복제본(`data-lms-mascot-flight`)이 무대에서 옵션 마스코트(`agent` 영역 안, 없으면 보이는 `#app [data-lms-mascot]`)로 520ms 날고 옵션 마스코트는 착지할 때까지 보이지 않는다. ⑤ A면 실제 과목 칩(`.cchip[data-course]`)이 40ms 간격(≤460)으로 올라온다. 모션 줄이기·새로고침 뒤 착지는 끝 상태만.
+- 착지 종류(`landingKind`): verified → A '이제 내 '오늘'이에요'(영수증 줄은 게이트 단계 표시줄에서: '학교 로그인 확인 ✓ · 시간표에서 과목 찾기(n과목) ✓ · 공지 본문 읽기 · 준비 중'), 이 페이지 제출이 확인 불가로 끝났거나 저장된 unverified → B '아직 아무것도 읽지 않았어요', 미리보기 → C '여기부터는 예시 워크스페이스예요', 그 밖(나중에 연결, 건너뛰기, 거부된 시도) → '연결은 나중에 해도 돼요'. '예시는 모두 치웠어요'는 A·B에서만 말한다(나중에는 예시 자리가 예시를 하나 보이고, 미리보기는 모두 예시다).
+- 착지 독(`#lms-onb-land .lms-onb-landdock`, 마스코트 없음): [설명 접고 시작] [이 화면 둘러보기 · n곳](n = 보이는 needs·strip·inbox 영역 수, 0이면 버튼 없음). 둘러보기는 한 번에 한 곳, 영역 바깥 4px 점선 윤곽선(ResizeObserver·스크롤로 따라감), 설명은 독에, [다음]·[다 봤어요]·[설명 접고 시작]으로만 넘어간다. Esc·접기·다른 화면으로 가면 층이 빠진다. 포커스는 착지 뒤 옵션 오늘의 h1.
+- 착지 독의 자리(U7): 독이 떠 있는 동안 오늘의 스크롤러(`#app` 안 창 높이 40% 이상의 세로 스크롤 칸, 없거나 문서가 스크롤되면 문서) 끝에 독 높이 + 아래 띄움 + 16px를 `padding-bottom`으로 더한다. 그래서 오늘의 마지막 줄(b '수집 기록', c '이어서 · 복습 노트'·'자료 추가', d '내 보드'·'녹음 기능 미연결')을 독 위로 올려 볼 수 있다. 높이는 독의 ResizeObserver·창 크기·`guard()`(옵션이 오늘을 다시 그릴 때)마다 다시 재고, 층이 빠지면 옵션 자신의 값으로 돌려놓는다. 독은 transform이 아니라 inset과 auto 여백으로 가운데에 둔다(오르는 동안 transform이 가운데 맞춤을 덮어 오른쪽 절반에 있다가 끝에 튀던 문제).
+- 무대 게이트가 구역을 돌려줄 때(U7, U1+U2 수리 병합): 단계를 되돌리든, 나중에 연결·Esc·착지·경로 변경이든 `stage.ts release()`가 먼저 `handle.closeForm()`(폼의 취소와 같다)을 부른다. 단독 시트가 닫힐 때 하는 일과 같아서, 04에서 입력한 비밀번호가 오늘의 계정 패널로 돌아간 폼에 남지 않는다(U1+U2 리뷰 security-1이 무대 게이트에는 아직 없었다).
+- 03의 선택 뒤(U7): 날짜를 고르거나 보드에 올리면 무대가 그 컨트롤(고른 후보 칩, 카드1의 [보드에])을 독과 토스트 위로 올려 보인다(`beats.reveal`). 390에서 보드 토스트가 방금 누른 카드 버튼을 덮던 문제.
+- `tour`: 착지 독이 제안하므로 착지할 때 done. `actions.onboarding.tour`(설정 '이름표 다시 보기')가 pending으로 다시 요청하면 흐름이 오늘로 고정하고 둘러보기를 바로 열고 요청을 done으로 쓴다(새로고침해도 요청이 묶여 남지 않는다).
+- 예시 자리(`landing.guard`, `guardAccount`가 커밋·경로·live 변화마다 부른다): live이고, 기록이 done·`exit:"later"`(나중에 연결·건너뛰기)이고, phase가 signed-out일 때만 `[data-lms-slot="example"]`에 점선 틀 + 칩 '예시 · 연결하면 이렇게 보여요' + 증거 카드(끝 상태) + [학교 계정 연결](단독 게이트) [공지 하나 붙여 넣어 보기 · 간이 판독](`actions.materials.openAdd`) [예시 다시 보기](`actions.onboarding.replay`) + '간이 판독 · 에이전트 판단 아님 · 붙여 넣은 공지는 이 브라우저에만 저장돼요'. 연결이 있는 phase(verified·unverified·rejected·needs-user·reauth)를 한 번이라도 보면 그 페이지에서는 비우고 다시 채우지 않는다. checking과 서버 무응답은 답이 아니라서(제출이 그 둘을 지나 signed-out으로 돌아온다) 숨기기만 한다.
+- 무대가 다시 열리면(다시 보기) 착지 층은 쓰지 않고 치운다(`landing.close`).
+
 ## 11. 예시 규칙 (`core/onboarding/example.ts`)
 
 - 예시는 이 모듈 하나에만 있다. 미리보기 픽스처(`core/fixtures.ts`)와 공유하지 않는다. 일반 주소 leak 규칙이 픽스처 문자열을 누출로 잡기 때문이다.
@@ -326,7 +344,7 @@ interface ConnectionHandle {
 
 ## 12. 레이아웃 · 모션 · 접근성 (요점)
 
-- 레이아웃: 무대 골격 1440은 미니 사이드바 220 + 본문(최대 1120, 1fr + 레일 320), 390은 한 단 + 탭바 56. 칸 순서 요약 → 필요해요 → [새로 온 것 ‖ 오늘 수업 · 마감](390: 카드1 → 오늘 수업 → 카드2 → 마감, CSS `order`). 독 1440 아래 20px 띄워 가운데 `min(760px, 100vw - 사이드바 - 48px)`, 390 전체 폭 최대 136px(게이트 입력칸 포커스 동안 56px 막대). 본문 `padding-bottom`은 `--lms-onb-dock-h`(ResizeObserver) + 32px(390: + 탭바 + 16px). 무대 루트 `overflow-x: clip`, 화면 밖 대기 요소 없음. 대상 1440 ≥ 32px, 390 ≥ 44px.
+- 레이아웃: 무대 골격 1440은 미니 사이드바 220 + 본문(최대 1120, 1fr + 레일 320), 390은 한 단 + 탭바 56. 칸 순서 요약 → 필요해요 → [새로 온 것 ‖ 오늘 수업 · 마감](390: 카드1 → 오늘 수업 → 카드2 → 마감, CSS `order`). 독 1440 아래 20px 띄워 가운데 `min(760px, 100vw - 사이드바 - 48px)`, 390 전체 폭 최대 136px(게이트 입력칸 포커스 동안 56px 막대). 본문 `padding-bottom`은 `--lms-onb-dock-h`(ResizeObserver) + 32px(390: + 탭바 + 16px). 착지 독 1440 아래 20px 띄워 가운데 `min(720px, 100vw - 48px)`, 390 좌우 8px·아래 72px(옵션 탭바 위). 무대 루트 `overflow-x: clip`, 화면 밖 대기 요소 없음. 대상 1440 ≥ 32px, 390 ≥ 44px(가로·세로 둘 다, 독의 조용한 버튼과 [자세히]도).
 - 모션: `core/motion.ts`의 `animate`·`exit`·`flip`·`isReduced`만 쓴다(`flip`은 이미 있다). 들어올 때 `EASE.out`, 나갈 때 70% 시간. 에이전트 동작 하나 ≤ 560ms, 시퀀스 ≤ 2.6s, 입력을 막지 않는다. 활성화 입력(click, Enter/Space/Esc)이 오면 무대의 실행 중 애니메이션을 모두 `finish()`하고 대기 타이머를 취소한다. 스크롤로는 끊지 않는다. 위치 변화는 이동만 하는 FLIP, 날아가는 복제본만 scale. 루프 없음. 모션 줄이기면 이동·크기 키프레임을 버리고 150ms 불투명도만, 지연 ×0.35, 내용·순서는 같다.
 - 접근성: 무대 루트 `role="region" aria-label="LMS-BOT 처음 안내"`, 뒤의 `#app`은 `inert`(옵션 전환으로 새로 만들어지면 다시 건다). 단계가 바뀌면 그 단계 h2(`tabindex="-1"`)에 `focus({preventScroll:true})`; 게이트는 아이디 칸(`openForm()`), 착지 뒤는 옵션 오늘의 h1. `#lms-announce`에 단계 제목 한 줄만. Esc: 00–03 건너뛰기, 04 무대 안 나중에 연결(폼 입력칸에 포커스가 있으면 아무것도 안 함), 게이트 단독 닫기. 무대의 18px 미만 글자 4.5:1 이상. 마스코트 `alt=""`, `aria-hidden`.
 
@@ -342,21 +360,22 @@ interface ConnectionHandle {
 | O2 첫 5초 | 글자 요소 1440 ≤ 30, 390 ≤ 24, 대상 ≤ 6, 16px 이상 글자에 '숭실'과 'LMS', 3.0초 안에 카드 제목 '자료구조, 오늘 3-4교시 휴강' |
 | O3 예시 표시 | 보이는 `[data-lms-example]`마다 보이는 '예시' 칩. 01–04 '예시 화면' 칩 |
 | O4 예시 격리 (live) | `[data-lms-example]`는 무대나 예시 자리 안에만. leak 규칙이 모든 단계에서 통과. 시작 때 말뭉치 × 표지 = 0 단언 |
-| O5 자격증명 | `#live-connection` 밖의 **보이는** `input`·`textarea` 0, `input[type=password]` ≤ 1. 모든 local/sessionStorage 값에 `test-student`와 입력한 비밀번호 문자열 없음 |
+| O5 자격증명 | `#live-connection` 밖의 **보이는** `input`·`textarea` 0, `input[type=password]` ≤ 1. 모든 local/sessionStorage 값에 `test-student`와 입력한 비밀번호 문자열 없음. 무대 게이트에서 아이디·비밀번호를 입력하고 나중에 연결로 떠나면 집으로 돌아간 구역의 비밀번호 칸이 비어 있음 |
 | O6 경로 | 주 경로 클릭 6번 이하로 게이트. 00 건너뛰기·00 Esc·나중에 연결이 각각 `#today`·무대 없음·`completed:true`. 00 바로 연결 → `data-step="gate"`. 02에서 고른 뒤 새로고침하면 같은 단계 끝 상태와 재개 토스트, 로드 300ms 뒤 실행 중 transform 애니메이션 0. 완료 뒤 새로고침하면 무대 없음 |
 | O7 저장 | 키 두 개, 값이 가드를 통과, §3 필드뿐 |
-| O8 게이트 결과 (live 모의) | (a) verified + not_started: **클릭 전 POST `/api/student/collect` 0회, [첫 읽기 시작] 클릭 뒤 정확히 1회**, 착지 A의 과목 칩 글자 = `TEST_COURSES` 이름. (b) POST `/connect`가 확인 불가 답(`BLOCKED_REASON`)을 주고 이어서 GET connection 401·overview 401: 게이트가 '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B, collect POST 0회, '저장했어요' 없음. (c) POST `/connect`가 거부 답 + 401들: 게이트에 머물고 사유가 보이고 비밀번호 칸이 비어 있음 |
+| O8 게이트 결과 (live 모의, 게이트웨이의 실제 모양) | (a) verified + not_started: **클릭 전 POST `/api/student/collect` 0회, [첫 읽기 시작] 클릭 뒤 정확히 1회**(답은 저장된 라운드가 있는 committed 화면), 착지 A의 과목 칩 글자 = `TEST_COURSES` 이름. (b) POST `/connect`가 확인 불가 제출의 답(`state:"unconnected"`, `credential:"absent"`, `BLOCKED_REASON`: 아무것도 저장하지 않았다)을 주고 그 뒤 읽기는 세션 없는 방문자의 것(GET connection 200 미연결, overview 401): 게이트가 '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B, collect POST 0회, '저장했어요' 없음. (c) POST `/connect`가 거부 답(`state:"failed"`, `credential:"absent"`) + 세션 없음: 게이트에 머물고 사유가 보이고 비밀번호 칸이 비어 있음 |
 | O9 마스코트 | 보이는 `[data-lms-mascot]` 정확히 1개, 복제본은 `data-lms-mascot-flight` |
 | O10 위생 | 콘솔 오류 0, hscroll 0, 12px 미만 한글 0 (건너뛰기, 게이트 단독 시트, `?theme=dark` 포함) |
 | O11 모션 줄이기 | transform·translate 키프레임 0, 무한 애니메이션 0, 마지막 화면 글자가 줄이지 않은 경로와 같음 |
-| O12 가림 없음 | 단계 핵심 요소 중심을 `elementFromPoint`로 찍으면 자기 자신. 마스코트 사각형이 글자 사각형과 겹치지 않음 |
+| O12 가림 없음 | 단계 핵심 요소 중심을 `elementFromPoint`로 찍으면 자기 자신. 마스코트 사각형이 글자 사각형과 겹치지 않음. 무대를 끝까지 내리면 장면 글자가 독 아래에 없음. 예시 선택(02 고르기, 03 보드) 뒤 고른 컨트롤과 토스트 버튼이 스크롤 없이 그 자리에서 자기 자신. 착지 독이 떠 있는 동안 오늘의 스크롤러를 끝까지 내리면 `#app` 글자가 착지 독 아래에 없음. 착지 독은 오르는 동안 옆으로 움직이지 않음 |
 | O13 포커스 | 전이 뒤 `activeElement`가 그 단계 h2 또는 지정 요소. 390 게이트 시트에서 Tab이 시트 밖으로 안 나감 |
 | O14 하나만 | 게이트의 '나중에 연결' 1개 이하, 단계가 넘어간 뒤 토스트 0 |
 | O15 드롭 | 첫 방문 무대가 떠 있는 동안 옵션 a·b·c·d의 아침 드롭 커튼 없음 |
 | O16 대비 | 무대의 18px 미만 글자 4.5:1 이상 |
 | O17 needs → 게이트 | live signed-out·unverified에서 `onboarding=0`으로 연 오늘의 needs 버튼을 실제 마우스로 누르면 `#lms-onboarding[data-mode="gate"]`가 열리고 그 안에 `#live-connection`, 경로는 `#settings`로 바뀌지 않음. a–d × 1440·390 |
+| O18 대상 크기 (§12) | core 층(무대, 게이트, 착지 층, live 예시 자리)의 보이는 대상(`button`, `summary`, `a[href]`, `[role=button]`, `select`, 글자 입력칸)이 가로·세로 모두 640px 넘으면 32px, 640px 이하면 44px 이상 |
 
-음성 대조군: 예시 칩 하나 빼기 → O3 FAIL, 말뭉치에 '데이터 분석 입문' → 시작 단언·O4 FAIL, 무대 밖 보이는 input 하나 → O5 FAIL, 독 여백 예약 끄기 → O12 FAIL(390, 03), 게이트가 클릭 없이 collect → O8(a) FAIL.
+음성 대조군 (U7, 옵션 c, 한 번에 하나씩 바꾸고 `git checkout`으로 되돌려 sha256이 같은지 확인): 예시 칩 하나 빼기 → O3 FAIL, 말뭉치에 '데이터 분석 입문' → 시작 단언·O4 FAIL, 무대 밖 보이는 input 하나 → O5 FAIL, 독 여백 예약 끄기 → O12 FAIL(390, 03), 무대 게이트가 클릭 없이 collect → O8(a) FAIL, 착지 독 자리 예약 끄기 → O12 FAIL(착지, 끝까지 내림), 착지 독을 transform으로 가운데 두기 → O12 FAIL(오르며 옆으로 움직임), 선택 뒤 보이기 끄기 → O12 FAIL(390, 03 그 자리), 390 독 버튼 44px 규칙 빼기 → O18 FAIL.
 
 **구현** (U7-pre, `apps/web/scripts/check-onboarding.mjs`; check.mjs는 `--modes onboarding`일 때만 이 모듈을 읽으므로 기본 모드는 그대로다). 규칙은 §4의 DOM 계약과 §9–§10의 말로만 찾는다. 그래서 단독 게이트 시트(U2·U3)와 무대 안 게이트(U5)를 같은 규칙으로 잰다. 판정 세부:
 - 묶음(`--groups`): main(00 → 01 → 02 고름 → 03 보드에 → 04 → 나중에 연결 / 예시 워크스페이스로 계속 → 새로고침), dark, reduced, exits(00 건너뛰기·Esc·바로 연결, 02 재개), drop, gate(O8 a·b·c), needs(O17). 시작할 때 말뭉치(`exampleStrings`·`arriveStrings`·`beatStrings`·`stageStrings`) × 표지 = 0 (`onb-corpus`).
@@ -366,12 +385,16 @@ interface ConnectionHandle {
 - O5 입력칸은 무대·게이트가 떠 있는 프레임에서 보이고 `[inert]` 밖인 것만 센다.
 - O12 hit-test는 그 단계의 핵심 요소만이다: 00 증거 카드 제목, 01 카드 제목, 02 + 후보 칩, 03 + 보드 버튼, 04 h2와 폼 제출 버튼. 그 단계가 inert로 둔 것(게이트 뒤 워크스페이스)은 빼고 본다.
 - O12 겹침은 그 점에서 마스코트와 글자가 둘 다 그려질 때만이다(불투명 층이 하나를 덮으면 겹침이 아니다: 스크롤된 장면 위의 독, 옵션 마스코트 위의 게이트 시트). 독 아래 가림은 무대를 끝까지 내린 상태에서 장면 글자가 독 상자와 겹치는지로 본다.
+- O12 착지 독: 독이 보이는 프레임마다 문서와 `#app`의 세로 스크롤 칸을 모두 끝까지 내리고, 독을 잠시 숨긴 채 독 상자와 겹치는 `#app` 글자 중 그 점에서 맨 위에 그려지는 것(옵션의 불투명 층이 덮은 것은 빼고)을 센다. 스크롤은 되돌린다. 오르기는 착지를 부르는 클릭 직전부터 다음 안정 프레임까지 매 애니메이션 프레임에 독의 왼쪽·오른쪽 끝을 적고(불투명도 0.05 넘을 때만) 2px 넘게 움직이면 FAIL.
+- O12 그 자리: 02 고르기와 03 보드 프레임에서 고른 컨트롤(`[data-pick]`, 카드1의 `.lms-onb-act--board`)과 보이는 토스트 버튼의 중심을 스크롤 없이 찍는다. 화면 밖이면 FAIL.
+- O18은 모든 안정 프레임에서 잰다. 1차 감사 때 390 독의 [나중에 연결]·[고르지 않고 다음]·[오늘로 가기]가 40px이었다(U7에서 고침). 게이트의 [자세히](`summary`, 53×28)는 수리 레인 R18이 고친다.
+- 모의는 게이트웨이(`workers/gateway/src/student-connection.ts`)의 실제 모양이다: 첫 방문자의 GET connection은 401이 아니라 200 미연결이고, 확인 불가·거부 제출의 답은 `credential:"absent"`이며 세션을 만들지 않는다.
 - O11은 `#app` 밖(무대·게이트·착지, core의 몫)의 움직이는 키프레임만 판정한다. 옵션 자신의 움직임은 메모로만 남긴다(옵션 규칙은 check.mjs `motion`).
 - O16 배경은 글자에서 위로 올라가며 겹친 반투명 층을 합성해 처음 만나는 불투명 배경이다. 그라디언트로 그린 강조(판정 근거 구간의 형광)는 그 첫 색을 배경으로 본다.
 - O15는 옵션 커튼 표지(a `#drop-curtain`, b `#curtain` 불투명, c·d `.dropping`, d `#d-curtain`)로 본다. 대조군(`?drop=1&onboarding=0`, 미리보기)이 커튼을 보지 못하면 규칙 자체가 FAIL이다.
 - 착지 말(A·B·C)은 무대 밖 core 층에 있어도 되도록 페이지 전체 글자에서 찾는다.
 
-**다른 레인의 브라우저 E2E**: 첫 로드 URL에 `?onboarding=0`만 더하고 단언은 바꾸지 않는다. 막히는 것은 `tests/student-connection-chromium.mjs`(goto)와 `tests/first-collection-student-journey.mjs`(goto)다. 나머지는 검증된 세션이거나 CDP 클릭이라 막히지 않는다(넣어도 무방).
+**다른 레인의 브라우저 E2E**: 첫 로드 URL에 `?onboarding=0`만 더하고 단언은 바꾸지 않는다(U7, 9개 파일: `course-notices`·`memory-original`·`protected-notebook-search`·`recording`·`student-connection`·`student-notebooks`·`student-source-detail`의 `-chromium.mjs`, `student-overview-chromium.ts`, `first-collection-student-journey.mjs`). 막히는 것은 `tests/student-connection-chromium.mjs`(goto, U1+U2 수리 병합 뒤 `/?onboarding=0#settings`)와 `tests/first-collection-student-journey.mjs`(goto)다. 나머지는 검증된 세션이거나 CDP 클릭이라 막히지 않는다(넣어도 무방). `course-notes-editor-chromium.mjs`·`student-browser-acceptance-chromium.mjs`는 앱을 띄우지 않고 `course-notes-browser.mjs`는 새로고침만 하는 도우미라 그대로다. 12개 모두 `LMS_E2E_HTML=apps/web/dist/index.html`로 통과(`recording-chromium.mjs`의 ENOTEMPTY는 임시 프로필 정리 경쟁이라 한 번 다시 돌린다).
 
 ## 14. 열린 질문 (소유자 확인 ★)
 

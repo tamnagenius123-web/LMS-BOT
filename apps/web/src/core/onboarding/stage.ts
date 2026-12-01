@@ -297,7 +297,15 @@ export function createStage(d: StageDeps): Stage {
     });
     return gate.el;
   }
-  function closeGate(): void { gate?.close(); gate = null; }
+  function closeGate(): void { release(gate); gate = null; }
+  /** Every way the stage's gate gives the borrowed section back (a step back, 나중에 연결, Esc, the landing, a route change)
+   *  first does what the form's 취소 does, as the standalone sheet does on close: a password typed at 04 never waits in
+   *  the page for the next opening (U1+U2 review security-1). */
+  function release(g: StageGate | null): void {
+    if (!g) return;
+    d.live?.connection?.closeForm();
+    g.close();
+  }
   /** Landing A: a moment to read 내 시간표를 찾았어요 with its ✓, then it lands by itself; a cut lands at once. */
   function autoLand(): void {
     const go = () => { off(); if (open && root?.dataset.step === "gate") run("land"); };
@@ -420,7 +428,7 @@ export function createStage(d: StageDeps): Stage {
   }
   /** Empties the root for good and gives the borrowed section back (unless a replay reopened the stage meanwhile). */
   function finish(el: HTMLElement, g: StageGate | null): void {
-    g?.close();
+    release(g);
     if (open) return; // reopened meanwhile (a replay): the new stage owns the root
     el.hidden = true; el.inert = false; el.replaceChildren();
     delete el.dataset.mode; delete el.dataset.step; delete el.dataset.landing;

@@ -131,15 +131,15 @@ NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
 
 실패한 렌더가 하나라도 있으면 종료 코드는 1이다.
 
-미리보기와 live 렌더는 모두 `?onboarding=0`으로 연다. **onboarding**(`--modes onboarding`, 스스로 고를 때만)은 첫 실행 무대를 따로 잰다. 규칙은 `scripts/check-onboarding.mjs` 머리말과 [`ONBOARDING.md`](../../docs/design/ui/v3/ONBOARDING.md) §13의 O1–O17이다. 옵션 a–d × 1440·390, 미리보기와 live signed-out 흉내에서 저장소를 비운 새 컨텍스트로 걷는다.
+미리보기와 live 렌더는 모두 `?onboarding=0`으로 연다. **onboarding**(`--modes onboarding`, 스스로 고를 때만)은 첫 실행 무대를 따로 잰다. 규칙은 `scripts/check-onboarding.mjs` 머리말과 [`ONBOARDING.md`](../../docs/design/ui/v3/ONBOARDING.md) §13의 O1–O18이다. 옵션 a–d × 1440·390, 미리보기와 live signed-out 흉내에서 저장소를 비운 새 컨텍스트로 걷는다.
 
 | 묶음 (`--groups`) | 걷는 것 |
 |---|---|
-| main | 00 → 01 → 02(날짜 고름) → 03(보드에) → 04 게이트 → 나중에 연결(live) / 예시 워크스페이스로 계속(미리보기) → 새로고침. 안정 프레임마다 O3·O4·O5·O7·O9·O10·O12·O14·O16, 00에서 O1·O2·O15, 전이마다 O13, 클릭 수 O6 |
+| main | 00 → 01 → 02(날짜 고름) → 03(보드에) → 04 게이트 → 나중에 연결(live) / 예시 워크스페이스로 계속(미리보기) → 새로고침. 안정 프레임마다 O3·O4·O5·O7·O9·O10·O12·O14·O16·O18, 00에서 O1·O2·O15, 전이마다 O13, 클릭 수 O6, 02·03 선택 뒤 그 자리 가림과 착지 독(끝까지 내림, 오르며 옆으로 안 움직임) O12 |
 | dark · reduced | main을 1440 `?theme=dark`, 모션 줄이기로 (O10, O11: 움직이는 키프레임 0 · 게이트 글자가 main과 같음) |
-| exits | 00 건너뛰기, 00 Esc, 00 바로 연결, 02 고른 뒤 새로고침(재개) (O6, O13) |
+| exits | 00 건너뛰기, 00 Esc, 00 바로 연결, 02 고른 뒤 새로고침(재개) (O6, O13, 착지 독 O12) |
 | drop | `?drop=1` 첫 방문에 아침 드롭 커튼 없음, `?drop=1&onboarding=0` 대조군은 커튼을 봐야 한다 (O15) |
-| gate | live 게이트 안 제출: (a) 확인됨·수집 전 → 클릭 전 collect POST 0, [첫 읽기 시작] 뒤 1, 착지 A 칩 = 시험 과목 이름 (b) 확인 불가 → 착지 B (c) 거부 → 게이트에 머묾, 비밀번호 빈 칸 (O8) |
+| gate | live 게이트 안 제출, 게이트웨이의 실제 답 모양으로: (a) 확인됨·수집 전 → 클릭 전 collect POST 0, [첫 읽기 시작] 뒤 1(답은 저장된 라운드가 있는 committed), 착지 A 칩 = 시험 과목 이름 (b) 확인 불가(`credential: absent`, 그 뒤 세션 없음) → 착지 B (c) 거부 → 게이트에 머묾, 비밀번호 빈 칸 (O8) |
 | needs | live signed-out·unverified를 `?onboarding=0`으로 열고 필요해요 버튼을 실제 마우스로 눌러 게이트 (O17), 390에서 Tab 가둠 (O13) |
 
 시작할 때 무대 말뭉치(예시·00·박자·무대 낱말) × fixture 표지 = 0을 단언한다 (`onb-corpus`). 행은 같은 `report.json`에 `mode: "onboarding"`으로, 스크린숏은 `onb-<여정>-<번호>-<프레임>.png`로 남는다.

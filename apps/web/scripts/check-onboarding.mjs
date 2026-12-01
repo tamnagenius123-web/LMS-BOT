@@ -1,4 +1,4 @@
-// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O17 of
+// check.mjs --modes onboarding (DP03.3 U7): the first-run stage, its gate and its landings, rules O1–O18 of
 // docs/design/ui/v3/ONBOARDING.md §13 (SPEC §8.2) with decision 1 on O8(a). Loaded by check.mjs only for this mode, so
 // the preview and live modes run exactly as before. Every journey is a fresh browser context (empty storage), options
 // a–d × 1440 · 390, preview (?mode=preview) and the normal URL over the mocked signed-out gateway; no load carries
@@ -14,7 +14,8 @@
 //   O4  (live) [data-lms-example] only inside #lms-onboarding or [data-lms-slot="example"]; no fixture marker in the page
 //       (check.mjs leak) at any frame; at start, the stage corpus (example, 00, beats, stage words) × markers = 0
 //   O5  while the stage or gate is up, no visible reachable input/textarea outside #live-connection; ≤ 1 password field
-//       anywhere; no storage key or value holds test-student or the typed password
+//       anywhere; no storage key or value holds test-student or the typed password; a password typed at the stage's
+//       gate and left there (나중에 연결) is gone from the field once the section is home
 //   O6  the main path reaches the gate in ≤ 6 clicks; 00 건너뛰기 and 00 Esc each land on today with no stage and
 //       completed:true, and a reload shows no stage; 00 바로 학교 계정 연결 → data-step="gate"; 02 pick + reload → the
 //       same step's end state, the resume toast, and 300 ms after load no running transform animation; the gate's
@@ -466,10 +467,14 @@ export async function runOnboarding(env) {
     if (opts.reduced || opts.theme) return;
     // the gate's exit: live 나중에 연결 → today, completed; preview 예시 워크스페이스로 계속 → 착지 C
     if (mode === "live") {
+      // the student types, then leaves: the section goes home without the password (U1+U2 review security-1)
+      await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+      await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
       await c.riseStart();
       await c.click(c.button("나중에 연결"));
       const fl = await frame("later", { moved: true });
       await c.riseJudge("later");
+      judge("O5", fl.passwordEmpty !== false, `later: the password typed at the gate is still in the section's field`);
       const r = await c.record();
       judge("O6", onToday(fl) && r?.completed === true && r?.exit === "later", `later: today=${onToday(fl)} hash=${fl.hash} stage=${fl.mode} record=${JSON.stringify(r)}`);
       judge("O13", fl.activeIn.app, `later: focus=${fl.active}`);

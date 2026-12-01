@@ -87,7 +87,7 @@
 //              outside the account panel: an answer that landed after the first paint reached every card
 // Screenshots: <screenshot-dir>/live-<scenario>-<option>-<view>-<width>.png (view 'default' for the empty hash).
 //
-// ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O17
+// ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O18
 // (docs/design/ui/v3/ONBOARDING.md §13), in scripts/check-onboarding.mjs, which only this mode loads; --groups picks journeys.
 // The summary goes to <screenshot-dir>/report.json. Exit code 1 when any check fails.
 import { execFileSync, execSync } from "node:child_process";
