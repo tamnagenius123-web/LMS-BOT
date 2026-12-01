@@ -20,7 +20,7 @@ x-lms-scope: inventory-only
 | F1 | 제출 뒤 phase가 unverified·rejected로 간다. 착지 B '로그인 정보는 저장했어요' | 게이트웨이는 검증되지 않거나 거부된 제출에 **세션도 기록도 남기지 않는다**(`workers/gateway/src/student-connection.ts`). 그래서 제출 뒤 phase는 checking → (잠깐) server-unavailable → signed-out으로 돌아간다. 게이트는 phase가 아니라 **이 페이지의 제출 답**(`ConnectionHandle.submission()`)으로 결과를 안다. '저장했어요'는 쓰지 않고 '이번 연결 시도는 저장되지 않았어요'라고 말한다 | 사실이 그렇다. '저장돼 있어요'는 저장된 연결(phase unverified)에서만 참이다 |
 | F2 | rejected면 폼이 저절로 다시 열린다(기존 동작) | 구역은 제출 답이 오면 폼을 닫는다. 게이트가 `form: true`인 화면에서 `openForm()`을 부른다 | 기존 동작이 아니었다 |
 | F3 | account needs 6가지 | 7가지: `need-account-relogin`(검증됨 + 라운드에 로그인 확인 필요 과목)도 account다. 대상은 connect, 게이트는 폼을 연다 | 코드에 있었다 |
-| F4 | Target 처리기 8곳 | 13곳(§8). U1이 타입 오류 4곳과 조용히 무시하던 needs 버튼 6곳을 `ctx.ui.openConnect(el)`로 고쳤다. 남은 곳은 U2 | 4곳은 타입체크도 if/else 사슬도 피했다 |
+| F4 | Target 처리기 8곳 | 14곳(§8). U1이 타입 오류 4곳과 조용히 무시하던 needs 버튼 6곳을 `ctx.ui.openConnect(el)`로 고쳤다. 남은 곳은 U2, 14번째(d 과목 화면)는 repair 1 | 4곳은 타입체크도 if/else 사슬도 피했다 |
 | F5 | `#lms-onboarding`이 `#app` 앞, 무대 칸이 `data-lms-region` 사용 | 무대는 `#app` **뒤**에 둔다. 무대 칸은 `data-lms-region`을 쓰지 않는다 | check.mjs의 needs·count 탐침이 `[data-lms-region]`을 문서 전체에서 읽는다 |
 | F6 | 아침 드롭 가드 a·b·c | **a·b·c·d** 넷 모두. a는 일반 주소에서도 드롭을 재생한다. c의 `shouldDrop`은 `c/today.ts`에 있다 | 코드 사실 |
 | F7 | 부팅 후 2,500ms | live `boot()`는 이미 최대 800ms 늦게 시작한다. 2,500ms는 `boot()`부터 센다(로드 후 약 3.3초) | `live/boot.ts` |
@@ -178,7 +178,7 @@ URL 파라미터는 이번 로드에만 적용하고 기록을 바꾸지 않는�
 | verified + 실패 과목 | need-account-failed | retry | 설정에서 실패한 과목 다시 수집 |
 | verified + 요청했는데 시간표 없음 | need-account-timetable | retry | 설정에서 다시 수집 |
 
-**옵션 Target 처리기 13곳** (connect → `ctx.ui.openConnect(el)`):
+**옵션 Target 처리기 14곳** (connect → `ctx.ui.openConnect(el)`):
 
 | # | 자리 | 상태 |
 |---|---|---|
@@ -195,6 +195,7 @@ URL 파라미터는 이번 로드에만 적용하고 기록을 바꾸지 않는�
 | 11 | d `shell.ts` `needWord` (connect면 버튼 말 = `n.primary`) | U1 |
 | 12 | c `today-live.ts` 과목 띠 '설정 열기' (needs가 있으면 숨김) | U1 |
 | 13 | a `shell.ts` 과목 화면 버튼: 말은 `needs[0].primary`, 대상은 설정 | U2 (`[data-course-need]`가 그 need의 대상을 따른다. need가 없으면 '설정에서 학생 계정 보기') |
+| 14 | d `courses.ts` `needLink()` 과목 화면의 첫 need 버튼(전에는 `#settings` 링크) | repair 1 (88b58730: 대상이 connect면 `[data-need-connect]` 버튼이 `ctx.ui.openConnect(el)`로 게이트를 연다. 다른 need는 말과 설정 링크 그대로) |
 
 말만 바꾼 곳(U2): c `overlays.ts` ⌘J 버튼은 connect need면 그 need의 말(`n.primary`), retry면 '설정 열기'. b `today.ts` 로딩 꼬리는 '학생 계정'. 게이트를 연 버튼을 `returnFocus`로 넘기도록 c `today.ts` `goNeed`, d `today.ts` `needAction`도 버튼을 받는다. 닫히는 패널 안의 버튼(c ⌘J·⌘K, d ⌘J)은 넘기지 않는다: 닫을 때 그 버튼이 없거나 숨어 있으면 게이트가 오늘 needs 띠의 버튼에 초점을 둔다.
 

@@ -41,7 +41,7 @@ live에서 해시가 비었으면 무엇이든 답이 온 뒤 오늘을 연다. 
 - 기록: 미리보기 `lms-bot.v1.onboarding`, 일반 주소 `lms-bot.v1.live.onboarding`. 단계와 예시 선택만 담고 아이디·비밀번호·연결 결과는 담지 않는다.
 - 예시는 `src/core/onboarding/example.ts` 하나에만 있고 ViewModel에 들어가지 않는다. 예시를 그린 칸마다 `[data-lms-example]`과 보이는 '예시' 칩이 있다.
 - 일반 주소의 연결은 오늘 위에서 한다: 필요해요 띠의 account 일(`{kind:"connect"}`)이 게이트 시트를 열고, 계정 패널의 `#live-connection` 구역을 빌려 온다. 첫 수집은 자동으로 하지 않는다. 게이트의 [첫 읽기 시작]을 학생이 누를 때만 `POST /api/student/collect`를 한 번 보낸다.
-- 옵션은 다섯 가지만 한다: 오늘 요소의 `data-lms-region` 태그와 과목 칩의 `data-lms-item`, live 오늘의 빈 `data-lms-slot="example"` 하나, `--lms-ui-*` 토큰 다리, 설정 '화면' 카드의 [처음 안내 다시 보기]·[이름표 다시 보기], `shouldDrop()` 첫 줄의 `html[data-lms-onb]` 가드.
+- 옵션은 여섯 가지만 한다: 오늘 요소의 `data-lms-region` 태그와 과목 칩의 `data-lms-item`, live 오늘의 빈 `data-lms-slot="example"` 하나, `--lms-ui-*` 토큰 다리, 설정 '화면' 카드의 [처음 안내 다시 보기]·[이름표 다시 보기], `shouldDrop()` 첫 줄의 `html[data-lms-onb]` 가드, 그리고 needs의 connect 대상(`{kind:"connect"}`)을 받는 처리기가 설정으로 가지 않고 `ctx.ui.openConnect(el)`로 게이트를 여는 것(ONBOARDING.md §8의 14곳. 마지막은 d `courses.ts` `needLink()`의 `[data-need-connect]` 버튼, repair 1: 전에는 `#settings` 링크였다).
 - 앱을 띄우는 다른 레인의 브라우저 E2E는 첫 로드 주소에 `?onboarding=0`을 단다. 새로고침은 그 주소를 그대로 쓴다.
 
 ## 명령
