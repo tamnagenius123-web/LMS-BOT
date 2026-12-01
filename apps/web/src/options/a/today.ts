@@ -4,6 +4,9 @@
 // Live (DP03.2, model.source 'live'): the same bands over the student's real timetable and account state; every band
 // without a real source draws core's availability reason (새 항목은 0이 아니라 모름), and the account panel sits under
 // the summary so the real student surfaces are on the default route.
+// DP03.3: the bands carry core's data-lms-region names (the first-run stage lands on them), every course chip
+// data-lms-item, and the live new-items section holds core's example slot between its head and #inbox: built once with
+// the page, never repainted, filled and shown by core alone.
 import type { Change, CourseView, InboxItemView, NeedView, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import {
@@ -19,7 +22,7 @@ export function initToday(app: AppA) {
   const { ctx, life } = app;
   const host = must("#v-today");
   host.innerHTML = `<div class="wrap">
-    <div class="ident" id="ident">
+    <div class="ident" id="ident" data-lms-region="hero">
       <div>
         <div class="drop-no"><button class="t-section drop-replay" id="drop-title" type="button" title="오늘의 드롭 다시 보기">오늘의 드롭</button><span class="no">No.1203</span></div>
         <div class="ident-title t-page" id="ident-title"></div>
@@ -29,7 +32,7 @@ export function initToday(app: AppA) {
       <div class="ident-agent" data-mascot-slot="ident"><span class="tag" data-mascot-word></span></div>
     </div>
     <div id="needs-slot" data-lms-region="needs"></div>
-    <div class="strip-wrap" id="strip-wrap">
+    <div class="strip-wrap" id="strip-wrap" data-lms-region="strip">
       <div class="fleet-head">${icon("fleet")}<span class="t-section">수집 플릿</span><span class="meta" id="fleet-meta"></span><span class="sp"></span>
         <button class="btn btn-sm btn-lime" id="fleet-close" type="button">접기 <kbd style="background:rgba(13,14,16,.08);box-shadow:none;color:inherit">F</kbd></button></div>
       <div class="strip" id="strip" role="group" aria-label="과목별 수집 상태"></div>
@@ -37,9 +40,10 @@ export function initToday(app: AppA) {
     </div>
     <div class="body">
       <div class="body-main">
-      <section aria-label="받은 것">
+      <section aria-label="받은 것" data-lms-region="inbox">
         <div class="inbox-h"><span class="t-section">받은 것</span><div class="tabs" id="inbox-tabs" role="tablist" aria-label="받은 것 필터"></div><span class="sp"></span>
           <div class="keys-hint"><span><kbd>J</kbd><kbd>K</kbd> 이동</span><span><kbd>B</kbd> 보드</span><span><kbd>N</kbd> 노트</span><span><kbd>E</kbd> 원문</span><span><kbd>⌫</kbd> 봤어요</span></div></div>
+        ${app.live() ? `<div data-lms-slot="example"></div>` : ""}
         <div class="inbox" id="inbox" role="list"></div>
       </section>
       <section class="a-acct-sec" id="today-acct-sec" aria-labelledby="today-acct-h" hidden>
@@ -48,8 +52,8 @@ export function initToday(app: AppA) {
       </section>
       </div>
       <aside class="rail-col" aria-label="오늘 일정">
-        <div class="rcard"><h4>오늘 수업 <span class="sp"></span><span class="t-cap" id="tl-date">12/3 목</span></h4><div class="tl" id="tl"></div></div>
-        <div class="rcard"><h4>다가오는 마감 <span class="sp"></span><span class="t-cap">제출은 LMS에서 직접</span></h4><div class="dl" id="dl"></div></div>
+        <div class="rcard" data-lms-region="classes"><h4>오늘 수업 <span class="sp"></span><span class="t-cap" id="tl-date">12/3 목</span></h4><div class="tl" id="tl"></div></div>
+        <div class="rcard" data-lms-region="deadlines"><h4>다가오는 마감 <span class="sp"></span><span class="t-cap">제출은 LMS에서 직접</span></h4><div class="dl" id="dl"></div></div>
         <div class="rcard"><h4>내 할 일 <span class="sp"></span><span class="t-cap" id="todo-count"></span></h4><div class="todo-list" id="todos"></div><div class="done-list" id="done-list"></div></div>
         <div class="rcard cont" id="cont"></div>
       </aside>
@@ -151,7 +155,7 @@ export function initToday(app: AppA) {
   // ---------------- band 3: status strip / fleet ----------------
   function chipHTML(c: CourseView) {
     const pipe = c.stages.map(s => PIPE[s] ?? "");
-    return `<button class="cchip" type="button" data-course="${c.id}" aria-label="${esc(c.name)} ${c.statusWord}">
+    return `<button class="cchip" type="button" data-course="${c.id}" data-lms-item aria-label="${esc(c.name)} ${c.statusWord}">
       <span class="sw sw-${c.swatch}"></span><span class="nm">${esc(c.name)}</span>
       <span class="st"><span class="tag ${c.tone}">${spinning(c) ? `<svg class="ico spin" style="width:11px;height:11px"><use href="#i-refresh"/></svg>` : icon(STATUS_ICON[c.status])}${c.statusWord}</span><span class="t-cap">${esc(live() ? captionDetail(c) : c.caption)}</span></span>
       <span class="xtra"><span class="pipe4">${pipe.map(p => p === "run" ? `<span class="belt"></span>` : `<i class="${p}"></i>`).join("")}</span><span>${c.newCount === null ? "<b>모름</b>" : `새 <b>${c.newCount}</b>`}</span><span class="sp"></span><span>${esc(c.collectedAt)}</span><span>${esc(c.cost)}</span></span>

@@ -1,6 +1,9 @@
 // 오늘 — identity hero, the needs-you band, the course strip (+ agents room: fleet × pipeline gantt), the inbox
 // rows with their 원문 line, and the rail (classes, deadlines, own to-dos, materials, continue). Ported from
 // trial D js/today.js; rows, counts and states come from ctx.model, every change from ctx.actions.
+// DP03.3: the bands carry core's data-lms-region names (the first-run landing reads them): hero (.id-l), needs, strip,
+// inbox, classes and deadlines (in the rail's template), agent (#d-ms-today, the one mascot's 오늘 slot); every course
+// chip carries data-lms-item. Attributes only: no markup or style of D's changes with them.
 import type { Change, CourseView, InboxItemView, NeedView, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import {
@@ -72,7 +75,7 @@ export function initToday(app: AppD): ViewMod {
     // live: even a collected course's new items are 모름 (no notice is read yet), so the tail says what is unknown
     const tail = c.newCount === null ? `<span class="cn-z">${c.status === "collecting" || c.status === "verifying" ? "…" : app.live() ? "새 항목 모름" : "모름"}</span>`
       : c.newCount ? `<b class="cn-n num">+${c.newCount}</b>` : '<span class="cn-z">새 항목 없음</span>';
-    return `<button type="button" class="cchip ${cc(c)}" data-course="${esc(c.id)}" data-st="${c.status}" aria-pressed="${S.filter === c.id}" aria-label="${esc(c.name)} ${esc(c.statusWord)}">
+    return `<button type="button" class="cchip ${cc(c)}" data-course="${esc(c.id)}" data-lms-item data-st="${c.status}" aria-pressed="${S.filter === c.id}" aria-label="${esc(c.name)} ${esc(c.statusWord)}">
       <span class="cc-top"><span class="sw"></span><span class="cc-name">${esc(c.name)}</span>${c.status === "awaiting-auth" ? '<span class="need-badge dot" aria-hidden="true"></span>' : ""}</span>
       <span class="cc-bot">${stChip(c)}${tail}</span></button>`;
   }
@@ -130,7 +133,7 @@ export function initToday(app: AppD): ViewMod {
     const todo = (t: ViewModel["todos"][number]) => `<label class="todo ${t.done ? "checked" : ""}" data-id="${esc(t.id)}"><input type="checkbox" class="sr" ${t.done ? "checked" : ""}><span class="box">${icon("check", "s")}</span><span class="tx">${esc(t.text)}</span><span class="sw ${cc(app.course(t.courseId))}"></span></label>`;
     const now = toHours(vm.clock.time);
     return `
-      <section class="rcard">
+      <section class="rcard" data-lms-region="classes">
         <header class="sec-h"><h3 class="t-section">오늘 수업</h3><span class="sp"></span><span class="t-cap muted">유세인트 시간표</span></header>
         <div class="tl" style="height:${(H1 - H0) * PX}px">
           ${hours.map(hh => `<span class="tl-h num" style="top:${y(hh)}px">${String(hh).padStart(2, "0")}</span>`).join("")}
@@ -139,7 +142,7 @@ export function initToday(app: AppD): ViewMod {
         </div>
         ${now < H0 ? `<p class="tl-off t-cap muted">지금 <span class="num">${esc(vm.clock.time)}</span> · 첫 수업 전이에요</p>` : now > H1 ? `<p class="tl-off t-cap muted">지금 <span class="num">${esc(vm.clock.time)}</span> · 오늘 수업이 끝났어요</p>` : ""}
       </section>
-      <section class="rcard">
+      <section class="rcard" data-lms-region="deadlines">
         <header class="sec-h"><h3 class="t-section">다가오는 마감</h3><span class="sp"></span><a class="lnk" href="#calendar" data-go="calendar">캘린더 ${icon("chev", "s")}</a></header>
         <div class="dls">${dl}</div>
       </section>
@@ -270,17 +273,17 @@ export function initToday(app: AppD): ViewMod {
     host.innerHTML = `
       <div class="td-wrap" id="d-today">
         <header class="idrow">
-          <div class="id-l">
+          <div class="id-l" data-lms-region="hero">
             <h1 class="t-hero" id="d-hero" tabindex="-1">${heroHTML(vm)}</h1>
             <p class="id-sub t-label" id="d-idsub">${subHTML(vm)}</p>
           </div>
           <div class="id-r">
-            <div class="ms-unit" id="d-ms-today"><span class="ms-img"></span><span class="ms-txt"><small class="t-cap muted">에이전트</small><b class="chip ms-word"></b></span></div>
+            <div class="ms-unit" id="d-ms-today" data-lms-region="agent"><span class="ms-img"></span><span class="ms-txt"><small class="t-cap muted">에이전트</small><b class="chip ms-word"></b></span></div>
             <button type="button" class="lnk" id="d-replay" title="모닝 드롭 다시 보기">${icon("retry", "s")}모닝 드롭</button>
           </div>
         </header>
         <div id="d-needs-wrap" data-lms-region="needs">${n0 ? needHTML(n0, vm.needs) : ""}</div>
-        <section class="strip" id="d-strip" aria-label="과목별 수집 상태">
+        <section class="strip" id="d-strip" aria-label="과목별 수집 상태" data-lms-region="strip">
           <div class="strip-scroll" id="d-strip-scroll">${sorted().map(chipHTML).join("")}</div>
           <div class="strip-sum">
             <span class="t-cap muted"><span class="num">07:30</span> 수집 · run ${esc(vm.run.id)}</span>
@@ -291,7 +294,7 @@ export function initToday(app: AppD): ViewMod {
         </section>
         <div id="d-room-wrap"></div>
         <div class="body-grid">
-          <section class="inbox" id="d-inbox" aria-label="새로 온 것">
+          <section class="inbox" id="d-inbox" aria-label="새로 온 것" data-lms-region="inbox">
             <header class="sec-h"><h2 class="t-section">새로 온 것</h2><span class="t-cap muted" id="d-basis"></span><span class="sp"></span>
               <span class="kb-hint t-cap"><kbd>J</kbd><kbd>K</kbd> 이동 <kbd>X</kbd> 선택 <kbd>B</kbd> 보드 <kbd>N</kbd> 노트 <kbd>E</kbd> 원문</span></header>
             <div class="filter-bar" id="d-filter" hidden></div>

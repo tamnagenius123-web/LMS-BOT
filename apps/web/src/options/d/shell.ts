@@ -54,7 +54,8 @@ const TAB_ICON: Record<ViewId, string> = {
 };
 const navIcon = (v: ViewId, cls = "") => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${TAB_ICON[v]}</svg>`;
 
-/** `live`: the normal URL (DP03.2). The account row then names the student's own account, never the story's student. */
+/** `live`: the normal URL (DP03.2). The account row then names the student's own account, never the story's student.
+ *  DP03.3: the side nav and the phone tab bar both carry data-lms-region="nav" (core uses the one that shows). */
 export function shellHTML(live: boolean): string {
   return `<div class="app" id="d-app">
   <aside class="side" id="d-side" aria-label="사이드바">
@@ -63,7 +64,7 @@ export function shellHTML(live: boolean): string {
       <button type="button" class="btn quiet sm icon rail-toggle" id="d-rail" aria-label="사이드바 접기 ([)" title="사이드바 접기 [">${icon("rail")}</button>
     </div>
     <button type="button" class="search" id="d-open-cmd" aria-label="검색·명령 열기 (⌘K)">${icon("search")}<span>검색·명령</span><kbd>⌘K</kbd></button>
-    <nav class="nav" id="d-nav" aria-label="목적지">
+    <nav class="nav" id="d-nav" aria-label="목적지" data-lms-region="nav">
       <span class="ind" aria-hidden="true"></span>
       ${NAV.map(([v, l, , k]) => `<a href="#${v}" data-go="${v}">${navIcon(v)}<span class="lbl">${l}</span>${v === "today" ? '<span class="cnt" id="d-nav-count"></span>' : `<kbd class="hk">${k}</kbd>`}</a>`).join("")}
     </nav>
@@ -99,7 +100,7 @@ export function shellHTML(live: boolean): string {
     </div>
   </div>
 </div>
-<nav class="tabbar" id="d-tabbar" aria-label="탭">
+<nav class="tabbar" id="d-tabbar" aria-label="탭" data-lms-region="nav">
   ${NAV.map(([v, l]) => `<a href="#${v}" data-go="${v}">${navIcon(v, "l")}${l}</a>`).join("")}
 </nav>
 <div class="cmd-scrim" id="d-cmd" hidden>

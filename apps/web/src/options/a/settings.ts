@@ -2,6 +2,8 @@
 // real surfaces; preview: an honest not-connected note and the synthetic 연결 dialog), 화면 (theme, motion; the A–D
 // chooser stays core's chip), what is real and what is not connected yet (live), and in preview only the tool-access
 // map and the automation rule the agent panel already showed. Reads ctx.model, changes prefs through ctx.actions.
+// DP03.3: the 화면 card also asks core for the first-run guide again ('처음 안내 다시 보기') and for the landing's name
+// tags ('이름표 다시 보기', shown on 오늘 where the tags sit), in preview and live.
 import type { Area, Change, MotionPref, ThemePref, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import { $$, esc, hasRound, icon, must } from "./kit.js";
@@ -45,7 +47,8 @@ export function initSettings(app: AppA) {
     const screen = `<section class="rcard set-card" aria-labelledby="set-screen-h"><h4 id="set-screen-h">화면</h4>
       <div class="set-row"><span class="set-k">테마</span><div class="a-seg" role="group" aria-label="테마">${THEMES.map(([t, l]) => `<button type="button" data-theme-pick="${t}" aria-pressed="${theme === t}">${l}</button>`).join("")}</div></div>
       <div class="set-row"><span class="set-k">모션</span><button type="button" class="switch" role="switch" id="set-motion" aria-checked="${reducedOn}"><span class="knob" aria-hidden="true"></span><span>모션 줄이기</span></button></div>
-      <p class="t-cap muted set-note">화면 옵션 A–D는 오른쪽 아래 옵션 칩에서 바꿔요.</p></section>`;
+      <p class="t-cap muted set-note">화면 옵션 A–D는 오른쪽 아래 옵션 칩에서 바꿔요.</p>
+      <div class="set-onb"><button class="btn btn-ghost btn-sm" type="button" data-onb="replay">${icon("play")}처음 안내 다시 보기</button><button class="btn btn-ghost btn-sm" type="button" data-onb="tour">${icon("eye")}이름표 다시 보기</button></div></section>`;
     if (live) {
       // One line per missing source: areas that share core's reason are listed together; the board is the student's own.
       const byReason = new Map<string, string[]>();
@@ -76,6 +79,11 @@ export function initSettings(app: AppA) {
       const next: MotionPref = app.m().prefs.motion === "reduced" ? "system" : "reduced";
       app.act("shell", () => ctx.actions.prefs.setMotion(next));
     };
+    // The stage and the name tags are core's (core/onboarding/); this card only asks for them again.
+    $$<HTMLButtonElement>("[data-onb]", side).forEach(b => (b.onclick = () => {
+      if (b.dataset.onb === "replay") ctx.actions.onboarding.replay();
+      else { app.go("today"); ctx.actions.onboarding.tour(); }
+    }));
   }
   function paint() { const m = app.m(); paintHead(m); paintSide(); }
 

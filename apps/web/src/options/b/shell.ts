@@ -1,6 +1,8 @@
 // Option B 「스튜디오」 — shell: sidebar + inset graphite panel + agent panel (⌘J), router with a crisp view
 // transition, ⌘K with run preview, the login takeover sheet (M6, explanation only — no credential ever entered
 // or shown), the circle-reveal theme switch (M10) and the global keys. Ported from trial B js/app.js + index.html.
+// DP03.3: the side nav and the tab bar both carry data-lms-region="nav" (core uses the visible one), and the agent status
+// pill — the one mascot's seat — carries "agent".
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { ViewId, ViewModel } from "../../core/types.js";
 import { cname, course, hm, hours, isLive, liveAccountLine, liveRound, liveWhy, statusHTML, sw, unavailHTML, VIEW_NAME, type AppB } from "./app.js";
@@ -53,7 +55,7 @@ export function shellHTML(live = false): string {
     <aside class="side" aria-label="사이드바">
       <div class="brand"><span class="mark" aria-hidden="true"><i></i></span><span class="wordmark">LMS-BOT</span><button class="icon-btn side-collapse" type="button" data-act="rail" aria-label="사이드바 접기 ([)">${ICON("panel")}</button></div>
       <button class="search-btn" type="button" data-act="cmdk" aria-label="찾기·실행 (⌘K)">${ICON("search")}<span>찾기·실행</span><kbd>⌘K</kbd></button>
-      <nav class="nav" aria-label="목적지"><span class="nav-ind" aria-hidden="true"></span>${nav}</nav>
+      <nav class="nav" aria-label="목적지" data-lms-region="nav"><span class="nav-ind" aria-hidden="true"></span>${nav}</nav>
       <div class="side-sec" id="sidePins"></div>
       <div class="side-sec" id="sideMats"></div>
       <div class="side-foot">
@@ -67,7 +69,7 @@ export function shellHTML(live = false): string {
         <div class="top-r">
           <button class="next-chip" type="button" id="nextChip"></button>
           <div class="agent-slot" id="agentSlot"></div>
-          <button class="agent-pill agent-status" type="button" data-act="panel" id="agentStatus" data-lms-connections-via aria-label="에이전트 상태 · 패널 열기 (⌘J)"><span class="as-l">에이전트</span><span class="ap-state" id="agentWord"></span></button>
+          <button class="agent-pill agent-status" type="button" data-act="panel" id="agentStatus" data-lms-connections-via data-lms-region="agent" aria-label="에이전트 상태 · 패널 열기 (⌘J)"><span class="as-l">에이전트</span><span class="ap-state" id="agentWord"></span></button>
           <button class="icon-btn" type="button" data-act="panel" aria-label="에이전트 패널 (⌘J)" title="에이전트 패널 ⌘J">${ICON("panel")}</button>
           <button class="icon-btn theme-btn" type="button" data-act="theme" aria-label="테마 전환" title="테마 전환"><svg class="sun" aria-hidden="true"><use href="#i-sun"/></svg><svg class="moon" aria-hidden="true"><use href="#i-moon"/></svg></button>
           <button class="icon-btn m-only" type="button" data-act="cmdk" aria-label="찾기">${ICON("search")}</button>
@@ -85,7 +87,7 @@ export function shellHTML(live = false): string {
       </form>
     </aside>
   </div>
-  <nav class="tabbar" aria-label="탭">${NAV.map(([v, ic]) => `<a href="#${v}" data-nav="${v}">${ICON(ic)}<span>${VIEW_NAME[v]}</span></a>`).join("")}</nav>
+  <nav class="tabbar" aria-label="탭" data-lms-region="nav">${NAV.map(([v, ic]) => `<a href="#${v}" data-nav="${v}">${ICON(ic)}<span>${VIEW_NAME[v]}</span></a>`).join("")}</nav>
   <div class="cmdk" id="cmdk" hidden>
     <div class="cmdk-scrim" data-act="cmdk-close"></div>
     <div class="cmdk-box" role="dialog" aria-modal="true" aria-label="찾기·명령">

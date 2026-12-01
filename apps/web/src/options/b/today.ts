@@ -1,6 +1,12 @@
 // Option B 「스튜디오」 — 오늘. Ported from trial B js/app.js (render, connector, inbox verbs, needs, fleet,
 // run Gantt, check-off, morning drop, hand-off entrance, resume). Everything reads ctx.model: the story opens
 // with the 휴강 judged from the notice body (원문 line marked from core offsets), then the video-only date.
+// DP03.3: the bands carry core's data-lms-region names (the first-run stage lands on them; attributes on elements this
+// module never replaces, so a repaint keeps them), every course chip data-lms-item, and the live 새로 온 것 holds core's
+// example slot between its head and #rows: built once with the view, never written here, 0px tall while empty.
+// The inbox region is the whole 새로 온 것 section in preview; live it is #doneState, the box that says why nothing is
+// listed, because the live section also holds the student's account panel and 내 자료 (a real '0개'), which are not new
+// items and must not be outlined, landed on or counted as the inbox.
 import type { Change, CourseView, InboxItemView, MaterialView, ViewModel } from "../../core/types.js";
 import { cname, cvar, hm, hours, isLive, liveRound, liveWhy, pipeHTML, quietly, statusHTML, sw, TONE_ORDER, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, anim, caretWipe, clamp, closest, decode, draw, E, enter, esc, evidenceHTML, flipKeyed, ICON, must, reduced, roundedPath, setTicker, sleep, svgEl, toast, undoToast } from "./kit.js";
@@ -18,9 +24,9 @@ const paintPill = (el: Element | null, st: string) => { if (!el) return; const [
  *  surfaces are one scroll away on the default view. */
 export function todayHTML(live = false): string {
   return `<div class="today-top">
-      <div class="ident" id="ident"></div>
+      <div class="ident" id="ident" data-lms-region="hero"></div>
       <article class="needs" id="needs" data-lms-region="needs" aria-live="polite"></article>
-      <div class="strip-wrap" id="stripWrap">
+      <div class="strip-wrap" id="stripWrap" data-lms-region="strip">
         <div class="strip-head"><span class="sec">과목별 수집</span><span class="mono dim" id="stripSub"></span><span class="grow"></span><span class="mono dim" id="stripVerdict"></span>
           <button class="btn quiet sm" type="button" data-tact="fleet" id="fleetBtn" aria-expanded="false"${live ? " hidden" : ""}>${ICON("expand")}펼치기 <kbd>F</kbd></button></div>
         <div class="strip" id="strip" role="group" aria-label="과목별 수집 상태"></div>
@@ -28,19 +34,20 @@ export function todayHTML(live = false): string {
     </div>
     <div class="fleet-room" id="fleetRoom" hidden></div>
     <div class="today-body">
-      <section class="inbox" aria-label="새로 온 것">
+      <section class="inbox" aria-label="새로 온 것"${live ? "" : ` data-lms-region="inbox"`}>
         <header class="sec-head"><h2 class="sec">새로 온 것</h2><span class="mono dim" id="inboxCount"></span><span class="grow"></span>
           <span class="keys dim"${live ? " hidden" : ""}><kbd>J</kbd><kbd>K</kbd> 이동 <kbd>X</kbd> 선택 <kbd>B</kbd> 보드 <kbd>N</kbd> 노트 <kbd>E</kbd> 원문 <kbd>⌫</kbd> 봤어요</span></header>
+        ${live ? `<div data-lms-slot="example"></div>` : ""}
         <div class="rows" id="rows" role="listbox" aria-label="새로 온 것" tabindex="0"></div>
         <div class="unknown" id="unknown"></div>
-        <div class="done-state" id="doneState" hidden></div>
+        <div class="done-state" id="doneState"${live ? ` data-lms-region="inbox"` : ""} hidden></div>
         ${live ? `<section class="card b-acct-card" aria-labelledby="tAcctH"><header class="card-h"><h2 class="sec" id="tAcctH">학생 계정</h2><a class="btn quiet sm" href="#settings">${ICON("gear")}설정에서 보기</a></header>
           <div class="b-acct" id="todayAcct"></div></section>` : ""}
         <section class="mats" id="mats" aria-label="내 자료"></section>
       </section>
       <aside class="t-rail" aria-label="오늘 수업과 마감">
-        <section class="card r-classes"><header class="card-h"><h3 class="sec">오늘 수업</h3><span class="mono dim">${live ? "시간표 기준" : "09–17"}</span></header><div class="dayline${live ? " live" : ""}" id="dayline"></div></section>
-        <section class="card r-due" id="rDue"></section>
+        <section class="card r-classes" data-lms-region="classes"><header class="card-h"><h3 class="sec">오늘 수업</h3><span class="mono dim">${live ? "시간표 기준" : "09–17"}</span></header><div class="dayline${live ? " live" : ""}" id="dayline"></div></section>
+        <section class="card r-due" id="rDue" data-lms-region="deadlines"></section>
         <a class="card r-cont" href="#board" id="rCont"></a>
         <section class="card r-receipt" id="rReceipt"></section>
       </aside>
@@ -126,7 +133,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     const t = c.status === "awaiting-auth" ? "로그인에서 멈춤" : c.caption;
     return /모름$/.test(t) ? `<span class="why">${esc(t.replace(/\s*·?\s*모름$/, ""))}</span><span class="unk">· 모름</span>` : `<span class="why">${esc(t)}</span>`;
   }
-  const chipHTML = (c: CourseView) => `<button class="cchip${c.tone === "need" ? " need" : ""}${live ? " live" : ""}${S.filter === c.id ? " pressed" : ""}" type="button" data-course="${c.id}" aria-label="${esc(c.name)} ${esc(c.statusWord)}"${live ? ` title="${esc(c.caption)}"` : ""}>
+  const chipHTML = (c: CourseView) => `<button class="cchip${c.tone === "need" ? " need" : ""}${live ? " live" : ""}${S.filter === c.id ? " pressed" : ""}" type="button" data-course="${c.id}" data-lms-item aria-label="${esc(c.name)} ${esc(c.statusWord)}"${live ? ` title="${esc(c.caption)}"` : ""}>
       <span class="cc-name">${sw(app, c.id)}<span>${esc(c.name)}</span></span>${statusHTML(c)}<span class="cc-meta">${chipMeta(c)}</span>${pipeHTML(c)}</button>`;
   function renderStrip(vm: ViewModel) {
     const av = vm.availability.courses, round = live ? liveRound(vm.run) : null;

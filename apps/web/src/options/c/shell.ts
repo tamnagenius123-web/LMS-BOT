@@ -19,14 +19,15 @@ const NAV_ICON: Record<ViewId, string> = {
 const KEY: Record<ViewId, string> = { today: "G T", board: "G B", notes: "G N", calendar: "G C", courses: "G K", settings: "G S" };
 
 /** `live`: the normal URL. The sidebar's person is the student's own account (no synthetic name) and the pinned note
- *  appears only when the student has a note. */
+ *  appears only when the student has a note. DP03.3 regions: the side nav and the tab bar are both `nav` (core uses the
+ *  visible one); the agent pill, which holds the one mascot, is `agent`. */
 export function shellHTML(live = false): string {
   return `<a class="skip" href="#c-views">본문으로 건너뛰기</a>
   <div class="app" id="c-app">
     <aside class="side" aria-label="사이드바">
       <div class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">LMS-BOT</span></div>
       <button class="side-search" id="c-side-search" type="button">${I.search}<span>찾기 · 실행 · 묻기</span><kbd>⌘K</kbd></button>
-      <nav class="nav" aria-label="주 메뉴"><span class="nav-ind" aria-hidden="true"></span>
+      <nav class="nav" aria-label="주 메뉴" data-lms-region="nav"><span class="nav-ind" aria-hidden="true"></span>
         ${VIEWS.map(v => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 16 16">${NAV_ICON[v]}</svg><span class="lbl">${TITLES[v]}</span>${v === "today" ? '<span class="count" id="c-nav-count"></span>' : `<kbd class="k">${KEY[v]}</kbd>`}</a>`).join("")}
       </nav>
       <div><div class="side-h">고정</div><div class="side-list">
@@ -51,7 +52,7 @@ export function shellHTML(live = false): string {
         <div class="crumb"><b id="c-crumb"></b><span class="t-mono ks" id="c-stamp"></span><span class="demo-chip" id="c-demo"></span></div>
         <div class="top-r">
           <a class="next-chip" id="c-next" href="#calendar"></a>
-          <button class="think" id="c-think" type="button" data-lms-connections-via aria-label="에이전트 패널 열기 (⌘J)"><span id="c-mascot"></span><b class="word" id="c-think-w" data-c-mascot-word></b><span class="lbl" id="c-think-lbl"></span><span class="t-mono" id="c-think-t"></span></button>
+          <button class="think" id="c-think" type="button" data-lms-connections-via data-lms-region="agent" aria-label="에이전트 패널 열기 (⌘J)"><span id="c-mascot"></span><b class="word" id="c-think-w" data-c-mascot-word></b><span class="lbl" id="c-think-lbl"></span><span class="t-mono" id="c-think-t"></span></button>
           <button class="icon-btn" id="c-top-search" type="button" aria-label="찾기 (⌘K)">${I.search}</button>
         </div>
       </header>
@@ -61,7 +62,7 @@ export function shellHTML(live = false): string {
     </main>
     <aside class="apanel" id="c-apanel" aria-label="에이전트 패널" inert></aside>
   </div>
-  <nav class="tabbar" aria-label="탭">
+  <nav class="tabbar" aria-label="탭" data-lms-region="nav">
     ${VIEWS.map(v => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 16 16">${NAV_ICON[v]}</svg>${TITLES[v]}${v === "today" ? '<span class="count need" id="c-tab-need" data-lms-count="needs"></span>' : ""}</a>`).join("")}
   </nav>
   <div class="cmdk-scrim" id="c-cmdk" hidden></div>

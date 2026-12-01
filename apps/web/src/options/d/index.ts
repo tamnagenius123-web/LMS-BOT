@@ -17,8 +17,11 @@ import { initToday } from "./today.js";
 let current: { app: AppD; off: () => void } | null = null;
 
 /** The morning drop plays once per tab session (keyed by date); ?drop=1 always, ?drop=0 or a review state never.
- *  The normal URL never plays it: the drop is the synthetic story's 07:30 collection (DP03.2). */
+ *  The normal URL never plays it: the drop is the synthetic story's 07:30 collection (DP03.2).
+ *  DP03.3: never while core's first-run stage is up (core sets html[data-lms-onb] before the option mounts). Checked
+ *  before ?drop=1 and before the day's key is spent, so the drop still plays once on a later mount. */
 function shouldDrop(ctx: AppContext): boolean {
+  if (document.documentElement.dataset.lmsOnb) return false;
   if (ctx.model.source === "live") return false;
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;

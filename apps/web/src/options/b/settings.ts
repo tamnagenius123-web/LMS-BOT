@@ -3,6 +3,8 @@
 // not-connected note and the synthetic 연결 dialog). Beside it: 화면 (theme, motion; the A–D chooser stays core's chip),
 // then on the normal URL what is real and what is not connected yet in core's own words, and in preview only the
 // tool-access map and the rules the agent panel already showed. Reads ctx.model; changes prefs through ctx.actions.
+// DP03.3: the 화면 card also asks core for the first-run guide again ('처음 안내 다시 보기') and for the landing's name
+// tags ('이름표 다시 보기', shown on 오늘 where the tags sit), in preview and live.
 import type { Area, Change, MotionPref, ThemePref, ViewModel } from "../../core/types.js";
 import { isLive, liveAccountLine, liveRound, type AppB, type ViewMod } from "./app.js";
 import { $, closest, esc, ICON, must } from "./kit.js";
@@ -50,7 +52,8 @@ export function initSettings(app: AppB): ViewMod {
     return `<section class="card set-card" aria-labelledby="setScreenH"><header class="card-h"><h3 class="sec" id="setScreenH">화면</h3></header>
       <div class="set-row"><span class="set-k">테마</span><div class="tabs set-seg" role="group" aria-label="테마">${THEMES.map(([t, l]) => `<button type="button" data-theme-pick="${t}" aria-pressed="${theme === t}">${l}</button>`).join("")}</div></div>
       <div class="set-row"><span class="set-k">모션</span><label class="todo set-motion"><input type="checkbox" data-motion-pick ${reducedOn ? "checked" : ""}><span class="box" aria-hidden="true">${ICON("check")}</span><span class="tt">모션 줄이기</span></label></div>
-      <p class="set-foot dim">화면 옵션 A–D는 오른쪽 아래 옵션 칩에서 바꿔요.</p></section>`;
+      <p class="set-foot dim">화면 옵션 A–D는 오른쪽 아래 옵션 칩에서 바꿔요.</p>
+      <div class="set-onb"><button class="btn quiet sm" type="button" data-onb="replay">${ICON("play")}처음 안내 다시 보기</button><button class="btn quiet sm" type="button" data-onb="tour">${ICON("eye")}이름표 다시 보기</button></div></section>`;
   }
   /** Live: one row per real source, then one row per missing source (areas sharing core's reason are listed together). */
   function dataHTML(vm: ViewModel) {
@@ -93,6 +96,11 @@ export function initSettings(app: AppB): ViewMod {
   life.on(side, "click", e => {
     const t = closest<HTMLElement>(e, "[data-theme-pick]");
     if (t) ctx.actions.prefs.setTheme(t.dataset.themePick as ThemePref);
+    // The stage and the name tags are core's (core/onboarding/); this card only asks for them again. The tags sit on
+    // 오늘's regions, so 오늘 is shown first (core offers the tour only after a landing; before one it changes nothing).
+    const onb = closest<HTMLElement>(e, "[data-onb]");
+    if (onb?.dataset.onb === "replay") ctx.actions.onboarding.replay();
+    else if (onb) { app.go("today"); ctx.actions.onboarding.tour(); }
   });
   life.on(side, "change", e => {
     const inp = e.target as HTMLInputElement;

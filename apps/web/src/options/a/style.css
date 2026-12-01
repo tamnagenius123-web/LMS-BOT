@@ -280,3 +280,42 @@ html:has(#v-board.on) .toasts { bottom: 148px; }
   .a-acct .student-live h1 { font-size: 20px; }
   .a-acct-sec { margin-top: 28px; }
 }
+
+/* ---------- DP03.3 · first-run onboarding (core/onboarding/) ---------- */
+/* Token bridge: core's stage, dock and gate read only --lms-ui-* (core's defaults are c 「크롬」's). Every name points at A's
+   own token, so a var() follows A's dark theme by itself; the dark block restates each name core's dark block sets, at its
+   specificity (:root[data-theme]), so A's mapping wins there too, and turns the dock into a pane (SPEC §5). */
+:root {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--surface); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: #5f6168; /* --muted is 4.2:1 on the canvas; this step is 5.7:1 (6.2:1 on the pane, 5.4:1 on the field) */
+  --lms-ui-line: var(--line); --lms-ui-accent: var(--lime); --lms-ui-on-accent: var(--lime-ink); --lms-ui-need: var(--need);
+  --lms-ui-ok: var(--ok); --lms-ui-fail: var(--fail); --lms-ui-run: var(--run);
+  --lms-ui-dock: var(--room); --lms-ui-on-dock: var(--room-ink); --lms-ui-on-dock-2: var(--room-muted); /* the dark room's slab: 17.8:1 · 6.0:1 */
+  --lms-ui-radius: var(--r-lg); --lms-ui-shadow: var(--sh-card); --lms-ui-shadow-pop: var(--sh-pop); --lms-ui-scrim: var(--scrim);
+  --lms-ui-topbar: 56px; /* A's top bar (css/app.css .topbar) */
+  /* A's display face (DropPunct first: the punctuation Partial Sans draws empty) through LmsAPartial below, then the faces the
+     normal URL draws with (it drops every remote font). Numbers are A's UI face with tabular figures, as everywhere in A. */
+  --lms-ui-font-display: 'DropPunct', 'LmsAPartial', 'WantedSansVariable', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+  --lms-ui-font-ui: var(--f-ui); --lms-ui-font-num: var(--f-ui);
+}
+:root[data-theme="dark"] {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--surface); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: var(--muted); /* 5.9:1 on the canvas, 5.5:1 on the pane, 5.1:1 on the field */
+  --lms-ui-line: var(--line); --lms-ui-ok: var(--ok); --lms-ui-fail: var(--fail); --lms-ui-run: var(--run);
+  --lms-ui-dock: var(--surface); --lms-ui-on-dock: var(--ink); --lms-ui-on-dock-2: var(--muted); /* dark: the dock is a pane */
+  --lms-ui-shadow-pop: var(--sh-pop); --lms-ui-scrim: var(--scrim);
+}
+@media (max-width: 760px) { :root { --lms-ui-topbar: 52px; } } /* A's phone top bar (css/work.css) */
+/* DERIVED (not noonnu): Partial Sans (css/fonts.css, the same file) declared over every weight, so core's 800 headings draw its
+   one weight instead of a synthesized bold. Remote, so the normal URL drops it like every other face. */
+@font-face {
+  font-family: 'LmsAPartial';
+  src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2307-1@1.1/PartialSansKR-Regular.woff2') format('woff2');
+  font-weight: 100 1000;
+  font-display: swap;
+}
+/* The live 오늘's example slot is core's: nothing of A's goes in it, and while empty it takes no room. */
+#v-today [data-lms-slot="example"]:empty { display: none; }
+#v-today [data-lms-slot="example"]:not(:empty) { margin: 0 0 12px; }
+/* 설정 · 화면: ask core's first-run guide and the landing's name tags again */
+.set-onb { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }

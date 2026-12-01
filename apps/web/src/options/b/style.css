@@ -394,3 +394,37 @@ html[data-source="live"] .hub-h .btn svg { width: 14px; height: 14px; }
 .wb-empty:not(:has(button)) { pointer-events: none; }
 /* live: with the agent panel open the topbar has no room for today's-class chip; the theme button stays reachable */
 @media (max-width: 1600px) { html[data-source="live"] .app.panel-open .next-chip { display: none; } }
+
+/* ---------- DP03.3 · first-run onboarding (core/onboarding/) ---------- */
+/* Token bridge: core's stage, dock and gate read only --lms-ui-*. B is dark-first (css/tokens.css: :root is the graphite
+   studio, :root[data-theme="light"] the daytime ladder), and every name below points at B's own token, so a var() follows
+   B's theme by itself. The first block also carries core's dark selector (:root[data-theme]), so B's mapping beats core's
+   dark defaults there too; the light block restates only what has no B token in daytime (the dock, the scrim).
+   ink-2 is B's --ink-soft: 9.9:1 on the canvas and 9.0:1 on the card (dark), 8.9:1 and 10.9:1 (light) — --muted would be
+   4.2:1 on the daytime canvas. */
+:root, :root[data-theme="dark"] {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--card); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: var(--ink-soft);
+  --lms-ui-line: var(--line); --lms-ui-accent: var(--lime); --lms-ui-on-accent: var(--lime-ink); --lms-ui-need: var(--need);
+  --lms-ui-ok: var(--ok-c); --lms-ui-fail: var(--fail-c); --lms-ui-run: var(--run-c);
+  --lms-ui-dock: var(--card); --lms-ui-on-dock: var(--ink); --lms-ui-on-dock-2: var(--ink-soft); /* dark: the dock is a card (core rings it) */
+  --lms-ui-radius: var(--r-lg); --lms-ui-shadow: var(--shadow-card); --lms-ui-shadow-pop: var(--shadow-pop);
+  --lms-ui-scrim: rgba(4, 5, 6, .62); /* B's dialog backdrop (above) */
+  /* B's display face, then the faces the normal URL draws with (it drops every remote font, so B's own stack would end
+     in a bare sans-serif); B's UI and number faces already carry their fallbacks */
+  --lms-ui-font-display: 'Yidstreet', 'AstaSansVariable', 'Apple SD Gothic Neo', 'Noto Sans KR', system-ui, sans-serif;
+  --lms-ui-font-ui: var(--f-ui); --lms-ui-font-num: var(--f-num);
+}
+:root[data-theme="light"] {
+  /* daytime: the dock is B's black plate with B's graphite ink on it (16.5:1 · 9.6:1) */
+  --lms-ui-dock: var(--ink); --lms-ui-on-dock: #ededea; --lms-ui-on-dock-2: #b5b7be;
+  --lms-ui-scrim: rgba(13, 14, 16, .28);
+}
+/* the gate hangs under B's top bar: inside the 8px inset panel on wide screens (8 + 1px border + 56), flush at 52 on phones */
+:root { --lms-ui-topbar: 65px; }
+@media (max-width: 760px) { :root { --lms-ui-topbar: 52px; } }
+/* the live 오늘's example slot is core's: nothing of B's goes in it, and while empty it takes no room */
+#v-today [data-lms-slot="example"]:empty { display: none; }
+#v-today [data-lms-slot="example"]:not(:empty) { margin: 14px 0 0; }
+/* 설정 · 화면: ask core's first-run guide and the landing's name tags again */
+.set-onb { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }

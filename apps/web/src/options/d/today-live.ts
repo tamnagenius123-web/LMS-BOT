@@ -10,6 +10,10 @@
 // - rail: today's meetings (weekday + period wording only, never a clock time), 마감 (not connected yet), the student's
 //   own materials and board
 // The skeleton (and the slot that holds the panel) is built once; repaints only replace the parts around it.
+// DP03.3: the bands carry core's data-lms-region names as on the preview's 오늘 (today.ts), and 새로 온 것 holds core's
+// example slot ([data-lms-slot="example"]) right under its head. The head and the slot are built once; only the card
+// under them (#d-inbox-body) repaints, so D never writes into the slot: core alone decides what it holds and whether
+// it shows, and while it is empty it takes no room (style.css).
 import type { CourseView, NeedView, ViewModel } from "../../core/types.js";
 import { courseSub, type AppD } from "./app.js";
 import { $, cc, esc, icon, liveCourseCount, measuredRatio, must, orb, STATUS_ORDER } from "./kit.js";
@@ -44,9 +48,9 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
       : `<div class="td-empty strip-empty" data-state="${av.state}">${av.state === "loading" ? orb("working") : icon(av.state === "empty" ? "queue" : "lock", "s")}<span>${esc(av.reason)}</span></div>`;
     return `${body}<div class="strip-sum"><span class="t-cap muted">수집 · ${esc(vm.run.verdict)}${ratio ? ` <b class="num">${esc(ratio)}</b>` : ""}</span><b class="t-ui">${ok ? `${vm.courses.length}과목 · 새 항목 모름` : esc(liveCourseCount(vm))}</b></div>`;
   }
+  /** The card under 새로 온 것's head (the head and core's example slot above it are built once). */
   function inboxHTML(vm: ViewModel): string {
-    return `<header class="sec-h"><h2 class="t-section">새로 온 것</h2><span class="t-cap muted">공지 · 과제 · 마감</span></header>
-      <div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">새 항목 <span class="stk">모름</span></b><p class="t-label soft">${esc(vm.availability.inbox.reason)}</p></div></div>`;
+    return `<div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">새 항목 <span class="stk">모름</span></b><p class="t-label soft">${esc(vm.availability.inbox.reason)}</p></div></div>`;
   }
   /** Today's meetings from the timetable text: weekday + the school's own period wording, never an invented hour. */
   function classesHTML(vm: ViewModel): string {
@@ -60,11 +64,11 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
   }
   function railHTML(vm: ViewModel): string {
     return `
-      <section class="rcard">
+      <section class="rcard" data-lms-region="classes">
         <header class="sec-h"><h3 class="t-section">오늘 수업</h3><span class="sp"></span><span class="t-cap muted">학생 계정 시간표</span></header>
         ${classesHTML(vm)}
       </section>
-      <section class="rcard">
+      <section class="rcard" data-lms-region="deadlines">
         <header class="sec-h"><h3 class="t-section">다가오는 마감</h3><span class="sp"></span><a class="lnk" href="#calendar" data-go="calendar">캘린더 ${icon("chev", "s")}</a></header>
         <p class="t-label muted td-why">${esc(vm.availability.deadlines.reason)}</p>
       </section>
@@ -86,17 +90,21 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
     el.innerHTML = `
       <div class="td-wrap td-live" id="d-today">
         <header class="idrow">
-          <div class="id-l">
+          <div class="id-l" data-lms-region="hero">
             <h1 class="t-hero" id="d-hero" tabindex="-1"></h1>
             <p class="id-sub t-label" id="d-idsub"></p>
           </div>
-          <div class="id-r"><div class="ms-unit" id="d-ms-today"><span class="ms-img"></span><span class="ms-txt"><small class="t-cap muted">에이전트</small><b class="chip ms-word"></b></span></div></div>
+          <div class="id-r"><div class="ms-unit" id="d-ms-today" data-lms-region="agent"><span class="ms-img"></span><span class="ms-txt"><small class="t-cap muted">에이전트</small><b class="chip ms-word"></b></span></div></div>
         </header>
         <div id="d-needs-wrap" data-lms-region="needs"></div>
-        <section class="strip" id="d-strip" aria-label="과목"></section>
+        <section class="strip" id="d-strip" aria-label="과목" data-lms-region="strip"></section>
         <div class="body-grid">
           <div class="td-main">
-            <section class="inbox" id="d-inbox" aria-label="새로 온 것"></section>
+            <section class="inbox" id="d-inbox" aria-label="새로 온 것" data-lms-region="inbox">
+              <header class="sec-h"><h2 class="t-section">새로 온 것</h2><span class="t-cap muted">공지 · 과제 · 마감</span></header>
+              <div data-lms-slot="example"></div>
+              <div id="d-inbox-body"></div>
+            </section>
             <section class="rcard td-acct" aria-labelledby="d-td-acct-h">
               <header class="sec-h"><h2 class="t-section" id="d-td-acct-h">학생 계정</h2><span class="sp"></span><a class="lnk" href="#settings" data-go="settings">설정에서 크게 ${icon("chev", "s")}</a></header>
               <div class="d-acct-slot" id="d-today-slot"></div>
@@ -115,7 +123,7 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
     must("#d-idsub", host).innerHTML = `<span class="drv ghost">${orb(vm.loading ? "working" : "")}${esc(vm.run.verdict)}</span><span>${esc(vm.run.summary)}</span>`;
     must("#d-needs-wrap", host).innerHTML = needsHTML(vm);
     must("#d-strip", host).innerHTML = stripHTML(vm);
-    must("#d-inbox", host).innerHTML = inboxHTML(vm);
+    must("#d-inbox-body", host).innerHTML = inboxHTML(vm);
     must("#d-rail-col", host).innerHTML = railHTML(vm);
     app.placeMascot();
   }

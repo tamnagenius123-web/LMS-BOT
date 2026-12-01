@@ -49,7 +49,7 @@ x-lms-scope: inventory-only
 | U3 (완료) | `core/onboarding/controller.ts`·`stage.ts`·`stage-arrive.ts`·`onboarding.css`, `core/context.ts`, `index.html`, `scripts/check.mjs`(`onboarding=0`) | 판정 → 무대, inert, `html[data-lms-onb]`, 경로 고정, 재개, 저장 동기화, 00 도착과 증거 카드, 독 (§10 무대 구현) |
 | U4 (완료) | `core/onboarding/stage-beats.ts`·`stage.ts`·`controller.ts`(예시 선택 명령)·`onboarding.css` | 01–03 예시 워크스페이스, 자라는 내비, 날기 호, 독 문구 (§10 박자 구현) |
 | U5 | `core/onboarding/gate.ts`, `landing.ts` | `gateView` 렌더, [첫 읽기 시작], 게이트 단독 시트, 착지, 둘러보기, 예시 자리 |
-| U6 | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 |
+| U6 (완료) | `options/*` | 토큰 다리, 영역 태그, 예시 자리, 다시 보기 링크, 드롭 가드 (§4·§5). check.mjs count 규칙의 region·count 층도 '0이 아니라' 정직한 표현을 셈에서 뺀다 |
 | U7 | `scripts/check.mjs`, 다른 레인의 브라우저 E2E | `onboarding=0` 옵트아웃, `--modes onboarding` O1–O17, 음성 대조군 |
 
 ## 3. 계약 (`core/types.ts`에만 정의)
@@ -74,9 +74,9 @@ x-lms-scope: inventory-only
 
 | 속성 | 누가 | 뜻 |
 |---|---|---|
-| `[data-lms-region="<RegionName>"]` | 옵션 | 이미 있는 '오늘' 요소에 단다. `nav`는 사이드 내비와 탭바 둘 다 달 수 있다(core는 보이는 쪽). 다시 그려지는(innerHTML) 노드라면 그 템플릿 안에 단다. 무대 칸은 이 속성을 쓰지 않는다 |
-| `.cchip[data-course]` | 옵션 (이미 있음) | 착지 A에서 실제 과목 칩이 등장하는 순서. 네 옵션 모두 이미 있다. 원 스펙의 `data-lms-item`은 만들지 않는다 |
-| `[data-lms-slot="example"]` | 옵션 | live 오늘에 빈 요소 하나. 다시 그려지는 노드 밖에 둔다 (a `.inbox-h`와 `#inbox` 사이, b `section.inbox`의 머리 뒤, c `.inbox-h`와 `#c-rows` 사이, d `#d-inbox` 앞 형제). 내용과 표시 여부는 core만 정한다 |
+| `[data-lms-region="<RegionName>"]` | 옵션 | 이미 있는 '오늘' 요소에 단다. `nav`는 사이드 내비와 탭바 둘 다 달 수 있다(core는 보이는 쪽). 다시 그려지는(innerHTML) 노드라면 그 템플릿 안에 단다. 무대 칸은 이 속성을 쓰지 않는다. b live 오늘의 `inbox`는 `section.inbox`가 아니라 `#doneState`다(그 section에 계정 패널과 내 자료가 함께 있다). d의 `hero`는 `.id-l`, `agent`는 `#d-ms-today`(영역이 겹치지 않게) |
+| `[data-lms-item]` | 옵션 | 과목 띠의 실제 과목 칩마다 값 없이 단다(네 옵션 모두 `.cchip[data-course]`에 함께, U6). 착지 A에서 실제 과목 칩이 등장하는 순서는 `#app [data-lms-region="strip"] [data-lms-item]`의 문서 순서다. core는 옵션 클래스(`.cchip`)를 읽지 않는다 |
+| `[data-lms-slot="example"]` | 옵션 | live 오늘에 빈 요소 하나. 다시 그려지는 노드 밖에 둔다 (a `.inbox-h`와 `#inbox` 사이, b `section.inbox`의 머리 뒤·`#rows` 앞, c `.inbox-h`와 `#c-rows` 사이, d `#d-inbox` 안 머리 뒤·`#d-inbox-body` 앞). 비어 있으면 옵션 CSS `:empty`로 0px. 내용과 표시 여부는 core만 정한다 |
 | `[data-lms-example]` + `.lms-onb-ex` | core | 예시를 그리는 가장 작은 카드·칸. 그 안에 보이는 '예시' 칩. `#lms-onboarding` 또는 `[data-lms-slot="example"]` 안에만 있다 |
 | `html[data-lms-onb]` | core | 무대가 떠 있는 동안 있다. 옵션 mount 전에 세운다(`createSwitcher` 앞). live에서 phase가 checking이면 임시값 `"wait"`을 세우고, 무대를 안 열면 지운다 |
 | `#lms-onboarding[data-step]` | core | 지금 단계 (`OnboardingStep`) |
@@ -100,12 +100,14 @@ core `base.css`에 기본값(c 라이트)을 두고 옵션 CSS가 라이트·다
 }
 ```
 
-| 옵션 | 라이트 블록 | 다크 블록 | bg / pane | ink-2 | accent / on-accent | 글꼴 |
-|---|---|---|---|---|---|---|
-| a | `a/css/app.css` `:root` | `:root[data-theme=dark]` | `--canvas` / `--surface` | `--ink-soft` | `--lime` / `--lime-ink` | `--f-display`, `--f-ui` (num 없음) |
-| b | `b/css/tokens.css` `:root[data-theme=light]` | `:root` (다크 기본) | `--canvas` / `--card` | `--ink-soft` | `--lime` / `--lime-ink` | `--f-display`, `--f-ui`, `--f-num` |
-| c | `c/css/app.css` `:root` | `[data-theme="dark"]` | `--canvas` / `--pane` | `#5b606d` (다크 `--ink-soft`) | `--acc` / `--acc-ink` | `--f-display`, `--f-ui`, `--f-num` |
-| d | `d/css/d.css` `:root` | `:root[data-theme=dark]` | `--canvas` / `--surface` | `--ink-soft` | `--volt` / `--volt-ink` | `--f-display`, `--f-ui` |
+U6 다리는 각 옵션 `options/<o>/style.css` 끝 'DP03.3' 절에 있다. core 다크 기본값이 `:root[data-theme="dark"]`(특이도 0,2,0)에 있으므로 옵션 다크 블록도 같은 선택자로 다시 적어야 이긴다.
+
+| 옵션 | 라이트 블록 | 다크 블록 | bg / pane | ink-2 | accent / on-accent | 독 (라이트) | 글꼴 (display) | topbar |
+|---|---|---|---|---|---|---|---|---|
+| a | `:root` | `:root[data-theme="dark"]` | `--canvas` / `--surface` | `#5f6168` (다크 `--muted`) | `--lime` / `--lime-ink` | 다크룸 `--room` | `'LmsAPartial'`(파셜산스를 굵기 100–1000으로 다시 선언) + Apple SD Gothic Neo·Noto Sans KR | 56 · 폰 52 |
+| b | `:root[data-theme="light"]` (독·막만) | `:root, :root[data-theme="dark"]` (다크 기본, var() 전부) | `--canvas` / `--card` | `--ink-soft` | `--lime` / `--lime-ink` | 검정 판 `--ink` | b 글꼴 + Apple SD Gothic Neo·Noto Sans KR | 65 · 폰 52 |
+| c | `:root` | `:root[data-theme="dark"]` | `--canvas` / `--pane` | `#5b606d` (다크 `--ink-soft`) | `--acc` / `--acc-ink` | `#0d0f14` | `--f-display` | `--top-h` · 폰 52 |
+| d | `:root` | `:root[data-theme="dark"]` | `--canvas` / `--surface` | `--muted` | `--volt` / `--volt-ink` | 에이전트 룸 `#121214` | `--f-ui` (춤추는 얼굴은 줄 상자가 커서 쓰지 않음) | `--top-h` · 폰 52 |
 
 - 공통 이름: `--field`, `--ink`, `--line`, `--need`.
 - 일반 주소는 원격 글꼴을 쓰지 않는다(`switcher.ts withoutRemoteFonts`). 무대는 대체 글꼴에서도 버틴다: 자간 -0.02em, 행간 1.12, 두 줄 고정 줄바꿈. 글꼴을 기다리느라 첫 화면을 비워 두는 일은 미리보기에서만, 최대 1,200ms.
@@ -272,7 +274,7 @@ interface ConnectionHandle {
 **04 게이트**. 무대의 '필요해요' 칸이 요약 띠 아래에 열린다. 칩 '학교 계정 연결 · 한 번만', §9. 독 '연결', 설명 '예시는 여기까지예요. 연결하면 예시를 모두 치우고 내 수업만 보여 줘요.', 버튼은 `exit` 하나.
 
 **05 착지** (`done`이 되는 순간): 예시 먼저 퇴장(유령 복제 후 페이드, '예시는 모두 치웠어요') → `#app` inert·숨김 해제 → 무대 칸이 같은 이름의 `[data-lms-region]`으로 이동만 하는 FLIP → 무대 퇴장 → 마스코트가 보이는 `#app [data-lms-mascot]` 자리로 날아가 사라지고 옵션 마스코트가 나타남.
-- A (검증됨): 실제 과목 칩이 `.cchip[data-course]` 순서로 하나씩 등장(실제 항목의 등장일 뿐 가짜 진행이 아니다). 독 **이제 내 '오늘'이에요**, 영수증 줄은 게이트 `steps`에서 ('학교 로그인 확인 ✓ · 시간표에서 n과목 ✓ · 공지 본문 읽기 · 준비 중'). [설명 접고 시작] [이 화면 둘러보기 · 3곳].
+- A (검증됨): 실제 과목 칩이 `[data-lms-item]` 순서로 하나씩 등장(실제 항목의 등장일 뿐 가짜 진행이 아니다). 독 **이제 내 '오늘'이에요**, 영수증 줄은 게이트 `steps`에서 ('학교 로그인 확인 ✓ · 시간표에서 n과목 ✓ · 공지 본문 읽기 · 준비 중'). [설명 접고 시작] [이 화면 둘러보기 · 3곳].
 - B (확인 불가): 옵션 오늘은 live 모델의 정직한 상태 그대로. 제출 뒤라면(세션 없음) needs는 '학생 계정을 연결해 주세요'(connect), 저장된 unverified라면 '학교 로그인을 아직 확인하지 못했어요'(connect). 독 제목 **아직 아무것도 읽지 않았어요**, 설명 '학교 로그인을 확인할 수 있게 되면 맨 위 '필요해요'에서 이어서 할 수 있어요.' ('로그인 정보는 저장했어요'는 쓰지 않는다.)
 - C (미리보기): 이야기 워크스페이스. 독 **여기부터는 예시 워크스페이스예요**, '과목·공지는 모두 예시예요. 실제 연결은 일반 주소에서 해요.'
 - 둘러보기(학생이 원할 때만, 한 번에 1곳, 최대 3곳): needs '지금 내가 할 일이 있을 때만 여기 하나 떠요' → strip '시간표에서 찾은 과목이에요. 못 읽은 건 0이 아니라 '모름'이에요' → inbox '공지·과제를 본문까지 읽으면 여기 쌓여요'. 영역 바깥 4px 점선 윤곽선(pointer-events none, ResizeObserver). 설명은 독에, 영역 위에 글자를 얹지 않는다. 타이머로 넘기지 않는다. 끝나면 `tour:"done"`.

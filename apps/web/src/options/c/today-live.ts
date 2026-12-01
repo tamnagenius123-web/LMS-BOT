@@ -4,6 +4,9 @@
 // Everything without a source says so in its place with core's availability reason: new items are 모름 (never 0),
 // deadlines, the review-note draft and the agent are 연결 전. Below the summary sits the student's account panel
 // (ctx.ui.accountSlot) so the real surfaces are on the default route. Its holder is built once and never repainted.
+// DP03.3: the 오늘 regions carry core's data-lms-region names (the rail's panes inside their template, the course chips
+// data-lms-item), and the new-items section holds core's example slot between its head and #c-rows: built once, never
+// written by this module (core alone fills it, only while signed out), and 0px tall while empty (style.css).
 import type { Change, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $, anim, cState, closest, E, esc, frag, h, I, must, receive, statusTag } from "./kit.js";
@@ -21,12 +24,12 @@ export function initTodayLive(app: AppC): ViewMod {
 
   function build() {
     sec.innerHTML = `<div class="view-inner tday tday-live" id="c-today">
-      <section class="idband" id="c-live-id" aria-label="오늘 요약"></section>
+      <section class="idband" id="c-live-id" aria-label="오늘 요약" data-lms-region="hero"></section>
       <div class="needs-wrap" id="c-needs-wrap" data-lms-region="needs"></div>
-      <section class="strip-wrap" id="c-strip-wrap" aria-label="과목"></section>
+      <section class="strip-wrap" id="c-strip-wrap" aria-label="과목" data-lms-region="strip"></section>
       <div class="today-body">
         <div class="live-main">
-          <section aria-label="새로 온 것"><div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num">모름</span></div><div class="rows" id="c-rows"></div></section>
+          <section aria-label="새로 온 것" data-lms-region="inbox"><div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num">모름</span></div><div data-lms-slot="example"></div><div class="rows" id="c-rows"></div></section>
           <section class="pane acct-frame" aria-labelledby="c-acct-h">
             <div class="set-acct-h"><h2 class="t-ui" id="c-acct-h">학생 계정</h2><span class="tag line">실제 데이터</span><a class="btn-link acct-more" href="#settings">설정에서 보기</a></div>
             <p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>
@@ -79,7 +82,7 @@ export function initTodayLive(app: AppC): ViewMod {
     if (before && before !== hero) receive($("#c-hero"));
   }
 
-  // ---------- needs-you: at most one, always to 설정 ----------
+  // ---------- needs-you: at most one; an account need opens core's gate (connect), a retry need goes to 설정 ----------
   function needHTML(n: NeedView, q: number): string {
     return `<section class="needs" id="c-needs" aria-label="지금 필요해요" role="region"><div>
         <div class="n-top"><span class="needs-chip">${n.key === "retry" ? I.x : I.lock}${esc(n.chip)}</span><span class="t-label soft">${esc(n.meta)}</span><span class="t-mono">1 / ${q}</span></div>
@@ -127,7 +130,7 @@ export function initTodayLive(app: AppC): ViewMod {
     const ratio = measuredRatio(vm);
     // plain buttons in a labelled group: role="listitem" on a <button> would hide that it is a button (and the account
     // panel's own timetable list is the page's one list of these courses)
-    wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" title="${esc(c.caption)}">
+    wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" data-lms-item title="${esc(c.caption)}">
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
         <span class="cc-bot">${statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
         <span class="cc-meet t-cap">${esc(c.next ? `다음 ${c.next}` : "시간표에 요일 없음")}</span></button>`).join("")}</div>
@@ -149,8 +152,8 @@ export function initTodayLive(app: AppC): ViewMod {
       ? `<div class="meets">${meet.map(x => `<a href="#calendar" class="meet c-${x.course.swatch}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
       : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
     must("#c-trail").innerHTML = `
-      <div class="pane"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
-      <div class="pane"><h3 class="t-ui">마감</h3><p class="t-cap muted live-why">${esc(vm.availability.deadlines.reason)}</p></div>
+      <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
+      <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">마감</h3><p class="t-cap muted live-why">${esc(vm.availability.deadlines.reason)}</p></div>
       <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(vm.availability.study.reason)}</p></div>`;
   }
 
