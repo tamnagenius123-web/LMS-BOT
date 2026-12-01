@@ -101,6 +101,13 @@ claim record is cleared, so its heartbeat (evt-20261130-021) no longer
 backs a claim. The PM routine's next regeneration replaces this
 snapshot as usual.
 
+Refresh (2026-12-02, board revision 229): DP03.3 merged (U1+U2 via
+PR #849, U3-U7 via PR #848) and its board claim record is cleared, so
+its heartbeat (evt-20261130-026) no longer backs a claim. The export
+itself is unchanged: no event is appended or edited, and no complete
+event is backdated; the PM routine's next regeneration derives it from
+the completion-record PR as usual.
+
 Known blind spots, stated plainly:
 
 - Activity that never touches a PR titled with the unit id is
