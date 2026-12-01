@@ -22,14 +22,15 @@ function harness(record: OnboardingRecord | null) {
   const stage: StageHost = {
     get open() { return open; },
     show(step, how) { open = true; log.push(`show ${step}${how.resume ? " resume" : ""}${how.from ? " from " + how.from : ""}`); },
-    close(how) { open = false; log.push(`close ${how}`); },
+    close() { open = false; log.push("close"); },
     toast(on) { log.push(`toast ${on}`); },
+    land() { open = false; log.push("land"); },
+    tour() { log.push("tour"); },
   };
   const deps: FlowDeps = {
     mode: "preview", search: "", record: () => r,
     write: next => { r = next; log.push(`write ${next.step} pick=${next.example.pick} boarded=${next.example.boarded}`); },
     phase: () => null, waited: () => 0, now: () => 2, later: () => () => {}, attr: () => {}, lockToday: () => {}, stage,
-    openGate: () => log.push("gate sheet"),
   };
   const flow = createOnboardingFlow(deps);
   flow.start(); flow.mounted();

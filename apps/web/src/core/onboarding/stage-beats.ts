@@ -9,6 +9,8 @@
 //   the deadline say 직접 고름. The card repeats the pick, so a phone never has to scroll for the result.
 // - 03 너는 고르기만: the summary band slots in on top (the rest moves down, translate only); the cards get row
 //   actions; [보드에] sends a small copy of the 휴강 card to the new 보드 nav item.
+// - 04 (U5): the '필요해요' cell opens under the summary band (the rest moves down) and holds the connection gate
+//   (core/onboarding/gate.ts, made by the stage); the example cells around it stay, inert, until the landing.
 // Every region is drawn from (step, record.example) as an end state (paint); motion is layered on top through the
 // stage's motion scope, so an activation input (stage.ts cut) settles everything at once and a reload draws it still.
 // The choices are example-only: they write the onboarding record through the flow (StageCommand) and nothing else —
@@ -22,6 +24,8 @@ import type { StageMotion } from "./stage.js";
 import type { MascotPose, OnboardingPick, OnboardingRecord } from "../types.js";
 
 export type BeatStep = "body" | "video" | "board";
+/** The workspace's steps: the three beats, then 04, where the gate sits in it (its dock words are gate.ts's). */
+export type WorkStep = BeatStep | "gate";
 type Example = OnboardingRecord["example"];
 
 /** The workspace's own words (the example's are in example.ts). */
@@ -156,20 +160,24 @@ export interface BeatsDeps {
   record(): OnboardingRecord | null;
   /** The stage root: the fixed layer flights fly in, and the scroll container. */
   layer: HTMLElement;
+  /** 04: the gate's cell (gate.ts), made by the stage when the workspace first reaches the gate. */
+  gate?(): HTMLElement;
 }
 /** 00's proof card, handed over as the same element with where it stood. */
 export interface Handoff { card: HTMLElement; from: Box }
 export interface BeatsView extends StepView {
-  /** Moves on to `step` with its build-up (01 → 02 → 03), or draws it still (a resume, a cut). */
-  to(step: BeatStep, how: { still: boolean }): void;
+  /** Moves on to `step` with its build-up (01 → 02 → 03 → 04), or draws it still (a resume, a cut). */
+  to(step: WorkStep, how: { still: boolean }): void;
   /** The record's example choice changed: redraw with the choice's motion (a flight, a nav item, a badge). */
   chose(c: StageCommand): void;
+  /** Brings `el` into view once, clear of the top bar, the dock and the 390 tabbar (04: the gate). */
+  reveal(el: HTMLElement, still?: boolean): void;
 }
 
 const NARROW = "(max-width: 640px)";
 const ICON = { today: "today", calendar: "calendar", board: "board" } as const;
 
-export function renderBeats(host: HTMLElement, d: BeatsDeps, step: BeatStep, how: { still: boolean; handoff: Handoff | null }): BeatsView {
+export function renderBeats(host: HTMLElement, d: BeatsDeps, step: WorkStep, how: { still: boolean; handoff: Handoff | null }): BeatsView {
   const { doc, motion } = d;
   const narrow = () => typeof matchMedia === "function" && matchMedia(NARROW).matches;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -337,17 +345,26 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: BeatStep, how
   body.append(sum, inbox, rail);
   main.append(top, body);
   ws.append(nav, main);
+  /** 04: the gate's cell, right under the summary band (390: the same place in the column's order). */
+  let needs: HTMLElement | null = null;
+  const needsCell = (): HTMLElement | null => {
+    if (!needs && d.gate) { needs = d.gate(); needs.hidden = true; sum.after(needs); }
+    return needs;
+  };
 
   // ----- the end state of (step, example): every paint is idempotent -----
-  let cur: BeatStep = step;
-  function paint(s: BeatStep, e: Example): void {
+  let cur: WorkStep = step;
+  function paint(s: WorkStep, e: Example): void {
     cur = s;
     ws.dataset.beat = s;
     count.textContent = s === "body" ? "1" : "2";
     card2.hidden = s === "body";
     deadlines.hidden = s === "body";
-    sum.hidden = s !== "board";
+    sum.hidden = s !== "board" && s !== "gate";
     acts1.hidden = acts2.hidden = s !== "board";
+    if (needs) needs.hidden = s !== "gate";
+    // At the gate the example cells stay in view but take no input (their choices belong to 02 and 03).
+    inbox.inert = rail.inert = s === "gate";
     for (const b of chips) {
       const on = b.dataset.pick === e.pick;
       b.setAttribute("aria-pressed", String(on));
@@ -464,6 +481,25 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: BeatStep, how
     reveal(sum);
   }
 
+  // ----- 04: the needs cell opens under the summary and the rest moves down -----
+  function playGate(before: Map<HTMLElement, DOMRect> | null): void {
+    const M = BEAT.moves;
+    if (before) flip(before, 0);
+    else {
+      // 바로 연결 from 00: the workspace builds at once around the card (it moved in as the same element) and the gate.
+      const h0 = how.handoff;
+      if (h0) {
+        const last = card1.getBoundingClientRect(), dx = h0.from.left - last.left, dy = h0.from.top - last.top;
+        cue(card1, [{ transform: `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`, clipPath: `inset(0 ${Math.round(Math.max(0, last.width - h0.from.width))}px ${Math.round(Math.max(0, last.height - h0.from.height))}px 0 round 14px)` },
+          { transform: "none", clipPath: "inset(0 0 0 0 round 14px)" }], 0, M.card);
+      }
+      cue(top, [{ opacity: 0, transform: "translateY(-100%)" }, { opacity: 1, transform: "none" }], 60, M.top);
+      cue(nav, narrow() ? [{ transform: "translateY(100%)" }, { transform: "none" }] : [{ opacity: 0, transform: "translateX(-100%)" }, { opacity: 1, transform: "none" }], 80, M.nav, EASE.sheet);
+      [sum, head, card2, classes, deadlines].forEach((x, i) => rise(x, 120 + i * 50, 8, M.head));
+    }
+    if (needs) rise(needs, 0, 12, M.flip);
+  }
+
   // ----- the choices -----
   function landOn(item: HTMLElement, at: number): void {
     cue(item, [{ opacity: 0, transform: narrow() ? "translateY(8px)" : "translateX(-8px)" }, { opacity: 1, transform: "none" }], at, BEAT.moves.grow);
@@ -499,9 +535,11 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: BeatStep, how
   }
 
   let lastPick = ex().pick;
+  if (step === "gate") needsCell();
   paint(step, ex());
   host.append(ws);
   if (!how.still && step === "body") playBody();
+  if (!how.still && step === "gate") playGate(null);
   // A resume at 02 puts its choice in view (390: card 2 sits below the fold); the dock's height is known a frame later.
   if (how.still && step === "video") requestAnimationFrame(() => reveal(note, true));
 
@@ -509,13 +547,16 @@ export function renderBeats(host: HTMLElement, d: BeatsDeps, step: BeatStep, how
     el: ws, heading: ws, title: "",
     to(next, o) {
       if (next === cur && !o.still) return;
+      if (next === "gate") needsCell();
       const before = snap();
       paint(next, ex());
       lastPick = ex().pick;
       if (o.still) { if (next === "video") reveal(note, true); return; }
       if (next === "video") playVideo();
       else if (next === "board") playBoard(before);
+      else if (next === "gate") playGate(before);
     },
+    reveal,
     chose(c) {
       const e = ex(), before = snap(), was = lastPick;
       paint(cur, e);

@@ -10,6 +10,7 @@ import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
 import { createOnboardingFlow, type OnboardingFlow } from "./onboarding/controller.js";
 import { createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
+import { createLanding, type Landing } from "./onboarding/landing.js";
 import { createStage, type Stage } from "./onboarding/stage.js";
 import {
   createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
@@ -102,8 +103,8 @@ export function boot(input: BootInput): AppContext {
   const notify = (change: Change) => { for (const l of [...listeners]) { try { l(model, change); } catch (e) { console.error(e); } } };
   let switcherRef: ReturnType<typeof createSwitcher> | null = null;
   let dialogsRef: ReturnType<typeof createDialogs> | null = null;
-  // The first-run stage (DP03.3), made below once routing and the gate exist.
-  let onb: OnboardingFlow | null = null, stage: Stage | null = null;
+  // The first-run stage and its landing (DP03.3), made below once routing and the gate exist.
+  let onb: OnboardingFlow | null = null, stage: Stage | null = null, landing: Landing | null = null;
 
   const commit = (next: AppState, scopes: Scope[], source: "action" | "effect" | "sync" = "action") => {
     const prevOption = state.prefs.option;
@@ -204,8 +205,9 @@ export function boot(input: BootInput): AppContext {
     if (accountHost.parentElement !== park) park.append(accountHost);
   }
   /** A slot that left the document (an option re-rendered or unmounted without parking) must not take the panel along,
-   *  nor the connection section the gate borrowed from it. */
-  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); stage?.guard(); }
+   *  nor the connection section the gate borrowed from it. The stage keeps #app inert; the live today's example slot
+   *  follows the record and the phase (DP03.3). */
+  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); stage?.guard(); landing?.guard(); }
   parkAccount();
   const accountSlot = (el: HTMLElement) => {
     const token = ++slotToken;
@@ -227,11 +229,18 @@ export function boot(input: BootInput): AppContext {
   }
   const gate = createGateSheet({ doc: document, live, slot: connectSlot, previewNotice, go, announce });
 
-  // ---------- the first-run stage (DP03.3; core/onboarding/controller.ts, stage.ts) ----------
+  // ---------- the first-run stage (DP03.3; core/onboarding/controller.ts, stage.ts, gate.ts, landing.ts) ----------
   // Decided before the option mounts (html[data-lms-onb] is what every option's morning drop reads at mount), drawn
   // after. The record is committed as an effect (persisted, never reacted to by the flow itself); another tab's
-  // completion (sync) and actions.onboarding.replay (action) reach the flow through the same listeners as options.
-  stage = createStage({ doc: document, art: MASCOT_ART, mode: input.mode, record: () => state.onboarding, command: c => onb?.command(c), announce });
+  // completion (sync), actions.onboarding.replay and .tour (action) reach the flow through the same listeners as options.
+  // The stage's gate (04) borrows the section through connectSlot like the sheet; the landing (05) uncovers today, and
+  // its example slot's buttons are the standalone gate, the paste dialog and the replay.
+  landing = createLanding({
+    doc: document, mode: input.mode, live, record: () => state.onboarding, announce,
+    openConnect: from => gate.open(from), openAdd: () => actions.materials.openAdd(), replay: () => actions.onboarding.replay(),
+  });
+  stage = createStage({ doc: document, art: MASCOT_ART, mode: input.mode, record: () => state.onboarding, command: c => onb?.command(c), announce,
+    live, slot: connectSlot, previewNotice, landing });
   const flow = createOnboardingFlow({
     mode: input.mode, search: location.search,
     record: () => state.onboarding,
@@ -242,12 +251,10 @@ export function boot(input: BootInput): AppContext {
     later: (ms, run) => { const t = setTimeout(run, ms); return () => clearTimeout(t); },
     attr: v => { if (v) document.documentElement.dataset.lmsOnb = v; else delete document.documentElement.dataset.lmsOnb; },
     lockToday, stage,
-    // Until U5 draws the gate in the stage, its gate step is the standalone sheet.
-    openGate: closed => gate.open(null, closed),
   });
   onb = flow;
   listeners.add((_m, c) => flow.changed(c));
-  // The gate's "submitted" fact: the section's own form submitting (seen on the way down; no field is read).
+  // The stage gate's "submitted" fact: the section's own form submitting (seen on the way down; no field is read).
   document.addEventListener("submit", e => { if (e.target instanceof Element && e.target.closest("#live-connection")) flow.submitted(); }, true);
 
   if (live) {
@@ -290,6 +297,7 @@ export function boot(input: BootInput): AppContext {
   flow.start();
   switcherRef = createSwitcher(document, options, ctx, state.prefs.option, { source: input.mode, beforeSwap: parkAccount });
   flow.mounted();
+  landing.guard();
   return ctx;
 }
 

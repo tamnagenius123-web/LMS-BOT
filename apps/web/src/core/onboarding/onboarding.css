@@ -386,7 +386,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-dock .lms-onb-btn--ghost:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
 /* 01–03 at 1440: the dock centres on the main column, clear of the sidebar */
 @media (min-width: 641px) {
-  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"]) .lms-onb__dockwrap { left: calc(50% + 110px); width: min(760px, 100vw - 220px - 48px); }
+  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"], [data-step="gate"]) .lms-onb__dockwrap { left: calc(50% + 110px); width: min(760px, 100vw - 220px - 48px); }
 }
 .lms-onb-dock__skip { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-on-dock-2); font: 650 13px/1 var(--lms-ui-font-ui);
   white-space: nowrap; cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
@@ -453,7 +453,7 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-quote__text { font-size: 14px; }
   .lms-onb-pick__ask { width: 100%; }
   .lms-onb-cand, .lms-onb-act, .lms-onb-pick__again { min-height: 44px; }
-  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"]) .lms-onb__dockwrap { bottom: calc(56px + 8px + env(safe-area-inset-bottom, 0px)); }
+  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"], [data-step="gate"]) .lms-onb__dockwrap { bottom: calc(56px + 8px + env(safe-area-inset-bottom, 0px)); }
   .lms-onb__dockwrap { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; transform: none; }
   /* ≤ 136px tall (J1-6): the words take the full width (chip row, title, at most two lines of description) and the
      mascot sits beside the 44px button row, inside the dock (it covers nothing above it) */
@@ -469,4 +469,103 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
   .lms-onb-dock__acts { grid-area: acts; margin-top: 5px; }
   .lms-onb-dock .lms-onb-btn--primary { flex: 1; min-height: 44px; }
   .lms-onb-dock__skip, .lms-onb-toast__btn { min-height: 44px; }
+}
+
+/* ---------- 04: the gate in the workspace (U5; core/onboarding/gate.ts) ----------
+   The '필요해요' cell opens under the summary band across both columns; its parts reuse the standalone sheet's classes
+   (.lms-gate__title, __lines, __why, __steps, __slot). The borrowed #live-connection gets the sheet's treatment here too
+   (its page-card styles stay behind in the account panel). */
+.lms-onb-needs { grid-column: 1 / -1; position: relative; padding: 16px 22px 20px; border: 1px solid var(--lms-ui-line); border-left: 4px solid var(--lms-ui-need);
+  border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane); box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); font: 400 15px/1.55 var(--lms-ui-font-ui); }
+.lms-onb-needs__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; }
+.lms-onb-needs__tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; background: var(--lms-ui-need); color: #0a0c12;
+  font: 800 12px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-needs .lms-gate__chip { margin: 0; }
+.lms-onb-gate__title { margin: 10px 0 6px; font-size: 24px; }
+.lms-onb-needs .lms-gate__title:focus, .lms-onb-needs .lms-gate__title:focus-visible { outline: none; box-shadow: none; }
+.lms-onb-needs .lms-gate__lines p { max-width: 62em; }
+.lms-onb-gate #live-connection { margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--lms-ui-line); color: var(--lms-ui-ink); font: 400 14px/1.5 var(--lms-ui-font-ui); }
+.lms-onb-gate #live-connection p { margin: 3px 0; }
+.lms-onb-gate #live-connection [role="status"] p:first-child { font-weight: 700; }
+.lms-onb-gate #live-connection .live-actions { gap: 8px; margin-top: 12px; }
+.lms-onb-gate #live-connection .live-actions:empty { display: none; }
+.lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid var(--lms-ui-line); border-radius: 10px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 650 14px/1.2 var(--lms-ui-font-ui); cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-onb-gate #live-connection button:active, .lms-onb-gate .lms-account__notice button:active { transform: scale(var(--lms-press-scale, .97)); }
+:root[data-motion="reduced"] :is(.lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button):active { transform: none; }
+.lms-onb-gate .live-connect-form { gap: 10px; max-width: 440px; margin-top: 12px; }
+.lms-onb-gate .live-connect-form label { gap: 4px; color: var(--lms-ui-ink); font: 650 13px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-gate .live-connect-form input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--lms-ui-line); border-radius: 10px;
+  background: var(--lms-ui-field); color: var(--lms-ui-ink); font: 400 16px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-gate .live-connect-form .live-actions { margin-top: 4px; }
+/* The form's [연결하기] is the gate's main action; [첫 읽기 시작] takes the same accent when it is the next step. */
+.lms-onb-gate #live-connection .live-connect-form button[type="submit"] { border-color: rgba(10, 12, 18, .16); background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-gate .lms-account__notice { margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--lms-ui-line); }
+.lms-onb-gate .lms-account__notice p { margin: 0 0 10px; color: var(--lms-ui-ink); font: 400 14px/1.55 var(--lms-ui-font-ui); }
+.lms-onb-gate__acts { justify-content: flex-start; margin-top: 14px; }
+/* While the section's form is open its own [계정 연결] row repeats it: the form's buttons are the ones to press. */
+.lms-onb-gate #live-connection:has(> .live-connect-form:not([hidden])) > .live-actions { display: none; }
+.lms-onb-gate .lms-onb-gate__btn { min-height: 44px; padding: 0 20px; font-size: 15px; background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); border-color: rgba(10, 12, 18, .16); }
+/* At the gate the example around it stays in view, quieter: it takes no input. */
+.lms-onb-ws[data-beat="gate"] :is(.lms-onb-inbox, .lms-onb-rail) { opacity: .72; }
+
+/* ---------- 05: the landing (U5; core/onboarding/landing.ts) ----------
+   The stage turns see-through while today is uncovered under it, then fades and leaves; the landing's own layer (its
+   dock, the tour's outline, the mascot's flight) sits after the stage, under the standalone gate sheet. */
+#lms-onboarding[data-mode="stage"][data-landing] { background: transparent; pointer-events: none; overflow: hidden; }
+.lms-onb-land { position: fixed; inset: 0; z-index: 2147482400; pointer-events: none; color: var(--lms-ui-ink); font: 400 15px/1.5 var(--lms-ui-font-ui);
+  text-align: left; word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
+.lms-onb-land *, .lms-onb-land *::before, .lms-onb-land *::after { box-sizing: border-box; }
+.lms-onb-land :focus-visible { outline: 2px solid var(--lms-ui-accent); outline-offset: 2px; }
+.lms-onb-land [tabindex="-1"]:focus { outline: none; }
+.lms-onb-landdock { position: absolute; left: 50%; bottom: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px;
+  width: min(720px, 100vw - 48px); padding: 14px 14px 14px 20px; border: 1px solid transparent; border-radius: 18px; transform: translateX(-50%);
+  background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); box-shadow: var(--lms-ui-shadow-pop); pointer-events: auto; }
+:root[data-theme="dark"] .lms-onb-landdock { border-color: var(--lms-ui-line); }
+.lms-onb-landdock__text { min-width: 0; }
+.lms-onb-landdock__kick { margin: 0; color: var(--lms-ui-on-dock-2); font: 650 12px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-landdock__title { margin: 2px 0 0; color: var(--lms-ui-on-dock); font: 800 17px/1.3 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-landdock__desc { margin: 2px 0 0; color: var(--lms-ui-on-dock-2); font: 500 14px/1.45 var(--lms-ui-font-ui); }
+.lms-onb-landdock__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.lms-onb-land .lms-onb-btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
+.lms-onb-landdock .lms-onb-btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-landdock .lms-onb-btn--quiet { border-color: color-mix(in srgb, var(--lms-ui-on-dock) 22%, transparent); background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
+.lms-onb-landdock .lms-onb-btn--quiet:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
+/* The tour's outline: 4px outside the region, dashed, never over its words' meaning (the words are in the dock). */
+.lms-onb-outline { position: fixed; z-index: 0; border: 2px dashed var(--lms-ui-ink); border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lms-ui-accent) 55%, transparent); }
+.lms-onb-land .lms-onb-fly { z-index: 1; }
+
+/* The live today's example slot (after 나중에 / 건너뛰기, while signed out): inside the option, so every rule is scoped. */
+.lms-onb-exslot { display: grid; gap: 10px; padding: 12px; border: 1.5px dashed var(--lms-ui-line); border-radius: var(--lms-ui-radius); color: var(--lms-ui-ink);
+  font: 400 14px/1.5 var(--lms-ui-font-ui); text-align: left; word-break: keep-all; }
+.lms-onb-exslot__h { display: flex; margin: 0; }
+.lms-onb-exslot .lms-onb-proof { width: 100%; margin: 0; box-shadow: none; }
+.lms-onb-exslot .lms-onb-proof__replay { display: none; }
+.lms-onb-exslot__acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.lms-onb-exslot .lms-onb-btn { min-height: 40px; padding: 0 14px; border-radius: 10px; font: 700 14px/1.2 var(--lms-ui-font-ui); white-space: normal; text-align: left; }
+.lms-onb-exslot .lms-onb-btn--primary { background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-exslot .lms-onb-btn--quiet { border: 1px solid var(--lms-ui-line); background: var(--lms-ui-pane); color: var(--lms-ui-ink); }
+.lms-onb-exslot__note { margin: 0; color: var(--lms-ui-ink-2); font: 500 12px/1.4 var(--lms-ui-font-ui); }
+
+@media (max-width: 640px) {
+  .lms-onb-needs { order: 0; padding: 12px 14px 16px; }
+  .lms-onb-gate__title { margin: 8px 0 4px; font-size: 20px; }
+  /* 390: the title, the field and the form's button fit between the top bar and the folded dock */
+  .lms-onb-needs .lms-gate__lines p { font-size: 13px; line-height: 1.45; }
+  .lms-onb-needs .lms-gate__steps { margin-top: 10px; }
+  .lms-onb-needs .lms-gate__step { padding: 6px 10px; }
+  .lms-onb-gate #live-connection { margin-top: 12px; padding-top: 10px; }
+  .lms-onb-gate .live-connect-form { gap: 8px; margin-top: 8px; }
+  .lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button { min-height: 44px; }
+  .lms-onb-gate .live-connect-form { max-width: none; }
+  /* While a gate field is focused the dock shrinks to its button row (the keyboard needs the room). */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
+  .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; padding: 12px; transform: none; }
+  .lms-onb-landdock__title { font-size: 16px; }
+  .lms-onb-landdock__desc { font-size: 13px; }
+  .lms-onb-landdock__acts { justify-content: stretch; }
+  .lms-onb-landdock__acts .lms-onb-btn { flex: 1; min-height: 44px; }
+  .lms-onb-exslot .lms-onb-btn { min-height: 44px; }
 }

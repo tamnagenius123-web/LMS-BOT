@@ -11,14 +11,20 @@
 //   toast, or 03's '보드에 올렸어요 · 예시 [되돌리기]'; any step change takes it away.
 // - Motion (createStageMotion): every timer and animation of the stage goes through one scope, so an activation input
 //   (click, Enter, Space, Esc) finishes what runs and settles every step to its end state; scrolling never does.
+// - U5: 04 is the workspace's '필요해요' cell holding the gate (gate.ts: the real #live-connection, borrowed); the dock
+//   then says 연결 with the gate's status word and holds its one button (나중에 연결, or the landing), and Esc means
+//   나중에 연결 unless focus is in a form field. Landing A starts by itself a moment after the gate says so (a cut
+//   hurries it). land() hands the stage to landing.ts, which uncovers today and then calls back to close it for good.
 import { mascotEl, setMascot } from "../mascot.js";
 import { animate, EASE, isReduced } from "../motion.js";
 import { dockProgress } from "./flow.js";
 import { EXAMPLE } from "./example.js";
+import { createStageGate, gateDockWords, type StageGate } from "./gate.js";
+import type { Landing } from "./landing.js";
 import { renderArrive, type StepView } from "./stage-arrive.js";
-import { BEAT, dockWords, flyArc, renderBeats, type BeatStep, type BeatsView, type Handoff } from "./stage-beats.js";
+import { BEAT, dockWords, flyArc, renderBeats, type BeatStep, type BeatsView, type Handoff, type WorkStep } from "./stage-beats.js";
 import { isChoice, type StageCommand, type StageHost, type StageStep } from "./controller.js";
-import type { DataSource, MascotArt, OnboardingRecord, OnboardingStep } from "../types.js";
+import type { DataSource, LiveSource, MascotArt, OnboardingRecord, OnboardingStep } from "../types.js";
 
 // ---------- motion scope ----------
 export interface StageMotion {
@@ -40,6 +46,8 @@ export interface MotionClock {
   reduced(): boolean;
 }
 const REDUCED_DELAY = 0.35;
+/** Landing A starts by itself this long after the gate says 내 시간표를 찾았어요 (a cut, or the dock's button, hurries it). */
+const AUTO_LAND_MS = 1400;
 
 export function createStageMotion(clock: MotionClock = {
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id as ReturnType<typeof setTimeout>), reduced: isReduced,
@@ -94,6 +102,12 @@ export interface StageDeps {
   record(): OnboardingRecord | null;
   command(c: StageCommand): void;
   announce(message: string): void;
+  /** U5, the gate: the live source (null in the preview), context.ts connectSlot and the preview's notice. */
+  live: LiveSource | null;
+  slot(el: HTMLElement): () => void;
+  previewNotice(): HTMLElement;
+  /** U5, the landing (05) and the tour; the stage hands itself over in land(). */
+  landing: Landing;
 }
 export interface Stage extends StageHost {
   /** Keeps #app inert while the stage is up (an option swap replaces #app); context.ts calls it after every commit,
@@ -106,7 +120,7 @@ export function createStage(d: StageDeps): Stage {
   const motion = createStageMotion();
   let open = false, root: HTMLElement | null = null, scene: HTMLElement | null = null, view: StepView | null = null, beats: BeatsView | null = null;
   let dockWrap: HTMLElement | null = null, dock: DockParts | null = null, toastEl: HTMLElement | null = null, resize: ResizeObserver | null = null;
-  let unbind: (() => void)[] = [];
+  let unbind: (() => void)[] = [], gate: StageGate | null = null;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
     const e = doc.createElement(tag); e.className = css; if (text) e.textContent = text; return e;
   };
@@ -151,6 +165,7 @@ export function createStage(d: StageDeps): Stage {
   }
 
   function openRoot(): void {
+    d.landing.close(); // a replay from the landing's slot or dock: the stage covers today again
     const el = host();
     el.replaceChildren();
     el.hidden = false; el.inert = false;
@@ -190,6 +205,8 @@ export function createStage(d: StageDeps): Stage {
     on(doc, "keydown", e => {
       const k = e as KeyboardEvent, t = k.target;
       if (!open || !root || (t instanceof Element && t.closest("dialog[open]"))) return;
+      // At the gate Esc is 나중에 연결 (the flow reads skip so), but never while the student types in the form.
+      if (k.key === "Escape" && root.dataset.step === "gate" && t instanceof Element && t.closest("input, textarea, select")) return;
       if (k.key === "Escape") { k.preventDefault(); k.stopPropagation(); motion.cut(); d.command("skip"); return; }
       if (k.key === "Enter" || k.key === " ") motion.cut();
       // Keys aimed at the hidden option (focus on body) never reach its shortcuts.
@@ -201,7 +218,7 @@ export function createStage(d: StageDeps): Stage {
   }
 
   // ---------- the dock ----------
-  interface DockParts { el: HTMLElement; cells: HTMLElement[]; mascot: HTMLImageElement; chip: HTMLElement; word: HTMLElement; title: HTMLElement; desc: HTMLElement; primary: HTMLButtonElement; command: StageCommand }
+  interface DockParts { el: HTMLElement; cells: HTMLElement[]; mascot: HTMLImageElement; chip: HTMLElement; word: HTMLElement; title: HTMLElement; desc: HTMLElement; primary: HTMLButtonElement; skip: HTMLButtonElement; command: StageCommand }
   function buildDock(): DockParts {
     const el = make("div", "lms-onb-dock");
     el.setAttribute("role", "group");
@@ -223,18 +240,23 @@ export function createStage(d: StageDeps): Stage {
     const acts = make("div", "lms-onb-dock__acts");
     const primary = make("button", "lms-onb-btn lms-onb-btn--primary");
     primary.type = "button";
-    const parts: DockParts = { el, cells, mascot, chip, word, title, desc, primary, command: "advance" };
+    const skip = button("lms-onb-dock__skip", STAGE_WORDS.skip, "skip");
+    const parts: DockParts = { el, cells, mascot, chip, word, title, desc, primary, skip, command: "advance" };
     primary.addEventListener("click", () => run(parts.command)); // the command follows the dock's words (paintDock)
-    acts.append(primary, button("lms-onb-dock__skip", STAGE_WORDS.skip, "skip"));
+    acts.append(primary, skip);
     el.append(bar, slot, textCol, acts);
     return parts;
   }
   /** Draws the dock for `step` from the record (its progress and example choices); `working`: 01's agent is still
    *  acting; `still`: a resume, so the mascot draws at rest. No motion here: show() raises the dock the first time. */
-  function paintDock(step: BeatStep, phase: "working" | "rest" | "still"): DockParts {
+  function paintDock(step: WorkStep, phase: "working" | "rest" | "still"): DockParts {
     if (!dock) { dock = buildDock(); dockWrap!.append(dock.el); }
     const r = d.record();
-    const w = dockWords(step, r?.example ?? { pick: null, boarded: false }, phase === "working");
+    // 04: the gate's own status word and pose, and its one dock button (건너뛰기 is 나중에 연결 there); the gate's first
+    // view comes from gate.start(), which show() runs before it paints the dock.
+    const gv = step === "gate" ? gate?.view ?? null : null;
+    if (step === "gate" && !gv) return dock;
+    const w = gv ? gateDockWords(gv, d.mode) : dockWords(step as BeatStep, r?.example ?? { pick: null, boarded: false }, phase === "working");
     const p = r ? dockProgress(r) : { chip: null, cells: ["todo", "todo", "todo", "todo"] as const };
     dock.cells.forEach((c, i) => { c.dataset.cell = p.cells[i] ?? "todo"; });
     dock.chip.textContent = p.chip ?? "";
@@ -249,8 +271,33 @@ export function createStage(d: StageDeps): Stage {
     dock.command = w.command;
     dock.primary.classList.toggle("lms-onb-btn--primary", !w.quiet);
     dock.primary.classList.toggle("lms-onb-btn--ghost", w.quiet);
+    dock.primary.hidden = !w.primary;
+    dock.skip.hidden = step === "gate";
     dock.el.hidden = false;
     return dock;
+  }
+
+  // ---------- 04: the gate in the workspace ----------
+  function gateCell(): HTMLElement {
+    gate ??= createStageGate({
+      doc, live: d.live, motion, slot: d.slot, previewNotice: d.previewNotice, announce: d.announce,
+      changed(v, prev) {
+        if (!open || root?.dataset.step !== "gate" || !dock) return;
+        paintDock("gate", "rest");
+        if (v.canLand === "auto" && prev?.canLand !== "auto") autoLand();
+        // A real answer (a new title): the gate's top comes back into view, unless the student is typing in the form.
+        const a = doc.activeElement;
+        if (prev && prev.title !== v.title && gate && beats && !(a instanceof Element && a.matches("input, textarea, select") && gate.el.contains(a))) beats.reveal(gate.el);
+      },
+    });
+    return gate.el;
+  }
+  function closeGate(): void { gate?.close(); gate = null; }
+  /** Landing A: a moment to read 내 시간표를 찾았어요 with its ✓, then it lands by itself; a cut lands at once. */
+  function autoLand(): void {
+    const go = () => { off(); if (open && root?.dataset.step === "gate") run("land"); };
+    const off = motion.settle(go);
+    motion.later(AUTO_LAND_MS, go);
   }
 
   /** 00 → 01: the mascot flies from 00 to the dock (a copy, never [data-lms-mascot]; the dock's waits unseen until it
@@ -278,11 +325,11 @@ export function createStage(d: StageDeps): Stage {
   }
 
   function show(step: StageStep, how: { resume: boolean; from: OnboardingStep | null }): void {
-    if (step === "gate") return; // the gate is U5's (until then the controller hands it to the standalone sheet)
     if (!open) openRoot();
     const el = root!, prev = view, moving = how.from !== null;
     el.dataset.step = step;
     if (toastEl?.dataset.kind === "board") toast(false); // 03's toast never outlives its step
+    if (step !== "gate") closeGate(); // 처음부터 from the gate: the section goes home
     if (step === "arrive") {
       drop(prev, moving);
       if (beats) el.scrollTop = 0; // 처음부터 from a scrolled workspace: 00 starts at its top
@@ -301,10 +348,12 @@ export function createStage(d: StageDeps): Stage {
           mascotFrom = prev.mascot?.getBoundingClientRect() ?? null; mascotSrc = prev.mascot;
         }
         el.scrollTop = 0;
-        beats = renderBeats(scene!, { doc, motion, command: run, record: d.record, layer: el }, step, { still, handoff });
+        beats = renderBeats(scene!, { doc, motion, command: run, record: d.record, layer: el, gate: gateCell }, step, { still, handoff });
         drop(prev, moving);
       }
       const first = !dock || dock.el.hidden;
+      // 04: the gate borrows the section and paints once its cell is in the workspace (its form may take focus).
+      if (step === "gate") gateCell(), gate!.start({ still });
       const working = step === "body" && how.from === "arrive" && !still;
       const parts = paintDock(step, still ? "still" : working ? "working" : "rest");
       if (working) {
@@ -314,8 +363,17 @@ export function createStage(d: StageDeps): Stage {
         motion.later(BEAT.body.done, done);
       }
       if (first && !still) enterDock(parts, mascotFrom, mascotSrc);
-      const b = beats;
-      view = { el: b.el, heading: parts.title, title: parts.title.textContent ?? "", leave: () => b.leave() };
+      const b = beats, g = step === "gate" ? gate : null;
+      view = g ? { el: b.el, heading: g.heading, title: g.view?.title ?? "", leave: () => b.leave() }
+        : { el: b.el, heading: parts.title, title: parts.title.textContent ?? "", leave: () => b.leave() };
+      if (g) {
+        // The form opens where the gate asks (its id field takes focus, SPEC §7); the gate then comes into view from its
+        // top under the top bar, its title and the field above the dock (at 390 the dock folds to its button row while a
+        // field has focus).
+        const into = g.enter();
+        if (still) requestAnimationFrame(() => b.reveal(g.el, true)); else b.reveal(g.el);
+        if (into === "form" && moving) { d.announce(view.title); return; }
+      }
     }
     if (moving) {
       // A step the student moved to: its heading takes focus and the one line is announced (00's first open takes nothing).
@@ -344,34 +402,48 @@ export function createStage(d: StageDeps): Stage {
   }
   function toast(on: boolean): void { if (on) showToast("resume"); else dropToast(); }
 
-  function close(how: "static" | "exit"): void {
-    if (!open || !root) return;
-    const el = root;
+  /** Stops the stage's own life (keys, timers, the dock's height) and forgets its parts; the DOM stays until finish(). */
+  function detach(): { el: HTMLElement; gate: StageGate | null } | null {
+    if (!open || !root) return null;
+    const el = root, g = gate;
     open = false;
     motion.clear();
     for (const off of unbind.splice(0)) off();
     resize?.disconnect(); resize = null;
+    root = null; scene = null; view = null; beats = null; dock = null; dockWrap = null; toastEl = null; gate = null;
+    return { el, gate: g };
+  }
+  /** Empties the root for good and gives the borrowed section back (unless a replay reopened the stage meanwhile). */
+  function finish(el: HTMLElement, g: StageGate | null): void {
+    g?.close();
+    if (open) return; // reopened meanwhile (a replay): the new stage owns the root
+    el.hidden = true; el.inert = false; el.replaceChildren();
+    delete el.dataset.mode; delete el.dataset.step; delete el.dataset.landing;
+    el.removeAttribute("role"); el.removeAttribute("aria-label"); el.removeAttribute("data-display-face"); el.style.removeProperty("--lms-onb-dock-h");
+    for (const a of el.getAnimations()) a.cancel();
+  }
+
+  /** No landing (a route change, another tab, a returning student): gone at once. */
+  function close(): void {
+    const s = detach();
+    if (!s) return;
     doc.querySelector<HTMLElement>("#app")?.removeAttribute("inert");
-    const done = () => {
-      if (open) return; // reopened meanwhile (a replay): the new stage owns the root
-      el.hidden = true; el.inert = false; el.replaceChildren();
-      delete el.dataset.mode; delete el.dataset.step;
-      el.removeAttribute("role"); el.removeAttribute("aria-label"); el.removeAttribute("data-display-face"); el.style.removeProperty("--lms-onb-dock-h");
-      for (const a of el.getAnimations()) a.cancel();
-    };
-    root = null; scene = null; view = null; beats = null; dock = null; dockWrap = null; toastEl = null;
-    if (how === "static") { done(); return; }
-    el.inert = true;
-    const a = animate(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: EASE.linear, fill: "forwards" });
-    if (a) void a.finished.then(done, done); else done();
-    // The student lands on the option's today: its heading takes focus once html[data-lms-onb] is gone (next microtask).
-    queueMicrotask(() => {
-      const h = [...doc.querySelectorAll<HTMLElement>("#app h1")].find(x => x.getClientRects().length > 0 && getComputedStyle(x).visibility !== "hidden");
-      if (!h) return;
-      if (!h.hasAttribute("tabindex")) h.tabIndex = -1;
-      h.focus({ preventScroll: true });
+    finish(s.el, s.gate);
+  }
+
+  /** 05: landing.ts takes over the root (it reads its cells, mascot and examples), uncovers today, and closes it. */
+  function land(how: { still: boolean }, reveal: () => void): void {
+    const parts = dock, s = detach();
+    if (!s) { d.landing.play(null, how, reveal); return; }
+    if (parts) parts.el.inert = true;
+    s.el.querySelector(".lms-onb-toast")?.remove();
+    // While the examples leave the dock may say so (landing.ts decides: only once a connection was tried).
+    const say = (line: string) => { if (parts) { parts.title.textContent = line; parts.desc.textContent = ""; } };
+    d.landing.play({ root: s.el, gate: s.gate?.view ?? null, say, leave: () => finish(s.el, s.gate) }, how, () => {
+      doc.querySelector<HTMLElement>("#app")?.removeAttribute("inert");
+      reveal();
     });
   }
 
-  return { show, close, toast, guard, get open() { return open; } };
+  return { show, close, toast, guard, land, tour: () => d.landing.tour(), get open() { return open; } };
 }
