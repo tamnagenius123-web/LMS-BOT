@@ -44,6 +44,11 @@ export function isOnboardingRecord(v: unknown): v is OnboardingRecord {
     && (v.tour === "pending" || v.tour === "done") && typeof v.updatedAt === "number" && Number.isFinite(v.updatedAt) && v.updatedAt >= 0;
 }
 
+/** A phase that means the student has a connection (a stored one, whatever its state): verified, unverified, rejected,
+ *  needs-user, reauth. Signed-out, an unreadable state and checking are not. */
+const CONNECTED: ReadonlySet<LivePhase> = new Set<LivePhase>(["verified", "unverified", "rejected", "needs-user", "reauth"]);
+export function hasConnection(phase: LivePhase | null): boolean { return phase !== null && CONNECTED.has(phase); }
+
 // ---------- first-run decision (SPEC §3.3) ----------
 /** How long a first live visit waits for the first answer before it opens 00 anyway (00 is true for everyone). It
  *  counts from boot(), which live/boot.ts already delays by up to 800 ms. */
@@ -100,12 +105,13 @@ export type OnboardingEvent =
   | { type: "board"; boarded: boolean }
   /** The section's form was submitted inside the gate (whatever the outcome). */
   | { type: "submitted" }
-  /** [건너뛰기] or Esc in 00–03 (at the gate it is 나중에 연결). */
-  | { type: "skip" }
+  /** [건너뛰기] or Esc in 00–03 (at the gate it is 나중에 연결). `connected`: the student has a connection now
+   *  (hasConnection), so the run's exit is 'returning', never 'later'. */
+  | { type: "skip"; connected?: boolean }
   /** The gate's [나중에 연결]. */
-  | { type: "later" }
+  | { type: "later"; connected?: boolean }
   /** The landing starts from the gate (A, B or C, or a static landing after a reload). */
-  | { type: "land" }
+  | { type: "land"; connected?: boolean }
   /** An already-connected student: never shown. */
   | { type: "returning" }
   /** The landing's tour: offered again (actions.onboarding.tour) or finished/folded. */
@@ -123,6 +129,10 @@ function patch(r: OnboardingRecord, fields: Fields, now: number): OnboardingReco
   return same ? r : { ...next, updatedAt: now };
 }
 const DONE = { step: "done", completed: true } as const;
+/** How a run that reached done ended: a submit made here stays a fact; a student who has a connection is 'returning'
+ *  (an older run's 'later' is not this run's); otherwise 나중에. */
+const exitOf = (r: OnboardingRecord, connected: boolean | undefined): NonNullable<OnboardingRecord["exit"]> =>
+  r.exit === "connect" ? "connect" : connected ? "returning" : "later";
 
 function transition(r: OnboardingRecord, e: OnboardingEvent, now: number): OnboardingRecord {
   switch (e.type) {
@@ -133,11 +143,11 @@ function transition(r: OnboardingRecord, e: OnboardingEvent, now: number): Onboa
     case "board": return r.step === "board" ? patch(r, { example: { ...r.example, boarded: e.boarded } }, now) : r;
     case "submitted": return r.step === "gate" ? patch(r, { exit: "connect" }, now) : r;
     case "skip":
-      if (r.step === "gate") return transition(r, { type: "later" }, now);
-      return r.step === "done" ? r : patch(r, { ...DONE, skipped: true, exit: "later" }, now);
+      if (r.step === "gate") return transition(r, { type: "later", connected: e.connected }, now);
+      return r.step === "done" ? r : patch(r, { ...DONE, skipped: true, exit: e.connected ? "returning" : "later" }, now);
     // A submit made here stays a fact whatever exit follows it.
-    case "later": return r.step === "gate" ? patch(r, { ...DONE, exit: r.exit === "connect" ? "connect" : "later" }, now) : r;
-    case "land": return r.step === "gate" ? patch(r, { ...DONE, exit: r.exit ?? "later" }, now) : r;
+    case "later": return r.step === "gate" ? patch(r, { ...DONE, exit: exitOf(r, e.connected) }, now) : r;
+    case "land": return r.step === "gate" ? patch(r, { ...DONE, exit: exitOf(r, e.connected) }, now) : r;
     case "returning": return r.completed ? r : patch(r, { ...DONE, exit: "returning", tour: "done" }, now);
     case "tour": return r.completed ? patch(r, { tour: e.state }, now) : r;
     case "replay": return patch(r, { step: "arrive", skipped: false, example: { pick: null, boarded: false }, tour: "pending" }, now);
@@ -171,8 +181,9 @@ export type GateStepState = "todo" | "run" | "done" | "fail" | "later" | "unknow
 /** ① 학교 로그인 확인 → ② 시간표에서 과목 찾기 → ③ 공지 본문 읽기. A cell changes only on a real answer (no timer,
  *  no percent); ③ is '준비 중' while LIVE_CAPABILITIES.notices is false. */
 export interface GateStep { label: string; state: GateStepState; note: string }
-/** `aux`: the server's own words (verbatim, may be English), shown as secondary detail only, never as the status. */
-export interface GateLine { text: string; aux: boolean }
+/** `aux`: the server's own words (verbatim, may be English), shown as secondary detail only, never as the status.
+ *  `trust`: the block next to the form that says who runs the site and what happens to the password (TRUST). */
+export interface GateLine { text: string; aux: boolean; trust?: boolean }
 export type GateAction = "first-read" | "open-form" | "land";
 export interface GateView {
   chip: string;
@@ -198,8 +209,16 @@ export interface GateView {
 export interface GateContext {
   /** ConnectionHandle.submission(): the last submit from this page, null before any. */
   submission: ConnectionSubmission | null;
-  /** The student pressed [첫 읽기 시작] on this page (handle.collect() was called). */
+  /** The first read was asked for on this page (either button: [첫 읽기 시작] or the section's own 수집 시작) and is in
+   *  flight or its answer is being read again (gate-sheet.ts createGateMemory). */
   requested: boolean;
+  /** That first read was answered and the server still says not_started: it did not go through (gate-sheet.ts
+   *  firstReadAfter 'missed'). The gate says so and offers the click again. */
+  missed?: boolean;
+  /** A collect of the section is in flight (ConnectionHandle.collecting), whichever button sent it. Where the way on was
+   *  the section's own retry (blocked, failed courses, a committed record without its round) the gate says a re-read is
+   *  being asked for, never '다시 시도는 아래 …' beside the section's '수집 중이에요.' (repair r4, gate-6). */
+  collecting?: boolean;
 }
 
 const CHIP = "학교 계정 연결 · 한 번만";
@@ -212,9 +231,30 @@ const WAITING = { pose: "waiting-you", word: "나를 기다림" } as const;
 const READING = { pose: "reading", word: "작업 중" } as const;
 const OOPS = { pose: "oops", word: "오류" } as const;
 
+/** Next to the form, before a password is typed: who runs the site and what happens to the password. Facts only, each
+ *  read in the code: README.md:3 (a contest entry); student-connect.ts submitStudentConnection (POST
+ *  /api/student/connect, same origin); workers/gateway/src/student-connection.ts handleStudentConnect (verify first; an
+ *  unverified attempt writes no secret, identity or session; a verified one is sealed); packages/vault/src/credentials.ts
+ *  CredentialVault.store (AES-256-GCM, the data key wrapped by the deployment's master key); gateway
+ *  durable/student-connection.ts (the password never appears in the record, a readback or across the RPC boundary;
+ *  disconnect revokes the credential and deletes the record) and handleStudentDisconnect. Nothing here says which school
+ *  host is logged into: no code binds one yet (LMS_VERIFY is not wired). 설정 · 학생 계정 exists only once connected
+ *  (signed out, the stage and the sheet have no such entry), so the line says 연결한 뒤에는 (repair r3 D3). Nothing says
+ *  when the server decrypts the password: no bound code does it yet (the collector's STUDENT_COLLECTION_SOURCE is an
+ *  unbound port), so no such clause is added (r3 D4). */
+export const TRUST = [
+  "LMS-BOT은 바이브코딩 대회 출품작이에요 · 숭실대 공식 서비스가 아니에요",
+  "비밀번호는 학교 로그인을 확인하려고 이 사이트 서버로 보내요 · 확인되면 서버의 키로 암호화해 보관하고, 확인되지 않으면 아무것도 저장하지 않아요",
+  "저장된 비밀번호는 화면이나 응답에 다시 나오지 않아요 · 연결한 뒤에는 설정 · 학생 계정의 [연결 해제]로 언제든 지울 수 있어요",
+] as const;
+const TRUST_LINE: GateLine = { text: TRUST.join("\n"), aux: false, trust: true };
+
 type Cell = { state: GateStepState; note: string };
 const cell = (state: GateStepState, note = ""): Cell => ({ state, note });
 const main = (text: string): GateLine => ({ text, aux: false });
+/** A refused login (verification rejected): what the school's answer means, in plain words. The section beside it
+ *  already shows the school's own reason (or its fallback) verbatim, so the gate repeats neither (r3 D5). */
+const REFUSED = main("학교가 이 아이디와 비밀번호로는 로그인을 받지 않았어요 · 아이디와 비밀번호를 다시 확인해 주세요");
 /** A server reason as an auxiliary line, or our own sentence when the server gave none. */
 const why = (reason: string | null, fallback: string | null = null): GateLine[] => reason ? [{ text: reason, aux: true }] : fallback ? [main(fallback)] : [];
 
@@ -225,7 +265,9 @@ interface Draft {
 function gate(d: Draft): GateView {
   const primary = d.primary ?? null, exit = d.exit ?? null;
   const canLand = d.next === "land" ? "auto" : primary?.action === "land" || exit?.action === "land" ? "button" : false;
-  return { chip: CHIP, title: d.title, lines: d.lines, steps: d.cells.map((c, i) => ({ label: LABELS[i]!, ...c })), pose: d.pose, word: d.word,
+  // Wherever the form is the way on (it opens by itself, or [다시 연결하기] opens it), the trust block sits beside it.
+  const lines = d.form || primary?.action === "open-form" ? [...d.lines, TRUST_LINE] : d.lines;
+  return { chip: CHIP, title: d.title, lines, steps: d.cells.map((c, i) => ({ label: LABELS[i]!, ...c })), pose: d.pose, word: d.word,
     next: d.next, form: d.form ?? false, primary, exit, canLand };
 }
 
@@ -249,19 +291,26 @@ function capabilityLines(caps: LiveCapabilities): GateLine[] {
   const now = [caps.timetable ? "내 시간표(과목·요일·교시)" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감" : null].filter((x): x is string => x !== null);
   const later = [caps.notices ? null : "공지 본문 읽기", caps.deadlines ? null : "마감 읽기"].filter((x): x is string => x !== null);
   return [main(`첫 읽기로 보이는 것 · ${now.length ? now.join(" · ") : "아직 없어요"}`),
-    ...later.length ? [main(`준비 중 · ${later.join(" · ")} · 서버 기능이 연결되면 시작해요`)] : []];
+    ...later.length ? [main(`준비 중 · ${later.join(" · ")}`)] : []]; // no time word: nothing backs one (r3 D6)
 }
 
 function requesting(caps: LiveCapabilities): GateView {
   return gate({ title: "첫 읽기를 요청하고 있어요", lines: [main("답이 오면 이 자리에서 이어서 보여 줘요")],
     cells: [cell("done", "확인됨"), cell("run", "요청 중"), noticeCell(caps, true)], ...READING, next: "wait", exit: TO_TODAY });
 }
+/** The section's own retry running (GateContext.collecting): no new request of the gate's, the section's own. */
+function rereading(caps: LiveCapabilities): GateView {
+  return gate({ title: "다시 읽기를 요청하고 있어요", lines: [main("답이 오면 이 자리에서 이어서 보여 줘요")],
+    cells: [cell("done", "확인됨"), cell("run", "요청 중"), noticeCell(caps, true)], ...READING, next: "wait", exit: TO_TODAY });
+}
 
 /** A verified connection: in the needs' order of recovery (live-model needsFor), then the timetable. */
-function verifiedGate(v: StudentConnectionView, o: StudentOverview | null, caps: LiveCapabilities, requested: boolean): GateView {
+function verifiedGate(v: StudentConnectionView, o: StudentOverview | null, caps: LiveCapabilities, at: GateContext): GateView {
+  const { requested, missed = false, collecting = false } = at;
   const col = v.collection, round = roundOf(col), asked = requested || col.status === "committed";
   const login = cell("done", "확인됨"), notices = noticeCell(caps, asked), table = timetableCell(o, caps, asked);
   if (col.status === "blocked" && (!round || round.retained)) {
+    if (collecting) return rereading(caps);
     const said = collectReason(col.reason);
     return gate({ title: "읽기가 막혔어요",
       lines: [main(round ? "이전에 저장된 결과는 그대로예요 · 다시 시도는 아래 연결 구역에서 직접 할 수 있어요" : "아직 읽은 것은 없어요 · 다시 시도는 아래 연결 구역에서 직접 할 수 있어요"),
@@ -271,15 +320,26 @@ function verifiedGate(v: StudentConnectionView, o: StudentOverview | null, caps:
   if (hasCourse(round, "awaiting-auth")) return gate({ title: "학교 로그인을 다시 확인해 주세요",
     lines: [main("읽으려면 학교 로그인을 다시 확인해야 해요 · 확인해도 읽기가 저절로 시작되지는 않아요")],
     cells: [cell("fail", "다시 확인 필요"), table, notices], ...WAITING, next: "form", form: true, exit: TO_TODAY });
-  if (hasCourse(round, "failed")) return gate({ title: round!.result.status === "failed" ? "읽기를 마치지 못했어요" : "읽지 못한 과목이 있어요",
+  if (hasCourse(round, "failed")) return collecting ? rereading(caps) : gate({ title: round!.result.status === "failed" ? "읽기를 마치지 못했어요" : "읽지 못한 과목이 있어요",
     lines: [main("이미 저장된 자료는 유지돼요 · 실패한 과목은 아래 연결 구역에서 다시 읽을 수 있어요")],
     cells: [login, table, notices], ...OOPS, next: "primary", primary: TO_TODAY });
   if (col.status === "not_started") {
     if (requested) return requesting(caps);
+    // The first read was answered and the server still says not_started: it did not go through. Each retry is a click.
+    if (missed) return gate({ title: "첫 읽기가 시작되지 않았어요",
+      lines: [main("요청이 처리되지 않아 아직 아무것도 가져오지 않았어요"), main("다시 누르면 첫 읽기를 요청해요 · 누를 때마다 한 번만 요청해요")],
+      cells: [login, table, notices], ...OOPS, next: "primary", primary: FIRST_READ, exit: TO_TODAY });
     return gate({ title: "학교 로그인을 확인했어요",
       lines: [main("누르면 첫 읽기를 요청해요 · 누르기 전에는 학교 LMS에서 아무것도 가져오지 않아요"), ...capabilityLines(caps)],
       cells: [login, table, notices], ...WAITING, next: "primary", primary: FIRST_READ, exit: TO_TODAY });
   }
+  // committed with no stored round (a record from before collection results were kept, #843): the dispatch was taken,
+  // nothing says what it read. The section says '이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.'; the gate
+  // agrees and points at its [다시 수집] — never 완료, never 작업 중.
+  if (col.status === "committed" && !round) return collecting ? rereading(caps) : gate({ title: "이전 읽기 결과를 확인할 수 없어요",
+    lines: [main("읽기를 요청한 기록은 있지만 저장된 결과가 없어요 · 확인되기 전에는 다 읽었다고 하지 않아요"),
+      main("다시 읽으려면 아래 연결 구역의 [다시 수집]을 직접 눌러요")],
+    cells: [login, table, notices], ...WAITING, next: "section", exit: TO_TODAY });
   if (o === null) return gate({ title: "학교 로그인을 확인했어요", lines: [main("시간표를 읽는 중이에요 · 답이 오면 이 자리에서 이어서 보여 줘요")],
     cells: [login, table, notices], ...READING, next: "wait", exit: TO_TODAY });
   if (o.status === "awaiting_collection") return gate({ title: "읽기를 요청했어요",
@@ -304,7 +364,7 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
   const answer = sub?.answer, reason = answer?.verification.reason ?? null;
   if (answer) {
     if (answer.state === "failed" || answer.verification.status === "rejected") return gate({ title: "학교 로그인이 거부됐어요",
-      lines: [main("이번 시도는 저장되지 않았어요 · 아이디와 비밀번호를 확인하고 다시 연결해 주세요"), ...why(reason, "거부 사유가 전달되지 않았어요")],
+      lines: [REFUSED, main("이번 시도는 저장되지 않았어요")],
       cells: [cell("fail", "거부됨"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     if (answer.state === "needs_user_action" || answer.verification.status === "needs_user_action") return gate({ title: "학교 로그인을 직접 마쳐 주세요",
       lines: [main("학교 로그인 페이지에서 추가 확인을 마친 뒤 다시 연결해 주세요 · 이번 시도는 저장되지 않았어요"), ...why(reason)],
@@ -313,15 +373,16 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
       lines: [main("이번 연결 시도는 저장되지 않았고 아직 아무것도 읽지 않았어요"),
         main("학교 로그인을 확인할 수 있게 되면 '오늘' 맨 위 '필요해요'에서 다시 연결할 수 있어요"), ...why(reason)],
       cells: [cell("fail", "확인 불가"), todo, notices], pose: "oops", word: "로그인 확인 불가", next: "primary", primary: TO_TODAY });
-    // verified: the session exists; the phase is still catching up.
-    if (phase !== "signed-out") return gate({ title: "학교 로그인을 확인했어요", lines: [main("시간표를 읽는 중이에요 · 답이 오면 이 자리에서 이어서 보여 줘요")],
+    // verified: the session exists; the phase is still catching up. A first read already asked for in that gap (the
+    // section's own 수집 시작 beside this answer, repair r4 gate-2) is what runs.
+    if (phase !== "signed-out") return at.requested ? requesting(caps) : gate({ title: "학교 로그인을 확인했어요", lines: [main("시간표를 읽는 중이에요 · 답이 오면 이 자리에서 이어서 보여 줘요")],
       cells: [cell("done", "확인됨"), cell("run", "시간표 확인 중"), notices], ...READING, next: "wait", exit: TO_TODAY });
   }
   if (at.requested && phase === "checking") return requesting(caps);
   switch (phase) {
     case "signed-out": return gate({ title: "이제 내 수업으로 채워 볼까요?",
-      lines: [main("연결은 학교 로그인만 확인해요 · 시간표와 공지는 연결한 뒤 [첫 읽기 시작]을 눌러야 읽기 시작해요"), ...capabilityLines(caps),
-        main("과제 제출은 하지 않아요 · 비밀번호는 봉인해 보관하고 화면에 다시 보여 주지 않아요 · 언제든 연결 해제할 수 있어요")],
+      lines: [main("연결은 학교 로그인만 확인해요 · 연결한 뒤 [첫 읽기 시작]을 누르기 전에는 읽지 않아요 · 과제 제출은 하지 않아요"),
+        ...capabilityLines(caps)],
       cells: [cell("todo"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     case "server-unavailable": return gate({ title: "연결 상태를 확인하지 못했어요",
       lines: [main("확인되기 전에는 아무것도 추측해서 보여 주지 않아요 · 아래 연결 구역에서 다시 확인할 수 있어요")],
@@ -339,9 +400,9 @@ export function gateView(phase: LivePhase, connection: LiveConnection, overview:
   const v = typeof connection === "object" && connection !== null ? connection : null, reason = v?.verification.reason ?? null;
   const todo = timetableTodo(caps), notices = noticeCell(caps, false);
   switch (phase) {
-    case "verified": return v ? verifiedGate(v, overview, caps, at.requested) : noSessionGate("checking", at, caps);
+    case "verified": return v ? verifiedGate(v, overview, caps, at) : noSessionGate("checking", at, caps);
     case "rejected": return gate({ title: "학교 로그인이 거부됐어요",
-      lines: [main("다시 연결하기 전에는 아무것도 읽지 않아요"), ...why(reason, "거부 사유가 전달되지 않았어요")],
+      lines: [REFUSED, main("다시 연결하기 전에는 아무것도 읽지 않아요")],
       cells: [cell("fail", "거부됨"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     case "needs-user": return gate({ title: "학교 로그인을 직접 마쳐 주세요",
       lines: [main("로그인을 마치기 전에는 시간표와 공지를 읽지 않아요"), ...why(reason, "학교 로그인 페이지에서 추가 확인이 필요해요")],

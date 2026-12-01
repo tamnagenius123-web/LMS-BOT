@@ -1,0 +1,1 @@
+2026-12-01 13:26 KST	미리보기 게이트에는 합성 연결 대화상자 버튼을 두지 않는다(previewNotice는 안내 단락만). 설정의 미리보기 학생 계정 패널은 버튼을 유지하되 이름을 옵션 팔레트 낱말 그대로 '연결 · LMS 세션 · 경로 · 예시'로 바꾼다	그 대화상자는 개발자용 경로 선택(OpenRouter API 키 / ChatGPT 로그인)이라 학생 연결 이름 아래 열리면 '내 비밀번호가 OpenAI로 가나?'로 읽힌다(심사 must-fix J1, 결정 3 진실성)	claude (UI lane)	39e367b8; gate3-preview-{a..d}-{1440,390} O3 green, f34813c8 context.ts로 red; LIVE.md 204행

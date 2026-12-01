@@ -4,11 +4,14 @@
 import { renderDemo } from "../demo.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
-import { buildLiveViewModel, liveDefaultView, liveReadback } from "./live-model.js";
+import { buildLiveViewModel, liveDefaultView, livePhase, liveReadback } from "./live-model.js";
 import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
-import { createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
+import { createOnboardingFlow, type OnboardingFlow } from "./onboarding/controller.js";
+import { createGateMemory, createGateSheet, createSectionSlot, type SectionSlot } from "./onboarding/gate-sheet.js";
+import { createLanding, type Landing } from "./onboarding/landing.js";
+import { createStage, type Stage } from "./onboarding/stage.js";
 import {
   createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
   WARN_BLOCKED, type StorageLike,
@@ -40,6 +43,8 @@ export function boot(input: BootInput): AppContext {
   const fixtures = input.mode === "preview" ? input.fixtures : null;
   const readback = input.mode === "preview" ? input.readback : null;
   const now = (input.mode === "live" && input.now) || (() => new Date());
+  // The first-run stage's live wait counts from here (live/boot.ts has already waited up to 800 ms).
+  const bootAt = performance.now();
   document.documentElement.dataset.source = input.mode;
   const params = new URLSearchParams(location.search);
   const base = document.createElement("style");
@@ -98,6 +103,8 @@ export function boot(input: BootInput): AppContext {
   const notify = (change: Change) => { for (const l of [...listeners]) { try { l(model, change); } catch (e) { console.error(e); } } };
   let switcherRef: ReturnType<typeof createSwitcher> | null = null;
   let dialogsRef: ReturnType<typeof createDialogs> | null = null;
+  // The first-run stage and its landing (DP03.3), made below once routing and the gate exist.
+  let onb: OnboardingFlow | null = null, stage: Stage | null = null, landing: Landing | null = null;
 
   const commit = (next: AppState, scopes: Scope[], source: "action" | "effect" | "sync" = "action") => {
     const prevOption = state.prefs.option;
@@ -160,8 +167,18 @@ export function boot(input: BootInput): AppContext {
   addEventListener("hashchange", () => {
     pendingDefault = false;
     route = resolveRoute(location.hash);
+    // Another view while the first-run stage is up closes it as 건너뛰기; the route is respected.
+    onb?.route(route.view);
     emitRoute();
   });
+  /** The first-run stage keeps the route on today (replaceState: no hashchange, so it never reads as a skip). */
+  function lockToday() {
+    pendingDefault = false;
+    if (route.view === "today" && !route.sub) return;
+    history.replaceState(history.state, "", routeHash("today"));
+    route = resolveRoute(routeHash("today"));
+    emitRoute();
+  }
   function go(view: ViewId, sub: string | null = null) {
     const hash = routeHash(view, sub);
     pendingDefault = false;
@@ -188,8 +205,9 @@ export function boot(input: BootInput): AppContext {
     if (accountHost.parentElement !== park) park.append(accountHost);
   }
   /** A slot that left the document (an option re-rendered or unmounted without parking) must not take the panel along,
-   *  nor the connection section the gate borrowed from it. */
-  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); }
+   *  nor the connection section the gate borrowed from it. The stage keeps #app inert; the live today's example slot
+   *  follows the record and the phase (DP03.3). */
+  function guardAccount() { if (!accountHost.isConnected) parkAccount(); borrowed?.slot.guard(); stage?.guard(); landing?.guard(); }
   parkAccount();
   const accountSlot = (el: HTMLElement) => {
     const token = ++slotToken;
@@ -209,7 +227,40 @@ export function boot(input: BootInput): AppContext {
     if (borrowed?.handle !== handle) borrowed = { handle, slot: createSectionSlot(handle.section) };
     return borrowed.slot.slot(el);
   }
-  const gate = createGateSheet({ doc: document, live, slot: connectSlot, previewNotice, go, announce });
+  // One gate memory for the page (repair r4): the sheet and the stage's 04 tell the same first read and the same answer.
+  // Made before the source's other listeners (below), so every live change reaches it before anything repaints.
+  const gateMemory = createGateMemory(live);
+  const gate = createGateSheet({ doc: document, live, memory: gateMemory, slot: connectSlot, previewNotice, go, announce });
+
+  // ---------- the first-run stage (DP03.3; core/onboarding/controller.ts, stage.ts, gate.ts, landing.ts) ----------
+  // Decided before the option mounts (html[data-lms-onb] is what every option's morning drop reads at mount), drawn
+  // after. The record is committed as an effect (persisted, never reacted to by the flow itself); another tab's
+  // completion (sync), actions.onboarding.replay and .tour (action) reach the flow through the same listeners as options.
+  // The stage's gate (04) borrows the section through connectSlot like the sheet; the landing (05) uncovers today, and
+  // its example slot's buttons are the standalone gate, the paste dialog and the replay. The sheet and the stage are both
+  // made before createSwitcher: each adds its window capture keydown guard when made, so it runs before every option's
+  // shortcut listener (repair r2, R1-stage-keys-leak).
+  landing = createLanding({
+    doc: document, mode: input.mode, live, record: () => state.onboarding, announce,
+    openConnect: from => gate.open(from), openAdd: () => actions.materials.openAdd(), replay: () => actions.onboarding.replay(),
+  });
+  stage = createStage({ doc: document, art: MASCOT_ART, mode: input.mode, record: () => state.onboarding, command: c => onb?.command(c), announce,
+    live, gateMemory, slot: connectSlot, previewNotice, landing });
+  const flow = createOnboardingFlow({
+    mode: input.mode, search: location.search,
+    record: () => state.onboarding,
+    write: next => commit({ ...state, onboarding: next }, ["onboarding"], "effect"),
+    phase: () => live ? livePhase(live.snapshot()) : null,
+    waited: () => performance.now() - bootAt,
+    now: () => Date.now(),
+    later: (ms, run) => { const t = setTimeout(run, ms); return () => clearTimeout(t); },
+    attr: v => { if (v) document.documentElement.dataset.lmsOnb = v; else delete document.documentElement.dataset.lmsOnb; },
+    lockToday, stage,
+  });
+  onb = flow;
+  listeners.add((_m, c) => flow.changed(c));
+  // The stage gate's "submitted" fact: the section's own form submitting (seen on the way down; no field is read).
+  document.addEventListener("submit", e => { if (e.target instanceof Element && e.target.closest("#live-connection")) flow.submitted(); }, true);
 
   if (live) {
     live.subscribe(() => {
@@ -217,6 +268,7 @@ export function boot(input: BootInput): AppContext {
       applyDefault(true);
       notify({ scopes: LIVE_SCOPES, source: "effect" });
       guardAccount();
+      flow.live();
     });
     // The clock is read at every rebuild; a new KST day also moves today's classes and the week.
     let day = model.clock.iso.slice(0, 10);
@@ -247,30 +299,38 @@ export function boot(input: BootInput): AppContext {
       accountSlot,
     },
   };
+  flow.start();
   switcherRef = createSwitcher(document, options, ctx, state.prefs.option, { source: input.mode, beforeSwap: parkAccount });
+  flow.mounted();
+  landing.guard();
   return ctx;
 }
 
-/** Preview's account panel: says plainly that nothing here is a real account, and opens the synthetic dialog. */
+/** Preview's account panel: says plainly that nothing here is a real account, and opens the synthetic Connections
+ *  dialog under the words the options' palette uses for it (연결 · LMS 세션 · 경로) and the 예시 chip's word: it is the
+ *  developer's route dialog, never a student's connection screen (repair r3 D1). */
 function fillPreviewAccount(host: HTMLElement): void {
   const title = document.createElement("h2");
   title.className = "lms-account__title"; title.textContent = "학생 계정";
-  host.replaceChildren(title, ...previewNotice().childNodes);
+  const notice = previewNotice();
+  const open = document.createElement("button");
+  open.type = "button"; open.className = "lms-btn lms-btn--ghost lms-account__open";
+  open.textContent = "연결 · LMS 세션 · 경로 · 예시";
+  open.addEventListener("click", () => openConnections(open));
+  notice.append(open);
+  host.replaceChildren(title, ...notice.childNodes);
 }
 
-/** The preview's not-connected notice and its synthetic-dialog button: the account panel's body, and what the
- *  preview's connection gate holds where the live form would be (DP03.3). Never '연결됨'. */
+/** The preview's not-connected notice: the account panel's body, and what the preview's connection gate holds where the
+ *  live form would be (DP03.3). No button here: at the gate a button would open the synthetic developer dialog under a
+ *  student-connection label (r3 D1). Never '연결됨'. */
 function previewNotice(): HTMLElement {
   const box = document.createElement("div");
   box.className = "lms-account__notice";
   const note = document.createElement("p");
   note.className = "lms-account__note";
-  note.textContent = "미리보기는 실제 학생 계정과 연결되지 않아요. 여기 보이는 과목과 공지는 모두 합성 데이터예요. 실제 계정은 일반 주소에서 연결해요.";
-  const open = document.createElement("button");
-  open.type = "button"; open.className = "lms-btn lms-btn--ghost lms-account__open";
-  open.textContent = "연결 화면 열기 (합성)";
-  open.addEventListener("click", () => openConnections(open));
-  box.append(note, open);
+  note.textContent = "미리보기는 실제 학생 계정과 연결되지 않아요. 여기 보이는 과목과 공지는 모두 예시예요. 실제 계정은 일반 주소에서 연결해요.";
+  box.append(note);
   return box;
 }
 

@@ -16,6 +16,9 @@ import { initToday } from "./today.js";
 let current: { app: AppB; wrap: HTMLElement } | null = null;
 
 function shouldDrop(): boolean {
+  // DP03.3: no curtain while core's first-run stage is up (core sets this before the option mounts); checked before
+  // drop=1 and before the day's key is spent, so the drop still plays once the stage has closed
+  if (document.documentElement.dataset.lmsOnb) return false;
   if (document.documentElement.dataset.source === "live") return false; // the drop replays the synthetic run's reveal
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;

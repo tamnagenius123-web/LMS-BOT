@@ -3,12 +3,14 @@
 // - The section: the real #live-connection (its form holds the app's only password field) is borrowed by a DOM move
 //   (createSectionSlot, through context.ts connectSlot) and given back on close. Nothing here reads, keeps or redraws
 //   what the student types; the handle (ConnectionHandle) is the only way in. Closing does what the form's 취소 does
-//   (handle.closeForm), so no typed password stays behind.
+//   (handle.closeForm), so no typed password stays behind. While a gate holds it, its id field is also described by that
+//   gate's trust line (describeIdField, repair r6).
 // - The words: gateView(livePhase(snapshot), …) and nothing else (flow.ts). The preview: previewGateView with the
 //   preview's own not-connected notice in the slot, never '연결됨'.
 // - The first read: [첫 읽기 시작] calls handle.collect() on the student's click; nothing here ever calls it by itself.
-//   The section's own 수집 시작 sends the same request, so a collect in flight (handle.collecting) counts as the first
-//   read wherever the gate offers it.
+//   The section's own 수집 시작 sends the same request, so a collect it sent (handle.collectsSent, handle.collecting)
+//   counts as the first read wherever the first read was the way on. What the gate remembers is the page's one
+//   GateMemory (createGateMemory below; context.ts hands the same one to the stage's gate).
 // - Layout (onboarding.css): wide, a panel dropping under the top bar (≤720px) over a scrim; ≤640px, a bottom sheet that
 //   rides above the on-screen keyboard (visualViewport) and scrolls a focused field into view. role=dialog, aria-modal,
 //   focus kept inside, Esc / 닫기 return focus to the opener. While it is open its keys are its own wherever focus is (a
@@ -18,7 +20,7 @@ import { LIVE_CAPABILITIES, livePhase } from "../live-model.js";
 import { animate, EASE } from "../motion.js";
 import type { GateAction, GateView } from "./flow.js";
 import { gateView, previewGateView } from "./flow.js";
-import type { ConnectionSubmission, LivePhase, LiveSource, ViewId } from "../types.js";
+import type { ConnectionSubmission, LiveConnection, LivePhase, LiveSource, ViewId } from "../types.js";
 
 // ---------- the borrowed section ----------
 /** Borrows one node into a slot and gives it back to where it was (SPEC §3.5-2). Only the latest slot holds it: an older
@@ -50,6 +52,38 @@ export function createSectionSlot(section: HTMLElement): SectionSlot {
   };
 }
 
+/** While a gate holds the section, the id field (the one the gate's form focuses first) is also described by the gate's
+ *  trust line (who runs the site, where the password goes: trustBlock), so a screen reader says it when focus lands
+ *  there (repair r6, the UX re-audit). Additive: the field's own aria-describedby stays as it was; the returned function
+ *  takes back only `id`, when the gate gives the section back. */
+export function describeIdField(section: HTMLElement, id: string): () => void {
+  const field = section.querySelector<HTMLElement>("input[name='loginId']");
+  if (!field) return () => {};
+  const ids = () => (field.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  if (!ids().includes(id)) field.setAttribute("aria-describedby", [...ids(), id].join(" "));
+  return () => {
+    const rest = ids().filter(x => x !== id);
+    if (rest.length) field.setAttribute("aria-describedby", rest.join(" ")); else field.removeAttribute("aria-describedby");
+  };
+}
+/** The trust line's id in each gate (the stage's 04 cell, this sheet): what describeIdField points the id field at. */
+export const TRUST_LINE_ID = { stage: "lms-onb-gate-trust", sheet: "lms-gate-trust" } as const;
+/** How many of the trust block's lines (flow.ts TRUST, a line each) describe the id field: who runs the site and where
+ *  the password goes — what the student weighs as they type it (repair r7 U4: all three, ~190 characters, were read on
+ *  every focus). The third (a stored password never shows again; 연결 해제 deletes it) stays in the block, in reading
+ *  order before the form. */
+const DESCRIBED_LINES = 2;
+/** The gate's trust block, drawn as one block as before; `id` (TRUST_LINE_ID) is on its first DESCRIBED_LINES lines. */
+export function trustBlock(doc: Document, text: string, id: string): HTMLElement {
+  const block = doc.createElement("p"), said = doc.createElement("span"), lines = text.split("\n");
+  block.className = "lms-gate__trust";
+  said.id = id;
+  said.textContent = lines.slice(0, DESCRIBED_LINES).join("\n");
+  block.append(said);
+  if (lines.length > DESCRIBED_LINES) block.append("\n" + lines.slice(DESCRIBED_LINES).join("\n"));
+  return block;
+}
+
 // ---------- what the sheet's buttons do (DOM-free) ----------
 /** Standalone there is no landing stage: the gate's `land` (and an automatic landing A) becomes 오늘로 가기. */
 export type SheetCommand = "first-read" | "open-form" | "today" | "close";
@@ -67,26 +101,29 @@ export function sheetButtons(v: GateView): SheetButton[] {
 export function shouldOpenForm(prev: GateView | null, next: GateView): boolean {
   return next.form && (!prev || !prev.form || prev.title !== next.title);
 }
-/** [첫 읽기 시작] on this page: sent → the section re-reads after the answer (checking) → idle again at the next
- *  answered phase, so a refused or unanswered request never leaves the gate saying it is still asking. */
-export type FirstRead = "idle" | "sent" | "answering";
-export function firstReadAfter(state: FirstRead, phase: LivePhase): FirstRead {
+/** This page's first read as the gate tells it: sent → the section re-reads after the answer (checking) → idle again at
+ *  the next answered phase, so a refused or unanswered request never leaves the gate saying it is still asking. DP03.3
+ *  repair R14: answered at a verified phase whose collection is still not_started (`notStarted`), the request did not go
+ *  through (a 503, a timeout): 'missed' — the gate says so and offers the click again until it is pressed, and only while
+ *  the server still says not_started. */
+export type FirstRead = "idle" | "sent" | "answering" | "missed";
+export function firstReadAfter(state: FirstRead, phase: LivePhase, notStarted = false): FirstRead {
   if (state === "sent" && phase === "checking") return "answering";
-  if (state === "answering" && phase !== "checking") return "idle";
+  if (state === "answering" && phase !== "checking") return phase === "verified" && notStarted ? "missed" : "idle";
+  if (state === "missed" && phase === "verified" && !notStarted) return "idle";
   return state;
 }
-/** The section's own 수집 시작 sends the same request as [첫 읽기 시작] (ConnectionHandle.collecting). While the gate
- *  offers the first read (`offered`: its view's primary is first-read), a collect in flight is that first read whichever
- *  button sent it, so the gate never keeps saying nothing is fetched beside the section's '수집 중이에요.'. */
-export function firstReadSeen(state: FirstRead, collecting: boolean, offered: boolean): FirstRead {
-  return state === "idle" && collecting && offered ? "sent" : state;
+/** The snapshot's connection is verified and its collection still not_started (for firstReadAfter). */
+function stillNotStarted(connection: LiveConnection): boolean {
+  return typeof connection === "object" && connection !== null && connection.verification.status === "verified" && connection.collection.status === "not_started";
 }
-/** Whether the last submit's answer (ConnectionHandle.submission) is spent, so the gate passes no submission to
- *  gateView. An answer stands in for the phase only until the server's own state answers after it: a verified answer
- *  (the session exists) at the first phase that is not checking, so a later re-read (after a collect, a resume) that is
- *  still checking or fails is never dressed as '학교 로그인을 확인했어요'; any answer once a stored phase answers (a
- *  session exists and its record speaks). Without a session the phase returns to signed-out, through a transient
- *  server-unavailable, so a refused or unverified answer stays the only record of the attempt. A new attempt starts over. */
+/** Whether the last submit's answer is spent: the server's own state has answered after it, so the gate passes no
+ *  submission to gateView. An answer stands in for the phase only until the server's own state answers after
+ *  it: a verified answer (the session exists) at the first phase that is not checking, so a later re-read (after a
+ *  collect, a resume) that is still checking or fails is never dressed as '학교 로그인을 확인했어요'; any answer once a
+ *  stored phase answers (a session exists and its record speaks). Without a session the phase returns to signed-out,
+ *  through a transient server-unavailable, so a refused or unverified answer stays the only record of the attempt. A new
+ *  attempt starts over. */
 const NO_SESSION: ReadonlySet<LivePhase> = new Set<LivePhase>(["checking", "server-unavailable", "signed-out"]);
 export function answerSpent(spent: boolean, sub: ConnectionSubmission | null, phase: LivePhase): boolean {
   if (!sub?.answer) return false;
@@ -94,12 +131,88 @@ export function answerSpent(spent: boolean, sub: ConnectionSubmission | null, ph
   if (phase === "checking") return false;
   return sub.answer.verification.status === "verified" || !NO_SESSION.has(phase);
 }
+/** The phases where no verified session speaks for the account any more (signed out or disconnected, refused, waiting
+ *  for the student at the school, unverified, expired): a first read asked for before belongs to that connection only. */
+const ENDS_CONNECTION: ReadonlySet<LivePhase> = new Set<LivePhase>(["signed-out", "rejected", "needs-user", "unverified", "reauth"]);
+
+// ---------- what the gates remember between paints (DOM-free) ----------
+/** One memory for the page (context.ts makes it with the live source and hands it to both gates: the stage's 04 cell,
+ *  gate.ts, and this sheet), so what one gate saw is what the other says (DP03.3 repair r2 made one memory per gate;
+ *  r4: a first read the stage sent and lost is known to the sheet opened right after). It follows every snapshot of the
+ *  live source itself, a gate open or not. It holds:
+ *  - the first read (FirstRead), tied to one connection: a new submit, 연결 해제 (submission() back to null) or a phase
+ *    with no verified session ends it, so a fresh account never hears about a request made for another (gate-1);
+ *  - any collect the section sent (ConnectionHandle.collectsSent), whichever button, gate open or not: one sent where
+ *    the first read was the way on (verified + not_started, or this page's verified answer while the phase catches up)
+ *    is that first read, even if no gate saw it in flight (gate-2);
+ *  - whether the last submit's answer is spent: by the server's own later state (answerSpent), or by a gate opening
+ *    after it (opened(), code-2).
+ *  The view comes from gateView and nothing else, and painting changes nothing here. */
+export interface GateMemory {
+  /** The view to paint now: the unspent answer, the first read, and a collect of the section in flight (where the first
+   *  read was the way on it is that first read; elsewhere gateView says a re-read is being asked for). The preview's view
+   *  without a live source. */
+  view(): GateView;
+  /** The student's click on [첫 읽기 시작], and only that: handle.collect() once; nothing while the first read is asked
+   *  or the section is busy (collect() returns false and sends nothing). True when the request went out. */
+  firstRead(): boolean;
+  /** A gate opens (code-2): an answer already there was given to an earlier opening, so it is spent and the gate paints
+   *  the current connection (signed-out: the form, again). A submit still in flight is not answered yet and stays this
+   *  opening's. The first read is the connection's, not the opening's: it stays. */
+  opened(): void;
+}
+export function createGateMemory(live: LiveSource | null): GateMemory {
+  let first: FirstRead = "idle", settled = false, stale = false, attempt = false, offered = false;
+  let sent = live?.connection?.collectsSent() ?? 0;
+  const submission = () => live?.connection?.submission() ?? null;
+  function observe(): void {
+    if (!live) return;
+    const snap = live.snapshot(), phase = livePhase(snap), sub = submission();
+    // The connection changed: a new attempt goes out, 연결 해제 clears the answer, or no verified session speaks.
+    if (sub?.pending || (attempt && !sub) || ENDS_CONNECTION.has(phase)) { first = "idle"; offered = false; }
+    attempt = !!sub;
+    // A collect sent since the last change (either button; it is counted as it goes out, so one answered before any gate
+    // repainted still counts), judged where it was sent: the state before this change.
+    const n = live.connection?.collectsSent() ?? sent;
+    if (n !== sent) { sent = n; if (offered && (first === "idle" || first === "missed")) first = "sent"; }
+    if (first !== "idle") first = firstReadAfter(first, phase, stillNotStarted(snap.connection));
+    settled = answerSpent(settled, sub, phase);
+    if (!sub?.answer) stale = false;
+    // Where a collect sent now is the first read. A verified answer not yet settled is the bridge (the phase is still
+    // checking); a checking without one says nothing new, so the last answer still stands.
+    const bridge = !settled && sub?.answer?.verification.status === "verified";
+    offered = phase === "verified" ? stillNotStarted(snap.connection) : bridge || (phase === "checking" && offered);
+  }
+  observe();
+  live?.subscribe(observe);
+  return {
+    view() {
+      if (!live) return previewGateView(LIVE_CAPABILITIES);
+      const snap = live.snapshot(), sub = submission();
+      // The section's own button sets collecting() before any live change: shown as it runs, recorded at the next change.
+      const collecting = live.connection?.collecting() ?? false;
+      return gateView(livePhase(snap), snap.connection, snap.overview, LIVE_CAPABILITIES, {
+        submission: settled || (stale && !!sub?.answer) ? null : sub,
+        requested: first === "sent" || first === "answering" || (collecting && offered), missed: first === "missed", collecting,
+      });
+    },
+    firstRead() {
+      const handle = live?.connection;
+      if (!handle || first === "sent" || first === "answering" || !handle.collect()) return false;
+      first = "sent"; sent = handle.collectsSent();
+      return true;
+    },
+    opened() { stale = !!submission()?.answer; },
+  };
+}
 
 // ---------- the sheet ----------
 export interface GateSheetDeps {
   doc: Document;
   /** Live: the source (snapshot, connection handle). Null in the preview. */
   live: LiveSource | null;
+  /** The page's one gate memory (context.ts, shared with the stage's gate): the view comes from it. */
+  memory: GateMemory;
   /** context.ts connectSlot: borrows the live section into the slot; the returned function gives it back. */
   slot(el: HTMLElement): () => void;
   /** The preview's not-connected notice for the slot (context.ts previewNotice). */
@@ -114,26 +227,23 @@ export interface GateSheet {
 }
 
 const NARROW = "(max-width: 640px)";
+/** gate-5: a repaint that makes the panel shorter (the request going out drops the consent lines and the button) leaves
+ *  the scrim where the pointer was; a second click that quick (a double-click, two fast clicks) is not a request to close. */
+const SCRIM_QUIET_MS = 600;
 const DOT: Record<GateView["steps"][number]["state"], string> = { done: "✓", fail: "!", todo: "", run: "", later: "", unknown: "?" };
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex='-1'])";
 
 export function createGateSheet(d: GateSheetDeps): GateSheet {
-  const { doc, live } = d;
+  const { doc, live, memory } = d;
   const win = doc.defaultView;
-  let opened = false, scheduled = false, shown: GateView | null = null, first: FirstRead = "idle", spent = false;
-  let restore: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
+  let opened = false, scheduled = false, shown: GateView | null = null, quietUntil = 0;
+  let restore: (() => void) | null = null, undescribe: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
 
-  // Every snapshot moves the first-read state and spends the submit's answer, open or not, so no answer is missed while
-  // the sheet is closed.
-  live?.subscribe(() => {
-    const phase = livePhase(live.snapshot());
-    spent = answerSpent(spent, live.connection?.submission() ?? null, phase);
-    if (first !== "idle") first = firstReadAfter(first, phase);
-    schedule();
-  });
+  // The memory follows every snapshot itself (open or not); an open sheet repaints after it.
+  live?.subscribe(schedule);
   // ux-2: the sheet is modal, so while it is open every key is its own, wherever focus is (a click on its text, or a
   // [취소] that hides the focused button, drops focus to <body>), and no option shortcut ever sees it. Options bind theirs
   // on window or document, some in the capture phase, when they mount; core's boot makes this sheet before any option
@@ -155,9 +265,11 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   }
   function build(el: HTMLElement): HTMLElement {
     const scrim = make("div", "lms-gate__scrim");
-    scrim.addEventListener("click", () => close());
+    scrim.addEventListener("click", () => { if (performance.now() >= quietUntil) close(); });
     const p = make("div", "lms-gate");
     p.setAttribute("role", "dialog"); p.setAttribute("aria-modal", "true"); p.setAttribute("aria-labelledby", "lms-gate-title");
+    // The gate's first line describes it (repair R18; paint() gives that line the id).
+    p.setAttribute("aria-describedby", "lms-gate-desc");
     // A click on the sheet's own text keeps focus in the dialog instead of dropping it to <body> (never in the Tab order).
     p.tabIndex = -1;
     const head = make("div", "lms-gate__head");
@@ -191,27 +303,17 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     return p;
   }
 
-  function view(): GateView {
-    if (!live) return previewGateView(LIVE_CAPABILITIES);
-    const snap = live.snapshot(), phase = livePhase(snap), handle = live.connection, sub = handle?.submission() ?? null;
-    spent = answerSpent(spent, sub, phase);
-    const at = (requested: boolean) => gateView(phase, snap.connection, snap.overview, LIVE_CAPABILITIES, { submission: spent ? null : sub, requested });
-    const v = at(first !== "idle");
-    // truth-4 / ux-1: the section's own 수집 시작, pressed while this view offers [첫 읽기 시작], is that first read.
-    const seen = firstReadSeen(first, handle?.collecting() ?? false, v.primary?.action === "first-read");
-    if (seen === first) return v;
-    first = seen;
-    return at(true);
-  }
   function paint(): void {
     if (!opened || !panel) return;
-    const v = view(), prev = shown;
+    const v = memory.view(), prev = shown, height = prev ? panel.offsetHeight : 0;
     shown = v;
     panel.dataset.pose = v.pose;
     part.chip.textContent = v.chip;
     part.word.textContent = v.word;
     part.title.textContent = v.title;
-    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => make("p", "", l.text)));
+    // the trust block's first lines describe the id field while the sheet holds it
+    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => l.trust ? trustBlock(doc, l.text, TRUST_LINE_ID.sheet) : make("p", "", l.text)));
+    part.lines.querySelector(":scope > :not(.lms-gate__trust)")?.setAttribute("id", "lms-gate-desc");
     // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
     const aux = v.lines.filter(l => l.aux);
     part.why.hidden = !aux.length;
@@ -232,6 +334,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
       return el;
     }));
     if (had) (part.acts.querySelector<HTMLElement>(`[data-command="${had}"]`) ?? part.title).focus({ preventScroll: true });
+    if (panel.offsetHeight < height) quietUntil = performance.now() + SCRIM_QUIET_MS;
     if (prev && prev.title !== v.title) d.announce(v.title);
     if (live?.connection && shouldOpenForm(prev, v)) live.connection.openForm();
   }
@@ -243,7 +346,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   }
   function run(c: SheetCommand): void {
     const handle = live?.connection ?? null;
-    if (c === "first-read") { if (handle && first === "idle" && handle.collect()) first = "sent"; schedule(); }
+    if (c === "first-read") { memory.firstRead(); schedule(); }
     else if (c === "open-form") handle?.openForm();
     else if (c === "close") close();
     else { close(); d.go("today"); }
@@ -289,6 +392,9 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
       if (!vv || !win || !panel) return;
       panel.style.setProperty("--lms-gate-lift", `${Math.max(0, Math.round(win.innerHeight - vv.height - vv.offsetTop))}px`);
       panel.style.setProperty("--lms-gate-vh", `${Math.round(vv.height)}px`);
+      // The keyboard opening (the visual viewport shrinking) keeps the focused field in view (repair R9).
+      const f = doc.activeElement;
+      if (narrow?.matches && f instanceof HTMLElement && panel.contains(f) && f.matches("input, textarea, select")) f.scrollIntoView({ block: "center" });
     };
     on(vv, "resize", lift); on(vv, "scroll", lift);
     lift();
@@ -303,8 +409,11 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     if (live && !handle) { console.error("openConnect: the connection section is not mounted"); d.go("settings"); return; }
     const active = doc.activeElement;
     opener = returnFocus ?? (active instanceof HTMLElement && active !== doc.body ? active : null);
-    root = el; panel = build(el); opened = true; shown = null;
-    if (handle) restore = d.slot(part.slot); else part.slot.append(d.previewNotice());
+    root = el; panel = build(el); opened = true; shown = null; quietUntil = 0;
+    // code-2: an answer given before this opening is not replayed as if it were current (the form comes back).
+    memory.opened();
+    if (handle) { restore = d.slot(part.slot); undescribe = describeIdField(handle.section, TRUST_LINE_ID.sheet); }
+    else part.slot.append(d.previewNotice());
     // aria-modal is the contract; inert keeps the option and the chooser out of reach of focus and assistive tech too.
     inerted = ["#app", ".lms-switcher"].map(s => doc.querySelector<HTMLElement>(s)).filter((x): x is HTMLElement => !!x && !x.inert);
     for (const x of inerted) x.inert = true;
@@ -322,6 +431,7 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     // Every way out (나중에 연결, Esc, 닫기, the scrim, a route change) does what the form's 취소 does before the section
     // goes back: a password typed here never waits in the page for the next opening (security-1).
     live?.connection?.closeForm();
+    undescribe?.(); undescribe = null;
     restore?.(); restore = null;
     for (const off of unbind.splice(0)) off();
     for (const x of inerted.splice(0)) x.inert = false;

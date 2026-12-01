@@ -448,3 +448,39 @@ mark.lms-mark { background: var(--p-lemon); color: inherit; box-shadow: none; bo
   .set-round { padding-left: 4px; }
   .n-live-empty { padding: 0 16px; }
 }
+
+/* ---------- DP03.3 · first-run onboarding (core/onboarding/) ---------- */
+/* Token bridge: core's stage, dock and gate read only --lms-ui-* (core's defaults are c 「크롬」's). Every name points at
+   D's own token, so a var() follows D's dark theme by itself; the dark block restates each name core's dark block sets,
+   at its specificity (:root[data-theme]), so D's mapping wins there too. The light dock is D's agents-room slab (.room
+   --rk/--ri/--rm, views.css); in dark the dock is a pane. ink-2 is D's --muted: 5.0:1 on the canvas, 5.2:1 on the pane,
+   4.7:1 on the field (dark 6.2 · 5.8 · 5.4). Every face is D's Pretendard (--f-ui): D's heavy titles (.t-page) are
+   Pretendard, D has no mono face (--mono is Pretendard), and the dancing face stays on D's own hero: core cannot set its
+   DANC axis, and its tall line box (about 2.7em) turns core's inline marks into boxes over the line above. The normal URL
+   drops the remote face and draws with --f-ui's own fallbacks (Apple SD Gothic Neo · Noto Sans KR). */
+:root {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--surface); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: var(--muted); --lms-ui-line: var(--line);
+  --lms-ui-accent: var(--volt); --lms-ui-on-accent: var(--volt-ink); --lms-ui-need: var(--need); /* ink on volt 15.5:1 */
+  --lms-ui-ok: var(--ok); --lms-ui-fail: var(--fail); --lms-ui-run: var(--ink-soft); /* volt never draws a thin mark on white */
+  --lms-ui-dock: #121214; --lms-ui-on-dock: #f2f2ee; --lms-ui-on-dock-2: #9a9aa3; /* the agents room: 16.7:1 · 6.7:1 */
+  --lms-ui-radius: var(--r-lg); --lms-ui-shadow: var(--sh-card); --lms-ui-shadow-pop: var(--sh-pop);
+  --lms-ui-scrim: rgba(23, 23, 26, .32); /* D's sheet scrim (views.css .sheet-scrim) */
+  --lms-ui-topbar: var(--top-h);
+  --lms-ui-font-display: var(--f-ui); --lms-ui-font-ui: var(--f-ui); --lms-ui-font-num: var(--f-ui);
+}
+:root[data-theme="dark"] {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--surface); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: var(--muted); --lms-ui-line: var(--line);
+  --lms-ui-ok: var(--ok); --lms-ui-fail: var(--fail); --lms-ui-run: var(--ink-soft);
+  --lms-ui-dock: var(--surface); --lms-ui-on-dock: var(--ink); --lms-ui-on-dock-2: var(--muted); /* dark: the dock is a pane, 5.8:1 */
+  --lms-ui-shadow-pop: var(--sh-pop); --lms-ui-scrim: rgba(0, 0, 0, .5); /* D's dark command scrim */
+}
+@media (max-width: 720px) { :root { --lms-ui-topbar: 52px; } } /* D's phone top bar (views.css .top) */
+/* the live 오늘's example slot is core's: nothing of D's goes in it, and while empty it takes no room */
+.td-live [data-lms-slot="example"]:empty { display: none; }
+.td-live [data-lms-slot="example"]:not(:empty) { margin: 0 0 12px; }
+/* 설정 · 화면: ask core's first-run guide and the landing's name tags again */
+.set-onb { flex-wrap: wrap; row-gap: 8px; }
+.set-onb-acts { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 46px; }
+.set-onb .grow { min-width: 160px; }

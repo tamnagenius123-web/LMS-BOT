@@ -62,6 +62,40 @@ x-lms-scope: inventory-only
 | c 크롬 (기본값) | ![c live](c/live-ready-today-1440.png) | ![c settings](c/live-signed-out-settings-1440.png) |
 | d 놀이터 | ![d live](d/live-ready-today-1440.png) | ![d settings](d/live-signed-out-settings-1440.png) |
 
+## 첫 실행 안내 (DP03.3 온보딩, `onboarding/`)
+
+이 브라우저에서 처음 여는 학생에게 뜨는 core 무대다. 규칙과 카피는 [`../ONBOARDING.md`](../ONBOARDING.md)에 있다.
+- 찍은 것: `check.mjs --modes onboarding`의 main 여정(일반 주소, live signed-out 흉내, 빈 저장소의 새 컨텍스트)에서 각 단계의 안정 프레임. 연결 전 학생이라 04는 폼이 열린 게이트이고, 착지는 [나중에 연결] 뒤의 오늘이다(예시 자리 하나, 착지 독).
+- 기준: DP03.3 통합 작업 트리(수리 1라운드 병합 `0d350ca7` 위), 빌드 2,483,735 B, sha256 `6296cb05b48e7d37…`. 그 빌드의 검사 608/608 깨끗(미리보기 104, live 400, onboarding 104).
+- 저장 형식: 256색 팔레트 PNG (PIL MEDIANCUT), 한 장 70 KB 이하. deviceScaleFactor 1.
+- 일반 주소는 원격 서체를 받지 않으므로 대체 서체로 그려졌다. 예시 칸마다 보이는 '예시' 칩이 있고, 01–04 위 막대에 '예시 화면' 칩이 있다.
+
+| 파일 | 단계 |
+|---|---|
+| `onboarding/<옵션>-arrive-<폭>.png` | 00 도착: 증거 카드(예시)가 한 번 재생된 끝 상태, '지금 되는 것' 줄 |
+| `onboarding/c-body-<폭>.png` | 01 제목 말고 본문 (1/3) |
+| `onboarding/c-video-<폭>.png` | 02 영상에서만 나온 말: 날짜 후보 둘, 아직 고르기 전 (2/3) |
+| `onboarding/c-board-<폭>.png` | 03 너는 고르기만: 요약 띠와 [보드에] (3/3) |
+| `onboarding/<옵션>-gate-<폭>.png` | 04 게이트: 신뢰 블록, ①②③, 실제 `#live-connection` 폼(아이디 칸에 포커스), 독의 [나중에 연결] |
+| `onboarding/c-done-<폭>.png` | 착지(나중에 연결): 오늘의 정직한 signed-out 상태, 예시 자리, 착지 독 |
+
+| c 크롬 (기본값) | 1440 | 390 |
+|---|---|---|
+| 00 도착 | ![c arrive](onboarding/c-arrive-1440.png) | ![c arrive 390](onboarding/c-arrive-390.png) |
+| 01 본문 | ![c body](onboarding/c-body-1440.png) | ![c body 390](onboarding/c-body-390.png) |
+| 02 영상 | ![c video](onboarding/c-video-1440.png) | ![c video 390](onboarding/c-video-390.png) |
+| 03 보드 | ![c board](onboarding/c-board-1440.png) | ![c board 390](onboarding/c-board-390.png) |
+| 04 게이트 | ![c gate](onboarding/c-gate-1440.png) | ![c gate 390](onboarding/c-gate-390.png) |
+| 착지 | ![c done](onboarding/c-done-1440.png) | ![c done 390](onboarding/c-done-390.png) |
+
+| 옵션 | 00 도착 1440 | 04 게이트 1440 |
+|---|---|---|
+| a 드롭 | ![a arrive](onboarding/a-arrive-1440.png) | ![a gate](onboarding/a-gate-1440.png) |
+| b 스튜디오 | ![b arrive](onboarding/b-arrive-1440.png) | ![b gate](onboarding/b-gate-1440.png) |
+| d 놀이터 | ![d arrive](onboarding/d-arrive-1440.png) | ![d gate](onboarding/d-gate-1440.png) |
+
+무대는 core 층이라 a·b·d도 같은 무대를 그린다. 다른 것은 토큰 다리로 옵션이 다시 매핑한 값(배경·선·포커스 테두리 등)뿐이라 c와 거의 같아 보인다. 다시 찍으려면 `node apps/web/scripts/check.mjs <dir> --modes onboarding --groups main`을 돌리고 `onb-live-<옵션>-<폭>-NN-<프레임>.png`을 고른다.
+
 다시 찍으려면 다음을 돌린다. 사용법 전체는 [`../WEB_ARCHITECTURE.md`](../WEB_ARCHITECTURE.md)의 '사용법'에 있다.
 
 ```sh

@@ -25,6 +25,8 @@ export const EXAMPLE = {
   notice: {
     course: "자료구조",
     kind: "공지",
+    /** What makes '오늘' in the verdict follow from '이번 주 목요일' in the body (no date, no clock time). */
+    day: "오늘 · 목요일",
     title: "목요일 수업 안내",
     caption: "제목만 보면 평범한 공지예요",
     body: [
@@ -52,10 +54,12 @@ export const EXAMPLE = {
     ],
     span: "다음 주 금요일에 쪽지시험 있어요",
     title: "쪽지시험 예고 — 날짜는 직접 골라요",
-    why: "공지엔 없고 강의 영상에서만 나온 말이에요. '다음 주'가 강의한 주 기준인지 오늘 기준인지 모호해서 날짜는 후보로만 올렸어요.",
+    why: "공지엔 없고 강의 영상에서만 나온 말이에요. '다음 주'가 오늘 기준인지 강의한 주 기준인지 모호해서 날짜는 후보로만 올렸어요.",
+    /** The quoted words' own reading ('다음 주 금' from today) comes first; both say which reading they follow, and
+     *  neither is drawn as the default. */
     candidates: [
-      { pick: "this-week", label: "이번 주 금 · 내일", dday: "D-1", day: "이번 주 금" },
-      { pick: "next-week", label: "다음 주 금", dday: "D-8", day: "다음 주 금" },
+      { pick: "next-week", label: "다음 주 금 · 오늘 기준", dday: "D-8", day: "다음 주 금" },
+      { pick: "this-week", label: "이번 주 금(내일) · 강의한 주 기준", dday: "D-1", day: "이번 주 금" },
     ] satisfies readonly { pick: OnboardingPick; label: string; dday: string; day: string }[],
     deadline: {
       candidate: "쪽지시험 · 후보 2개 · 예시",
@@ -68,7 +72,7 @@ export const EXAMPLE = {
     title: "오늘 새로 온 2건 · 휴강 1",
     sub: "에이전트가 공지 본문과 강의 영상을 읽고 골랐어요. 확정과 제출은 직접 해요.",
     lcd: [
-      { value: "02", label: "새로 온 것" },
+      { value: "2", label: "새로 온 것" },
       { value: "1", label: "휴강" },
     ],
     quizLabel: "쪽지시험",

@@ -5,6 +5,8 @@
 // Live: the panel is the student's real surfaces (connection, timetable, course notes, memory, recording), moved in and
 // never re-mounted; D only frames it and lets it inherit spacing and type. The card that holds the slot is built once,
 // so no repaint ever sets innerHTML over the panel; only the side column repaints.
+// DP03.3: the 화면 card also asks core for the first-run guide again ('처음 안내 다시 보기') and for the landing's name
+// tags ('이름표 다시 보기', on 오늘 where the tags sit), in preview and live.
 import type { Availability, Change, ThemePref, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import { $, cc, closest, esc, icon, liveCourseCount, measuredRatio, must, orb, stChip, toast } from "./kit.js";
@@ -70,6 +72,8 @@ export function initSettings(app: AppD): ViewMod {
         <div class="set-seg" role="group" aria-label="테마">${THEMES.map(([v, l]) => `<button type="button" class="btn sm ${vm.prefs.theme === v ? "" : "ghost"}" data-theme-pick="${v}" aria-pressed="${vm.prefs.theme === v}">${l}</button>`).join("")}</div></div>
       <div class="srow"><span class="s-ic">${icon("motion")}</span><div class="grow"><b>모션 줄이기</b><small>${reduced ? "켬 · 이동 없이 페이드만" : "끔 · 시스템 설정을 따라요"}</small></div>
         <button type="button" class="set-switch" role="switch" aria-checked="${reduced}" data-motion-pick aria-label="모션 줄이기"><i></i></button></div>
+      <div class="srow set-onb"><span class="s-ic">${icon("play")}</span><div class="grow"><b>처음 안내</b><small>처음부터 다시 보거나, 오늘 화면의 이름표만 다시 봐요</small></div>
+        <div class="set-onb-acts"><button type="button" class="btn sm ghost" data-onb="replay">처음 안내 다시 보기</button><button type="button" class="btn sm ghost" data-onb="tour">이름표 다시 보기</button></div></div>
       <p class="t-cap muted set-foot">화면 디자인(옵션)은 오른쪽 아래 옵션 칩에서 바꿔요.</p>
     </section>`;
   }
@@ -138,6 +142,11 @@ export function initSettings(app: AppD): ViewMod {
       return;
     }
     if (closest(e, "[data-take]")) { app.openTakeover(); return; }
+    // the first-run stage and the landing's name tags are core's; this card only asks for them again. The tags sit on
+    // 오늘's regions, so 오늘 is shown first (core offers the tour only after a landing; before one it changes nothing)
+    const onb = closest<HTMLElement>(e, "[data-onb]");
+    if (onb?.dataset.onb === "replay") ctx.actions.onboarding.replay();
+    else if (onb?.dataset.onb === "tour") { app.go("today"); ctx.actions.onboarding.tour(); }
   }
 
   return {

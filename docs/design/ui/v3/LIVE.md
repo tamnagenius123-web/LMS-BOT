@@ -96,7 +96,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 
 **수집(run)**:
 - id, 창, 소요 시간, 예산이 없다 ('—', '$—').
-- 라운드가 있으면 위 표를 따른다 (성공 낱말은 시간표 과목으로 센다). 라운드가 없으면 phase는 막혔을 때만 failed, 그 밖에는 stopped이고, verdict는 수집 전 · 수집 막힘 · '요청됨 · 결과 모름'이다. **라운드 없는 `committed`는 디스패치를 받았다는 뜻일 뿐이라 완료가 아니다.**
+- 라운드가 있으면 위 표를 따른다 (성공 낱말은 시간표 과목으로 센다). 라운드가 없으면 phase는 막혔을 때만 failed, 그 밖에는 stopped이고, verdict는 수집 전 · 수집 막힘 · '요청됨 · 결과 모름'이다. **라운드 없는 `committed`는 디스패치를 받았다는 뜻일 뿐이라 완료가 아니다.** #843 이후 수집 응답은 늘 라운드를 함께 저장하므로 라운드 없는 `committed`는 그 전에 저장된 기록이다: 연결 구역은 '이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.', 온보딩 게이트는 '이전 읽기 결과를 확인할 수 없어요'라고 말한다(ONBOARDING.md §9).
 - `ratio`: 과목이 없으면 '—', 라운드가 없거나 시간표 과목을 하나도 덮지 않으면 **'모름'**, 라운드가 있으면 그 라운드가 모은 시간표 과목 수 'n/총'(라운드에 없는 과목은 그 라운드가 모으지 않았으니 셈이 맞다)이다. `collected`는 그 n이다.
 - `round`(r2 통합, a·b·c·d 요청): 잰 라운드가 ratio 뒤에 있으면 `{ retained }`, 없으면 null이다. live는 저장된 라운드가 시간표 과목 위에 있을 때만(그래서 ratio가 'n/총' 또는 '이전 n/총'일 때와 정확히 같다), 미리보기는 늘 `{ retained: false }`다. 옵션은 ratio 글자를 파싱하지 않는다 (a `hasRound`, b `liveRound`, c `measuredRatio`·`retainedRound`, d `measuredRatio`가 이것을 읽는다).
 - run.summary: 라운드 headline · '시간표 N과목 · 공지·과제는 아직 읽어 오지 못해 새 항목은 모름'. 시간표가 ok가 아니면 courses의 이유 · '새 항목은 모름'이다 ('0과목'은 나오지 않는다).
@@ -173,9 +173,12 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
   - `onOverview`: 시간표 자신의 overview 읽기 결과를 넘긴다. 요청을 더 만들지 않는다.
   - `onAccount('changing' | 'changed')`: 연결 화면의 계정 변경 알림을 넘긴다.
 - `fenceOverview(read, onOverview)`: 가장 최근 읽기만 넘기고, 계정 변경이 시작되기 전에 출발한 읽기는 버린다.
-- 결과로 **한 번 로드에 overview 요청은 정확히 한 번**이다. `tests/student-overview-chromium.ts`(상태 `[401]` → `[401,200]`)와 check.mjs `overview` 검사가 지킨다.
+- 결과로 **한 번 로드에 overview 요청은 정확히 한 번**이다. `tests/student-overview-chromium.ts`(상태 `[401]` → `[401,200]`)와 check.mjs `overview` 검사가 지킨다(둘 다 `?onboarding=0`으로 열어 첫 실행 무대 없이 잰다).
+  - 예외 하나 (DP03.3 repair R15): 첫 실행 무대의 04가 열릴 때 `LiveSource.refresh()`가 연결·구역·시간표를 다시 읽어 overview를 한 번 더 요청한다. 01–03 사이에 다른 탭에서 연결했으면 그 상태로 보이게 하려는 것이고, 계정 패널의 [다시 확인] 버튼들이 보내는 것과 같은 요청이다(새 엔드포인트 없음, `LiveSource.refresh` 계약)([`ONBOARDING.md`](ONBOARDING.md) §10 04 게이트). 그래서 무대가 뜬 로드에서 00 → 바로 학교 계정 연결은 **정확히 두 번**(04 전에 한 번, 04가 열린 뒤 한 번)이고, `check-onboarding.mjs` exits 묶음(live)의 `overview` 판정이 지킨다(repair r8 merge-1).
 
-**설정 경로.** `ViewId`에 `settings`가 있다. `#settings`는 네 옵션 모두 설정 화면이다 (a `settings.ts`, b `settings.ts`, c `settings.ts`, d `settings.ts`). 사이드바, 폰 탭바(6칸), ⌘K '이동 · 설정', G S 단축키로 들어간다. live에서는 모든 연결 입구(`ctx.ui.openConnections()`)가 `go("settings")`다. live에는 합성 연결 대화상자가 없다.
+**설정 경로.** `ViewId`에 `settings`가 있다. `#settings`는 네 옵션 모두 설정 화면이다 (a `settings.ts`, b `settings.ts`, c `settings.ts`, d `settings.ts`). 사이드바, 폰 탭바(6칸), ⌘K '이동 · 설정', G S 단축키로 들어간다. live에서는 옵션의 연결 화면 입구(`ctx.ui.openConnections()`)가 `go("settings")`다. live에는 합성 연결 대화상자가 없다.
+
+**연결 게이트** (DP03.3, [`ONBOARDING.md`](ONBOARDING.md) §9). 필요해요의 account 일(`{kind:"connect"}`)과 첫 실행 무대의 04는 설정으로 가지 않는다. `ctx.ui.openConnect`가 그 자리에 게이트를 열고, 계정 패널에서 `#live-connection` 구역만 빌려 와(`connectSlot`, accountSlot과 같은 토큰 규칙) 닫을 때 돌려준다. 폼과 비밀번호 칸은 그 구역 하나뿐이다. 첫 수집은 게이트의 [첫 읽기 시작]을 학생이 누를 때만 보낸다. retry 일은 여전히 설정 화면이다. 구역의 상태 요소는 보이지 않는 이름표 `data-presentation`(`ConnectionPresentation.kind`, 요청 중이면 checking·connecting·collecting·disconnecting)을 달고, 게이트 안에서만 게이트가 자기 말로 이미 하는 줄(거부 헤드라인과 사유 없음 폴백, 미연결 둘째 줄)을 CSS로 숨긴다. 설정의 구역은 문구도 보이는 것도 그대로다 (DP03.3 repair r5, [`ONBOARDING.md`](ONBOARDING.md) §9).
 
 **계정 패널 포털** `ctx.ui.accountSlot(el) → park()`:
 - 패널 하나(`#lms-account`)를 `el`로 **옮긴다**. DOM 이동이지 다시 mount하는 것이 아니다. 그래서 입력 중인 값과 overview 한 번 읽기가 유지된다.
@@ -189,7 +192,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
   - 옵션은 미리보기 패널의 `.lms-account__title`을 자기 제목과 겹치면 숨겨도 된다 (네 옵션 모두 숨긴다).
 - CSS 훅:
   - 패널 `.lms-account[data-source="preview"|"live"]`, 주차장 `#lms-account-park`.
-  - live 내용은 student-live 그대로다: `.student-live`, `#live-connection`, `#live-course-list`, `#live-retry`, `.live-connect-form`, `.course-notes` ….
+  - live 내용은 student-live 그대로다: `.student-live`, `#live-connection`, `#live-course-list`, `#live-retry`, `.live-connect-form`, `.course-notes` …. 구역 상태 `#live-connection [role="status"][data-presentation]`은 core의 게이트 CSS만 읽는다(옵션은 이 이름표로 줄을 숨기지 않는다).
   - 옵션은 틀(테두리, 배경, 서체, 버튼 모양)만 바꾸고 안쪽 동작은 건드리지 않는다.
 
 | 옵션 | 오늘의 슬롯 | 설정의 슬롯 |
@@ -199,7 +202,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 | c | `#c-today-slot` | `#c-set-slot` |
 | d | `#d-today-slot` | `#d-set-slot` |
 
-미리보기 패널은 정직한 안내 한 단락이다: "미리보기는 실제 학생 계정과 연결되지 않아요 …". 그리고 합성 연결 대화상자를 여는 '연결 화면 열기 (합성)' 버튼이 있다.
+미리보기 패널은 정직한 안내 한 단락이다: "미리보기는 실제 학생 계정과 연결되지 않아요 …". 그리고 합성 연결 대화상자(개발자용 경로 선택)를 여는 버튼이 있고, 그 이름은 옵션 팔레트의 낱말 그대로 '연결 · LMS 세션 · 경로 · 예시'다(DP03.3 r3 D1: 학생 연결 화면처럼 읽히는 이름을 쓰지 않는다). 미리보기의 연결 게이트에는 이 버튼이 없고 안내 단락만 있다. 안내의 낱말은 예시 칩과 같은 '예시'다('…모두 예시예요').
 
 ## 6. 펜싱과 저장
 
@@ -230,7 +233,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 
 `scoped` 검사(진실성, r2 감사 #2): core가 과목이 있는 시간표를 읽지 않았으면(`availability.courses`가 ok가 아님 — 읽기 전·503·403·저장된 시간표 없음) 계정 패널 밖의 보이는 글자·title·aria-label에 '이 시간표의 과목이 없'이 없어야 한다. 수리 전 빌드(`e9a410e5…`)에서 down·early 80렌더 중 22렌더(a 오늘·과목·기본, b 오늘·기본, c 설정, d 설정)가 FAIL했다.
 
-`count` 검사(진실성): 셀 수 없는 영역에 센 0이 그려지면 FAIL이다. 셀 수 있는지는 check.mjs가 정하지 않고 core에 묻는다: 상태의 흉내 답을 페이지와 같은 읽기 함수와 `buildLiveViewModel`에 넣어(esbuild로 묶음) availability가 ok·empty인 영역만 셀 수 있다. needs는 `needsCount.clear`일 때만, run은 `run.round`가 있을 때만이다. 보는 곳은 옵션의 수 요소 `[data-lms-count="needs"]`(네 옵션의 알약·탭 배지·⌘J 제목), `[data-lms-region]` 글자의 홀로 선 0·00, 보이는 페이지 글자·title·aria-label의 영역 문구(필요해요 0 · 필요해요 없음 · 0과목 · 새 항목 0 · 0건 · 새로 온 것이 없어요 · 마감 없음 · 복습 0 · 0/n · $0)다. '0이 아니라 모름'은 세지 않는다. 음성 대조 여섯 개(옵션이 needs.length를 찍음, core 배지 0, 없는 시간표의 0과목, 캡션의 '새 항목 0', 라운드 없는 0/3, 필요해요 띠의 맨 0)가 모두 이 검사로 FAIL한다. 옛 빌드(r2 core 뒤, 옵션 수정 전)에서는 a·b·c의 '필요해요 0'이 84렌더 중 20렌더에서 걸린다.
+`count` 검사(진실성): 셀 수 없는 영역에 센 0이 그려지면 FAIL이다. 셀 수 있는지는 check.mjs가 정하지 않고 core에 묻는다: 상태의 흉내 답을 페이지와 같은 읽기 함수와 `buildLiveViewModel`에 넣어(esbuild로 묶음) availability가 ok·empty인 영역만 셀 수 있다. needs는 `needsCount.clear`일 때만, run은 `run.round`가 있을 때만이다. 보는 곳은 옵션의 수 요소 `[data-lms-count="needs"]`(네 옵션의 알약·탭 배지·⌘J 제목), `[data-lms-region]` 글자의 홀로 선 0·00, 보이는 페이지 글자·title·aria-label의 영역 문구(필요해요 0 · 필요해요 없음 · 0과목 · 새 항목 0 · 0건 · 새로 온 것이 없어요 · 마감 없음 · 복습 0 · 0/n · $0)다. '0이 아니라 모름'·'0건이 아니라'는 어느 층에서도 세지 않는다 (DP03.3 U6: 옵션이 받은 것을 `data-lms-region="inbox"`로 달자 core 사유 '새 항목은 0이 아니라 모름'이 그 영역 안에 그대로 보였다). 음성 대조 여섯 개(옵션이 needs.length를 찍음, core 배지 0, 없는 시간표의 0과목, 캡션의 '새 항목 0', 라운드 없는 0/3, 필요해요 띠의 맨 0)가 모두 이 검사로 FAIL한다. 옛 빌드(r2 core 뒤, 옵션 수정 전)에서는 a·b·c의 '필요해요 0'이 84렌더 중 20렌더에서 걸린다.
 
 ## 7. 없는 것과 이유 (백엔드)
 

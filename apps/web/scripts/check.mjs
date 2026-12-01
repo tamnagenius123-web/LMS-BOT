@@ -3,6 +3,7 @@
 //
 //   node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b,c,d] [--views today,board] [--port 8931] [--no-build]
 //                                   [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
+//                                   [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,gate2,needs,keys,connected,gate3,r3c,gate4,r5,r7,r8]]
 //
 // PREVIEW (?mode=preview, the synthetic story).
 // Builds dist/index.html, serves it on 127.0.0.1, and for every option × view renders 1440 and 390 (light),
@@ -74,7 +75,11 @@
 //              [data-lms-region="<area>"] text for a standalone 0 or 00; the page's visible text plus title/aria-label for
 //              area phrases — 필요해요 0 · 필요해요 없음 (needs), 0과목 · 과목 0 · 시간표 0 (courses), 새로 온 것 0 · 새 항목 0 ·
 //              0건 · 새로 온 것이 없어요 (inbox), 마감 0 · 마감 없음 (deadlines), 복습 0 (study), 0/n (run), $0 (usage).
-//              '0이 아니라 모름' is the honest wording, not a count.
+//              '0이 아니라 모름' (or '0건이 아니라') is the honest wording, not a count, in every layer: core's own inbox
+//              reason prints it inside a tagged inbox region (DP03.3 U6). countControls() checks at start that a real
+//              zero beside it (a title or aria-label outside the region, the region's own text, a count element; before
+//              or after it on the same line, or at the end of the line before) is still counted and the honest wording is
+//              not; a miss stops the run (DP03.3 repair r2, r3, r6).
 //   done       truthfulness: when core counts no timetable course collected (run.counts.collected 0), no '수집 완료' or
 //              '수집이 완료' in the page's visible text or title/aria-label outside the account panel (#lms-account words
 //              the stored round itself, student-connect describeRound)
@@ -84,6 +89,14 @@
 //   settled    (every scenario but checking) when core flags no area as loading, no '확인하고 있어요' is left on the page
 //              outside the account panel: an answer that landed after the first paint reached every card
 // Screenshots: <screenshot-dir>/live-<scenario>-<option>-<view>-<width>.png (view 'default' for the empty hash).
+//
+// ONBOARDING (opt-in, DP03.3: --modes onboarding). The first-run stage, its gate and landings, rules O1–O18, K1–K2,
+// R3C1–R3C6, R5A–R5E, R7A–R7D, R8A–R8E and overview (docs/design/ui/v3/ONBOARDING.md §13; groups main, dark, reduced,
+// exits — with overview, LIVE.md §5's one exception: 04 reads the overview once more, repair r8 —, drop, gate, needs and
+// the repair groups gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys K1, connected K2, r3c R3C1–R3C6, r5 R5A–R5E, r7 R7A–R7D —
+// r7 at 360×740 too, and c at 1366×768 — and r8 R8A–R8E at 1366×768, 1280×720, 1280×732, 1536×738, 390×560, 360×740
+// and 390×844), in
+// scripts/check-onboarding.mjs, which only this mode loads; --groups picks journeys (all of them without it).
 // The summary goes to <screenshot-dir>/report.json. Exit code 1 when any check fails.
 import { execFileSync, execSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -196,7 +209,6 @@ async function countableAreas() {
 }
 /** A standalone 0 (or 00): not part of a larger number, ratio, date or time. */
 const Z = String.raw`(?<![\d/.:,])0+(?![\d/.:,])`;
-const ZERO = new RegExp(Z);
 const PHRASES = [
   ["needs", `필요해요\\s*${Z}`], ["needs", "필요해요\\s*없(?:음|어요)"],
   ["courses", `${Z}\\s*과목`], ["courses", `(?:과목|시간표)\\s*${Z}`],
@@ -207,22 +219,61 @@ const PHRASES = [
   ["run", String.raw`(?<![\d/.:,])0+\s*/\s*\d`],
   ["usage", `\\$${Z}`],
 ].map(([area, src]) => [area, new RegExp(src, "g")]);
+/** '0이 아니라 모름', '0건이 아니라', '0이 아닌': the honest wording names the zero to deny it (the text after `end`). */
+/** The honest wording right after a zero ('0이 아니라', '0건은 아니…'), on the same line: the text layer joins values with
+ *  '\n', so a real zero at a line's end never borrows the next value's '아니' (DP03.3 repair r3). */
+const denied = (text, end) => /^[^\S\n]*(?:건|개)?[^\S\n]*(?:이|가|은|는)?[^\S\n]*아니/.test(text.slice(end, end + 10));
+/** A standalone zero in an element's own text that is a count, not the honest wording that denies it. */
+const countedZero = text => [...text.matchAll(new RegExp(Z, "g"))].find(m => !denied(text, m.index + m[0].length));
 /** Counted zeros for areas core does not let count. `items` come from countProbe. */
 function countFindings(items, countable) {
   const out = [];
   for (const it of items) {
-    if (it.layer !== "text") { if (countable[it.area] === false && ZERO.test(it.text)) out.push(`${it.area} ${it.layer} ${it.at} «${it.text.trim().slice(0, 40)}»`); continue; }
+    if (it.layer !== "text") {
+      const m = countable[it.area] === false ? countedZero(it.text) : undefined;
+      if (m) out.push(`${it.area} ${it.layer} ${it.at} «${it.text.slice(Math.max(0, m.index - 16), m.index + m[0].length + 8).replace(/\s+/g, " ").trim()}»`);
+      continue;
+    }
     for (const [area, re] of PHRASES) {
       if (countable[area] !== false) continue;
       for (const m of it.text.matchAll(re)) {
-        // '0건이 아니라 모름', '0이 아닌': the honest wording names the zero to deny it
-        if (/^\s*(?:이|가|은|는)?\s*아니/.test(it.text.slice(m.index + m[0].length, m.index + m[0].length + 8))) continue;
+        if (denied(it.text, m.index + m[0].length)) continue;
         out.push(`${area} «${it.text.slice(Math.max(0, m.index - 12), m.index + m[0].length + 8).replace(/\s+/g, " ").trim()}»`);
       }
     }
   }
   return [...new Set(out)];
 }
+/** Negative controls for the honest-wording exemption (DP03.3 repair r2, the audit's note on cdf58e91): core's inbox reason
+ *  '새 항목은 0이 아니라 모름' sits inside a tagged inbox region, and denied() exempts it in every layer. A real zero next
+ *  to it — a title or aria-label outside the region, the region's own text, a count element — is still counted. Checked
+ *  at start, on items shaped as countProbe makes them: a control the rule misses (or the honest wording it counts) stops
+ *  the run, since the count verdicts could not be trusted. */
+function countControls() {
+  const HONEST = "새 항목은 0이 아니라 모름", none = { needs: false, courses: false, inbox: false, deadlines: false, study: false, run: false, usage: false };
+  const region = text => ({ layer: "region", area: "inbox", text, at: "section.inbox" });
+  // the text layer: the page's visible text, then the title/aria-label values of shown elements, one per line
+  const page = (...attrs) => ({ layer: "text", area: null, text: ["오늘", HONEST, ...attrs].join("\n"), at: "body" });
+  const cases = [
+    ["the honest reason, in its region and on the page", [region(HONEST), page(HONEST)], false],
+    ["aria-label '새 항목 0' outside the region", [region(HONEST), page("새 항목 0")], true],
+    ["title '받은 공지 0건' outside the region", [region(HONEST), page("받은 공지 0건")], true],
+    ["aria-label '새 항목 0' after an honest aria-label", [region(HONEST), page(HONEST, "새 항목 0")], true],
+    ["aria-label '필요해요 0' beside the honest inbox reason", [region(HONEST), page("필요해요 0")], true],
+    ["the region: the honest reason, then a real 0", [region(`${HONEST} · 공지 0건`), page()], true],
+    ["a count element 0 beside the honest reason", [region(HONEST), { layer: "count", area: "inbox", text: "0", at: "span.count" }, page()], true],
+    // the text layer joins values with '\n': a real zero at a line's end never borrows the next line's '아니' (DP03.3 r3)
+    ["aria-label '새 항목 0', then a value starting with '아니'", [region(HONEST), page("새 항목 0", "아니요, 나중에")], true],
+    ["the region: a real 0 at a line's end, then '이 아니…' on the next line", [region(`공지 0\n이 아니면 다시 확인`), page()], true],
+    // a real zero BEFORE the honest wording on the same line: the exemption reads only what follows its own zero, never a
+    // later '아니' on the line (DP03.3 r6, audit-r2 checks-4)
+    ["title '받은 공지 0건 · ' then the honest reason on the same line", [region(HONEST), page(`받은 공지 0건 · ${HONEST}`)], true],
+    ["the region: a real 0, then the honest reason on the same line", [region(`공지 0건 · ${HONEST}`), page()], true],
+  ];
+  const wrong = cases.filter(([, items, caught]) => (countFindings(items, none).length > 0) !== caught).map(([label, , caught]) => `${label}: ${caught ? "missed" : "counted"}`);
+  if (wrong.length) throw new Error(`count rule negative controls: ${wrong.join(" · ")}`);
+}
+countControls();
 /** Strings that exist only in the synthetic story (scripts/fixture-markers.mjs: core/fixtures.ts bundled with esbuild,
  *  plus the preview persona and label). This scenario set's own live clock and test courses must not contain one. */
 async function fixtureMarkers() {
@@ -238,7 +289,7 @@ const server = createServer((req, res) => {
   if ((req.url ?? "/").split("?")[0].replace(/\/$/, "/index.html") === "/index.html") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(html); }
   else { res.writeHead(404); res.end(); }
 });
-const MARKERS = MODES.includes("live") ? await fixtureMarkers() : [];
+const MARKERS = MODES.includes("live") || MODES.includes("onboarding") ? await fixtureMarkers() : [];
 const { countable: COUNTABLE, core: CORE } = MODES.includes("live") ? await countableAreas() : { countable: {}, core: {} };
 await new Promise(r => server.listen(PORT, "127.0.0.1", r));
 await mkdir(outDir, { recursive: true });
@@ -319,7 +370,7 @@ async function run(option, view, width, variant) {
   const page = await ctx.newPage(), errors = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
   page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
-  const q = new URLSearchParams({ ui: option, drop: "0" });
+  const q = new URLSearchParams({ ui: option, drop: "0", onboarding: "0" });
   if (variant === "dark") q.set("theme", "dark");
   if (variant === "auth") q.set("state", "auth");
   await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&${q}#${view}`, { waitUntil: "load" });
@@ -355,7 +406,7 @@ async function connections(option, width) {
   const page = await ctx.newPage(), errors = [];
   page.on("console", m => { if (m.type() === "error") errors.push(m.text().slice(0, 200)); });
   page.on("pageerror", e => errors.push("pageerror: " + e.message.slice(0, 200)));
-  await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&ui=${option}&drop=0#today`, { waitUntil: "load" });
+  await page.goto(`http://127.0.0.1:${PORT}/index.html?mode=preview&ui=${option}&drop=0&onboarding=0#today`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(1200);
   // Tags the first on-screen match with data-check-hit (an off-canvas or hidden panel's copy does not count).
@@ -487,7 +538,7 @@ async function liveRun(scen, option, view, width) {
   };
   await page.route(`${origin}/api/**`, answer);
   await page.route(`${origin}/memory/**`, answer);
-  await page.goto(`${origin}/?ui=${option}&drop=0${view === "default" ? "" : "#" + view}`, { waitUntil: "load" });
+  await page.goto(`${origin}/?ui=${option}&drop=0&onboarding=0${view === "default" ? "" : "#" + view}`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(s.readAtMs ?? 1600);
   const name = `live-${scen}-${option}-${view}-${width}`;
@@ -535,9 +586,12 @@ try {
       if (["today", "settings", "courses"].includes(v)) await liveRun(scen, o, v, 390);
     }
   }
+  if (MODES.includes("onboarding")) await (await import("./check-onboarding.mjs")).runOnboarding({ browser, port: PORT, outDir, options: OPTIONS, results,
+    markers: MARKERS, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups: flag("groups", null)?.split(",") ?? null });
 } finally { await browser.close(); server.close(); }
 const failed = results.filter(r => Object.values(r.checks).includes("FAIL"));
 const live = results.filter(r => r.mode === "live"), liveFailed = failed.filter(r => r.mode === "live");
 await writeFile(join(outDir, "report.json"), JSON.stringify({ when: new Date().toISOString(), total: results.length, failed: failed.length, markers: MARKERS, results }, null, 2));
-console.log(`\n${results.length - failed.length}/${results.length} renders clean (${results.filter(r => r.connections).length} of them 연결 paths; live ${live.length - liveFailed.length}/${live.length}, ${MARKERS.length} fixture markers) · report ${join(outDir, "report.json")}`);
+const onb = results.filter(r => r.mode === "onboarding"), onbFailed = failed.filter(r => r.mode === "onboarding");
+console.log(`\n${results.length - failed.length}/${results.length} renders clean (${results.filter(r => r.connections).length} of them 연결 paths; live ${live.length - liveFailed.length}/${live.length}, ${MARKERS.length} fixture markers${onb.length ? `; onboarding ${onb.length - onbFailed.length}/${onb.length}` : ""}) · report ${join(outDir, "report.json")}`);
 process.exit(failed.length ? 1 : 0);

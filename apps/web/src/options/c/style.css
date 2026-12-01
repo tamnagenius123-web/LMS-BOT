@@ -345,3 +345,31 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .tday-live .lcd-row .cell[data-run="partial"] .k, .tday-live .lcd-row .cell[data-run="failed"] .k { background: var(--fail); opacity: 1; }
 .tday-live .lcd-row .cell[data-run="stopped"] .k { background: var(--need); opacity: 1; }
 .set-pane .sess-row .run-ratio { margin-left: 6px; color: var(--muted); font-family: var(--f-num); font-size: 12px; }
+
+/* ---------- DP03.3 · first-run onboarding (core/onboarding/) ---------- */
+/* Token bridge: core's stage, dock and gate read only --lms-ui-*. c 「크롬」 is the design direction, so core's defaults
+   (core/onboarding/onboarding.css) are these very values: every name below resolves to exactly core's default in light and
+   dark (the faces aside: core cannot assume c's). A var() follows c's own token in both themes; a literal has no c token.
+   The dark block restates each name core's dark block sets, at its specificity (:root[data-theme]), so c's mapping wins. */
+:root {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--pane); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: #5b606d; /* --muted is 3.9:1 on the canvas; this step is 5.2:1 (6.2:1 on the pane) */
+  --lms-ui-line: var(--line); --lms-ui-accent: var(--acc); --lms-ui-on-accent: var(--acc-ink); --lms-ui-need: var(--need);
+  --lms-ui-ok: var(--ok); --lms-ui-fail: var(--fail); --lms-ui-run: var(--run);
+  --lms-ui-dock: #0d0f14; --lms-ui-on-dock: #f3f4f7; --lms-ui-on-dock-2: #b9bdc8; /* the light dock is a near-black slab */
+  --lms-ui-radius: var(--r-lg); --lms-ui-shadow: 0 10px 24px -14px rgba(10, 12, 18, .28); /* --shadow-card's drop without its bevel */
+  --lms-ui-topbar: var(--top-h);
+  --lms-ui-font-display: var(--f-display); --lms-ui-font-ui: var(--f-ui); --lms-ui-font-num: var(--f-num);
+}
+:root[data-theme="dark"] {
+  --lms-ui-bg: var(--canvas); --lms-ui-pane: var(--pane); --lms-ui-field: var(--field);
+  --lms-ui-ink: var(--ink); --lms-ui-ink-2: var(--ink-soft); --lms-ui-line: var(--line);
+  --lms-ui-ok: var(--ok); --lms-ui-fail: var(--fail); --lms-ui-run: var(--run);
+  --lms-ui-dock: var(--pane); --lms-ui-on-dock: var(--ink); --lms-ui-on-dock-2: var(--ink-soft); /* dark: the dock is a pane */
+}
+@media (max-width: 760px) { :root { --lms-ui-topbar: 52px; } } /* c's phone top bar (app.css .topbar) */
+/* the live 오늘's example slot is core's: nothing of c's own goes in it, and while empty it takes no room */
+.tday-live [data-lms-slot="example"]:empty { display: none; }
+/* 설정 · 화면: ask core's first-run guide and the landing's name tags again */
+.set-onb { display: flex; flex-wrap: wrap; gap: 0 10px; margin: 2px 0 0 -6px; }
+.set-onb .btn-link { min-height: 34px; font-size: 13px; }

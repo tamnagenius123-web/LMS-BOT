@@ -327,7 +327,8 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.deepEqual([down.title, down.canLand, down.next, down.word], ["연결 상태를 확인하지 못했어요", "button", "section", "서버 응답 없음"]);
   assert.equal([down.primary, down.exit].find(b => b?.action === "land")?.label, "오늘로 가기");
   assert.deepEqual([g("rejected", CONNECTIONS[3]!, null).form, g("reauth", view(), { status: "reauth_required" }).form], [true, true]);
-  assert.match(g("rejected", CONNECTIONS[4]!, null).lines.map(l => l.text).join(), /거부 사유가 전달되지 않았어요/);
+  // r3 D5: the section beside the gate shows the school's reason (or its own fallback); the gate says what it means.
+  assert.match(g("rejected", CONNECTIONS[4]!, null).lines.map(l => l.text).join(), /학교가 이 아이디와 비밀번호로는 로그인을 받지 않았어요/);
 
   // Verified.
   const notStarted = g("verified", view(), { status: "awaiting_collection" });
@@ -338,15 +339,18 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.deepEqual([asked.title, asked.next, asked.primary], ["첫 읽기를 요청하고 있어요", "wait", null]);
   const transient = g("checking", null, null, { submission: null, requested: true });
   assert.equal(transient.title, "첫 읽기를 요청하고 있어요", "the reload after collect() is not '연결 상태를 확인하지 못했어요'");
-  const committedNoTimetable = g("verified", view({ collection: { status: "committed", reason: null } }), { status: "awaiting_collection" }, { submission: null, requested: true });
+  // Since #843 a first read that went through answers committed with its stored round (a receipt): those are the views
+  // below. committed with no round is a record from before results were kept (repair R17, its own test).
+  const collected = { status: "committed", reason: null, result: round("collected", COURSES.map(c => ({ courseKey: c.id, status: "collected" as const }))) } as const;
+  const committedNoTimetable = g("verified", view({ collection: collected }), { status: "awaiting_collection" }, { submission: null, requested: true });
   assert.equal(committedNoTimetable.title, "읽기를 요청했어요");
   assert.equal(committedNoTimetable.steps[1]!.note, "요청함 · 결과 모름");
-  const found = g("verified", view({ collection: { status: "committed", reason: null } }), { status: "ready", courses: COURSES, updatedAt: null });
+  const found = g("verified", view({ collection: collected }), { status: "ready", courses: COURSES, updatedAt: null });
   assert.deepEqual([found.title, found.next, found.canLand, found.pose, found.word], ["내 시간표를 찾았어요", "land", "auto", "done", "완료"]);
   assert.deepEqual(found.steps.map(s => [s.state, s.note]), [["done", "확인됨"], ["done", "3과목"], ["later", "준비 중"]]);
-  const noCourse = g("verified", view({ collection: { status: "committed", reason: null } }), { status: "ready", courses: [], updatedAt: null });
+  const noCourse = g("verified", view({ collection: collected }), { status: "ready", courses: [], updatedAt: null });
   assert.doesNotMatch(noCourse.steps[1]!.note, /\d/, "never a bare 0");
-  const readsNotices = gateView("verified", view({ collection: { status: "committed", reason: null } }), { status: "ready", courses: COURSES, updatedAt: null },
+  const readsNotices = gateView("verified", view({ collection: collected }), { status: "ready", courses: COURSES, updatedAt: null },
     { timetable: true, notices: true, deadlines: false }, { submission: null, requested: true });
   assert.deepEqual([readsNotices.steps[2]!.state, readsNotices.steps[2]!.note], ["unknown", "읽기 요청함 · 결과 모름"], "the capability flag changes the copy");
   const blocked = g("verified", view({ collection: { status: "blocked", reason: COL_REASON } }), { status: "ready", courses: COURSES, updatedAt: null });
@@ -354,7 +358,7 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.ok(blocked.lines.some(l => l.aux && l.text === COL_REASON));
   const relogin = g("verified", CONNECTIONS[13]!, { status: "ready", courses: COURSES, updatedAt: null });
   assert.deepEqual([relogin.title, relogin.form, relogin.next], ["학교 로그인을 다시 확인해 주세요", true, "form"]);
-  for (const c of [view(), view({ collection: { status: "committed", reason: null } })])
+  for (const c of [view(), view({ collection: collected }), view({ collection: { status: "committed", reason: null } })])
     assert.equal(g("verified", c, OVERVIEWS[1]!).form, false, "a verified connection never reopens the form by itself");
 });
 
@@ -415,7 +419,7 @@ test("example corpus: periods only, judgments from the body with the source line
   const v = EXAMPLE.video;
   assert.ok(v.transcript.some(line => line.text.includes(v.span)), "the quiz comes from the transcript");
   assert.equal(v.candidates.length, 2, "two candidates; the date is the student's pick");
-  assert.deepEqual(v.candidates.map(c => c.pick), ["this-week", "next-week"]);
+  assert.deepEqual(v.candidates.map(c => c.pick), ["next-week", "this-week"], "repair R3: the quoted words' own reading first");
   assert.match(v.deadline.candidate, /후보/);
   assert.deepEqual(EXAMPLE.courses, ["자료구조", "현대소설의 이해", "통계학 입문"]);
   assert.ok(EXAMPLE.classes.every(c => /^\d-\d교시$/.test(c.period)), "periods only");

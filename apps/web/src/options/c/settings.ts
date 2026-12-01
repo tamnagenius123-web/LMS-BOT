@@ -3,10 +3,11 @@
 // chooser) and, in the preview only, the trial's tool-access map and automatic rules (the ⌘J 설정 panel's content).
 // Live: the panel is the student's real account surfaces (connection, timetable, course notes, memory, recording),
 // moved in, never re-mounted; nothing here restyles their insides beyond spacing and type. The pane that holds the
-// slot is built once, so no repaint ever replaces it while it holds the panel.
+// slot is built once, so no repaint ever replaces it while it holds the panel. DP03.3: the 화면 card also offers the
+// first-run guide again ('처음 안내 다시 보기') and the landing's name tags ('이름표 다시 보기'), in preview and live.
 import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { esc, I, must, statusTag } from "./kit.js";
+import { closest, esc, I, must, statusTag } from "./kit.js";
 import { lmsSession, measuredRatio, schoolSilent } from "./shell.js";
 
 const THEMES = [["system", "시스템"], ["light", "라이트"], ["dark", "다크"]] as const;
@@ -64,7 +65,8 @@ export function initSettings(app: AppC): ViewMod {
     return `<div class="pane set-pane"><h3 class="t-ui">화면</h3>
       <label class="sess-row"><span class="grow">테마</span><select data-pref="theme">${THEMES.map(([v, l]) => `<option value="${v}" ${vm.prefs.theme === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>
       <label class="sess-row"><span class="grow">모션 줄이기</span><input type="checkbox" data-pref="motion" ${vm.prefs.motion === "reduced" ? "checked" : ""}></label>
-      <p class="t-cap muted set-why">화면 디자인(옵션)은 옵션 칩에서 바꿔요.</p></div>`;
+      <p class="t-cap muted set-why">화면 디자인(옵션)은 옵션 칩에서 바꿔요.</p>
+      <div class="set-onb"><button class="btn-link" type="button" data-onb="replay">처음 안내 다시 보기</button><button class="btn-link" type="button" data-onb="tour">이름표 다시 보기</button></div></div>`;
   }
   function agentHTML(vm: ViewModel): string {
     if (vm.source === "live") {
@@ -92,6 +94,13 @@ export function initSettings(app: AppC): ViewMod {
     if (mo) mo.checked = vm.prefs.motion === "reduced";
   }
 
+  // DP03.3: the first-run stage and the landing's name tags are core's; this card only asks for them again. The tags sit on
+  // 오늘's regions, so 오늘 is shown first (core offers the tour only after a landing; before one it changes nothing).
+  sec.addEventListener("click", e => {
+    const b = closest(e, "[data-onb]"); if (!b) return;
+    if (b.dataset.onb === "replay") ctx.actions.onboarding.replay();
+    else { ctx.go("today"); ctx.actions.onboarding.tour(); }
+  });
   sec.addEventListener("change", e => {
     const t = e.target;
     if (t instanceof HTMLSelectElement && t.dataset.pref === "theme") ctx.actions.prefs.setTheme(t.value === "dark" ? "dark" : t.value === "light" ? "light" : "system");

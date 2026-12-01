@@ -1,0 +1,1 @@
+2026-12-01 13:45 KST	03 LCD 숫자 칸의 0 채움을 없애고('02' → '2', 제목의 2건과 같은 수), D-n의 'D-'를 UI 글꼴로 그린다(tileParts). 마감 배지도 같다	'02'와 '1'이 섞였고, 넓은 숫자 글꼴에서 D-8이 0-8로 읽혔다(심사)	claude (UI lane)	47d38718; R3C6 base FAIL ×8 → ok; tests/web-onboarding-repair-r3c.test.ts C6; web-onboarding-beats.test.ts 기대값 갱신

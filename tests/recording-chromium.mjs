@@ -136,7 +136,7 @@ try {
     requests[index].release();
     await until(async () => requests[index].complete && (await state()).finished === finished, "Synthetic transcription did not complete");
   }
-  await cdp("Page.navigate", { url: origin + "/app" });
+  await cdp("Page.navigate", { url: origin + "/app?onboarding=0" });
   await until(() => evaluate(`!!${panel}`), "Actual built main entry did not mount recording controls");
   assert.equal(await evaluate(`Array.from(${panel}.querySelectorAll('button')).every(b => b.disabled)`), true);
   assert.match(await evaluate(`${panel}.textContent`), /미연결/);

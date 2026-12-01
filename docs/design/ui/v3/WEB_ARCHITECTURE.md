@@ -74,8 +74,11 @@ open apps/web/dist/index.html    # 파일로 열면 워크스페이스 미리보
 ```sh
 NODE_PATH=$(npm root -g) node apps/web/scripts/check.mjs <screenshot-dir> \
   [--options a,b,c,d] [--views today,board,notes,calendar,courses,settings] [--port 8931] [--no-build] \
-  [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
+  [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early] \
+  [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,needs]]
 ```
+
+미리보기·live 렌더는 모두 `?onboarding=0`으로 연다. `--modes onboarding`(스스로 고를 때만)은 첫 실행 무대·게이트·착지를 O1–O18로 잰다 (`scripts/check-onboarding.mjs`, [`ONBOARDING.md`](ONBOARDING.md) §13). 이 모드만 그 모듈을 읽으므로 기본 모드의 동작은 그대로다.
 
 빌드한 뒤 `dist/index.html`을 127.0.0.1에 띄운다. **미리보기**(`?mode=preview`)는 옵션 × 화면마다 다음을 찍는다.
 - 1440 라이트, 390 라이트, 1440 다크
@@ -164,13 +167,15 @@ tests/web-model.test.ts, web-store.test.ts, web-actions.test.ts, web-mascot.test
 - 옵션은 `ctx.model`로만 읽고 `ctx.actions`로만 바꾼다. 옵션끼리는 서로 import하지 않는다.
 - `unmount()`는 자기가 단 리스너·타이머·문서 노드를 모두 걷는다.
 - core는 옵션이 mount돼 있는 동안만 그 CSS를 `style#lms-option-css`에 넣고, `html[data-option]`을 단다.
+- 첫 실행 온보딩 훅 (DP03.3 U6, [`ONBOARDING.md`](ONBOARDING.md) §4·§5). 옵션은 core의 무대·착지·둘러보기가 옵션 마크업을 모른 채 찾도록 속성만 단다: 오늘의 이미 있는 요소에 `data-lms-region`(hero · needs · strip · inbox · classes · deadlines · nav · agent, nav는 사이드와 탭바 둘 다), 과목 칩마다 `data-lms-item`, live 오늘에 다시 그리지 않는 빈 `data-lms-slot="example"` 하나(내용과 표시는 core만 정한다). CSS는 `--lms-ui-*` 토큰 다리(다크는 core와 같은 `:root[data-theme="dark"]`), 설정 '화면' 카드는 [처음 안내 다시 보기](`actions.onboarding.replay`)·[이름표 다시 보기](오늘로 간 뒤 `actions.onboarding.tour`), `shouldDrop()` 첫 줄은 `html[data-lms-onb]`이면 false. core는 옵션 클래스를 읽지 않는다.
 
 **`AppContext`**: `model`(커밋마다 새로 만든다), `subscribe(model, change)`, `route`/`go`/`onRoute`, `actions`, `ui`.
-- `change.scopes`는 run, inbox, board, notes, calendar, plan, todos, study, materials, agent, prefs, review 중에서 온다.
+- `change.scopes`는 run, inbox, board, notes, calendar, plan, todos, study, materials, agent, prefs, review, onboarding(DP03.3) 중에서 온다.
 - `change.source`는 action, sync(다른 탭), effect(타이머) 중 하나다.
 - `ui`는 `announce`, `renderReadback`, `theme`, `reducedMotion`, `openConnections(returnFocus?)`, `openConnect(returnFocus?)`, `accountSlot(el)`을 준다.
   - `openConnections`는 live에서 `go("settings")`다 (live에는 합성 연결 대화상자가 없다).
   - `openConnect`(DP03.3)는 연결 게이트를 그 자리에서 단독 시트로 연다 (`core/onboarding/gate-sheet.ts`, [`ONBOARDING.md`](ONBOARDING.md) §9). live는 계정 패널의 `#live-connection` 구역만 빌려 와 시트에 넣고 닫을 때 돌려준다. preview는 같은 시트에 미리보기 안내를 넣는다. `{kind:"connect"}` 대상(live account needs)이 이것을 부른다.
+  - 첫 실행 무대(DP03.3 U3, `core/onboarding/controller.ts`·`stage.ts`)는 `boot()`가 옵션 mount **전에** 정한다. 무대가 떠 있는 동안 `html[data-lms-onb]`이 있고 `#app`은 inert·숨김, 경로는 today다. 옵션의 아침 드롭은 그 속성을 보고 재생하지 않는다 ([`ONBOARDING.md`](ONBOARDING.md) §4, §10 무대 구현). 01–03 박자(U4, `stage-beats.ts`)는 무대 안의 예시 워크스페이스이고, 그 안의 선택(날짜 후보, 보드)은 온보딩 기록에만 쓴다. `ctx.actions`는 부르지 않는다. 04 게이트와 05 착지(U5, `gate.ts`·`landing.ts`)는 같은 `connectSlot`으로 실제 구역을 빌려 쓰고, 착지는 옵션의 `data-lms-region`으로만 옵션을 찾는다. live 오늘의 예시 자리는 `guardAccount`와 함께 core가 채우고 비운다.
   - `accountSlot(el) → park()`는 계정 패널 하나(`#lms-account`)를 `el`로 옮긴다. 다시 mount하지 않는다. 마지막 슬롯만 패널을 가지고, core는 옵션을 바꾸기 전과 슬롯이 문서에서 떨어졌을 때 스스로 park한다. 옵션 관례: 보일 때 `park ??= ctx.ui.accountSlot(slot)`, 떠날 때 `park?.(); park = null`. 패널을 가진 슬롯 위에 park 없이 innerHTML을 쓰지 않는다. 미리보기 패널의 `.lms-account__title`은 옵션 제목과 겹치면 숨겨도 된다 ([`LIVE.md`](LIVE.md) §5).
 - `model.source`는 `preview` 또는 `live`이고, CSS 훅은 `html[data-source]`다. `model.availability[area]`는 `{ state: ok|empty|loading|unavailable, reason }`이다. 미리보기는 모두 ok이고, live는 출처가 없는 영역에 한국어 이유를 준다. 옵션은 그 자리에 이유를 그리고, 출처가 없는 값을 0이나 '없음'으로 그리지 않는다 (`LIVE.md` §4).
 - `model.needsCount`(`NeedsCount { n, complete, badge, phrase, clear }`)는 필요해요 수를 찍는 유일한 값이다. 옵션은 `needs.length`를 찍지 않는다: 확인 중에는 n이 null('확인 중')이고, live 대기열은 계정 일만 담아 live의 0은 '—' · '계정 할 일 없음 · 나머지는 모름'이다. 초록·숨김·'없어요'는 `clear`일 때만 쓴다 (`LIVE.md` §3).
@@ -319,7 +324,7 @@ live(일반 주소, DP03.2) 렌더마다 검사하는 것 (흉내 낸 학생 API
 | origin | 자기 출처 밖으로 요청했다 |
 | route | 빈 해시: 어느 시나리오든 해시를 쓰지 않는다 (오늘). DP03.2까지 signed-out은 `#settings`였다 |
 | held | (checking) 읽기 전에 붙잡은 답이 하나라도 왔다. 그러면 그 렌더는 확인 중 상태가 아니다 |
-| count | (DP03.2 r2, 진실성) 셀 수 없는 영역에 센 0이 그려졌다. 셀 수 있는지는 core가 정한다: 상태의 흉내 답을 페이지와 같은 읽기 함수(student-live `loadStudentOverview`, student-connect `loadStudentConnection`, live/source `toLiveConnection`)와 `buildLiveViewModel`에 시작할 때 넣어 본다 (checking은 둘 다 null). availability가 ok·empty면 셀 수 있다. 단 needs는 `needsCount.clear`일 때만(live의 0은 계정 일만 센 것), run은 잰 라운드(`run.round`)가 있을 때만이다. 보는 곳: 옵션의 수 요소 `[data-lms-count="<영역>"]`와 `[data-lms-region="<영역>"]` 글자 안의 홀로 선 0·00, 그리고 보이는 페이지 글자와 title·aria-label 안의 영역 문구 — 필요해요 0 · 필요해요 없음(needs), 0과목 · 과목 0 · 시간표 0(courses), 새로 온 것 0 · 새 항목 0 · 0건 · 새로 온 것이 없어요(inbox), 마감 0 · 마감 없음(deadlines), 복습 0(study), 0/n(run), $0(usage). '0이 아니라 모름'은 정직한 말이라 세지 않는다 |
+| count | (DP03.2 r2, 진실성) 셀 수 없는 영역에 센 0이 그려졌다. 셀 수 있는지는 core가 정한다: 상태의 흉내 답을 페이지와 같은 읽기 함수(student-live `loadStudentOverview`, student-connect `loadStudentConnection`, live/source `toLiveConnection`)와 `buildLiveViewModel`에 시작할 때 넣어 본다 (checking은 둘 다 null). availability가 ok·empty면 셀 수 있다. 단 needs는 `needsCount.clear`일 때만(live의 0은 계정 일만 센 것), run은 잰 라운드(`run.round`)가 있을 때만이다. 보는 곳: 옵션의 수 요소 `[data-lms-count="<영역>"]`와 `[data-lms-region="<영역>"]` 글자 안의 홀로 선 0·00, 그리고 보이는 페이지 글자와 title·aria-label 안의 영역 문구 — 필요해요 0 · 필요해요 없음(needs), 0과목 · 과목 0 · 시간표 0(courses), 새로 온 것 0 · 새 항목 0 · 0건 · 새로 온 것이 없어요(inbox), 마감 0 · 마감 없음(deadlines), 복습 0(study), 0/n(run), $0(usage). '0이 아니라 모름'·'0건이 아니라'는 정직한 말이라 어느 층에서도 세지 않는다 (DP03.3 U6: core의 받은 것 사유가 옵션의 inbox 영역 안에 그대로 보인다) |
 | done | (r2 감사 수리, 진실성) core가 시간표 과목을 하나도 모으지 않았다고 하는데(`run.counts.collected` 0, 시작할 때 같은 방법으로 core에 묻는다) 계정 패널(`#lms-account`, 라운드 자체를 말한다) 밖의 보이는 글자·title·aria-label에 '수집 완료'·'수집이 완료'가 있다 |
 | settled | (r2 감사 수리) checking 밖의 상태에서 core가 loading인 영역이 없는데 계정 패널 밖에 '확인하고 있어요'가 남아 있다. 첫 그림 뒤에 온 답(late: overview가 연결보다 늦게 옴)이 모든 카드에 닿았는지 본다 |
 | scoped | (r2 감사 #2 수리, 진실성) core가 과목이 있는 시간표를 읽지 않았는데(`availability.courses`가 ok가 아님, 시작할 때 core에 묻는다) 계정 패널 밖의 보이는 글자·title·aria-label에 '이 시간표의 과목이 없'이 있다. 읽지 않은 과목에 대한 주장이다 |

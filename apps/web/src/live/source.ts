@@ -19,8 +19,9 @@ export interface LiveController extends LiveSource {
   suspend(): void;
   /** pageshow from the back-forward cache: read the connection again. */
   resume(): void;
-  /** DP03.3: the connection section's handle, once student-live has mounted (live/boot.ts; the source is made first). */
-  attach(connection: ConnectionHandle): void;
+  /** DP03.3: the connection section's handle, once student-live has mounted (live/boot.ts; the source is made first), and
+   *  student-live's timetable re-read (refresh() calls it; repair R15). */
+  attach(connection: ConnectionHandle, rereadTimetable?: () => void): void;
 }
 
 /** Anything but a parsed view is 'unavailable': the screen says the state could not be read, never 'unconnected'. */
@@ -30,7 +31,7 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection()): LiveController {
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
-  let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null;
+  let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const clear = () => { epoch++; overview = null; connection = null; emit(); };
@@ -38,7 +39,16 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     accountHost,
     // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
     get connection() { return handle; },
-    attach(connection) { handle = connection; },
+    attach(connection, reread) { handle = connection; rereadTimetable = reread ?? null; },
+    refresh() {
+      if (changing || suspended) return;
+      // Cleared first (the epoch fences any answer from before), then the connection, the section and the timetable are
+      // read again; the overview comes back through student-live's fence (overview()).
+      clear();
+      void source.load();
+      handle?.reload();
+      rereadTimetable?.();
+    },
     snapshot: (): LiveSnapshot => ({ overview, connection }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {

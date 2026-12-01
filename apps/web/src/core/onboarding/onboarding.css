@@ -1,4 +1,5 @@
-/* DP03.3 onboarding (core). Imported by core/base.css, so it sits under every option's stylesheet.
+/* DP03.3 onboarding (core). Imported by core/base.css, so it sits under every option's stylesheet. Two parts: the
+   connection gate on its own (U2, data-mode="gate") and the first-run stage (U3, data-mode="stage": 00 arrive, the dock).
    Token bridge: the defaults below are option c 「크롬」's values (light, then dark); an option remaps --lms-ui-* in its
    own light and dark blocks (docs/design/ui/v3/ONBOARDING.md §5). Values written as var() follow the theme by themselves;
    literal values (ink-2, the dock) carry their own dark value here. Nothing here styles an option's own markup. */
@@ -12,7 +13,11 @@
   --lms-ui-shadow-pop: 0 24px 60px -24px rgba(10, 12, 18, .42), 0 4px 12px -4px rgba(10, 12, 18, .12);
   --lms-ui-scrim: rgba(10, 12, 18, .42);
   --lms-ui-topbar: 56px;
-  --lms-ui-font-display: system-ui, sans-serif; --lms-ui-font-ui: system-ui, sans-serif; --lms-ui-font-num: ui-monospace, monospace;
+  /* c's faces by name, then the fallbacks the normal URL draws with (it drops every remote font, switcher.ts
+     withoutRemoteFonts): an option without these faces, or the normal URL, gets Apple SD Gothic Neo / Noto Sans KR. */
+  --lms-ui-font-display: "ClimateCrisisKRVF", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --lms-ui-font-ui: "SuitVariable", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif;
+  --lms-ui-font-num: "DepartureMono", "SuitVariable", ui-monospace, monospace;
 }
 :root[data-theme="dark"] {
   --lms-ui-bg: #0c0e13; --lms-ui-pane: #151820; --lms-ui-field: #1b1f28;
@@ -50,7 +55,8 @@
 .lms-gate__close { flex: none; display: grid; place-items: center; width: 36px; height: 36px; margin: -4px -8px -4px 0; padding: 0; border: 0; border-radius: 10px;
   background: transparent; color: var(--lms-ui-ink-2); font: 400 22px/1 var(--lms-ui-font-ui); cursor: pointer; }
 .lms-gate__close:hover { background: var(--lms-ui-field); color: var(--lms-ui-ink); }
-.lms-gate__title { margin: 10px 0 6px; color: var(--lms-ui-ink); font: 800 22px/1.25 var(--lms-ui-font-display); letter-spacing: -.02em; }
+/* Korean headings take the UI face: the heavy display face is hard to read in Korean at these sizes (repair R7). */
+.lms-gate__title { margin: 10px 0 6px; color: var(--lms-ui-ink); font: 800 22px/1.25 var(--lms-ui-font-ui); letter-spacing: -.02em; }
 /* The heading takes focus only as the sheet's starting point (tabindex -1, never in the Tab order): no ring, whatever an
    option's global :focus-visible rule says. */
 .lms-gate .lms-gate__title:focus, .lms-gate .lms-gate__title:focus-visible { outline: none; box-shadow: none; }
@@ -60,8 +66,12 @@
 /* The server's own words, verbatim, behind 자세히. */
 .lms-gate__why { margin: 6px 0 0; color: var(--lms-ui-ink-2); font-size: 13px; }
 .lms-gate__why[hidden] { display: none; }
-.lms-gate__why summary { width: max-content; padding: 4px 0; font-weight: 650; cursor: pointer; }
+/* A target like any other (§12): at least 32px here, 44px at 640 and under (below). */
+.lms-gate__why summary { width: max-content; min-width: 32px; min-height: 32px; padding: 6px 0; line-height: 20px; box-sizing: border-box; font-weight: 650; cursor: pointer; }
 .lms-gate__why-body p { margin: 4px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--lms-ui-field); font: 400 13px/1.5 var(--lms-ui-font-ui); }
+/* Next to the form, before a password is typed: who runs the site and what happens to the password (flow.ts TRUST). */
+.lms-gate__lines .lms-gate__trust { margin: 10px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--lms-ui-field); box-shadow: inset 3px 0 0 var(--lms-ui-ink);
+  color: var(--lms-ui-ink); font: 500 13px/1.55 var(--lms-ui-font-ui); white-space: pre-line; }
 /* ① → ② → ③: a cell changes only on a real answer (no timer, no percent). */
 .lms-gate__steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
 .lms-gate__step { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 8px; align-content: start; align-items: center; padding: 10px 12px;
@@ -92,6 +102,8 @@
 .lms-gate .live-connect-form input { width: 100%; min-height: 44px; box-sizing: border-box; padding: 0 12px; border: 1px solid var(--lms-ui-line); border-radius: 10px;
   background: var(--lms-ui-field); color: var(--lms-ui-ink); font: 400 16px/1.4 var(--lms-ui-font-ui); }
 .lms-gate .live-connect-form .live-actions { margin-top: 4px; }
+/* While the section's form is open its own [계정 연결] row repeats it: the form's buttons are the ones to press. */
+.lms-gate #live-connection:has(> .live-connect-form:not([hidden])) > .live-actions { display: none; }
 /* The form's [연결하기] and the gate's own primary are the one accent on the sheet at a time. */
 .lms-gate #live-connection .live-connect-form button[type="submit"], .lms-gate__btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); border-color: rgba(10, 12, 18, .16); }
 /* The preview: its own not-connected notice where the live form would be (context.ts previewNotice). */
@@ -112,4 +124,508 @@
   .lms-gate__note { grid-column: 3; grid-row: 1; justify-self: end; text-align: right; }
   .lms-gate #live-connection button, .lms-gate .lms-account__notice button, .lms-gate__btn { min-height: 44px; }
   .lms-gate__acts { flex-direction: column; align-items: stretch; }
+  .lms-gate__why summary { min-width: 44px; min-height: 44px; padding: 12px 0; line-height: 20px; box-sizing: border-box; }
+}
+
+/* ---------- the first-run stage (U3; core/onboarding/controller.ts, stage.ts, stage-arrive.ts) ---------- */
+/* html[data-lms-onb="stage"] is set before the option mounts: #app is laid out (the landing measures it) but hidden and
+   inert, the page behind does not scroll, and the review chooser and main's floating 연결 button step away. */
+html[data-lms-onb="stage"], html[data-lms-onb="stage"] body { overflow: hidden; }
+html[data-lms-onb="stage"] #app { visibility: hidden; }
+html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-connections { display: none !important; }
+
+#lms-onboarding[data-mode="stage"] {
+  position: fixed; inset: 0; z-index: 2147482500; overflow-x: clip; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--lms-ui-bg); color: var(--lms-ui-ink); font: 400 15px/1.5 var(--lms-ui-font-ui); text-align: left;
+  word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; letter-spacing: 0; font-synthesis: weight style;
+}
+/* At 04 the stage places its own scroll (stage.ts placeGate, keepForm): Chrome's scroll anchoring would move it first —
+   the gate's cell opening above the anchor, a refused answer's form closing — and the placement then scrolled back
+   (repair r8: 218 → 489 → 166 on 03 → 04 at 1366 768, 568 → 826 → 252 after a refusal at 360 740). */
+#lms-onboarding[data-mode="stage"][data-step="gate"] { overflow-anchor: none; }
+/* A display webfont that loaded (c's single-weight face in the preview) draws at its own weight, never faux-bolded; the
+   fallback faces (the normal URL, an option without the face) keep their real or synthesized bold (stage.ts sets it). */
+#lms-onboarding[data-mode="stage"][data-display-face] { font-synthesis: none; }
+#lms-onboarding[data-mode="stage"] *, #lms-onboarding[data-mode="stage"] *::before, #lms-onboarding[data-mode="stage"] *::after { box-sizing: border-box; }
+#lms-onboarding[data-mode="stage"] :focus-visible { outline: 2px solid var(--lms-ui-ink); outline-offset: 2px; }
+#lms-onboarding[data-mode="stage"] [tabindex="-1"]:focus { outline: none; }
+#lms-onboarding[data-mode="stage"] button { font-family: var(--lms-ui-font-ui); -webkit-tap-highlight-color: transparent; }
+/* One step at a time; a leaving step plays out over the next one in the same cell. */
+.lms-onb__scene { display: grid; min-height: 100%; }
+.lms-onb__scene > * { grid-area: 1 / 1; min-width: 0; }
+.lms-onb__scene > .is-leaving { pointer-events: none; }
+
+/* Shared pieces: the '예시' chip (every [data-lms-example] carries one), a quiet tag, the stage's buttons. */
+.lms-onb-ex, .lms-onb-screen { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 7px; border-radius: 6px; white-space: nowrap;
+  color: var(--lms-ui-ink); background: repeating-linear-gradient(135deg, var(--lms-ui-pane) 0 4px, var(--lms-ui-field) 4px 8px);
+  box-shadow: inset 0 0 0 1px var(--lms-ui-ink); font: 700 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-screen { height: 26px; padding: 0 10px; border-radius: 13px; font-size: 13px; }
+.lms-onb-tag { display: inline-flex; align-items: center; flex: none; height: 22px; padding: 0 7px; border-radius: 6px; background: var(--lms-ui-field);
+  color: var(--lms-ui-ink); font: 700 12px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 22px; border: 1px solid transparent;
+  border-radius: 12px; font: 750 16px/1.2 var(--lms-ui-font-ui); cursor: pointer; white-space: nowrap;
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out), background-color var(--lms-dur-hover, 100ms) linear; }
+.lms-onb-btn--primary { background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-btn--quiet { background: var(--lms-ui-pane); color: var(--lms-ui-ink); border-color: var(--lms-ui-line); }
+.lms-onb-btn--quiet:hover { background: var(--lms-ui-field); }
+.lms-onb-btn:active, .lms-onb-skip:active, .lms-onb-dock__skip:active { transform: scale(var(--lms-press-scale, .97)); }
+:root[data-motion="reduced"] :is(.lms-onb-btn, .lms-onb-skip, .lms-onb-dock__skip):active { transform: none; }
+
+/* ---------- 00 arrive: a centred 880px column ---------- */
+.lms-onb-arrive { display: flex; flex-direction: column; min-height: 100%; }
+.lms-onb-arrive__top { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 16px 0 28px; }
+.lms-onb-mark { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin: 0; }
+.lms-onb-mark__word { color: var(--lms-ui-ink); font: 800 16px/1 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: .02em; white-space: nowrap; }
+.lms-onb-mark__desc { color: var(--lms-ui-ink-2); font: 550 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-skip { min-height: 44px; padding: 0 14px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-ink-2); font: 650 14px/1 var(--lms-ui-font-ui); cursor: pointer;
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-onb-skip:hover { background: var(--lms-ui-field); color: var(--lms-ui-ink); }
+.lms-onb-arrive__col { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; width: min(880px, 100% - 48px); margin: 0 auto;
+  padding: 0 0 48px; text-align: center; }
+.lms-onb-arrive__lead { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.lms-onb-arrive__mascot { width: 104px; height: 104px; }
+.lms-onb-eyebrow { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0; color: var(--lms-ui-ink-2); font: 650 16px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-eyebrow__chip { display: inline-flex; align-items: center; height: 26px; padding: 0 9px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font-weight: 800; }
+/* The slogan in the UI face (repair R7: the display face is hard to read in Korean), -0.02em, 1.12, two fixed lines. */
+.lms-onb-h1 { width: max-content; max-width: calc(100vw - 48px); margin: 16px 0 0; color: var(--lms-ui-ink); font: 800 60px/1.12 var(--lms-ui-font-ui); letter-spacing: -.02em; }
+.lms-onb-h1__pair { display: inline-block; white-space: nowrap; }
+.lms-onb-h1__br390 { display: none; }
+.lms-onb-h1__pick { padding: 0 .12em; border-radius: 8px; background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); box-shadow: inset 0 0 0 2px var(--lms-ui-ink); }
+.lms-onb-sub { max-width: 38em; margin: 18px 0 0; color: var(--lms-ui-ink-2); font: 500 18px/1.6 var(--lms-ui-font-ui); text-wrap: balance; }
+.lms-onb-sub b { color: var(--lms-ui-ink); font-weight: 750; }
+/* What works today (LIVE_CAPABILITIES), right under the pitch (repair R1). */
+.lms-onb-today { max-width: 40em; margin: 12px 0 0; padding: 6px 12px; border-radius: 10px; background: var(--lms-ui-field); box-shadow: inset 0 0 0 1px var(--lms-ui-line);
+  color: var(--lms-ui-ink); font: 600 14px/1.45 var(--lms-ui-font-ui); }
+.lms-onb-arrive__band { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 28px; }
+.lms-onb-arrive__acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.lms-onb-foot { margin: 0; color: var(--lms-ui-ink-2); font: 500 14px/1.4 var(--lms-ui-font-ui); }
+
+/* ---------- the proof card (example; plays once: title → sweep → body → verdict) ---------- */
+.lms-onb-proof { position: relative; overflow: hidden; width: min(600px, 100%); margin: 26px 0 0; padding: 14px 18px 16px; border: 1px solid var(--lms-ui-line);
+  border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane); box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); text-align: left; }
+.lms-onb-proof__sweep { position: absolute; top: 0; bottom: 0; left: 0; width: 26%; opacity: 0; pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--lms-ui-accent) 75%, transparent), transparent); }
+.lms-onb-proof__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 32px; }
+.lms-onb-proof__course { margin-right: 2px; color: var(--lms-ui-ink); font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-proof__day { margin-right: 2px; color: var(--lms-ui-ink-2); font: 600 13px/1.3 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-proof__stamp { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane);
+  font: 800 12px/1 var(--lms-ui-font-ui); transform-origin: 50% 60%; }
+.lms-onb-proof__replay { display: inline-flex; align-items: center; gap: 4px; min-height: 32px; margin: -4px -8px -4px auto; padding: 0 8px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--lms-ui-ink-2); font: 650 13px/1 var(--lms-ui-font-ui); cursor: pointer; }
+.lms-onb-proof__replay:hover { background: var(--lms-ui-field); color: var(--lms-ui-ink); }
+.lms-onb-proof__replay::before { content: ""; flex: none; width: 14px; height: 14px; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7a4.5 4.5 0 1 0 1.4-3.3'/%3E%3Cpath d='M2.5 2v2.5H5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7a4.5 4.5 0 1 0 1.4-3.3'/%3E%3Cpath d='M2.5 2v2.5H5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.lms-onb-proof__title { margin: 8px 0 0; color: var(--lms-ui-ink); font: 800 21px/1.3 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-proof__swap { display: grid; margin-top: 2px; }
+.lms-onb-proof__swap > * { grid-area: 1 / 1; margin: 0; color: var(--lms-ui-ink-2); font: 500 13px/1.45 var(--lms-ui-font-ui); }
+.lms-onb-proof__old { position: relative; text-decoration: none; }
+.lms-onb-proof__line { position: absolute; left: 0; right: 0; top: 52%; height: 1.5px; background: currentColor; transform-origin: 0 50%; }
+.lms-onb-proof__body { position: relative; margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--lms-ui-ink); border-radius: 0 10px 10px 0; background: var(--lms-ui-field); }
+.lms-onb-proof__text { margin: 0; color: var(--lms-ui-ink); font: 500 15px/1.6 var(--lms-ui-font-ui); }
+.lms-onb-proof__mark { padding: 0 2px; border-radius: 3px; color: var(--lms-ui-on-accent); font-weight: 750;
+  background: linear-gradient(var(--lms-ui-accent), var(--lms-ui-accent)) no-repeat 0 0 / 100% 100%; }
+/* Before the body is read: a placeholder of the same size (nothing under the card moves while it plays). */
+.lms-onb-proof__skel { position: absolute; inset: 14px 12px; display: grid; align-content: start; gap: 12px; }
+.lms-onb-proof__skel i { display: block; height: 9px; border-radius: 5px; background: var(--lms-ui-line); }
+.lms-onb-proof__skel i:last-child { width: 58%; }
+.lms-onb-proof__why { display: flex; align-items: center; gap: 7px; margin: 10px 0 0; color: var(--lms-ui-ink); font: 650 13px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-proof__why::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lms-ui-accent); box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); }
+.lms-onb-proof__src { margin: 3px 0 0 15px; color: var(--lms-ui-ink-2); font: 500 12px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-proof[data-phase="title"] .lms-onb-proof__text,
+.lms-onb-proof:not([data-phase="title"]) .lms-onb-proof__skel,
+.lms-onb-proof:is([data-phase="title"], [data-phase="read"]) :is(.lms-onb-proof__stamp, .lms-onb-proof__struck, .lms-onb-proof__why, .lms-onb-proof__src),
+.lms-onb-proof:is([data-phase="verdict"], [data-phase="end"]) .lms-onb-proof__caption,
+.lms-onb-proof:not([data-phase="end"]) .lms-onb-proof__replay { visibility: hidden; }
+
+/* ---------- 01–03: the example workspace (stage-beats.ts), shaped like option c's 오늘 ----------
+   1440: mini sidebar 220 + main (top bar 56; body up to 1120 = cards 1fr ‖ rail 320). 390: one column in the order
+   summary → 새로 온 것 → card 1 → 오늘 수업 → card 2 → 마감, and a 56px tabbar. The body keeps the dock's height (and
+   the tabbar's) free under its last line, so nothing the student needs sits under them. */
+#lms-onboarding [hidden] { display: none !important; }
+.lms-onb-ws { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: start; min-height: 100%; }
+.lms-onb-nav { position: sticky; top: 0; z-index: 2; display: flex; flex-direction: column; gap: 18px; height: 100dvh; padding: 16px 12px;
+  border-right: 1px solid var(--lms-ui-line); background: color-mix(in srgb, var(--lms-ui-pane) 45%, var(--lms-ui-bg)); }
+.lms-onb-nav__mark { margin: 6px 10px 0; color: var(--lms-ui-ink); font: 800 16px/1 var(--lms-ui-font-display); font-variation-settings: "YEAR" 1979; letter-spacing: .02em; white-space: nowrap; }
+.lms-onb-nav__list { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.lms-onb-nav__item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: var(--lms-ui-ink-2); font: 600 14px/1 var(--lms-ui-font-ui); }
+.lms-onb-nav__item[aria-current="page"] { background: var(--lms-ui-pane); color: var(--lms-ui-ink); box-shadow: 0 0 0 1px var(--lms-ui-line), 0 2px 6px -2px rgba(10, 12, 18, .18); }
+.lms-onb-nav__label { flex: 1; white-space: nowrap; }
+.lms-onb-nav__badge { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--lms-ui-need); color: #0a0c12; font: 750 12px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-nav__ex { font-weight: 650; } /* '예시 1' (repair r5 o3): the count is the example's, not the student's */
+.lms-onb-ico { flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--lms-onb-ico) center / contain no-repeat; mask: var(--lms-onb-ico) center / contain no-repeat; }
+.lms-onb-ico[data-ico="today"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7 8 2.5 13.5 7v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z'/%3E%3Cpath d='M6.5 13.5v-4h3v4'/%3E%3C/svg%3E"); }
+.lms-onb-ico[data-ico="calendar"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='3.5' width='11' height='10' rx='1.5'/%3E%3Cpath d='M2.5 6.5h11M5.5 2v3M10.5 2v3'/%3E%3C/svg%3E"); }
+.lms-onb-ico[data-ico="board"] { --lms-onb-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='2.5' y='2.5' width='11' height='11' rx='1.5'/%3E%3Cpath d='M6.5 2.5v11M10 2.5v6'/%3E%3C/svg%3E"); }
+
+.lms-onb-ws__main { display: flex; flex-direction: column; min-width: 0; min-height: 100dvh; }
+.lms-onb-top { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 24px; border-bottom: 1px solid var(--lms-ui-line); background: var(--lms-ui-pane); }
+.lms-onb-top__today { color: var(--lms-ui-ink); font: 800 17px/1 var(--lms-ui-font-ui); }
+.lms-onb-next { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 32px; margin: 0 0 0 auto; padding: 0 5px 0 12px; border: 1px solid var(--lms-ui-line);
+  border-radius: 16px; background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 600 13px/1 var(--lms-ui-font-ui); }
+.lms-onb-next__k { flex: none; color: var(--lms-ui-ink-2); }
+.lms-onb-next__v { min-width: 0; overflow: hidden; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.lms-onb-ws__body { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 320px; align-items: start; gap: 22px 24px; width: min(1120px, 100% - 64px);
+  margin: 0 auto; padding: 28px 0 calc(var(--lms-onb-dock-h, 0px) + 52px); }
+
+/* 03: the summary band (kick, display headline, the LCD numbers) */
+.lms-onb-sum { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px 28px; }
+.lms-onb-sum__kick { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--lms-ui-ink-2); font: 650 13px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-sum__h { margin: 10px 0 0; color: var(--lms-ui-ink); font: 800 40px/1.12 var(--lms-ui-font-ui); letter-spacing: -.02em; }
+.lms-onb-sum__w { display: inline-block; }
+.lms-onb-sum__sub { max-width: 40em; margin: 10px 0 0; color: var(--lms-ui-ink-2); font: 500 15px/1.55 var(--lms-ui-font-ui); }
+.lms-onb-lcd { display: grid; grid-template-columns: repeat(3, minmax(104px, auto)); margin: 0; overflow: hidden; border-radius: var(--lms-ui-radius); background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); }
+:root[data-theme="dark"] .lms-onb-lcd { box-shadow: inset 0 0 0 1px var(--lms-ui-line); }
+.lms-onb-lcd__cell { display: flex; flex-direction: column-reverse; justify-content: space-between; gap: 12px; min-height: 112px; padding: 14px 16px 12px;
+  border-left: 1px solid color-mix(in srgb, var(--lms-ui-on-dock) 14%, transparent); }
+.lms-onb-lcd__cell:first-child { border-left: 0; }
+.lms-onb-lcd__v { margin: 0; overflow: hidden; font: 400 48px/.95 var(--lms-ui-font-num); letter-spacing: -.02em; white-space: nowrap; }
+/* repair r3 C6: a D-n's 'D-' in the UI face (the wide number face draws D like 0), the tile and 마감's badge alike */
+.lms-onb-lcd__d { font: 800 .62em/1 var(--lms-ui-font-ui); letter-spacing: 0; vertical-align: .12em; }
+.lms-onb-due__dd .lms-onb-lcd__d { margin-right: 1px; font-size: .8em; vertical-align: 0; }
+.lms-onb-lcd__k { color: var(--lms-ui-on-dock-2); font: 650 12px/1.25 var(--lms-ui-font-ui); }
+.lms-onb-lcd__cell[data-hot="true"] { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-lcd__cell[data-hot="true"] .lms-onb-lcd__k { color: var(--lms-ui-on-accent); }
+
+/* 새로 온 것: the header with the LMS → 에이전트가 읽음 pill, then the cards */
+.lms-onb-inbox { grid-column: 1; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lms-onb-inbox__h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; }
+.lms-onb-inbox__title { margin: 0; color: var(--lms-ui-ink); font: 800 22px/1.2 var(--lms-ui-font-ui); letter-spacing: -.01em; }
+.lms-onb-inbox__n { font-family: var(--lms-ui-font-num); font-weight: 400; }
+.lms-onb-pill { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 10px 0 4px; border: 1px solid var(--lms-ui-line); border-radius: 14px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink-2); font: 650 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-pill__from { display: inline-grid; place-items: center; height: 20px; padding: 0 7px; border-radius: 10px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font: 800 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-ws .lms-onb-proof { width: 100%; margin: 0; }
+.lms-onb-ws .lms-onb-proof__replay { display: none; } /* 00's ↻ stays on 00: the card has no button of its own here (J0-10) */
+.lms-onb-card { position: relative; padding: 14px 18px 16px; border: 1px solid var(--lms-ui-line); border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane);
+  box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); }
+.lms-onb-card__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 28px; }
+.lms-onb-card__course { margin-right: 2px; font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-card__title { margin: 8px 0 0; color: var(--lms-ui-ink); font: 800 20px/1.3 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-quote { display: flex; align-items: flex-start; gap: 10px; margin: 10px 0 0; padding: 10px 12px; border-left: 3px solid var(--lms-ui-ink); border-radius: 0 10px 10px 0; background: var(--lms-ui-field); }
+.lms-onb-quote__at { flex: none; display: inline-grid; place-items: center; height: 24px; margin-top: 1px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane);
+  font: 400 13px/1 var(--lms-ui-font-num); white-space: nowrap; }
+.lms-onb-quote__text { margin: 0; color: var(--lms-ui-ink); font: 500 15px/1.6 var(--lms-ui-font-ui); }
+.lms-onb-quote__mark { padding: 0 2px; border-radius: 3px; color: var(--lms-ui-on-accent); font-weight: 750;
+  background: linear-gradient(var(--lms-ui-accent), var(--lms-ui-accent)) no-repeat 0 0 / 100% 100%; }
+.lms-onb-card__why { display: flex; gap: 7px; margin: 10px 0 0; color: var(--lms-ui-ink); font: 600 13px/1.5 var(--lms-ui-font-ui); }
+.lms-onb-card__why::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--lms-ui-accent); box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); }
+.lms-onb-card__src { margin: 8px 0 0 15px; color: var(--lms-ui-ink-2); font: 500 12px/1.4 var(--lms-ui-font-ui); }
+/* 02's choice: two candidates until the student picks (real buttons); the card repeats the pick */
+.lms-onb-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.lms-onb-pick__ask { margin-right: 2px; color: var(--lms-ui-ink); font: 750 14px/1.2 var(--lms-ui-font-ui); }
+.lms-onb-cand { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1.5px dashed var(--lms-ui-ink); border-radius: 10px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 700 14px/1 var(--lms-ui-font-ui); white-space: nowrap; cursor: pointer;
+  transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out), background-color var(--lms-dur-hover, 100ms) linear; }
+.lms-onb-cand:hover { background: var(--lms-ui-field); }
+.lms-onb-cand[data-state="picked"] { border-style: solid; background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-cand[data-state="picked"]::before { content: "✓"; }
+.lms-onb-cand[data-state="other"] { border-color: var(--lms-ui-line); color: var(--lms-ui-ink-2); text-decoration: line-through; }
+.lms-onb-pick__note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 32px; margin: 6px 0 0; color: var(--lms-ui-ink-2); font: 600 13px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-pick__note[data-picked="true"] { color: var(--lms-ui-ink); }
+.lms-onb-pick__again { min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--lms-ui-ink); font: 650 13px/1 var(--lms-ui-font-ui);
+  text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lms-onb-pick__again:hover { background: var(--lms-ui-field); }
+/* 03's row actions */
+.lms-onb-acts { display: flex; justify-content: flex-end; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--lms-ui-line); }
+.lms-onb-act { min-height: 36px; padding: 0 14px; border: 1px solid var(--lms-ui-line); border-radius: 10px; background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 650 13px/1 var(--lms-ui-font-ui);
+  cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out), background-color var(--lms-dur-hover, 100ms) linear; }
+.lms-onb-act:hover { background: var(--lms-ui-field); }
+.lms-onb-act--board { border-color: var(--lms-ui-ink); }
+.lms-onb-act[aria-pressed="true"] { border-color: var(--lms-ui-ink); background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-cand:active, .lms-onb-act:active, .lms-onb-pick__again:active { transform: scale(var(--lms-press-scale, .97)); }
+:root[data-motion="reduced"] :is(.lms-onb-cand, .lms-onb-act, .lms-onb-pick__again):active { transform: none; }
+
+/* the rail: 오늘 수업 (the cancelled class hatched, struck and tagged), 마감 (a candidate until picked) */
+.lms-onb-rail { grid-column: 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.lms-onb-panel { padding: 14px 16px 16px; border: 1px solid var(--lms-ui-line); border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane); box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); }
+.lms-onb-panel__h { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lms-onb-panel__title { margin: 0; color: var(--lms-ui-ink); font: 800 16px/1.2 var(--lms-ui-font-ui); }
+.lms-onb-classes__list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.lms-onb-class { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 10px; overflow: hidden; border-radius: 10px; background: var(--lms-ui-field); }
+.lms-onb-class__p { position: relative; flex: none; color: var(--lms-ui-ink-2); font: 600 13px/1 var(--lms-ui-font-ui); font-variant-numeric: tabular-nums; }
+.lms-onb-class__c { position: relative; min-width: 0; color: var(--lms-ui-ink); font: 700 14px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-class__hatch, .lms-onb-class__strike { display: none; }
+.lms-onb-class[data-cancelled] .lms-onb-class__hatch { position: absolute; inset: 0; display: block;
+  background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--lms-ui-ink) 9%, transparent) 0 5px, transparent 5px 11px); }
+.lms-onb-class[data-cancelled] .lms-onb-class__strike { position: absolute; left: 10px; right: 64px; top: 50%; display: block; height: 1.5px; background: var(--lms-ui-ink); transform-origin: 0 50%; }
+.lms-onb-class__tag { position: relative; margin-left: auto; height: 22px; padding: 0 8px; border-radius: 6px; background: var(--lms-ui-ink); color: var(--lms-ui-pane); font: 800 12px/22px var(--lms-ui-font-ui); }
+.lms-onb-due { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 10px; border: 1.5px dashed var(--lms-ui-line); border-radius: 10px; }
+.lms-onb-due[data-picked="true"] { border-color: transparent; border-style: solid; background: var(--lms-ui-field); }
+.lms-onb-due__dd { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 52px; height: 34px; padding: 0 8px; border-radius: 8px; background: var(--lms-ui-pane);
+  box-shadow: inset 0 0 0 1.5px var(--lms-ui-ink); color: var(--lms-ui-ink); font: 650 14px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-due[data-picked="true"] .lms-onb-due__dd { background: var(--lms-ui-dock); box-shadow: none; color: var(--lms-ui-on-dock); font: 400 16px/1 var(--lms-ui-font-num); }
+:root[data-theme="dark"] .lms-onb-due[data-picked="true"] .lms-onb-due__dd { box-shadow: inset 0 0 0 1px var(--lms-ui-line); }
+.lms-onb-due[data-hot="true"] .lms-onb-due__dd { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-due__main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.lms-onb-due__t { color: var(--lms-ui-ink); font: 700 14px/1.35 var(--lms-ui-font-ui); }
+.lms-onb-due__c { color: var(--lms-ui-ink-2); font: 500 12px/1.3 var(--lms-ui-font-ui); }
+
+/* cause → effect (1440): the line from the highlighted body line to the cancelled class; flights (copies, never the
+   mascot itself: [data-lms-mascot-flight]) fly above the dock and take no input */
+.lms-onb-wire { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.lms-onb-wire path { fill: none; stroke: var(--lms-ui-ink); stroke-width: 1.5; }
+.lms-onb-wire circle { fill: var(--lms-ui-accent); stroke: var(--lms-ui-ink); stroke-width: 1.5; }
+.lms-onb-fly { position: fixed; left: 0; top: 0; z-index: 4; box-sizing: border-box; margin: 0; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+.lms-onb-fly.lms-onb-cand { display: inline-flex; }
+.lms-onb-fly__card { display: flex; align-items: center; gap: 8px; padding: 0 12px; overflow: hidden; border: 1px solid var(--lms-ui-line); border-radius: 10px; background: var(--lms-ui-pane);
+  box-shadow: var(--lms-ui-shadow-pop); color: var(--lms-ui-ink); font: 700 14px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+
+/* ---------- the dock (01–03): the narrator, the one mascot ---------- */
+.lms-onb__dockwrap { position: fixed; z-index: 2; left: 50%; bottom: 20px; display: flex; flex-direction: column; gap: 8px; width: min(760px, 100vw - 48px);
+  transform: translateX(-50%); pointer-events: none; }
+.lms-onb__dockwrap > * { pointer-events: auto; }
+.lms-onb-dock { position: relative; display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: center; gap: 4px 14px; padding: 24px 12px 12px;
+  border: 1px solid transparent; border-radius: 18px; background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); box-shadow: var(--lms-ui-shadow-pop); }
+.lms-onb-dock[hidden] { display: none; }
+:root[data-theme="dark"] .lms-onb-dock { border-color: var(--lms-ui-line); }
+.lms-onb-dock :focus-visible { outline-color: var(--lms-ui-accent); }
+/* The bar (repair r3 C2): three example cells, the chip's n/3, then the word 연결 as the fourth cell (the dock's top
+   padding holds it). */
+.lms-onb-dock__bar { position: absolute; top: 5px; left: 82px; right: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: 4px 6px; margin: 0; padding: 0; list-style: none; }
+.lms-onb-dock__bar li { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
+.lms-onb-dock__bar li[data-cell="done"] { background: var(--lms-ui-on-dock-2); }
+.lms-onb-dock__bar li[data-cell="on"] { background: var(--lms-ui-accent); }
+.lms-onb-dock__bar li:last-child { height: auto; padding: 0 2px; background: none; color: var(--lms-ui-on-dock-2); font: 700 12px/14px var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-dock__bar li:last-child[data-cell="on"] { color: var(--lms-ui-accent); background: none; }
+.lms-onb-dock__mascot { align-self: center; width: 56px; height: 56px; margin: 0; } /* inside the dock: it never covers the workspace above */
+.lms-onb-dock__mascot .lms-mascot { width: 100%; height: 100%; }
+.lms-onb-dock__text { min-width: 0; }
+.lms-onb-dock__meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+.lms-onb-dock__chip { color: var(--lms-ui-on-dock-2); font: 650 12px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-dock__chip:empty { display: none; }
+.lms-onb-dock__word { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; white-space: nowrap;
+  background: color-mix(in srgb, var(--lms-ui-on-dock) 12%, transparent); color: var(--lms-ui-on-dock); font: 700 12px/1 var(--lms-ui-font-ui); }
+.lms-onb-dock__word::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--lms-ui-on-dock-2); }
+.lms-onb-dock[data-pose="done"] .lms-onb-dock__word::before { background: var(--lms-ui-accent); }
+.lms-onb-dock[data-pose="waiting-you"] .lms-onb-dock__word { background: var(--lms-ui-need); color: #0a0c12; }
+.lms-onb-dock[data-pose="waiting-you"] .lms-onb-dock__word::before { background: #0a0c12; }
+.lms-onb-dock__title { margin: 3px 0 0; color: var(--lms-ui-on-dock); font: 800 16px/1.35 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-dock__desc { margin: 2px 0 0; color: var(--lms-ui-on-dock-2); font: 500 14px/1.5 var(--lms-ui-font-ui); }
+.lms-onb-dock__acts { display: flex; align-items: center; gap: 6px; }
+.lms-onb-dock .lms-onb-btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
+.lms-onb-dock .lms-onb-btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+/* 02 before a pick: the card's chips are the main action, so the dock's way past them is quiet */
+.lms-onb-dock .lms-onb-btn--ghost { border-color: color-mix(in srgb, var(--lms-ui-on-dock) 22%, transparent); background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
+.lms-onb-dock .lms-onb-btn--ghost:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
+/* 01–03 at 1440: the dock centres on the main column, clear of the sidebar. Over 640 px 03's board toast is a row of the
+   dock (stage.ts showToast, repair r3 C5): above the dock it sat on 02's candidate chips. */
+@media (min-width: 641px) {
+  .lms-onb-dock > .lms-onb-toast { grid-column: 2 / -1; justify-self: start; margin: 6px 0 0; padding: 4px 4px 4px 12px; border-color: color-mix(in srgb, var(--lms-ui-on-dock) 20%, transparent);
+    background: color-mix(in srgb, var(--lms-ui-on-dock) 8%, transparent); color: var(--lms-ui-on-dock); box-shadow: none; }
+  .lms-onb-dock > .lms-onb-toast .lms-onb-toast__btn { min-height: 32px; background: color-mix(in srgb, var(--lms-ui-on-dock) 14%, transparent); color: var(--lms-ui-on-dock); }
+  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"], [data-step="gate"]) .lms-onb__dockwrap { left: calc(50% + 110px); width: min(760px, 100vw - 220px - 48px); }
+}
+.lms-onb-dock__skip { min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: var(--lms-ui-on-dock-2); font: 650 13px/1 var(--lms-ui-font-ui);
+  white-space: nowrap; cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-onb-dock__skip:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
+/* The resume toast sits on the dock, never over the scene's content. */
+.lms-onb-toast { align-self: center; display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 6px 6px 6px 14px; border: 1px solid var(--lms-ui-line); border-radius: 12px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink); box-shadow: var(--lms-ui-shadow-pop); }
+.lms-onb-toast__text { margin: 0; font: 600 13px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-toast__btn { flex: none; min-height: 36px; padding: 0 12px; border: 0; border-radius: 8px; background: var(--lms-ui-field); color: var(--lms-ui-ink); font: 700 13px/1 var(--lms-ui-font-ui); cursor: pointer; }
+
+/* ---------- 390: one column, the buttons in a band at the bottom (safe area), 44px targets ---------- */
+@media (max-width: 640px) {
+  .lms-onb-arrive__top { height: 44px; padding: 0 4px 0 16px; }
+  .lms-onb-mark__desc { display: none; }
+  .lms-onb-arrive__col { align-items: stretch; justify-content: flex-start; width: auto; margin: 0 16px; padding: 4px 0 0; text-align: left; }
+  .lms-onb-arrive__lead { flex-direction: row; gap: 10px; }
+  .lms-onb-arrive__mascot { width: 64px; height: 64px; }
+  .lms-onb-h1 { width: auto; max-width: none; margin-top: 10px; font-size: 34px; line-height: 1.16; }
+  .lms-onb-h1__br { display: none; }
+  .lms-onb-h1__br390 { display: inline; }
+  /* The identity line stays whole at 390 (repair r3 C1): '숭실대 LMS' alone read like the school's own page. It wraps
+     beside the 64px mascot, so nothing under it moves. */
+  .lms-onb-eyebrow { gap: 4px 8px; }
+  .lms-onb-today { margin-top: 10px; padding: 6px 10px; font-size: 13px; }
+  .lms-onb-sub { margin-top: 12px; font-size: 15px; line-height: 1.55; }
+  .lms-onb-proof { width: 100%; margin-top: 18px; padding: 12px 14px 14px; }
+  .lms-onb-proof__title { font-size: 18px; }
+  .lms-onb-proof__text { font-size: 14px; }
+  /* Density (≤ 24 text elements at 390, repair r3 C1·C4): the identity line and '원래 제목 ·' stay; the card's [공지] tag
+     goes (the source line says 학교 LMS 공지) and ↻ draws without its word (the button keeps its name), so the top row
+     holds ↻ without wrapping. */
+  .lms-onb-arrive .lms-onb-proof .lms-onb-tag { display: none; }
+  .lms-onb-proof__meta { flex-wrap: nowrap; }
+  .lms-onb-proof__replayword { display: none; }
+  .lms-onb-proof__replay { flex: none; justify-content: center; min-width: 44px; min-height: 44px; margin: -8px -10px -8px auto; padding: 0; }
+  .lms-onb-proof__replay::before { width: 18px; height: 18px; }
+  .lms-onb-arrive__band { position: sticky; bottom: 0; align-items: stretch; gap: 6px; margin: auto -16px 0; padding: 18px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: linear-gradient(color-mix(in srgb, var(--lms-ui-bg) 0%, transparent), var(--lms-ui-bg) 16px); }
+  .lms-onb-arrive__acts { flex-direction: column; gap: 2px; }
+  .lms-onb-arrive__acts .lms-onb-btn--primary { width: 100%; min-height: 52px; }
+  .lms-onb-arrive__acts .lms-onb-btn--quiet { min-height: 44px; border-color: transparent; background: transparent; font-size: 15px; }
+  .lms-onb-foot { font-size: 13px; text-align: center; }
+  /* the workspace: one column (CSS order), the nav as a 56px tabbar, the dock above it */
+  .lms-onb-ws { grid-template-columns: minmax(0, 1fr); }
+  .lms-onb-nav { position: fixed; top: auto; right: 0; bottom: 0; left: 0; flex-direction: row; gap: 0; height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding: 0 8px env(safe-area-inset-bottom, 0px); border-top: 1px solid var(--lms-ui-line); border-right: 0; background: var(--lms-ui-pane); }
+  .lms-onb-nav__mark { display: none; }
+  .lms-onb-nav__list { flex: 1; flex-direction: row; justify-content: center; gap: 0; }
+  .lms-onb-nav__item { position: relative; flex: 1; flex-direction: column; justify-content: center; gap: 4px; max-width: 120px; height: 56px; padding: 0; border-radius: 0; font-size: 12px; }
+  .lms-onb-nav__item[aria-current="page"] { background: none; box-shadow: none; }
+  .lms-onb-nav__label { flex: none; }
+  .lms-onb-nav__badge { position: absolute; top: 5px; left: calc(50% + 5px); min-width: 18px; height: 18px; padding: 0 5px; }
+  /* the tabbar badge has no room for the word: assistive tech still reads '예시 1' (the top bar's '예시 화면' chip shows) */
+  .lms-onb-nav__ex { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .lms-onb-ws__main { min-height: 0; }
+  .lms-onb-top { height: 52px; padding: 0 16px; }
+  .lms-onb-next { padding-left: 10px; }
+  .lms-onb-next__k { display: none; }
+  .lms-onb-ws__body { display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: auto; margin: 0 16px;
+    padding: 16px 0 calc(var(--lms-onb-dock-h, 0px) + 56px + 32px + env(safe-area-inset-bottom, 0px)); }
+  .lms-onb-inbox, .lms-onb-rail { display: contents; }
+  .lms-onb-sum { order: 0; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-bottom: 4px; }
+  .lms-onb-inbox__h { order: 1; }
+  .lms-onb-slot { order: 2; }
+  .lms-onb-classes { order: 3; }
+  .lms-onb-card2 { order: 4; }
+  .lms-onb-deadlines { order: 5; }
+  .lms-onb-sum__h { margin-top: 8px; font-size: 26px; }
+  .lms-onb-sum__sub { font-size: 14px; }
+  .lms-onb-lcd { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .lms-onb-lcd__cell { min-height: 84px; padding: 12px; }
+  .lms-onb-lcd__v { font-size: 32px; }
+  .lms-onb-inbox__title { font-size: 20px; }
+  .lms-onb-card { padding: 12px 14px 14px; }
+  .lms-onb-card__title { font-size: 18px; }
+  .lms-onb-quote__text { font-size: 14px; }
+  .lms-onb-pick__ask { width: 100%; }
+  .lms-onb-cand, .lms-onb-act, .lms-onb-pick__again { min-height: 44px; }
+  #lms-onboarding:is([data-step="body"], [data-step="video"], [data-step="board"], [data-step="gate"]) .lms-onb__dockwrap { bottom: calc(56px + 8px + env(safe-area-inset-bottom, 0px)); }
+  .lms-onb__dockwrap { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom, 0px)); width: auto; transform: none; }
+  /* ≤ 136px tall (J1-6): the words take the full width (chip row, title, at most two lines of description) and the
+     mascot sits beside the 44px button row, inside the dock (it covers nothing above it) */
+  .lms-onb-dock { grid-template-columns: 44px minmax(0, 1fr); grid-template-areas: "meta meta" "title title" "desc desc" "mascot acts"; gap: 0 10px; padding: 20px 12px 6px; }
+  .lms-onb-dock__text { display: contents; }
+  .lms-onb-dock__meta { grid-area: meta; gap: 6px; }
+  .lms-onb-dock__chip { line-height: 16px; }
+  .lms-onb-dock__word { height: 16px; }
+  .lms-onb-dock__title { grid-area: title; margin-top: 1px; font-size: 15px; line-height: 1.2; }
+  .lms-onb-dock__desc { grid-area: desc; display: -webkit-box; overflow: hidden; margin-top: 1px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 13px; line-height: 1.3; }
+  .lms-onb-dock__bar { top: 4px; left: 12px; right: 12px; }
+  /* the gate's field focused: the bar folds away (below), so does its room */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-dock { padding-top: 8px; }
+  .lms-onb-dock__mascot { grid-area: mascot; align-self: center; width: 44px; height: 44px; margin: 5px 0 0; }
+  .lms-onb-dock__acts { grid-area: acts; margin-top: 5px; }
+  /* every dock button is a 44px target (§12), the quiet ones too (나중에 연결, 고르지 않고 다음, 오늘로 가기) */
+  .lms-onb-dock .lms-onb-btn { min-height: 44px; }
+  .lms-onb-dock .lms-onb-btn--primary { flex: 1; }
+  .lms-onb-dock__skip, .lms-onb-toast__btn { min-height: 44px; }
+}
+
+/* ---------- 04: the gate in the workspace (U5; core/onboarding/gate.ts) ----------
+   The '필요해요' cell opens under the summary band across both columns; its parts reuse the standalone sheet's classes
+   (.lms-gate__title, __lines, __why, __steps, __slot). The borrowed #live-connection gets the sheet's treatment here too
+   (its page-card styles stay behind in the account panel). */
+.lms-onb-needs { grid-column: 1 / -1; position: relative; padding: 16px 22px 20px; border: 1px solid var(--lms-ui-line); border-left: 4px solid var(--lms-ui-need);
+  border-radius: var(--lms-ui-radius); background: var(--lms-ui-pane); box-shadow: var(--lms-ui-shadow); color: var(--lms-ui-ink); font: 400 15px/1.55 var(--lms-ui-font-ui); }
+.lms-onb-needs__head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0; }
+.lms-onb-needs__tag { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 12px; background: var(--lms-ui-need); color: #0a0c12;
+  font: 800 12px/1 var(--lms-ui-font-ui); white-space: nowrap; }
+.lms-onb-needs .lms-gate__chip { margin: 0; }
+.lms-onb-gate__title { margin: 10px 0 6px; font-size: 24px; }
+.lms-onb-needs .lms-gate__title:focus, .lms-onb-needs .lms-gate__title:focus-visible { outline: none; box-shadow: none; }
+.lms-onb-needs .lms-gate__lines p { max-width: 62em; }
+.lms-onb-gate #live-connection { margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--lms-ui-line); color: var(--lms-ui-ink); font: 400 14px/1.5 var(--lms-ui-font-ui); }
+.lms-onb-gate #live-connection p { margin: 3px 0; }
+.lms-onb-gate #live-connection [role="status"] p:first-child { font-weight: 700; }
+.lms-onb-gate #live-connection .live-actions { gap: 8px; margin-top: 12px; }
+.lms-onb-gate #live-connection .live-actions:empty { display: none; }
+.lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px; border: 1px solid var(--lms-ui-line); border-radius: 10px;
+  background: var(--lms-ui-pane); color: var(--lms-ui-ink); font: 650 14px/1.2 var(--lms-ui-font-ui); cursor: pointer; transition: transform var(--lms-dur-press, 120ms) var(--lms-ease-out, ease-out); }
+.lms-onb-gate #live-connection button:active, .lms-onb-gate .lms-account__notice button:active { transform: scale(var(--lms-press-scale, .97)); }
+:root[data-motion="reduced"] :is(.lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button):active { transform: none; }
+.lms-onb-gate .live-connect-form { gap: 10px; max-width: 440px; margin-top: 12px; }
+.lms-onb-gate .live-connect-form label { gap: 4px; color: var(--lms-ui-ink); font: 650 13px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-gate .live-connect-form input { width: 100%; min-height: 44px; padding: 0 12px; border: 1px solid var(--lms-ui-line); border-radius: 10px;
+  background: var(--lms-ui-field); color: var(--lms-ui-ink); font: 400 16px/1.4 var(--lms-ui-font-ui); }
+.lms-onb-gate .live-connect-form .live-actions { margin-top: 4px; }
+/* The form's [연결하기] is the gate's main action; [첫 읽기 시작] takes the same accent when it is the next step. */
+.lms-onb-gate #live-connection .live-connect-form button[type="submit"] { border-color: rgba(10, 12, 18, .16); background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-gate .lms-account__notice { margin: 16px 0 0; padding: 14px 0 0; border-top: 1px solid var(--lms-ui-line); }
+.lms-onb-gate .lms-account__notice p { margin: 0 0 10px; color: var(--lms-ui-ink); font: 400 14px/1.55 var(--lms-ui-font-ui); }
+.lms-onb-gate__acts { justify-content: flex-start; margin-top: 14px; }
+/* While the section's form is open its own [계정 연결] row repeats it: the form's buttons are the ones to press. */
+.lms-onb-gate #live-connection:has(> .live-connect-form:not([hidden])) > .live-actions { display: none; }
+/* Inside a gate (this cell and the standalone sheet) the section's status lines the gate already says in its own words
+   are not shown (repair r5 M2): a refusal's headline and its no-reason fallback ('거부 사유가 전달되지 않았어요' read as a
+   fault beside the gate's '학교가 … 로그인을 받지 않았어요'), and the signed-out line that says 수집 where the gate says
+   첫 읽기. The school's own reason, and every other presentation (requests in flight, recovery, errors), stay. The names
+   are the section's own data-presentation (student-connect.ts); its words and its place in 설정 are unchanged. */
+:is(.lms-gate, .lms-onb-gate) #live-connection [role="status"][data-presentation="rejected"] > p,
+:is(.lms-gate, .lms-onb-gate) #live-connection [role="status"][data-presentation="rejected-reason"] > p:first-child,
+:is(.lms-gate, .lms-onb-gate) #live-connection [role="status"][data-presentation="unconnected"] > p:not(:first-child) { display: none; }
+.lms-onb-gate .lms-onb-gate__btn { min-height: 44px; padding: 0 20px; font-size: 15px; background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); border-color: rgba(10, 12, 18, .16); }
+/* At the gate the example around it stays in view, quieter: it takes no input. */
+.lms-onb-ws[data-beat="gate"] :is(.lms-onb-inbox, .lms-onb-rail) { opacity: .72; }
+
+/* ---------- 05: the landing (U5; core/onboarding/landing.ts) ----------
+   The stage turns see-through while today is uncovered under it, then fades and leaves; the landing's own layer (its
+   dock, the tour's outline, the mascot's flight) sits after the stage, under the standalone gate sheet. */
+#lms-onboarding[data-mode="stage"][data-landing] { background: transparent; pointer-events: none; overflow: hidden; }
+.lms-onb-land { position: fixed; inset: 0; z-index: 2147482400; pointer-events: none; color: var(--lms-ui-ink); font: 400 15px/1.5 var(--lms-ui-font-ui);
+  text-align: left; word-break: keep-all; overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; }
+.lms-onb-land *, .lms-onb-land *::before, .lms-onb-land *::after { box-sizing: border-box; }
+.lms-onb-land :focus-visible { outline: 2px solid var(--lms-ui-accent); outline-offset: 2px; }
+.lms-onb-land [tabindex="-1"]:focus { outline: none; }
+/* Centred by its insets and auto margins, never by a transform: its rise animates transform, which would otherwise drop
+   the centring while it rises and jump the dock from the right half to the middle at the end. */
+.lms-onb-landdock { position: absolute; left: 0; right: 0; bottom: 20px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 16px;
+  width: min(720px, 100vw - 48px); margin: 0 auto; padding: 14px 14px 14px 20px; border: 1px solid transparent; border-radius: 18px;
+  background: var(--lms-ui-dock); color: var(--lms-ui-on-dock); box-shadow: var(--lms-ui-shadow-pop); pointer-events: auto; }
+:root[data-theme="dark"] .lms-onb-landdock { border-color: var(--lms-ui-line); }
+.lms-onb-landdock__text { min-width: 0; }
+.lms-onb-landdock__kick { margin: 0; color: var(--lms-ui-on-dock-2); font: 650 12px/1.3 var(--lms-ui-font-ui); }
+.lms-onb-landdock__title { margin: 2px 0 0; color: var(--lms-ui-on-dock); font: 800 17px/1.3 var(--lms-ui-font-ui); letter-spacing: -.015em; }
+.lms-onb-landdock__desc { margin: 2px 0 0; color: var(--lms-ui-on-dock-2); font: 500 14px/1.45 var(--lms-ui-font-ui); }
+.lms-onb-landdock__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.lms-onb-land .lms-onb-btn { min-height: 40px; padding: 0 16px; font-size: 14px; }
+.lms-onb-landdock .lms-onb-btn--primary { background: var(--lms-ui-accent); color: var(--lms-ui-on-accent); }
+.lms-onb-landdock .lms-onb-btn--quiet { border-color: color-mix(in srgb, var(--lms-ui-on-dock) 22%, transparent); background: color-mix(in srgb, var(--lms-ui-on-dock) 10%, transparent); color: var(--lms-ui-on-dock); }
+.lms-onb-landdock .lms-onb-btn--quiet:hover { background: color-mix(in srgb, var(--lms-ui-on-dock) 16%, transparent); }
+/* The tour's outline: 4px outside the region, dashed, never over its words' meaning (the words are in the dock). */
+.lms-onb-outline { position: fixed; z-index: 0; border: 2px dashed var(--lms-ui-ink); border-radius: 14px; pointer-events: none;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--lms-ui-accent) 55%, transparent); }
+.lms-onb-land .lms-onb-fly { z-index: 1; }
+/* An option's palette, sheet or agent panel over the dock's place (landing.ts cover, repair r7 U2): the dock and the
+   tour's outline step aside (the layer is also inert) until it closes. */
+.lms-onb-land[data-under] :is(.lms-onb-landdock, .lms-onb-outline) { visibility: hidden; }
+
+/* The live today's example slot (after 나중에 / 건너뛰기, while signed out): inside the option, so every rule is scoped. */
+.lms-onb-exslot { display: grid; gap: 10px; padding: 12px; border: 1.5px dashed var(--lms-ui-line); border-radius: var(--lms-ui-radius); color: var(--lms-ui-ink);
+  font: 400 14px/1.5 var(--lms-ui-font-ui); text-align: left; word-break: keep-all; }
+.lms-onb-exslot__h { display: flex; margin: 0; }
+.lms-onb-exslot .lms-onb-proof { width: 100%; margin: 0; box-shadow: none; }
+.lms-onb-exslot .lms-onb-proof__replay { display: none; }
+.lms-onb-exslot__acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.lms-onb-exslot .lms-onb-btn { min-height: 40px; padding: 0 14px; border-radius: 10px; font: 700 14px/1.2 var(--lms-ui-font-ui); white-space: normal; text-align: left; }
+.lms-onb-exslot .lms-onb-btn--primary { background: var(--lms-ui-ink); color: var(--lms-ui-pane); }
+.lms-onb-exslot .lms-onb-btn--quiet { border: 1px solid var(--lms-ui-line); background: var(--lms-ui-pane); color: var(--lms-ui-ink); }
+.lms-onb-exslot__note { margin: 0; color: var(--lms-ui-ink-2); font: 500 12px/1.4 var(--lms-ui-font-ui); }
+
+@media (max-width: 640px) {
+  .lms-onb-needs { order: 0; padding: 12px 14px 16px; }
+  .lms-onb-gate__title { margin: 8px 0 4px; font-size: 20px; }
+  /* 390: the title, the field and the form's button fit between the top bar and the folded dock */
+  .lms-onb-needs .lms-gate__lines p { font-size: 13px; line-height: 1.45; }
+  .lms-onb-needs .lms-gate__steps { margin-top: 10px; }
+  .lms-onb-needs .lms-gate__step { padding: 6px 10px; }
+  .lms-onb-gate #live-connection { margin-top: 12px; padding-top: 10px; }
+  .lms-onb-gate .live-connect-form { gap: 8px; margin-top: 8px; }
+  .lms-onb-gate #live-connection button, .lms-onb-gate .lms-account__notice button { min-height: 44px; }
+  .lms-onb-gate .live-connect-form { max-width: none; }
+  /* While a gate field is focused the dock shrinks to its button row (the keyboard needs the room). */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) :is(.lms-onb-dock__meta, .lms-onb-dock__title, .lms-onb-dock__desc, .lms-onb-dock__bar, .lms-onb-toast) { display: none; }
+  /* …and the example's tabbar steps away (repair R9). The dock keeps its place: the press that blurs the field lands on
+     the dock's own buttons, and a dock that moved back on blur would slide them out from under the pointer. */
+  #lms-onboarding[data-step="gate"]:has(.lms-onb-gate :is(input, textarea, select):focus) .lms-onb-nav { display: none; }
+  .lms-onb-landdock { left: 8px; right: 8px; bottom: calc(72px + env(safe-area-inset-bottom, 0px)); grid-template-columns: minmax(0, 1fr); width: auto; margin: 0; padding: 12px; }
+  .lms-onb-landdock__title { font-size: 16px; }
+  .lms-onb-landdock__desc { font-size: 13px; }
+  .lms-onb-landdock__acts { justify-content: stretch; }
+  .lms-onb-landdock__acts .lms-onb-btn { flex: 1; min-height: 44px; }
+  .lms-onb-exslot .lms-onb-btn { min-height: 44px; }
 }

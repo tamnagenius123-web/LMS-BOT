@@ -3,6 +3,8 @@
 // the agents room (fleet + run Gantt with scrubber), the inbox (body-judged first, 원문 line on every row), the
 // student's own materials, and the rail (classes, deadlines, todos with the M8 check-off, continue).
 // State changes only go through ctx.actions; animations replay the diff between two models.
+// DP03.3: the 오늘 regions carry core's data-lms-region names (inside the templates that repaint them), the course chips
+// data-lms-item, and the morning drop stays down while core's first-run stage is up (html[data-lms-onb]).
 import type { Change, CourseView, InboxItemView, MaterialView, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import {
@@ -15,6 +17,9 @@ type Verb = "B" | "N" | "A" | "E" | "X";
 const DROP_KEY = "lms-bot.v1.c.drop";
 
 function shouldDrop(): boolean {
+  // DP03.3: no curtain while core's first-run stage is up (core sets this before the option mounts); checked before
+  // drop=1 and before the day's key is spent, so the drop still plays once the stage has closed
+  if (document.documentElement.dataset.lmsOnb) return false;
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;
   if (q.get("drop") === "0" || q.has("state")) return false;
@@ -89,7 +94,7 @@ export function initToday(app: AppC): ViewMod {
     const dl = vm.deadlines[0];
     must("#v-today").innerHTML = `
     <div class="view-inner tday" id="c-today">
-      <section class="idband" aria-label="오늘 요약">
+      <section class="idband" aria-label="오늘 요약" data-lms-region="hero">
         <div class="id-l">
           <div class="kick t-mono ks"><span class="dot" id="c-kick-dot"></span><span>${esc(vm.run.label)} · run ${esc(vm.run.id)}</span><span>·</span><span id="c-verdict">${esc(vm.run.verdict)}</span></div>
           <h1 class="t-hero" id="c-hero">${esc(heroText(vm))}</h1>
@@ -102,13 +107,13 @@ export function initToday(app: AppC): ViewMod {
         </div>
       </section>
       <div class="needs-wrap" id="c-needs-wrap" data-lms-region="needs"></div>
-      <section class="strip-wrap" id="c-strip-wrap" aria-label="과목별 수집 상태">
+      <section class="strip-wrap" id="c-strip-wrap" aria-label="과목별 수집 상태" data-lms-region="strip">
         <div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태"></div>
         <div class="strip-sum"><span class="v" id="c-sum-v"></span><span class="sum-room">에이전트 룸</span><button class="expand" id="c-expand" type="button" aria-expanded="false">펼치기 <kbd>F</kbd></button></div>
       </section>
       <section class="room" id="c-room" hidden aria-label="에이전트 룸"></section>
       <div class="today-body">
-        <section aria-label="새로 온 것">
+        <section aria-label="새로 온 것" data-lms-region="inbox">
           <div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num" id="c-inbox-n">${vm.inbox.length}</span><span id="c-filter-slot"></span>
             <span class="hint"><kbd>J</kbd><kbd>K</kbd> 이동 <kbd>X</kbd> 선택 <kbd>B</kbd> 보드 <kbd>N</kbd> 노트 <kbd>E</kbd> 원문 <kbd>⌫</kbd> 봤어요</span></div>
           <div class="rows" id="c-rows" role="list"></div>
@@ -211,7 +216,7 @@ export function initToday(app: AppC): ViewMod {
       const state = cState(c);
       const tag = state === "run" ? `<span class="tag run"><span class="busy"></span>${esc(c.statusWord)}</span>` : statusTag(state, c.statusWord);
       const n = c.newCount == null ? "모름" : c.newCount ? "+" + c.newCount : "0건";
-      return `<button class="cchip c-${c.swatch} ${state === "need" ? "need" : ""}" type="button" data-course="${c.id}" aria-pressed="${st.filter === c.id}">
+      return `<button class="cchip c-${c.swatch} ${state === "need" ? "need" : ""}" type="button" data-course="${c.id}" data-lms-item aria-pressed="${st.filter === c.id}">
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
         <span class="cc-bot">${tag}<span class="cc-n ${c.newCount ? "has" : ""}">${n}</span></span><span class="pipe" aria-hidden="true" title="로그인 · 목록 · 본문 · 요약">${c.stages.map(p => `<i class="${PIPE[p]}"></i>`).join("")}</span></button>`;
     }).join("");
@@ -438,10 +443,10 @@ export function initToday(app: AppC): ViewMod {
       ? `<a class="cont c-mint" href="#notes/study"><span class="ic">${esc(vm.notes.pages[study.noteId]?.icon ?? "복")}</span><span class="grow-1"><b>${esc(vm.notes.pages[study.noteId]?.title ?? "복습 노트")}</b><span class="t-cap muted">복습 노트 · 초안 아직 없음 · 이 과목 수집이 끝나면 만들어요</span></span></a>`
       : `<a class="cont c-mint" href="#notes/study"><span class="ic">${esc(vm.notes.pages[study.noteId]?.icon ?? "복")}</span><span class="grow-1"><b>${esc(vm.notes.pages[study.noteId]?.title ?? "복습 노트")}</b><span class="t-cap muted">복습 노트 · ${study.confirmed ? "확정" : "초안"} · 읽음 확인 ${esc(study.label)}</span><span class="progress"><span style="width:${study.percent}%"></span></span></span></a>`;
     return `
-      <div class="pane"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(/\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel)}</span></h3>
+      <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(/\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel)}</span></h3>
         <div class="tl">${hours.map(hh => `<span class="hr ${Math.abs(now - hh) < 0.4 ? "hide" : ""}" style="top:${Y(hh)}px">${String(hh).padStart(2, "0")}</span><span class="hl" style="top:${Y(hh)}px"></span>`).join("")}
           ${cls}<div class="now" style="top:${Y(now)}px"><b>${esc(vm.clock.time)}</b></div></div></div>
-      <div class="pane"><h3 class="t-ui">마감 <span class="t-mono">${esc(vm.clock.time)} 기준</span></h3>
+      <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">마감 <span class="t-mono">${esc(vm.clock.time)} 기준</span></h3>
         <div class="dl">${vm.deadlines.map((d, i) => `<a href="#calendar"><span class="dd ${i === 0 ? "hot" : ""}">${esc(d.dday)}</span><span><b>${esc(d.title)} <span class="t-cap muted dl-c">· ${esc(vm.courses.find(c => c.id === d.courseId)?.name ?? "")}</span></b><span><span class="t-mono">${esc(d.when)}</span> · ${esc(d.note)}</span></span></a>`).join("")}</div></div>
       <div class="pane"><h3 class="t-ui">내 할 일 <span class="t-mono" id="c-todo-n">${vm.todos.filter(t => t.done).length}/${vm.todos.length}</span></h3>
         <div class="todos" id="c-todos">${vm.todos.filter(t => !t.done).map(t => `<div class="todo-row" role="checkbox" aria-checked="false" tabindex="0" data-id="${esc(t.id)}"><span class="cbox"><svg viewBox="0 0 12 12"><path d="M2.5 6.2 5 8.5 9.5 3.5"/></svg></span><span class="txt">${esc(t.text)}</span></div>`).join("") || '<p class="t-cap muted todo-empty">오늘 할 일을 모두 끝냈어요.</p>'}</div>

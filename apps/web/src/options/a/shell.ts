@@ -1,5 +1,6 @@
 // Option A shell: sidebar, top bar, five views, phone tab bar, ⌘K command bar (M7), ⌘J agent panel,
 // theme reveal (M10), the 과목 view and keyboard routes. Ported from trial A index.html + js/shell.js.
+// DP03.3: the side nav and the tab bar both carry data-lms-region="nav" (core uses the visible one), the agent pill "agent".
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { CourseView, MascotPose, ViewId, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
@@ -83,7 +84,7 @@ export function shellHTML(app: AppA): string {
   <aside class="side" aria-label="사이드바">
     <div class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">LMS-BOT</span></div>
     <button class="search" data-cmdk type="button">${icon("search")}찾기·실행<kbd>⌘K</kbd></button>
-    <nav class="nav" id="nav" aria-label="이동">
+    <nav class="nav" id="nav" aria-label="이동" data-lms-region="nav">
       <span class="nav-ind" aria-hidden="true"></span>
       ${NAV.map(([v, ic, label, kh]) => `<a class="nav-item" href="#${v}" data-view="${v}">${icon(ic)}${label}${v === "today" ? `<span class="cnt" id="nav-cnt"></span>` : `<span class="kh">${kh}</span>`}</a>`).join("")}
     </nav>
@@ -106,7 +107,7 @@ export function shellHTML(app: AppA): string {
       <span class="sp"></span>
       <button class="ibtn m-only" data-cmdk type="button" aria-label="찾기·실행">${icon("search")}</button>
       <button class="ibtn m-only" data-mat-add type="button" aria-label="자료 추가">${icon("plus")}</button>
-      <span id="top-think"><button class="think agent-btn" type="button" data-apanel id="agent-btn" data-lms-connections-via aria-label="에이전트 패널 열기 (⌘J)"><span class="a-mslot" data-mascot-slot="pill"></span><span class="orb" aria-hidden="true"></span><span class="lblbox"><span class="lbl">에이전트<span class="d-only"> · <span data-mascot-word></span></span></span></span><kbd class="d-only" style="background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);color:inherit">⌘J</kbd></button></span>
+      <span id="top-think"><button class="think agent-btn" type="button" data-apanel id="agent-btn" data-lms-connections-via data-lms-region="agent" aria-label="에이전트 패널 열기 (⌘J)"><span class="a-mslot" data-mascot-slot="pill"></span><span class="orb" aria-hidden="true"></span><span class="lblbox"><span class="lbl">에이전트<span class="d-only"> · <span data-mascot-word></span></span></span></span><kbd class="d-only" style="background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);color:inherit">⌘J</kbd></button></span>
       <button class="ibtn" id="theme-btn" type="button" aria-label="테마 전환">${icon("moon")}</button>
     </header>
     <main class="views" id="views">
@@ -119,7 +120,7 @@ export function shellHTML(app: AppA): string {
     </main>
   </div>
 </div>
-<nav class="tabbar" id="tabbar" aria-label="이동">
+<nav class="tabbar" id="tabbar" aria-label="이동" data-lms-region="nav">
   ${NAV.map(([v, ic, label]) => `<a href="#${v}" data-view="${v}">${icon(ic)}${label}${v === "today" ? `<span class="cnt" id="tab-cnt"></span>` : ""}</a>`).join("")}
 </nav>
 <svg class="wire-layer" id="wire-layer" aria-hidden="true"></svg>
