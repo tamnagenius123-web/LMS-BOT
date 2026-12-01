@@ -28,7 +28,10 @@
 //       credential absent: nothing is stored), then no session (GET connection 200 unconnected, overview 401): the gate
 //       says '지금은 학교 로그인을 확인할 수 없어요', [오늘로 가기] → 착지 B ('아직 아무것도 읽지 않았어요'), no collect,
 //       never '저장했어요'; (c) the rejected answer (state failed, credential absent), then no session: still at the gate,
-//       the refusal shown, password empty
+//       the refusal shown, password empty; group gate2 (repair r2, block at the end): (d) the section's own [수집 시작]
+//       held at the stage's gate — no consent line, no lit [첫 읽기 시작]; (e) a verified answer, then 503 for the
+//       collect and every read — the gate leaves '학교 로그인을 확인했어요'; (f) the standalone sheet reopened after an
+//       unverified answer paints the current connection (the form, not the old verdict)
 //   O9  exactly one visible [data-lms-mascot] in every frame; a flight copy carries data-lms-mascot-flight only
 //   O10 no console/page error, no horizontal scroll, no visible Hangul under 12px (skip path, gate sheet, dark included)
 //   O11 reduced motion along the main path: no transform/translate/scale/rotate keyframes outside #app (the stage, gate
@@ -642,4 +645,107 @@ export async function runOnboarding(env) {
     if (want("gate")) for (const w of W) for (const k of ["a", "b", "c"]) await gateRun(k, o, w);
     if (want("needs")) for (const w of W) for (const s of ["signed-out", "unverified"]) await needsRun(s, o, w);
   }
+  // ---------- gate2 (DP03.3 repair r2): the gate never speaks beside the section as if nothing had happened ----------
+  // O8 (d) the stage's gate (00 바로 연결, a verified + not_started submit): the borrowed section's own [수집 시작], its
+  //        POST /api/student/collect held — while it runs no consent line ('누르기 전에는 …') and no lit [첫 읽기 시작]
+  //        (a click on one would send nothing), 0 collect POSTs before and 1 in all;
+  //    (e) the same verified answer, then [첫 읽기 시작] answered 503 and every read after it 503: 0 POSTs before the click,
+  //        exactly 1 after, and from 1.5 s after the click the gate's title is never '학교 로그인을 확인했어요' nor ① '확인됨';
+  //    (f) the standalone sheet (today's needs button, onboarding=0): an unverified submit shows its verdict; [오늘로 가기],
+  //        then the needs button again — the sheet paints the current connection (signed-out), never the old verdict as
+  //        current: the form open, its password field empty, no collect.
+  const truthProbe = () => {
+    const root = document.querySelector("#lms-onboarding");
+    const seen = el => !!el && el.checkVisibility() && !el.closest("[hidden]");
+    const gate = root?.querySelector(".lms-onb-gate, .lms-gate");
+    const lines = [...(gate?.querySelectorAll(".lms-gate__lines p") ?? [])].map(p => p.textContent);
+    const pw = root?.querySelector("#live-connection form:not([hidden]) input[name=password]");
+    return { mode: root && !root.hidden ? root.dataset.mode ?? null : null, title: gate?.querySelector(".lms-gate__title")?.textContent ?? null,
+      consent: lines.some(t => t.includes("누르기 전에는")), step1: gate?.querySelector(".lms-gate__step")?.textContent ?? "",
+      lit: [...(root?.querySelectorAll("button") ?? [])].some(b => b.textContent.trim() === "첫 읽기 시작" && seen(b)),
+      formOpen: seen(pw), pwEmpty: pw ? pw.value === "" : null };
+  };
+  const said = t => `«${t.title}» consent=${t.consent} lit=${t.lit} ①=${t.step1}`;
+  const VERIFIED_TITLE = "학교 로그인을 확인했어요", UNVERIFIED_TITLE = "지금은 학교 로그인을 확인할 수 없어요";
+  const gate2Run = (kind, option, width) => journey(`o8${kind}-${option}-${width}`, { mode: "live", option, width, query: kind === "f" ? "onboarding=0" : "" }, async c => {
+    const { page, g, judge } = c;
+    const collects = () => c.calls("POST /api/student/collect");
+    const shot = label => page.screenshot({ path: join(outDir, `onb-o8${kind}-${option}-${width}-${label}.png`) });
+    const submit = async () => {
+      await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+      await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+      await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    };
+    if (kind === "f") {
+      g.onConnect = () => ({ answer: attempt("unconnected", { status: "unavailable", reason: BLOCKED_REASON }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+      await loaded(c); await sleep(1600);
+      const needs = () => page.locator('#app [data-lms-region="needs"] button:visible', { hasText: "하러 가기" }).first();
+      await needs().click({ timeout: 4000 }); await sleep(500);
+      await submit();
+      await page.waitForFunction(t => document.querySelector("#lms-onboarding .lms-gate__title")?.textContent === t, UNVERIFIED_TITLE, { timeout: 3000 }).catch(() => undefined);
+      const answered = await page.evaluate(truthProbe);
+      await shot("answered");
+      await c.click(page.locator("#lms-onboarding .lms-gate__btn", { hasText: "오늘로 가기" }));
+      await sleep(600);
+      await needs().click({ timeout: 4000 }); await sleep(800);
+      const again = await page.evaluate(truthProbe);
+      await shot("reopened");
+      judge("O8", answered.title === UNVERIFIED_TITLE && again.mode === "gate" && again.title !== UNVERIFIED_TITLE && again.formOpen && again.pwEmpty === true && collects() === 0,
+        `(f) answered ${said(answered)} · reopened mode=${again.mode} ${said(again)} form open=${again.formOpen} password empty=${again.pwEmpty} collect POSTs=${collects()}`);
+    } else {
+      const notStarted = [200, view({ collection: { status: "not_started", reason: null } })];
+      g.onConnect = () => ({ answer: notStarted, after: { connection: notStarted, overview: [200, { status: "awaiting_collection", courses: [], updatedAt: null }] } });
+      // The collect, answered here (a later route wins over the journey's): (d) held until released, then the committed
+      // view with its stored round; (e) 503, and every read after it 503 (the server went away).
+      let release = () => undefined;
+      const held = new Promise(r => { release = r; });
+      await page.route(`${origin}/api/student/collect`, async route => {
+        g.calls.push("POST /api/student/collect");
+        let a;
+        if (kind === "d") {
+          await held;
+          a = [200, view({ collection: { status: "committed", reason: null, result: COVERING } })];
+          Object.assign(g, { connection: a, overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }] });
+        } else {
+          a = [503, { status: "unavailable" }];
+          Object.assign(g, { connection: a, overview: a, other: a });
+        }
+        await route.fulfill({ status: a[0], contentType: "application/json", body: JSON.stringify(a[1]) }).catch(() => undefined);
+      });
+      await loaded(c); await sleep(1200);
+      await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+      await sleep(1800);
+      await submit();
+      await page.waitForFunction(() => [...document.querySelectorAll("#lms-onboarding button")].some(b => b.textContent.trim() === "첫 읽기 시작" && b.checkVisibility()), null, { timeout: 4000 }).catch(() => undefined);
+      await sleep(400);
+      const before = await page.evaluate(truthProbe), b0 = collects();
+      await shot("answered");
+      const atStage = before.mode === "stage" && before.title === VERIFIED_TITLE && before.lit && b0 === 0;
+      if (kind === "d") {
+        const own = page.locator("#lms-onboarding #live-connection button:visible", { hasText: "수집 시작" }).first();
+        const has = await own.isVisible();
+        if (has) await c.click(own);
+        await sleep(700);
+        const during = await page.evaluate(truthProbe);
+        await shot("section-collecting");
+        // what [첫 읽기 시작] does if it is still lit while the section's request runs (the section is busy: nothing)
+        if (during.lit) await c.click(c.button("첫 읽기 시작")).catch(() => undefined);
+        await sleep(400);
+        const busy = await page.evaluate(truthProbe), mid = collects();
+        release(); await sleep(1500);
+        judge("O8", atStage && before.consent && has && !during.consent && !during.lit && !busy.consent && !busy.lit && mid === 1 && collects() === 1,
+          `(d) section [수집 시작] shown=${has} · before mode=${before.mode} ${said(before)} POSTs=${b0} · during ${said(during)} · after a click on a lit [첫 읽기 시작] ${said(busy)} POSTs=${mid} · in all ${collects()}`);
+      } else {
+        if (before.lit) await c.click(c.button("첫 읽기 시작"));
+        const seen = [];
+        for (let i = 0; i < 10; i++) { await sleep(500); seen.push(await page.evaluate(truthProbe)); }
+        await shot("after-503");
+        const late = seen.slice(2), wrong = late.filter(t => t.title === VERIFIED_TITLE || t.step1.includes("확인됨"));
+        judge("O8", atStage && collects() === 1 && !wrong.length,
+          `(e) before mode=${before.mode} ${said(before)} POSTs=${b0} → ${collects()} · ${wrong.length}/${late.length} samples from 1.5 s after the click still ${wrong[0] ? said(wrong[0]) : "-"} · last ${said(seen.at(-1))}`);
+      }
+    }
+    judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
+  });
+  for (const o of options) if (want("gate2")) for (const w of W) for (const k of ["d", "e", "f"]) await gate2Run(k, o, w);
 }
