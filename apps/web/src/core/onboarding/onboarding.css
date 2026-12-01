@@ -586,6 +586,9 @@ html[data-lms-onb="stage"] .lms-switcher, html[data-lms-onb="stage"] #lms-open-c
 .lms-onb-outline { position: fixed; z-index: 0; border: 2px dashed var(--lms-ui-ink); border-radius: 14px; pointer-events: none;
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--lms-ui-accent) 55%, transparent); }
 .lms-onb-land .lms-onb-fly { z-index: 1; }
+/* An option's palette, sheet or agent panel over the dock's place (landing.ts cover, repair r7 U2): the dock and the
+   tour's outline step aside (the layer is also inert) until it closes. */
+.lms-onb-land[data-under] :is(.lms-onb-landdock, .lms-onb-outline) { visibility: hidden; }
 
 /* The live today's example slot (after 나중에 / 건너뛰기, while signed out): inside the option, so every rule is scoped. */
 .lms-onb-exslot { display: grid; gap: 10px; padding: 12px; border: 1.5px dashed var(--lms-ui-line); border-radius: var(--lms-ui-radius); color: var(--lms-ui-ink);
