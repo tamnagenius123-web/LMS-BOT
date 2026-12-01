@@ -148,17 +148,17 @@ export function gatePlacement(p: GateParts, band: Extent, how: PlaceHow, gap: Ex
     else if (h <= floor - band[0]) dy = Math.min(w[0] - band[0], Math.max(w[1] - floor, w[0] - (band[0] + (band[1] - band[0] - h) / 2)));
     else continue;
     const above = (how.arrive ? [p.head, p.title, p.first, p.trust] : [p.title]).filter(x => !!x && x[0] < w[0]);
-    return unslice(dy, above, band[0], w[1] - floor, w[0] - band[0]);
+    return unslice(dy, above, band[0], w[1] - floor, w[0] - band[0]) ?? dy;
   }
   return p.title[0] - (band[0] + gap[0]);
 }
 /** The scroll nearest `dy` within [lo, hi] at which none of `parts` is a sliver under the band's top `top`: each stands
  *  in the band or wholly above it (TITLE_EDGE past its edge: the parts are laid-out offsets in whole pixels, the drawn
- *  glyphs are not). `dy` itself when it already is, or when no such scroll is in [lo, hi]. */
-function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo: number, hi: number): number {
+ *  glyphs are not). `dy` itself when it already is; null when no such scroll is in [lo, hi]. */
+function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo: number, hi: number): number | null {
   const sliver = (d: number) => parts.some(x => !!x && x[0] - d < top && x[1] - d > top - TITLE_EDGE);
   if (!sliver(dy)) return dy;
-  let best = dy, off = Infinity;
+  let best: number | null = null, off = Infinity;
   for (const x of parts) {
     if (!x) continue;
     for (const d of [x[0] - top, x[1] - top + TITLE_EDGE]) {
@@ -174,13 +174,16 @@ function unslice(dy: number, parts: readonly (Extent | null)[], top: number, lo:
 export interface FormParts { field: Extent; row: Extent; head: Extent | null; title: Extent | null }
 /** keepForm's move (px, + = down): the [연결하기] row ends `keep` above the band's bottom and the focused field's row starts
  *  `keep` under its top; when both cannot, the field's row wins. The move never leaves the chip or the title half under
- *  the top bar (repair r8: 1280 720's first key left the title at 30–60 under a 56px bar): it goes on until they are
- *  wholly under it while the field's row stays clear, else stops where they stand wholly in the band. */
+ *  the top bar (repair r8: 1280 720's first key left the title at 30–60 under a 56px bar). Up, it goes on until they
+ *  stand in the band. Down, it goes on until they are wholly under the bar whenever the field's row stays clear there
+ *  (the row then keeps its gap), and only else stops short where they stand wholly in the band (r8 review: the nearest
+ *  of the two stopped short at 1280 732 and left [연결하기] 2px under the dock). */
 export function formKeep(p: FormParts, band: Extent, keep: number): number {
-  const lo = band[0] + keep, hi = band[1] - keep, f = p.field, r = p.row;
+  const lo = band[0] + keep, hi = band[1] - keep, f = p.field, r = p.row, parts = [p.head, p.title];
   const dy = f[0] < lo ? f[0] - lo : r[1] > hi ? Math.min(r[1] - hi, f[0] - lo) : 0;
   if (Math.abs(dy) <= 1) return dy;
-  return dy > 0 ? unslice(dy, [p.head, p.title], band[0], 0, f[0] - lo) : unslice(dy, [p.head, p.title], band[0], -Infinity, dy);
+  if (dy < 0) return unslice(dy, parts, band[0], -Infinity, dy) ?? dy;
+  return unslice(dy, parts, band[0], dy, f[0] - lo) ?? unslice(dy, parts, band[0], 0, dy) ?? dy;
 }
 
 export const STAGE_WORDS = {
