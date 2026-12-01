@@ -177,7 +177,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
 
 **설정 경로.** `ViewId`에 `settings`가 있다. `#settings`는 네 옵션 모두 설정 화면이다 (a `settings.ts`, b `settings.ts`, c `settings.ts`, d `settings.ts`). 사이드바, 폰 탭바(6칸), ⌘K '이동 · 설정', G S 단축키로 들어간다. live에서는 옵션의 연결 화면 입구(`ctx.ui.openConnections()`)가 `go("settings")`다. live에는 합성 연결 대화상자가 없다.
 
-**연결 게이트** (DP03.3, [`ONBOARDING.md`](ONBOARDING.md) §9). 필요해요의 account 일(`{kind:"connect"}`)과 첫 실행 무대의 04는 설정으로 가지 않는다. `ctx.ui.openConnect`가 그 자리에 게이트를 열고, 계정 패널에서 `#live-connection` 구역만 빌려 와(`connectSlot`, accountSlot과 같은 토큰 규칙) 닫을 때 돌려준다. 폼과 비밀번호 칸은 그 구역 하나뿐이다. 첫 수집은 게이트의 [첫 읽기 시작]을 학생이 누를 때만 보낸다. retry 일은 여전히 설정 화면이다.
+**연결 게이트** (DP03.3, [`ONBOARDING.md`](ONBOARDING.md) §9). 필요해요의 account 일(`{kind:"connect"}`)과 첫 실행 무대의 04는 설정으로 가지 않는다. `ctx.ui.openConnect`가 그 자리에 게이트를 열고, 계정 패널에서 `#live-connection` 구역만 빌려 와(`connectSlot`, accountSlot과 같은 토큰 규칙) 닫을 때 돌려준다. 폼과 비밀번호 칸은 그 구역 하나뿐이다. 첫 수집은 게이트의 [첫 읽기 시작]을 학생이 누를 때만 보낸다. retry 일은 여전히 설정 화면이다. 구역의 상태 요소는 보이지 않는 이름표 `data-presentation`(`ConnectionPresentation.kind`, 요청 중이면 checking·connecting·collecting·disconnecting)을 달고, 게이트 안에서만 게이트가 자기 말로 이미 하는 줄(거부 헤드라인과 사유 없음 폴백, 미연결 둘째 줄)을 CSS로 숨긴다. 설정의 구역은 문구도 보이는 것도 그대로다 (DP03.3 repair r5, [`ONBOARDING.md`](ONBOARDING.md) §9).
 
 **계정 패널 포털** `ctx.ui.accountSlot(el) → park()`:
 - 패널 하나(`#lms-account`)를 `el`로 **옮긴다**. DOM 이동이지 다시 mount하는 것이 아니다. 그래서 입력 중인 값과 overview 한 번 읽기가 유지된다.
@@ -191,7 +191,7 @@ live 모드의 실제 데이터 출처는 둘뿐이다.
   - 옵션은 미리보기 패널의 `.lms-account__title`을 자기 제목과 겹치면 숨겨도 된다 (네 옵션 모두 숨긴다).
 - CSS 훅:
   - 패널 `.lms-account[data-source="preview"|"live"]`, 주차장 `#lms-account-park`.
-  - live 내용은 student-live 그대로다: `.student-live`, `#live-connection`, `#live-course-list`, `#live-retry`, `.live-connect-form`, `.course-notes` ….
+  - live 내용은 student-live 그대로다: `.student-live`, `#live-connection`, `#live-course-list`, `#live-retry`, `.live-connect-form`, `.course-notes` …. 구역 상태 `#live-connection [role="status"][data-presentation]`은 core의 게이트 CSS만 읽는다(옵션은 이 이름표로 줄을 숨기지 않는다).
   - 옵션은 틀(테두리, 배경, 서체, 버튼 모양)만 바꾸고 안쪽 동작은 건드리지 않는다.
 
 | 옵션 | 오늘의 슬롯 | 설정의 슬롯 |
