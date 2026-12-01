@@ -327,7 +327,8 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.deepEqual([down.title, down.canLand, down.next, down.word], ["연결 상태를 확인하지 못했어요", "button", "section", "서버 응답 없음"]);
   assert.equal([down.primary, down.exit].find(b => b?.action === "land")?.label, "오늘로 가기");
   assert.deepEqual([g("rejected", CONNECTIONS[3]!, null).form, g("reauth", view(), { status: "reauth_required" }).form], [true, true]);
-  assert.match(g("rejected", CONNECTIONS[4]!, null).lines.map(l => l.text).join(), /거부 사유가 전달되지 않았어요/);
+  // r3 D5: the section beside the gate shows the school's reason (or its own fallback); the gate says what it means.
+  assert.match(g("rejected", CONNECTIONS[4]!, null).lines.map(l => l.text).join(), /학교가 이 아이디와 비밀번호로는 로그인을 받지 않았어요/);
 
   // Verified.
   const notStarted = g("verified", view(), { status: "awaiting_collection" });

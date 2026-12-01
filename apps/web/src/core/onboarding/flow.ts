@@ -233,17 +233,23 @@ const OOPS = { pose: "oops", word: "오류" } as const;
  *  CredentialVault.store (AES-256-GCM, the data key wrapped by the deployment's master key); gateway
  *  durable/student-connection.ts (the password never appears in the record, a readback or across the RPC boundary;
  *  disconnect revokes the credential and deletes the record) and handleStudentDisconnect. Nothing here says which school
- *  host is logged into: no code binds one yet (LMS_VERIFY is not wired). */
+ *  host is logged into: no code binds one yet (LMS_VERIFY is not wired). 설정 · 학생 계정 exists only once connected
+ *  (signed out, the stage and the sheet have no such entry), so the line says 연결한 뒤에는 (repair r3 D3). Nothing says
+ *  when the server decrypts the password: no bound code does it yet (the collector's STUDENT_COLLECTION_SOURCE is an
+ *  unbound port), so no such clause is added (r3 D4). */
 export const TRUST = [
   "LMS-BOT은 바이브코딩 대회 출품작이에요 · 숭실대 공식 서비스가 아니에요",
   "비밀번호는 학교 로그인을 확인하려고 이 사이트 서버로 보내요 · 확인되면 서버의 키로 암호화해 보관하고, 확인되지 않으면 아무것도 저장하지 않아요",
-  "저장된 비밀번호는 화면이나 응답에 다시 나오지 않아요 · 설정 · 학생 계정의 [연결 해제]로 언제든 지울 수 있어요",
+  "저장된 비밀번호는 화면이나 응답에 다시 나오지 않아요 · 연결한 뒤에는 설정 · 학생 계정의 [연결 해제]로 언제든 지울 수 있어요",
 ] as const;
 const TRUST_LINE: GateLine = { text: TRUST.join("\n"), aux: false, trust: true };
 
 type Cell = { state: GateStepState; note: string };
 const cell = (state: GateStepState, note = ""): Cell => ({ state, note });
 const main = (text: string): GateLine => ({ text, aux: false });
+/** A refused login (verification rejected): what the school's answer means, in plain words. The section beside it
+ *  already shows the school's own reason (or its fallback) verbatim, so the gate repeats neither (r3 D5). */
+const REFUSED = main("학교가 이 아이디와 비밀번호로는 로그인을 받지 않았어요 · 아이디와 비밀번호를 다시 확인해 주세요");
 /** A server reason as an auxiliary line, or our own sentence when the server gave none. */
 const why = (reason: string | null, fallback: string | null = null): GateLine[] => reason ? [{ text: reason, aux: true }] : fallback ? [main(fallback)] : [];
 
@@ -280,7 +286,7 @@ function capabilityLines(caps: LiveCapabilities): GateLine[] {
   const now = [caps.timetable ? "내 시간표(과목·요일·교시)" : null, caps.notices ? "공지 본문" : null, caps.deadlines ? "마감" : null].filter((x): x is string => x !== null);
   const later = [caps.notices ? null : "공지 본문 읽기", caps.deadlines ? null : "마감 읽기"].filter((x): x is string => x !== null);
   return [main(`첫 읽기로 보이는 것 · ${now.length ? now.join(" · ") : "아직 없어요"}`),
-    ...later.length ? [main(`준비 중 · ${later.join(" · ")} · 곧 지원해요`)] : []];
+    ...later.length ? [main(`준비 중 · ${later.join(" · ")}`)] : []]; // no time word: nothing backs one (r3 D6)
 }
 
 function requesting(caps: LiveCapabilities): GateView {
@@ -346,7 +352,7 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
   const answer = sub?.answer, reason = answer?.verification.reason ?? null;
   if (answer) {
     if (answer.state === "failed" || answer.verification.status === "rejected") return gate({ title: "학교 로그인이 거부됐어요",
-      lines: [main("이번 시도는 저장되지 않았어요 · 아이디와 비밀번호를 확인하고 다시 연결해 주세요"), ...why(reason, "거부 사유가 전달되지 않았어요")],
+      lines: [REFUSED, main("이번 시도는 저장되지 않았어요")],
       cells: [cell("fail", "거부됨"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     if (answer.state === "needs_user_action" || answer.verification.status === "needs_user_action") return gate({ title: "학교 로그인을 직접 마쳐 주세요",
       lines: [main("학교 로그인 페이지에서 추가 확인을 마친 뒤 다시 연결해 주세요 · 이번 시도는 저장되지 않았어요"), ...why(reason)],
@@ -362,8 +368,8 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
   if (at.requested && phase === "checking") return requesting(caps);
   switch (phase) {
     case "signed-out": return gate({ title: "이제 내 수업으로 채워 볼까요?",
-      lines: [main("연결은 학교 로그인만 확인해요 · 시간표와 공지는 연결한 뒤 [첫 읽기 시작]을 눌러야 읽기 시작해요"), ...capabilityLines(caps),
-        main("과제 제출은 하지 않아요")],
+      lines: [main("연결은 학교 로그인만 확인해요 · 연결한 뒤 [첫 읽기 시작]을 누르기 전에는 읽지 않아요 · 과제 제출은 하지 않아요"),
+        ...capabilityLines(caps)],
       cells: [cell("todo"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     case "server-unavailable": return gate({ title: "연결 상태를 확인하지 못했어요",
       lines: [main("확인되기 전에는 아무것도 추측해서 보여 주지 않아요 · 아래 연결 구역에서 다시 확인할 수 있어요")],
@@ -383,7 +389,7 @@ export function gateView(phase: LivePhase, connection: LiveConnection, overview:
   switch (phase) {
     case "verified": return v ? verifiedGate(v, overview, caps, at.requested, at.missed ?? false) : noSessionGate("checking", at, caps);
     case "rejected": return gate({ title: "학교 로그인이 거부됐어요",
-      lines: [main("다시 연결하기 전에는 아무것도 읽지 않아요"), ...why(reason, "거부 사유가 전달되지 않았어요")],
+      lines: [REFUSED, main("다시 연결하기 전에는 아무것도 읽지 않아요")],
       cells: [cell("fail", "거부됨"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
     case "needs-user": return gate({ title: "학교 로그인을 직접 마쳐 주세요",
       lines: [main("로그인을 마치기 전에는 시간표와 공지를 읽지 않아요"), ...why(reason, "학교 로그인 페이지에서 추가 확인이 필요해요")],

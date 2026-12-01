@@ -51,6 +51,9 @@
 //   O16 stage text under 18px has 4.5:1 against its nearest opaque background
 //   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
 //       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
+//   gate3 (r3 lane D, O12): at 390, normal and reduced motion, the stage gate's [연결하기] and [취소] (and the focused
+//       field) hit-test to themselves once the form opens, after a reload at the gate, and with the viewport at 508;
+//       (O3) the preview gate has no button that opens the synthetic developer dialog (#lms-connections-dialog)
 //   O18 (§12) every visible target of core's layers (the stage, the gate, the landing's dock, the live example slot) is
 //       at least 32×32 px wide (> 640px) and 44×44 px narrow
 // Rows land in check.mjs's report.json with mode "onboarding"; screenshots as onb-<journey>-<frame>.png.
@@ -633,6 +636,61 @@ export async function runOnboarding(env) {
     }
   });
 
+  // ---------- group gate3 (repair r3, lane D) ----------
+  /** In-page: the open form's [연결하기] and [취소], and the focused field, hit-test to themselves where they stand
+   *  (nothing scrolled first). */
+  const formButtonsProbe = () => {
+    const form = document.querySelector("#lms-onboarding #live-connection form:not([hidden])");
+    if (!form) return ["no open form"];
+    const want = [...form.querySelectorAll("button")].filter(b => ["연결하기", "취소"].includes(b.textContent.trim()));
+    const a = document.activeElement;
+    if (a && form.contains(a) && a.matches("input")) want.push(a);
+    if (want.filter(b => b.tagName === "BUTTON").length < 2) return ["[연결하기]/[취소] missing"];
+    const bad = [];
+    for (const el of want) {
+      const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const h = x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? document.elementFromPoint(x, y) : null;
+      if (!h || !(h === el || el.contains(h))) bad.push(`${el.getAttribute("name") ?? el.textContent.trim()} ${h ? "under " + String(h.className || h.tagName).split(" ")[0] : "out of view"} (y ${Math.round(y)})`);
+    }
+    return bad;
+  };
+  /** D2: at 390 (normal and reduced motion) the stage gate's form buttons stand clear of the dock once the form opens,
+   *  after a reload at the gate, and while the id field has focus with the viewport shrunk to 508 (the keyboard). */
+  const gate3Run = (option, reduced) => journey(`gate3-${option}-390${reduced ? "-reduced" : ""}`, { mode: "live", option, width: 390, reduced }, async c => {
+    const { page, judge } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(1500);
+    let bad = await page.evaluate(formButtonsProbe);
+    judge("O12", !bad.length, `opened: ${bad.join(" / ")}`);
+    await loaded(c); await sleep(1800);
+    bad = await page.evaluate(formButtonsProbe);
+    judge("O12", !bad.length, `reloaded at the gate: ${bad.join(" / ")}`);
+    await page.locator("#lms-onboarding input[name='loginId']").focus();
+    await page.setViewportSize({ width: 390, height: 508 }); await sleep(1200);
+    bad = await page.evaluate(formButtonsProbe);
+    judge("O12", !bad.length, `id field focused, viewport 508: ${bad.join(" / ")}`);
+  });
+
+  /** D1: the preview's gate (stage 04 by 바로 학교 계정 연결) offers no button that opens the synthetic developer
+   *  Connections dialog (#lms-connections-dialog): pressing every visible button of the gate's own cell leaves it shut. */
+  const gate3PreviewRun = (option, width) => journey(`gate3-preview-${option}-${width}`, { mode: "preview", option, width }, async c => {
+    const { page, judge } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(1500);
+    const cell = page.locator("#lms-onboarding .lms-onb-gate");
+    const labels = await cell.locator("button:visible").allTextContents();
+    const opened = [];
+    for (const label of labels) {
+      if (/예시 워크스페이스로 계속/.test(label)) continue; // the gate's one way on (landing C), judged by O6
+      await cell.locator("button:visible", { hasText: label.trim() }).first().click({ timeout: 2000 }).catch(() => undefined);
+      await sleep(300);
+      if (await page.evaluate(() => !!document.querySelector("#lms-connections-dialog")?.open)) { opened.push(label.trim()); await page.keyboard.press("Escape"); }
+    }
+    judge("O3", !opened.length, `preview gate opens the developer dialog from: ${opened.join(" / ")}`);
+  });
+
   const W = [1440, 390];
   for (const mode of ["preview", "live"]) for (const o of options) {
     if (want("main")) for (const w of W) await mainPath(mode, o, w);
@@ -861,4 +919,8 @@ export async function runOnboarding(env) {
     judge("O10", !c.errors.length, `errors=${c.errors.slice(0, 2).join(" / ")}`);
   });
   for (const o of options) if (want("gate2")) for (const w of W) for (const k of ["d", "e", "f"]) await gate2Run(k, o, w);
+  if (want("gate3")) for (const o of options) {
+    for (const reduced of [false, true]) await gate3Run(o, reduced);
+    for (const w of W) await gate3PreviewRun(o, w);
+  }
 }
