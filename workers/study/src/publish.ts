@@ -10,7 +10,7 @@ import type {
 } from "../../../packages/contracts/src/study.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import type { PageProgressStore } from "../../../packages/vault/src/progress.js";
-import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import { RevisionStoredError, type VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Approved publication and read progress (F5, unit U51): the study
 // worker's second unit, closing the F5 demo path. Publication is the
@@ -116,10 +116,10 @@ function checkRendering(data: StudyPageDraftData):
     units: rendered.units.length, blocks, note: RENDERING_CHECK_NOTE } };
 }
 
-export class StudyPublishStore {
-  constructor(private readonly deps: StudyPublishDeps) {}
+export class StudyPublicationStore {
+  constructor(private readonly deps: Omit<StudyPublishDeps, "progress">) {}
 
-  async publish(input: PublishStudyPageInput): Promise<PublishStudyPageOutput> {
+  async publish(input: PublishStudyPageInput, authorize?: () => Promise<void>): Promise<PublishStudyPageOutput> {
     const vault = this.deps.vault;
     const draftArt = await vault.readRevision(input.draft) as Artifact<unknown> | null;
     if (!draftArt)
@@ -157,7 +157,7 @@ export class StudyPublishStore {
       rendering: render.check,
       supersedesRevision: head?.artifact.revisionId ?? null,
     };
-    const ref = await this.commitPublication(input, pubData);
+    const ref = await this.commitPublication(input, pubData, authorize);
     return { status: "published", publication: ref, detail: pubData };
   }
 
@@ -170,54 +170,12 @@ export class StudyPublishStore {
       detail: stored.data as StudyPagePublicationData };
   }
 
-  async mark(input: MarkStudyUnitReadInput): Promise<MarkStudyUnitReadOutput> {
-    const data = await this.publicationData(input.publication, input.tenantId);
-    if (!data)
-      return { status: "refused",
-        reason: `publication not found: ${input.publication.artifactId}/${input.publication.revisionId} — progress marks a published page only` };
-    if (!data.units.some(unit => unit.unitId === input.unitId))
-      return { status: "refused",
-        reason: `unit ${input.unitId} is not part of the published revision — progress binds to the published unit structure` };
-    this.deps.progress.mark(input.tenantId, input.userId, input.publication, input.unitId, this.deps.now());
-    return { status: "marked",
-      progress: this.progressOf(input.tenantId, input.userId, input.publication, data) };
-  }
-
-  async readProgress(input: ReadStudyProgressInput): Promise<ReadStudyProgressOutput> {
-    const data = await this.publicationData(input.publication, input.tenantId);
-    if (!data) return { status: "absent" };
-    return { status: "found",
-      progress: this.progressOf(input.tenantId, input.userId, input.publication, data) };
-  }
-
-  private async publicationData(ref: ArtifactRef, tenantId: string): Promise<StudyPagePublicationData | null> {
-    const stored = await this.deps.vault.readRevision(ref) as Artifact<unknown> | null;
-    if (!stored) return null;
-    if (stored.tenantId !== tenantId)
-      throw new Error("referenced publication artifact belongs to another tenant");
-    return stored.kind === "StudyPagePublication" ? stored.data as StudyPagePublicationData : null;
-  }
-
-  // The header counter, computed from the stored marks on every read —
-  // never a cached number that could drift from the marks (F5-R9).
-  private progressOf(tenantId: string, userId: string, publication: ArtifactRef,
-    data: StudyPagePublicationData): StudyProgressData {
-    const marks = new Map(this.deps.progress.marks(tenantId, userId, publication)
-      .map(mark => [mark.unitId, mark.markedAt] as const));
-    const units = data.units.map(unit => ({ unitId: unit.unitId,
-      read: marks.has(unit.unitId), markedAt: marks.get(unit.unitId) ?? null }));
-    const markedUnits = units.filter(unit => unit.read).length;
-    const totalUnits = units.length;
-    return { publication: artifactRef(publication), units, markedUnits, totalUnits,
-      fraction: totalUnits === 0 ? 0 : markedUnits / totalUnits };
-  }
-
   // Same publication rules as the earlier units: revisionId is the
   // content hash, so committing an unchanged publication is a no-op
   // returning the committed ref, and a changed one advances the head
   // on its own chain under a compare-and-swap.
   private async commitPublication(input: PublishStudyPageInput,
-    data: StudyPagePublicationData): Promise<ArtifactRef> {
+    data: StudyPagePublicationData, authorize?: () => Promise<void>): Promise<ArtifactRef> {
     const contentHash = await hashValue(data);
     const ref: ArtifactRef = { tenantId: input.tenantId,
       artifactId: publicationArtifactId(data.courseKey, data.weekKey), revisionId: contentHash };
@@ -231,15 +189,65 @@ export class StudyPublishStore {
       state: "complete",
       producer: { pluginId: "study-page-publish", version: "0.1.0", runId: input.runId, release: this.deps.release },
       inputRefs: [artifactRef(input.draft)], evidenceRefs: [], data };
-    await this.deps.vault.putArtifact(artifact);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
+    try { await this.deps.vault.putArtifact(artifact); }
+    catch (error) {
+      if (!(error instanceof RevisionStoredError) || error.storedContentHash !== contentHash) throw error;
     }
-    throw new Error(`study publication commit conflict: ${ref.artifactId}`);
+    if (authorize) await authorize();
+    if (await this.deps.vault.headRevision(input.tenantId, input.draft.artifactId) !== input.draft.revisionId)
+      throw new StaleStudyDraft();
+    const committed = await this.deps.vault.commitHead(ref, data.supersedesRevision);
+    if (committed.status === "conflict") throw new StaleStudyDraft();
+    return committed.ref;
   }
+}
+
+export class StaleStudyDraft extends Error {}
+export class StudyPublishStore extends StudyPublicationStore {
+  constructor(private readonly progressDeps: StudyPublishDeps) { super(progressDeps); }
+
+  async mark(input: MarkStudyUnitReadInput): Promise<MarkStudyUnitReadOutput> {
+    const data = await this.publicationData(input.publication, input.tenantId);
+    if (!data)
+      return { status: "refused",
+        reason: `publication not found: ${input.publication.artifactId}/${input.publication.revisionId} — progress marks a published page only` };
+    if (!data.units.some(unit => unit.unitId === input.unitId))
+      return { status: "refused",
+        reason: `unit ${input.unitId} is not part of the published revision — progress binds to the published unit structure` };
+    this.progressDeps.progress.mark(input.tenantId, input.userId, input.publication, input.unitId, this.progressDeps.now());
+    return { status: "marked",
+      progress: this.progressOf(input.tenantId, input.userId, input.publication, data) };
+  }
+
+  async readProgress(input: ReadStudyProgressInput): Promise<ReadStudyProgressOutput> {
+    const data = await this.publicationData(input.publication, input.tenantId);
+    if (!data) return { status: "absent" };
+    return { status: "found",
+      progress: this.progressOf(input.tenantId, input.userId, input.publication, data) };
+  }
+
+  private async publicationData(ref: ArtifactRef, tenantId: string): Promise<StudyPagePublicationData | null> {
+    const stored = await this.progressDeps.vault.readRevision(ref) as Artifact<unknown> | null;
+    if (!stored) return null;
+    if (stored.tenantId !== tenantId)
+      throw new Error("referenced publication artifact belongs to another tenant");
+    return stored.kind === "StudyPagePublication" ? stored.data as StudyPagePublicationData : null;
+  }
+
+  // The header counter, computed from the stored marks on every read —
+  // never a cached number that could drift from the marks (F5-R9).
+  private progressOf(tenantId: string, userId: string, publication: ArtifactRef,
+    data: StudyPagePublicationData): StudyProgressData {
+    const marks = new Map(this.progressDeps.progress.marks(tenantId, userId, publication)
+      .map(mark => [mark.unitId, mark.markedAt] as const));
+    const units = data.units.map(unit => ({ unitId: unit.unitId,
+      read: marks.has(unit.unitId), markedAt: marks.get(unit.unitId) ?? null }));
+    const markedUnits = units.filter(unit => unit.read).length;
+    const totalUnits = units.length;
+    return { publication: artifactRef(publication), units, markedUnits, totalUnits,
+      fraction: totalUnits === 0 ? 0 : markedUnits / totalUnits };
+  }
+
 }
 
 const fields = (value: unknown): Record<string, unknown> | null =>

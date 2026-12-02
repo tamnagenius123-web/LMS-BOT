@@ -1,0 +1,1 @@
+2026-12-02 12:33 KST	Read and confirm a student's exact study draft through the existing gateway vault.	Personal application tenants own the draft chain. Publishing needs the vault, while progress keeps its SQL dependency.	dhkim0066	#827; gateway draft and study publication tests.
