@@ -54,11 +54,14 @@ entrypoint = "CollectorServiceEntrypoint"
 [[services]]
 binding = "MEDIA"
 service = "lms-bot-media"
+entrypoint = "MediaServiceEntrypoint"
 
 [[services]]
 binding = "DIGEST"
 service = "lms-bot-digest"
+entrypoint = "DigestServiceEntrypoint"
 
 [[services]]
 binding = "STUDY"
 service = "lms-bot-study"
+entrypoint = "StudyServiceEntrypoint"

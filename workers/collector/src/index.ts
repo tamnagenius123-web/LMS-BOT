@@ -1,6 +1,6 @@
 // Public HTTP exposes liveness only. Collection, actions and overview reads
 // are reachable through the platform's named service-binding entrypoint.
-import { createWorkerFetch } from "../../../packages/core/src/worker-entrypoint.js";
+import { createWorkerFetch, healthOnlyHttp } from "../../../packages/core/src/worker-entrypoint.js";
 import { composeCollectorActions, type CollectorPorts } from "./composition.js";
 import { r2ObjectStore, type R2BucketLike } from "./r2-object-store.js";
 import { handleStudentOverviewRead } from "./student-overview-endpoint.js";
@@ -43,11 +43,4 @@ export const collectorService = {
   },
 };
 
-export default {
-  async fetch(request: Request, _env: CollectorEnv = {}): Promise<Response> {
-    const healthy = request.method === "GET" && new URL(request.url).pathname === "/health";
-    return Response.json({ worker: "collector", status: healthy ? "ok" : "not_found" }, {
-      status: healthy ? 200 : 404, headers: { "cache-control": "private, no-store" },
-    });
-  },
-};
+export default healthOnlyHttp("collector");

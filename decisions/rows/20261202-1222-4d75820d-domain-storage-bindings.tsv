@@ -1,0 +1,1 @@
+2026-12-02 12:22 KST	도메인 작업을 내부 서비스 엔트리로 분리하고 R2와 비동기 D1 저장 포트를 조립한다	배포 담당자가 승인한 저장 리소스로 학생 도메인 작업을 실행하고 감사와 학습 진행을 재조회할 수 있다	dhkim0066	#815; tests/domain-workers-live.test.ts; tests/domain-d1.test.ts
