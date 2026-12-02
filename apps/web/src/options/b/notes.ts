@@ -2,6 +2,7 @@
 // drag handle, Enter/Backspace, Space → AI block), AI blocks as real core proposals (streamed in, ↵ accept /
 // Esc reject, 근거 chips that open the 원문), the locked 복습 page bound to its draft hash (hold 900ms), and the
 // reader for materials the student added (date lines marked from analyzeMaterial offsets, read marks).
+import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, Change, MaterialView, NoteOp, NotePageView, ViewModel } from "../../core/types.js";
 import { cname, isLive, quietly, sw, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, anim, closest, E, enter, esc, evidenceHTML, flip, ICON, must, onControl, reduced, sleep, thinkPill, toast, undoToast } from "./kit.js";
@@ -47,7 +48,7 @@ export function initNotes(app: AppB): ViewMod {
     }).join("");
     const mats = vm.materials.filter(x => match(x.material.title));
     must("#noteTree").innerHTML = `<input type="search" placeholder="노트 찾기" aria-label="노트 찾기" value="${esc(query)}" id="noteFind">
-      <div class="tree-h">고정</div>${pin(vm.notes.defaultId, "", "노트")}${vm.study.state === "none" ? pin(vm.study.noteId, "", "초안 없음") : pin(vm.study.noteId, "", vm.study.confirmed ? "확정" : "확인", vm.study.confirmed ? "" : "need-s")}
+      <div class="tree-h">고정</div>${studyPageLink(vm)}${pin(vm.notes.defaultId, "", "노트")}${vm.study.state === "none" ? pin(vm.study.noteId, "", "초안 없음") : pin(vm.study.noteId, "", vm.study.confirmed ? "확정" : "확인", vm.study.confirmed ? "" : "need-s")}
       <div class="tree-h">과목</div>${groups || (live ? `<p class="tree-empty dim">${esc(vm.availability.notes.reason)}</p>` : "")}
       <div class="tree-h">내 자료 <span class="mono">${vm.materials.length}</span></div>
       ${mats.map(x => `<button type="button" data-note="mat-${esc(x.id)}" class="${current === "mat-" + x.id ? "active" : ""}"><span><i class="sw" style="--c:var(--lime)"></i>${esc(x.material.title)}</span><small>${x.read.length}/${x.analysis.units.length}</small></button>`).join("")}
@@ -194,6 +195,7 @@ export function initNotes(app: AppB): ViewMod {
   function render(animate = false) {
     const vm = m();
     renderTree(vm);
+    if (ctx.ui.renderStudyDrafts?.(scroll)) return;
     if (current.startsWith("mat-")) {
       const mv = vm.materials.find(x => "mat-" + x.id === current);
       scroll.dataset.note = "mat";

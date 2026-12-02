@@ -1,3 +1,4 @@
+import { renderStudentDrafts } from "../live/study-view.js";
 // Wires store → state → view model → AppContext, the shared dialogs and the option host.
 // main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
 // options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
@@ -290,6 +291,11 @@ export function boot(input: BootInput): AppContext {
     actions,
     ui: {
       announce,
+      renderStudyDrafts(host) {
+        if (!live || route.view !== "notes" || (route.sub !== "study" &&
+          (route.sub || model.notes.defaultId || !live.snapshot().studyDrafts))) return false;
+        renderStudentDrafts(host, live, announce, model.availability.study.state !== "unavailable"); return true;
+      },
       renderReadback: host => live ? renderLiveReadback(host, model) : renderDemo(host, readback),
       theme: resolvedTheme,
       reducedMotion: isReduced,

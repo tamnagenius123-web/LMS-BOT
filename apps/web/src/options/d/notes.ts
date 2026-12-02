@@ -4,6 +4,7 @@
 // as reading pages with read marks. Ported from trial D js/notes.js; pages come from ctx.model.notes and every
 // edit is ctx.actions.notes / study / materials / agent.
 import { PASSED_GHOST_HINT } from "../../core/store.js";
+import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockType, NotePageView, ProposalKind, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import {
@@ -42,8 +43,7 @@ export function initNotes(app: AppD): ViewMod {
   // ---------- tree ----------
   function treeHTML(vm: ViewModel) {
     const live = vm.source === "live";
-    // V-13: with no draft the 복습 row is an honest '초안 없음', never '1 초안'; live has no study page at all
-    const smart = live ? `<div class="nt-smart nt-none" role="note">${icon("retry", "s")}복습 <span class="chip st-wait">초안 없음</span></div>`
+    const smart = live ? studyPageLink(vm) || `<div class="nt-smart nt-none" role="note">${icon("retry", "s")}복습 <span class="chip st-wait">확인할 수 없음</span></div>`
       : `<button type="button" class="nt-smart" data-open="${esc(vm.study.noteId)}">${icon("retry", "s")}복습 <span class="chip ${vm.study.confirmed ? "st-ok" : noDraft(vm) ? "st-wait" : "st-draft"}">${vm.study.confirmed ? "확정" : noDraft(vm) ? "초안 없음" : "1 초안"}</span></button>`;
     return `<div class="nt-h"><b class="t-ui">노트</b></div>
       ${smart}
@@ -146,6 +146,7 @@ export function initNotes(app: AppD): ViewMod {
     const go = () => {
       page = id;
       const box = must("#d-npage", host);
+      if (ctx.ui.renderStudyDrafts?.(box)) return;
       if (id.startsWith("mat-")) box.innerHTML = materialHTML(id.slice(4));
       else if (isStudy(id)) box.innerHTML = studyHTML();
       else if (!id && app.live()) box.innerHTML = liveEmptyHTML();
@@ -618,7 +619,7 @@ export function initNotes(app: AppD): ViewMod {
     },
     show(sub, first) {
       const want = sub && (m().notes.pages[sub] || sub.startsWith("mat-")) ? sub : m().notes.defaultId;
-      if (want !== page || first) open(want, first);
+      if (want !== page || first || app.live()) open(want, first);
       else if (first) open(want, true);
       must("#d-ntree", host).innerHTML = treeHTML(m()); markTree();
     },
@@ -628,6 +629,7 @@ export function initNotes(app: AppD): ViewMod {
       const tree = $("#d-ntree", host);
       if (tree && !(mine && c.scopes.length === 1 && c.scopes[0] === "notes")) { tree.innerHTML = treeHTML(vm); markTree(); }
       if (app.view !== "notes") return;
+      if (ctx.ui.renderStudyDrafts?.(must("#d-npage", host))) return;
       if (page.startsWith("mat-")) { if (c.scopes.includes("materials") && !mine) open(page, true); return; }
       if (isStudy(page)) { if (c.scopes.includes("study")) { const y = scrollY; open(page, true); window.scrollTo(0, y); if (vm.study.confirmed && mine === false) anim($("#d-st-state", host), [{ transform: "scale(.9)" }, { transform: "none" }], { duration: 420, easing: E.snap }); } return; }
       if (!page && vm.source === "live") { if (c.scopes.some(s => s === "notes" || s === "materials" || s === "run")) open(vm.notes.defaultId, true); return; }
