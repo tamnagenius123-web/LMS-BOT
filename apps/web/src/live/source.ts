@@ -11,6 +11,8 @@ import { livePhase } from "../core/live-model.js";
 import { loadCourseDates, type CourseDates } from "./course-dates.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
+import { loadStudentUsage, type UsageRead } from "./usage.js";
+
 export interface LiveController extends LiveSource {
   /** student-live's onOverview. */
   overview(overview: StudentOverview): void;
@@ -33,7 +35,9 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 }
 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
-  readDates = loadCourseDates, fetcher: typeof fetch = fetch): LiveController {
+  readDates = loadCourseDates,
+  readUsage: () => Promise<UsageRead> = loadStudentUsage, fetcher: typeof fetch = fetch): LiveController {
+  let usage: UsageRead | undefined, usageGeneration = 0;
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let drafts: DraftPage | null = null, draftGeneration = 0, pageCursor: string | undefined;
   let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
@@ -41,7 +45,11 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const clearDates = () => { dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
-  const clear = () => { epoch++; draftGeneration++; drafts = null; pageCursor = undefined; overview = null; connection = null; clearDates(); emit(); };
+  const clear = () => {
+    epoch++; usageGeneration++; usage = undefined;
+    draftGeneration++; drafts = null; pageCursor = undefined;
+    overview = null; connection = null; clearDates(); emit();
+  };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
     if (dateRead) return;
@@ -67,7 +75,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection, ...(courseDates ? { courseDates } : {}), ...(drafts ? { studyDrafts: drafts } : {}) }),
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(usage && { usage }), ...(courseDates ? { courseDates } : {}), ...(drafts ? { studyDrafts: drafts } : {}) }),
     async pageStudy(cursor) {
       if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
         || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended) return;
@@ -95,6 +103,10 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       if (next.status === "sign_in_required" || next.status === "reauth_required" || next.status === "forbidden") {
         draftGeneration++; drafts = null;
       }
+      if (next.status === "sign_in_required" || next.status === "forbidden") {
+        usageGeneration++;
+        usage = { status: next.status === "forbidden" ? "forbidden" : "signed-out" };
+      }
       clearDates(); overview = next; syncDates(); emit();
     },
     account(phase) {
@@ -105,9 +117,21 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       void source.load();
     },
     async load() {
-      const mine = epoch;
+      if (suspended) return;
+      const mine = epoch, current = ++usageGeneration;
+      usage = { status: "loading" };
+      void readUsage().then(result => {
+        if (mine === epoch && current === usageGeneration && !changing && !suspended) {
+          usage = result;
+          emit();
+        }
+      });
       const read = await loadConnection();
       if (mine !== epoch || suspended) return;
+      if (read.kind === "sign_in_required") {
+        usageGeneration++;
+        usage = { status: "signed-out" };
+      }
       connection = toLiveConnection(read); drafts = null; draftGeneration++; syncDates(); emit();
       if (connection !== "unavailable" && connection.verification.status === "verified")
         await source.pageStudy?.();
@@ -120,4 +144,13 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     },
   };
   return source;
+}
+
+/** A tab may return to a cookie changed by a different tab, including without a page navigation. */
+export function bindLiveVisibility(doc: Document, source: Pick<LiveController, "suspend" | "resume">) {
+  const sync = () => { if (doc.hidden) source.suspend(); else source.resume(); };
+  doc.addEventListener("visibilitychange", sync);
+  doc.defaultView?.addEventListener("pagehide", () => source.suspend());
+  doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) sync(); });
+  if (doc.hidden) source.suspend();
 }

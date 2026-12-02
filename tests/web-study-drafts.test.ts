@@ -10,7 +10,7 @@ const pin = { artifactId: "study-page/test/1", revisionId: "r1" };
 const row: DraftPage["drafts"][number] = { draft: pin, title: "Synthetic", overview: "", courseKey: "test", weekKey: "1",
   state: "draft", observedAt: "2026-09-01T00:00:00Z", publication: null, units: [], violations: [] };
 const page = (drafts: DraftPage["drafts"]) => Response.json({ drafts, cursor: null });
-const controller = (fetcher: typeof fetch) => createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: connection }), undefined, fetcher);
+const controller = (fetcher: typeof fetch) => createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: connection }), undefined, undefined, fetcher);
 
 test("an account change discards a pending list and prevents a stale confirm", async () => {
   let reply!: (response: Response) => void;

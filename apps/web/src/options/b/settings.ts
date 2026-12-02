@@ -64,7 +64,7 @@ export function initSettings(app: AppB): ViewMod {
       byReason.set(av.reason, [...(byReason.get(av.reason) ?? []), AREA_LABEL[a]]);
     }
     const cs = vm.availability.courses.state, round = liveRound(vm.run);
-    const real = [cs === "ok" ? `시간표 ${vm.courses.length}과목` : cs === "empty" ? "시간표 과목 없음" : "", liveAccountLine(vm),
+    const real = [vm.availability.usage.state === "ok" ? "오늘 사용량 · " + vm.availability.usage.reason : "", cs === "ok" ? `시간표 ${vm.courses.length}과목` : cs === "empty" ? "시간표 과목 없음" : "", liveAccountLine(vm),
       vm.availability.run.state === "ok" ? `수집: ${vm.run.verdict}${round ? ` ${vm.run.ratio}` : ""}` : ""].filter(Boolean);
     return `<section class="card set-card" aria-labelledby="setDataH"><header class="card-h"><h3 class="sec" id="setDataH">데이터</h3></header>
       <p class="set-real"><span class="status done">${ICON("check")}실제</span><span>${real.map(esc).join(" · ")}</span></p>
