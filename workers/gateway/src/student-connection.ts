@@ -63,7 +63,8 @@ export const blockedLmsVerification: LmsVerificationPort = {
 export interface StudentConnectionEnv extends BrowserAuthEnv {
   STUDENT_CONNECTION?: StudentConnectionPorts;
   LMS_VERIFY?: LmsVerificationPort;
-  AFTER_COLLECTION?: (owner: { tenantId: string; userId: string }, receipt: StudentCollectionResult, authorize: () => Promise<void>) => Promise<void>;
+  AFTER_COLLECTION?: (owner: { tenantId: string; userId: string }, receipt: StudentCollectionResult,
+    authorize: () => Promise<void>, authority: StudentCollectionAuthority) => Promise<void>;
   COLLECT_DISPATCH?: (tenantId: string, userId: string, authority: StudentCollectionAuthority) => Promise<StudentCollectionOutcome>;
 }
 
@@ -299,8 +300,8 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
       await ports.recordCollection(tenantId, userId, "blocked", "수집 서비스와 현재 로그인 연결을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.",
         state.generation, undefined, undefined, state.record?.collectionResult?.sequence ?? null);
     } else {
-      const result = await dispatch(tenantId, userId,
-        { tenantId, userId, sessionDigest: await sha256Hex(token), generation: state.generation! });
+      const authority = { tenantId, userId, sessionDigest: await sha256Hex(token), generation: state.generation! };
+      const result = await dispatch(tenantId, userId, authority);
       const after = await readAppSession(token, env.APP_SESSIONS);
       if (!after || after.tenantId !== tenantId || after.userId !== userId || after.studentMemoryVerified !== true
           || !after.enabledCapabilities.includes("read-source")) return json({ status: "verification_required" }, 403);
@@ -315,7 +316,7 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
             record.record?.verificationStatus !== "verified")
             throw new Error("collection authority changed");
         };
-        if (env.AFTER_COLLECTION) await env.AFTER_COLLECTION({ tenantId, userId }, result.result, authorize);
+        if (env.AFTER_COLLECTION) await env.AFTER_COLLECTION({ tenantId, userId }, result.result, authorize, authority);
       }
       else await ports.recordCollection(tenantId, userId, "blocked", result.reason, state.generation, undefined, result.fault,
         state.record?.collectionResult?.sequence ?? null);
