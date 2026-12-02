@@ -24,11 +24,15 @@ try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
     await ctx.addCookies([{ name: "__Host-lms-session", value: "x".repeat(32), url: origin, secure: true, httpOnly: true }]);
     const intents = [];
+    let disconnected = false;
+    const unconnected = { state: "unconnected", loginId: null, credential: "absent",
+      verification: { status: "unavailable", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null };
     await ctx.route("**/*", async route => {
       const req = route.request(), url = new URL(req.url());
       if (url.origin !== origin) return route.abort();
       if (url.pathname === "/") return route.fulfill({ contentType: "text/html;charset=utf-8", body: html });
-      if (url.pathname === "/api/student/connection") return route.fulfill({json: { state: "connected", loginId: "synthetic-student",
+      if (url.pathname === "/api/student/disconnect") { disconnected = true; return route.fulfill({ json: unconnected }); }
+      if (url.pathname === "/api/student/connection") return route.fulfill({json: disconnected ? unconnected : { state: "connected", loginId: "synthetic-student",
         credential: "sealed", verification: { status: "verified", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null }});
       if (url.pathname === "/api/student/overview") return route.fulfill({json: {status: "ready", courses: [], updatedAt: null}});
       if (url.pathname === "/api/student/study-drafts") intents.push(req.postDataJSON());
@@ -54,6 +58,12 @@ try {
     await page.keyboard.up("Space");
     assert.deepEqual(intents.filter(i=>i.action==="confirm").map(i=>i.draft),[{artifactId,revisionId:ref.revisionId}]);
     assert.equal(intents.at(-1).action, "list");
+    if (option === "a") {
+      await page.evaluate(() => { location.hash = "#settings"; });
+      await page.locator("#live-connection").getByRole("button", { name: "연결 해제" }).click();
+      await page.waitForFunction(() => !document.body.textContent.includes("복습할 내용"));
+      assert.equal(disconnected, true);
+    }
     await ctx.close();
     console.log("study draft readback: " + option);
   }

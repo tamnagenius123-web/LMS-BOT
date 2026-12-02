@@ -267,6 +267,9 @@ export function boot(input: BootInput): AppContext {
   if (live) {
     live.subscribe(() => {
       model = build();
+      // Hidden note layouts skip their render callback. Drop their cached article when the read clears.
+      if (model.availability.study.state === "unavailable")
+        document.querySelectorAll(".lms-study-drafts").forEach(article => article.remove());
       applyDefault(true);
       notify({ scopes: LIVE_SCOPES, source: "effect" });
       guardAccount();
