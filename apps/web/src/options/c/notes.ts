@@ -4,6 +4,7 @@
 // chips → 수락 ↵ / 거절 Esc through core proposals, one undo per turn), the 복습 note with read checks and the
 // hold-to-confirm (M9) bound to the draft hash, and the student's own materials as reading pages.
 // Every edit is a ctx.actions.notes / study / materials / agent call.
+import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $, $$, anim, closest, done, E, esc, flip, h, I, must, reduced, reel, srcLine, viewTransition, wait } from "./kit.js";
@@ -43,7 +44,7 @@ export function initNotes(app: AppC): ViewMod {
     // V-13: with no draft this run the badge says so; never 초안 for a draft that does not exist
     const stBadge = st.state === "none" ? '<span class="st">초안 없음</span>' : st.confirmed ? '<span class="st st-ok">확정</span>' : '<span class="st">초안</span>';
     return `<button class="find" type="button" data-cmdk>${I.search}페이지 찾기<kbd>⌘K</kbd></button>
-      <div class="grp"><div class="gh">복습 <span class="num">${sp ? 1 : live ? "—" : 0}</span></div>${sp ? link(sp.id, sp.icon, sp.title, sp.course.swatch, stBadge) : live ? `<span class="empty-leaf">${esc(vm.availability.study.reason)}</span>` : ""}</div>
+      <div class="grp"><div class="gh">복습 <span class="num">${sp ? 1 : live ? "—" : 0}</span></div>${sp ? link(sp.id, sp.icon, sp.title, sp.course.swatch, stBadge) : live ? studyPageLink(vm) || `<span class="empty-leaf">${esc(vm.availability.study.reason)}</span>` : ""}</div>
       <div class="grp"><div class="gh">과목</div>
         ${live && !vm.notes.tree.length ? `<span class="empty-leaf">${esc(vm.availability.notes.reason)}</span><a href="#settings" class="add-leaf"><span class="pi">→</span><span class="grow">설정에서 강의 노트 쓰기</span></a>` : ""}
         ${vm.notes.tree.map(g => {
@@ -201,6 +202,7 @@ export function initNotes(app: AppC): ViewMod {
           <div class="blocks" id="c-blocks">${body}</div>${confirm}
         </article></div>
       <aside class="nmargin" aria-label="여백">${marginHTML(vm)}</aside></div>`;
+    if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { dirty = false; return; }
     const hold = $("#c-hold"); if (hold) bindHold(hold);
     startStreams();
     if (ask) life.timeout(() => $<HTMLInputElement>("#c-ai-in")?.focus(), 30);

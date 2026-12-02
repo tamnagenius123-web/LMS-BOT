@@ -334,7 +334,7 @@ export function initShell(app: AppB): Shell {
       <section class="ap-sec"><h4 class="sec-s">수집 · ${esc(vm.run.verdict)}${round ? ` <span class="mono">${esc(vm.run.ratio)}</span>` : ""}</h4>${av.courses.state === "ok" ? vm.courses.map(c => { const why = liveWhy(c); return `<div class="ap-w">${sw(app, c.id)}<span>${esc(c.name)}${why ? `<small>${esc(why)}</small>` : ""}</span>${statusHTML(c)}</div>`; }).join("") : unavailHTML(av.courses.reason)}
         ${av.run.reason ? unavailHTML(av.run.reason) : ""}</section>
       <section class="ap-sec"><h4 class="sec-s">활동</h4>${vm.activity.map(a => `<div class="ap-log${a.undone ? " undone" : ""}"><span class="mono">${esc(a.time)}</span><span>${esc(a.text)}</span>${a.turn !== null && !a.undone ? `<button class="btn quiet sm" type="button" data-turn="${a.turn}">되돌리기</button>` : ""}</div>`).join("") || unavailHTML(av.agent.reason)}</section>
-      <section class="ap-sec"><h4 class="sec-s">사용량</h4>${unavailHTML(av.usage.reason)}</section>
+      <section class="ap-sec"><h4 class="sec-s">사용량</h4>${av.usage.state === "ok" ? `<p>${esc(av.usage.reason)}</p>` : unavailHTML(av.usage.reason)}</section>
       <section class="ap-sec readback-sec"><h4 class="sec-s">수집 기록</h4><div id="apReadback"></div></section>`;
   }
   function renderPanel() {

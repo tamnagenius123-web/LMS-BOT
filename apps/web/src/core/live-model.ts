@@ -36,10 +36,14 @@ import type {
   StudentOverview, StudyView, Swatch, ViewModel,
 } from "./types.js";
 
+import { usageView } from "../live/usage.js";
+
 export { AREAS };
 
 export interface LiveModelInput {
+  usage?: LiveSnapshot["usage"];
   courseDates?: LiveSnapshot["courseDates"];
+  studyDrafts?: LiveSnapshot["studyDrafts"];
   /** null: not read yet, or cleared by an account change. */
   overview: StudentOverview | null;
   connection: LiveConnection;
@@ -205,8 +209,7 @@ const A = (state: Availability["state"], reason = ""): Availability => ({ state,
 const MISSING = {
   inbox: "공지·과제 본문을 읽어 오는 서버 기능이 아직 연결 전이에요 · 새 항목은 0이 아니라 모름",
   deadlines: "확인된 학생 계정의 날짜 후보가 아직 연결 전이에요",
-  study: "복습 노트 초안을 만드는 서버 기능이 아직 연결 전이에요",
-  usage: "사용량과 비용 기록이 아직 연결 전이에요",
+  study: "복습 노트 초안을 지금 확인할 수 없어요",
   agent: "에이전트 제안과 하위 작업이 아직 연결 전이에요",
   classes: "교시 시각이 아직 없어요 · 시간표의 요일과 교시만 알아요",
   calendar: "요일과 교시만 보여요 · 수업 시각과 마감은 아직 연결 전이에요",
@@ -482,7 +485,24 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
   const study: StudyView = { noteId: "", draftHash: "", drafted: "", units: [], questions: [], integrity: "", initialRead: [],
     read: [], checked: [], confirmed: false, percent: 0, label: "—", state: "none" };
 
+  const studyPage = phase === "verified" ? input.studyDrafts : undefined;
+  const latest = studyPage?.drafts.find(row => row.state === "draft" && !row.violations.length && !row.publication)
+    ?? studyPage?.drafts.find(row => row.publication);
+  if (latest) {
+    study.noteId = latest.draft.artifactId;
+    study.draftHash = latest.draft.revisionId;
+    study.drafted = latest.observedAt;
+    study.state = latest.publication ? "confirmed" : "draft";
+    study.confirmed = !!latest.publication;
+    study.label = latest.publication ? "확정됨" : "확인 대기";
+    if (!latest.publication) needs.push({ id: "need-study-draft", key: "draft", chip: "복습 노트", title: latest.title,
+      meta: latest.weekKey, why: "확인할 복습 노트 초안이 있어요.", consequence: "확인한 리비전만 게시돼요.",
+      primary: "초안 보기", target: { kind: "view", view: "notes", sub: "study" },
+      courseIds: [latest.courseKey], rank: needs.length + 1, wait: null });
+  }
+
   const turns = [...s.turns].reverse();
+  const dailyUsage = usageView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.usage);
   const availability: Record<Area, Availability> = {
     inbox: A("unavailable", MISSING.inbox),
     // Verified with the overview unread: whether the timetable still has to be collected is not known yet.
@@ -500,8 +520,9 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     calendar: coursesAv.state === "ok" ? A("ok", courseDates?.state === "ready" ? "시간표의 요일·교시와 본문의 날짜 후보예요" : MISSING.calendar) : coursesAv,
     board: hasBoard ? A("ok") : A("empty", MISSING.board),
     notes: firstPage ? A("ok") : A("unavailable", MISSING.notes),
-    study: A("unavailable", MISSING.study),
-    usage: A("unavailable", MISSING.usage),
+    study: studyPage ? (studyPage.drafts.length || studyPage.cursor ? A("ok") : A("empty", "아직 복습 노트 초안이 없어요."))
+      : A("unavailable", MISSING.study),
+    usage: dailyUsage.availability,
     agent: A("unavailable", MISSING.agent),
   };
   const mascot = mascotFor(phase, o, c, words.phase, counts.collected);
@@ -522,7 +543,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
       days: week.map((d, i) => ({ dow: WEEK[i]!, date: d.d, today: i === t.day })), events: [], allDay },
     candidates: [], fleet: { subWorkers: [] }, tools: [],
     activity: turns.map(x => ({ time: x.time, text: x.label, turn: x.turn, undone: x.undone })),
-    usage: { spent: "모름", limit: "—", fraction: 0, parts: [] },
+    usage: dailyUsage.usage,
     segments: [], board,
     notes: { tree, pages, defaultId: firstPage },
     study,
