@@ -43,6 +43,8 @@ export class UserSecretDORuntime extends DurableObject {
   domainTranscribe(...args: Parameters<UserSecretAuthority["domainTranscribe"]>) { return this.impl.domainTranscribe(...args); }
   studentProposalReady(...args: Parameters<UserSecretAuthority["studentProposalReady"]>) { return this.impl.studentProposalReady(...args); }
   generateStudentProposal(...args: Parameters<UserSecretAuthority["generateStudentProposal"]>) { return this.impl.generateStudentProposal(...args); }
+  assignmentDraftReady(...args: Parameters<UserSecretAuthority["assignmentDraftReady"]>) { return this.impl.assignmentDraftReady(...args); }
+  generateAssignmentDraft(...args: Parameters<UserSecretAuthority["generateAssignmentDraft"]>) { return this.impl.generateAssignmentDraft(...args); }
   providerRegister(...args: Parameters<UserSecretAuthority["providerRegister"]>) { return this.impl.providerRegister(...args); }
   providerStatus(...args: Parameters<UserSecretAuthority["providerStatus"]>) { return this.impl.providerStatus(...args); }
   usage(...args: Parameters<UserSecretAuthority["usage"]>) { return this.impl.usage(...args); }
