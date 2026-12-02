@@ -9,6 +9,7 @@ import type { MaterialAnalysis, MaterialInput } from "../material.js";
 import type { ConnectionHandle, ConnectionSubmission, StudentConnectionView } from "../student-connect.js";
 import type { StudentCourse, StudentOverview } from "../student-live.js";
 import type { InboxReadView, StudentInboxRead, StudentInboxRef } from "../student-inbox.js";
+import type { StudentLectureNoticeRow } from "../../../../packages/contracts/src/student-lecture-notices.js";
 
 export type {
   ConnectionHandle, ConnectionSubmission, DemoReadback, MaterialAnalysis, MaterialInput, StudentConnectionView, StudentCourse, StudentOverview,
@@ -293,6 +294,7 @@ export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "n
 export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
   classification?: null;
+  lectureComparison?: StudentLectureNoticeRow;
 }
 export interface NeedView extends NeedFixture { rank: number; wait: string | null }
 /** How many things wait for the student, ready to print (DP03.2 r2). Options print this, never `needs.length`:
@@ -426,7 +428,7 @@ export interface LiveSource {
   pageStudy?(cursor?: string): Promise<void>;
   confirmStudy?(draft: DraftPin): Promise<boolean>;
   snapshot(): LiveSnapshot;
-  calendarPage?(mode: "first" | "refresh" | "next"): void;
+  calendarPage?(mode: "first" | "refresh" | "next" | "comparisons"): void;
   /** Called after every snapshot change; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
   /** The persistent account panel (student-live's surfaces) that ctx.ui.accountSlot moves into an option. */
@@ -437,7 +439,8 @@ export interface LiveSource {
    *  panel's own 다시 확인 buttons send (no new endpoint). The snapshot clears first, so nothing stale is shown while the
    *  answers come. DP03.3 repair R15: the onboarding gate calls it when 04 opens. */
   refresh(): void;
-  loadMoreInbox?(): Promise<void>;
+  loadMoreInbox?(kind?: "comparisons"): Promise<void>;
+  refreshLectureComparisons?(): Promise<void>;
 }
 
 export interface ViewModel {

@@ -16,6 +16,7 @@ import { readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory, type StudentConnectionEnv } from "./student-connection.js";
 import type { GatewayEnv as OverviewEnv } from "./student-overview.js";
 import { readInboxSnapshot } from "./student-inbox-snapshot.js";
+import { readStudentLectureNotices } from "./student-lecture-notices.js";
 
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 class Unavailable extends Error { constructor(readonly status: number) { super("inbox unavailable"); } }
@@ -151,11 +152,17 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       const item = await response.json();
       if (!item.skipped) courses.find(c => c.courseKey === courseKey)!.items.push(item);
     }
+    const comparisons = await readStudentLectureNotices({ bucket, owner, overview, authorize,
+      cursor: intent.comparisonCursor, generation: connection.generation, receipt: async () => {
+        const value = await connections.connectionStatus(owner.tenantId, owner.userId);
+        return value.generation === connection.generation ? parseStudentCollectionResult(value.record?.collectionResult) : null;
+      } });
     if ((await readScope()).fingerprint !== scope.fingerprint) throw new Unavailable(409);
     if (baselineHead && await vault.headRevision(owner.tenantId, baselineHead.artifactId) !== baselineHead.revisionId) throw new Unavailable(409);
     const latest = await connections.connectionStatus(owner.tenantId, owner.userId);
     if (latest.generation !== connection.generation || JSON.stringify(latest.record?.collectionResult) !== JSON.stringify(connection.record?.collectionResult))
       throw new Unavailable(409);
+    const lectureComparisons = await comparisons.fence() ? comparisons.page : { items: [], cursor: null, state: "unavailable" };
     // Earlier items must survive the later items and receipt/binding reads too. This is a final
     // disclosure fence, not a transaction across R2 and the session authority.
     await Promise.all(candidates.slice(start, end).map(async ({ ref }) => {
@@ -164,7 +171,7 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
     }));
     await authorize();
     return reply(studentInboxSchema.parse({ roundId: receipt.roundId, sequence: receipt.sequence,
-      baseline: !receipt.baselineRoundId, courses, cursor: end < candidates.length ? encodeCursor(end, cursorScope) : null }), 200);
+      baseline: !receipt.baselineRoundId, courses, cursor: end < candidates.length ? encodeCursor(end, cursorScope) : null, lectureComparisons }), 200);
   } catch (error) {
     return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof Unavailable ? error.status : 503);
   }

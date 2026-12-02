@@ -7,11 +7,13 @@ import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/act
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-memory/notebook-originals.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
-import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
+import type { R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
+import { boundedLectureObjects } from "./lecture-object-store.js";
 import { TimetableStore } from "../../collector/src/timetable.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { isAppTenant } from "./durable/authority-scope.js";
 import { readbackSchema, type GatewayEnv } from "./student-overview.js";
+import { readStoredLectureComparisonWithFence } from "../../digest/src/lecture-notice.js";
 
 export interface StudentLecturesEnv extends GatewayEnv { VAULT?: R2BucketLike }
 const query = z.strictObject({ courseId: timetableCourseKeySchema, cursor: z.string().min(1).max(4096).optional() });
@@ -91,40 +93,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
     }, audit, () => new Date().toISOString());
     if (!admission.ok) return failure(admission.code === "permission_denied" ? 403 : 503);
     await authorize();
-    const backing = r2ObjectStore(bucket); let reads = 0, bytes = 0;
-    const spend = () => { if (++reads > 768) throw new ReadFailure(503); };
-    const checkSize = (size: unknown) => {
-      if (size !== undefined && (!Number.isSafeInteger(size) || Number(size) < 0 || Number(size) > 2_000_000
-        || bytes + Number(size) > 8_000_000)) throw new ReadFailure(503);
-    };
-    // The ordinary R2 adapter buffers before hashing. Read this endpoint's remote bodies through a bounded stream instead.
-    const objects = { ...backing, async get(key: string) {
-      spend(); const metadata = await bucket.head(key); if (!metadata) return null;
-      checkSize((metadata as { size?: unknown }).size);
-      spend(); const remote = await bucket.get(key); if (!remote) return null;
-      const { size, body } = remote as { size?: unknown; body?: unknown };
-      checkSize(size);
-      if (!(body instanceof ReadableStream)) throw new ReadFailure(503);
-      const reader = body.getReader(), chunks: Uint8Array[] = []; let length = 0, pulls = 0;
-      try {
-        for (;;) {
-          if (++pulls > 1024) throw new ReadFailure(503);
-          const part = await reader.read(); if (part.done) break;
-          if (!(part.value instanceof Uint8Array)) throw new ReadFailure(503);
-          length += part.value.byteLength; bytes += part.value.byteLength;
-          if (length > 2_000_000 || bytes > 8_000_000) throw new ReadFailure(503);
-          chunks.push(part.value);
-        }
-        if (size !== undefined && length !== size) throw new ReadFailure(503);
-      } catch (error) { await reader.cancel().catch(() => {}); throw error; }
-      finally { reader.releaseLock(); }
-      const value = new Uint8Array(length); let offset = 0;
-      for (const chunk of chunks) { value.set(chunk, offset); offset += chunk.byteLength; }
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", value));
-      return { body: value, etag: Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") };
-    }, async listPage(prefix: string, cursor: string | undefined, limit: number) {
-      spend(); return backing.listPage!(prefix, cursor, limit);
-    } };
+    const objects = boundedLectureObjects(bucket);
     const vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
     const timetable = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "student-lectures" });
     const currentBinding = async () => {
@@ -178,8 +147,9 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
       }
       return null;
     };
-    const page = await vault.listHeadRefsPage(owner.tenantId, `media-bundle/${courseId}/`, await openCursor(parsed.data.cursor, token, binding.key), 2);
-    const lectures: StudentLecture[] = [], sources: ArtifactRef[] = [];
+    // A saved comparison may validate many written notices; carry one lecture per bounded request.
+    const page = await vault.listHeadRefsPage(owner.tenantId, `media-bundle/${courseId}/`, await openCursor(parsed.data.cursor, token, binding.key), 1);
+    const lectures: StudentLecture[] = [], sources: ArtifactRef[] = [], comparisonFences: (() => Promise<boolean>)[] = [];
     for (const candidate of page.refs) {
       await authorize();
       const bundle = await vault.readRevision(candidate);
@@ -228,6 +198,20 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
             result.segments = data.segments.map(({ index, startSeconds, endSeconds, text }) =>
               ({ index, startSeconds, endSeconds, text, transcriptRef: artifactRef(transcript) }));
             result.gaps = data.gaps.map(({ index, startSeconds, endSeconds }) => ({ index, startSeconds, endSeconds }));
+            const comparison = await readStoredLectureComparisonWithFence(objects, vault, owner, artifactRef(transcript));
+            if (comparison && comparison.artifact.data.courseKey === courseId) {
+              const detail = comparison.artifact.data;
+              comparisonFences.push(comparison.fence);
+              result.noticeComparison = {
+                status: detail.pendingReason !== null || detail.entries.some(entry => entry.comparison.status === "comparison_pending") ? "pending" : "ready",
+                entries: detail.entries.map(entry => {
+                  const time = entry.playback?.anchor.kind === "time" ? entry.playback.anchor : null;
+                  return { id: entry.id, date: entry.date, quote: entry.quote, startSeconds: time?.startSeconds ?? null,
+                    endSeconds: time?.endSeconds ?? null, status: entry.comparison.status,
+                    asOf: entry.comparison.status === "video_only_as_of" ? entry.comparison.asOf : detail.asOf };
+                }),
+              };
+            }
           }
         }
       }
@@ -236,6 +220,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
     if ((await currentBinding()).key !== binding.key) throw new ReadFailure(409);
     for (const source of sources) if (!await originals.readObserved(owner, source)) throw new ReadFailure(409);
     for (const value of headRefs.values()) if (!await fence(value)) throw new ReadFailure(409);
+    for (const current of comparisonFences) if (!await current()) throw new ReadFailure(409);
     await authorize();
     const cursor = await sealCursor(page.cursor, token, binding.key);
     const body: StudentLecturesPage = { status: lectures.length === 0 ? cursor ? "in_progress" : "empty"

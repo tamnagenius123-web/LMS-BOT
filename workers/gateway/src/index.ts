@@ -29,6 +29,7 @@ import { handleCourseNotes } from "./student-course-notes.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import { handleStudentLectures } from "./student-lectures.js";
+import { handleStudentLectureComparison } from "./student-lecture-comparison.js";
 import { handleStudentProposal } from "./student-agent-proposals.js";
 import { handleAssignmentDraft, assignmentDraftOperation } from "./student-assignment-drafts.js";
 import { handleStudentTasks } from "./student-tasks.js";
@@ -240,6 +241,14 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
+      const connection = resolveConnectionEnv(env).STUDENT_CONNECTION;
+      return handleStudentLectureComparison(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
+        env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT, connection && (async owner => {
+          const state = await connection.connectionStatus(owner.tenantId, owner.userId);
+          return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
+        }));
+    }
     if (request.method === "GET" && url.pathname === "/api/student/lectures")
       return handleStudentLectures(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
         env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);

@@ -17,10 +17,12 @@ import type { CollectorBindingLike } from "./collector-overview.js";
 import { readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import type { GatewayEnv as OverviewEnv } from "./student-overview.js";
+import { readStudentLectureNotices } from "./student-lecture-notices.js";
 
 type Owner = { tenantId: string; userId: string };
 type Overview = NonNullable<OverviewEnv["STUDENT_OVERVIEW"]>;
-const list = z.strictObject({ action: z.literal("list"), requestId: browserRefSchema, cursor: z.string().min(1).max(4096).optional() });
+const list = z.strictObject({ action: z.literal("list"), requestId: browserRefSchema, cursor: z.string().min(1).max(4096).optional(),
+  comparisonCursor: z.string().min(1).max(4096).optional() });
 const reply = (status: number, value: unknown = {}) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
@@ -157,15 +159,18 @@ export class StudentCalendar {
     }
   }
 
-  async page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>) {
+  async page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>, comparisonCursor?: string) {
     const recovering = await this.recover(owner, authorize);
     await this.drain(owner, authorize);
     await authorize();
     const page = await this.action<ListCalendarEventsOutput>(owner, "calendar-apply.list", { cursor });
     const pending = await this.objects.listPage!("student-calendar/pending/" + await collectionNamespace(owner) + "/", undefined, 1);
+    const comparisons = await readStudentLectureNotices({ bucket: this.bucket, owner, overview: this.overview,
+      authorize, receipt: () => this.latestReceipt(owner), cursor: comparisonCursor });
+    const lectureComparisons = await comparisons.fence() ? comparisons.page : { items: [], cursor: null, state: "unavailable" as const };
     const visible = await Promise.all(page.events.map(async event => await this.visibleEvent(owner, event, authorize) ? event : null));
     await authorize();
-    return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0 };
+    return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0, lectureComparisons };
   }
 }
 
@@ -197,6 +202,6 @@ export async function handleStudentCalendar(request: Request, sessions: BrowserA
       nonReplayable: true, execute: authorize,
     }, audit, () => new Date().toISOString());
     if (!admission.ok) return reply(admission.code === "permission_denied" ? 403 : admission.code === "request_conflict" ? 409 : 503);
-    return reply(200, await calendar.page(owner, intent.data.cursor, authorize));
+    return reply(200, await calendar.page(owner, intent.data.cursor, authorize, intent.data.comparisonCursor));
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }
