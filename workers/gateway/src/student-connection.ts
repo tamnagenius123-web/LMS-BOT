@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { CredentialMaterial } from "../../../packages/contracts/src/credentials.js";
 import type { StudentCollectionAuthority, StudentCollectionOutcome, StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
+import { isCollectionFault, type CollectionFault } from "../../../packages/contracts/src/collection.js";
 import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { isAppTenant } from "./durable/authority-scope.js";
@@ -70,7 +71,7 @@ export interface StudentConnectionView {
   loginId: string | null;
   credential: "sealed" | "absent";
   verification: { status: VerificationStatus; reason: string | null };
-  collection: { status: CollectionStatus; reason: string | null; result?: StudentCollectionResult };
+  collection: { status: CollectionStatus; reason: string | null; result?: StudentCollectionResult; fault?: CollectionFault };
   updatedAt: string | null;
 }
 
@@ -88,6 +89,7 @@ export function connectionView(state: StudentConnectionState): StudentConnection
       state: "failed", loginId: state.loginId, credential: state.sealed ? "sealed" : "absent",
       verification: { status: "rejected", reason: record.verificationReason },
       collection: { status: record.collectionStatus, reason: record.collectionReason,
+        ...(record.collectionFault ? { fault: record.collectionFault } : {}),
         ...(record.collectionResult ? { result: record.collectionResult } : {}) },
       updatedAt: record.updatedAt,
     };
@@ -98,6 +100,7 @@ export function connectionView(state: StudentConnectionState): StudentConnection
     loginId: state.loginId, credential: "sealed",
     verification: { status: record.verificationStatus, reason: record.verificationReason },
     collection: { status: record.collectionStatus, reason: record.collectionReason,
+      ...(record.collectionFault ? { fault: record.collectionFault } : {}),
       ...(record.collectionResult ? { result: record.collectionResult } : {}) },
     updatedAt: record.updatedAt,
   };
@@ -292,7 +295,8 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
       return json({ status: "sign_in_required" }, 401);
     const dispatch = env.COLLECT_DISPATCH;
     if (!dispatch || !Number.isSafeInteger(state.generation)) {
-      await ports.recordCollection(tenantId, userId, "blocked", "수집 서비스와 현재 로그인 연결을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.", state.generation);
+      await ports.recordCollection(tenantId, userId, "blocked", "수집 서비스와 현재 로그인 연결을 확인할 수 없어요. 잠시 후 다시 시도해 주세요.",
+        state.generation, undefined, undefined, state.record?.collectionResult?.sequence ?? null);
     } else {
       const result = await dispatch(tenantId, userId,
         { tenantId, userId, sessionDigest: await sha256Hex(token), generation: state.generation! });
@@ -301,7 +305,8 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
           || !after.enabledCapabilities.includes("read-source")) return json({ status: "verification_required" }, 403);
       if (result.ok) await ports.recordCollection(tenantId, userId,
         result.result.status === "collected" ? "committed" : "blocked", null, state.generation, result.result);
-      else await ports.recordCollection(tenantId, userId, "blocked", result.reason, state.generation);
+      else await ports.recordCollection(tenantId, userId, "blocked", result.reason, state.generation, undefined, result.fault,
+        state.record?.collectionResult?.sequence ?? null);
     }
     return json(connectionView(await ports.connectionStatus(tenantId, userId)));
   } catch {
@@ -322,6 +327,8 @@ export function collectorCollectPort(collector: CollectorBindingLike) {
       }));
       const body: unknown = await response.json().catch(() => null);
       const fields = typeof body === "object" && body !== null ? body as Record<string, unknown> : {};
+      if (fields.fault !== undefined && (!isCollectionFault(fields.fault) || fields.ok !== false))
+        throw new Error("invalid collection fault");
       const result = parseStudentCollectionResult(fields.result);
       if (response.ok && fields.ok === true && result && result.sequence !== undefined && result.snapshotRef.tenantId === tenantId
         && result.snapshotRef.artifactId === `${await collectionNamespace({ tenantId, userId })}/collection/${encodeURIComponent(result.roundId)}`)
@@ -331,7 +338,7 @@ export function collectorCollectPort(collector: CollectorBindingLike) {
         : typeof fields.code === "string" && fields.code
           ? fields.code
           : "수집 결과가 저장됐는지 확인하지 못했어요. 상태를 다시 확인해 주세요.";
-      return { ok: false, reason };
+      return { ok: false, reason, ...(isCollectionFault(fields.fault) ? { fault: fields.fault } : {}) };
     } catch {
       return { ok: false, reason: "수집 서비스의 응답을 확인하지 못했어요. 잠시 후 다시 시도해 주세요." };
     }

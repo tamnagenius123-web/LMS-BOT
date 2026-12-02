@@ -7,7 +7,7 @@
 // Every area without a real source is flagged in `availability` with a Korean reason naming what is missing, and its
 // lists are empty. Waiting or uncertain never renders as done: a course is 'collected' and the run 'complete' only when
 // the connection view carries a persisted round that says so (collection.result, a projection of a stored snapshot);
-// newCount stays null (모름) because no notice is read; no clock time is invented for a class (contracts/timetable.ts).
+// newCount requires a measured diff against a prior round; no clock time is invented for a class (contracts/timetable.ts).
 //
 // Mapping (one place, so options never derive it themselves):
 //   phase   from the connection view (and the overview's 401):  checking · signed-out · rejected · needs-user · reauth ·
@@ -19,8 +19,8 @@
 //   run     the round's headline (same words as the account panel, student-connect describeRound) with its success
 //           words counted over the timetable — 수집 완료 only when every timetable course was collected, 일부 when some
 //           were, 결과 모름 (ratio 모름, round null) when it covers none of them, 확인 중 while the timetable is unread —
-//           or, without a round, collection.status (요청됨 · 결과 모름 for committed); stale (새 항목 모름); no id, window,
-//           duration, cost or budget. Its availability reason says the round misses this timetable's courses only over a
+//           or, without a round, collection.status (요청됨 · 결과 모름 for committed); a timed receipt supplies the window and duration; no id,
+//           cost or budget. Its availability reason says the round misses this timetable's courses only over a
 //           read timetable with courses (runReason)
 //   session checking · expired (signed out, rejected, needs the student, reauth, a round waiting for the school login) ·
 //           unknown (+ the server's reason) · valid for a verified account whose overview is ready or awaiting_collection
@@ -111,12 +111,12 @@ const COURSE_WORD: Record<Collection["status"], { word: string; detail: string }
 // ---------- the stored round (connection view collection.result) ----------
 // Its words are the embedded account panel's (student-connect.ts describeRound / describeConnection), which sits on the
 // same screen; tests/web-live-model.test.ts (assertAgrees) pins the agreement.
-/** `retained`: collection 'blocked' with a reason next to a result is the previous round, kept after a newer attempt
+/** `retained`: collection 'blocked' with a reason or fault next to a result is the previous round, kept after a newer attempt
  *  failed without a receipt (gateway recordCollection; student-connect describes it the same way). */
 export interface RoundRead { result: Round; retained: boolean }
 /** The stored round as the needs, the mascot and the onboarding gate read it (one place). */
 export function roundOf(col: Collection | null): RoundRead | null {
-  return col?.result ? { result: col.result, retained: col.status === "blocked" && !!col.reason } : null;
+  return col?.result ? { result: col.result, retained: col.status === "blocked" && !!(col.reason || col.fault) } : null;
 }
 const ROUND_COURSE: Record<RoundCourse["status"], Omit<CourseWord, "detail" | "caption">> = {
   collected: { status: "collected", word: "수집 완료", tone: "ok" },
@@ -157,15 +157,15 @@ function roundWords(r: RoundRead, collected: number, covered: number, total: num
 }
 /** A blocked collection's reason as the student reads it: the gateway's and collector's Korean reasons as they are; an
  *  internal code is never shown (student-connect hides it too). The onboarding gate prints it the same way. */
-export function collectReason(reason: string | null): string {
+export function collectReason(reason: string | null, fault?: Collection["fault"]): string {
+  if (fault) return FAULT[fault];
   if (reason && /[가-힣]/u.test(reason)) return reason;
   return reason === "source_unavailable" ? "학교 자료에 접근하지 못했어요 · 잠시 후 다시 시도해 주세요" : "수집을 마치지 못했어요 · 잠시 후 다시 시도해 주세요";
 }
 
 /** `detail` is the course's own reason without its word (CourseView.detail); `caption` is the one line with both. */
-function courseWord(collection: Collection | null, round: RoundRead | null, entry: RoundCourse | undefined): CourseWord {
+function courseWord(collection: Collection | null, round: RoundRead | null, entry: RoundCourse | undefined, tail: string): CourseWord {
   // 'queued' is the one status that is neither done nor running; statusWord, detail and caption carry the truth.
-  const tail = "새 항목 모름";
   if (!round) {
     const w = collection ? COURSE_WORD[collection.status] : { word: "모름", detail: "수집 상태 모름" };
     return { status: "queued", word: w.word, tone: "queue", detail: w.detail, caption: [w.detail || w.word, tail].join(" · ") };
@@ -184,11 +184,16 @@ function courseViews(o: StudentOverview | null, collection: Collection | null, t
   // (workers/collector/src/student-timetable-overview.ts, timetable.ts bindings): matched by equality only.
   const round = roundOf(collection), byKey = new Map(round?.result.courses.map(c => [c.courseKey, c]) ?? []);
   return o.courses.map((c, i) => {
-    const meetings = parseMeetings(c.schedule), w = courseWord(collection, round, byKey.get(c.id));
+    const entry = byKey.get(c.id);
+    const firstCollection = entry?.status === "collected" && typeof entry.added === "number" && !round?.result.baselineRoundId;
+    const newCount = entry?.status === "collected" && round?.result.baselineRoundId ? entry.added ?? null : null;
+    const counts = firstCollection ? "첫 수집" : newCount === null ? "새 항목 모름" : `새 항목 ${newCount}개`;
+    const tail = newCount !== null && entry?.changed != null ? counts + ` · 변경 ${entry.changed}개` : counts;
+    const meetings = parseMeetings(c.schedule), w = courseWord(collection, round, entry, tail);
     return {
       id: c.id, name: c.name, swatch: SWATCHES[i % SWATCHES.length]!, glyph: [...c.name.trim()][0] ?? "·",
       schedule: c.schedule ?? "", room: c.room ?? "", status: w.status, statusWord: w.word, tone: w.tone,
-      newCount: null, stages: ["none", "none", "none", "none"], caption: w.caption, detail: w.detail, collectedAt: "", resumedAt: null,
+      newCount, firstCollection, stages: ["none", "none", "none", "none"], caption: w.caption, detail: w.detail, collectedAt: "", resumedAt: null,
       next: nextMeeting(meetings, today), due: "", cost: "$—", meetings,
     };
   });
@@ -221,11 +226,24 @@ const MISSING = {
  *  and the landing's '지금 바로 보이는 것' and '준비 중' come from this one value; flip it when a server capability lands. */
 export const LIVE_CAPABILITIES: Readonly<LiveCapabilities> = Object.freeze({ timetable: true, notices: false, deadlines: false });
 
+function roundTiming(result?: Round) {
+  if (!result?.startedAt || !result.finishedAt) return null;
+  const stamp = (iso: string) => {
+    const t = kst(new Date(iso));
+    return `${t.m}/${t.d} ${pad(t.hh)}:${pad(t.mi)}`;
+  };
+  const seconds = Math.floor((Date.parse(result.finishedAt) - Date.parse(result.startedAt)) / 1000);
+  const end = stamp(result.finishedAt);
+  return { end, window: `${stamp(result.startedAt)} ~ ${end} KST`,
+    duration: seconds === 0 ? "1초 미만" : seconds < 60 ? `${seconds}초` : `${Math.floor(seconds / 60)}분 ${seconds % 60}초` };
+}
+
 /** The verified run's reason (availability.run). A stored round that covers no timetable course is said to miss this
  *  timetable's courses only over a timetable that was read and has courses (audit r2 #2): unread, unreadable or not stored,
  *  which courses the timetable has is not known here, and the panel beside it may well be reporting them collected. */
 function runReason(o: Timetable, stored: RoundRead | null, measured: boolean): string {
   if (!stored) return MISSING.run;
+  if (measured && stored.result.startedAt && stored.result.finishedAt) return "비용은 아직 연결 전이에요 · 과목별 결과는 마지막 수집 기록이에요";
   if (measured) return MISSING.runWithRound;
   if (o === null) return MISSING.runReading;
   switch (o.status) {
@@ -281,8 +299,11 @@ function needsFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnection
       // In the panel's order of recovery: a failed attempt, the school login a round waits for, failed courses,
       // collecting at all, and a timetable that is still not stored (overview awaiting_collection).
       const col = view!.collection, round = roundOf(col), absent = o?.status === "awaiting_collection";
+      if (col.fault === "reauth_required") return [need("need-account-relogin", "account", "로그인 확인", "학교 로그인을 다시 확인해 주세요",
+        "수집하려면 학교 로그인 확인이 필요해요 · 로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요",
+        "저장된 시간표와 이전 수집 결과는 유지돼요 · 새 공지·과제는 다시 확인한 뒤 읽을 수 있어요", "로그인 다시 확인하러 가기")];
       if (col.status === "blocked" && (!round || round.retained)) return [need("need-account-blocked", "retry", "수집 막힘", "수집이 막혔어요",
-        collectReason(col.reason), "막힌 동안 새 공지·과제는 모름으로 남아요", "설정에서 다시 시도")];
+        collectReason(col.reason, col.fault), "막힌 동안 새 공지·과제는 모름으로 남아요", "설정에서 다시 시도")];
       if (hasCourse(round, "awaiting-auth")) return [need("need-account-relogin", "account", "로그인 확인", "학교 로그인을 다시 확인해 주세요",
         "수집하려면 학교 로그인 확인이 필요해요 · 로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요",
         "확인하기 전에는 그 과목의 새 공지·과제를 읽지 않아요", "로그인 다시 확인하러 가기")];
@@ -310,6 +331,9 @@ function sessionFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnecti
     case "unverified": return { state: "unknown", reason };
     case "server-unavailable": return { state: "unknown", reason: null };
     case "verified":
+      // The latest attempt outranks a historical receipt. A non-auth failure is no fresh school-session probe.
+      if (view!.collection.fault) return { state: view!.collection.fault === "reauth_required" ? "expired" : "unknown",
+        reason: FAULT[view!.collection.fault] };
       if (o === null) return { state: "checking", reason: null };
       // A stored round with courses waiting for the school login says the login lapsed.
       if (hasCourse(roundOf(view!.collection), "awaiting-auth")) return { state: "expired", reason: null };
@@ -328,6 +352,7 @@ function mascotFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnectio
     case "server-unavailable": return { pose: "oops", word: "서버 응답 없음" };
     case "unverified": return { pose: "oops", word: "로그인 확인 불가" };
     case "verified": {
+      if ((c as StudentConnectionView).collection.fault === "reauth_required") return waiting;
       if (o === null) return { pose: "reading", word: "확인 중" };
       if (o.status === "unavailable") return { pose: "oops", word: "서버 응답 없음" };
       if (o.status === "forbidden") return { pose: "oops", word: "조회 불가" };
@@ -403,20 +428,25 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
   // over none of them — last term's round after a rollover, any round before a timetable is stored — it is no measure
   // here, and its words say only what it says about the account (roundWords).
   const covered = counts.collected + counts["awaiting-auth"] + counts.failed, round = covered ? stored : null;
-  const words: RunWords = stored ? roundWords(stored, counts.collected, covered, total, o) : collection
+  const words: RunWords = collection?.fault === "reauth_required"
+    ? { verdict: "로그인 확인 필요", label: `로그인 확인 필요${stored ? " · 이전 결과" : ""}`, phase: "stopped", headline: "수집하려면 학교 로그인 확인이 필요해요" }
+    : stored ? roundWords(stored, counts.collected, covered, total, o) : collection
     ? { ...RUN_WORD[collection.status], phase: collection.status === "blocked" ? "failed" : "stopped", headline: null }
     : { verdict: word ?? "모름", label: word ?? "모름", phase: "stopped", headline: null };
   // A measured round says how many timetable courses it collected (a course outside the round was not collected by
   // it); without one the count is 모름, never a measured 0/n.
   const ratio = !total ? "—" : !round ? "모름" : `${round.retained ? "이전 " : ""}${counts.collected}/${total}`;
 
+  const timing = roundTiming(round?.result);
+  const unknown = courses.filter(course => course.newCount === null);
+  const stale = !round || round.retained || unknown.length > 0;
   const run: RunView = {
-    id: "", label: words.label, window: "—", duration: "—", cost: "$—", budget: "—",
+    id: "", label: words.label, window: timing?.window ?? "—", duration: timing?.duration ?? "—", cost: "$—", budget: "—",
     task: "시간표는 학생 계정에서 읽어요 · 공지·과제·마감은 수집 결과를 읽는 기능이 연결되면 보여요",
     phase: words.phase, verdict: words.verdict,
     // Without a stored round `collected` is 0 only because the field is a number — options draw `ratio` (모름).
     counts, collected: counts.collected, total, ratio, round: round ? { retained: round.retained } : null,
-    stale: true, staleAt: null, unknown: courses, summary: summaryFor(phase, o, total, words.headline, coursesAv),
+    stale, staleAt: stale && timing ? timing.end : null, unknown, summary: summaryFor(phase, o, total, words.headline, coursesAv),
     handoff: { phase: "none", scope: "course", courseIds: [], since: "", wait: "", expires: "", consequence: "", trail: "", steps: [] },
     session: { state: session.state, word: SESSION_WORD[session.state], reason: session.reason },
   };

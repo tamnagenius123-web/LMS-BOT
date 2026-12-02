@@ -1,0 +1,1 @@
+2026-12-02 12:27 KST	Project the stored collection window, baseline and per-course diff counts through the existing student connection receipt.	Students can distinguish an initial inventory, measured changes and an unavailable comparison while older stored receipts stay readable.	dhkim0066	Issue #817; tests/student-collection-integration.test.ts and tests/web-live-model.test.ts
