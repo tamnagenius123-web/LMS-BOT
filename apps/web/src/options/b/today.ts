@@ -252,7 +252,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     const round = liveRound(vm.run), dot = (c: CourseView) => c.tone === "need" ? "need" : c.tone === "fail" ? "fail" : c.tone === "ok" ? "" : "unk";
     must("#rReceipt").innerHTML = `<header class="card-h"><h3 class="sec">수집 기록</h3><span class="mono dim">${esc(vm.run.verdict)}</span></header>
       ${round ? `<div class="ci-chip receipt-chip"><span class="ci-dots">${vm.courses.map(c => `<b class="${dot(c)}" title="${esc(c.name)} · ${esc(c.statusWord)}"></b>`).join("")}</span><span class="${round.before ? "" : "plus"}">${esc(vm.run.ratio)} 수집</span><span class="minus">새 항목 모름</span></div>` : ""}
-      ${av.run.reason ? unavailHTML(av.run.reason) : ""}${unavailHTML(av.usage.reason)}`;
+      ${av.run.reason ? unavailHTML(av.run.reason) : ""}${av.usage.state === "ok" ? `<p>${esc(av.usage.reason)}</p>` : unavailHTML(av.usage.reason)}`;
   }
   function renderRail(vm: ViewModel) {
     if (live) { liveRail(vm); return; }

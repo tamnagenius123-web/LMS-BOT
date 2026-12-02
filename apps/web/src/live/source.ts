@@ -8,6 +8,8 @@
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
+import { loadStudentUsage, type UsageRead } from "./usage.js";
+
 export interface LiveController extends LiveSource {
   /** student-live's onOverview. */
   overview(overview: StudentOverview): void;
@@ -29,12 +31,14 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
   return read.kind === "view" ? read.view : "unavailable";
 }
 
-export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection()): LiveController {
+export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
+  readUsage: () => Promise<UsageRead> = loadStudentUsage): LiveController {
+  let usage: UsageRead | undefined, usageGeneration = 0;
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
-  const clear = () => { epoch++; overview = null; connection = null; emit(); };
+  const clear = () => { epoch++; usageGeneration++; usage = undefined; overview = null; connection = null; emit(); };
   const source: LiveController = {
     accountHost,
     // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
@@ -49,10 +53,14 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection }),
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(usage && { usage }) }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {
       if (changing || suspended) return;
+      if (next.status === "sign_in_required" || next.status === "forbidden") {
+        usageGeneration++;
+        usage = { status: next.status === "forbidden" ? "forbidden" : "signed-out" };
+      }
       overview = next; emit();
     },
     account(phase) {
@@ -63,9 +71,21 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       void source.load();
     },
     async load() {
-      const mine = epoch;
+      if (suspended) return;
+      const mine = epoch, current = ++usageGeneration;
+      usage = { status: "loading" };
+      void readUsage().then(result => {
+        if (mine === epoch && current === usageGeneration && !changing && !suspended) {
+          usage = result;
+          emit();
+        }
+      });
       const read = await loadConnection();
       if (mine !== epoch || suspended) return;
+      if (read.kind === "sign_in_required") {
+        usageGeneration++;
+        usage = { status: "signed-out" };
+      }
       connection = toLiveConnection(read); emit();
     },
     suspend() { suspended = true; clear(); },
@@ -76,4 +96,13 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     },
   };
   return source;
+}
+
+/** A tab may return to a cookie changed by a different tab, including without a page navigation. */
+export function bindLiveVisibility(doc: Document, source: Pick<LiveController, "suspend" | "resume">) {
+  const sync = () => { if (doc.hidden) source.suspend(); else source.resume(); };
+  doc.addEventListener("visibilitychange", sync);
+  doc.defaultView?.addEventListener("pagehide", () => source.suspend());
+  doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) sync(); });
+  if (doc.hidden) source.suspend();
 }

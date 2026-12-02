@@ -71,6 +71,7 @@ export function initSettings(app: AppC): ViewMod {
   function agentHTML(vm: ViewModel): string {
     if (vm.source === "live") {
       return `<div class="pane set-pane"><h3 class="t-ui">에이전트</h3><p class="t-cap muted set-why">${esc(vm.availability.agent.reason)}</p>
+        <p class="t-cap muted set-why">오늘 사용량 · ${esc(vm.availability.usage.reason)}</p>
         <p class="t-cap muted set-why">보드 ${vm.board.items.length}개 · 내 자료 ${vm.materials.length}개는 이 브라우저에만 저장돼요.</p></div>`;
     }
     // preview: the trial's map and rules, the same as the ⌘J 설정 panel

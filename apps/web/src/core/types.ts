@@ -404,7 +404,7 @@ export interface Availability { state: "ok" | "empty" | "loading" | "unavailable
 /** The live connection read: the server's view, 'unavailable' when it could not be read, null while loading. */
 export type LiveConnection = StudentConnectionView | "unavailable" | null;
 /** What the normal URL knows right now. overview null = still loading (or cleared by an account change). */
-export interface LiveSnapshot { overview: StudentOverview | null; connection: LiveConnection }
+export interface LiveSnapshot { overview: StudentOverview | null; connection: LiveConnection; usage?: import("../live/usage.js").UsageRead }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {
   snapshot(): LiveSnapshot;

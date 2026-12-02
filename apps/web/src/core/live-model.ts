@@ -36,9 +36,12 @@ import type {
   StudentOverview, StudyView, Swatch, ViewModel,
 } from "./types.js";
 
+import { usageView } from "../live/usage.js";
+
 export { AREAS };
 
 export interface LiveModelInput {
+  usage?: LiveSnapshot["usage"];
   /** null: not read yet, or cleared by an account change. */
   overview: StudentOverview | null;
   connection: LiveConnection;
@@ -200,7 +203,6 @@ const MISSING = {
   inbox: "공지·과제 본문을 읽어 오는 서버 기능이 아직 연결 전이에요 · 새 항목은 0이 아니라 모름",
   deadlines: "마감을 읽어 오는 서버 기능이 아직 연결 전이에요",
   study: "복습 노트 초안을 만드는 서버 기능이 아직 연결 전이에요",
-  usage: "사용량과 비용 기록이 아직 연결 전이에요",
   agent: "에이전트 제안과 하위 작업이 아직 연결 전이에요",
   classes: "교시 시각이 아직 없어요 · 시간표의 요일과 교시만 알아요",
   calendar: "요일과 교시만 보여요 · 수업 시각과 마감은 아직 연결 전이에요",
@@ -451,6 +453,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     read: [], checked: [], confirmed: false, percent: 0, label: "—", state: "none" };
 
   const turns = [...s.turns].reverse();
+  const dailyUsage = usageView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.usage);
   const availability: Record<Area, Availability> = {
     inbox: A("unavailable", MISSING.inbox),
     // Verified with the overview unread: whether the timetable still has to be collected is not known yet.
@@ -466,7 +469,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     board: hasBoard ? A("ok") : A("empty", MISSING.board),
     notes: firstPage ? A("ok") : A("unavailable", MISSING.notes),
     study: A("unavailable", MISSING.study),
-    usage: A("unavailable", MISSING.usage),
+    usage: dailyUsage.availability,
     agent: A("unavailable", MISSING.agent),
   };
   const mascot = mascotFor(phase, o, c, words.phase, counts.collected);
@@ -486,7 +489,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
       days: week.map((d, i) => ({ dow: WEEK[i]!, date: d.d, today: i === t.day })), events: [], allDay },
     candidates: [], fleet: { subWorkers: [] }, tools: [],
     activity: turns.map(x => ({ time: x.time, text: x.label, turn: x.turn, undone: x.undone })),
-    usage: { spent: "모름", limit: "—", fraction: 0, parts: [] },
+    usage: dailyUsage.usage,
     segments: [], board,
     notes: { tree, pages, defaultId: firstPage },
     study,

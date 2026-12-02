@@ -59,7 +59,7 @@ export function initSettings(app: AppA) {
       }
       const missing = [...byReason];
       // A stored round (collection.result) is real too: its verdict and measured n/t (core's ratio) — never a count without one.
-      const real = [m.availability.courses.state === "ok" ? `시간표 ${m.courses.length}과목` : "", `학생 계정 상태 · ${m.run.session.word}`,
+      const real = [m.availability.usage.state === "ok" ? "오늘 사용량 · " + m.availability.usage.reason : "", m.availability.courses.state === "ok" ? `시간표 ${m.courses.length}과목` : "", `학생 계정 상태 · ${m.run.session.word}`,
         hasRound(m.run) ? `마지막 수집 · ${m.run.verdict} ${m.run.ratio}` : ""].filter(Boolean);
       return `${screen}<section class="rcard set-card" aria-labelledby="set-data-h"><h4 id="set-data-h">데이터</h4>
         <div class="set-real"><span class="tag ok">${icon("check")}실제</span><ul aria-label="학생 계정에서 읽은 것">${real.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>

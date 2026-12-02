@@ -86,7 +86,7 @@ export function initSettings(app: AppD): ViewMod {
     if (vm.source === "live") {
       return `<section class="sset"><h2 class="t-section">에이전트</h2>
         ${row("shield", "제안 · 요약 · 퀴즈", vm.availability.agent.reason, chip("st-wait", "lock", "연결 전"))}
-        ${row("clock", "사용량", vm.availability.usage.reason, chip("st-wait", "queue", "모름"))}
+        ${row("clock", "사용량", vm.availability.usage.reason, avChip(vm.availability.usage, vm.usage.spent))}
         <p class="t-cap muted set-foot">${localLine(vm)} 에이전트는 제출하지 않아요 · 초안까지만.</p>
       </section>`;
     }

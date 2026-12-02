@@ -1,4 +1,5 @@
 import type { BrowserAuthEnv } from "../browser-auth.js";
+import type { StudentUsage } from "../../../../packages/contracts/src/student-usage.js";
 import { authorityName, isAppTenant } from "./authority-scope.js";
 import type { UserIdentityNamespace } from "./user-identity.js";
 import type { UserSecretNamespace } from "./user-secret.js";
@@ -9,6 +10,12 @@ export interface AuthorityBindings extends BrowserAuthEnv {
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   USER_IDENTITY?: UserIdentityNamespace;
   USER_SECRET?: UserSecretNamespace;
+}
+
+export async function readAuthorityUsage(env: AuthorityBindings, tenant: string, user: string, day: string): Promise<StudentUsage> {
+  if (!env.USER_SECRET || !isAppTenant(tenant)) throw new Error("usage authority unavailable");
+  const shard = env.USER_SECRET.idFromName(await authorityName("secret", tenant));
+  return env.USER_SECRET.get(shard).usage(tenant, user, day);
 }
 
 export function authorityBrowserEnv(env: AuthorityBindings): BrowserAuthEnv {
