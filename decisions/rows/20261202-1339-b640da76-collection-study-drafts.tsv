@@ -1,0 +1,1 @@
+2026-12-02 13:39 KST	Build study drafts from the current private owner's committed course revisions.	Use the stated week or the collection's Korean calendar week, revalidate the evidence before paid generation and publication, and deduplicate retries by the exact source set.	dhkim0066	Issue #828 and collection-study-drafts tests

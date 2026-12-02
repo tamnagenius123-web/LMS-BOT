@@ -1,0 +1,90 @@
+import { refKey, sameTenantRef, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
+import type { StudentCollectionAuthority, StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
+import { hashValue } from "../../../packages/core/src/collection.js";
+import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
+import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
+import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "../../study/src/round-evidence.js";
+import { isAppTenant } from "./durable/authority-scope.js";
+import type { CollectorBindingLike } from "./collector-overview.js";
+import { readbackSchema, type GatewayEnv } from "./student-overview.js";
+
+interface StudyCollectionContext {
+  bucket: R2BucketLike;
+  study: CollectorBindingLike;
+  overview: NonNullable<GatewayEnv["STUDENT_OVERVIEW"]>;
+  owner: { tenantId: string; userId: string };
+  receipt: StudentCollectionResult;
+  authorize(): Promise<void>;
+  authority: StudentCollectionAuthority;
+  ready(): Promise<boolean>;
+}
+
+export async function runStudyDraftsAfterCollection(context: StudyCollectionContext): Promise<void> {
+  const { bucket, owner, receipt, authority, authorize, ready } = context;
+  if (!isAppTenant(owner.tenantId) || owner.tenantId !== owner.userId || authority.tenantId !== owner.tenantId ||
+    authority.userId !== owner.userId || receipt.status !== "collected" || !await ready()) return;
+  const namespace = await collectionNamespace(owner);
+  if (!Number.isSafeInteger(receipt.sequence) || !sameTenantRef(receipt.snapshotRef, owner.tenantId) ||
+    receipt.snapshotRef.artifactId !== namespace + "/collection/" + encodeURIComponent(receipt.roundId)) return;
+  await authorize();
+  const objects = r2ObjectStore(bucket);
+  const queue = "study-round/pending/" + namespace + "/";
+  const key = queue + encodeURIComponent(receipt.roundId);
+  await objects.putIfMatch(key, new TextEncoder().encode(JSON.stringify({ ref: receipt.snapshotRef, sequence: receipt.sequence })), null);
+  const page = await objects.listPage!(queue, undefined, 4);
+  // The current collection is processed even when an older delivery is waiting for a service.
+  for (const pending of new Set([key, ...page.keys])) {
+    const item = await objects.get(pending);
+    if (!item) continue;
+    const { ref, sequence } = JSON.parse(new TextDecoder().decode(item.body)) as { ref: unknown; sequence: number };
+    if (!Number.isSafeInteger(sequence) || !sameTenantRef(ref, owner.tenantId) || ref.artifactId !== namespace + "/collection/" + pending.slice(queue.length)) continue;
+    await authorize();
+    if (await buildSnapshot(context, objects, ref, sequence)) await objects.delete(pending);
+  }
+}
+
+async function buildSnapshot(context: StudyCollectionContext, objects: ObjectStorePort, ref: ArtifactRef, sequence: number) {
+  const { study, overview, owner, authority, authorize } = context;
+  const packs = await roundStudyPacks(objects, owner, ref);
+  let complete = true;
+  for (const pack of packs) {
+    const runId = "study-round:" + await hashValue([owner.tenantId, owner.userId, pack.courseKey, pack.weekKey, pack.members.map(refKey)]);
+    const latest = await studyIntentKey(owner, pack.courseKey, pack.weekKey);
+    const current = await currentStudyIntent(objects, latest);
+    if (current && (current.sequence > sequence || (current.sequence === sequence && current.runId !== runId))) continue;
+    if (current?.sequence !== sequence && !await objects.putIfMatch(latest,
+      new TextEncoder().encode(JSON.stringify({ sequence, runId })), current?.etag ?? null)) { complete = false; continue; }
+    const key = "study-round/completed/" + runId;
+    if (await objects.get(key)) continue;
+    const view = readbackSchema.safeParse(await overview.readOverview(owner.tenantId, owner.userId));
+    if (!view.success || view.data.status !== "ready") { complete = false; continue; }
+    if (view.data.tenantId !== owner.tenantId || view.data.userId !== owner.userId ||
+      !view.data.courses.some(c => c.id === pack.courseKey)) continue;
+    // A budget wait is a known outcome. A later Korean day can resume the same model request IDs.
+    const budgetKey = "study-round/budget/" + runId;
+    const wait = await objects.get(budgetKey);
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+    if (wait && new TextDecoder().decode(wait.body) === day) { complete = false; continue; }
+    const requestId = wait ? runId + "/" + day : runId;
+    await authorize();
+    const response = await study.fetch(new Request("https://study.internal/actions", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...owner, authority, requestId, actionId: "study-page-builder.build", pluginId: "study-page-builder",
+        input: { ...owner, ...pack, runId, collectionSnapshot: ref }, resourceRefs: pack.members }),
+    }));
+    // The action audit reserves the stable key before any model use, including across concurrent deliveries.
+    if (!response.ok) { complete = false; continue; }
+    const result = await response.json() as { ok?: boolean; value?: { status?: string; draft?: { tenantId?: string; artifactId?: string } } };
+    if (result.ok && result.value?.status === "waiting_budget") {
+      await objects.putIfMatch(budgetKey, new TextEncoder().encode(day), wait?.etag ?? null);
+      complete = false; continue;
+    }
+    if (result.ok && (result.value?.status === "draft" || result.value?.status === "failed") && result.value.draft?.tenantId === owner.tenantId &&
+      result.value.draft.artifactId === "study-page/" + pack.courseKey + "/" + pack.weekKey) {
+      await authorize();
+      await objects.putIfMatch(key, new TextEncoder().encode(runId), null);
+    } else if (!result.ok || result.value?.status !== "refused") complete = false;
+  }
+  return complete;
+}

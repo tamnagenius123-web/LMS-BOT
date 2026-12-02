@@ -5,6 +5,8 @@ import { domainD1Progress } from "../../../packages/vault/src/domain-d1.js";
 import { PageProgressStore } from "../../../packages/vault/src/progress.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { StudyPageBuildStore, buildStudyPageAction } from "./build-page.js";
+import { refKey } from "../../../packages/contracts/src/artifacts.js";
+import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "./round-evidence.js";
 import {
   StudyPublishStore, markStudyUnitReadAction, publishStudyPageAction, readPublicationAction,
   readStudyProgressAction,
@@ -39,7 +41,15 @@ export function composeStudyActions(
     );
   }
   if (env.MODEL) {
-    const build = new StudyPageBuildStore({ vault, model: env.MODEL, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release });
+    const objects = env.OBJECTS;
+    const build = new StudyPageBuildStore({ vault, model: env.MODEL, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release,
+      async verifyCollection(input) {
+        const packs = await roundStudyPacks(objects, input, input.collectionSnapshot!, input.courseKey);
+        const latest = await currentStudyIntent(objects, await studyIntentKey(input, input.courseKey, input.weekKey));
+        return latest?.runId === input.runId && packs.some(pack => pack.weekKey === input.weekKey && pack.members.length === input.members.length
+          && pack.members.every((ref, i) => refKey(ref) === refKey(input.members[i]!)));
+      },
+    });
     registrations.push(buildStudyPageAction(build));
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;
