@@ -69,7 +69,7 @@ jobs:
               --print-uris install -y --no-install-recommends ffmpeg > "$RUNNER_TEMP/ffmpeg-packages"
             python3 -B ci/media_cache.py "$RUNNER_TEMP/ffmpeg-cache" "$archives" < "$RUNNER_TEMP/ffmpeg-packages"
             timeout 90 sudo apt-get "${apt_options[@]}" install -y -qq --no-install-recommends ffmpeg
-            cp "$archives"/*.deb "$RUNNER_TEMP/ffmpeg-cache/"
+            cp --remove-destination "$archives"/*.deb "$RUNNER_TEMP/ffmpeg-cache/"
           fi
           ffmpeg -version >/dev/null
           ffprobe -version >/dev/null
