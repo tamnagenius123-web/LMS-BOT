@@ -10,6 +10,7 @@ import { loadStudentConnection, type ConnectionRead } from "../student-connect.j
 import { livePhase } from "../core/live-model.js";
 import { appliedCalendar } from "./applied-calendar.js";
 import { loadCourseDates, type CourseDates } from "./course-dates.js";
+import { readProposalProgress, type ProposalProgress } from "./proposal-progress.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
 import { loadStudentUsage, type UsageRead } from "./usage.js";
@@ -21,6 +22,7 @@ export interface LiveController extends LiveSource {
   account(phase: "changing" | "changed"): void;
   /** Reads the connection; a result that arrives after a newer change is dropped. */
   load(): Promise<void>;
+  loadProposalProgress(): Promise<void>;
   /** pagehide: clear and fence until resume. */
   suspend(): void;
   /** pageshow from the back-forward cache: read the connection again. */
@@ -44,11 +46,13 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   const listeners = new Set<() => void>();
+  let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const calendar = appliedCalendar(emit, fetcher);
   const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => {
     epoch++; usageGeneration++; usage = undefined;
+    proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
     overview = null; connection = null; clearDates(); emit();
   };
@@ -83,7 +87,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       void calendar.load(mode === "next");
     },
     snapshot: (): LiveSnapshot => ({ overview, connection, ...(calendar.page && { appliedCalendar: calendar.page }),
-      ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }) }),
+      ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
+      ...(proposalProgress && { proposalProgress }) }),
     async pageStudy(cursor) {
       if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
         || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended) return;
@@ -112,6 +117,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         draftGeneration++; drafts = null;
       }
       if (next.status === "sign_in_required" || next.status === "forbidden") {
+        proposalRead++; proposalProgress = undefined;
         usageGeneration++;
         usage = { status: next.status === "forbidden" ? "forbidden" : "signed-out" };
       }
@@ -141,8 +147,16 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         usage = { status: "signed-out" };
       }
       connection = toLiveConnection(read); drafts = null; draftGeneration++; syncDates(); emit();
+      void source.loadProposalProgress();
       if (connection !== "unavailable" && connection.verification.status === "verified")
         await source.pageStudy?.();
+    },
+    async loadProposalProgress() {
+      const mine = ++proposalRead;
+      if (changing || suspended || connection === null || connection === "unavailable" || connection.verification.status !== "verified"
+        || overview?.status === "sign_in_required" || overview?.status === "forbidden") { proposalProgress = undefined; return; }
+      const result = await readProposalProgress();
+      if (mine === proposalRead && !changing && !suspended) { proposalProgress = result; emit(); }
     },
     suspend() { suspended = true; clear(); },
     resume() {

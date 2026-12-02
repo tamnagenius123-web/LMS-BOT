@@ -162,7 +162,7 @@ export function initCalendar(app: AppB): ViewMod {
           <div class="pg-body" style="height:${total}px">${vm.plan.days.map((_, i) => `<i class="pg-col${vm.plan.dows[i] === "토" || vm.plan.dows[i] === "일" ? " wkend" : ""}" style="left:${i * COLW}px;width:${COLW}px"></i>`).join("")}
             ${lanes.map((_, i) => `<i class="pg-sep" style="top:${lanes.slice(0, i).reduce((a, l) => a + laneH(l.rows), 0)}px"></i>`).join("")}<svg class="g-wires" id="pgWires" aria-hidden="true"></svg>
             <div class="today" style="left:${(vm.plan.todayIndex + hours(vm.clock.time) / 24) * COLW}px"><b>오늘 ${esc(vm.clock.time)}</b></div></div></div></div>
-      ${live ? `<div class="pg-foot">${unavailHTML(vm.availability.deadlines.reason)}</div>` : `<div class="pg-foot"><span class="dim">막대를 끌어 보세요 · 마감 뒤로 밀리면 연결선이 끊겨요${vm.plan.agentCount ? ` · 에이전트 제안 ${vm.plan.agentCount}` : ""}</span><span class="grow"></span><button class="btn quiet sm" type="button" data-plan="reset">${ICON("undo")}처음대로</button></div>`}</div>`;
+      ${live ? `<div class="pg-foot">${vm.plan.agentCount > 0 ? `<p data-proposal-task-count>최근 제안 작업 ${vm.plan.agentCount}건</p>` : ""}${unavailHTML(vm.availability.deadlines.reason)}</div>` : `<div class="pg-foot"><span class="dim">막대를 끌어 보세요 · 마감 뒤로 밀리면 연결선이 끊겨요${vm.plan.agentCount ? ` · 에이전트 제안 ${vm.plan.agentCount}` : ""}</span><span class="grow"></span><button class="btn quiet sm" type="button" data-plan="reset">${ICON("undo")}처음대로</button></div>`}</div>`;
   }
   function placeBars(vm: ViewModel) {
     const body = $(".pg-body", cal); if (!body) return;

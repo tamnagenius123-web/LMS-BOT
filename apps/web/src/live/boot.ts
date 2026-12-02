@@ -21,6 +21,7 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
   const source = createLiveSource(host);
+  doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
   const { connection, refresh } = mountStudentLive(doc, { root: host, onOverview: o => source.overview(o), onAccount: phase => source.account(phase) });
   // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the
   // timetable's re-read lets the gate read everything again when 04 opens (source.refresh).

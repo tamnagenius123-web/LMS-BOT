@@ -175,6 +175,7 @@ export function initCalendar(app: AppD): ViewMod {
   function livePlanHTML(vm: ViewModel) {
     return `<div class="plan gantt d-plan-empty" id="d-plan">
       <div class="gantt-head"><b>플랜</b><span class="muted">${esc(vm.plan.range)}</span></div>
+      ${vm.plan.agentCount > 0 ? `<p data-proposal-task-count>최근 제안 작업 ${vm.plan.agentCount}건</p>` : ""}
       <div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">플랜에 올릴 것이 아직 없어요</b><p class="t-label soft">${esc(vm.availability.deadlines.reason)} · 과제와 마감을 읽어 오면 공부 계획 막대를 여기서 끌어 옮겨요.</p></div></div>
     </div>`;
   }

@@ -1,3 +1,4 @@
+import { bindBoardQuiz } from "../../board-quiz.js";
 // 보드 — the dotted whiteboard: frames (with magnetic empty slots), LMS cards with a locked 원문 line, felt-pen
 // stickies (Heejoy 600 = student, 300 = agent proposal), hand-drawn arrows, and the agent's orb cursor that
 // arranges and links as ghost suggestions (모두 수락 ↵ / 하나씩 / 거절 Esc / 턴 되돌리기). Ported from trial D
@@ -875,6 +876,7 @@ export function initBoard(app: AppD): ViewMod {
     mount(el) {
       host = el;
       const live = app.live();
+      if (live) life.add(bindBoardQuiz(host, ctx));
       host.innerHTML = `
       <div class="wb" id="d-wb" tabindex="0" aria-label="보드 캔버스">
         <div class="wb-world" id="d-world"><svg class="wb-links" id="d-links" aria-hidden="true"><defs>
@@ -897,9 +899,10 @@ export function initBoard(app: AppD): ViewMod {
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${[["v", "pointer", "선택", "V"], ["h", "hand", "손", "H"], ["s", "sticky", "스티키", "S"], ["t", "text", "텍스트", "T"], ["a", "arrow", "화살표", "A"], ["f", "frame", "프레임", "F"]].map(([k, ic, n, key]) => `<button type="button" class="tl-b" data-tool="${k}" aria-pressed="${k === "v"}" title="${n} (${key})" aria-label="${n}">${icon(ic ?? "", "l")}<kbd>${key}</kbd></button>`).join("")}
         <span class="tl-sep"></span>
+        ${live ? '<button type="button" class="btn" data-live-quiz>노트로 퀴즈 만들기</button>' : ""}
         <button type="button" class="tl-agent" id="d-agent-btn" title="${live ? "에이전트 · 아직 연결 전" : "에이전트에게 정리 맡기기 (⌘↵)"}"${live ? ' aria-disabled="true"' : ""}>${orb()}<span>${live ? "에이전트 연결 전" : "정리 맡기기"}</span>${live ? "" : "<kbd>⌘↵</kbd>"}</button>
       </div>
-      <div class="selbar" id="d-selbar" hidden>${live ? `<span class="t-cap muted sb-live">${orb()}에이전트 연결 전</span>` : `
+      <div class="selbar" id="d-selbar" hidden>${live ? `<button type="button" data-sa="quiz">퀴즈</button>` : `
         <button type="button" data-sa="ask">${orb()}에이전트에게 묻기</button><span class="tl-sep"></span>
         <button type="button" data-sa="sum">${icon("sum", "s")}요약</button><button type="button" data-sa="link">${icon("link", "s")}연결 찾기</button><button type="button" data-sa="group">${icon("group", "s")}주제별 묶기</button><button type="button" data-sa="note">${icon("note", "s")}노트로 만들기</button><button type="button" data-sa="quiz">${icon("quiz", "s")}퀴즈</button><button type="button" data-sa="date">${icon("cal", "s")}날짜 제안</button>`}<span class="tl-sep"></span><span class="sb-colors">${COLORS.map(c => `<button type="button" class="sb-c c-${c}" data-color="${c}" aria-label="스티키 색 ${c}"></button>`).join("")}</span>
       </div>

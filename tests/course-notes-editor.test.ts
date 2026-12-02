@@ -73,6 +73,36 @@ function fixture(t: test.TestContext) {
   return { root, doc, get, setCourses, course, form, title, body, save, calls, reply, page, choose, edit, submit };
 }
 
+test("summary proposal pins the saved revision and only edits the draft after acceptance", async t => {
+  const f = fixture(t);
+  await f.choose();
+  f.get("ul").querySelector("button")!.click();
+  await f.reply({ note });
+  f.get("[data-propose-note]").click();
+  const sourceId = `note:${noteId}:${revisionId}`;
+  assert.equal(f.calls.at(-1)?.sourceId, sourceId);
+  assert.equal(f.calls.at(-1)?.kind, "note-summary");
+  assert.equal(f.calls.at(-1)?.body, undefined);
+  await f.reply({ proposal: { kind: "note-summary", steps: [{ kind: "add-block", sourceId, text: "검토할 요약" }] } });
+  assert.equal(f.body.value, note.body);
+  f.get("[data-apply-summary]").click();
+  assert.equal(f.body.value, note.body + "\n\n검토할 요약");
+  assert.equal(f.calls.length, 3);
+});
+
+test("a late proposal cannot return to the editor after an account change", async t => {
+  const f = fixture(t);
+  await f.choose();
+  f.get("ul").querySelector("button")!.click();
+  await f.reply({ note });
+  f.get("[data-propose-note]").click();
+  f.setCourses([], "account");
+  await f.reply({ proposal: { kind: "note-summary", steps: [{ kind: "add-block", sourceId: f.calls.at(-1)?.sourceId, text: "old" }] } });
+  f.get("[data-apply-summary]").click();
+  assert.equal(f.body.value, "");
+  assert.equal(f.get("[data-apply-summary]").hidden, true);
+});
+
 for (const destination of ["new", "read", "course"] as const) test(`dirty ${destination} navigation preserves the editor until explicit discard`, async t => {
   const f = fixture(t); await f.choose(); f.get("[data-new]").click(); f.edit();
   const move = () => {
