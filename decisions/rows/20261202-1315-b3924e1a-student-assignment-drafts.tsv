@@ -1,0 +1,1 @@
+2026-12-02 13:15 KST	Prepare an assignment draft from an authorized current assignment and save it to a personal course note on confirmation.	A separate funding opt-in and source-specific admission gate generation. Confirmation pins the draft hash, assignment revision and source evidence.	dhkim0066	Issue #834; assignment draft store, gateway and student editor fixtures

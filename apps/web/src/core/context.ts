@@ -146,7 +146,17 @@ export function boot(input: BootInput): AppContext {
     navigate: view => go(view),
   };
   const actions = createActions({ get state() { return state; }, fixtures, commit, clock: () => model.clock.time, studyState: () => model.study.state }, effects);
-  const dialogs = createDialogs(document, () => model, () => actions);
+  const dialogs = createDialogs(document, () => model, () => actions, fetch, pin => {
+    const onSettings = (next: Route) => {
+      routeListeners.delete(onSettings);
+      if (next.view === "settings") queueMicrotask(() => {
+        if (route.view === "settings" && !document.hidden)
+          document.dispatchEvent(new CustomEvent("student-open-saved-note", { detail: pin }));
+      });
+    };
+    routeListeners.add(onSettings);
+    go("settings");
+  });
   dialogsRef = dialogs;
   if (live) document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-student-inbox-source], [data-student-inbox-next]") : null;

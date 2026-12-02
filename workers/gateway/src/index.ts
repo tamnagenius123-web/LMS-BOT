@@ -28,6 +28,7 @@ import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import { handleStudentLectures } from "./student-lectures.js";
 import { handleStudentProposal } from "./student-agent-proposals.js";
+import { handleAssignmentDraft, assignmentDraftOperation } from "./student-assignment-drafts.js";
 import { handleStudentTasks } from "./student-tasks.js";
 import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
@@ -243,6 +244,8 @@ export default {
       const ports = resolveBrowserEnv(env);
       return handleStudentRecordingUpload(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
+    const draftAction = request.method === "POST" && assignmentDraftOperation(url.pathname);
+    if (draftAction) return handleAssignmentDraft(request, draftAction, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/agent/proposals")
       return handleStudentProposal(request, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "GET" && url.pathname === "/api/student/tasks")
