@@ -80,3 +80,36 @@ test("a 409 after choosing a title explains changed course or notice state and w
   assert.match(panel.textContent, /다시 열어 주세요/);
   assert.equal(panel.find(notice.title), undefined);
 });
+
+const body = "📣 시험 안내\n긴급 <b>내일까지</b>";
+const quote = (text: string) => ({ start: body.indexOf(text), end: body.indexOf(text) + text.length, text });
+const classification = { categories: [{ kind: "exam", evidence: quote("시험") }, { kind: "deadline", evidence: quote("<b>내일까지</b>") }],
+  urgency: { level: "explicit_urgent", evidence: [quote("긴급")] } };
+
+async function openDetail(extra: Record<string, unknown>) {
+  const doc = new FixtureDocument(), replies = [{ notices: [notice], cursor: null }, { title: notice.title, body, ...extra }];
+  const view = mountCourseNotices(doc as unknown as Document, async () => Response.json(replies.shift()));
+  const panel = view.panel as unknown as Element;
+  view.open("course", "과목", new Element(doc) as unknown as HTMLButtonElement); await tick();
+  panel.find(notice.title)!.dispatchEvent(new Event("click")); await tick();
+  return panel;
+}
+
+test("notice detail shows the stored categories and urgency next to their exact original evidence", async () => {
+  const panel = await openDetail({ classification });
+  assert.ok(panel.find(body), "the complete body remains available");
+  for (const label of ["분류 · 시험", "분류 · 마감", "긴급도 · 긴급 명시", "원문 근거 “시험”", "원문 근거 “<b>내일까지</b>”", "원문 근거 “긴급”"])
+    assert.ok(panel.find(label), label);
+  const normal = await openDetail({ classification: { ...classification, urgency: { level: "unspecified", evidence: [] } } });
+  assert.ok(normal.find("긴급도 · 명시되지 않음"));
+});
+
+test("absent, malformed and stale classification all preserve the authorized original only", async () => {
+  for (const extra of [{}, { classification: null }, { classification: { ...classification, urgency: { level: "explicit_urgent", evidence: [] } } },
+    { classification: { ...classification, categories: [{ kind: "exam", evidence: { ...quote("시험"), text: "다른 원문" } }] } },
+    { classification: { ...classification, categories: [{ kind: "exam", evidence: { start: 0, end: 1, text: body.slice(0, 1) } }] } }]) {
+    const panel = await openDetail(extra);
+    assert.ok(panel.find(body)); assert.ok(panel.find("분류 모름"));
+    assert.doesNotMatch(panel.textContent, /긴급도 ·|원문 근거|다른 원문/);
+  }
+});

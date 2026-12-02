@@ -11,6 +11,7 @@ import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-m
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { TimetableStore } from "../../collector/src/timetable.js";
+import { readStoredNoticeClassification } from "../../digest/src/notice-classification.js";
 import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
@@ -119,8 +120,9 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     const target = await currentBinding();
     const namespace = await collectionNamespace(owner), legacyPrefix = `raw/${encodeURIComponent(target.sourceId)}/`;
     const isDateSource = intent.action === "dates" || intent.action === "date-source";
-    const supersededLegacy = async (ref: ArtifactRef) => (intent.action === "list" || isDateSource) &&
-      ref.artifactId.startsWith(legacyPrefix) && await vault.headRevision(owner.tenantId, `${namespace}/${ref.artifactId}`) !== null;
+    const hasPersonalReplacement = async (ref: ArtifactRef) => ref.artifactId.startsWith(legacyPrefix)
+      && await vault.headRevision(owner.tenantId, `${namespace}/${ref.artifactId}`) !== null;
+    const supersededLegacy = async (ref: ArtifactRef) => (intent.action === "list" || isDateSource) && await hasPersonalReplacement(ref);
     const currentHead = async (ref: ArtifactRef) => {
       const revision = await vault.headRevision(ref.tenantId, ref.artifactId);
       if ((intent.action === "list" || intent.action === "dates") && revision !== null && revision !== ref.revisionId)
@@ -166,6 +168,10 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       const status = await confirmMemoryEvidence();
       if (status !== 200) return reply({}, status);
     }
+    // Read the suggestion before the final source, enrollment and session checks.
+    const notice = candidates[0];
+    let classification = !confirmMemoryEvidence && intent.action === "read" && notice?.data.kind === "notice"
+      ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
     // A changed original or withdrawn grant during the enrollment read cannot be served.
@@ -176,14 +182,17 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     }));
     const finalBinding = await currentBinding();
     if (finalBinding.sourceId !== target.sourceId || finalBinding.service !== target.service) return reply({}, 409);
+    // The exact legacy original remains readable, but its label is no longer current.
+    if (classification && notice && await hasPersonalReplacement(notice)) classification = null;
     await authorize();
     if (intent.action === "read" || intent.action === "date-source") {
       const source = checked[0];
       if (!source) return reply({}, 404);
       const detail = { title: source.data.title, body: source.data.body };
-      return reply(confirmMemoryEvidence ? { status: 200, original: {
+      if (confirmMemoryEvidence) return reply({ status: 200, original: {
         artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
-      } } : detail, 200);
+      } }, 200);
+      return reply({ ...detail, classification }, 200);
     }
     if (intent.action === "dates") {
       const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,
