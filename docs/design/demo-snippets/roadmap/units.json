@@ -6135,8 +6135,8 @@
    },
    "block": null,
    "observation": {
-    "sequence": 1,
-    "pr": 893
+    "sequence": 2,
+    "pr": 898
    },
    "implementationScope": "Issue #821 independent stored-data read: exact receipted round and baseline, bounded course inbox, owner-observed current publications, unknown course states and first-collection wording, existing original read and v3 inbox. Synthetic acceptance only; live school collection and deployed readback remain #814/#816 dependencies and do not complete the original issue or any of the original 223 units. Approved coordinator scope 2026-12-02.",
    "evidence": [
