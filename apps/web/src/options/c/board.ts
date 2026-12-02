@@ -7,6 +7,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // Every change is a ctx.actions.board / ctx.actions.agent call; the student's own ops keep an undo stack of inverses.
 import type { BoardArrowView, BoardFrameView, BoardItem, BoardItemView, BoardOp, Change, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
+import { studentInboxHtml } from "../../live/inbox.js";
 import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, srcParts } from "./kit.js";
 
 type Pt = { x: number; y: number };
@@ -561,6 +562,7 @@ export function initBoard(app: AppC): ViewMod {
   }
   function renderTray() {
     const l = $("#c-tray-list"); if (!l) return;
+    if (app.live()) { l.innerHTML = studentInboxHtml(m()); return; }
     const tray = B().tray;
     l.innerHTML = tray.length ? tray.map(({ item: x, placed }) => {
       const c = m().courses.find(cc => cc.id === x.courseId);

@@ -30,6 +30,7 @@
 //           collection is blocked or failed · done for a fully collected timetable · idle-wave when connected and ready
 //           (부분 완료 for a round over part of the timetable)
 import { AREAS, materialViews, needsCount, SESSION_WORD } from "./model.js";
+import { projectStudentInbox } from "../live/inbox.js";
 import type {
   AllDayFixture, AppState, Area, Availability, BoardView, CourseMeeting, CourseStatus, CourseView, LiveCapabilities, LiveConnection, LivePhase,
   LiveSnapshot, MascotArt, MascotPose, MaterialAnalysis, NeedView, NotePageView, RunView, SessionState, StatusTone, StudentConnectionView,
@@ -48,6 +49,8 @@ export interface LiveModelInput {
   /** null: not read yet, or cleared by an account change. */
   overview: StudentOverview | null;
   connection: LiveConnection;
+  inbox?: LiveSnapshot["inbox"];
+  inboxEpoch?: number;
   proposalProgress?: LiveSnapshot["proposalProgress"];
   now: Date;
   /** Local state; only the student's own slices are read (board, notes, materials, marks, published, unsaved, prefs, passed, turns). */
@@ -227,10 +230,9 @@ const MISSING = {
   runNoCourse: "수집 시각·비용은 아직 연결 전이에요 · 시간표에 과목이 없어 과목별로 보여 줄 결과가 없어요",
   needsEmpty: "학생 계정에서 할 일은 없어요 · 공지·마감에서 나올 일은 아직 연결 전이라 모름",
 } as const;
-/** What a verified connection shows right away (DP03.3). It agrees with the flags above: the timetable is the
- *  overview's courses; notices (MISSING.inbox) and deadlines (MISSING.deadlines) have no server source yet. The gate's
+/** What a verified connection can read (DP03.3): the stored timetable and original notices; deadlines still lack a source. The gate's
  *  and the landing's '지금 바로 보이는 것' and '준비 중' come from this one value; flip it when a server capability lands. */
-export const LIVE_CAPABILITIES: Readonly<LiveCapabilities> = Object.freeze({ timetable: true, notices: false, deadlines: false });
+export const LIVE_CAPABILITIES: Readonly<LiveCapabilities> = Object.freeze({ timetable: true, notices: true, deadlines: false });
 
 function roundTiming(result?: Round) {
   if (!result?.startedAt || !result.finishedAt) return null;
@@ -464,12 +466,14 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     .map(({ course, m, mi }) => ({ id: `class-${course.id}-${mi}`, day: m.day, text: `${course.name} ${m.period}`, courseId: course.id,
       kind: "class", note: "시간표 · 요일과 교시만 알아요", sourceId: null }));
 
+  const inbox = input.inbox !== undefined && phase === "verified"
+    ? projectStudentInbox(input.inbox, input.inboxEpoch ?? 0, stored?.retained) : null;
   const board: BoardView = {
     id: s.board.id, title: s.board.title, subtitle: s.board.subtitle,
     frames: s.board.frames.map(fr => ({ ...fr, pending: null })),
     items: s.board.items.map(it => ({ ...it, pending: null, movedFrom: null })),
     arrows: s.board.arrows.map(a => ({ ...a, pending: null })),
-    tray: [],
+    tray: inbox?.items.map(item => ({ item, placed: false, sentFromToday: false })) ?? [],
   };
   const hasBoard = board.items.length + board.frames.length + board.arrows.length > 0;
 
@@ -507,7 +511,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
   const dailyUsage = usageView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.usage);
   const progress = phase === "verified" ? input.proposalProgress : undefined;
   const availability: Record<Area, Availability> = {
-    inbox: A("unavailable", MISSING.inbox),
+    inbox: inbox?.availability ?? A("unavailable", MISSING.inbox),
     // Verified with the overview unread: whether the timetable still has to be collected is not known yet.
     needs: phase === "checking" || (phase === "verified" && o === null && !needs.length) ? A("loading", "학생 계정 상태를 확인하고 있어요")
       : needs.length ? A("ok") : A("empty", MISSING.needsEmpty),
@@ -542,7 +546,8 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     loading,
     clock: { iso: `${t.y}-${pad(t.m)}-${pad(t.d)}T${time}:00+09:00`, dateLabel: `${t.m}월 ${t.d}일 ${WEEK[t.day]}`, weekLabel: "이번 주", time,
       stamp: `${t.m}/${t.d}(${WEEK[t.day]}) ${time} KST`, dayIndex: t.day },
-    run, courses, needs, needsCount: needsCount("live", needs, availability.needs), inbox: [], inboxTotal: 0, classes: [], deadlines: [], todos: [],
+    run, courses, needs, needsCount: needsCount("live", needs, availability.needs), inbox: inbox?.items ?? [], inboxTotal: inbox?.items.length ?? 0,
+    ...(inbox ? { inboxRead: inbox.read } : {}), classes: [], deadlines: [], todos: [],
     plan: { days: plan.map(d => String(d.d)), dows: plan.map(d => WEEK[d.day]!), todayIndex: t.day,
       range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: progress?.count ?? 0 },
     week: { label: `${week[0]!.m}월 ${week[0]!.d}일 – ${week[6]!.m}월 ${week[6]!.d}일`,
@@ -555,7 +560,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     study,
     proposals: s.proposals.map(p => ({ ...p, pending: p.steps.filter(x => x.status === "pending").length, accepted: p.steps.filter(x => x.status === "accepted").length })),
     undo: turns.find(x => !x.undone) ?? null,
-    sources: {},
+    sources: inbox?.sources ?? {},
     materials: materialViews(s, input.analyses),
     readback: null,
     prefs: s.prefs,

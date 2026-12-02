@@ -60,7 +60,9 @@ test("D6: what is not ready is '준비 중' with no time word", () => {
     gateView("verified", view({ collection: { status: "committed", reason: null } }), { status: "ready", courses: [], updatedAt: null }, LIVE_CAPABILITIES),
     previewGateView(LIVE_CAPABILITIES)];
   for (const v of phases) assert.doesNotMatch(textOf(v), /곧|조만간|머지않아/, v.title);
-  assert.match(textOf(signedOut()), /^준비 중 · 공지 본문 읽기 · 마감 읽기$/m);
+  assert.match(textOf(signedOut()), /^첫 읽기로 보이는 것 · 내 시간표\(과목·요일·교시\) · 공지 본문$/m);
+  assert.match(textOf(signedOut()), /^준비 중 · 마감 읽기$/m);
+  assert.doesNotMatch(textOf(signedOut()), /^준비 중[^\n]*공지/m);
 });
 
 test("D8: the signed-out intro before the form is three lines with every fact kept", () => {
@@ -68,5 +70,6 @@ test("D8: the signed-out intro before the form is three lines with every fact ke
   assert.equal(intro.length, 3, intro.join(" | "));
   const all = intro.join("\n");
   for (const fact of [/연결은 학교 로그인만 확인해요/, /\[첫 읽기 시작\]/, /누르기 전에는 읽지 않아요/, /과제 제출은 하지 않아요/,
-    /첫 읽기로 보이는 것 · 내 시간표\(과목·요일·교시\)/, /준비 중 · 공지 본문 읽기 · 마감 읽기/]) assert.match(all, fact);
+    /^첫 읽기로 보이는 것 · 내 시간표\(과목·요일·교시\) · 공지 본문$/m, /^준비 중 · 마감 읽기$/m]) assert.match(all, fact);
+  assert.doesNotMatch(all, /^준비 중[^\n]*공지/m);
 });

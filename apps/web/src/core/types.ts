@@ -8,6 +8,7 @@ import type { MaterialAnalysis, MaterialInput } from "../material.js";
 // section's handle (DP03.3) is defined next to the form it drives, in student-connect.ts, the same way.
 import type { ConnectionHandle, ConnectionSubmission, StudentConnectionView } from "../student-connect.js";
 import type { StudentCourse, StudentOverview } from "../student-live.js";
+import type { InboxReadView, StudentInboxRead, StudentInboxRef } from "../student-inbox.js";
 
 export type {
   ConnectionHandle, ConnectionSubmission, DemoReadback, MaterialAnalysis, MaterialInput, StudentConnectionView, StudentCourse, StudentOverview,
@@ -51,6 +52,8 @@ export interface Source {
   timecode: string | null;
   /** Why this was judged from the body (shown under the excerpt). */
   note: string | null;
+  /** Stored original, fetched only on explicit open; no body is inferred from its listing. */
+  readRef?: StudentInboxRef;
 }
 
 /** Where a button takes the student. `connect` (DP03.3, live account needs only): opens the connection gate in place
@@ -289,6 +292,7 @@ export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "n
 }
 export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
+  classification?: null;
 }
 export interface NeedView extends NeedFixture { rank: number; wait: string | null }
 /** How many things wait for the student, ready to print (DP03.2 r2). Options print this, never `needs.length`:
@@ -409,6 +413,8 @@ export type LiveConnection = StudentConnectionView | "unavailable" | null;
 export interface LiveSnapshot {
   overview: StudentOverview | null;
   connection: LiveConnection;
+  inbox?: StudentInboxRead | null;
+  inboxEpoch?: number;
   appliedCalendar?: import("../live/applied-calendar.js").CalendarPage;
   studyDrafts?: DraftPage;
   usage?: import("../live/usage.js").UsageRead;
@@ -431,6 +437,7 @@ export interface LiveSource {
    *  panel's own 다시 확인 buttons send (no new endpoint). The snapshot clears first, so nothing stale is shown while the
    *  answers come. DP03.3 repair R15: the onboarding gate calls it when 04 opens. */
   refresh(): void;
+  loadMoreInbox?(): Promise<void>;
 }
 
 export interface ViewModel {
@@ -453,6 +460,7 @@ export interface ViewModel {
   needsCount: NeedsCount;
   inbox: InboxItemView[];
   inboxTotal: number;
+  inboxRead?: InboxReadView;
   classes: ClassView[];
   deadlines: DeadlineView[];
   todos: TodoView[];

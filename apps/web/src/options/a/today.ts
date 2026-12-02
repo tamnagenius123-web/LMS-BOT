@@ -9,6 +9,7 @@
 // the page, never repainted, filled and shown by core alone.
 import type { Change, CourseView, InboxItemView, NeedView, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
+import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import {
   $, $$, anim, burst, captionDetail, closest, done, E, esc, flip, flyTo, hasRound, icon, kindClass, M, must, quoteHTML, reduced, reelSwap,
   riseGlyphs, roundedPath, roundParts, setTicker, sleep, spinning, splitGlyphs, STATUS_ICON, svgEl, draw, tabsIndicator, toast, vtLocal, root,
@@ -86,7 +87,7 @@ export function initToday(app: AppA) {
     if (live()) {
       const [, mo = "", d = ""] = /^\d{4}-(\d{2})-(\d{2})/.exec(vm.clock.iso) ?? [];
       must(".drop-no .no").textContent = `No.${mo}${d}`;
-      t.innerHTML = `새로 온 것 <span class="muted" style="margin-left:8px">모름</span><span class="sep">/</span><span>${knownCourses() ? `시간표 ${vm.courses.length}과목` : esc(vm.run.verdict)}</span>`;
+      t.innerHTML = `${esc(studentInboxLabel(vm))}<span class="sep">/</span><span>${knownCourses() ? `시간표 ${vm.courses.length}과목` : esc(vm.run.verdict)}</span>`;
       must("#ident-sub").textContent = vm.run.summary;
       renderReceipt();
       return;
@@ -330,7 +331,7 @@ export function initToday(app: AppA) {
     const vm = m(), tabs = must("#inbox-tabs");
     if (live()) {
       tabs.innerHTML = "";
-      must("#inbox").innerHTML = unavail("새 항목 모름", app.reason("inbox"));
+      must("#inbox").innerHTML = studentInboxHtml(vm);
       S.sel = -1; S.inboxIds = "";
       app.mascot.place();
       return;

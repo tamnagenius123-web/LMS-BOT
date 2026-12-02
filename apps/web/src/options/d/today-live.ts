@@ -16,6 +16,7 @@
 // it shows, and while it is empty it takes no room (style.css).
 import type { CourseView, NeedView, ViewModel } from "../../core/types.js";
 import { courseSub, type AppD } from "./app.js";
+import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { $, cc, esc, icon, liveCourseCount, measuredRatio, must, orb, STATUS_ORDER } from "./kit.js";
 
 export interface TodayLiveParts {
@@ -32,7 +33,7 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
   life.add(() => { park?.(); park = null; });
   const m = () => app.m();
 
-  const heroHTML = (vm: ViewModel) => vm.loading ? `계정 확인 <span class="stk">중</span>` : `오늘 새로 온 것 <span class="stk">모름</span>`;
+  const heroHTML = (vm: ViewModel) => vm.loading ? `계정 확인 <span class="stk">중</span>` : esc(studentInboxLabel(vm));
   function needsHTML(vm: ViewModel): string {
     const n0 = vm.needs[0], av = vm.availability.needs;
     if (n0) return parts.needHTML(n0, vm.needs);
@@ -50,7 +51,7 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
   }
   /** The card under 새로 온 것's head (the head and core's example slot above it are built once). */
   function inboxHTML(vm: ViewModel): string {
-    return `<div class="td-unavail"><span class="td-q t-num-m" aria-hidden="true">?</span><div><b class="t-title">새 항목 <span class="stk">모름</span></b><p class="t-label soft">${esc(vm.availability.inbox.reason)}</p></div></div>`;
+    return studentInboxHtml(vm);
   }
   /** Today's meetings from the timetable text: weekday + the school's own period wording, never an invented hour. */
   function classesHTML(vm: ViewModel): string {

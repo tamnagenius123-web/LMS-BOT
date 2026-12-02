@@ -5,6 +5,7 @@
 // pill — the one mascot's seat — carries "agent".
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { ViewId, ViewModel } from "../../core/types.js";
+import { studentInboxBadge, studentInboxLabel } from "../../live/inbox.js";
 import { cname, course, hm, hours, isLive, liveAccountLine, liveRound, liveWhy, statusHTML, sw, unavailHTML, VIEW_NAME, type AppB } from "./app.js";
 import { $, $$, anim, clamp, closest, done, E, enter, esc, ICON, must, reduced, setTicker, sleep, thinkPill, toast, type ThinkPill } from "./kit.js";
 
@@ -152,7 +153,8 @@ export function initShell(app: AppB): Shell {
     chip.dataset.go = "calendar";
     for (const [v] of NAV) {
       const el = must(`.nav [data-count="${v}"]`);
-      el.textContent = v === "today" ? (vm.inbox.length ? String(vm.inbox.length) : "") : bumps[v] ? "+" + bumps[v] : "";
+      el.textContent = v === "today" ? live ? studentInboxBadge(vm) : (vm.inbox.length ? String(vm.inbox.length) : "") : bumps[v] ? "+" + bumps[v] : "";
+      if (v === "today" && live) el.title = studentInboxLabel(vm);
     }
     // pins: the board, the lecture note, the review note (all live from the model; V-13: no draft → '초안 없음')
     const lec = vm.notes.pages[vm.notes.defaultId], study = vm.notes.pages[vm.study.noteId];

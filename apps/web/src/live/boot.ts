@@ -11,6 +11,7 @@
 import { boot } from "../core/context.js";
 import type { AppContext, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
+import { loadStudentInbox } from "../student-inbox.js";
 import { LECTURES_INVALIDATED_EVENT } from "../course-lectures.js";
 import { bindLiveVisibility, createLiveSource } from "./source.js";
 
@@ -21,7 +22,7 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const host = doc.querySelector<HTMLElement>("#lms-account");
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
-  const source = createLiveSource(host);
+  const source = createLiveSource(host, undefined, undefined, undefined, undefined, loadStudentInbox);
   doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
   const { connection, refresh } = mountStudentLive(doc, { root: host,
