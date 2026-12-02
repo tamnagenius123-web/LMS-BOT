@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { courseNotePageSchema, courseNoteSchema, type CourseNote } from "../../../packages/contracts/src/student-course-notes.js";
 import type { StudentCourse } from "./student-live.js";
+import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
 
 type Summary = Pick<CourseNote, "noteId" | "title" | "revisionId">;
 type Navigation = { kind: "new" } | { kind: "read"; noteId: string } | { kind: "course"; courseId: string };
@@ -26,11 +27,27 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   const save = form.querySelector("button")!, status = section.querySelector<HTMLElement>('[role="status"]')!;
   const guard = section.querySelector<HTMLElement>("[data-draft-guard]")!, guardText = guard.querySelector("p")!;
   const keep = guard.querySelector<HTMLButtonElement>("[data-continue]")!, discard = guard.querySelector<HTMLButtonElement>("[data-discard]")!;
+  const proposal = doc.createElement("div"), propose = doc.createElement("button"), review = doc.createElement("p");
+  propose.type = "button";
+  propose.dataset.proposeNote = "";
+  propose.textContent = "저장된 본문을 내 모델에 보내 요약 제안 받기";
+  const apply = doc.createElement("button");
+  apply.type = "button";
+  apply.textContent = "요약을 편집 중인 노트에 추가";
+  apply.dataset.applySummary = "";
+  proposal.append(propose, review, apply);
+  section.append(proposal);
   let generation = 0, context = "", committedCourse = "", cursor: string | null = null;
   let opened: Summary | null = null;
   let retry: { content: string; requestId: string } | null = null;
   let pending: Navigation | null = null;
   let dirty = false;
+  let proposedText = "", proposalRequestId = "";
+  function clearProposal() {
+    proposal.hidden = true;
+    review.textContent = proposedText = proposalRequestId = "";
+    apply.hidden = true;
+  }
   const capture = () => ({ course: committedCourse, context, opened, retry, title: title.value,
     body: body.value, button: save.textContent });
   let parked: ReturnType<typeof capture> | null = null;
@@ -41,6 +58,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     guardText.textContent = "";
   }
   function clearEditor() {
+    clearProposal();
     opened = retry = null;
     dirty = false;
     title.value = body.value = "";
@@ -72,6 +90,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     }
   }
   function busy(value: boolean) {
+    propose.disabled = apply.disabled = value;
     courses.disabled = keep.disabled = discard.disabled = fresh.disabled = more.disabled = title.disabled = body.disabled = save.disabled = value;
     for (const button of list.querySelectorAll("button")) button.disabled = value;
   }
@@ -116,6 +135,8 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     if (note.courseId !== committedCourse || (expectedId && expectedId !== note.noteId)) throw new Error("unexpected note");
     clearPending();
     opened = note;
+    clearProposal();
+    proposal.hidden = !note.body.trim();
     retry = null;
     dirty = false;
     title.value = note.title;
@@ -211,8 +232,50 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     applyNavigation(pending);
   });
   form.addEventListener("input", () => {
+    clearProposal();
     dirty = true;
     status.textContent = "저장하지 않은 변경사항이 있어요.";
+  });
+  propose.addEventListener("click", async () => {
+    if (!opened || dirty || propose.disabled || proposal.hidden || doc.hidden) return;
+    const mine = ++generation;
+    const sourceId = encodeStudentProposalSource({ kind: "note", artifactId: opened.noteId, revisionId: opened.revisionId });
+    proposalRequestId ||= crypto.randomUUID();
+    busy(true);
+    review.textContent = "저장한 노트의 요약을 요청하고 있어요.";
+    try {
+      const response = await fetcher("/api/student/agent/proposals", { method: "POST", credentials: "same-origin",
+        cache: "no-store", redirect: "error", signal: AbortSignal.timeout(60_000),
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "note-summary", courseKey: committedCourse, sourceId, requestId: proposalRequestId }) });
+      if (!response.ok) {
+        const refusal = response.status === 503 ? await response.json().catch(() => null) : null;
+        if (mine === generation && refusal?.retryable === true) proposalRequestId = "";
+        throw new Error("proposal unavailable");
+      }
+      const step = z.object({ kind: z.literal("add-block"), sourceId: z.literal(sourceId), text: z.string().min(1) });
+      const result = z.object({ proposal: z.object({ kind: z.literal("note-summary"), steps: z.array(step).min(1) }) }).parse(await response.json());
+      if (mine !== generation || doc.hidden || dirty) return;
+      proposedText = result.proposal.steps.map(s => s.text).join("\n");
+      review.textContent = proposedText;
+      apply.hidden = false;
+    } catch {
+      if (mine === generation && !doc.hidden) review.textContent = proposalRequestId
+        ? "요청 결과를 확인할 수 없어요. 작업 기록에서 처리 여부를 확인해 주세요."
+        : "모델 연결과 사용 한도를 확인한 뒤 다시 요청해 주세요.";
+    } finally {
+      if (mine === generation) {
+        busy(false); propose.disabled = !!proposedText;
+        doc.dispatchEvent(new Event("student-proposal-finished"));
+      }
+    }
+  });
+  apply.addEventListener("click", () => {
+    if (!opened || dirty || !proposedText || doc.hidden || apply.disabled || proposal.hidden) return;
+    const value = [body.value, proposedText].join("\n\n");
+    if (value.length > 32_000) { status.textContent = "요약을 추가하면 노트 본문 길이 제한을 넘어요."; return; }
+    body.value = value;
+    form.dispatchEvent(new Event("input"));
   });
   doc.defaultView?.addEventListener("beforeunload", event => {
     if (dirty || parked) event.preventDefault();

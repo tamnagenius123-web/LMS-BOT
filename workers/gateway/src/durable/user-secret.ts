@@ -1,4 +1,5 @@
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
+import type { ModelRequest } from "../../../../packages/contracts/src/model.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
@@ -8,16 +9,19 @@ import {
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { readPaidUsage } from "../../../../packages/vault/src/paid-counter.js";
 import { isAppTenant } from "./authority-scope.js";
+import { generateFundedStudentProposal, studentProposalReady } from "./student-proposal-model.js";
 import { StudentConnectionStore, type CollectionStatus, type StudentConnectionState, type VerificationStatus } from "./student-connection.js";
 
 export class UserSecretAuthority {
   private readonly students: StudentConnectionStore;
   private readonly providers: DeploymentProviderEnv;
+  private readonly vaultEnv: Readonly<Record<string, string | undefined>>;
 
   constructor(
     private readonly sql: SqlPort,
     env: Readonly<Record<string, string | undefined>>,
     private readonly acceptsTenant: (tenantId: string) => Promise<boolean>,
+    private readonly proposalTransport?: typeof fetch,
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS secret_authority_scope (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -25,7 +29,8 @@ export class UserSecretAuthority {
       epoch INTEGER NOT NULL DEFAULT 0, closed INTEGER NOT NULL DEFAULT 0) STRICT`);
     this.students = new StudentConnectionStore(sql, env);
     // A student's vault can unwrap its own provisioned keys, never inherit the deployment owner's keys.
-    this.providers = new DeploymentProviderEnv(sql, { [DEPLOYMENT_MASTER_KEY_ENV]: env[DEPLOYMENT_MASTER_KEY_ENV] });
+    this.vaultEnv = { [DEPLOYMENT_MASTER_KEY_ENV]: env[DEPLOYMENT_MASTER_KEY_ENV] };
+    this.providers = new DeploymentProviderEnv(sql, this.vaultEnv);
   }
 
   private async authorize(tenantId: string, userId: string): Promise<void> {
@@ -80,6 +85,18 @@ export class UserSecretAuthority {
   async providerPresence(): Promise<DeploymentSecretPresence> {
     return this.providers.presence();
   }
+  async studentProposalReady(tenantId: string, userId: string) {
+    await this.authorize(tenantId, userId);
+    return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed);
+  }
+  async generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
+    await this.authorize(tenantId, userId);
+    const { epoch } = this.connectionEpoch();
+    return generateFundedStudentProposal(this.sql, this.vaultEnv, tenantId, request, () => {
+      const state = this.connectionEpoch();
+      return !state.closed && state.epoch === epoch;
+    }, this.proposalTransport);
+  }
   async providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport> {
     await this.authorize(tenantId, userId);
     return this.providers.registerDeploymentConnections(tenantId, userId);
@@ -126,7 +143,8 @@ export class UserSecretAuthority {
 
 export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
-  | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate" | "usage">;
+  | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
+  | "usage" | "generateStudentProposal" | "studentProposalReady">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

@@ -31,7 +31,8 @@ export class TerraTestAdapter implements ModelPort {
     private readonly vault: KeyVaultPort, private readonly meter: TerraAttemptMeter,
     private readonly http: typeof fetch = fetch,
     private readonly sleep: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms)),
-    private readonly binding?: Pick<ProviderConnection, "userId" | "connectionId" | "credentialVersion">) {}
+    private readonly binding?: Pick<ProviderConnection, "userId" | "connectionId" | "credentialVersion">,
+    private readonly maySend?: () => boolean) {}
   async generate(request: ModelRequest): Promise<ModelResult> {
     const r = { ...request };
     if (r.tenantId !== this.tenantId || !Object.hasOwn(ROUTES, r.task)
@@ -48,6 +49,7 @@ export class TerraTestAdapter implements ModelPort {
     const post = async (key: string, path: string, payload: object): Promise<Record<string, unknown>> => {
       let response: Response;
       for (let attempt = 0; ; attempt += 1) {
+        if (this.maySend && !this.maySend()) throw new NotCharged("reauth_required", "generation authorization changed");
         try {
           response = await this.http(`https://api.openai.com/v1/${path}`, { method: "POST",
             headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },

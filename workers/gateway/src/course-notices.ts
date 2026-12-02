@@ -94,7 +94,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
 /** Read through the same current enrollment, section binding, owner grant and publication checks as the timetable. */
 export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
   overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
-  authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>): Promise<Response> {
+  authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>, purpose?: "proposal"): Promise<Response> {
   try {
     if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
@@ -122,7 +122,8 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     const isDateSource = intent.action === "dates" || intent.action === "date-source";
     const hasPersonalReplacement = async (ref: ArtifactRef) => ref.artifactId.startsWith(legacyPrefix)
       && await vault.headRevision(owner.tenantId, `${namespace}/${ref.artifactId}`) !== null;
-    const supersededLegacy = async (ref: ArtifactRef) => (intent.action === "list" || isDateSource) && await hasPersonalReplacement(ref);
+    const supersededLegacy = async (ref: ArtifactRef) => (intent.action === "list" || isDateSource || purpose === "proposal")
+      && await hasPersonalReplacement(ref);
     const currentHead = async (ref: ArtifactRef) => {
       const revision = await vault.headRevision(ref.tenantId, ref.artifactId);
       if ((intent.action === "list" || intent.action === "dates") && revision !== null && revision !== ref.revisionId)
@@ -136,7 +137,8 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       if (!await currentHead(ref)) return null;
       const source = await originals.readObserved(owner, ref);
       if (!await currentHead(ref)) return null;
-      if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
+      if (!source || (purpose === "proposal" && (source.state !== "complete" || !source.data.bodyFetched))
+        || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
         source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" &&
           !(source.data.kind === "assignment" && (isDateSource || (intent.action === "read" && confirmMemoryEvidence)))) ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
@@ -170,7 +172,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     }
     // Read the suggestion before the final source, enrollment and session checks.
     const notice = candidates[0];
-    let classification = !confirmMemoryEvidence && intent.action === "read" && notice?.data.kind === "notice"
+    let classification = !purpose && !confirmMemoryEvidence && intent.action === "read" && notice?.data.kind === "notice"
       ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);

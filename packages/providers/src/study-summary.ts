@@ -1,4 +1,4 @@
-import { artifactRef, type Artifact, type EvidenceRef } from "../../contracts/src/artifacts.js";
+import { artifactRef, type Artifact, type ArtifactRef, type EvidenceRef } from "../../contracts/src/artifacts.js";
 import type { DocumentParseResult } from "../../contracts/src/document-parse.js";
 import { ModelFault, ROUTES, type ModelPort, type ModelResult } from "../../contracts/src/model.js";
 import type { TranscriptData } from "../../contracts/src/speech.js";
@@ -58,4 +58,22 @@ export async function summarizeTranscript(transcript: Artifact<TranscriptData>, 
   const missing = transcript.data.gaps.map(g => `${g.startSeconds}-${g.endSeconds}s: ${g.reason}`);
   return { source: ref, sourceKind: "transcript", language: opts.language, points,
     coverage: { complete: transcript.data.status === "complete" && missing.length === 0, missing }, receipts };
+}
+
+// Owner-authorized plaintext originals have body offsets, without parsed document pages or transcript timestamps.
+export async function summarizeStudentText(source: ArtifactRef, body: string, opts: SummaryOptions): Promise<StudySummary> {
+  if (body.length > 32_000 || !body.trim()) throw new ModelFault("invalid_input", "student source must contain 1 to 32,000 characters");
+  const lines = [...body.matchAll(/[^\r\n]+/g)].filter(line => line[0].trim());
+  // Group long lists of short lines so one original requires at most one summary purchase.
+  const groupSize = Math.ceil(lines.length / 40);
+  const units: Unit[] = [];
+  for (let i = 0; i < lines.length; i += groupSize) {
+    const start = lines[i]!.index;
+    const last = lines[Math.min(i + groupSize, lines.length) - 1]!;
+    const end = last.index + last[0].length;
+    units.push({ text: body.slice(start, end), anchor: { ...source, anchor: { kind: "span", start, end } } });
+  }
+  const { points, receipts } = await summarize(source.tenantId, units, { ...opts, maxUnitsPerCall: 40 });
+  if (!points.length) throw new ModelFault("invalid_output", "student summary needs a grounded point");
+  return { source, sourceKind: "student-text", points, receipts, coverage: { complete: true, missing: [] }, language: opts.language };
 }
