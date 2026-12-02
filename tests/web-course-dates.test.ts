@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { appliedCalendar } from "../apps/web/src/live/applied-calendar.js";
 import { loadCourseDates, readDateExcerpt } from "../apps/web/src/live/course-dates.js";
 import { extractDateCandidates } from "../workers/digest/src/notice-digest.js";
 
@@ -36,4 +37,26 @@ test("live date evidence follows empty pages and reopens only the exact source s
     async () => Response.json({ sources: [], cursor: String(++pages) }));
   assert.equal(pages, 200);
   assert.equal(limited.unreadCourses, 200);
+});
+
+test("applied calendar drops an old account response and never follows a pending page automatically", async () => {
+  const cursors: (string | undefined)[] = [];
+  let finishFirst!: (response: Response) => void;
+  const calendar = appliedCalendar(() => {}, async (_url, init) => {
+    cursors.push(JSON.parse(String(init?.body)).cursor);
+    if (cursors.length === 1) return new Promise(resolve => { finishFirst = resolve; });
+    return Response.json({ events: [], cursor: "next", pending: true });
+  });
+  const first = calendar.load();
+  await calendar.load(); // single flight
+  calendar.clear();
+  await calendar.load(); // the second account
+  finishFirst(Response.json({ events: [], cursor: "foreign", pending: false }));
+  await first;
+  assert.deepEqual(calendar.page, { state: "ready", events: [], cursor: "next", pending: true });
+  assert.deepEqual(cursors, [undefined, undefined]);
+  await calendar.load(true); // repeated continuation token
+  assert.equal(calendar.page?.state, "unavailable");
+  assert.deepEqual(cursors, [undefined, undefined, "next"]);
+  calendar.clear(); assert.equal(calendar.page, undefined);
 });

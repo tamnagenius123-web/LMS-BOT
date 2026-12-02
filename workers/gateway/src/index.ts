@@ -1,3 +1,4 @@
+import { handleStudentCalendar, StudentCalendar } from "./student-calendar.js";
 import type { ActionRegistration, AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
@@ -70,6 +71,7 @@ export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, Studen
   USER_KNOWLEDGE?: KnowledgeNamespace;
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
+  DIGEST?: CollectorBindingLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
 }
@@ -118,6 +120,16 @@ function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
 // and the app-session port, and the COLLECTOR service binding supplies
 // the collect dispatch (BE06's channel). With none of them the env
 // passes through untouched and the handlers fail closed.
+function calendarFor(env: GatewayEnv, request: Request) {
+  const overview = studentOverviewPort(env, request);
+  const connection = env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env);
+  if (!env.DIGEST || !env.VAULT || !overview || !connection) return undefined;
+  return new StudentCalendar(env.VAULT, env.DIGEST, overview, async owner => {
+    const state = await connection.connectionStatus(owner.tenantId, owner.userId);
+    return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
+  });
+}
+
 function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
   const sessions = resolveBrowserEnv(env).APP_SESSIONS;
   const connection = env.STUDENT_CONNECTION
@@ -279,8 +291,24 @@ export default {
       return handleStudentUsage(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
-    if (request.method === "POST" && url.pathname === "/api/student/collect")
-      return handleStudentCollect(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/calendar") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentCalendar(request, ports.APP_SESSIONS, calendarFor(env, request), env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/collect") {
+      const ports = resolveConnectionEnv(env);
+      const calendar = calendarFor(env, request);
+      if (!calendar) return handleStudentCollect(request, ports);
+      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize) => {
+        try {
+          await calendar.enqueue(owner, receipt, authorize);
+          await calendar.drain(owner, authorize);
+        } catch {
+          // The collection receipt is already committed. A calendar read resumes it.
+          await authorize();
+        }
+      } });
+    }
     if (request.method === "POST" && url.pathname === "/api/student/disconnect")
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/browser/tasks")

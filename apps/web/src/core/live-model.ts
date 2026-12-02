@@ -41,6 +41,7 @@ import { usageView } from "../live/usage.js";
 export { AREAS };
 
 export interface LiveModelInput {
+  appliedCalendar?: LiveSnapshot["appliedCalendar"];
   usage?: LiveSnapshot["usage"];
   courseDates?: LiveSnapshot["courseDates"];
   studyDrafts?: LiveSnapshot["studyDrafts"];
@@ -533,6 +534,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
 
   return {
     source: "live",
+    appliedCalendar: phase === "verified" && o?.status === "ready" ? input.appliedCalendar : undefined,
     courseDates,
     availability,
     review: "live",

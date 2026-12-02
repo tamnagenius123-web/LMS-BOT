@@ -8,6 +8,7 @@ import { readDraftPage, publishStudentDraft, type DraftPage } from "./study-draf
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
 import { livePhase } from "../core/live-model.js";
+import { appliedCalendar } from "./applied-calendar.js";
 import { loadCourseDates, type CourseDates } from "./course-dates.js";
 import { readProposalProgress, type ProposalProgress } from "./proposal-progress.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
@@ -47,7 +48,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const listeners = new Set<() => void>();
   let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
-  const clearDates = () => { dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
+  const calendar = appliedCalendar(emit, fetcher);
+  const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => {
     epoch++; usageGeneration++; usage = undefined;
     proposalRead++; proposalProgress = undefined;
@@ -79,7 +81,14 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection, ...(usage && { usage }), ...(courseDates ? { courseDates } : {}), ...(drafts ? { studyDrafts: drafts } : {}), ...(proposalProgress && { proposalProgress }) }),
+    calendarPage(mode) {
+      if (changing || suspended || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
+      if (mode === "first" && calendar.page) return;
+      void calendar.load(mode === "next");
+    },
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(calendar.page && { appliedCalendar: calendar.page }),
+      ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
+      ...(proposalProgress && { proposalProgress }) }),
     async pageStudy(cursor) {
       if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
         || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended) return;

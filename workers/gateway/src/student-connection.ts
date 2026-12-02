@@ -63,6 +63,7 @@ export const blockedLmsVerification: LmsVerificationPort = {
 export interface StudentConnectionEnv extends BrowserAuthEnv {
   STUDENT_CONNECTION?: StudentConnectionPorts;
   LMS_VERIFY?: LmsVerificationPort;
+  AFTER_COLLECTION?: (owner: { tenantId: string; userId: string }, receipt: StudentCollectionResult, authorize: () => Promise<void>) => Promise<void>;
   COLLECT_DISPATCH?: (tenantId: string, userId: string, authority: StudentCollectionAuthority) => Promise<StudentCollectionOutcome>;
 }
 
@@ -303,8 +304,19 @@ export async function handleStudentCollect(request: Request, env: StudentConnect
       const after = await readAppSession(token, env.APP_SESSIONS);
       if (!after || after.tenantId !== tenantId || after.userId !== userId || after.studentMemoryVerified !== true
           || !after.enabledCapabilities.includes("read-source")) return json({ status: "verification_required" }, 403);
-      if (result.ok) await ports.recordCollection(tenantId, userId,
-        result.result.status === "collected" ? "committed" : "blocked", null, state.generation, result.result);
+      if (result.ok) {
+        await ports.recordCollection(tenantId, userId, result.result.status === "collected" ? "committed" : "blocked",
+          null, state.generation, result.result);
+        const authorize = async () => {
+          const live = await readAppSession(token, env.APP_SESSIONS!);
+          const record = await ports.connectionStatus(tenantId, userId);
+          if (live?.tenantId !== tenantId || live.userId !== userId || !live.studentMemoryVerified ||
+            !live.enabledCapabilities.includes("read-source") || !record.sealed || record.generation !== state.generation ||
+            record.record?.verificationStatus !== "verified")
+            throw new Error("collection authority changed");
+        };
+        if (env.AFTER_COLLECTION) await env.AFTER_COLLECTION({ tenantId, userId }, result.result, authorize);
+      }
       else await ports.recordCollection(tenantId, userId, "blocked", result.reason, state.generation, undefined, result.fault,
         state.record?.collectionResult?.sequence ?? null);
     }

@@ -33,6 +33,8 @@ try {
   }));
   assignments[0].title = "과제 일정 근거";
   assignments[0].body = "과제 안내: 2026년 12월 3일 자정까지 제출하세요.";
+  assignments[1].title = "확정된 과제 제출일";
+  assignments[1].body = "제출은 2026년 12월 3일 오후 4시까지예요.";
   const items = new Map([
     [sourceId, [{ ...wanted[0], body: "이전 리비전 본문", modifiedAt: "2099-01-01T00:00:00Z" }, ...assignments]],
     [otherSource, Array.from({ length: 64 }, (_, i) => ({ itemId: "other-" + i, kind: "notice", title: "다른 과목 공지 " + i, body: "다른 과목 본문" }))],
@@ -81,10 +83,24 @@ try {
   };
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
   await context.addCookies([{ name: "__Host-lms-session", value: token, url: origin, secure: true, httpOnly: true }]);
+  let calendarResponses;
+  let dateOriginal;
+  const calendarRequests = [];
   await context.route("**/*", async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== origin) { external.push(url.origin); return route.abort(); }
+    if (url.pathname === "/api/student/calendar" && calendarResponses) {
+      const input = req.postDataJSON();
+      assert.deepEqual(Object.keys(input).sort(), (input.cursor ? ["action", "cursor", "requestId"] : ["action", "requestId"]));
+      assert.equal(input.action, "list"); assert.ok(input.requestId);
+      calendarRequests.push(input);
+      return route.fulfill({ json: calendarResponses(input) });
+    }
     const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
+    if (url.pathname === "/api/student/course-notices" && req.postDataJSON().action === "dates" && response.ok) {
+      const data = await response.clone().json();
+      dateOriginal = data.sources.find(row => row.title === assignments[1].title) ?? dateOriginal;
+    }
     if (url.pathname === "/api/student/course-notices" && ["list", "read"].includes(req.postDataJSON().action))
       actions.push({ input: req.postDataJSON(), status: response.status, output: await response.clone().json() });
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
@@ -168,7 +184,42 @@ try {
     assert.match(await pin.innerText(), /후보 · 확인 전.*D-1/);
     assert.equal(await box.locator("mark").textContent(), "2026년 12월 3일 자정");
   }
+  assert.ok(dateOriginal?.dates.length);
+  const candidate = dateOriginal.dates[0], source = { artifactId: dateOriginal.artifactId, revisionId: dateOriginal.revisionId };
+  const confirmed = { eventKey: "fixture-event", courseKey, date: candidate.date, time: candidate.time, periodStart: null,
+    status: "confirmed", reason: null, source, candidate };
+  const cancelled = { ...confirmed, eventKey: "withdrawn", status: "cancelled", reason: "공지 수정",
+    source: { ...source, revisionId: "withdrawn-source" } };
+  const proposed = { ...confirmed, eventKey: "clash", status: "proposed", reason: "conflicts with confirmed event private-internal-key for the same course" };
+  calendarResponses = input => input.cursor ? { events: [cancelled, proposed], cursor: null, pending: true }
+    : { events: [confirmed], cursor: "next-applied", pending: true };
+  for (const theme of ["a", "b", "c", "d"]) {
+    const before = calendarRequests.length;
+    await page.goto(origin + "/?onboarding=0&ui=" + theme + "#calendar");
+    const pin = page.locator('lms-applied-calendar[day="3"]:visible button').filter({ hasText: "확정" }).first();
+    await pin.click();
+    await pin.locator("..").locator("mark").waitFor();
+    assert.equal(await pin.locator("..").locator("mark").textContent(), candidate.text);
+    assert.equal(await page.locator('lms-course-dates[day="3"]:visible button').filter({ hasText: dateOriginal.title }).count(), 0);
+    assert.equal(calendarRequests.length - before, 1, "renders must not follow a cursor or repeatedly drain pending rounds");
+    const more = page.getByRole("button", { name: "일정 더 보기", exact: true }).first();
+    await more.click();
+    const gone = page.locator('lms-applied-calendar:visible button').filter({ hasText: /취소.*날짜가 삭제/ }).first();
+    await page.locator("lms-applied-calendar:visible button").filter({ hasText: /제안.*같은 시간에 확정된 일정/ }).first().waitFor();
+    assert.equal(await page.getByText(/private-internal-key/).count(), 0);
+    await gone.click();
+    await gone.locator("..").getByText("현재 열 수 있는 원문에서 이 근거를 확인하지 못했어요").waitFor();
+    assert.equal(calendarRequests.length - before, 2);
+    assert.equal(calendarRequests.at(-1).cursor, "next-applied");
+    await page.getByText("일정 반영 확인 대기", { exact: true }).first().waitFor();
+    await page.getByRole("button", { name: "일정 새로고침", exact: true }).first().click();
+    await pin.waitFor();
+    assert.equal(calendarRequests.length - before, 3);
+    assert.equal(calendarRequests.at(-1).cursor, undefined);
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+    assert.equal(await page.locator("lms-applied-calendar mark, lms-applied-calendar button").count(), 0);
+  }
   assert.deepEqual(external, []);
   assert.equal(outbound, 0);
-  console.log("PASS 390px production student collection namespace: 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved.");
+  console.log("PASS 390px production student collection namespace: 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved; four live calendars opened exact spans, paged and refreshed only on click, and cleared on pagehide.");
 } finally { globalThis.fetch = originalFetch; await browser.close(); fixture.close(); }

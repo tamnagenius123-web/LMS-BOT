@@ -65,7 +65,7 @@ export async function loadCourseDates(courses: readonly string[], signal: AbortS
   return { rows, unreadCourses };
 }
 
-export async function readDateExcerpt(row: CourseDate, signal: AbortSignal, send: typeof fetch = fetch) {
+export async function readDateExcerpt(row: Pick<CourseDate, "courseKey" | "artifactId" | "revisionId" | "candidate">, signal: AbortSignal, send: typeof fetch = fetch) {
   const { courseKey, artifactId, revisionId, candidate } = row;
   const { body } = detail.parse(await read({ action: "date-source", courseKey, artifactId, revisionId }, signal, send));
   const { start, end } = candidate.span;

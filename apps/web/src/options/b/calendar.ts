@@ -85,7 +85,7 @@ export function initCalendar(app: AppB): ViewMod {
       <div class="mm"><div class="mm-h"><b>${month.title}</b><span class="mono dim">${esc(vm.clock.weekLabel.replace("2학기 ", ""))}</span></div>
         <div class="mm-g">${["월", "화", "수", "목", "금", "토", "일"].map(d => `<span class="dow">${d}</span>`).join("")}${month.grid}</div></div>
       <div class="cal-sec"><span class="sec-s">과목</span>${live && vm.availability.courses.state !== "ok" ? unavailHTML(vm.availability.courses.reason) : `<div class="chips">${vm.courses.map(c => `<button class="chip" type="button" aria-pressed="${!hiddenCourses.has(c.id)}" data-cf="${c.id}">${sw(app, c.id)}${esc(c.name)}</button>`).join("")}</div>`}</div>
-      ${live ? `<div class="cal-sec"><span class="sec-s">날짜 후보 </span><lms-course-dates></lms-course-dates></div>`
+      ${live ? `<div class="cal-sec"><span class="sec-s">날짜 후보 </span><lms-course-dates calendar></lms-course-dates></div>`
         : `<div class="cal-sec"><span class="sec-s">날짜 후보 <span class="mono">${open}</span></span><div class="tray-c" id="candTray">${vm.candidates.map(candHTML).join("")}</div></div>`}
       ${vm.materials.length ? `<div class="cal-sec"><span class="sec-s">내 자료 날짜 <span class="mono">${vm.materials.reduce((a, x) => a + x.analysis.dates.length, 0)}</span></span>
         ${matDates.length ? matDates.slice(0, 6).map(({ mv, d }) => `<div class="cand mat-c"><div class="cand-h"><span class="kind">내 자료</span><span class="dim">${esc(mv.material.course)}</span>${d.needsReview ? `<span class="lms-badge lms-badge--review">확인 필요</span>` : ""}</div><b class="mono">${esc(d.date ?? "날짜 미정")}${d.time ? " " + esc(d.time) : ""}</b><p class="cand-ev">${matLine(mv, d.start, d.end)}</p><div class="cand-f"><span class="dim">${esc(mv.material.title)}</span><span class="grow"></span><button class="btn quiet sm" type="button" data-mat-src="${esc(mv.id)}" data-start="${d.start}" data-end="${d.end}">원문</button></div></div>`).join("") : `<p class="dim empty-c">이번 주 칸에 표시했어요.</p>`}</div>` : ""}
@@ -124,7 +124,7 @@ export function initCalendar(app: AppB): ViewMod {
       const cands = vm.candidates.filter(c => !c.confirmed && c.options.some(o => o.day === i)).map(c => `<div class="ad ghost" data-cand-ghost="${c.id}">후보 · ${esc(c.title.split(" · ").pop() ?? c.title)}?</div>`).join("");
       const conf = vm.candidates.filter(c => c.confirmed?.day === i).map(c => `<div class="ad cand-ad" data-cand-src="${c.id}" role="button" tabindex="0">${ICON("play")}${esc(c.title.split(" · ").pop() ?? c.title)} · 내가 확정</div>`).join("");
       const mats = vm.materials.flatMap(mv => mv.analysis.dates.filter(dt => dayOf(dt.date) === i).map(dt => `<div class="ad mat-ad${dt.needsReview ? " review" : ""}" data-mat-src="${esc(mv.id)}" data-start="${dt.start}" data-end="${dt.end}" role="button" tabindex="0" title="${esc(mv.material.title)}"><i class="sw" style="--c:var(--lime)"></i>${dt.time ? esc(dt.time) + " " : ""}${esc(mv.material.title)}${dt.needsReview ? " · 확인 필요" : ""}</div>`)).join("");
-      return `<div class="ad-cell${d.today ? " is-today" : ""}${i > 4 ? " wkend" : ""}" data-drop="${i}">${off ? `<div class="ad off-ad">휴강 ${off}</div>` : ""}${items}${cands}${conf}${mats}${live ? `<lms-course-dates day="${i}"></lms-course-dates>` : ""}</div>`;
+      return `<div class="ad-cell${d.today ? " is-today" : ""}${i > 4 ? " wkend" : ""}" data-drop="${i}">${off ? `<div class="ad off-ad">휴강 ${off}</div>` : ""}${items}${cands}${conf}${mats}${live ? `<lms-applied-calendar day="${i}"></lms-applied-calendar><lms-course-dates day="${i}"></lms-course-dates>` : ""}</div>`;
     }).join("");
     return `<div class="week planner" id="week">
       <div class="wk-head"><span></span>${vm.week.days.map((d, i) => `<span class="wk-d${d.today ? " is-today" : ""}${i > 4 ? " wkend" : ""}"><small>${esc(d.dow)}</small><b>${d.date}</b></span>`).join("")}</div>
@@ -238,7 +238,7 @@ export function initCalendar(app: AppB): ViewMod {
     const av = vm.availability.calendar;
     cal.innerHTML = `${sideHTML(vm)}<section class="cal-main"><header class="cal-h"><div><h2 class="cal-title">${esc(vm.week.label)}</h2><span class="mono dim">${live ? `${esc(vm.clock.weekLabel)} · 학생 계정 시간표에서 만든 일정` : `2026-2학기 · ${esc(vm.clock.weekLabel.replace("2학기 ", ""))} · 시간표와 공지에서 만든 일정`}</span>${live && av.reason ? unavailHTML(av.reason, "cal-note") : ""}</div><span class="grow"></span>
         <div class="tabs" role="tablist"><button role="tab" type="button" aria-selected="${mode === "week"}" data-cv="week">주</button><button role="tab" type="button" aria-selected="${mode === "plan"}" data-cv="plan">플랜</button></div></header>
-      <div class="cal-body" id="calBody">${mode === "plan" ? planHTML(vm) : weekHTML(vm)}</div></section><div popover id="evPop" class="ev-pop"></div>`;
+      ${live ? "<lms-applied-calendar></lms-applied-calendar>" : ""}<div class="cal-body" id="calBody">${mode === "plan" ? planHTML(vm) : weekHTML(vm)}</div></section><div popover id="evPop" class="ev-pop"></div>`;
     if (mode === "plan") life.frame(() => placeBars(m()));
   }
 

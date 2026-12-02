@@ -90,7 +90,7 @@ export function initCalendar(app: AppD): ViewMod {
     const courseAv = vm.availability.courses;
     return `${miniMonth(vm)}
       <section class="cs-sec"><h4>과목</h4>${live && !vm.courses.length ? `<p class="t-cap muted">${esc(courseAv.reason)}</p>` : ""}${vm.courses.map(c => `<label class="cs-f"><input type="checkbox" ${hidden.has(c.id) ? "" : "checked"} data-f="${esc(c.id)}" class="sr"><span class="cb ${cc(c)} ${hidden.has(c.id) ? "off" : ""}">${icon("check", "s")}</span>${esc(c.name)}</label>`).join("")}</section>
-      ${live ? `<section class="cs-sec"><h4>날짜 후보</h4><lms-course-dates></lms-course-dates></section>`
+      ${live ? `<section class="cs-sec"><h4>날짜 후보</h4><lms-course-dates calendar></lms-course-dates></section>`
         : `<section class="cs-sec"><h4>날짜 후보 <span class="t-cap muted">끌어서 확정</span></h4><div class="cs-cands">${vm.candidates.map(c => candHTML(c, false)).join("")}</div></section>`}
       <section class="cs-sec"><h4>내 자료 날짜 <span class="t-cap muted">${live && !vm.materials.length ? "" : matDates(vm).length}</span><button type="button" class="lnk" data-mat-add>${icon("plus", "s")}추가</button></h4>
         ${vm.materials.length ? far.slice(0, 5).map(({ x, d }) => matRow(x, d)).join("") + (far.length ? "" : '<p class="t-cap muted">이번 주 칸에 모두 있어요</p>') : '<p class="t-cap muted">공지나 강의노트를 붙여넣으면 날짜 후보가 여기에 와요</p>'}</section>
@@ -115,7 +115,7 @@ export function initCalendar(app: AppD): ViewMod {
       return `<div class="col ${d.today ? "is-today" : ""} ${i > 4 ? "wkend" : ""}" data-d="${i}">${evs}${d.today ? `<div class="now-line" style="top:${y(now)}px"><span></span></div>` : ""}</div>`;
     }).join("");
     const allday = vm.week.days.map((d, i) => {
-      const pins: string[] = app.live() ? [`<lms-course-dates day="${i}"></lms-course-dates>`] : [];
+      const pins: string[] = app.live() ? [`<lms-applied-calendar day="${i}"></lms-applied-calendar><lms-course-dates day="${i}"></lms-course-dates>`] : [];
       const cancels = vm.week.events.filter(e => e.day === i && e.state === "cancelled").length;
       if (cancels) pins.push(`<span class="pin hatch">휴강 ${cancels}</span>`);
       for (const a of vm.week.allDay.filter(x => x.day === i)) {
@@ -139,7 +139,7 @@ export function initCalendar(app: AppD): ViewMod {
     const mo = liveMonth(vm), pins = new Map<number, string[]>();
     matDates(vm).forEach(({ x, d }) => { const n = mo.inMonth(d.date); if (n) pins.set(n, [...(pins.get(n) ?? []), `<i class="mp mat">${esc(x.material.title)}</i>`]); });
     let cells = Array.from({ length: mo.lead }, (_, i) => `<div class="mo-c out"><span>${mo.prev - mo.lead + 1 + i}</span></div>`).join("");
-    for (let d = 1; d <= mo.days; d++) cells += `<div class="mo-c ${d === mo.d ? "is-today" : ""}"><span class="num">${d}</span>${(pins.get(d) ?? []).join("")}<lms-course-dates month-day="${d}"></lms-course-dates></div>`;
+    for (let d = 1; d <= mo.days; d++) cells += `<div class="mo-c ${d === mo.d ? "is-today" : ""}"><span class="num">${d}</span>${(pins.get(d) ?? []).join("")}<lms-applied-calendar month-day="${d}"></lms-applied-calendar><lms-course-dates month-day="${d}"></lms-course-dates></div>`;
     return `<div class="mo"><div class="mo-h">${DOW.map(x => `<span>${x}</span>`).join("")}</div><div class="mo-g">${cells}</div></div>`;
   }
   function monthHTML(vm: ViewModel) {
@@ -322,7 +322,7 @@ export function initCalendar(app: AppD): ViewMod {
           <div class="seg" role="tablist" id="d-cal-seg"><span class="seg-ind"></span>${(["week", "month", "plan"] as Mode[]).map(k => `<button type="button" role="tab" data-m="${k}">${{ week: "주", month: "월", plan: "플랜" }[k]}</button>`).join("")}</div>
           <span class="cal-nav"><button type="button" class="btn sm ghost" id="d-cal-today">오늘</button><button type="button" class="btn sm quiet icon" data-shift="-1" aria-label="이전">${icon("chev", "s flip")}</button><button type="button" class="btn sm quiet icon" data-shift="1" aria-label="다음">${icon("chev", "s")}</button></span></header>
         <div class="cal-cands-m" id="d-cal-cands-m"></div>
-        <div id="d-cal-body"></div>
+        ${app.live() ? "<lms-applied-calendar></lms-applied-calendar>" : ""}<div id="d-cal-body"></div>
       </div></div>`;
     paintBody();
   }
