@@ -106,7 +106,7 @@ test("the existing student connection gate opens its school-login form for a lat
     assert.equal(gate.form, true);
     assert.equal(gate.primary, null, "no collection action replaces reauthentication");
     assert.equal(gate.canLand, "button", "returning to the timetable is explicit, never an automatic successful landing");
-    assert.deepEqual(gate.steps.map(step => step.state), ["fail", "done", "later"]);
+    assert.deepEqual(gate.steps.map(step => step.state), ["fail", "done", "todo"]);
     assert.match(gate.steps[1]!.note, /1과목/);
     assert.match(gate.lines.map(line => line.text).join(" "), /저절로 시작되지는 않아요/);
   }

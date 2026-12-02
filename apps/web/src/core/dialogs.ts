@@ -3,6 +3,7 @@
 // review, reading units with read progress after publishing). Markup lives in index.html; options style the
 // stable class hooks (.lms-dialog, .lms-field, .lms-btn, mark.lms-mark, .lms-mat__…).
 import type { Actions, MaterialInput, MaterialView, SourceRef, ViewModel } from "./types.js";
+import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 
 const PAGE = 20;
 export interface Dialogs { openAdd(): void; openMaterial(id: string | null): void; openSource(ref: SourceRef): void; refresh(): void }
@@ -24,12 +25,21 @@ function need<T extends Element>(root: ParentNode, sel: string): T {
   return found;
 }
 
-export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions): Dialogs {
+export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch): Dialogs {
   const add = need<HTMLDialogElement>(doc, "#lms-add-dialog"), form = need<HTMLFormElement>(add, "form");
   const source = need<HTMLDialogElement>(doc, "#lms-source-dialog");
   const material = need<HTMLDialogElement>(doc, "#lms-material-dialog"), matBody = need<HTMLElement>(material, ".lms-dialog__body");
   const matTitle = need<HTMLElement>(material, ".lms-dialog__title");
   let openId: string | null = null, page = 1, returnFocus: HTMLElement | null = null;
+  let bodyRead: { controller: AbortController; sourceId: string; ref: StudentInboxRef } | null = null;
+  const cancelBody = () => { bodyRead?.controller.abort(); bodyRead = null; };
+  const currentBody = () => {
+    if (!bodyRead) return false;
+    const current = getModel().sources[bodyRead.sourceId]?.readRef;
+    return !!current && current.epoch === bodyRead.ref.epoch && current.courseKey === bodyRead.ref.courseKey
+      && current.artifactId === bodyRead.ref.artifactId && current.revisionId === bodyRead.ref.revisionId;
+  };
+  source.addEventListener("close", cancelBody);
 
   const show = (d: HTMLDialogElement) => {
     returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
@@ -54,11 +64,31 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   });
 
   function openSource(ref: SourceRef) {
+    cancelBody();
     const meta = need<HTMLElement>(source, ".lms-source__meta"), text = need<HTMLElement>(source, ".lms-source__text"), note = need<HTMLElement>(source, ".lms-source__note");
     let body = "", start: number | undefined, end: number | undefined, label = "", why = "";
     if ("sourceId" in ref) {
       const s = getModel().sources[ref.sourceId];
       if (!s) return;
+      if (s.readRef) {
+        const request = { controller: new AbortController(), sourceId: ref.sourceId, ref: s.readRef };
+        bodyRead = request;
+        meta.textContent = s.title + " · " + s.label;
+        text.textContent = "저장된 본문을 확인하고 있어요.";
+        note.textContent = "본문을 읽기 전에는 휴강·마감을 판정하지 않아요."; note.hidden = false;
+        show(source);
+        void loadStudentInboxBody(s.readRef, request.controller.signal, fetcher).then(read => {
+          if (bodyRead !== request || request.controller.signal.aborted || !source.open || !currentBody()) return;
+          if (read.kind === "ready") {
+            meta.textContent = read.title + " · " + s.label;
+            text.textContent = read.body;
+            note.textContent = "저장된 원문이에요.";
+          } else text.textContent = read.kind === "unauthorized" ? "학생 계정 연결과 조회 권한을 다시 확인해 주세요."
+            : read.kind === "changed" ? "수집이나 과목 연결이 바뀌었어요. 목록을 다시 확인해 주세요."
+            : "본문을 읽지 못했어요. 잠시 후 다시 열어 주세요.";
+        });
+        return;
+      }
       const span = ref.span ?? s.highlight;
       body = s.body; start = span?.start; end = span?.end; label = s.title + " · " + s.label; why = s.note ?? "";
     } else {
@@ -168,6 +198,11 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   return {
     openAdd, openMaterial, openSource,
     refresh() {
+      if (bodyRead && !currentBody()) {
+        cancelBody();
+        for (const field of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) need<HTMLElement>(source, field).textContent = "";
+        if (source.open) source.close();
+      }
       if (!material.open) return;
       const focused = doc.activeElement?.getAttribute("aria-label");
       render();

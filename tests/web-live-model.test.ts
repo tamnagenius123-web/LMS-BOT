@@ -754,11 +754,12 @@ test("DP03.3: livePhase is the one phase mapping (liveDefaultView and the onboar
 });
 
 test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away and agrees with the availability flags", () => {
-  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: false, deadlines: false });
-  const vm = live(READY, view({ collection: { status: "committed", reason: null } }));
+  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: true, deadlines: false });
+  const vm = live(READY, view({ collection: { status: "committed", reason: null } }), { inbox: null });
   assert.equal(vm.availability.courses.state === "ok", LIVE_CAPABILITIES.timetable, "timetable: the courses of a ready overview");
-  assert.equal(vm.availability.inbox.state !== "unavailable", LIVE_CAPABILITIES.notices, "notices: inbox has no server source yet");
-  assert.match(vm.availability.inbox.reason, /아직 연결 전/);
+  assert.equal(vm.availability.inbox.state !== "unavailable", LIVE_CAPABILITIES.notices, "notices: the server reader is available, its response is still pending");
+  assert.match(vm.availability.inbox.reason, /확인하고 있어요/);
+  assert.equal(vm.inboxRead?.count, null, "an available reader does not invent a completed read");
   assert.equal(vm.availability.deadlines.state !== "unavailable", LIVE_CAPABILITIES.deadlines);
   assert.match(vm.availability.deadlines.reason, /아직 연결 전/);
   assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");

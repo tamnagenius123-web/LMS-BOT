@@ -6,6 +6,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // goes on this view's own ⌘Z stack) and every agent step is ctx.actions.agent.*.
 import type { BoardItem, BoardItemView, BoardOp, BoardView, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
+import { studentInboxHtml } from "../../live/inbox.js";
 import {
   $, $$, anim, cc, clamp, closest, distanceScale, done, draw, E, enterActivates, esc, h, icon, must, orb, reduced, svgEl, toast, wait,
 } from "./kit.js";
@@ -299,9 +300,8 @@ export function initBoard(app: AppD): ViewMod {
     const vm = m(), items = vm.board.tray.filter(t => !t.placed);
     const onBoard = new Set(vm.board.items.flatMap(i => i.type === "note" ? [i.noteId] : []));
     if (vm.source === "live") {
-      // nothing is collected on the normal URL yet: the tray says so instead of '모두 보드에 있어요'
       const own = vm.notes.tree.flatMap(g => g.notes).filter(n => !onBoard.has(n.id));
-      const html = `<p class="tray-g">오늘 모은 것 · 모름</p><p class="t-cap muted tray-e">${esc(vm.availability.inbox.reason)}</p>`
+      const html = studentInboxHtml(vm)
         + (own.length ? `<p class="tray-g">내 노트</p>` + own.map(n => `<div class="tray-it c-mint" data-note="${esc(n.id)}" tabindex="0" role="button" aria-label="${esc(n.title)} · 보드에 놓기"><span class="wc-k">${icon("note", "s")}${esc(n.kind)}</span><b>${esc(n.title)}</b><span class="t-cap muted">내 노트</span></div>`).join("") : "");
       if (list.dataset.html !== html) { list.innerHTML = html; list.dataset.html = html; }
       return;

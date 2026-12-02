@@ -125,7 +125,7 @@ test("landing words: A 이제 내 '오늘'이에요 with a receipt from the gate
   const ready = gateView("verified", COLLECTED, { status: "ready", courses: COURSES, updatedAt: null }, LIVE_CAPABILITIES);
   const a = landingWords("verified", ready);
   assert.equal(a.title, "이제 내 '오늘'이에요");
-  assert.equal(a.desc, "학교 로그인 확인 ✓ · 시간표에서 과목 찾기(3과목) ✓ · 공지 본문 읽기 · 준비 중");
+  assert.equal(a.desc, "학교 로그인 확인 ✓ · 시간표에서 과목 찾기(3과목) ✓ · 공지 본문 읽기 · 읽기 요청함 · 결과 모름");
   assert.equal(a.kicker, LANDING.cleared);
   const b = landingWords("unverified", null);
   assert.equal(b.title, "아직 아무것도 읽지 않았어요");

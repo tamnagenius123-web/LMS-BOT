@@ -7,6 +7,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // connected yet instead of offering collected cards or scripted proposals.
 import type { BoardItemView, BoardOp, Change, ProposalView, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
+import { studentInboxHtml } from "../../live/inbox.js";
 import {
   $, $$, AgentCursor, anim, clamp, closest, done, draw, E, esc, flip, icon, kindClass, lerp, M, must, reduced, sleep, svgEl, takeUndo, thinkPill, toast, root,
 } from "./kit.js";
@@ -316,8 +317,7 @@ export function initBoard(app: AppA) {
   // ---------- tray (drag a collected card in; FLIP gap; magnetic snap) ----------
   function renderTray() {
     if (isLive()) {
-      // No collected items exist on the normal URL yet; recent notes are the student's own pages.
-      must("#tray-list").innerHTML = `<p class="a-note">${esc(app.reason("inbox"))}</p>`;
+      must("#tray-list").innerHTML = studentInboxHtml(app.m());
       const pages = Object.values(app.m().notes.pages).slice(0, 3);
       must("#tray-notes").innerHTML = pages.length ? pages.map(p => `<a class="titem" href="#notes" data-note="${esc(p.id)}"><div class="t-top"><span class="tag k-review">노트</span><span class="t-cap">${esc(p.course.name)}</span></div><b>${esc(p.title)}</b></a>`).join("")
         : `<p class="a-note">아직 노트가 없어요</p>`;

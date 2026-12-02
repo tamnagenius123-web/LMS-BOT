@@ -4,6 +4,7 @@
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { CourseView, NeedKey, ViewId, ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
+import { studentInboxBadge, studentInboxLabel } from "../../live/inbox.js";
 import { $, $$, anim, closest, cState, E, esc, glyph, I, must, ORDER, reduced, viewTransition } from "./kit.js";
 
 export const VIEWS: ViewId[] = ["today", "board", "notes", "calendar", "courses", "settings"];
@@ -201,7 +202,8 @@ export function initShell(app: AppC) {
     tab.textContent = nc.n === null ? "…" : nc.badge; // the phone badge has no room for 확인 중: a neutral … (never 0)
     tab.classList.toggle("wait", nc.n === null);
     tab.hidden = nc.clear || nc.n === 0;
-    const navc = must("#c-nav-count"); navc.textContent = String(m.inbox.length); navc.hidden = !m.inbox.length;
+    const navc = must("#c-nav-count"); navc.textContent = m.source === "live" ? studentInboxBadge(m) : m.inbox.length ? String(m.inbox.length) : ""; navc.hidden = !navc.textContent;
+    if (m.source === "live") navc.title = studentInboxLabel(m);
     const sess = lmsSession(m);
     const sessText = sess.tone === "need" ? sess.word : `LMS 세션 ${sess.word}`;
     must("#c-acct-sub").textContent = `연결 · ${sessText}`;

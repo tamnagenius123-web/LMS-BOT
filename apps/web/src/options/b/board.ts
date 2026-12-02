@@ -4,6 +4,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // wobbly) vs agent wires (dashed until accepted), and M3: the named agent cursor carries the cards of a real
 // core proposal, draws its wires and drops its sticky as one ghost batch → 모두 수락 / 하나씩 / 거절, ⌘Z per turn.
 import type { BoardArrowView, BoardFrame, BoardItem, BoardItemView, BoardOp, Change, ProposalView, ViewModel } from "../../core/types.js";
+import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { cname, isLive, quietly, sw, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, AgentCursor, anim, clamp, closest, draw, E, enter, esc, ICON, lerp, must, onControl, reduced, sleep, svgEl, thinkPill, toast, undoToast } from "./kit.js";
 
@@ -443,8 +444,7 @@ export function initBoard(app: AppB): ViewMod {
 
   // ---------- 수집함 tray + M2 magnetic drag ----------
   function renderTray(vm: ViewModel) {
-    // live: nothing is collected yet, so the tray's count is 모름 and it says what is missing (never '다 올렸어요')
-    if (live) { must("#trayN").textContent = "모름"; must("#trayList").innerHTML = unavailHTML(vm.availability.inbox.reason, "tray-empty"); return; }
+    if (live) { must("#trayN").textContent = studentInboxLabel(vm); must("#trayList").innerHTML = studentInboxHtml(vm); return; }
     const list = vm.board.tray.filter(t => !t.placed);
     must("#trayN").textContent = `오늘 ${list.length}`;
     must("#trayList").innerHTML = list.map(({ item: it }) => `<div class="tray-item" data-tid="${it.id}" tabindex="0" role="button" aria-label="${esc(it.title)} — 끌어서 보드에 놓기, Enter로 바로 올리기">
