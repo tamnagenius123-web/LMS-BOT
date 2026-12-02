@@ -1,0 +1,140 @@
+import { sameTenantRef } from "../../../../packages/contracts/src/artifacts.js";
+import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
+
+const path = "/api/student/recordings";
+const noConnection = "녹음 및 전사 연결을 사용할 수 없습니다.";
+const possibleCost = "이미 요청한 전사는 비용이 발생할 수 있어요.";
+const unknownResult = "전사 완료를 확인하지 못했어요. " + possibleCost;
+const idle = "PCM16 WAV 파일을 선택해 주세요. 최대 120초, 8MiB예요.";
+type Phase = "closed" | "checking" | "unavailable" | "select" | "uploading" | "committed" | "transcribing" | "done";
+
+/** Uploading an existing recording and authorizing its paid transcription are separate student actions. */
+export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetch) {
+  const doc = root.ownerDocument;
+  const title = doc.createElement("h2"); title.textContent = "녹음 및 전사";
+  const status = doc.createElement("p"); status.setAttribute("role", "status");
+  status.setAttribute("data-recording-status", "");
+  const transcript = doc.createElement("pre"); transcript.setAttribute("data-recording-transcript", "");
+  const controls = doc.createElement("div");
+  const file = doc.createElement("input"); file.type = "file"; file.accept = ".wav,audio/wav";
+  file.setAttribute("aria-label", "PCM WAV 파일");
+  const button = (label: string, action: () => void) => {
+    const node = doc.createElement("button"); node.type = "button"; node.textContent = label;
+    node.addEventListener("click", () => { if (!node.disabled && !node.hidden) action(); });
+    return node;
+  };
+  const open = button("녹음 파일 열기", () => void check());
+  const upload = button("녹음 파일 업로드에 동의", () => void submit());
+  const transcribe = button("전사 비용 사용에 동의하고 시작", () => void convert());
+  const cancel = button("취소", () => reset(phase === "transcribing"
+    ? "결과 표시를 취소했습니다. " + possibleCost : "취소했습니다."));
+  const close = button("닫기", () => reset(phase === "transcribing" ? unknownResult : ""));
+  controls.append(open, file, upload, transcribe, cancel, close);
+  root.append(title, status, controls, transcript);
+
+  let phase: Phase = "closed", tenant: string | undefined, selected: File | undefined, saved: CommittedRecording | undefined;
+  let operation: AbortController | undefined, blocked = false, disposed = false;
+  function paint(next: Phase, message: string) {
+    phase = next;
+    status.textContent = message;
+    open.hidden = next !== "closed" && next !== "unavailable"; open.disabled = blocked || disposed;
+    file.hidden = !["select", "uploading", "committed", "transcribing", "done"].includes(next);
+    file.disabled = file.hidden;
+    upload.hidden = next !== "select"; upload.disabled = !selected;
+    transcribe.hidden = next !== "committed";
+    cancel.hidden = next === "closed" || next === "unavailable" || next === "done";
+    close.hidden = next === "closed";
+  }
+  function discard() {
+    operation?.abort(); operation = undefined; saved = undefined; transcript.textContent = "";
+  }
+  function reset(message = "") {
+    discard(); tenant = undefined; selected = undefined; file.value = ""; paint("closed", message);
+  }
+  async function check() {
+    reset(); const op = operation = new AbortController();
+    paint("checking", "녹음 및 전사 연결을 확인하고 있어요.");
+    try {
+      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: op.signal });
+      if (!response.ok) throw Error();
+      const capability = await response.json();
+      if (op.signal.aborted) return;
+      if (capability?.available !== true || typeof capability.tenantId !== "string" || !capability.tenantId.trim()) throw Error();
+      tenant = capability.tenantId;
+      paint("select", idle);
+    } catch { if (!op.signal.aborted) paint("unavailable", noConnection); }
+  }
+  file.addEventListener("change", () => {
+    if (!tenant || blocked || disposed) return;
+    const warning = phase === "transcribing" ? possibleCost + " " : "";
+    discard(); selected = file.files?.[0];
+    if (selected && (selected.size < 44 || selected.size > 8 * 1024 * 1024)) {
+      selected = undefined; file.value = "";
+      paint("select", warning + "8MiB 이하의 PCM16 WAV 파일을 선택해 주세요."); return;
+    }
+    paint("select", warning + (selected ? "동의하면 이 녹음 파일을 학생 계정에 저장합니다." : idle));
+  });
+  function failed(response: Response) {
+    if (phase === "transcribing") {
+      reset(response.status === 422 ? "이 길이의 녹음은 전사를 지원하지 않아 비용이 없습니다." : unknownResult); return;
+    }
+    if ([401, 403, 503].includes(response.status)) {
+      reset(); paint("unavailable", noConnection); return;
+    }
+    paint("select", response.status === 415 || response.status === 413
+      ? "120초·8MiB 이하의 PCM16 WAV 파일을 선택해 주세요." : "녹음 파일을 저장하지 못했어요.");
+  }
+  async function submit() {
+    if (!selected || !tenant || phase !== "select") return;
+    const op = operation = new AbortController();
+    paint("uploading", "녹음 파일을 저장하고 있어요.");
+    try {
+      const response = await send(path, { method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "content-type": "audio/wav", "x-recording-expected-tenant": tenant }, body: selected, signal: op.signal });
+      if (op.signal.aborted) return;
+      if (!response.ok) { failed(response); return; }
+      const body = await response.json();
+      if (op.signal.aborted) return;
+      if (!sameTenantRef(body?.recording, tenant) || !Number.isFinite(body.totalSeconds) ||
+        body.totalSeconds <= 0 || body.totalSeconds > 120) throw Error();
+      saved = { recording: body.recording, totalSeconds: body.totalSeconds };
+      paint("committed", "녹음 파일을 저장했습니다. 전사를 시작하면 연결된 음성 서비스 비용이 발생할 수 있어요.");
+    } catch { if (!op.signal.aborted) paint("select", "녹음 파일 저장을 확인하지 못했어요."); }
+  }
+  async function convert() {
+    if (!saved || phase !== "committed") return;
+    const input = saved, op = operation = new AbortController();
+    paint("transcribing", "전사 처리 중입니다.");
+    try {
+      const response = await send(path + "/transcribe", { method: "POST", credentials: "same-origin", cache: "no-store",
+        headers: { "content-type": "application/json" }, body: JSON.stringify(input), signal: op.signal });
+      if (op.signal.aborted) return;
+      if (!response.ok) { failed(response); return; }
+      const result = await response.json();
+      if (op.signal.aborted) return;
+      transcript.textContent = transcriptTexts(result, input).join("\n");
+      paint("done", "전사가 완료됐습니다.");
+    } catch { if (!op.signal.aborted) reset(unknownResult); }
+  }
+  const hide = () => reset();
+  const visibility = () => { if (doc.hidden) hide(); };
+  const account = root.closest?.<HTMLElement>("#lms-account");
+  const observer = account ? new MutationObserver(() => { if (account.hidden) hide(); }) : undefined;
+  if (account) observer?.observe(account, { attributes: true, attributeFilter: ["hidden"] });
+  doc.addEventListener?.("visibilitychange", visibility);
+  doc.defaultView?.addEventListener("pagehide", hide);
+  doc.defaultView?.addEventListener("hashchange", hide);
+  reset();
+  return {
+    invalidate() { blocked = true; reset(); },
+    changed() { blocked = false; reset(); },
+    verified() { if (blocked) { blocked = false; reset(); } },
+    dispose() {
+      disposed = true; observer?.disconnect(); reset();
+      doc.removeEventListener?.("visibilitychange", visibility);
+      doc.defaultView?.removeEventListener("pagehide", hide);
+      doc.defaultView?.removeEventListener("hashchange", hide);
+      root.replaceChildren();
+    },
+  };
+}
