@@ -411,14 +411,14 @@ test("two students in one tenant can hold the same calendar slot without seeing 
 
 test("owner event listing pages its own committed heads without crossing a tenant peer", async () => {
   const h = setup();
-  for (let i = 0; i < 21; i++) await h.applyBody("paged-" + i, DEADLINE_BODY);
+  for (let i = 0; i < 5; i++) await h.applyBody("paged-" + i, DEADLINE_BODY);
   const store = new CalendarStore({ vault: h.vault, now: () => NOW, release: "test" });
   const owner = { tenantId: AUTH.tenantId, userId: AUTH.userId };
   const page = await store.list(owner);
-  assert.equal(page.events.length, 20);
+  assert.equal(page.events.length, 4);
   assert.ok(page.cursor);
   const last = await store.list({ ...owner, cursor: page.cursor });
   assert.equal(last.cursor, null);
-  assert.equal(new Set([...page.events, ...last.events].map(e => e.itemId)).size, 21);
+  assert.equal(new Set([...page.events, ...last.events].map(e => e.itemId)).size, 5);
   assert.deepEqual((await store.list({ ...owner, userId: "peer", cursor: page.cursor })).events, []);
 });

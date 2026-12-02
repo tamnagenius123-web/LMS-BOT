@@ -214,9 +214,9 @@ export class CalendarStore {
     return { status: "applied", digest: artifactRef(input.digest), changes };
   }
 
-  private async eventPage(tenantId: string, prefix: string, cursor?: string) {
+  private async eventPage(tenantId: string, prefix: string, cursor?: string, limit = 20) {
     const { vault } = this.deps;
-    const page = await vault.listHeadRefsPage(tenantId, prefix, cursor, 20);
+    const page = await vault.listHeadRefsPage(tenantId, prefix, cursor, limit);
     const rows: ExistingEvent[] = [];
     for (const ref of page.refs) {
       const artifact = await vault.readRevision(ref);
@@ -226,7 +226,7 @@ export class CalendarStore {
   }
 
   async list(input: ListCalendarEventsInput): Promise<ListCalendarEventsOutput> {
-    const page = await this.eventPage(input.tenantId, ownerPrefix(await collectionNamespace(input)), input.cursor);
+    const page = await this.eventPage(input.tenantId, ownerPrefix(await collectionNamespace(input)), input.cursor, 4);
     return { events: page.rows.map(row => row.data), cursor: page.cursor };
   }
 
