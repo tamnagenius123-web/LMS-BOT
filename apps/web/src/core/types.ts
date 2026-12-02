@@ -1,3 +1,4 @@
+import type { DraftPage, DraftPin } from "../live/study-drafts.js";
 // Contract types for the v3 web app. Every shape an option reads or hands back is defined
 // here once (AGENTS.md: 계약 타입은 한 곳에서만). Options import types from this file only.
 import type { DemoReadback } from "../../../../packages/contracts/src/demo-readback.js";
@@ -409,11 +410,14 @@ export interface LiveSnapshot {
   overview: StudentOverview | null;
   connection: LiveConnection;
   appliedCalendar?: import("../live/applied-calendar.js").CalendarPage;
+  studyDrafts?: DraftPage;
   usage?: import("../live/usage.js").UsageRead;
   courseDates?: import("../live/course-dates.js").CourseDates;
 }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {
+  pageStudy?(cursor?: string): Promise<void>;
+  confirmStudy?(draft: DraftPin): Promise<boolean>;
   snapshot(): LiveSnapshot;
   calendarPage?(mode: "first" | "refresh" | "next"): void;
   /** Called after every snapshot change; returns the unsubscribe. */
@@ -546,6 +550,7 @@ export interface AppContext {
   actions: Actions;
   ui: {
     announce(message: string): void;
+    renderStudyDrafts?(host: HTMLElement): boolean;
     /** Renders the build-time DemoReadback (수집 시연) into a host element. */
     renderReadback(host: HTMLElement): void;
     /** Resolved theme after system preference. */
