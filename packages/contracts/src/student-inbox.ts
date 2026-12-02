@@ -1,0 +1,18 @@
+import { z } from "zod";
+import { browserRefSchema } from "./browser.js";
+import { timetableCourseKeySchema } from "./timetable.js";
+import { studentNotebookPinSchema } from "./student-notebooks.js";
+
+export const studentInboxIntentSchema = z.strictObject({ requestId: browserRefSchema,
+  cursor: z.string().min(1).max(2048).optional() });
+export const studentInboxItemSchema = studentNotebookPinSchema.extend({
+  kind: z.enum(["notice", "assignment"]), title: z.string(), modifiedAt: z.string(), classification: z.null(),
+});
+export const studentInboxSchema = z.strictObject({
+  roundId: browserRefSchema, sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), baseline: z.boolean(),
+  courses: z.array(z.strictObject({ courseKey: timetableCourseKeySchema, state: z.enum(["known", "unknown"]),
+    items: z.array(studentInboxItemSchema).max(16) })).max(200),
+  cursor: z.string().min(1).max(2048).nullable(),
+});
+export type StudentInbox = z.infer<typeof studentInboxSchema>;
+export type StudentInboxItem = z.infer<typeof studentInboxItemSchema>;

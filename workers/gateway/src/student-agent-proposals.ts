@@ -67,7 +67,8 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
       if (pin.kind === "notice") {
         const res = await readBoundCourseSources({ tenantId, userId }, bucket, overview, { action: "read",
           courseKey: intent.courseKey, requestId: intent.requestId, artifactId: pin.artifactId, revisionId: pin.revisionId },
-          authorize, undefined, "proposal");
+          authorize, undefined, source => source.data.kind === "notice" && source.state === "complete" && source.data.bodyFetched
+            ? { title: source.data.title, body: source.data.body } : null);
         if (!res.ok) throw new Refused(res.status);
         return await res.json() as { title: string; body: string };
       }

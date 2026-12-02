@@ -107,7 +107,8 @@ test("the student's timetable opens only current, personally observed notices fo
   } while (cursor);
   assert.deepEqual(notices, [{ ...wanted, title: "공지 wanted" }]);
   assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted", classification: null });
-  for (const ref of [other, peer, wrongSource, assignment]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
+  for (const ref of [other, peer, wrongSource]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
+  assert.equal((await f.send({ action: "read", ...assignment })).status, 200);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /공지 wanted|원문 wanted|raw\/source01/);
 });
 
@@ -145,8 +146,8 @@ test("only ordinary notice detail discloses stored evidence, after rechecking th
     return overview(...args);
   };
   const shadowed = await f.send({ action: "read", ...pin });
-  assert.equal(shadowed.status, 200);
-  assert.deepEqual(await shadowed.json(), { title: "공지 exam", body, classification: null });
+  assert.equal(shadowed.status, 409);
+  assert.deepEqual(await shadowed.json(), {});
   reads = 0;
   f.env.STUDENT_OVERVIEW.readOverview = async (...args) => {
     if (++reads === 2) {

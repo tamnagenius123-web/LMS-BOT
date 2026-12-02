@@ -294,13 +294,13 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   const first = g("signed-out", unconnected, signedOut);
   assert.deepEqual([first.chip, first.title, first.next, first.form, first.exit], ["학교 계정 연결 · 한 번만", "이제 내 수업으로 채워 볼까요?", "form", true, { action: "later", label: "나중에 연결" }]);
   assert.deepEqual([first.pose, first.word], ["waiting-you", "나를 기다림"]);
-  assert.deepEqual(first.steps.map(s => s.state), ["todo", "todo", "later"]);
-  assert.equal(first.steps[2]!.note, "준비 중", "LIVE_CAPABILITIES.notices is false");
+  assert.deepEqual(first.steps.map(s => s.state), ["todo", "todo", "todo"]);
+  assert.equal(first.steps[2]!.note, "", "an available original reader is not a completed first read");
   assert.match(textOf(first), /과제 제출은 하지 않아요/);
 
   const pending = g("checking", null, null, { submission: { pending: true, answer: null }, requested: false });
   assert.deepEqual([pending.title, pending.next, pending.pose, pending.word, pending.exit?.label], ["학교 로그인을 확인하고 있어요", "wait", "reading", "확인 중", "나중에 연결"]);
-  assert.deepEqual(pending.steps.map(s => s.state), ["run", "todo", "later"], "no fake timer or percent: ① is just running");
+  assert.deepEqual(pending.steps.map(s => s.state), ["run", "todo", "todo"], "no fake timer or percent: ① is just running");
 
   // Today every real submit gets verification 'unavailable' (check.mjs BLOCKED_REASON); the gateway stores nothing and the
   // snapshot returns to signed-out (through a transient server-unavailable): the submit's answer decides, not the phase.
@@ -334,7 +334,7 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   const notStarted = g("verified", view(), { status: "awaiting_collection" });
   assert.deepEqual([notStarted.title, notStarted.primary, notStarted.exit, notStarted.canLand],
     ["학교 로그인을 확인했어요", { action: "first-read", label: "첫 읽기 시작" }, { action: "land", label: "오늘로 가기" }, "button"]);
-  assert.deepEqual(notStarted.steps.map(s => s.state), ["done", "todo", "later"]);
+  assert.deepEqual(notStarted.steps.map(s => s.state), ["done", "todo", "todo"]);
   const asked = g("verified", view(), { status: "awaiting_collection" }, { submission: null, requested: true });
   assert.deepEqual([asked.title, asked.next, asked.primary], ["첫 읽기를 요청하고 있어요", "wait", null]);
   const transient = g("checking", null, null, { submission: null, requested: true });
@@ -347,7 +347,7 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.equal(committedNoTimetable.steps[1]!.note, "요청함 · 결과 모름");
   const found = g("verified", view({ collection: collected }), { status: "ready", courses: COURSES, updatedAt: null });
   assert.deepEqual([found.title, found.next, found.canLand, found.pose, found.word], ["내 시간표를 찾았어요", "land", "auto", "done", "완료"]);
-  assert.deepEqual(found.steps.map(s => [s.state, s.note]), [["done", "확인됨"], ["done", "3과목"], ["later", "준비 중"]]);
+  assert.deepEqual(found.steps.map(s => [s.state, s.note]), [["done", "확인됨"], ["done", "3과목"], ["unknown", "읽기 요청함 · 결과 모름"]]);
   const noCourse = g("verified", view({ collection: collected }), { status: "ready", courses: [], updatedAt: null });
   assert.doesNotMatch(noCourse.steps[1]!.note, /\d/, "never a bare 0");
   const readsNotices = gateView("verified", view({ collection: collected }), { status: "ready", courses: COURSES, updatedAt: null },

@@ -10,6 +10,7 @@ import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
 import { handleCourseNotices } from "./course-notices.js";
+import { handleStudentInbox } from "./student-inbox.js";
 import { handleStudentSourceDetail } from "./student-source-detail.js";
 import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
@@ -284,6 +285,11 @@ export default {
       const ports = resolveBrowserEnv(env);
       return handleCourseNotices(request, env.VAULT, ports.APP_SESSIONS,
         env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env, request));
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/inbox") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentInbox(request, env.VAULT, ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
+        studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION);
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));

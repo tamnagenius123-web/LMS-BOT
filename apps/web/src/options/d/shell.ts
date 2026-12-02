@@ -4,6 +4,7 @@
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { Change, MascotPose, ViewId, ViewModel } from "../../core/types.js";
 import type { AppD } from "./app.js";
+import { studentInboxBadge, studentInboxLabel } from "../../live/inbox.js";
 import {
   $, $$, anim, cc, closest, done, E, esc, h, icon, liveCourseCount, measuredRatio, must, orb, reduced, reel, SUN, stChip, toast, toHours,
 } from "./kit.js";
@@ -142,7 +143,8 @@ export function initShell(app: AppD): Shell {
   }
   function paint() {
     const m = app.m();
-    const cnt = must("#d-nav-count"); cnt.textContent = String(m.inbox.length); cnt.hidden = m.inbox.length === 0;
+    const cnt = must("#d-nav-count"); cnt.textContent = m.source === "live" ? studentInboxBadge(m) : m.inbox.length ? String(m.inbox.length) : ""; cnt.hidden = !cnt.textContent;
+    if (m.source === "live") cnt.title = studentInboxLabel(m);
     // core's count, never needs.length: hidden only when nothing is known to wait (preview, empty queue)
     const pill = must("#d-needs-pill"), count = m.needsCount;
     must("#needsCount").textContent = count.badge;

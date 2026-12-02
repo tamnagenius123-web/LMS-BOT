@@ -7,6 +7,7 @@ import { readDraftPage, publishStudentDraft, type DraftPage } from "./study-draf
 // An account change ('changing') clears both at once and bumps the epoch, so a late answer from before it is dropped;
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
+import type { StudentInboxRead } from "../student-inbox.js";
 import { livePhase } from "../core/live-model.js";
 import { appliedCalendar } from "./applied-calendar.js";
 import { loadCourseDates, type CourseDates } from "./course-dates.js";
@@ -16,6 +17,7 @@ import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, Studen
 import { loadStudentUsage, type UsageRead } from "./usage.js";
 
 export interface LiveController extends LiveSource {
+  loadMoreInbox(): Promise<void>;
   /** student-live's onOverview. */
   overview(overview: StudentOverview): void;
   /** student-live's onAccount. */
@@ -39,22 +41,57 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
   readDates = loadCourseDates,
-  readUsage: () => Promise<UsageRead> = loadStudentUsage, fetcher: typeof fetch = fetch): LiveController {
+  readUsage: () => Promise<UsageRead> = loadStudentUsage, fetcher: typeof fetch = fetch,
+  loadInbox?: (cursor?: string, signal?: AbortSignal) => Promise<StudentInboxRead>): LiveController {
   let usage: UsageRead | undefined, usageGeneration = 0;
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let drafts: DraftPage | null = null, draftGeneration = 0, pageCursor: string | undefined;
   let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
+  let connectionRequest = 0, inboxRequest = 0, pages = 0, inbox: StudentInboxRead | null = null;
+  let pendingInbox: AbortController | null = null;
+  const cursors = new Set<string>();
   const listeners = new Set<() => void>();
   let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
+  const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear(); };
+  async function readInboxPage(cursor?: string): Promise<void> {
+    if (!loadInbox || pendingInbox || changing || suspended) return;
+    const mine = inboxRequest, controller = new AbortController(), previous = inbox?.kind === "ready" ? inbox : null;
+    pendingInbox = controller;
+    if (previous) { inbox = { ...previous, pending: true, moreError: false }; emit(); }
+    const read = await loadInbox(cursor, controller.signal).catch((): StudentInboxRead => ({ kind: "unavailable" }));
+    if (mine !== inboxRequest || controller.signal.aborted || changing || suspended) return;
+    pendingInbox = null;
+    if (read.kind !== "ready") {
+      inbox = previous && read.kind === "unavailable" ? { ...previous, pending: false, moreError: true } : read;
+    } else if (previous) {
+      const prior = previous.value, next = read.value;
+      const sameCourses = prior.courses.length === next.courses.length && prior.courses.every(course =>
+        next.courses.some(other => other.courseKey === course.courseKey && other.state === course.state));
+      if (prior.roundId !== next.roundId || prior.sequence !== next.sequence || prior.baseline !== next.baseline || !sameCourses
+        || (next.cursor !== null && (cursors.has(next.cursor) || next.cursor === cursor))) inbox = { kind: "changed" };
+      else {
+        if (cursor) cursors.add(cursor);
+        pages++;
+        const courses = prior.courses.map(course => {
+          const seen = new Set(course.items.map(item => JSON.stringify([item.artifactId, item.revisionId])));
+          const added = next.courses.find(other => other.courseKey === course.courseKey)!.items
+            .filter(item => !seen.has(JSON.stringify([item.artifactId, item.revisionId])));
+          return { ...course, items: [...course.items, ...added] };
+        });
+        inbox = { kind: "ready", value: { ...next, courses }, capped: pages >= 8 && !!next.cursor };
+      }
+    } else { pages = 1; inbox = read; }
+    emit();
+  }
   const calendar = appliedCalendar(emit, fetcher);
   const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => {
-    epoch++; usageGeneration++; usage = undefined;
+    epoch++; connectionRequest++; usageGeneration++; usage = undefined;
     proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
-    overview = null; connection = null; clearDates(); emit();
+    overview = null; connection = null; resetInbox(); clearDates(); emit();
   };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
@@ -86,7 +123,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       if (mode === "first" && calendar.page) return;
       void calendar.load(mode === "next");
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection, ...(calendar.page && { appliedCalendar: calendar.page }),
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
+      ...(calendar.page && { appliedCalendar: calendar.page }),
       ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
       ...(proposalProgress && { proposalProgress }) }),
     async pageStudy(cursor) {
@@ -114,6 +152,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     overview(next) {
       if (changing || suspended) return;
       if (next.status === "sign_in_required" || next.status === "reauth_required" || next.status === "forbidden") {
+        resetInbox();
         draftGeneration++; drafts = null;
       }
       if (next.status === "sign_in_required" || next.status === "forbidden") {
@@ -132,8 +171,10 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     },
     async load() {
       if (suspended) return;
-      const mine = epoch, current = ++usageGeneration;
+      const mine = epoch, request = ++connectionRequest, current = ++usageGeneration;
+      resetInbox();
       usage = { status: "loading" };
+      if (loadInbox) emit();
       void readUsage().then(result => {
         if (mine === epoch && current === usageGeneration && !changing && !suspended) {
           usage = result;
@@ -141,15 +182,19 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         }
       });
       const read = await loadConnection();
-      if (mine !== epoch || suspended) return;
+      if (mine !== epoch || request !== connectionRequest || suspended || changing) return;
       if (read.kind === "sign_in_required") {
         usageGeneration++;
         usage = { status: "signed-out" };
       }
       connection = toLiveConnection(read); drafts = null; draftGeneration++; syncDates(); emit();
       void source.loadProposalProgress();
-      if (connection !== "unavailable" && connection.verification.status === "verified")
-        await source.pageStudy?.();
+      if (connection !== "unavailable" && connection.verification.status === "verified") {
+        await Promise.all([source.pageStudy?.(), connection.state === "connected" ? readInboxPage() : undefined]);
+      }
+    },
+    async loadMoreInbox() {
+      if (inbox?.kind === "ready" && inbox.value.cursor && !inbox.capped) await readInboxPage(inbox.value.cursor);
     },
     async loadProposalProgress() {
       const mine = ++proposalRead;
