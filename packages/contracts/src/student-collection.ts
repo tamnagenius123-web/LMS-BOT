@@ -20,12 +20,17 @@ export interface StudentCollectionAuthorityPort {
 export interface StudentCollectionResult {
   roundId: string;
   sequence?: number;
+  startedAt?: string;
+  finishedAt?: string;
+  baselineRoundId?: string;
   snapshotRef: ArtifactRef;
   status: CollectionSnapshot["status"];
   courses: readonly {
     courseKey: string;
     status: CourseResult["status"];
     fault?: CollectionFault;
+    added?: number | null;
+    changed?: number | null;
   }[];
 }
 

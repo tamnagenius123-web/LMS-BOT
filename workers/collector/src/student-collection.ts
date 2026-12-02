@@ -180,9 +180,17 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     await check();
     const stored = await store.loadSnapshot(owner.tenantId, roundId);
     if (!stored || refKey(stored) !== refKey(result.value.snapshot)) throw new Error("collection readback mismatch");
+    const { diff } = result.value;
+    const changes = new Map(diff.courses.map(course => [course.courseKey, course]));
     const receipt: StudentCollectionResult = { roundId, sequence, snapshotRef: artifactRef(stored), status: stored.data.status,
-      courses: stored.data.results.map(course => ({ courseKey: course.target.courseKey, status: course.status,
-        ...(course.fault ? { fault: course.fault } : {}) })) };
+      startedAt: new Date(running.startedAt).toISOString(), finishedAt: stored.observedAt,
+      ...(diff.previousRoundId ? { baselineRoundId: diff.previousRoundId } : {}),
+      courses: stored.data.results.map(course => {
+        const delta = changes.get(course.target.courseKey);
+        if (!delta) throw new Error("collection diff missing course");
+        return { courseKey: course.target.courseKey, status: course.status, ...(course.fault ? { fault: course.fault } : {}),
+          added: delta.notDiffable ? null : delta.added.length, changed: delta.notDiffable ? null : delta.changed.length };
+      }) };
     const state = await readRuns();
     await check();
     if (!await objects.putIfMatch(key, bytes({ ...state.value, active: null,
