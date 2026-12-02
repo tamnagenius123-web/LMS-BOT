@@ -46,10 +46,14 @@ jobs:
         if: steps.heavy.outputs.ffmpeg == 'true'
         timeout-minutes: 1
         run: |
-          # Use the image's package lists; refreshing every unrelated apt source can stall for minutes.
+          # Refresh Ubuntu only: image lists can be stale, and unrelated apt sources can stall for minutes.
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            timeout 50 sudo apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=15 \
-              install -y -qq --no-install-recommends ffmpeg
+            test -r /etc/apt/sources.list.d/ubuntu.sources
+            apt_options=(-o Acquire::Retries=0 -o Acquire::http::Timeout=10
+              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            timeout 20 sudo apt-get "${apt_options[@]}" -o APT::Get::List-Cleanup=0 \
+              -o APT::Update::Error-Mode=any -o Acquire::Languages=none update -qq
+            timeout 35 sudo apt-get "${apt_options[@]}" install -y -qq --no-install-recommends ffmpeg
           fi
           ffmpeg -version >/dev/null
           ffprobe -version >/dev/null
