@@ -188,3 +188,6 @@ export interface ReadCalendarEventInput {
 export type ReadCalendarEventOutput =
   | { status: "found"; event: ArtifactRef; detail: CalendarEventData }
   | { status: "absent" };
+
+export interface ListCalendarEventsInput { tenantId: string; userId: string; cursor?: string }
+export interface ListCalendarEventsOutput { events: readonly CalendarEventData[]; cursor: string | null }
