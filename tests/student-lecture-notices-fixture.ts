@@ -89,4 +89,3 @@ export async function studentLectureNoticesFixture(options: { materials?: number
   return { ...f, env, source, lecture, lectures, compare, collect, read, request, receipt: () => receipt,
     setReceipt: (value: StudentCollectionResult) => { receipt = value; } };
 }
-

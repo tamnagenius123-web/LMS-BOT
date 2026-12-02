@@ -96,4 +96,3 @@ export async function fixture() {
       { headers: { cookie: "__Host-lms-session=" + "q".repeat(43), "sec-fetch-site": "same-origin", ...headers } }), { ...env, AUDIT: audit });
   return { owner, peer, state, env, vault, bucket, objects, originals, courseId, seed, send, publish, enroll, records, completions, audit };
 }
-
