@@ -79,6 +79,19 @@ test("the live timetable directs a verified student awaiting first collection to
   assert.deepEqual(f.noteCourses(), []);
 });
 
+test("the student panel labels the stored timetable time even for a saved empty timetable and clears it on account change", async () => {
+  const f = timetableFixture();
+  for (const courses of [[], [{ id: "fixture", name: "합성 시간표", schedule: null, room: null }]]) {
+    const pending = f.refresh();
+    f.reads.at(-1)!({ status: "ready", courses, updatedAt: "2026-09-13T16:45:00Z" });
+    await pending;
+    assert.match(f.status.textContent, /시간표 기준 2026-09-14 01:45 KST/);
+    assert.doesNotMatch(f.status.textContent, /마지막 수집/);
+  }
+  f.changing();
+  assert.equal(f.status.textContent, "");
+});
+
 test("an unavailable timetable leaves the editor parked until a definitive account or course read", async () => {
   const f = timetableFixture();
   const refreshWith = async (result: StudentOverview) => {

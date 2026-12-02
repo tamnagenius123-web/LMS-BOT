@@ -30,6 +30,7 @@
 //           collection is blocked or failed · done for a fully collected timetable · idle-wave when connected and ready
 //           (부분 완료 for a round over part of the timetable)
 import { AREAS, materialViews, needsCount, SESSION_WORD } from "./model.js";
+import { kst, pad, timetableReference } from "./kst.js";
 import type {
   AllDayFixture, AppState, Area, Availability, BoardView, CourseMeeting, CourseStatus, CourseView, LiveCapabilities, LiveConnection, LivePhase,
   LiveSnapshot, MascotArt, MascotPose, MaterialAnalysis, NeedView, NotePageView, RunView, SessionState, StatusTone, StudentConnectionView,
@@ -77,11 +78,6 @@ export function liveDefaultView(snapshot: LiveSnapshot): "today" | null {
 // ---------- time (KST) ----------
 const WEEK = ["월", "화", "수", "목", "금", "토", "일"] as const;
 const DAY_MS = 86_400_000;
-const pad = (n: number) => String(n).padStart(2, "0");
-function kst(at: Date) {
-  const t = new Date(at.getTime() + 9 * 3_600_000);
-  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), day: (t.getUTCDay() + 6) % 7, hh: t.getUTCHours(), mi: t.getUTCMinutes() };
-}
 
 // ---------- timetable text ----------
 const DAY_OF: Record<string, number> = { 월: 0, 화: 1, 수: 2, 목: 3, 금: 4, 토: 5, 일: 6 };
@@ -526,6 +522,13 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     agent: A("unavailable", MISSING.agent),
   };
   const mascot = mascotFor(phase, o, c, words.phase, counts.collected);
+  if (phase === "verified" && o?.status === "ready" && o.updatedAt) {
+    const reference = timetableReference(o.updatedAt);
+    for (const area of ["courses", "classes", "calendar"] as const) {
+      const { state, reason } = availability[area];
+      availability[area] = A(state, reason ? `${reason} · ${reference}` : reference);
+    }
+  }
 
   return {
     source: "live",
