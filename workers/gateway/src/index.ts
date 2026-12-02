@@ -6,6 +6,7 @@ import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { collectorOverviewPort, requestCollectorAuthority, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
+import { handleStudentStudyDrafts } from "./student-study-drafts.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
 import { handleCourseNotices } from "./course-notices.js";
 import { handleStudentSourceDetail } from "./student-source-detail.js";
@@ -233,6 +234,10 @@ export default {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
         env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE), runtime?.semanticNotebook && ((...args) => runtime.semanticNotebook!(...args)));
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/study-drafts") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentStudyDrafts(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
       const ports = resolveBrowserEnv(env);
