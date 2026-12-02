@@ -24,6 +24,8 @@ export class UserSecretDORuntime extends DurableObject {
   studentRevokeCredential(...args: Parameters<UserSecretAuthority["studentRevokeCredential"]>) { return this.impl.studentRevokeCredential(...args); }
   studentDisconnect(...args: Parameters<UserSecretAuthority["studentDisconnect"]>) { return this.impl.studentDisconnect(...args); }
   providerPresence() { return this.impl.providerPresence(); }
+  studentProposalReady(...args: Parameters<UserSecretAuthority["studentProposalReady"]>) { return this.impl.studentProposalReady(...args); }
+  generateStudentProposal(...args: Parameters<UserSecretAuthority["generateStudentProposal"]>) { return this.impl.generateStudentProposal(...args); }
   providerRegister(...args: Parameters<UserSecretAuthority["providerRegister"]>) { return this.impl.providerRegister(...args); }
   providerStatus(...args: Parameters<UserSecretAuthority["providerStatus"]>) { return this.impl.providerStatus(...args); }
   usage(...args: Parameters<UserSecretAuthority["usage"]>) { return this.impl.usage(...args); }

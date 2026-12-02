@@ -10,6 +10,7 @@ import { loadStudentConnection, type ConnectionRead } from "../student-connect.j
 import type { StudentInboxRead } from "../student-inbox.js";
 import { livePhase } from "../core/live-model.js";
 import { loadCourseDates, type CourseDates } from "./course-dates.js";
+import { readProposalProgress, type ProposalProgress } from "./proposal-progress.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
 import { loadStudentUsage, type UsageRead } from "./usage.js";
@@ -22,6 +23,7 @@ export interface LiveController extends LiveSource {
   account(phase: "changing" | "changed"): void;
   /** Reads the connection; a result that arrives after a newer change is dropped. */
   load(): Promise<void>;
+  loadProposalProgress(): Promise<void>;
   /** pagehide: clear and fence until resume. */
   suspend(): void;
   /** pageshow from the back-forward cache: read the connection again. */
@@ -49,6 +51,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   let pendingInbox: AbortController | null = null;
   const cursors = new Set<string>();
   const listeners = new Set<() => void>();
+  let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear(); };
   async function readInboxPage(cursor?: string): Promise<void> {
@@ -84,6 +87,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const clearDates = () => { dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => {
     epoch++; connectionRequest++; usageGeneration++; usage = undefined;
+    proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
     overview = null; connection = null; resetInbox(); clearDates(); emit();
   };
@@ -113,7 +117,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       rereadTimetable?.();
     },
     snapshot: (): LiveSnapshot => ({ overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
-      ...(usage && { usage }), ...(courseDates ? { courseDates } : {}), ...(drafts ? { studyDrafts: drafts } : {}) }),
+      ...(usage && { usage }), ...(courseDates ? { courseDates } : {}), ...(drafts ? { studyDrafts: drafts } : {}),
+      ...(proposalProgress && { proposalProgress }) }),
     async pageStudy(cursor) {
       if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
         || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended) return;
@@ -143,6 +148,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         draftGeneration++; drafts = null;
       }
       if (next.status === "sign_in_required" || next.status === "forbidden") {
+        proposalRead++; proposalProgress = undefined;
         usageGeneration++;
         usage = { status: next.status === "forbidden" ? "forbidden" : "signed-out" };
       }
@@ -174,12 +180,20 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         usage = { status: "signed-out" };
       }
       connection = toLiveConnection(read); drafts = null; draftGeneration++; syncDates(); emit();
+      void source.loadProposalProgress();
       if (connection !== "unavailable" && connection.verification.status === "verified") {
         await Promise.all([source.pageStudy?.(), connection.state === "connected" ? readInboxPage() : undefined]);
       }
     },
     async loadMoreInbox() {
       if (inbox?.kind === "ready" && inbox.value.cursor && !inbox.capped) await readInboxPage(inbox.value.cursor);
+    },
+    async loadProposalProgress() {
+      const mine = ++proposalRead;
+      if (changing || suspended || connection === null || connection === "unavailable" || connection.verification.status !== "verified"
+        || overview?.status === "sign_in_required" || overview?.status === "forbidden") { proposalProgress = undefined; return; }
+      const result = await readProposalProgress();
+      if (mine === proposalRead && !changing && !suspended) { proposalProgress = result; emit(); }
     },
     suspend() { suspended = true; clear(); },
     resume() {

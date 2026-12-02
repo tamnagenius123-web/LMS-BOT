@@ -418,6 +418,7 @@ export interface LiveSnapshot {
   studyDrafts?: DraftPage;
   usage?: import("../live/usage.js").UsageRead;
   courseDates?: import("../live/course-dates.js").CourseDates;
+  proposalProgress?: import("../live/proposal-progress.js").ProposalProgress;
 }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {

@@ -82,7 +82,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
           if (read.kind === "ready") {
             meta.textContent = read.title + " · " + s.label;
             text.textContent = read.body;
-            note.textContent = "저장된 원문이에요 · 자동 분류는 아직 없어요.";
+            note.textContent = "저장된 원문이에요.";
           } else text.textContent = read.kind === "unauthorized" ? "학생 계정 연결과 조회 권한을 다시 확인해 주세요."
             : read.kind === "changed" ? "수집이나 과목 연결이 바뀌었어요. 목록을 다시 확인해 주세요."
             : "본문을 읽지 못했어요. 잠시 후 다시 열어 주세요.";

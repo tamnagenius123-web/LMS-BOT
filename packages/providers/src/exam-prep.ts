@@ -12,7 +12,7 @@ import type { StudySummary } from "../../contracts/src/study-summary.js";
 // header lines, CSV-style quoting. Any Anki desktop or AnkiDroid
 // install reads into a deck; it is an export, not an embed of Anki.
 
-export interface ExamPrepOptions { model: ModelPort; runId: string; language: string; maxItems?: number }
+export interface ExamPrepOptions { model: ModelPort; runId: string; language: string; maxItems?: number; itemKind?: ExamItemKind }
 type Raw = { kind?: unknown; prompt?: unknown; answer?: unknown; choices?: unknown; correctChoice?: unknown; topic?: unknown; sources?: unknown };
 const text = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
@@ -41,14 +41,16 @@ export async function generateExamPrep(summary: StudySummary, opts: ExamPrepOpti
   if (!summary.points.length) throw new ModelFault("invalid_input", "the summary has no points to build questions from");
   const result = await opts.model.generate({
     tenantId: summary.source.tenantId, requestId: `${opts.runId}/exam-prep`, task: "exam-prep", effort: ROUTES["exam-prep"],
-    instructions: `From the numbered study points, write up to ${opts.maxItems ?? 20} exam-prep items in ${opts.language}: flashcards, multiple-choice quizzes and predicted exam questions. Answer with a JSON array of objects {"kind": "flashcard"|"quiz"|"predicted-question", "prompt": string, "answer": string, "topic": string, "sources": number[], "choices"?: string[], "correctChoice"?: number}; "choices" and "correctChoice" only for a quiz. Every item must list the point ids it is based on and must not go beyond them.`,
+    instructions: `From the numbered study points, write up to ${opts.maxItems ?? 20} exam-prep items in ${opts.language}: ${opts.itemKind ? `only items of kind ${opts.itemKind}` : "flashcards, multiple-choice quizzes and predicted exam questions"}. Answer with a JSON array of objects {"kind": "flashcard"|"quiz"|"predicted-question", "prompt": string, "answer": string, "topic": string, "sources": number[], "choices"?: string[], "correctChoice"?: number}; "choices" and "correctChoice" only for a quiz. Every item must list the point ids it is based on and must not go beyond them.`,
     input: JSON.stringify({ points: summary.points.map((p, id) => ({ id, text: p.text })) }), maxOutputTokens: 4000,
   });
   let answer: unknown;
   try { answer = JSON.parse(result.text); } catch { answer = null; }
   if (!Array.isArray(answer) || !answer.length) throw new ModelFault("invalid_output", "expected a non-empty JSON array of items");
-  return { summarySource: summary.source, language: opts.language,
-    items: (answer as Raw[]).map((raw, i) => admitItem(raw, i, summary, opts.runId)), receipts: [result.receipt] };
+  const items = (answer as Raw[]).map((raw, i) => admitItem(raw, i, summary, opts.runId));
+  if (opts.itemKind && items.some(item => item.kind !== opts.itemKind))
+    throw new ModelFault("invalid_output", "the response did not contain the requested item kind");
+  return { summarySource: summary.source, language: opts.language, items, receipts: [result.receipt] };
 }
 
 const field = (v: string) => /[\t\n\r"]/.test(v) ? `"${v.replace(/"/g, "\"\"")}"` : v;

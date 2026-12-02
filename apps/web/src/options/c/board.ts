@@ -1,3 +1,4 @@
+import { bindBoardQuiz } from "../../board-quiz.js";
 // Option C 「크롬」 — 보드, ported from trial C js/board.js onto core's board doc and agent proposals: a hand-built
 // pan/zoom canvas (no tldraw, owner decision 4) with cards that keep their 원문 line, stickies, text, arrows and
 // frames; the 수집함 tray whose cards drag in 1:1 with velocity tilt and snap magnetically to free frame slots (M2);
@@ -51,6 +52,7 @@ export function initBoard(app: AppC): ViewMod {
   // ---------- markup ----------
   function shell() {
     const live = app.live(), why = esc(m().availability.agent.reason);
+    if (live) life.add(bindBoardQuiz(must("#v-board"), ctx));
     must("#v-board").innerHTML = `
     <div class="wb" id="c-wb">
       <div class="wb-vp" id="c-wb-vp" tabindex="0" aria-label="보드 캔버스. 끌어서 이동, 스페이스+끌기로 화면 이동, ⌘± 확대">
@@ -74,7 +76,7 @@ export function initBoard(app: AppC): ViewMod {
       <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" hidden>수집함</button>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${TOOLS.map(([k, l, p]) => `<button class="tb" type="button" data-tool="${k}" aria-pressed="${k === "v"}" title="${l} (${k.toUpperCase()})" aria-label="${l}"><svg viewBox="0 0 20 20">${p}</svg><kbd>${k.toUpperCase()}</kbd></button>`).join("")}
-        <span class="sep"></span><button class="btn btn-acc ag" type="button" id="c-wb-ask"${live ? ` title="${why}"` : ""}><span class="orb orb-ic"></span>에이전트</button>
+        <span class="sep"></span>${live ? '<button class="btn" type="button" data-live-quiz>노트로 퀴즈 만들기</button>' : ""}<button class="btn btn-acc ag" type="button" id="c-wb-ask"${live ? ` title="${why}"` : ""}><span class="orb orb-ic"></span>에이전트</button>
       </div>
       ${live ? '<div class="wb-live-empty" id="c-wb-empty" hidden><p class="t-ui"></p><p class="t-cap muted">스티키 <kbd>S</kbd> · 텍스트 <kbd>T</kbd> · 프레임 <kbd>F</kbd>로 직접 붙여요</p><button class="btn btn-sm" type="button" data-wb-sticky>스티키 붙이기</button></div>' : ""}
       <div class="wb-think" id="c-wb-think" hidden><span class="think"><span class="orb working"></span><span id="c-wbt-l">보드 읽는 중</span><span class="t-mono" id="c-wbt-t">0:00</span></span></div>

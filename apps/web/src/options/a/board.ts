@@ -1,3 +1,4 @@
+import { bindBoardQuiz } from "../../board-quiz.js";
 // 보드: infinite canvas (pan/zoom, semantic zoom), cards with 원문 lines, stickies, arrows, frames, tray
 // drag-in with magnetic snap (M2), the agent cursor arranging as a ghost proposal (M3), quiz cards (M7).
 // Ported from trial A js/board.js. The board document lives in core: every edit is a BoardOp sent through
@@ -17,6 +18,7 @@ type Slot = { frameId: string; title: string; x: number; y: number; el: HTMLElem
 export function initBoard(app: AppA) {
   const { ctx, life } = app;
   const host = must("#v-board");
+  if (app.live()) life.add(bindBoardQuiz(host, ctx));
   host.innerHTML = `<div class="bview" id="bview">
     <aside class="tray" id="tray" aria-label="수집함">
       <h4>수집함 <span class="t-cap">오늘 온 것</span><span class="sp"></span><button class="ibtn" id="tray-close" type="button" aria-label="수집함 접기">${icon("back")}</button></h4>
@@ -37,6 +39,7 @@ export function initBoard(app: AppA) {
       <div class="toolbar" id="toolbar" role="toolbar" aria-label="보드 도구">
         ${[["v", "select", "선택"], ["h", "hand", "손"], ["s", "sticky", "스티키"], ["t", "text", "텍스트"], ["a", "line", "화살표"], ["f", "frame", "프레임"]].map(([k, ic, l]) => `<button class="tb" data-tool="${k}" aria-pressed="${k === "v"}" type="button" title="${l} ${k!.toUpperCase()}" aria-label="${l}">${icon(ic!)}<small>${k!.toUpperCase()}</small></button>`).join("")}
         <span class="tb-sep"></span>
+        ${app.live() ? '<button type="button" data-live-quiz>노트로 퀴즈 만들기</button>' : ""}
         <button class="tb-agent" id="arrange" type="button"><span class="orb" aria-hidden="true"></span>정리 맡기기<kbd>⌘↵</kbd></button>
       </div>
     </div>
@@ -397,7 +400,7 @@ export function initBoard(app: AppA) {
     const bar = document.createElement("div"); bar.className = "selbar";
     bar.style.left = Math.max(8, Math.min(...rs.map(r => r.left)) - cr.left) + "px"; bar.style.top = Math.max(64, Math.min(...rs.map(r => r.top)) - cr.top - 48) + "px";
     // Live: no agent asks (not connected); colour is the student's own edit and stays.
-    bar.innerHTML = isLive() ? `<button type="button" data-sa="color">색</button><span class="selbar-note">에이전트 연결 전</span>`
+    bar.innerHTML = isLive() ? `<button type="button" data-sa="quiz">퀴즈</button><button type="button" data-sa="color">색</button>`
       : `<button type="button" class="ag" data-sa="ask"><span class="orb" style="width:12px;height:12px"></span>에이전트에게 묻기</button><button type="button" data-sa="sum">요약</button><button type="button" data-sa="link">연결 찾기</button><button type="button" data-sa="group">주제별 묶기</button><button type="button" data-sa="note">노트로 만들기</button><button type="button" data-sa="quiz">퀴즈</button><button type="button" data-sa="date">날짜 제안</button><button type="button" data-sa="color">색</button>`;
     canvas.append(bar);
     anim(bar, [{ opacity: 0, transform: "translateY(4px)" }, { opacity: 1, transform: "none" }], { dur: 160 });

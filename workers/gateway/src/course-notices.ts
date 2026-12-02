@@ -12,6 +12,7 @@ import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-m
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { TimetableStore } from "../../collector/src/timetable.js";
+import { readStoredNoticeClassification } from "../../digest/src/notice-classification.js";
 import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
@@ -95,7 +96,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
 export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
   overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
   authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>,
-  projectOriginal?: (source: Artifact<RawItem>) => object): Promise<Response> {
+  projectOriginal?: (source: Artifact<RawItem>) => object | null): Promise<Response> {
   try {
     if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
@@ -136,7 +137,8 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       if (!await currentHead(ref)) return null;
       const source = await originals.readObserved(owner, ref);
       if (!await currentHead(ref)) return null;
-      if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
+      if (!source
+        || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
         source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" &&
           !(source.data.kind === "assignment" && (isDateSource || intent.action === "read")) &&
           !(projectOriginal && (source.data.kind === "video" || source.data.kind === "material"))) ||
@@ -169,6 +171,10 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       const status = await confirmMemoryEvidence();
       if (status !== 200) return reply({}, status);
     }
+    // Read the suggestion before the final source, enrollment and session checks.
+    const notice = candidates[0];
+    const classification = !projectOriginal && !confirmMemoryEvidence && intent.action === "read" && notice?.data.kind === "notice"
+      ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
     // A changed original or withdrawn grant during the enrollment read cannot be served.
@@ -189,11 +195,15 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     if (intent.action === "read" || intent.action === "date-source") {
       const source = checked[0];
       if (!source) return reply({}, 404);
-      if (projectOriginal) return reply(projectOriginal(source), 200);
+      if (projectOriginal) {
+        const projected = projectOriginal(source);
+        return projected === null ? reply({}, 404) : reply(projected, 200);
+      }
       const detail = { title: source.data.title, body: source.data.body };
-      return reply(confirmMemoryEvidence ? { status: 200, original: {
+      if (confirmMemoryEvidence) return reply({ status: 200, original: {
         artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
-      } } : detail, 200);
+      } }, 200);
+      return reply({ ...detail, classification }, 200);
     }
     if (intent.action === "dates") {
       const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,

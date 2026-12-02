@@ -7,7 +7,7 @@ import { ModelFault, type ModelPort, type ModelRequest } from "../packages/contr
 import { hashValue } from "../packages/core/src/collection.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
-import { NoticeClassificationStore, type NoticeClassificationDeps } from "../workers/digest/src/notice-classification.js";
+import { NoticeClassificationStore, readStoredNoticeClassification, type NoticeClassificationDeps } from "../workers/digest/src/notice-classification.js";
 import { NoticeDigestStore } from "../workers/digest/src/notice-digest.js";
 
 const NOW = "2026-11-30T00:00:00Z";
@@ -48,6 +48,53 @@ function setup() {
   };
   return { vault, calls, state, deps, open, publish };
 }
+
+test("an owner reads only current classification spans for the exact observed body without generating", async () => {
+  const h = setup(), source = await h.publish(), owner = input(source);
+  const read = () => readStoredNoticeClassification(h.vault, owner, source, BODY);
+  assert.equal(await read(), null);
+  const first = await h.open().classify(owner);
+  assert.ok(first.status === "classified" && first.detail.outcome.status === "classified");
+  assert.deepEqual(await read(), first.detail.outcome.value);
+  assert.equal(await readStoredNoticeClassification(h.vault, { ...owner, userId: "student-b" }, source, BODY), null);
+  assert.equal(await readStoredNoticeClassification(h.vault, owner, source, BODY + " edited"), null);
+  assert.equal(h.calls.length, 1);
+  h.state.text = "{}";
+  assert.equal((await h.open({ modelProfileRevision: "profile-b" }).classify(owner)).status, "unresolved");
+  assert.equal(await read(), null);
+  assert.equal(h.calls.length, 2);
+});
+
+for (const dependency of ["source", "dates", "classification"] as const) {
+  test(`withdrawing the ${dependency} head hides the stored notice classification`, async () => {
+    const h = setup(), source = await h.publish(), owner = input(source);
+    const result = await h.open().classify(owner);
+    assert.ok(result.status === "classified");
+    const ref = dependency === "source" ? source : dependency === "dates" ? result.dates.digest : result.classification;
+    await h.vault.deleteHead(ref.tenantId, ref.artifactId);
+    assert.equal(await readStoredNoticeClassification(h.vault, owner, source, BODY), null);
+    assert.equal(h.calls.length, 1);
+  });
+}
+
+test("a missing index can be rebuilt on a warm writer hit; readers refuse a pointer withdrawn during lookup", async t => {
+  const h = setup(), source = await h.publish(), owner = input(source);
+  const result = await h.open().classify(owner);
+  assert.ok(result.status === "classified");
+  const pointer = (await h.vault.listHeads(owner.tenantId)).find(ref => ref.artifactId.startsWith("notice-classification-pointer/"))!;
+  await h.vault.deleteHead(owner.tenantId, pointer.artifactId);
+  const read = () => readStoredNoticeClassification(h.vault, owner, source, BODY);
+  assert.equal(await read(), null);
+  assert.deepEqual(await h.open().classify(owner), result);
+  assert.ok(await read());
+  const get = h.vault.readHead.bind(h.vault);
+  t.mock.method(h.vault, "readHead", async (tenant: string, id: string) => {
+    if (id === result.dates.digest.artifactId) await h.vault.deleteHead(tenant, pointer.artifactId);
+    return get(tenant, id);
+  });
+  assert.equal(await read(), null);
+  assert.equal(h.calls.length, 1);
+});
 
 test("body classification preserves exact evidence and the existing unresolved date digest across warm new stores", async () => {
   const h = setup(), source = await h.publish();
