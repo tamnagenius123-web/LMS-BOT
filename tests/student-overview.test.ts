@@ -125,3 +125,18 @@ test("verified LMS expiry is returned without stale courses; readback exceptions
   assert.equal(unavailable.status, 503);
   assert.deepEqual(await unavailable.json(), { status: "unavailable" });
 });
+
+test("overview accepts paired meeting details and rejects unknown fields or unsupported clock times", async () => {
+  const { env } = fixture();
+  const course = data.courses[0]!;
+  const meeting = { dayOfWeek: "sun", periodText: "집중 수업 · 3교시", room: null, start: null, end: null };
+  const read = (row: object) => gateway.fetch(request(), { ...env,
+    STUDENT_OVERVIEW: { readOverview: async () => ({ ...data, courses: [row] }) } });
+  const response = await read({ ...course, meetings: [meeting] });
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json() as { courses: unknown[] }).courses, [{ ...course, meetings: [meeting] }]);
+  for (const invalid of [{ ...meeting, source: "private" }, { ...meeting, start: "10:00" }, { ...meeting, dayOfWeek: "x" }]) {
+    assert.equal((await read({ ...course, meetings: [invalid] })).status, 503);
+  }
+  assert.equal((await read({ ...course, meetings: [], source: "private" })).status, 503);
+});
