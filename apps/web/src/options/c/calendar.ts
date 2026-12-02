@@ -134,7 +134,7 @@ export function initCalendar(app: AppC): ViewMod {
     const rows = vm.plan.rows;
     if (vm.source === "live" && !rows.length) {
       return `<div class="gantt" id="c-gantt"><div class="gantt-head"><b>플랜</b> <span class="t-mono g-sub">${esc(vm.plan.range)}</span></div>
-        <div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">플랜</span><span class="tag line">연결 전</span></div><h3>${esc(vm.availability.deadlines.reason)}</h3><p class="t-cap muted">플랜은 LMS 마감과 내가 넣은 공부 블록으로 채워져요.</p></div></div></div>`;
+        ${vm.plan.agentCount > 0 ? `<p data-proposal-task-count>최근 제안 작업 ${vm.plan.agentCount}건</p>` : ""}<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">플랜</span><span class="tag line">연결 전</span></div><h3>${esc(vm.availability.deadlines.reason)}</h3><p class="t-cap muted">플랜은 LMS 마감과 내가 넣은 공부 블록으로 채워져요.</p></div></div></div>`;
     }
     let yy = 0;
     const ys = rows.map(r => { const y = yy; yy += r.kind === "group" ? 32 : 40; return y; });

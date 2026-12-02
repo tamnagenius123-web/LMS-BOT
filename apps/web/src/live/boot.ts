@@ -22,6 +22,7 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
   const source = createLiveSource(host);
+  doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
   const { connection, refresh } = mountStudentLive(doc, { root: host,
     onOverview: o => { invalidateLectures(); source.overview(o); },

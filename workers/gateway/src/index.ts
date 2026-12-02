@@ -25,6 +25,8 @@ import { handleCourseNotes } from "./student-course-notes.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import { handleStudentLectures } from "./student-lectures.js";
+import { handleStudentProposal } from "./student-agent-proposals.js";
+import { handleStudentTasks } from "./student-tasks.js";
 import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
   collectorCollectPort, handleStudentCollect, handleStudentConnect,
@@ -228,6 +230,11 @@ export default {
       const ports = resolveBrowserEnv(env);
       return handleStudentRecordingUpload(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
+    if (request.method === "POST" && url.pathname === "/api/student/agent/proposals")
+      return handleStudentProposal(request, resolveOverviewEnv(env, request), env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "GET" && url.pathname === "/api/student/tasks")
+      return handleStudentTasks(request, { APP_SESSIONS: resolveBrowserEnv(env).APP_SESSIONS,
+        USER_RUNTIME: env.USER_RUNTIME, USER_SECRET: env.USER_SECRET });
     if (request.method === "POST" && url.pathname === "/api/student/course-notes")
       return handleCourseNotes(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
