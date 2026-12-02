@@ -5,19 +5,20 @@ import type { RawItem } from "../packages/contracts/src/collection.js";
 import type { ClassifyNoticeInput } from "../packages/contracts/src/notice-classification.js";
 import { hashValue } from "../packages/core/src/collection.js";
 import { TerraTestAdapter, TERRA_MODEL } from "../packages/providers/src/terra.js";
-import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
+import { fakeR2Bucket } from "./fake-r2-bucket.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
-import digest from "../workers/digest/src/index.js";
+import { digestService as digest } from "../workers/digest/src/index.js";
 
 const TENANT = "fixture-tenant", USER = "fixture-student";
 const BODY = "합성 비공개 안내: 다음 시간에 시험 범위를 안내합니다.";
 const TITLE = "합성 비공개 제목: 12월 25일 휴강";
 
 async function setup(t: TestContext, capUSD = 5) {
-  const objects = new MemoryObjectStore(), vault = new VaultStore(objects), db = nodeSqlitePort();
+  const bucket = fakeR2Bucket(), vault = new VaultStore(r2ObjectStore(bucket)), db = nodeSqlitePort();
   t.after(db.close);
   const data: RawItem = { tenantId: TENANT, sourceId: "fixture", courseKey: "2099-1/SYN-101/01", itemId: "notice-1",
     kind: "notice", modifiedAt: "2026-11-25T00:00:00Z", body: BODY, title: TITLE,
@@ -51,7 +52,7 @@ async function setup(t: TestContext, capUSD = 5) {
   const model = (meter = counter) => new TerraTestAdapter(TENANT, "fixture-key", {
     async resolve() { return "synthetic-test-key"; },
   }, meter, http, async () => {});
-  const env = { OBJECTS: objects, SQL: db.sql, MODEL: model(), MODEL_PROFILE_REVISION: "fixture-profile",
+  const env = { VAULT: bucket, SQL: db.sql, MODEL: model(), MODEL_PROFILE_REVISION: "fixture-profile",
     NOTICE_POLICY_REVISION: "fixture-policy", RELEASE: "test" };
   const input: ClassifyNoticeInput = { tenantId: TENANT, userId: USER, runId: "run-1", source };
   const send = async (requestId: string, over: Partial<ClassifyNoticeInput> = {}, ports = env, actionId = "notice-digest.classify") => {
@@ -167,6 +168,11 @@ test("worker identity tampering is denied before model dispatch and dates remain
   }
   assert.equal(h.calls.length, 0); assert.equal(h.counter.receipts().length, 0);
   const { MODEL: _model, ...noModel } = h.env;
+  const classify = await digest.fetch(new Request("https://worker.fixture.invalid/actions", { method: "POST",
+    body: JSON.stringify({ requestId: "no-classifier", tenantId: TENANT, userId: USER, actionId: "notice-digest.classify",
+      input: { tenantId: TENANT, userId: USER, runId: "test", source: h.source } }) }), noModel);
+  assert.equal(classify.status, 404);
+  assert.equal((await classify.json()).code, "unknown_action");
   const dates = await digest.fetch(new Request("https://worker.fixture.invalid/actions", { method: "POST",
     body: JSON.stringify({ requestId: "dates-only", tenantId: TENANT, userId: USER, pluginId: "notice-digest",
       actionId: "notice-digest.extract", resourceRefs: [h.source], input: { tenantId: TENANT, userId: USER, runId: "dates", source: h.source } }) }), noModel);
