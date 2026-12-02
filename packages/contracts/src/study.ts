@@ -96,6 +96,8 @@ export interface StudyPageDraftData {
 }
 
 export interface BuildStudyPageInput {
+  /** Server-issued committed collection receipt for an automatically assembled evidence pack. */
+  collectionSnapshot?: ArtifactRef;
   tenantId: string; userId: string; runId: string;
   courseKey: string; weekKey: string;
   // The scoped pack, named by exact revisions. An empty list is a

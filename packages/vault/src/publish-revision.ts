@@ -20,7 +20,7 @@ export type RevisionDraft<T> = Omit<Artifact<T>, "revisionId" | "contentHash" | 
 export interface PublishedRevision { status: "committed" | "already-committed"; ref: ArtifactRef }
 
 export async function publishRevision<T>(vault: VaultStore, draft: RevisionDraft<T>,
-  now: () => string): Promise<PublishedRevision> {
+  now: () => string, beforeCommit?: () => Promise<void>): Promise<PublishedRevision> {
   const contentHash = await hashValue(draft.data);
   for (let attempt = 0; attempt < 3; attempt++) {
     const head = await vault.readHead(draft.tenantId, draft.artifactId);
@@ -32,6 +32,7 @@ export async function publishRevision<T>(vault: VaultStore, draft: RevisionDraft
     catch (error) {
       if (!(error instanceof RevisionStoredError) || error.storedContentHash !== contentHash) throw error;
     }
+    if (beforeCommit) await beforeCommit();
     const result = await vault.commitHead(artifactRef(artifact), parentRevisionId);
     if (result.status !== "conflict") return result; // conflict: the head moved; mint again on the new head
   }
