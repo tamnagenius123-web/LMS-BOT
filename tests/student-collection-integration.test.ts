@@ -16,6 +16,10 @@ test("the normal student collect route persists partial originals and retries on
   assert.deepEqual(view.collection.result.courses.map((c: { status: string }) => c.status), ["collected", "failed"]);
   const snapshot = await f.vault.readRevision(view.collection.result.snapshotRef);
   assert.ok(snapshot);
+  assert.equal(view.collection.result.finishedAt, snapshot.observedAt);
+  assert.ok(Date.parse(view.collection.result.startedAt) <= Date.parse(snapshot.observedAt));
+  assert.equal(view.collection.result.baselineRoundId, undefined);
+  assert.equal(view.collection.result.courses[0].added, 1);
   const observed = await f.originals.listRefs(owner);
   assert.equal(observed.refs.length, 1);
   assert.equal((await f.originals.readObserved(owner, observed.refs[0]!))!.data.body, COLLECTION_NOTICE);
@@ -25,6 +29,10 @@ test("the normal student collect route persists partial originals and retries on
   const next = await second.json();
   assert.equal(next.collection.status, "committed");
   assert.equal(next.collection.result.status, "collected");
+  assert.equal(next.collection.result.baselineRoundId, view.collection.result.roundId);
+  assert.deepEqual(next.collection.result.courses.map((c: { added: number; changed: number }) => [c.added, c.changed]), [[0, 0], [1, 0]]);
+  const readback = await f.request("/api/student/connection", cookie);
+  assert.deepEqual((await readback.json()).collection.result, next.collection.result);
   assert.deepEqual([...new Set(f.calls.map(c => c.target.sourceId))], ["synthetic-source-102"]);
   assert.equal((await f.originals.listRefs(owner)).refs.length, 2);
   assert.ok(await f.vault.readRevision(next.collection.result.snapshotRef));

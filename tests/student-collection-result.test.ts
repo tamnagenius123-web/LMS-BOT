@@ -186,3 +186,15 @@ test("authority adapters forward stored results for opaque and legacy owners wit
   await assert.rejects(restored.recordCollection("ssu", "legacy-student", "blocked", null, 0, result("ssu")), /epoch/);
   assert.equal((await restored.connectionStatus("ssu", "legacy-student")).record, null);
 });
+
+test("round timing, baseline and measured changes survive parsing and malformed measurements fail closed", () => {
+  const receipt = { ...result(), startedAt: "2026-11-30T03:00:00.321Z", finishedAt: "2026-11-30T03:00:01.322Z",
+    baselineRoundId: "previous", courses: result().courses.map((course, i) => ({ ...course, added: i ? null : 0, changed: i ? null : 2 })) };
+  assert.deepEqual(parseStudentCollectionResult(receipt), receipt);
+  for (const fields of [{ startedAt: "yesterday" }, { finishedAt: "2026-02-31T12:00:00Z" }, { finishedAt: "2026-11-30T03:00:00Z" },
+    { baselineRoundId: " " }]) assert.equal(parseStudentCollectionResult({ ...receipt, ...fields }), null);
+  for (const n of [-1, 1.5, Number.MAX_SAFE_INTEGER + 1, "2"]) {
+    for (const key of ["added", "changed"]) assert.equal(parseStudentCollectionResult({ ...receipt,
+      courses: receipt.courses.map(course => ({ ...course, [key]: n })) }), null);
+  }
+});

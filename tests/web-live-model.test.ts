@@ -712,3 +712,22 @@ test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away
   assert.match(vm.availability.deadlines.reason, /아직 연결 전/);
   assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");
 });
+
+test("a stored timed round distinguishes a first inventory from measured new items", () => {
+  const timed = { ...round("collected", [{ courseKey: K0, status: "collected", added: 4, changed: 1 }]),
+    startedAt: "2026-11-30T03:00:00Z", finishedAt: "2026-11-30T03:01:35Z" };
+  const first = live(READY, withRound(timed));
+  assert.equal(first.courses[0]!.newCount, null);
+  assert.match(first.courses[0]!.caption, /첫 수집/);
+  const next = live(READY, withRound({ ...timed, baselineRoundId: "previous" }));
+  assert.equal(next.courses[0]!.newCount, 4);
+  assert.equal(next.courses[1]!.newCount, null);
+  assert.match(next.run.window, /12:00.*12:01/);
+  assert.match(next.run.duration, /1분 35초/);
+  assert.equal(next.run.cost, "$—");
+  assert.match(next.courses[0]!.caption, /변경 1개/);
+  assert.ok(!next.run.unknown.some(c => c.id === K0));
+  const retained = live(READY, withRound({ ...timed, baselineRoundId: "previous" }, { status: "blocked", reason: "new attempt failed" }));
+  assert.equal(retained.run.stale, true);
+  assert.match(retained.courses[0]!.caption, /이전 수집/);
+});
