@@ -49,7 +49,7 @@ test("a student account change fences the pending calendar page before its old r
   let deliver!: (response: Response) => void;
   const send = t.mock.method(globalThis, "fetch", () => new Promise<Response>(resolve => { deliver = resolve; }));
   const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: view() }),
-    async () => ({ rows: [], unreadCourses: 0 }));
+    async () => ({ rows: [], unreadCourses: 0 }), async () => ({ status: "unavailable" }));
   source.overview(READY);
   await source.load();
   source.calendarPage?.("first");

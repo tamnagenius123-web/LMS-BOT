@@ -409,6 +409,7 @@ export interface LiveSnapshot {
   overview: StudentOverview | null;
   connection: LiveConnection;
   appliedCalendar?: import("../live/applied-calendar.js").CalendarPage;
+  usage?: import("../live/usage.js").UsageRead;
   courseDates?: import("../live/course-dates.js").CourseDates;
 }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */

@@ -23,6 +23,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
@@ -275,6 +276,8 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (request.method === "GET" && url.pathname === "/api/student/usage")
+      return handleStudentUsage(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/calendar") {
