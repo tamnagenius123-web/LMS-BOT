@@ -3,7 +3,7 @@ import type { ModelPort } from "../../../packages/contracts/src/model.js";
 import type { WorkerEnvPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
-import { CalendarStore, calendarApplyAction, calendarReadAction } from "./calendar.js";
+import { CalendarStore, calendarApplyAction, calendarListAction, calendarReadAction } from "./calendar.js";
 import { NoticeDigestStore, noticeDigestAction } from "./notice-digest.js";
 import { NoticeClassificationStore, noticeClassificationAction } from "./notice-classification.js";
 
@@ -29,6 +29,7 @@ export function composeDigestActions(
   const registrations: ActionRegistration<unknown, unknown>[] = [
     calendarApplyAction(calendar),
     calendarReadAction(calendar),
+    calendarListAction(calendar),
     noticeDigestAction(digest),
   ];
   if (env.MODEL) {
