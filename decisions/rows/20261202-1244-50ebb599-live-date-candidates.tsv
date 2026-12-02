@@ -1,0 +1,1 @@
+2026-12-02 12:44 KST	Show course date candidates in the live workspace as unconfirmed and reopen the exact source span.	Use only verified account readbacks; cancel stale reads and report incomplete pagination so missing courses cannot appear empty.	dhkim0066	U43.1 generation 1; #823; #869; tests/web-course-dates.test.ts; tests/course-notices-chromium.mjs

@@ -892,7 +892,7 @@ export function initBoard(app: AppD): ViewMod {
       </header>
       <aside class="tray" id="d-tray" aria-label="수집함">
         <div class="tray-h"><b class="t-ui">수집함</b><span class="t-cap muted">끌어서 보드에 놓기</span></div>
-        <div class="tray-list" id="d-tray-list"></div>
+        ${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="d-tray-list"></div>
       </aside>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${[["v", "pointer", "선택", "V"], ["h", "hand", "손", "H"], ["s", "sticky", "스티키", "S"], ["t", "text", "텍스트", "T"], ["a", "arrow", "화살표", "A"], ["f", "frame", "프레임", "F"]].map(([k, ic, n, key]) => `<button type="button" class="tl-b" data-tool="${k}" aria-pressed="${k === "v"}" title="${n} (${key})" aria-label="${n}">${icon(ic ?? "", "l")}<kbd>${key}</kbd></button>`).join("")}

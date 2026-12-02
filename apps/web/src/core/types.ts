@@ -405,7 +405,11 @@ export interface Availability { state: "ok" | "empty" | "loading" | "unavailable
 /** The live connection read: the server's view, 'unavailable' when it could not be read, null while loading. */
 export type LiveConnection = StudentConnectionView | "unavailable" | null;
 /** What the normal URL knows right now. overview null = still loading (or cleared by an account change). */
-export interface LiveSnapshot { overview: StudentOverview | null; connection: LiveConnection }
+export interface LiveSnapshot {
+  overview: StudentOverview | null;
+  connection: LiveConnection;
+  courseDates?: import("../live/course-dates.js").CourseDates;
+}
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {
   snapshot(): LiveSnapshot;
@@ -422,6 +426,8 @@ export interface LiveSource {
 }
 
 export interface ViewModel {
+  /** Evidence read for the current account, cleared with its overview. */
+  courseDates?: import("../live/course-dates.js").CourseDates;
   /** Where every value below came from. Live values come only from the student's real sources or local edits. */
   source: DataSource;
   /** Per-area honesty flags: draw an empty or unavailable state with `reason` instead of the area's normal UI. */

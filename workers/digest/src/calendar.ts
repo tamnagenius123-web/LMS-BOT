@@ -1,9 +1,11 @@
+import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
+import { escapeTimetableKeyPart } from "../../../packages/contracts/src/timetable.js";
 import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
 import type { Artifact, ArtifactRef, EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type {
   ApplyCalendarInput, ApplyCalendarOutput, CalendarEventChange, CalendarEventData,
   CalendarOccurrence, DateCandidate, NoticeDateDigestData,
-  ReadCalendarEventInput, ReadCalendarEventOutput,
+  ReadCalendarEventInput, ReadCalendarEventOutput, ListCalendarEventsInput, ListCalendarEventsOutput,
 } from "../../../packages/contracts/src/digest.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
@@ -63,8 +65,7 @@ function weekdayOf(date: string): Weekday {
   return WEEKDAY_NAMES[(new Date(Date.UTC(y!, m! - 1, d!)).getUTCDay() + 6) % 7]!;
 }
 
-const eventArtifactId = (digestArtifactId: string, candidateIndex: number): string =>
-  `calendar-events/${digestArtifactId}/${candidateIndex}`;
+const ownerPrefix = (namespace: string) => `calendar-events/date-candidates/${namespace}/`;
 const eventKeyOf = (data: NoticeDateDigestData, candidateIndex: number): string =>
   `${data.courseKey}#${data.itemId}#${candidateIndex}`;
 
@@ -127,6 +128,16 @@ export class CalendarStore {
         reason: "the named digest revision is not the current head of its chain — applying a stale revision would regress newer events" };
     const digest = digestArt.data as NoticeDateDigestData;
 
+    const namespace = await collectionNamespace(input);
+    const owner = ownerPrefix(namespace);
+    const sourceId = digest.source.artifactId;
+    if (input.digest.artifactId !== "date-candidates/" + sourceId ||
+      (sourceId.startsWith("student/") && !sourceId.startsWith(namespace + "/")))
+      return { status: "refused", reason: "digest source does not match the calendar owner" };
+    // Existing owner-scoped collection events retain their stable keys.
+    const prefix = sourceId.startsWith(namespace + "/") ? `calendar-events/${input.digest.artifactId}/`
+      : `${owner}legacy/${input.digest.artifactId}/`;
+
     let timetable: Timetable | null = null;
     if (input.timetable) {
       const tt = await vault.readRevision(input.timetable) as Artifact<unknown> | null;
@@ -134,23 +145,25 @@ export class CalendarStore {
       if (tt.tenantId !== input.tenantId) throw new Error("referenced timetable artifact belongs to another tenant");
       if (tt.kind !== "Timetable")
         return { status: "refused", reason: `unsupported timetable kind ${tt.kind} — occurrence linkage reads Timetable artifacts only` };
+      if (!tt.artifactId.startsWith(`timetable/${escapeTimetableKeyPart(input.userId)}/`))
+        return { status: "refused", reason: "timetable belongs to another calendar owner" };
       timetable = tt.data as Timetable;
     }
 
     // This item's existing events, by candidate ordinal, plus the
     // course's confirmed slots held by other items' events.
-    const prefix = `calendar-events/${input.digest.artifactId}/`;
     const mine = new Map<number, ExistingEvent>();
     const slots = new Map<string, string>(); // course|date|time -> holding eventKey
-    for (const ref of await vault.listHeads(input.tenantId)) {
-      if (!ref.artifactId.startsWith("calendar-events/")) continue;
-      const art = await vault.readRevision(ref) as Artifact<unknown> | null;
-      if (!art || art.kind !== "CalendarEvent") continue;
-      const data = art.data as CalendarEventData;
-      if (ref.artifactId.startsWith(prefix)) mine.set(data.candidateIndex, { ref, data });
-      else if (data.status === "confirmed" && data.time !== null)
-        slots.set(`${data.courseKey}|${data.date}|${data.time}`, data.eventKey);
-    }
+    let cursor: string | null = null;
+    do {
+      const page = await this.eventPage(input.tenantId, owner, cursor ?? undefined);
+      for (const { ref, data } of page.rows) {
+        if (data.digest.artifactId === input.digest.artifactId) mine.set(data.candidateIndex, { ref, data });
+        else if (data.status === "confirmed" && data.time !== null)
+          slots.set(`${data.courseKey}|${data.date}|${data.time}`, data.eventKey);
+      }
+      cursor = page.cursor;
+    } while (cursor !== null);
 
     const changes: CalendarEventChange[] = [];
     // A newer notice or a withdrawal can precede the replacement digest.
@@ -160,7 +173,7 @@ export class CalendarStore {
     const seen = new Set<number>();
     const publish = async (data: CalendarEventData,
       change: CalendarEventChange["change"]): Promise<void> => {
-      const ref = await this.publishEvent(input, digestArt, data);
+      const ref = await this.publishEvent(input, digestArt, prefix, data);
       changes.push({ eventKey: data.eventKey, event: ref, candidateIndex: data.candidateIndex, change });
     };
 
@@ -201,7 +214,25 @@ export class CalendarStore {
     return { status: "applied", digest: artifactRef(input.digest), changes };
   }
 
+  private async eventPage(tenantId: string, prefix: string, cursor?: string, limit = 20) {
+    const { vault } = this.deps;
+    const page = await vault.listHeadRefsPage(tenantId, prefix, cursor, limit);
+    const rows: ExistingEvent[] = [];
+    for (const ref of page.refs) {
+      const artifact = await vault.readRevision(ref);
+      if (artifact?.kind === "CalendarEvent") rows.push({ ref, data: artifact.data as CalendarEventData });
+    }
+    return { rows, cursor: page.cursor };
+  }
+
+  async list(input: ListCalendarEventsInput): Promise<ListCalendarEventsOutput> {
+    const page = await this.eventPage(input.tenantId, ownerPrefix(await collectionNamespace(input)), input.cursor, 4);
+    return { events: page.rows.map(row => row.data), cursor: page.cursor };
+  }
+
   async read(input: ReadCalendarEventInput): Promise<ReadCalendarEventOutput> {
+    if (!input.event.artifactId.startsWith(ownerPrefix(await collectionNamespace(input))))
+      return { status: "absent" };
     const stored = await this.deps.vault.readRevision(input.event) as Artifact<unknown> | null;
     if (!stored || stored.kind !== "CalendarEvent") return { status: "absent" };
     if (stored.tenantId !== input.tenantId) throw new Error("referenced event artifact belongs to another tenant");
@@ -211,11 +242,11 @@ export class CalendarStore {
   // Same publication rules as U43: revisionId is the content hash, so
   // re-applying an unchanged event is a no-op returning the committed
   // ref, and a changed event advances the head on its own chain.
-  private async publishEvent(input: ApplyCalendarInput, digestArt: Artifact<unknown>,
+  private async publishEvent(input: ApplyCalendarInput, digestArt: Artifact<unknown>, prefix: string,
     data: CalendarEventData): Promise<ArtifactRef> {
     const contentHash = await hashValue(data);
     const ref: ArtifactRef = { tenantId: input.tenantId,
-      artifactId: eventArtifactId(input.digest.artifactId, data.candidateIndex), revisionId: contentHash };
+      artifactId: prefix + data.candidateIndex, revisionId: contentHash };
     const head = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
     if (head?.artifact.revisionId === contentHash) return ref;
     const evidenceRefs: EvidenceRef[] = [{ ...data.source,
@@ -272,4 +303,15 @@ export function calendarReadAction(store: CalendarStore): ActionRegistration<Rea
   return { id: "calendar-apply.read", manifest, capabilities: manifest.capabilities,
     validateInput: isReadCalendarEventInput, inputTenant: input => input.tenantId,
     execute: input => store.read(input) };
+}
+
+export function calendarListAction(store: CalendarStore): ActionRegistration<ListCalendarEventsInput, ListCalendarEventsOutput> {
+  const listManifest: PluginManifest = { ...manifest, capabilities: ["read-source"], stages: { list: { kind: "code" } } };
+  return { id: "calendar-apply.list", manifest: listManifest, capabilities: listManifest.capabilities,
+    nonReplayable: true, secretResult: ["events", "cursor"], inputTenant: input => input.tenantId,
+    validateInput: (value): value is ListCalendarEventsInput => {
+      const input = hasShape(value, new Set(["tenantId", "userId", "cursor"]));
+      return !!input && text(input.tenantId) && text(input.userId)
+        && (input.cursor === undefined || (text(input.cursor) && input.cursor.length <= 4096));
+    }, execute: input => store.list(input) };
 }
