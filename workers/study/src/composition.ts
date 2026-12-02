@@ -50,7 +50,12 @@ export function composeStudyActions(
           && pack.members.every((ref, i) => refKey(ref) === refKey(input.members[i]!)));
       },
     });
-    registrations.push(buildStudyPageAction(build));
+    const action = buildStudyPageAction(build);
+    registrations.push({ ...action, async execute(input: Parameters<typeof action.execute>[0]) {
+      const result = await action.execute(input);
+      // The background dispatcher needs the published pin. Keep the student's generated text out of its durable audit.
+      return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft } : result;
+    } });
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;
 }

@@ -50,7 +50,10 @@ test("a committed collection builds each changed course once and the student rea
     const body = await request.clone().json();
     assert.deepEqual(body.authority, authority);
     sent.push(body.requestId);
-    return studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: model });
+    const response = await studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: model });
+    const result = await response.clone().json();
+    if (result.ok) assert.equal("detail" in result.value, false);
+    return response;
   } };
   const overview = { async readOverview() { const res = await f.request("/api/student/overview", cookie); return { ...owner, ...await res.json() }; } };
   const base = { study, bucket: f.env.VAULT!, overview, owner, authority, receipt, authorize: async () => {} };
