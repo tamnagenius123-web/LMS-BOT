@@ -5,6 +5,7 @@ import type {
 import type { MeteredSpeechPort } from "../../../packages/contracts/src/speech.js";
 import type { DomainSpeechBinding, PaidEnvelope } from "../../../packages/contracts/src/domain-paid.js";
 import { boundDomainSpeech } from "../../../packages/providers/src/speech-gate.js";
+import type { FrameCommandPort } from "../../../packages/contracts/src/media-highlights.js";
 import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { MediaDownloadStore, completeDownloadAction, prepareDownloadAction } from "./download.js";
@@ -12,6 +13,7 @@ import { MediaAudioStore, extractAudioAction } from "./extract-audio.js";
 import { VideoResolutionStore, resolveVideoAction } from "./resolve-video.js";
 import { MediaStitchStore, stitchTranscriptAction } from "./stitch.js";
 import { MediaTranscribeStore, transcribeChunksAction } from "./transcribe.js";
+import { MediaFrameStore, captureFramesAction } from "./capture-frames.js";
 
 // The media worker's composition ports. Stitching runs over the vault
 // alone; every other registration is built only when the provider and
@@ -24,6 +26,7 @@ export interface MediaPorts extends DomainWorkerPorts {
   DOWNLOAD_PROBE?: MediaProbePort;
   AUDIO_COMMANDS?: AudioCommandPort;
   AUDIO_PROBE?: AudioProbePort;
+  FRAME_COMMANDS?: FrameCommandPort;
   ITEM_SOURCE?: ItemSourcePort;
   VIDEO_RESOLVER?: VideoResolverPort;
   WORKDIR?: string;
@@ -65,6 +68,10 @@ export function composeMediaActions(
   if (speech) {
     const store = new MediaTranscribeStore({ vault, speech, now, release });
     registrations.push(transcribeChunksAction(store));
+  }
+  if (env.FRAME_COMMANDS && env.WORKDIR) {
+    registrations.push(captureFramesAction(new MediaFrameStore({ vault, objects: env.OBJECTS,
+      commands: env.FRAME_COMMANDS, workdir: env.WORKDIR, now, release })));
   }
   return new Map(registrations.map((action) => [action.id, action]));
 }
