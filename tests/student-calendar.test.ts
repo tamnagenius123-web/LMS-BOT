@@ -58,3 +58,42 @@ for (const outage of ["none", "digest", "enqueue"]) test("collect and read propo
   assert.ok(extracts.length > 0);
   assert.ok(extracts.every(row => !row.completion.resultJson.includes("다음 시간")));
 });
+
+test("a partial collection stays within its per-request calendar budget and all owner events paginate", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  let extracts = 0;
+  f.env.DIGEST = { async fetch(request) {
+    const command = await request.clone().json();
+    if (command.actionId === "notice-digest.extract") extracts++;
+    return digest.fetch(request, { OBJECTS: f.objects, AUDIT: new ObjectAudit(f.objects) });
+  } };
+  const upstream = f.collectorEnv.STUDENT_COLLECTION_SOURCE!;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
+    const connected = await upstream.open(owner);
+    assert.ok(connected);
+    return { ...connected, source: { ...connected.source, async list(target, cursor) {
+      const page = await connected.source.list(target, cursor);
+      return { ...page, items: Array.from({ length: 7 }, (_, i) => ({ ...page.items[0]!, itemId: "assignment-" + i, kind: "assignment" as const })) };
+    }, async body(target, header) {
+      return { ...await connected.source.body(target, header), body: "2099년 3월 2일 10:00에 과제를 제출하세요." };
+    } } };
+  } };
+  f.faults.set("synthetic-source-102", "unavailable");
+  const cookie = await f.connect();
+  const collection = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(collection.collection.result.status, "partial");
+  assert.equal(extracts, 3);
+  const page = async (cursor?: string) => (await f.request("/api/student/calendar", cookie,
+    { action: "list", requestId: crypto.randomUUID(), ...(cursor ? { cursor } : {}) })).json();
+  assert.equal((await page()).pending, true);
+  assert.equal(extracts, 6);
+  const first = await page();
+  assert.equal(first.pending, false);
+  assert.equal(extracts, 7);
+  assert.equal(first.events.length, 4);
+  const next = await page(first.cursor);
+  assert.equal(next.cursor, null);
+  const events = [...first.events, ...next.events];
+  assert.equal(new Set(events.map(event => event.eventKey)).size, 7);
+  assert.equal(events.filter(event => event.status === "confirmed").length, 1);
+});
