@@ -22,6 +22,10 @@ export function timetableOverviewPort(store: Pick<TimetableStore, "read">, term:
           name: course.title,
           schedule: course.meetings.map(m => weekdays[m.dayOfWeek] + " " + m.periodText).join(" · ") || null,
           room: [...new Set(course.meetings.map(m => m.room).filter(r => r.trim()))].join(" · ") || null,
+          meetings: course.meetings.map(m => ({
+            dayOfWeek: m.dayOfWeek, periodText: m.periodText, room: m.room.trim() ? m.room : null,
+            start: null, end: null,
+          })),
         })),
       };
     },
