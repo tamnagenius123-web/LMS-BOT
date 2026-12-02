@@ -1,5 +1,7 @@
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import type { DomainModelBinding, PaidEnvelope } from "../../../packages/contracts/src/domain-paid.js";
+import { boundDomainModel } from "../../../packages/core/src/domain-model.js";
 import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { CalendarStore, calendarApplyAction, calendarListAction, calendarReadAction } from "./calendar.js";
@@ -10,6 +12,7 @@ import { NoticeClassificationStore, noticeClassificationAction } from "./notice-
 // classification additionally uses the existing metered model port.
 export interface DigestPorts extends DomainWorkerPorts {
   MODEL?: ModelPort;
+  DOMAIN_MODEL?: DomainModelBinding;
   MODEL_PROFILE_REVISION?: string;
   NOTICE_POLICY_REVISION?: string;
   RELEASE?: string;
@@ -17,6 +20,7 @@ export interface DigestPorts extends DomainWorkerPorts {
 
 export function composeDigestActions(
   env: DigestPorts,
+  envelope?: PaidEnvelope,
 ): ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null {
   if (!env.OBJECTS) return null;
   const now = (): string => new Date().toISOString();
@@ -30,9 +34,10 @@ export function composeDigestActions(
     calendarListAction(calendar),
     noticeDigestAction(digest),
   ];
-  if (env.MODEL) {
+  const model = env.MODEL ?? boundDomainModel(env.DOMAIN_MODEL, envelope, "notice-digest.classify");
+  if (model) {
     registrations.push(noticeClassificationAction(new NoticeClassificationStore({
-      vault, model: env.MODEL, now, release,
+      vault, model, now, release,
       modelProfileRevision: env.MODEL_PROFILE_REVISION,
       policyRevision: env.NOTICE_POLICY_REVISION,
     })));

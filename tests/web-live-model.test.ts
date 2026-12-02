@@ -70,6 +70,18 @@ function live(overview: StudentOverview | null, connection: LiveConnection, patc
   return buildLiveViewModel({ overview, connection, now: NOW, state: liveInitialState(), analyses: new Map(), ...patch });
 }
 
+test("the timetable shows the stored revision time in Korea, independently of the collection round", () => {
+  const overview = { ...READY, updatedAt: "2026-09-13T16:45:00Z" } as const;
+  const model = live(overview, view({ updatedAt: "2026-09-15T01:00:00Z" }));
+  for (const area of ["courses", "classes", "calendar"] as const) {
+    assert.match(model.availability[area].reason, /시간표 기준 2026-09-14 01:45 KST/);
+  }
+  assert.equal(model.run.window, "—");
+  for (const current of [live(READY, view()), live(null, view()), live(overview, UNCONNECTED)]) {
+    assert.doesNotMatch(current.availability.calendar.reason, /시간표 기준/);
+  }
+});
+
 /** Strings and ids that exist only in the synthetic story (core/fixtures.ts). */
 const MARKERS = ["하린", "12/3", "lec13", "퀴즈 3", "데모 데이터 · 합성", "합성", "기말 지도", "7f3a", "탄력성", "07:30", "경제학 기초", "텍스트 분석", "n-ec-quiz", '"noteId":"study"', '"name":"복습 노트 초안"', "s-ec2"];
 function assertNoFixture(vm: ViewModel, label: string) {

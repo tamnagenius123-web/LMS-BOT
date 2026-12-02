@@ -3,6 +3,8 @@ import type {
   AudioCommandPort, AudioProbePort, DownloadPort, ItemSourcePort, MediaProbePort, VideoResolverPort,
 } from "../../../packages/contracts/src/media.js";
 import type { MeteredSpeechPort } from "../../../packages/contracts/src/speech.js";
+import type { DomainSpeechBinding, PaidEnvelope } from "../../../packages/contracts/src/domain-paid.js";
+import { boundDomainSpeech } from "../../../packages/providers/src/speech-gate.js";
 import type { FrameCommandPort } from "../../../packages/contracts/src/media-highlights.js";
 import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
@@ -19,6 +21,7 @@ import { MediaFrameStore, captureFramesAction } from "./capture-frames.js";
 // need a local workdir, which a deployment unit supplies).
 export interface MediaPorts extends DomainWorkerPorts {
   SPEECH?: MeteredSpeechPort;
+  DOMAIN_SPEECH?: DomainSpeechBinding;
   DOWNLOAD?: DownloadPort;
   DOWNLOAD_PROBE?: MediaProbePort;
   AUDIO_COMMANDS?: AudioCommandPort;
@@ -32,6 +35,7 @@ export interface MediaPorts extends DomainWorkerPorts {
 
 export function composeMediaActions(
   env: MediaPorts,
+  envelope?: PaidEnvelope,
 ): ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null {
   if (!env.OBJECTS) return null;
   const now = (): string => new Date().toISOString();
@@ -60,8 +64,9 @@ export function composeMediaActions(
     });
     registrations.push(resolveVideoAction(store));
   }
-  if (env.SPEECH) {
-    const store = new MediaTranscribeStore({ vault, speech: env.SPEECH, now, release });
+  const speech = env.SPEECH ?? boundDomainSpeech(env.DOMAIN_SPEECH, envelope);
+  if (speech) {
+    const store = new MediaTranscribeStore({ vault, speech, now, release });
     registrations.push(transcribeChunksAction(store));
   }
   if (env.FRAME_COMMANDS && env.WORKDIR) {

@@ -34,6 +34,7 @@ await build({
       export { UserKnowledgeDORuntime as UserKnowledgeDO } from "./src/durable/user-knowledge-object.ts";
       export { PythonKernelDO } from "./src/durable/python-kernel-object.ts";
       export { StudentCollectionAuthorityEntrypoint } from "./src/student-collection-authority-entrypoint.ts";
+      export { DomainModelEntrypoint, DomainSpeechEntrypoint } from "./src/domain-paid-entrypoint.ts";
       const compressed = Uint8Array.from(atob(${JSON.stringify(payload)}), c => c.charCodeAt(0));
       export default withStudentWeb(
         gateway,
