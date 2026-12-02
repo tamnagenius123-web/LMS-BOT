@@ -12,15 +12,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: ALL bootstrap structural suites (not product tests)
-        run: python3 -B -m unittest discover -s ci/policy -p 'test_*.py' -v
+      - name: Bootstrap checks and PR-head decision index
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -B -m unittest discover -s ci/policy -p 'test_*.py'
+          if [[ -n "$PR_HEAD" ]]; then
+            index_tree=$(mktemp -d)
+            git archive "$PR_HEAD" decisions.tsv decisions/rows scripts/decisions-index.py | tar -x -C "$index_tree"
+            python3 -B "$index_tree/scripts/decisions-index.py" --check
+          fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
@@ -34,19 +42,21 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: node ci/affected/scope.mjs
-      - name: Install ffmpeg (media tests run the real tools instead of skipping)
+      - name: Prepare media tools
         if: steps.heavy.outputs.ffmpeg == 'true'
-        timeout-minutes: 4
+        timeout-minutes: 1
         run: |
-          # A stalled mirror must not eat the whole job: each attempt is bounded and retried.
-          for attempt in 1 2 3; do
-            if timeout 70 sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 update -qq \
-              && timeout 70 sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 install -y -qq --no-install-recommends ffmpeg; then
-              break
-            fi
-            echo "ffmpeg install attempt $attempt failed or timed out"
-          done
-          ffmpeg -version | head -1
+          # Refresh Ubuntu only: image lists can be stale, and unrelated apt sources can stall for minutes.
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            test -r /etc/apt/sources.list.d/ubuntu.sources
+            apt_options=(-o Acquire::Retries=0 -o Acquire::http::Timeout=10
+              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
+            timeout 20 sudo apt-get "${apt_options[@]}" -o APT::Get::List-Cleanup=0 \
+              -o APT::Update::Error-Mode=any -o Acquire::Languages=none update -qq
+            timeout 35 sudo apt-get "${apt_options[@]}" install -y -qq --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version >/dev/null
+          ffprobe -version >/dev/null
       - name: Install pinned Lean for the proof checks
         if: steps.heavy.outputs.lean == 'true'
         run: |
@@ -62,7 +72,7 @@ jobs:
       - name: Build the gateway with the offline student app
         run: node workers/gateway/build.mjs
       - name: Test the affected-suite selector
-        run: node --test ci/affected/selector.test.mjs ci/affected/scope.test.mjs
+        run: node --test ci/affected/selector.test.mjs ci/affected/scope.test.mjs ci/affected/run.test.mjs
       - name: Run product tests against the tested merge base (ALL on main)
         env:
           PR_BASE: ${{ steps.heavy.outputs.base }}

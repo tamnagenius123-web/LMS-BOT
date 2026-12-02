@@ -29,14 +29,6 @@ on:
     branches: [main]
     paths:
       - decisions/rows/**
-  pull_request:
-    branches: [main]
-    paths:
-      - decisions.tsv
-      - decisions/README.md
-      - scripts/decisions-index.py
-      - ci/policy/test_decisions_index.py
-      - .github/workflows/decisions-index.yml
   workflow_dispatch:
 permissions:
   contents: read
@@ -44,22 +36,7 @@ concurrency:
   group: decisions-index
   cancel-in-progress: false
 jobs:
-  verify:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          # Judge the PR's own tree, not the merge result: on a moving
-          # main the merge result can hold row files this PR predates,
-          # which would read as a stale index rather than a wrong one.
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-      - name: Generator self-test (round-trip and failure cases)
-        run: python3 scripts/decisions-index.py --self-test
-      - name: Index is current
-        run: python3 scripts/decisions-index.py --check
+  # PR index consistency and generator tests run in ci's bootstrap; policy checks the trusted-base rules.
   regenerate:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:

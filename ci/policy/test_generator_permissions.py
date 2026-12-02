@@ -28,11 +28,7 @@ class GeneratorPermissions(unittest.TestCase):
                 self.assertEqual(section(lines, "permissions", 0), ["  contents: read"])
                 triggers = section(lines, "on", 0)
                 events = {line.strip()[:-1] for line in triggers if re.fullmatch(r"  [\w-]+:", line)}
-                expected = {"push", "workflow_dispatch"}
-                if name == "decisions-index":
-                    expected.add("pull_request")
-                    self.assertIn("    branches: [main]", section(triggers, "pull_request", 2))
-                self.assertEqual(events, expected)
+                self.assertEqual(events, {"push", "workflow_dispatch"})
                 self.assertIn("    branches: [main]", section(triggers, "push", 2))
                 jobs = section(lines, "jobs", 0)
                 for job in (line.strip()[:-1] for line in jobs if re.fullmatch(r"  [\w-]+:", line)):
@@ -54,15 +50,12 @@ class GeneratorPermissions(unittest.TestCase):
                         self.assertEqual(allowed, ref == "refs/heads/main" and event in ("push", "workflow_dispatch"),
                                          (name, event, ref))
 
-    def test_decisions_pr_verifier_keeps_read_only_checkout(self):
-        lines = workflow("decisions-index")
-        verify = section(section(lines, "jobs", 0), "verify", 2)
-        self.assertIn("    if: github.event_name == 'pull_request'", verify)
-        steps = section(verify, "steps", 4)
-        self.assertEqual(sum("uses: actions/checkout@" in line for line in steps), 1)
-        self.assertIn("          persist-credentials: false", steps)
-        self.assertIn("          ref: ${{ github.event.pull_request.head.sha }}", steps)
-        self.assertFalse(any("secrets" in line.lower() or "github.token" in line.lower() or "token:" in line.lower()
-                             for line in verify))
-        self.assertIn("        run: python3 scripts/decisions-index.py --self-test", steps)
-        self.assertIn("        run: python3 scripts/decisions-index.py --check", steps)
+    def test_pr_policy_runs_the_read_only_base_checker_without_an_empty_push_job(self):
+        lines = workflow("policy")
+        triggers = section(lines, "on", 0)
+        self.assertEqual({line.strip()[:-1] for line in triggers if re.fullmatch(r"  [\w-]+:", line)},
+                         {"pull_request_target"})
+        self.assertEqual(section(lines, "permissions", 0), ["  contents: read"])
+        self.assertIn("          ref: ${{ github.event.pull_request.base.sha }}", lines)
+        self.assertIn("          persist-credentials: false", lines)
+        self.assertIn("        run: python3 -B ci/policy/bootstrap.py", lines)
