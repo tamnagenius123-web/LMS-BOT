@@ -7,6 +7,7 @@
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
 import { livePhase } from "../core/live-model.js";
+import { appliedCalendar } from "./applied-calendar.js";
 import { loadCourseDates, type CourseDates } from "./course-dates.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
@@ -38,7 +39,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
-  const clearDates = () => { dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
+  const calendar = appliedCalendar(emit);
+  const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => { epoch++; overview = null; connection = null; clearDates(); emit(); };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
@@ -65,7 +67,12 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection, ...(courseDates ? { courseDates } : {}) }),
+    calendarPage(mode) {
+      if (changing || suspended || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
+      if (mode === "first" && calendar.page) return;
+      void calendar.load(mode === "next");
+    },
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(calendar.page ? { appliedCalendar: calendar.page } : {}), ...(courseDates ? { courseDates } : {}) }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {
       if (changing || suspended) return;

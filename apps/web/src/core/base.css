@@ -141,9 +141,9 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
    Live: student-live's own surfaces (.student-live and its children). Preview: an honest note and a button.
    Options restyle .lms-account and .lms-account .student-live inside their slot; they never rename them. */
 #lms-account-park, .lms-account[hidden] { display: none; }
-lms-course-dates { display: block; min-width: 0; overflow-wrap: anywhere; }
-lms-course-dates button { max-width: 100%; white-space: normal; text-align: start; color: inherit; font: inherit; cursor: pointer; }
-lms-course-dates mark { background: #ffec9b; color: #302710; }
+:is(lms-course-dates, lms-applied-calendar) { display: block; min-width: 0; overflow-wrap: anywhere; }
+:is(lms-course-dates, lms-applied-calendar) button { max-width: 100%; white-space: normal; text-align: start; color: inherit; font: inherit; cursor: pointer; }
+:is(lms-course-dates, lms-applied-calendar) mark { background: #ffec9b; color: #302710; }
 .lms-account { display: block; min-width: 0; color: inherit; font: inherit; overflow-wrap: anywhere; }
 .lms-account[data-source="preview"] { padding: 16px 0; }
 .lms-account__title { margin: 0 0 8px; font-size: 18px; font-weight: 700; }

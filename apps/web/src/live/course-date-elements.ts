@@ -10,7 +10,7 @@ export function registerCourseDates(ctx: AppContext) {
     private unsubscribe?: () => void;
     private reading?: AbortController;
     private opened?: HTMLElement;
-    private lastModel?: Pick<AppContext["model"], "courseDates"> & { date: string; reason: string };
+    private lastModel?: Pick<AppContext["model"], "courseDates" | "appliedCalendar"> & { date: string; reason: string };
 
     connectedCallback() {
       const ctx = contexts.get(this.ownerDocument)!;
@@ -21,8 +21,8 @@ export function registerCourseDates(ctx: AppContext) {
     private render() {
       const model = contexts.get(this.ownerDocument)!.model, dates = model.courseDates;
       const date = model.clock.iso.slice(0, 10), reason = model.availability.deadlines.reason;
-      if (this.lastModel?.date === date && this.lastModel.courseDates === dates && this.lastModel.reason === reason) return;
-      this.lastModel = { date, courseDates: dates, reason };
+      if (this.lastModel?.date === date && this.lastModel.courseDates === dates && this.lastModel.appliedCalendar === model.appliedCalendar && this.lastModel.reason === reason) return;
+      this.lastModel = { date, courseDates: dates, appliedCalendar: model.appliedCalendar, reason };
       this.reading?.abort(); this.opened = undefined;
       this.replaceChildren();
       const day = this.getAttribute("day");
@@ -35,6 +35,10 @@ export function registerCourseDates(ctx: AppContext) {
       if (day === null && monthDay === null && dates.unreadCourses) this.append("일부 과목의 본문을 읽지 못했어요");
       for (const row of dates.rows) {
         const c = row.candidate;
+        // An applied event already supplies this exact candidate in the calendar. Other views keep their source list.
+        if ((this.hasAttribute("calendar") || day !== null || monthDay !== null) && model.appliedCalendar?.events.some(event =>
+          event.courseKey === row.courseKey && event.source.artifactId === row.artifactId && event.source.revisionId === row.revisionId &&
+          event.candidate.span.start === c.span.start && event.candidate.span.end === c.span.end)) continue;
         const offset = c.date ? (Date.parse(c.date + "T00:00:00Z") - today) / 86400000 : NaN;
         if (day !== null && (c.status !== "resolved" || offset !== Number(day) - model.clock.dayIndex)) continue;
         if (monthDay !== null && (c.status !== "resolved" ||

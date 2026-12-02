@@ -1,0 +1,100 @@
+import type { AppContext, LiveSource } from "../core/types.js";
+import { readDateExcerpt } from "./course-dates.js";
+
+const contexts = new WeakMap<Document, { ctx: AppContext; live: LiveSource }>();
+type CalendarModel = AppContext["model"];
+
+export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
+  contexts.set(document, { ctx, live });
+  if (customElements.get("lms-applied-calendar")) {
+    document.querySelectorAll<HTMLElement & { bind(): void }>("lms-applied-calendar").forEach(el => el.bind());
+    return;
+  }
+  class AppliedCalendarElement extends HTMLElement {
+    private stop?: () => void;
+    private stopRoute?: () => void;
+    private reading?: AbortController;
+    private rendered?: { active: boolean; page: CalendarModel["appliedCalendar"]; courses: string; date: string };
+    connectedCallback() { this.bind(); }
+    bind() {
+      this.disconnectedCallback();
+      const { ctx } = contexts.get(this.ownerDocument)!;
+      this.stop = ctx.subscribe(() => this.render());
+      this.stopRoute = ctx.onRoute(() => this.render());
+      this.render();
+    }
+    disconnectedCallback() { this.stop?.(); this.stopRoute?.(); this.reading?.abort(); this.rendered = undefined; }
+    private render() {
+      const { ctx, live } = contexts.get(this.ownerDocument)!;
+      const model = ctx.model, page = model.appliedCalendar, active = ctx.route.view === "calendar";
+      const date = model.clock.iso.slice(0, 10);
+      const courses = JSON.stringify(model.courses.map(c => [c.id, c.name]));
+      if (this.rendered?.active === active && this.rendered.page === page && this.rendered.courses === courses && this.rendered.date === date) {
+        // A first read can become eligible when the connection arrives after the overview.
+        if (active && !page) this.ensurePage(ctx, live);
+        return;
+      }
+      this.rendered = { active, page, courses, date };
+      this.reading?.abort();
+      this.replaceChildren();
+      if (!active) return;
+      if (!page) {
+        this.ensurePage(ctx, live);
+        return;
+      }
+      const day = this.getAttribute("day"), monthDay = this.getAttribute("month-day");
+      const list = day === null && monthDay === null;
+      const doc = this.ownerDocument;
+      const button = (label: string, action: () => void) => {
+        const node = doc.createElement("button");
+        node.type = "button"; node.textContent = label; node.addEventListener("click", action); return node;
+      };
+      if (list) {
+        const status = doc.createElement("p");
+        status.setAttribute("role", "status");
+        status.textContent = page.state === "unavailable" ? "적용된 일정을 읽을 수 없어요"
+          : page.state === "loading" ? "적용된 일정을 읽고 있어요"
+          : page.pending ? "일정 반영 확인 대기"
+          : page.events.length ? "적용된 일정" : page.cursor ? "이 페이지에 적용된 일정이 없어요" : "적용된 일정이 없어요";
+        this.append(status);
+        if (page.state !== "loading") this.append(button("일정 새로고침", () => live.calendarPage?.("refresh")));
+        if (page.cursor) this.append(button("일정 더 보기", () => live.calendarPage?.("next")));
+      }
+      for (const row of page.events) {
+        if (day !== null && (!row.date || (Date.parse(row.date + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000 !== Number(day) - model.clock.dayIndex)) continue;
+        if (monthDay !== null && row.date !== date.slice(0, 8) + monthDay.padStart(2, "0")) continue;
+        const box = doc.createElement("div"), excerpt = doc.createElement("div");
+        const label = { proposed: "제안", confirmed: "확정", cancelled: "취소" }[row.status];
+        const course = model.courses.find(c => c.id === row.courseKey)?.name;
+        const reason = row.status === "cancelled" ? "원문에서 날짜가 삭제됐어요"
+          : row.status !== "proposed" ? null : row.reason?.startsWith("conflicts with confirmed event") ? "같은 시간에 확정된 일정이 있어요"
+          : row.candidate.flags.includes("midnight-day-ambiguous") ? "자정이 어느 날인지 확인해 주세요"
+          : row.candidate.flags.includes("time-unresolved") ? "시간을 확인해 주세요" : "날짜를 확인해 주세요";
+        const summary = [label, course, row.periodStart, row.date, row.time, row.candidate.text, reason].filter(Boolean).join(" · ");
+        const open = button(summary + " · 원문", async () => {
+          this.reading?.abort();
+          this.querySelectorAll("[data-excerpt]").forEach(el => el.replaceChildren());
+          const read = this.reading = new AbortController();
+          excerpt.textContent = "원문을 확인하고 있어요";
+          try {
+            const value = await readDateExcerpt({ courseKey: row.courseKey, ...row.source, candidate: row.candidate }, read.signal);
+            if (read.signal.aborted || !excerpt.isConnected) return;
+            const mark = doc.createElement("mark"); mark.textContent = value.match;
+            excerpt.replaceChildren(value.before, mark, value.after);
+          } catch {
+            if (!read.signal.aborted && excerpt.isConnected) excerpt.textContent = "현재 열 수 있는 원문에서 이 근거를 확인하지 못했어요";
+          }
+        });
+        excerpt.dataset.excerpt = ""; excerpt.setAttribute("aria-live", "polite");
+        box.append(open, excerpt); this.append(box);
+      }
+    }
+    private ensurePage(ctx: AppContext, live: LiveSource) {
+      queueMicrotask(() => {
+        if (this.isConnected && contexts.get(this.ownerDocument)?.ctx === ctx && ctx.route.view === "calendar")
+          live.calendarPage?.("first");
+      });
+    }
+  }
+  customElements.define("lms-applied-calendar", AppliedCalendarElement);
+}

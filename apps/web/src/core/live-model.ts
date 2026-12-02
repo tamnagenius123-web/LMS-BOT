@@ -39,6 +39,7 @@ import type {
 export { AREAS };
 
 export interface LiveModelInput {
+  appliedCalendar?: LiveSnapshot["appliedCalendar"];
   courseDates?: LiveSnapshot["courseDates"];
   /** null: not read yet, or cleared by an account change. */
   overview: StudentOverview | null;
@@ -508,6 +509,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
 
   return {
     source: "live",
+    appliedCalendar: phase === "verified" && o?.status === "ready" ? input.appliedCalendar : undefined,
     courseDates,
     availability,
     review: "live",

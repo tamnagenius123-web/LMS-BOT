@@ -45,6 +45,23 @@ test("candidate reads start only for verified courses and a late reply cannot po
   assert.equal(source.snapshot().courseDates, undefined);
 });
 
+test("a student account change fences the pending calendar page before its old response arrives", async t => {
+  let deliver!: (response: Response) => void;
+  const send = t.mock.method(globalThis, "fetch", () => new Promise<Response>(resolve => { deliver = resolve; }));
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: view() }),
+    async () => ({ rows: [], unreadCourses: 0 }));
+  source.overview(READY);
+  await source.load();
+  source.calendarPage?.("first");
+  assert.equal(source.snapshot().appliedCalendar?.state, "loading");
+  source.account("changing");
+  source.calendarPage?.("refresh");
+  assert.equal(send.mock.callCount(), 1);
+  deliver(Response.json({ events: [], cursor: "old-account", pending: true }));
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(source.snapshot().appliedCalendar, undefined);
+});
+
 function live(overview: StudentOverview | null, connection: LiveConnection, patch: Partial<LiveModelInput> = {}): ViewModel {
   return buildLiveViewModel({ overview, connection, now: NOW, state: liveInitialState(), analyses: new Map(), ...patch });
 }

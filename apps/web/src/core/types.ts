@@ -408,11 +408,13 @@ export type LiveConnection = StudentConnectionView | "unavailable" | null;
 export interface LiveSnapshot {
   overview: StudentOverview | null;
   connection: LiveConnection;
+  appliedCalendar?: import("../live/applied-calendar.js").CalendarPage;
   courseDates?: import("../live/course-dates.js").CourseDates;
 }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {
   snapshot(): LiveSnapshot;
+  calendarPage?(mode: "first" | "refresh" | "next"): void;
   /** Called after every snapshot change; returns the unsubscribe. */
   subscribe(listener: () => void): () => void;
   /** The persistent account panel (student-live's surfaces) that ctx.ui.accountSlot moves into an option. */
@@ -427,6 +429,7 @@ export interface LiveSource {
 
 export interface ViewModel {
   /** Evidence read for the current account, cleared with its overview. */
+  appliedCalendar?: import("../live/applied-calendar.js").CalendarPage;
   courseDates?: import("../live/course-dates.js").CourseDates;
   /** Where every value below came from. Live values come only from the student's real sources or local edits. */
   source: DataSource;

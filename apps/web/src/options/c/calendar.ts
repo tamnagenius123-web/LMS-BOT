@@ -65,7 +65,7 @@ export function initCalendar(app: AppC): ViewMod {
       <aside class="cal-side">
         ${miniHTML(vm, today, dl)}
         <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${esc(c.id)}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div>${live && av.courses.state !== "ok" ? `<p class="t-cap muted cand-none">${esc(av.courses.reason)}</p>` : ""}</div>
-        <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : live ? `<lms-course-dates></lms-course-dates>` : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
+        <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : live ? `<lms-course-dates calendar></lms-course-dates>` : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
           ${vm.candidates.filter(c => c.confirmed).map(c => `<div class="cand-done"><span class="tag ink">${I.ok}확정 · 내가</span><span>${esc(c.title)} · ${esc(c.confirmed?.label ?? "")}</span><button class="btn-link" type="button" data-unconfirm="${esc(c.id)}">되돌리기</button></div>`).join("")}</div></div>
         ${vm.materials.length ? `<div><h4>내 자료 일정 <span class="t-mono">${md.length}</span></h4><div class="mat-list">${farMats.length ? farMats.slice(0, 6).map(x => `<button type="button" class="mat-row" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="t-mono">${esc(x.d.date ?? "날짜 미정")}</span><span class="grow-1">${esc(x.m.material.title)}</span>${x.d.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("") : '<p class="t-cap muted">이번 주에 모두 올렸어요.</p>'}</div></div>` : ""}
         <div class="t-cap muted side-note">학교 시간표 수업은 옮길 수 없어요. 후보와 내 블록만 움직여요.</div>
@@ -74,7 +74,7 @@ export function initCalendar(app: AppC): ViewMod {
         <div class="cal-h"><h2>${esc(mode === "plan" ? vm.plan.range : vm.week.label)}</h2><span class="t-mono ks">${esc(vm.clock.weekLabel)}</span>
           <div class="r"><button class="btn btn-ghost btn-sm" type="button" data-wk>오늘</button><div class="segm" role="tablist" id="c-cal-seg"><span class="ind"></span>${([["week", "주"], ["month", "월"], ["plan", "플랜"]] as const).map(([k, l]) => `<button role="tab" type="button" aria-selected="${mode === k}" data-mode="${k}">${l}</button>`).join("")}</div></div></div>
         ${live ? `<div class="cal-why ${av.calendar.state === "ok" ? "" : "gap"}"><p class="t-cap">${esc(av.calendar.reason)}</p>${av.calendar.state === "ok" || av.calendar.state === "loading" ? "" : '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>'}</div>` : ""}
-        <div id="c-cal-body">${mode === "plan" ? planHTML(vm) : weekHTML(vm, days, md)}</div>
+        ${live ? "<lms-applied-calendar></lms-applied-calendar>" : ""}<div id="c-cal-body">${mode === "plan" ? planHTML(vm) : weekHTML(vm, days, md)}</div>
       </section></div>`;
     bindBody();
     requestAnimationFrame(() => moveSeg(true));
@@ -101,7 +101,7 @@ export function initCalendar(app: AppC): ViewMod {
     const hours = Array.from({ length: H1 - H0 }, (_, i) => H0 + i), now = toMin(vm.clock.time) / 60;
     const agentRows = vm.plan.rows.filter((r): r is Extract<PlanRowView, { kind: "task" }> => r.kind === "task" && r.who === "agent");
     const pins = (d: number) => {
-      const out: string[] = live ? [`<lms-course-dates day="${d}"></lms-course-dates>`] : [];
+      const out: string[] = live ? [`<lms-applied-calendar day="${d}"></lms-applied-calendar><lms-course-dates day="${d}"></lms-course-dates>`] : [];
       for (const a of vm.week.allDay.filter(x => x.day === d)) {
         const hot = a.kind === "milestone" || a.kind === "deadline";
         const dd = hot ? vm.deadlines.find(x => x.courseId === a.courseId && a.text.includes(x.title))?.dday : null;
