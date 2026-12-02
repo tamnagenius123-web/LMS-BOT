@@ -9,6 +9,12 @@ const courseSchema = z.strictObject({
   name: z.string().trim().min(1).max(300),
   schedule: z.string().trim().min(1).max(300).nullable(),
   room: z.string().trim().min(1).max(160).nullable(),
+  meetings: z.array(z.strictObject({
+    dayOfWeek: z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]),
+    periodText: z.string().min(1).max(300),
+    room: z.string().min(1).max(160).nullable(),
+    start: z.null(), end: z.null(),
+  })).max(300).optional(),
 });
 const ownerFields = { tenantId: browserRefSchema, userId: browserRefSchema };
 const readySchema = z.strictObject({

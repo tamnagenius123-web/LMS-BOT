@@ -21,7 +21,8 @@ test("student overview: actual gateway → owner-scoped committed timetable afte
   assert.equal(ready.status, 200);
   assert.equal(ready.headers.get("cache-control"), "private, no-store");
   assert.deepEqual(await ready.json(), { status: "ready", updatedAt,
-    courses: [{ id: term + "/FIXTURE-001/01", name: f.names.owner, schedule: "월 3-4", room: "FIXTURE-ROOM" }] });
+    courses: [{ id: term + "/FIXTURE-001/01", name: f.names.owner, schedule: "월 3-4", room: "FIXTURE-ROOM",
+      meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM", start: null, end: null }] }] });
   assert.deepEqual(f.reads, [[tenantId, owner]]);
   const other = await get(f.peerToken);
   assert.equal(other.status, 200);
