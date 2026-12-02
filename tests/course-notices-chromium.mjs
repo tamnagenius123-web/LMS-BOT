@@ -31,6 +31,8 @@ try {
   const assignments = Array.from({ length: 20 }, (_, i) => ({
     itemId: "zz-homework-" + i, kind: "assignment", title: "과제 소음 " + i, body: "과제 본문",
   }));
+  assignments[0].title = "과제 일정 근거";
+  assignments[0].body = "과제 안내: 2026년 12월 3일 자정까지 제출하세요.";
   const items = new Map([
     [sourceId, [{ ...wanted[0], body: "이전 리비전 본문", modifiedAt: "2099-01-01T00:00:00Z" }, ...assignments]],
     [otherSource, Array.from({ length: 64 }, (_, i) => ({ itemId: "other-" + i, kind: "notice", title: "다른 과목 공지 " + i, body: "다른 과목 본문" }))],
@@ -83,7 +85,7 @@ try {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== origin) { external.push(url.origin); return route.abort(); }
     const response = await app.fetch(new Request(url, { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
-    if (url.pathname === "/api/student/course-notices")
+    if (url.pathname === "/api/student/course-notices" && ["list", "read"].includes(req.postDataJSON().action))
       actions.push({ input: req.postDataJSON(), status: response.status, output: await response.clone().json() });
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
   });
@@ -156,6 +158,16 @@ try {
   const editor = notes.getByLabel("노트 본문", { exact: true });
   await editor.waitFor();
   assert.equal(await editor.inputValue(), noteBody);
+  await page.clock.setFixedTime(new Date("2026-12-02T03:00:00Z"));
+  for (const theme of ["a", "b", "c", "d"]) {
+    await page.goto(origin + "/?onboarding=0&ui=" + theme + "#calendar");
+    const pin = page.locator('lms-course-dates[day="3"]:visible button').filter({ hasText: "과제 일정 근거" }).first();
+    await pin.click();
+    const box = pin.locator("..");
+    await box.locator("mark").waitFor();
+    assert.match(await pin.innerText(), /후보 · 확인 전.*D-1/);
+    assert.equal(await box.locator("mark").textContent(), "2026년 12월 3일 자정");
+  }
   assert.deepEqual(external, []);
   assert.equal(outbound, 0);
   console.log("PASS 390px production student collection namespace: 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved.");

@@ -69,7 +69,7 @@ export function initBoard(app: AppC): ViewMod {
         </div>
       </header>
       <aside class="wb-tray" id="c-wb-tray" aria-label="수집함"><div class="tray-h"><span class="t-section">수집함</span><span class="t-cap muted">오늘</span><button class="icon-btn r" id="c-tray-x" type="button" aria-label="수집함 접기">${I.x}</button></div>
-        <div class="tray-sub">끌어서 보드에 놓으면 원문 줄이 같이 와요</div><div class="tray-list" id="c-tray-list"></div></aside>
+        <div class="tray-sub">끌어서 보드에 놓으면 원문 줄이 같이 와요</div>${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="c-tray-list"></div></aside>
       <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" hidden>수집함</button>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${TOOLS.map(([k, l, p]) => `<button class="tb" type="button" data-tool="${k}" aria-pressed="${k === "v"}" title="${l} (${k.toUpperCase()})" aria-label="${l}"><svg viewBox="0 0 20 20">${p}</svg><kbd>${k.toUpperCase()}</kbd></button>`).join("")}
