@@ -27,6 +27,49 @@ test("audit admission failure prevents school timetable reads and learning-data 
   assert.deepEqual(await f.objects.list("obj/"), []);
 });
 
+test("a different attested school owner is rejected before the timetable is read", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const source = f.collectorEnv.STUDENT_COLLECTION_SOURCE!;
+  let timetableReads = 0;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(scope) {
+    const opened = await source.open(scope);
+    assert.ok(opened?.timetable);
+    return { ...opened, owner: { ...scope, userId: "other-synthetic-student" },
+      async timetable() { timetableReads++; return opened.timetable!(); } };
+  } };
+  const response = await f.request("/api/student/collect", cookie, {});
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).collection.status, "blocked");
+  assert.equal(timetableReads, 0);
+  assert.deepEqual(f.calls, []);
+  assert.deepEqual(await f.vault.listHeads(owner.tenantId), []);
+});
+
+test("school timetable captures cannot supply server-owned fields before publication", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const source = f.collectorEnv.STUDENT_COLLECTION_SOURCE!;
+  for (const extra of [{ tenantId: owner.tenantId }, { userId: owner.userId }, { syncId: "school-supplied" }]) {
+    f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(scope) {
+      const opened = await source.open(scope);
+      assert.ok(opened?.timetable);
+      return { ...opened, async timetable() { return { ...await opened.timetable!(), ...extra }; } };
+    } };
+    const response = await f.request("/api/student/collect", cookie, {});
+    assert.equal(response.status, 200);
+    const view = await response.json();
+    assert.equal(view.collection.status, "blocked");
+    assert.equal(view.collection.result, undefined);
+    assert.deepEqual(await f.vault.listHeads(owner.tenantId), []);
+    assert.deepEqual(f.calls, []);
+  }
+
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = source;
+  const retry = await f.request("/api/student/collect", cookie, {});
+  assert.equal((await retry.json()).collection.result.status, "collected");
+});
+
 test("the execution lease prevents a second same-generation capture while the first sync is pending", async t => {
   const f = studentCollectionFixture(); t.after(f.close);
   const cookie = await f.connect(), owner = await f.owner(cookie);
