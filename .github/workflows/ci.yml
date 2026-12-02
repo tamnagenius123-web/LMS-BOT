@@ -41,19 +41,35 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-        run: node ci/affected/scope.mjs
+        run: |
+          node ci/affected/scope.mjs
+          echo "media_cache=ffmpeg-${ImageOS}-${ImageVersion}-${RUNNER_ARCH}-v1" >> "$GITHUB_OUTPUT"
+      - name: Cache media package downloads
+        if: steps.heavy.outputs.ffmpeg == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/ffmpeg-cache/*.deb
+          key: ${{ steps.heavy.outputs.media_cache }}
       - name: Prepare media tools
         if: steps.heavy.outputs.ffmpeg == 'true'
-        timeout-minutes: 1
+        timeout-minutes: 3
         run: |
-          # Refresh Ubuntu only: image lists can be stale, and unrelated apt sources can stall for minutes.
+          # Cache downloads, but authenticate every restored package against fresh Ubuntu metadata.
           if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
             test -r /etc/apt/sources.list.d/ubuntu.sources
+            archives=$(mktemp -d "$RUNNER_TEMP/ffmpeg-archives.XXXXXX")
+            chmod 755 "$archives"
+            mkdir -p "$RUNNER_TEMP/ffmpeg-cache"
             apt_options=(-o Acquire::Retries=0 -o Acquire::http::Timeout=10
+              -o Dir::Cache::archives="$archives" -o APT::Keep-Downloaded-Packages=true
               -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-)
-            timeout 20 sudo apt-get "${apt_options[@]}" -o APT::Get::List-Cleanup=0 \
+            timeout 30 sudo apt-get "${apt_options[@]}" -o APT::Get::List-Cleanup=0 \
               -o APT::Update::Error-Mode=any -o Acquire::Languages=none update -qq
-            timeout 35 sudo apt-get "${apt_options[@]}" install -y -qq --no-install-recommends ffmpeg
+            sudo apt-get "${apt_options[@]}" -o Acquire::ForceHash=SHA256 \
+              --print-uris install -y --no-install-recommends ffmpeg > "$RUNNER_TEMP/ffmpeg-packages"
+            python3 -B ci/media_cache.py "$RUNNER_TEMP/ffmpeg-cache" "$archives" < "$RUNNER_TEMP/ffmpeg-packages"
+            timeout 90 sudo apt-get "${apt_options[@]}" install -y -qq --no-install-recommends ffmpeg
+            cp --remove-destination "$archives"/*.deb "$RUNNER_TEMP/ffmpeg-cache/"
           fi
           ffmpeg -version >/dev/null
           ffprobe -version >/dev/null
