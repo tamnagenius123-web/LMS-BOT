@@ -1,3 +1,5 @@
+import { timetableReference } from "./core/kst.js";
+
 export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
 export type StudentOverview =
   | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
@@ -76,7 +78,13 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
       return;
     }
     setNoteCourses?.(result.courses, "ready");
-    if (!result.courses.length) { status.textContent = "아직 수집된 시간표가 없어요."; return; }
+    const time = doc.createElement("p");
+    if (result.updatedAt) time.textContent = timetableReference(result.updatedAt);
+    if (!result.courses.length) {
+      status.textContent = "아직 수집된 시간표가 없어요.";
+      if (result.updatedAt) status.append(time);
+      return;
+    }
     const list = doc.createElement("ul");
     for (const course of result.courses) {
       const item = doc.createElement("li");
@@ -90,8 +98,6 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
       item.append(open);
       list.append(item);
     }
-    const time = doc.createElement("p");
-    if (result.updatedAt) time.textContent = "마지막 수집: " + new Date(result.updatedAt).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
     status.replaceChildren(list, time, notices.panel);
   };
   const clear = (state: "hidden" | "account") => {
