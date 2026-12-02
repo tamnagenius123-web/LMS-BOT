@@ -30,10 +30,10 @@ async function fixture(t: TestContext) {
   const env = { AUDIT: audit as AuditPort, VAULT: bucket, STUDENT_OVERVIEW: timetableOverviewPort(timetable, term),
     APP_SESSIONS: { async readSession() { return { ...state.actor, ...(state.verified ? { studentMemoryVerified: true as const } : {}),
       enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
-  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string } = {}) {
+  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string } = {}) {
     const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
     const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, code, section), kind: opts.kind ?? "notice",
-      sourceId, itemId: id, title: "공지 " + id, body: "원문 " + id, sourceLocator: "fixture:original", attachments: [],
+      sourceId, itemId: id, title: "공지 " + id, body: opts.body ?? "원문 " + id, sourceLocator: "fixture:original", attachments: [],
       modifiedAt: stamp, bodyFetched: true };
     const artifact: Artifact<RawItem> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId: "raw/" + sourceId + "/" + id,
       revisionId: opts.revision ?? "r1", contentHash: id + (opts.revision ?? "r1"), kind: "RawItem", state: "complete",
@@ -50,6 +50,48 @@ async function fixture(t: TestContext) {
   }), env);
   return { audit, bucket, db, env, courseKey, other, owner, peer, state, enroll, seed, send, vault };
 }
+
+test("date pages bind course, cursor and original revision and preserve unconfirmed body spans", async t => {
+  const f = await fixture(t);
+  const body = "제출은 2026년 6월 8일 자정까지입니다.";
+  const assignment = await f.seed("a", { kind: "assignment", body });
+  await f.seed("b", { body: "내일" });
+  await f.seed("c", { kind: "video", body });
+  await f.seed("d", { peer: true, body });
+  await f.seed("e", { section: "02", body });
+  await f.seed("f");
+  const list = await (await f.send({ action: "list" })).json();
+  assert.ok(list.cursor);
+  assert.equal((await f.send({ action: "dates", cursor: list.cursor })).status, 409);
+  const page = await f.send({ action: "dates" });
+  assert.equal(page.status, 200);
+  const { sources, cursor } = await page.json();
+  assert.ok(cursor);
+  assert.equal((await f.send({ action: "list", cursor })).status, 409);
+  assert.deepEqual(sources.map((source: { kind: string }) => source.kind), ["assignment", "notice"]);
+  const [first, second] = sources;
+  assert.deepEqual(Object.keys(first).sort(), ["artifactId", "dates", "kind", "revisionId", "title"]);
+  assert.equal(first.artifactId, assignment.artifactId);
+  assert.equal(first.revisionId, assignment.revisionId);
+  assert.equal(first.dates.length, 1);
+  assert.ok(first.dates[0].flags.includes("midnight-day-ambiguous"));
+  assert.equal(second.dates[0].date, "2026-01-02");
+  const detail = await f.send({ action: "date-source", ...assignment });
+  assert.equal(detail.status, 200);
+  const original = await detail.json();
+  assert.equal(original.body, body);
+  const candidate = first.dates[0];
+  assert.equal(body.slice(candidate.span.start, candidate.span.end), candidate.text);
+  assert.equal((await f.send({ action: "dates" }, false)).status, 401);
+  f.state.canRead = false;
+  assert.equal((await f.send({ action: "dates" })).status, 403);
+  f.state.canRead = true;
+  await f.enroll(["01"], false);
+  assert.equal((await f.send({ action: "dates" })).status, 409);
+  assert.equal((await f.send({ action: "dates", courseKey: f.other })).status, 404);
+  f.env.STUDENT_OVERVIEW.readOverview = async () => { throw Error("unavailable"); };
+  assert.equal((await f.send({ action: "dates" })).status, 503);
+});
 
 test("the student's timetable opens only current, personally observed notices for its exact source and section", async t => {
   const f = await fixture(t);
