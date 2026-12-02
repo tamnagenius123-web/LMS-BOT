@@ -3,7 +3,7 @@ import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { RevisionStoredError, VaultStore } from "../../../packages/vault/src/vault-store.js";
-import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
+import { r2ObjectStore, type R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 

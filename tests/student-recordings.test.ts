@@ -4,7 +4,7 @@ import gateway from "../workers/gateway/src/index.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
-import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
+import { r2ObjectStore } from "../packages/vault/src/r2-object-store.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 
 // PCM bytes are generated silence, not a microphone or student recording.
