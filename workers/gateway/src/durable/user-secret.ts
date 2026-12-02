@@ -1,5 +1,10 @@
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
 import type { ModelRequest } from "../../../../packages/contracts/src/model.js";
+import type { DomainPaidAction, DomainModelAction } from "../../../../packages/contracts/src/domain-paid.js";
+import type { StudentCollectionAuthority } from "../../../../packages/contracts/src/student-collection.js";
+import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/src/speech.js";
+import type { SpeechAudioPort } from "../../../../packages/providers/src/openrouter-speech.js";
+import { DomainPaidFunding, paidReply } from "./domain-paid-funding.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
@@ -22,6 +27,7 @@ export class UserSecretAuthority {
     env: Readonly<Record<string, string | undefined>>,
     private readonly acceptsTenant: (tenantId: string) => Promise<boolean>,
     private readonly proposalTransport?: typeof fetch,
+    private readonly domainPorts?: { sessionCurrent(authority: StudentCollectionAuthority): Promise<boolean>; audio?: SpeechAudioPort; now?: () => number },
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS secret_authority_scope (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -89,6 +95,22 @@ export class UserSecretAuthority {
     await this.authorize(tenantId, userId);
     return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed);
   }
+  private async domainFunding(a: StudentCollectionAuthority) {
+    await this.authorize(a.tenantId, a.userId);
+    return new DomainPaidFunding(this.sql, this.vaultEnv, a.tenantId, () => {
+      const state = this.connectionEpoch(), student = this.students.connectionState(a.tenantId, a.userId);
+      return state.epoch === a.generation && !state.closed && student.sealed && student.record?.verificationStatus === "verified";
+    }, async () => !!await this.domainPorts?.sessionCurrent(a), this.proposalTransport ?? fetch, this.domainPorts?.audio, this.domainPorts?.now);
+  }
+  async domainPaidReady(a: StudentCollectionAuthority, action: DomainPaidAction) {
+    return (await this.domainFunding(a)).ready(action);
+  }
+  domainGenerate(a: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest) {
+    return paidReply(async () => (await this.domainFunding(a)).generate(action, request));
+  }
+  domainTranscribe(a: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number) {
+    return paidReply(async () => (await this.domainFunding(a)).transcribe(chunk, profile, attempt));
+  }
   async generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
     await this.authorize(tenantId, userId);
     const { epoch } = this.connectionEpoch();
@@ -144,7 +166,7 @@ export class UserSecretAuthority {
 export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
-  | "usage" | "generateStudentProposal" | "studentProposalReady">;
+  | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

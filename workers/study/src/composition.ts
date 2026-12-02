@@ -1,5 +1,7 @@
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import type { DomainModelBinding, PaidEnvelope } from "../../../packages/contracts/src/domain-paid.js";
+import { boundDomainModel } from "../../../packages/core/src/domain-model.js";
 import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { domainD1Progress } from "../../../packages/vault/src/domain-d1.js";
 import { PageProgressStore } from "../../../packages/vault/src/progress.js";
@@ -15,6 +17,7 @@ import {
 // (the metered broker adapter), which a provider unit supplies.
 export interface StudyPorts extends DomainWorkerPorts {
   MODEL?: ModelPort;
+  DOMAIN_MODEL?: DomainModelBinding;
   // A trusted broker routing revision enables reuse across runs.
   MODEL_PROFILE_REVISION?: string;
   RELEASE?: string;
@@ -22,6 +25,7 @@ export interface StudyPorts extends DomainWorkerPorts {
 
 export function composeStudyActions(
   env: StudyPorts,
+  envelope?: PaidEnvelope,
 ): ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null {
   if (!env.OBJECTS) return null;
   const now = (): string => new Date().toISOString();
@@ -38,8 +42,9 @@ export function composeStudyActions(
       readStudyProgressAction(publish),
     );
   }
-  if (env.MODEL) {
-    const build = new StudyPageBuildStore({ vault, model: env.MODEL, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release });
+  const model = env.MODEL ?? boundDomainModel(env.DOMAIN_MODEL, envelope, "study-page-builder.build");
+  if (model) {
+    const build = new StudyPageBuildStore({ vault, model, modelProfileRevision: env.MODEL_PROFILE_REVISION, now, release });
     registrations.push(buildStudyPageAction(build));
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;

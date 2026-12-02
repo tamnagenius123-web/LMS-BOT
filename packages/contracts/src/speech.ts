@@ -31,7 +31,7 @@ declare const meteredSpeechBrand: unique symbol;
 // not exported, so the only producer is `guardedSpeechPort`; chunk dispatch accepts nothing else.
 export interface MeteredSpeechPort {
   readonly [meteredSpeechBrand]: true;
-  transcribe(chunk: SpeechChunk, profile: SpeechProfile): Promise<MeteredSpeechResult>;
+  transcribe(chunk: SpeechChunk, profile: SpeechProfile, attempt?: number): Promise<MeteredSpeechResult>;
 }
 export function usableSpeechProfile(p: SpeechProfile): boolean {
   return p.evaluated && !!p.model && !!p.pricingRevision && p.diarization && p.wordTimestamps && p.cleanedText;

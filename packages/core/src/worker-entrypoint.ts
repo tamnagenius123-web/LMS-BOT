@@ -48,7 +48,7 @@ export interface WorkerEntrypointConfig<Env extends WorkerEnvPorts> {
   worker: string;
   // Builds the worker's action registry from the bound ports, or null
   // when the ports the composition needs are not bound.
-  compose: (env: Env) => ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null;
+  compose: (env: Env, envelope: ActionEnvelope) => ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null;
 }
 
 interface ActionEnvelope {
@@ -59,6 +59,7 @@ interface ActionEnvelope {
   pluginId?: string;
   resourceRefs?: readonly ArtifactRef[];
   input: unknown;
+  authority?: unknown;
 }
 
 function isEnvelope(body: unknown): body is ActionEnvelope {
@@ -96,7 +97,7 @@ export function createWorkerFetch<Env extends WorkerEnvPorts>(
     catch { return json({ ok: false, code: "bad_request", reason: "body must be JSON" }, 400); }
     if (!isEnvelope(body))
       return json({ ok: false, code: "bad_request", reason: "envelope requires requestId, tenantId, userId, actionId, input" }, 400);
-    const actions = config.compose(env);
+    const actions = config.compose(env, body);
     const audit = env.AUDIT ?? (env.SQL ? new SqliteAudit(env.SQL) : undefined);
     if (!actions || !audit)
       return json({ ok: false, code: "worker_unavailable", reason: `${config.worker} composition ports are not bound` }, 503);
