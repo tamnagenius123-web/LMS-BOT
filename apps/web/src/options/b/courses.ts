@@ -3,6 +3,7 @@
 // and a transcript synced to the real 전사 lines, segment cards that go to the board or the note with their
 // 원문, the course's notices, and the run Gantt. Attendance is deliberately absent (owner decision).
 import type { Change, CourseView, Source, ViewModel } from "../../core/types.js";
+import { mountCourseLectures } from "../../course-lectures.js";
 import { cname, isLive, liveRound, liveWhy, pipeHTML, statusHTML, sw, TONE_ORDER, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { renderRunGantt } from "./today.js";
 import { $, $$, anim, closest, esc, evidenceHTML, ICON, must, reduced, toast } from "./kit.js";
@@ -15,6 +16,8 @@ export function initCourses(app: AppB): ViewMod {
   const host = must("#v-courses");
   host.innerHTML = `<div class="courses" id="crsRoot"></div>`;
   const rootEl = must("#crsRoot"), live = isLive(m());
+  const lectures = live ? mountCourseLectures(document) : null;
+  if (lectures) life.add(lectures.dispose);
   let sel = live ? "" : "ec", t = 0, playing = 0;
 
   const videoOf = (vm: ViewModel, id: string): Source | undefined => Object.values(vm.sources).find(s => s.courseId === id && s.kind === "video");
@@ -48,6 +51,7 @@ export function initCourses(app: AppB): ViewMod {
           : `<p class="crs-round"><span class="sec-s">수집 결과</span>${statusHTML(c)}${why ? `<span>${esc(why)}</span>` : ""}<span class="dim">새 항목 모름</span></p>`}${unavailHTML(av.inbox.reason)}${unavailHTML(av.run.reason || av.courses.reason)}</div>
       </section>` : unavailHTML(av.courses.reason, "crs-unavail")}
       ${matsHTML(vm)}`;
+    if (lectures) { lectures.setCourses(vm.courses, c?.id); rootEl.append(lectures.panel); }
   }
   function render() {
     const vm = m();
@@ -150,7 +154,7 @@ export function initCourses(app: AppB): ViewMod {
   });
   return {
     enter(sub) { if (sub && m().courses.some(c => c.id === sub) && sub !== sel) { sel = sub; t = 0; stop(); } render(); },
-    leave() { stop(); },
+    leave() { stop(); lectures?.clear(); },
     onChange(_vm: ViewModel, c: Change) {
       if (app.quiet || app.view !== "courses") return;
       if (c.scopes.some(s => ["run", "review", "materials", "inbox"].includes(s))) render();

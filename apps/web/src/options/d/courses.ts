@@ -3,6 +3,7 @@
 // action is 'LMS에서 제출하기 ↗', the collection record) and the student's own materials. Ported from trial D
 // js/pages.js; attendance is deliberately absent (owner decision 5).
 import type { CourseView, ViewModel } from "../../core/types.js";
+import { mountCourseLectures } from "../../course-lectures.js";
 import type { AppD, ViewMod } from "./app.js";
 import { $, $$, anim, cc, closest, E, esc, icon, KIND, kindWord, liveCourseCount, measuredRatio, orb, quoteHtml, reduced, srcLine, srcRef, stChip, toast } from "./kit.js";
 
@@ -10,6 +11,8 @@ const TABS = ["개요", "강의 영상", "공지", "과제", "수집 기록"];
 
 export function initCourses(app: AppD): ViewMod {
   const { ctx, life } = app;
+  const lectures = app.live() ? mountCourseLectures(document) : null;
+  if (lectures) life.add(lectures.dispose);
   let host: HTMLElement;
   let cur: string | null = null, tab = 1;
   const m = () => app.m();
@@ -112,6 +115,7 @@ export function initCourses(app: AppD): ViewMod {
   function render() {
     const vm = m(), c = cur ? vm.courses.find(x => x.id === cur) : undefined;
     host.innerHTML = c ? hubHTML(vm, c) : indexHTML(vm);
+    if (lectures) { lectures.setCourses(vm.courses, c?.id); host.append(lectures.panel); }
     if (c) requestAnimationFrame(tabInd);
   }
   function tabInd() {
@@ -169,6 +173,7 @@ export function initCourses(app: AppD): ViewMod {
   }
   return {
     mount(el) { host = el; host.addEventListener("click", onClick); life.on(window, "resize", () => { if (app.view === "courses") tabInd(); }); },
+    hide() { lectures?.clear(); },
     show(sub) {
       const next = sub && m().courses.some(c => c.id === sub) ? sub : null;
       if (next !== cur) tab = next === "ec" && !app.live() ? 1 : 0;
