@@ -52,6 +52,8 @@ node scripts/run-student-browser-acceptance.mjs --version <worker-version-uuid>
 
 감사 기록은 설정한 D1에 저장하고, D1이 없으면 기존 VAULT를 사용합니다. 가동 중인 워커의 감사 백엔드를 바꿀 때는 이전 요청의 재실행을 방지하도록 기존 승인·완료 기록을 이관한 뒤 전환합니다. 학습 페이지 진행 저장에는 D1 또는 동기 SQL 포트가 필요합니다. 담당자는 게이트웨이와 내부 도메인 읽기 결과를 #764에 기록합니다. 유료 모델·음성 작업의 활성화에는 학생별 연결과 승인된 예산 정책이 별도로 필요합니다.
 
+이미 named 도메인 진입점이 있는 환경에서는 게이트웨이의 `DomainModelEntrypoint`와 `DomainSpeechEntrypoint`를 먼저 제공하고 digest·study의 `DOMAIN_MODEL`, media의 `DOMAIN_SPEECH`를 연결합니다. 새 환경에서는 도메인 health와 저장소 진입점을 먼저 올린 뒤 두 RPC 바인딩을 활성화합니다. 학생별 Secret DO 안의 `registerDomainPaidPolicy`가 승인한 작업·유효기간·BYOK 경로·가격·예산을 기록합니다. 이 함수의 입력은 운영자가 승인한 값이며 서비스 바인딩 자체는 지출을 승인하지 않습니다. #764에 권한 없는 읽기·과금 거부와 실제 바인딩 검증 결과를 남깁니다.
+
 ## 6. 첫 배포 전에 남은 결정·작업
 
 - [x] 배포 토큰 경로 확정 — 소유자가 기존 토큰 권한을 직접 편집해 Workers 쓰기를 포함 (계정 토큰 active·Workers Scripts Write 실측).

@@ -1,13 +1,10 @@
 import { z } from "zod";
 import { ModelFault, type ModelRequest, type PaidMeter } from "../../../../packages/contracts/src/model.js";
-import { resolveRoute } from "../../../../packages/contracts/src/provider-connection.js";
-import { ConnectionService } from "../../../../packages/providers/src/connection-service.js";
-import { DEPLOYMENT_MASTER_KEY_ENV, DEPLOYMENT_MASTER_KEY_VERSION } from "../../../../packages/providers/src/env-provider.js";
+import { DEPLOYMENT_MASTER_KEY_ENV } from "../../../../packages/providers/src/env-provider.js";
+import { billingDay, studentPayerBinding } from "./student-payer-binding.js";
 import { TenantProviderFactory } from "../../../../packages/providers/src/provider-factory.js";
 import { TERRA_MODEL, TERRA_PRICING, type TerraAttemptMeter } from "../../../../packages/providers/src/terra.js";
-import { masterKeyFromEnv } from "../../../../packages/vault/src/credentials.js";
 import { SqlitePaidCounter } from "../../../../packages/vault/src/paid-counter.js";
-import { ProviderCredentialVault } from "../../../../packages/vault/src/provider-credentials.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { isAppTenant } from "./authority-scope.js";
 
@@ -29,7 +26,6 @@ export function registerStudentProposalPolicy(sql: SqlPort, owner: string, polic
   sql.run("INSERT INTO student_proposal_policy VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET policy=excluded.policy", owner, serialized);
 }
 
-const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
 const unavailable = () => new ModelFault("budget_wait", "student proposal generation unavailable");
 function resolveFunding(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
   owner: string, currentStudent: () => boolean) {
@@ -40,21 +36,8 @@ function resolveFunding(sql: SqlPort, env: Readonly<Record<string, string | unde
   const serialized = readPolicy();
   if (typeof serialized !== "string") throw unavailable();
   const policy = policySchema.parse(JSON.parse(serialized));
-  const credentials = new ProviderCredentialVault(sql, masterKeyFromEnv(env, DEPLOYMENT_MASTER_KEY_ENV, DEPLOYMENT_MASTER_KEY_VERSION));
-  const connections = new ConnectionService(sql, { credentials, checks: { async check() { return null; } } });
-  const selected = () => connections.selectedConnection(owner, owner, "generation");
-  const current = () => {
-    const connection = selected(), now = Date.now();
-    return now >= policy.startsAtMs && now < policy.endsAtMs && readPolicy() === serialized && currentStudent()
-      && connection?.provider === "openai" && connection.credentialKind === "api-key" && connection.tenantId === owner && connection.userId === owner
-      && connection.connectionId === policy.connectionId && connection.credentialVersion === policy.credentialVersion
-      && connection.routeRevision === policy.routeRevision && connection.pricingRevision === policy.priceRevision
-      && resolveRoute(connection, "generation").status === "resolved"
-      && credentials.currentVersion({ tenantId: owner, userId: owner, connectionId: policy.connectionId }) === policy.credentialVersion;
-  };
-  const connection = selected();
-  if (!connection || !current()) throw unavailable();
-  return { credentials, connection, policy, current };
+  return { policy, ...studentPayerBinding(sql, env, owner, policy, "openai", "generation",
+    () => readPolicy() === serialized && currentStudent()) };
 }
 
 export function studentProposalReady(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
@@ -67,7 +50,7 @@ export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<
   if (request.tenantId !== owner || !["summary-notes", "exam-prep"].includes(request.task))
     throw new ModelFault("invalid_input", "invalid student proposal scope");
   const { credentials, connection, policy, current } = resolveFunding(sql, env, owner, currentStudent);
-  const counter = new SqlitePaidCounter(sql, owner, () => day.format(Date.now()), {
+  const counter = new SqlitePaidCounter(sql, owner, () => billingDay.format(Date.now()), {
     capUSD: policy.capUSD, subBudgetsUSD: { generation: policy.generationUSD },
   });
   const meter: PaidMeter & TerraAttemptMeter = {

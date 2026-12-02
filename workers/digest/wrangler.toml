@@ -1,7 +1,17 @@
 name = "lms-bot-digest"
+
 main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
+
+[vars]
+MODEL_PROFILE_REVISION = "openai-gpt-6.1-terra-2026-11-29"
+NOTICE_POLICY_REVISION = "notice-classification/v1"
 
 [[r2_buckets]]
 binding = "VAULT"
 bucket_name = "lms-bot-vault"
+
+[[services]]
+binding = "DOMAIN_MODEL"
+service = "lms-bot-gateway"
+entrypoint = "DomainModelEntrypoint"
