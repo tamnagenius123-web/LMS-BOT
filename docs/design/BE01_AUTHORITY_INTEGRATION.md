@@ -107,6 +107,12 @@ The repository and recorded deployment still leave these operational dependencie
 
 Updating the web bundle alone therefore cannot establish school authentication or populate real timetable/notice originals. Deployment and the designated account tester's real authentication/collection readback remain separate work. This synthetic product evidence does not complete BE01's deployed readback, BA11's school observation or BA12.1's original acceptance conditions, and adds no completed item to the original 223-item count.
 
+## School-session refusal readback
+
+Collection refusals may carry a validated `CollectionFault` independently of the previous stored receipt. An observed school-session expiry or an awaiting-auth resume refusal records `reauth_required`; application authority, lease, binding or audit failures do not imply school expiry. The gateway persists this attempt's fault through the existing generation-fenced connection port and conditions unreceipted failures on the receipt sequence seen at request start. A delayed failure therefore cannot replace a later successful round. The nullable fault column migrates existing records without discarding their receipt, and a verified reconnect or newer successful collection clears the old fault.
+
+The student needs item and session chip consume that explicit signal and reopen the existing login form. Stored timetable courses remain visible: overview's legacy `reauth_required` union is reserved and is not produced from collection faults. No between-round school-session probe or new handoff capability is implied. Synthetic regression covers expiry before/during preparation, resume refusal, durable reconstruction and concurrent response ordering; real-school acceptance for #820 still depends on #814/#816 and the designated deployment/account owner.
+
 ## Collector service binding contract
 
 The gateway's `COLLECTOR` binding selects `CollectorServiceEntrypoint`, exported by the collector's configured `src/worker-entry.ts`. The default HTTP entrypoint provides liveness only. The named service keeps the existing action and collection interfaces and requires the shared `StudentCollectionAuthority` contract for overview reads. No new credential store or resource is introduced.

@@ -50,6 +50,10 @@ export type CollectionFault = "reauth_required" | "source_unavailable" | "reques
   // The course has more pages than one round may read: the cursor is checkpointed and the
   // next round continues — a bound that was reached, not a source that was down.
   | "page_limit_reached";
+export function isCollectionFault(value: unknown): value is CollectionFault {
+  return typeof value === "string" && ["reauth_required", "source_unavailable", "request_budget_exhausted",
+    "invalid_output", "conflicting_target", "page_limit_reached"].includes(value);
+}
 export interface CourseResult {
   target: CourseTarget; status: "collected" | "awaiting-auth" | "failed";
   snapshot: CourseSnapshot; fault?: CollectionFault;

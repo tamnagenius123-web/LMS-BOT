@@ -1,5 +1,6 @@
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
+import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
   DEPLOYMENT_MASTER_KEY_ENV, DeploymentProviderEnv, type DeploymentProviderStatus, type DeploymentProviderValidation,
   type DeploymentRegistrationReport, type DeploymentSecretPresence,
@@ -60,10 +61,10 @@ export class UserSecretAuthority {
     this.assertCurrentEpoch(expectedEpoch);
     this.students.recordVerification(tenantId, userId, status, reason);
   }
-  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult): Promise<void> {
+  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): Promise<void> {
     await this.authorize(tenantId, userId);
     this.assertCurrentEpoch(expectedEpoch);
-    this.students.recordCollection(tenantId, userId, status, reason, result);
+    this.students.recordCollection(tenantId, userId, status, reason, result, fault, expectedResultSequence);
   }
   async studentRevokeCredential(tenantId: string, userId: string, epoch?: number): Promise<boolean> {
     await this.authorize(tenantId, userId);
