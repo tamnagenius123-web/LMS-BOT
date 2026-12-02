@@ -324,6 +324,10 @@ export class UserRuntimeDO {
     return new DeploymentProviderEnv(this.sql, this.env);
   }
 
+  beginProposal(...args: Parameters<TaskScheduleStore["beginProposal"]>) { return this.schedules.beginProposal(...args); }
+  finishProposalStage(...args: Parameters<TaskScheduleStore["finishProposalStage"]>) { return this.schedules.finishProposalStage(...args); }
+  studentTasks(...args: Parameters<TaskScheduleStore["studentTasks"]>) { return this.schedules.studentTasks(...args); }
+
   schedule(tenantId: string, envelope: TaskEnvelope): ScheduleView {
     return this.schedules.schedule(tenantId, envelope);
   }
@@ -344,6 +348,10 @@ export class UserRuntimeDO {
 }
 
 export interface UserRuntimeStubLike {
+  beginProposal?(...args: Parameters<TaskScheduleStore["beginProposal"]>): Promise<ReturnType<TaskScheduleStore["beginProposal"]>> | ReturnType<TaskScheduleStore["beginProposal"]>;
+  finishProposalStage?(...args: Parameters<TaskScheduleStore["finishProposalStage"]>): Promise<ReturnType<TaskScheduleStore["finishProposalStage"]>> | ReturnType<TaskScheduleStore["finishProposalStage"]>;
+  studentTasks?(...args: Parameters<TaskScheduleStore["studentTasks"]>): Promise<ReturnType<TaskScheduleStore["studentTasks"]>> | ReturnType<TaskScheduleStore["studentTasks"]>;
+
   semanticNotebook?: UserRuntimeDO["semanticNotebook"];
   studentFeedback: UserRuntimeDO["studentFeedback"];
   setSessionFence(digest: string, session: unknown): Promise<void>;

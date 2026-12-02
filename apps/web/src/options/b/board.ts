@@ -1,3 +1,4 @@
+import { bindBoardQuiz } from "../../board-quiz.js";
 // Option B 「스튜디오」 — 보드. Ported from trial B js/board.js onto core board ops: a hand-built canvas with
 // pan/zoom, M2 magnetic tray drag (원문 줄 travels with the card), stickies in Kcalli, student wires (solid,
 // wobbly) vs agent wires (dashed until accepted), and M3: the named agent cursor carries the cards of a real
@@ -32,6 +33,7 @@ export function boardHTML(live = false): string {
       <button type="button" data-tool="select" class="on" aria-label="선택 V">${ICON("cursor")}<kbd>V</kbd></button><button type="button" data-tool="hand" aria-label="손 H">${ICON("hand")}<kbd>H</kbd></button><span class="tb-sep"></span>
       <button type="button" data-tool="sticky" aria-label="스티키 S">${ICON("sticky")}<kbd>S</kbd></button><button type="button" data-tool="text" aria-label="텍스트 T">${ICON("text")}<kbd>T</kbd></button>
       <button type="button" data-tool="wire" aria-label="화살표 A">${ICON("wire")}<kbd>A</kbd></button><button type="button" data-tool="frame" aria-label="프레임 F">${ICON("frame")}<kbd>F</kbd></button><span class="tb-sep"></span>
+      ${live ? '<button type="button" data-live-quiz>노트로 퀴즈 만들기</button>' : ""}
       <button class="tb-agent" type="button" data-bact="tidy">${ICON("agent")}<span>정리 맡기기</span><kbd>⌘↵</kbd></button></div>
     <div class="wb-empty" id="wbEmpty" hidden><p id="wbEmptyT"></p>${live ? `<p class="wb-empty-s dim" id="wbEmptyS"></p><p class="wb-empty-k mono dim">S 스티키 · T 텍스트 · F 프레임 · A 화살표</p>` : `<button class="btn lime" type="button" data-bact="all">${ICON("board")}수집함 전부 올리기</button>`}</div>
   </div>`;
@@ -39,11 +41,12 @@ export function boardHTML(live = false): string {
 
 export function initBoard(app: AppB): ViewMod {
   const { ctx, life } = app, m = () => app.m(), live = isLive(m());
+  if (live) life.add(bindBoardQuiz(must("#v-board"), ctx));
   must("#v-board").innerHTML = boardHTML(live);
   /** Live: the agent is not connected yet — every agent entry says so instead of running a scripted proposal. */
   const agentOff = () => { toast(esc(m().availability.agent.reason)); return true; };
   // the agent entries stay where the student expects them, dimmed and titled with core's reason
-  if (live) $$<HTMLElement>("#wb .tb-agent, #wb [data-sel='tidy'], #wb [data-sel='quiz']").forEach(b => { b.dataset.off = ""; b.title = m().availability.agent.reason; });
+  if (live) $$<HTMLElement>("#wb .tb-agent, #wb [data-sel='tidy']").forEach(b => { b.dataset.off = ""; b.title = m().availability.agent.reason; });
   const vp = must("#wbVp"), world = must("#wbWorld"), wires = must<SVGSVGElement & HTMLElement>("#wbWires"), wb = must("#wb");
   let cam = { x: 40, y: 40, z: 1 }, camTouched = false, tool = "select", sel = new Set<string>(), oneByOne = false, booted = false;
   let running: { yield(): void } | null = null;

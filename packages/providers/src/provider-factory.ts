@@ -39,6 +39,7 @@ export interface TenantProviderFactoryDeps {
   audio: SpeechAudioPort;
   http?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
+  maySendOpenAiGeneration?: () => boolean;
   speechOptions?: OpenRouterSpeechOptions;
   embedding?: EmbeddingOptions;
   // BK06 composition binding for the BAZE route: the one catalog model
@@ -79,7 +80,8 @@ export class TenantProviderFactory {
         throw new ProviderFactoryRefusal("adapter_unavailable", "OpenAI generation requires durable request accounting");
       return new TerraTestAdapter(this.tenantId, connection.secretRef,
         this.keyVaultFor(connection), meter as TerraAttemptMeter, this.deps.http, this.deps.sleep,
-        { userId: this.userId, connectionId: connection.connectionId, credentialVersion: connection.credentialVersion });
+        { userId: this.userId, connectionId: connection.connectionId, credentialVersion: connection.credentialVersion },
+        this.deps.maySendOpenAiGeneration);
     }
     if (connection.provider === "ssu-baze" && connection.credentialKind === "api-key") {
       if (!this.deps.baze)
