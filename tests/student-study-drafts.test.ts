@@ -6,6 +6,7 @@ import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
+import { StudyPublicationStore } from "../workers/study/src/publish.js";
 import gateway from "../workers/gateway/src/index.js";
 
 test("a verified private student lists and confirms only their current draft revision", async t => {
@@ -56,8 +57,11 @@ test("a verified private student lists and confirms only their current draft rev
   assert.equal((await send({ action: "confirm", draft: current, approver: "other" })).status, 400);
   const confirmed = await send({ action: "confirm", draft: current }); assert.equal(confirmed.status, 200);
   const { publication } = await confirmed.json();
-  const stored = await vault.readRevision({ tenantId, ...publication });
-  assert.equal((stored?.data as { approver: string }).approver, userId);
+  const reader = new StudyPublicationStore({ vault, now: () => now, release: "fixture" });
+  const stored = await reader.read({ tenantId, userId, publication: { tenantId, ...publication } });
+  assert.equal(stored.status, "found");
+  assert.equal(stored.detail.approver, userId);
+  assert.deepEqual(stored.detail.draft, { tenantId, ...current });
   assert.deepEqual((await (await send({ action: "list" })).json()).drafts[0].publication, publication);
   assert.deepEqual(await (await send({ action: "confirm", draft: current })).json(), { publication });
   assert.doesNotMatch(JSON.stringify(db.sql.rows("SELECT * FROM action_audit")), /Fixture overview|First unit|Learning w1/);
