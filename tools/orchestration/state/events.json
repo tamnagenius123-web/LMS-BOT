@@ -1,8 +1,8 @@
 {
     "schema": "tracker-coordination-events/v1",
-    "asOf": "2026-12-02T03:29:48Z",
-    "boardRevision": 231,
-    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change.",
+    "asOf": "2026-12-02T03:48:50.177Z",
+    "boardRevision": 232,
+    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged.",
     "events": [
         {
             "kind": "heartbeat",
@@ -221,6 +221,22 @@
             "agentId": "dhkim0066 / generation 1 / resources: course date commands and live date candidate views; excludes confirmed calendar events and inbox classification; expires 2026-12-03T12:00:00+09:00; base 9199bc48",
             "signal": "progress",
             "unitId": "U43.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261202-u39-1-claim",
+            "at": "2026-12-02T03:48:50.177Z",
+            "agentId": "dhkim0066 / media integration / generation 1 / resources: student lecture readback, additive gateway route and coordinated live lecture view; excludes BA04.1 runtime lifecycle, VX02.2 capture page and paid provider authority; expires 2026-12-03T03:48:50.179Z; base 655b511a",
+            "signal": "progress",
+            "unitId": "U39.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261202-u42-claim",
+            "at": "2026-12-02T03:48:50.177Z",
+            "agentId": "dhkim0066 / media integration / generation 1 / resources: media frame capture/linking contract, fixed-command adapter, action composition and dedicated tests; excludes BA04.1 runtime lifecycle, VX02.2 capture page and paid provider authority; expires 2026-12-03T03:48:50.179Z; base 655b511a",
+            "signal": "progress",
+            "unitId": "U42"
         }
     ]
 }
