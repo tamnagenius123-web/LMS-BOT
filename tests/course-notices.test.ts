@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../packages/contracts/src/collection.js";
 import type { AuditPort } from "../packages/contracts/src/gateway.js";
+import { collectionNamespace } from "../packages/vault/src/collection-store.js";
 import { ObservedNotebookOriginals } from "../packages/vault/src/learner-memory/notebook-originals.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
@@ -10,6 +11,7 @@ import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
 import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.js";
 import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
+import { NoticeClassificationStore } from "../workers/digest/src/notice-classification.js";
 import gateway from "../workers/gateway/src/index.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 
@@ -104,9 +106,58 @@ test("the student's timetable opens only current, personally observed notices fo
     const page = await response.json(); notices.push(...page.notices); cursor = page.cursor;
   } while (cursor);
   assert.deepEqual(notices, [{ ...wanted, title: "공지 wanted" }]);
-  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted" });
+  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted", classification: null });
   for (const ref of [other, peer, wrongSource, assignment]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /공지 wanted|원문 wanted|raw\/source01/);
+});
+
+test("only ordinary notice detail discloses stored evidence, after rechecking the student's grant", async t => {
+  const f = await fixture(t), body = "시험 범위를 확인하세요.", pin = await f.seed("exam", { body });
+  let generations = 0;
+  const store = new NoticeClassificationStore({ vault: f.vault, release: "fixture", modelProfileRevision: "fixture-profile",
+    now: () => "2026-01-01T00:00:00Z", model: { async generate() {
+      generations++;
+      return { provider: "openai", model: "fixture-model", effort: "medium",
+        text: JSON.stringify({ categories: [{ kind: "exam", start: 0, end: 2 }], urgency: { level: "unspecified", spans: [] } }),
+        receipt: { providerRequestId: "fixture-generation", inputTokens: 4, outputTokens: 2, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+    } } });
+  const saved = await store.classify({ ...f.owner, source: { ...pin, tenantId: f.owner.tenantId }, runId: "fixture" });
+  assert.equal(saved.status, "classified");
+  const detail = await f.send({ action: "read", ...pin });
+  assert.equal(detail.status, 200);
+  assert.deepEqual(await detail.json(), { title: "공지 exam", body, classification: {
+    categories: [{ kind: "exam", evidence: { start: 0, end: 2, text: "시험" } }],
+    urgency: { level: "unspecified", evidence: [] },
+  } });
+  assert.deepEqual(await (await f.send({ action: "date-source", ...pin })).json(), { title: "공지 exam", body });
+  assert.equal(generations, 1);
+  assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /시험 범위|fixture-generation/);
+
+  const overview = f.env.STUDENT_OVERVIEW.readOverview;
+  let reads = 0;
+  // Publish a personal replacement while the old exact-detail request is in flight.
+  const old = (await f.vault.readRevision({ tenantId: f.owner.tenantId, ...pin }))!;
+  const replacement = { ...old, artifactId: (await collectionNamespace(f.owner)) + "/" + pin.artifactId,
+    revisionId: "personal-r2" };
+  await f.vault.putArtifact(replacement);
+  f.env.STUDENT_OVERVIEW.readOverview = async (...args) => {
+    if (++reads === 3) await f.vault.commitHead(replacement, null);
+    return overview(...args);
+  };
+  const shadowed = await f.send({ action: "read", ...pin });
+  assert.equal(shadowed.status, 200);
+  assert.deepEqual(await shadowed.json(), { title: "공지 exam", body, classification: null });
+  reads = 0;
+  f.env.STUDENT_OVERVIEW.readOverview = async (...args) => {
+    if (++reads === 2) {
+      const grants = await f.bucket.list({ prefix: "memory/ssu/observed-originals/" });
+      for (const row of grants.objects) await f.bucket.delete(row.key);
+    }
+    return overview(...args);
+  };
+  const revoked = await f.send({ action: "read", ...pin });
+  assert.equal(revoked.status, 404);
+  assert.deepEqual(await revoked.json(), {});
 });
 
 test("a previous personal grant cannot disclose an old head, a peer's replacement, or a deleted notice", async t => {

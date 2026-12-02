@@ -5,6 +5,7 @@ import type { ActionRegistration } from "../../../packages/contracts/src/gateway
 import { ModelFault, type ModelPort, type ModelResult } from "../../../packages/contracts/src/model.js";
 import type { ClassifyNoticeInput, ClassifyNoticeOutput, NoticeClassification, NoticeClassificationData,
   NoticeClassificationOutcome } from "../../../packages/contracts/src/notice-classification.js";
+import { noticeClassificationSchema, parseNoticeClassification } from "../../../packages/contracts/src/notice-classification.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
@@ -25,9 +26,6 @@ const span = z.strictObject({ start: position, end: position });
 const urgencyLevel = z.enum(["explicit_urgent", "unspecified"]);
 const modelShape = z.strictObject({ categories: z.array(span.extend({ kind })).min(1).max(6),
   urgency: z.strictObject({ level: urgencyLevel, spans: z.array(span).max(3) }) });
-const evidence = span.extend({ text: z.string() });
-const classificationShape = z.strictObject({ categories: z.array(z.strictObject({ kind, evidence })).min(1).max(6),
-  urgency: z.strictObject({ level: urgencyLevel, evidence: z.array(evidence).max(3) }) });
 const reference = z.strictObject({ tenantId: z.string().min(1), artifactId: z.string().min(1), revisionId: z.string().min(1) });
 const generationShape = z.strictObject({ provider: z.enum(["openai", "anthropic", "openrouter", "ssu-baze", "google"]),
   model: z.string().min(1), effort: z.enum(["low", "medium", "high"]), receipt: z.strictObject({
@@ -36,7 +34,7 @@ const generationShape = z.strictObject({ provider: z.enum(["openai", "anthropic"
   }) });
 const storedShape = z.strictObject({ cacheKey: z.string(), userId: z.string(), source: reference,
   sourceHash: z.string(), dateDigest: reference, generation: generationShape.nullable(), outcome: z.discriminatedUnion("status", [
-    z.strictObject({ status: z.literal("classified"), value: classificationShape }),
+    z.strictObject({ status: z.literal("classified"), value: noticeClassificationSchema }),
     z.strictObject({ status: z.literal("unresolved"), reason: z.enum(["invalid_model_output", "provider_invalid_output"]) }),
   ]) }).refine(data => (data.outcome.status === "unresolved" && data.outcome.reason === "provider_invalid_output")
     === (data.generation === null));
@@ -73,14 +71,57 @@ function anchors(source: ArtifactRef, outcome: NoticeClassificationOutcome): Evi
 }
 
 async function currentHeads(vault: VaultStore, source: ArtifactRef, dateDigest?: ArtifactRef,
-  classification?: ArtifactRef): Promise<boolean> {
+  classification?: ArtifactRef, pointer?: ArtifactRef): Promise<boolean> {
   // Repeat the dependencies to detect a change during the first read pass, with source last.
   // These independent heads are not a cross-artifact atomic snapshot.
   for (let pass = 0; pass < 2; pass++) {
-    for (const ref of [...(classification ? [classification] : []), ...(dateDigest ? [dateDigest] : []), source])
+    for (const ref of [...(pointer ? [pointer] : []), ...(classification ? [classification] : []), ...(dateDigest ? [dateDigest] : []), source])
       if (await vault.headRevision(ref.tenantId, ref.artifactId) !== ref.revisionId) return false;
   }
   return true;
+}
+
+type Owner = { tenantId: string; userId: string };
+const pointerId = async (owner: Owner, source: ArtifactRef): Promise<string> =>
+  "notice-classification-pointer/" + await hashValue([owner.tenantId, owner.userId, artifactRef(source)]);
+
+/** Bounded lookup: follow only current heads, never scan historical model profiles or call a model. */
+export async function readStoredNoticeClassification(vault: VaultStore, owner: Owner, ref: ArtifactRef,
+  body: string): Promise<NoticeClassification | null> {
+  if (ref.tenantId !== owner.tenantId) return null;
+  try {
+    const source = artifactRef(ref);
+    const pointer = await vault.readHead(owner.tenantId, await pointerId(owner, source));
+    if (!pointer || pointer.kind !== "NoticeClassificationPointer" || pointer.producer.pluginId !== manifest.id
+      || pointer.provenance.state !== "derived" || pointer.state !== "complete") return null;
+    const target = reference.safeParse(pointer.data);
+    if (!target.success || target.data.tenantId !== owner.tenantId
+      || JSON.stringify(pointer.inputRefs) !== JSON.stringify([source, target.data])) return null;
+    const [original, artifact] = await Promise.all([vault.readHead(owner.tenantId, source.artifactId),
+      vault.readHead(owner.tenantId, target.data.artifactId)]);
+    const raw = original?.data as Partial<RawItem> | undefined;
+    if (!original || refKey(original) !== refKey(source) || original.kind !== "RawItem" || original.state !== "complete"
+      || original.provenance.state !== "original" || original.inputRefs.length || raw?.kind !== "notice"
+      || raw.tenantId !== owner.tenantId || raw.bodyFetched !== true || raw.body !== body
+      || !artifact || refKey(artifact) !== refKey(target.data) || artifact.kind !== "NoticeClassification"
+      || artifact.state !== "complete" || artifact.producer.pluginId !== manifest.id || artifact.provenance.state !== "derived"
+      || artifact.courseKey !== raw.courseKey) return null;
+    const parsed = storedShape.safeParse(artifact.data);
+    if (!parsed.success) return null;
+    const data = parsed.data;
+    if (data.userId !== owner.userId || refKey(data.source) !== refKey(source) || data.sourceHash !== original.contentHash
+      || artifact.artifactId !== "notice-classification/" + data.cacheKey || data.outcome.status !== "classified"
+      || data.dateDigest.tenantId !== owner.tenantId || data.dateDigest.artifactId !== "date-candidates/" + source.artifactId
+      || JSON.stringify(artifact.inputRefs) !== JSON.stringify([source, data.dateDigest])
+      || JSON.stringify(artifact.evidenceRefs) !== JSON.stringify(anchors(source, data.outcome))) return null;
+    const dates = await vault.readHead(owner.tenantId, data.dateDigest.artifactId);
+    const dateData = z.object({ source: reference, sourceKind: z.literal("notice"), sourceStatus: z.literal("complete") }).safeParse(dates?.data);
+    if (!dates || refKey(dates) !== refKey(data.dateDigest) || dates.kind !== "NoticeDigest" || dates.state !== "complete"
+      || dates.provenance.state !== "derived" || JSON.stringify(dates.inputRefs) !== JSON.stringify([source]) || !dateData.success
+      || refKey(dateData.data.source) !== refKey(source)) return null;
+    const value = parseNoticeClassification(data.outcome.value, body);
+    return value && await currentHeads(vault, source, dates, artifact, pointer) ? value : null;
+  } catch { return null; }
 }
 
 // The worker calls this after its awaited audit completion, immediately before disclosure.
@@ -142,6 +183,7 @@ export class NoticeClassificationStore {
     const detail = cached && this.cached(cached, input, source, dates.digest, key);
     if (detail) {
       if (!await this.current(input.source, dates.digest)) return refused("notice evidence changed during readback");
+      if (!await this.publishPointer(input, artifactRef(cached!), dates.digest)) return refused("notice evidence changed during indexing");
       return { status: detail.outcome.status, classification: artifactRef(cached!), detail,
         dates: { digest: dates.digest, detail: dates.detail } };
     }
@@ -182,7 +224,18 @@ export class NoticeClassificationStore {
       producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
       inputRefs: [input.source, dates.digest], evidenceRefs: anchors(input.source, outcome), data }, this.deps.now);
     if (!await this.current(input.source, dates.digest)) return refused("notice evidence changed during publication");
+    if (!await this.publishPointer(input, ref, dates.digest)) return refused("notice evidence changed during indexing");
     return { status: outcome.status, classification: ref, detail: data, dates: { digest: dates.digest, detail: dates.detail } };
+  }
+
+  private async publishPointer(input: ClassifyNoticeInput, target: ArtifactRef, dates: ArtifactRef): Promise<boolean> {
+    // Publish unresolved outcomes too: a newer failure must not silently reuse an older label.
+    const { ref } = await publishRevision(this.deps.vault, { schemaVersion: "1", tenantId: input.tenantId,
+      artifactId: await pointerId(input, input.source), kind: "NoticeClassificationPointer", state: "complete",
+      provenance: { state: "derived", method: "owner notice classification lookup" },
+      producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
+      inputRefs: [input.source, target], evidenceRefs: [], data: target }, this.deps.now);
+    return currentHeads(this.deps.vault, input.source, dates, target, ref);
   }
 
   private async current(source: ArtifactRef, dateDigest?: ArtifactRef): Promise<boolean> {
@@ -202,12 +255,7 @@ export class NoticeClassificationStore {
       || refKey(data.source) !== refKey(input.source) || refKey(data.dateDigest) !== refKey(dateDigest)
       || JSON.stringify(artifact.inputRefs) !== JSON.stringify([input.source, dateDigest])
       || JSON.stringify(artifact.evidenceRefs) !== JSON.stringify(anchors(input.source, data.outcome))) return null;
-    if (data.outcome.status === "classified") {
-      const value = data.outcome.value;
-      const rebuilt = classifyBody({ categories: value.categories.map(c => ({ kind: c.kind, start: c.evidence.start, end: c.evidence.end })),
-        urgency: { level: value.urgency.level, spans: value.urgency.evidence.map(({ start, end }) => ({ start, end })) } }, (source.data as RawItem).body);
-      if (JSON.stringify(rebuilt) !== JSON.stringify(value)) return null;
-    }
+    if (data.outcome.status === "classified" && !parseNoticeClassification(data.outcome.value, (source.data as RawItem).body)) return null;
     return data;
   }
 }

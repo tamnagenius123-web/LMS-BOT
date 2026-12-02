@@ -1,3 +1,4 @@
+import { readDraftPage, publishStudentDraft, type DraftPage } from "./study-drafts.js";
 // DP03.2 live data source: the normal URL's snapshot of the student's real reads, fenced so nothing from an earlier
 // account or an earlier page life reaches the screen.
 // - overview: never fetched here. student-live's timetable reads GET /api/student/overview once per load and hands each
@@ -37,16 +38,22 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
   readDates = loadCourseDates,
-  readUsage: () => Promise<UsageRead> = loadStudentUsage): LiveController {
+  readUsage: () => Promise<UsageRead> = loadStudentUsage, fetcher: typeof fetch = fetch): LiveController {
   let usage: UsageRead | undefined, usageGeneration = 0;
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
+  let drafts: DraftPage | null = null, draftGeneration = 0, pageCursor: string | undefined;
   let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   const listeners = new Set<() => void>();
   let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const clearDates = () => { dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
-  const clear = () => { epoch++; usageGeneration++; usage = undefined; proposalRead++; proposalProgress = undefined; overview = null; connection = null; clearDates(); emit(); };
+  const clear = () => {
+    epoch++; usageGeneration++; usage = undefined;
+    proposalRead++; proposalProgress = undefined;
+    draftGeneration++; drafts = null; pageCursor = undefined;
+    overview = null; connection = null; clearDates(); emit();
+  };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
     if (dateRead) return;
@@ -72,10 +79,34 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection, ...(usage && { usage }), ...(courseDates && { courseDates }), ...(proposalProgress && { proposalProgress }) }),
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(usage && { usage }), ...(courseDates ? { courseDates } : {}), ...(drafts ? { studyDrafts: drafts } : {}), ...(proposalProgress && { proposalProgress }) }),
+    async pageStudy(cursor) {
+      if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
+        || overview?.status === "forbidden" || overview?.status === "reauth_required" || changing || suspended) return;
+      const ticket = ++draftGeneration;
+      const page = await readDraftPage(fetcher, cursor);
+      if (ticket !== draftGeneration) return;
+      pageCursor = cursor; drafts = page; emit();
+    },
+    async confirmStudy(pin) {
+      const active = drafts?.drafts.find(row => row.draft.artifactId === pin.artifactId && row.draft.revisionId === pin.revisionId);
+      if (!active || active.state !== "draft" || active.violations.length || active.publication || suspended || changing) return false;
+      const ticket = ++draftGeneration;
+      const confirmed = await publishStudentDraft(fetcher, pin);
+      if (ticket !== draftGeneration) return false;
+      const page = await readDraftPage(fetcher, pageCursor);
+      if (ticket !== draftGeneration) return false;
+      drafts = page; emit();
+      return !!confirmed && !!page?.drafts.some(row => row.draft.artifactId === pin.artifactId &&
+        row.draft.revisionId === pin.revisionId && row.publication?.artifactId === confirmed.artifactId &&
+        row.publication.revisionId === confirmed.revisionId);
+    },
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {
       if (changing || suspended) return;
+      if (next.status === "sign_in_required" || next.status === "reauth_required" || next.status === "forbidden") {
+        draftGeneration++; drafts = null;
+      }
       if (next.status === "sign_in_required" || next.status === "forbidden") {
         proposalRead++; proposalProgress = undefined;
         usageGeneration++;
@@ -106,8 +137,10 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         usageGeneration++;
         usage = { status: "signed-out" };
       }
-      connection = toLiveConnection(read); syncDates(); emit();
+      connection = toLiveConnection(read); drafts = null; draftGeneration++; syncDates(); emit();
       void source.loadProposalProgress();
+      if (connection !== "unavailable" && connection.verification.status === "verified")
+        await source.pageStudy?.();
     },
     async loadProposalProgress() {
       const mine = ++proposalRead;
