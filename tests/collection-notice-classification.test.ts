@@ -12,8 +12,7 @@ import type { StudentCollectionResult } from "../packages/contracts/src/student-
 import type { ArtifactRef } from "../packages/contracts/src/artifacts.js";
 import type { DomainModelBinding } from "../packages/contracts/src/domain-paid.js";
 
-test("student collect dispatches newly observed bodies through the digest and the session-bound model", async t => {
-  const f = studentCollectionFixture(); t.after(f.close);
+function attachFundedDigest(f: ReturnType<typeof studentCollectionFixture>, ready = () => true) {
   const keys: string[] = [];
   const generate: DomainModelBinding["generate"] = async (authority, action, request) => {
     assert.equal(action, "notice-digest.classify");
@@ -27,7 +26,7 @@ test("student collect dispatches newly observed bodies through the digest and th
   f.env.USER_SECRET = { ...secrets, get(id) {
     const original = secrets.get(id);
     return new Proxy(original, { get(target, prop) {
-      if (prop === "domainPaidReady") return async () => true;
+      if (prop === "domainPaidReady") return async () => ready();
       if (prop === "domainGenerate") return generate;
       const value = Reflect.get(target, prop);
       return typeof value === "function" ? value.bind(target) : value;
@@ -35,6 +34,12 @@ test("student collect dispatches newly observed bodies through the digest and th
   } };
   f.env.DIGEST = { fetch: request => digestService.fetch(request, { OBJECTS: f.objects, AUDIT: new ObjectAudit(f.objects),
     DOMAIN_MODEL: domainPaidGateway(f.env), MODEL_PROFILE_REVISION: "test-only" }) };
+  return keys;
+}
+
+test("student collect dispatches newly observed bodies through the digest and the session-bound model", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const keys = attachFundedDigest(f);
   const cookie = await f.connect(), owner = await f.owner(cookie);
   const first = await (await f.request("/api/student/collect", cookie, {})).json();
   assert.equal(first.collection.result.status, "collected");
@@ -43,6 +48,34 @@ test("student collect dispatches newly observed bodies through the digest and th
   assert.equal((await f.vault.listHeads(owner.tenantId)).filter(ref => ref.artifactId.startsWith("notice-classification-pointer/")).length, 2);
   f.reopen();
   assert.equal((await f.request("/api/student/collect", cookie, {})).status, 200);
+  assert.equal(keys.length, 2);
+});
+
+test("the verified inbox resumes classification when funding becomes available and returns exact evidence", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  let funded = false;
+  const keys = attachFundedDigest(f, () => funded);
+  const cookie = await f.connect();
+  const inbox = async (token: string) => {
+    const response = await f.request("/api/student/inbox", token, { requestId: crypto.randomUUID() });
+    assert.equal(response.status, 200);
+    return (await response.json()).courses.flatMap((course: { items: unknown[] }) => course.items);
+  };
+  assert.equal((await f.request("/api/student/collect", cookie, {})).status, 200);
+  const initial = await inbox(cookie);
+  assert.equal(initial.length, 2);
+  assert.ok(initial.every((item: { classification: unknown }) => item.classification === null));
+  assert.equal(keys.length, 0);
+  funded = true;
+  assert.equal((await f.request("/api/student/inbox", undefined, { requestId: crypto.randomUUID() })).status, 401);
+  assert.equal(keys.length, 0);
+  await inbox(cookie);
+  f.reopen();
+  const resumed = await inbox(cookie);
+  assert.equal(keys.length, 2);
+  for (const row of resumed)
+    assert.deepEqual(row.classification.categories, [{ kind: "general", evidence: { start: 0, end: 2, text: "합성" } }]);
+  await inbox(cookie);
   assert.equal(keys.length, 2);
 });
 
@@ -89,7 +122,7 @@ test("funded collection visits each published revision once across restart, para
   }
 });
 
-test("a partial round retries a known budget wait and skips courses without a successful collection", async t => {
+test("a partial round retries an unbound worker but never repeats an ambiguously billed budget wait", async t => {
   const f = studentCollectionFixture(); t.after(f.close);
   f.faults.set("synthetic-source-102", "unavailable");
   const cookie = await f.connect(), owner = await f.owner(cookie);
@@ -101,8 +134,8 @@ test("a partial round retries a known budget wait and skips courses without a su
   const authority = await current(owner.tenantId, owner.userId), ids: string[] = [];
   const open = () => new CollectionNoticeClassification(f.env.VAULT!, { async fetch(request) {
     ids.push((await request.json()).requestId);
-    return Response.json({ ok: true, value: ids.length === 1
-      ? { status: "waiting_budget", reason: "synthetic" } : { status: "refused", reason: "original no longer current" } });
+    return ids.length === 1 ? Response.json({ ok: false, code: "worker_unavailable" }, { status: 503 })
+      : Response.json({ ok: true, value: { status: "waiting_budget", reason: "synthetic" } });
   } }, collectorOverviewPort(f.env.COLLECTOR!, current), async () => true, async () => receipt);
   const authorize = async () => { await current(owner.tenantId, owner.userId); };
   await assert.rejects(open().run(authority, authorize, receipt), /not admitted/);

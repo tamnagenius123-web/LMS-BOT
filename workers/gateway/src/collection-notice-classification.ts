@@ -1,6 +1,4 @@
 import { refKey, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
-import type { GatewayResult } from "../../../packages/contracts/src/gateway.js";
-import type { ClassifyNoticeOutput } from "../../../packages/contracts/src/notice-classification.js";
 import type { StudentCollectionAuthority, StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
@@ -14,7 +12,7 @@ import type { GatewayEnv as OverviewEnv } from "./student-overview.js";
 
 type Owner = { tenantId: string; userId: string };
 type Authorize = () => Promise<void>;
-const attempt = (status: "admitted" | "waiting_budget") => new TextEncoder().encode(JSON.stringify({ status, nonce: crypto.randomUUID() }));
+const attempt = (status: "admitted" | "unbound") => new TextEncoder().encode(JSON.stringify({ status, nonce: crypto.randomUUID() }));
 
 export class CollectionNoticeClassification {
   private readonly objects;
@@ -36,12 +34,14 @@ export class CollectionNoticeClassification {
     else await this.queue.recover(owner, authorize);
     await this.queue.drain(owner, authorize, async (courseKey, source, snapshot) => {
       const response = await readBoundCourseSources(owner, this.bucket, this.overview, {
-        action: "date-source", requestId: crypto.randomUUID(), courseKey, artifactId: source.artifactId, revisionId: source.revisionId,
+        action: "read", requestId: crypto.randomUUID(), courseKey, artifactId: source.artifactId, revisionId: source.revisionId,
       }, authorize);
       if (response.status === 403) throw new AuthorityChanged();
       if (response.status === 404) return;
       if (response.status === 409 && await this.vault.headRevision(owner.tenantId, source.artifactId) !== source.revisionId) return;
       if (!response.ok) throw new Error("classification source unavailable");
+      // A verified publication may already have a classification from an earlier consumer.
+      if ((await response.json()).classification) return;
       await this.classify(authority, source, snapshot, authorize);
     });
   }
@@ -53,7 +53,7 @@ export class CollectionNoticeClassification {
     // if requests race or the response is lost after an external purchase.
     const key = "student-notice-dispatch/" + await hashValue([tenantId, userId, refKey(source)]);
     const prior = await this.objects.get(key);
-    if (prior && JSON.parse(new TextDecoder().decode(prior.body)).status !== "waiting_budget") return;
+    if (prior && JSON.parse(new TextDecoder().decode(prior.body)).status !== "unbound") return;
     await authorize();
     const claim = await this.objects.putIfMatch(key, attempt("admitted"), prior?.etag ?? null);
     if (!claim) return;
@@ -61,12 +61,13 @@ export class CollectionNoticeClassification {
       tenantId, userId, actionId: "notice-digest.classify", requestId: runId, authority,
       input: { tenantId, userId, runId, source },
     }) }));
-    const result = await response.json() as GatewayResult<ClassifyNoticeOutput> | { ok: false; code: "worker_unavailable" | "unknown_action" };
-    // These responses precede a purchase. A transport failure or a lost audit
-    // completion can be ambiguous, so it must keep its original admission.
-    if ((response.ok && result.ok && result.value.status === "waiting_budget") ||
-        (!result.ok && (result.code === "worker_unavailable" || result.code === "unknown_action"))) {
-      await this.objects.putIfMatch(key, attempt("waiting_budget"), claim.etag);
+    // Only entrypoint rejection before dispatch proves no spend. A budget wait
+    // can also follow an actual purchase whose cost could not be reconciled.
+    if (response.status !== 404 && response.status !== 503) return;
+    const result = await response.json() as { ok?: boolean; code?: string };
+    if (result.ok === false && ((response.status === 503 && result.code === "worker_unavailable") ||
+        (response.status === 404 && result.code === "unknown_action"))) {
+      await this.objects.putIfMatch(key, attempt("unbound"), claim.etag);
       throw new Error("classification not admitted");
     }
   }

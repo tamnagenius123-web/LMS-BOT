@@ -104,11 +104,15 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
 // collector's own read surface. With neither an injected port nor the
 // binding, the env passes through untouched and the handler answers a
 // verified session with an honest 503 instead of fixture data.
+function collectorAuthorityFor(env: GatewayEnv, request: Request) {
+  return requestCollectorAuthority(request, {
+    ...resolveBrowserEnv(env), STUDENT_CONNECTION: env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env),
+  });
+}
+
 function studentOverviewPort(env: GatewayEnv, request: Request) {
   return env.STUDENT_OVERVIEW
-    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR, requestCollectorAuthority(request, {
-      ...resolveBrowserEnv(env), STUDENT_CONNECTION: env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env),
-    })) : undefined);
+    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR, collectorAuthorityFor(env, request)) : undefined);
 }
 
 function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
