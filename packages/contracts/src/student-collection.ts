@@ -31,4 +31,4 @@ export interface StudentCollectionResult {
 
 export type StudentCollectionOutcome =
   | { ok: true; result: StudentCollectionResult }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; fault?: CollectionFault };
