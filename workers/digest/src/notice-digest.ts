@@ -544,6 +544,7 @@ const manifest: PluginManifest = {
 };
 export function noticeDigestAction(store: NoticeDigestStore): ActionRegistration<ExtractDateCandidatesInput, ExtractDateCandidatesOutput> {
   return { id: "notice-digest.extract", manifest, capabilities: manifest.capabilities,
+    secretResult: ["detail"],
     validateInput: isExtractDateCandidatesInput, inputTenant: input => input.tenantId,
     execute: input => store.extract(input) };
 }

@@ -52,4 +52,9 @@ for (const outage of ["none", "digest", "enqueue"]) test("collect and read propo
   assert.equal(cancelled.length, 2);
   assert.ok(cancelled.every((event: { status: string }) => event.status === "cancelled"));
   assert.deepEqual(cancelled.map((event: { source: unknown }) => event.source), page.events.map((event: { source: unknown }) => event.source));
+  const auditKeys = await f.objects.list("action-audit/");
+  const auditRows = await Promise.all(auditKeys.map(async key => JSON.parse(new TextDecoder().decode((await f.objects.get(key))!.body))));
+  const extracts = auditRows.filter(row => row.record.actionId === "notice-digest.extract");
+  assert.ok(extracts.length > 0);
+  assert.ok(extracts.every(row => !row.completion.resultJson.includes("다음 시간")));
 });
