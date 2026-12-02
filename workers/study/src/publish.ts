@@ -9,7 +9,7 @@ import type {
   StudyPagePublicationData, StudyProgressData, StudyRenderingCheck,
 } from "../../../packages/contracts/src/study.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
-import type { PageProgressStore } from "../../../packages/vault/src/progress.js";
+import type { ProgressMark } from "../../../packages/vault/src/progress.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Approved publication and read progress (F5, unit U51): the study
@@ -54,7 +54,10 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 export interface StudyPublishDeps {
   vault: VaultStore;
-  progress: PageProgressStore;
+  progress: {
+    mark(tenantId: string, userId: string, publication: ArtifactRef, unitId: string, at: string): void | Promise<void>;
+    marks(tenantId: string, userId: string, publication: ArtifactRef): readonly ProgressMark[] | Promise<readonly ProgressMark[]>;
+  };
   now(): string; release: string;
 }
 
@@ -178,16 +181,16 @@ export class StudyPublishStore {
     if (!data.units.some(unit => unit.unitId === input.unitId))
       return { status: "refused",
         reason: `unit ${input.unitId} is not part of the published revision — progress binds to the published unit structure` };
-    this.deps.progress.mark(input.tenantId, input.userId, input.publication, input.unitId, this.deps.now());
+    await this.deps.progress.mark(input.tenantId, input.userId, input.publication, input.unitId, this.deps.now());
     return { status: "marked",
-      progress: this.progressOf(input.tenantId, input.userId, input.publication, data) };
+      progress: await this.progressOf(input.tenantId, input.userId, input.publication, data) };
   }
 
   async readProgress(input: ReadStudyProgressInput): Promise<ReadStudyProgressOutput> {
     const data = await this.publicationData(input.publication, input.tenantId);
     if (!data) return { status: "absent" };
     return { status: "found",
-      progress: this.progressOf(input.tenantId, input.userId, input.publication, data) };
+      progress: await this.progressOf(input.tenantId, input.userId, input.publication, data) };
   }
 
   private async publicationData(ref: ArtifactRef, tenantId: string): Promise<StudyPagePublicationData | null> {
@@ -200,9 +203,9 @@ export class StudyPublishStore {
 
   // The header counter, computed from the stored marks on every read —
   // never a cached number that could drift from the marks (F5-R9).
-  private progressOf(tenantId: string, userId: string, publication: ArtifactRef,
-    data: StudyPagePublicationData): StudyProgressData {
-    const marks = new Map(this.deps.progress.marks(tenantId, userId, publication)
+  private async progressOf(tenantId: string, userId: string, publication: ArtifactRef,
+    data: StudyPagePublicationData): Promise<StudyProgressData> {
+    const marks = new Map((await this.deps.progress.marks(tenantId, userId, publication))
       .map(mark => [mark.unitId, mark.markedAt] as const));
     const units = data.units.map(unit => ({ unitId: unit.unitId,
       read: marks.has(unit.unitId), markedAt: marks.get(unit.unitId) ?? null }));

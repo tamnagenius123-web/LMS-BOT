@@ -11,13 +11,14 @@ import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-m
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { TimetableStore } from "../../collector/src/timetable.js";
+import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import type { GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 
 const command = z.discriminatedUnion("action", [
-  z.strictObject({ action: z.literal("list"), requestId: id, courseKey: timetableCourseKeySchema, cursor: z.string().min(1).max(2048).optional() }),
-  pin.extend({ action: z.literal("read"), requestId: id, courseKey: timetableCourseKeySchema }),
+  z.strictObject({ action: z.enum(["list", "dates"]), requestId: id, courseKey: timetableCourseKeySchema, cursor: z.string().min(1).max(2048).optional() }),
+  pin.extend({ action: z.enum(["read", "date-source"]), requestId: id, courseKey: timetableCourseKeySchema }),
 ]);
 const enrollment = z.object({ tenantId: id, userId: id, status: z.enum(["ready", "disconnected", "reauth_required"]),
   courses: z.array(z.object({ id: studentCourseIdSchema })).max(200) });
@@ -117,11 +118,12 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
 
     const target = await currentBinding();
     const namespace = await collectionNamespace(owner), legacyPrefix = `raw/${encodeURIComponent(target.sourceId)}/`;
-    const supersededLegacy = async (ref: ArtifactRef) => intent.action === "list" &&
+    const isDateSource = intent.action === "dates" || intent.action === "date-source";
+    const supersededLegacy = async (ref: ArtifactRef) => (intent.action === "list" || isDateSource) &&
       ref.artifactId.startsWith(legacyPrefix) && await vault.headRevision(owner.tenantId, `${namespace}/${ref.artifactId}`) !== null;
     const currentHead = async (ref: ArtifactRef) => {
       const revision = await vault.headRevision(ref.tenantId, ref.artifactId);
-      if (intent.action === "list" && revision !== null && revision !== ref.revisionId)
+      if ((intent.action === "list" || intent.action === "dates") && revision !== null && revision !== ref.revisionId)
         throw new UnavailableNotice(409);
       return revision === ref.revisionId;
     };
@@ -133,14 +135,18 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       const source = await originals.readObserved(owner, ref);
       if (!await currentHead(ref)) return null;
       if (!source || source.courseKey !== target.courseKey || source.data.courseKey !== target.courseKey ||
-        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" && !(confirmMemoryEvidence && intent.action === "read" && source.data.kind === "assignment")) ||
+        source.data.sourceId !== target.sourceId || (source.data.kind !== "notice" &&
+          !(source.data.kind === "assignment" && (isDateSource || (intent.action === "read" && confirmMemoryEvidence)))) ||
         typeof source.data.title !== "string" || typeof source.data.body !== "string") return null;
       return source;
     };
     let candidates: Awaited<ReturnType<typeof readNotice>>[];
     let next: string | null = null;
-    if (intent.action === "list") {
-      const scope = await hashValue(["course-notice-page-v2", owner.tenantId, owner.userId, intent.courseKey, target.sourceId, target.service]);
+    if ("artifactId" in intent) {
+      candidates = [await readNotice({ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId })];
+    } else {
+      const label = intent.action === "dates" ? "course-dates-page-v1" : "course-notice-page-v2";
+      const scope = await hashValue([label, owner.tenantId, owner.userId, intent.courseKey, target.sourceId, target.service]);
       let position: PagePosition | null = readCursor(intent.cursor, scope);
       candidates = [];
       // Both collector layouts share one bounded scan; no observation index or migration writes.
@@ -155,7 +161,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
         // Consume a whole raw page so its continuation never skips a matching notice.
         if (candidates.some(source => source !== null) || position === null) break;
       }
-    } else candidates = [await readNotice({ tenantId: owner.tenantId, artifactId: intent.artifactId, revisionId: intent.revisionId })];
+    }
     if (confirmMemoryEvidence) {
       const status = await confirmMemoryEvidence();
       if (status !== 200) return reply({}, status);
@@ -171,13 +177,20 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     const finalBinding = await currentBinding();
     if (finalBinding.sourceId !== target.sourceId || finalBinding.service !== target.service) return reply({}, 409);
     await authorize();
-    if (intent.action === "read") {
+    if (intent.action === "read" || intent.action === "date-source") {
       const source = checked[0];
       if (!source) return reply({}, 404);
       const detail = { title: source.data.title, body: source.data.body };
       return reply(confirmMemoryEvidence ? { status: 200, original: {
         artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
       } } : detail, 200);
+    }
+    if (intent.action === "dates") {
+      const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,
+        kind: source.data.kind, title: source.data.title,
+        dates: extractDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
+          !!(source.sourceOccurredAt || source.data.modifiedAt)) }] : []);
+      return reply({ sources, cursor: next }, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
       revisionId: source.revisionId, title: source.data.title }] : []);
