@@ -1,0 +1,1 @@
+2026-12-02 12:29 KST	Project dates from current enrolled notice and assignment bodies and reopen their exact source revision.	Reuse the bounded course scan and U43 extraction so dates retain evidence and uncertainty, with separate cursor scopes and no model call.	dhkim0066	U43.1 generation 1; #823; tests/course-notices.test.ts
