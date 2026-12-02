@@ -11,6 +11,7 @@ import { ObservedNotebookOriginals } from "../../../packages/vault/src/learner-m
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { TimetableStore } from "../../collector/src/timetable.js";
+import { readStoredNoticeClassification } from "../../digest/src/notice-classification.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory, type StudentConnectionEnv } from "./student-connection.js";
@@ -41,10 +42,11 @@ function encodeCursor(offset: number, scope: string): string {
     .replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 }
 
-/** A read of the last receipted round. No upstream read, ledger repair, or observation is performed. */
+/** Reads exact revisions from the latest receipted round and can resume previously admitted classification. */
 export async function handleStudentInbox(request: Request, bucket: R2BucketLike | undefined,
   sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
-  overview: OverviewEnv["STUDENT_OVERVIEW"], connections: StudentConnectionEnv["STUDENT_CONNECTION"]): Promise<Response> {
+  overview: OverviewEnv["STUDENT_OVERVIEW"], connections: StudentConnectionEnv["STUDENT_CONNECTION"],
+  resume?: (owner: { tenantId: string; userId: string }, authorize: () => Promise<void>) => Promise<void>): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply({}, 403);
   const token = sessionCookie(request);
@@ -140,22 +142,31 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       for (const ref of result.snapshot.newRevisionRefs) if (fresh.has(refKey(ref))) candidates.push({ courseKey: result.target.courseKey, ref });
     }
     const start = decodeCursor(intent.cursor, cursorScope, candidates.length), end = Math.min(start + 16, candidates.length);
+    const authorizeRound = async () => {
+      if ((await readScope()).fingerprint !== scope.fingerprint) throw new Unavailable(409);
+      if (baselineHead && await vault.headRevision(owner.tenantId, baselineHead.artifactId) !== baselineHead.revisionId) throw new Unavailable(409);
+      const latest = await connections.connectionStatus(owner.tenantId, owner.userId);
+      if (latest.generation !== connection.generation || JSON.stringify(latest.record?.collectionResult) !== JSON.stringify(connection.record?.collectionResult))
+        throw new Unavailable(409);
+      await authorize();
+    };
+    if (resume) {
+      await authorizeRound();
+      try { await resume(owner, authorizeRound); } catch { /* Stored inbox items remain readable when classification is unavailable. */ }
+    }
     // Fixed-size work over exact new revisions, never a tenant-wide head listing.
     for (const { courseKey, ref } of candidates.slice(start, end)) {
       const response = await readBoundCourseSources(owner, bucket, overview,
         { action: "read", requestId: intent.requestId, courseKey, artifactId: ref.artifactId, revisionId: ref.revisionId }, authorize,
-        undefined, source => source.data.kind === "notice" || source.data.kind === "assignment"
+        undefined, async source => source.data.kind === "notice" || source.data.kind === "assignment"
           ? { kind: source.data.kind, title: source.data.title, modifiedAt: source.data.modifiedAt,
-            artifactId: source.artifactId, revisionId: source.revisionId, classification: null } : { skipped: true });
+            artifactId: source.artifactId, revisionId: source.revisionId,
+            classification: await readStoredNoticeClassification(vault, owner, source, source.data.body) } : { skipped: true });
       if (response.status !== 200) throw new Unavailable(response.status);
       const item = await response.json();
       if (!item.skipped) courses.find(c => c.courseKey === courseKey)!.items.push(item);
     }
-    if ((await readScope()).fingerprint !== scope.fingerprint) throw new Unavailable(409);
-    if (baselineHead && await vault.headRevision(owner.tenantId, baselineHead.artifactId) !== baselineHead.revisionId) throw new Unavailable(409);
-    const latest = await connections.connectionStatus(owner.tenantId, owner.userId);
-    if (latest.generation !== connection.generation || JSON.stringify(latest.record?.collectionResult) !== JSON.stringify(connection.record?.collectionResult))
-      throw new Unavailable(409);
+    await authorizeRound();
     // Earlier items must survive the later items and receipt/binding reads too. This is a final
     // disclosure fence, not a transaction across R2 and the session authority.
     await Promise.all(candidates.slice(start, end).map(async ({ ref }) => {

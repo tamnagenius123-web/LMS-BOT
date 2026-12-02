@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { browserRefSchema } from "./browser.js";
+import { noticeClassificationSchema } from "./notice-classification.js";
 import { timetableCourseKeySchema } from "./timetable.js";
 import { studentNotebookPinSchema } from "./student-notebooks.js";
 
 export const studentInboxIntentSchema = z.strictObject({ requestId: browserRefSchema,
   cursor: z.string().min(1).max(2048).optional() });
 export const studentInboxItemSchema = studentNotebookPinSchema.extend({
-  kind: z.enum(["notice", "assignment"]), title: z.string(), modifiedAt: z.string(), classification: z.null(),
+  kind: z.enum(["notice", "assignment"]), title: z.string(), modifiedAt: z.string(), classification: noticeClassificationSchema.nullable(),
 });
 export const studentInboxSchema = z.strictObject({
   roundId: browserRefSchema, sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), baseline: z.boolean(),
