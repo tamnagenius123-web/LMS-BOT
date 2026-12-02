@@ -1,6 +1,7 @@
 name = "lms-bot-media"
-main = "src/index.ts"
+main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
+compatibility_flags = ["nodejs_compat"]
 
 # The VAULT bucket binding is declared by name ahead of the deployment
 # stage (DP01); the bucket itself is created when deployment runs.

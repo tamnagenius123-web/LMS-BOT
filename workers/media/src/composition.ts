@@ -3,8 +3,7 @@ import type {
   AudioCommandPort, AudioProbePort, DownloadPort, ItemSourcePort, MediaProbePort, VideoResolverPort,
 } from "../../../packages/contracts/src/media.js";
 import type { MeteredSpeechPort } from "../../../packages/contracts/src/speech.js";
-import type { WorkerEnvPorts } from "../../../packages/core/src/worker-entrypoint.js";
-import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { MediaDownloadStore, completeDownloadAction, prepareDownloadAction } from "./download.js";
 import { MediaAudioStore, extractAudioAction } from "./extract-audio.js";
@@ -16,8 +15,7 @@ import { MediaTranscribeStore, transcribeChunksAction } from "./transcribe.js";
 // alone; every other registration is built only when the provider and
 // host ports it needs are bound (download and audio extraction also
 // need a local workdir, which a deployment unit supplies).
-export interface MediaPorts extends WorkerEnvPorts {
-  OBJECTS?: ObjectStorePort;
+export interface MediaPorts extends DomainWorkerPorts {
   SPEECH?: MeteredSpeechPort;
   DOWNLOAD?: DownloadPort;
   DOWNLOAD_PROBE?: MediaProbePort;
