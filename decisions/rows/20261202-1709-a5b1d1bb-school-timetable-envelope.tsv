@@ -1,0 +1,1 @@
+2026-12-02 17:09 KST	Accept only term, capture and mappings from the school timetable source before adding server authority.	An upstream field could otherwise disappear when the collector adds its owner and sync identity, allowing malformed observations to reach the timetable writer.	dhkim0066	Issue #816 and student-collection-sync-fencing tests
