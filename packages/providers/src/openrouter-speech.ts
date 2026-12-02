@@ -85,6 +85,8 @@ export interface OpenRouterSpeechOptions {
   // ISO-639-1 language hint (e.g. "ko", "en"); omitted = auto-detect, the
   // profile default. A hint is composition configuration, not profile data.
   language?: string;
+  sessionCurrent?: () => Promise<boolean>;
+  maySend?: () => boolean;
   // Clock for the price-validity window; composition leaves it unset.
   now?: () => Date;
 }
@@ -146,6 +148,8 @@ export class OpenRouterSpeechAdapter implements SpeechPort {
       // All previous sends in this loop were definite 429 non-charges.
       const key = await this.currentKey();
       if (key !== admittedKey) throw new SpeechNotCharged("reauth_required", "provider key changed before dispatch");
+      if ((this.options.sessionCurrent && !await this.options.sessionCurrent()) || (this.options.maySend && !this.options.maySend()))
+        throw new SpeechNotCharged("reauth_required", "speech authorization changed before dispatch");
       try {
         response = await this.http(OPENROUTER_TRANSCRIPTIONS_URL, { method: "POST",
           headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },

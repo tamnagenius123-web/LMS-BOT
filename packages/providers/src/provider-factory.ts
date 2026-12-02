@@ -40,6 +40,7 @@ export interface TenantProviderFactoryDeps {
   http?: typeof fetch;
   sleep?: (ms: number) => Promise<void>;
   maySendOpenAiGeneration?: () => boolean;
+  generationSessionCurrent?: () => Promise<boolean>;
   speechOptions?: OpenRouterSpeechOptions;
   embedding?: EmbeddingOptions;
   // BK06 composition binding for the BAZE route: the one catalog model
@@ -81,7 +82,7 @@ export class TenantProviderFactory {
       return new TerraTestAdapter(this.tenantId, connection.secretRef,
         this.keyVaultFor(connection), meter as TerraAttemptMeter, this.deps.http, this.deps.sleep,
         { userId: this.userId, connectionId: connection.connectionId, credentialVersion: connection.credentialVersion },
-        this.deps.maySendOpenAiGeneration);
+        this.deps.maySendOpenAiGeneration, this.deps.generationSessionCurrent);
     }
     if (connection.provider === "ssu-baze" && connection.credentialKind === "api-key") {
       if (!this.deps.baze)

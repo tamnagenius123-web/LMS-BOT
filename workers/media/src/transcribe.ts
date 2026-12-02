@@ -122,7 +122,7 @@ export class MediaTranscribeStore {
         durationSeconds: chunkRef.endSeconds - chunkRef.startSeconds, audio: chunkRef.chunk };
       let result: MeteredSpeechResult;
       try {
-        result = await this.deps.speech.transcribe(chunk, input.profile);
+        result = await this.deps.speech.transcribe(chunk, input.profile, priorAttempts + 1);
       } catch (error) {
         const reason = failureDiagnostic(error);
         if (error instanceof ModelFault && error.code === "speech_provider_required")
