@@ -36,7 +36,7 @@ concurrency:
   group: decisions-index
   cancel-in-progress: false
 jobs:
-  # PR index consistency is checked by trusted-base policy; generator tests run in ci's bootstrap.
+  # PR index consistency and generator tests run in ci's bootstrap; policy checks the trusted-base rules.
   regenerate:
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     permissions:

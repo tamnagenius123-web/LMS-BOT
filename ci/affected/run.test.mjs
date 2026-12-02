@@ -32,8 +32,10 @@ test('successful product runs report counts without every passing test or filena
 });
 
 test('failed product runs keep diagnostics and a failing exit status', t => {
-  const result = runFixture(t, "test('broken fixture', () => { throw new Error('failure detail retained'); });");
+  const result = runFixture(t, "test('broken fixture', () => { console.error('diagnostic '.repeat(12000) + 'END_DIAGNOSTIC'); throw new Error('failure detail retained'); });");
   assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.length > 100_000);
+  assert.match(result.stderr, /END_DIAGNOSTIC/);
   assert.match(result.stderr, /failure detail retained/);
   assert.doesNotMatch(result.stdout, /product suites passed/);
 });

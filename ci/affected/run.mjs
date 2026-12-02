@@ -27,5 +27,5 @@ try {
 } catch (error) {
   process.stderr.write(runner.stderr ?? '');
   console.error(error);
-  process.exit(runner.status || 1);
+  process.exitCode = runner.status || 1;
 }

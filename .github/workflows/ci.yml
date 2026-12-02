@@ -19,8 +19,16 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: ALL bootstrap structural suites (not product tests)
-        run: python3 -B -m unittest discover -s ci/policy -p 'test_*.py' -v
+      - name: Bootstrap checks and PR-head decision index
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -B -m unittest discover -s ci/policy -p 'test_*.py'
+          if [[ -n "$PR_HEAD" ]]; then
+            index_tree=$(mktemp -d)
+            git archive "$PR_HEAD" decisions.tsv decisions/rows scripts/decisions-index.py | tar -x -C "$index_tree"
+            python3 -B "$index_tree/scripts/decisions-index.py" --check
+          fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
