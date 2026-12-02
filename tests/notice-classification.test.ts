@@ -49,6 +49,16 @@ function setup() {
   return { vault, calls, state, deps, open, publish };
 }
 
+test("a fetched assignment can be classified and reopened against its exact original body", async () => {
+  const h = setup();
+  const source = await h.publish(BODY, { kind: "assignment" });
+  const owner = input(source);
+  const result = await h.open().classify(owner);
+  assert.ok(result.status === "classified" && result.detail.outcome.status === "classified");
+  assert.deepEqual(await readStoredNoticeClassification(h.vault, owner, source, BODY), result.detail.outcome.value);
+  assert.equal(h.calls.length, 1);
+});
+
 test("an owner reads only current classification spans for the exact observed body without generating", async () => {
   const h = setup(), source = await h.publish(), owner = input(source);
   const read = () => readStoredNoticeClassification(h.vault, owner, source, BODY);

@@ -101,7 +101,7 @@ export async function readStoredNoticeClassification(vault: VaultStore, owner: O
       vault.readHead(owner.tenantId, target.data.artifactId)]);
     const raw = original?.data as Partial<RawItem> | undefined;
     if (!original || refKey(original) !== refKey(source) || original.kind !== "RawItem" || original.state !== "complete"
-      || original.provenance.state !== "original" || original.inputRefs.length || raw?.kind !== "notice"
+      || original.provenance.state !== "original" || original.inputRefs.length || (raw?.kind !== "notice" && raw?.kind !== "assignment")
       || raw.tenantId !== owner.tenantId || raw.bodyFetched !== true || raw.body !== body
       || !artifact || refKey(artifact) !== refKey(target.data) || artifact.kind !== "NoticeClassification"
       || artifact.state !== "complete" || artifact.producer.pluginId !== manifest.id || artifact.provenance.state !== "derived"
@@ -164,10 +164,10 @@ export class NoticeClassificationStore {
     const source = await this.deps.vault.readRevision(input.source);
     const raw = source?.data as Partial<RawItem> | undefined;
     if (!source || source.kind !== "RawItem" || source.state !== "complete" || source.provenance.state !== "original"
-      || source.inputRefs.length || !source.contentHash || raw?.kind !== "notice" || raw.bodyFetched !== true
+      || source.inputRefs.length || !source.contentHash || (raw?.kind !== "notice" && raw?.kind !== "assignment") || raw.bodyFetched !== true
       || raw.tenantId !== input.tenantId || typeof raw.body !== "string" || !raw.body.trim()
       || typeof raw.courseKey !== "string" || !raw.courseKey || typeof raw.itemId !== "string" || !raw.itemId
-      || (source.courseKey !== undefined && source.courseKey !== raw.courseKey)) return refused("a complete fetched notice body is required");
+      || (source.courseKey !== undefined && source.courseKey !== raw.courseKey)) return refused("a complete fetched notice or assignment body is required");
     if (!await this.current(input.source)) return refused("notice source is no longer current");
     const dates = await new NoticeDigestStore(this.deps).extract(input);
     if (dates.status !== "extracted") return dates;

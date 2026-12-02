@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { sameTenantRef, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
-import type { CollectionSnapshot } from "../../../packages/contracts/src/collection.js";
+import { CollectedSourceQueue } from "./collected-source-queue.js";
 import type { ApplyCalendarOutput, CalendarEventData, ExtractDateCandidatesOutput, ListCalendarEventsOutput, NoticeDateDigestData } from "../../../packages/contracts/src/digest.js";
 import type { AuditPort, GatewayResult } from "../../../packages/contracts/src/gateway.js";
 import type { StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
@@ -22,17 +22,18 @@ type Owner = { tenantId: string; userId: string };
 type Overview = NonNullable<OverviewEnv["STUDENT_OVERVIEW"]>;
 const list = z.strictObject({ action: z.literal("list"), requestId: browserRefSchema, cursor: z.string().min(1).max(4096).optional() });
 const reply = (status: number, value: unknown = {}) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
-const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 export class StudentCalendar {
   private readonly objects;
   private readonly vault;
   private readonly originals;
+  private readonly queue;
   constructor(private readonly bucket: R2BucketLike, private readonly digest: CollectorBindingLike, private readonly overview: Overview,
-    private readonly latestReceipt: (owner: Owner) => Promise<StudentCollectionResult | null>) {
+    latestReceipt: (owner: Owner) => Promise<StudentCollectionResult | null>) {
     this.objects = r2ObjectStore(bucket);
     this.vault = new VaultStore(this.objects);
     this.originals = new ObservedNotebookOriginals(this.objects, this.vault);
+    this.queue = new CollectedSourceQueue("student-calendar", this.objects, this.vault, latestReceipt);
   }
 
   private async action<T>(owner: Owner, id: string, fields: object): Promise<T> {
@@ -70,74 +71,14 @@ export class StudentCalendar {
       (previous.data.kind === "notice" || previous.data.kind === "assignment");
   }
 
-  async enqueue(owner: Owner, receipt: StudentCollectionResult, authorize: () => Promise<void>) {
-    if (receipt.status !== "collected" && receipt.status !== "partial") return;
-    const namespace = await collectionNamespace(owner);
-    if (!sameTenantRef(receipt.snapshotRef, owner.tenantId) ||
-      receipt.snapshotRef.artifactId !== namespace + "/collection/" + encodeURIComponent(receipt.roundId))
-      throw new Error("invalid calendar snapshot");
-    await authorize();
-    const suffix = namespace + "/" + encodeURIComponent(receipt.roundId);
-    await this.queueSnapshot(suffix, receipt.snapshotRef);
+  enqueue(owner: Owner, receipt: StudentCollectionResult, authorize: () => Promise<void>) {
+    return this.queue.enqueue(owner, receipt, authorize);
   }
 
-  private async queueSnapshot(suffix: string, ref: ArtifactRef) {
-    if (!await this.objects.get("student-calendar/completed/" + suffix))
-      await this.objects.putIfMatch("student-calendar/pending/" + suffix, bytes({ snapshot: ref, offset: 0 }), null);
-  }
-
-  // If receipts advanced during an outage, the latest receipt alone omits earlier
-  // newRevisionRefs. Scan a bounded page of the owner's committed snapshots per read.
-  private async recover(owner: Owner, authorize: () => Promise<void>): Promise<boolean> {
-    const latest = await this.latestReceipt(owner);
-    if (!latest) return false;
-    const namespace = await collectionNamespace(owner), key = "student-calendar/recovery/" + namespace;
-    const saved = await this.objects.get(key);
-    const prior = saved ? JSON.parse(new TextDecoder().decode(saved.body)) as { round: string; cursor: string | null } : null;
-    if (prior?.round === latest.roundId && prior.cursor === null) return false;
-    let round = latest.roundId, cursor: string | null = null;
-    if (!prior?.cursor && (latest.sequence === 1 || (prior && latest.baselineRoundId === prior.round))) {
-      await this.enqueue(owner, latest, authorize);
-    } else {
-      if (prior?.cursor) round = prior.round;
-      const page = await this.vault.listHeadRefsPage(owner.tenantId, namespace + "/collection/", prior?.cursor ?? undefined, 4);
-      for (const ref of page.refs) {
-        await authorize();
-        const artifact = await this.vault.readRevision(ref);
-        if (artifact?.kind !== "CollectionSnapshot") throw new Error("calendar snapshot unavailable");
-        const snapshot = artifact.data as CollectionSnapshot;
-        if (ref.artifactId !== namespace + "/collection/" + encodeURIComponent(snapshot.roundId)) throw new Error("invalid calendar round");
-        if (snapshot.status === "collected" || snapshot.status === "partial")
-          await this.queueSnapshot(namespace + "/" + encodeURIComponent(snapshot.roundId), ref);
-      }
-      cursor = page.cursor;
-    }
-    const committed = await this.objects.putIfMatch(key, bytes({ round, cursor }), saved?.etag ?? null);
-    return !committed || cursor !== null || round !== latest.roundId;
-  }
-
-  // Persist the snapshot before processing. A failed service call leaves the same item
-  // pending. Both deterministic actions read current heads and can be safely repeated.
-  async drain(owner: Owner, authorize: () => Promise<void>) {
-    const namespace = await collectionNamespace(owner);
-    const queue = await this.objects.listPage!("student-calendar/pending/" + namespace + "/", undefined, 1);
-    const key = queue.keys[0];
-    if (!key) return;
-    const row = await this.objects.get(key);
-    if (!row) return;
-    let etag = row.etag;
-    const task = JSON.parse(new TextDecoder().decode(row.body)) as { snapshot: ArtifactRef; offset: number };
-    if (!sameTenantRef(task.snapshot, owner.tenantId) || !task.snapshot.artifactId.startsWith(namespace + "/collection/") ||
-      !Number.isSafeInteger(task.offset) || task.offset < 0) throw new Error("invalid calendar checkpoint");
-    const stored = await this.vault.readRevision(task.snapshot);
-    if (stored?.kind !== "CollectionSnapshot") throw new Error("calendar snapshot unavailable");
-    const snapshot = stored.data as CollectionSnapshot;
-    if (key !== "student-calendar/pending/" + namespace + "/" + encodeURIComponent(snapshot.roundId)) throw new Error("calendar round mismatch");
-    const items = snapshot.results.flatMap(c => c.snapshot.newRevisionRefs.map(source => ({ courseKey: c.target.courseKey, source })));
-    for (const { courseKey, source } of items.slice(task.offset, task.offset + 3)) {
-      await authorize();
+  drain(owner: Owner, authorize: () => Promise<void>) {
+    return this.queue.drain(owner, authorize, async (courseKey, source, snapshot) => {
       if (await this.visible(owner, courseKey, source, authorize)) {
-        const runId = task.snapshot.revisionId;
+        const runId = snapshot.revisionId;
         const result = await this.action<ExtractDateCandidatesOutput>(owner, "notice-digest.extract", { source, runId });
         if (result.status !== "extracted" || !sameTenantRef(result.digest, owner.tenantId) ||
           result.digest.artifactId !== "date-candidates/" + source.artifactId) throw new Error("calendar extraction refused");
@@ -145,20 +86,11 @@ export class StudentCalendar {
         const applied = await this.action<ApplyCalendarOutput>(owner, "calendar-apply.apply", { digest: result.digest, runId });
         if (applied.status !== "applied") throw new Error("calendar application refused");
       }
-      task.offset++;
-      const next = await this.objects.putIfMatch(key, bytes(task), etag);
-      if (!next) return; // A parallel reader already advanced the checkpoint.
-      etag = next.etag;
-    }
-    if (task.offset >= items.length) {
-      await this.objects.putIfMatch("student-calendar/completed/" + namespace + "/" + encodeURIComponent(snapshot.roundId),
-        bytes(task.snapshot), null);
-      await this.objects.delete(key);
-    }
+    });
   }
 
   async page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>) {
-    const recovering = await this.recover(owner, authorize);
+    const recovering = await this.queue.recover(owner, authorize);
     await this.drain(owner, authorize);
     await authorize();
     const page = await this.action<ListCalendarEventsOutput>(owner, "calendar-apply.list", { cursor });

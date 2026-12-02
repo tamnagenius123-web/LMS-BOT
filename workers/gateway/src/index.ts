@@ -1,4 +1,6 @@
 import { handleStudentCalendar, StudentCalendar } from "./student-calendar.js";
+import { CollectionNoticeClassification } from "./collection-notice-classification.js";
+
 import type { ActionRegistration, AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
@@ -125,14 +127,19 @@ function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
 // and the app-session port, and the COLLECTOR service binding supplies
 // the collect dispatch (BE06's channel). With none of them the env
 // passes through untouched and the handlers fail closed.
-function calendarFor(env: GatewayEnv, request: Request) {
+function collectionConsumersFor(env: GatewayEnv, request: Request) {
   const overview = studentOverviewPort(env, request);
   const connection = env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env);
   if (!env.DIGEST || !env.VAULT || !overview || !connection) return undefined;
-  return new StudentCalendar(env.VAULT, env.DIGEST, overview, async owner => {
+  const latestReceipt = async (owner: { tenantId: string; userId: string }) => {
     const state = await connection.connectionStatus(owner.tenantId, owner.userId);
     return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
-  });
+  };
+  return {
+    calendar: new StudentCalendar(env.VAULT, env.DIGEST, overview, latestReceipt),
+    notices: new CollectionNoticeClassification(env.VAULT, env.DIGEST, overview,
+      authority => domainPaidReady(env, authority, "notice-digest.classify"), latestReceipt),
+  };
 }
 
 function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
@@ -238,7 +245,7 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 }
 
 export default {
-  async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
+  async fetch(request: Request, env: GatewayEnv = {}, context?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === "GET" && url.pathname === "/api/student/lectures")
       return handleStudentLectures(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
@@ -305,18 +312,23 @@ export default {
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/calendar") {
       const ports = resolveBrowserEnv(env);
-      return handleStudentCalendar(request, ports.APP_SESSIONS, calendarFor(env, request), env.AUDIT ?? ports.BROWSER_AUDIT);
+      return handleStudentCalendar(request, ports.APP_SESSIONS, collectionConsumersFor(env, request)?.calendar, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/collect") {
       const ports = resolveConnectionEnv(env);
-      const calendar = calendarFor(env, request);
+      const consumers = collectionConsumersFor(env, request);
       const overview = studentOverviewPort(env, request);
       const { STUDY: study, VAULT: bucket } = env;
-      if (!calendar && !(study && bucket && overview)) return handleStudentCollect(request, ports);
+      if (!consumers && !(study && bucket && overview)) return handleStudentCollect(request, ports);
       return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
-        if (calendar) try {
-          await calendar.enqueue(owner, receipt, authorize);
-          await calendar.drain(owner, authorize);
+        if (consumers) {
+          const analysis = consumers.notices.run(authority, authorize, receipt).catch(() => {});
+          if (context) context.waitUntil(analysis);
+          else await analysis;
+        }
+        if (consumers) try {
+          await consumers.calendar.enqueue(owner, receipt, authorize);
+          await consumers.calendar.drain(owner, authorize);
         } catch {
           // The collection receipt is already committed. A calendar read resumes it.
           await authorize();
