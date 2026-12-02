@@ -21,6 +21,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleStudentRecordingUpload } from "./student-recordings.js";
 import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
   collectorCollectPort, handleStudentCollect, handleStudentConnect,
@@ -217,6 +218,10 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
+    if (request.method === "POST" && url.pathname === "/api/student/recordings") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentRecordingUpload(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
     if (request.method === "POST" && url.pathname === "/api/student/course-notes")
       return handleCourseNotes(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
