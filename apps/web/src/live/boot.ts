@@ -11,6 +11,7 @@
 import { boot } from "../core/context.js";
 import type { AppContext, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
+import { LECTURES_INVALIDATED_EVENT } from "../course-lectures.js";
 import { createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
@@ -21,7 +22,10 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
   const source = createLiveSource(host);
-  const { connection, refresh } = mountStudentLive(doc, { root: host, onOverview: o => source.overview(o), onAccount: phase => source.account(phase) });
+  const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
+  const { connection, refresh } = mountStudentLive(doc, { root: host,
+    onOverview: o => { invalidateLectures(); source.overview(o); },
+    onAccount: phase => { invalidateLectures(); source.account(phase); } });
   // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the
   // timetable's re-read lets the gate read everything again when 04 opens (source.refresh).
   source.attach(connection, refresh);

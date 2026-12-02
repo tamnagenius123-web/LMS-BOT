@@ -2,6 +2,7 @@
 // theme reveal (M10), the 과목 view and keyboard routes. Ported from trial A index.html + js/shell.js.
 // DP03.3: the side nav and the tab bar both carry data-lms-region="nav" (core uses the visible one), the agent pill "agent".
 import { mascotEl, setMascot } from "../../core/mascot.js";
+import { mountCourseLectures } from "../../course-lectures.js";
 import type { CourseView, MascotPose, ViewId, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import { $, $$, anim, captionDetail, closest, done, E, esc, hasRound, icon, must, reduced, roundParts, sleep, STATUS_ICON, thinkPill, toast, root } from "./kit.js";
@@ -158,6 +159,11 @@ const startVT = (): StartVT | null => {
 
 export function initShell(app: AppA) {
   const { ctx, life } = app;
+  const lectures = app.live() ? mountCourseLectures(document) : null;
+  if (lectures) {
+    life.add(lectures.dispose);
+    life.add(ctx.onRoute(route => { if (route.view !== "courses") lectures.clear(); }));
+  }
 
   // ---------------- routing ----------------
   const TITLES: Record<ViewId, string> = { today: "오늘", board: "보드 · " + app.m().board.title, notes: "노트", calendar: "캘린더", courses: "과목", settings: "설정" };
@@ -518,6 +524,11 @@ export function initShell(app: AppA) {
       <div class="mat-row">${m.materials.length ? m.materials.slice(0, 6).map(x => `<button class="mat-card card" type="button" data-mat="${esc(x.id)}"><b>${esc(x.material.title)}</b><small>${esc(x.material.course)} · 날짜 ${x.analysis.dates.length}${x.analysis.dates.some(d => d.needsReview) ? " · 확인 필요" : ""} · ${x.published ? `읽음 ${x.read.length}/${x.analysis.units.length}` : "복습 초안"}</small></button>`).join("") : `<p class="t-cap muted" style="margin:0">아직 없어요. 공지나 강의노트를 붙여넣으면 날짜 후보와 읽기 단위를 만들어 드려요.</p>`}</div>
       <div class="sec-h" style="margin-top:40px">${live ? `<span class="t-section">수집</span><span class="t-cap muted">${hasRound(m.run) ? "학생 계정에 저장된 마지막 수집 기록" : "학생 계정의 수집 상태"}</span>` : `<span class="t-section">수집 시연</span><span class="t-cap muted">합성 계정으로 수집·전사·게시를 실행하고 저장소에서 다시 읽은 결과</span>`}</div>
       ${live ? liveRunHTML(m) : `<div class="card readback-card" id="courses-readback"></div>`}`;
+    if (lectures) { lectures.setCourses(m.courses); w.append(lectures.panel); }
+    if (lectures) $$<HTMLAnchorElement>(".course-card[data-k]", w).forEach(card => {
+      card.onclick = event => { event.preventDefault(); event.stopPropagation(); lectures.setCourses(m.courses, card.dataset.k);
+        lectures.panel.scrollIntoView({ block: "start", behavior: reduced() ? "auto" : "smooth" }); };
+    });
     if (!live) ctx.ui.renderReadback(must("#courses-readback", w));
     $$<HTMLButtonElement>("[data-seg-src]", w).forEach(b => (b.onclick = () => { const s = m.segments[Number(b.dataset.segSrc)]; if (s) ctx.actions.openSource({ sourceId: s.sourceId }); }));
     $$<HTMLButtonElement>("[data-go-to]", w).forEach(b => (b.onclick = () => app.go(b.dataset.goTo ?? "today")));
