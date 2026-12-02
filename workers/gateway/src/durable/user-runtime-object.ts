@@ -107,6 +107,10 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.completeAudit(tenantId, requestId, completion);
   }
 
+  beginProposal(...args: Parameters<UserRuntimeDO["beginProposal"]>) { return this.impl.beginProposal(...args); }
+  finishProposalStage(...args: Parameters<UserRuntimeDO["finishProposalStage"]>) { return this.impl.finishProposalStage(...args); }
+  studentTasks(...args: Parameters<UserRuntimeDO["studentTasks"]>) { return this.impl.studentTasks(...args); }
+
   schedule(tenantId: string, envelope: TaskEnvelope): ScheduleView {
     return this.impl.schedule(tenantId, envelope);
   }

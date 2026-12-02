@@ -46,6 +46,7 @@ export interface LiveModelInput {
   /** null: not read yet, or cleared by an account change. */
   overview: StudentOverview | null;
   connection: LiveConnection;
+  proposalProgress?: LiveSnapshot["proposalProgress"];
   now: Date;
   /** Local state; only the student's own slices are read (board, notes, materials, marks, published, unsaved, prefs, passed, turns). */
   state: AppState;
@@ -486,6 +487,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
 
   const turns = [...s.turns].reverse();
   const dailyUsage = usageView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.usage);
+  const progress = phase === "verified" ? input.proposalProgress : undefined;
   const availability: Record<Area, Availability> = {
     inbox: A("unavailable", MISSING.inbox),
     // Verified with the overview unread: whether the timetable still has to be collected is not known yet.
@@ -505,7 +507,9 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     notes: firstPage ? A("ok") : A("unavailable", MISSING.notes),
     study: A("unavailable", MISSING.study),
     usage: dailyUsage.availability,
-    agent: A("unavailable", MISSING.agent),
+    agent: progress?.generationReady ? A("ok", progress.count
+      ? `최근 제안 ${progress.count}건 · ${progress.total}단계 중 ${progress.completed}단계 처리` : "저장한 원문으로 제안을 요청할 수 있어요.")
+      : A("unavailable", MISSING.agent),
   };
   const mascot = mascotFor(phase, o, c, words.phase, counts.collected);
 
@@ -520,7 +524,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
       stamp: `${t.m}/${t.d}(${WEEK[t.day]}) ${time} KST`, dayIndex: t.day },
     run, courses, needs, needsCount: needsCount("live", needs, availability.needs), inbox: [], inboxTotal: 0, classes: [], deadlines: [], todos: [],
     plan: { days: plan.map(d => String(d.d)), dows: plan.map(d => WEEK[d.day]!), todayIndex: t.day,
-      range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: 0 },
+      range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: progress?.count ?? 0 },
     week: { label: `${week[0]!.m}월 ${week[0]!.d}일 – ${week[6]!.m}월 ${week[6]!.d}일`,
       days: week.map((d, i) => ({ dow: WEEK[i]!, date: d.d, today: i === t.day })), events: [], allDay },
     candidates: [], fleet: { subWorkers: [] }, tools: [],

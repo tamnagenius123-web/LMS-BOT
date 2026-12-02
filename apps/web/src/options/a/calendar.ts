@@ -83,7 +83,7 @@ export function initCalendar(app: AppA) {
     const head = `<div class="c-head"><h1 class="t-page">${title}</h1><span class="t-cap c-sub">${esc(vm.clock.weekLabel)} · 학생 계정 시간표</span><span class="sp"></span>
         <div class="c-nav"><button class="btn btn-ghost btn-sm" type="button" data-cal="today">오늘</button><button class="ibtn" type="button" data-cal="prev" aria-label="이전 ${K.view === "month" ? "달" : "주"}">${icon("back")}</button><button class="ibtn" type="button" data-cal="next" aria-label="다음 ${K.view === "month" ? "달" : "주"}">${icon("car")}</button></div></div>`;
     let body = "";
-    if (K.view === "plan") body = unavail("플랜 없음", `${app.reason("deadlines")} · 공부 블록은 마감이 들어오면 만들어요`);
+    if (K.view === "plan") body = unavail("플랜 없음", `${app.reason("deadlines")} · 공부 블록은 마감이 들어오면 만들어요`) + `${vm.plan.agentCount > 0 ? `<p data-proposal-task-count>최근 제안 작업 ${vm.plan.agentCount}건</p>` : ""}`;
     else if (K.view === "month") body = `<p class="a-why t-cap">${esc(app.reason("deadlines"))}</p><div class="mview">${["월", "화", "수", "목", "금", "토", "일"].map(x => `<div class="mh">${x}</div>`).join("")}${mm.cells.map(c => `<div class="mc ${c.out ? "o" : ""} ${!c.out && c.n === mm.d ? "td" : ""}"><span class="n t-num">${c.n}</span>${!c.out ? `<lms-course-dates month-day="${c.n}"></lms-course-dates>` : ""}</div>`).join("")}</div>`;
     else if (av.state !== "ok") body = unavail(av.state === "loading" ? "확인 중" : av.state === "empty" ? "시간표 없음" : "시간표 모름", av.reason);
     else body = `<p class="a-why t-cap">${esc(av.reason)}</p><div class="legend"><span><i class="sw-mint"></i>시간표 · 요일과 교시만</span></div>
@@ -242,7 +242,7 @@ export function initCalendar(app: AppA) {
     onShow(sub: string | null) { if (sub === "plan" || sub === "week" || sub === "month") K.view = sub; panel(); main(); },
     onChange(_m: ViewModel, c: Change) {
       if (app.view !== "calendar" || app.origin === "calendar") return;
-      if (c.scopes.some(s => s === "calendar" || s === "run" || s === "review" || s === "plan" || s === "prefs")) { panel(); if (K.view !== "plan") main(); }
+      if (c.scopes.some(s => s === "calendar" || s === "run" || s === "review" || s === "plan" || s === "prefs")) { panel(); if (live() || K.view !== "plan") main(); }
     },
   };
 }
