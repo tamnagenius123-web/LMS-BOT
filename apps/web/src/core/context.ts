@@ -2,6 +2,7 @@
 // main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
 // options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
 import { renderDemo } from "../demo.js";
+import { registerCourseDates } from "../live/course-date-elements.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
 import { buildLiveViewModel, liveDefaultView, livePhase, liveReadback } from "./live-model.js";
@@ -299,6 +300,7 @@ export function boot(input: BootInput): AppContext {
       accountSlot,
     },
   };
+  if (live) registerCourseDates(ctx);
   flow.start();
   switcherRef = createSwitcher(document, options, ctx, state.prefs.option, { source: input.mode, beforeSwap: parkAccount });
   flow.mounted();

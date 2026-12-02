@@ -4,6 +4,7 @@
 // Live (DP03.2): the real month from the browser clock, the week as 요일 × 수업 chips from the timetable (period wording
 // only: no class is placed on a clock hour it does not have), and core's reasons where deadlines, candidates and the
 // plan have no real source yet.
+import { courseDateDays } from "../../live/course-dates.js";
 import type { Change, ViewModel, WeekEventView } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import { $, $$, anim, clamp, closest, E, esc, hhmm, icon, kindClass, lerp, M, must, quoteHTML, reduced, STATUS_ICON, tabsIndicator, toast, root } from "./kit.js";
@@ -40,13 +41,14 @@ export function initCalendar(app: AppA) {
   }
   function panelLive() {
     const vm = m(), mm = realMonth();
+    const dateDays = courseDateDays(vm.courseDates, vm.clock.iso);
     const cells = mm.cells.map((c, i) => { const r = Math.floor(i / 7), col = i % 7, wk = r === mm.row, td = !c.out && c.n === mm.d;
-      return `<span class="d ${c.out ? "o" : ""} ${wk && !td ? "wk" : ""} ${wk && col === 0 ? "s" : ""} ${wk && col === 6 ? "e" : ""} ${td ? "td" : ""}">${c.n}</span>`; }).join("");
+      return `<span class="d ${c.out ? "o" : ""} ${wk && !td ? "wk" : ""} ${wk && col === 0 ? "s" : ""} ${wk && col === 6 ? "e" : ""} ${td ? "td" : ""}">${c.n}${!c.out && dateDays.has(c.n) ? " ·" : ""}</span>`; }).join("");
     must("#cpanel").innerHTML = `
       <div><h4>${mm.y}년 ${mm.mo}월</h4><div class="mmonth">${["월", "화", "수", "목", "금", "토", "일"].map(x => `<span class="dh">${x}</span>`).join("")}${cells}</div></div>
       <div><h4>보기</h4><div class="tabs" id="cal-tabs" role="tablist">${(["week", "month", "plan"] as const).map(v => `<button type="button" role="tab" aria-selected="${K.view === v}" data-v="${v}">${{ week: "주", month: "월", plan: "플랜" }[v]}</button>`).join("")}</div></div>
       <div><h4>과목</h4>${vm.courses.length ? `<div class="cfilt">${vm.courses.map(c => `<button type="button" aria-pressed="${!K.off.has(c.id)}" data-c="${c.id}"><span class="dot sw-${c.swatch}"></span>${esc(c.name)}<span class="ck"><svg viewBox="0 0 16 16"><path d="m3.2 8.4 3 3 6.6-6.8"/></svg></span></button>`).join("")}</div>` : `<p class="a-note">${esc(vm.availability.courses.reason)}</p>`}</div>
-      <div><h4>날짜 후보 <span class="sp"></span><span style="font-weight:500">모름</span></h4><p class="a-note">날짜 후보는 공지 본문에서 찾아요 · ${esc(app.reason("inbox"))}</p></div>`;
+      <div><h4>날짜 후보 <span class="sp"></span></h4><lms-course-dates></lms-course-dates></div>`;
     requestAnimationFrame(() => tabsIndicator($("#cal-tabs")));
   }
   function panel() {
@@ -82,7 +84,7 @@ export function initCalendar(app: AppA) {
         <div class="c-nav"><button class="btn btn-ghost btn-sm" type="button" data-cal="today">오늘</button><button class="ibtn" type="button" data-cal="prev" aria-label="이전 ${K.view === "month" ? "달" : "주"}">${icon("back")}</button><button class="ibtn" type="button" data-cal="next" aria-label="다음 ${K.view === "month" ? "달" : "주"}">${icon("car")}</button></div></div>`;
     let body = "";
     if (K.view === "plan") body = unavail("플랜 없음", `${app.reason("deadlines")} · 공부 블록은 마감이 들어오면 만들어요`);
-    else if (K.view === "month") body = `<p class="a-why t-cap">${esc(app.reason("deadlines"))}</p><div class="mview">${["월", "화", "수", "목", "금", "토", "일"].map(x => `<div class="mh">${x}</div>`).join("")}${mm.cells.map(c => `<div class="mc ${c.out ? "o" : ""} ${!c.out && c.n === mm.d ? "td" : ""}"><span class="n t-num">${c.n}</span></div>`).join("")}</div>`;
+    else if (K.view === "month") body = `<p class="a-why t-cap">${esc(app.reason("deadlines"))}</p><div class="mview">${["월", "화", "수", "목", "금", "토", "일"].map(x => `<div class="mh">${x}</div>`).join("")}${mm.cells.map(c => `<div class="mc ${c.out ? "o" : ""} ${!c.out && c.n === mm.d ? "td" : ""}"><span class="n t-num">${c.n}</span>${!c.out ? `<lms-course-dates month-day="${c.n}"></lms-course-dates>` : ""}</div>`).join("")}</div>`;
     else if (av.state !== "ok") body = unavail(av.state === "loading" ? "확인 중" : av.state === "empty" ? "시간표 없음" : "시간표 모름", av.reason);
     else body = `<p class="a-why t-cap">${esc(av.reason)}</p><div class="legend"><span><i class="sw-mint"></i>시간표 · 요일과 교시만</span></div>
       <div class="wkwrap"><div class="week a-week-live" id="week">${weekLiveHTML()}</div></div>`;
@@ -92,8 +94,8 @@ export function initCalendar(app: AppA) {
   function weekLiveHTML() {
     const vm = m();
     return `<div class="hd"></div>${vm.week.days.map(d => `<div class="hd ${d.today ? "td" : ""}"><span class="dn t-num">${d.date}</span>${d.dow}${d.today ? `<span class="t-cap" style="margin-left:auto;color:var(--muted)">오늘</span>` : ""}</div>`).join("")}`
-      + `<div class="ad lab">수업</div>${vm.week.days.map((d, i) => { const chips = vm.week.allDay.filter(a => a.day === i);
-        return `<div class="ad ${d.today ? "td" : ""}" data-ad="${i}">${chips.map(a => `<span class="pinx sw-${app.course(a.courseId).swatch} ${K.off.has(a.courseId) ? "dimf" : ""}" data-course="${esc(a.courseId)}" title="${esc(a.note ?? "")}">${esc(a.text)}</span>`).join("") || `<span class="a-none">—</span>`}</div>`; }).join("")}`;
+      + `<div class="ad lab">종일</div>${vm.week.days.map((d, i) => { const chips = vm.week.allDay.filter(a => a.day === i);
+        return `<div class="ad ${d.today ? "td" : ""}" data-ad="${i}"><lms-course-dates day="${i}"></lms-course-dates>${chips.map(a => `<span class="pinx sw-${app.course(a.courseId).swatch} ${K.off.has(a.courseId) ? "dimf" : ""}" data-course="${esc(a.courseId)}" title="${esc(a.note ?? "")}">${esc(a.text)}</span>`).join("") || `<span class="a-none">—</span>`}</div>`; }).join("")}`;
   }
   function main() {
     const vm = m(), mEl = must("#cmain");
