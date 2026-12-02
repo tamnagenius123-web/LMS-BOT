@@ -6,6 +6,7 @@ import {
   type DeploymentRegistrationReport, type DeploymentSecretPresence,
 } from "../../../../packages/providers/src/env-provider.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
+import { readPaidUsage } from "../../../../packages/vault/src/paid-counter.js";
 import { isAppTenant } from "./authority-scope.js";
 import { StudentConnectionStore, type CollectionStatus, type StudentConnectionState, type VerificationStatus } from "./student-connection.js";
 
@@ -87,6 +88,11 @@ export class UserSecretAuthority {
     await this.authorize(tenantId, userId);
     return this.providers.status(tenantId, userId);
   }
+  async usage(tenantId: string, userId: string, day: string) {
+    await this.authorize(tenantId, userId);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("invalid usage day");
+    return readPaidUsage(this.sql, tenantId, day);
+  }
   async providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
     await this.authorize(tenantId, userId);
     return this.providers.validate(tenantId, userId, connectionId);
@@ -120,7 +126,7 @@ export class UserSecretAuthority {
 
 export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
-  | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate">;
+  | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate" | "usage">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

@@ -408,6 +408,7 @@ export type LiveConnection = StudentConnectionView | "unavailable" | null;
 export interface LiveSnapshot {
   overview: StudentOverview | null;
   connection: LiveConnection;
+  usage?: import("../live/usage.js").UsageRead;
   courseDates?: import("../live/course-dates.js").CourseDates;
 }
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
