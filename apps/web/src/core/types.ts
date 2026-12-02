@@ -274,6 +274,7 @@ export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "n
   status: CourseStatus; statusWord: string; tone: StatusTone;
   /** null = 모름 (not collected this run); never 0 for an unread course. */
   newCount: number | null;
+  firstCollection?: boolean;
   stages: StageMark[];
   caption: string;
   /** The course's own reason, ready to print under its status word: the caption without the status word and without

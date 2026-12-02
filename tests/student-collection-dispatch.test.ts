@@ -7,8 +7,9 @@ import type { StudentCollectionAuthority, StudentCollectionResult } from "../pac
 const authority: StudentCollectionAuthority = { tenantId: "synthetic-tenant", userId: "student",
   sessionDigest: "a".repeat(64), generation: 3 };
 const result: StudentCollectionResult = { roundId: "round-1", sequence: 1, status: "partial",
+  startedAt: "2026-11-30T01:00:00Z", finishedAt: "2026-11-30T01:00:10Z", baselineRoundId: "prior",
   snapshotRef: { tenantId: authority.tenantId, artifactId: `${await collectionNamespace(authority)}/collection/round-1`, revisionId: "revision-1" },
-  courses: [{ courseKey: "course-a", status: "collected" }, { courseKey: "course-b", status: "failed", fault: "source_unavailable" }] };
+  courses: [{ courseKey: "course-a", status: "collected", added: 2, changed: 1 }, { courseKey: "course-b", status: "failed", fault: "source_unavailable" }] };
 
 test("collector dispatch carries original authority and retains the stored partial outcome", async () => {
   let called: Request | undefined;

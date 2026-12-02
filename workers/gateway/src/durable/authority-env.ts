@@ -103,9 +103,9 @@ export function authorityStudentConnectionEnv(env: AuthorityBindings): StudentCo
       if (isAppTenant(tenant)) return (await secret(tenant)).studentRecordVerification(tenant, user, status, reason, epochs.get(tenant));
       return runtime.studentRecordVerification(tenant, user, status, reason, epochs.get(tenant));
     },
-    async recordCollection(tenant, user, status, reason, expectedEpoch, result) {
-      if (isAppTenant(tenant)) return (await secret(tenant)).studentRecordCollection(tenant, user, status, reason, expectedEpoch, result);
-      return runtime.studentRecordCollection(tenant, user, status, reason, expectedEpoch, result);
+    async recordCollection(tenant, user, status, reason, expectedEpoch, result, fault, expectedResultSequence) {
+      if (isAppTenant(tenant)) return (await secret(tenant)).studentRecordCollection(tenant, user, status, reason, expectedEpoch, result, fault, expectedResultSequence);
+      return runtime.studentRecordCollection(tenant, user, status, reason, expectedEpoch, result, fault, expectedResultSequence);
     },
     async revokeCredential(tenant, user) {
       if (!isAppTenant(tenant)) return runtime.studentRevokeCredential(tenant, user, epochs.get(tenant));
