@@ -54,7 +54,7 @@ export function initToday(app: AppA) {
       </div>
       <aside class="rail-col" aria-label="오늘 일정">
         <div class="rcard" data-lms-region="classes"><h4>오늘 수업 <span class="sp"></span><span class="t-cap" id="tl-date">12/3 목</span></h4><div class="tl" id="tl"></div></div>
-        <div class="rcard" data-lms-region="deadlines"><h4>다가오는 마감 <span class="sp"></span><span class="t-cap">제출은 LMS에서 직접</span></h4><div class="dl" id="dl"></div></div>
+        <div class="rcard" data-lms-region="deadlines"><h4>${app.live() ? "날짜 후보" : "다가오는 마감"} <span class="sp"></span><span class="t-cap">제출은 LMS에서 직접</span></h4><div class="dl" id="dl"></div></div>
         <div class="rcard"><h4>내 할 일 <span class="sp"></span><span class="t-cap" id="todo-count"></span></h4><div class="todo-list" id="todos"></div><div class="done-list" id="done-list"></div></div>
         <div class="rcard cont" id="cont"></div>
       </aside>
@@ -463,7 +463,7 @@ export function initToday(app: AppA) {
     tl.innerHTML = vm.availability.courses.state !== "ok" ? `<p class="a-note">${esc(vm.availability.classes.reason)}</p>`
       : (today.length ? today.map(({ c, x }) => `<div class="a-meet"><span class="sw sw-${c.swatch}"></span><b>${esc(c.name)}</b><span class="t-cap">${esc(x.period)}${c.room ? " · " + esc(c.room) : ""}</span></div>`).join("")
         : `<p class="a-note">오늘은 시간표에 수업이 없어요.</p>`) + `<p class="a-note">${esc(app.reason("classes"))}</p>`;
-    must("#dl").innerHTML = `<p class="a-note">${esc(app.reason("deadlines"))}</p>`;
+    must("#dl").innerHTML = `<lms-course-dates></lms-course-dates>`;
     must("#todos").innerHTML = `<p class="a-note">할 일은 공지·과제 본문에서 만들어요 · 읽어 오는 기능이 아직 연결 전이에요</p>`;
     must("#done-list").innerHTML = "";
     must("#todo-count").textContent = "모름";

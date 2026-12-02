@@ -393,3 +393,32 @@ test("nothing is dropped: every candidate has exactly one outcome, each opening 
   assert.deepEqual(again.value.changes.map(c => c.change), Array(5).fill("unchanged"));
   assert.equal((await h.eventHeads()).length, 5);
 });
+
+test("two students in one tenant can hold the same calendar slot without seeing each other's events", async () => {
+  const h = setup();
+  const a = await h.applyBody("one", DEADLINE_BODY);
+  const peer = { ...AUTH, userId: "user-b" };
+  const digest = await h.extract(await h.publishNotice("two", DEADLINE_BODY));
+  const b = await h.apply({ ...applyInput(digest), userId: peer.userId }, "peer-apply", peer);
+  expectOk(b); expectNotStatus(b.value, "refused");
+  assert.equal(b.value.changes[0]?.change, "created");
+  const store = new CalendarStore({ vault: h.vault, now: () => NOW, release: "test" });
+  const first = await store.list({ tenantId: AUTH.tenantId, userId: AUTH.userId });
+  assert.deepEqual(first.events.map(event => event.itemId), ["one"]);
+  assert.equal(first.cursor, null);
+  assert.equal((await store.read({ tenantId: peer.tenantId, userId: peer.userId, event: a.output.changes[0]!.event })).status, "absent");
+});
+
+test("owner event listing pages its own committed heads without crossing a tenant peer", async () => {
+  const h = setup();
+  for (let i = 0; i < 5; i++) await h.applyBody("paged-" + i, DEADLINE_BODY);
+  const store = new CalendarStore({ vault: h.vault, now: () => NOW, release: "test" });
+  const owner = { tenantId: AUTH.tenantId, userId: AUTH.userId };
+  const page = await store.list(owner);
+  assert.equal(page.events.length, 4);
+  assert.ok(page.cursor);
+  const last = await store.list({ ...owner, cursor: page.cursor });
+  assert.equal(last.cursor, null);
+  assert.equal(new Set([...page.events, ...last.events].map(e => e.itemId)).size, 5);
+  assert.deepEqual((await store.list({ ...owner, userId: "peer", cursor: page.cursor })).events, []);
+});

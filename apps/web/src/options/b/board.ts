@@ -19,7 +19,7 @@ type Pt = { x: number; y: number };
 export function boardHTML(live = false): string {
   return `<div class="wb" id="wb">
     <div class="wb-tray" id="wbTray" aria-label="수집함"><header><span class="sec">수집함</span><span class="mono dim" id="trayN"></span><button class="icon-btn sm" type="button" data-bact="tray" aria-label="수집함 접기">${ICON("chev")}</button></header>
-      <p class="tray-hint">끌어서 보드에 놓으면 원문 줄이 따라와요</p><div class="tray-list" id="trayList"></div></div>
+      <p class="tray-hint">끌어서 보드에 놓으면 원문 줄이 따라와요</p>${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="trayList"></div></div>
     <div class="wb-vp" id="wbVp" tabindex="0" aria-label="보드 캔버스" data-tool="select"><div class="wb-world" id="wbWorld"><svg class="wb-wires" id="wbWires" aria-hidden="true"></svg></div></div>
     <div class="wb-top-l"><span class="board-name" id="wbName"></span><span class="mono dim" id="wbMeta"></span><span class="save-ind mono" id="wbSaved">저장됨</span></div>
     <div class="wb-top-r"><div class="agent-room-slot" id="wbThink"></div>

@@ -55,4 +55,3 @@ for (const withdrawal of ["grant", "head"] as const) {
     assert.deepEqual(await response.json(), {});
   });
 }
-

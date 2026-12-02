@@ -247,13 +247,13 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
   }
   function liveRail(vm: ViewModel) {
     const av = vm.availability, b = vm.board;
-    must("#rDue").innerHTML = `<header class="card-h"><h3 class="sec">마감</h3><span class="mono dim">${esc(vm.clock.stamp)}</span></header>${unavailHTML(av.deadlines.reason)}`;
+    must("#rDue").innerHTML = `<header class="card-h"><h3 class="sec">날짜 후보</h3><span class="mono dim">${esc(vm.clock.stamp)}</span></header><lms-course-dates></lms-course-dates>`;
     must("#rCont").innerHTML = `<div class="mini-board" aria-hidden="true"><i></i><i></i><i></i><b></b><span></span></div><div class="cont-t"><span class="sec-s">이어서 하기</span><b>${esc(b.title)}</b><small>${esc(b.subtitle)} · 카드 ${b.items.filter(i => i.type !== "text").length}</small></div>${ICON("arrow").replace("<svg", '<svg class="go-ico"')}`;
     // with a stored round: one dot per timetable course in its round tone (outline = 로그인 확인 필요, dashed = 결과 모름)
     const round = liveRound(vm.run), dot = (c: CourseView) => c.tone === "need" ? "need" : c.tone === "fail" ? "fail" : c.tone === "ok" ? "" : "unk";
     must("#rReceipt").innerHTML = `<header class="card-h"><h3 class="sec">수집 기록</h3><span class="mono dim">${esc(vm.run.verdict)}</span></header>
       ${round ? `<div class="ci-chip receipt-chip"><span class="ci-dots">${vm.courses.map(c => `<b class="${dot(c)}" title="${esc(c.name)} · ${esc(c.statusWord)}"></b>`).join("")}</span><span class="${round.before ? "" : "plus"}">${esc(vm.run.ratio)} 수집</span><span class="minus">새 항목 모름</span></div>` : ""}
-      ${av.run.reason ? unavailHTML(av.run.reason) : ""}${unavailHTML(av.usage.reason)}`;
+      ${av.run.reason ? unavailHTML(av.run.reason) : ""}${av.usage.state === "ok" ? `<p>${esc(av.usage.reason)}</p>` : unavailHTML(av.usage.reason)}`;
   }
   function renderRail(vm: ViewModel) {
     if (live) { liveRail(vm); return; }

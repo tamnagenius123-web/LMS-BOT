@@ -1,8 +1,10 @@
+import { renderStudentDrafts } from "../live/study-view.js";
 // Wires store → state → view model → AppContext, the shared dialogs and the option host.
 // main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
 // options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
 import { renderDemo } from "../demo.js";
 import { studentInboxCss } from "../live/inbox.js";
+import { registerCourseDates } from "../live/course-date-elements.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
 import { buildLiveViewModel, liveDefaultView, livePhase, liveReadback } from "./live-model.js";
@@ -273,6 +275,9 @@ export function boot(input: BootInput): AppContext {
     live.subscribe(() => {
       model = build();
       dialogs.refresh();
+      // Hidden note layouts skip their render callback. Drop their cached article when the read clears.
+      if (model.availability.study.state === "unavailable")
+        document.querySelectorAll(".lms-study-drafts").forEach(article => article.remove());
       applyDefault(true);
       notify({ scopes: LIVE_SCOPES, source: "effect" });
       guardAccount();
@@ -297,6 +302,11 @@ export function boot(input: BootInput): AppContext {
     actions,
     ui: {
       announce,
+      renderStudyDrafts(host) {
+        if (!live || route.view !== "notes" || (route.sub !== "study" &&
+          (route.sub || model.notes.defaultId || !live.snapshot().studyDrafts))) return false;
+        renderStudentDrafts(host, live, announce, model.availability.study.state !== "unavailable"); return true;
+      },
       renderReadback: host => live ? renderLiveReadback(host, model) : renderDemo(host, readback),
       theme: resolvedTheme,
       reducedMotion: isReduced,
@@ -307,6 +317,7 @@ export function boot(input: BootInput): AppContext {
       accountSlot,
     },
   };
+  if (live) registerCourseDates(ctx);
   flow.start();
   switcherRef = createSwitcher(document, options, ctx, state.prefs.option, { source: input.mode, beforeSwap: parkAccount });
   flow.mounted();

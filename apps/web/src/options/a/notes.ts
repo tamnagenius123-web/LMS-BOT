@@ -4,6 +4,7 @@
 // edited through NoteOps; the AI block is an agent proposal accepted or rejected in core.
 // V-13: while model.study.state is 'none' the study page is an honest empty state (no draft, nothing to confirm).
 // Live (DP03.2): only the student's own notes; no LMS clip, transcript or AI blocks (no real source yet), no story margin.
+import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockType, BlockView, Change, NoteOp, ProposalKind, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
 import { $, $$, anim, closest, done, E, esc, flip, holdButton, icon, kindClass, M, must, reduced, sleep, thinkPill, toast } from "./kit.js";
@@ -41,7 +42,7 @@ export function initNotes(app: AppA) {
     const m = app.m(), t = must("#ntree");
     const noDraft = m.study.state === "none";
     t.innerHTML = `<div class="nh">노트<span class="sp"></span><button class="ibtn" type="button" style="width:24px;height:24px" aria-label="새 노트" id="n-new">${icon("plus")}</button></div>
-      ${live() ? "" : `<button class="nleaf" type="button" data-note="${m.study.noteId}">${icon("check")}복습 노트만 <span class="pr ${noDraft ? "" : "t-num"}">${noDraft ? "초안 없음" : "1"}</span></button>`}
+      ${live() ? studyPageLink(m) : `<button class="nleaf" type="button" data-note="${m.study.noteId}">${icon("check")}복습 노트만 <span class="pr ${noDraft ? "" : "t-num"}">${noDraft ? "초안 없음" : "1"}</span></button>`}
       <div class="nh" style="margin-top:14px">과목</div>
       ${live() && !m.notes.tree.length ? `<p class="a-note" style="padding:4px 8px">${esc(app.reason("notes"))}</p><button class="nleaf" type="button" data-go-settings>${icon("gear")}설정에서 강의 노트</button>` : ""}
       ${m.notes.tree.map(g => `<div class="nfold ${g.open || g.notes.some(n => n.id === N.cur) ? "open" : ""}"><button type="button"><svg class="ico car"><use href="#i-car"/></svg><span class="sw sw-${g.course.swatch}"></span>${esc(g.course.name)}</button>
@@ -66,6 +67,7 @@ export function initNotes(app: AppA) {
     if (ai && N.cur !== app.m().study.noteId) setTimeout(() => void streamAI(ai.id), reduced() ? 0 : 520);
   }
   function renderPage() {
+    if (ctx.ui.renderStudyDrafts?.(must("#npage-wrap"))) return;
     const p = page();
     if (!p) {
       // Live has no notes until the student writes one (course notes live on 설정 for now): say so, never a blank page.

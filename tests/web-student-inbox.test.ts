@@ -61,9 +61,30 @@ test("null, unknown courses and unfinished pages never become measured zero or a
   assert.equal(model(page(), { connection: { ...CONNECTED, state: "unconnected" } }).inbox.length, 0);
 });
 
+test("a failed latest attempt labels retained inbox receipts as an earlier stored round", () => {
+  const result: NonNullable<StudentConnectionView["collection"]["result"]> = { roundId: "round-1", sequence: 1,
+    snapshotRef: { tenantId: "synthetic", artifactId: "student/synthetic/collection/round-1", revisionId: "r1" }, status: "collected",
+    courses: [{ courseKey: COURSE, status: "collected" }, { courseKey: OTHER, status: "collected" }] };
+  for (const failure of [{ reason: "학교 자료에 접근하지 못했어요" }, { reason: null, fault: "reauth_required" as const }]) {
+    const collection: StudentConnectionView["collection"] = { status: "blocked", result, ...failure };
+    for (const value of [page(), page({ baseline: false, cursor: "next" })]) {
+      const vm = model(value, { connection: { ...CONNECTED, collection } });
+      assert.match(vm.inboxRead?.label ?? "", /^이전 저장 회차 · /);
+      assert.match(vm.availability.inbox.reason, /최근 수집 시도는 완료되지 않았어요/);
+      assert.match(vm.availability.inbox.reason, /이전에 저장된 회차/);
+      assert.doesNotMatch(vm.availability.inbox.reason, /마지막 수집에서/);
+      assert.equal(vm.inbox[0]?.source.readRef?.revisionId, "rev1", "the stored original remains readable");
+      assert.equal(vm.inboxRead?.count, value.cursor ? null : 1);
+      assert.match(studentInboxHtml(vm), /이전 저장 회차/);
+    }
+  }
+  const current = model(page(), { connection: { ...CONNECTED, collection: { status: "committed", reason: null, result } } });
+  assert.equal(current.inboxRead?.label, "첫 수집 · 1건", "a completed new read removes the historical warning");
+});
+
 test("inbox paging is explicit, accumulates one fixed round and discards a changed-round continuation", async () => {
   const cursors: (string | undefined)[] = [];
-  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), async cursor => {
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), undefined, undefined, undefined, async cursor => {
     cursors.push(cursor);
     return { kind: "ready", value: cursors.length === 1 ? page({ cursor: "next" }) : page({ roundId: "replacement", sequence: 2 }) };
   });
@@ -78,7 +99,7 @@ test("inbox paging is explicit, accumulates one fixed round and discards a chang
 
 test("account change and newer connection reads fence held inbox replies", async () => {
   const replies: ((value: { kind: "ready"; value: StudentInbox }) => void)[] = [];
-  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }),
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), undefined, undefined, undefined,
     () => new Promise(resolve => replies.push(resolve)));
   source.overview(READY);
   const old = source.load(); await tick();
@@ -132,7 +153,7 @@ test("shared inbox and tray renderer escapes titles, marks first collection and 
 
 test("explicit continuation merges original revisions once and stops at eight pages with an unknown total", async () => {
   let calls = 0;
-  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), async () => {
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), undefined, undefined, undefined, async () => {
     const index = ++calls, item = page().courses[0]!.items[0]!;
     return { kind: "ready", value: page({ courses: [{ courseKey: COURSE, state: "known", items: [{ ...item, artifactId: "raw/" + index }] },
       { courseKey: OTHER, state: "known", items: [] }], cursor: "page-" + index }) };
@@ -153,7 +174,7 @@ test("explicit continuation merges original revisions once and stops at eight pa
 test("a failed continuation keeps already read items uncertain, while authorization loss removes them", async () => {
   let calls = 0;
   const replies: StudentInboxRead[] = [{ kind: "ready", value: page({ cursor: "next" }) }, { kind: "unavailable" }, { kind: "unauthorized" }];
-  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), async () => replies[calls++]!);
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), undefined, undefined, undefined, async () => replies[calls++]!);
   await source.load(); await source.loadMoreInbox();
   const retained = source.snapshot().inbox;
   assert.ok(retained?.kind === "ready" && retained.moreError);

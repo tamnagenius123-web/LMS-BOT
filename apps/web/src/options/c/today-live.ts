@@ -155,7 +155,7 @@ export function initTodayLive(app: AppC): ViewMod {
       : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
     must("#c-trail").innerHTML = `
       <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
-      <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">마감</h3><p class="t-cap muted live-why">${esc(vm.availability.deadlines.reason)}</p></div>
+      <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">날짜 후보</h3><lms-course-dates></lms-course-dates></div>
       <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(vm.availability.study.reason)}</p></div>`;
   }
 

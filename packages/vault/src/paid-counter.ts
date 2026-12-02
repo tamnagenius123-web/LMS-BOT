@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ModelFault, PaidCallActive } from "../../contracts/src/model.js";
 import type { Metered, PaidMeter } from "../../contracts/src/model.js";
 import type { RouteCapability } from "../../contracts/src/provider-connection.js";
+import type { StudentUsage } from "../../contracts/src/student-usage.js";
 import type { SqlPort } from "./sql.js";
 
 export interface PaidCounterOptions {
@@ -85,6 +86,30 @@ type Execution<T> =
   | { kind: "executed"; value: T; reservation: string }
   | { kind: "replayed"; receipt: PaidReceipt };
 
+/** Read the existing owner ledger without running the writer's schema migrations. */
+export function readPaidUsage(sql: SqlPort, ledger: string, day: string): StudentUsage {
+  const empty = { day, metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} };
+  if (!sql.rows("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='paid_counter'").length) return empty;
+  const [account] = sql.rows("SELECT * FROM paid_counter WHERE tenant=?", ledger);
+  if (!account) return empty;
+  const settled: Partial<Record<RouteCapability, string>> = {};
+  let spent = "0", held = "0";
+  for (const receipt of sql.rows("SELECT route,status,bound_usd,accounted_usd FROM paid_receipts WHERE tenant=? AND day=?", ledger, day)) {
+    if (receipt.status === "settled" || receipt.status === "overrun") {
+      const charge = Number(receipt.accounted_usd);
+      spent = sumUSD(spent, charge);
+      if (receipt.route !== null) {
+        const route = receipt.route as RouteCapability;
+        settled[route] = sumUSD(settled[route] ?? 0, charge);
+      }
+    }
+    else if (receipt.status === "reserved" || receipt.status === "unknown") held = sumUSD(held, Number(receipt.bound_usd));
+  }
+  return { day, metered: true, spentUSD: Number(spent), heldUSD: Number(held),
+    capUSD: account.day === day && typeof account.explicit_cap_usd === "number" ? account.explicit_cap_usd : null,
+    byRoute: Object.fromEntries(Object.entries(settled).map(([route, amount]) => [route, Number(amount)])) };
+}
+
 function receiptFromRow(row: Record<string, unknown>): PaidReceipt {
   return {
     reservationId: String(row.reservation), day: String(row.day),
@@ -111,12 +136,14 @@ function receiptFromRow(row: Record<string, unknown>): PaidReceipt {
 // still carries no provider request id; receipts key on the reservation.
 export class SqlitePaidCounter implements PaidMeter {
   private readonly capUSD: number;
+  private readonly explicitCapUSD: number | null;
   private readonly staleAfterMs: number;
   private readonly now: () => number;
   private readonly subBudgets: Partial<Record<RouteCapability, number>>;
   constructor(private readonly sql: SqlPort, private readonly tenant: string, private readonly day: () => string,
     options: PaidCounterOptions = {}) {
     this.capUSD = options.capUSD ?? 5;
+    this.explicitCapUSD = options.capUSD ?? null;
     this.staleAfterMs = options.staleAfterMs ?? 600_000;
     this.now = options.now ?? Date.now;
     if (!Number.isFinite(this.capUSD) || this.capUSD <= 0) throw new ModelFault("budget_wait", "invalid daily cap");
@@ -163,6 +190,8 @@ export class SqlitePaidCounter implements PaidMeter {
         sql.run("ALTER TABLE paid_receipts ADD COLUMN settlement_version INTEGER");
       if (!sql.rows("PRAGMA table_info(paid_attempts)").some(column => column.name === "unsent"))
         sql.run("ALTER TABLE paid_attempts ADD COLUMN unsent INTEGER NOT NULL DEFAULT 0");
+      if (!sql.rows("PRAGMA table_info(paid_counter)").some(column => column.name === "explicit_cap_usd"))
+        sql.run("ALTER TABLE paid_counter ADD COLUMN explicit_cap_usd REAL");
     });
   }
   async run<T>(boundUSD: number, call: () => Promise<Metered<T>>): Promise<T> {
@@ -231,7 +260,7 @@ export class SqlitePaidCounter implements PaidMeter {
     if (row.busy && !this.sql.rows("SELECT 1 FROM paid_receipts WHERE tenant=? AND reservation=?", this.tenant, String(row.reservation))[0])
       throw new ModelFault("budget_wait", "prior reservation needs reconciliation");
     // Keep the lock across midnight. An in-flight callback or stale recovery releases it.
-    this.sql.run("UPDATE paid_counter SET day=?,used=0,used_exact='0',overrun=0,overrun_exact='0',frozen=0 WHERE tenant=?", day, this.tenant);
+    this.sql.run("UPDATE paid_counter SET day=?,used=0,used_exact='0',overrun=0,overrun_exact='0',frozen=0,explicit_cap_usd=NULL WHERE tenant=?", day, this.tenant);
     return { ...row, day, used: 0, used_exact: "0", overrun: 0, overrun_exact: "0", frozen: 0 };
   }
   private priorHolds(day: string, route: RouteCapability | null) {
@@ -329,6 +358,8 @@ export class SqlitePaidCounter implements PaidMeter {
       if (route !== null && subBudget === undefined)
         throw new ModelFault("budget_wait", `no sub-budget configured for route ${route}`);
       const row = this.accountForDay(day);
+      // Record the configured limit actually used for this decision, including a refused admission.
+      this.sql.run("UPDATE paid_counter SET explicit_cap_usd=? WHERE tenant=?", this.explicitCapUSD, this.tenant);
       const active = row.busy && this.now() - Number(row.since) <= this.staleAfterMs;
       if (row.busy && !active) {
         const id = String(row.reservation);

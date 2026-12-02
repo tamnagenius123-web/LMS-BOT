@@ -6,6 +6,7 @@ import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { collectorOverviewPort, requestCollectorAuthority, type CollectorBindingLike } from "./collector-overview.js";
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
+import { handleStudentStudyDrafts } from "./student-study-drafts.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
 import { handleCourseNotices } from "./course-notices.js";
 import { handleStudentInbox } from "./student-inbox.js";
@@ -22,6 +23,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 import {
@@ -235,6 +237,10 @@ export default {
       return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
         env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE), runtime?.semanticNotebook && ((...args) => runtime.semanticNotebook!(...args)));
     }
+    if (request.method === "POST" && url.pathname === "/api/student/study-drafts") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentStudyDrafts(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
     if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
       const ports = resolveBrowserEnv(env);
       return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
@@ -264,6 +270,8 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (request.method === "GET" && url.pathname === "/api/student/usage")
+      return handleStudentUsage(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/collect")
