@@ -39,6 +39,7 @@ import type {
 export { AREAS };
 
 export interface LiveModelInput {
+  courseDates?: LiveSnapshot["courseDates"];
   /** null: not read yet, or cleared by an account change. */
   overview: StudentOverview | null;
   connection: LiveConnection;
@@ -203,7 +204,7 @@ function courseViews(o: StudentOverview | null, collection: Collection | null, t
 const A = (state: Availability["state"], reason = ""): Availability => ({ state, reason });
 const MISSING = {
   inbox: "공지·과제 본문을 읽어 오는 서버 기능이 아직 연결 전이에요 · 새 항목은 0이 아니라 모름",
-  deadlines: "마감을 읽어 오는 서버 기능이 아직 연결 전이에요",
+  deadlines: "확인된 학생 계정의 날짜 후보가 아직 연결 전이에요",
   study: "복습 노트 초안을 만드는 서버 기능이 아직 연결 전이에요",
   usage: "사용량과 비용 기록이 아직 연결 전이에요",
   agent: "에이전트 제안과 하위 작업이 아직 연결 전이에요",
@@ -407,6 +408,7 @@ export function liveReadback(m: Pick<ViewModel, "run" | "courses" | "availabilit
 export function buildLiveViewModel(input: LiveModelInput): ViewModel {
   const { overview: o, connection: c, now, state: s } = input;
   const phase = livePhase({ overview: o, connection: c });
+  const courseDates = phase === "verified" && o?.status === "ready" ? input.courseDates : undefined;
   const view = typeof c === "object" && c !== null ? c : null;
   const collection = phase === "verified" ? view!.collection : null;
 
@@ -491,8 +493,11 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
       : phase === "signed-out" ? A("unavailable", "학생 계정을 연결하기 전이에요") : A("ok", runReason(o, stored, round !== null)),
     courses: coursesAv,
     classes: coursesAv.state === "ok" ? A("unavailable", MISSING.classes) : coursesAv,
-    deadlines: A("unavailable", MISSING.deadlines),
-    calendar: coursesAv.state === "ok" ? A("ok", MISSING.calendar) : coursesAv,
+    deadlines: courseDates?.state === "ready" ? (courseDates.rows.length ? A("ok", "날짜 후보 · 확인 전")
+      : courseDates.unreadCourses ? A("unavailable", "일부 과목의 본문을 읽지 못했어요") : A("empty", "본문에서 찾은 날짜 후보가 없어요"))
+      : courseDates?.state === "loading" ? A("loading", "공지와 과제에서 날짜를 읽고 있어요")
+      : A("unavailable", courseDates ? "날짜 후보를 읽지 못했어요" : MISSING.deadlines),
+    calendar: coursesAv.state === "ok" ? A("ok", courseDates?.state === "ready" ? "시간표의 요일·교시와 본문의 날짜 후보예요" : MISSING.calendar) : coursesAv,
     board: hasBoard ? A("ok") : A("empty", MISSING.board),
     notes: firstPage ? A("ok") : A("unavailable", MISSING.notes),
     study: A("unavailable", MISSING.study),
@@ -503,6 +508,7 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
 
   return {
     source: "live",
+    courseDates,
     availability,
     review: "live",
     demoLabel: phase === "signed-out" ? "실제 데이터 · 계정 연결 전" : phase === "checking" ? "실제 데이터 · 확인 중" : "실제 데이터 · 내 학생 계정",

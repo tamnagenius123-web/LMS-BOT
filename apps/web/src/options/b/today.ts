@@ -246,7 +246,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
   }
   function liveRail(vm: ViewModel) {
     const av = vm.availability, b = vm.board;
-    must("#rDue").innerHTML = `<header class="card-h"><h3 class="sec">마감</h3><span class="mono dim">${esc(vm.clock.stamp)}</span></header>${unavailHTML(av.deadlines.reason)}`;
+    must("#rDue").innerHTML = `<header class="card-h"><h3 class="sec">날짜 후보</h3><span class="mono dim">${esc(vm.clock.stamp)}</span></header><lms-course-dates></lms-course-dates>`;
     must("#rCont").innerHTML = `<div class="mini-board" aria-hidden="true"><i></i><i></i><i></i><b></b><span></span></div><div class="cont-t"><span class="sec-s">이어서 하기</span><b>${esc(b.title)}</b><small>${esc(b.subtitle)} · 카드 ${b.items.filter(i => i.type !== "text").length}</small></div>${ICON("arrow").replace("<svg", '<svg class="go-ico"')}`;
     // with a stored round: one dot per timetable course in its round tone (outline = 로그인 확인 필요, dashed = 결과 모름)
     const round = liveRound(vm.run), dot = (c: CourseView) => c.tone === "need" ? "need" : c.tone === "fail" ? "fail" : c.tone === "ok" ? "" : "unk";

@@ -69,8 +69,8 @@ export function initTodayLive(app: AppD, parts: TodayLiveParts): TodayLive {
         ${classesHTML(vm)}
       </section>
       <section class="rcard" data-lms-region="deadlines">
-        <header class="sec-h"><h3 class="t-section">다가오는 마감</h3><span class="sp"></span><a class="lnk" href="#calendar" data-go="calendar">캘린더 ${icon("chev", "s")}</a></header>
-        <p class="t-label muted td-why">${esc(vm.availability.deadlines.reason)}</p>
+        <header class="sec-h"><h3 class="t-section">날짜 후보</h3><span class="sp"></span><a class="lnk" href="#calendar" data-go="calendar">캘린더 ${icon("chev", "s")}</a></header>
+        <lms-course-dates></lms-course-dates>
       </section>
       <section class="rcard mats">
         <header class="sec-h"><h3 class="t-section">내 자료</h3><span class="sp"></span><button type="button" class="lnk" data-mat-add>${icon("plus", "s")}자료 추가</button></header>

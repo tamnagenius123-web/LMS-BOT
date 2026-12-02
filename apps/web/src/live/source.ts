@@ -6,6 +6,8 @@
 // An account change ('changing') clears both at once and bumps the epoch, so a late answer from before it is dropped;
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
+import { livePhase } from "../core/live-model.js";
+import { loadCourseDates, type CourseDates } from "./course-dates.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
 export interface LiveController extends LiveSource {
@@ -29,12 +31,26 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
   return read.kind === "view" ? read.view : "unavailable";
 }
 
-export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection()): LiveController {
+export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
+  readDates = loadCourseDates): LiveController {
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
+  let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
-  const clear = () => { epoch++; overview = null; connection = null; emit(); };
+  const clearDates = () => { dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
+  const clear = () => { epoch++; overview = null; connection = null; clearDates(); emit(); };
+  function syncDates() {
+    if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
+    if (dateRead) return;
+    const controller = new AbortController();
+    dateRead = controller; courseDates = { state: "loading" };
+    void readDates(overview.courses.map(c => c.id), controller.signal).then(result => {
+      if (!controller.signal.aborted) { courseDates = { state: "ready", ...result }; emit(); }
+    }, () => {
+      if (!controller.signal.aborted) { courseDates = { state: "unavailable" }; emit(); }
+    });
+  }
   const source: LiveController = {
     accountHost,
     // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
@@ -49,11 +65,11 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection }),
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(courseDates ? { courseDates } : {}) }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {
       if (changing || suspended) return;
-      overview = next; emit();
+      clearDates(); overview = next; syncDates(); emit();
     },
     account(phase) {
       if (phase === "changing") { changing = true; clear(); return; }
@@ -66,7 +82,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       const mine = epoch;
       const read = await loadConnection();
       if (mine !== epoch || suspended) return;
-      connection = toLiveConnection(read); emit();
+      connection = toLiveConnection(read); syncDates(); emit();
     },
     suspend() { suspended = true; clear(); },
     resume() {

@@ -3,6 +3,7 @@
 // their 원문 line, and 플랜: an Arc-style dark gantt whose bars drag by day with dependency highlight and
 // connectors that break when a bar slips past its LMS deadline. Ported from trial D js/calendar.js; data from
 // ctx.model (week, candidates, plan, materials), changes through ctx.actions.calendar / plan.
+import { courseDateDays } from "../../live/course-dates.js";
 import type { CandidateView, MaterialView, PlanRowView, ViewModel } from "../../core/types.js";
 import type { AppD, ViewMod } from "./app.js";
 import {
@@ -57,7 +58,7 @@ export function initCalendar(app: AppD): ViewMod {
 
   // ---------- side ----------
   function liveMiniMonth(vm: ViewModel) {
-    const mo = liveMonth(vm), dots = new Set<number>();
+    const mo = liveMonth(vm), dots = courseDateDays(vm.courseDates, vm.clock.iso);
     matDates(vm).forEach(({ d }) => { const n = mo.inMonth(d.date); if (n) dots.add(n); });
     const cells = Array.from({ length: mo.lead }, (_, i) => `<span class="mm-d out">${mo.prev - mo.lead + 1 + i}</span>`);
     for (let d = 1; d <= mo.days; d++) cells.push(`<span class="mm-d ${d === mo.d ? "is-today" : ""} ${dots.has(d) ? "dot" : ""} ${mo.inWeek(d) ? "wk" : ""}">${d}</span>`);
@@ -89,7 +90,7 @@ export function initCalendar(app: AppD): ViewMod {
     const courseAv = vm.availability.courses;
     return `${miniMonth(vm)}
       <section class="cs-sec"><h4>과목</h4>${live && !vm.courses.length ? `<p class="t-cap muted">${esc(courseAv.reason)}</p>` : ""}${vm.courses.map(c => `<label class="cs-f"><input type="checkbox" ${hidden.has(c.id) ? "" : "checked"} data-f="${esc(c.id)}" class="sr"><span class="cb ${cc(c)} ${hidden.has(c.id) ? "off" : ""}">${icon("check", "s")}</span>${esc(c.name)}</label>`).join("")}</section>
-      ${live ? `<section class="cs-sec"><h4>날짜 후보</h4><p class="t-cap muted">공지 본문을 읽어 오는 기능이 연결되면 본문에서 찾은 날짜 후보가 여기에 와요.</p></section>`
+      ${live ? `<section class="cs-sec"><h4>날짜 후보</h4><lms-course-dates></lms-course-dates></section>`
         : `<section class="cs-sec"><h4>날짜 후보 <span class="t-cap muted">끌어서 확정</span></h4><div class="cs-cands">${vm.candidates.map(c => candHTML(c, false)).join("")}</div></section>`}
       <section class="cs-sec"><h4>내 자료 날짜 <span class="t-cap muted">${live && !vm.materials.length ? "" : matDates(vm).length}</span><button type="button" class="lnk" data-mat-add>${icon("plus", "s")}추가</button></h4>
         ${vm.materials.length ? far.slice(0, 5).map(({ x, d }) => matRow(x, d)).join("") + (far.length ? "" : '<p class="t-cap muted">이번 주 칸에 모두 있어요</p>') : '<p class="t-cap muted">공지나 강의노트를 붙여넣으면 날짜 후보가 여기에 와요</p>'}</section>
@@ -114,7 +115,7 @@ export function initCalendar(app: AppD): ViewMod {
       return `<div class="col ${d.today ? "is-today" : ""} ${i > 4 ? "wkend" : ""}" data-d="${i}">${evs}${d.today ? `<div class="now-line" style="top:${y(now)}px"><span></span></div>` : ""}</div>`;
     }).join("");
     const allday = vm.week.days.map((d, i) => {
-      const pins: string[] = [];
+      const pins: string[] = app.live() ? [`<lms-course-dates day="${i}"></lms-course-dates>`] : [];
       const cancels = vm.week.events.filter(e => e.day === i && e.state === "cancelled").length;
       if (cancels) pins.push(`<span class="pin hatch">휴강 ${cancels}</span>`);
       for (const a of vm.week.allDay.filter(x => x.day === i)) {
@@ -138,7 +139,7 @@ export function initCalendar(app: AppD): ViewMod {
     const mo = liveMonth(vm), pins = new Map<number, string[]>();
     matDates(vm).forEach(({ x, d }) => { const n = mo.inMonth(d.date); if (n) pins.set(n, [...(pins.get(n) ?? []), `<i class="mp mat">${esc(x.material.title)}</i>`]); });
     let cells = Array.from({ length: mo.lead }, (_, i) => `<div class="mo-c out"><span>${mo.prev - mo.lead + 1 + i}</span></div>`).join("");
-    for (let d = 1; d <= mo.days; d++) cells += `<div class="mo-c ${d === mo.d ? "is-today" : ""}"><span class="num">${d}</span>${(pins.get(d) ?? []).join("")}</div>`;
+    for (let d = 1; d <= mo.days; d++) cells += `<div class="mo-c ${d === mo.d ? "is-today" : ""}"><span class="num">${d}</span>${(pins.get(d) ?? []).join("")}<lms-course-dates month-day="${d}"></lms-course-dates></div>`;
     return `<div class="mo"><div class="mo-h">${DOW.map(x => `<span>${x}</span>`).join("")}</div><div class="mo-g">${cells}</div></div>`;
   }
   function monthHTML(vm: ViewModel) {

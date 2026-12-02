@@ -1,0 +1,1 @@
+2026-12-02 12:31 KST	Scope calendar conflicts, reads and paginated event heads to the applying owner.	A different student in the same tenant cannot occupy this calendar slot; only existing owner-scoped keys can establish prior ownership.	dhkim0066	Issue #824; tests/calendar.test.ts; CalendarStore and calendar-apply.list.

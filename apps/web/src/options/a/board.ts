@@ -19,7 +19,7 @@ export function initBoard(app: AppA) {
   host.innerHTML = `<div class="bview" id="bview">
     <aside class="tray" id="tray" aria-label="수집함">
       <h4>수집함 <span class="t-cap">오늘 온 것</span><span class="sp"></span><button class="ibtn" id="tray-close" type="button" aria-label="수집함 접기">${icon("back")}</button></h4>
-      <div id="tray-list"></div>
+      ${app.live() ? "<lms-course-dates></lms-course-dates>" : ""}<div id="tray-list"></div>
       <h4 style="margin-top:18px">최근 노트</h4>
       <div id="tray-notes">${app.live() ? "" : `<a class="titem" href="#notes" data-note="lec13"><div class="t-top"><span class="tag k-review">노트</span><span class="t-cap">경제학 기초</span></div><b>${esc(app.page("lec13")?.title ?? "")}</b></a>`}</div>
     </aside>
