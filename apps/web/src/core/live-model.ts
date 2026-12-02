@@ -111,12 +111,12 @@ const COURSE_WORD: Record<Collection["status"], { word: string; detail: string }
 // ---------- the stored round (connection view collection.result) ----------
 // Its words are the embedded account panel's (student-connect.ts describeRound / describeConnection), which sits on the
 // same screen; tests/web-live-model.test.ts (assertAgrees) pins the agreement.
-/** `retained`: collection 'blocked' with a reason next to a result is the previous round, kept after a newer attempt
+/** `retained`: collection 'blocked' with a reason or fault next to a result is the previous round, kept after a newer attempt
  *  failed without a receipt (gateway recordCollection; student-connect describes it the same way). */
 export interface RoundRead { result: Round; retained: boolean }
 /** The stored round as the needs, the mascot and the onboarding gate read it (one place). */
 export function roundOf(col: Collection | null): RoundRead | null {
-  return col?.result ? { result: col.result, retained: col.status === "blocked" && !!col.reason } : null;
+  return col?.result ? { result: col.result, retained: col.status === "blocked" && !!(col.reason || col.fault) } : null;
 }
 const ROUND_COURSE: Record<RoundCourse["status"], Omit<CourseWord, "detail" | "caption">> = {
   collected: { status: "collected", word: "수집 완료", tone: "ok" },
@@ -157,7 +157,8 @@ function roundWords(r: RoundRead, collected: number, covered: number, total: num
 }
 /** A blocked collection's reason as the student reads it: the gateway's and collector's Korean reasons as they are; an
  *  internal code is never shown (student-connect hides it too). The onboarding gate prints it the same way. */
-export function collectReason(reason: string | null): string {
+export function collectReason(reason: string | null, fault?: Collection["fault"]): string {
+  if (fault) return FAULT[fault];
   if (reason && /[가-힣]/u.test(reason)) return reason;
   return reason === "source_unavailable" ? "학교 자료에 접근하지 못했어요 · 잠시 후 다시 시도해 주세요" : "수집을 마치지 못했어요 · 잠시 후 다시 시도해 주세요";
 }
@@ -281,8 +282,11 @@ function needsFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnection
       // In the panel's order of recovery: a failed attempt, the school login a round waits for, failed courses,
       // collecting at all, and a timetable that is still not stored (overview awaiting_collection).
       const col = view!.collection, round = roundOf(col), absent = o?.status === "awaiting_collection";
+      if (col.fault === "reauth_required") return [need("need-account-relogin", "account", "로그인 확인", "학교 로그인을 다시 확인해 주세요",
+        "수집하려면 학교 로그인 확인이 필요해요 · 로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요",
+        "저장된 시간표와 이전 수집 결과는 유지돼요 · 새 공지·과제는 다시 확인한 뒤 읽을 수 있어요", "로그인 다시 확인하러 가기")];
       if (col.status === "blocked" && (!round || round.retained)) return [need("need-account-blocked", "retry", "수집 막힘", "수집이 막혔어요",
-        collectReason(col.reason), "막힌 동안 새 공지·과제는 모름으로 남아요", "설정에서 다시 시도")];
+        collectReason(col.reason, col.fault), "막힌 동안 새 공지·과제는 모름으로 남아요", "설정에서 다시 시도")];
       if (hasCourse(round, "awaiting-auth")) return [need("need-account-relogin", "account", "로그인 확인", "학교 로그인을 다시 확인해 주세요",
         "수집하려면 학교 로그인 확인이 필요해요 · 로그인을 다시 확인해도 수집이 자동으로 시작되지는 않아요",
         "확인하기 전에는 그 과목의 새 공지·과제를 읽지 않아요", "로그인 다시 확인하러 가기")];
@@ -310,6 +314,9 @@ function sessionFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnecti
     case "unverified": return { state: "unknown", reason };
     case "server-unavailable": return { state: "unknown", reason: null };
     case "verified":
+      // The latest attempt outranks a historical receipt. A non-auth failure is no fresh school-session probe.
+      if (view!.collection.fault) return { state: view!.collection.fault === "reauth_required" ? "expired" : "unknown",
+        reason: FAULT[view!.collection.fault] };
       if (o === null) return { state: "checking", reason: null };
       // A stored round with courses waiting for the school login says the login lapsed.
       if (hasCourse(roundOf(view!.collection), "awaiting-auth")) return { state: "expired", reason: null };
@@ -328,6 +335,7 @@ function mascotFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnectio
     case "server-unavailable": return { pose: "oops", word: "서버 응답 없음" };
     case "unverified": return { pose: "oops", word: "로그인 확인 불가" };
     case "verified": {
+      if ((c as StudentConnectionView).collection.fault === "reauth_required") return waiting;
       if (o === null) return { pose: "reading", word: "확인 중" };
       if (o.status === "unavailable") return { pose: "oops", word: "서버 응답 없음" };
       if (o.status === "forbidden") return { pose: "oops", word: "조회 불가" };
@@ -403,7 +411,9 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
   // over none of them — last term's round after a rollover, any round before a timetable is stored — it is no measure
   // here, and its words say only what it says about the account (roundWords).
   const covered = counts.collected + counts["awaiting-auth"] + counts.failed, round = covered ? stored : null;
-  const words: RunWords = stored ? roundWords(stored, counts.collected, covered, total, o) : collection
+  const words: RunWords = collection?.fault === "reauth_required"
+    ? { verdict: "로그인 확인 필요", label: `로그인 확인 필요${stored ? " · 이전 결과" : ""}`, phase: "stopped", headline: "수집하려면 학교 로그인 확인이 필요해요" }
+    : stored ? roundWords(stored, counts.collected, covered, total, o) : collection
     ? { ...RUN_WORD[collection.status], phase: collection.status === "blocked" ? "failed" : "stopped", headline: null }
     : { verdict: word ?? "모름", label: word ?? "모름", phase: "stopped", headline: null };
   // A measured round says how many timetable courses it collected (a course outside the round was not collected by

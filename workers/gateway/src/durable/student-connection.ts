@@ -1,4 +1,5 @@
 import type { CredentialMaterial, CredentialRef } from "../../../../packages/contracts/src/credentials.js";
+import { isCollectionFault, type CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import { parseStudentCollectionResult } from "../../../../packages/contracts/src/student-collection-result.js";
 import {
@@ -29,6 +30,7 @@ export interface StudentConnectionRecord {
   collectionStatus: CollectionStatus;
   collectionReason: string | null;
   collectionResult?: StudentCollectionResult;
+  collectionFault?: CollectionFault;
   updatedAt: string;
 }
 
@@ -56,6 +58,11 @@ function checkedResult(tenantId: string, status: CollectionStatus, value: unknow
   return result;
 }
 
+function checkedFault(status: CollectionStatus, value: unknown): CollectionFault {
+  if (status !== "blocked" || !isCollectionFault(value)) throw new TypeError("invalid student collection fault");
+  return value;
+}
+
 export class StudentConnectionStore {
   constructor(
     private readonly sql: SqlPort,
@@ -64,11 +71,13 @@ export class StudentConnectionStore {
     sql.run(`CREATE TABLE IF NOT EXISTS student_connections (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,
       verification_status TEXT NOT NULL, verification_reason TEXT,
-      collection_status TEXT NOT NULL, collection_reason TEXT, collection_result TEXT,
+      collection_status TEXT NOT NULL, collection_reason TEXT, collection_result TEXT, collection_fault TEXT,
       updated_at TEXT NOT NULL,
       PRIMARY KEY (tenant_id, user_id)) STRICT`);
     if (!sql.rows("PRAGMA table_info(student_connections)").some(column => column.name === "collection_result"))
       sql.run("ALTER TABLE student_connections ADD COLUMN collection_result TEXT");
+    if (!sql.rows("PRAGMA table_info(student_connections)").some(column => column.name === "collection_fault"))
+      sql.run("ALTER TABLE student_connections ADD COLUMN collection_fault TEXT");
   }
 
   private vault(): CredentialVault {
@@ -104,14 +113,21 @@ export class StudentConnectionStore {
       collectionStatus: current?.collectionStatus ?? "not_started",
       collectionReason: current?.collectionReason ?? null,
       ...(current?.collectionResult ? { collectionResult: current.collectionResult } : {}),
+      ...(current?.collectionFault ? { collectionFault: current.collectionFault } : {}),
       updatedAt: new Date().toISOString(),
     });
   }
 
-  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, result?: StudentCollectionResult): void {
+  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): void {
     if (!COLLECTION_STATUSES.has(status)) throw new TypeError(`unknown collection status: ${status}`);
+    if (expectedResultSequence !== undefined && (status !== "blocked" || (expectedResultSequence !== null
+      && (!Number.isSafeInteger(expectedResultSequence) || expectedResultSequence <= 0))))
+      throw new TypeError("invalid student collection sequence expectation");
+    const collectionFault = fault === undefined ? undefined : checkedFault(status, fault);
     let collectionResult = result === undefined ? undefined : checkedResult(tenantId, status, result);
     const current = this.readRecord(tenantId, userId);
+    // A failed attempt cannot overwrite a round committed since it started.
+    if (expectedResultSequence !== undefined && (current?.collectionResult?.sequence ?? null) !== expectedResultSequence) return;
     const retainedAfterFailure = !collectionResult && current?.collectionResult?.sequence !== undefined;
     if (retainedAfterFailure) {
       if (status !== "blocked") throw new TypeError("stored collection result required");
@@ -129,6 +145,7 @@ export class StudentConnectionStore {
       collectionStatus: status, collectionReason: retainedAfterFailure
         ? boundReason(reason) || "수집 결과를 확인하지 못했어요." : boundReason(reason),
       ...(collectionResult ? { collectionResult } : {}),
+      ...(collectionFault ? { collectionFault } : {}),
       updatedAt: new Date().toISOString(),
     });
   }
@@ -163,7 +180,7 @@ export class StudentConnectionStore {
 
   private readRecord(tenantId: string, userId: string): StudentConnectionRecord | null {
     const [row] = this.sql.rows(
-      `SELECT verification_status, verification_reason, collection_status, collection_reason, collection_result, updated_at
+      `SELECT verification_status, verification_reason, collection_status, collection_reason, collection_result, collection_fault, updated_at
        FROM student_connections WHERE tenant_id = ? AND user_id = ?`,
       tenantId, userId);
     if (!row) return null;
@@ -172,6 +189,7 @@ export class StudentConnectionStore {
       verificationReason: row.verification_reason === null ? null : String(row.verification_reason),
       collectionStatus: String(row.collection_status) as CollectionStatus,
       collectionReason: row.collection_reason === null ? null : String(row.collection_reason),
+      ...(row.collection_fault === null ? {} : { collectionFault: checkedFault(String(row.collection_status) as CollectionStatus, row.collection_fault) }),
       ...(row.collection_result === null ? {} : { collectionResult:
         checkedResult(tenantId, String(row.collection_status) as CollectionStatus, JSON.parse(String(row.collection_result)),
           row.collection_status === "blocked" && typeof row.collection_reason === "string" && row.collection_reason.length > 0) }),
@@ -182,16 +200,17 @@ export class StudentConnectionStore {
   private writeRecord(tenantId: string, userId: string, record: StudentConnectionRecord): void {
     this.sql.run(
       `INSERT INTO student_connections (tenant_id, user_id, verification_status, verification_reason,
-         collection_status, collection_reason, collection_result, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         collection_status, collection_reason, collection_result, collection_fault, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(tenant_id, user_id) DO UPDATE SET
          verification_status = excluded.verification_status,
          verification_reason = excluded.verification_reason,
          collection_status = excluded.collection_status,
          collection_reason = excluded.collection_reason,
          collection_result = excluded.collection_result,
+         collection_fault = excluded.collection_fault,
          updated_at = excluded.updated_at`,
       tenantId, userId, record.verificationStatus, record.verificationReason,
       record.collectionStatus, record.collectionReason,
-      record.collectionResult ? JSON.stringify(record.collectionResult) : null, record.updatedAt);
+      record.collectionResult ? JSON.stringify(record.collectionResult) : null, record.collectionFault ?? null, record.updatedAt);
   }
 }

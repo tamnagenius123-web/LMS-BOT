@@ -5,7 +5,7 @@ import type { ActionRegistration } from "../../../packages/contracts/src/gateway
 import type { TimetableSyncOutput } from "../../../packages/contracts/src/timetable.js";
 import type { StudentCollectionAuthority, StudentCollectionAuthorityPort, StudentCollectionOutcome,
   StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
-import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { CollectionError } from "../../../packages/core/src/collection.js";
 import { collectionNamespace, PersistentCollectionStore } from "../../../packages/vault/src/collection-store.js";
 import { ObjectAudit } from "../../../packages/vault/src/object-audit.js";
@@ -51,6 +51,9 @@ export async function handleStudentCollection(request: Request, env: StudentColl
   const now = () => new Date().toISOString(), release = env.RELEASE ?? "student-collection";
   const namespace = await collectionNamespace(owner), key = `student-collection-runs/${encodeURIComponent(owner.tenantId)}/${namespace}`;
   let activeId: string | undefined;
+  let leaseCurrent = async () => false;
+  let currentBindings: (() => Promise<boolean>) | undefined;
+  let schoolExpired = false;
   const readRuns = async () => {
     const object = await objects.get(key);
     const value: Runs = object ? JSON.parse(new TextDecoder().decode(object.body)) as Runs
@@ -75,22 +78,35 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     if (!await objects.putIfMatch(key, bytes({ ...prior.value, sequence, last: previous, active: running }), prior.etag))
       return json({ ok: false, reason: "다른 수집 요청이 먼저 시작됐어요. 잠시 후 상태를 확인해 주세요." });
     activeId = requestId;
-    const leaseCurrent = async () => {
+    leaseCurrent = async () => {
       const row = (await readRuns()).value.active;
       return row?.requestId === requestId && !row.interrupted && Date.now() - row.startedAt < RUN_LEASE_MS;
     };
     const source = await env.STUDENT_COLLECTION_SOURCE.open(owner);
     if (!source || source.owner.tenantId !== owner.tenantId || source.owner.userId !== owner.userId || !source.timetable)
       return json({ ok: false, reason: reason.source }, 503);
-    const connectionCurrent = async () => await auth.current(authority) && await source.current();
-    const sourceCurrent = async () => await leaseCurrent() && await connectionCurrent();
-    if (!await sourceCurrent()) return json({ ok: false, reason: reason.authority }, 403);
+    const connectionCurrent = async () => {
+      if (await auth.current(authority) !== true) throw new AuthorityChanged();
+      const schoolCurrent = await source.current();
+      if (await auth.current(authority) !== true) throw new AuthorityChanged();
+      if (schoolCurrent === false) {
+        schoolExpired = true;
+        throw new CollectionError("reauth_required");
+      }
+      if (schoolCurrent !== true) throw new Error("school session status unavailable");
+    };
+    const sourceCurrent = async () => {
+      if (!await leaseCurrent()) throw new AuthorityChanged();
+      await connectionCurrent();
+      if (!await leaseCurrent()) throw new AuthorityChanged();
+    };
+    await sourceCurrent();
     // Fence publication retries too: an old capture must not retry a head conflict
     // after a replacement connection has already published its current timetable.
     const guarded = async <T>(operation: () => Promise<T>): Promise<T> => {
-      if (!await sourceCurrent()) throw new CollectionError("reauth_required");
+      await sourceCurrent();
       const value = await operation();
-      if (!await sourceCurrent()) throw new CollectionError("reauth_required");
+      await sourceCurrent();
       return value;
     };
     const vault = new VaultStore({
@@ -109,38 +125,51 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       inputTenant: value => value.tenantId, inputUser: value => value.userId,
       secretInput: ["sessionDigest"],
       async execute() {
-        const capture = await guarded(() => source.timetable!());
-        const sync = { ...capture, ...owner, syncId: crypto.randomUUID() };
-        return isTimetableSyncInput(sync) && sync.term === term ? timetables.sync(sync) : null;
+        try {
+          const capture = await guarded(() => source.timetable!());
+          const sync = { ...capture, ...owner, syncId: crypto.randomUUID() };
+          return isTimetableSyncInput(sync) && sync.term === term ? await timetables.sync(sync) : null;
+        } catch (error) {
+          if (error instanceof CollectionError && error.code === "reauth_required") schoolExpired = true;
+          throw error;
+        }
       },
     };
     const prepared = await dispatchAction({ ...owner, enabledCapabilities: prepare.capabilities },
       { actionId: prepare.id, pluginId: prepare.manifest.id, tenantId: owner.tenantId,
         requestId: `${namespace}/prepare/${crypto.randomUUID()}`, resourceRefs: [], input: authority }, prepare, audit, now);
-    if (!prepared.ok) throw new Error("timetable preparation did not commit its outcome");
+    if (!prepared.ok) {
+      if (prepared.code === "permission_denied") throw new AuthorityChanged();
+      if (prepared.code === "execution_failed" && schoolExpired) throw new CollectionError("reauth_required");
+      throw new Error("timetable preparation did not commit its outcome");
+    }
     if (!prepared.value) return json({ ok: false, reason: "현재 학기의 시간표 원본과 과목 연결 근거를 확인하지 못했어요." });
-    if (!await sourceCurrent()) return json({ ok: false, reason: reason.changed }, 403);
+    await sourceCurrent();
     const input = { ...owner, term }, scope = await timetables.collectionScope(input);
     if (!scope || !scope.targets.length || scope.unresolved.length)
       return json({ ok: false, reason: scope?.unresolved.length
         ? `시간표의 ${scope.unresolved.length}개 과목에서 정확한 학교 자료 연결을 확인하지 못했어요.`
         : "수집할 현재 수강 과목과 학교 자료 연결을 아직 확인하지 못했어요." });
     const readModel = new TimetableStore(new VaultStore(objects), { now, release });
-    const currentBindings = async () => {
+    currentBindings = async () => {
       const current = await readModel.collectionScope(input);
       return !!current && refKey(current.timetableRef) === refKey(scope.timetableRef)
         && refKey(current.bindingsRef) === refKey(scope.bindingsRef);
     };
     if (previous && !sameTargets(previous.targets, scope.targets))
       return json({ ok: false, reason: "이전 수집과 현재 과목 연결이 달라요. 이전 범위를 임의로 이어서 수집할 수 없어 확인이 필요해요." });
-    if (!await sourceCurrent() || !await currentBindings()) return json({ ok: false, reason: reason.changed }, 403);
+    await sourceCurrent();
+    if (!await currentBindings()) throw new AuthorityChanged();
     const preparedState = await readRuns();
     if (preparedState.value.active?.requestId !== requestId
       || !await objects.putIfMatch(key, bytes({ ...preparedState.value,
         active: { ...running, targets: scope.targets, prepared: true } }), preparedState.etag))
       throw new Error("collection preparation superseded");
-    const current = async () => await sourceCurrent() && await currentBindings();
-    const check = async () => { if (!await current()) throw new CollectionError("reauth_required"); };
+    const check = async () => {
+      await sourceCurrent();
+      if (!await currentBindings!()) throw new AuthorityChanged();
+    };
+    const current = async () => { await check(); return true; };
     const store = new PersistentCollectionStore(objects, owner, scope.targets, { requestLimit, current });
     let earlier = previous ? await store.loadSnapshot(owner.tenantId, previous.roundId) : null;
     if (previous?.recoverable && !earlier) earlier = await store.recoverSnapshot(previous.roundId, now, release);
@@ -154,7 +183,7 @@ export async function handleStudentCollection(request: Request, env: StudentColl
         || !await objects.putIfMatch(key, bytes({ ...state.value, active: null, last: previous }), state.etag))
         throw new Error("collection preparation superseded");
       activeId = undefined;
-      return json({ ok: false, reason: "학교 로그인을 다시 확인해야 수집을 이어갈 수 있어요. 로그인 다시 확인을 눌러 주세요." });
+      throw new CollectionError("reauth_required");
     }
     const round: FanoutInput = { ...owner, roundId, day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul",
       year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()), targetCourses: scope.targets };
@@ -176,7 +205,11 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     const result = await dispatchAction({ ...owner, enabledCapabilities: action.capabilities },
       { actionId: action.id, pluginId: action.manifest.id, tenantId: owner.tenantId, requestId,
         resourceRefs: [scope.timetableRef, scope.bindingsRef], input: round }, action, audit, now);
-    if (!result.ok) throw new Error("collection action did not commit its outcome");
+    if (!result.ok) {
+      if (result.code === "permission_denied") throw new AuthorityChanged();
+      if (result.code === "execution_failed" && schoolExpired) throw new CollectionError("reauth_required");
+      throw new Error("collection action did not commit its outcome");
+    }
     await check();
     const stored = await store.loadSnapshot(owner.tenantId, roundId);
     if (!stored || refKey(stored) !== refKey(result.value.snapshot)) throw new Error("collection readback mismatch");
@@ -189,9 +222,20 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       last: { roundId, sequence, generation: authority.generation, targets: scope.targets } }), state.etag))
       throw new Error("collection completion superseded");
     activeId = undefined;
-    if (!await connectionCurrent() || !await currentBindings()) return json({ ok: false, reason: reason.changed }, 403);
+    await connectionCurrent();
+    if (!await currentBindings()) throw new AuthorityChanged();
     return json({ ok: true, result: receipt });
-  } catch {
+  } catch (error) {
+    if (error instanceof AuthorityChanged) return json({ ok: false, reason: reason.changed }, 403);
+    if (error instanceof CollectionError && error.code === "reauth_required") {
+      try {
+        if (await auth.current(authority) !== true || (activeId && !await leaseCurrent())
+          || (currentBindings && !await currentBindings()) || await auth.current(authority) !== true)
+          return json({ ok: false, reason: reason.changed }, 403);
+        return json({ ok: false, reason: "학교 로그인을 다시 확인해야 수집을 이어갈 수 있어요. 로그인 다시 확인을 눌러 주세요.",
+          fault: "reauth_required" }, 403);
+      } catch { /* A failed authority read is unavailable, not evidence of school expiry. */ }
+    }
     return json({ ok: false, reason: reason.unavailable }, 503);
   } finally {
     if (activeId) {

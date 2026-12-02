@@ -19,6 +19,7 @@ import type { CourseOwner } from "./course-embedding-policy.js";
 import { isAppTenant } from "./authority-scope.js";
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
+import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
   StudentConnectionStore,
   type CollectionStatus, type StudentConnectionState, type VerificationStatus,
@@ -284,9 +285,9 @@ export class UserRuntimeDO {
     this.studentConnections.recordVerification(tenantId, userId, status, reason);
   }
 
-  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult): Promise<void> {
+  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): Promise<void> {
     this.assertConnectionEpoch(tenantId, userId, expectedEpoch);
-    this.studentConnections.recordCollection(tenantId, userId, status, reason, result);
+    this.studentConnections.recordCollection(tenantId, userId, status, reason, result, fault, expectedResultSequence);
   }
 
   async studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean> {
@@ -364,7 +365,7 @@ export interface UserRuntimeStubLike {
   studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial, expectedEpoch?: number): Promise<void>;
   studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
   studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null, expectedEpoch?: number): Promise<void>;
-  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult): Promise<void>;
+  studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): Promise<void>;
   studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean>;
   studentDisconnect(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean>;
 }
@@ -413,7 +414,7 @@ export interface StudentConnectionPorts {
   sealCredential(tenantId: string, userId: string, material: CredentialMaterial): Promise<void>;
   connectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState>;
   recordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null): Promise<void>;
-  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult): Promise<void>;
+  recordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): Promise<void>;
   revokeCredential(tenantId: string, userId: string): Promise<boolean>;
   disconnect(tenantId: string, userId: string): Promise<boolean>;
   putSession(digest: string, session: unknown): Promise<void>;
@@ -429,7 +430,7 @@ export function runtimeStudentConnectionEnv(
     sealCredential: (tenantId, userId, material) => stub.studentSealCredential(tenantId, userId, material),
     connectionStatus: (tenantId, userId) => stub.studentConnectionStatus(tenantId, userId),
     recordVerification: (tenantId, userId, status, reason) => stub.studentRecordVerification(tenantId, userId, status, reason),
-    recordCollection: (tenantId, userId, status, reason, expectedEpoch, result) => stub.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch, result),
+    recordCollection: (tenantId, userId, status, reason, expectedEpoch, result, fault, expectedResultSequence) => stub.studentRecordCollection(tenantId, userId, status, reason, expectedEpoch, result, fault, expectedResultSequence),
     revokeCredential: (tenantId, userId) => stub.studentRevokeCredential(tenantId, userId),
     disconnect: (tenantId, userId) => stub.studentDisconnect(tenantId, userId),
     putSession: (digest, session) => stub.putSession(digest, session),

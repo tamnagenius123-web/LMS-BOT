@@ -309,17 +309,17 @@ function verifiedGate(v: StudentConnectionView, o: StudentOverview | null, caps:
   const { requested, missed = false, collecting = false } = at;
   const col = v.collection, round = roundOf(col), asked = requested || col.status === "committed";
   const login = cell("done", "확인됨"), notices = noticeCell(caps, asked), table = timetableCell(o, caps, asked);
+  if (col.fault === "reauth_required" || (!round?.retained && hasCourse(round, "awaiting-auth"))) return gate({ title: "학교 로그인을 다시 확인해 주세요",
+    lines: [main("읽으려면 학교 로그인을 다시 확인해야 해요 · 확인해도 읽기가 저절로 시작되지는 않아요")],
+    cells: [cell("fail", "다시 확인 필요"), table, notices], ...WAITING, next: "form", form: true, exit: TO_TODAY });
   if (col.status === "blocked" && (!round || round.retained)) {
     if (collecting) return rereading(caps);
-    const said = collectReason(col.reason);
+    const said = collectReason(col.reason, col.fault);
     return gate({ title: "읽기가 막혔어요",
       lines: [main(round ? "이전에 저장된 결과는 그대로예요 · 다시 시도는 아래 연결 구역에서 직접 할 수 있어요" : "아직 읽은 것은 없어요 · 다시 시도는 아래 연결 구역에서 직접 할 수 있어요"),
         ...said === col.reason ? why(said) : [main(said)]],
       cells: [login, cell("fail", "막힘"), notices], ...OOPS, next: "primary", primary: TO_TODAY });
   }
-  if (hasCourse(round, "awaiting-auth")) return gate({ title: "학교 로그인을 다시 확인해 주세요",
-    lines: [main("읽으려면 학교 로그인을 다시 확인해야 해요 · 확인해도 읽기가 저절로 시작되지는 않아요")],
-    cells: [cell("fail", "다시 확인 필요"), table, notices], ...WAITING, next: "form", form: true, exit: TO_TODAY });
   if (hasCourse(round, "failed")) return collecting ? rereading(caps) : gate({ title: round!.result.status === "failed" ? "읽기를 마치지 못했어요" : "읽지 못한 과목이 있어요",
     lines: [main("이미 저장된 자료는 유지돼요 · 실패한 과목은 아래 연결 구역에서 다시 읽을 수 있어요")],
     cells: [login, table, notices], ...OOPS, next: "primary", primary: TO_TODAY });
