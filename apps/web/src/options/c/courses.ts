@@ -3,6 +3,7 @@
 // segments, verbatim transcript, key-segment cards that go to the board or the note with their timecode), and the
 // student's own materials. Attendance is not handled here (owner decision).
 import type { BoardItem, Change, CourseView, Source, ViewModel } from "../../core/types.js";
+import { mountCourseLectures } from "../../course-lectures.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $$, anim, cState, closest, E, esc, I, must, PIPE, statusTag } from "./kit.js";
 import { courseCount, courseWord, measuredRatio } from "./shell.js";
@@ -12,6 +13,8 @@ const toSec = (t: string) => { const [a, b] = t.split(":").map(Number); return (
 
 export function initCourses(app: AppC): ViewMod {
   const { ctx } = app;
+  const lectures = app.live() ? mountCourseLectures(document) : null;
+  if (lectures) app.life.add(lectures.dispose);
   const m = () => app.m();
   let dirty = true, cur = "";
 
@@ -39,6 +42,7 @@ export function initCourses(app: AppC): ViewMod {
       ${av.state === "ok" ? `<p class="t-cap muted live-why">${esc(vm.availability.run.reason)}</p>` : ""}
       ${matSection(vm)}
     </div>`;
+    if (lectures) { lectures.setCourses(vm.courses); must("#v-courses .view-inner").append(lectures.panel); }
     dirty = false;
   }
   function matSection(vm: ViewModel): string {
@@ -106,7 +110,8 @@ export function initCourses(app: AppC): ViewMod {
       // a course the stored round could not finish: its next step is in 설정 (log in to the school again, collect again)
       if (c.status === "awaiting-auth") { ctx.go("settings"); app.toast("학교 로그인 확인은 설정에서 해요", { mono: c.name }); return; }
       if (c.status === "failed") { ctx.actions.run.retry(c.id); app.toast("실패한 과목은 설정에서 다시 수집해요", { mono: c.name }); return; }
-      app.toast("과목 허브(공지 · 강의 영상)는 아직 연결 전이에요 · 강의 노트는 설정에서 써요", { mono: c.name }); return;
+      lectures?.setCourses(m().courses, c.id);
+      lectures?.panel.scrollIntoView({ block: "start", behavior: "smooth" }); return;
     }
     if (c.status === "awaiting-auth") app.overlays.takeover.open();
     else if (c.status === "failed") ctx.actions.run.retry(c.id);
@@ -116,6 +121,7 @@ export function initCourses(app: AppC): ViewMod {
 
   return {
     show() { if (dirty || !document.querySelector("#v-courses .cgrid")) render(); },
+    hide() { lectures?.clear(); dirty = true; },
     onChange(_vm: ViewModel, c: Change) {
       if (!c.scopes.some(s => ["run", "review", "materials", "inbox", "prefs"].includes(s))) return;
       if (app.view === "courses") render(); else dirty = true;
