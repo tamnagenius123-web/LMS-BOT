@@ -3,7 +3,7 @@ import { renderStudentDrafts } from "../live/study-view.js";
 // main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
 // options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
 import { renderDemo } from "../demo.js";
-import { studentInboxCss } from "../live/inbox.js";
+import { studentInboxCss, setStudentInboxFilter } from "../live/inbox.js";
 import { registerAppliedCalendar } from "../live/applied-calendar-element.js";
 import { registerCourseDates } from "../live/course-date-elements.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
@@ -159,10 +159,12 @@ export function boot(input: BootInput): AppContext {
   });
   dialogsRef = dialogs;
   if (live) document.addEventListener("click", event => {
-    const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-student-inbox-source], [data-student-inbox-next]") : null;
+    const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-student-inbox-source], [data-student-inbox-next], [data-student-inbox-filter]") : null;
     if (!target || target.disabled) return;
-    if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource });
-    else void live.loadMoreInbox?.();
+    if (target.dataset.studentInboxFilter === "all" || target.dataset.studentInboxFilter === "video")
+      setStudentInboxFilter(document, model, target.dataset.studentInboxFilter);
+    else if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource });
+    else void live.loadMoreInbox?.(target.dataset.studentInboxNext === "comparisons" ? "comparisons" : undefined);
   });
 
   // ---------- routing ----------

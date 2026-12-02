@@ -7,6 +7,7 @@ import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { CalendarStore, calendarApplyAction, calendarListAction, calendarReadAction } from "./calendar.js";
 import { NoticeDigestStore, noticeDigestAction } from "./notice-digest.js";
 import { NoticeClassificationStore, noticeClassificationAction } from "./notice-classification.js";
+import { LectureNoticeStore, lectureNoticeCompareAction } from "./lecture-notice.js";
 
 // Date extraction and calendar state need only the vault. Semantic
 // classification additionally uses the existing metered model port.
@@ -33,6 +34,7 @@ export function composeDigestActions(
     calendarReadAction(calendar),
     calendarListAction(calendar),
     noticeDigestAction(digest),
+    lectureNoticeCompareAction(new LectureNoticeStore({ objects: env.OBJECTS, vault, now, release })),
   ];
   const model = env.MODEL ?? boundDomainModel(env.DOMAIN_MODEL, envelope, "notice-digest.classify");
   if (model) {
