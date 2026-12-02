@@ -55,7 +55,9 @@ test("R2: before a password is typed the gate says who runs the site and what ha
 test("R12: '서버 기능이 연결되면 시작해요' is gone; what is not ready says 준비 중 (r3 D6: no time word)", () => {
   const v = gateView("signed-out", UNCONNECTED, { status: "sign_in_required" }, LIVE_CAPABILITIES);
   assert.doesNotMatch(textOf(v), /서버 기능이 연결되면/);
-  assert.match(textOf(v), /준비 중 · 공지 본문 읽기/);
+  assert.match(textOf(v), /^첫 읽기로 보이는 것 · 내 시간표\(과목·요일·교시\) · 공지 본문$/m);
+  assert.match(textOf(v), /^준비 중 · 마감 읽기$/m);
+  assert.doesNotMatch(textOf(v), /^준비 중[^\n]*공지/m);
   assert.doesNotMatch(textOf(v), /곧 지원해요/);
 });
 
