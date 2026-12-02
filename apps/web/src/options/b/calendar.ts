@@ -2,6 +2,7 @@
 // .now-line), 휴강 hatched from the notice body, the 인증 대기 outline, the video-only date as a dashed candidate
 // you drag onto a day (spring snap → core calendar.confirm), locked LMS deadlines, the student's own materials'
 // dates with their 원문 line, and the plan Gantt (drag bars → core plan.move, dependency chain on hover).
+import { courseDateDays } from "../../live/course-dates.js";
 import type { AllDayFixture, CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekEventView } from "../../core/types.js";
 import { cname, course, cvar, hm, hours, isLive, sw, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, anim, clamp, closest, E, esc, evidenceHTML, ICON, lerp, must, reduced, roundedPath, svgEl, toast, undoToast } from "./kit.js";
@@ -44,7 +45,7 @@ export function initCalendar(app: AppB): ViewMod {
   function liveMonth(vm: ViewModel) {
     const t = new Date(ymd(vm.clock.iso)), yy = t.getUTCFullYear(), mo = t.getUTCMonth(), w0 = week0();
     const lead = (new Date(Date.UTC(yy, mo, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(yy, mo + 1, 0)).getUTCDate();
-    const prefix = `${yy}-${String(mo + 1).padStart(2, "0")}-`, dots = new Set<number>();
+    const prefix = `${yy}-${String(mo + 1).padStart(2, "0")}-`, dots = courseDateDays(vm.courseDates, vm.clock.iso);
     vm.materials.forEach(mv => mv.analysis.dates.forEach(d => { if (d.date?.startsWith(prefix)) dots.add(Number(d.date.slice(8, 10))); }));
     let out = "<span></span>".repeat(lead);
     for (let d = 1; d <= days; d++) {
@@ -84,7 +85,7 @@ export function initCalendar(app: AppB): ViewMod {
       <div class="mm"><div class="mm-h"><b>${month.title}</b><span class="mono dim">${esc(vm.clock.weekLabel.replace("2학기 ", ""))}</span></div>
         <div class="mm-g">${["월", "화", "수", "목", "금", "토", "일"].map(d => `<span class="dow">${d}</span>`).join("")}${month.grid}</div></div>
       <div class="cal-sec"><span class="sec-s">과목</span>${live && vm.availability.courses.state !== "ok" ? unavailHTML(vm.availability.courses.reason) : `<div class="chips">${vm.courses.map(c => `<button class="chip" type="button" aria-pressed="${!hiddenCourses.has(c.id)}" data-cf="${c.id}">${sw(app, c.id)}${esc(c.name)}</button>`).join("")}</div>`}</div>
-      ${live ? `<div class="cal-sec"><span class="sec-s">날짜 후보 <span class="mono">모름</span></span>${unavailHTML(vm.availability.inbox.reason)}</div>`
+      ${live ? `<div class="cal-sec"><span class="sec-s">날짜 후보 </span><lms-course-dates></lms-course-dates></div>`
         : `<div class="cal-sec"><span class="sec-s">날짜 후보 <span class="mono">${open}</span></span><div class="tray-c" id="candTray">${vm.candidates.map(candHTML).join("")}</div></div>`}
       ${vm.materials.length ? `<div class="cal-sec"><span class="sec-s">내 자료 날짜 <span class="mono">${vm.materials.reduce((a, x) => a + x.analysis.dates.length, 0)}</span></span>
         ${matDates.length ? matDates.slice(0, 6).map(({ mv, d }) => `<div class="cand mat-c"><div class="cand-h"><span class="kind">내 자료</span><span class="dim">${esc(mv.material.course)}</span>${d.needsReview ? `<span class="lms-badge lms-badge--review">확인 필요</span>` : ""}</div><b class="mono">${esc(d.date ?? "날짜 미정")}${d.time ? " " + esc(d.time) : ""}</b><p class="cand-ev">${matLine(mv, d.start, d.end)}</p><div class="cand-f"><span class="dim">${esc(mv.material.title)}</span><span class="grow"></span><button class="btn quiet sm" type="button" data-mat-src="${esc(mv.id)}" data-start="${d.start}" data-end="${d.end}">원문</button></div></div>`).join("") : `<p class="dim empty-c">이번 주 칸에 표시했어요.</p>`}</div>` : ""}
@@ -123,7 +124,7 @@ export function initCalendar(app: AppB): ViewMod {
       const cands = vm.candidates.filter(c => !c.confirmed && c.options.some(o => o.day === i)).map(c => `<div class="ad ghost" data-cand-ghost="${c.id}">후보 · ${esc(c.title.split(" · ").pop() ?? c.title)}?</div>`).join("");
       const conf = vm.candidates.filter(c => c.confirmed?.day === i).map(c => `<div class="ad cand-ad" data-cand-src="${c.id}" role="button" tabindex="0">${ICON("play")}${esc(c.title.split(" · ").pop() ?? c.title)} · 내가 확정</div>`).join("");
       const mats = vm.materials.flatMap(mv => mv.analysis.dates.filter(dt => dayOf(dt.date) === i).map(dt => `<div class="ad mat-ad${dt.needsReview ? " review" : ""}" data-mat-src="${esc(mv.id)}" data-start="${dt.start}" data-end="${dt.end}" role="button" tabindex="0" title="${esc(mv.material.title)}"><i class="sw" style="--c:var(--lime)"></i>${dt.time ? esc(dt.time) + " " : ""}${esc(mv.material.title)}${dt.needsReview ? " · 확인 필요" : ""}</div>`)).join("");
-      return `<div class="ad-cell${d.today ? " is-today" : ""}${i > 4 ? " wkend" : ""}" data-drop="${i}">${off ? `<div class="ad off-ad">휴강 ${off}</div>` : ""}${items}${cands}${conf}${mats}</div>`;
+      return `<div class="ad-cell${d.today ? " is-today" : ""}${i > 4 ? " wkend" : ""}" data-drop="${i}">${off ? `<div class="ad off-ad">휴강 ${off}</div>` : ""}${items}${cands}${conf}${mats}${live ? `<lms-course-dates day="${i}"></lms-course-dates>` : ""}</div>`;
     }).join("");
     return `<div class="week planner" id="week">
       <div class="wk-head"><span></span>${vm.week.days.map((d, i) => `<span class="wk-d${d.today ? " is-today" : ""}${i > 4 ? " wkend" : ""}"><small>${esc(d.dow)}</small><b>${d.date}</b></span>`).join("")}</div>

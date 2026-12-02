@@ -27,6 +27,24 @@ const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [
   { id: "2026-2:ENG1003:07", name: "대학영어", schedule: null, room: null },
 ] };
 
+test("candidate reads start only for verified courses and a late reply cannot populate the next account", async () => {
+  let finish!: () => void;
+  let request: AbortSignal | undefined;
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: view() }), (keys, signal) => {
+    assert.deepEqual(keys, READY.status === "ready" ? READY.courses.map(c => c.id) : []);
+    request = signal;
+    return new Promise(resolve => { finish = () => resolve({ rows: [], unreadCourses: 0 }); });
+  });
+  source.overview(READY);
+  assert.equal(request, undefined);
+  await source.load();
+  assert.equal(source.snapshot().courseDates?.state, "loading");
+  source.account("changing");
+  finish(); await Promise.resolve();
+  assert.ok((request as AbortSignal | undefined)?.aborted);
+  assert.equal(source.snapshot().courseDates, undefined);
+});
+
 function live(overview: StudentOverview | null, connection: LiveConnection, patch: Partial<LiveModelInput> = {}): ViewModel {
   return buildLiveViewModel({ overview, connection, now: NOW, state: liveInitialState(), analyses: new Map(), ...patch });
 }
