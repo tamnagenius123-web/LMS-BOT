@@ -44,6 +44,10 @@ test("timetable read model commits and projects through the R2 adapter", async (
     courses: [{
       id: "2099-1/FIX-1/01", name: "합성 시간표 과목",
       schedule: "월 3-4 · 수 5-6", room: "FIXTURE-ROOM",
+      meetings: [
+        { dayOfWeek: "mon", periodText: "3-4", room: null, start: null, end: null },
+        { dayOfWeek: "wed", periodText: "5-6", room: "FIXTURE-ROOM", start: null, end: null },
+      ],
     }],
   });
   // Another principal's model is absent, never leaked across users.

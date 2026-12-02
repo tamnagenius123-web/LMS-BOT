@@ -334,7 +334,8 @@ test("a connected session reads its timetable and a new school-ID submission can
   assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
   assert.deepEqual(body, {
     status: "ready", updatedAt: body.updatedAt,
-    courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM" }],
+    courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM",
+      meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM", start: null, end: null }] }],
   });
 
   // Even the same typed school ID starts an independent application identity.
