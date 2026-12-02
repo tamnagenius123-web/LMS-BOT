@@ -61,6 +61,7 @@ test("study service reads back a marked unit using the raw VAULT and DOMAIN_DB b
     inputRefs: [], evidenceRefs: [], provenance: { state: "user-confirmed", userId: "student", confirmedAt: "t0" },
     producer: { pluginId: "fixture", version: "1", runId: "fixture", release: "test" },
     data: { units: [{ unitId: "intro" }] } });
+  await vault.commitHead(publication, null);
   const call = async (userId: string, requestId: string, actionId: string, extra = {}) => {
     const response = await studyService.fetch(new Request("https://study.invalid/actions", { method: "POST",
       body: JSON.stringify({ requestId, tenantId: "a", userId, actionId,
