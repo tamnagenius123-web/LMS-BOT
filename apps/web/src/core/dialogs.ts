@@ -5,6 +5,8 @@
 import type { Actions, MaterialInput, MaterialView, SourceRef, ViewModel } from "./types.js";
 import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignment-draft.js";
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
+import { parseNoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
+import { classificationLabels } from "../live/classification-labels.js";
 
 const PAGE = 20;
 export interface Dialogs { openAdd(): void; openMaterial(id: string | null): void; openSource(ref: SourceRef): void; refresh(): void }
@@ -70,11 +72,17 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
     cancelBody();
     const meta = need<HTMLElement>(source, ".lms-source__meta"), text = need<HTMLElement>(source, ".lms-source__text"), note = need<HTMLElement>(source, ".lms-source__note");
     let body = "", start: number | undefined, end: number | undefined, label = "", why = "";
+    function highlight(original: string, from: number, to: number) {
+      const mark = el("mark", "lms-mark", original.slice(from, to));
+      text.replaceChildren(doc.createTextNode(original.slice(0, from)), mark, doc.createTextNode(original.slice(to)));
+      return mark;
+    }
     if ("sourceId" in ref) {
       const s = getModel().sources[ref.sourceId];
       if (!s) return;
       if (s.readRef) {
         const request = { controller: new AbortController(), sourceId: ref.sourceId, ref: s.readRef };
+        const classification = ref.inboxEvidence ? getModel().inbox.find(item => item.sourceId === ref.sourceId)?.classification : null;
         bodyRead = request;
         meta.textContent = s.title + " · " + s.label;
         text.textContent = "저장된 본문을 확인하고 있어요.";
@@ -93,6 +101,16 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
                 }, fetcher);
             }
             note.textContent = "저장된 원문이에요.";
+            if (ref.inboxEvidence) {
+              const checked = parseNoticeClassification(classification, read.body);
+              const label = checked && classificationLabels(checked).find(item => item.key === ref.inboxEvidence);
+              if (label) {
+                note.textContent = label.label + " · 강조한 구간이 원문 근거예요.";
+                highlight(read.body, label.evidence.start, label.evidence.end).scrollIntoView({ block: "nearest" });
+              } else {
+                note.textContent = "분류 근거가 현재 원문과 일치하지 않아요. 목록을 다시 확인해 주세요.";
+              }
+            }
           } else text.textContent = read.kind === "unauthorized" ? "학생 계정 연결과 조회 권한을 다시 확인해 주세요."
             : read.kind === "changed" ? "수집이나 과목 연결이 바뀌었어요. 목록을 다시 확인해 주세요."
             : "본문을 읽지 못했어요. 잠시 후 다시 열어 주세요.";
@@ -109,8 +127,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
     text.replaceChildren();
     let mark: HTMLElement | null = null;
     if (start !== undefined && end !== undefined) {
-      mark = el("mark", "lms-mark", body.slice(start, end));
-      text.append(doc.createTextNode(body.slice(0, start)), mark, doc.createTextNode(body.slice(end)));
+      mark = highlight(body, start, end);
     } else text.textContent = body;
     meta.textContent = label; note.textContent = why; note.hidden = !why;
     show(source);

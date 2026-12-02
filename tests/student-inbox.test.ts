@@ -4,6 +4,8 @@ import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.
 import type { CollectionFault, CollectionSnapshot, RawItem } from "../packages/contracts/src/collection.js";
 import type { StudentCollectionResult } from "../packages/contracts/src/student-collection.js";
 import { studentInboxSchema } from "../packages/contracts/src/student-inbox.js";
+import { NoticeClassificationStore } from "../workers/digest/src/notice-classification.js";
+import { handleStudentInbox } from "../workers/gateway/src/student-inbox.js";
 import { CollectionError } from "../packages/core/src/collection.js";
 import gateway, { type GatewayEnv } from "../workers/gateway/src/index.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
@@ -88,6 +90,62 @@ test("the first real collection exposes cross-course notice and assignment heade
   const wrongCourse = await f.request("/api/student/course-notices", cookie, { action: "read", requestId: crypto.randomUUID(),
     courseKey: firstCourse, artifactId: assignment.artifactId, revisionId: assignment.revisionId });
   assert.equal(wrongCourse.status, 404);
+});
+
+test("a valid inbox page resumes pending work and reads the resulting exact-body classification", async t => {
+  const f = fixture(t), cookie = await f.connect(), owner = await f.owner(cookie), receipt = await f.collect(cookie);
+  const ports = authorityBrowserEnv(f.env), connections = authorityStudentConnectionEnv(f.env)!;
+  const overview = { async readOverview() {
+    return { ...owner, status: "ready", courses: [{ id: firstCourse }, { id: secondCourse }] };
+  } };
+  const read = (resume: NonNullable<Parameters<typeof handleStudentInbox>[6]>, cursor?: string) => handleStudentInbox(
+    new Request(COLLECTION_ORIGIN + "/api/student/inbox", { method: "POST", headers: { origin: COLLECTION_ORIGIN, cookie },
+      body: JSON.stringify({ requestId: crypto.randomUUID(), cursor }) }), f.env.VAULT, ports.APP_SESSIONS,
+    ports.BROWSER_AUDIT, overview, connections, resume);
+  let resumed = 0;
+  const snapshot = await f.vault.readRevision(receipt.snapshotRef) as Artifact<CollectionSnapshot>;
+  const sources = [firstCourse, secondCourse].map(key =>
+    snapshot.data.results.find(course => course.target.courseKey === key)!.snapshot.newRevisionRefs[0]!);
+  const store = new NoticeClassificationStore({ vault: f.vault, modelProfileRevision: "synthetic", release: "test",
+    now: () => "2099-01-02T00:00:00Z", model: { async generate(request) { return {
+      provider: "openai", model: "synthetic", effort: request.effort,
+      text: JSON.stringify({ categories: [{ kind: "exam", start: 0, end: 2 }], urgency: { level: "unspecified", spans: [] } }),
+      receipt: { providerRequestId: "synthetic", inputTokens: 3, outputTokens: 5, accountedUSD: 0.001, accounting: "conservative-upper-bound" },
+    }; } } });
+  const resume: NonNullable<Parameters<typeof handleStudentInbox>[6]> = async (current, authorize) => {
+    resumed++;
+    assert.deepEqual(current, owner); await authorize();
+    for (const source of sources)
+      assert.equal((await store.classify({ ...owner, source, runId: "synthetic-inbox-read" })).status, "classified");
+  };
+  assert.equal((await read(resume, "not-a-cursor")).status, 400);
+  assert.equal(resumed, 0);
+  const result = await read(resume);
+  assert.equal(resumed, 1); assert.equal(result.status, 200);
+  const rows = studentInboxSchema.parse(await result.json()).courses.flatMap(course => course.items);
+  assert.deepEqual(rows.map(row => row.kind).sort(), ["assignment", "notice"]);
+  for (const row of rows) assert.deepEqual(row.classification?.categories,
+    [{ kind: "exam", evidence: { start: 0, end: 2, text: "합성" } }]);
+  assert.equal((await read(async () => { throw new Error("temporary resume failure"); })).status, 200);
+  const changed = await read(async () => { await f.collect(cookie); });
+  assert.equal(changed.status, 409); assert.deepEqual(await changed.json(), {});
+});
+
+test("revoking a session during the stored classification lookup withholds the entire inbox", async t => {
+  const f = fixture(t), cookie = await f.connect();
+  await f.collect(cookie);
+  const bucket = f.env.VAULT!, get = bucket.get.bind(bucket);
+  let revoked = false;
+  bucket.get = async key => {
+    const record = await get(key);
+    if (!revoked && decodeURIComponent(key).includes("notice-classification-pointer/")) {
+      revoked = true;
+      assert.equal((await f.request("/api/student/disconnect", cookie, {})).status, 200);
+    }
+    return record;
+  };
+  const res = await f.inbox(cookie);
+  assert.equal(revoked, true); assert.equal(res.status, 403); assert.deepEqual(await res.json(), {});
 });
 
 test("later inboxes expose only new revisions and retry the same header request without collecting again", async t => {

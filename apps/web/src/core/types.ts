@@ -9,6 +9,7 @@ import type { MaterialAnalysis, MaterialInput } from "../material.js";
 import type { ConnectionHandle, ConnectionSubmission, StudentConnectionView } from "../student-connect.js";
 import type { StudentCourse, StudentOverview } from "../student-live.js";
 import type { InboxReadView, StudentInboxRead, StudentInboxRef } from "../student-inbox.js";
+import type { NoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 
 export type {
   ConnectionHandle, ConnectionSubmission, DemoReadback, MaterialAnalysis, MaterialInput, StudentConnectionView, StudentCourse, StudentOverview,
@@ -292,7 +293,7 @@ export interface CourseView extends Omit<CourseFixture, "status" | "stages" | "n
 }
 export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
-  classification?: null;
+  classification?: NoticeClassification | null;
 }
 export interface NeedView extends NeedFixture { rank: number; wait: string | null }
 /** How many things wait for the student, ready to print (DP03.2 r2). Options print this, never `needs.length`:
@@ -492,7 +493,7 @@ export interface ViewModel {
 export type Scope =
   | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review" | "onboarding";
 export interface Change { scopes: Scope[]; source: "action" | "sync" | "effect" }
-export type SourceRef = { sourceId: string; span?: Span } | { materialId: string; start?: number; end?: number };
+export type SourceRef = { sourceId: string; span?: Span; inboxEvidence?: string } | { materialId: string; start?: number; end?: number };
 
 export interface Actions {
   inbox: {

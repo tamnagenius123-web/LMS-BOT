@@ -161,7 +161,7 @@ export function boot(input: BootInput): AppContext {
   if (live) document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-student-inbox-source], [data-student-inbox-next]") : null;
     if (!target || target.disabled) return;
-    if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource });
+    if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource, inboxEvidence: target.dataset.inboxEvidence });
     else void live.loadMoreInbox?.();
   });
 

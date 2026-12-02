@@ -96,7 +96,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
 export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
   overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
   authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>,
-  projectOriginal?: (source: Artifact<RawItem>) => object | null): Promise<Response> {
+  projectOriginal?: (source: Artifact<RawItem>) => object | null | Promise<object | null>): Promise<Response> {
   try {
     if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
@@ -171,9 +171,12 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       const status = await confirmMemoryEvidence();
       if (status !== 200) return reply({}, status);
     }
-    // Read the suggestion before the final source, enrollment and session checks.
+    // An inbox projection can read stored classification evidence. Finish all derived reads
+    // before checking the original's current grant, publication, binding and session again.
     const notice = candidates[0];
-    const classification = !projectOriginal && !confirmMemoryEvidence && intent.action === "read" && notice?.data.kind === "notice"
+    const projected = projectOriginal && notice ? await projectOriginal(notice) : null;
+    const classification = !projectOriginal && !confirmMemoryEvidence && intent.action === "read" && notice
+      && (notice.data.kind === "notice" || notice.data.kind === "assignment")
       ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
@@ -195,10 +198,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     if (intent.action === "read" || intent.action === "date-source") {
       const source = checked[0];
       if (!source) return reply({}, 404);
-      if (projectOriginal) {
-        const projected = projectOriginal(source);
-        return projected === null ? reply({}, 404) : reply(projected, 200);
-      }
+      if (projectOriginal) return projected === null ? reply({}, 404) : reply(projected, 200);
       const detail = { title: source.data.title, body: source.data.body };
       if (confirmMemoryEvidence) return reply({ status: 200, original: {
         artifactId: source.artifactId, revisionId: source.revisionId, ...detail,

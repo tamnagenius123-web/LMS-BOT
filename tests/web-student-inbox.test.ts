@@ -29,6 +29,27 @@ function model(value: StudentInbox | null, extra: Record<string, unknown> = {}) 
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
+test("shared inbox offers evidence buttons only for classifications on the returned revision", async () => {
+  const item = page().courses[0]!.items[0]!;
+  const classification = { categories: [{ kind: "exam" as const, evidence: { start: 3, end: 5, text: "시험" } }],
+    urgency: { level: "explicit_urgent" as const, evidence: [{ start: 7, end: 9, text: "긴급" }] } };
+  const value = page({ courses: [{ courseKey: COURSE, state: "known", items: [{ ...item, classification }] }] });
+  const read = await loadStudentInbox(undefined, undefined, async () => Response.json(value));
+  assert.equal(read.kind, "ready");
+  const vm = model(value);
+  assert.deepEqual(vm.inbox[0]?.classification, classification);
+  const html = studentInboxHtml(vm);
+  assert.match(html, /data-inbox-evidence="exam"[^>]*>시험</);
+  assert.match(html, /data-inbox-evidence="urgency-0"[^>]*>긴급 명시</);
+  assert.doesNotMatch(html, /분류 모름/);
+  const source = vm.inbox[0]!.source.readRef!;
+  const wrongRevision = async () => Response.json({ body: "같은 원문", title: "원문", artifactId: source.artifactId, revisionId: "replacement" });
+  assert.deepEqual(await loadStudentInboxBody(source, undefined, wrongRevision), { kind: "changed" });
+  const unclassified = studentInboxHtml(model(page()));
+  assert.match(unclassified, /분류 모름/);
+  assert.doesNotMatch(unclassified, /data-inbox-evidence/);
+});
+
 test("stored inbox titles reach the existing inbox and board tray without title classification or invented body", () => {
   const vm = model(page());
   assert.equal(vm.availability.inbox.state, "ok");
@@ -145,7 +166,7 @@ test("shared inbox and tray renderer escapes titles, marks first collection and 
   assert.match(html, /전체 모름/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>|파생 · 근거|본문 확인|data-act=|data-do=/);
-  assert.match(html, /분류 전/);
+  assert.match(html, /분류 모름/);
   assert.match(html, /data-student-inbox-source=/);
   assert.match(html, /data-student-inbox-next/);
   assert.match(html, /본문 열기/);

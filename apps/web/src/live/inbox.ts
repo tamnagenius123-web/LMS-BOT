@@ -1,5 +1,6 @@
 import type { Availability, InboxItemView, Source, ViewModel } from "../core/types.js";
 import type { InboxReadView, StudentInboxRead } from "../student-inbox.js";
+import { classificationLabels } from "./classification-labels.js";
 
 /** One projection for the existing inbox and board tray; a title is never a classification or a body excerpt. */
 export function projectStudentInbox(read: StudentInboxRead | null, epoch: number, retained = false): {
@@ -17,13 +18,14 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
   const value = read.value;
   for (const course of value.courses) for (const entry of course.items) {
     const id = JSON.stringify([value.roundId, course.courseKey, entry.artifactId, entry.revisionId]);
+    const summary = entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
     const source: Source = { id, kind: entry.kind, courseId: course.courseKey, title: entry.title,
       label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${entry.modifiedAt}`, chip: "저장된 원문",
-      body: "", highlight: null, timecode: null, note: "본문을 열어 확인해 주세요 · 분류 전",
+      body: "", highlight: null, timecode: null, note: summary,
       readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch } };
     sources[id] = source;
-    items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary: "본문을 열어 확인해 주세요 · 분류 전",
-      time: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: null });
+    items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary,
+      time: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: entry.classification });
   }
   const incomplete = value.cursor !== null || value.courses.some(course => course.state === "unknown");
   const label = (retained ? "이전 저장 회차 · " : "") + (incomplete ? `${value.baseline ? "첫 수집 · " : ""}${items.length ? `${items.length}건 확인 · ` : ""}전체 모름`
@@ -44,10 +46,17 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 export const studentInboxLabel = (vm: ViewModel): string => vm.inboxRead?.label ?? "새 항목 모름";
 export const studentInboxBadge = (vm: ViewModel): string => vm.inboxRead?.count == null ? "?" : vm.inboxRead.count ? String(vm.inboxRead.count) : "";
+function evidenceLabels(item: InboxItemView): string {
+  if (!item.classification) return "분류 모름";
+  const buttons = classificationLabels(item.classification).map(({ key, label }) =>
+    `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}" data-inbox-evidence="${key}">${escape(label)}</button>`);
+  if (item.classification.urgency.level === "unspecified") buttons.push("긴급도 미명시");
+  return buttons.join(" ");
+}
 /** Replaces only each option's existing live empty branch, never its preview triage controls. */
 export function studentInboxHtml(vm: ViewModel): string {
   return `<div class="lms-inbox-read"><p class="t-label"><b>${escape(studentInboxLabel(vm))}</b></p><p class="t-cap">${escape(vm.availability.inbox.reason)}</p>`
-    + vm.inbox.map(item => `<article class="lms-inbox-entry"><p class="t-cap">${escape(vm.courses.find(course => course.id === item.courseId)?.name ?? item.courseId)} · ${item.source.kind === "assignment" ? "과제" : "공지"} · 분류 전</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`).join("")
+    + vm.inbox.map(item => `<article class="lms-inbox-entry"><p class="t-cap">${escape(vm.courses.find(course => course.id === item.courseId)?.name ?? item.courseId)} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${evidenceLabels(item)}</p><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`).join("")
     + (vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "") + "</div>";
 }
 export const studentInboxCss = ".lms-inbox-read{padding:12px;overflow-wrap:anywhere}.lms-inbox-entry{padding:14px 0;border-top:1px solid var(--line,#d5d9df)}.lms-inbox-entry h3{margin:6px 0}.lms-inbox-entry p{margin:4px 0}.lms-inbox-read>button{margin-top:10px}";

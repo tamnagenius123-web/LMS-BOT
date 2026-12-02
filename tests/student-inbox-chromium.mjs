@@ -84,7 +84,7 @@ try {
   await assignment.getByRole("heading", { name: assignmentTitle, exact: true }).waitFor();
   await page.locator("#c-inbox-count").getByText("첫 수집 · 17건", { exact: true }).waitFor();
   assert.equal(await inbox.locator("article").count(), 17);
-  assert.match(await assignment.textContent(), /합성 운영체제 · 과제 · 분류 전/);
+  assert.match(await assignment.textContent(), /합성 운영체제 · 과제.*분류 모름/s);
   assert.ok(next.courses.flatMap(course => course.items).every(item => item.classification === null));
   assert.equal(await inbox.getByText(assignmentBody, { exact: true }).count(), 0, "headers do not fabricate original bodies");
   const [bodyResponse] = await Promise.all([
