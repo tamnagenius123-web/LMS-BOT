@@ -1,7 +1,6 @@
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
-import type { WorkerEnvPorts } from "../../../packages/core/src/worker-entrypoint.js";
-import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { CalendarStore, calendarApplyAction, calendarListAction, calendarReadAction } from "./calendar.js";
 import { NoticeDigestStore, noticeDigestAction } from "./notice-digest.js";
@@ -9,8 +8,7 @@ import { NoticeClassificationStore, noticeClassificationAction } from "./notice-
 
 // Date extraction and calendar state need only the vault. Semantic
 // classification additionally uses the existing metered model port.
-export interface DigestPorts extends WorkerEnvPorts {
-  OBJECTS?: ObjectStorePort;
+export interface DigestPorts extends DomainWorkerPorts {
   MODEL?: ModelPort;
   MODEL_PROFILE_REVISION?: string;
   NOTICE_POLICY_REVISION?: string;

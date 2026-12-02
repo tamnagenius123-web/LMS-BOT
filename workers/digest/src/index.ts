@@ -1,9 +1,4 @@
-// Digest worker (README: 공지 요약·캘린더). Live entrypoint: /health plus
-// POST /actions through the shared worker entrypoint, dispatching the
-// composition's registrations (calendar apply/read, notice digest)
-// through the action gateway. Answers 503 worker_unavailable until the
-// composition ports are bound.
-import { createWorkerFetch } from "../../../packages/core/src/worker-entrypoint.js";
+import { createWorkerFetch, healthOnlyHttp, resolveDomainPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import type { GatewayResult } from "../../../packages/contracts/src/gateway.js";
 import type { ClassifyNoticeOutput } from "../../../packages/contracts/src/notice-classification.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
@@ -12,8 +7,9 @@ import { isCurrentNoticeClassification } from "./notice-classification.js";
 
 const fetchWorker = createWorkerFetch<DigestPorts>({ worker: "digest", compose: composeDigestActions });
 
-export default {
-  async fetch(request: Request, env: DigestPorts = {}): Promise<Response> {
+export const digestService = {
+  async fetch(request: Request, bindings: DigestPorts = {}): Promise<Response> {
+    const env = resolveDomainPorts(bindings);
     const envelope = request.method === "POST" && new URL(request.url).pathname === "/actions"
       ? await request.clone().json().catch(() => null) as { actionId?: unknown } | null : null;
     const response = await fetchWorker(request, env);
@@ -30,3 +26,5 @@ export default {
     }
   },
 };
+
+export default healthOnlyHttp("digest");
