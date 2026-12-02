@@ -1,0 +1,106 @@
+// Offline built-v3 acceptance. Run after building apps/web, with Playwright on NODE_PATH.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
+import { SqliteAudit } from "../packages/vault/src/sql-audit.ts";
+import { authorityName } from "../workers/gateway/src/durable/authority-scope.ts";
+import gateway from "../workers/gateway/src/index.ts";
+import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
+import { studentCollectionFixture, COLLECTION_ORIGIN as origin } from "./student-collection-fixture.ts";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const app = withStudentWeb(gateway, () => html);
+const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
+const title = "합성 과제 원문", quote = "실험 결과를 두 문장으로 정리하세요.";
+const original = "실험 🧪\n" + quote, body = "<b>합성 실험 결과</b>를 정리했습니다.";
+const header = { itemId: "assignment-1", kind: "assignment", modifiedAt: "2099-01-01T00:00:00Z" };
+const fixture = studentCollectionFixture(), auditDb = nodeSqlitePort();
+const originalFetch = globalThis.fetch, blocked = [], errors = [], operations = [];
+let browser, generations = 0;
+globalThis.fetch = async () => { blocked.push("server outbound"); throw new Error("unexpected external request"); };
+try {
+  fixture.env.AUDIT = new SqliteAudit(auditDb.sql);
+  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE;
+  fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
+    const capture = await school.open(owner);
+    assert.ok(capture);
+    return { ...capture, source: {
+      async list(target) { return { items: target.sourceId === "synthetic-source-101" ? [header] : [], nextCursor: null }; },
+      async body(target, item) {
+        assert.equal(item.itemId, header.itemId);
+        return { ...target, ...header, title, body: original, bodyFetched: true, attachments: [],
+          sourceLocator: "https://school.synthetic.invalid/assignment-1" };
+      },
+    } };
+  } };
+  const cookie = await fixture.connect(), owner = await fixture.owner(cookie);
+  const secrets = fixture.env.USER_SECRET;
+  const secret = secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)));
+  secret.assignmentDraftReady = async () => true;
+  secret.generateAssignmentDraft = async (tenant, user, request) => {
+    assert.equal(tenant, owner.tenantId); assert.equal(user, owner.userId); assert.equal(request.task, "form-draft");
+    generations++;
+    const start = original.indexOf(quote);
+    return { provider: "openai", model: "synthetic", effort: request.effort,
+      text: JSON.stringify({ body, evidence: [{ start, end: start + quote.length, text: quote }] }),
+      receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+  };
+  browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
+    args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
+  const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce" });
+  await context.addCookies([{ name: "__Host-lms-session", value: cookie.slice(cookie.indexOf("=") + 1),
+    url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
+  await context.route("**/*", async route => {
+    const request = route.request(), url = new URL(request.url());
+    if (url.origin !== origin || /submit/i.test(url.pathname)) { blocked.push("browser outbound or submit"); return route.abort(); }
+    if (url.pathname.startsWith("/api/student/assignment-drafts")) operations.push(url.pathname);
+    const response = await app.fetch(new Request(url, { method: request.method(), headers: await request.allHeaders(),
+      body: request.postData() }), fixture.env);
+    await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(12_000); page.on("pageerror", error => errors.push(error.name));
+  const responseFor = (path, action) => page.waitForResponse(response => {
+    const request = response.request();
+    return new URL(response.url()).pathname === path && (!action || request.postDataJSON()?.action === action);
+  }, { timeout: 12_000 });
+  async function clickAndRead(button, path, action) {
+    const [response] = await Promise.all([responseFor(path, action), button.click()]);
+    assert.equal(response.status(), 200, path);
+    return response.json();
+  }
+  await page.goto(origin + "/?onboarding=0#settings");
+  const connection = page.getByRole("region", { name: "학생 계정 연결", exact: true });
+  const collection = await clickAndRead(connection.getByRole("button", { name: "수집 시작", exact: true }), "/api/student/collect");
+  assert.equal(collection.collection.result.status, "collected");
+  await page.getByRole("navigation", { name: "주 메뉴" }).locator('a[href="#today"]').click();
+  const inbox = page.getByRole("region", { name: "새로 온 것", exact: true });
+  const card = inbox.locator("article").filter({ hasText: title });
+  const source = await clickAndRead(card.getByRole("button", { name: "본문 열기" }), "/api/student/course-notices", "read");
+  assert.equal(source.body, original);
+  const modal = page.getByRole("dialog", { name: "원문 보기" });
+  assert.equal(await modal.locator(".lms-source__text").textContent(), original);
+  const section = modal.getByRole("region", { name: "과제 초안" });
+  const path = "/api/student/assignment-drafts";
+  assert.deepEqual(operations, []); assert.equal(generations, 0);
+  const draft = await clickAndRead(section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }), path);
+  await section.getByText(body, { exact: true }).waitFor();
+  assert.equal(await section.getByRole("listitem").textContent(), quote);
+  assert.equal(await section.locator("b").count(), 0);
+  assert.deepEqual(operations, [path]); assert.equal(generations, 1);
+  const { note } = await clickAndRead(section.getByRole("button", { name: "내 강의 노트로 저장" }), path + "/confirm");
+  assert.equal(note.body, draft.body);
+  const reopened = await clickAndRead(section.getByRole("button", { name: "저장한 강의 노트 열기" }), "/api/student/course-notes", "read");
+  assert.equal(reopened.note.noteId, note.noteId); assert.equal(reopened.note.revisionId, note.revisionId);
+  const editor = page.getByRole("region", { name: "강의 노트", exact: true });
+  await editor.getByLabel("노트 본문").waitFor();
+  assert.equal(await editor.getByLabel("노트 본문").inputValue(), body);
+  assert.equal(await editor.getByLabel("노트 제목").inputValue(), draft.title);
+  assert.equal(new URL(page.url()).hash, "#settings");
+  assert.deepEqual(operations, [path, path + "/confirm"]); assert.equal(generations, 1);
+  assert.deepEqual(blocked, []); assert.deepEqual(errors, []);
+  console.log("PASS collected assignment → original → grounded draft → confirmed note → reopened course editor");
+} finally {
+  await browser?.close(); globalThis.fetch = originalFetch; fixture.close(); auditDb.close();
+}
