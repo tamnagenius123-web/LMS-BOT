@@ -1,6 +1,7 @@
 name = "lms-bot-study"
-main = "src/index.ts"
+main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
 
-# No bindings yet: this worker's bindings land with its entrypoint
-# composition (DP02). The gateway-side declarations are in DP01.
+[[r2_buckets]]
+binding = "VAULT"
+bucket_name = "lms-bot-vault"
