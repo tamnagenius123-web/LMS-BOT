@@ -8,6 +8,7 @@
 // listed, because the live section also holds the student's account panel and 내 자료 (a real '0개'), which are not new
 // items and must not be outlined, landed on or counted as the inbox.
 import type { Change, CourseView, InboxItemView, MaterialView, ViewModel } from "../../core/types.js";
+import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { cname, cvar, hm, hours, isLive, liveRound, liveWhy, pipeHTML, quietly, statusHTML, sw, TONE_ORDER, unavailHTML, type AppB, type ViewMod } from "./app.js";
 import { $, $$, anim, caretWipe, clamp, closest, decode, draw, E, enter, esc, evidenceHTML, flipKeyed, ICON, must, reduced, roundedPath, setTicker, sleep, svgEl, toast, undoToast } from "./kit.js";
 
@@ -81,7 +82,7 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
     const cap = round ? `${round.before ? "이전 수집 결과 · " : ""}과목 수집 · 새 항목 모름` : n === null ? "시간표 모름" : n ? "시간표 과목 · 새 항목 모름" : "시간표 과목 없음";
     must("#ident").innerHTML = `<div class="ident-l">
         <p class="kicker"><span>오늘</span><span class="mono">${esc(vm.clock.dateLabel)} · ${esc(r.label)}</span></p>
-        <h1 class="t-hero" id="hero">${vm.loading ? `<span class="hw">확인하고</span> <span class="hw">있어요</span>` : `<span class="hw">새로 온 것</span> <span class="hw">모름</span>`}</h1>
+        <h1 class="t-hero" id="hero">${vm.loading ? `<span class="hw">확인하고</span> <span class="hw">있어요</span>` : esc(studentInboxLabel(vm))}</h1>
         <p class="ident-sub"><span class="miss">${esc(r.summary)}</span></p></div>
       <div class="ident-r${round?.before ? " before" : ""}" aria-label="시간표와 수집 상태"><div class="frac"><span class="ticker xl" id="okTicker"></span>${round ? `<span class="fr-sl">/</span><span class="xl-d">${round.total}</span>` : ""}</div>
         <div class="frac-cap"><b id="verdict">${esc(round?.before ? r.label : r.verdict)}</b><span>${cap}</span></div></div>`;
@@ -159,13 +160,13 @@ export function initToday(app: AppB): ViewMod & { morningDrop(): void; handoffEn
         ${it.kind === "영상에서만" || it.kind === "마감" ? `<button type="button" data-do="cal" title="캘린더 (C)">${ICON("cal")}<kbd>C</kbd></button>` : ""}<button type="button" data-do="seen" title="봤어요 (⌫)">${ICON("check")}<kbd>⌫</kbd></button></div>
     </article>`;
   }
-  /** Live inbox: no notice/assignment reader yet — the count is 모름 and the column says what is missing. */
+  /** Live originals use their own reader, without the preview's inferred summaries or triage controls. */
   function liveRows(vm: ViewModel) {
     const rows = must("#rows"), doneEl = must("#doneState");
     rows.innerHTML = ""; rows.hidden = true;
-    must("#inboxCount").textContent = "모름";
+    must("#inboxCount").textContent = studentInboxLabel(vm);
     doneEl.hidden = false;
-    doneEl.innerHTML = unavailHTML(vm.availability.inbox.reason, "inbox-unavail");
+    doneEl.innerHTML = studentInboxHtml(vm);
     renderUnknown(vm);
   }
   function renderRows(vm: ViewModel) {

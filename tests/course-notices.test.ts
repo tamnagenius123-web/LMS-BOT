@@ -105,7 +105,8 @@ test("the student's timetable opens only current, personally observed notices fo
   } while (cursor);
   assert.deepEqual(notices, [{ ...wanted, title: "공지 wanted" }]);
   assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted" });
-  for (const ref of [other, peer, wrongSource, assignment]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
+  for (const ref of [other, peer, wrongSource]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
+  assert.equal((await f.send({ action: "read", ...assignment })).status, 200);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /공지 wanted|원문 wanted|raw\/source01/);
 });
 

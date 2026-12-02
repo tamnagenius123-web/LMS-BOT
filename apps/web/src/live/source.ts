@@ -6,9 +6,11 @@
 // An account change ('changing') clears both at once and bumps the epoch, so a late answer from before it is dropped;
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
+import type { StudentInboxRead } from "../student-inbox.js";
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
 export interface LiveController extends LiveSource {
+  loadMoreInbox(): Promise<void>;
   /** student-live's onOverview. */
   overview(overview: StudentOverview): void;
   /** student-live's onAccount. */
@@ -29,12 +31,47 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
   return read.kind === "view" ? read.view : "unavailable";
 }
 
-export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection()): LiveController {
+export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
+  loadInbox?: (cursor?: string, signal?: AbortSignal) => Promise<StudentInboxRead>): LiveController {
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
+  let connectionRequest = 0, inboxRequest = 0, pages = 0, inbox: StudentInboxRead | null = null;
+  let pendingInbox: AbortController | null = null;
+  const cursors = new Set<string>();
   const listeners = new Set<() => void>();
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
-  const clear = () => { epoch++; overview = null; connection = null; emit(); };
+  const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear(); };
+  const clear = () => { epoch++; connectionRequest++; overview = null; connection = null; resetInbox(); emit(); };
+  async function readInboxPage(cursor?: string): Promise<void> {
+    if (!loadInbox || pendingInbox || changing || suspended) return;
+    const mine = inboxRequest, controller = new AbortController(), previous = inbox?.kind === "ready" ? inbox : null;
+    pendingInbox = controller;
+    if (previous) { inbox = { ...previous, pending: true, moreError: false }; emit(); }
+    const read = await loadInbox(cursor, controller.signal).catch((): StudentInboxRead => ({ kind: "unavailable" }));
+    if (mine !== inboxRequest || controller.signal.aborted || changing || suspended) return;
+    pendingInbox = null;
+    if (read.kind !== "ready") {
+      inbox = previous && read.kind === "unavailable" ? { ...previous, pending: false, moreError: true } : read;
+    } else if (previous) {
+      const prior = previous.value, next = read.value;
+      const sameCourses = prior.courses.length === next.courses.length && prior.courses.every(course =>
+        next.courses.some(other => other.courseKey === course.courseKey && other.state === course.state));
+      if (prior.roundId !== next.roundId || prior.sequence !== next.sequence || prior.baseline !== next.baseline || !sameCourses
+        || (next.cursor !== null && (cursors.has(next.cursor) || next.cursor === cursor))) inbox = { kind: "changed" };
+      else {
+        if (cursor) cursors.add(cursor);
+        pages++;
+        const courses = prior.courses.map(course => {
+          const seen = new Set(course.items.map(item => JSON.stringify([item.artifactId, item.revisionId])));
+          const added = next.courses.find(other => other.courseKey === course.courseKey)!.items
+            .filter(item => !seen.has(JSON.stringify([item.artifactId, item.revisionId])));
+          return { ...course, items: [...course.items, ...added] };
+        });
+        inbox = { kind: "ready", value: { ...next, courses }, capped: pages >= 8 && !!next.cursor };
+      }
+    } else { pages = 1; inbox = read; }
+    emit();
+  }
   const source: LiveController = {
     accountHost,
     // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
@@ -49,10 +86,11 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
-    snapshot: (): LiveSnapshot => ({ overview, connection }),
+    snapshot: (): LiveSnapshot => ({ overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}) }),
     subscribe(l) { listeners.add(l); return () => { listeners.delete(l); }; },
     overview(next) {
       if (changing || suspended) return;
+      if (["sign_in_required", "forbidden", "reauth_required"].includes(next.status)) resetInbox();
       overview = next; emit();
     },
     account(phase) {
@@ -63,10 +101,16 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       void source.load();
     },
     async load() {
-      const mine = epoch;
+      const mine = epoch, request = ++connectionRequest;
+      resetInbox();
+      if (loadInbox) emit();
       const read = await loadConnection();
-      if (mine !== epoch || suspended) return;
+      if (mine !== epoch || request !== connectionRequest || suspended || changing) return;
       connection = toLiveConnection(read); emit();
+      if (read.kind === "view" && read.view.state === "connected" && read.view.verification.status === "verified") await readInboxPage();
+    },
+    async loadMoreInbox() {
+      if (inbox?.kind === "ready" && inbox.value.cursor && !inbox.capped) await readInboxPage(inbox.value.cursor);
     },
     suspend() { suspended = true; clear(); },
     resume() {

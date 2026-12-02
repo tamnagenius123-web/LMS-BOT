@@ -1,0 +1,50 @@
+import { z } from "zod";
+import { studentInboxSchema, type StudentInbox } from "../../../packages/contracts/src/student-inbox.js";
+
+export type StudentInboxRead =
+  | { kind: "ready"; value: StudentInbox; pending?: boolean; moreError?: boolean; capped?: boolean }
+  | { kind: "unavailable" | "changed" | "unauthorized" };
+export interface StudentInboxRef { courseKey: string; artifactId: string; revisionId: string; epoch: number }
+export interface InboxReadView { label: string; count: number | null; more: boolean; pending: boolean }
+const bodySchema = z.object({ title: z.string(), body: z.string() });
+
+async function read(path: string, input: unknown, fetcher: typeof fetch, signal?: AbortSignal): Promise<Response> {
+  return fetcher(path, { method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
+    body: JSON.stringify({ requestId: crypto.randomUUID(), ...input as object }) });
+}
+const failure = (status: number): "unauthorized" | "changed" | "unavailable" =>
+  status === 401 || status === 403 ? "unauthorized" : status === 409 ? "changed" : "unavailable";
+
+export async function loadStudentInbox(cursor?: string, signal?: AbortSignal, fetcher: typeof fetch = fetch): Promise<StudentInboxRead> {
+  try {
+    const response = await read("/api/student/inbox", cursor ? { cursor } : {}, fetcher, signal);
+    if (!response.ok) return { kind: failure(response.status) };
+    const parsed = studentInboxSchema.safeParse(await response.json());
+    if (!parsed.success) return { kind: "unavailable" };
+    const courses = new Set<string>(), refs = new Set<string>();
+    for (const course of parsed.data.courses) {
+      if (courses.has(course.courseKey)) return { kind: "unavailable" };
+      courses.add(course.courseKey);
+      for (const item of course.items) {
+        const key = JSON.stringify([item.artifactId, item.revisionId]);
+        if (refs.has(key)) return { kind: "unavailable" };
+        refs.add(key);
+      }
+    }
+    if (refs.size > 16) return { kind: "unavailable" };
+    return { kind: "ready", value: parsed.data };
+  } catch { return { kind: "unavailable" }; }
+}
+
+/** Read the exact stored revision through the existing audited course-body action; the list is not body evidence. */
+export async function loadStudentInboxBody(ref: StudentInboxRef, signal?: AbortSignal, fetcher: typeof fetch = fetch) {
+  try {
+    const response = await read("/api/student/course-notices", { action: "read", courseKey: ref.courseKey,
+      artifactId: ref.artifactId, revisionId: ref.revisionId }, fetcher, signal);
+    if (!response.ok) return { kind: failure(response.status) } as const;
+    const parsed = bodySchema.safeParse(await response.json());
+    return parsed.success ? { kind: "ready", ...parsed.data } as const : { kind: "unavailable" } as const;
+  } catch { return { kind: "unavailable" } as const; }
+}

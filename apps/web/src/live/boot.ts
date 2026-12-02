@@ -12,6 +12,7 @@ import { boot } from "../core/context.js";
 import type { AppContext, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { createLiveSource } from "./source.js";
+import { loadStudentInbox } from "../student-inbox.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
 const FIRST_READ_WAIT_MS = 800;
@@ -20,7 +21,7 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const host = doc.querySelector<HTMLElement>("#lms-account");
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
-  const source = createLiveSource(host);
+  const source = createLiveSource(host, undefined, loadStudentInbox);
   const { connection, refresh } = mountStudentLive(doc, { root: host, onOverview: o => source.overview(o), onAccount: phase => source.account(phase) });
   // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the
   // timetable's re-read lets the gate read everything again when 04 opens (source.refresh).

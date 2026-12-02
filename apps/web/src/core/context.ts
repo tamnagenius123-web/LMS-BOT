@@ -2,6 +2,7 @@
 // main.ts calls boot() for the preview (?mode=preview, file:) and live/boot.ts calls it for the normal URL (DP03.2);
 // options only ever see the AppContext built here and tell the two apart by model.source (html[data-source]).
 import { renderDemo } from "../demo.js";
+import { studentInboxCss } from "../live/inbox.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
 import { buildLiveViewModel, liveDefaultView, livePhase, liveReadback } from "./live-model.js";
@@ -48,7 +49,7 @@ export function boot(input: BootInput): AppContext {
   document.documentElement.dataset.source = input.mode;
   const params = new URLSearchParams(location.search);
   const base = document.createElement("style");
-  base.id = "lms-core-css"; base.textContent = cssTokens() + baseCss;
+  base.id = "lms-core-css"; base.textContent = cssTokens() + baseCss + studentInboxCss;
   document.head.prepend(base);
 
   // The warning can be closed (it must not sit on an option's top bar for good); the next failure shows it again.
@@ -144,6 +145,12 @@ export function boot(input: BootInput): AppContext {
   const actions = createActions({ get state() { return state; }, fixtures, commit, clock: () => model.clock.time, studyState: () => model.study.state }, effects);
   const dialogs = createDialogs(document, () => model, () => actions);
   dialogsRef = dialogs;
+  if (live) document.addEventListener("click", event => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-student-inbox-source], [data-student-inbox-next]") : null;
+    if (!target || target.disabled) return;
+    if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource });
+    else void live.loadMoreInbox?.();
+  });
 
   // ---------- routing ----------
   let route: Route = resolveRoute(location.hash);
@@ -265,6 +272,7 @@ export function boot(input: BootInput): AppContext {
   if (live) {
     live.subscribe(() => {
       model = build();
+      dialogs.refresh();
       applyDefault(true);
       notify({ scopes: LIVE_SCOPES, source: "effect" });
       guardAccount();

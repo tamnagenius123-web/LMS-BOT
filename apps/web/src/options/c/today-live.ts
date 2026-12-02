@@ -9,6 +9,7 @@
 // written by this module (core alone fills it, only while signed out), and 0px tall while empty (style.css).
 import type { Change, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
+import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { $, anim, cState, closest, E, esc, frag, h, I, must, receive, statusTag } from "./kit.js";
 import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
 import { matsHTML } from "./today.js";
@@ -29,7 +30,7 @@ export function initTodayLive(app: AppC): ViewMod {
       <section class="strip-wrap" id="c-strip-wrap" aria-label="과목" data-lms-region="strip"></section>
       <div class="today-body">
         <div class="live-main">
-          <section aria-label="새로 온 것" data-lms-region="inbox"><div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num">모름</span></div><div data-lms-slot="example"></div><div class="rows" id="c-rows"></div></section>
+          <section aria-label="새로 온 것" data-lms-region="inbox"><div class="inbox-h"><h2 class="t-section">새로 온 것</h2><span class="num" id="c-inbox-count">모름</span></div><div data-lms-slot="example"></div><div class="rows" id="c-rows"></div></section>
           <section class="pane acct-frame" aria-labelledby="c-acct-h">
             <div class="set-acct-h"><h2 class="t-ui" id="c-acct-h">학생 계정</h2><span class="tag line">실제 데이터</span><a class="btn-link acct-more" href="#settings">설정에서 보기</a></div>
             <p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>
@@ -49,7 +50,7 @@ export function initTodayLive(app: AppC): ViewMod {
   function heroText(vm: ViewModel): string {
     const av = vm.availability.courses;
     if (vm.loading) return "학생 계정 확인 중";
-    if (av.state === "ok") return `시간표 ${vm.courses.length}과목 · 새 소식 모름`;
+    if (av.state === "ok") return `시간표 ${vm.courses.length}과목 · ${studentInboxLabel(vm)}`;
     if (av.state === "empty") return "시간표가 비어 있어요";
     return headOf(av.reason) || "시간표를 읽지 못했어요";
   }
@@ -75,7 +76,7 @@ export function initTodayLive(app: AppC): ViewMod {
         <p class="daysum" id="c-daysum">${esc(daySum(vm, hero))}</p>
       </div>
       <div class="lcd lcd-row" role="group" aria-label="숫자 요약">
-        <div class="cell"><span class="k"></span><span class="lcd-num">??</span><span class="cap">새로 온 것 · 모름</span></div>
+        <div class="cell"><span class="k"></span><span class="lcd-num">${vm.inboxRead?.count ?? "??"}</span><span class="cap">${esc(studentInboxLabel(vm))}</span></div>
         <div class="cell" data-run="${esc(cc.tone)}"><span class="k"></span><span class="lcd-num">${esc(cc.num)}</span><span class="cap">${esc(cc.cap)}</span></div>
         <div class="cell"><span class="k"></span><span class="lcd-num">—</span><span class="cap">마감 · 연결 전</span></div>
       </div>`;
@@ -140,7 +141,8 @@ export function initTodayLive(app: AppC): ViewMod {
   // ---------- main column: new items are unknown; the student's own materials are real ----------
   function renderRows() {
     const vm = m();
-    must("#c-rows").innerHTML = `<div class="row unknown"><div><div class="row-meta"><span class="t-label">공지 · 과제</span><span class="tag line">${I.lock}연결 전</span></div><h3>${esc(vm.availability.inbox.reason)}</h3></div></div>`;
+    must("#c-inbox-count").textContent = studentInboxLabel(vm);
+    must("#c-rows").innerHTML = studentInboxHtml(vm);
     must("#c-mats").innerHTML = matsHTML(vm.materials);
   }
 

@@ -4,6 +4,7 @@
 import { mascotEl, setMascot } from "../../core/mascot.js";
 import type { CourseView, MascotPose, ViewId, ViewModel } from "../../core/types.js";
 import type { AppA } from "./app.js";
+import { studentInboxBadge, studentInboxLabel } from "../../live/inbox.js";
 import { $, $$, anim, captionDetail, closest, done, E, esc, hasRound, icon, must, reduced, roundParts, sleep, STATUS_ICON, thinkPill, toast, root } from "./kit.js";
 
 const SPRITE = `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
@@ -218,7 +219,10 @@ export function initShell(app: AppA) {
     must(".dl-full", dc).textContent = m.demoLabel;
     if (live) must("#pins").innerHTML = pinsHTML(m, live);
     const n = m.inbox.length;
-    for (const id of ["#nav-cnt", "#tab-cnt"]) { const c = $(id); if (c) { c.textContent = String(n); c.style.display = n ? "" : "none"; } }
+    for (const id of ["#nav-cnt", "#tab-cnt"]) { const c = $(id); if (c) {
+      c.textContent = live ? studentInboxBadge(m) : n ? String(n) : ""; c.style.display = c.textContent ? "" : "none";
+      if (live) c.title = studentInboxLabel(m);
+    } }
     // core's needsCount, never needs.length: '확인 중' while the queue is read, '—' for a live 0 (only account actions are
     // listed, the rest is 모름); the green 'cleared' pill (data-n 0) only when core says nothing is known to wait.
     const nc = m.needsCount, pill = must("#need-pill");

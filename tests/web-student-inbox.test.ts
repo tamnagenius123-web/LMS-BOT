@@ -1,0 +1,208 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { liveInitialState } from "../apps/web/src/core/actions.js";
+import { buildLiveViewModel } from "../apps/web/src/core/live-model.js";
+import { createLiveSource } from "../apps/web/src/live/source.js";
+import type { StudentConnectionView, StudentOverview } from "../apps/web/src/core/types.js";
+import type { StudentInbox } from "../packages/contracts/src/student-inbox.js";
+import { loadStudentInbox, loadStudentInboxBody, type StudentInboxRead } from "../apps/web/src/student-inbox.js";
+import { studentInboxBadge, studentInboxHtml } from "../apps/web/src/live/inbox.js";
+import { createDialogs } from "../apps/web/src/core/dialogs.js";
+import type { Actions, ViewModel } from "../apps/web/src/core/types.js";
+
+const COURSE = "2026-2/SYNTHETIC/01", OTHER = "2026-2/SYNTHETIC/02";
+const CONNECTED: StudentConnectionView = { state: "connected", loginId: "synthetic", credential: "sealed",
+  verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null };
+const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [
+  { id: COURSE, name: "과목 A", schedule: null, room: null }, { id: OTHER, name: "과목 B", schedule: null, room: null },
+] };
+function page(patch: Partial<StudentInbox> = {}): StudentInbox {
+  return { roundId: "round-1", sequence: 1, baseline: true, courses: [
+    { courseKey: COURSE, state: "known", items: [{ kind: "notice", title: "휴강? 마감? <script>확인 전</script>",
+      modifiedAt: "2026-12-02T01:00:00Z", artifactId: "student/synthetic/raw/a", revisionId: "rev1", classification: null }] },
+    { courseKey: OTHER, state: "known", items: [] },
+  ], cursor: null, ...patch };
+}
+function model(value: StudentInbox | null, extra: Record<string, unknown> = {}) {
+  return buildLiveViewModel({ overview: READY, connection: CONNECTED, now: new Date("2026-12-02T02:00:00Z"),
+    state: liveInitialState(), analyses: new Map(), inbox: value ? { kind: "ready", value } : null, ...extra });
+}
+const tick = () => new Promise<void>(resolve => setImmediate(resolve));
+
+test("stored inbox titles reach the existing inbox and board tray without title classification or invented body", () => {
+  const vm = model(page());
+  assert.equal(vm.availability.inbox.state, "ok");
+  assert.equal(vm.inbox.length, 1);
+  assert.deepEqual(vm.board.tray.map(entry => entry.item), vm.inbox);
+  const item = vm.inbox[0]!;
+  assert.equal(item.title, page().courses[0]!.items[0]!.title);
+  assert.equal(item.kind, "공지", "words in the title never create cancellation/deadline classifications");
+  assert.equal(item.classification, null);
+  assert.equal(item.dday, null);
+  assert.equal(item.source.body, "", "the title endpoint has no body evidence");
+  assert.deepEqual(item.source.readRef, { courseKey: COURSE, artifactId: "student/synthetic/raw/a", revisionId: "rev1", epoch: 0 });
+  assert.equal(vm.inboxRead?.label, "첫 수집 · 1건");
+  assert.deepEqual(vm.candidates, []);
+  assert.deepEqual(vm.deadlines, []);
+});
+
+test("null, unknown courses and unfinished pages never become measured zero or a complete total", () => {
+  assert.equal(model(null).availability.inbox.state, "loading");
+  const empty = page({ baseline: false, courses: [{ courseKey: COURSE, state: "known", items: [] }, { courseKey: OTHER, state: "known", items: [] }] });
+  assert.equal(model(empty).availability.inbox.state, "empty");
+  assert.equal(model(empty).inboxRead?.label, "새 소식 0건");
+  for (const value of [ { ...empty, cursor: "next" }, { ...empty, courses: [{ courseKey: COURSE, state: "unknown" as const, items: [] }] } ]) {
+    const vm = model(value);
+    assert.notEqual(vm.availability.inbox.state, "empty");
+    assert.match(vm.inboxRead?.label ?? "", /모름/);
+    assert.doesNotMatch(vm.inboxRead?.label ?? "", /0건/);
+    assert.equal(studentInboxBadge(vm), "?", "the navigation badge never turns a partial or unknown list into a total");
+  }
+  assert.equal(model(page(), { connection: { ...CONNECTED, state: "unconnected" } }).inbox.length, 0);
+});
+
+test("inbox paging is explicit, accumulates one fixed round and discards a changed-round continuation", async () => {
+  const cursors: (string | undefined)[] = [];
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), async cursor => {
+    cursors.push(cursor);
+    return { kind: "ready", value: cursors.length === 1 ? page({ cursor: "next" }) : page({ roundId: "replacement", sequence: 2 }) };
+  });
+  source.overview(READY);
+  await source.load();
+  assert.deepEqual(cursors, [undefined], "a cursor never starts a background pagination loop");
+  assert.equal(source.snapshot().inbox?.kind, "ready");
+  await source.loadMoreInbox();
+  assert.deepEqual(cursors, [undefined, "next"]);
+  assert.equal(source.snapshot().inbox?.kind, "changed", "never mix receipts from two rounds");
+});
+
+test("account change and newer connection reads fence held inbox replies", async () => {
+  const replies: ((value: { kind: "ready"; value: StudentInbox }) => void)[] = [];
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }),
+    () => new Promise(resolve => replies.push(resolve)));
+  source.overview(READY);
+  const old = source.load(); await tick();
+  assert.equal(replies.length, 1);
+  source.account("changing");
+  assert.equal(source.snapshot().inbox, null);
+  source.account("changed"); await tick();
+  assert.equal(replies.length, 2);
+  replies[1]!({ kind: "ready", value: page({ roundId: "new-owner", sequence: 2 }) }); await tick();
+  replies[0]!({ kind: "ready", value: page() }); await old;
+  const read = source.snapshot().inbox;
+  assert.equal(read?.kind === "ready" && read.value.roundId, "new-owner");
+  source.suspend();
+  assert.equal(source.snapshot().inbox, null, "pagehide also clears potentially private data");
+});
+
+test("actual inbox reader posts a bounded same-origin request and rejects malformed, classified or oversized pages", async () => {
+  let payload: unknown = page();
+  const inputs: { path: string; init: RequestInit }[] = [];
+  const fetcher = (async (path, init) => { inputs.push({ path: String(path), init: init! }); return Response.json(payload); }) as typeof fetch;
+  assert.deepEqual(await loadStudentInbox(undefined, undefined, fetcher), { kind: "ready", value: page() });
+  await loadStudentInbox("opaque-cursor", undefined, fetcher);
+  assert.equal(inputs[0]!.path, "/api/student/inbox");
+  assert.deepEqual([inputs[0]!.init.method, inputs[0]!.init.credentials, inputs[0]!.init.cache, inputs[0]!.init.redirect], ["POST", "same-origin", "no-store", "error"]);
+  const first = JSON.parse(String(inputs[0]!.init.body)), second = JSON.parse(String(inputs[1]!.init.body));
+  assert.ok(first.requestId && first.requestId !== second.requestId);
+  assert.equal(second.cursor, "opaque-cursor");
+  const item = page().courses[0]!.items[0]!;
+  for (const invalid of [null, {}, page({ courses: [{ courseKey: COURSE, state: "known", items: [{ ...item, classification: "휴강" } as never] }] }),
+    page({ courses: [{ courseKey: COURSE, state: "known", items: Array.from({ length: 17 }, (_, index) => ({ ...item, artifactId: "raw/" + index })) }] }),
+    page({ courses: [page().courses[0]!, page().courses[0]!] })]) {
+    payload = invalid;
+    assert.deepEqual(await loadStudentInbox(undefined, undefined, fetcher), { kind: "unavailable" });
+  }
+  for (const [status, kind] of [[401, "unauthorized"], [403, "unauthorized"], [409, "changed"], [503, "unavailable"]] as const) {
+    assert.deepEqual(await loadStudentInbox(undefined, undefined, (async () => new Response(null, { status })) as typeof fetch), { kind });
+  }
+});
+
+test("shared inbox and tray renderer escapes titles, marks first collection and offers only explicit body/paging reads", () => {
+  const vm = model(page({ cursor: "next" })), html = studentInboxHtml(vm);
+  assert.match(html, /첫 수집/);
+  assert.match(html, /전체 모름/);
+  assert.match(html, /&lt;script&gt;/);
+  assert.doesNotMatch(html, /<script>|파생 · 근거|본문 확인|data-act=|data-do=/);
+  assert.match(html, /분류 전/);
+  assert.match(html, /data-student-inbox-source=/);
+  assert.match(html, /data-student-inbox-next/);
+  assert.match(html, /본문 열기/);
+});
+
+test("explicit continuation merges original revisions once and stops at eight pages with an unknown total", async () => {
+  let calls = 0;
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), async () => {
+    const index = ++calls, item = page().courses[0]!.items[0]!;
+    return { kind: "ready", value: page({ courses: [{ courseKey: COURSE, state: "known", items: [{ ...item, artifactId: "raw/" + index }] },
+      { courseKey: OTHER, state: "known", items: [] }], cursor: "page-" + index }) };
+  });
+  source.overview(READY); await source.load();
+  for (let count = 0; count < 10; count++) await source.loadMoreInbox();
+  assert.equal(calls, 8);
+  const read = source.snapshot().inbox;
+  assert.ok(read?.kind === "ready");
+  assert.equal(read.value.courses[0]!.items.length, 8);
+  assert.equal(read.capped, true);
+  const vm = model(read.value, { inbox: read });
+  assert.equal(vm.inboxRead?.count, null);
+  assert.equal(vm.inboxRead?.more, false);
+  assert.match(vm.availability.inbox.reason, /앞부분만 표시/);
+});
+
+test("a failed continuation keeps already read items uncertain, while authorization loss removes them", async () => {
+  let calls = 0;
+  const replies: StudentInboxRead[] = [{ kind: "ready", value: page({ cursor: "next" }) }, { kind: "unavailable" }, { kind: "unauthorized" }];
+  const source = createLiveSource({} as HTMLElement, async () => ({ kind: "view", view: CONNECTED }), async () => replies[calls++]!);
+  await source.load(); await source.loadMoreInbox();
+  const retained = source.snapshot().inbox;
+  assert.ok(retained?.kind === "ready" && retained.moreError);
+  assert.equal(retained.value.courses[0]!.items.length, 1);
+  await source.loadMoreInbox();
+  assert.deepEqual(source.snapshot().inbox, { kind: "unauthorized" });
+});
+
+class DialogNode extends EventTarget {
+  open = false; textContent = ""; hidden = false; isConnected = true;
+  nodes = new Map<string, DialogNode>();
+  querySelector(selector: string) { return this.nodes.get(selector) ?? null; }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.dispatchEvent(new Event("close")); }
+  focus() {}
+}
+test("the existing original dialog reads on explicit open and clears held and displayed bodies across account epochs", async () => {
+  const add = new DialogNode(), source = new DialogNode(), material = new DialogNode(), form = new DialogNode();
+  add.nodes.set("form", form);
+  for (const key of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) source.nodes.set(key, new DialogNode());
+  for (const key of [".lms-dialog__body", ".lms-dialog__title"]) material.nodes.set(key, new DialogNode());
+  const nodes = new Map([["#lms-add-dialog", add], ["#lms-source-dialog", source], ["#lms-material-dialog", material]]);
+  const doc = { querySelector: (key: string) => nodes.get(key), querySelectorAll: () => [], activeElement: null } as unknown as Document;
+  const priorElement = globalThis.HTMLElement;
+  Object.assign(globalThis, { HTMLElement: DialogNode });
+  let vm: ViewModel = model(page(), { inboxEpoch: 1 });
+  const responses: ((response: Response) => void)[] = [], bodies: Record<string, unknown>[] = [];
+  const fetcher = (async (path, init) => {
+    assert.equal(path, "/api/student/course-notices");
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Promise<Response>(resolve => responses.push(resolve));
+  }) as typeof fetch;
+  try {
+    const dialogs = createDialogs(doc, () => vm, () => ({} as Actions), fetcher);
+    assert.equal(bodies.length, 0);
+    dialogs.openSource({ sourceId: vm.inbox[0]!.sourceId });
+    assert.equal(source.open, true);
+    assert.equal(bodies[0]?.action, "read");
+    assert.equal(bodies[0]?.courseKey, COURSE);
+    assert.equal(bodies[0]?.artifactId, "student/synthetic/raw/a");
+    vm = model(page(), { inboxEpoch: 2 }); dialogs.refresh();
+    assert.equal(source.open, false);
+    responses[0]!(Response.json({ title: "old", body: "prior-account-body" })); await tick();
+    assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
+    dialogs.openSource({ sourceId: vm.inbox[0]!.sourceId });
+    responses[1]!(Response.json({ title: "current", body: "<script>plain original</script>" })); await tick();
+    assert.equal(source.querySelector(".lms-source__text")!.textContent, "<script>plain original</script>");
+    vm = model(null); dialogs.refresh();
+    assert.equal(source.open, false);
+    assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
+  } finally { Object.assign(globalThis, { HTMLElement: priorElement }); }
+});
