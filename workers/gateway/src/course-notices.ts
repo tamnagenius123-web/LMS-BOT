@@ -175,7 +175,8 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
     // before checking the original's current grant, publication, binding and session again.
     const notice = candidates[0];
     const projected = projectOriginal && notice ? await projectOriginal(notice) : null;
-    const classification = !projectOriginal && !confirmMemoryEvidence && intent.action === "read" && notice?.data.kind === "notice"
+    const classification = !projectOriginal && !confirmMemoryEvidence && intent.action === "read" && notice
+      && (notice.data.kind === "notice" || notice.data.kind === "assignment")
       ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);

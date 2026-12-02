@@ -104,7 +104,8 @@ test("a valid inbox page resumes pending work and reads the resulting exact-body
     ports.BROWSER_AUDIT, overview, connections, resume);
   let resumed = 0;
   const snapshot = await f.vault.readRevision(receipt.snapshotRef) as Artifact<CollectionSnapshot>;
-  const source = snapshot.data.results.find(course => course.target.courseKey === firstCourse)!.snapshot.newRevisionRefs[0]!;
+  const sources = [firstCourse, secondCourse].map(key =>
+    snapshot.data.results.find(course => course.target.courseKey === key)!.snapshot.newRevisionRefs[0]!);
   const store = new NoticeClassificationStore({ vault: f.vault, modelProfileRevision: "synthetic", release: "test",
     now: () => "2099-01-02T00:00:00Z", model: { async generate(request) { return {
       provider: "openai", model: "synthetic", effort: request.effort,
@@ -114,16 +115,17 @@ test("a valid inbox page resumes pending work and reads the resulting exact-body
   const resume: NonNullable<Parameters<typeof handleStudentInbox>[6]> = async (current, authorize) => {
     resumed++;
     assert.deepEqual(current, owner); await authorize();
-    assert.equal((await store.classify({ ...owner, source, runId: "synthetic-inbox-read" })).status, "classified");
+    for (const source of sources)
+      assert.equal((await store.classify({ ...owner, source, runId: "synthetic-inbox-read" })).status, "classified");
   };
   assert.equal((await read(resume, "not-a-cursor")).status, 400);
   assert.equal(resumed, 0);
   const result = await read(resume);
   assert.equal(resumed, 1); assert.equal(result.status, 200);
   const rows = studentInboxSchema.parse(await result.json()).courses.flatMap(course => course.items);
-  assert.deepEqual(rows.find(row => row.kind === "notice")?.classification?.categories,
+  assert.deepEqual(rows.map(row => row.kind).sort(), ["assignment", "notice"]);
+  for (const row of rows) assert.deepEqual(row.classification?.categories,
     [{ kind: "exam", evidence: { start: 0, end: 2, text: "합성" } }]);
-  assert.equal(rows.find(row => row.kind === "assignment")?.classification, null);
   assert.equal((await read(async () => { throw new Error("temporary resume failure"); })).status, 200);
   const changed = await read(async () => { await f.collect(cookie); });
   assert.equal(changed.status, 409); assert.deepEqual(await changed.json(), {});
