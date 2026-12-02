@@ -19,7 +19,7 @@ interface CaptureGeneration {
   releaseCalled: boolean;
 }
 
-function transcriptTexts(result: Awaited<ReturnType<RecordingPorts["transcribe"]>>, input: CommittedRecording): string[] {
+export function transcriptTexts(result: Awaited<ReturnType<RecordingPorts["transcribe"]>>, input: CommittedRecording): string[] {
   const original = refKey(input.recording), tenant = input.recording.tenantId;
   if (!result || !sameTenantRef(result.recording, tenant) || refKey(result.recording) !== original
       || !Array.isArray(result.fragments)

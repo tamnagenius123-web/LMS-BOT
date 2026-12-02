@@ -1,3 +1,4 @@
+import { MAX_RECORDING_BYTES, MAX_RECORDING_SECONDS, recordingLayout } from "./student-recording-wav.js";
 import type { Artifact } from "../../../packages/contracts/src/artifacts.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
@@ -5,11 +6,11 @@ import { hashValue } from "../../../packages/core/src/collection.js";
 import { RevisionStoredError, VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { r2ObjectStore, type R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
+import { isAppTenant } from "./durable/authority-scope.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 // Ingress bounds, not a paid-call budget. Accept PCM16 WAV only: duration is
 // computed from validated frames, never a client declaration or a MIME label.
-const MAX_BYTES = 8 * 1024 * 1024, MAX_SECONDS = 120;
 class Refused extends Error { constructor(readonly status: number) { super(); } }
 const reply = (status: number, body: unknown = {}) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", vary: "Cookie", "x-content-type-options": "nosniff",
@@ -18,7 +19,7 @@ const reply = (status: number, body: unknown = {}) => Response.json(body, { stat
 async function audioBody(request: Request): Promise<Uint8Array> {
   if (request.headers.get("content-type")?.toLowerCase() !== "audio/wav") throw new Refused(415);
   const length = request.headers.get("content-length");
-  if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_BYTES)) throw new Refused(413);
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > MAX_RECORDING_BYTES)) throw new Refused(413);
   const reader = request.body?.getReader();
   if (!reader) throw new Refused(415);
   let size = 0;
@@ -28,7 +29,7 @@ async function audioBody(request: Request): Promise<Uint8Array> {
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BYTES) { void reader.cancel().catch(() => {}); throw new Refused(413); }
+      if (size > MAX_RECORDING_BYTES) { void reader.cancel().catch(() => {}); throw new Refused(413); }
       parts.push(value);
     }
   } finally { reader.releaseLock(); }
@@ -36,37 +37,6 @@ async function audioBody(request: Request): Promise<Uint8Array> {
   let at = 0;
   for (const part of parts) { bytes.set(part, at); at += part.length; }
   return bytes;
-}
-
-function pcmDuration(bytes: Uint8Array): number {
-  const invalid = () => { throw new Refused(415); };
-  if (bytes.length < 44) return invalid();
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
-  if (tag(0) !== "RIFF" || tag(8) !== "WAVE" || view.getUint32(4, true) !== bytes.length - 8) return invalid();
-  let frameSize = 0, rate = 0, dataSize = 0, formatSeen = false, dataSeen = false;
-  for (let at = 12; at < bytes.length;) {
-    if (at + 8 > bytes.length) return invalid();
-    const kind = tag(at), size = view.getUint32(at + 4, true), start = at + 8, end = start + size;
-    if (end + (size % 2) > bytes.length) return invalid();
-    if (kind === "fmt ") {
-      if (formatSeen || size !== 16 || view.getUint16(start, true) !== 1) return invalid();
-      formatSeen = true;
-      const channels = view.getUint16(start + 2, true);
-      rate = view.getUint32(start + 4, true); frameSize = channels * 2;
-      if (![1, 2].includes(channels) || rate < 8000 || rate > 48000
-          || view.getUint16(start + 14, true) !== 16 || view.getUint16(start + 12, true) !== frameSize
-          || view.getUint32(start + 8, true) !== rate * frameSize) return invalid();
-    } else if (kind === "data") {
-      if (dataSeen) return invalid();
-      dataSeen = true; dataSize = size;
-    }
-    at = end + (size % 2);
-  }
-  if (!formatSeen || !dataSeen || !dataSize || dataSize % frameSize) return invalid();
-  const seconds = dataSize / frameSize / rate;
-  if (seconds > MAX_SECONDS) throw new Refused(413);
-  return seconds;
 }
 
 /** Raw audio/wav -> committed original { recording: ArtifactRef, totalSeconds }.
@@ -84,12 +54,17 @@ export async function handleStudentRecordingUpload(
     const auth = await readAppSession(token, sessions);
     if (!auth) return reply(401);
     if (!mayManageOwnStudentMemory(auth) || !auth.enabledCapabilities.includes("read-source")) return reply(403);
+    const expected = request.headers.get("x-recording-expected-tenant");
+    if (expected !== null && (!isAppTenant(auth.tenantId) || expected !== auth.tenantId || expected !== auth.userId)) return reply(403);
     const authorize = async () => {
       const current = await readAppSession(token, sessions);
       if (!current || current.tenantId !== auth.tenantId || current.userId !== auth.userId
           || !mayManageOwnStudentMemory(current) || !current.enabledCapabilities.includes("read-source")) throw new AuthorityChanged();
     };
-    const bytes = await audioBody(request), totalSeconds = pcmDuration(bytes);
+    const bytes = await audioBody(request), layout = recordingLayout(bytes);
+    if (!layout) throw new Refused(415);
+    const totalSeconds = layout.seconds;
+    if (totalSeconds > MAX_RECORDING_SECONDS) throw new Refused(413);
     const contentHash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(bytes))),
       byte => byte.toString(16).padStart(2, "0")).join("");
     const owner = await hashValue(["student-recording-owner", auth.tenantId, auth.userId]);
