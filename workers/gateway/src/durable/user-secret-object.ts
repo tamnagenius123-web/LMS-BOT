@@ -26,5 +26,6 @@ export class UserSecretDORuntime extends DurableObject {
   providerPresence() { return this.impl.providerPresence(); }
   providerRegister(...args: Parameters<UserSecretAuthority["providerRegister"]>) { return this.impl.providerRegister(...args); }
   providerStatus(...args: Parameters<UserSecretAuthority["providerStatus"]>) { return this.impl.providerStatus(...args); }
+  usage(...args: Parameters<UserSecretAuthority["usage"]>) { return this.impl.usage(...args); }
   providerValidate(...args: Parameters<UserSecretAuthority["providerValidate"]>) { return this.impl.providerValidate(...args); }
 }
