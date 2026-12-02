@@ -305,8 +305,14 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/inbox") {
       const ports = resolveBrowserEnv(env);
+      const notices = collectionConsumersFor(env, request)?.notices;
       return handleStudentInbox(request, env.VAULT, ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
-        studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION);
+        studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION, notices && (async (owner, authorize) => {
+          const authority = await collectorAuthorityFor(env, request)(owner.tenantId, owner.userId);
+          const work = notices.run(authority, authorize);
+          if (context) context.waitUntil(work.catch(() => {}));
+          else await work;
+        }));
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
