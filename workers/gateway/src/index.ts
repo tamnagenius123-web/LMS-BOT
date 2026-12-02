@@ -8,6 +8,8 @@ import { collectorOverviewPort, requestCollectorAuthority, type CollectorBinding
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
+import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
+import { domainPaidReady } from "./domain-paid.js";
 import { handleStudentNotebooks } from "./student-notebooks.js";
 import { handleCourseNotices } from "./course-notices.js";
 import { handleStudentInbox } from "./student-inbox.js";
@@ -73,6 +75,7 @@ export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, Studen
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
   DIGEST?: CollectorBindingLike;
+  STUDY?: CollectorBindingLike;
   COLLECTOR?: CollectorBindingLike;
   AUDIT?: AuditPort;
 }
@@ -304,13 +307,22 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/student/collect") {
       const ports = resolveConnectionEnv(env);
       const calendar = calendarFor(env, request);
-      if (!calendar) return handleStudentCollect(request, ports);
-      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize) => {
-        try {
+      const overview = studentOverviewPort(env, request);
+      const { STUDY: study, VAULT: bucket } = env;
+      if (!calendar && !(study && bucket && overview)) return handleStudentCollect(request, ports);
+      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
+        if (calendar) try {
           await calendar.enqueue(owner, receipt, authorize);
           await calendar.drain(owner, authorize);
         } catch {
           // The collection receipt is already committed. A calendar read resumes it.
+          await authorize();
+        }
+        if (study && bucket && overview) try {
+          await runStudyDraftsAfterCollection({ study, bucket, overview, owner, receipt, authorize, authority,
+            ready: () => domainPaidReady(env, authority, "study-page-builder.build") });
+        } catch {
+          // Optional generation cannot change an already committed collection receipt.
           await authorize();
         }
       } });

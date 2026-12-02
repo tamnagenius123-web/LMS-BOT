@@ -1,10 +1,10 @@
 {
-  "generated_from": "units.json revision 235 + GitHub PR merged_at timeline",
-  "units_revision": 235,
-  "total_units": 232,
+  "generated_from": "units.json revision 236 + GitHub PR merged_at timeline",
+  "units_revision": 236,
+  "total_units": 233,
   "states": {
     "merged": 134,
-    "claimed": 18,
+    "claimed": 19,
     "unclaimed": 69,
     "blocked_source": 9,
     "blocked_authorization": 1,
@@ -14,9 +14,9 @@
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-12-02T13:34:10+09:00",
-  "merged_prs_total": 761,
+  "merged_prs_total": 763,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-02T13:58:47+09:00",
+  "last_pr_merge_kst": "2026-12-02T16:45:47+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -58,7 +58,9 @@
     "12-01 14:00": 1,
     "12-02 00:00": 3,
     "12-02 12:00": 14,
-    "12-02 13:00": 14
+    "12-02 13:00": 14,
+    "12-02 14:00": 1,
+    "12-02 16:00": 1
   },
   "pr_peak_hour_kst": "11-30 03:00",
   "pr_peak_count": 91,
@@ -72,13 +74,13 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 145,
-      "descendants_not_merged": 74
+      "descendants_total": 146,
+      "descendants_not_merged": 75
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 117,
-      "descendants_not_merged": 61
+      "descendants_total": 118,
+      "descendants_not_merged": 62
     }
   },
   "ready_to_start": [],
@@ -130,10 +132,10 @@
       }
     },
     "0.4.0": {
-      "total": 9,
+      "total": 10,
       "states": {
         "merged": 8,
-        "claimed": 1
+        "claimed": 2
       }
     },
     "0.6.0": {
@@ -271,8 +273,8 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 499,
-  "version_order_violations": 8,
+  "version_edges": 501,
+  "version_order_violations": 9,
   "cross_version_flows": [
     {
       "from": "0.1.0",
