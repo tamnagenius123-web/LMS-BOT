@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32, inflateSync } from "node:zlib";
 import { artifactRef, refKey, sameTenantRef } from "../../../packages/contracts/src/artifacts.js";
@@ -14,6 +13,7 @@ import type { TranscriptData } from "../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { dispatchCommand } from "../../../packages/runtime/src/dispatcher.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import { objectStoreBytes, type MediaBytesPort } from "./media-bytes.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 
@@ -21,7 +21,6 @@ import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
 const MAX_FRAMES = 24, MAX_SOURCE_BYTES = 512 * 1024 * 1024, MAX_FRAME_BYTES = 8 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024, MAX_EVIDENCE_READS = 32;
 export const FRAME_TIMEOUT_MS = 60_000;
-const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const sameRef = (a: ArtifactRef, b: ArtifactRef): boolean => refKey(a) === refKey(b);
 const fields = (v: unknown): Record<string, unknown> | null =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : null;
@@ -73,6 +72,8 @@ export const ffmpegFrameCommands = (sandbox: CommandSandbox, timeoutMs = FRAME_T
 
 export interface MediaFrameDeps {
   vault: VaultStore; objects: ObjectStorePort; commands: FrameCommandPort;
+  // How bytes reach storage; defaults to whole-buffer writes through `objects` (LV03).
+  bytes?: MediaBytesPort;
   workdir: string; now(): string; release: string;
 }
 const validPng = (bytes: Uint8Array): boolean => {
@@ -131,7 +132,8 @@ const covers = (data: TranscriptData, start: number, end: number): boolean => {
 };
 
 export class MediaFrameStore {
-  constructor(private readonly deps: MediaFrameDeps) {}
+  private readonly bytes: MediaBytesPort;
+  constructor(private readonly deps: MediaFrameDeps) { this.bytes = deps.bytes ?? objectStoreBytes(deps.objects); }
 
   async capture(input: CaptureFramesInput): Promise<CaptureFramesOutput> {
     if (!isCaptureFramesInput(input)) return { status: "refused", reason: "invalid frame selection" };
@@ -140,7 +142,7 @@ export class MediaFrameStore {
   }
 
   private async captureChecked(input: CaptureFramesInput): Promise<CaptureFramesOutput> {
-    const { vault, objects } = this.deps;
+    const { vault } = this.deps;
     // Current heads have a fixed three-object read cost. Never walk an attacker-selected history.
     const bundle = await vault.readHead(input.tenantId, input.bundle.artifactId) as Artifact<MediaBundleData> | null;
     const transcript = await vault.readHead(input.tenantId, input.transcript.artifactId) as Artifact<TranscriptData> | null;
@@ -184,34 +186,35 @@ export class MediaFrameStore {
         if (a.kind === "page") return refuse(); // No page-count contract is available in this video stage.
       }
     }
-    // Verify source bytes before considering a cache hit; a saved result cannot revive a lost source.
-    const source = await objects.get(original.objectKey);
-    if (!source || source.body.length !== original.byteSize || sha(source.body) !== original.sha256) return refuse();
-    const selectionKey = await hashValue([input.bundle, input.transcript, input.selected, "media-highlights.capture/v1"]);
-    const artifactId = `highlight-set/${d.courseKey}/${d.itemId}/${selectionKey}`;
-    const cached = await vault.readHead(input.tenantId, artifactId);
-    if (cached?.kind === "HighlightSet" && cached.state === "complete") {
-      const data = cached.data as HighlightSetData;
-      if (data.selectionKey !== selectionKey || data.originalSha256 !== original.sha256 || data.frames.length !== input.selected.length
-        || !sameRef(data.bundle, input.bundle) || !sameRef(data.transcript, input.transcript)
-        || data.itemId !== d.itemId || data.courseKey !== d.courseKey || data.contentId !== d.contentId) return refuse();
-      let bytes = 0;
-      for (const [index, frame] of data.frames.entries()) {
-        const selected = input.selected[index]!;
-        if (frame.candidateId !== selected.candidate.id || frame.playbackSeconds !== selected.playbackSeconds
-          || JSON.stringify(frame.transcriptRef) !== JSON.stringify(selected.candidate.transcriptRef)
-          || frame.selectionReason !== selected.selectionReason || !/^[a-f0-9]{64}$/.test(frame.sha256)
-          || frame.objectKey !== `media-bytes/${encodeURIComponent(input.tenantId)}/${frame.sha256}`
-          || !Number.isSafeInteger(frame.byteSize) || frame.byteSize <= 0 || frame.byteSize > MAX_FRAME_BYTES) return refuse();
-        bytes += frame.byteSize; if (bytes > MAX_OUTPUT_BYTES) return refuse();
-        const image = await objects.get(frame.objectKey);
-        if (!image || image.body.length !== frame.byteSize || sha(image.body) !== frame.sha256 || !validPng(image.body)) return refuse();
-      }
-      return await current() ? { status: "captured", highlights: artifactRef(cached), detail: data } : refuse();
-    }
     const scratch = await mkdtemp(join(this.deps.workdir, "u42-capture-"));
     try {
-      const inputPath = join(scratch, "original.bin"); await writeFile(inputPath, source.body);
+      // Verify source bytes before considering a cache hit; a saved result cannot revive a lost source.
+      const inputPath = join(scratch, "original.bin");
+      const source = await this.bytes.fetchTo(original.objectKey, inputPath);
+      if (!source || source.byteSize !== original.byteSize || source.sha256 !== original.sha256) return refuse();
+      const selectionKey = await hashValue([input.bundle, input.transcript, input.selected, "media-highlights.capture/v1"]);
+      const artifactId = `highlight-set/${d.courseKey}/${d.itemId}/${selectionKey}`;
+      const cached = await vault.readHead(input.tenantId, artifactId);
+      if (cached?.kind === "HighlightSet" && cached.state === "complete") {
+        const data = cached.data as HighlightSetData;
+        if (data.selectionKey !== selectionKey || data.originalSha256 !== original.sha256 || data.frames.length !== input.selected.length
+          || !sameRef(data.bundle, input.bundle) || !sameRef(data.transcript, input.transcript)
+          || data.itemId !== d.itemId || data.courseKey !== d.courseKey || data.contentId !== d.contentId) return refuse();
+        let bytes = 0;
+        for (const [index, frame] of data.frames.entries()) {
+          const selected = input.selected[index]!;
+          if (frame.candidateId !== selected.candidate.id || frame.playbackSeconds !== selected.playbackSeconds
+            || JSON.stringify(frame.transcriptRef) !== JSON.stringify(selected.candidate.transcriptRef)
+            || frame.selectionReason !== selected.selectionReason || !/^[a-f0-9]{64}$/.test(frame.sha256)
+            || frame.objectKey !== `media-bytes/${encodeURIComponent(input.tenantId)}/${frame.sha256}`
+            || !Number.isSafeInteger(frame.byteSize) || frame.byteSize <= 0 || frame.byteSize > MAX_FRAME_BYTES) return refuse();
+          bytes += frame.byteSize; if (bytes > MAX_OUTPUT_BYTES) return refuse();
+          const imagePath = join(scratch, `cached-${index}.png`);
+          const image = await this.bytes.fetchTo(frame.objectKey, imagePath);
+          if (!image || image.byteSize !== frame.byteSize || image.sha256 !== frame.sha256 || !validPng(await readFile(imagePath))) return refuse();
+        }
+        return await current() ? { status: "captured", highlights: artifactRef(cached), detail: data } : refuse();
+      }
       const frames: HighlightFrame[] = []; let outputBytes = 0;
       for (const [index, selected] of input.selected.entries()) {
         const outputPath = join(scratch, `frame-${index}.png`);
@@ -222,16 +225,11 @@ export class MediaFrameStore {
         const size = (await stat(outputPath).catch(() => null))?.size ?? 0;
         outputBytes += size;
         if (size <= 0 || size > MAX_FRAME_BYTES || outputBytes > MAX_OUTPUT_BYTES) return { status: "failed", reason: "frame output exceeds capture budget or is missing" };
-        const bytes = await readFile(outputPath);
-        if (!validPng(bytes)) return { status: "failed", reason: "frame output is not a PNG image" };
-        const hash = sha(bytes), objectKey = `media-bytes/${encodeURIComponent(input.tenantId)}/${hash}`;
-        if (!await objects.putIfMatch(objectKey, bytes, null)) {
-          const existing = await objects.get(objectKey);
-          if (!existing || sha(existing.body) !== hash) return { status: "failed", reason: "stored frame integrity mismatch" };
-        }
+        if (!validPng(await readFile(outputPath))) return { status: "failed", reason: "frame output is not a PNG image" };
+        const { objectKey, sha256: hash, byteSize } = await this.bytes.stage(input.tenantId, outputPath);
         frames.push({ candidateId: selected.candidate.id, playbackSeconds: selected.playbackSeconds,
           transcriptRef: selected.candidate.transcriptRef, selectionReason: selected.selectionReason,
-          objectKey, sha256: hash, byteSize: bytes.length });
+          objectKey, sha256: hash, byteSize });
       }
       if (!await current()) return refuse();
       const detail: HighlightSetData = { itemId: d.itemId, courseKey: d.courseKey, contentId: d.contentId,

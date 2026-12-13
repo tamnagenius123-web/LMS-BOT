@@ -16,7 +16,7 @@ export class FakeMultipartBucket implements R2MultipartBucketLike, R2BucketLike 
     if (!o) return null;
     const range = options?.range;
     if (range) this.reads.push(range);
-    const body = range ? o.slice(range.offset, range.offset + range.length) : o.slice();
+    const body = new Uint8Array(range ? o.subarray(range.offset, range.offset + range.length) : o); // a copy: Buffer.slice is a view
     return { etag: String(o.length), arrayBuffer: async () => body.buffer };
   }
   async put(key: string, body: Uint8Array) { this.objects.set(key, body.slice()); return { etag: String(body.length) }; }
