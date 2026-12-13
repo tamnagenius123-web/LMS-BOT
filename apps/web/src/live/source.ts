@@ -15,6 +15,7 @@ import { readProposalProgress, type ProposalProgress } from "./proposal-progress
 import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, StudentConnectionView, StudentOverview } from "../core/types.js";
 
 import { loadStudentUsage, type UsageRead } from "./usage.js";
+import { loadWorkspaceProof, WORKSPACE_CHANGED, type WorkspaceRead } from "./workspace.js";
 
 export interface LiveController extends LiveSource {
   loadMoreInbox(kind?: "comparisons"): Promise<void>;
@@ -43,8 +44,11 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
   readDates = loadCourseDates,
   readUsage: () => Promise<UsageRead> = loadStudentUsage, fetcher: typeof fetch = fetch,
-  loadInbox?: (cursor?: string, signal?: AbortSignal, fetcher?: typeof fetch, comparisonCursor?: string) => Promise<StudentInboxRead>): LiveController {
+  loadInbox?: (cursor?: string, signal?: AbortSignal, fetcher?: typeof fetch, comparisonCursor?: string) => Promise<StudentInboxRead>,
+  readWorkspace: () => Promise<WorkspaceRead> = loadWorkspaceProof): LiveController {
   let usage: UsageRead | undefined, usageGeneration = 0;
+  // GW06.2: the Google Workspace status, fenced like usage (an answer from before an account change is dropped).
+  let workspace: WorkspaceRead | undefined, workspaceGeneration = 0;
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let drafts: DraftPage | null = null, draftGeneration = 0, pageCursor: string | undefined;
   let courseDates: CourseDates | undefined, dateRead: AbortController | undefined;
@@ -108,7 +112,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const calendar = appliedCalendar(emit, fetcher);
   const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => {
-    epoch++; connectionRequest++; usageGeneration++; usage = undefined;
+    epoch++; connectionRequest++; usageGeneration++; usage = undefined; workspaceGeneration++; workspace = undefined;
     proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
     overview = null; connection = null; resetInbox(); clearDates(); emit();
@@ -124,6 +128,14 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       if (!controller.signal.aborted) { courseDates = { state: "unavailable" }; emit(); }
     });
   }
+  async function readWorkspaceNow() {
+    if (changing || suspended) return;
+    const mine = epoch, ticket = ++workspaceGeneration;
+    workspace = { status: "loading" };
+    const result = await readWorkspace();
+    if (mine === epoch && ticket === workspaceGeneration && !changing && !suspended) { workspace = result; emit(); }
+  }
+  globalThis.addEventListener?.(WORKSPACE_CHANGED, () => { void readWorkspaceNow(); });
   const source: LiveController = {
     accountHost,
     // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
@@ -145,7 +157,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     },
     snapshot: (): LiveSnapshot => ({ overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
       ...(calendar.page && { appliedCalendar: calendar.page }),
-      ...(usage && { usage }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
+      ...(usage && { usage }), ...(workspace && { workspace }), ...(courseDates && { courseDates }), ...(drafts && { studyDrafts: drafts }),
       ...(proposalProgress && { proposalProgress }) }),
     async pageStudy(cursor) {
       if (!connection || connection === "unavailable" || connection.verification.status !== "verified" || overview?.status === "sign_in_required"
@@ -195,6 +207,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       resetInbox();
       usage = { status: "loading" };
       if (loadInbox) emit();
+      void readWorkspaceNow();
       void readUsage().then(result => {
         if (mine === epoch && current === usageGeneration && !changing && !suspended) {
           usage = result;

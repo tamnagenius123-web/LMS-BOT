@@ -9,8 +9,8 @@ const location = (response: Response) => response.headers.get("location");
 test("without a Google OAuth client every route answers unavailable, and disconnect still works locally", async () => {
   const s = await setup({ configured: false });
   try {
-    assert.equal(location(await s.call("/api/student/workspace/connect")), origin + "/#workspace-unavailable");
-    assert.equal(location(await s.call("/api/student/workspace/oauth/callback?state=x&code=y")), origin + "/#workspace-unavailable");
+    assert.equal(location(await s.call("/api/student/workspace/connect")), origin + "/#settings/workspace-unavailable");
+    assert.equal(location(await s.call("/api/student/workspace/oauth/callback?state=x&code=y")), origin + "/#settings/workspace-unavailable");
     assert.deepEqual(new Set(Object.values(await s.statuses())), new Set(["unavailable/oauth_app_not_configured"]));
     const off = await s.call("/api/student/workspace/disconnect", tokenA, { method: "POST", headers: { origin } });
     assert.deepEqual(await off.json(), { status: "absent" });
@@ -31,7 +31,7 @@ test("connect redirects to Google with PKCE; the callback exchanges once and the
     const done = await s.call(`/api/student/workspace/oauth/callback?state=${state}&code=synthetic-code`, tokenA,
       { headers: { "sec-fetch-site": "cross-site" } });
     assert.equal(done.status, 303);
-    assert.equal(location(done), origin + "/#workspace-connected");
+    assert.equal(location(done), origin + "/#settings/workspace-connected");
     assert.equal(done.headers.get("referrer-policy"), "no-referrer");
     const [exchange] = s.google;
     assert.equal(exchange!.form.redirect_uri, callback);
@@ -40,7 +40,7 @@ test("connect redirects to Google with PKCE; the callback exchanges once and the
     // Connected is not verified: nothing has run yet.
     assert.deepEqual(new Set(Object.values(await s.statuses())), new Set(["missing/no_receipt"]));
     const replay = await s.call(`/api/student/workspace/oauth/callback?state=${state}&code=synthetic-code`);
-    assert.equal(location(replay), origin + "/#workspace-refused");
+    assert.equal(location(replay), origin + "/#settings/workspace-refused");
     assert.equal(s.google.length, 1);
   } finally { s.close(); }
 });
@@ -49,14 +49,14 @@ test("a forged state, a denied consent and another owner's state never reach Goo
   const s = await setup();
   try {
     const state = (await s.connect(tokenA)).searchParams.get("state")!;
-    assert.equal(location(await s.call(`/api/student/workspace/oauth/callback?state=${"0".repeat(32)}.${"1".repeat(32)}&code=c`)), origin + "/#workspace-refused");
-    assert.equal(location(await s.call("/api/student/workspace/oauth/callback?state=not-a-state&code=c")), origin + "/#workspace-refused");
-    assert.equal(location(await s.call(`/api/student/workspace/oauth/callback?state=${state}&error=access_denied`)), origin + "/#workspace-denied");
+    assert.equal(location(await s.call(`/api/student/workspace/oauth/callback?state=${"0".repeat(32)}.${"1".repeat(32)}&code=c`)), origin + "/#settings/workspace-refused");
+    assert.equal(location(await s.call("/api/student/workspace/oauth/callback?state=not-a-state&code=c")), origin + "/#settings/workspace-refused");
+    assert.equal(location(await s.call(`/api/student/workspace/oauth/callback?state=${state}&error=access_denied`)), origin + "/#settings/workspace-denied");
     const crossTenant = await s.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`, tokenB);
-    assert.equal(location(crossTenant), origin + "/#workspace-refused");
+    assert.equal(location(crossTenant), origin + "/#settings/workspace-refused");
     assert.equal(s.google.length, 0);
     assert.equal((await s.statuses(tokenB)).driveUpload, "missing/not_connected");
-    assert.equal(location(await s.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`)), origin + "/#workspace-connected");
+    assert.equal(location(await s.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`)), origin + "/#settings/workspace-connected");
     assert.equal((await s.statuses(tokenB)).driveUpload, "missing/not_connected");
   } finally { s.close(); }
 });
@@ -65,14 +65,14 @@ test("a partial grant records only what Google granted; an unrequested scope ref
   const partial = await setup({ granted: () => WORKSPACE_SCOPE_URIS.drive });
   try {
     const state = (await partial.connect()).searchParams.get("state")!;
-    assert.equal(location(await partial.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`)), origin + "/#workspace-connected");
+    assert.equal(location(await partial.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`)), origin + "/#settings/workspace-connected");
     assert.deepEqual(await partial.statuses(), { driveUpload: "missing/no_receipt", gmailRead: "missing/scope_not_granted",
       professorDraft: "missing/scope_not_granted", calendarCreate: "missing/scope_not_granted" });
   } finally { partial.close(); }
   const wider = await setup({ granted: all => all + " openid" });
   try {
     const state = (await wider.connect()).searchParams.get("state")!;
-    assert.equal(location(await wider.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`)), origin + "/#workspace-refused");
+    assert.equal(location(await wider.call(`/api/student/workspace/oauth/callback?state=${state}&code=c`)), origin + "/#settings/workspace-refused");
     assert.equal((await wider.statuses()).driveUpload, "missing/not_connected");
   } finally { wider.close(); }
 });
@@ -92,8 +92,8 @@ test("disconnect revokes at Google and every operation reads revoked; methods, o
     assert.equal((await s.call("/api/student/workspace/connect", tokenA, { method: "POST" })).status, 405);
     assert.equal((await s.call("/api/student/workspace/oauth/callback", tokenA, { method: "POST" })).status, 405);
     assert.equal((await s.call("/api/student/workspace/disconnect")).status, 405);
-    assert.equal(location(await s.call("/api/student/workspace/connect", "", { headers: { cookie: "" } })), origin + "/#workspace-sign_in_required");
-    assert.equal(location(await s.call("/api/student/workspace/connect", tokenA, { headers: { "sec-fetch-site": "cross-site" } })), origin + "/#workspace-forbidden");
+    assert.equal(location(await s.call("/api/student/workspace/connect", "", { headers: { cookie: "" } })), origin + "/#settings/workspace-sign_in_required");
+    assert.equal(location(await s.call("/api/student/workspace/connect", tokenA, { headers: { "sec-fetch-site": "cross-site" } })), origin + "/#settings/workspace-forbidden");
     assert.equal((await s.call("/api/student/workspace/elsewhere")).status, 404);
   } finally { s.close(); }
 });

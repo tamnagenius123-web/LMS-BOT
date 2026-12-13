@@ -1,6 +1,7 @@
 // Pure view-model builder: fixtures + persisted state + analysed user materials + DemoReadback → ViewModel.
 // Review states (?state=auth|empty|loading|error) are derived here, so options never fake a state.
 import { analyzeMaterial } from "../material.js";
+import { workspacePreview } from "../live/workspace.js";
 import { applyBoardOp, applyNoteOp } from "./actions.js";
 import type {
   AppState, Area, Availability, BlockView, BoardDoc, BoardView, CourseFixture, CourseStatus, CourseView, DataSource, DemoFixtures, DemoReadback,
@@ -356,6 +357,7 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
     tools: f.tools,
     activity: [...turns.map(t => ({ time: t.time, text: t.label, turn: t.turn, undone: t.undone })), ...activityFor(f, s, run).map(a => ({ ...a, turn: null, undone: false }))],
     usage: f.usage,
+    workspace: workspacePreview(),
     segments: f.segments,
     board,
     notes: {

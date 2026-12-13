@@ -9,6 +9,8 @@ import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
 import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
+import { disconnectWorkspace } from "../../live/workspace.js";
+import { workspacePaneHTML } from "../../workspace/status-panel.js";
 
 const THEMES = [["system", "시스템"], ["light", "라이트"], ["dark", "다크"]] as const;
 
@@ -97,7 +99,7 @@ export function initSettings(app: AppC): ViewMod {
     if (!built) return;
     const vm = m();
     must("#c-set-sub").textContent = vm.source === "live" ? vm.demoLabel : "세션 · 권한 · 화면";
-    must("#c-set-side").innerHTML = sessionHTML(vm) + prefsHTML(vm) + agentHTML(vm);
+    must("#c-set-side").innerHTML = sessionHTML(vm) + workspacePaneHTML(vm.workspace) + prefsHTML(vm) + agentHTML(vm);
   }
   /** A preference change only moves the two controls (the select keeps its focus). */
   function syncPrefs() {
@@ -109,6 +111,8 @@ export function initSettings(app: AppC): ViewMod {
   // DP03.3: the first-run stage and the landing's name tags are core's; this card only asks for them again. The tags sit on
   // 오늘's regions, so 오늘 is shown first (core offers the tour only after a landing; before one it changes nothing).
   sec.addEventListener("click", e => {
+    const ws = closest(e, "[data-ws-act]");
+    if (ws) { e.preventDefault(); (ws as HTMLButtonElement).disabled = true; void disconnectWorkspace(); return; }
     const a = closest(e, "[data-set-act]");
     if (a) {
       e.preventDefault();

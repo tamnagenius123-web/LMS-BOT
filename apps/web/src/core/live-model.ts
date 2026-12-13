@@ -39,12 +39,14 @@ import type {
 } from "./types.js";
 
 import { usageView } from "../live/usage.js";
+import { workspaceNotice, workspaceView } from "../live/workspace.js";
 
 export { AREAS };
 
 export interface LiveModelInput {
   appliedCalendar?: LiveSnapshot["appliedCalendar"];
   usage?: LiveSnapshot["usage"];
+  workspace?: LiveSnapshot["workspace"];
   courseDates?: LiveSnapshot["courseDates"];
   studyDrafts?: LiveSnapshot["studyDrafts"];
   /** null: not read yet, or cleared by an account change. */
@@ -558,6 +560,8 @@ export function buildLiveViewModel(input: LiveModelInput): ViewModel {
     candidates: [], fleet: { subWorkers: [] }, tools: [],
     activity: turns.map(x => ({ time: x.time, text: x.label, turn: x.turn, undone: x.undone })),
     usage: dailyUsage.usage,
+    workspace: workspaceView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.workspace,
+      workspaceNotice(typeof location === "undefined" ? null : location.hash.match(/^#settings\/(.*)$/)?.[1])),
     segments: [], board,
     notes: { tree, pages, defaultId: firstPage },
     study,
