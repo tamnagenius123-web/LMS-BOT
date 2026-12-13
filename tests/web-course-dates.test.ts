@@ -25,7 +25,10 @@ test("live date evidence follows empty pages and reopens only the exact source s
   const excerpt = await readDateExcerpt(row, controller.signal, send);
   assert.equal(excerpt.match, row.candidate.text);
   assert.equal(excerpt.before + excerpt.match + excerpt.after, body);
-  assert.deepEqual(calls, ["dates/course-a/", "dates/course-a/next", "dates/course-b/", "date-source/course-a/"]);
+  // Courses are read concurrently (DP04.25): each course's pages stay in order, every page is read once, the excerpt last.
+  assert.deepEqual([...calls].sort(), ["date-source/course-a/", "dates/course-a/", "dates/course-a/next", "dates/course-b/"]);
+  assert.ok(calls.indexOf("dates/course-a/") < calls.indexOf("dates/course-a/next"));
+  assert.equal(calls.at(-1), "date-source/course-a/");
   await assert.rejects(readDateExcerpt(row, controller.signal, async () => Response.json({ title: "과제", body: "다른 본문" })));
   await assert.rejects(loadCourseDates(["course-a"], controller.signal, async () => Response.json({ sources: [], cursor: "loop" })));
   const mixed = await loadCourseDates(["unbound", "course-a"], controller.signal, async (url, init) =>
@@ -59,4 +62,75 @@ test("applied calendar drops an old account response and never follows a pending
   assert.equal(calendar.page?.state, "unavailable");
   assert.deepEqual(cursors, [undefined, undefined, "next"]);
   calendar.clear(); assert.equal(calendar.page, undefined);
+});
+
+// DP04.25: courses are read concurrently under a fixed bound; the result is the same whatever order the answers arrive in.
+type Pending = { course: string; cursor: string; signal: AbortSignal; answer: (r: Response) => void };
+function gatedSend(pages: Record<string, number>) {
+  const pending: Pending[] = [];
+  let inFlight = 0, maxInFlight = 0, total = 0;
+  const send: typeof fetch = (_url, init) => {
+    const cmd = JSON.parse(String(init?.body)), signal = init!.signal!;
+    total++; inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+    return new Promise<Response>((resolve, reject) => {
+      const done = () => { inFlight--; };
+      signal.addEventListener("abort", () => { done(); reject(signal.reason); }, { once: true });
+      pending.push({ course: cmd.courseKey, cursor: cmd.cursor ?? "", signal, answer: r => { done(); resolve(r); } });
+    });
+  };
+  const page = (p: Pending) => {
+    const n = Number(p.cursor || 0) + 1, last = n >= (pages[p.course] ?? 1);
+    return Response.json({ sources: [{ kind: "notice", title: `${p.course} p${n}`, artifactId: `${p.course}-${n}`, revisionId: "r",
+      dates: extractDateCandidates("공지: 2026년 12월 3일", null) }],
+      cursor: last ? null : String(n) });
+  };
+  const tick = () => new Promise(r => setTimeout(r, 0));
+  return { send, pending, page, tick, stats: () => ({ inFlight, maxInFlight, total }) };
+}
+
+test("DP04.25: course reads run concurrently (at most 3 at once) and rows keep course order whatever order answers arrive", async () => {
+  const g = gatedSend({ a: 2, b: 1, c: 3, d: 1, e: 1 });
+  const loading = loadCourseDates(["a", "b", "c", "d", "e"], new AbortController().signal, g.send);
+  await g.tick();
+  assert.equal(g.stats().inFlight, 3, "three courses start at once, not one");
+  // Answer newest first, repeatedly, until everything is read.
+  while (g.pending.length) { const p = g.pending.pop()!; p.answer(g.page(p)); await g.tick(); }
+  const result = await loading;
+  assert.equal(g.stats().maxInFlight, 3);
+  assert.equal(result.unreadCourses, 0);
+  assert.deepEqual(result.rows.map(r => r.title), ["a p1", "a p2", "b p1", "c p1", "c p2", "c p3", "d p1", "e p1"]);
+});
+
+test("DP04.25: a refused course is still counted without hiding the others, and the shared page budget is never exceeded", async () => {
+  const g = gatedSend({ a: 1, b: 1, c: 1 });
+  const loading = loadCourseDates(["a", "refused", "c"], new AbortController().signal, g.send);
+  await g.tick();
+  for (const p of [...g.pending].reverse()) p.answer(p.course === "refused" ? Response.json({}, { status: 404 }) : g.page(p));
+  const result = await loading;
+  assert.equal(result.unreadCourses, 1);
+  assert.deepEqual(result.rows.map(r => r.title), ["a p1", "c p1"]);
+  // 7 courses of 32 pages each want 224 reads; the overview budget is 200, under concurrency too.
+  let reads = 0;
+  const endless = await loadCourseDates(Array.from({ length: 7 }, (_, i) => "k" + i), new AbortController().signal,
+    async (_u, init) => { reads++; const c = JSON.parse(String(init?.body)).cursor; await new Promise(r => setTimeout(r, Math.random() * 3));
+      return Response.json({ sources: [], cursor: String(Number(c ?? 0) + 1) }); });
+  assert.ok(reads <= 200, `reads ${reads} exceed the budget`);
+  assert.equal(endless.unreadCourses, 7);
+});
+
+test("DP04.25: a fatal answer aborts every other in-flight read; an outside abort (account change, sign-out) does too", async () => {
+  const g = gatedSend({ a: 5, b: 5, c: 5 });
+  const loading = loadCourseDates(["a", "b", "c"], new AbortController().signal, g.send);
+  await g.tick();
+  const [first, ...others] = g.pending;
+  first!.answer(Response.json({}, { status: 500 }));
+  await assert.rejects(loading);
+  assert.ok(others.length === 2 && others.every(p => p.signal.aborted), "the other reads are aborted");
+  const outside = new AbortController(), h = gatedSend({ a: 5, b: 5 });
+  const second = loadCourseDates(["a", "b"], outside.signal, h.send);
+  await h.tick();
+  outside.abort();
+  await assert.rejects(second);
+  assert.ok(h.pending.every(p => p.signal.aborted));
+  assert.equal(h.stats().inFlight, 0);
 });
