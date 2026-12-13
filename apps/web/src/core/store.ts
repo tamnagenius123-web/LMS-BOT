@@ -6,6 +6,7 @@
 // lms-bot.v1.live.onboarding), guarded by core/onboarding/flow.ts isOnboardingRecord; its store falls back to
 // sessionStorage and then to the page's memory (tieredStorage), so a blocked localStorage only costs a replay.
 // DOM-free: callers pass a StorageLike (window.localStorage in the app, a fake in tests).
+import type { LiveConnection } from "./types.js";
 import type { AppState, BoardDoc, MaterialRecord, MotionPref, NoteDoc, OptionId, Scope, ThemePref } from "./types.js";
 import { OPTION_IDS } from "./actions.js";
 import { isOnboardingRecord } from "./onboarding/flow.js";
@@ -22,6 +23,55 @@ export const LEGACY_PREFIX = "lms-bot.edition.v1.";
 export const WARN_WRITE = "브라우저에 저장할 수 없습니다. 현재 탭에서만 이용할 수 있으며 새로고침하면 변경 내용이 사라집니다.";
 export const WARN_BLOCKED = "브라우저가 로컬 저장을 제한하고 있습니다. 자료는 현재 탭에서만 유지됩니다.";
 export const WARN_CORRUPT = "일부 저장 자료를 읽지 못했습니다. 해당 자료는 브라우저 저장소에 보존했습니다.";
+
+// ---------- U111: the normal URL's data belongs to one verified account ----------
+// A shared computer must not show one student's board, notes or onboarding record to the next. Each verified account
+// keeps its data under lms-bot.v1.live.<tag>., where the tag is an opaque hash of this browser's random salt and the
+// login id: the login id itself is never in a key or a value. Until the page knows a verified account it reads and writes
+// nothing kept (a memory-only store); 로그아웃 (sign-out.ts forgetThisBrowser) still removes every lms-bot.v1. key.
+const SALT_KEY = LIVE_PREFIX + "salt", BOUND_KEY = LIVE_PREFIX + "bound";
+const ACCOUNT_KEY = /^t-[0-9a-f]{16}\./;
+const hex = (bytes: Uint8Array) => [...bytes].map(b => b.toString(16).padStart(2, "0")).join("");
+/** Where one account's data lives. */
+export const accountPrefix = (tag: string) => LIVE_PREFIX + tag + ".";
+/** The opaque tag for `loginId` in this browser (the salt is made once and kept beside the data). */
+export async function accountTag(storage: StorageLike, loginId: string): Promise<string> {
+  let salt = storage.getItem(SALT_KEY);
+  if (!salt || !/^[0-9a-f]{32}$/.test(salt)) { salt = hex(crypto.getRandomValues(new Uint8Array(16))); storage.setItem(SALT_KEY, salt); }
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + "\n" + loginId));
+  return "t-" + hex(new Uint8Array(digest)).slice(0, 16);
+}
+/** Keys kept under lms-bot.v1.live. before accounts were told apart. The first account bound in this browser adopts them
+ *  (it is almost always the student who wrote them); after that any such key is dropped, never handed to a later account.
+ *  Idempotent. Returns how many keys moved. */
+export function adoptUnboundLive(storages: StorageLike[], tag: string): number {
+  const first = storages[0];
+  const adopt = first ? first.getItem(BOUND_KEY) === null : false;
+  let moved = 0;
+  for (const storage of storages) {
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i), rest = key?.startsWith(LIVE_PREFIX) ? key.slice(LIVE_PREFIX.length) : null;
+      if (key && rest !== null && !ACCOUNT_KEY.test(rest) && key !== SALT_KEY && key !== BOUND_KEY) keys.push(key);
+    }
+    for (const key of keys) {
+      const target = accountPrefix(tag) + key.slice(LIVE_PREFIX.length), value = storage.getItem(key);
+      if (adopt && value !== null && storage.getItem(target) === null) { storage.setItem(target, value); moved++; }
+      storage.removeItem(key);
+    }
+  }
+  first?.setItem(BOUND_KEY, "1");
+  return moved;
+}
+/** Whose data the page may show, from the connection read: a verified connection binds its account; any other answer
+ *  about the session (signed out, refused, needs action, failed) shows none; no answer yet, an unreadable one, or a
+ *  school that could not be asked proves no other student, so the current binding stays. */
+export function liveAccount(connection: LiveConnection): { kind: "bind"; loginId: string } | { kind: "unbind" } | { kind: "keep" } {
+  if (connection === null || connection === "unavailable") return { kind: "keep" };
+  if (connection.state !== "connected" || !connection.loginId) return { kind: "unbind" };
+  if (connection.verification.status === "verified") return { kind: "bind", loginId: connection.loginId };
+  return connection.verification.status === "unavailable" ? { kind: "keep" } : { kind: "unbind" };
+}
 
 export interface StorageLike {
   readonly length: number;
