@@ -1898,4 +1898,35 @@ export async function runOnboarding(env) {
     for (const [w, h] of [[1280, 732], [1536, 738]]) await r8Scrollback(o, w, h);
     for (const [w, h, pre] of [[1366, 768, 2000], [1280, 720, 2000], [390, 844, 600]]) await r8Gate("main", o, w, h, false, pre);
   }
+
+  // ---------- group dock (DP04.7, issue #858: the 641–767 px dock) ----------
+  //   DK1 over 640 px the dock sits beside the 220 px sidebar from 01 on; where that leaves it narrow (641×800, 700×800)
+  //       its words keep a readable column: at 03 with the board toast in the dock, the dock stands wholly on screen,
+  //       is at most 40% of the viewport's height, and its words column (.lms-onb-dock__text) is at least 120 px wide
+  //       (#858: 641×800 left a 13 px column and a 1093 px dock that ran off the top of the screen).
+  //   DK2 there, no visible heading or paragraph of the stage is narrower than min(its length, 4) glyphs of its own size
+  //       (the 320 px rail, the summary's LCD and the top bar's chips left 641's inbox title one glyph wide).
+  const dockRun = (option, width, height) => journey(`dock-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+    await c.click(c.dock()); await frame("02");
+    await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+    await c.click(c.dock()); await frame("03");
+    await c.click(c.dock()); await frame("03-boarded", { choice: ".lms-onb-act--board" });
+    const d = await page.evaluate(() => {
+      const wrap = document.querySelector("#lms-onboarding .lms-onb__dockwrap")?.getBoundingClientRect();
+      const text = document.querySelector("#lms-onboarding .lms-onb-dock__text")?.getBoundingClientRect();
+      return { top: wrap?.top ?? -1, bottom: wrap?.bottom ?? 1e9, height: wrap?.height ?? 1e9, text: text?.width ?? 0, vh: innerHeight };
+    });
+    // DK2: no line of the stage is squeezed to a glyph or two per line (641: the summary title and the top bar's 오늘).
+    const narrow = await page.evaluate(() => [...document.querySelectorAll("#lms-onboarding :is(h1, h2, h3, p, .lms-onb-top__today)")].filter(e => {
+      const r = e.getBoundingClientRect(), t = (e.textContent ?? "").trim(), fs = parseFloat(getComputedStyle(e).fontSize);
+      return r.width > 0 && r.height > 0 && t.length >= 2 && r.width < Math.min(t.length, 4) * fs * 0.9;
+    }).map(e => `${e.className || e.tagName}: ${Math.round(e.getBoundingClientRect().width)}px «${(e.textContent ?? "").trim().slice(0, 12)}»`));
+    c.judge("DK2", !narrow.length, `03 with the toast: squeezed lines ${narrow.slice(0, 4).join(" · ")}`);
+    c.judge("DK1", d.top >= 0 && d.bottom <= d.vh && d.height <= 0.4 * d.vh && d.text >= 120,
+      `03 with the toast: dock ${Math.round(d.top)}–${Math.round(d.bottom)} (${Math.round(d.height)} px of ${d.vh}) · words column ${Math.round(d.text)} px`);
+  });
+  if (want("dock")) for (const o of options) for (const [w, h] of [[641, 800], [700, 800], [768, 800]]) await dockRun(o, w, h);
 }
