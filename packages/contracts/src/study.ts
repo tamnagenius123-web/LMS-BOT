@@ -70,6 +70,18 @@ export interface StudyIntegrity {
   checkpoints: { expected: number; actual: number };
   violations: readonly string[];
   rendering: { status: "not-verified"; note: string };
+  grounding?: StudyGrounding;
+}
+
+// RAG-06's source check over model-written body text ("generated-interpretation" and "body" blocks). A
+// removed block is not on the page; `block` is its index in the writer's output. A member the writer
+// cited only through removed text is listed as missing coverage instead of silently disappearing.
+// `unchecked` counts blocks whose anchor has no readable source text (a page anchor).
+export interface StudyGrounding {
+  checked: number;
+  unchecked: number;
+  removed: readonly { unitId: string; block: number; reason: string }[];
+  missing: readonly { member: ArtifactRef; note: string }[];
 }
 
 // The per-call record of the generation: which broker tasks ran, at
