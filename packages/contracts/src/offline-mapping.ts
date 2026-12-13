@@ -22,7 +22,14 @@ export const ACCEPT_MARGIN = 0.15; // the primary must lead the runner-up by thi
 // course and meeting.
 export interface AttributedRecording { recording: ArtifactRef; courseKey: string; meetingId: string }
 
-export interface AnchorCandidate { anchorId: string; material: ArtifactRef; edition: string; page: number | null; blockIndex: number; score: number }
+// U46.2: the section (단원) an anchor sits under — the nearest heading block at or before it in the same material
+// revision, citing that heading's own page. Null when the material has no heading before the anchor: a section is
+// never invented. Runs stored before U46.2 carry no section field at all, which reads as null.
+export interface MaterialSection { heading: string; page: number | null; anchorId: string }
+export interface AnchorCandidate {
+  anchorId: string; material: ArtifactRef; edition: string; page: number | null; blockIndex: number; score: number;
+  section?: MaterialSection | null;
+}
 export interface CorrectionProposal { heard: string; suggested: string; anchorId: string }
 
 export interface MappingResult {
@@ -95,11 +102,30 @@ export function assertAttributed(recording: AttributedRecording, transcript: Map
   if (transcript.courseKey !== recording.courseKey) throw new Error("transcript and recording belong to different courses");
 }
 
+// For every anchor, the nearest heading at or before it within its own material revision, in reading order.
+function sectionsOf(anchors: readonly MaterialAnchor[]): Map<string, MaterialSection | null> {
+  const byMaterial = new Map<string, MaterialAnchor[]>();
+  for (const anchor of anchors) {
+    const key = JSON.stringify([anchor.material.tenantId, anchor.material.artifactId, anchor.material.revisionId]);
+    byMaterial.set(key, [...(byMaterial.get(key) ?? []), anchor]);
+  }
+  const out = new Map<string, MaterialSection | null>();
+  for (const list of byMaterial.values()) {
+    let current: MaterialSection | null = null;
+    for (const anchor of [...list].sort((a, b) => a.block.index - b.block.index)) {
+      if (anchor.block.kind === "heading") current = { heading: anchor.block.text.trim(), page: anchor.page, anchorId: anchor.anchorId };
+      out.set(anchor.anchorId, current);
+    }
+  }
+  return out;
+}
+
 export function mapTranscriptToAnchors(
   transcript: ArtifactRef, data: MappingTranscript, recording: AttributedRecording, anchors: readonly MaterialAnchor[],
 ): MappingRunData {
   assertAttributed(recording, data);
   const materials = new Map<string, ArtifactRef>();
+  const sections = sectionsOf(anchors);
   const prepared = [...anchors]
     .sort((a, b) => a.anchorId < b.anchorId ? -1 : a.anchorId > b.anchorId ? 1 : 0)
     .map(anchor => {
@@ -116,7 +142,7 @@ export function mapTranscriptToAnchors(
       for (const g of grams) if (heard.has(g)) hit++;
       const score = Math.round((hit / grams.size) * 1000) / 1000;
       return score >= CANDIDATE_MIN ? [{ anchorId: anchor.anchorId, material: anchor.material, edition: anchor.edition,
-        page: anchor.page, blockIndex: anchor.block.index, score }] : [];
+        page: anchor.page, blockIndex: anchor.block.index, score, section: sections.get(anchor.anchorId) ?? null }] : [];
     }).sort((a, b) => b.score - a.score || (a.anchorId < b.anchorId ? -1 : 1));
     const [best, runnerUp] = candidates;
     const base = { span: { segmentIndex: segment.index, startSeconds: segment.startSeconds, endSeconds: segment.endSeconds },

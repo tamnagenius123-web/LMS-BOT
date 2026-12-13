@@ -801,32 +801,34 @@ export async function classTimesHonestStep({ page, must, go, courseId }) {
     await go(page, "courses");
   });
 }
-/** U29.2 (b), pending until it lands: a course whose meeting is '3 교시 (10:30-11:45)' on Monday (the page's 오늘). */
-export const TIMED_COURSE = { code: "SYN-901", title: "합성 실험설계", sourceId: "synthetic-source-901", period: "3 교시 (10:30-11:45)" };
-export async function classTimesTargets({ page, target, go }) {
-  const U29 = "U29.2 not merged (DP04.30 lane)", name = TIMED_COURSE.title;
-  const near = view => page.locator(view).getByText(name, { exact: false }).first().locator("xpath=..");
-  await target(U29, "today (U29.2): the timeline shows the class at 10:30–11:45", async () => {
+/** U29.2 (b) (#1441): a course whose meeting is u-Saint's own '3 교시 (10:30-11:45)' on Monday (the page's 오늘, 10:00 KST). */
+export const TIMED_COURSE = { code: "SYN-901", title: "합성 실험설계", sourceId: "synthetic-source-901", period: "3 교시 (10:30-11:45)", room: "합성 실험실" };
+export async function classTimesSteps({ page, must, go }) {
+  const { title, room } = TIMED_COURSE, cite = /u-Saint 시간표 기준 · \d{4}-\d{2}-\d{2}/;
+  const flat = async loc => (await loc.innerText()).replace(/\s+/g, " ");
+  await must("today (U29.2): the timeline shows the class at 10:30–11:45 with its room, and the next-class chip names it", async () => {
     await go(page, "today");
-    assert.match((await near("#v-today").innerText()).replace(/\s+/g, " "), /10:30\s*[–~-]\s*11:45/);
+    const block = page.locator("#v-today a.cls").filter({ hasText: title }).first();
+    await block.waitFor();
+    assert.match(await flat(block), /10:30–11:45 · 합성 실험실/);
+    assert.match(await flat(page.locator("#c-next")), new RegExp(`다음 수업 10:30–11:45 ${title}`));
   });
-  await target(U29, "calendar (U29.2): the week grid places the class in the 10:30 slot, not as an all-day chip", async () => {
+  await must("today (U29.2): the class times cite u-Saint 시간표 기준 with the retrieval date", async () => {
+    assert.match(await flat(page.locator("#v-today")), new RegExp("수업 시각은 " + cite.source));
+  });
+  await must("calendar (U29.2): the week grid places the class at 10:30–11:45, not as an all-day chip", async () => {
     await go(page, "calendar");
-    const el = page.locator("#v-calendar").getByText(name, { exact: false }).first();
-    assert.equal(await el.evaluate(e => !!e.closest("[class*=allday],[class*=all-day],[data-allday]")), false, "an all-day chip");
-    assert.match((await el.locator("xpath=..").innerText()).replace(/\s+/g, " "), /10:30/);
+    const ev = page.locator("#v-calendar").getByRole("button", { name: `${title} 10:30–11:45`, exact: true }).first();
+    await ev.waitFor();
+    assert.equal(await ev.evaluate(e => !!e.closest("[class*=allday],[class*=all-day],[data-allday]")), false, "an all-day chip");
+    assert.match(await flat(ev), new RegExp(`${room}`));
   });
-  await target(U29, "courses (U29.2): the course list names the next class with 10:30", async () => {
+  await must("courses (U29.2): the course card names the next class at 10:30 and cites 수업 시각 · u-Saint 시간표 기준", async () => {
     await go(page, "courses");
-    // u-Saint's own label ("3 교시 (10:30-11:45)") is shown verbatim today; the target is the derived clock time
-    const text = (await near("#v-courses").innerText()).replace(/\s+/g, " ").split(TIMED_COURSE.period).join("");
-    assert.match(text, /다음 수업[^·]*10:30/, text);
-    assert.doesNotMatch(text, /교시 시각은 아직 몰라요/, text);
-  });
-  await target(U29, "citation (U29.2): u-Saint 시간표 기준 and the retrieval date are visible where times are shown", async () => {
-    for (const view of ["today", "courses"]) {
-      await go(page, view);
-      assert.match(await page.locator("#v-" + view).innerText(), /u-Saint 시간표 기준[^\n]*\d/, view);
-    }
+    // u-Saint's own label ("3 교시 (10:30-11:45)", ASCII hyphen) does not count: the derived time uses an en dash
+    const card = page.locator("#v-courses").getByText(title, { exact: true }).first().locator("xpath=ancestor::*[contains(@class,'card') or self::article or self::li][1]");
+    const text = (await flat(card)).split(TIMED_COURSE.period).join("");
+    assert.match(text, /다음 수업 오늘 10:30/, text);
+    assert.match(text, new RegExp("수업 시각 · " + cite.source), text);
   });
 }

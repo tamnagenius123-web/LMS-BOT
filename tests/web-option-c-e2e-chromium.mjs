@@ -31,7 +31,7 @@ import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM 
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
-  classTimesHonestStep, classTimesTargets, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
+  classTimesHonestStep, classTimesSteps, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 import { domainPaidGateway } from "../workers/gateway/src/domain-paid.ts";
 import { domainSessionCurrent } from "../workers/gateway/src/durable/domain-session.ts";
@@ -595,10 +595,14 @@ async function runs(browser) {
   } finally { await s.close(); }
 }
 
-/** U29.2: the timetable with one more course whose period label carries u-Saint's clock time. Pending until U29.2 lands. */
+/** U29.2 (#1441): the timetable with one more course whose period label carries u-Saint's clock time. */
 async function times(browser) {
   const s = await collected(browser, 1440, x => { x.state.timed = true; });
-  try { await classTimesTargets({ page: s.page, target, go }); } finally { await s.close(); }
+  try {
+    await classTimesSteps({ page: s.page, must, go });
+    await snap(s.page, "times");
+    await must("times: no page errors", async () => { assert.deepEqual([...s.errors], []); });
+  } finally { await s.close(); }
 }
 
 /** Offline mid-session, then back online. */

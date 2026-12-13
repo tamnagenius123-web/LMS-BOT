@@ -26,7 +26,8 @@ async function seeded() {
   const draft = (artifactId: string, kind: string, courseKey: string, data: unknown) => ({ schemaVersion: "1" as const, tenantId, artifactId,
     kind, courseKey, state: "complete" as const, provenance: { state: "derived" as const, method: "fixture" },
     producer: { pluginId: "fixture", version: "1", runId: "r", release: "fixture" }, inputRefs: [], evidenceRefs: [], data });
-  const recording = async (digit: string, courseKey: string, state: "untranscribed" | "transcribed" | MappingAttemptData["status"]) => {
+  const recording = async (digit: string, courseKey: string, state: "untranscribed" | "transcribed" | MappingAttemptData["status"],
+    section?: { heading: string; page: number | null; anchorId: string }) => {
     const sha = digit.repeat(64), ref: ArtifactRef = { tenantId, artifactId: `recordings/${owner}/${sha}`, revisionId: sha };
     await publishRevision(vault, draft(attributedArtifactId(owner, sha), "AttributedRecording", courseKey, { recording: ref,
       occurrence: { courseKey, date: "2026-12-14", dayOfWeek: "mon", meetings: [] } }), now);
@@ -41,7 +42,7 @@ async function seeded() {
           { span: { segmentIndex: 0, startSeconds: 0, endSeconds: 30 }, state: "unresolved", primary: null, candidates: [],
             unresolvedReason: "no-defensible-anchor", repeatOfSegment: null, lecturerSpeech: "점심", materialText: null, sttCorrections: [], textbookTypos: [] },
           { span: { segmentIndex: 1, startSeconds: 30, endSeconds: 60 }, state: "mapped", primary: { anchorId: "a", edition: "collected",
-            material: { tenantId, artifactId: "m", revisionId: "1" }, page: 4, blockIndex: 0, score: 1 }, candidates: [],
+            material: { tenantId, artifactId: "m", revisionId: "1" }, page: 4, blockIndex: 0, score: 1, ...(section ? { section } : {}) }, candidates: [],
             unresolvedReason: null, repeatOfSegment: null, lecturerSpeech: "스택", materialText: "스택", sttCorrections: [], textbookTypos: [] }] };
       mapping = (await publishRevision(vault, draft("offline-mapping:" + digit, "MappingResult", courseKey, run), now)).ref;
     }
@@ -53,7 +54,8 @@ async function seeded() {
     const response = await handleStudentRecordingAlignment(new Request("https://fixture.invalid/api/student/recordings/alignment",
       { headers: { cookie: "__Host-lms-session=" + "x".repeat(32) } }), { readSession: async () => session }, bucket, new SqliteAudit(db.sql));
     assert.equal(response.status, 200);
-    const body = await response.json(); return body as { recordings: { courseKey: string; date: string; state: string; page?: number | null; unresolved?: number }[] };
+    const body = await response.json();
+    return body as { recordings: { courseKey: string; date: string; state: string; page?: number | null; unresolved?: number; section?: unknown }[] };
   };
   return { recording, read };
 }
@@ -73,7 +75,14 @@ test("each attributed recording reads as pending, no-material, failed or mapped 
   assert.equal(byCourse.get("2026-2/C101/01")!.state, "no-material");
   assert.equal(byCourse.get("2026-2/D101/01")!.state, "failed");
   assert.deepEqual(byCourse.get("2026-2/E101/01"), { recording: "5".repeat(64), courseKey: "2026-2/E101/01", date: "2026-12-14",
-    state: "mapped", page: 4, unresolved: 1 });
+    state: "mapped", page: 4, section: null, unresolved: 1 });
   // The refusal text stays server-side.
   assert.ok(!JSON.stringify(await s.read()).includes("different courses"));
+});
+
+test("U46.2: a mapped recording names the section its first mapped span sits under, with the heading's page", async () => {
+  const s = await seeded();
+  await s.recording("6", "2026-2/F101/01", "mapped", { heading: "3장 스택", page: 2, anchorId: "h" });
+  assert.deepEqual((await s.read()).recordings.find(r => r.courseKey === "2026-2/F101/01"), { recording: "6".repeat(64),
+    courseKey: "2026-2/F101/01", date: "2026-12-14", state: "mapped", page: 4, section: { heading: "3장 스택", page: 2 }, unresolved: 1 });
 });
