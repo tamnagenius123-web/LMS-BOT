@@ -1,3 +1,4 @@
+import { expiredBlock, isSessionExpired } from "../live/session-expired.js";
 import { sameTenantRef } from "../../../../packages/contracts/src/artifacts.js";
 import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
@@ -40,7 +41,9 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     ? "결과 표시를 취소했습니다. " + possibleCost : "취소했습니다."));
   const close = button("닫기", () => reset(phase === "transcribing" || phase === "pending" ? unknownResult : ""));
   controls.append(open, file, upload, transcribe, cancel, close);
-  root.append(title, status, controls);
+  // DP04.27: the shared expired state (live/session-expired.ts) sits beside the status line; every paint clears it.
+  const expired = doc.createElement("div");
+  root.append(title, status, expired, controls);
   // A saved upload can be assigned to one course meeting (U40); transcription consent stays separate.
   const attribution = mountRecordingAttribution(root, send);
   root.append(transcript);
@@ -53,6 +56,7 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
   function paint(next: Phase, message: string) {
     phase = next;
     status.textContent = message;
+    expired.replaceChildren();
     open.hidden = next !== "closed" && next !== "unavailable"; open.disabled = blocked || disposed;
     file.hidden = !["select", "uploading", "committed", "transcribing", "done"].includes(next);
     file.disabled = file.hidden;
@@ -99,11 +103,15 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
   function failed(response: Response) {
     if (phase === "transcribing") {
       if (response.status === 503) { wait(); return; } // transient: the saved recording stays, a recheck can work
-      if (response.status === 401 || response.status === 403) { reset(); paint("unavailable", noConnection + " " + possibleCost); return; }
+      // The saved recording stays; transcribing again after sign-in sends the same one.
+      if (isSessionExpired(response)) { paint("committed", possibleCost); expired.replaceChildren(expiredBlock(doc)); return; }
+      if (response.status === 403) { reset(); paint("unavailable", noConnection + " " + possibleCost); return; }
       reset(response.status === 422 ? "이 길이의 녹음은 전사를 지원하지 않아 비용이 없습니다."
         : response.status === 409 ? changed : unknownResult); return;
     }
-    if (response.status === 401 || response.status === 403) {
+    // The chosen file stays; uploading again after sign-in sends the same file (uploads are content-addressed).
+    if (isSessionExpired(response)) { paint("select", ""); expired.replaceChildren(expiredBlock(doc)); return; }
+    if (response.status === 403) {
       reset(); paint("unavailable", noConnection); return;
     }
     if (response.status === 503) { paint("select", uploadRetry); return; } // the chosen file stays; uploads are content-addressed

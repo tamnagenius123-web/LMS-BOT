@@ -318,3 +318,66 @@ test("U40 UI: offline, the course list is not requested and the student is told 
   assert.equal(f.submit().disabled, true);
   f.mounted.dispose();
 });
+
+// DP04.27: the app session ends before 녹음 파일 업로드에 동의 or 전사 시작. The chosen file (or the saved recording) stays, the
+// refusal is the shared expired state with 다시 로그인, and the same button sends it again after sign-in.
+test("an upload refused for an expired session keeps the chosen file; the same button uploads it again", async () => {
+  const root = new DocumentDouble().createElement();
+  const uploads: number[] = [];
+  let expired = true;
+  mountRecordingFiles(root as unknown as HTMLElement, async (url, init) => {
+    if (String(url).endsWith("/status")) return Response.json({ available: true, tenantId: "fixture" });
+    uploads.push((init?.body as Blob).size);
+    return expired ? new Response(null, { status: 401 }) : Response.json(input);
+  });
+  const find = (text: string) => root.find(item => item.textContent.includes(text));
+  const picker = root.find(item => item.attrs.get("aria-label") === "PCM WAV 파일")!;
+  find("녹음 파일 열기")!.click(); await flush();
+  Object.assign(picker, { files: [new File([new Uint8Array(48)], "합성.wav")] }); picker.dispatchEvent(new Event("change"));
+  find("녹음 파일 업로드에 동의")!.click(); await flush();
+  assert.ok(find("로그인이 만료되었어요"), "the shared expired state");
+  assert.ok(root.find(item => item.textContent === "다시 로그인"), "offers sign-in");
+  expired = false;
+  root.find(item => item.textContent === "녹음 파일 업로드에 동의")!.click(); await flush();
+  assert.deepEqual(uploads, [48, 48], "the same file goes again, with no new pick");
+  assert.ok(root.find(item => item.textContent === "전사 비용 사용에 동의하고 시작"));
+});
+
+test("a transcription refused for an expired session keeps the saved recording and names its possible cost", async () => {
+  const root = new DocumentDouble().createElement();
+  const sent: string[] = [];
+  let expired = true;
+  mountRecordingFiles(root as unknown as HTMLElement, async (url, init) => {
+    if (String(url).endsWith("/status")) return Response.json({ available: true, tenantId: "fixture" });
+    if (String(url).endsWith("/transcribe")) { sent.push(String(init?.body)); return expired ? new Response(null, { status: 401 }) : Response.json(result); }
+    return Response.json(input);
+  });
+  const find = (text: string) => root.find(item => item.textContent.includes(text));
+  const picker = root.find(item => item.attrs.get("aria-label") === "PCM WAV 파일")!;
+  find("녹음 파일 열기")!.click(); await flush();
+  Object.assign(picker, { files: [new File([new Uint8Array(48)], "합성.wav")] }); picker.dispatchEvent(new Event("change"));
+  find("녹음 파일 업로드에 동의")!.click(); await flush();
+  find("전사 비용 사용에 동의하고 시작")!.click(); await flush();
+  assert.ok(find("로그인이 만료되었어요"));
+  assert.ok(find("비용이 발생할 수"), "the possible cost of the dispatched request stays named");
+  expired = false;
+  root.find(item => item.textContent === "전사 비용 사용에 동의하고 시작")!.click(); await flush();
+  assert.equal(sent.length, 2); assert.equal(sent[0], sent[1], "the same saved recording");
+});
+
+test("DP04.27: an attribution refused for an expired session keeps the course and date and lets the same choice go again", async () => {
+  let expired = true;
+  const f = attributionFixture(readyOverview, () => expired ? Response.json({ status: "sign_in_required" }, { status: 401 })
+    : Response.json({ replayed: false, occurrence: { courseKey: "2026-2/CSE101/01", meetings: [] } }));
+  await f.save();
+  f.named("과목").value = "2026-2/CSE101/01"; f.named("수업 날짜").value = "2026-12-21";
+  f.named("수업 날짜").dispatchEvent(new Event("change"));
+  f.submit().click(); await flush(); await flush();
+  assert.ok(f.root.find(item => item.textContent.includes("로그인이 만료되었어요")), "the shared expired state");
+  assert.ok(f.root.find(item => item.textContent === "다시 로그인"));
+  assert.equal(f.named("과목").value, "2026-2/CSE101/01"); assert.equal(f.named("수업 날짜").value, "2026-12-21");
+  assert.equal(f.submit().disabled, false, "the same choice can be sent again");
+  expired = false; f.submit().click(); await flush(); await flush();
+  assert.equal(f.sent.length, 2);
+  f.mounted.dispose();
+});
