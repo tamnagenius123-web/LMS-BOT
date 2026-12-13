@@ -1,13 +1,15 @@
 // Option C 「크롬」 — 과목, ported from trial C js/more.js: one card per course (status glyph + word, new count where
 // 모름 is never 0, next class/deadline, the 4-stage pipeline), the 경제학 기초 lecture hub (player with ★ key
 // segments, verbatim transcript, key-segment cards that go to the board or the note with their timecode), and the
-// student's own materials. Attendance is not handled here (owner decision).
+// student's own materials. Attendance is never on the grid; U34.1 (F3-R11) puts a course's attendance opt-in state and
+// attempt history, read-only, on that course's own page, with the switch itself in 설정.
 // DP04.1 live: the grid's cards word the next date from the view model (후보 n · 확인 전, a confirmed day, 모름; never
 // '마감' for a candidate), and #courses/<id> is the course's own page: its collection state from the stored round
 // (collected · source unavailable · school login needed, with the one next step), its new items, its date candidates
 // and the saved-lecture panel (course-lectures.ts) opened on that course.
 import type { BoardItem, Change, CourseView, Source, ViewModel } from "../../core/types.js";
 import { mountCourseLectures } from "../../course-lectures.js";
+import { mountCourseAttendance } from "./attendance.js";
 import type { AppC, ViewMod } from "./app.js";
 import { $$, anim, cState, closest, E, esc, I, keepFocus, must, PIPE, statusTag } from "./kit.js";
 import { courseCount, courseWord, measuredRatio } from "./shell.js";
@@ -60,7 +62,10 @@ export function initCourses(app: AppC): ViewMod {
         <a class="cp-tile" href="#calendar"><span class="t-label">날짜</span><b>${esc(dw.line)}</b><span class="t-cap muted">${esc(dw.kind === "candidates" ? "본문에서 찾은 날짜예요 · 캘린더에서 확인해요" : vm.availability.deadlines.reason)}</span></a>
         <a class="cp-tile" href="#notes"><span class="t-label">강의 노트</span><b>노트 열기</b><span class="t-cap muted">과목별 강의 노트와 복습 초안</span></a>
       </div>
+      ${app.live() ? '<section class="cp-attend" aria-labelledby="c-cp-attend-h"></section>' : ""}
     </div>`;
+    const attend = document.querySelector<HTMLElement>("#v-courses .cp-attend");
+    if (attend) mountCourseAttendance(attend, c.id);
     if (lectures) { lectures.setCourses(vm.courses, c.id); must("#v-courses .view-inner").append(lectures.panel); }
     dirty = false;
     // a course page takes focus on its heading once (also when the timetable lands after the route), so keyboard and
