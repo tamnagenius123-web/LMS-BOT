@@ -131,7 +131,9 @@ export function initBoard(app: AppC): ViewMod {
     if (!built || !alive) return; // a choreography still awaiting a timer may land after unmount
     const b = B();
     must("#c-wb-title").textContent = b.title;
-    must("#c-wb-sub").textContent = `${b.subtitle} · 저장됨`;
+    // the board lives in this browser only (core store board.main; no board route yet), said as plainly as 자료 추가 says
+    // it (DP04.35: '저장됨' alone read as saved everywhere, DP04.31's tab-only pattern per device)
+    must("#c-wb-sub").textContent = `${b.subtitle} · 이 브라우저에만 저장`;
     // frames
     const fids = new Set(b.frames.map(f => f.id));
     $$("[data-frame]", world).forEach(el => { if (!fids.has(el.dataset.frame ?? "")) el.remove(); });
@@ -328,7 +330,9 @@ export function initBoard(app: AppC): ViewMod {
   const READABLE = 1;
   /** 1 / the zoom number: fit the whole board, an explicit choice that may go down to 30%. */
   function fit(animated: boolean) {
-    const b = worldBox(), a = area(); if (!b || a.w < 50 || a.h < 50) return;
+    const b = worldBox(), a = area(); if (a.w < 50 || a.h < 50) return;
+    // nothing on the board to fit (a new live board): the control still answers, back to 100% (DP04.35)
+    if (!b) { zoomAt(1); return; }
     void goView(frameBox(b, clamp(Math.min(a.w / (b.maxx - b.minx), a.h / (b.maxy - b.miny)), 0.3, 1)), animated);
   }
   /** The opening view is readable first: no board text renders under 12px (its smallest label is 12px at 100%).

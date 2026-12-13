@@ -26,9 +26,9 @@ greater than or equal to the version of each of its predecessors. The ladder tab
 | v0.1.0 | Foundation | 4 | merged 4 — complete |
 | v0.2.0 | Collection core | 7 | merged 7 — complete |
 | v0.3.0 | Media pipeline | 8 | merged 8 — complete |
-| v0.4.0 | Digest & study | 17 | merged 16 · claimed 1 |
+| v0.4.0 | Digest & study | 17 | merged 17 — complete |
 | **v0.5.0** | **MVP — the demo runs live** | 0 units · 4 work items | **open — the current frontier** |
-| v0.6.0 | Browser runtime core | 18 | merged 16 · claimed 1 · unclaimed 1 |
+| v0.6.0 | Browser runtime core | 18 | merged 17 · unclaimed 1 |
 | v0.7.0 | BYOK & Decider routes | 14 | merged 10 · blocked 4 |
 | v0.8.0 | Browser agent completion | 7 | merged 1 · unclaimed 4 · blocked 2 |
 | v0.9.0 | Learner memory & RSI | 19 | merged 11 · unclaimed 8 |
@@ -41,24 +41,24 @@ greater than or equal to the version of each of its predecessors. The ladder tab
 | v1.2.0 | Thinking policy and effort-aware model routing | 7 | merged 7 — complete |
 | v1.3.0 | Executor routing and parallel orchestration | 8 | merged 4 · unclaimed 4 |
 | v1.4.0 | Artifact productivity, skills, progressive delivery and caching | 6 | merged 4 · unclaimed 2 |
-| v1.5.0 | Backend binding and scenario integration | 78 | merged 71 · claimed 4 · unclaimed 2 |
-| **Total** | | **307** | merged 251 · claimed 7 · unclaimed 41 · blocked 7 |
+| v1.5.0 | Backend binding and scenario integration | 82 | merged 75 · claimed 4 · unclaimed 2 |
+| **Total** | | **311** | merged 257 · claimed 5 · unclaimed 41 · blocked 7 |
 <!-- roadmap-ladder:end -->
 
 
 ## The ladder as a graph
 
 <!-- roadmap-graph:start -->
-Generated from the same units.json assignments (version fields, revision 287) — units.json is the source of truth and this graph is a generated view, per the repo's standing roadmap rule. Solid arrows are the ladder order; dotted arrows are the main cross-version dependency flows, derived mechanically from unit predecessors (flows of 3+ unit edges; smaller flows exist and are counted in the full graph check — 661 edges, 18 ordering violations).
+Generated from the same units.json assignments (version fields, revision 292) — units.json is the source of truth and this graph is a generated view, per the repo's standing roadmap rule. Solid arrows are the ladder order; dotted arrows are the main cross-version dependency flows, derived mechanically from unit predecessors (flows of 3+ unit edges; smaller flows exist and are counted in the full graph check — 670 edges, 18 ordering violations).
 
 ```mermaid
 flowchart TB
     V0_1_0["v0.1.0 · Foundation<br/>4 units · merged 4/4"]
     V0_2_0["v0.2.0 · Collection core<br/>7 units · merged 7/7"]
     V0_3_0["v0.3.0 · Media pipeline<br/>8 units · merged 8/8"]
-    V0_4_0["v0.4.0 · Digest & study<br/>17 units · merged 16/17"]
+    V0_4_0["v0.4.0 · Digest & study<br/>17 units · merged 17/17"]
     V0_5_0["v0.5.0 · MVP — the demo runs live<br/>4 work items · 0 roadmap units · GATE"]
-    V0_6_0["v0.6.0 · Browser runtime core<br/>18 units · merged 16/18"]
+    V0_6_0["v0.6.0 · Browser runtime core<br/>18 units · merged 17/18"]
     V0_7_0["v0.7.0 · BYOK & Decider routes<br/>14 units · merged 10/14"]
     V0_8_0["v0.8.0 · Browser agent completion<br/>7 units · merged 1/7"]
     V0_9_0["v0.9.0 · Learner memory & RSI<br/>19 units · merged 11/19"]
@@ -71,7 +71,7 @@ flowchart TB
     V1_2_0["v1.2.0 · Effort and model routing<br/>7 units · merged 7/7"]
     V1_3_0["v1.3.0 · Executors and parallel orchestration<br/>8 units · merged 4/8"]
     V1_4_0["v1.4.0 · Productivity and quality<br/>6 units · merged 4/6"]
-    V1_5_0["v1.5.0 · Backend and scenarios<br/>78 units · merged 71/78"]
+    V1_5_0["v1.5.0 · Backend and scenarios<br/>82 units · merged 75/82"]
     V0_1_0 --> V0_2_0
     V0_2_0 --> V0_3_0
     V0_3_0 --> V0_4_0
@@ -94,6 +94,7 @@ flowchart TB
     V0_2_0 -.->|"4 deps"| V0_4_0
     V0_2_0 -.->|"6 deps"| V0_6_0
     V0_2_0 -.->|"3 deps"| V0_7_0
+    V0_2_0 -.->|"3 deps"| V1_5_0
     V0_3_0 -.->|"4 deps"| V0_4_0
     V0_3_0 -.->|"10 deps"| V1_5_0
     V0_4_0 -.->|"3 deps"| V0_7_0
@@ -103,7 +104,7 @@ flowchart TB
     V0_6_0 -.->|"3 deps"| V0_11_0
     V0_6_0 -.->|"5 deps"| V0_13_0
     V0_6_0 -.->|"3 deps"| V1_1_0
-    V0_6_0 -.->|"10 deps"| V1_5_0
+    V0_6_0 -.->|"11 deps"| V1_5_0
     V0_7_0 -.->|"8 deps"| V1_2_0
     V0_7_0 -.->|"5 deps"| V1_4_0
     V0_7_0 -.->|"6 deps"| V1_5_0
@@ -127,9 +128,9 @@ flowchart TB
     classDef done fill:#dafbe1,stroke:#2da44e,color:#24292f;
     classDef mvp fill:#fff4d6,stroke:#d4a72c,stroke-width:3px,color:#24292f;
     classDef todo fill:#f6f8fa,stroke:#57606a,color:#24292f;
-    class V0_1_0,V0_2_0,V0_3_0,V1_1_0,V1_2_0 done;
+    class V0_1_0,V0_2_0,V0_3_0,V0_4_0,V1_1_0,V1_2_0 done;
     class V0_5_0 mvp;
-    class V0_4_0,V0_6_0,V0_7_0,V0_8_0,V0_9_0,V0_10_0,V0_11_0,V0_12_0,V0_13_0,V1_0_0,V1_3_0,V1_4_0,V1_5_0 todo;
+    class V0_6_0,V0_7_0,V0_8_0,V0_9_0,V0_10_0,V0_11_0,V0_12_0,V0_13_0,V1_0_0,V1_3_0,V1_4_0,V1_5_0 todo;
 ```
 <!-- roadmap-graph:end -->
 
@@ -142,12 +143,12 @@ Generated by `scripts/roadmap-progress.py` from real records only — units.json
 
 ![PR merges per hour](roadmap-progress/activity.svg)
 
-**The numbers.** 307 units: merged 251 · claimed 7 · unclaimed 41 · blocked_source 7. 251 merged units carry a PR timestamp, so 251 are on the curve (0 excluded). Unit completions run 16:42 → 03:32 KST; across all work, 1202 PRs merged between 15:16 and 03:38 KST, peaking at 100 merges in the 12-14 00:00 hour.
+**The numbers.** 311 units: merged 257 · claimed 5 · unclaimed 41 · blocked_source 7. 257 merged units carry a PR timestamp, so 257 are on the curve (0 excluded). Unit completions run 16:42 → 04:18 KST; across all work, 1232 PRs merged between 15:16 and 04:24 KST, peaking at 100 merges in the 12-14 00:00 hour.
 
 **Bottlenecks, measured — not vibes.**
 - **Longest flat stretch: 16158.9 minutes (17:23 → 22:41 KST)**, between U45.1 and U43.2. The burn-up flattens whenever the work shifts from building units to deciding what the units are.
-- **The BA02 trunk.** BA02 (browser-task identity) has merged; **157 of its 211 descendants have merged**, 54 remain.
-- **The MY01 trunk.** MY01 (learner-memory contracts) has merged; **150 of its 189 descendants have merged**, 39 remain.
+- **The BA02 trunk.** BA02 (browser-task identity) has merged; **162 of its 215 descendants have merged**, 53 remain.
+- **The MY01 trunk.** MY01 (learner-memory contracts) has merged; **155 of its 193 descendants have merged**, 38 remain.
 - **Ready now, mechanically:** none — the 0 unclaimed units whose predecessors are all merged.
 - **Blocked clusters (7), grouped by the blank each unit's record names:** Decider exact-route conformance **2** (BA07.1, BA07.2) · 'Sign in with ChatGPT' capabilities **2** (BK07.1, BK07.2) · Live SSU observation blanks **1** (BA15) · Cloudflare facets GA **1** (FC01) · Live-caption requirement unestablished **1** (VX08).
 <!-- roadmap-telemetry:end -->
@@ -208,7 +209,7 @@ one real 600-second, two-speaker Korean lecture chunk through the merged OpenRou
 **Goal.** Close the demo loop: notices become calendar entries, transcripts become study pages.
 
 **Units.** U43 · U44 · U49 · U51 · U61 · BK01 · FM01.1 · U45.1 · U43.1 · U49.1 · U40 · U46 · U47 ·
-U48 · U43.2 · U48.1 · U46.1 — merged 16 · claimed 1.
+U48 · U43.2 · U48.1 · U46.1 — all merged.
 
 **Completion criteria.** Met: notice and date-candidate extraction, calendar update/cancellation,
 study-page draft generation, approved publication with read progress, and the bounded demo-path
@@ -268,7 +269,7 @@ Competition-submittable at this line; everything above it is depth, not demo.
 **Goal.** Give the browser agent an identity, an admission gate, and a computer it may use.
 
 **Units.** BA02 · BA03.1 · BA03.2 · BA04.1 · BA04.2 · BA05 · BA06 · BA09 · BA10 · BA11 · BA16 ·
-BA17 · DP01 · DP02 · DP03 · U33 · U33a · U34 — merged 16 · claimed 1 · unclaimed 1.
+BA17 · DP01 · DP02 · DP03 · U33 · U33a · U34 — merged 17 · unclaimed 1.
 
 **Entry criteria.** v0.5.0 gate passed; BA02 is already issued to the Codex lane (2026-11-29).
 
@@ -549,7 +550,7 @@ DP04.11 · DP04.12 · SK03.14 · DP04.13 · DP04.14 · DP04.15 · DP04.16 · DP0
 DP04.20 · DP04.21 · DP04.22 · DP04.23 · DP04.24 · SK03.15 · DP04.25 · DP04.26 · DP04.27 · SK05.1 ·
 DP04.28 · DP04.29 · DP04.30 · DP04.31 · TF01.1 · DP04.32 · DP04.33 · SK05.2 · SK06.1 · SK05.3 ·
 DP04.34 · TF01.2 · DP04.35 · DP04.36 · U34.1 · DP04.37 · DP04.38 · DEP01 · TF01.3 · SK07.1 ·
-DP04.39 · LV10 · TF01.4 — merged 71 · claimed 4 · unclaimed 2.
+DP04.39 · LV10 · TF01.4 · DP04.40 · U29.2 · DP04.41 · DP04.42 — merged 75 · claimed 4 · unclaimed 2.
 
 **Upgrade notes.**
 - *What's new:* the gap between the fixture demo and the deployed service closes;
