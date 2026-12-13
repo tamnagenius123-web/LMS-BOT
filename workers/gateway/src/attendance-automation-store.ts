@@ -29,8 +29,11 @@ const MAX_PAGES = 10; // 200 heads: far above one student's courses or one cours
 const RANK: Record<AttendanceDispatchState, number> = { planned: 0, dispatched: 1, unknown: 2, reconciled: 3 };
 const ATTEMPT_KEY = /^[A-Za-z0-9_:-][A-Za-z0-9._:-]{0,127}$/;
 const producer = { pluginId: "attendance-automation", version: "1", release: "1", runId: "student" };
-const optInId = (courseKey: string) => OPT_IN_PREFIX + encodeURIComponent(courseKey);
-const attemptPrefix = (courseKey: string) => `${ATTEMPT_PREFIX}${encodeURIComponent(courseKey)}/`;
+// Scoped by user as well as tenant: the shared student tenant holds more than one student.
+const optInPrefix = (owner: AttendanceOwner) => `${OPT_IN_PREFIX}${encodeURIComponent(owner.userId)}/`;
+const optInId = (owner: AttendanceOwner, courseKey: string) => optInPrefix(owner) + encodeURIComponent(courseKey);
+const attemptPrefix = (owner: AttendanceOwner, courseKey: string) =>
+  `${ATTEMPT_PREFIX}${encodeURIComponent(owner.userId)}/${encodeURIComponent(courseKey)}/`;
 const at = (time: string) => { const ms = Date.parse(time); if (Number.isNaN(ms)) throw new Error("invalid time"); return ms; };
 
 function termOf(courseKey: string): string {
@@ -43,7 +46,7 @@ export class AttendanceAutomationStore {
   constructor(private readonly vault: VaultStore, private readonly now: () => string) {}
 
   async optIn(owner: AttendanceOwner, courseKey: string): Promise<AttendanceOptIn | null> {
-    return (await this.vault.readHead(owner.tenantId, optInId(courseKey)))?.data as AttendanceOptIn | undefined ?? null;
+    return (await this.vault.readHead(owner.tenantId, optInId(owner, courseKey)))?.data as AttendanceOptIn | undefined ?? null;
   }
 
   // Every version of one scope, oldest first.
@@ -51,7 +54,7 @@ export class AttendanceAutomationStore {
     const head = await this.optIn(owner, courseKey);
     const all: AttendanceOptIn[] = [];
     for (let version = 1; head && version <= head.version; version++) {
-      const artifact = await this.vault.readRevision({ tenantId: owner.tenantId, artifactId: optInId(courseKey), revisionId: `v${version}` });
+      const artifact = await this.vault.readRevision({ tenantId: owner.tenantId, artifactId: optInId(owner, courseKey), revisionId: `v${version}` });
       if (!artifact) throw new Error("opt-in history is broken");
       all.push(artifact.data as AttendanceOptIn);
     }
@@ -59,7 +62,7 @@ export class AttendanceAutomationStore {
   }
 
   async listOptIns(owner: AttendanceOwner): Promise<AttendanceOptIn[]> {
-    return (await this.heads(owner, OPT_IN_PREFIX)).map(artifact => artifact.data as AttendanceOptIn);
+    return (await this.heads(owner, optInPrefix(owner))).map(artifact => artifact.data as AttendanceOptIn);
   }
 
   // Idempotent: a standing grant is returned unchanged. After a revoke a grant is the next version. A grant for a term
@@ -84,7 +87,7 @@ export class AttendanceAutomationStore {
   }
 
   async listAttempts(owner: AttendanceOwner, courseKey: string): Promise<AttendanceAttempt[]> {
-    return (await this.heads(owner, attemptPrefix(courseKey))).map(artifact => artifact.data as AttendanceAttempt)
+    return (await this.heads(owner, attemptPrefix(owner, courseKey))).map(artifact => artifact.data as AttendanceAttempt)
       .sort((a, b) => at(a.createdAt) - at(b.createdAt) || a.attemptKey.localeCompare(b.attemptKey));
   }
 
@@ -97,7 +100,7 @@ export class AttendanceAutomationStore {
       throw new Error("invalid attempt scope");
     if ((attempt.state === "reconciled") !== (attempt.postAction !== null))
       throw new Error("reconciled needs the post-action readback, and only reconciled has one");
-    const artifactId = attemptPrefix(attempt.courseKey) + attempt.attemptKey;
+    const artifactId = attemptPrefix(owner, attempt.courseKey) + attempt.attemptKey;
     const head = await this.vault.readHead(owner.tenantId, artifactId);
     const current = head?.data as AttendanceAttempt | undefined;
     if (current && current.state === attempt.state) return { attempt: current, changed: false };
@@ -108,7 +111,7 @@ export class AttendanceAutomationStore {
   }
 
   private async commit(owner: AttendanceOwner, current: AttendanceOptIn | null, next: AttendanceOptIn): Promise<OptInChange> {
-    await this.put(owner, optInId(next.courseKey), `v${next.version}`, current ? `v${current.version}` : null,
+    await this.put(owner, optInId(owner, next.courseKey), `v${next.version}`, current ? `v${current.version}` : null,
       "AttendanceOptIn", next.courseKey, next);
     return { optIn: next, changed: true };
   }

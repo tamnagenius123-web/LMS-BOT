@@ -11,6 +11,7 @@ import { fakeR2Bucket } from "./fake-r2-bucket.js";
 // version and every version stays readable. Attempts only move forward. Synthetic owners and courses only.
 const owner = { tenantId: "app:" + "a".repeat(32), userId: "app:" + "a".repeat(32) };
 const other = { tenantId: "app:" + "b".repeat(32), userId: "app:" + "b".repeat(32) };
+const sharedTenantPeer = { tenantId: owner.tenantId, userId: "app:" + "c".repeat(32) };
 const course = courseKeyOf("2026-2", "SYN-101", "01");
 function fixture(start = "2026-12-01T09:00:00+09:00") {
   let now = start;
@@ -55,6 +56,8 @@ test("revoking nothing changes nothing, an ended term cannot be granted again, a
   await assert.rejects(store.grant(owner, course), /ended/);
   assert.deepEqual(await store.optIn(owner, course), granted.optIn, "the expired grant stays as recorded; the gate refuses it");
   assert.equal(await store.optIn(other, course), null);
+  assert.equal(await store.optIn(sharedTenantPeer, course), null, "a peer in the same tenant sees nothing either");
+  assert.deepEqual(await store.listOptIns(sharedTenantPeer), []);
   assert.deepEqual(await store.listOptIns(other), []);
   assert.deepEqual(await store.listAttempts(other, course), []);
 });
