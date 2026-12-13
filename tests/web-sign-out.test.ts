@@ -61,9 +61,32 @@ test("leaving empties the page first, then replaces it so Back has no entry hold
   assert.equal(f.body.children, 0); assert.deepEqual(f.nav, ["replace /"]);
 });
 
-test("a page restored from the back-forward cache is loaded again; an ordinary show is left alone", () => {
+// DP04.53: the restore guard reloads only when the account changed while the page was hidden. Any other restore follows
+// docs/design/ui/v3/LIVE.md §6 (re-read the connection, keep the parked course-notes draft), so it must not reload.
+test("a page restored after this browser signed out while it was hidden is loaded again", () => {
+  const f = fakeWindow();
+  guardRestoredPages(f.win);
+  f.fire("pagehide", { persisted: true });
+  forgetThisBrowser(f.win); // another tab of this browser signed out
+  f.fire("pageshow", { persisted: true }); assert.deepEqual(f.nav, ["reload"]);
+});
+
+test("a page restored with the same account under it is left alone, and so is an ordinary show", () => {
   const f = fakeWindow();
   guardRestoredPages(f.win);
   f.fire("pageshow", { persisted: false }); assert.deepEqual(f.nav, []);
+  f.fire("pagehide", { persisted: true });
+  f.fire("pageshow", { persisted: true }); assert.deepEqual(f.nav, []);
+  // a sign-out before this page was hidden (the epoch already read at pagehide) does not reload it on every later restore
+  forgetThisBrowser(f.win);
+  f.fire("pagehide", { persisted: true });
+  f.fire("pageshow", { persisted: true }); assert.deepEqual(f.nav, []);
+});
+
+test("a restored page whose account signal cannot be read is loaded again (fail closed)", () => {
+  const f = fakeWindow();
+  guardRestoredPages(f.win);
+  f.fire("pagehide", { persisted: true });
+  Object.defineProperty(f.raw, "localStorage", { get() { throw new Error("SecurityError: storage blocked"); } });
   f.fire("pageshow", { persisted: true }); assert.deepEqual(f.nav, ["reload"]);
 });

@@ -4,7 +4,8 @@
 // forgets everything it kept for the student: every lms-bot.v1. key in localStorage and sessionStorage, and the open
 // tabs are told through the DP04.19 account channel (they re-read, find no account and drop what they show). The page
 // then empties itself and is replaced by "/", so the next visitor starts at the first-run stage and Back cannot return
-// to a page holding the previous student's data (guardRestoredPages reloads any page the back-forward cache restores).
+// to a page holding the previous student's data (guardRestoredPages reloads a page the back-forward cache restores after a
+// sign-out while it was hidden; DP04.53 narrowed it from every restore, per docs/design/ui/v3/LIVE.md §6).
 import { ACCOUNT_CHANGED_EVENT, ACCOUNT_CHANNEL, ACCOUNT_STORAGE_KEY } from "./live/account-signal.js";
 
 export const SIGN_OUT_PREFIX = "lms-bot.v1.";
@@ -42,9 +43,24 @@ export function leaveSignedOut(win: Window): void {
   win.location.replace("/");
 }
 
-/** A page the back-forward cache restores may be a signed-out student's: load it again instead of showing it. */
+/** The account signal this browser last wrote (forgetThisBrowser writes a fresh one on every sign-out); undefined when
+ *  storage cannot be read. */
+function accountEpoch(win: Window): string | null | undefined {
+  try { return win.localStorage.getItem(ACCOUNT_STORAGE_KEY); } catch { return undefined; }
+}
+
+/** A page the back-forward cache restores after this browser signed out (in any tab) while it was hidden may hold the
+ *  previous student's data: load it again instead of showing it. Any other restore is left to the page's own pageshow
+ *  handling (docs/design/ui/v3/LIVE.md §6: re-read the connection), which keeps a parked unsaved draft. When the signal
+ *  cannot be read, it reloads (fail closed). */
 export function guardRestoredPages(win: Window): void {
-  win.addEventListener("pageshow", event => { if ((event as PageTransitionEvent).persisted) win.location.reload(); });
+  let hidden = accountEpoch(win);
+  win.addEventListener("pagehide", () => { hidden = accountEpoch(win); });
+  win.addEventListener("pageshow", event => {
+    if (!(event as PageTransitionEvent).persisted) return;
+    const now = accountEpoch(win);
+    if (now === undefined || hidden === undefined || now !== hidden) win.location.reload();
+  });
 }
 
 /** The account area's sign-out group; `show` follows whether this browser holds a session. */
