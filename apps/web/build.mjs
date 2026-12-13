@@ -26,13 +26,25 @@ const cssText = {
   },
 };
 
+/** zod's `z` namespace re-exports every locale (`z.locales`), so a namespace import ships all of them. The app only ever
+ *  uses zod's default English messages (no z.config/z.locales call in apps/web or packages/contracts), so the browser
+ *  bundle resolves zod's locale index to English alone (DP04.18: about 258 KB of minified JS never executed). */
+const zodEnglishOnly = {
+  name: "zod-english-only",
+  setup(b) {
+    b.onResolve({ filter: /^\.\.\/locales\/index\.js$/ }, args => /[\\/]zod[\\/]v4[\\/]/.test(args.importer)
+      ? { path: fileURLToPath(new URL("../locales/en.js", "file://" + args.importer)), namespace: "zod-locales" } : undefined);
+    b.onLoad({ filter: /.*/, namespace: "zod-locales" }, args => ({ contents: `export { default as en } from ${JSON.stringify(args.path)};`, loader: "js", resolveDir: "/" }));
+  },
+};
+
 const [html, demo, bundle] = await Promise.all([
   readFile(new URL("index.html", root), "utf8"),
   promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/export-demo-readback.ts"], { cwd: repo, encoding: "utf8" }),
   build({
     entryPoints: [fileURLToPath(new URL("src/main.ts", root))],
     bundle: true, platform: "browser", target: "es2022", format: "iife",
-    write: false, minify: true, legalComments: "inline", plugins: [cssText],
+    write: false, minify: true, legalComments: "inline", plugins: [cssText, zodEnglishOnly],
     // The mascot art (src/core/mascot/*.webp) rides in the one document as data URLs.
     loader: { ".webp": "dataurl" },
   }),
