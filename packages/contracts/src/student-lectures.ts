@@ -49,6 +49,9 @@ export interface StudentLecture {
   waiting?: "speech_route_required" | "speech_key_rejected";
   /** U62: on a failed lecture whose pipeline step failed: the step it stopped at. The internal failure detail stays private. */
   stoppedAt?: LectureStep;
+  /** U100: the school no longer lists this lecture (U57's rule: the latest complete from-start scan of its course). Its
+   *  stored original and transcript stay readable; a round that could not list the course proves nothing. */
+  removed?: true;
 }
 export interface StudentLecturesPage {
   status: "empty" | "ready" | "in_progress";
