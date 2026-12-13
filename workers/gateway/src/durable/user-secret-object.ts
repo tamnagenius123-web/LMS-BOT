@@ -53,6 +53,9 @@ export class UserSecretDORuntime extends DurableObject {
   generateStudentProposal(...args: Parameters<UserSecretAuthority["generateStudentProposal"]>) { return this.impl.generateStudentProposal(...args); }
   assignmentDraftReady(...args: Parameters<UserSecretAuthority["assignmentDraftReady"]>) { return this.impl.assignmentDraftReady(...args); }
   generateAssignmentDraft(...args: Parameters<UserSecretAuthority["generateAssignmentDraft"]>) { return this.impl.generateAssignmentDraft(...args); }
+  studentAiKeyView(...args: Parameters<UserSecretAuthority["studentAiKeyView"]>) { return this.impl.studentAiKeyView(...args); }
+  studentAiKeyConnect(...args: Parameters<UserSecretAuthority["studentAiKeyConnect"]>) { return this.impl.studentAiKeyConnect(...args); }
+  studentAiKeyDisconnect(...args: Parameters<UserSecretAuthority["studentAiKeyDisconnect"]>) { return this.impl.studentAiKeyDisconnect(...args); }
   providerRegister(...args: Parameters<UserSecretAuthority["providerRegister"]>) { return this.impl.providerRegister(...args); }
   providerStatus(...args: Parameters<UserSecretAuthority["providerStatus"]>) { return this.impl.providerStatus(...args); }
   usage(...args: Parameters<UserSecretAuthority["usage"]>) { return this.impl.usage(...args); }

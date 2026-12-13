@@ -1,6 +1,8 @@
 // Option host + the A·B·C·D chooser. The chooser sits in the same place over every option (fixed, bottom
 // right, lifted by --lms-switcher-lift where an option has a bottom tab bar), is keyboard accessible (radio
 // group with arrow keys, Esc closes), and switching runs unmount → CSS swap → mount without a reload.
+// DP04.5: in live mode on a phone the closed chip shrinks to its option letter (base.css .lms-switcher--live); the rest of
+// its words stay in the button, visually hidden, so its accessible name and its place in the Tab order are unchanged.
 import type { AppContext, DataSource, OptionId, OptionUI, ReviewState } from "./types.js";
 
 const REVIEW_LABEL: Record<ReviewState, string> = { live: "기본", auth: "인증 대기", empty: "오늘 끝", loading: "불러오는 중", error: "수집 실패" };
@@ -49,7 +51,7 @@ export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppConte
 
   // ---------- chooser UI ----------
   const wrap = doc.createElement("div");
-  wrap.className = "lms-switcher"; wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", "화면 옵션 고르기");
+  wrap.className = live ? "lms-switcher lms-switcher--live" : "lms-switcher"; wrap.setAttribute("role", "region"); wrap.setAttribute("aria-label", "화면 옵션 고르기");
   wrap.innerHTML = `<div class="lms-switcher__panel" id="lms-switcher-panel" hidden>
       <p class="lms-switcher__label" id="lms-switcher-label">화면 옵션 · 소유자 선택 전</p>
       <div class="lms-switcher__options" role="radiogroup" aria-labelledby="lms-switcher-label"></div>
@@ -57,7 +59,7 @@ export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppConte
       <label class="lms-switcher__row"${live ? " hidden" : ""}>검토 상태 <select data-lms-review>${(Object.keys(REVIEW_LABEL) as ReviewState[]).map(s => `<option value="${s}">${REVIEW_LABEL[s]}</option>`).join("")}</select></label>
       <p class="lms-switcher__note">${live ? "실제 학생 데이터 · 없는 정보는 ‘아직 연결 전’으로 보여요" : "데모 데이터 · 합성 · 실제 계정과 연결되지 않아요"}</p>
     </div>
-    <button type="button" class="lms-switcher__toggle" aria-expanded="false" aria-controls="lms-switcher-panel"><span class="lms-switcher__kicker">옵션</span><b></b></button>`;
+    <button type="button" class="lms-switcher__toggle" aria-expanded="false" aria-controls="lms-switcher-panel"><span class="lms-switcher__kicker">옵션 </span><b><span class="lms-switcher__id"></span><span class="lms-switcher__name"></span></b></button>`;
   doc.body.append(wrap);
   const toggle = wrap.querySelector<HTMLButtonElement>(".lms-switcher__toggle")!;
   const panel = wrap.querySelector<HTMLElement>(".lms-switcher__panel")!;
@@ -74,7 +76,8 @@ export function createSwitcher(doc: Document, options: OptionUI[], ctx: AppConte
   function radios() { return [...group.querySelectorAll<HTMLButtonElement>("[role=radio]")]; }
   function paint() {
     const id = current?.id ?? initial;
-    toggle.querySelector("b")!.textContent = `${id.toUpperCase()} · ${current?.name ?? ""}`;
+    toggle.querySelector(".lms-switcher__id")!.textContent = id.toUpperCase();
+    toggle.querySelector(".lms-switcher__name")!.textContent = ` · ${current?.name ?? ""}`;
     for (const r of radios()) {
       const on = r.dataset.option === id;
       r.setAttribute("aria-checked", String(on)); r.tabIndex = on ? 0 : -1;

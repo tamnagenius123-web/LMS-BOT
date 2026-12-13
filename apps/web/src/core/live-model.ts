@@ -210,13 +210,26 @@ function courseViews(o: StudentOverview | null, collection: Collection | null, t
 
 // ---------- availability ----------
 const A = (state: Availability["state"], reason = ""): Availability => ({ state, reason });
+/** DP04.5: before a verified account, an area the live source does read (the stored inbox, date candidates from bodies,
+ *  the proposal record) says what the student does to see it — never that the server path is 연결 전. */
+const UNTIL_VERIFIED: Record<Exclude<LivePhase, "verified">, string> = {
+  // checking: nothing for these areas is requested before the account is known, so they are not 'loading'.
+  checking: "학생 계정을 확인한 뒤", "signed-out": "학생 계정을 연결하면", rejected: "학교 로그인을 마치면", "needs-user": "학교 로그인을 마치면", reauth: "학교 로그인을 마치면",
+  unverified: "학교 로그인이 확인되면", "server-unavailable": "",
+};
+function untilVerified(phase: LivePhase, what: string, tail = ""): Availability | null {
+  if (phase === "verified") return null;
+  // `what` is an object phrase ending in 을/를 ("저장된 공지·과제를").
+  const text = phase === "server-unavailable" ? `연결 상태를 확인하지 못해 ${what} 읽지 않았어요`
+    : `${UNTIL_VERIFIED[phase]} ${what} 보여 줘요`;
+  return A("unavailable", tail ? `${text} · ${tail}` : text);
+}
 const MISSING = {
   inbox: "공지·과제 본문을 읽어 오는 서버 기능이 아직 연결 전이에요 · 새 항목은 0이 아니라 모름",
-  deadlines: "확인된 학생 계정의 날짜 후보가 아직 연결 전이에요",
+  deadlines: "시간표를 읽은 뒤 공지·과제 본문에서 날짜 후보를 찾아요",
   study: "복습 노트 초안을 지금 확인할 수 없어요",
-  agent: "에이전트 제안과 하위 작업이 아직 연결 전이에요",
   classes: "교시 시각이 아직 없어요 · 시간표의 요일과 교시만 알아요",
-  calendar: "요일과 교시만 보여요 · 수업 시각과 마감은 아직 연결 전이에요",
+  calendar: "요일과 교시만 보여요 · 수업 시각은 아직 없어요",
   notes: "새 노트 만들기는 아직 연결 전이에요 · 과목별 강의 노트는 설정에서 써요",
   board: "보드가 비어 있어요 · 직접 붙인 카드와 메모만 이 브라우저에 저장돼요",
   // collection.result is the per-course channel (main #789/#792): without a stored round only that round is missing.
@@ -386,7 +399,8 @@ const RUN_WORD: Record<Collection["status"], { verdict: string; label: string }>
   blocked: { verdict: "수집 막힘", label: "수집 막힘" },
   committed: { verdict: "요청됨 · 결과 모름", label: "수집 요청됨" },
 };
-function summaryFor(phase: LivePhase, o: StudentOverview | null, total: number, headline: string | null, courses: Availability): string {
+function summaryFor(phase: LivePhase, o: StudentOverview | null, total: number, headline: string | null, courses: Availability,
+  inbox: Availability | null): string {
   switch (phase) {
     case "checking": return "학생 계정 상태를 확인하고 있어요";
     case "signed-out": return "학생 계정을 연결하기 전이라 보여 줄 실제 정보가 없어요";
@@ -396,7 +410,11 @@ function summaryFor(phase: LivePhase, o: StudentOverview | null, total: number, 
     case "server-unavailable": return "연결 상태를 확인하지 못했어요 · 새 항목은 0이 아니라 모름";
     case "verified": {
       if (o === null) return "시간표를 확인하고 있어요";
-      const tail = total ? `시간표 ${total}과목 · 공지·과제는 아직 읽어 오지 못해 새 항목은 모름` : `${courses.reason} · 새 항목은 모름`;
+      // The stored inbox answered: say so, but a new-item count still needs a measured diff (never claimed here).
+      const notices = inbox?.state === "ok" ? "저장된 공지·과제를 보여 줘요 · 새 항목 수는 모름"
+        : inbox?.state === "loading" ? "공지·과제를 확인하고 있어요 · 새 항목 수는 모름"
+        : "공지·과제는 아직 읽어 오지 못해 새 항목은 모름";
+      const tail = total ? `시간표 ${total}과목 · ${notices}` : `${courses.reason} · 새 항목은 모름`;
       return headline ? `${headline} · ${tail}` : tail;
     }
   }
@@ -466,16 +484,19 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   // it); without one the count is 모름, never a measured 0/n.
   const ratio = !total ? "—" : !round ? "모름" : `${round.retained ? "이전 " : ""}${counts.collected}/${total}`;
 
+  const inbox = input.inbox !== undefined && phase === "verified"
+    ? projectStudentInbox(input.inbox, input.inboxEpoch ?? 0, stored?.retained) : null;
   const timing = roundTiming(round?.result);
   const unknown = courses.filter(course => course.newCount === null);
   const stale = !round || round.retained || unknown.length > 0;
   const run: RunView = {
     id: "", label: words.label, window: timing?.window ?? "—", duration: timing?.duration ?? "—", cost: "$—", budget: "—",
-    task: "시간표는 학생 계정에서 읽어요 · 공지·과제·마감은 수집 결과를 읽는 기능이 연결되면 보여요",
+    task: "시간표는 학생 계정에서 읽어요 · 공지·과제는 저장된 수집 결과에서, 날짜 후보는 그 본문에서 읽어요",
     phase: words.phase, verdict: words.verdict,
     // Without a stored round `collected` is 0 only because the field is a number — options draw `ratio` (모름).
     counts, collected: counts.collected, total, ratio, round: round ? { retained: round.retained } : null,
-    stale, staleAt: stale && timing ? timing.end : null, unknown, summary: summaryFor(phase, o, total, words.headline, coursesAv),
+    stale, staleAt: stale && timing ? timing.end : null, unknown,
+    summary: summaryFor(phase, o, total, words.headline, coursesAv, inbox?.availability ?? null),
     handoff: { phase: "none", scope: "course", courseIds: [], since: "", wait: "", expires: "", consequence: "", trail: "", steps: [] },
     session: { state: session.state, word: SESSION_WORD[session.state], reason: session.reason },
   };
@@ -486,8 +507,6 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     .map(({ course, m, mi }) => ({ id: `class-${course.id}-${mi}`, day: m.day, text: `${course.name} ${m.period}`, courseId: course.id,
       kind: "class", note: "시간표 · 요일과 교시만 알아요", sourceId: null }));
 
-  const inbox = input.inbox !== undefined && phase === "verified"
-    ? projectStudentInbox(input.inbox, input.inboxEpoch ?? 0, stored?.retained) : null;
   const board: BoardView = {
     id: s.board.id, title: s.board.title, subtitle: s.board.subtitle,
     frames: s.board.frames.map(fr => ({ ...fr, pending: null })),
@@ -529,9 +548,11 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
 
   const turns = [...s.turns].reverse();
   const dailyUsage = usageView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.usage);
-  const progress = phase === "verified" ? input.proposalProgress : undefined;
+  const progressRead = phase === "verified" ? input.proposalProgress : undefined;
+  const progress = progressRead === "unavailable" ? undefined : progressRead;
   const availability: Record<Area, Availability> = {
-    inbox: inbox?.availability ?? A("unavailable", MISSING.inbox),
+    inbox: inbox?.availability ?? ((input.inbox !== undefined ? untilVerified(phase, "저장된 공지·과제를", "새 항목은 0이 아니라 모름") : null)
+      ?? A("unavailable", MISSING.inbox)),
     // Verified with the overview unread: whether the timetable still has to be collected is not known yet.
     needs: phase === "checking" || (phase === "verified" && o === null && !needs.length) ? A("loading", "학생 계정 상태를 확인하고 있어요")
       : needs.length ? A("ok") : A("empty", MISSING.needsEmpty),
@@ -543,8 +564,11 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     deadlines: courseDates?.state === "ready" ? (courseDates.rows.length ? A("ok", "날짜 후보 · 확인 전")
       : courseDates.unreadCourses ? A("unavailable", "일부 과목의 본문을 읽지 못했어요") : A("empty", "본문에서 찾은 날짜 후보가 없어요"))
       : courseDates?.state === "loading" ? A("loading", "공지와 과제에서 날짜를 읽고 있어요")
-      : A("unavailable", courseDates ? "날짜 후보를 읽지 못했어요" : MISSING.deadlines),
-    calendar: coursesAv.state === "ok" ? A("ok", courseDates?.state === "ready" ? "시간표의 요일·교시와 본문의 날짜 후보예요" : MISSING.calendar) : coursesAv,
+      : courseDates ? A("unavailable", "날짜 후보를 읽지 못했어요")
+      : untilVerified(phase, "공지·과제 본문의 날짜 후보를") ?? A("unavailable", MISSING.deadlines),
+    calendar: coursesAv.state === "ok" ? A("ok", courseDates?.state === "ready" ? "시간표의 요일·교시와 본문의 날짜 후보예요"
+      : courseDates?.state === "loading" ? "요일과 교시만 보여요 · 날짜 후보를 읽고 있어요"
+      : courseDates?.state === "unavailable" ? "요일과 교시만 보여요 · 날짜 후보를 읽지 못했어요" : MISSING.calendar) : coursesAv,
     board: hasBoard ? A("ok") : A("empty", MISSING.board),
     notes: firstPage ? A("ok") : A("unavailable", MISSING.notes),
     study: studyPage ? (studyPage.drafts.length || studyPage.cursor ? A("ok") : A("empty", "아직 복습 노트 초안이 없어요."))
@@ -552,7 +576,9 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     usage: dailyUsage.availability,
     agent: progress?.generationReady ? A("ok", progress.count
       ? `최근 제안 ${progress.count}건 · ${progress.total}단계 중 ${progress.completed}단계 처리` : "저장한 원문으로 제안을 요청할 수 있어요.")
-      : A("unavailable", MISSING.agent),
+      : progress ? A("unavailable", "에이전트 제안 생성은 아직 준비 전이에요")
+      : progressRead === "unavailable" ? A("unavailable", "에이전트 제안 기록을 읽지 못했어요 · 다시 확인하면 새로 읽어요")
+      : untilVerified(phase, "에이전트 제안 기록을") ?? A("unavailable", "에이전트 제안 기록을 지금 확인할 수 없어요"),
   };
   const mascot = mascotFor(phase, o, c, words.phase, counts.collected);
   if (phase === "verified" && o?.status === "ready" && o.updatedAt) {
@@ -576,7 +602,8 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     run, courses, needs, needsCount: needsCount("live", needs, availability.needs), inbox: inbox?.items ?? [], inboxTotal: inbox?.items.length ?? 0,
     ...(inbox ? { inboxRead: inbox.read } : {}), classes: [], deadlines: [], todos: [],
     plan: { days: plan.map(d => String(d.d)), dows: plan.map(d => WEEK[d.day]!), todayIndex: t.day,
-      range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: progress?.count ?? 0 },
+      range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: progress?.count ?? 0,
+      agentRead: progress ? "read" : progressRead === "unavailable" ? "failed" : "unread" },
     week: { label: `${week[0]!.m}월 ${week[0]!.d}일 – ${week[6]!.m}월 ${week[6]!.d}일`,
       days: week.map((d, i) => ({ dow: WEEK[i]!, date: d.d, today: i === t.day })), events: [], allDay },
     candidates: [], fleet: { subWorkers: [] }, tools: [],

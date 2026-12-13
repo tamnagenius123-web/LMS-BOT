@@ -5,6 +5,7 @@ import { studentNotebookPinSchema } from "../../../packages/contracts/src/studen
 import { timetableCourseKeySchema } from "../../../packages/contracts/src/timetable.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { addRefinement, applyGates, deliveryStatus, openDelivery, type QualityGateResult } from "../../../packages/core/src/progressive-delivery.js";
 import { AssignmentDraftError, StudentAssignmentDrafts } from "../../../packages/vault/src/student-assignment-drafts.js";
 import { r2ObjectStore } from "../../collector/src/r2-object-store.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
@@ -14,13 +15,17 @@ import type { GatewayEnv } from "./index.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 const create = z.strictObject({ requestId: browserRefSchema, courseId: timetableCourseKeySchema, assignment: studentNotebookPinSchema });
-const exact = create.extend({ draftHash: z.string().regex(/^[a-f0-9]{64}$/), draft: studentNotebookPinSchema.optional() });
+const hash = z.string().regex(/^[a-f0-9]{64}$/);
+// `refines` names the first draft a refinement belongs to (PD01, issue #969); read/confirm of a refinement carry it.
+const exact = create.extend({ draftHash: hash, draft: studentNotebookPinSchema.optional(), refines: hash.optional() });
+const refine = create.extend({ draftHash: hash });
 const projection = z.strictObject({ artifactId: z.string(), revisionId: z.string(), title: z.string().max(300), body: z.string().min(1).max(32_000) });
 const base = "/api/student/assignment-drafts";
 export function assignmentDraftOperation(path: string) {
   if (path === base) return "generate";
   if (path === base + "/read") return "read";
   if (path === base + "/confirm") return "confirm";
+  if (path === base + "/refine") return "refine";
   return null;
 }
 const reply = (status: number, body: unknown = status === 503 ? { code: "draft_unavailable" } : {}) =>
@@ -39,7 +44,13 @@ async function readCommand(request: Request): Promise<unknown> {
   catch (error) { throw error instanceof Refused ? error : new Refused(400); }
 }
 
-export async function handleAssignmentDraft(request: Request, operation: "generate" | "read" | "confirm",
+// Mandatory gates this route can check itself. The rest (formula-correctness, notation, assignment-requirements and
+// the student's own human-approval) stay unpassed, so a refinement is never reported as accepted on its own.
+const checkedGates = (draft: { evidence: readonly unknown[] }): QualityGateResult[] => [
+  { gate: "required-source", passed: draft.evidence.length > 0 }, { gate: "source-attribution", passed: draft.evidence.length > 0 },
+  { gate: "citation-integrity", passed: true }, { gate: "draft-only", passed: true }, { gate: "human-approval", passed: false }];
+
+export async function handleAssignmentDraft(request: Request, operation: "generate" | "read" | "confirm" | "refine",
   env: GatewayEnv, audit?: AuditPort): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply(403);
@@ -52,9 +63,9 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
     const auth = await readAppSession(token, sessions);
     if (!auth) return reply(401);
     if (!mayManageOwnStudentMemory(auth) || !auth.enabledCapabilities.includes("read-source")) return reply(403);
-    const parsed = (operation === "generate" ? create : exact).safeParse(await readCommand(request));
+    const parsed = (operation === "generate" ? create : operation === "refine" ? refine : exact).safeParse(await readCommand(request));
     if (!parsed.success) return reply(400);
-    const intent: z.infer<typeof create> & Partial<Pick<z.infer<typeof exact>, "draftHash" | "draft">> = parsed.data;
+    const intent: z.infer<typeof create> & Partial<Pick<z.infer<typeof exact>, "draftHash" | "draft" | "refines">> = parsed.data;
     const owner = { tenantId: auth.tenantId, userId: auth.userId };
     if (!bucket || !overview || !audit) return reply(503);
     const sessionCurrent = async () => {
@@ -87,18 +98,26 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
           const source = await readSource();
           const authorize = async () => { await readSource(); };
           const drafts = new StudentAssignmentDrafts(r2ObjectStore(bucket), owner);
-          if (intent.draftHash !== undefined) {
-            if (operation === "read") body = await drafts.read(intent.courseId, source, intent.draftHash, authorize, intent.draft);
-            else body = { note: await drafts.save(intent.courseId, source, intent.draftHash, authorize, intent.draft) };
-          } else {
-            const stub = secrets && isAppTenant(owner.tenantId)
-              ? secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId))) : undefined;
-            body = await drafts.generate(intent.courseId, source, intent.requestId, { generate: async modelRequest => {
+          const stub = secrets && isAppTenant(owner.tenantId)
+            ? secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId))) : undefined;
+          const generate = (first?: Awaited<ReturnType<typeof drafts.read>>) =>
+            drafts.generate(intent.courseId, source, intent.requestId, { generate: async modelRequest => {
               await authorize();
               if (!stub) throw new Refused(503);
               return stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest);
-            } }, authorize, async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId));
-          }
+            } }, authorize, async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
+          if (operation === "refine") {
+            // The first usable draft stays the delivered baseline; the refinement is a later revision (PD01).
+            const first = await drafts.read(intent.courseId, source, intent.draftHash!, authorize);
+            const refined = await generate(first);
+            let delivery = openDelivery({ revisionId: first.draftHash, kind: "first-usable-draft", bodyHash: first.draftHash });
+            delivery = applyGates(addRefinement(delivery, { revisionId: refined.draftHash, kind: "refinement", bodyHash: refined.draftHash }),
+              checkedGates(refined));
+            body = { first, refined, delivery: deliveryStatus(delivery) };
+          } else if (intent.draftHash !== undefined) {
+            if (operation === "read") body = await drafts.read(intent.courseId, source, intent.draftHash, authorize, intent.draft, intent.refines);
+            else body = { note: await drafts.save(intent.courseId, source, intent.draftHash, authorize, intent.draft, intent.refines) };
+          } else body = await generate();
           return 200;
         } catch (error) { return error instanceof Refused || error instanceof AssignmentDraftError ? error.status : 503; }
       },
