@@ -8,7 +8,7 @@
 //    anything answered) does not flash.
 // 4. DP03.3: the connection section's handle (mountStudentLive's return) is attached to the source for the onboarding
 //    gate, which borrows #live-connection and gives it back.
-import { boot } from "../core/context.js";
+import { applyStoredTheme, boot } from "../core/context.js";
 import type { AppContext, ConnectionHandle, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
@@ -19,6 +19,8 @@ import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./so
 const FIRST_READ_WAIT_MS = 800;
 
 export async function bootLive(doc: Document, input: { options: OptionUI[]; baseCss: string }): Promise<AppContext> {
+  // the first read below can take up to FIRST_READ_WAIT_MS; the page shows the student's theme from the first frame
+  applyStoredTheme(doc);
   const host = doc.querySelector<HTMLElement>("#lms-account");
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
