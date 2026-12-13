@@ -53,3 +53,60 @@ The 24 loading pages had the theme missing because the old run read them inside 
 The 14 composited or literal pairs are re-checked only by the Chromium run.
 
 Regenerate: `node apps/web/build.mjs && node --import tsx tests/c-contrast-chromium.mjs --fixture tests/fixtures/dp04-15/text-pairs.json`.
+
+# Unit 2: non-text contrast, focus and colour-only state (WCAG 1.4.11, 2.4.7, 1.4.1), plus forced-colors
+
+## Method
+
+`tests/c-nontext-chromium.mjs` reads the built app in Chromium: in the light and dark themes, at 1440 and 390, with forced colors off and active. It covers the same views and the palette, plus the calendar filter with one course switched off. It checks four things:
+- **Focus:** at every Tab stop (until focus wraps), the indicator's best ring must reach 3:1 against the surface just outside or inside the control. A wrapper's `:focus-within` ring counts. Under forced colors box-shadow is dropped, so only an outline counts there.
+- **Boundary:** every text field, select and textarea must be identifiable at 3:1, by its strongest drawn edge on any side, its fill, or its wrapper's edge.
+- **State:** every element drawn in a state colour (ok, fail, need, run, warn, and so on) must also carry the state in text or an accessible name.
+- **Toggle:** under forced colors, a pressed `aria-pressed` toggle must look different from an unpressed one by more than colour and opacity.
+
+## Results
+
+Both runs cover 64 pages, 1,740 focus stops, 48 fields, 204 state marks and 12 toggle groups.
+
+| Run | Failing |
+|---|---:|
+| Old CSS (`--html` of the main build before this unit) | 22 |
+| New CSS | **0** |
+
+Before the fixes, the 22 failures were:
+- **Palette search input:** edge 1.25 / 1.37:1, and no focus indicator under forced colors.
+- **Courses and settings selects:** edge 1.25 / 1.37:1.
+- **Board tools and calendar filter chips:** pressed and unpressed looked identical under forced colors.
+
+Already passing before any change: every focus ring at normal colours, and every state mark (each carries text).
+
+Text sweep after this unit:
+- **Result:** 224 pages, 88 pairs, 0 failing, 0 unmeasured.
+- **Pre-boot window:** the `booting` state is now measured like any other, since DP04.17 (#1239) applies the theme before the first read.
+- **Fixture:** regenerated, now including the restyled chips.
+
+## Root fixes, all in option C's own CSS
+
+- **Field edge token.** `--field-edge` (light #81848a, dark #6e727b) reaches 3:1 on every surface. It replaces the divider `--line` on every form field's edge:
+  - `.sess-row select`, `.set-pane select` and `.lms-field` (style.css);
+  - the quiz and saved-material selects (live.css) and `.c-rate-field` (rating.css);
+  - `.aib .ask input` (notes.css);
+  - `.ai-row input`, `.cmdk-in` and `.composer` (overlays.css).
+- **Forced-colors focus.** The palette input, the composer and the notes ask input drew focus only as box-shadow rings. They keep those rings and add `outline: 2px solid transparent`, which forced colors paint.
+- **Calendar filter chips.**
+  - An unpressed chip was `opacity: .55`, so its text fell to about 2.7:1, and under forced colors it looked identical to a pressed chip.
+  - Now an unpressed chip uses `--muted` text and a hollow swatch.
+  - A pressed chip keeps its ring and gains a check mark and a transparent outline.
+- **Board tools.** A pressed tool keeps its `--ink` slab and gains a transparent outline for forced colors.
+
+## Regression guard (CI)
+
+`tests/c-nontext-css.test.ts` checks four things:
+- `--field-edge` on every surface, in both themes;
+- that no form field's edge uses `--line`;
+- that no `aria-pressed="false"` rule uses `opacity`;
+- that the pressed toggles and box-shadow focus rings keep a numeric outline.
+
+It fails 5 of 5 tests on the old CSS and passes 5 of 5 on this branch. It also found two field edges the Chromium states never reached: `.aib .ask input` and `.ai-row input`.
+
+Regenerate: `node apps/web/build.mjs && node --import tsx tests/c-nontext-chromium.mjs`.
