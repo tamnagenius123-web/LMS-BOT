@@ -3,7 +3,7 @@
 // path; this module is the palette's Korean wording for each state and the latest notebook selection. It never turns on
 // semantic search (that one costs money and is opted into in 설정), and never shows a server body, key or identifier.
 import { NOTEBOOK_SELECTION_EVENT } from "../../memory/notebooks.js";
-import type { SearchOutcome, SearchPin } from "../../memory/course-search.js";
+import { FAILED_SENTENCE, type SearchOutcome, type SearchPin } from "../../memory/course-search.js";
 
 export type PaletteSearchState =
   | { phase: "no-notebook"; query: string }
@@ -25,12 +25,6 @@ const REFUSED: Record<401 | 403 | 404 | 409, string> = {
  *  says the selection changed. */
 export const originalRefusedLine = (title: string | null) =>
   `${title ? `${quoted(title)} 원문을` : "이 자료의 원문을"} 지금 열 수 없어요. 다른 결과는 그대로 열 수 있어요.`;
-const FAILED: Record<"server" | "timeout" | "offline" | "invalid", string> = {
-  server: "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.",
-  invalid: "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.",
-  timeout: "응답이 늦어 검색을 멈췄어요. 다시 시도해 주세요.",
-  offline: "오프라인이에요. 인터넷에 연결되면 다시 시도해 주세요.",
-};
 
 /** The gateway refuses a search or ask query over 512 characters (memory-broker.ts, notebook-semantic.ts); U69. */
 export const PALETTE_QUERY_MAX = 512;
@@ -48,7 +42,7 @@ export function paletteSearchView(state: PaletteSearchState): PaletteSearchView 
   // 404/409: the pinned selection is gone or moved on, so the way back to 설정 is offered; 401/403 are account matters.
   if (o.kind === "denied") return { status: REFUSED[o.status], rows: o.status === 404 || o.status === 409
     ? [{ ...PICK, lb: "노트북 다시 고르기" }] : [] };
-  if (o.kind === "failed") return { status: FAILED[o.cause], rows: [search] };
+  if (o.kind === "failed") return { status: FAILED_SENTENCE.search[o.cause], rows: [search] };
   // The mode is the one the server says it used; the palette never asks for dense, so this is normally 단어 검색.
   const method = o.mode === "dense" ? "의미 검색" : "단어 검색";
   let status = o.matches.length ? `${method} 결과 ${o.matches.length}건` : `${method}에서 일치하는 공지나 과제가 없어요.`;

@@ -55,9 +55,19 @@ test("U86: the export picker offers only events the export writes — not 내가
   const row = (eventKey: string, over: Record<string, unknown>) => ({ eventKey, status: "confirmed", date: "2026-12-17", time: null,
     courseKey: "c", candidate: { text: eventKey }, decision: null, ...over });
   const page = { events: [row("auto", {}), row("dismissed", { decision: { decision: "dismissed" } }), row("cancelled", { status: "cancelled" }),
-    row("proposed", { status: "proposed" }), row("mine", { status: "proposed", decision: { decision: "confirmed" } }), row("undated", { date: null })] };
+    row("proposed", { status: "proposed" }), row("undated", { date: null })] };
   assert.deepEqual((await listCollectedEvents(answer(200, page)))?.map(e => e.eventKey), ["auto"]);
   assert.deepEqual(page.events.filter(exportableCalendarEvent).map(e => e.eventKey), ["auto"]);
+});
+
+test("U82: a date the student confirmed (내가 확정) is offered at the student's date, labelled as theirs; a stale one is not", async () => {
+  const row = (eventKey: string, over: Record<string, unknown>) => ({ eventKey, status: "proposed", date: "2026-12-17", time: null,
+    courseKey: "c", candidate: { text: "12월 17일 2시" }, decision: null, decisionStale: false, ...over });
+  const mine = { decision: "confirmed", date: "2026-12-18", time: null };
+  const page = { events: [row("mine", { decision: mine }), row("stale", { decision: mine, decisionStale: true }),
+    row("dismissed", { decision: { decision: "dismissed", date: null, time: null } }), row("undecided", {})] };
+  assert.deepEqual(await listCollectedEvents(answer(200, page)), [{ eventKey: "mine", label: "내가 확정 · 2026-12-18 · c · 12월 17일 2시" }]);
+  assert.deepEqual(page.events.filter(exportableCalendarEvent).map(e => e.eventKey), ["mine"]);
 });
 
 test("pickers return their items or a Korean reason; creating a folder is a POST", async () => {

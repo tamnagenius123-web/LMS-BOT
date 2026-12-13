@@ -12,7 +12,7 @@ const A = "app:" + "a".repeat(32);
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body), headers: { origin, "content-type": "application/json" } });
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64url");
-const KEY = "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b";
+const KEY = "00000000-0000-4000-8000-000000000001";
 const ATTEMPT = "/api/student/workspace/attempt";
 
 function googleApi(calls: string[]) {
@@ -64,7 +64,7 @@ test("U80: the attempt read finds exactly this attempt's draft, upload and event
     const before = calls.length;
     const ask = async (body: unknown, token = tokenA) => { const r = await s.call(ATTEMPT, token, post(body)); return [r.status, await r.json()]; };
     assert.deepEqual(await ask({ operation: "professorDraft", requestKey: KEY }), [200, { status: "ok", remoteId: "r-draft-1" }]);
-    assert.deepEqual(await ask({ operation: "professorDraft", requestKey: "9a8b7c6d-5e4f-4a3b-9c2d-1e0f9a8b7c6d" }), [200, { status: "ok", remoteId: null }]);
+    assert.deepEqual(await ask({ operation: "professorDraft", requestKey: "00000000-0000-4000-8000-000000000002" }), [200, { status: "ok", remoteId: null }]);
     assert.deepEqual(await ask({ operation: "driveUpload", revisionId, folderId: "folder-1" }), [200, { status: "ok", remoteId: "drive-file-1" }]);
     assert.deepEqual(await ask({ operation: "driveUpload", revisionId, folderId: "folder-2" }), [200, { status: "ok", remoteId: null }]);
     assert.deepEqual(await ask({ operation: "calendarCreate", eventKey: "course-a#item-1#0" }), [200, { status: "ok", remoteId: made.remoteEventId }]);
