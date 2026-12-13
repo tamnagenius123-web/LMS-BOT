@@ -67,14 +67,28 @@ export class CalendarDecisionStore {
     return { status: "decided", ...await this.publish(input, chain, next, prior?.artifact.revisionId ?? null) };
   }
 
-  /** The student's decision on each event head: null when absent or undone; stale when made on an older revision. */
+  /** The student's decision on each event head: null when absent or undone. A decision made on an older revision still
+   *  stands when that revision's date candidate equals the current one (U97: the school edited the text around an
+   *  unchanged date); otherwise, or when either revision cannot be read, it is stale. */
   async heads(tenantId: string, events: readonly ArtifactRef[]): Promise<EventDecisionHead[]> {
     return Promise.all(events.map(async event => {
       const head = await this.deps.vault.readHeadEntry(tenantId, DECISIONS + event.artifactId);
       const data = head?.artifact.kind === "CalendarDecision" ? head.artifact.data as CalendarDecisionData : null;
       if (!data || data.decision === "none") return { decision: null, decisionStale: false };
-      return data.event.revisionId === event.revisionId ? { decision: data, decisionStale: false } : { decision: null, decisionStale: true };
+      if (data.event.revisionId === event.revisionId || await this.sameDate(data.event, event)) return { decision: data, decisionStale: false };
+      return { decision: null, decisionStale: true };
     }));
+  }
+
+  /** U97: whether two revisions of one event place the same date: the candidate's text, dates, time and flags, and the
+   *  event's own date and time. Anything unreadable is not the same (fail closed). */
+  private async sameDate(decided: ArtifactRef, current: ArtifactRef): Promise<boolean> {
+    if (decided.artifactId !== current.artifactId || decided.tenantId !== current.tenantId) return false;
+    const [before, now] = await Promise.all([this.deps.vault.readRevision(decided), this.deps.vault.readRevision(current)]);
+    if (before?.kind !== "CalendarEvent" || now?.kind !== "CalendarEvent") return false;
+    const placed = (e: CalendarEventData) => JSON.stringify([e.eventKey, e.date, e.time, e.periodStart, e.candidate.text, e.candidate.date,
+      e.candidate.endDate, e.candidate.time, [...e.candidate.flags].sort()]);
+    return placed(before.data as CalendarEventData) === placed(now.data as CalendarEventData);
   }
 
   private async publish(input: DecideCalendarEventInput, artifactId: string, data: CalendarDecisionData, expected: string | null) {

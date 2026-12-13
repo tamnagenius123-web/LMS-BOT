@@ -209,6 +209,20 @@ test("U53: a course the baseline round did not collect is not diffable (no-basel
   assert.equal(diffRounds(null, r1).courses[0]!.notDiffable, undefined);
 });
 
+test("U94: a course a continuation carried over unread is not diffable (not-read), never 0; the next diff from it still works", async () => {
+  const ports = fixture();
+  const r1 = (await collectRound(round("r1"), ports)).data;
+  const failed = { ...r1, roundId: "r1f", status: "partial" as const,
+    results: r1.results.map(r => ({ ...r, status: "failed" as const, fault: "source_unavailable" as const })) };
+  const carried = { ...r1, roundId: "r2", previousRoundId: "r1f",
+    results: r1.results.map(r => ({ ...r, snapshot: { ...r.snapshot, carriedOver: true as const } })) };
+  const course = diffRounds(failed, carried).courses[0]!;
+  assert.equal(course.notDiffable, "not-read");
+  assert.deepEqual([course.added, course.changed, course.removed], [[], [], null]);
+  const next = (await collectRound(round("r3"), ports)).data;
+  assert.equal(diffRounds(carried, next).courses[0]!.notDiffable, undefined, "a carried round is still a baseline");
+});
+
 test("a body reverting A → B → A is a change, and the next change is reported from the reverted revision", async () => {
   const ports = fixture(); let text = "A", at = Date.now();
   ports.now = () => new Date(at += 1000).toISOString();

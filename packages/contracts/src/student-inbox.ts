@@ -13,6 +13,8 @@ export const studentInboxItemSchema = studentNotebookPinSchema.extend({
   dueAt: z.string().optional(),
   /** U57: the school no longer lists this item. The entry is its last stored revision, which is kept, never deleted. */
   removed: z.literal(true).optional(),
+  /** U91: the body has no readable text, only an image or other embedded media; it was not judged. */
+  unreadable: z.enum(["image", "media"]).optional(),
 });
 export const studentInboxSchema = z.strictObject({
   roundId: browserRefSchema, sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), baseline: z.boolean(),
