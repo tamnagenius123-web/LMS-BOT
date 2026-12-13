@@ -474,6 +474,9 @@ export interface ViewModel {
   clock: { iso: string; dateLabel: string; weekLabel: string; time: string; stamp: string; dayIndex: number };
   run: RunView;
   courses: CourseView[];
+  /** DP04.29: the academic term the server says the timetable is for (live, ready overview only). Never derived from
+   *  dates in the browser; absent while nothing is collected and in preview. */
+  term?: import("../student-live.js").AcademicTerm;
   needs: NeedView[];
   /** Print this instead of needs.length (see NeedsCount). */
   needsCount: NeedsCount;

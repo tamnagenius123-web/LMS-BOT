@@ -70,3 +70,28 @@ test("DP04.37 (1): B aiming A's feedback events, calendar cursor and handoff coo
   await t.test("A's exposure event survived B's delete: A can still summarize it", async () =>
     assert.equal((await feedback(a, summary(aEvent))).status, 200));
 });
+
+// Inbox cursors (slice 3e): the inbox never pages in any fixture (one page holds 16 items; the synthetic school has one
+// notice per course and at most nine courses), so no real cursor exists to steal. The guard is exercised directly through
+// the route instead: a cursor carries a scope hashed from its owner, connection, receipt and round (student-inbox.ts,
+// decodeCursor); any well-formed cursor whose scope is not the caller's is refused with one answer, whoever it came from.
+test("DP04.37 (1) inbox cursor guard: a cursor scoped to anyone else gets one refusal; a malformed one is a bad request", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const b = await f.connect();
+  assert.equal((await (await f.request("/api/student/collect", b, {})).json()).collection.status, "committed");
+  const inbox = async (cursor?: string) => { const r = await f.request("/api/student/inbox", b, { requestId: R(), ...(cursor ? { cursor } : {}) });
+    return { status: r.status, body: await r.text() }; };
+  const cursor = (scope: string, offset = 0) => Buffer.from(JSON.stringify({ version: "student-inbox-v1", scope, offset })).toString("base64url");
+  const plain = await inbox();
+  assert.equal(plain.status, 200, "B's own inbox reads");
+  const other = await inbox(cursor("a".repeat(64))), another = await inbox(cursor("c".repeat(64)));
+  await t.test(`a cursor scoped to another owner (${other.status})`, () => {
+    assert.equal(other.status, 409);
+    assert.deepEqual(other, another, "every foreign scope gets the same answer");
+  });
+  await t.test("a cursor of another family or a malformed one", async () => {
+    assert.equal((await inbox(Buffer.from(JSON.stringify({ version: "other-v1", scope: "a".repeat(64), offset: 0 })).toString("base64url"))).status, 409);
+    assert.equal((await inbox("not+a/cursor=")).status, 400);
+  });
+  await t.test("B's inbox is unchanged by the refused cursors", async () => assert.deepEqual(await inbox(), plain));
+});

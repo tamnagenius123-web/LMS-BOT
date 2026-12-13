@@ -89,7 +89,8 @@ export function mountStudentTimetable(status: HTMLElement, retry: HTMLButtonElem
     const time = doc.createElement("p");
     if (result.updatedAt) time.textContent = timetableReference(result.updatedAt);
     if (!result.courses.length) {
-      status.textContent = "아직 수집된 시간표가 없어요.";
+      // DP04.29: it was collected; the school listed no course for the term (a vacation, or before courses are listed)
+      status.textContent = `${result.term ? result.term.label + " " : "이번 학기 "}시간표에 과목이 없어요. 방학이거나 학교가 아직 과목을 올리지 않았을 수 있어요.`;
       if (result.updatedAt) status.append(time);
       return;
     }
