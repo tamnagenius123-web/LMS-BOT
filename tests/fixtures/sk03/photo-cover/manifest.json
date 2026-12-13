@@ -1,0 +1,109 @@
+{
+  "images": [
+    {
+      "file": "graph-cover.png",
+      "width": 1280,
+      "height": 720,
+      "bytes": 7177,
+      "sha256": "c6e80e6f8ec6a3fc2ebfa4850a201634ad93744c23552b741775886456070ace",
+      "focal": {
+        "x": 0.5,
+        "y": 0.35
+      },
+      "depicts": "the week-8 graph (source p. 1)",
+      "source": {
+        "artifactId": "uploads/ds-week8",
+        "revisionId": "r3",
+        "anchor": {
+          "kind": "page",
+          "page": 1
+        }
+      },
+      "generator": "tests/fixtures/sk03/generate-rasters.mjs"
+    },
+    {
+      "file": "bfs-section.png",
+      "width": 554,
+      "height": 720,
+      "bytes": 5084,
+      "sha256": "879e20b4624aefb643fdd510a8281bbd7837f1b228044d3ffeed23a4da83eb4e",
+      "focal": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "depicts": "BFS layers from vertex 0 (source p. 2)",
+      "source": {
+        "artifactId": "uploads/ds-week8",
+        "revisionId": "r3",
+        "anchor": {
+          "kind": "page",
+          "page": 2
+        }
+      },
+      "generator": "tests/fixtures/sk03/generate-rasters.mjs"
+    },
+    {
+      "file": "bfs-layers.png",
+      "width": 456,
+      "height": 440,
+      "bytes": 3191,
+      "sha256": "e600e870fbdb36d0cd1fdadb8581c73bef86805cdfdf6eb20fbb199e3e91778d",
+      "focal": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "depicts": "BFS layers from vertex 0 (source p. 2)",
+      "source": {
+        "artifactId": "uploads/ds-week8",
+        "revisionId": "r3",
+        "anchor": {
+          "kind": "page",
+          "page": 2
+        }
+      },
+      "generator": "tests/fixtures/sk03/generate-rasters.mjs"
+    },
+    {
+      "file": "dfs-path.png",
+      "width": 456,
+      "height": 440,
+      "bytes": 3020,
+      "sha256": "61781a2d101d2b37de483737142ab8000d789485ba289a763c694984362b217d",
+      "focal": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "depicts": "DFS visiting path from vertex 0 (source p. 3)",
+      "source": {
+        "artifactId": "uploads/ds-week8",
+        "revisionId": "r3",
+        "anchor": {
+          "kind": "page",
+          "page": 3
+        }
+      },
+      "generator": "tests/fixtures/sk03/generate-rasters.mjs"
+    },
+    {
+      "file": "undersized-cover.png",
+      "width": 320,
+      "height": 180,
+      "bytes": 1198,
+      "sha256": "4ec1efe7a5a9228bc731cf3a6a4f508ea3c19e19399c097844cbf53c57cb9c8d",
+      "focal": {
+        "x": 0.5,
+        "y": 0.5
+      },
+      "depicts": "deliberately undersized copy for the refusal case",
+      "source": {
+        "artifactId": "uploads/ds-week8",
+        "revisionId": "r3",
+        "anchor": {
+          "kind": "page",
+          "page": 1
+        }
+      },
+      "generator": "tests/fixtures/sk03/generate-rasters.mjs"
+    }
+  ]
+}
