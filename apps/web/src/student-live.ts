@@ -226,7 +226,26 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
   files = options.recording ? undefined : mountRecordingFiles(recordingSection);
   const recording = files ?? mountStudentRecording(recordingSection, options.recording);
   retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); options.onRetry?.(); });
-  const connection = mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+  const changing = () => {
+    recording.invalidate();
+    memoryReview.changing();
+    clearHistory();
+    notebooks.changing();
+    timetable.changing();
+    fence.invalidate();
+    options.onAccount?.("changing");
+  };
+  // DP04.39: a sign-in submit is an account change only once its answer can have changed the session (a verified
+  // connection, or an unreadable answer that may carry a new cookie). A refused or unverified attempt writes no session
+  // (handleStudentConnect), so the student's open work (a typed course note, a parked editor) is not cleared for it.
+  let held = false;
+  const connection: ConnectionHandle = mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
+    if (held) {
+      held = false;
+      const answer = connection.submission()?.answer;
+      if (answer && !(answer.state === "connected" && answer.verification.status === "verified")) return;
+      changing();
+    }
     files?.changed();
     memoryReview.changed();
     clearHistory();
@@ -235,13 +254,8 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
     void timetable.changed();
     options.onAccount?.("changed");
   }, () => {
-    recording.invalidate();
-    memoryReview.changing();
-    clearHistory();
-    notebooks.changing();
-    timetable.changing();
-    fence.invalidate();
-    options.onAccount?.("changing");
+    if (connection?.submission()?.pending) { held = true; return; }
+    changing();
   });
   void timetable.refresh();
   return { connection, refresh: () => { void timetable.refresh(); } };
