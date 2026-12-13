@@ -198,7 +198,7 @@ export function initNotes(app: AppC): ViewMod {
     }
     must("#v-notes").innerHTML = `<div class="nt">
       <nav class="ntree" aria-label="노트 목록">${treeHTML(vm)}</nav>
-      <div class="npage-wrap"><div class="cover c-${sw}"><span class="big">${esc(big)}</span></div>
+      <div class="npage-wrap"><div class="cover c-${sw}"><span class="big" aria-hidden="true">${esc(big)}</span></div>
         <article class="npage" id="c-npage">
           <div class="pico c-${sw}">${esc(icon)}</div>
           <h1 class="t-page ptitle" ${p && !study ? 'contenteditable="true"' : ""} spellcheck="false" id="c-n-title">${esc(title)}</h1>
