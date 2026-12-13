@@ -28,12 +28,16 @@ export function initCourses(app: AppC): ViewMod {
   }
   /** Live: each card is what the timetable said (name, weekday + period, room) and core's collection words; new items
    *  and deadlines are 모름 / 연결 전 until a source exists. No lecture hub: there is no video or transcript source. */
+  /** A first collection read the course's first inventory: nothing is 'new' yet, which is a known answer, not 모름. */
+  const newsRow = (c: CourseView) => c.firstCollection
+    ? `<div class="row2"><span class="tag line">첫 수집</span><span class="t-cap muted cc-lh">새 항목은 다음 수집부터 세요</span></div>`
+    : `<div class="row2"><span class="bignum">${c.newCount == null ? "?" : c.newCount}</span><span class="t-cap muted cc-lh">새 항목${c.newCount == null ? "<br>모름 (0 아님)" : ""}</span></div>`;
   function liveCard(c: CourseView, vm: ViewModel): string {
     const where = [c.schedule, c.room].filter(Boolean).join(" · ") || "시간표에 요일·강의실 없음";
     return `<button class="ccard c-${c.swatch}" type="button" data-c="${esc(c.id)}">
         <div class="row2">${statusTag(cState(c), courseWord(vm, c))}</div>
         <h3>${esc(c.name)}</h3>
-        <div class="row2"><span class="bignum">${c.newCount == null ? "?" : c.newCount}</span><span class="t-cap muted cc-lh">새 항목${c.newCount == null ? "<br>모름 (0 아님)" : ""}</span></div>
+        ${newsRow(c)}
         <div class="kv"><span>다음 수업</span><span class="t-mono ks">${esc(c.next || "모름")}</span><span>날짜</span><span>${esc(dateWords(vm, c.id).line)}</span><span>수업</span><span>${esc(where)}</span></div>
         <p class="t-cap muted cc-cap">${esc(c.caption)}</p></button>`;
   }
