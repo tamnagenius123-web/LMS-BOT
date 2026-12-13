@@ -46,6 +46,8 @@ function timetableFixture(fetcher?: typeof fetch) {
       if (this.hidden) return;
       if (this.text === text) return this;
       for (const child of this.children) { const found = child.find(text); if (found) return found; }
+      // U59: an element built from text nodes matches by its whole text.
+      if (this.children.length > 0 && this.textContent === text) return this;
     }
     get textContent(): string { return this.text + this.children.map(c => c.textContent).join(""); }
     set textContent(value: string) { this.text = value; this.children = []; }
@@ -53,7 +55,8 @@ function timetableFixture(fetcher?: typeof fetch) {
     replaceChildren(...children: Element[]) { this.text = ""; this.children = children; }
   }
   const doc = Object.assign(new EventTarget(), { defaultView: new EventTarget(), hidden: false,
-    activeElement: null as Element | null, createElement: () => new Element() });
+    activeElement: null as Element | null, createElement: () => new Element(),
+    createTextNode: (text: string) => { const node = new Element(); node.textContent = text; return node; } });
   const status = Object.assign(new Element(), { ownerDocument: doc });
   const retry = { disabled: false };
   const reads: ((v: StudentOverview) => void)[] = [];
@@ -203,7 +206,9 @@ test("the timetable opens one course's collected notices, follows exact titles a
   f.replies[0]!(Response.json(first)); await tick();
   click(f.status.find(notice.title));
   f.replies[1]!(Response.json({ title: notice.title, body: "<em>원문</em>\n두 번째 줄" })); await tick();
-  assert.ok(f.status.find("<em>원문</em>\n두 번째 줄"));
+  // U59: the stored HTML body reads as its text projection, without the markup.
+  assert.ok(f.status.find("원문 두 번째 줄"));
+  assert.doesNotMatch(f.status.textContent, /<em>/);
   assert.equal(f.doc.activeElement?.textContent, notice.title);
   click(f.status.find("목록으로")); f.replies[2]!(Response.json(first)); await tick();
   click(f.status.find("다음 페이지")); f.replies[3]!(Response.json({ notices: [], cursor: null })); await tick();
