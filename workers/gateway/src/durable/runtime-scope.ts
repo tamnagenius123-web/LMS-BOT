@@ -41,3 +41,16 @@ export async function ownerRuntime(namespace: UserRuntimeNamespaceLike, owner: O
   }
   return shard;
 }
+
+type OwnerMethodName = "semanticNotebook" | "quizSave" | "quizAnswer" | "quizDiagnosis" | "studentFeedback" | "recordTaskRun";
+type OwnerMethod<K extends OwnerMethodName> = NonNullable<UserRuntimeStubLike[K]>;
+
+/** One owner-scoped runtime method, bound to the instance of the owner it is called for (its first argument). */
+export function ownerMethod<K extends OwnerMethodName>(namespace: UserRuntimeNamespaceLike, name: K) {
+  return async (...args: Parameters<OwnerMethod<K>>): Promise<Awaited<ReturnType<OwnerMethod<K>>>> => {
+    const runtime = await ownerRuntime(namespace, args[0] as Owner);
+    const method = runtime[name] as ((...a: Parameters<OwnerMethod<K>>) => ReturnType<OwnerMethod<K>>) | undefined;
+    if (!method) throw new Error("runtime method unavailable");
+    return await method.apply(runtime, args) as Awaited<ReturnType<OwnerMethod<K>>>;
+  };
+}

@@ -1,4 +1,5 @@
 import type { BrowserAuthEnv } from "../browser-auth.js";
+import { sharedRuntime } from "./runtime-scope.js";
 import type { StudentUsage } from "../../../../packages/contracts/src/student-usage.js";
 import { authorityName, isAppTenant } from "./authority-scope.js";
 import type { UserIdentityNamespace } from "./user-identity.js";
@@ -53,7 +54,7 @@ export function authorityBrowserEnv(env: AuthorityBindings): BrowserAuthEnv {
  *  touches the school credential or stored data. */
 export function authoritySignOutPorts(env: AuthorityBindings): SignOutPorts | undefined {
   if (!env.USER_RUNTIME) return undefined;
-  const runtime = env.USER_RUNTIME.get(env.USER_RUNTIME.idFromName("gateway"));
+  const runtime = sharedRuntime(env.USER_RUNTIME); // legacy tenants only; app tenants revoke at their identity shard
   const identity = async (tenant: string) => {
     if (!env.USER_IDENTITY) throw new Error("identity authority unavailable");
     return env.USER_IDENTITY.get(env.USER_IDENTITY.idFromName(await authorityName("identity", tenant)));
@@ -72,7 +73,7 @@ export function authoritySignOutPorts(env: AuthorityBindings): SignOutPorts | un
 
 export function authorityStudentConnectionEnv(env: AuthorityBindings): StudentConnectionPorts | undefined {
   if (!env.USER_RUNTIME) return undefined;
-  const runtime = env.USER_RUNTIME.get(env.USER_RUNTIME.idFromName("gateway"));
+  const runtime = sharedRuntime(env.USER_RUNTIME); // legacy tenants' connection state and sessions live there
   const legacy = runtimeStudentConnectionEnv(env.USER_RUNTIME);
   // This composition belongs to one request; its writes share that request's prepared epoch.
   const epochs = new Map<string, number>();
