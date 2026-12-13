@@ -1,7 +1,8 @@
 // DP04.8: option C live failure modes at the network boundary. Every student endpoint answers like DP04.6's `full`
 // scenario (apps/web/scripts/check-scenarios.mjs), except one endpoint group, which answers with one failure mode:
 // 401, 403, 409, 503, a timeout (the request fails as timed out), offline (the request fails as disconnected) or an
-// empty-but-valid 200. Each group's views are rendered at 1440 and 390 and read as a student sees them.
+// empty-but-valid 200, and, for the groups that opt in (hang: true), a hang (the request never answers, so the surface's
+// own client timeout must give up). Each group's views are rendered at 1440 and 390 and read as a student sees them.
 // U55: the `collect` group runs one mode, `hang`: 다시 수집 never answers. The browser stops waiting at 30 s (real time;
 // Playwright's clock does not fake AbortSignal.timeout); the section must then say the round may still be running,
 // re-read the connection a bounded number of times, and settle without a retry that would be refused.
@@ -18,7 +19,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { FULL_COURSES } from "../apps/web/scripts/check-scenarios.mjs";
-import { FAILURE_MODES, LOADING, leaked, mountLiveApp } from "./live-failure-injection.mjs";
+import { FAILURE_MODES, LOADING, OPT_IN_MODES, leaked, mountLiveApp } from "./live-failure-injection.mjs";
 
 const args = process.argv.slice(2), flag = (n, d) => { const i = args.indexOf("--" + n); return i >= 0 ? args[i + 1] : d; };
 const { chromium } = createRequire(import.meta.url)("playwright");
@@ -31,9 +32,9 @@ const GROUPS = {
     empty: () => ({ roundId: "test-round-3", sequence: 3, baseline: false, cursor: null,
       courses: FULL_COURSES.map(c => ({ courseKey: c.id, state: "known", items: [] })) }),
     never: /새 소식 \d+건(?!.*모름)/, honest: /못했어요|모름|다시 확인|오프라인|로그인|권한|없어요/ },
-  calendar: { paths: ["/api/student/calendar"], views: ["calendar"], empty: () => ({ events: [], cursor: null, pending: false }),
+  calendar: { paths: ["/api/student/calendar"], views: ["calendar"], hang: true, empty: () => ({ events: [], cursor: null, pending: false }),
     never: /확정된 일정 \d+/, honest: /못했어요|없어요|모름|오프라인|로그인|권한/ },
-  dates: { paths: ["/api/student/course-notices"], views: ["today", "calendar"], empty: () => ({ cursor: null, sources: [] }),
+  dates: { paths: ["/api/student/course-notices"], views: ["today", "calendar"], hang: true, empty: () => ({ cursor: null, sources: [] }),
     // The applied calendar's own rows (lms-applied-calendar, read from /api/student/calendar) name their D-n: they are
     // not course-notice dates, so only the rest of the page is held to "no D-n".
     never: /D-\d/, honest: /못했어요|없어요|모름|오프라인|로그인|권한|후보/, besides: "lms-applied-calendar" },
@@ -59,7 +60,9 @@ const GROUPS = {
 // U55: groups with their own action and modes (not read through `job`).
 const ACTION_GROUPS = { collect: { modes: ["hang"] } };
 const groups = flag("groups", [...Object.keys(GROUPS), ...Object.keys(ACTION_GROUPS)].join(",")).split(","),
-  modes = flag("modes", [...FAILURE_MODES, "hang"].join(",")).split(",");
+  modes = flag("modes", [...FAILURE_MODES, ...OPT_IN_MODES].join(",")).split(",");
+/** A hang is answered by the surface's own client timeout (10 s), so its rows wait past it. */
+const HANG_WAIT = 12_500;
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 const rows = [];
@@ -80,7 +83,7 @@ async function job(g, mode, width) {
         await page.goto(`${origin}/?onboarding=0#${view}`);
         return { page, errors, text: () => page.evaluate(() => document.body.innerText) };
       };
-      if (["503", "timeout", "offline"].includes(mode)) {
+      if (["503", "timeout", "offline", "hang"].includes(mode)) {
         net.heal();
         const { page, text } = await open();
         await page.waitForTimeout(1800);
@@ -90,7 +93,7 @@ async function job(g, mode, width) {
         await page.evaluate(() => { location.hash = "#settings"; });
         await page.locator("#live-connection").getByRole("button", { name: /다시 확인/ }).first().click({ timeout: 3000 }).catch(() => {});
         await page.evaluate(v => { location.hash = "#" + v; }, view);
-        await page.waitForTimeout(2500);
+        await page.waitForTimeout(mode === "hang" ? HANG_WAIT : 2500);
         const after = await text();
         const kept = FULL_COURSES.filter(c => good.includes(c.name)).every(c => after.includes(c.name));
         record(name, "kept: the timetable already read stays on screen after a transient failure", kept);
@@ -98,7 +101,7 @@ async function job(g, mode, width) {
       }
       net.fail(group.paths, mode, group.empty);
       const { page, errors, text } = await open();
-      await page.waitForTimeout(3500);
+      await page.waitForTimeout(mode === "hang" ? HANG_WAIT : 3500);
       // On a phone the board's 수집함 tray is closed: open it as a student would before reading it.
       if (view === "board") await page.getByRole("button", { name: /^수집함/ }).first().click({ timeout: 1500 }).catch(() => {});
       await page.waitForTimeout(300);
@@ -186,7 +189,7 @@ async function collectJob(mode, width) {
 try {
   const jobs = groups.flatMap(g => ACTION_GROUPS[g]
     ? ACTION_GROUPS[g].modes.filter(mode => modes.includes(mode)).flatMap(mode => [1440, 390].map(width => () => collectJob(mode, width)))
-    : modes.filter(mode => FAILURE_MODES.includes(mode)).flatMap(mode => [1440, 390].map(width => () => job(g, mode, width))));
+    : modes.filter(mode => !OPT_IN_MODES.includes(mode) || GROUPS[g].hang).flatMap(mode => [1440, 390].map(width => () => job(g, mode, width))));
   const workers = Array.from({ length: Number(flag("jobs", "4")) }, async () => { while (jobs.length) await jobs.shift()(); });
   await Promise.all(workers);
 } finally {

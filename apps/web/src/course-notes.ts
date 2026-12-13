@@ -1,4 +1,4 @@
-import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./live/session-expired.js";
+import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type OwnKeyStop } from "./live/session-expired.js";
 import { z } from "zod";
 import { courseNotePageSchema, courseNoteSchema, type CourseNote } from "../../../packages/contracts/src/student-course-notes.js";
 import type { StudentCourse } from "./student-live.js";
@@ -282,6 +282,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     if (!opened || dirty || propose.disabled || proposal.hidden || doc.hidden) return;
     const mine = ++generation;
     const sourceId = encodeStudentProposalSource({ kind: "note", artifactId: opened.noteId, revisionId: opened.revisionId });
+    let stop: OwnKeyStop | null = null;
     proposalRequestId ||= crypto.randomUUID();
     busy(true);
     review.textContent = "저장한 노트의 요약을 요청하고 있어요.";
@@ -294,7 +295,10 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
         // DP04.27: an expired session keeps the note and the request (the retry is the same request); a refused own
         // key is the key's problem (no retry), with the key settings one step away.
         if (mine === generation && !doc.hidden && isSessionExpired(response)) { review.replaceChildren(expiredBlock(doc)); return; }
-        if (mine === generation && !doc.hidden && await isOwnKeyRefused(response)) { review.replaceChildren(...ownKeyRefusedNodes(doc)); return; }
+        // BK11.1: used-up credits keep 요약 제안 off like a refused key; a wait gives it back once it has passed. None was
+        // charged, so the next try is a new request.
+        stop = mine === generation && !doc.hidden ? await ownKeyStop(response) : null;
+        if (stop) { proposalRequestId = ""; return; }
         const refusal = response.status === 503 ? await response.json().catch(() => null) : null;
         if (mine === generation && refusal?.retryable === true) proposalRequestId = "";
         throw new Error("proposal unavailable");
@@ -312,6 +316,7 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
     } finally {
       if (mine === generation) {
         busy(false); propose.disabled = !!proposedText;
+        if (stop) review.replaceChildren(...ownKeyRefusedNodes(doc, stop, propose));
         doc.dispatchEvent(new Event("student-proposal-finished"));
       }
     }

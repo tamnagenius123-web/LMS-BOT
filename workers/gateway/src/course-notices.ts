@@ -16,6 +16,7 @@ import { readStoredNoticeClassification } from "../../digest/src/notice-classifi
 import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
+import { sourceLink } from "./student-source-detail.js";
 import type { GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 
 const command = z.discriminatedUnion("action", [
@@ -213,7 +214,11 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       if (confirmMemoryEvidence) return reply({ status: 200, original: {
         artifactId: source.artifactId, revisionId: source.revisionId, ...detail,
       } }, 200);
-      return reply({ ...detail, classification }, 200);
+      // U56: an attachment-only original is not blank. The count and the LMS page are served; the file
+      // download locators stay server-side, and Canvas records no attachment name to show.
+      if (intent.action === "date-source") return reply(detail, 200);
+      return reply({ ...detail, classification, sourceUrl: sourceLink(source.data.sourceLocator),
+        attachmentCount: source.data.attachments.length }, 200);
     }
     if (intent.action === "dates") {
       const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,
