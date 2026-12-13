@@ -27,7 +27,8 @@ import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
 import { asRpc } from "./secret-rpc.ts";
-import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
+import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
+  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, textbookTarget, unitTargets } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -99,7 +100,8 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   const counts = new Map(), blocked = [], errors = [];
   const count = key => counts.get(key) ?? 0;
   const net = { offline: false };
-  await context.route("**/*", async route => {
+  /** Forwards one browser request to the in-process gateway (also used by a second browser context on this gateway). */
+  const forward = async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== origin || /submit/i.test(url.pathname)) { blocked.push(url.origin + url.pathname); return route.abort(); }
     if (net.offline) return route.abort("internetdisconnected");
@@ -107,7 +109,8 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     counts.set(key, count(key) + 1);
     const response = await app.fetch(new Request(url, { method: request.method(), headers: await request.allHeaders(), body: request.postDataBuffer() ?? undefined }), fixture.env);
     await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
-  });
+  };
+  await context.route("**/*", forward);
   const page = await context.newPage();
   await page.clock.setFixedTime(NOW);
   page.setDefaultTimeout(10_000);
@@ -141,7 +144,7 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
         sourceMap: [], integrity: { violations: [] } } });
     await fixture.vault.commitHead(ref, null);
   };
-  return { fixture, context, page, state, net, count, counts, blocked, errors, armDrafts, seedStudy,
+  return { fixture, context, page, state, net, count, counts, blocked, errors, armDrafts, seedStudy, forward,
     async close() { await context.close(); fixture.close(); auditDb.close(); } };
 }
 
@@ -281,6 +284,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await must("overlay: focus returns to the 본문 열기 opener after Esc", async () => {
       assert.ok(await opener.evaluate(el => el === document.activeElement), "focus on " + await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)));
     });
+    await draftExpiryStep({ s, page, must, target, reply, origin, go, accountPanel, opener, dialog, draftBody: DRAFT_BODY });
 
     // 캘린더 week and month
     await go(page, "calendar");
@@ -297,6 +301,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       await month.and(page.locator('[aria-selected="true"]')).waitFor({ timeout: 2500 });
     });
     await snap(page, "calendar-month");
+    await backStep({ page, must, origin, go });
 
     // 복습 노트 draft
     await go(page, "notes");
@@ -343,6 +348,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     const providers = armProviders(ownSecret), google = await armGoogle(s.fixture, ownSecret, s.context, origin,
       request => app.fetch(request, s.fixture.env));
     await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101, providers, google });
+    await secondDeviceStep({ s, page, browser, must, reply, snap, origin, width, heading: LONG_TITLE, courseId: COURSE_101 });
+    await noteExpiryStep({ s, page, must, reply, origin });
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
@@ -384,6 +391,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal(s.count("POST /api/student/collect"), collectsBeforeReauth, "re-auth never starts a collection");
     });
     await snap(page, "reauth-done");
+    await unitTargets({ target, page, go });
+    await signOutStep({ s, page, must, reply, snap, origin, go, accountPanel, heading: LONG_TITLE, courseId: COURSE_101 });
     await must("no page errors, nothing left the origin", async () => {
       assert.deepEqual(s.errors, []); assert.deepEqual(s.blocked, []);
     });
