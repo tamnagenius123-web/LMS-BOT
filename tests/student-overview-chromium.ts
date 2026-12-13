@@ -2,7 +2,7 @@
 // Requires LMS_E2E_HTML and LMS_CHROMIUM_BIN, a working sandboxed Chromium
 // executable and openssl. Only an ephemeral HTTPS loopback site is opened.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import gateway from "../workers/gateway/src/index.js";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.js";
+import { spawnChromium, stopChromium } from "./chromium-process.js";
 import { createStudentFixture, owner, tenantId } from "./student-overview-fixture.js";
 
 const binary = process.env.LMS_CHROMIUM_BIN;
@@ -22,7 +23,7 @@ assert.match(html, /\/api\/student\/overview/, "The built app lacks the live-mod
 const dir = mkdtempSync(join(tmpdir(), "student-overview-chrome-"));
 const f = await createStudentFixture();
 const app = withStudentWeb(gateway, () => html);
-let browser: ReturnType<typeof spawn> | undefined;
+let browser: ReturnType<typeof spawnChromium> | undefined;
 let server: ReturnType<typeof createServer> | undefined;
 let socket: WebSocket | undefined;
 try {
@@ -56,11 +57,10 @@ try {
   assert.ok(address && typeof address !== "string");
   origin = `https://127.0.0.1:${address.port}`;
 
-  browser = spawn(binary, ["--headless", "--disable-background-networking", "--disable-component-update",
+  browser = spawnChromium(binary, ["--headless", "--disable-background-networking", "--disable-component-update",
     "--no-first-run", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1",
     "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
-    `--ignore-certificate-errors-spki-list=${spki}`, `--user-data-dir=${dir}/chrome`, "about:blank"],
-  { stdio: "ignore" });
+    `--ignore-certificate-errors-spki-list=${spki}`, `--user-data-dir=${dir}/chrome`, "about:blank"]);
   let launchError: Error | undefined;
   browser.on("error", error => { launchError = error; });
   let port = "";
@@ -130,18 +130,12 @@ try {
   console.log("PASS actual Chromium → actual app HTML → gateway 401/200 → persisted synthetic owner timetable; no peer row");
 } finally {
   socket?.close();
-  if (browser && browser.exitCode === null && browser.signalCode === null && browser.pid) {
-    const exited = once(browser, "exit");
-    browser.kill("SIGTERM");
-    try { await Promise.race([exited, delay(3_000)]); } finally {
-      if (browser.exitCode === null && browser.signalCode === null) { browser.kill("SIGKILL"); await exited; }
-    }
-  }
+  await stopChromium(browser);
   if (server) {
     const stopped = new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
     server.closeAllConnections();
     await stopped;
   }
   f.close();
-  rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+  rmSync(dir, { recursive: true, force: true });
 }

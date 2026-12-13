@@ -132,3 +132,45 @@ test("data slides are admitted only by templates that define them, and every num
   assert.throws(() => validateReportDeck({ ...deck, slides: deck.slides.map(s => s === closing && s.type === "closing"
     ? { ...s, sources: s.sources.filter(k => k !== "S8") } : s) }), /closing slides list every cited source/);
 });
+
+// SK03.12 (memo C5): card-grid lays each cited point out as its own bordered card on the neutral surface ladder.
+const grid = SLIDE_TEMPLATES["card-grid"]!;
+const withContent = (t: SlideTemplate, i: number, patch: object): SlideTemplate =>
+  ({ ...t, slides: { ...t.slides, content: t.slides.content.map((s, j) => j === i ? { ...s, ...patch } : s) } });
+
+test("card-grid lints clean, keeps primary off its slots, and its lint refuses misplaced, off-width, mis-surfaced or low-contrast cards", () => {
+  assert.equal(grid.id, "card-grid"); assert.equal(grid.revision, "card-grid@c5.1"); assert.equal(grid.grid, "columns");
+  assert.deepEqual(lintTemplate(grid, tokens), []);
+  const roles = Object.values(grid.slides).flat().flatMap(s => "fill" in s ? [s.fill] : [s.color, s.on, ...s.card ? Object.values(s.card) : []]);
+  assert.ok(!roles.includes("primary"), roles.join(","));
+  const card = { fill: "surface-1", radius: "radius-group", border: "hairline" };
+  assert.match(lintTemplate(withContent(grid, 0, { card, on: "surface-1" }), tokens).join("\n"), /only stats and bullets slots lay items out on cards/);
+  assert.match(lintTemplate(withContent(grid, 1, { box: [64, 176, 760, 472] }), tokens).join("\n"), /card bullets span the full 1152px content width/);
+  assert.match(lintTemplate(withContent(grid, 1, { on: "canvas" }), tokens).join("\n"), /card text sits on surface-1, not canvas/);
+  assert.match(lintTemplate(withContent(grid, 1, { color: "surface-2" }), tokens).join("\n"), /surface-2 on surface-1 is .*below 4.5:1/);
+  assert.match(lintTemplate(withContent(grid, 1, { card: { ...card, border: "teal" } }), tokens).join("\n"), /role teal is not in the compiled profile/);
+});
+
+test("a card-grid deck renders one bordered, rounded, shadowless card per cited point: 3 across, 2×2 for four", async () => {
+  const deck = await courseDeck("card-grid");
+  validateReportDeck(deck);
+  assert.deepEqual(deck.slides.filter(s => s.type === "content").map(s => s.type === "content" && s.bullets.length), [6, 1]);
+  const html = renderReportDeck(deck, tokens);
+  const first = html.split('data-slide="content-1"')[1]!.split("</section>")[0]!;
+  assert.match(first, /<ol class="cards" data-columns="3">/);
+  const cards = first.match(/<li data-sources="[^"]*" style="[^"]*">/g)!;
+  assert.equal(cards.length, 6);
+  for (const c of cards) assert.match(c, /background:var\(--slide-surface-1\);border-radius:var\(--slide-radius-group\);border:1px solid var\(--slide-hairline\)/);
+  assert.match(first, /class="cite" data-cite="S1"/);
+  assert.match(html.split('data-type="cover"')[1]!, /^ style="background:var\(--slide-canvas-alt\)"/);
+  assert.doesNotMatch(html, /box-shadow|#0E7C86|#2456D6|#DFF2F3/i);
+  const four = { ...deck, slides: deck.slides.map(s => s.id === "content-1" && s.type === "content" ? { ...s, bullets: s.bullets.slice(0, 4) } : s) };
+  assert.match(renderReportDeck(four, tokens), /<ol class="cards" data-columns="2">/);
+  const bold = renderReportDeck(await courseDeck("bold-title"), tokens);
+  assert.match(bold, /data-slot="bullets"[^>]*><ul>/); assert.doesNotMatch(bold, /\.cards\{/, "card CSS only where cards are used");
+});
+
+test("a deck's mode must equal its template's mode", async () => {
+  const deck = await courseDeck("card-grid");
+  assert.throws(() => validateReportDeck({ ...deck, mode: "ink" }), /registered template is card-grid@c5.1 \(paper\)/);
+});
