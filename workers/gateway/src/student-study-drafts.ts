@@ -42,6 +42,8 @@ function project(artifact: Artifact<StudyPageDraftData>) {
       summary: unit.summary, readCheck: unit.readCheck.prompt,
       selfTest: unit.selfTest.map(({ question, answer, evidence }) => ({ question, answer, evidence: { ...own(evidence), anchor: evidence.anchor } })),
       checkpoints: unit.checkpoints.map(({ text, evidence }) => ({ text, evidence: { ...own(evidence), anchor: evidence.anchor } })),
+      // U51.2: F5-R4 markers, each with the evidence it opens
+      markers: unit.markers.map(({ kind, text, evidence }) => ({ kind, text, evidence: traced(evidence) })),
       sourceRefs: unit.sourceRefs.map(own) })), sourceMap: sourceMap.map(own), violations: integrity.violations };
 }
 
