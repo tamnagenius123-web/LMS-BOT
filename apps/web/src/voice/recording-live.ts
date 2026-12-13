@@ -85,6 +85,10 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     start.hidden = consents.hidden; start.textContent = next === "ready" ? "녹음 시작" : "새로 녹음";
     pause.hidden = next !== "recording"; resume.hidden = next !== "paused";
     stop.hidden = !live; discard.hidden = !live && next !== "saving"; close.hidden = next === "closed";
+    // A hidden control is never actionable, even by script or assistive technology.
+    for (const node of [start, pause, resume, stop, discard, close]) node.disabled = !!node.hidden;
+    open.disabled ||= !!open.hidden;
+    upload.disabled = transcribe.disabled = !!consents.hidden;
     timer.hidden = !live && next !== "saving" && next !== "done"; dot.hidden = next !== "recording";
     tick();
     if (focused instanceof HTMLElement && controls.contains(focused) && focused.hidden) {
