@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import test from 'node:test';
-import { matches, relativeImports, selectChromium } from './chromium.mjs';
+import { importsFromDisk, matches, relativeImports, selectChromium } from './chromium.mjs';
 
 const manifest = JSON.parse(readFileSync('ci/affected/chromium-manifest.json', 'utf8'));
 const enforced = manifest.enforced.map(entry => entry.file);
@@ -70,11 +70,19 @@ test('the manifest names every Chromium script once, as enforced or excluded wit
   }
 });
 
-test('each enforced script is selected by every repository file it imports or reads', () => {
+test('a file a script imports or reads selects it without a manifest entry', () => {
+  const importsOf = file => (file === 'tests/c-chromium.mjs' ? ['tests/helper.mjs', 'packages/runtime/src/driver.ts'] : []);
+  assert.deepEqual(selectChromium(toy, ['tests/helper.mjs'], importsOf).scripts, ['tests/c-chromium.mjs']);
+  assert.deepEqual(selectChromium(toy, ['tests/helper.mjs']).scripts, []);
+  assert.deepEqual(relativeImports('tests/x-chromium.mjs', [
+    'import a from "./live-failure-injection.mjs";', 'const b = await import("../workers/gateway/src/index.ts");',
+    'const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url));', 'import c from "node:fs";',
+  ].join('\n')), ['apps/web/dist/index.html', 'tests/live-failure-injection.mjs', 'workers/gateway/src/index.ts']);
+});
+
+test('on the real manifest every enforced script is selected by each file it imports or reads', () => {
+  const importsOf = importsFromDisk();
   for (const entry of manifest.enforced) {
-    for (const path of relativeImports(entry.file, readFileSync(entry.file, 'utf8'))) {
-      const s = selectChromium(manifest, [path]);
-      assert.ok(s.scripts.includes(entry.file), `${entry.file} imports or reads ${path}, so add it (or a glob covering it) to that entry's paths in ci/affected/chromium-manifest.json`);
-    }
+    for (const path of importsOf(entry.file)) assert.ok(selectChromium(manifest, [path], importsOf).scripts.includes(entry.file), `${entry.file} ← ${path}`);
   }
 });

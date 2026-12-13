@@ -2,8 +2,9 @@
 // (ci/affected/chromium-manifest.json) and the changed paths; ci/affected/chromium-run.mjs runs the result.
 //   files === null       a push to main: every enforced script
 //   an `always` path     the selector, the manifest or the pinned browser changed: every enforced script
-//   otherwise            each enforced script whose own file or one of its `paths` matches a changed path
+//   otherwise            each enforced script whose own file, a file it imports or reads, or one of its `paths` matches
 // Excluded scripts (red on main, each with its owning card) are never selected.
+import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 
 /** Glob match on repository paths: `**` spans directories, `*` stays inside one segment, anything else is literal. */
@@ -27,12 +28,16 @@ export function expand(manifest, paths) {
   });
 }
 
-export function selectChromium(manifest, files) {
+/** `importsOf(file)`: the repository files that script imports or reads (relativeImports over its source), so a direct
+ *  dependency always selects its script without being listed; the manifest's `paths` add what reaches it indirectly. */
+export function selectChromium(manifest, files, importsOf = () => []) {
   const all = manifest.enforced.map(entry => entry.file);
   if (files == null) return { label: 'ALL', scripts: all };
   if (files.some(file => manifest.always.some(glob => matches(glob, file)))) return { label: 'ALL', scripts: all };
-  const scripts = manifest.enforced.filter(entry => files.some(file => file === entry.file
-    || expand(manifest, entry.paths).some(glob => matches(glob, file)))).map(entry => entry.file);
+  const scripts = manifest.enforced.filter(entry => {
+    const globs = [...expand(manifest, entry.paths), ...importsOf(entry.file)];
+    return files.some(file => file === entry.file || globs.some(glob => matches(glob, file)));
+  }).map(entry => entry.file);
   return { label: scripts.length === 0 ? 'NONE' : scripts.length === all.length ? 'ALL' : 'SELECTED', scripts };
 }
 
@@ -45,3 +50,6 @@ export function relativeImports(file, source) {
   }
   return [...found].sort();
 }
+
+/** importsOf for selectChromium, reading each script from the working tree (paths relative to the repository root). */
+export const importsFromDisk = (root = '.') => file => relativeImports(file, readFileSync(posix.join(root, file), 'utf8'));

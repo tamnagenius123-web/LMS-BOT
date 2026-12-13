@@ -3,7 +3,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { selectChromium } from './chromium.mjs';
+import { importsFromDisk, selectChromium } from './chromium.mjs';
 import { choose, enumerate } from './selector.mjs';
 
 const SHA = /^[0-9a-f]{40}$/;
@@ -102,7 +102,7 @@ function main() {
     catch { selection = null; }
   }
   // DP04.40: the browser is installed only when the diff selects a Chromium script (a push selects them all)
-  const chromium = selectChromium(JSON.parse(readFileSync(resolve(root, 'ci/affected/chromium-manifest.json'), 'utf8')), files);
+  const chromium = selectChromium(JSON.parse(readFileSync(resolve(root, 'ci/affected/chromium-manifest.json'), 'utf8')), files, importsFromDisk(root));
   writeOutput({
     lean: needsLean(files, registry),
     ffmpeg: needsFfmpeg(files, selection),

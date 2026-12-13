@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { changedFiles } from './scope.mjs';
-import { selectChromium } from './chromium.mjs';
+import { importsFromDisk, selectChromium } from './chromium.mjs';
 
 const args = process.argv.slice(2);
 const jobsAt = args.indexOf('--jobs'), jobs = jobsAt >= 0 ? Number(args[jobsAt + 1]) : 3;
@@ -17,7 +17,7 @@ if (!(jobs >= 1) || (args.includes('--all') === (baseAt >= 0)) || (baseAt >= 0 &
 const manifest = JSON.parse(readFileSync(new URL('./chromium-manifest.json', import.meta.url), 'utf8'));
 // an unreadable diff runs everything rather than nothing
 const files = baseAt >= 0 ? changedFiles(args[baseAt + 1]) : null;
-const { label, scripts } = selectChromium(manifest, files);
+const { label, scripts } = selectChromium(manifest, files, importsFromDisk());
 const seconds = new Map(manifest.enforced.map(entry => [entry.file, entry.seconds]));
 console.log(`Chromium: running ${label} ${scripts.length}/${manifest.enforced.length} enforced scripts with ${jobs} at a time`);
 
