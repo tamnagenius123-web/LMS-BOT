@@ -11,7 +11,7 @@ import { esc } from "./kit.js";
 
 const days: Record<string, string> = { mon: "월", tue: "화", wed: "수", thu: "목", fri: "금", sat: "토", sun: "일" };
 const message: Record<Exclude<AlignmentLoad["state"], "ready">, string> = {
-  empty: "아직 매핑된 녹음이 없어요. 녹음을 올리고 과목·수업을 지정하면 여기에 보여요.",
+  empty: "아직 매핑된 녹음이 없어요. 과목·수업을 지정한 녹음과 교재 자료가 모두 있어야 만들어져요.",
   offline: "오프라인이에요. 연결되면 다시 열어 주세요.",
   reauth_required: "다시 로그인해야 매핑을 볼 수 있어요.",
   unavailable: "매핑을 불러오지 못했어요. 잠시 후 다시 열어 주세요.",
