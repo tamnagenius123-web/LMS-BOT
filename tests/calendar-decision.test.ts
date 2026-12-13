@@ -138,3 +138,35 @@ test("a conflict proposal records the holding event as what was open", async () 
   assert.deepEqual(d.open, [`conflict:${COURSE}#item-1#0`]);
   assert.equal(d.time, "23:59");
 });
+
+// U118 (from the DP04.46 two-tab probe, 8b8257da): a decision names the decision revision its row was shown
+// (decisionBase, null for none). One made in a tab that never saw the other tab's newer decision is refused as
+// "changed" with the current decision; it never silently replaces it. A matching decision stays idempotent.
+test("U118: a stale tab's decision does not replace the other tab's newer one; it is told what stands now", async () => {
+  const h = setup();
+  const ev = await h.applyBody("item-1", "시험은 12월 3일 2시에 봅니다.");
+  const seen = (await h.readList()).heads!.find(x => x.event.artifactId === ev.ref.artifactId)! as { decisionRevision?: string | null };
+  assert.equal(seen.decisionRevision, null, "both tabs read the proposal undecided");
+  const a = decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "req-a"));
+  const b = await h.call({ event: ev.ref, decision: "dismiss", decisionBase: null }, "req-b");
+  assert.ok(b.ok);
+  if (!b.ok) return;
+  assert.equal(b.value.status, "changed", JSON.stringify(b.value));
+  if (b.value.status !== "changed") return;
+  assert.deepEqual(b.value.current, a, "B is given A's confirmation to show");
+  const head = (await h.readList()).heads!.find(x => x.event.artifactId === ev.ref.artifactId)! as { decision: CalendarDecisionData | null; decisionRevision?: string | null };
+  assert.equal(head.decision?.decision, "confirmed", "A's confirmation stands");
+  assert.equal(b.value.decisionRevision, head.decisionRevision, "B learns the revision to base its next press on");
+  const undo = await h.call({ event: ev.ref, decision: "undo", decisionBase: null }, "req-b-undo");
+  assert.ok(undo.ok && undo.value.status === "changed", "a stale undo is refused the same way");
+  // B, now showing A's decision, decides on that base: accepted
+  const fresh = decided(await h.call({ event: ev.ref, decision: "dismiss", decisionBase: head.decisionRevision! }, "req-b-fresh"));
+  assert.equal(fresh.decision, "dismissed");
+});
+
+test("U118: the same decision from a stale tab is idempotent, not refused", async () => {
+  const h = setup();
+  const ev = await h.applyBody("item-1", "시험은 12월 3일 2시에 봅니다.");
+  const a = decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "req-a"));
+  assert.deepEqual(decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "req-b")), a);
+});

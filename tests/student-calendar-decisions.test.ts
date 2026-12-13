@@ -136,3 +136,23 @@ test("U97: a real date move still makes the student's decision stale", async t =
   const after = (await list()).find(e => e.eventKey === event!.eventKey)!;
   assert.deepEqual([after.decision, after.decisionStale], [null, true]);
 });
+
+// U118: two tabs of one student. Tab B never re-read after tab A decided; its press names the decision revision its
+// row was shown, so it is refused with 409 "changed" and the current decision instead of replacing A's.
+test("U118: a stale tab's 빼기 is refused with the other tab's 내가 확정, which stands", async t => {
+  const { send, list } = await setup(t);
+  const tabA = (await list()).events[0], tabB = structuredClone(tabA);
+  assert.equal(tabB.decisionRevision, null, "the list names the decision revision each row is shown (none yet)");
+  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: tabA.ref, date: "2099-03-03",
+    decisionBase: tabA.decisionRevision })).status, 200);
+  const stale = await send({ action: "dismiss", requestId: crypto.randomUUID(), event: tabB.ref, decisionBase: tabB.decisionRevision });
+  assert.equal(stale.status, 409);
+  const body = await stale.json();
+  assert.equal(body.status, "changed");
+  assert.equal(body.decision.decision, "confirmed");
+  const now = (await list()).events.find((e: { eventKey: string }) => e.eventKey === tabA.eventKey);
+  assert.equal(now.decision?.decision, "confirmed", "A's confirmation stands");
+  assert.equal(body.decisionRevision, now.decisionRevision);
+  assert.equal((await send({ action: "dismiss", requestId: crypto.randomUUID(), event: tabB.ref })).status, 400,
+    "a press that names no decision base is malformed");
+});
