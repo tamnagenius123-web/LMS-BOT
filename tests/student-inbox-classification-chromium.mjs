@@ -13,6 +13,16 @@ const classification = { categories: [{ kind: "exam", evidence: exam }],
   urgency: { level: "explicit_urgent", evidence: [evidence("긴급 확인")] } };
 const pin = { artifactId: "raw/synthetic/exam", revisionId: "revision-01" };
 const item = { ...pin, title: "시험 일정", kind: "notice", modifiedAt: "2099-01-01T01:00:00Z", classification };
+// U59: the same notice as Canvas sends it, HTML with a script, event attributes and a link. Its evidence spans are
+// judged on the stored HTML; the dialog shows the text projection and marks the same words.
+const htmlBody = "<p>시험 예시는 <b>시험</b> 공지와 다릅니다.</p><p onclick=\"steal()\">🔔 " +
+  "<a href=\"https://lms.synthetic.invalid/notice\" onclick=\"steal()\">긴급 확인</a>.</p><script>steal()</script>";
+const shown = "시험 예시는 시험 공지와 다릅니다.\n\n🔔 긴급 확인.";
+const htmlSpan = (text, start) => ({ start, end: start + text.length, text });
+const htmlExam = htmlSpan("시험", htmlBody.indexOf("<b>시험") + 3), htmlUrgent = htmlSpan("긴급 확인", htmlBody.indexOf("긴급 확인"));
+const htmlPin = { artifactId: "raw/synthetic/html", revisionId: "revision-01" };
+const htmlItem = { ...htmlPin, title: "HTML 공지", kind: "notice", modifiedAt: "2099-01-01T02:00:00Z",
+  classification: { categories: [{ kind: "exam", evidence: htmlExam }], urgency: { level: "explicit_urgent", evidence: [htmlUrgent] } } };
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 try {
   for (const option of ["a", "b", "c", "d"]) {
@@ -29,9 +39,10 @@ try {
         if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", updatedAt: null,
           courses: [{ id: courseKey, name: "합성 과목", schedule: "월 1교시", room: null }] } });
         if (url.pathname === "/api/student/inbox") return route.fulfill({ json: { roundId: "round-1", sequence: 1, cursor: null, baseline: false,
-          courses: [{ courseKey, state: "known", items: [item, { ...item, title: "분류 없는 과제", kind: "assignment", artifactId: "raw/other", classification: null }] }] } });
+          courses: [{ courseKey, state: "known", items: [item, htmlItem, { ...item, title: "분류 없는 과제", kind: "assignment", artifactId: "raw/other", classification: null }] }] } });
         if (url.pathname === "/api/student/course-notices" && req.postDataJSON()?.action === "read") {
           reads.push(req.postDataJSON());
+          if (req.postDataJSON().artifactId === htmlPin.artifactId) return route.fulfill({ json: { ...htmlPin, title: htmlItem.title, body: htmlBody } });
           if (outcome === "denied") return route.fulfill({ status: 403, json: { status: "forbidden" } });
           return route.fulfill({ json: { ...pin, title: item.title, body: outcome === "stale" ? "새 본문" : body } });
         }
@@ -68,8 +79,30 @@ try {
         assert.ok(requestId);
         assert.deepEqual(intent, { action: "read", courseKey, ...pin });
       }
+      const htmlEntry = inbox.locator("article").filter({ hasText: htmlItem.title });
+      const offset = mark => mark.evaluate(node => {
+        const range = document.createRange(); range.setStart(node.closest(".lms-source__text"), 0); range.setEndBefore(node);
+        return range.toString().length;
+      });
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+        for (const [label, words, at] of [["시험", "시험", shown.lastIndexOf("시험")], ["긴급 명시", "긴급 확인", shown.indexOf("긴급 확인")]]) {
+          await htmlEntry.getByRole("button", { name: label, exact: true }).click();
+          const mark = original.locator("mark");
+          await mark.waitFor();
+          assert.equal(await mark.textContent(), words);
+          assert.equal(await offset(mark), at, "the span judged on the stored HTML marks the same words");
+          assert.equal(await original.textContent(), shown);
+          assert.equal(await original.locator("script, [onclick], b, p").count(), 0, "no markup or handler survives");
+          assert.deepEqual(await original.getByRole("link", { name: "긴급 확인", exact: true }).evaluate(a => [a.href, a.target, a.rel]),
+            ["https://lms.synthetic.invalid/notice", "_blank", "noopener noreferrer"]);
+          assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "fits " + width + "px");
+          if (option === "c") await page.screenshot({ path: (process.env.U59_SHOTS ?? "/tmp") + `/dialog-html-${width}-${label === "시험" ? "exam" : "urgent"}.png` });
+          await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+        }
+      }
       assert.equal(external, 0);
-      console.log(option + ": exact category and urgency spans, null label, stale and denied original");
+      console.log(option + ": exact category and urgency spans, null label, stale and denied original; HTML original read as text with spans marked at 390 and 1440");
     } finally { await ctx.close(); }
   }
 } finally { await browser.close(); }
