@@ -9,7 +9,11 @@ const commands = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("preference"), binding, enabled: z.boolean(), generation: z.number().int().nonnegative() }),
   z.strictObject({ kind: z.literal("exposure"), binding, generation: z.number().int().nonnegative(), surface: z.enum(["study", "schedule"]) }),
   z.strictObject({ kind: z.literal("summary"), summary: feedbackSummarySchema }),
+  z.strictObject({ kind: z.literal("reset"), binding, generation: z.number().int().nonnegative() }),
+  z.strictObject({ kind: z.literal("delete"), binding, eventId: z.uuid() }),
 ]);
+// Erasing one's own feedback never needs the collection capability (FB02).
+const erasing = new Set(["reset", "delete"]);
 
 async function readCommand(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
@@ -44,7 +48,8 @@ export async function handleStudentFeedback(request: Request, sessions: BrowserA
     const command = input.data;
     const owner = { tenantId: actor.tenantId, userId: actor.userId };
     const canCollect = actor.enabledCapabilities.includes("read-source");
-    if (!canCollect && command.kind !== "status" && !(command.kind === "preference" && !command.enabled)) return reply(403);
+    if (!canCollect && command.kind !== "status" && !erasing.has(command.kind)
+      && !(command.kind === "preference" && !command.enabled)) return reply(403);
     const result = await port(owner, command);
     if (result.status === 200 && (command.kind === "status" || command.kind === "preference")) {
       return reply(200, { ...result.value as object, canCollect });

@@ -24,7 +24,8 @@ export type FeedbackCommand =
   | { kind: "preference"; binding: string; enabled: boolean; generation: number }
   | { kind: "exposure"; binding: string; generation: number; surface: FeedbackSurface }
   | { kind: "summary"; summary: z.infer<typeof feedbackSummarySchema> }
-  | { kind: "reset"; binding: string; generation: number };
+  | { kind: "reset"; binding: string; generation: number }
+  | { kind: "delete"; binding: string; eventId: string };
 
 // FB02: one stored summary as learning input. Summaries are write-once, so
 // the only revision of an event is "1".
@@ -51,6 +52,11 @@ export class FeedbackInbox {
     // opaque event id, so an old reference can never become eligible again.
     try { sql.run("ALTER TABLE feedback_exposure ADD COLUMN generation INTEGER"); }
     catch (error) { if (!/duplicate column/i.test(String(error))) throw error; }
+    // TF02 explicit feedback lives in the same store so FB02 retention, reset
+    // and delete cover it (writes and reads: explicit-feedback.ts).
+    sql.run(`CREATE TABLE IF NOT EXISTS user_feedback (
+      tenant TEXT NOT NULL, actor TEXT NOT NULL, id TEXT NOT NULL, kind TEXT NOT NULL, record TEXT NOT NULL,
+      created_at INTEGER NOT NULL, PRIMARY KEY (tenant, actor, id))`);
     sql.run(`CREATE TABLE IF NOT EXISTS feedback_tombstone (
       tenant TEXT NOT NULL, actor TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (tenant, actor, event_id))`);
   }
@@ -91,6 +97,7 @@ export class FeedbackInbox {
         if (!this.setEnabled(owner, command.enabled, command.generation)) return { status: 409, value: null };
         return { status: 200, value: { enabled: this.enabled(owner), ...this.setting(owner) } };
       case "exposure": return { status: 200, value: this.issue(owner, command.surface) };
+      case "delete": return { status: 200, value: { deleted: this.deleteEvent(owner, command.eventId) } };
       case "reset": return { status: 200, value: { deleted: this.reset(owner), enabled: this.enabled(owner), ...this.setting(owner) } };
       case "summary": {
         const result = this.accept(owner, command.summary);
@@ -104,6 +111,7 @@ export class FeedbackInbox {
     this.sql.run(`INSERT OR IGNORE INTO feedback_tombstone SELECT tenant, actor, id FROM feedback_exposure
       WHERE tenant=? AND actor=? AND created_at<=? AND summary IS NOT NULL`, tenantId, userId, cutoff);
     this.sql.run("DELETE FROM feedback_exposure WHERE tenant=? AND actor=? AND created_at<=?", tenantId, userId, cutoff);
+    this.sql.run("DELETE FROM user_feedback WHERE tenant=? AND actor=? AND created_at<=?", tenantId, userId, cutoff);
     return this.sql.rows("SELECT 1 FROM feedback_opt_in WHERE tenant = ? AND actor = ?", tenantId, userId).length > 0;
   }
 
@@ -141,11 +149,14 @@ export class FeedbackInbox {
   // consent switch itself is unchanged.
   reset(actor: Principal): number {
     return this.sql.transaction(() => {
-      const [row] = this.sql.rows("SELECT COUNT(*) AS n FROM feedback_exposure WHERE tenant=? AND actor=? AND summary IS NOT NULL",
-        actor.tenantId, actor.userId);
+      const [row] = this.sql.rows(`SELECT (SELECT COUNT(*) FROM feedback_exposure WHERE tenant=?1 AND actor=?2 AND summary IS NOT NULL)
+        + (SELECT COUNT(*) FROM user_feedback WHERE tenant=?1 AND actor=?2) AS n`, actor.tenantId, actor.userId);
       this.sql.run(`INSERT OR IGNORE INTO feedback_tombstone SELECT tenant, actor, id FROM feedback_exposure
         WHERE tenant=? AND actor=? AND summary IS NOT NULL`, actor.tenantId, actor.userId);
       this.sql.run("DELETE FROM feedback_exposure WHERE tenant=? AND actor=?", actor.tenantId, actor.userId);
+      this.sql.run(`INSERT OR IGNORE INTO feedback_tombstone SELECT tenant, actor, id FROM user_feedback
+        WHERE tenant=? AND actor=?`, actor.tenantId, actor.userId);
+      this.sql.run("DELETE FROM user_feedback WHERE tenant=? AND actor=?", actor.tenantId, actor.userId);
       this.setting(actor);
       this.sql.run("UPDATE feedback_withdrawal SET generation=generation+1 WHERE tenant=? AND actor=?", actor.tenantId, actor.userId);
       return Number(row?.n ?? 0);
@@ -155,10 +166,12 @@ export class FeedbackInbox {
   deleteEvent(actor: Principal, eventId: string): boolean {
     return this.sql.transaction(() => {
       const found = this.sql.rows("SELECT 1 FROM feedback_exposure WHERE id=? AND tenant=? AND actor=? AND summary IS NOT NULL",
-        eventId, actor.tenantId, actor.userId).length > 0;
+        eventId, actor.tenantId, actor.userId).length > 0
+        || this.sql.rows("SELECT 1 FROM user_feedback WHERE id=? AND tenant=? AND actor=?", eventId, actor.tenantId, actor.userId).length > 0;
       if (!found) return false;
       this.sql.run("INSERT OR IGNORE INTO feedback_tombstone VALUES (?,?,?)", actor.tenantId, actor.userId, eventId);
-      this.sql.run("DELETE FROM feedback_exposure WHERE id=?", eventId);
+      this.sql.run("DELETE FROM feedback_exposure WHERE id=? AND tenant=? AND actor=?", eventId, actor.tenantId, actor.userId);
+      this.sql.run("DELETE FROM user_feedback WHERE id=? AND tenant=? AND actor=?", eventId, actor.tenantId, actor.userId);
       return true;
     });
   }

@@ -15,12 +15,15 @@ import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { readPaidUsage } from "../../../../packages/vault/src/paid-counter.js";
 import { isAppTenant } from "./authority-scope.js";
 import { generateFundedStudentProposal, studentProposalReady } from "./student-proposal-model.js";
+import type { GoogleFetch } from "../../../../packages/providers/src/google-http.js";
+import { WorkspaceAuthority } from "./workspace-authority.js";
 import { StudentConnectionStore, type CollectionStatus, type StudentConnectionState, type VerificationStatus } from "./student-connection.js";
 
 export class UserSecretAuthority {
   private readonly students: StudentConnectionStore;
   private readonly providers: DeploymentProviderEnv;
   private readonly vaultEnv: Readonly<Record<string, string | undefined>>;
+  private readonly workspace: WorkspaceAuthority;
 
   constructor(
     private readonly sql: SqlPort,
@@ -28,6 +31,7 @@ export class UserSecretAuthority {
     private readonly acceptsTenant: (tenantId: string) => Promise<boolean>,
     private readonly proposalTransport?: typeof fetch,
     private readonly domainPorts?: { sessionCurrent(authority: StudentCollectionAuthority): Promise<boolean>; audio?: SpeechAudioPort; now?: () => number },
+    workspaceFetch?: GoogleFetch,
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS secret_authority_scope (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -37,6 +41,8 @@ export class UserSecretAuthority {
     // A student's vault can unwrap its own provisioned keys, never inherit the deployment owner's keys.
     this.vaultEnv = { [DEPLOYMENT_MASTER_KEY_ENV]: env[DEPLOYMENT_MASTER_KEY_ENV] };
     this.providers = new DeploymentProviderEnv(sql, this.vaultEnv);
+    this.workspace = new WorkspaceAuthority(sql, { ...this.vaultEnv, GOOGLE_OAUTH_CLIENT_ID: env.GOOGLE_OAUTH_CLIENT_ID,
+      GOOGLE_OAUTH_CLIENT_SECRET: env.GOOGLE_OAUTH_CLIENT_SECRET }, (tenant, user) => this.authorize(tenant, user), workspaceFetch);
   }
 
   private async authorize(tenantId: string, userId: string): Promise<void> {
@@ -50,6 +56,13 @@ export class UserSecretAuthority {
         throw new Error("secret authority scope mismatch");
     });
   }
+
+  workspaceBegin(...args: Parameters<WorkspaceAuthority["workspaceBegin"]>) { return this.workspace.workspaceBegin(...args); }
+  workspaceComplete(...args: Parameters<WorkspaceAuthority["workspaceComplete"]>) { return this.workspace.workspaceComplete(...args); }
+  workspaceRevoke(...args: Parameters<WorkspaceAuthority["workspaceRevoke"]>) { return this.workspace.workspaceRevoke(...args); }
+  workspaceRecord(...args: Parameters<WorkspaceAuthority["workspaceRecord"]>) { return this.workspace.workspaceRecord(...args); }
+  workspaceReadThread(...args: Parameters<WorkspaceAuthority["workspaceReadThread"]>) { return this.workspace.workspaceReadThread(...args); }
+  workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -177,7 +190,8 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
-  | "generateAssignmentDraft" | "assignmentDraftReady">;
+  | "generateAssignmentDraft" | "assignmentDraftReady"
+  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

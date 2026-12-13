@@ -23,7 +23,8 @@ export const COLLECTION_NOTICE = "합성 학교 공지: 다음 수업은 실습�
 
 /** Only school verification/capture/upstream responses are synthetic. No collected artifacts are preseeded. */
 // Optional course count (default two, as before). Scenario acceptance (BE05 Scenario B) needs a seven-course week.
-export function studentCollectionFixture(options: { courses?: number } = {}) {
+// Optional per-course notice bodies keyed by course code number ("101"); unspecified courses keep the defaults.
+export function studentCollectionFixture(options: { courses?: number; bodies?: Record<string, string> } = {}) {
   const count = options.courses ?? 2;
   if (!Number.isSafeInteger(count) || count < 1 || count > 9) throw new Error("fixture course count must be 1-9");
   const codes = Array.from({ length: count }, (_, i) => String(101 + i));
@@ -75,7 +76,8 @@ export function studentCollectionFixture(options: { courses?: number } = {}) {
             if (fault) return rawOf({ status: fault });
             return rawOf({ status: "ok", item: { ...header,
               title: target.sourceId === "synthetic-source-101" ? "실습실 변경 안내" : "운영체제 준비 자료",
-              body: target.sourceId === "synthetic-source-101" ? COLLECTION_NOTICE : "합성 운영체제 공지: 다음 수업 전 프로세스 자료를 읽어 주세요.",
+              body: options.bodies?.[target.sourceId.slice("synthetic-source-".length)]
+                ?? (target.sourceId === "synthetic-source-101" ? COLLECTION_NOTICE : "합성 운영체제 공지: 다음 수업 전 프로세스 자료를 읽어 주세요."),
               sourceLocator: "https://lms.synthetic.test/notices/" + target.sourceId, attachments: [] } });
           },
         }, RULES) };
