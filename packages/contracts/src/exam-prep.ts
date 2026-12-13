@@ -128,3 +128,21 @@ export function scoreChoice(item: ExamItem, choice: number | null): ResponseLogE
 }
 export const revealOf = (item: ExamItem, outcome: ResponseLogEntry["outcome"]): QuizReveal =>
   ({ outcome, correctChoice: item.correctChoice, answer: item.answer, acceptedAnswers: item.acceptedAnswers, anchors: item.anchors });
+
+// ---------- SK07.1: a provisional, item-level diagnosis of the student's own stored quiz responses ----------
+/** A stored response with the quiz it answered (independence is judged across quizzes). */
+export interface QuizResponse { quizId: string; entry: ResponseLogEntry }
+/** One scored response: wrong, correct or skipped, and whether a hint was shown. */
+export interface ItemObservation {
+  quizId: string; itemId: string; itemRevision: string; topic: string;
+  kind: "wrong" | "correct" | "skipped"; hinted: boolean; answeredAt: string;
+}
+/** Item-level feedback only: review a wrong item, or an item left unanswered. Never a claim about the student. */
+export interface ItemFeedback { quizId: string; itemId: string; topic: string; feedback: "review_item" | "unanswered"; observation: ItemObservation }
+/** A provisional topic hypothesis with the observations it rests on, its counts and a visible uncertainty label. */
+export interface TopicHypothesis {
+  topic: string; status: "provisional"; observations: ItemObservation[];
+  basis: { unhintedWrongQuizzes: number; hintedWrong: number; skipped: number; correct: number }; uncertainty: string;
+}
+export type QuizDiagnosis = { status: "no_responses" }
+  | { status: "ok"; items: ItemFeedback[]; hypotheses: TopicHypothesis[]; excluded: number };
