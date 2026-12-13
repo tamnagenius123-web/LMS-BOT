@@ -97,7 +97,7 @@ try {
         // usage: spent against the daily cap on the meter, with core's figures only
         const meter = panel.locator("[role=meter]");
         assert.equal(await meter.getAttribute("aria-valuenow"), "50");
-        assert.match(await meter.getAttribute("aria-valuetext"), /정산 US\$1\.50 · 일일 한도 US\$3\.00/);
+        assert.match(await meter.getAttribute("aria-valuetext"), /정산 US\$1\.50 · 예약 US\$0\.20 · 일일 한도 US\$3\.00/);
         await page.keyboard.press("Escape");
         await page.locator("#c-app:not(.panel-open)").waitFor();
         assert.equal(await panel.getAttribute("inert"), "");

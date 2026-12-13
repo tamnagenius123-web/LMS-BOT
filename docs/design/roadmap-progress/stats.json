@@ -13,9 +13,9 @@
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
   "last_unit_merge_kst": "2026-12-14T00:09:46+09:00",
-  "merged_prs_total": 917,
+  "merged_prs_total": 924,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T00:14:05+09:00",
+  "last_pr_merge_kst": "2026-12-14T00:17:35+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -63,7 +63,7 @@
     "12-02 17:00": 6,
     "12-13 22:00": 20,
     "12-13 23:00": 98,
-    "12-14 00:00": 27
+    "12-14 00:00": 34
   },
   "pr_peak_hour_kst": "12-13 23:00",
   "pr_peak_count": 98,

@@ -1,0 +1,107 @@
+// SK03.6 (memo H2) evidence run: node --import tsx tests/slide-deck-receipts.mjs <outDir>
+// Serves the SK03.5 course-source deck and its vendored OFL faces from local files (no network), then records the
+// memo's evidence classes separately: source/profile lint, target readback (DOM vs DeckSpec) and a live demonstration
+// receipt (per-slide screenshot sha256, loaded faces, clipping metrics; UNREVIEWED until a person reviews it).
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { checkVisualReceipt, deckEvidenceRecord, lintDeckHtml } from "../packages/core/src/deck-receipt.ts";
+import { renderReportDeck } from "../packages/core/src/slide-deck.ts";
+import { compileDesign } from "../packages/core/src/slide-design.ts";
+import { deckFontFaceCss, DECK_FONTS } from "../packages/core/src/slide-fonts.ts";
+import { SK03_PROFILE } from "../packages/core/src/slide-profile.ts";
+import { courseDeck } from "./slide-deck-fixture.ts";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const outDir = process.argv[2];
+assert.ok(outDir, "usage: slide-deck-receipts.mjs <outDir>");
+mkdirSync(outDir, { recursive: true });
+const origin = "https://deck.invalid";
+const deck = await courseDeck();
+const tokens = compileDesign(readFileSync("docs/design/sk03-design/DESIGN.md", "utf8"), SK03_PROFILE);
+const fonts = deckFontFaceCss((pkg, file) => readFileSync(`node_modules/${pkg}/${file}`, "utf8"), (pkg, file) => `/fonts/${pkg}/${file}`);
+// Negative control: SK03_RECEIPT_NO_FONTS=1 renders without the faces, and the receipt must be refused.
+const html = renderReportDeck(deck, tokens, process.env.SK03_RECEIPT_NO_FONTS === "1" ? "" : fonts);
+
+const lintMissing = lintDeckHtml(html, tokens);
+const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
+  const requested = [];
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    requested.push(url.origin);
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/deck.html") return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
+    const font = DECK_FONTS.find(f => url.pathname.startsWith(`/fonts/${f.package}/files/`));
+    if (!font) return route.fulfill({ status: 404, body: "" });
+    return route.fulfill({ contentType: "font/woff2", body: readFileSync(`node_modules${url.pathname.slice("/fonts".length)}`) });
+  });
+  await page.goto(origin + "/deck.html");
+  await page.evaluate(() => document.fonts.ready);
+
+  // Target readback: what the consumer sees in the rendered DOM, compared to the DeckSpec.
+  const dom = await page.evaluate(() => [...document.querySelectorAll(".slide")].map(slide => ({
+    id: slide.dataset.slide, type: slide.dataset.type,
+    text: Object.fromEntries([...slide.querySelectorAll(".slot")].map(s => [s.dataset.slot, s.innerText])),
+    bullets: [...slide.querySelectorAll("li[data-sources]")].map(li => ({ text: li.firstChild.textContent, sources: li.dataset.sources.split(" "),
+      cites: [...li.querySelectorAll(".cite")].map(c => c.dataset.cite) })),
+    listed: [...slide.querySelectorAll("li[data-source]")].map(li => li.dataset.source),
+  })));
+  const readbackProblems = [];
+  deck.slides.forEach((slide, i) => {
+    const got = dom[i];
+    if (!got || got.id !== slide.id || got.type !== slide.type) return readbackProblems.push(`slide ${i} is not ${slide.id}`);
+    for (const key of ["kicker", "title", "subtitle", "meta", "index", "desc"]) if (key in slide && got.text[key] !== slide[key])
+      readbackProblems.push(`${slide.id}.${key} reads back differently`);
+    if (slide.type === "content") slide.bullets.forEach((b, j) => {
+      const g = got.bullets[j];
+      if (!g || g.text !== b.text || g.sources.join() !== b.sources.join() || g.cites.join() !== b.sources.join())
+        readbackProblems.push(`${slide.id} bullet ${j + 1} or its citations read back differently`);
+    });
+    if (slide.type === "closing" && got.listed.join() !== slide.sources.join()) readbackProblems.push(`${slide.id} sources read back differently`);
+  });
+
+  // Live demonstration: per-slide screenshots, loaded faces and clipping metrics.
+  const metrics = await page.evaluate(() => ({
+    loaded: [...new Set([...document.fonts].filter(f => f.status === "loaded").map(f => f.family.replace(/^["']|["']$/g, "")))].sort(),
+    slides: [...document.querySelectorAll(".slide")].map(slide => {
+      const frame = slide.getBoundingClientRect();
+      return { id: slide.dataset.slide, type: slide.dataset.type, width: frame.width, height: frame.height,
+        slots: [...slide.querySelectorAll(".slot")].filter(el => el.innerText.trim()).map(el => {
+          const box = el.getBoundingClientRect();
+          return { slot: el.dataset.slot, inside: box.left >= frame.left && box.top >= frame.top && box.right <= frame.right + 0.5
+            && box.bottom <= frame.bottom + 0.5, overflowX: el.scrollWidth - el.clientWidth, overflowY: el.scrollHeight - el.clientHeight,
+            family: getComputedStyle(el).fontFamily.split(",")[0].trim().replace(/^["']|["']$/g, "") };
+        }) };
+    }),
+  }));
+  const sections = page.locator(".slide");
+  const slides = [];
+  for (let i = 0; i < metrics.slides.length; i++) {
+    const png = await sections.nth(i).screenshot();
+    const name = `${String(i + 1).padStart(2, "0")}-${metrics.slides[i].id}.png`;
+    writeFileSync(join(outDir, name), png);
+    slides.push({ ...metrics.slides[i], screenshot: name, screenshotSha256: createHash("sha256").update(png).digest("hex") });
+  }
+  const visual = { evidenceClass: "live-demonstration", template: deck.template, templateRevision: deck.templateRevision, profile: deck.profile,
+    viewport: { width: 1280, height: 720, deviceScaleFactor: 1 },
+    requiredFonts: [...new Set(slides.flatMap(s => s.slots.map(x => x.family)))].sort(), loadedWebFonts: metrics.loaded, slides,
+    review: { status: "UNREVIEWED" } };
+  const visualCheck = checkVisualReceipt(visual);
+  const record = deckEvidenceRecord([
+    { evidenceClass: "source-profile-lint", result: lintMissing.length ? "FAILED" : "PASSED", ref: lintMissing.length ? `undefined roles: ${lintMissing}` : "lintDeckHtml: all role variables defined" },
+    { evidenceClass: "target-readback", result: readbackProblems.length ? "FAILED" : "PASSED", ref: readbackProblems.join("; ") || `${dom.length} slides read back from the rendered DOM` },
+    { evidenceClass: "live-demonstration", result: visualCheck.result, ref: "visual receipt below" },
+  ]);
+  const network = [...new Set(requested)];
+  writeFileSync(join(outDir, "receipts.json"), JSON.stringify({ deck: { template: deck.template, templateRevision: deck.templateRevision,
+    profile: deck.profile, sources: deck.sources.map(s => `${s.artifactId}@${s.revisionId} ${s.locator}`) },
+    fonts: DECK_FONTS.map(f => `${f.package}@${f.version} (OFL-1.1) as '${f.family}'`), network, record, visual, visualCheck }, null, 1) + "\n");
+  assert.deepEqual(network, [origin], "nothing but the local deck origin was requested");
+  assert.deepEqual(visualCheck.reasons, [], visualCheck.reasons.join("; "));
+  assert.deepEqual(record.map(r => r.result), ["NOT_RUN", "PASSED", "PASSED", "UNREVIEWED"]);
+  console.log(`PASS SK03.6 receipts: lint PASSED, readback PASSED (${dom.length} slides), live demonstration UNREVIEWED with ${slides.length} screenshots; loaded ${metrics.loaded.join(", ")}`);
+} finally { await browser.close(); }

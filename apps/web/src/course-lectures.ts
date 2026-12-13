@@ -8,15 +8,20 @@ const ref = z.strictObject({ tenantId: z.string().min(1), artifactId: z.string()
 const range = { index: z.number().int().nonnegative(), startSeconds: z.number().finite().nonnegative(), endSeconds: z.number().finite().nonnegative() };
 const segment = z.strictObject({ ...range, text: z.string(), transcriptRef: ref }).refine(v => v.endSeconds >= v.startSeconds);
 const gap = z.strictObject(range).refine(v => v.endSeconds >= v.startSeconds);
+const pendingReasons = ["scan_incomplete", "scan_unverifiable", "notice_dates_unresolved", "transcript_incomplete", "transcript_date_unresolved"] as const;
 const comparisonEntry = z.strictObject({ id: z.string().min(1), date: z.string().min(1).nullable(), quote: z.string(),
   startSeconds: z.number().finite().nonnegative().nullable(), endSeconds: z.number().finite().nonnegative().nullable(),
   status: z.enum(["matched", "video_only_as_of", "comparison_pending"]), asOf: z.string().nullable(),
+  pendingReason: z.enum(pendingReasons).nullable().optional(),
 }).refine(value => (value.startSeconds === null ? value.endSeconds === null
   : value.endSeconds !== null && value.endSeconds > value.startSeconds)
   && (value.status === "comparison_pending" || value.date !== null)
   && (value.status !== "video_only_as_of" || (value.asOf !== null && Number.isFinite(Date.parse(value.asOf)))));
 const comparison: z.ZodType<StudentLectureNoticeComparison> = z.strictObject({
   status: z.enum(["not_compared", "pending", "ready"]), entries: z.array(comparisonEntry),
+  pendingReason: z.enum([...pendingReasons, "no_transcript_dates"]).nullable().optional(),
+  unresolvedNotices: z.array(z.strictObject({ quote: z.string().min(1), noticeRef: ref.extend({ anchor: z.strictObject({
+    kind: z.literal("span"), start: z.number().int().nonnegative(), end: z.number().int().positive() }) }) })).optional(),
 }).refine(value => (value.status !== "not_compared" || value.entries.length === 0)
   && new Set(value.entries.map(entry => entry.id)).size === value.entries.length);
 const highlight = z.strictObject({ candidateId: z.string().min(1), playbackSeconds: z.number().finite().nonnegative(),
@@ -40,6 +45,20 @@ const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), s
 const page: z.ZodType<StudentLecturesPage> = z.strictObject({ status: z.enum(["empty", "ready", "in_progress"]),
   lectures: z.array(lecture), cursor: z.string().min(1).nullable(),
 }).refine(value => value.status !== "empty" || value.lectures.length === 0);
+/** #1060: one honest sentence per pending reason; undated notice phrases are quoted from the notice body. */
+const waiting = (reason: StudentLectureNoticeComparison["pendingReason"], unresolved: readonly string[]) => {
+  switch (reason) {
+    case "notice_dates_unresolved": return unresolved.length
+      ? `날짜 비교 대기 · 서면 공지의 ${unresolved.map(quote => `「${quote}」`).join(", ")}를 날짜로 확정하지 못해 비교를 기다려요.`
+      : "날짜 비교 대기 · 서면 공지의 날짜 표현을 확정하지 못해 비교를 기다려요.";
+    case "scan_incomplete": return "날짜 비교 대기 · 이 과목의 서면 공지를 아직 다 수집하지 못했어요.";
+    case "scan_unverifiable": return "날짜 비교 대기 · 서면 공지 수집 범위를 확인할 수 없어요.";
+    case "transcript_incomplete": return "날짜 비교 대기 · 전사가 아직 끝나지 않아 비교를 기다려요.";
+    case "transcript_date_unresolved": return "날짜 비교 대기 · 전사의 날짜 표현을 하나의 날짜로 확정하지 못했어요.";
+    case "no_transcript_dates": return "비교할 날짜 후보가 없어요.";
+    default: return null;
+  }
+};
 const time = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const states = { complete: "전사 완료", partial: "일부 전사 · 전사가 없는 구간을 확인해 주세요.", processing: "전사 처리 중", failed: "전사 처리 실패" };
 const accessFailure = (status: number) => status === 401 ? "학생 계정을 다시 연결해 주세요."
@@ -190,13 +209,16 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
         if (lecture.transcriptRef) {
           article.append(el("h4", "서면 공지와 날짜 비교"));
           const notice = lecture.noticeComparison;
+          const unresolved = [...new Set((notice?.unresolvedNotices ?? []).map(item => item.quote))];
           if (!notice || notice.status === "not_compared") article.append(el("p", "현재 자료의 저장된 날짜 비교 결과를 확인하지 못했어요."));
-          else if (notice.status === "pending") article.append(el("p", "날짜 비교 대기 · 공지 수집 범위와 전사 근거를 확인해야 해요."));
+          else if (notice.status === "pending") article.append(el("p",
+            waiting(notice.pendingReason, unresolved) ?? "날짜 비교 대기 · 공지 수집 범위와 전사 근거를 확인해야 해요."));
           else if (!notice.entries.length) article.append(el("p", "비교할 날짜 후보가 없어요."));
           for (const entry of notice?.entries ?? []) {
             article.append(el("p", entry.status === "video_only_as_of"
               ? `영상에서만 언급된 날짜 · ${entry.asOf} 기준 수집된 서면 공지에서 찾지 못했어요.`
-              : entry.status === "matched" ? "서면 공지에 같은 날짜 있음" : "날짜 비교 대기 · 서면 공지와 비교할 근거가 아직 부족해요."));
+              : entry.status === "matched" ? "서면 공지에 같은 날짜 있음"
+              : waiting(entry.pendingReason, unresolved) ?? "날짜 비교 대기 · 서면 공지와 비교할 근거가 아직 부족해요."));
             article.append(el("p", [entry.date ?? "날짜 미확정", entry.startSeconds === null || entry.endSeconds === null
               ? "전사 시각 미확인" : `${time(entry.startSeconds)}–${time(entry.endSeconds)} · 전사 구간`].join(" · ")));
             const quote = el("p", entry.quote); quote.style.whiteSpace = "pre-wrap"; article.append(quote);

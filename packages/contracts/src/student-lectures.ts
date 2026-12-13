@@ -1,8 +1,13 @@
 import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
+import type { LectureComparisonData, LectureComparisonPendingReason } from "./lecture-notice-action.js";
 
 /** Projection of stored comparisons bound to the enclosing lecture's exact transcript revision. */
 export interface StudentLectureNoticeComparison {
   status: "not_compared" | "pending" | "ready";
+  /** Why the comparison waits (#1060); absent only from projections written before it. */
+  pendingReason?: LectureComparisonData["pendingReason"];
+  /** Written-notice phrases that could not be dated, quoted with their notice body span. */
+  unresolvedNotices?: readonly { quote: string; noticeRef: EvidenceRef }[];
   entries: readonly {
     id: string;
     date: string | null;
@@ -11,6 +16,7 @@ export interface StudentLectureNoticeComparison {
     endSeconds: number | null;
     status: "matched" | "video_only_as_of" | "comparison_pending";
     asOf: string | null;
+    pendingReason?: LectureComparisonPendingReason | null;
   }[];
 }
 
