@@ -24,6 +24,9 @@ export interface GmailMessage {
   subject: string;
   body: string;
   sentAt: string;
+  // U85: true when Gmail labels the message SENT (the student sent it), false when Gmail gave labels without SENT;
+  // absent when no label data came back, so the sender is unknown and never taken for the professor.
+  fromSelf?: boolean;
 }
 
 // The Gmail-facing seam. Both reads are selection-scoped; the access
@@ -50,6 +53,8 @@ export interface GmailMessageSource {
   sentAt: string;
   sourceHash: string;
   epistemicStatus: GmailEpistemicStatus;
+  // U85: as on GmailMessage, outside the source hash; absent on a record read before it existed.
+  fromSelf?: boolean;
 }
 
 // One date candidate extracted from one message body: U43's candidate
