@@ -1,12 +1,13 @@
 import { ModelFault, ROUTES } from "../../contracts/src/model.js";
 import type {
-  KeyVaultPort, ModelPort, ModelRequest, ModelResult,
+  KeyVaultPort, ModelPort, ModelRequest, ModelResult, ReasoningEffort,
 } from "../../contracts/src/model.js";
 import {
   BAZE_MEASURED_RULE,
   type BazeAccountPricingProfile, type BazeBillingReceipt,
-  type BazeReceiptFindingCode, type BazeReceiptValidation,
+  type BazeReceiptFindingCode, type BazeReceiptValidation, type BazeUnbilledSettlementRule,
 } from "../../contracts/src/baze-pricing.js";
+import { BAZE_OWNER_PIN } from "../../contracts/src/model-routing.js";
 import { hashValue } from "../../core/src/collection.js";
 import type { SqlitePaidCounter } from "../../vault/src/paid-counter.js";
 import { validateBazeBillingReceipt } from "./baze-pricing.js";
@@ -27,8 +28,16 @@ export type BazeRoutedMeter = Pick<SqlitePaidCounter, "runRoutedAttempt">;
 
 export interface BazeAdapterOptions {
   userId: string;
-  modelId: string;
+  // The catalog model per request effort (BK11 owner pin: low ->
+  // glm-5.3-flash, medium/high -> deepseek-v4.1-flash).
+  models: Readonly<Record<ReasoningEffort, string>>;
   profiles: BazeProfilePort;
+  // How a response WITHOUT a billing block settles (BK11 measured rule).
+  // Absent, such a response keeps its charge unknown (bound retained).
+  settlement?: BazeUnbilledSettlementRule;
+  // Models whose gateway route ignores max_tokens, mapped to the output
+  // token ceiling the admission bound uses instead (the card maximum).
+  uncappedOutputTokens?: Readonly<Record<string, number>>;
   rateLimiter: BazeRateLimiter;
   connectionId: string;
   credentialVersion: number;
@@ -63,8 +72,18 @@ export class BazeRateLimiter {
 // fault is rethrown after settlement. Anything else that is not a
 // success (5xx, transport failure) has an unknown billing outcome and
 // keeps its debit.
-const NOT_CHARGED: readonly number[] = [400, 401, 403, 404, 422, 429];
-class NotCharged extends ModelFault {}
+const NOT_CHARGED: readonly number[] = [400, 401, 402, 403, 404, 422, 429];
+// A fault carried out of the metered call so it is rethrown only after
+// its known charge (zero for NOT_CHARGED, the settled amount for a
+// billed but unusable reply) has settled.
+class SettledFault extends ModelFault {}
+const refusalOf = (status: number): SettledFault =>
+  status === 401 ? new SettledFault("reauth_required", `BAZE HTTP 401: key revoked or invalid; reconnect required`)
+  : status === 402 || status === 429
+    ? new SettledFault("budget_wait", `BAZE HTTP ${status}: ${status === 429 ? "gateway rate limit" : "credits exhausted"}; nothing substituted`)
+    : new SettledFault("provider_failed", `BAZE HTTP ${status}`);
+const CHAT_TEMPLATE_TOKENS = 64;
+const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
 
 const record = (v: unknown): Record<string, unknown> => {
   if (!v || typeof v !== "object" || Array.isArray(v))
@@ -103,7 +122,8 @@ export class BazeGatewayAdapter implements ModelPort {
       || !Number.isInteger(r.maxOutputTokens) || r.maxOutputTokens < 1 || r.maxOutputTokens > 4096
       || !r.input || new TextEncoder().encode(r.input + r.instructions).byteLength > 96_000)
       throw new ModelFault("invalid_input", "invalid scope, route or request bound");
-    const { modelId, profiles } = this.options;
+    const { profiles, settlement } = this.options;
+    const modelId = this.options.models[r.effort];
     const profile = profiles.profileFor(modelId);
     if (!profile || profile.modelId !== modelId)
       throw new ModelFault("invalid_input",
@@ -114,10 +134,16 @@ export class BazeGatewayAdapter implements ModelPort {
     // micro-dollar keeps a free model's bound positive for the counter;
     // it is an admission bound, not a charge — free models settle at
     // the gateway-reported zero.
-    const inputCeiling = new TextEncoder().encode(r.input + r.instructions).byteLength;
+    // A model whose route ignores max_tokens is bounded by its card
+    // ceiling instead; the per-call masking fee is added in USD terms.
+    // The chat template adds role/turn tokens the UTF-8 bytes do not
+    // carry; the allowance covers them for tiny inputs.
+    const inputCeiling = new TextEncoder().encode(r.input + r.instructions).byteLength + CHAT_TEMPLATE_TOKENS;
+    const outputCeiling = this.options.uncappedOutputTokens?.[modelId] ?? r.maxOutputTokens;
+    const maskingUSD = settlement ? settlement.maskingCreditsPerCall / settlement.creditsPerUsd : 0;
     const boundUSD = Math.max(1, Math.ceil(
       inputCeiling * profile.inputPriceUsdPerMillion
-      + r.maxOutputTokens * profile.outputPriceUsdPerMillion)) / 1_000_000;
+      + outputCeiling * profile.outputPriceUsdPerMillion + maskingUSD * 1_000_000) + 1) / 1_000_000; // +1 covers 4-place credit rounding
     const [memberRequest, requestDigest] = await Promise.all([
       hashValue([this.options.userId, r.requestId]),
       hashValue([modelId, r.task, r.effort, r.instructions, r.input, r.maxOutputTokens]),
@@ -126,7 +152,7 @@ export class BazeGatewayAdapter implements ModelPort {
     if (!this.options.rateLimiter.tryAcquire())
       throw new ModelFault("budget_wait",
         `BAZE gateway rate limit (${BAZE_MEASURED_RULE.rateLimitRequests} requests / ${BAZE_MEASURED_RULE.rateLimitWindowSeconds} s per member) reached; nothing dispatched`);
-    const attempt = await this.meter.runRoutedAttempt<ModelResult | NotCharged>({
+    const attempt = await this.meter.runRoutedAttempt<ModelResult | SettledFault>({
       route: "generation", connectionId: this.options.connectionId, credentialVersion: this.options.credentialVersion,
       attemptId: "baze-generation:" + memberRequest, requestDigest,
     }, boundUSD, async () => {
@@ -142,14 +168,14 @@ export class BazeGatewayAdapter implements ModelPort {
               { role: "user", content: r.input },
             ],
             max_tokens: r.maxOutputTokens,
+            reasoning_effort: BAZE_OWNER_PIN.reasoningEffort,
           }),
           signal: AbortSignal.timeout(120_000),
         });
       } catch { throw new ModelFault("provider_failed", "transport outcome unknown; no automatic retry"); }
       if (!response.ok) {
         if (NOT_CHARGED.includes(response.status))
-          return { accountedUSD: 0, value: new NotCharged(
-            response.status === 401 ? "reauth_required" : "provider_failed", `BAZE HTTP ${response.status}`) };
+          return { accountedUSD: 0, value: refusalOf(response.status) };
         throw new ModelFault("provider_failed", `BAZE HTTP ${response.status}`);
       }
       let parsed: unknown;
@@ -163,12 +189,26 @@ export class BazeGatewayAdapter implements ModelPort {
       const choices = Array.isArray(body.choices) ? body.choices : [];
       const message = choices.length > 0 ? record(record(choices[0]).message ?? null) : null;
       const text = message && typeof message.content === "string" ? message.content : "";
-      if (!text.trim()) throw new ModelFault("invalid_output", "empty response");
       const usage = record(body.usage ?? null);
       const inputTokens = tokenCount(usage.prompt_tokens);
       const outputTokens = tokenCount(usage.completion_tokens);
-      if (outputTokens > r.maxOutputTokens)
-        throw new ModelFault("invalid_output", "provider reported more output tokens than the request bound");
+      if (outputTokens > outputCeiling)
+        throw new ModelFault("invalid_output", "provider reported more output tokens than the admission bound");
+      if (body.billing === undefined && settlement) {
+        // No billing block (an account without a registered credit unit
+        // price): settle by the measured rule. completion_tokens already
+        // includes reasoning tokens, billed at the output price.
+        const tokenUSD = (inputTokens * profile.inputPriceUsdPerMillion
+          + outputTokens * profile.outputPriceUsdPerMillion) / 1_000_000;
+        const credits = round4(round4(tokenUSD * settlement.creditsPerUsd) + settlement.maskingCreditsPerCall);
+        const accountedUSD = credits / settlement.creditsPerUsd;
+        const native = { amount: credits, unit: "credits" };
+        // A reply whose budget went entirely to reasoning was still billed.
+        if (!text.trim()) return { accountedUSD, native,
+          value: new SettledFault("invalid_output", "empty response (output budget spent on reasoning); charge settled") };
+        return { accountedUSD, native, value: this.resultOf(modelId, r.effort, text, body.id, inputTokens, outputTokens, accountedUSD) };
+      }
+      if (!text.trim()) throw new ModelFault("invalid_output", "empty response");
       const billing = this.billingOf(body, modelId);
       const validation = validateBazeBillingReceipt(profile, billing);
       const hard = validation.findings.filter(f => HARD_FINDINGS.has(f.code));
@@ -180,19 +220,21 @@ export class BazeGatewayAdapter implements ModelPort {
       return {
         accountedUSD,
         native: { amount: billing.deductedCredit, unit: "credits" },
-        value: {
-          provider: "ssu-baze", model: modelId, effort: r.effort, text,
-          receipt: {
-            providerRequestId: body.id, inputTokens, outputTokens, accountedUSD,
-            accounting: "conservative-upper-bound",
-          },
-        },
+        value: this.resultOf(modelId, r.effort, text, body.id, inputTokens, outputTokens, accountedUSD),
       };
     });
     if (attempt.kind === "replayed")
       throw new ModelFault("provider_failed", `BAZE generation already admitted (${attempt.receipt.status}); no saved output`);
-    if (attempt.value instanceof NotCharged) throw attempt.value;
+    if (attempt.value instanceof SettledFault) throw attempt.value;
     return attempt.value;
+  }
+
+  private resultOf(model: string, effort: ReasoningEffort, text: string, providerRequestId: string,
+    inputTokens: number, outputTokens: number, accountedUSD: number): ModelResult {
+    return {
+      provider: "ssu-baze", model, effort, text,
+      receipt: { providerRequestId, inputTokens, outputTokens, accountedUSD, accounting: "conservative-upper-bound" },
+    };
   }
 
   // Normalizes the gateway's billing block into the BK09.2 receipt
