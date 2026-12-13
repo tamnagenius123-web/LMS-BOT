@@ -107,6 +107,19 @@ test("a lecture parked for the student's own speech route says which key to conn
   f.view.dispose();
 });
 
+test("U62: a stopped lecture says why: the failed step, or a refused key with the way to 설정", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ lectures: [lecture({ status: "failed", transcriptRef: null, segments: [], gaps: [], stoppedAt: "audio.extract" })] }));
+  assert.match(f.panel.textContent, /전사 처리 실패/);
+  assert.match(f.panel.textContent, /오디오 추출 단계에서 멈췄어요/);
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ status: "in_progress", lectures: [lecture({ status: "processing", transcriptRef: null, segments: [], gaps: [],
+    waiting: "speech_key_rejected" })] }));
+  assert.match(f.panel.textContent, /강의 전사에 연결한 OpenRouter 키가 거절됐어요/);
+  assert.match(f.panel.textContent, /설정/);
+  f.view.dispose();
+});
+
 test("malformed pages, mixed tenant references and mismatched segment parents are refused as a whole", async () => {
   const invalid = [
     { ...page(), extra: "unexpected" },

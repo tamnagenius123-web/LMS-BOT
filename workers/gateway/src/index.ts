@@ -358,7 +358,7 @@ export default {
     if (request.method === "POST" && url.pathname === "/api/student/course-notices") {
       const ports = resolveBrowserEnv(env);
       return handleCourseNotices(request, env.VAULT, ports.APP_SESSIONS,
-        env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env, request));
+        env.AUDIT ?? ports.BROWSER_AUDIT, studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION);
     }
     if (request.method === "POST" && url.pathname === "/api/student/inbox") {
       const ports = resolveBrowserEnv(env);

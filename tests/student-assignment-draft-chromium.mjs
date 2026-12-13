@@ -8,6 +8,7 @@ import { authorityName } from "../workers/gateway/src/durable/authority-scope.ts
 import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin } from "./student-collection-fixture.ts";
+import { asRpc } from "./secret-rpc.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const app = withStudentWeb(gateway, () => html);
@@ -15,6 +16,8 @@ const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.u
 const title = "합성 과제 원문", quote = "실험 결과를 두 문장으로 정리하세요.";
 const original = "실험 🧪\n" + quote, body = "<b>합성 실험 결과</b>를 정리했습니다.";
 const header = { itemId: "assignment-1", kind: "assignment", modifiedAt: "2099-01-01T00:00:00Z" };
+// Each width runs the whole flow on its own fixture: one collection, one paid draft, one saved note per student.
+async function acceptance(width) {
 const fixture = studentCollectionFixture(), auditDb = nodeSqlitePort();
 const originalFetch = globalThis.fetch, blocked = [], errors = [], operations = [];
 let browser, generations = 0;
@@ -38,17 +41,19 @@ try {
   const secrets = fixture.env.USER_SECRET;
   const secret = secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)));
   secret.assignmentDraftReady = async () => true;
-  secret.generateAssignmentDraft = async (tenant, user, request) => {
+  // The secret DO answers a typed reply since TF01 (608c5e1e); asRpc wraps the model result the way the RPC does.
+  secret.generateAssignmentDraft = asRpc(async (tenant, user, request) => {
     assert.equal(tenant, owner.tenantId); assert.equal(user, owner.userId); assert.equal(request.task, "form-draft");
     generations++;
     const start = original.indexOf(quote);
     return { provider: "openai", model: "synthetic", effort: request.effort,
       text: JSON.stringify({ body, evidence: [{ start, end: start + quote.length, text: quote }] }),
       receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0, accounting: "conservative-upper-bound" } };
-  };
+  });
   browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
     args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
-  const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce" });
+  const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce",
+    viewport: { width, height: width === 390 ? 844 : 900 } });
   await context.addCookies([{ name: "__Host-lms-session", value: cookie.slice(cookie.indexOf("=") + 1),
     url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
   await context.route("**/*", async route => {
@@ -74,7 +79,8 @@ try {
   const connection = page.getByRole("region", { name: "학생 계정 연결", exact: true });
   const collection = await clickAndRead(connection.getByRole("button", { name: "수집 시작", exact: true }), "/api/student/collect");
   assert.equal(collection.collection.result.status, "collected");
-  await page.getByRole("navigation", { name: "주 메뉴" }).locator('a[href="#today"]').click();
+  if (width === 1440) await page.getByRole("navigation", { name: "주 메뉴" }).locator('a[href="#today"]').click();
+  else await page.goto(origin + "/?onboarding=0#today"); // the phone layout folds the main menu
   const inbox = page.getByRole("region", { name: "새로 온 것", exact: true });
   const card = inbox.locator("article").filter({ hasText: title });
   const source = await clickAndRead(card.getByRole("button", { name: "본문 열기" }), "/api/student/course-notices", "read");
@@ -99,8 +105,11 @@ try {
   assert.equal(await editor.getByLabel("노트 제목").inputValue(), draft.title);
   assert.equal(new URL(page.url()).hash, "#settings");
   assert.deepEqual(operations, [path, path + "/confirm"]); assert.equal(generations, 1);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no page overflow at ${width}`);
   assert.deepEqual(blocked, []); assert.deepEqual(errors, []);
-  console.log("PASS collected assignment → original → grounded draft → confirmed note → reopened course editor");
+  console.log(`PASS ${width}px collected assignment → original → grounded draft → confirmed note → reopened course editor`);
 } finally {
   await browser?.close(); globalThis.fetch = originalFetch; fixture.close(); auditDb.close();
 }
+}
+for (const width of [1440, 390]) await acceptance(width);

@@ -4,7 +4,9 @@ import { kstTime } from "../core/kst.js";
 /** A saved citation's exact location: UTF-16 offsets into the pinned original body, and the quote it must equal there. */
 export type CitedSpan = { start: number; end: number; quote: string };
 
-export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDenied: (status: number) => void) {
+/** onDenied hears every refusal (401/403/404/409) after the pane has closed, with the source that was refused. */
+export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch,
+  onDenied: (status: number, source: StudentSourceDetailIntent["source"]) => void) {
   const doc = host.ownerDocument;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
     const node = doc.createElement(tag); node.textContent = text; return node;
@@ -42,7 +44,12 @@ export function mountSourceDetail(host: HTMLElement, fetcher: typeof fetch, onDe
         body: JSON.stringify({ requestId: crypto.randomUUID(), ...intent }) });
       if (!current()) return;
       if (!response.ok) {
-        if ([401, 403, 404, 409].includes(response.status)) { onDenied(response.status); return; }
+        if ([401, 403, 404, 409].includes(response.status)) {
+          // A refusal never leaves the loading sentence behind: the pane closes and focus goes back to what opened it.
+          const previous = opener; clear();
+          if (previous?.isConnected) previous.focus();
+          onDenied(response.status, intent.source); return;
+        }
         status.textContent = "원문을 불러오지 못했어요. 다시 열어 주세요.";
         return;
       }
