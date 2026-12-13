@@ -1,3 +1,5 @@
+import { appDocumentHeaders } from "./web-security.js";
+
 interface Worker<Env> {
   fetch(request: Request, env?: Env): Promise<Response>;
 }
@@ -13,6 +15,9 @@ interface Worker<Env> {
  * Revision: the build's HTML sha256 is sent as `x-lms-web-revision` and as a strong ETag. With
  * `cache-control: no-cache` the browser revalidates every load; a matching If-None-Match gets a
  * body-less 304, and a deploy changes the hash, so a stale document is never reused.
+ *
+ * Security headers (DP04.24, web-security.ts): every app response, 200, HEAD and 304, carries the production policy.
+ * Its script hashes come from the document itself: once per pinned revision, or per request when none is pinned.
  */
 export function withStudentWeb<Env>(
   gateway: Worker<Env>,
@@ -20,15 +25,19 @@ export function withStudentWeb<Env>(
   htmlRevision?: string,
 ): Worker<Env> {
   const etag = htmlRevision === undefined ? null : `"${htmlRevision}"`;
+  let pinned: Promise<Record<string, string>> | null = null;
+  const security = () => {
+    const compute = async () => appDocumentHeaders(await new Response(readHtml()).text());
+    if (htmlRevision === undefined) return compute();
+    pinned ??= compute().catch(error => { pinned = null; throw error; });
+    return pinned;
+  };
   return {
     async fetch(request, env) {
       const { pathname } = new URL(request.url);
       if ((request.method === "GET" || request.method === "HEAD") &&
           (pathname === "/" || pathname === "/index.html")) {
-        const headers = new Headers({
-          "cache-control": "no-cache",
-          "x-content-type-options": "nosniff",
-        });
+        const headers = new Headers({ ...await security(), "cache-control": "no-cache" });
         if (htmlRevision !== undefined && etag !== null) {
           headers.set("etag", etag);
           headers.set("x-lms-web-revision", htmlRevision);
