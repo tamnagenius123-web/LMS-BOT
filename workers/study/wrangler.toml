@@ -10,6 +10,15 @@ MODEL_PROFILE_REVISION = "openai-gpt-6.1-terra-2026-11-29"
 binding = "VAULT"
 bucket_name = "lms-bot-vault"
 
+# Audit + progress store (#815, DEPLOY_PREP §5): D1 `lms-bot-domain`,
+# bound as DOMAIN_DB. Migrations were applied to the created database
+# before this binding was enabled.
+[[d1_databases]]
+binding = "DOMAIN_DB"
+database_name = "lms-bot-domain"
+database_id = "ba7f5e15-7767-4903-92db-a06b36510ada"
+migrations_dir = "../../packages/vault/migrations/domain-d1"
+
 [[services]]
 binding = "DOMAIN_MODEL"
 service = "lms-bot-gateway"

@@ -1,4 +1,5 @@
 import { sameTenantRef } from "../../../../packages/contracts/src/artifacts.js";
+import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
 import { browserMicrophone, type Microphone } from "./microphone.js";
 import { mountLiveRecording } from "./recording-live.js";
@@ -32,7 +33,10 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     ? "결과 표시를 취소했습니다. " + possibleCost : "취소했습니다."));
   const close = button("닫기", () => reset(phase === "transcribing" ? unknownResult : ""));
   controls.append(open, file, upload, transcribe, cancel, close);
-  root.append(title, status, controls, transcript);
+  root.append(title, status, controls);
+  // A saved upload can be assigned to one course meeting (U40); transcription consent stays separate.
+  const attribution = mountRecordingAttribution(root, send);
+  root.append(transcript);
   const win = doc.defaultView as (Window & typeof globalThis) | null;
   const mic = microphone ?? (win?.AudioContext && win.navigator?.mediaDevices ? browserMicrophone(win) : undefined);
   const live = mic ? mountLiveRecording(root, mic, send) : undefined;
@@ -51,7 +55,7 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     close.hidden = next === "closed";
   }
   function discard() {
-    operation?.abort(); operation = undefined; saved = undefined; transcript.textContent = "";
+    operation?.abort(); operation = undefined; saved = undefined; transcript.textContent = ""; attribution.hide();
   }
   function reset(message = "") {
     discard(); tenant = undefined; selected = undefined; file.value = ""; paint("closed", message);
@@ -103,6 +107,7 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
       if (!sameTenantRef(body?.recording, tenant) || !Number.isFinite(body.totalSeconds) ||
         body.totalSeconds <= 0 || body.totalSeconds > 120) throw Error();
       saved = { recording: body.recording, totalSeconds: body.totalSeconds };
+      attribution.show(body.recording);
       paint("committed", "녹음 파일을 저장했습니다. 전사를 시작하면 연결된 음성 서비스 비용이 발생할 수 있어요.");
     } catch { if (!op.signal.aborted) paint("select", "녹음 파일 저장을 확인하지 못했어요."); }
   }

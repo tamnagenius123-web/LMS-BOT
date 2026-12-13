@@ -1,6 +1,6 @@
 # SK03 디자인 워크플로우 시스템
 
-SK03 덱의 제작 절차다. 토큰 규범은 [`DESIGN.md`](DESIGN.md), 템플릿은 [`TEMPLATES.md`](TEMPLATES.md)를 따른다. [`TOKENS.md`](TOKENS.md)와 [`tokens.json`](tokens.json)은 기존 v0.1 출력 재현용이며 새 프로파일의 규범이나 컴파일 성공 증거가 아니다.
+SK03 덱의 제작 절차다. 토큰 규범은 [`DESIGN.md`](DESIGN.md), 템플릿은 [`TEMPLATES.md`](TEMPLATES.md)를 따른다. [`TOKENS.md`](TOKENS.md) and [`tokens.v0.1.0.json`](tokens.v0.1.0.json) reproduce v0.1 outputs only. [`tokens.json`](tokens.json) is generated from DESIGN.md (SK03.4); it is a derivative, not a norm, and its compile is not evidence of a rendered or exported pass.
 
 ## 출력 전략 (소유자 지시 2026-11-30 00:26·00:27 KST)
 

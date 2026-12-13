@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
-import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
+import { clockTimeSchema as clockTime, periodTableRefSchema, studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
@@ -13,8 +13,10 @@ const courseSchema = z.strictObject({
     dayOfWeek: z.enum(["mon", "tue", "wed", "thu", "fri", "sat", "sun"]),
     periodText: z.string().min(1).max(300),
     room: z.string().min(1).max(160).nullable(),
-    start: z.null(), end: z.null(),
-  })).max(300).optional(),
+    // Clock times exist only together, from a published period table (see readySchema).
+    start: clockTime.nullable(), end: clockTime.nullable(),
+  }).refine(m => (m.start === null) === (m.end === null) && (m.start === null || m.start < m.end!)))
+    .max(300).optional(),
 });
 const ownerFields = { tenantId: browserRefSchema, userId: browserRefSchema };
 const readySchema = z.strictObject({
@@ -22,9 +24,15 @@ const readySchema = z.strictObject({
   status: z.literal("ready"),
   courses: z.array(courseSchema).max(200),
   updatedAt: z.iso.datetime({ offset: true }).nullable(),
-});
+  // Overviews stored before the period table existed carry no reference; they stay valid with unknown times.
+  periodTable: periodTableRefSchema.optional(),
+}).refine(overview => overview.periodTable?.status === "published"
+  || overview.courses.every(course => (course.meetings ?? []).every(m => m.start === null)),
+"a clock time needs a published period table");
 const disconnectedSchema = z.strictObject({
   ...ownerFields,
+  // "reauth_required" is reserved (#820): nothing produces it here; school-session
+  // expiry travels as the collection fault, so the stored timetable stays visible.
   status: z.enum(["disconnected", "reauth_required"]),
   courses: z.tuple([]),
   updatedAt: z.null(),
@@ -84,7 +92,8 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
     if (!parsed.success || parsed.data.tenantId !== session.tenantId || parsed.data.userId !== session.userId)
       return json({ status: "unavailable" }, 503);
     const { status, courses, updatedAt } = parsed.data;
-    const overview = { status, courses, updatedAt };
+    const periodTable = parsed.data.status === "ready" ? parsed.data.periodTable : undefined;
+    const overview = periodTable ? { status, courses, updatedAt, periodTable } : { status, courses, updatedAt };
     return json(overview);
   } catch (error) {
     return error instanceof AuthorityChanged ? json({ status: "forbidden" }, 403) : json({ status: "unavailable" }, 503);
