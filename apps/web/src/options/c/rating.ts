@@ -3,17 +3,22 @@
 // Pane-local state; the run context is attached by the gateway, never sent from here.
 import { loadRatableDrafts, sendRating, type RatableDraft, type RatingPurpose, type RatingReason, type SendResult } from "../../live/feedback.js";
 import { esc } from "./kit.js";
+import { ACCOUNT_CHANGED_EVENT } from "../../live/account-signal.js";
+import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
 
 const REASONS: [RatingReason, string][] = [["inaccurate", "부정확해요"], ["format", "형식이 별로예요"], ["length", "길이가 안 맞아요"], ["other", "기타"]];
 const PURPOSES: [RatingPurpose, string][] = [["assignment", "과제 제출용"], ["exam-study", "시험 공부용"], ["presentation", "발표용"]];
 const DONE: Partial<Record<SendResult, string>> = { stored: "보냈어요. 고마워요!", duplicate: "이미 보낸 평가예요." };
-const FAIL: Partial<Record<SendResult, string>> = { "signed-out": "로그인이 필요해요.", refused: "이 결과는 평가할 수 없어요.",
+// "signed-out" (a 401) is the shared expired state (live/session-expired.ts), not a line of its own.
+const FAIL: Partial<Record<SendResult, string>> = { refused: "이 결과는 평가할 수 없어요.",
   conflict: "이미 다른 평가를 보냈어요.", invalid: "입력을 확인해 주세요.", unavailable: "지금은 보낼 수 없어요. 다시 눌러 주세요." };
 
 interface Draft { rating: "up" | "down" | null; reasons: Set<RatingReason>; purpose: RatingPurpose | null; text: string;
-  requestId: string; status: "idle" | "sending" | "done"; message: string }
+  requestId: string; status: "idle" | "sending" | "done"; message: string; expired: boolean }
+// Pane-local and in memory only; an account change drops every unsent rating (DP04.27).
 const states = new Map<string, Draft>();
-const fresh = (): Draft => ({ rating: null, reasons: new Set(), purpose: null, text: "", requestId: crypto.randomUUID(), status: "idle", message: "" });
+if (typeof document !== "undefined") document.addEventListener(ACCOUNT_CHANGED_EVENT, () => states.clear());
+const fresh = (): Draft => ({ rating: null, reasons: new Set(), purpose: null, text: "", requestId: crypto.randomUUID(), status: "idle", message: "", expired: false });
 let drafts: RatableDraft[] = [], loadedAt = 0, loading: Promise<void> | null = null, unreadable = false;
 // A refusal or a conflicting earlier rating is final: sending again cannot succeed, so no 보내기 is offered (DP04.9).
 const FINAL: ReadonlySet<SendResult> = new Set(["refused", "conflict"]);
@@ -32,7 +37,7 @@ function card(d: RatableDraft, i: number): string {
     ${done ? "" : `<button type="button" class="btn btn-sm" data-rate-send${s.status === "sending" ? " disabled" : ""}>보내기</button>`}` : "";
   return `<section class="c-rate" data-rate-run="${esc(d.runId)}" aria-label="${esc(d.title)} 결과 평가">
     <div class="c-rate-head"><span class="c-rate-title">이 결과 어땠나요? <b>${esc(d.title)}</b></span>${thumb("up", "도움이 됐어요", "👍")}${thumb("down", "아쉬워요", "👎")}</div>
-    ${details}<p class="c-rate-msg" role="status" tabindex="-1">${esc(s.message)}</p></section>`;
+    ${details}${s.expired ? EXPIRED_HTML : `<p class="c-rate-msg" role="status" tabindex="-1">${esc(s.message)}</p>`}</section>`;
 }
 
 function paint(box: HTMLElement): void {
@@ -53,6 +58,7 @@ export function mountRatings(host: HTMLElement, deps: { load: () => Promise<Rata
   let box = host.querySelector<HTMLElement>(":scope > .c-rates");
   if (!box) {
     box = document.createElement("div"); box.className = "c-rates"; host.append(box);
+    bindSignIn(box);
     box.addEventListener("click", e => {
       if ((e.target as Element).closest("[data-rate-reload]")) { if (!loading) { unreadable = false; paint(box!); load(box!, deps.load); } return; }
       void onClick(e, box!, deps.send);
@@ -92,6 +98,7 @@ async function onClick(e: Event, box: HTMLElement, send: typeof sendRating): Pro
   s.status = "sending"; s.message = "보내는 중…"; paint(box);
   const result = await send({ requestId: s.requestId, runId: run, rating: s.rating, reasons: s.rating === "down" ? [...s.reasons] : [],
     freeText: s.text.trim() ? s.text.trim() : null, purposeContext: s.purpose, inputFormat: "none" });
-  s.status = DONE[result] || FINAL.has(result) ? "done" : "idle"; s.message = DONE[result] ?? FAIL[result] ?? FAIL.unavailable!;
+  s.status = DONE[result] || FINAL.has(result) ? "done" : "idle"; s.expired = result === "signed-out";
+  s.message = s.expired ? "" : DONE[result] ?? FAIL[result] ?? FAIL.unavailable!;
   if (box.isConnected) { paint(box); box.querySelector<HTMLElement>(`[data-rate-run="${CSS.escape(run)}"] [role="status"]`)?.focus?.(); }
 }

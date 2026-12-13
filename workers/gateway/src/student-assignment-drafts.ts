@@ -14,6 +14,7 @@ import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
 import { assignmentDraftRunId } from "../../../packages/contracts/src/task-run.js";
 import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
+import { ModelFault, PaidCallActive } from "../../../packages/contracts/src/model.js";
 import { capturing, failureCause, recordGeneration } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
@@ -34,6 +35,13 @@ export function assignmentDraftOperation(path: string) {
 const reply = (status: number, body: unknown = status === 503 ? { code: "draft_unavailable" } : {}) =>
   Response.json(body, { status, headers: { "cache-control": "private, no-store", vary: "Cookie" } });
 class Refused extends Error { constructor(readonly status: number) { super(); } }
+
+/** A model refusal that names the student's own key: rejected, revoked, missing or rotated (reauth_required; BAZE
+ *  answers a revoked or invalid key with 401). budget_wait stays a 503: it also stands for every refusal before
+ *  dispatch (paidReply), so it does not name the key. */
+function keyRefusal(error: unknown): "reauth_required" | null {
+  return error instanceof ModelFault && !(error instanceof PaidCallActive) && error.code === "reauth_required" ? error.code : null;
+}
 
 async function readCommand(request: Request): Promise<unknown> {
   if (!request.body) throw new Refused(400);
@@ -88,7 +96,7 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
       if (!record.success || !record.data.body.trim()) throw new Refused(422);
       return record.data;
     };
-    let body: unknown;
+    let body: unknown, keyRefused: "reauth_required" | null = null;
     const actionId = "student.assignment-drafts." + operation, caps = ["read-source"] as const;
     const digest = await hashValue(intent);
     const result = await dispatchAction(auth, { tenantId: owner.tenantId, pluginId: "assignment-drafts", actionId,
@@ -142,10 +150,16 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
             else body = { note: await drafts.save(intent.courseId, source, intent.draftHash, authorize, intent.draft, intent.refines) };
           } else body = await generate();
           return 200;
-        } catch (error) { return error instanceof Refused || error instanceof AssignmentDraftError ? error.status : 503; }
+        } catch (error) {
+          // DP04.27: the student's own key could not pay for the generation: the key's problem, not a retry.
+          const refused = keyRefusal(error);
+          if (refused) { keyRefused = refused; return 424; }
+          return error instanceof Refused || error instanceof AssignmentDraftError ? error.status : 503;
+        }
       },
     }, audit, () => new Date().toISOString());
     if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
+    if (result.value === 424 && keyRefused) return reply(424, { code: "ai_key_refused", reason: keyRefused });
     if (result.value !== 200) return reply(result.value);
     await readSource();
     return reply(200, body);
