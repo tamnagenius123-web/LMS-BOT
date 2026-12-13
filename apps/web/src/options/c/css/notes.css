@@ -207,3 +207,4 @@
 .browser .page { height: 330px; }
 .aib .ask { flex-wrap: wrap; }
 .aib .ask input { min-width: 0; }
+.note-agent-off { color: var(--muted); font-size: 12px; }
