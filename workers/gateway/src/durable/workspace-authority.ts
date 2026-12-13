@@ -51,6 +51,7 @@ export interface WorkspaceDraftRequest {
   body: string;
   threadId: string;
   citedSources: DraftSourceCitation[];
+  requestKey: string;
 }
 
 // Google's `state` carries the consent id and its nonce; the consent is
@@ -188,7 +189,8 @@ export class WorkspaceAuthority {
         throw new CitationRefusal();
       const draft = await new ProfessorDraftService(tenantId, userId, this.sql, { workspace, gmail: new GmailHttp(this.fetch) })
         .createDraft(request);
-      return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, status: draft.status },
+      // the route answers { status: "ok", ...value }: the draft's own status must not take that key (U67)
+      return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, draftStatus: draft.status },
         receipt: { operation: "professorDraft", remoteId: draft.remoteDraftId } };
     });
   }

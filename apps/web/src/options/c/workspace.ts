@@ -5,7 +5,7 @@
 // Gmail is draft-only: the gateway has no send path, and the pane says so.
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
-  disconnectWorkspace, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
+  DraftRequestKeys, disconnectWorkspace, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
   type CollectedEvent, type DriveFolderChoice, type GmailThreadSummary, type Picked, type ProofKind, type RecordingChoice, type WorkspaceRead,
 } from "../../live/workspace.js";
 import { esc, statusTag } from "./kit.js";
@@ -50,6 +50,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   let ops = blank(), thread: { threadId: string; messages: Source[] } | null = null;
   let events: CollectedEvent[] | null | undefined, notice = o.live ? workspaceNotice(location.hash) : "";
   const values: Record<string, string> = {};
+  const draftKeys = new DraftRequestKeys(); // U67: a retried draft keeps its request key, so Gmail holds one draft
   // Picker lists, read once per connection (and again on 새로고침); never cached beyond this pane.
   let threads: Picked<GmailThreadSummary> | undefined, folders: Picked<DriveFolderChoice> | undefined;
   let recordings: Picked<RecordingChoice> | undefined, confirmed = false;
@@ -201,15 +202,17 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     focusKey = keyOf((e as SubmitEvent).submitter) ?? focusKey;
     const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
     Object.assign(values, data);
+    const draft = op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
+      citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) } : null;
     const body = op === "driveUpload" ? { revisionId: data.revisionId, folderId: data.folderId }
       : op === "gmailRead" ? { threadId: data.threadId }
-      : op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
-        citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) }
+      : draft ? { ...draft, requestKey: draftKeys.keyFor(draft) }
       : { eventKey: data.eventKey };
     if (op === "calendarCreate") { confirmed = false; exportSaid = null; }
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
+      if (draft) draftKeys.settle(result);
       if (result.status === "failed") {
         ops[op] = { phase: "failed", text: result.reason, remoteId: null }; render();
         // the server's record decides whether it happened after all; U65: a revoked grant marked the connection, re-read it
