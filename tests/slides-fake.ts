@@ -1,13 +1,22 @@
 import type { GoogleFetch } from "../packages/providers/src/google-http.js";
 
 // A synthetic Slides API: one presentation model that applies the request kinds the plan sends.
-export function fakeSlides(opts: { dropTextFor?: string } = {}) {
+// U102: `fail` makes one call answer badly: the create with an HTTP status or a dropped connection, or the first
+// batchUpdate (after the presentation exists) with a status.
+export function fakeSlides(opts: { dropTextFor?: string; fail?: { at: "create" | "update"; status?: number; once?: boolean } } = {}) {
   const calls: { method: string; url: string; requests?: number }[] = [];
   const slides: { objectId: string; elements: Map<string, string> }[] = [];
   const fetch: GoogleFetch = async (url, init) => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     calls.push({ method: init.method ?? "GET", url, requests: body.requests?.length });
     const u = new URL(url);
+    const failing = opts.fail && (opts.fail.at === "create" ? u.pathname === "/v1/presentations" && init.method === "POST"
+      : u.pathname === "/v1/presentations/pres-1:batchUpdate");
+    if (failing) {
+      const f = opts.fail!; if (f.once) opts.fail = undefined;
+      if (!f.status) throw new TypeError("synthetic connection dropped");
+      return Response.json({ error: { status: "FAILED" } }, { status: f.status });
+    }
     if (u.pathname === "/v1/presentations" && init.method === "POST") {
       slides.push({ objectId: "p", elements: new Map() });
       return Response.json({ presentationId: "pres-1", slides: [{ objectId: "p" }] });
