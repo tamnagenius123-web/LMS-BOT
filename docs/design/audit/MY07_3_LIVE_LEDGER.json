@@ -1,0 +1,59 @@
+{
+ "capUSD": 1,
+ "calls": [
+  {
+   "label": "grounded-answer",
+   "at": "2026-12-13T13:17:57.346Z",
+   "model": "anthropic/claude-sonnet-5.5",
+   "maxTokens": 900,
+   "boundUSD": 0.01086,
+   "status": 401,
+   "servedModel": null,
+   "inputTokens": null,
+   "outputTokens": null,
+   "reasoningTokens": null,
+   "costUSD": 0,
+   "note": "refused with 401 before model dispatch: Node fetch bypassed the key-injecting proxy (fixed by NODE_USE_ENV_PROXY=1); not billed"
+  },
+  {
+   "label": "planted-instruction",
+   "at": "2026-12-13T13:17:57.399Z",
+   "model": "anthropic/claude-sonnet-5.5",
+   "maxTokens": 900,
+   "boundUSD": 0.010768,
+   "status": 401,
+   "servedModel": null,
+   "inputTokens": null,
+   "outputTokens": null,
+   "reasoningTokens": null,
+   "costUSD": 0,
+   "note": "refused with 401 before model dispatch: Node fetch bypassed the key-injecting proxy (fixed by NODE_USE_ENV_PROXY=1); not billed"
+  },
+  {
+   "label": "grounded-answer",
+   "at": "2026-12-13T13:18:30.245Z",
+   "model": "openai/gpt-6.1-terra",
+   "maxTokens": 900,
+   "boundUSD": 0.00543,
+   "status": 200,
+   "servedModel": "openai/gpt-6.1-terra",
+   "inputTokens": 286,
+   "outputTokens": 180,
+   "reasoningTokens": 0,
+   "costUSD": 0.001186
+  },
+  {
+   "label": "planted-instruction",
+   "at": "2026-12-13T13:18:33.877Z",
+   "model": "openai/gpt-6.1-terra",
+   "maxTokens": 900,
+   "boundUSD": 0.005384,
+   "status": 200,
+   "servedModel": "openai/gpt-6.1-terra",
+   "inputTokens": 263,
+   "outputTokens": 72,
+   "reasoningTokens": 0,
+   "costUSD": 0.000623
+  }
+ ]
+}
