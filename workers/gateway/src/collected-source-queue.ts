@@ -12,7 +12,7 @@ const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)
 
 /** An independent, bounded cursor per consumer. Store references only, never a login session. */
 export class CollectedSourceQueue {
-  constructor(private readonly prefix: "student-calendar" | "student-notice-classification",
+  constructor(private readonly prefix: "student-calendar" | "student-notice-classification" | "student-lecture-media",
     private readonly objects: ObjectStorePort, private readonly vault: VaultStore,
     private readonly latestReceipt: (owner: Owner) => Promise<StudentCollectionResult | null>) {}
 
@@ -82,7 +82,8 @@ export class CollectedSourceQueue {
     const snapshot = stored.data as CollectionSnapshot;
     const suffix = this.snapshotKey(namespace, snapshot.roundId, task.snapshot);
     if (key !== `${this.prefix}/pending/${suffix}`) throw new Error("collection round mismatch");
-    const courses = this.prefix === "student-notice-classification" ? snapshot.results.filter(c => c.status === "collected") : snapshot.results;
+    // Per-revision consumers (notice classification, lecture media) read only fully collected courses.
+    const courses = this.prefix !== "student-calendar" ? snapshot.results.filter(c => c.status === "collected") : snapshot.results;
     const items = courses.flatMap(c => c.snapshot.newRevisionRefs.map(source => ({ courseKey: c.target.courseKey, source })));
     for (const { courseKey, source } of items.slice(task.offset, task.offset + 3)) {
       await authorize();
