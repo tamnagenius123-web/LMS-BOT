@@ -28,7 +28,7 @@ import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
-  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, textbookTarget, unitTargets } from "./web-option-c-e2e-journey.mjs";
+  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, textbookTarget, armQuiz, boardQuizStep, calendarDecisionStep } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -301,6 +301,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       await month.and(page.locator('[aria-selected="true"]')).waitFor({ timeout: 2500 });
     });
     await snap(page, "calendar-month");
+    await calendarDecisionStep({ page, must, reply, go });
     await backStep({ page, must, origin, go });
 
     // 복습 노트 draft
@@ -349,6 +350,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       request => app.fetch(request, s.fixture.env));
     await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101, providers, google });
     await secondDeviceStep({ s, page, browser, must, target, reply, snap, origin, width, heading: LONG_TITLE, courseId: COURSE_101 });
+    await boardQuizStep({ page, must, reply, go, courseId: COURSE_101, calls: armQuiz(ownSecret, asRpc) });
+    await go(page, "settings"); // the recording steps start on 설정
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
@@ -390,7 +393,6 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal(s.count("POST /api/student/collect"), collectsBeforeReauth, "re-auth never starts a collection");
     });
     await snap(page, "reauth-done");
-    await unitTargets({ target, page, go });
     await signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading: LONG_TITLE });
     await must("no page errors, nothing left the origin", async () => {
       assert.deepEqual(s.errors, []); assert.deepEqual(s.blocked, []);

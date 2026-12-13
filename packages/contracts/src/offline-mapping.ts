@@ -38,6 +38,22 @@ export interface MappingResult {
   textbookTypos: readonly CorrectionProposal[];
 }
 
+// U48.1: one mapping attempt per attributed recording revision, recorded
+// whether or not it produced a mapping. no-material means the course had no
+// collected material anchors at the time (never an empty MappingRunData);
+// failed carries the contract's refusal. Attempts are revisions of one
+// artifact per recording, so a later material set adds a revision and never
+// rewrites the earlier attempt or its mapping.
+export type MappingAttemptStatus = "mapped" | "no-material" | "failed";
+export interface MappingAttemptData {
+  recording: AttributedRecording;
+  transcript: ArtifactRef;
+  materials: readonly ArtifactRef[]; // the course's anchored material revisions read, by refKey
+  status: MappingAttemptStatus;
+  mapping: ArtifactRef | null;       // the MappingResult, when mapped
+  reason: string | null;             // the refusal, when failed
+}
+
 export interface MappingRunData {
   algorithm: typeof MAPPING_ALGORITHM;
   transcript: ArtifactRef;

@@ -117,7 +117,11 @@ export class TaskTelemetry {
       if (run.logicalRun !== undefined)
         this.sql.run("UPDATE task_runs SET logical_run=? WHERE tenant=? AND attempt_id=?", run.logicalRun, tenant, run.attemptId);
       for (const requestId of new Set(run.paidRequests ?? [])) {
-        const owner = this.sql.rows("SELECT attempt_id FROM task_run_requests WHERE tenant=? AND request_id=?", tenant, requestId)[0];
+        const owner = this.sql.rows(`SELECT l.attempt_id, r.logical_run FROM task_run_requests l JOIN task_runs r
+          ON r.tenant=l.tenant AND r.attempt_id=l.attempt_id WHERE l.tenant=? AND l.request_id=?`, tenant, requestId)[0];
+        // TF01.3: a later attempt of the same logical run that names the same paid request (a replayed collection run
+        // on the same day) leaves it with the attempt that claimed it first, so no receipt is counted twice.
+        if (owner && run.logicalRun !== undefined && owner.logical_run === run.logicalRun) continue;
         if (owner) throw new Error("request already belongs to another attempt");
         this.sql.run("INSERT INTO task_run_requests(tenant,request_id,attempt_id) VALUES(?,?,?)", tenant, requestId, run.attemptId);
       }
