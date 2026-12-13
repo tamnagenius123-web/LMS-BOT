@@ -19,7 +19,7 @@ import {
 // the originals (ORIGINALS_FIELDS §9), and nothing here claims it as measured.
 const TTL_MS = 60_000;
 const KEY = Buffer.alloc(32, 7).toString("base64");
-const MATERIAL: CredentialMaterial = { loginId: "20229999", password: "synthetic-pw-9f3" };
+const MATERIAL: CredentialMaterial = { loginId: "syn-login-1", password: "syn-pass-1" };
 const CRED: CredentialRef = { tenantId: "tenant-a", userId: "user-a", credentialId: "ssu-login" };
 const SREF: SessionRef = { tenantId: "tenant-a", userId: "user-a", service: "lms" };
 const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["write-internal"] };
