@@ -35,9 +35,11 @@ export interface CourseDiff {
   added: readonly string[];
   changed: readonly { itemId: string; fromRevisionId: string; toRevisionId: string }[];
   removed: readonly string[] | null;
-  // Present when either round lacks a readable seen-ID ledger for this course: the lists
-  // above are then empty because nothing can be claimed, not because nothing changed.
-  notDiffable?: "sync-state-unavailable";
+  // Present when nothing can be claimed for this course, so the lists above are empty
+  // because of that, not because nothing changed: either round lacks a readable seen-ID
+  // ledger (sync-state-unavailable), or the baseline round did not collect this course
+  // (no-baseline, U53: a course added to the course set since that round).
+  notDiffable?: "sync-state-unavailable" | "no-baseline";
 }
 export interface RoundDiff {
   roundId: string; previousRoundId?: string;
