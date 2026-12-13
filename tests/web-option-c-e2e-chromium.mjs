@@ -49,6 +49,7 @@ const app = withStudentWeb(gateway, () => html);
 const LONG_TITLE = "합성 과제: 2학기 중간 프로젝트 보고서의 제출 형식과 평가 기준, 그리고 팀 구성 변경 신청 방법에 관한 아주 긴 안내 제목";
 const QUOTE = "보고서는 두 쪽 이내로 정리하세요.";
 const ASSIGNMENT_BODY = "합성 과제 원문입니다.\n" + QUOTE + "\n제출은 학생이 직접 합니다.";
+const TEXTBOOK_TEXT = "합성전사1 정사";
 const DRAFT_BODY = "합성 보고서 초안입니다. 두 쪽 이내로 정리할 내용을 적었어요.";
 const ITEMS = {
   "synthetic-source-101": [
@@ -395,13 +396,15 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await boardQuizStep({ page, must, reply, go, courseId: COURSE_101, calls: armQuiz(ownSecret, asRpc) });
     await quizDiagnosisStep({ page, must, reply, go });
     await go(page, "settings"); // the recording steps start on 설정
-    await seedCourseMaterial(s.fixture, owner, COURSE_101, "합성 전사 1");
+    // DP04.44: the textbook spells one word the way the lecturer meant it ("정사"); the synthetic STT hears "전사", one
+    // letter apart. The span still maps (4 of the anchor's 6 bigrams are heard), and the review gets a real STT proposal.
+    await seedCourseMaterial(s.fixture, owner, COURSE_101, TEXTBOOK_TEXT);
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
     await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });
     await go(page, "settings");
-    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조", materialText: "합성 전사 1" });
+    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조", materialText: TEXTBOOK_TEXT });
 
     // a later round: the school login expired
     s.state.expired = true;
