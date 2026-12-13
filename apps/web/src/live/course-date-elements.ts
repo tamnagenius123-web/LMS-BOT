@@ -1,5 +1,6 @@
 import type { AppContext } from "../core/types.js";
 import { kstStamp } from "../core/kst.js";
+import { htmlText } from "../core/html-text.js";
 import { readDateExcerpt, type CourseDate, type LmsDeadline } from "./course-dates.js";
 import { openedExcerpt, rememberExcerpt } from "./open-excerpt.js";
 
@@ -96,12 +97,15 @@ export function registerCourseDates(ctx: AppContext) {
       const button = doc.createElement("button");
       button.type = "button"; button.className = "lms-cd-open";
       const differs = row.differingBodyDates.length > 0;
-      button.textContent = ["◆ LMS 마감", count, course, row.title, kstStamp(row.dueAt), differs ? "본문 날짜와 달라요" : ""]
-        .filter(Boolean).join(" · ");
+      // U125: the assignment's own body says it is cancelled. The row is kept and marked; the quote is what the student sees.
+      const cancelled = row.bodyCancellation ? htmlText(row.bodyCancellation.text).text.trim() : "";
+      button.textContent = ["◆ LMS 마감", count, course, row.title, kstStamp(row.dueAt), differs ? "본문 날짜와 달라요" : "",
+        cancelled ? "본문에 취소라고 적혀 있어요" : ""].filter(Boolean).join(" · ");
       const detail = doc.createElement("div");
       detail.className = "lms-cd-excerpt";
       detail.setAttribute("aria-live", "polite");
       const lines = [`학교 LMS에 등록된 과제 마감이에요 · 과제 원문 「${row.title}」 저장본 기준`,
+        ...(cancelled ? [`본문에 과제 취소라고 적혀 있어요 · “${cancelled}” · LMS 마감은 지우지 않았어요. LMS에서 확인해 주세요.`] : []),
         ...(differs ? [`두 날짜가 달라요 · 본문 날짜 ${row.differingBodyDates.map(dayWords).join(", ")} · LMS 마감 ${dayWords(row.date)} · 어느 쪽도 고르지 않았어요. 두 날짜를 모두 확인해 주세요.`] : []),
         "캘린더 추가는 아직 지원되지 않아요"];
       const fill = () => detail.replaceChildren(...lines.flatMap((line, i) => i ? [doc.createElement("br"), line] : [line]));

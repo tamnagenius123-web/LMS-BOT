@@ -7,7 +7,7 @@ import type { AppC } from "./app.js";
 import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.js";
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
 import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
-import { askNotebookQuestion, FAILED_SENTENCE, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
+import { ASK_SENTENCE, askNotebookQuestion, askRequestIds, FAILED_SENTENCE, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
 import { fallbackNodes, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
 import { mountSourceDetail } from "../../memory/source-detail.js";
 import { expiredBlock } from "../../live/session-expired.js";
@@ -114,6 +114,8 @@ export function initOverlays(app: AppC) {
     host?.replaceChildren();
     refused({ kind: "denied", status: status === 409 ? 409 : 403 }, search.query);
   }
+  // U101: one request id per question across the palette's retries, so a slow answer is read back, never paid twice
+  const askIds = askRequestIds();
   /** MY07.3 ask over the hits on screen: a generated answer shows its citations; a passages-only reply says it is one. */
   async function runAsk(q: string) {
     const pin = notebook.current(), host = out(), hits = search?.hits ?? [], ctl = searchCtl, done = search?.state;
@@ -127,9 +129,12 @@ export function initOverlays(app: AppC) {
       const k = filtered.findIndex(r => r.ask); if (k >= 0) setSel(k);
     };
     asking(true);
-    const outcome = await askNotebookQuestion(pin, q, hits.map(h => h.ref), fetch, ctl.signal).catch(() => null);
+    const refs = hits.map(h => h.ref);
+    const outcome = await askNotebookQuestion(pin, q, refs, fetch, ctl.signal, askIds.for(pin, q, refs)).catch(() => null);
+    if (outcome) askIds.settle(outcome);
     asking(false);
     if (!outcome || ctl !== searchCtl || !cmd) return;
+    if (outcome.kind === "pending" || outcome.kind === "closed") { note.textContent = ASK_SENTENCE[outcome.kind]; return; }
     const openCited = (c: { evidence: { artifactId: string; revisionId: string; anchor: { start: number; end: number } }; quote: string }, chip: HTMLElement) => {
       if (notice) { notice = null; renderRows(false); }
       void detail?.open({ ...pin, source: { artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId } }, chip,
