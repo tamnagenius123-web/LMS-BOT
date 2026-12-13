@@ -30,27 +30,33 @@ function need<T extends Element>(root: ParentNode, sel: string): T {
   return found;
 }
 
-/** DP04.58: where a dialog's opener stood. A live update while the dialog is open (a usage re-read after a paid draft,
- *  a new inbox page) can re-render the view and replace the opener with an identical new element. */
-interface OpenerPlace { tag: string; data: [string, string][]; scopeId: string | null }
-function openerPlace(el: HTMLElement): OpenerPlace | null {
-  const data = el.getAttributeNames().filter(name => name.startsWith("data-")).map(name => [name, el.getAttribute(name) ?? ""] as [string, string]);
-  if (!data.length) return null; // nothing names what it opens: no stand-in can be told apart
-  return { tag: el.tagName, data, scopeId: el.parentElement?.closest<HTMLElement>("[id]")?.id || null };
+/** DP04.58: where a dialog's opener stood. A live update while the dialog is open (since #1562 a usage re-read after a
+ *  paid draft; also a new inbox page or calendar read) can re-render the view and replace the opener with a new element.
+ *  Its key is what it opens: its id, or its data-* attributes (data-student-inbox-source, data-src, ...), never its text. */
+interface OpenerPlace { tag: string; id: string; data: [string, string][]; regionId: string; viewId: string }
+const dataOf = (el: Element) => el.getAttributeNames().filter(name => name.startsWith("data-")).map(name => [name, el.getAttribute(name) ?? ""] as [string, string]);
+const shown = (el: Element) => el.getClientRects().length > 0;
+function openerPlace(el: HTMLElement): OpenerPlace {
+  return { tag: el.tagName, id: el.id, data: dataOf(el), regionId: el.parentElement?.closest<HTMLElement>("[id]")?.id ?? "",
+    viewId: el.closest<HTMLElement>(".view[id]")?.id ?? "" };
 }
-/** The element now standing where a replaced opener stood: same tag and the same data-* identity (what it opens), first
- *  inside the region that held it, then anywhere in the page; a rendered one first. Null when none matches. */
+/** Where focus goes when a dialog closes and its opener was replaced: the element now standing in its place (the same key,
+ *  in its old region, then in its view), else the current view's heading, so focus is never left on <body>. */
 function standIn(doc: Document, place: OpenerPlace): HTMLElement | null {
+  const byId = place.id ? doc.getElementById(place.id) : null;
+  if (byId && !byId.closest("dialog")) return byId;
   const same = (el: Element): el is HTMLElement => el instanceof HTMLElement && el.tagName === place.tag && !el.closest("dialog")
-    && el.getAttributeNames().filter(name => name.startsWith("data-")).length === place.data.length
-    && place.data.every(([name, value]) => el.getAttribute(name) === value);
-  const scope = place.scopeId ? doc.getElementById(place.scopeId) : null;
-  for (const root of scope ? [scope, doc] : [doc]) {
-    const found = [...root.querySelectorAll(place.tag)].filter(same);
-    const shown = found.find(el => el.getClientRects().length > 0) ?? found[0];
-    if (shown) return shown;
+    && dataOf(el).length === place.data.length && place.data.every(([name, value]) => el.getAttribute(name) === value);
+  const region = place.regionId ? doc.getElementById(place.regionId) : null, view = place.viewId ? doc.getElementById(place.viewId) : null;
+  if (place.data.length) for (const root of [region, view]) {
+    const found = root ? [...root.querySelectorAll(place.tag)].filter(same) : [];
+    const pick = found.find(shown) ?? found[0];
+    if (pick) return pick;
   }
-  return null;
+  const root = view?.isConnected && shown(view) ? view : [...doc.querySelectorAll<HTMLElement>(".view")].find(shown);
+  const heading = root?.querySelector<HTMLElement>("h1, h2, h3, [role=heading]");
+  if (heading && !heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+  return heading ?? null;
 }
 
 export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch,
@@ -76,7 +82,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   let returnPlace: OpenerPlace | null = null;
   const show = (d: HTMLDialogElement) => {
     returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
-    returnPlace = returnFocus ? openerPlace(returnFocus) : null;
+    returnPlace = returnFocus && returnFocus !== doc.body ? openerPlace(returnFocus) : null;
     if (!d.open) { d.showModal(); entries.get(d)?.opened(); }
   };
   for (const d of [add, source, material]) {
