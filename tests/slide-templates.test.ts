@@ -38,7 +38,7 @@ test("the lint refuses a non-canonical role, an off-grid box, a box off the canv
 });
 
 test("bold-title keeps primary for source links only: no text slot or fill uses it for content emphasis", () => {
-  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(bold.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), roles.join(","));
 });
 
@@ -95,7 +95,7 @@ test("data-focus lints clean, and the lint refuses an unscoped data mark, a weak
   assert.match(lintTemplate(withData({ label: { style: "caption", color: "hairline" } }, 1), tokens).join("\n"), /label hairline on surface-1 is .*below 4\.5:1/);
   assert.match(lintTemplate(withData({ card: { fill: "surface-1", radius: "radius-pill" } }, 1), tokens).join("\n"), /role radius-pill is not in the compiled profile/);
   assert.match(lintTemplate(withData({ mark: "chart-2" }, 0), tokens).join("\n"), /a chart slot and only a chart slot carries a data mark/);
-  const roles = Object.values(data.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(data.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), "primary stays a source-link and data-mark role");
 });
 
@@ -141,7 +141,7 @@ const withContent = (t: SlideTemplate, i: number, patch: object): SlideTemplate 
 test("card-grid lints clean, keeps primary off its slots, and its lint refuses misplaced, off-width, mis-surfaced or low-contrast cards", () => {
   assert.equal(grid.id, "card-grid"); assert.equal(grid.revision, "card-grid@c5.1"); assert.equal(grid.grid, "columns");
   assert.deepEqual(lintTemplate(grid, tokens), []);
-  const roles = Object.values(grid.slides).flat().flatMap(s => "fill" in s ? [s.fill] : [s.color, s.on, ...s.card ? Object.values(s.card) : []]);
+  const roles = Object.values(grid.slides).flat().flatMap(s => "fill" in s ? [s.fill] : "fit" in s ? [] : [s.color, s.on, ...s.card ? Object.values(s.card) : []]);
   assert.ok(!roles.includes("primary"), roles.join(","));
   const card = { fill: "surface-1", radius: "radius-group", border: "hairline" };
   assert.match(lintTemplate(withContent(grid, 0, { card, on: "surface-1" }), tokens).join("\n"), /only stats and bullets slots lay items out on cards/);
@@ -181,7 +181,7 @@ const dark = SLIDE_TEMPLATES["dark-keynote"]!;
 test("dark-keynote is an ink template that lints clean, and the citation pair is checked wherever marks sit", () => {
   assert.equal(dark.mode, "ink"); assert.equal(dark.revision, "dark-keynote@c6.1"); assert.equal(dark.grid, "columns");
   assert.deepEqual(lintTemplate(dark, tokens), []);
-  const roles = Object.values(dark.slides).flat().map(s => "fill" in s ? s.fill : s.color);
+  const roles = Object.values(dark.slides).flat().map(s => "fill" in s ? s.fill : "color" in s ? s.color : "image");
   assert.ok(!roles.includes("primary"), roles.join(","));
   // Placement check: primary citation marks on the ink canvas are refused (3.09:1), and the same check guards paper templates.
   assert.match(lintTemplate({ ...dark, citation: undefined }, tokens).join("\n"), /citation primary on canvas is 3\.09:1, below 4\.5:1/);

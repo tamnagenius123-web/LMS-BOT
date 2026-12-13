@@ -236,15 +236,16 @@ function draftRequest(body: unknown): WorkspaceDraftRequest | null {
     citedSources: (citedSources as { messageId: string; sourceHash: string }[]).map(c => ({ messageId: c.messageId, sourceHash: c.sourceHash })) };
 }
 
-// Same-origin JSON POST, at most 64 KiB; anything else is answered before the owner is even looked up.
-async function jsonPost(request: Request, url: URL): Promise<Response | { body: unknown }> {
+// Same-origin JSON POST, at most `limit` characters (64 Ki by default); anything else is answered before the owner is
+// even looked up. `tooLarge` names the refusal for a body past the limit.
+async function jsonPost(request: Request, url: URL, limit = 64 * 1024, tooLarge?: string): Promise<Response | { body: unknown }> {
   if (request.method !== "POST") return reply(request, { status: "method_not_allowed" }, 405, { allow: "POST" });
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin || url.search) return reply(request, { status: "forbidden" }, 403);
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
     return reply(request, { status: "bad_request" }, 415);
   try {
     const text = await request.text();
-    if (text.length > 64 * 1024) return reply(request, { status: "bad_request" }, 413);
+    if (text.length > limit) return reply(request, tooLarge ? { status: "bad_request", reason: tooLarge } : { status: "bad_request" }, 413);
     return { body: JSON.parse(text) };
   } catch { return reply(request, { status: "bad_request" }, 400); }
 }
@@ -302,8 +303,11 @@ function slidesPlan(body: unknown): SlidesExportPlan | null {
   } catch { return null; }
 }
 
+// A large study page outlines to roughly 155 KB of deck JSON (SK03.14's measure for 20 units × 12 bullets); 1 Mi leaves
+// room for larger pages while bounding the plan. A bigger deck is refused by name, never cut short.
+const SLIDES_EXPORT_MAX = 1024 * 1024;
 async function handleSlidesExport(request: Request, env: StudentWorkspaceEnv, url: URL): Promise<Response> {
-  const read = await jsonPost(request, url);
+  const read = await jsonPost(request, url, SLIDES_EXPORT_MAX, "deck_too_large");
   if (read instanceof Response) return read;
   const plan = slidesPlan(read.body);
   if (!plan) return reply(request, { status: "bad_request", reason: "deck_invalid" }, 400);

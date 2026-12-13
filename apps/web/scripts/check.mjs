@@ -5,6 +5,7 @@
 //                                   [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early,
 //                                    full,rejected,needs-user,reauth,offline,first-vs-later] [--jobs 3] [--shard 1/2]
 //                                   [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,gate2,needs,keys,connected,gate3,r3c,gate4,r5,r7,r8]]
+//   node apps/web/scripts/check.mjs --list [same flags]   prints the rows that run would render, one key per line, and exits
 //
 // PREVIEW (?mode=preview, the synthetic story).
 // Builds dist/index.html, serves it on 127.0.0.1, and for every option × view renders 1440 and 390 (light),
@@ -66,7 +67,9 @@
 // Every other /api/* and /memory/* call answers what that gateway state would (401, 403, 503). The browser clock is fixed
 // at Tue 2026-09-15 10:17 KST, a week and time the synthetic story never uses, so a date or time from the story is a leak.
 // Per scenario × option: today, settings and courses at 1440 and 390 (and 360×740 for option c); board, notes and calendar at
-// 1440; and the empty hash at 1440 (default route). --jobs n renders n pages at once; --shard k/n keeps every n-th render.
+// 1440; and the empty hash at 1440 (default route). --jobs n renders n pages at once; --shard k/n keeps every n-th render
+// (and every n-th onboarding unit: its corpus row, then each group); the shards of one run are disjoint and together
+// are exactly that run (tests/web-check-plan.test.ts, over --list).
 // Each render is checked for:
 //   console    no console or page errors, and no unmocked request answered ≥ 400 (the browser's own 'Failed to load
 //              resource' lines for the mocked 401/403/503 are expected and only counted)
@@ -125,11 +128,14 @@ import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { fixtureMarkers as storyMarkers } from "./fixture-markers.mjs";
 import { SCENARIOS as MORE, SCENARIO_TEXT } from "./check-scenarios.mjs";
+import { ONBOARDING_GROUPS as ONBOARDING_ALL, onboardingPlan, parseJobs, parseShard, shardRows } from "./check-plan.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
 const outDir = args.find(a => !a.startsWith("--") && !args[args.indexOf(a) - 1]?.startsWith("--"));
-if (!outDir) { console.error("usage: node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b] [--views today] [--port 8931] [--no-build]"); process.exit(2); }
+/** --list prints the rows this shard would run, one key per line, and exits before anything is built or launched. */
+const LIST = args.includes("--list");
+if (!outDir && !LIST) { console.error("usage: node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b] [--views today] [--port 8931] [--no-build]"); process.exit(2); }
 const OPTIONS = flag("options", "a,b,c,d").split(",");
 const VIEWS = flag("views", "today,board,notes,calendar,courses,settings").split(",");
 const PORT = Number(flag("port", "8931"));
@@ -139,14 +145,17 @@ const heightOf = width => width === 360 ? 740 : width < 500 ? 844 : 900;
 const MODES = flag("modes", "preview,live").split(",");
 const SCENARIOS = flag("scenarios", "signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early,full,rejected,needs-user,reauth,offline,first-vs-later").split(",");
 /** --jobs n renders n pages at once (default 1: the checking/early scenarios read at fixed times); --shard k/n runs every
- *  n-th render starting at the k-th (1-based), so n machines split one run (issue #860). */
-const JOBS = Math.max(1, Number(flag("jobs", "1")) || 1);
-const [SHARD_K, SHARD_N] = (flag("shard", "1/1")).split("/").map(Number);
+ *  n-th render starting at the k-th (1-based), so n machines split one run (issue #860). Onboarding groups run one after
+ *  another in their shard. Malformed values exit 2 instead of silently running nothing (check-plan.mjs). */
+let JOBS, SHARD, ONBOARDING;
+try {
+  JOBS = parseJobs(flag("jobs", "1")); SHARD = parseShard(flag("shard", "1/1"));
+  ONBOARDING = onboardingPlan(flag("groups", null)?.split(",") ?? null, SHARD);
+} catch (error) { console.error(error.message); process.exit(2); }
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const require = createRequire(import.meta.url);
-let playwright;
-try { playwright = require("playwright"); } catch { playwright = require(join(execSync("npm root -g").toString().trim(), "playwright")); }
+const loadPlaywright = () => { try { return require("playwright"); } catch { return require(join(execSync("npm root -g").toString().trim(), "playwright")); } };
 
 // ---------- live scenarios (the gateway's student API, mocked) ----------
 /** Tue 2026-09-15 10:17 KST: no date or time of the synthetic story (11/30–12/11, 07:30 …) can come from this clock. */
@@ -316,6 +325,16 @@ async function fixtureMarkers() {
   return markers;
 }
 
+if (LIST) {
+  const keys = shardRows(planJobs(), SHARD).map(({ key }) => key);
+  if (MODES.includes("onboarding")) {
+    if (ONBOARDING.corpus) keys.push("onboarding corpus");
+    for (const group of ONBOARDING.groups ?? ONBOARDING_ALL) keys.push(`onboarding ${group} ${OPTIONS.join(",")}`);
+  }
+  // exit only once the list is flushed: process.exit right after a write to a pipe can cut it short
+  await new Promise(resolve => process.stdout.write(keys.map(key => key + "\n").join(""), resolve));
+  process.exit(0);
+}
 if (!args.includes("--no-build")) execFileSync(process.execPath, [join(web, "build.mjs")], { stdio: "inherit" });
 const html = await readFile(join(web, "dist/index.html"));
 const server = createServer((req, res) => {
@@ -396,7 +415,7 @@ const probe = () => {
     option: document.documentElement.dataset.option, css: document.querySelector("#lms-option-css")?.textContent?.length ?? 0 };
 };
 
-const browser = await playwright.chromium.launch();
+const browser = await loadPlaywright().chromium.launch();
 const results = [];
 async function run(option, view, width, variant) {
   const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: variant === "reduced" ? "reduce" : "no-preference" });
@@ -649,34 +668,40 @@ async function liveRun(scen, option, view, width) {
   await ctx.close();
 }
 
-/** Runs the jobs `JOBS` at a time, keeping only this shard's share (--shard k/n). */
-async function runJobs(jobs) {
-  const mine = jobs.filter((_, i) => i % SHARD_N === SHARD_K - 1);
-  let next = 0;
-  await Promise.all(Array.from({ length: Math.min(JOBS, mine.length) }, async () => { while (next < mine.length) await mine[next++](); }));
-}
-
-try {
-  const jobs = [];
+/** Every preview and live row of this run, in order, as { key, run }; --shard keeps every n-th (check-plan.mjs). */
+function planJobs() {
+  const jobs = [], job = (key, run) => jobs.push({ key, run });
   if (MODES.includes("preview")) for (const o of OPTIONS) {
-    for (const v of VIEWS) { jobs.push(() => run(o, v, 1440, ""), () => run(o, v, 390, ""), () => run(o, v, 1440, "dark")); }
-    for (const v of VIEWS.filter(x => x === "today" || x === "calendar")) jobs.push(() => run(o, v, 1440, "auth"), () => run(o, v, 390, "auth"));
-    for (const v of VIEWS.filter(x => x === "today" || x === "board")) jobs.push(() => run(o, v, 1440, "reduced"));
-    if (VIEWS.includes("today")) jobs.push(() => connections(o, 1440), () => connections(o, 390));
+    for (const v of VIEWS) for (const [w, variant] of [[1440, ""], [390, ""], [1440, "dark"]]) job(`preview ${o} ${v} ${w} ${variant}`.trim(), () => run(o, v, w, variant));
+    for (const v of VIEWS.filter(x => x === "today" || x === "calendar")) for (const w of [1440, 390]) job(`preview ${o} ${v} ${w} auth`, () => run(o, v, w, "auth"));
+    for (const v of VIEWS.filter(x => x === "today" || x === "board")) job(`preview ${o} ${v} 1440 reduced`, () => run(o, v, 1440, "reduced"));
+    if (VIEWS.includes("today")) for (const w of [1440, 390]) job(`connections ${o} ${w}`, () => connections(o, w));
   }
   // a scenario marked only: c runs for the other options only when --scenarios names it
   const named = args.includes("--scenarios");
   if (MODES.includes("live")) for (const scen of SCENARIOS) for (const o of OPTIONS) {
     if (LIVE[scen].only && LIVE[scen].only !== o && !named) continue;
-    jobs.push(() => liveRun(scen, o, "default", 1440));
+    job(`live ${scen} ${o} default 1440`, () => liveRun(scen, o, "default", 1440));
     for (const v of VIEWS) {
-      jobs.push(() => liveRun(scen, o, v, 1440));
-      if (["today", "settings", "courses"].includes(v)) for (const w of NARROW) if (w !== 360 || o === "c") jobs.push(() => liveRun(scen, o, v, w));
+      job(`live ${scen} ${o} ${v} 1440`, () => liveRun(scen, o, v, 1440));
+      if (["today", "settings", "courses"].includes(v)) for (const w of NARROW) if (w !== 360 || o === "c") job(`live ${scen} ${o} ${v} ${w}`, () => liveRun(scen, o, v, w));
     }
   }
-  await runJobs(jobs);
-  if (MODES.includes("onboarding")) await (await import("./check-onboarding.mjs")).runOnboarding({ browser, port: PORT, outDir, options: OPTIONS, results,
-    markers: MARKERS, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups: flag("groups", null)?.split(",") ?? null });
+  return jobs;
+}
+/** Runs this shard's rows `JOBS` at a time (--jobs n, --shard k/n). */
+async function runJobs(jobs) {
+  const mine = shardRows(jobs, SHARD);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(JOBS, mine.length) }, async () => { while (next < mine.length) await mine[next++].run(); }));
+}
+
+try {
+  await runJobs(planJobs());
+  // Onboarding runs its corpus row and then its groups one after another; a shard runs every n-th of those units.
+  const { corpus, groups } = ONBOARDING;
+  if (MODES.includes("onboarding") && (corpus || groups?.length !== 0)) await (await import("./check-onboarding.mjs")).runOnboarding({ browser, port: PORT, outDir, options: OPTIONS, results,
+    markers: MARKERS, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups, corpus });
 } finally { await browser.close(); server.close(); }
 const failed = results.filter(r => Object.values(r.checks).includes("FAIL"));
 const live = results.filter(r => r.mode === "live"), liveFailed = failed.filter(r => r.mode === "live");

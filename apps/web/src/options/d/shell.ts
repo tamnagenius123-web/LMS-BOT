@@ -96,7 +96,7 @@ export function shellHTML(live: boolean): string {
       <button type="button" class="btn quiet sm icon mob-only" id="d-open-cmd-m" aria-label="검색">${icon("search")}</button>
       <button type="button" class="btn quiet sm icon" id="d-theme" aria-label="테마 전환"></button>
     </header>
-    <div class="vt-main" id="d-views">
+    <div class="vt-main" id="d-views" tabindex="-1">
       ${NAV.map(([v]) => `<section class="view" data-view="${v}" id="dv-${v}" hidden></section>`).join("")}
     </div>
   </div>
@@ -410,9 +410,12 @@ export function initShell(app: AppD): Shell {
       pv.innerHTML = `<div class="ci-chip">${orb()}<b>${p.type}</b><span><span class="k">건드리는 것</span> ${esc(p.touch)}</span><span><span class="k">예상 비용</span> <span class="num">${p.cost}</span></span><span><span class="k">근거 범위</span> ${esc(p.scope)}</span><span><span class="k">하지 않는 것</span> 제출 · LMS 쓰기</span></div>`;
     } else pv.hidden = true;
   }
+  let cmdBack: HTMLElement | null = null;
   app.openCmd = (from, viaKey) => {
     const s = must("#d-cmd");
     if (!s.hidden) return;
+    const active = document.activeElement;
+    cmdBack = from ?? (active instanceof HTMLElement && active !== document.body ? active : null);
     s.hidden = false; sel = 0;
     const inp = must<HTMLInputElement>("#d-cmd-input"); inp.value = "";
     renderList("");
@@ -422,9 +425,12 @@ export function initShell(app: AppD): Shell {
     anim(s, [{ opacity: 0 }, { opacity: 1 }], { duration: 120 });
     life.timeout(() => inp.focus(), 10);
   };
+  /** Closes and gives focus back to what had it when the palette opened (WCAG 2.4.3), else to the views. */
   function closeCmd() {
     const s = must("#d-cmd");
     if (s.hidden) return;
+    const back = cmdBack; cmdBack = null;
+    if (back?.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true }); else must("#d-views").focus({ preventScroll: true });
     void done(anim(s, [{ opacity: 1 }, { opacity: 0 }], { duration: 140 })).then(() => { s.hidden = true; });
   }
   function choose(i: number) {

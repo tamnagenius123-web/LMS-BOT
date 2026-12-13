@@ -331,7 +331,7 @@ const recorderInit = () => {
 };
 
 export async function runOnboarding(env) {
-  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups } = env;
+  const { browser, port, outDir, options, results, markers, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups, corpus: withCorpus = true } = env;
   const origin = `http://127.0.0.1:${port}`;
   const want = g => !groups || groups.includes(g);
   const SIGNED_OUT = { connection: [200, { state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null }],
@@ -353,7 +353,7 @@ export async function runOnboarding(env) {
   const core = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
   const corpus = [...core.exampleStrings(), ...core.arriveStrings(), ...core.beatStrings(), ...core.stageStrings()];
   const corpusHits = markerHits(corpus.join("\n"), markers);
-  report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
+  if (withCorpus) report({ name: "onb-corpus", checks: { O4: corpusHits.length ? "FAIL" : "ok" } }, { O4: corpusHits.length ? [`corpus × markers: ${corpusHits.join(", ")}`] : [] }, `${corpus.length} strings × ${markers.length} markers`);
   const FIELDS = "completed,example,exit,skipped,step,tour,updatedAt,v";
 
   function report(row, notes, extra = "") {
@@ -963,14 +963,18 @@ export async function runOnboarding(env) {
     };
     /** Keys while a landing plays (repair r6, keys-landing-window): ~100 ms after the key that lands, the stage is still on
      *  screen and #app inert until the landing uncovers today (LAND.reveal); 'g c' and Ctrl+K then reach nothing (landed
-     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing. */
+     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing: the
+     *  caller holds the page's timers before the key that lands (issue #860), so a slow machine cannot reach the reveal
+     *  first, and the record, written at once, shows the landing has begun. The timers are released after the read. */
     const landingKeys = async where => {
       await sleep(100);
       for (const k of ["g", "c", "Control+k"]) await page.keyboard.press(k);
       const mid = await page.evaluate(() => { const s = document.querySelector("#lms-onboarding");
         return { onb: document.documentElement.dataset.lmsOnb ?? null, inert: !!document.querySelector("#app")?.inert, up: !!s && !s.hidden && s.dataset.mode === "stage" }; });
-      judge("K1", mid.onb === "stage" && mid.inert && mid.up,
-        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up}`);
+      const r = await c.record();
+      await releaseTimers();
+      judge("K1", mid.onb === "stage" && mid.inert && mid.up && r?.completed === true,
+        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up} record completed=${r?.completed}`);
     };
     /** After a landing: today, no stage, and nothing the keys could have opened in the hidden option. */
     const landed = async where => {
@@ -983,21 +987,37 @@ export async function runOnboarding(env) {
       const hash = await page.evaluate(() => location.hash);
       judge("K1", hash === "#calendar", `${where}: 'g c' after the landing reached the option: hash=${JSON.stringify(hash)}`);
     };
-    // 00: Enter, then Space (after ↻ 다시 보기 replays the card), with focus on <body> cut the proof card to its end
+    // 00: Enter, then Space, with focus on <body> cut a playing proof card to its end. The card's phases run on the page's
+    // timers, so on a busy machine it could reach its end before the key and the judge would prove nothing (issue #860).
+    // Each key therefore replays the card (↻ 다시 보기) with the page's timers held, so it is still at its plain title
+    // when the key lands; the timers are released right after (ones the page cleared, as the key's cut does, are dropped).
+    const holdTimers = () => page.evaluate(() => {
+      const real = { set: window.setTimeout, clear: window.clearTimeout }, held = new Map();
+      let next = 0;
+      window.__k1Held = { real, held };
+      window.setTimeout = (fn, ms, ...rest) => { const id = -++next; held.set(id, [fn, ms, rest]); return id; };
+      window.clearTimeout = id => { if (!held.delete(id)) real.clear.call(window, id); };
+    });
+    const releaseTimers = () => page.evaluate(() => {
+      const { real, held } = window.__k1Held; delete window.__k1Held;
+      window.setTimeout = real.set; window.clearTimeout = real.clear;
+      for (const [fn, ms, rest] of held.values()) real.set.call(window, fn, ms, ...rest);
+    });
     await loaded(c);
     await page.waitForFunction(() => document.querySelector("#lms-onboarding[data-step='arrive'] .lms-onb-proof"), null, { timeout: 6000 }).catch(() => undefined);
     for (const key of ["Enter", "Space"]) {
-      if (key === "Space") { await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first()); await sleep(60); }
+      await holdTimers();
+      await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first());
       await body();
       const before = (await at()).phase;
-      await page.keyboard.press(key); await sleep(60);
+      await page.keyboard.press(key); await releaseTimers(); await sleep(60);
       const after = await at();
       judge("K1", before !== "end" && after.phase === "end" && after.up && after.step === "arrive",
         `00 ${key} on body: proof card ${before} → ${after.phase} (end expected at once) stage=${after.up ? after.step : "closed"}`);
     }
     await chords("00", "arrive");
     await frame("00-keys");
-    await body(); await page.keyboard.press("Escape");
+    await body(); await holdTimers(); await page.keyboard.press("Escape");
     await landingKeys("00 Esc");
     await landed("00-esc-landed");
     // the gate, on a fresh first visit: the same chords with focus on <body>
@@ -1033,7 +1053,7 @@ export async function runOnboarding(env) {
     }
     await frame("gate-keys", { arrival: true });
     // Esc outside the form = 나중에 연결
-    await body(); await page.keyboard.press("Escape");
+    await body(); await holdTimers(); await page.keyboard.press("Escape");
     await landingKeys("gate Esc");
     await landed("gate-esc-landed");
   });
@@ -1510,8 +1530,7 @@ export async function runOnboarding(env) {
   //   R7B (U2) after a landing (00 바로 연결 → 나중에 연결), an option's palette (Ctrl+K) — and its agent panel (Ctrl+J,
   //       named '에이전트 패널') when its box meets the landing dock's — open over the dock: the dock is not hit at its
   //       centre and none of its buttons can take focus; a panel that does not meet the dock leaves it up; once each
-  //       closes by the option's own gesture (the palette: Esc; the panel: Esc in a, c, d, and in b the toggle that
-  //       opened it, Ctrl+J — see r7Close) the dock is back (hit at its centre) and focus is not pulled into it. The
+  //       closes with Esc (the palette and the panel, in every option — see r7Close) the dock is back (hit at its centre) and focus is not pulled into it. The
   //       control: the dock is hit at its centre once landed. At 1440 and 390 for every option, and c at 1366×768
   //       (r7-land-c-1366, repair r9b: c's panel is an in-flow grid column that meets the dock there, by 37 px). The
   //       same judgement as the page scrolls (r7-scroll-b-1440, repair r9b): b's panel at 1440 is sticky in the page's
@@ -1612,13 +1631,10 @@ export async function runOnboarding(env) {
     }
     return took;
   };
-  /** R7B closes what it opened with the option's own gesture; what is judged once it is closed is the same for all. The
-   *  palette: Esc in every option. The agent panel: Esc in a, c and d, which close it so; in b its toggle, Ctrl/⌘+J (the
-   *  key that opened it; its ✕ does the same). b's panel is a docked third column at 1440, not a modal, and b's Esc
-   *  closes only its palette and takeover sheet (repair r9: with Esc here the b rows judged the panel still open, not
-   *  the dock). At 390 the same panel is a fixed sheet over most of the screen that Esc does not close either: an
-   *  option-b accessibility follow-up, not R7B's to judge. */
-  const r7Close = (option, what) => what === "panel" && option === "b" ? "Control+j" : "Escape";
+  /** R7B closes what it opened with Esc in every option: the palette, and the agent panel (b's too since DP04.11, #859:
+   *  its docked column at 1440 and its sheet at 760 px and below close on Esc, as a, c and d do). What is judged once it
+   *  is closed is the same for all. */
+  const r7Close = () => "Escape";
   /** 00 바로 연결 → 나중에 연결, and R7B's control: the dock is hit at its centre once landed. */
   const r7Landing = async c => {
     const { page, judge, frame } = c;
@@ -1643,7 +1659,7 @@ export async function runOnboarding(env) {
       if (what === "palette") judge("R7B", d.modal.length > 0 && !d.hit && !took.length, `${at}: the dock hit at its centre=${d.hit} (under: ${d.under}) · dock buttons that take focus=${JSON.stringify(took)}`);
       else if (d.meets) judge("R7B", !d.hit && !took.length, `${at}: the dock hit at its centre=${d.hit} · dock buttons that take focus=${JSON.stringify(took)}`);
       else judge("R7B", d.panel && d.hit, `${at}: a panel that does not meet the dock leaves it up: hit at its centre=${d.hit} (under: ${d.under})`);
-      const close = r7Close(option, what);
+      const close = r7Close();
       await page.keyboard.press(close); await sleep(900);
       const back = await page.evaluate(r7DockProbe);
       judge("R7B", !!back && !back.modal.length && !back.panel && back.hit && !back.inDock,

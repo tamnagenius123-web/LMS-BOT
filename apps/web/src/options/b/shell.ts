@@ -10,8 +10,14 @@ import { cname, course, hm, hours, isLive, liveAccountLine, liveRound, liveWhy, 
 import { $, $$, anim, clamp, closest, done, E, enter, esc, ICON, must, reduced, setTicker, sleep, thinkPill, toast, type ThinkPill } from "./kit.js";
 
 type VT = { finished: Promise<void>; ready: Promise<void> };
-const startVT = (cb: () => void): VT | null =>
-  typeof document.startViewTransition === "function" && !reduced() ? document.startViewTransition(cb) as unknown as VT : null;
+/** A transition skipped by the next one (a second route before the first lands) rejects `ready` with an AbortError; the
+ *  update still runs, so the view still lands. The rejection is expected and is handled here, once for every caller. */
+const startVT = (cb: () => void): VT | null => {
+  if (typeof document.startViewTransition !== "function" || reduced()) return null;
+  const vt = document.startViewTransition(cb) as unknown as VT;
+  vt.ready.catch(() => undefined);
+  return vt;
+};
 
 const SYMBOLS: Record<string, string> = {
   today: '<path d="M3.5 6.5h13M3.5 10h13M3.5 13.5h8"/><rect x="2.5" y="3" width="15" height="14" rx="3"/>',
@@ -78,6 +84,7 @@ export function shellHTML(live = false): string {
       </header>
       <div class="views" id="views" tabindex="-1">${views}</div>
     </main>
+    <div class="agent-scrim" id="agentScrim" data-act="panel-close" aria-hidden="true"></div>
     <aside class="agent-panel" id="agentPanel" aria-label="에이전트 패널" hidden>
       <header class="ap-h"><span class="ap-mark">${ICON("agent")}</span><b>에이전트</b><span class="mono dim">⌘J</span><span class="grow"></span><button class="icon-btn sm" type="button" data-act="panel" aria-label="닫기">${ICON("x")}</button></header>
       <div class="ap-body" id="apBody"></div>
@@ -361,9 +368,18 @@ export function initShell(app: AppB): Shell {
       <section class="ap-sec readback-sec"><h4 class="sec-s">수집 시연 · 합성 판독</h4><div id="apReadback"></div></section>`;
     ctx.ui.renderReadback(must("#apReadback"));
   }
+  let panelBack: HTMLElement | null = null;
   app.togglePanel = force => {
     const p = must("#agentPanel"), shell = must("#b-app"), open = force ?? p.hidden;
     if (open === !p.hidden) { if (open) renderPanel(); return; }
+    const active = document.activeElement;
+    if (open) panelBack = active instanceof HTMLElement && active !== document.body && !p.contains(active) ? active : null;
+    else { // focus inside the closing panel (or already on <body>) goes back to what opened it (WCAG 2.4.3)
+      const back = panelBack; panelBack = null;
+      if (!active || active === document.body || p.contains(active)) {
+        if (back?.isConnected && !back.closest("[inert], [hidden]")) back.focus({ preventScroll: true }); else must("#views").focus({ preventScroll: true });
+      }
+    }
     if (open) { renderPanel(); p.hidden = false; shell.classList.add("panel-open"); anim(p, [{ opacity: 0, transform: "translateX(16px)" }, { opacity: 1, transform: "none" }], { dur: 350, ease: E.sheet }); }
     else { shell.classList.remove("panel-open"); anim(p, [{ opacity: 1 }, { opacity: 0, transform: "translateX(10px)" }], { dur: 245 }).finished.then(() => { p.hidden = true; }, () => { p.hidden = true; }); }
     life.timeout(() => { for (const mod of Object.values(app.mods)) mod.onChange(m(), { scopes: [], source: "effect" }); }, 380);
@@ -491,9 +507,13 @@ export function initShell(app: AppB): Shell {
     hl.style.transform = `translateY(${row.offsetTop}px)`; hl.style.height = row.offsetHeight + "px";
     row.scrollIntoView({ block: "nearest" });
   }
+  let cmdBack: HTMLElement | null = null, cmdOpen = false;
   app.openCmd = from => {
     const ck = must("#cmdk");
     if (!ck.hidden) return;
+    cmdOpen = true;
+    const active = document.activeElement;
+    cmdBack = from ?? (active instanceof HTMLElement && active !== document.body ? active : null);
     ck.hidden = false; must<HTMLInputElement>("#cmdkInput").value = ""; cmdIdx = 0; renderCmd("");
     const box = must(".cmdk-box");
     if (from && !reduced()) {
@@ -504,9 +524,13 @@ export function initShell(app: AppB): Shell {
     anim($(".cmdk-scrim"), [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: "linear" });
     must<HTMLInputElement>("#cmdkInput").focus();
   };
+  /** Closes and gives focus back to what had it when the palette opened (WCAG 2.4.3), else to the views. */
   function closeCmd() {
     const ck = must("#cmdk");
-    if (ck.hidden) return;
+    if (ck.hidden || !cmdOpen) return; // Esc reaches the input and the document: close (and give focus back) once
+    cmdOpen = false;
+    const back = cmdBack; cmdBack = null;
+    if (back?.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true }); else must("#views").focus({ preventScroll: true });
     anim($(".cmdk-box"), [{ opacity: 1 }, { opacity: 0 }], { dur: 140 });
     anim($(".cmdk-scrim"), [{ opacity: 1 }, { opacity: 0 }], { dur: 140, ease: "linear" }).finished.then(() => { ck.hidden = true; }, () => { ck.hidden = true; });
   }
@@ -541,6 +565,7 @@ export function initShell(app: AppB): Shell {
     if (a === "cmdk") app.openCmd(b);
     else if (a === "cmdk-close") closeCmd();
     else if (a === "panel") app.togglePanel();
+    else if (a === "panel-close") app.togglePanel(false);
     else if (a === "theme") toggleTheme(b);
     else if (a === "takeover") app.openTakeover(b);
     else if (a === "takeover-close") closeTakeover();
@@ -570,7 +595,11 @@ export function initShell(app: AppB): Shell {
     if (document.querySelector("dialog[open]")) return; // the shared core dialogs own the keyboard while open
     if (mod && k === "k") { e.preventDefault(); must("#cmdk").hidden ? app.openCmd() : closeCmd(); return; }
     if (mod && k === "j") { e.preventDefault(); app.togglePanel(); return; }
-    if (e.key === "Escape") { if (!must("#cmdk").hidden) { closeCmd(); return; } if (!must("#takeover").hidden) { closeTakeover(); return; } }
+    if (e.key === "Escape") {
+      if (!must("#cmdk").hidden) { closeCmd(); return; }
+      if (!must("#takeover").hidden) { closeTakeover(); return; }
+      if (!must("#agentPanel").hidden) { e.preventDefault(); app.togglePanel(false); return; } // as a, c and d
+    }
     if (typing || !must("#cmdk").hidden || !must("#takeover").hidden) return;
     if (app.mods[app.view]?.key?.(e)) return;
     if (e.key === "/") { e.preventDefault(); app.openCmd(); return; }

@@ -1,0 +1,247 @@
+{
+ "deck": {
+  "template": "photo-cover",
+  "templateRevision": "photo-cover@c3.1",
+  "profile": {
+   "contractVersion": "0.2.0-draft.1",
+   "sha256": "0520277c21bb8bf59ac35f0ec6378dfdeede1ccbe9afefb60d965849cb39d6cd"
+  },
+  "exportClaims": [
+   {
+    "target": "slides",
+    "status": "NOT_RUN",
+    "condition": "SK03.7 Slides readback; the current plan refuses image slots by name, and an exported photo must read back with the same bytes, crop and band"
+   },
+   {
+    "target": "pptx",
+    "status": "NOT_RUN",
+    "condition": "SK03.2 export-only adapter; the focal crop may land a few pixels differently per target, so the recorded focal x/y travels with the image and the crop is re-measured on readback"
+   }
+  ],
+  "sources": [
+   "uploads/ds-week8@r3 p. 1",
+   "uploads/ds-week8@r3 p. 2",
+   "uploads/ds-week8@r3 p. 3",
+   "uploads/ds-week8@r3 p. 4",
+   "uploads/ds-week8@r3 p. 5",
+   "uploads/ds-week8@r3 p. 6",
+   "uploads/ds-week8@r3 p. 7"
+  ]
+ },
+ "fonts": [
+  "@fontsource-variable/pretendard@5.2.2 (OFL-1.1) as 'Pretendard'",
+  "@fontsource-variable/inter@5.3.2 (OFL-1.1) as 'Inter'",
+  "@fontsource-variable/jetbrains-mono@5.3.1 (OFL-1.1) as 'JetBrains Mono'"
+ ],
+ "network": [
+  "https://deck.invalid"
+ ],
+ "record": [
+  {
+   "evidenceClass": "synthetic-regression",
+   "result": "NOT_RUN",
+   "ref": ""
+  },
+  {
+   "evidenceClass": "source-profile-lint",
+   "result": "PASSED",
+   "ref": "lintDeckHtml: all role variables defined; lintTemplate(photo-cover@c3.1): clean"
+  },
+  {
+   "evidenceClass": "target-readback",
+   "result": "PASSED",
+   "ref": "5 slides read back from the rendered DOM"
+  },
+  {
+   "evidenceClass": "live-demonstration",
+   "result": "UNREVIEWED",
+   "ref": "visual receipt below"
+  }
+ ],
+ "visual": {
+  "evidenceClass": "live-demonstration",
+  "template": "photo-cover",
+  "templateRevision": "photo-cover@c3.1",
+  "profile": {
+   "contractVersion": "0.2.0-draft.1",
+   "sha256": "0520277c21bb8bf59ac35f0ec6378dfdeede1ccbe9afefb60d965849cb39d6cd"
+  },
+  "viewport": {
+   "width": 1280,
+   "height": 720,
+   "deviceScaleFactor": 1
+  },
+  "requiredFonts": [
+   "Inter",
+   "Pretendard"
+  ],
+  "loadedWebFonts": [
+   "Inter",
+   "Pretendard"
+  ],
+  "slides": [
+   {
+    "id": "cover",
+    "type": "cover",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "kicker",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "subtitle",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "meta",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "01-cover.png",
+    "screenshotSha256": "e904b15d8c2c843941499c756776ad55e00783919e9923c41fec8794d08d229f"
+   },
+   {
+    "id": "section-1",
+    "type": "section",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "index",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Inter"
+     },
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "desc",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "02-section-1.png",
+    "screenshotSha256": "72a0125142bb1ec6d17b4e6ce11d819134ba00a1888c58c719494c710880032d"
+   },
+   {
+    "id": "content-1",
+    "type": "content",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "bullets",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "footer",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "03-content-1.png",
+    "screenshotSha256": "40d9c6bfc09bd7882ddff64311a2289bd7f5575377fa865af07f9779d1606230"
+   },
+   {
+    "id": "content-2",
+    "type": "content",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "bullets",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "footer",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "04-content-2.png",
+    "screenshotSha256": "cf944b0d0bf7dcea25ee4ec7aa77963270d59e058d5a46bb77f0286b796496f4"
+   },
+   {
+    "id": "closing-1",
+    "type": "closing",
+    "width": 1280,
+    "height": 720,
+    "slots": [
+     {
+      "slot": "title",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     },
+     {
+      "slot": "sources",
+      "inside": true,
+      "overflowX": 0,
+      "overflowY": 0,
+      "family": "Pretendard"
+     }
+    ],
+    "screenshot": "05-closing-1.png",
+    "screenshotSha256": "2696c5d71f141508267f5cbc9d2a40f867045ebdebb0720258778408146cf7e2"
+   }
+  ],
+  "review": {
+   "status": "UNREVIEWED"
+  }
+ },
+ "visualCheck": {
+  "result": "UNREVIEWED",
+  "reasons": []
+ }
+}
