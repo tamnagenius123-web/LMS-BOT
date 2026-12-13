@@ -256,3 +256,19 @@ test("DP04.27: an own-key refusal on 답변 생성 names the key and links to it
   assert.ok(f.section.textContent.includes(quote));
   assert.equal(f.asks.length, 1, "no retry loop");
 });
+
+test("U70: a refused original clears its own pane, names the refused source and gives focus back to its opener", async () => {
+  for (const status of [401, 403, 404, 409]) {
+    const doc = new FixtureDocument(), host = doc.root, opener = doc.createElement("button");
+    host.append(opener);
+    const denied: [number, unknown][] = [];
+    const pane = mountSourceDetail(host as unknown as HTMLElement, (async () => new Response(null, { status })) as typeof fetch,
+      (code, refused) => denied.push([code, refused]));
+    await pane.open({ ...pin, source }, opener as unknown as HTMLElement); await tick();
+    const panel = host.all(e => e.tagName === "section" && e !== host)[0]!;
+    assert.equal(panel.hidden, true, `${status}: the pane is closed, not left loading`);
+    assert.doesNotMatch(host.textContent, /불러오고 있어요/);
+    assert.deepEqual(denied, [[status, source]]);
+    assert.equal(doc.activeElement, opener);
+  }
+});
