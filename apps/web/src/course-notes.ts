@@ -330,8 +330,9 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
       if (mine === generation) {
         busy(false); propose.disabled = !!proposedText;
         if (stop) review.replaceChildren(...ownKeyRefusedNodes(doc, stop, propose));
-        doc.dispatchEvent(new Event("student-proposal-finished"));
       }
+      // U81: a superseded request still spent, so it is announced too (proposal progress and usage are read again)
+      doc.dispatchEvent(new Event("student-proposal-finished"));
     }
   });
   apply.addEventListener("click", () => {

@@ -7,6 +7,7 @@ import { authorityBrowserEnv, type AuthorityBindings } from "./durable/authority
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { WorkspaceAttempt, WorkspaceDraftRequest } from "./durable/workspace-authority.js";
 import type { CalendarEventData } from "../../../packages/contracts/src/digest.js";
+import type { CalendarEventDisplay } from "../../../packages/contracts/src/workspace-calendar.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import type { ReportDeckSpec } from "../../../packages/core/src/slide-deck.js";
 import type { CompiledTokens } from "../../../packages/core/src/slide-design.js";
@@ -17,6 +18,8 @@ import filedTokens from "../../../docs/design/sk03-design/tokens.json" with { ty
 export interface WorkspaceCalendarSource {
   page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>):
     Promise<{ events: readonly CalendarEventData[]; cursor: string | null }>;
+  /** U86: the course's display name and the item's title for an exported event, from the owner's own stored sources. */
+  describe?(owner: Owner, event: CalendarEventData, authorize: () => Promise<void>): Promise<CalendarEventDisplay>;
 }
 
 // GW06.2 read route: the signed-in owner's workspace proof status, per
@@ -307,7 +310,8 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
       };
       const event = await findEvent(source, who, eventKey!, authorize);
       if (!event) return reply(request, { status: "not_found" }, 404);
-      result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, event);
+      const display = await source.describe?.(who, event, authorize);
+      result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, display ? { ...event, display } : event);
     }
     switch (result.status) {
       case "ok": return reply(request, { status: "ok", ...result.value });

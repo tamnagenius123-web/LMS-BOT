@@ -75,7 +75,10 @@ const draftRow = published => ({ draft: { artifactId: "test-study/draft-1", revi
   units: [{ unitId: "test-unit-1", header: "실습 장소와 준비", summary: "실습은 테스트관 102호에서 진행해요.",
     selfTest: [{ question: "이번 실습 장소는?", answer: "테스트관 102호" }], checkpoints: [{ text: "실습 장소를 다시 확인하기" }] }],
   violations: [] });
-export const USAGE = { day: "2026-09-15", metered: true, spentUSD: 0.42, heldUSD: 0.05, capUSD: 2, byRoute: { generation: 0.3, embedding: 0.12 } };
+// BK04.1 (decisions/rows/20261214-0510-9c54f656-bk04-1-effective-cap.tsv): the report always states the enforced cap
+// with capSource and capReached; a US$2 cap is a writer's explicit one. Kept parseable by tests/check-scenario-fixtures.test.ts.
+export const USAGE = { day: "2026-09-15", metered: true, spentUSD: 0.42, heldUSD: 0.05, capUSD: 2, capSource: "explicit", capReached: false,
+  byRoute: { generation: 0.3, embedding: 0.12 } };
 const lecture = { title: "테스트 과목 A 3주차 강의", sourceRef: ref("test-lecture/a/week3/source"), bundleRef: ref("test-lecture/a/week3/bundle"),
   transcriptRef: transcript, status: "complete", gaps: [], highlights: [], highlightStatus: "unavailable",
   segments: [{ index: 0, startSeconds: 0, endSeconds: 30, text: "테스트용 합성 전사입니다. 17일 실습은 102호에서 합니다.", transcriptRef: transcript }],

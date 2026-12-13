@@ -12,6 +12,7 @@ import { GmailDraftRefusal, ProfessorDraftService } from "../../../../packages/p
 import { GoogleApiError, type GoogleFetch } from "../../../../packages/providers/src/google-http.js";
 import { GmailHttp, GoogleCalendarHttp, GoogleDriveHttp } from "../../../../packages/providers/src/google-workspace-http.js";
 import type { CalendarEventData } from "../../../../packages/contracts/src/digest.js";
+import type { CalendarExportEvent } from "../../../../packages/contracts/src/workspace-calendar.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
 import { CalendarSyncRefusal, WorkspaceCalendarSyncService } from "../../../../packages/providers/src/workspace-calendar.js";
 import { DriveRefusal, WorkspaceDriveService } from "../../../../packages/providers/src/workspace-drive.js";
@@ -244,7 +245,7 @@ export class WorkspaceAuthority {
   // GW05 write of one collected course event the owner chose. Choosing
   // this exact event is the first-sync approval for it; a receipt is
   // recorded only when the remote event reads back present.
-  workspaceCreateEvent(tenantId: string, userId: string, redirectUri: string, event: CalendarEventData) {
+  workspaceCreateEvent(tenantId: string, userId: string, redirectUri: string, event: CalendarExportEvent) {
     return this.operate(tenantId, userId, redirectUri, async workspace => {
       const calendar = new WorkspaceCalendarSyncService(tenantId, userId, this.sql, { workspace, calendar: new GoogleCalendarHttp(this.fetch) });
       if (!calendar.readback().settings.enabled) calendar.setEnabled(true, "primary");
