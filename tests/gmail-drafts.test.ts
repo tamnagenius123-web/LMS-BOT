@@ -18,7 +18,7 @@ const KEY = Buffer.alloc(32, 9).toString("base64");
 const TENANT = "tenant-a";
 const USER = "user-a";
 const ACCESS = "synthetic-google-access-2001";
-const PROF = "prof.kim@ssu.ac.kr";
+const PROF = "prof.kim@example.edu";
 const NOW = 1_700_000_000_000;
 
 const BODY1 = "교수님, 안녕하세요. 기말 과제 제출 기한 연장을 요청드립니다.";
