@@ -159,14 +159,48 @@ test("BE05 Scenario D: a first usable assignment draft is delivered from the bod
   assert.equal(generate.mock.callCount(), 1, "the confirmed draft was generated once");
 });
 
-test("BE05 Scenario D: the assignment route serves an asynchronous refinement beside the first draft",
-  { todo: "red: PD01 progressive delivery has no product consumer; no route exposes a refinement revision (issue #969)" },
-  async t => {
-    const f = await assignmentFixture(); t.after(f.close);
-    t.mock.method(f.secret, "assignmentDraftReady", async () => true);
-    const refine = await f.request("/api/student/assignment-drafts/refine", { ...f.intent, requestId: "be05-d-r", draftHash: "a".repeat(64) });
-    assert.notEqual(refine.status, 404, "a refinement of the first draft must be reachable");
-  });
+// Issue #969: the refinement route is PD01's product consumer. The first draft is delivered first; the refinement
+// is a later, separate request and revision, and mandatory gates (including the student's approval) stay enforced.
+test("BE05 Scenario D: the assignment route serves an asynchronous refinement beside the first draft", async t => {
+  const f = await assignmentFixture(); t.after(f.close);
+  const route = "/api/student/assignment-drafts";
+  t.mock.method(f.secret, "assignmentDraftReady", async () => true);
+  const quote = "기말고사 안내", start = DETAIL_BODY.indexOf(quote);
+  const bodies = ["Synthetic first draft.", "Synthetic refined draft."];
+  const generate = t.mock.method(f.secret, "generateAssignmentDraft", async (_t: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
+    provider: "openai", model: "be05-fixture", effort: req.effort,
+    text: JSON.stringify({ body: bodies[generate.mock.callCount()]!, evidence: [{ start, end: start + quote.length, text: quote }] }),
+    receipt: { providerRequestId: "be05-d", inputTokens: 4, outputTokens: 4, accountedUSD: 0.01, accounting: "conservative-upper-bound" } }));
+  const first = await (await f.request(route, { ...f.intent, requestId: "be05-d-first" })).json();
+  assert.equal(first.body, bodies[0]);
+
+  // Unknown first drafts are refused; the refinement itself is generated once per request.
+  assert.equal((await f.request(route + "/refine", { ...f.intent, requestId: "be05-d-bad", draftHash: "a".repeat(64) })).status, 404);
+  const response = await f.request(route + "/refine", { ...f.intent, requestId: "be05-d-refine", draftHash: first.draftHash });
+  assert.equal(response.status, 200);
+  const { first: baseline, refined, delivery } = await response.json();
+  assert.deepEqual(baseline, first, "the first usable draft is unchanged by refinement");
+  assert.equal(refined.body, bodies[1]);
+  assert.notEqual(refined.draftHash, first.draftHash);
+  assert.equal(refined.evidence[0].text, DETAIL_BODY.slice(refined.evidence[0].start, refined.evidence[0].end), "the refinement cites the body");
+  assert.equal(generate.mock.callCount(), 2);
+  assert.equal(delivery.firstDraft.bodyHash, first.draftHash);
+  assert.equal(delivery.latest.bodyHash, refined.draftHash);
+  assert.equal(delivery.accepted, false);
+  assert.ok(delivery.failedGates.includes("human-approval"), "acceptance waits for the student");
+  assert.equal(delivery.failedGates.includes("draft-only"), false);
+
+  // Both revisions stay readable; the student may approve either. Nothing is submitted.
+  assert.deepEqual(await (await f.request(route + "/read", { ...f.intent, requestId: "be05-d-r1", draftHash: first.draftHash })).json(), first);
+  assert.deepEqual(await (await f.request(route + "/read",
+    { ...f.intent, requestId: "be05-d-r2", draftHash: refined.draftHash, refines: first.draftHash })).json(), refined);
+  assert.equal((await f.request(route + "/read", { ...f.intent, requestId: "be05-d-r3", draftHash: refined.draftHash })).status, 404,
+    "a refinement is only readable as the refinement of its first draft");
+  const saved = await (await f.request(route + "/confirm",
+    { ...f.intent, requestId: "be05-d-c", draftHash: refined.draftHash, refines: first.draftHash })).json();
+  assert.equal(saved.note.body, refined.body);
+  assert.equal((await f.request(route + "/submit", { ...f.intent, requestId: "be05-d-s" })).status, 404);
+});
 
 // §5.6 "Brief → Research, Application build, Slide narrative, Reflection draft → assembled and verified → delivery";
 // "If image generation is unavailable, use the planned text/diagram fallback. If the app build fails, the slide draft
