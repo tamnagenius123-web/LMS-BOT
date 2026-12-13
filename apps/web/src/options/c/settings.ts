@@ -8,7 +8,8 @@
 import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
-import { mountAiKey } from "./ai-key.js";
+import { disconnectAiKey, readAiKey, sendAiKey } from "../../live/ai-key.js";
+import { mountAiKey, type AiKeyState } from "./ai-key.js";
 import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 
 const THEMES = [["system", "시스템"], ["light", "라이트"], ["dark", "다크"]] as const;
@@ -17,7 +18,7 @@ export function initSettings(app: AppC): ViewMod {
   const { ctx } = app;
   const m = () => app.m();
   const sec = must("#v-settings");
-  let built = false;
+  let built = false, ai: ReturnType<typeof mountAiKey> | null = null, refreshAi = () => { /* set on build */ };
 
   function build() {
     const live = app.live();
@@ -32,8 +33,11 @@ export function initSettings(app: AppC): ViewMod {
         <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-side"></div></aside>
       </div></div>`;
     built = true;
-    // its own host, mounted once: a repaint never wipes a key the student is typing (the gateway API is not wired yet)
-    mountAiKey(must("#c-set-ai"), { preview: !live });
+    // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
+    // open and after each action (the key goes out once in the POST body and is never kept or shown again).
+    const run = (p: Promise<AiKeyState>) => { ai?.set({ status: "checking" }); void p.then(s => { if (built) ai?.set(s); }); };
+    ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send: key => run(sendAiKey(key)), act: () => run(disconnectAiKey()) } : { preview: true });
+    refreshAi = live ? () => run(readAiKey()) : () => undefined;
   }
 
   /** A state word in c's tags (glyph + word): ok · run (checking) · line for anything not known. */
@@ -133,6 +137,7 @@ export function initSettings(app: AppC): ViewMod {
     show() {
       if (!built) build();
       paint();
+      refreshAi();
       app.account.show(must("#c-set-slot"));
     },
     hide() { if (built) app.account.hide(must("#c-set-slot")); },

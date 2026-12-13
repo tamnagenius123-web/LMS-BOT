@@ -1,20 +1,11 @@
 // Option C 「크롬」 — 설정 · AI 모델 연결 (DP04.2): the student's own SSU gateway (BAZE) API key. Paid AI features run on
 // that key, so its credits come from the student's own account. The key is typed once into a password field, sent,
 // and never shown again: the pane shows only presence and status. Until the gateway key API lands (BK11) and core
-// carries its state, live shows 'not ready yet' with the form disabled; tests and the preview use the shapes below.
+// live reads it through live/ai-key.ts (pane-local state; settings is its only consumer).
 import { esc, statusTag } from "./kit.js";
 
-export interface AiCredits { remaining: number; quota: number | null; renews: string | null }
-/** The key's state as the gateway reports it (fixture shapes until BK11's response lands). */
-export type AiKeyState =
-  | { status: "not-ready"; reason: string } // no gateway key API yet
-  | { status: "checking" }
-  | { status: "none" }
-  | { status: "invalid"; reason: string | null }
-  | { status: "connected"; models: string[]; credits: AiCredits | null }
-  | { status: "budget_wait"; models: string[]; credits: AiCredits }
-  | { status: "reauth_required" } // the gateway revoked the key
-  | { status: "unreachable" };
+import type { AiCredits, AiKeyState } from "../../live/ai-key.js";
+export type { AiCredits, AiKeyState };
 
 export const AI_NOT_READY: AiKeyState = { status: "not-ready", reason: "게이트웨이 키 연결 기능은 아직 준비 중이에요" };
 /** Preview only: a synthetic connected key, marked as such on screen. */
@@ -59,7 +50,8 @@ export function aiKeyHTML(s: AiKeyState, preview = false): string {
  *  emptied the moment it is submitted, and the key is handed to `send` only (never logged or kept). */
 export function mountAiKey(host: HTMLElement, o: { preview: boolean; send?: (key: string) => void; act?: (a: "rotate" | "disconnect") => void }) {
   let state: AiKeyState = o.preview ? AI_PREVIEW : AI_NOT_READY, rotating = false;
-  const typing = () => { const f = host.querySelector<HTMLInputElement>("#c-ai-key"); return !!f && (f.value !== "" || document.activeElement === f); };
+  // a state change never wipes a key the student is still typing (the field is emptied on submit, so it renders then)
+  const typing = () => (host.querySelector<HTMLInputElement>("#c-ai-key")?.value ?? "") !== "";
   const render = () => {
     if (typing()) return;
     host.innerHTML = aiKeyHTML(rotating && state.status === "connected" ? { status: "none" } : state, o.preview);

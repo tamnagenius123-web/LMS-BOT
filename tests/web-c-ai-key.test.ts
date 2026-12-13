@@ -54,3 +54,43 @@ test("every gateway outcome is named, and unknown credits are never drawn as a n
 test("the preview pane is marked synthetic", () => {
   assert.match(text(aiKeyHTML(AI_PREVIEW, true)), /미리보기 · 합성/);
 });
+
+// live/ai-key.ts: the thin client for the student gateway-key routes (BK11 #959). Pane-local state; the key leaves
+// the browser once, in the POST body, and never comes back in a state.
+import { disconnectAiKey, readAiKey, sendAiKey } from "../apps/web/src/live/ai-key.js";
+const KEY = "synthetic-test-key-0000";
+function fake(status: number, body: unknown, seen: { url: string; init: RequestInit }[] = []): typeof fetch {
+  return (async (url: string | URL | Request, init?: RequestInit) => { seen.push({ url: String(url), init: init ?? {} });
+    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }); }) as typeof fetch;
+}
+
+test("the client sends the key once as the only body field and returns only the server's view", async () => {
+  const seen: { url: string; init: RequestInit }[] = [];
+  const ok = { status: "connected", models: ["deepseek-v4.1-flash", "glm-5.3-flash"], credits: { remaining: 4000, quota: 5000, renews: "2026-10-01" } };
+  const s = await sendAiKey(KEY, fake(200, ok, seen));
+  assert.equal(seen[0]?.url, "/api/student/ai-key");
+  assert.equal(seen[0]?.init.method, "POST");
+  assert.equal(seen[0]?.init.credentials, "same-origin");
+  assert.deepEqual(JSON.parse(String(seen[0]?.init.body)), { key: KEY });
+  assert.deepEqual(s, ok);
+  assert.doesNotMatch(JSON.stringify(s), new RegExp(KEY));
+  assert.doesNotMatch(aiKeyHTML(s), new RegExp(KEY));
+  // a server that echoed the key back is not a valid view: never shown
+  const echoed = await readAiKey(fake(200, { status: "connected", models: [], credits: null, key: KEY }));
+  assert.doesNotMatch(JSON.stringify(echoed), new RegExp(KEY));
+});
+
+test("every route outcome maps to an honest pane state", async () => {
+  assert.deepEqual(await readAiKey(fake(200, { status: "none" })), { status: "none" });
+  assert.equal((await readAiKey(fake(401, { status: "sign_in_required" }))).status, "not-ready");
+  assert.equal((await readAiKey(fake(403, { status: "forbidden" }))).status, "not-ready");
+  assert.equal((await readAiKey(fake(404, { status: "not_found" }))).status, "not-ready");
+  assert.equal((await readAiKey(fake(503, { status: "unavailable" }))).status, "unreachable");
+  assert.equal((await readAiKey(fake(200, { status: "connected", credits: "lots" }))).status, "unreachable"); // malformed
+  assert.equal((await sendAiKey(KEY, fake(400, { status: "bad_request" }))).status, "invalid");
+  assert.equal((await readAiKey((async () => { throw new TypeError("offline"); }) as typeof fetch)).status, "unreachable");
+  const seen: { url: string; init: RequestInit }[] = [];
+  assert.deepEqual(await disconnectAiKey(fake(200, { status: "none" }, seen)), { status: "none" });
+  assert.equal(seen[0]?.url, "/api/student/ai-key/disconnect");
+  assert.equal(seen[0]?.init.body, undefined);
+});
