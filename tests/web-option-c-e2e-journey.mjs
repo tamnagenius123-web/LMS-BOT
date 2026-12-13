@@ -229,7 +229,7 @@ const SPOKEN = "2099년 1월 7일 실습은 합성 실습실에서 합니다.";
 
 /** 다시 수집 lists the video; its transcript chain is seeded (synthetic media); 과목 compares it with the written notice. */
 export async function lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId, courseTitle }) {
-  await must("lecture comparison: a later round's lecture is compared through the gateway and the result is shown honestly", async () => {
+  await must("lecture comparison: a later round's lecture is compared through the gateway and its spoken date matches the written notice (#1060)", async () => {
     s.state.video = true;
     const [r] = await Promise.all([reply(page, "/api/student/collect"), accountPanel(page).getByRole("button", { name: "다시 수집", exact: true }).click()]);
     assert.equal((await r.json()).collection.result.status, "collected");
@@ -246,14 +246,10 @@ export async function lectureComparisonStep({ s, page, must, target, reply, snap
       panel.getByRole("button", { name: "서면 공지와 날짜 비교", exact: true }).click()]);
     assert.equal(cmp.status(), 200);
     assert.equal((await cmp.json()).status, "compared");
-    // The written notice also says 이번 주 (an unresolved date), so the comparison stays pending and says so: never a guessed match.
-    await panel.getByText(/날짜 비교 대기/).first().waitFor();
+    // The notice also says 이번 주 (unresolved); since U45 #1098 a resolved same-date match is still reported (#1060).
+    await panel.getByText("서면 공지에 같은 날짜 있음").first().waitFor();
   });
   await snap(page, "lecture-comparison");
-  await target("#1060", "lecture comparison: the spoken 2099년 1월 7일 is matched to the written notice's same date", async () => {
-    assert.ok(await page.getByRole("region", { name: "저장된 강의 자료", exact: true }).getByText("서면 공지에 같은 날짜 있음").count() > 0,
-      "an unresolved 이번 주 elsewhere in the notice keeps the comparison pending");
-  });
 }
 
 // ---------- provider and Google boundaries (slice 3) ----------

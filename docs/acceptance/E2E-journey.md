@@ -8,7 +8,7 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 - **works:** a `must` passes through the real routes.
 - **target:** a pending assertion naming its blocker.
 
-**Measured at:** base `05c3a343` plus this PR, all modes (flow at 1440/390/360, reduced motion, keyboard, offline): **174/190 ok, 0 failed, 16 pending.** The pending count is 4 targets × 4 flow runs: #1037 refine control (DP04.5), #1060 comparison match (VX02), #832 textbook mapping (owner), and the live Google receipt (owner).
+**Measured at:** base `05c3a343` plus this PR, all modes (flow at 1440/390/360, reduced motion, keyboard, offline): **178/186 ok, 0 failed, 8 pending.** The pending count is 2 owner targets × 4 flow runs: #832 textbook mapping (owner decision on student-uploaded materials) and the live Google receipt (owner step after redeploy).
 
 | # | Step | Route(s) | Status | Blocker |
 |---|---|---|---|---|
@@ -16,10 +16,10 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 | 2 | First collection (only on 수집 시작) | `POST /api/student/collect` | works | — |
 | 3 | 오늘: timetable hero, LCD, course strip | `/api/student/overview`, calendar | works | DP04.5 "summary says not read" target (#939) |
 | 4 | Inbox: classification from the body, never the title; no raw ISO timestamps | `/api/student/inbox` | works | — (DP04.5 #962 turned the timestamp target into a must) |
-| 5 | Lecture ↔ written-notice comparison (a later round lists a lecture video; its transcript chain is seeded through the shared `seedLectureChain`) | `/api/student/lecture-notice-comparison`, `/api/student/lectures` | works (honest pending), target for the match | One unresolved notice date ("이번 주") keeps the whole course pending, and the UI shows a generic reason: #1060 |
+| 5 | Lecture ↔ written-notice comparison (a later round lists a lecture video; its transcript chain is seeded through the shared `seedLectureChain`) | `/api/student/lecture-notice-comparison`, `/api/student/lectures` | works: the spoken 2099년 1월 7일 matches the written notice | #1060 fixed by U45 #1098 (a resolved same-date match is reported even when another notice date is unresolved) |
 | 6 | Notice/assignment body (exact original) | `/api/student/course-notices` (read) | works | — |
 | 7 | Assignment draft: first draft, never submitted | `/api/student/assignment-drafts` | works | — |
-| 8 | Assignment draft: refine | `/api/student/assignment-drafts/refine` (#1003) | target | No web control: #1037 |
+| 8 | Assignment draft: refine beside the first draft, never submitted | `/api/student/assignment-drafts/refine` (#1003) | works | #1037 fixed by DP04.5 (its must is in the journey file) |
 | 9 | Calendar: week and month, event applied from the notice body | `/api/student/calendar` | works | — |
 | 10 | Study draft: TF02 rating (아쉬워요 + reasons + purpose) | `/api/student/feedback` (rate) | works (new) | — |
 | 11 | Study draft: hold-to-confirm | `/api/student/study-drafts` (confirm) | works | — |
