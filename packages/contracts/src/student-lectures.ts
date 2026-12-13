@@ -43,6 +43,8 @@ export interface StudentLecture {
   highlights: readonly StudentLectureHighlight[];
   highlightStatus: "unavailable" | "ready";
   noticeComparison?: StudentLectureNoticeComparison;
+  /** LV02.1: on a processing lecture whose transcription waits for the student's own speech route (강의 전사 key). */
+  waiting?: "speech_route_required";
 }
 export interface StudentLecturesPage {
   status: "empty" | "ready" | "in_progress";
