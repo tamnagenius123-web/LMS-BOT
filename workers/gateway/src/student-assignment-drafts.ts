@@ -37,7 +37,9 @@ export function assignmentDraftOperation(path: string) {
   if (path === base + "/refine") return "refine";
   return null;
 }
-const reply = (status: number, body: unknown = status === 503 ? { code: "draft_unavailable" } : {}) =>
+// U73: 202 is a request still being written (its model call is in flight); the client polls the same request.
+const reply = (status: number, body: unknown = status === 503 ? { code: "draft_unavailable" }
+  : status === 202 ? { code: "draft_in_progress" } : {}) =>
   Response.json(body, { status, headers: { "cache-control": "private, no-store", vary: "Cookie" } });
 class Refused extends Error { constructor(readonly status: number) { super(); } }
 

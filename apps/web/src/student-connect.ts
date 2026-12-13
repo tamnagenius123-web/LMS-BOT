@@ -85,7 +85,10 @@ export interface ConnectionHandle {
 export type ConnectionRead =
   | { kind: "view"; view: StudentConnectionView }
   | { kind: "sign_in_required" | "verification_required" | "identity_mapping_required" }
-  | { kind: "unavailable" };
+  | { kind: "unavailable" }
+  // U55: a collect answer did not arrive in time and no outcome was recorded by the bounded re-reads; the round may
+  // still be running on the server.
+  | { kind: "collect_pending" };
 
 export type ConnectionSubmit = ConnectionRead | { kind: "invalid_input" };
 
@@ -174,18 +177,40 @@ export async function submitStudentConnection(
   } catch { return { kind: "unavailable" }; }
 }
 
-async function postConnectionAction(fetcher: typeof fetch, path: string): Promise<ConnectionRead> {
+async function postConnectionAction(fetcher: typeof fetch, path: string, onTimeout?: () => void): Promise<ConnectionRead> {
   try {
     const response = await fetcher(path, {
       method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
       headers: { accept: "application/json" }, signal: AbortSignal.timeout(30_000),
     });
     return readConnectionResponse(response);
-  } catch { return { kind: "unavailable" }; }
+  } catch (error) {
+    if (error instanceof Error && error.name === "TimeoutError") onTimeout?.();
+    return { kind: "unavailable" };
+  }
 }
 
-export function requestStudentCollection(fetcher: typeof fetch = fetch): Promise<ConnectionRead> {
-  return postConnectionAction(fetcher, "/api/student/collect");
+// U55: the browser stops waiting at 30 s while the gateway keeps awaiting a long round, so a timed-out collect is not a
+// failure. The section re-reads the connection, at most `attempts` times, until the round's outcome is recorded (the
+// record changed from the one shown before the request).
+export const COLLECT_REREAD = { attempts: 6, intervalMs: 10_000 } as const;
+const outcomeOf = (view: StudentConnectionView) => JSON.stringify([view.updatedAt, view.collection.status,
+  view.collection.reason, view.collection.fault ?? null, view.collection.result?.roundId ?? null, view.collection.result?.sequence ?? null]);
+const recorded = (before: StudentConnectionView | null, after: StudentConnectionView) => !before || outcomeOf(before) !== outcomeOf(after);
+
+export async function requestStudentCollection(fetcher: typeof fetch = fetch, before: StudentConnectionView | null = null,
+  onWaiting?: () => void): Promise<ConnectionRead> {
+  let timedOut = false;
+  const read = await postConnectionAction(fetcher, "/api/student/collect", () => { timedOut = true; });
+  if (!timedOut) return read;
+  onWaiting?.();
+  for (let attempt = 0; attempt < COLLECT_REREAD.attempts; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, COLLECT_REREAD.intervalMs));
+    const again = await loadStudentConnection(fetcher);
+    if (again.kind === "unavailable") continue;
+    if (again.kind !== "view" || recorded(before, again.view)) return again;
+  }
+  return { kind: "collect_pending" };
 }
 
 export function requestStudentDisconnect(fetcher: typeof fetch = fetch): Promise<ConnectionRead> {
@@ -202,7 +227,7 @@ const HANDOFF_ACTION = { id: "handoff" as const, label: "학교 사이트에서 
 export type ConnectionPresentationKind =
   | "unconnected" | "unverified-attempt" | "rejected" | "rejected-reason" | "needs-user" | "unverified" | "verified"
   | "round" | "round-blocked" | "sign-in-required" | "verification-required" | "identity-mapping-required" | "unavailable"
-  | "checking" | "connecting" | "collecting" | "disconnecting";
+  | "checking" | "connecting" | "collecting" | "disconnecting" | "collect-pending";
 
 export interface ConnectionPresentation {
   kind: ConnectionPresentationKind;
@@ -397,6 +422,14 @@ const RECOVERY_PRESENTATIONS: Record<Exclude<ConnectionRead["kind"], "view">, Co
     kind: "unavailable",
     headline: "연결 상태를 확인하지 못했어요.", lines: [],
     actions: [{ id: "reload", label: "다시 확인" }],
+  },
+  // U55: no collect retry here; a second round would be refused while this one may still be running.
+  collect_pending: {
+    kind: "collect-pending",
+    headline: "수집이 아직 진행 중일 수 있어요.",
+    lines: ["결과가 오래 걸려 화면에서 기다리기를 멈췄어요. 수집은 서버에서 계속되고 있을 수 있어요.",
+      "잠시 뒤 상태 다시 확인을 눌러 결과를 확인해 주세요."],
+    actions: [{ id: "reload", label: "상태 다시 확인" }, { id: "disconnect", label: "연결 해제" }],
   },
 };
 
@@ -652,7 +685,10 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
     if (id === "collect") say("collecting", "수집 중이에요.");
     else say("disconnecting", "연결을 해제 중이에요.");
     actionsRow.replaceChildren();
-    render(id === "collect" ? await requestStudentCollection() : await requestStudentDisconnect());
+    render(id === "collect"
+      ? await requestStudentCollection(fetch, current?.view ?? null,
+        () => say("collecting", "수집이 30초 넘게 걸리고 있어요. 아직 진행 중일 수 있어 결과를 다시 확인하고 있어요."))
+      : await requestStudentDisconnect());
     busy = false;
     collecting = false;
     onChanged();

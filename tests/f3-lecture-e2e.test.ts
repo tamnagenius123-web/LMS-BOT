@@ -187,3 +187,18 @@ test("U60: a chunk that stays empty past its retry limit is stitched as a partia
   await j.pipeline.run(j.authority, async () => {});
   assert.equal(j.mediaCalls.length, calls, "a finished partial lecture sends nothing more");
 });
+
+test("U76: one run sends a retryable empty chunk once; its retry waits for the next run", async t => {
+  const wait = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number, ...rest: unknown[]) =>
+    wait(fn, ms !== undefined && ms >= 3000 ? 0 : ms, ...rest)) as typeof setTimeout);
+  const j = await journey(t, { durationSeconds: 1500, speak: index => index === 1 ? "" : "Synthetic lecture words." });
+  await j.pipeline.run(j.authority, async () => {}, j.receipt);
+  assert.equal(j.mediaCalls.filter(c => c === "media-transcribe.transcribe").length, 1, "the drain and the resume walk are one visit");
+  assert.deepEqual(j.speechCalls, [0, 1, 2], "each chunk is sent once in the first run");
+  const state = async () => { const c = await j.pipeline.read(j.owner, j.itemRef); return [c?.step, c?.state]; };
+  assert.deepEqual(await state(), ["transcribe", "running"]);
+  await j.pipeline.run(j.authority, async () => {});
+  assert.deepEqual(j.speechCalls, [0, 1, 2, 1], "the next run retries only the empty chunk");
+  assert.deepEqual(await state(), ["stitch", "completed"]);
+});
