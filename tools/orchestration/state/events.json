@@ -1,8 +1,8 @@
 {
     "schema": "tracker-coordination-events/v1",
-    "asOf": "2026-12-13T13:56:00Z",
-    "boardRevision": 241,
-    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added. Refresh (2026-12-13, board revision 239): owner-directed reclaim of claims idle for more than a day. Complete events for MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 at the observed merge time of their product PRs; transfer events plus claim-time exact-owner heartbeats for the ten reclaimed units; release events for FM04.1 and FM04.2; claim-time heartbeats for DP04.1-DP04.6. Appended only: no existing event is edited or backdated. Claim-time heartbeats for SK03.3, RAG-05 and AR02, which revision 239 makes ready, are appended in the same refresh. A claim-time heartbeat for MY07.3, registered in the same revision, is appended. MY04 then completes at the record time after the owner moved its tuning reset control to RI04. A claim-time heartbeat for DP04.7 is appended. Revision 240 merges main after PR #908: U43.2's registration and its claim-time heartbeat evt-20261202-u432-g1 arrive from main unchanged, and U43.2 completes at #908's merge time (2026-12-13T13:41:56Z). Revision 241 completes TX01 at #913's merge time (2026-12-13T13:49:55Z) and BE03 at #914's merge time (2026-12-13T13:46:47Z), each attributed to its claim identity.",
+    "asOf": "2026-12-13T14:03:00Z",
+    "boardRevision": 242,
+    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added. Refresh (2026-12-13, board revision 239): owner-directed reclaim of claims idle for more than a day. Complete events for MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 at the observed merge time of their product PRs; transfer events plus claim-time exact-owner heartbeats for the ten reclaimed units; release events for FM04.1 and FM04.2; claim-time heartbeats for DP04.1-DP04.6. Appended only: no existing event is edited or backdated. Claim-time heartbeats for SK03.3, RAG-05 and AR02, which revision 239 makes ready, are appended in the same refresh. A claim-time heartbeat for MY07.3, registered in the same revision, is appended. MY04 then completes at the record time after the owner moved its tuning reset control to RI04. A claim-time heartbeat for DP04.7 is appended. Revision 240 merges main after PR #908: U43.2's registration and its claim-time heartbeat evt-20261202-u432-g1 arrive from main unchanged, and U43.2 completes at #908's merge time (2026-12-13T13:41:56Z). Revision 241 completes TX01 at #913's merge time (2026-12-13T13:49:55Z) and BE03 at #914's merge time (2026-12-13T13:46:47Z), each attributed to its claim identity. Revision 242 completes BA04.1, MY07.2, DP04.4, DP04.6, MR06, VX02.2 and SK03.3 at their merge times, each attributed to its claim identity, and appends claim-time heartbeats for BE05, MR03, OR05 and U40.",
     "events": [
         {
             "kind": "heartbeat",
@@ -667,6 +667,87 @@
             "at": "2026-12-13T13:46:47Z",
             "agentId": "claude / BE03 gateway web serving lane / generation 1 / resources: SPA fallback, authenticated routing evidence, route/method matrix in workers/gateway web serving and its tests; excludes deployment and the gateway entry point beyond one routing line; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
             "unitId": "BE03"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ba041-complete",
+            "at": "2026-12-13T13:56:50Z",
+            "agentId": "claude / BA04.1 landing lane / generation 1 / resources: PR #188 runtime HTTP protocol to merge; excludes browser execution beyond the runtime service; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "BA04.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-my072-complete",
+            "at": "2026-12-13T13:53:43Z",
+            "agentId": "claude / MY07.2 notebook acceptance lane / generation 1 / resources: end-to-end acceptance readback of cited answers and saved notes with any gap fixes; excludes paid answer generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "MY07.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp044-complete",
+            "at": "2026-12-13T13:50:38Z",
+            "agentId": "claude / option C lane DP04.4 / generation 1 / resources: apps/web/src/options/c/board.ts, notes.ts, css/board.css, css/notes.css, style.css, css/live.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "DP04.4"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp046-complete",
+            "at": "2026-12-13T13:52:34Z",
+            "agentId": "claude / option C lane DP04.6 / generation 1 / resources: apps/web/scripts/check.mjs and new tests/web-option-c-e2e-chromium.mjs; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "DP04.6"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-mr06-complete",
+            "at": "2026-12-13T13:55:28Z",
+            "agentId": "claude / MR06 image billing lane / generation 1 / resources: ImageBillingProfile contract, bounded-exposure admission and unpriced image model exclusion with tests; excludes provider calls and IM01 generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "MR06"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-vx022-complete",
+            "at": "2026-12-13T13:56:53Z",
+            "agentId": "claude / VX02.2 landing lane / generation 1 / resources: PR #555 microphone acquisition controller to merge; excludes the VX02 page integration; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "VX02.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-sk033-complete",
+            "at": "2026-12-13T13:59:21Z",
+            "agentId": "claude / SK03.3 design contract lane / generation 1 / resources: the explicit versioned SK03 profile (font, per-target and reserved-group serialization profiles) as a hash-pinned contract artifact with tests; excludes the SK03.4 compiler, renderers and external export; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "unitId": "SK03.3"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-be05-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / BE05 scenario acceptance lane / generation 1 / resources: scenario A-H acceptance harness under tests/be05-*, tests/fixtures/be05/** and docs/acceptance/BE05.md; excludes apps/web/src/options/**, live school and owner BAZE bindings; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "BE05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-mr03-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / MR03 task capability evidence lane / generation 1 / resources: TaskCapabilityProfile records in the BK10 catalog (packages/contracts) and the eligibility filter in packages/providers/src/model-assignment.ts; excludes BAZE adapter, settlement and route files (BK11); expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "MR03"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-or05-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / OR05 harness contracts lane / generation 1 / resources: component contract interfaces and contract tests under packages/core/src/harness/**, type assertions in Worker files; excludes AR02 lease and lane files; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "OR05"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u40-g1",
+            "at": "2026-12-13T14:03:00Z",
+            "agentId": "claude / #832 offline upload lane U40 / generation 1 / resources: attributed offline recording upload on the #902 recording path (contract, store, route, recording surface); excludes U46 and U47 files and apps/web/src/options/c/**; expires 2026-12-16T14:00:00Z; base afe70eec",
+            "signal": "progress",
+            "unitId": "U40"
         }
     ]
 }
