@@ -14,8 +14,10 @@ import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { isAppTenant } from "./durable/authority-scope.js";
 import { readbackSchema, type GatewayEnv } from "./student-overview.js";
 import { readStoredLectureComparisonWithFence } from "../../digest/src/lecture-notice.js";
+import { lectureCursorKey, SPEECH_ROUTE_REQUIRED } from "./lecture-pipeline.js";
 
 export interface StudentLecturesEnv extends GatewayEnv { VAULT?: R2BucketLike }
+const parkedCursor = z.object({ tenantId: z.string(), state: z.string(), reason: z.string().nullable() });
 const query = z.strictObject({ courseId: timetableCourseKeySchema, cursor: z.string().min(1).max(4096).optional() });
 // One committed frame image, addressed by what the readback already returned: the transcript ref and candidate id.
 const imageQuery = z.strictObject({ courseId: timetableCourseKeySchema, frame: z.string().min(1).max(256),
@@ -159,7 +161,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
             || source.data.tenantId !== owner.tenantId || source.data.kind !== "video" || source.data.bodyFetched !== true
             || source.data.itemId !== detail.itemId || source.data.courseKey !== courseId || source.data.sourceId !== binding.target.sourceId
             || typeof source.data.title !== "string" || source.data.title.length > 1000 || !await fence(source)) return null;
-          return source;
+          return { source, item: artifactRef(next) };
         }
         if (!["MediaBundle", "DownloadPrepare", "VideoResolution"].includes(next.kind) || next.provenance.state !== "derived") return null;
         const meta = identity.safeParse(next.data);
@@ -221,8 +223,9 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
       if (!valid(bundle, candidate, "MediaBundle") || !bundle || bundle.provenance.state !== "derived" || !await fence(bundle)) continue;
       const parsedBundle = bundleData.safeParse(bundle.data);
       if (!parsedBundle.success || parsedBundle.data.courseKey !== courseId || candidate.artifactId !== `media-bundle/${courseId}/${parsedBundle.data.itemId}`) continue;
-      const detail = parsedBundle.data, source = await lineage(bundle, detail);
-      if (!source) continue;
+      const detail = parsedBundle.data, chain = await lineage(bundle, detail);
+      if (!chain) continue;
+      const { source } = chain;
       sources.push(artifactRef(source));
       const result: StudentLecture = { title: source.data.title, sourceRef: artifactRef(source), bundleRef: artifactRef(bundle),
         transcriptRef: null, status: detail.failure !== null || bundle.state === "failed" ? "failed" : "processing",
@@ -286,6 +289,13 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
             if (wanted.success) image = highlights.images.get(wanted.data.frame);
           }
         }
+      }
+      // LV02.1: a lecture still processing may be parked until the student adds their own speech route; say so.
+      if (result.status === "processing") {
+        const row = await objects.get(await lectureCursorKey(owner, chain.item));
+        const cursor = row ? parkedCursor.safeParse(JSON.parse(new TextDecoder().decode(row.body))) : null;
+        if (cursor?.success && cursor.data.tenantId === owner.tenantId && cursor.data.state === "blocked_source"
+          && cursor.data.reason === SPEECH_ROUTE_REQUIRED) result.waiting = "speech_route_required";
       }
       lectures.push(result);
     }
