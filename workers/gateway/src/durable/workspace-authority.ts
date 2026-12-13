@@ -18,6 +18,9 @@ import { DriveRefusal, WorkspaceDriveService } from "../../../../packages/provid
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
 import { APP_FOLDER_NAME, type RecordingChoice, type WorkspacePickRequest, type WorkspacePickValue } from "../../../../packages/contracts/src/workspace-pickers.js";
+import type { SlidesExportPlan } from "../../../../packages/core/src/slides-export-plan.js";
+import { GoogleSlidesHttp } from "../../../../packages/providers/src/google-slides-http.js";
+import { exportDeckToSlides, type SlidesExportReceipt } from "../../../../packages/providers/src/workspace-slides-export.js";
 import { GoogleOAuthHttp, googleAuthorizationUrl } from "../../../../packages/providers/src/google-oauth.js";
 import { WorkspaceConnectionRefusal, WorkspaceConnectionService, type WorkspaceRefusalCode } from "../../../../packages/providers/src/workspace-connection.js";
 import { masterKeyFromEnv } from "../../../../packages/vault/src/credentials.js";
@@ -220,6 +223,14 @@ export class WorkspaceAuthority {
         action: synced.plan.entries[0]?.action ?? "noop" },
         receipt: remote.present ? { operation: "calendarCreate", remoteId: remote.remoteEventId } : undefined };
     });
+  }
+
+  // SK03.7 export of a planned SK03 deck into a new presentation in the owner's Drive (drive.file). The Drive lease is
+  // taken first, so a connection without the Drive grant refuses before any Slides call. It is not a proof operation and
+  // records no receipt; the answer carries the plan's named losses and the target readback.
+  workspaceExportSlides(tenantId: string, userId: string, redirectUri: string, plan: SlidesExportPlan) {
+    return this.operate<SlidesExportReceipt>(tenantId, userId, redirectUri, async workspace =>
+      ({ value: await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(this.fetch) }, plan) }));
   }
 
   // GW06.2 pickers. Gmail threads and Drive folders go through the live connection (and its scope checks); a picker

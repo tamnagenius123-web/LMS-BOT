@@ -112,8 +112,8 @@ Failures: support lost R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M0
 
 ## Not run
 
-- `dense-only`: needs a paid embedding route; fixed mock vectors cannot measure embedding quality (memo §5.4)
-- `hybrid-dense`: needs a paid embedding route for the dense lane; no paid call in this lane
+- `dense-only`: needs the paid RAG-03 embedding route; no separately labelled paid run is committed (fixed mock vectors cannot measure embedding quality, memo §5.4)
+- `hybrid-dense`: needs the paid RAG-03 embedding route for the dense lane; no separately labelled paid run is committed
 - `hybrid-decider`: perplexity/pplx-decider-v1.3 has no OpenRouter endpoint (BA07.1 blocked_source); the arm stays fixture-only
 
 ## Not measured

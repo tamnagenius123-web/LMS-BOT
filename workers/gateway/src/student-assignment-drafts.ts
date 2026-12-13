@@ -13,7 +13,8 @@ import { readBoundCourseSources } from "./course-notices.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
 import { assignmentDraftRunId } from "../../../packages/contracts/src/task-run.js";
-import { capturing, recordGeneration } from "./task-run-recorder.js";
+import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
+import { capturing, failureCause, recordGeneration } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 const create = z.strictObject({ requestId: browserRefSchema, courseId: timetableCourseKeySchema, assignment: studentNotebookPinSchema });
@@ -107,12 +108,21 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
             const run = capturing({ generate: async modelRequest => {
               await authorize();
               if (!stub) throw new Refused(503);
-              return stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest);
+              return unwrapDomainReply(await stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest));
             } });
-            const draft = await drafts.generate(intent.courseId, source, intent.requestId, run.port, authorize,
-              async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
+            let draft: Awaited<ReturnType<typeof drafts.generate>>;
+            try {
+              draft = await drafts.generate(intent.courseId, source, intent.requestId, run.port, authorize,
+                async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
+            } catch (error) {
+              // A failure after the model was reached is one failed run, keyed by the request (no draft exists).
+              const cause = error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
+              if (cause) await recordGeneration(env, owner, "assignment-draft-attempt:"
+                + await hashValue([owner.userId, intent.requestId, first?.draftHash ?? null]), "assignment-draft", run, cause);
+              throw error;
+            }
             const runId = assignmentDraftRunId(draft.draftHash);
-            await recordGeneration(env, owner, runId, "assignment-draft", run.calls, run.started);
+            await recordGeneration(env, owner, runId, "assignment-draft", run);
             return { ...draft, runId };
           };
           if (operation === "refine") {

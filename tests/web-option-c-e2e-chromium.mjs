@@ -26,7 +26,7 @@ import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
-import { rateStudyDraft, recordStudyRun, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
+import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -78,10 +78,11 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   fixture.env.AUDIT = new SqliteAudit(auditDb.sql);
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
-  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, generations: 0 };
+  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0 };
   fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
     const opened = await school.open(owner); if (!opened) return null;
-    const items = target => [...ITEMS[target.sourceId], ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : [])];
+    const items = target => [...ITEMS[target.sourceId], ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
+      ...(state.video && target.sourceId === "synthetic-source-101" ? [LECTURE_VIDEO] : [])];
     return { ...opened,
       async timetable() { if (state.expired) throw new CollectionError("reauth_required"); return opened.timetable(); },
       source: {
@@ -336,7 +337,15 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.match(await visibleText(page), /사용량/);
     });
     await snap(page, "settings");
-    await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101 });
+    const ownSecret = s.fixture.env.USER_SECRET.get(s.fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
+    const providers = armProviders(ownSecret), google = await armGoogle(s.fixture, ownSecret, s.context, origin,
+      request => app.fetch(request, s.fixture.env));
+    await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101, providers, google });
+    const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
+    await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
+    await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
+    await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });
+    await go(page, "settings");
     await textbookTarget({ target, page });
 
     // a later round: the school login expired
@@ -364,12 +373,13 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     });
     await snap(page, "reauth-gate");
     s.state.expired = false;
+    const collectsBeforeReauth = s.count("POST /api/student/collect");
     await must("re-auth: submitting the password verifies again without collecting by itself", async () => {
       const gate = page.getByRole("dialog").filter({ has: page.getByLabel("LMS 아이디", { exact: true }) });
       await gate.getByLabel("비밀번호", { exact: true }).fill("synthetic-password");
       const [r] = await Promise.all([reply(page, "/api/student/connect"), gate.getByRole("button", { name: "연결하기", exact: true }).click()]);
       assert.equal(r.status(), 200);
-      assert.equal(s.count("POST /api/student/collect"), 2, "re-auth never starts a collection");
+      assert.equal(s.count("POST /api/student/collect"), collectsBeforeReauth, "re-auth never starts a collection");
     });
     await snap(page, "reauth-done");
     await must("no page errors, nothing left the origin", async () => {
@@ -481,7 +491,9 @@ await mkdir(OUT, { recursive: true });
 const originalFetch = globalThis.fetch;
 let outbound = 0;
 globalThis.fetch = async () => { outbound++; throw new Error("external network forbidden"); };
-const browser = await chromium.launch({ headless: true, args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
+const browser = await chromium.launch({ headless: true, args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND",
+  // Chromium's synthetic microphone for the live-recording step; no real device or permission prompt.
+  "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 try {
   if (ONLY.includes("flow")) for (const w of WIDTHS) { current = `flow-${w}`; shot = 0; await flow(browser, w); }
   if (ONLY.includes("reduced")) { current = "reduced-1440"; shot = 0; await flow(browser, 1440, "reduce"); }
