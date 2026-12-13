@@ -7,6 +7,8 @@
 // - 확정 shows a pending state, a repeated press is sent once, and the row reads 내가 확정 with what the source left open
 // - the decision survives a reload and shows in a second browser; 되돌리기 there returns it to 제안 everywhere
 // - a failed save says so and keeps 제안; a moved event is not saved and the calendar is read again
+// - DP04.46: a 확정 whose answer never comes gives up on its own, reads the event again and says whether it was saved
+//   (saved, not saved, or, when the re-read stalls too, that it could not tell); the buttons come back every time
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -29,7 +31,7 @@ const CONFLICT = event(3, "proposed", "9월 16일 10:00 보강", "2026-09-16", "
 const NODATE = event(4, "proposed", "다음 시간 퀴즈", null, null, [], "the date expression is unresolved");
 
 function server() {
-  const state = { decisions: new Map(), posts: [], lists: 0, fault: null };
+  const state = { decisions: new Map(), posts: [], lists: 0, fault: null, hangLists: false };
   const route = async r => {
     const url = new URL(r.request().url());
     if (url.origin !== origin) return r.abort();
@@ -42,11 +44,15 @@ function server() {
     const body = JSON.parse(r.request().postData() ?? "{}");
     if (body.action === "list") {
       state.lists++;
+      if (state.hangLists) return new Promise(() => {});
       return r.fulfill({ json: { pending: false, cursor: null, events: [AUTO, FLAGGED, CONFLICT, NODATE].map(e => ({ ...e,
         decision: state.decisions.get(e.eventKey) ?? null, decisionStale: false })) } });
     }
     state.posts.push(body);
     await new Promise(done => setTimeout(done, 350)); // long enough to see the pending state and press again
+    const hang = state.fault?.startsWith("hang-") && state.fault;
+    if (hang) state.fault = null;
+    if (hang === "hang-lost") return new Promise(() => {}); // the request is lost before it is stored, and never answers
     if (state.fault === "fail") { state.fault = null; return r.fulfill({ status: 503, json: {} }); }
     if (state.fault === "moved") { state.fault = null; return r.fulfill({ status: 409, json: { status: "moved", current: { artifactId: body.event.artifactId, revisionId: "ev-rev-2" } } }); }
     const e = [FLAGGED, CONFLICT, NODATE].find(x => x.ref.artifactId === body.event.artifactId);
@@ -54,6 +60,7 @@ function server() {
     const decision = body.action === "undo" ? { decision: "none", date: null, time: null, open: [] }
       : body.action === "dismiss" ? { decision: "dismissed", date: null, time: null, open } : { decision: "confirmed", date: body.date, time: body.date === e.date ? e.time : null, open };
     if (decision.decision === "none") state.decisions.delete(e.eventKey); else state.decisions.set(e.eventKey, decision);
+    if (hang === "hang-saved") return new Promise(() => {}); // stored, but the answer never comes back
     return r.fulfill({ json: { status: "decided", decision: { eventKey: e.eventKey, event: e.ref, supersedesRevision: null, ...decision } } });
   };
   return { state, route };
@@ -112,8 +119,39 @@ try {
     await row(a.page, "9월 17일 2시").getByText("원문이 바뀌어서 저장하지 않았어요 · 바뀐 일정을 다시 읽었어요").waitFor();
     assert.ok(srv.state.lists > listsBefore, `${label}: a moved event makes the calendar read again`);
     assert.equal(srv.state.decisions.size, 0, `${label}: nothing was stored by the failed or moved presses`);
+    // DP04.46: the answer never comes. The press gives up on its own, reads the event again and says what happened.
+    const stalled = async (text, button) => {
+      const r = row(a.page, text);
+      await r.getByRole("button", { name: button }).click();
+      await r.getByText("저장하는 중이에요").waitFor();
+      await r.getByText(/응답이 늦어/).waitFor({ timeout: 25_000 });
+      return r;
+    };
+    let lists = srv.state.lists;
+    srv.state.fault = "hang-saved";
+    const saved = await stalled("9월 17일 2시", "9월 17일로 확정");
+    assert.match(await saved.locator(".lms-ac-decide [role=status]").textContent(), /^응답이 늦어 다시 읽었어요 · 저장됐어요$/, `${label}: a stalled 확정 that was stored says so`);
+    assert.match(await saved.locator(".lms-ac-open").textContent(), /^내가 확정 · /, `${label}: and reads 내가 확정`);
+    assert.equal(await saved.getByRole("button", { name: "되돌리기" }).isEnabled(), true, `${label}: and offers 되돌리기`);
+    assert.ok(srv.state.lists > lists, `${label}: a stalled 확정 reads the calendar again`);
+    lists = srv.state.lists;
+    srv.state.fault = "hang-lost";
+    const lost = await stalled("다음 시간 퀴즈", "빼기");
+    assert.match(await lost.locator(".lms-ac-decide [role=status]").textContent(), /^응답이 늦어 다시 읽었어요 · 저장되지 않았어요 · 다시 눌러 주세요$/, `${label}: a stalled press that was not stored says so`);
+    assert.match(await lost.locator(".lms-ac-open").textContent(), /^제안 · /, `${label}: and keeps 제안`);
+    assert.equal(await lost.getByRole("button", { name: "빼기" }).isEnabled(), true, `${label}: and the button comes back`);
+    assert.ok(srv.state.lists > lists, `${label}: the stalled press read the calendar again`);
+    // The whole network stalls: the re-read gives up too. The rows stay, and the note says it could not tell.
+    srv.state.fault = "hang-lost"; srv.state.hangLists = true;
+    const unknown = await stalled("9월 16일 10:00 보강", "9월 16일로 확정");
+    assert.match(await unknown.locator(".lms-ac-decide [role=status]").textContent(), /^응답이 늦어 저장됐는지 확인하지 못했어요 · 일정 새로고침으로 확인해 주세요$/, `${label}: an unknown outcome is named, never guessed`);
+    assert.equal(await unknown.getByRole("button", { name: "9월 16일로 확정" }).isEnabled(), true, `${label}: and the button comes back`);
+    assert.equal(await row(a.page, "9월 16일 10:00 실습").count(), 1, `${label}: the calendar already read stays on screen`);
+    assert.equal(await a.page.getByText(/적용된 일정을 읽고 있어요/).count(), 0, `${label}: no loading sentence is left`);
+    srv.state.hangLists = false;
+    if (process.env.SHOT_DIR) await a.page.screenshot({ path: `${process.env.SHOT_DIR}/stall-${width}.png`, fullPage: false });
     assert.deepEqual([...a.errors, ...b.errors], [], `${label}: no page errors`);
     await ctxA.close(); await ctxB.close();
-    console.log(`PASS ${label}: 제안 rows decide on named dates; pending, once-only, reload and second-browser readback, undo, failure and moved states`);
+    console.log(`PASS ${label}: 제안 rows decide on named dates; pending, once-only, reload and second-browser readback, undo, failure, moved and stalled states`);
   }
 } finally { await browser.close(); }

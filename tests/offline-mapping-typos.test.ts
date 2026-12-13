@@ -10,6 +10,7 @@ import { MaterialAnchorStore } from "../packages/vault/src/material-anchors.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { publishRevision } from "../packages/vault/src/publish-revision.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
+import { ModelFault, PaidCallActive, PaidOutcomeUnknown } from "../packages/contracts/src/model.js";
 import { OfflineMappingStore } from "../workers/study/src/offline-mapping.js";
 
 // U48.2: suspected textbook typos come from a reasoning stage behind TextbookTypoPort. Only a quote found verbatim in
@@ -36,8 +37,8 @@ const transcriptData: TranscriptData = {
 };
 const recording: AttributedRecording = { recording: { tenantId, artifactId: "recording-1", revisionId: "r1" }, courseKey: "course-ds", meetingId: "2026-12-10#1" };
 
-async function run(typos?: TextbookTypoPort) {
-  const objects = new MemoryObjectStore(), vault = new VaultStore(objects);
+async function run(typos?: TextbookTypoPort, shared?: { objects: MemoryObjectStore; vault: VaultStore }) {
+  const objects = shared?.objects ?? new MemoryObjectStore(), vault = shared?.vault ?? new VaultStore(objects);
   const anchors = await cutMaterialAnchors({ edition: "3판", parse: parse([[141, "스택은 후입선출 구조이다."], [142, "push 연산은 원소를 맨 위에 넣는다."]]) });
   await new MaterialAnchorStore(objects, tenantId).commit(anchors);
   const transcript = (await publishRevision(vault, { schemaVersion: "1", tenantId, artifactId: "transcript-1", kind: "Transcript",
@@ -47,8 +48,9 @@ async function run(typos?: TextbookTypoPort) {
   const store = new OfflineMappingStore({ objects, vault, now: () => "2026-12-13T01:00:00Z", release: "test", ...(typos ? { typos } : {}) });
   const out = await store.map({ tenantId, userId: "user-1", runId: "run-1", transcript, recording, materials: [book] });
   assert.equal(out.status, "mapped");
-  const data = (await vault.readRevision((out as Extract<typeof out, { status: "mapped" }>).mapping))!.data as MappingRunData;
-  return { data, anchors };
+  const mapped = out as Extract<typeof out, { status: "mapped" }>;
+  const data = (await vault.readRevision(mapped.mapping))!.data as MappingRunData;
+  return { data, anchors, publication: mapped.publication, objects, vault };
 }
 
 test("with no typo stage bound the review says the check is not enabled, and no typo is proposed", async () => {
@@ -90,4 +92,41 @@ test("a typo stage that fails leaves the mapping published with no typos and say
   const { data } = await run({ async propose() { throw new Error("synthetic provider fault"); } });
   assert.equal(data.typoReview, "failed");
   assert.ok(data.results.some(r => r.state === "mapped") && data.results.every(r => r.textbookTypos.length === 0));
+});
+
+test("U48.4: a cap refusal before dispatch records budget-wait, but an outcome that may have been sent stays failed", async () => {
+  const refuse = (error: Error): TextbookTypoPort => ({ async propose() { throw error; } });
+  assert.equal((await run(refuse(new ModelFault("budget_wait", "daily cap")))).data.typoReview, "budget-wait");
+  assert.equal((await run(refuse(new PaidCallActive()))).data.typoReview, "budget-wait");
+  assert.equal((await run(refuse(new PaidOutcomeUnknown()))).data.typoReview, "failed", "a call that may have reached the provider is not retried as a wait");
+  assert.equal((await run(refuse(new ModelFault("provider_failed", "x")))).data.typoReview, "failed");
+});
+
+test("U48.4: the typo stage is asked once per mapping revision; a rerun reads the stored answer instead of asking again", async () => {
+  let asked = 0;
+  const port: TextbookTypoPort = { async propose(request) {
+    asked++;
+    const span = request.spans[0]!;
+    return { status: "proposed", typos: [{ segmentIndex: span.segmentIndex, anchorId: span.anchorId, quote: "후입선출", suggested: "후입 선출" }] };
+  } };
+  const first = await run(port);
+  const again = await run(port, first);
+  assert.equal(asked, 1, "the same mapping revision never pays for the typo stage twice");
+  assert.equal(again.publication, "already-committed");
+  assert.deepEqual(again.data, first.data);
+});
+
+test("U48.4: a run that did not get an answer (budget wait, no key) asks again on the next run", async () => {
+  let asked = 0, answer: "wait" | "no-key" | "ok" = "wait";
+  const port: TextbookTypoPort = { async propose() {
+    asked++;
+    if (answer === "wait") throw new ModelFault("budget_wait", "daily cap");
+    return answer === "no-key" ? { status: "no-student-key" } : { status: "proposed", typos: [] };
+  } };
+  const first = await run(port);
+  answer = "no-key";
+  const second = await run(port, first);
+  answer = "ok";
+  const third = await run(port, first);
+  assert.deepEqual([first.data.typoReview, second.data.typoReview, third.data.typoReview, asked], ["budget-wait", "no-student-key", "checked", 3]);
 });

@@ -42,7 +42,7 @@ test("the route reads the calendar under its authority check and stores the dead
   assert.equal(listed.status, 200);
   assert.ok(authorized >= 1);
   // One deadline reminder; no attendance reminder, since there is no attendance subject to remind on.
-  assert.deepEqual(listed.value?.receipts?.map(r => r.reminder.key), ["deadline:confirmed:43200"]);
+  assert.deepEqual(listed.value?.receipts?.map(r => r.reminder.key), [`deadline:confirmed:43200@${TOMORROW}T18:00:00+09:00`]);
   live = false;
   assert.equal((await call({ action: "list" })).status, 401);
 });

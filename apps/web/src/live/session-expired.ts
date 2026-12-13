@@ -40,18 +40,48 @@ export function bindSignIn(host: HTMLElement): void {
 
 // DP04.27: a generation the gateway refused because of the student's own AI key (424 {code:"ai_key_refused"}): the
 // key's problem, never a retry, with the key settings one step away. Shared by every generating action.
+// BK11.1: the reason says which: a revoked key or used-up credits (424, no retry until the key or its credits change),
+// or a bounded wait (429 {code:"ai_generation_wait"}): the gateway's rate limit, or another generation of this account
+// (another tab) holding the paid reservation. None of them was charged, so a later try is a new request.
 export const OWN_KEY_REFUSED = "내 게이트웨이 키가 거부되었거나 취소됐어요. 키 설정에서 새 키를 등록한 뒤 다시 요청해 주세요.";
+export type OwnKeyStop = { reason: "reauth_required" | "credits_exhausted" }
+  | { reason: "rate_limited" | "busy_elsewhere"; retryAfterSeconds: number };
+const OWN_KEY_LINE: Readonly<Record<OwnKeyStop["reason"], string>> = {
+  reauth_required: OWN_KEY_REFUSED,
+  credits_exhausted: "내 게이트웨이 키의 크레딧을 다 썼어요. 숭실대 게이트웨이에서 크레딧을 확인하거나 키 설정에서 다른 키를 등록해 주세요. 이번 요청은 청구되지 않았어요.",
+  rate_limited: "AI 게이트웨이가 요청이 많아 잠시 막았어요. 이번 요청은 청구되지 않았어요.",
+  busy_elsewhere: "다른 탭이나 기기에서 AI 생성이 진행 중이에요. 이번 요청은 보내지 않았어요.",
+};
 
-export async function isOwnKeyRefused(response: Response): Promise<boolean> {
-  if (response.status !== 424) return false;
-  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null;
-  return body?.code === "ai_key_refused";
+/** The own-key outcome of a generation response, or null when the response is something else. */
+export async function ownKeyStop(response: Response): Promise<OwnKeyStop | null> {
+  if (response.status !== 424 && response.status !== 429) return null;
+  const body = await response.clone().json().catch(() => null) as { code?: unknown; reason?: unknown; retryAfterSeconds?: unknown } | null;
+  if (response.status === 424) return body?.code !== "ai_key_refused" ? null
+    : { reason: body.reason === "credits_exhausted" ? "credits_exhausted" : "reauth_required" };
+  const wait = body?.retryAfterSeconds;
+  return body?.code === "ai_generation_wait" && (body.reason === "rate_limited" || body.reason === "busy_elsewhere")
+    && typeof wait === "number" && Number.isInteger(wait) && wait > 0 && wait <= 300 ? { reason: body.reason, retryAfterSeconds: wait } : null;
 }
 
-/** The refusal line and its 키 설정 열기 link (#settings); a dialog it sits in closes when the link is followed. */
-export function ownKeyRefusedNodes(doc: Document): (string | HTMLElement)[] {
+/** The stop's line. A refused key or used-up credits carry the 키 설정 열기 link (#settings; a dialog it sits in closes
+ *  when it is followed) and keep `retry` off. A wait holds `retry` off for its seconds, then says so and gives it back
+ *  (unless the line was replaced meanwhile). */
+export function ownKeyRefusedNodes(doc: Document, stop: OwnKeyStop = { reason: "reauth_required" },
+  retry?: HTMLButtonElement): (string | HTMLElement)[] {
+  if (retry) retry.disabled = true;
+  if ("retryAfterSeconds" in stop) {
+    const when = doc.createElement("span");
+    when.textContent = `${stop.retryAfterSeconds}초 뒤에 다시 시도할 수 있어요.`;
+    doc.defaultView?.setTimeout(() => {
+      if (!when.isConnected) return;
+      when.textContent = "이제 다시 시도할 수 있어요 (새 요청).";
+      if (retry) retry.disabled = false;
+    }, stop.retryAfterSeconds * 1000);
+    return [OWN_KEY_LINE[stop.reason], " ", when];
+  }
   const settings = doc.createElement("a");
   settings.href = "#settings"; settings.textContent = "키 설정 열기";
   settings.addEventListener("click", () => settings.closest("dialog")?.close());
-  return [OWN_KEY_REFUSED, " ", settings];
+  return [OWN_KEY_LINE[stop.reason], " ", settings];
 }

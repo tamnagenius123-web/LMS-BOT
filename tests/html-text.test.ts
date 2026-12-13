@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { displayRange, htmlText, isHtmlBody } from "../apps/web/src/core/html-text.js";
+
+// U59: a stored notice or assignment body that Canvas sent as HTML reads as text, while every span judged on the
+// stored body still lands on the right projected characters.
+const slice = (view: ReturnType<typeof htmlText>, range: { start: number; end: number } | null) =>
+  range ? view.text.slice(range.start, range.end) : null;
+
+test("the Canvas fixture body shape reads as its text, not as tags", () => {
+  assert.equal(htmlText("<p>Body 1</p>").text, "Body 1");
+  assert.ok(isHtmlBody("<p>Body 1</p>"));
+});
+
+test("block tags become paragraph and line breaks, and source whitespace collapses", () => {
+  const view = htmlText("<p>첫 문단\n   이어서</p><p>둘째<br>줄</p><div>셋째</div><h3>제목</h3>끝");
+  assert.equal(view.text, "첫 문단 이어서\n\n둘째\n줄\n\n셋째\n\n제목\n\n끝");
+  assert.equal(htmlText("<ul><li>교재 3장</li><li>퀴즈</li></ul><p>이상</p>").text, "• 교재 3장\n• 퀴즈\n\n이상");
+});
+
+test("entities are decoded, including numeric ones and a non-breaking space", () => {
+  assert.equal(htmlText("<p>&lt;중간&gt; &amp; &#44032;&#xAC01; A&nbsp;B &quot;x&quot;</p>").text, "<중간> & 가각 A B \"x\"");
+  assert.equal(htmlText("<p>&bogus; &#0;</p>").text, "&bogus; &#0;", "an unknown entity stays as written");
+});
+
+test("script, style and event attributes do not survive the projection", () => {
+  const raw = `<p onclick="steal(document.cookie)" style="color:red">보세요</p><script>alert("x")</script>` +
+    `<style>p { display: none }</style><img src=x onerror="steal()"><!-- 숨은 메모 --><p>끝</p>`;
+  const view = htmlText(raw);
+  assert.equal(view.text, "보세요\n\n끝");
+  for (const hidden of ["steal", "onclick", "alert", "display", "onerror", "숨은", "<", ">"]) assert.ok(!view.text.includes(hidden), hidden);
+  assert.equal(htmlText("<script>").text, "", "an unclosed script hides the rest");
+});
+
+test("links become text with a safe target only", () => {
+  const view = htmlText(`<p>자세한 내용은 <a href="https://canvas.ssu.ac.kr/courses/1/assignments/2" onclick="x()">과제 안내</a>를 보세요.` +
+    ` <a href="javascript:alert(1)">위험</a> <a href="mailto:ta@example.invalid">조교</a></p>`);
+  assert.equal(view.text, "자세한 내용은 과제 안내를 보세요. 위험 조교");
+  assert.deepEqual(view.links.map(link => [view.text.slice(link.start, link.end), link.href]), [
+    ["과제 안내", "https://canvas.ssu.ac.kr/courses/1/assignments/2"],
+    ["조교", "mailto:ta@example.invalid"],
+  ]);
+});
+
+test("a span judged on the stored body maps to the same words in the projected text", () => {
+  const raw = "<div><p>안내드립니다.</p><p>다음 주 <strong>화요일</strong> 수업은 휴강입니다 &amp; 보강은 추후 공지.</p></div>";
+  const view = htmlText(raw);
+  for (const word of ["휴강", "화요일", "안내드립니다", "보강은 추후 공지"]) {
+    const start = raw.indexOf(word);
+    assert.equal(slice(view, displayRange(view, start, start + word.length)), word, word);
+  }
+  const amp = raw.indexOf("&amp;");
+  assert.equal(slice(view, displayRange(view, amp, amp + 5)), "&", "an entity maps to its decoded character");
+  const tag = raw.indexOf("<strong>");
+  assert.equal(displayRange(view, tag, tag + "<strong>".length), null, "a span of markup alone has no display text");
+  for (let i = 0; i < view.text.length; i++) assert.ok(view.source[i]! >= 0 && view.source[i]! < raw.length);
+});
+
+test("a plain-text body is shown exactly as stored, with an identity offset map", () => {
+  const plain = "중간고사 안내\n\n범위: 1~5장 & 실습 A<B";
+  const view = htmlText(plain);
+  assert.equal(view.text, plain);
+  assert.deepEqual(displayRange(view, 9, 11), { start: 9, end: 11 });
+  assert.equal(isHtmlBody(plain), false);
+});
