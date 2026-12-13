@@ -294,7 +294,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/recordings/attribute") {
       const ports = resolveBrowserEnv(env);
-      return handleStudentRecordingAttribution(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
+      return handleStudentRecordingAttribution(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT, env.STUDY);
     }
     if (request.method === "POST" && url.pathname === "/api/student/recordings") {
       const ports = resolveBrowserEnv(env);
