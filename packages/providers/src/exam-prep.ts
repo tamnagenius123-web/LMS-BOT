@@ -1,4 +1,4 @@
-import { EXAM_ITEM_KINDS, type ExamItem, type ExamItemKind, type ExamPrepSet } from "../../contracts/src/exam-prep.js";
+import { EXAM_ITEM_KINDS, proposeExamItem, type ExamItemContent, type ExamItemKind, type ExamPrepSet } from "../../contracts/src/exam-prep.js";
 import { ModelFault, ROUTES, type ModelPort } from "../../contracts/src/model.js";
 import type { StudySummary } from "../../contracts/src/study-summary.js";
 
@@ -16,7 +16,7 @@ export interface ExamPrepOptions { model: ModelPort; runId: string; language: st
 type Raw = { kind?: unknown; prompt?: unknown; answer?: unknown; choices?: unknown; correctChoice?: unknown; topic?: unknown; sources?: unknown };
 const text = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 
-function admitItem(raw: Raw, index: number, summary: StudySummary, runId: string): ExamItem {
+function admitItem(raw: Raw, index: number, summary: StudySummary): ExamItemContent {
   const bad = (why: string) => new ModelFault("invalid_output", `item ${index}: ${why}`);
   if (!EXAM_ITEM_KINDS.includes(raw?.kind as ExamItemKind)) throw bad("unknown kind");
   if (!text(raw.prompt) || !text(raw.answer) || !text(raw.topic)) throw bad("empty prompt, answer or topic");
@@ -34,7 +34,8 @@ function admitItem(raw: Raw, index: number, summary: StudySummary, runId: string
     correctChoice = raw.correctChoice as number;
   } else if (raw.choices !== undefined || raw.correctChoice !== undefined) throw bad("only a quiz has choices");
   const anchors = [...new Set(sources as number[])].flatMap(s => summary.points[s]!.anchors);
-  return { id: `${runId}/${index}`, kind, prompt: raw.prompt.trim(), answer: raw.answer.trim(), choices, correctChoice, topic: raw.topic.trim(), anchors };
+  // accepted alternatives come with validation (SK05.2); a generated item is only proposed (SK05.1)
+  return { kind, prompt: raw.prompt.trim(), answer: raw.answer.trim(), acceptedAnswers: [], choices, correctChoice, topic: raw.topic.trim(), anchors };
 }
 
 export async function generateExamPrep(summary: StudySummary, opts: ExamPrepOptions): Promise<ExamPrepSet> {
@@ -47,7 +48,8 @@ export async function generateExamPrep(summary: StudySummary, opts: ExamPrepOpti
   let answer: unknown;
   try { answer = JSON.parse(result.text); } catch { answer = null; }
   if (!Array.isArray(answer) || !answer.length) throw new ModelFault("invalid_output", "expected a non-empty JSON array of items");
-  const items = (answer as Raw[]).map((raw, i) => admitItem(raw, i, summary, opts.runId));
+  const contents = (answer as Raw[]).map((raw, i) => admitItem(raw, i, summary));
+  const items = await Promise.all(contents.map((content, i) => proposeExamItem(`${opts.runId}/${i}`, content)));
   if (opts.itemKind && items.some(item => item.kind !== opts.itemKind))
     throw new ModelFault("invalid_output", "the response did not contain the requested item kind");
   return { summarySource: summary.source, language: opts.language, items, receipts: [result.receipt] };
