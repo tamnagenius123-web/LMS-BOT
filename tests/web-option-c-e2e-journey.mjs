@@ -312,7 +312,7 @@ export async function armGoogle(fixture, secret, context, origin, appFetch) {
 // ended session, and "a second device on the same account", are targets naming that owner decision, and every step that
 // ends a session runs last or in its own run so the rest of the journey stays on one account.
 const SESSION_COOKIE = "__Host-lms-session";
-const IDENTITY = "owner: application identity after sign-in";
+const IDENTITY = "owner: application identity (DESIGN.md §6.1, #964)";
 async function cookieOf(context, origin) {
   const c = (await context.cookies(origin)).find(x => x.name === SESSION_COOKIE);
   assert.ok(c, "the browser holds the app session"); return `${SESSION_COOKIE}=${c.value}`;
@@ -338,7 +338,7 @@ async function reachableSignIn(page, from) {
 /** The targets every ended session shares: the same browser can sign in again at once, into the same account. */
 async function afterEndedSession({ s, target, origin, owner }) {
   const stale = await cookieOf(s.context, origin);
-  await target("DP04.27 (gateway connect)", "expiry: the first sign-in after the server ended the session succeeds (today POST /api/student/connect answers 401 sign_in_required to the ended session's cookie)", async () => {
+  await target("DP04.39", "expiry: the first sign-in after the server ended the session succeeds. Repro: POST /api/student/sign-out {scope:\"this\"} with the browser's cookie → 200; POST /api/student/connect {loginId, password} with that same cookie → 401 {status:\"sign_in_required\"} (and set-cookie clears it); the same connect without the cookie → 200", async () => {
     const r = await s.fixture.request("/api/student/connect", stale, { loginId: "synthetic-student", password: "synthetic-password" });
     assert.equal(r.status, 200, `connect with the ended session's cookie answered ${r.status}`);
   });
@@ -362,7 +362,7 @@ export async function draftExpiryStep({ s, page, must, target, reply, origin, ow
     await section.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
     await section.getByText(draftBody, { exact: true }).first().waitFor();
   });
-  await target("DP04.27", "expiry: 다시 로그인 in 원문 보기 opens a sign-in the student can complete (today: behind the modal, then a stale 완료 gate with no password)",
+  await target("DP04.39", "expiry: 다시 로그인 in 원문 보기 opens a sign-in the student can complete. Repro: in the modal <dialog id=lms-source-dialog> (원문 보기), the expired notice's 다시 로그인 opens #lms-onboarding[data-mode=gate] under it, so getByLabel('비밀번호') is not the element at its own centre (elementFromPoint); with 원문 보기 closed the gate shows '완료 · 내 시간표를 찾았어요' and no 비밀번호 field, because /api/student/connection is not re-read after the 401",
     () => reachableSignIn(page, section));
   await afterEndedSession({ s, target, origin, owner });
 }
@@ -385,7 +385,7 @@ export async function noteExpiryStep({ s, page, must, target, reply, origin, own
     await region.getByText("로그인이 만료되었어요", { exact: false }).waitFor();
     assert.deepEqual([await region.getByLabel("노트 제목").inputValue(), await region.getByLabel("노트 본문").inputValue()], [title, body]);
   });
-  await target("DP04.27", "expiry: 다시 로그인 in 강의 노트 opens a sign-in the student can complete in place", async () => {
+  await target("DP04.39", "expiry: 다시 로그인 in 강의 노트 opens a sign-in the student can complete in place. Repro: after a 401 on course-notes create, the expired notice's 다시 로그인 opens #lms-onboarding[data-mode=gate] in its stale '완료' state with no visible 비밀번호 field (the connection is not re-read after the 401)", async () => {
     try { await reachableSignIn(page, region); } finally { await page.keyboard.press("Escape"); }
   });
   await afterEndedSession({ s, target, origin, owner });
