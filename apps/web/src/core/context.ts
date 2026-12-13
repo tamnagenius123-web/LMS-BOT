@@ -163,7 +163,7 @@ export function boot(input: BootInput): AppContext {
     if (!target || target.disabled) return;
     if (target.dataset.studentInboxFilter === "all" || target.dataset.studentInboxFilter === "video")
       setStudentInboxFilter(document, model, target.dataset.studentInboxFilter);
-    else if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource });
+    else if (target.dataset.studentInboxSource) actions.openSource({ sourceId: target.dataset.studentInboxSource, inboxEvidence: target.dataset.inboxEvidence });
     else void live.loadMoreInbox?.(target.dataset.studentInboxNext === "comparisons" ? "comparisons" : undefined);
   });
 
