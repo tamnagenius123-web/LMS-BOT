@@ -72,6 +72,44 @@ test("an uncertain settlement does not repeat either window on retry", async t =
   assert.deepEqual(f.calls.map(c => c.firstSampleByte), [17]);
 });
 
+test("U79: a refused key is marked and never sent again; a replaced key transcribes the recording", async t => {
+  const f = await setup(t); f.grant(); f.reject(true);
+  assert.equal((await f.send()).status, 503);
+  assert.equal(f.calls.length, 1, "the refused key was tried once");
+  assert.deepEqual(await f.ready(), { available: false }, "the refused key no longer counts as a speech route");
+  assert.equal((await f.send()).status, 503);
+  assert.equal(f.calls.length, 1, "and is not sent again");
+  f.reject(false); f.grant(f.replaceKey());
+  assert.deepEqual(await f.ready(), { available: true, tenantId: f.tenantId });
+  assert.equal((await f.send()).status, 200);
+  assert.deepEqual(f.calls.map(c => c.firstSampleByte), [17, 17, 29], "the refused window is sent once more, with the new key");
+  assert.equal((await f.send()).status, 200);
+  assert.equal(f.calls.length, 3, "a re-run under the same key stays idempotent: nothing is sent again");
+});
+
+test("U79: a session that ends just before dispatch is not taken for a refused key", async t => {
+  const f = await setup(t); f.grant();
+  f.onAudio(() => f.revoke());
+  assert.notEqual((await f.send()).status, 200);
+  assert.deepEqual(f.calls, [], "nothing reached the provider");
+  assert.equal(f.connectionStatus(), "active", "the student's key is not marked refused");
+});
+
+test("U79: a refusal racing a key replacement does not mark the newly saved key", async t => {
+  const f = await setup(t); f.grant(); f.reject(true);
+  f.onProvider(() => { if (f.calls.length === 1) f.replaceKey(); });
+  assert.equal((await f.send()).status, 503);
+  assert.equal(f.connectionStatus(), "active", "the refusal belongs to the old key, which is no longer the stored one");
+});
+
+test("U79: a replaced key never re-buys a window whose earlier outcome was uncertain", async t => {
+  const f = await setup(t); f.grant(); f.charge(0);
+  assert.equal((await f.send()).status, 503);
+  f.charge(0.000001); f.grant(f.replaceKey());
+  assert.equal((await f.send()).status, 503);
+  assert.deepEqual(f.calls.map(c => c.firstSampleByte), [17], "the uncertain window is not sent with the new key");
+});
+
 test("a tail which cannot be bounded refuses the whole recording before the first paid send", async t => {
   const f = await setup(t, 30.2); f.grant();
   assert.equal((await f.send()).status, 422);

@@ -26,7 +26,7 @@ export async function studentRecordingSpeechFixture() {
     credentialVersion: 1, status: "active", routeRevision: 0, pricingRevision: MAI_TRANSCRIBE_PRICING.verifiedAt,
     capabilityObservations: {} });
   assert.equal(routes.switchRoute(tenantId, tenantId, "lecture-stt", connectionId).status, "switched");
-  let active = true, cost = 0.000001, rejecting = false, afterProvider: (() => void) | undefined;
+  let active = true, cost = 0.000001, rejecting = false, afterProvider: (() => void) | undefined, beforeSend: (() => void) | undefined;
   const calls: { format: string; byteSize: number; firstSampleByte: number }[] = [];
   const http: typeof fetch = async (url, init) => {
     assert.equal(String(url), OPENROUTER_TRANSCRIPTIONS_URL);
@@ -40,7 +40,9 @@ export async function studentRecordingSpeechFixture() {
   };
   const secret = new UserSecretAuthority(db.sql, strings, async id => id === tenantId, http, {
     sessionCurrent: async a => active && a.sessionDigest === digest,
-    audio: domainSpeechAudio(r2ObjectStore(bucket)), now: () => now,
+    // U79: `onAudio` runs as the Secret authority reads a window's audio: after admission, before the provider is called.
+    audio: { readChunkAudio: async chunk => { beforeSend?.(); return domainSpeechAudio(r2ObjectStore(bucket)).readChunkAudio(chunk); } },
+    now: () => now,
   });
   await secret.studentBeginConnection(tenantId, tenantId, 1);
   await secret.studentSealCredential(tenantId, tenantId, { loginId: "fixture", password: "fixture-only" }, 1);
@@ -65,15 +67,24 @@ export async function studentRecordingSpeechFixture() {
     };
   }
   return { env, tenantId, token, origin, calls, db, close: db.close,
-    grant() { registerDomainPaidPolicy(db.sql, tenantId, {
+    /** The operator's funding window, pinned to one credential version of the student's key (U79: re-pinned after a replacement). */
+    grant(credentialVersion = 1) { registerDomainPaidPolicy(db.sql, tenantId, {
       capUSD: 0.5, startsAtMs: now - 1000, endsAtMs: now + 60_000, actions: ["media-transcribe.transcribe"],
-      speech: { subBudgetUSD: 0.2, connectionId, credentialVersion: 1, routeRevision: 1,
+      speech: { subBudgetUSD: 0.2, connectionId, credentialVersion, routeRevision: 1,
         priceRevision: MAI_TRANSCRIBE_PRICING.verifiedAt, model: MAI_TRANSCRIBE_PROFILE.model,
         upperUSDPerSecond: MAI_TRANSCRIBE_UPPER_USD_PER_SECOND },
     }); },
-    revoke() { active = false; }, charge(amount: number) { cost = amount; },
+    revoke() { active = false; },
+    /** The student signs in again: the same app session answers once more. */
+    restore() { active = true; },
+    charge(amount: number) { cost = amount; },
     /** U62: the provider refuses (true) or accepts (false) the stored key. */
     reject(on: boolean) { rejecting = on; },
+    /** U79: the student saves a new key for the same connection; returns its credential version. */
+    replaceKey() { return routes.reconnect(tenantId, tenantId, connectionId, { kind: "openrouter-api-key", apiKey: "fixture-only-2" }).credentialVersion; },
+    /** U79: the connection's stored status, as the route selection sees it. */
+    connectionStatus() { return routes.getConnection(tenantId, tenantId, connectionId)?.status; },
     onProvider(callback: () => void) { afterProvider = callback; },
+    onAudio(callback: () => void) { beforeSend = callback; },
   };
 }

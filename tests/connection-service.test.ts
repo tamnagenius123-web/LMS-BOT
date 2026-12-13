@@ -300,3 +300,20 @@ test("connections are tenant-scoped: another tenant's connection is unknown to e
     );
   } finally { s.close(); }
 });
+
+test("U79: markRefused marks only the refused credential version, and a newly saved key is left active", async () => {
+  const { close, vault, service } = setup();
+  try {
+    const conn = connection({ provider: "openrouter", connectionId: "conn-openrouter-1", secretRef: "conn-openrouter-1" });
+    vault.store(refOf(conn), OPENROUTER_KEY); service.registerConnection(conn);
+    const status = () => service.getConnection(TENANT, USER, conn.connectionId)?.status;
+    service.markRefused(TENANT, USER, conn.connectionId, 1);
+    assert.equal(status(), "reauth_required");
+    const replaced = service.reconnect(TENANT, USER, conn.connectionId, { ...OPENROUTER_KEY, apiKey: "synthetic-openrouter-key-1006" });
+    assert.equal(replaced.status, "active");
+    service.markRefused(TENANT, USER, conn.connectionId, 1);
+    assert.equal(status(), "active", "a refusal of the old version never marks the key saved after it");
+    service.markRefused(TENANT, USER, "conn-unknown", 1);
+    assert.equal(service.getConnection(TENANT, USER, "conn-unknown"), null);
+  } finally { close(); }
+});
