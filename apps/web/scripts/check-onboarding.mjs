@@ -941,26 +941,22 @@ export async function runOnboarding(env) {
     "#app .rail-mode"]
     .filter(s => [...document.querySelectorAll(s)].some(e => e.checkVisibility()));
   const CHORDS = [["Control+k"], ["/"], ["Control+j"], ["g", "c"], ["["]];
-  const keysRun = (mode, option) => journey(`keys-${mode}-${option}-1440`, { mode, option, width: 1440 }, async c => {
-    const { page, g, judge, frame } = c;
-    const at = () => page.evaluate(() => {
-      const s = document.querySelector("#lms-onboarding"), a = document.activeElement;
-      return { up: !!s && !s.hidden && s.dataset.mode === "stage", step: s?.dataset.step ?? null, hash: location.hash,
-        phase: s?.querySelector(".lms-onb-proof")?.dataset.phase ?? null, active: a === document.body ? "body" : a?.getAttribute("name") ?? a?.tagName ?? null };
+  /** K1's landing helpers (shared by keysRun and the landing rows of group keys2): hold the page's timers before the key
+   *  or click that lands, read the keys ~100 ms into the landing, then judge where they went once it is over. */
+  const k1Kit = c => {
+    const { page, judge, frame } = c;
+    const holdTimers = () => page.evaluate(() => {
+      const real = { set: window.setTimeout, clear: window.clearTimeout }, held = new Map();
+      let next = 0;
+      window.__k1Held = { real, held };
+      window.setTimeout = (fn, ms, ...rest) => { const id = -++next; held.set(id, [fn, ms, rest]); return id; };
+      window.clearTimeout = id => { if (!held.delete(id)) real.clear.call(window, id); };
     });
-    const body = () => page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur(); return document.activeElement === document.body; });
-    /** Each chord on its own, focus on <body>: the stage stays at `step`, the hash and the record's step stay. */
-    const chords = async (where, step) => {
-      const h0 = (await at()).hash;
-      for (const seq of CHORDS) {
-        const onBody = await body();
-        for (const k of seq) { await page.keyboard.press(k); await sleep(120); }
-        await sleep(150);
-        const s = await at(), r = await c.record();
-        judge("K1", onBody && s.up && s.step === step && s.hash === h0 && r?.step === step && !r?.completed,
-          `${where} '${seq.join(" ")}' (focus on body=${onBody}): stage=${s.up ? s.step : "closed"} hash=${JSON.stringify(s.hash)} (was ${JSON.stringify(h0)}) record=${r?.step}/${r?.exit}`);
-      }
-    };
+    const releaseTimers = () => page.evaluate(() => {
+      const { real, held } = window.__k1Held; delete window.__k1Held;
+      window.setTimeout = real.set; window.clearTimeout = real.clear;
+      for (const [fn, ms, rest] of held.values()) real.set.call(window, fn, ms, ...rest);
+    });
     /** Keys while a landing plays (repair r6, keys-landing-window): ~100 ms after the key that lands, the stage is still on
      *  screen and #app inert until the landing uncovers today (LAND.reveal); 'g c' and Ctrl+K then reach nothing (landed
      *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing: the
@@ -987,22 +983,33 @@ export async function runOnboarding(env) {
       const hash = await page.evaluate(() => location.hash);
       judge("K1", hash === "#calendar", `${where}: 'g c' after the landing reached the option: hash=${JSON.stringify(hash)}`);
     };
+    return { landingKeys, landed, holdTimers, releaseTimers };
+  };
+  const keysRun = (mode, option) => journey(`keys-${mode}-${option}-1440`, { mode, option, width: 1440 }, async c => {
+    const { page, g, judge, frame } = c;
+    const at = () => page.evaluate(() => {
+      const s = document.querySelector("#lms-onboarding"), a = document.activeElement;
+      return { up: !!s && !s.hidden && s.dataset.mode === "stage", step: s?.dataset.step ?? null, hash: location.hash,
+        phase: s?.querySelector(".lms-onb-proof")?.dataset.phase ?? null, active: a === document.body ? "body" : a?.getAttribute("name") ?? a?.tagName ?? null };
+    });
+    const body = () => page.evaluate(() => { const a = document.activeElement; if (a && a !== document.body) a.blur(); return document.activeElement === document.body; });
+    /** Each chord on its own, focus on <body>: the stage stays at `step`, the hash and the record's step stay. */
+    const chords = async (where, step) => {
+      const h0 = (await at()).hash;
+      for (const seq of CHORDS) {
+        const onBody = await body();
+        for (const k of seq) { await page.keyboard.press(k); await sleep(120); }
+        await sleep(150);
+        const s = await at(), r = await c.record();
+        judge("K1", onBody && s.up && s.step === step && s.hash === h0 && r?.step === step && !r?.completed,
+          `${where} '${seq.join(" ")}' (focus on body=${onBody}): stage=${s.up ? s.step : "closed"} hash=${JSON.stringify(s.hash)} (was ${JSON.stringify(h0)}) record=${r?.step}/${r?.exit}`);
+      }
+    };
     // 00: Enter, then Space, with focus on <body> cut a playing proof card to its end. The card's phases run on the page's
     // timers, so on a busy machine it could reach its end before the key and the judge would prove nothing (issue #860).
     // Each key therefore replays the card (↻ 다시 보기) with the page's timers held, so it is still at its plain title
     // when the key lands; the timers are released right after (ones the page cleared, as the key's cut does, are dropped).
-    const holdTimers = () => page.evaluate(() => {
-      const real = { set: window.setTimeout, clear: window.clearTimeout }, held = new Map();
-      let next = 0;
-      window.__k1Held = { real, held };
-      window.setTimeout = (fn, ms, ...rest) => { const id = -++next; held.set(id, [fn, ms, rest]); return id; };
-      window.clearTimeout = id => { if (!held.delete(id)) real.clear.call(window, id); };
-    });
-    const releaseTimers = () => page.evaluate(() => {
-      const { real, held } = window.__k1Held; delete window.__k1Held;
-      window.setTimeout = real.set; window.clearTimeout = real.clear;
-      for (const [fn, ms, rest] of held.values()) real.set.call(window, fn, ms, ...rest);
-    });
+    const { landingKeys, landed, holdTimers, releaseTimers } = k1Kit(c);
     await loaded(c);
     await page.waitForFunction(() => document.querySelector("#lms-onboarding[data-step='arrive'] .lms-onb-proof"), null, { timeout: 6000 }).catch(() => undefined);
     for (const key of ["Enter", "Space"]) {
@@ -1949,6 +1956,104 @@ export async function runOnboarding(env) {
       `03 with the toast: dock ${Math.round(d.top)}–${Math.round(d.bottom)} (${Math.round(d.height)} px of ${d.vh}) · words column ${Math.round(d.text)} px`);
   });
   if (want("dock")) for (const o of options) for (const [w, h] of [[641, 800], [700, 800], [768, 800]]) await dockRun(o, w, h);
+
+  // ---------- group keys2 (DP04.28, issue #858: K1 for every landing) ----------
+  //   K1 (as group keys) on the landings keys did not walk: 착지 A after the first read (the dock's button hurries it),
+  //       the gate's [나중에 연결] button, and [오늘로 가기] after an unverified answer (착지 B): 'g c' and Ctrl+K ~100 ms
+  //       into the landing reach nothing, and once today is uncovered 'g c' reaches the option again.
+  const keysLanding = (kind, option) => journey(`keys2-${kind}-${option}-1440`, { mode: "live", option, width: 1440 }, async c => {
+    const { page, g, frame } = c;
+    const { landingKeys, landed, holdTimers } = k1Kit(c);
+    if (kind === "a") {
+      const notStarted = [200, view({ collection: { status: "not_started", reason: null } })];
+      g.onConnect = () => ({ answer: notStarted, after: { connection: notStarted, overview: [200, { status: "awaiting_collection", courses: [], updatedAt: null }], other: [503, { status: "unavailable" }] } });
+      const read = [200, view({ collection: { status: "committed", reason: null, result: COVERING } })];
+      g.onCollect = () => ({ answer: read, after: { connection: read, overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }] } });
+    } else if (kind === "today") {
+      g.onConnect = () => ({ answer: attempt("unconnected", { status: "unavailable", reason: BLOCKED_REASON }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+    }
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await frame("gate", { moved: true, arrival: true });
+    let lander;
+    if (kind === "later") lander = c.button("나중에 연결");
+    else {
+      await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+      await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+      await page.locator("#lms-onboarding input[name='password']").press("Enter");
+      await sleep(1500);
+      if (kind === "a") {
+        // 내 시간표를 찾았어요 starts landing A by itself on a timer (AUTO_LAND_MS): the timers are held from the click on
+        // [첫 읽기 시작], so the landing starts from the dock's button (which hurries it) with its reveal still held.
+        await c.click(c.button("첫 읽기 시작"));
+        await holdTimers();
+        await page.waitForFunction(() => document.querySelector("#lms-onboarding .lms-onb-dock")?.dataset.pose === "done", null, { timeout: 4000 }).catch(() => undefined);
+        lander = c.dock();
+      } else lander = c.button("오늘로 가기");
+    }
+    if (kind !== "a") { await frame("before-landing", { arrival: true }); await holdTimers(); }
+    await lander.click({ timeout: 4000 });
+    await landingKeys(`${kind} landing`);
+    await landed(`${kind}-landed`);
+  });
+  if (want("keys2")) for (const o of options) for (const kind of ["a", "later", "today"]) await keysLanding(kind, o);
+
+  // ---------- group firstrun (DP04.28, issue #858's remaining stage items) ----------
+  //   F1 a reload at the gate places 04 once: from the reload's first frame at 04 the stage's scroll goes one way (R8C's
+  //       measure, ±4 px) and, once placed, does not move again (#858: a smooth placement, then a jump the next frame).
+  //   F2 390×844 02 → 03 (the dock's button after a pick): the stage's scroll goes one way while 03 arrives (#858: scroll
+  //       anchoring took it back before 03 placed itself; the end state was right).
+  //   F3 390×844 after a refused answer the gate's chip is in the band or wholly under the top bar, never a sliver at its
+  //       edge (#858: 4 px of the chip under the bar).
+  const firstrunReload = (option, width, height) => journey(`f1-reload-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    await frame("gate", { moved: true, arrival: true });
+    await page.addInitScript(() => {
+      const log = window.__r8 = [];
+      const tick = () => { const r = document.querySelector("#lms-onboarding"); if (r?.dataset.step === "gate") log.push(r.scrollTop); if (log.length < 400) requestAnimationFrame(tick); };
+      requestAnimationFrame(tick);
+    });
+    await loaded(c); await sleep(2500);
+    const log = await page.evaluate(() => window.__r8 ?? []);
+    const back = r8Back(log), tail = log.slice(-Math.min(40, log.length)), still = tail.length ? Math.max(...tail) - Math.min(...tail) : 0;
+    c.judge("F1", log.length > 5 && back <= R8_SLACK && still <= 1, `reloaded at the gate: back ${back}px, last ${tail.length} frames moved ${Math.round(still)}px: ${r8Fmt(log)} [${log.map(Math.round).join(",").slice(0, 240)}]`);
+    await frame("reloaded", { arrival: true });
+  });
+  const firstrun0203 = (option, width, height) => journey(`f2-0203-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, frame } = c;
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='advance']").first()); await frame("01");
+    await c.click(c.dock()); await frame("02");
+    await c.click(page.locator("#lms-onboarding [data-pick='this-week']").first()); await frame("02-picked", { choice: "[data-pick='this-week']" });
+    await page.evaluate(r8Sample, false);
+    await c.click(c.dock());
+    await sleep(2500);
+    const log = await r8Stop(page), back = r8Back(log);
+    c.judge("F2", log.length > 5 && back <= R8_SLACK, `02 → 03: back ${back}px: ${r8Fmt(log)} [${log.map(Math.round).join(",").slice(0, 240)}]`);
+    await frame("03");
+  });
+  const firstrunRefused = (option, width, height) => journey(`f3-refused-${option}-${width}x${height}`, { mode: "live", option, width, height }, async c => {
+    const { page, g, frame } = c;
+    g.onConnect = () => ({ answer: attempt("failed", { status: "rejected", reason: null }), after: { connection: SIGNED_OUT.connection, overview: SIGNED_OUT.overview, other: SIGNED_OUT.other } });
+    await loaded(c); await sleep(1200);
+    await c.click(page.locator("#lms-onboarding [data-command='connect-now']").first());
+    await sleep(2500);
+    await page.locator("#lms-onboarding input[name='loginId']").fill("test-student");
+    await page.locator("#lms-onboarding input[name='password']").fill(PASSWORD);
+    await page.locator("#lms-onboarding input[name='password']").press("Enter");
+    await sleep(2600);
+    const p = await page.evaluate(r5Probe);
+    c.judge("F3", !r8Sliver(p.head, p.band), `refused: chip ${r5Fmt(p.head)} · ${r5Where(p)}`);
+    await frame("answered", { arrival: true });
+  });
+  if (want("firstrun")) for (const o of options) {
+    await firstrunReload(o, 1440, 900); await firstrunReload(o, 390, 844);
+    await firstrun0203(o, 390, 844);
+    await firstrunRefused(o, 390, 844);
+  }
 
   // ---------- group dup (DP04.7, issue #858: one heading, said once) ----------
   //   DUP1 in every state a gate holds (the stage's gate after each answer: refused, unverified, needs-user; the standalone
