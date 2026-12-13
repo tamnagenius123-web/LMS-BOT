@@ -68,6 +68,32 @@ test("an invalid or unreachable key is refused and nothing is stored", async t =
   assert.equal(a.routes.selectedConnection(owner, owner, "generation"), null);
 });
 
+// U112: the settings pane re-reads the view after a refused or unanswered new key, so this is the contract it relies on:
+// a rotation that fails never touches the stored key, the view still names that key, and generation keeps using it.
+test("a refused or unanswered rotation keeps the stored key, its view and its route", async t => {
+  const g = gatewayFake(), a = authority(g.http); t.after(a.close);
+  await a.secret.studentAiKeyConnect(owner, owner, KEY_A);
+  const before = a.routes.getConnection(owner, owner, STUDENT_AI_KEY_CONNECTION_ID)!;
+  assert.deepEqual(await a.secret.studentAiKeyConnect(owner, owner, "not-a-synthetic-key"), { status: "invalid", reason: null });
+  assert.deepEqual(await a.secret.studentAiKeyView(owner, owner), CONNECTED);
+  assert.equal(a.routes.getConnection(owner, owner, STUDENT_AI_KEY_CONNECTION_ID)!.credentialVersion, before.credentialVersion);
+  assert.equal(a.routes.selectedConnection(owner, owner, "generation")?.connectionId, STUDENT_AI_KEY_CONNECTION_ID);
+  assert.equal(g.seen.at(-1)!.authorization, `Bearer ${KEY_A}`); // the view read the old key, not the refused one
+  g.state.down = true;
+  assert.deepEqual(await a.secret.studentAiKeyConnect(owner, owner, KEY_B), { status: "unreachable" });
+  assert.deepEqual(await a.secret.studentAiKeyView(owner, owner), { status: "unreachable" }); // stored, not checkable
+  assert.equal(a.routes.getConnection(owner, owner, STUDENT_AI_KEY_CONNECTION_ID)!.credentialVersion, before.credentialVersion);
+  g.state.down = false;
+  assert.deepEqual(await a.secret.studentAiKeyView(owner, owner), CONNECTED);
+});
+
+test("an unanswered first key stores nothing, so the view reads none, never a kept key", async t => {
+  const g = gatewayFake(), a = authority(g.http); t.after(a.close);
+  g.state.down = true;
+  assert.deepEqual(await a.secret.studentAiKeyConnect(owner, owner, KEY_A), { status: "unreachable" });
+  assert.deepEqual(await a.secret.studentAiKeyView(owner, owner), { status: "none" });
+});
+
 test("credits below one call's masking charge read as budget_wait with the meter shown", async t => {
   const g = gatewayFake(), a = authority(g.http); t.after(a.close);
   await a.secret.studentAiKeyConnect(owner, owner, KEY_A);

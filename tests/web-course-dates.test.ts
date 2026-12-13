@@ -70,6 +70,18 @@ test("LMS deadlines are listed per assignment and say when the body's dates diff
   assert.deepEqual([...courseDateDays({ state: "ready", ...result }, "2026-12-13T12:00:00+09:00")].sort(), [14, 15, 20]);
 });
 
+// U125: an assignment whose own body says it is cancelled keeps its 'LMS 마감' row, carrying the body's quoted span.
+test("U125: an LMS deadline keeps the body's assignment-cancellation span and is still listed", async () => {
+  const span = { start: 8, end: 15, text: "취소되었습니다" };
+  const send: typeof fetch = async () => Response.json({ cursor: null, sources: [
+    { kind: "assignment", title: "취소된 과제", artifactId: "x", revisionId: "rx", dates: [], cancellation: null,
+      lmsDeadline: { label: "LMS 마감", dueAt: "2026-12-14T14:59:59Z", date: "2026-12-14", time: "23:59", bodyCancellation: span } },
+  ] });
+  const result = await loadCourseDates(["course-a"], new AbortController().signal, send);
+  assert.deepEqual(result.deadlines, [{ courseKey: "course-a", artifactId: "x", revisionId: "rx", title: "취소된 과제",
+    dueAt: "2026-12-14T14:59:59Z", date: "2026-12-14", time: "23:59", differingBodyDates: [], bodyCancellation: span }]);
+});
+
 test("applied calendar drops an old account response and never follows a pending page automatically", async () => {
   const cursors: (string | undefined)[] = [];
   let finishFirst!: (response: Response) => void;

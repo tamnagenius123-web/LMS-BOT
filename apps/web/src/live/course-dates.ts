@@ -8,7 +8,9 @@ const evidence = z.strictObject({ start: z.number().int().nonnegative(), end: z.
 const source = z.strictObject({ artifactId: z.string(), revisionId: z.string(), title: z.string(),
   kind: z.enum(["notice", "assignment"]), dates: z.array(dateCandidateSchema),
   // U54: the assignment's stored Canvas due_at in KST, cited by this source's own revision.
-  lmsDeadline: z.strictObject({ label: z.literal("LMS 마감"), dueAt: z.string(), date: z.string(), time: z.string() }).optional(),
+  // U125: bodyCancellation is the assignment's own body span saying it is cancelled; the row stays, marked.
+  lmsDeadline: z.strictObject({ label: z.literal("LMS 마감"), dueAt: z.string(), date: z.string(), time: z.string(),
+    bodyCancellation: evidence.optional() }).optional(),
   cancellation: evidence.nullable().optional(),
   // U57: the school deleted it; the gateway sends it with no dates, no LMS deadline and no cancellation, and it is never proposed.
   removed: z.literal(true).optional() });
@@ -18,7 +20,7 @@ export interface CourseDate extends Omit<z.infer<typeof source>, "dates" | "lmsD
  *  none of them is the LMS deadline's day: both are shown, neither is picked. Adding it to the calendar is not supported
  *  yet (U54.2: the confirm path is server-proposed from body spans). */
 export interface LmsDeadline { courseKey: string; artifactId: string; revisionId: string; title: string; dueAt: string;
-  date: string; time: string; differingBodyDates: string[] }
+  date: string; time: string; differingBodyDates: string[]; bodyCancellation?: z.infer<typeof evidence> }
 /** A stored notice whose body cancels a class (its class-cancellation span), whichever round stored it. */
 export interface CourseCancellation { courseKey: string; artifactId: string; revisionId: string; title: string; evidence: z.infer<typeof evidence> }
 interface CourseDateResult { rows: CourseDate[]; deadlines?: LmsDeadline[]; cancellations?: CourseCancellation[]; unreadCourses: number }
@@ -62,7 +64,8 @@ async function readCourse(courseKey: string, signal: AbortSignal, send: typeof f
       const bodyDays = [...new Set(dates.flatMap(c => c.status === "resolved" && (c.endDate ?? c.date) ? [(c.endDate ?? c.date)!] : []))];
       deadlines.push({ courseKey, artifactId: original.artifactId, revisionId: original.revisionId, title: original.title,
         dueAt: lmsDeadline.dueAt, date: lmsDeadline.date, time: lmsDeadline.time,
-        differingBodyDates: bodyDays.includes(lmsDeadline.date) ? [] : bodyDays });
+        differingBodyDates: bodyDays.includes(lmsDeadline.date) ? [] : bodyDays,
+        ...lmsDeadline.bodyCancellation ? { bodyCancellation: lmsDeadline.bodyCancellation } : {} });
     }
     cursor = result.cursor ?? undefined;
     if (cursor && seen.has(cursor)) throw new Error("Course date pagination did not advance");
