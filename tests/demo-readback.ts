@@ -94,7 +94,7 @@ const WEEK = "week-13";
 const AUTH: AuthContext = { tenantId: TENANT, userId: USER,
   enabledCapabilities: ["read-source", "write-internal", "publish-study-page"] };
 const KEY = Buffer.alloc(32, 7).toString("base64");
-const MATERIAL = { loginId: "20229999", password: "synthetic-pw-9f3" };
+const MATERIAL = { loginId: "syn-login-1", password: "syn-pass-1" };
 const CRED: CredentialRef = { tenantId: TENANT, userId: USER, credentialId: "ssu-login" };
 const MODIFIED = "2026-11-25T09:00:00+09:00"; // a Wednesday
 const DEADLINE_SENTENCE = "과제 제출 마감은 12월 7일(월) 오후 11시 59분까지입니다.";
