@@ -40,7 +40,8 @@ test("board quiz requests only quizzes using the summary and returns options and
   assert.equal(p.steps.length, 1);
   assert.equal(p.steps[0]!.kind, "add-card"); assert.equal(p.steps[0]!.sourceId, input.sourceId);
   assert.equal(p.steps[0]!.title, quiz.prompt);
-  for (const s of ["망원경", "현미경", "정답"]) assert.ok(p.steps[0]!.text.includes(s));
+  for (const s of ["망원경", "현미경"]) assert.ok(p.steps[0]!.text.includes(s));
+  assert.ok(!p.steps[0]!.text.includes("정답"), "SK05.3: the answer stays hidden until the attempt");
   assert.equal((await generateStudentProposal({ ...input, kind: "board-quiz" }, model)).id, p.id);
 });
 
