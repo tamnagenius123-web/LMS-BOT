@@ -8,7 +8,7 @@ import { studentCollectionFixture } from "./student-collection-fixture.js";
 // dismissed gets none. Read end to end over the real gateway reminder route and the digest's decision store.
 // The notice names tomorrow (KST) at an ambiguous "2시", so each course yields a proposed event the student decides.
 interface Event { eventKey: string; courseKey: string; status: string; ref: { artifactId: string; revisionId: string };
-  date: string | null; candidate: { text: string } }
+  date: string | null; candidate: { text: string }; decisionRevision: string | null }
 interface Receipt { reminder: { eventKey: string; dueAt: string; dueTimeStated: boolean; decidedBy?: string } }
 
 const tomorrow = () => {
@@ -48,8 +48,8 @@ test("a 내가 확정 date gets its reminder at the student's date, labelled as 
   assert.equal(events.length, 2, "one proposed event per course");
   assert.ok(events.every(e => e.status === "proposed"), "the school text leaves the hour open, so each is a proposal");
   const [mine, notMine] = [...events].sort((a, b) => a.courseKey.localeCompare(b.courseKey));
-  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: mine!.ref, date: day.iso })).status, 200);
-  assert.equal((await send({ action: "dismiss", requestId: crypto.randomUUID(), event: notMine!.ref })).status, 200);
+  assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: mine!.ref, date: day.iso, decisionBase: mine!.decisionRevision })).status, 200);
+  assert.equal((await send({ action: "dismiss", requestId: crypto.randomUUID(), event: notMine!.ref, decisionBase: notMine!.decisionRevision })).status, 200);
   assert.equal((await reminders({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 3 }] })).status, 200);
   const read = await reminders({ action: "list" });
   assert.equal(read.status, 200);
@@ -68,10 +68,11 @@ test("a 내가 확정 date gets its reminder at the student's date, labelled as 
 test("undoing the student's confirmation takes its reminder away again", async t => {
   const { day, send, list, reminders } = await setup(t);
   const [mine] = [...await list()].sort((a, b) => a.courseKey.localeCompare(b.courseKey));
-  await send({ action: "confirm", requestId: crypto.randomUUID(), event: mine!.ref, date: day.iso });
+  const confirmed = await (await send({ action: "confirm", requestId: crypto.randomUUID(), event: mine!.ref, date: day.iso,
+    decisionBase: mine!.decisionRevision })).json();
   await reminders({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 3 }] });
   assert.equal((await (await reminders({ action: "list" })).json() as { receipts: Receipt[] }).receipts.length, 1);
-  await send({ action: "undo", requestId: crypto.randomUUID(), event: mine!.ref });
+  await send({ action: "undo", requestId: crypto.randomUUID(), event: mine!.ref, decisionBase: confirmed.decisionRevision });
   assert.deepEqual((await (await reminders({ action: "list" })).json() as { receipts: Receipt[] }).receipts, [],
     "an undone decision no longer stands");
 });

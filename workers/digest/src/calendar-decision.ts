@@ -17,7 +17,8 @@ import { ownerPrefix } from "./calendar.js";
 // so history stays readable.
 
 export interface CalendarDecisionDeps { vault: VaultStore; now: () => string; release: string }
-export interface EventDecisionHead { decision: CalendarDecisionData | null; decisionStale: boolean }
+// U118: decisionRevision is the decision chain's head revision (null when there never was one), whatever it holds.
+export interface EventDecisionHead { decision: CalendarDecisionData | null; decisionStale: boolean; decisionRevision: string | null }
 
 const DECISIONS = "calendar-decisions/";
 // The parts that make two decisions the same decision (the chain link is bookkeeping).
@@ -64,6 +65,12 @@ export class CalendarDecisionStore {
     }
     if (previous && decisionContent(previous) === decisionContent(next))
       return { status: "decided", decision: artifactRef(prior!.artifact), detail: previous };
+    // U118: a different decision made on a row that did not show the current one (another tab decided meanwhile) is
+    // not recorded; the decision that stands comes back, read exactly as the list reads it.
+    if (input.decisionBase !== (prior?.artifact.revisionId ?? null)) {
+      const [stands] = await this.heads(input.tenantId, [current]);
+      return { status: "changed", current: stands!.decision, decisionRevision: stands!.decisionRevision };
+    }
     return { status: "decided", ...await this.publish(input, chain, next, prior?.artifact.revisionId ?? null) };
   }
 
@@ -74,9 +81,11 @@ export class CalendarDecisionStore {
     return Promise.all(events.map(async event => {
       const head = await this.deps.vault.readHeadEntry(tenantId, DECISIONS + event.artifactId);
       const data = head?.artifact.kind === "CalendarDecision" ? head.artifact.data as CalendarDecisionData : null;
-      if (!data || data.decision === "none") return { decision: null, decisionStale: false };
-      if (data.event.revisionId === event.revisionId || await this.sameDate(data.event, event)) return { decision: data, decisionStale: false };
-      return { decision: null, decisionStale: true };
+      const decisionRevision = head?.artifact.revisionId ?? null;
+      if (!data || data.decision === "none") return { decision: null, decisionStale: false, decisionRevision };
+      if (data.event.revisionId === event.revisionId || await this.sameDate(data.event, event))
+        return { decision: data, decisionStale: false, decisionRevision };
+      return { decision: null, decisionStale: true, decisionRevision };
     }));
   }
 
@@ -108,13 +117,14 @@ export class CalendarDecisionStore {
 
 const fields = (value: unknown): Record<string, unknown> | null =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
-const KEYS = new Set(["tenantId", "userId", "runId", "event", "decision", "date"]);
+const KEYS = new Set(["tenantId", "userId", "runId", "event", "decision", "date", "decisionBase"]);
 export function isDecideCalendarEventInput(value: unknown): value is DecideCalendarEventInput {
   const input = fields(value);
   return !!input && Object.keys(input).every(k => KEYS.has(k)) && typeof input.tenantId === "string" && !!input.tenantId
     && typeof input.userId === "string" && !!input.userId && typeof input.runId === "string" && !!input.runId
     && sameTenantRef(input.event, input.tenantId) && ["confirm", "dismiss", "undo"].includes(input.decision as string)
-    && (input.date === undefined || (typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date)));
+    && (input.date === undefined || (typeof input.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(input.date)))
+    && (input.decisionBase === null || (typeof input.decisionBase === "string" && !!input.decisionBase));
 }
 
 const manifest: PluginManifest = { id: "calendar-decision", version: "0.1.0", contractVersion: "1",

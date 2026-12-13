@@ -46,9 +46,12 @@ function setup() {
     const ref = applied.changes[0]!.event;
     return { ref, data: (await vault.readRevision(ref))!.data as CalendarEventData };
   };
-  const call = (input: Omit<DecideCalendarEventInput, "tenantId" | "userId" | "runId">, requestId: string) =>
+  // U118: a press that names no decisionBase is a fresh tab's: it was shown the decision chain's current head.
+  const freshBase = async (event: ArtifactRef) => (await vault.readHeadEntry("tenant-a", "calendar-decisions/" + event.artifactId))?.artifact.revisionId ?? null;
+  const call = async (input: Omit<DecideCalendarEventInput, "tenantId" | "userId" | "runId" | "decisionBase"> & { decisionBase?: string | null }, requestId: string) =>
     dispatchAction(AUTH, { tenantId: "tenant-a", pluginId: decide.manifest.id, actionId: decide.id, requestId, resourceRefs: [input.event],
-      input: { tenantId: "tenant-a", userId: "user-a", runId: "run-1", ...input } }, decide, audit, () => NOW) as Promise<GatewayResult<DecideCalendarEventOutput>>;
+      input: { tenantId: "tenant-a", userId: "user-a", runId: "run-1", ...input,
+        decisionBase: input.decisionBase === undefined ? await freshBase(input.event) : input.decisionBase } }, decide, audit, () => NOW) as Promise<GatewayResult<DecideCalendarEventOutput>>;
   const readList = async () => {
     const r = await dispatchAction(AUTH, { tenantId: "tenant-a", pluginId: list.manifest.id, actionId: list.id, requestId: "list-" + Math.random(),
       resourceRefs: [], input: { tenantId: "tenant-a", userId: "user-a" } }, list, audit, () => NOW);
@@ -112,8 +115,9 @@ test("a decision on a revision that is no longer the head is refused with the cu
 test("undo returns to 제안, a repeated press is never applied twice, and history stays on the chain", async () => {
   const h = setup();
   const ev = await h.applyBody("item-1", "과제는 12월 3일 자정까지 제출하세요.");
-  const first = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "press-1");
-  const replay = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "press-1");
+  // a retried press resends the same body, decisionBase included
+  const first = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "press-1");
+  const replay = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03", decisionBase: null }, "press-1");
   assert.deepEqual(replay, first, "the same request key is answered from its audit row");
   const again = await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "press-2");
   assert.ok(first.ok && again.ok && first.value.status === "decided" && again.value.status === "decided");
