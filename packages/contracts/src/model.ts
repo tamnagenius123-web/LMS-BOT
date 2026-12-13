@@ -56,6 +56,13 @@ export class ModelFault extends Error {
 export class PaidCallActive extends ModelFault {
   constructor() { super("budget_wait", "paid call active"); }
 }
+// BK11.1: the student's own gateway key was refused for a reason the student can act on: its credits are used up
+// (402) or its rate limit was hit (429, or the member window before dispatch). Still a `budget_wait` refusal at zero
+// charge; `limit` is the typed reason the routes report, never the provider's own message.
+export type OwnKeyLimit = "credits_exhausted" | "rate_limited";
+export class OwnKeyLimited extends ModelFault {
+  constructor(public readonly limit: OwnKeyLimit) { super("budget_wait", "own key " + limit); }
+}
 // A paid call may have reached the provider before an unexpected error (TF01). Callers still stop as on
 // `budget_wait` (nothing more may be dispatched), but the attempt is not a pre-dispatch refusal: its run is recorded.
 export class PaidOutcomeUnknown extends ModelFault {

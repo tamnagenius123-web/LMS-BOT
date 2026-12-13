@@ -244,7 +244,7 @@ for (const fault of ["reauth_required", "source_unavailable"] as const) {
     const view = studentInboxSchema.parse(await response.json());
     assert.equal(view.baseline, true);
     assert.equal(view.courses.find(course => course.courseKey === firstCourse)?.state, "known");
-    assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse), { courseKey: secondCourse, state: "unknown", items: [] });
+    assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse), { courseKey: secondCourse, state: "unknown", items: [], removals: "unknown" });
   });
 }
 
@@ -257,7 +257,7 @@ test("retrying a failed course does not relabel carried successful-course refere
   const response = await f.inbox(cookie); assert.equal(response.status, 200);
   const view = studentInboxSchema.parse(await response.json());
   assert.equal(view.baseline, false);
-  assert.deepEqual(view.courses.find(course => course.courseKey === firstCourse), { courseKey: firstCourse, state: "known", items: [] });
+  assert.deepEqual(view.courses.find(course => course.courseKey === firstCourse), { courseKey: firstCourse, state: "known", items: [], removals: "known" });
   assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse)?.items.map(item => item.title), ["합성 과제 안내"]);
 });
 
@@ -273,7 +273,7 @@ test("an unreadable seen-ID ledger remains unknown after collection and restart"
   f.reopen();
   const response = await f.inbox(cookie); assert.equal(response.status, 200);
   const view = studentInboxSchema.parse(await response.json());
-  assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse), { courseKey: secondCourse, state: "unknown", items: [] });
+  assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse), { courseKey: secondCourse, state: "unknown", items: [], removals: "unknown" });
 });
 
 test("unready enrollment, a removed course, and a failed store preserve the existing access ladder", async t => {
@@ -383,4 +383,50 @@ test("inbox pages are bounded and reject list, foreign-owner and outdated-receip
   assert.equal((await f.inbox(peer, { cursor: first.cursor })).status, 409);
   await f.collect(cookie);
   assert.equal((await f.inbox(cookie, { cursor: first.cursor })).status, 409);
+});
+
+test("an item the school deleted stays in the inbox as removed, with its last stored title and readable stored revision", async t => {
+  const f = fixture(t), cookie = await f.connect();
+  const first = await f.collect(cookie);
+  const firstView = studentInboxSchema.parse(await (await f.inbox(cookie)).json());
+  assert.ok(firstView.courses.every(course => course.items.every(entry => !entry.removed)), "a first collection reports no deletions");
+  const stored = firstView.courses.find(course => course.courseKey === firstCourse)!.items[0]!;
+  f.items.set("synthetic-source-101", f.items.get("synthetic-source-101")!.filter(entry => entry.itemId !== "notice-1"));
+  const receipt = await f.collect(cookie);
+  assert.notEqual(receipt.roundId, first.roundId);
+  const response = await f.inbox(cookie);
+  assert.equal(response.status, 200);
+  const view = studentInboxSchema.parse(await response.json());
+  const course = view.courses.find(course => course.courseKey === firstCourse)!;
+  assert.equal(course.removals, "known");
+  assert.deepEqual(course.items, [{ kind: "notice", title: "합성 강의실 변경", modifiedAt: "2099-01-01T00:00:00Z",
+    artifactId: stored.artifactId, revisionId: stored.revisionId, classification: null, removed: true }]);
+  assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse)!.items, []);
+  // The stored revision is never deleted: the exact last body still opens through the audited course read.
+  const original = await f.request("/api/student/course-notices", cookie, { action: "read", requestId: crypto.randomUUID(),
+    courseKey: firstCourse, artifactId: stored.artifactId, revisionId: stored.revisionId });
+  assert.equal(original.status, 200);
+  assert.equal((await original.json()).body, item("notice-1", "notice", "").body);
+});
+
+test("a course whose round could not compare complete scans says its removals are unknown", async t => {
+  const f = fixture(t), cookie = await f.connect();
+  await f.collect(cookie);
+  f.faults.set("synthetic-source-102", "reauth_required");
+  await f.collect(cookie);
+  const view = studentInboxSchema.parse(await (await f.inbox(cookie)).json());
+  assert.deepEqual(view.courses.map(course => [course.courseKey, course.state, course.removals]).sort(),
+    [[firstCourse, "known", "known"], [secondCourse, "unknown", "unknown"]]);
+});
+
+test("a deleted assignment keeps its stored body but its LMS deadline is no longer offered", async t => {
+  const f = fixture(t), cookie = await f.connect();
+  f.items.get("synthetic-source-102")![0]!.dueAt = "2099-01-05T14:59:59Z";
+  await f.collect(cookie);
+  f.items.set("synthetic-source-102", []);
+  await f.collect(cookie);
+  const view = studentInboxSchema.parse(await (await f.inbox(cookie)).json());
+  const [row] = view.courses.find(course => course.courseKey === secondCourse)!.items;
+  assert.equal(row?.removed, true); assert.equal(row?.title, "합성 과제 안내");
+  assert.equal(row && "dueAt" in row, false, "a deleted assignment's deadline is not proposed");
 });
