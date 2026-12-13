@@ -450,6 +450,9 @@ export interface LiveSource {
    *  panel's own 다시 확인 buttons send (no new endpoint). The snapshot clears first, so nothing stale is shown while the
    *  answers come. DP03.3 repair R15: the onboarding gate calls it when 04 opens. */
   refresh(): void;
+  /** DP04.17: a visible 다시 확인 — reads every source read again without clearing first, so what was read stays until
+   *  its answer replaces it and only what failed changes. */
+  retry?(): void;
   loadMoreInbox?(kind?: "comparisons"): Promise<void>;
   refreshLectureComparisons?(): Promise<void>;
 }
@@ -577,6 +580,8 @@ export interface AppContext {
   ui: {
     announce(message: string): void;
     renderStudyDrafts?(host: HTMLElement): boolean;
+    /** DP04.17: live only — a view's own 다시 확인 for a read that failed (LiveSource.retry); absent in preview. */
+    retryReads?(): void;
     /** Renders the build-time DemoReadback (수집 시연) into a host element. */
     renderReadback(host: HTMLElement): void;
     /** Resolved theme after system preference. */

@@ -337,6 +337,7 @@ export function boot(input: BootInput): AppContext {
         renderStudentDrafts(host, live, announce, model.availability.study.state !== "unavailable"); return true;
       },
       renderReadback: host => live ? renderLiveReadback(host, model) : renderDemo(host, readback),
+      ...(live && { retryReads: () => live.retry?.() }),
       theme: resolvedTheme,
       reducedMotion: isReduced,
       // Live has no synthetic Connections dialog: the real account panel lives on the settings view.

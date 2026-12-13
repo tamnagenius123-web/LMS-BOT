@@ -66,7 +66,7 @@ export function initBoard(app: AppC): ViewMod {
         <div class="wb-name"><span class="ic"></span><span class="t-section" id="c-wb-title"></span><span class="t-cap" id="c-wb-sub"></span></div>
         <div class="presence" title="지금 이 보드에 있는 사람"><span class="p me">${live ? "나" : "하"}</span><span class="p ag"><span class="orb" id="c-wb-orb"></span></span></div>
         <div class="r">
-          ${live ? '<button class="btn btn-acc" id="c-wb-tidy" type="button" aria-describedby="c-wb-agent-why"><span class="orb orb-ic"></span><span>노트로 퀴즈<span class="long"> 만들기</span></span></button><span class="sr" id="c-wb-agent-why"></span>'
+          ${live ? '<button class="btn btn-acc" id="c-wb-tidy" type="button" aria-describedby="c-wb-agent-why"><span class="orb orb-ic"></span><span>노트로 퀴즈<span class="long"> 만들기</span></span></button><span class="sr" id="c-wb-agent-why"></span><button class="btn btn-sm" id="c-wb-retry" type="button" hidden>다시 확인</button>'
             : '<button class="btn btn-acc" id="c-wb-tidy" type="button"><span class="orb orb-ic"></span><span>정리<span class="long"> 맡기기</span></span><kbd class="kbd-acc">⌘↵</kbd></button>'}
           <div class="zoom"><button class="zout" type="button" aria-label="축소" data-z="-1">−</button><button class="num" id="c-wb-zoom" type="button" title="1 = 화면에 맞추기">100%</button><button class="zin" type="button" aria-label="확대" data-z="1">+</button></div>
           <button class="btn btn-ghost" type="button" id="c-wb-export">내보내기</button>
@@ -570,6 +570,7 @@ export function initBoard(app: AppC): ViewMod {
     b.toggleAttribute("data-live-quiz", ag.quiz);
     if (ag.quiz) b.removeAttribute("aria-disabled"); else b.setAttribute("aria-disabled", "true");
     must("#c-wb-agent-why").textContent = ag.quiz ? "저장된 강의 노트를 골라 퀴즈 카드 제안을 받아요" : ag.reason;
+    const retry = $("#c-wb-retry"); if (retry) retry.hidden = !(ag.retry && ctx.ui.retryReads);
   }
   function renderTray() {
     const l = $("#c-tray-list"); if (!l) return;
@@ -835,6 +836,7 @@ export function initBoard(app: AppC): ViewMod {
   function bindChrome() {
     $$(".wb-tools .tb").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool ?? "v")));
     must("#c-wb-tidy").addEventListener("click", () => void tidy());
+    $("#c-wb-retry")?.addEventListener("click", () => ctx.ui.retryReads?.());
     $("#c-wb-ask")?.addEventListener("click", () => void tidy());
     $$(".zoom [data-z]").forEach(b => b.addEventListener("click", () => zoomAt(view.z * (Number(b.dataset.z) > 0 ? 1.2 : 1 / 1.2))));
     must("#c-wb-zoom").addEventListener("click", () => fit(true));
