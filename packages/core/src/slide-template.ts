@@ -12,7 +12,8 @@ export type SlotContent = "kicker" | "index" | "title" | "subtitle" | "meta" | "
 /** A second text pair inside the slot (a stat's label, a chart's category and value labels). */
 export interface SlotLabel { style: TextStyle; color: string }
 /** Each item of the slot sits on its own card: a surface fill with a role radius and no shadow (memo §1.2 Elevation). */
-export interface SlotCard { fill: string; radius: string }
+/** `border` (SK03.12): an optional 1px role outline, the no-shadow way to separate cards on a light surface. */
+export interface SlotCard { fill: string; radius: string; border?: string }
 export interface TextSlot {
   slot: SlotContent; box: Box; style: TextStyle; color: string; on: string;
   label?: SlotLabel; card?: SlotCard;
@@ -29,7 +30,8 @@ export interface ExportClaim { target: "slides" | "pptx"; status: "NOT_RUN"; con
 export interface SlideTemplate {
   id: string;
   revision: string;
-  mode: "paper";
+  /** "ink" overlays DESIGN.md's roles-dark (SK03.13); a deck's mode must equal its template's. */
+  mode: "paper" | "ink";
   /** "columns": every edge sits on the 74px/24px column lattice (or the canvas edge). "draft": H1 geometry, not migrated. */
   grid: "columns" | "draft";
   maxBullets: number;
@@ -38,6 +40,8 @@ export interface SlideTemplate {
   slides: Readonly<Record<CoreSlideType, readonly SlotDef[]>> & { readonly data?: readonly SlotDef[] };
   /** Claims are conditional on their target's own readback (SK03.7); nothing is claimed lossless in advance. */
   exportClaims: readonly ExportClaim[];
+  /** SK03.13: the role of citation marks (caption-size source links), default primary; linted at 4.5:1 wherever they sit. */
+  citation?: string;
   /** Recorded deviations from the TEMPLATES.md draft, each with its reason. */
   deviations: readonly string[];
 }
@@ -89,9 +93,19 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
       if (!isText(s)) { role(where, s.fill); continue; }
       if (s.on !== bg && s.card?.fill !== s.on && !slots.some(f => !isText(f) && f.fill === s.on))
         problems.push(`${where}: sits on ${s.on}, which nothing paints`);
-      if (s.card) role(where, s.card.radius);
+      if (s.card) {
+        role(where, s.card.radius);
+        if (s.card.border !== undefined) role(where, s.card.border);
+        if (s.slot !== "stats" && s.slot !== "bullets") problems.push(`${where}: only stats and bullets slots lay items out on cards`);
+        // Card bullets (SK03.12): text sits on the card; span-4 and span-6 cards need the full 1152px content width.
+        if (s.slot === "bullets" && s.on !== s.card.fill) problems.push(`${where}: card text sits on ${s.card.fill}, not ${s.on}`);
+        if (s.slot === "bullets" && t.grid === "columns" && (x !== 64 || w !== 1152)) problems.push(`${where}: card bullets span the full 1152px content width`);
+      }
       pair(where, s.color, s.on, LARGE.includes(s.style) ? 3 : 4.5, "");
       if (s.label) pair(where, s.label.color, s.on, LARGE.includes(s.label.style) ? 3 : 4.5, "label ");
+      // Citation marks render inside bullets, stat labels and chart bar labels (every cite() call site), on the
+      // effective surface: the card fill when items sit on cards, otherwise the slot's own surface.
+      if (s.slot === "bullets" || s.slot === "stats" || s.slot === "chart") pair(where, t.citation ?? "primary", s.card?.fill ?? s.on, 4.5, "citation ");
       if (s.mark !== undefined) {
         if (!/^chart-\d$/.test(s.mark)) problems.push(`${where}: data mark ${s.mark} is not a scoped chart role`);
         pair(where, s.mark, s.on, 3, "mark ");

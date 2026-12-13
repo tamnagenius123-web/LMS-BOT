@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ViewModel } from "../apps/web/src/core/types.js";
-import { boardAgent, noteAgentHtml, HOLD_HINT, trayCaption, trayHtml } from "../apps/web/src/options/c/live-state.js";
+import { boardAgent, noteAgentHtml, HOLD_HINT, trayCaption, trayHtml, traySubtitle } from "../apps/web/src/options/c/live-state.js";
 
 type Av = { state: "ok" | "empty" | "loading" | "unavailable"; reason: string };
 const vm = (o: { inbox?: Av; agent?: Av; inboxRead?: ViewModel["inboxRead"]; inboxItems?: ViewModel["inbox"] } = {}) => ({
@@ -46,4 +46,16 @@ test("live notes never offer a fake AI block: an ok agent links to the real note
 test("tray text is escaped", () => {
   const html = trayHtml(vm({ inbox: { state: "unavailable", reason: "<img src=x onerror=1>" } }));
   assert.doesNotMatch(html, /<img/);
+});
+
+// DP04.8: the 수집함 subtitle follows core's inbox read and never asks to open bodies that are not there.
+test("the tray subtitle asks to open bodies only when the inbox shows items; otherwise it is dropped", () => {
+  const item = { id: "x" } as unknown as ViewModel["inbox"][number];
+  assert.equal(traySubtitle(vm({ inboxItems: [item] })), "최근 수집한 원문이에요 · 본문을 열어 확인해 주세요");
+  for (const inbox of [{ state: "empty", reason: "마지막 수집에서 추가되거나 바뀐 공지·과제가 없어요." },
+    { state: "unavailable", reason: "최근 수집한 공지·과제를 읽지 못했어요. 잠시 후 다시 확인해 주세요." },
+    { state: "loading", reason: "최근 수집한 공지·과제를 확인하고 있어요." },
+    { state: "ok", reason: "마지막 수집에서 추가되거나 바뀐 원문이에요." }] as const) {
+    assert.equal(traySubtitle(vm({ inbox, inboxItems: [] })), "", `${inbox.state} with no items: no subtitle (the list states the reason)`);
+  }
 });

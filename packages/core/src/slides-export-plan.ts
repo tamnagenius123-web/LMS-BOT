@@ -116,6 +116,7 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
       }
       // Unreachable while the plan covers minimal-report only (refused above); named so a new slot kind cannot slip through.
       if (slot.kind === "stats" || slot.kind === "chart") throw new Error(`the Slides plan has no mapping for ${slot.kind} slots`);
+      if (slot.kind === "bullets" && slot.card) throw new Error("the Slides plan has no mapping for card bullets");
       box(objectId, page, "TEXT_BOX", slot.box);
       if (slot.kind === "text") {
         requests.push({ insertText: { objectId, insertionIndex: 0, text: slot.text } });
