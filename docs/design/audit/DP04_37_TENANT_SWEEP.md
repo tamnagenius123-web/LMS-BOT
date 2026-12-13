@@ -18,7 +18,9 @@
 - Tests: `G` = `tests/dp04-37-tenant-sweep-gates.test.ts` (checks 2–4, slice 1); `I` = `tests/dp04-37-tenant-sweep-ids.test.ts`
   (check 1, slice 2); `M` = `tests/dp04-37-tenant-sweep-ids-more.test.ts` (check 1 for feedback events, the calendar cursor and the handoff
   cookie, slice 3b, nine synthetic courses); `W` = `tests/dp04-37-tenant-sweep-google.test.ts` (check 1 for the Google-backed ids, slice 3a, over the
-  GW06 fixture's fake Google). In `I`, `M` and `W`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
+  GW06 fixture's fake Google). `D` = `tests/dp04-37-tenant-sweep-drafts.test.ts` (assignment drafts over the source-detail fixture, the model a fake
+  RPC) and `Y` = `tests/dp04-37-tenant-sweep-memory.test.ts` (memory decisions over a real MemoryBroker), slice 3c.
+  In `I`, `M`, `W`, `D` and `Y`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
   exist (status and body), every pair answered a real refusal (403, 404 or 409, never a 400 for a malformed request), A's
   own reads of the same ids succeed, and A's data reads the same afterwards.
 - *pending* in column 1 means the fixture cannot reach that id yet, with the reason in "Not yet exercisable" below.
@@ -52,7 +54,7 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | recordings/attribute | POST | recording pin | ✅ I | ✅ 401 G | ✅ G | ✅ G |
 | lecture-notice-comparison | POST | transcript pin, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
 | lectures | GET list · frame | courseId, cursor, frame/transcript | *pending* | ✅ 401 G | — | ✅ G |
-| assignment-drafts | POST generate · /read · /confirm · /refine | assignment pin, draftHash, draft pin | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| assignment-drafts | POST generate · /read · /confirm · /refine | assignment pin, draftHash, draft pin | ✅ assignment pin, draft hash and pin, on generate, read, confirm, refine D | ✅ 401 G | ✅ G | ✅ G |
 | agent/proposals | POST | sourceId (note or notice pin) | ✅ note and notice I | ✅ 401 G | ✅ G | ✅ G |
 | course-notes | POST list · read · create · save | noteId, context, cursor | ✅ read, save, context I | ✅ 401 G | ✅ G | ✅ G |
 | research-sources | POST | notebookId | *pending* | ✅ 401 G | ✅ G | ✅ G |
@@ -64,7 +66,7 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | course-notices | POST list · read | courseKey, notice pin, cursor | ✅ read, cursor I | ✅ 401 G | ✅ G | ✅ G |
 | inbox | POST | cursors | *pending* | ✅ 401 G | ✅ G | ✅ G |
 | calendar | POST list | cursors | ✅ second-page cursor M | ✅ 401 G | ✅ G | ✅ G |
-| memory/decisions | POST keep · not-now · dont-remember · edit-and-keep · delete | operationId, artifact pin | *pending* | ✅ 401 G | ✅ G | ✅ G (fixed in slice 1) |
+| memory/decisions | POST keep · not-now · dont-remember · edit-and-keep · delete | operationId, artifact pin | ✅ operation and entry ids on every decision, B in the shared tenant and in another tenant Y | ✅ 401 G | ✅ G | ✅ G (fixed in slice 1) |
 | workspace-proof | GET | — | — | ✅ 401 G | — | ✅ G |
 | workspace/connect | GET (navigation) | — | — | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
 | workspace/oauth/callback | GET (navigation from Google) | state, code | ✅ A's pending state W | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
@@ -77,9 +79,7 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | Ids | Why the collection fixture cannot reach them yet |
 |---|---|
 | lectures, lecture-notice-comparison | the synthetic collection produces no lecture bundles or transcripts |
-| assignment-drafts | a draft needs the student's own model route (no fake model here) |
 | research-sources, course-search | need the knowledge and retrieval bindings (USER_KNOWLEDGE, COURSE_RETRIEVAL) |
-| memory/decisions | needs the memory broker (MEMORY_BROKER / USER_KNOWLEDGE) |
 | inbox cursors | the inbox reads every course in one page even with nine courses, the fixture's maximum, so it never returns a cursor |
 
 ## Findings
