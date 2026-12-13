@@ -1,6 +1,7 @@
 import type { SlideTemplate } from "../slide-template.js";
 import { academic } from "./academic.js";
 import { boldTitle } from "./bold-title.js";
+import { cardGrid } from "./card-grid.js";
 import { dataFocus } from "./data-focus.js";
 import { minimalReport } from "./minimal-report.js";
 import { photoCover } from "./photo-cover.js";
@@ -10,6 +11,7 @@ export const SLIDE_TEMPLATES: Readonly<Record<string, SlideTemplate>> = {
   [minimalReport.id]: minimalReport,
   [boldTitle.id]: boldTitle,
   [dataFocus.id]: dataFocus,
+  [cardGrid.id]: cardGrid,
   [photoCover.id]: photoCover,
   [academic.id]: academic,
 };
