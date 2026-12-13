@@ -34,7 +34,7 @@ test("U67: the draft's unknown and in-progress answers say a retry will not make
   assert.match(unknown.status === "failed" ? unknown.reason : "", /다시 시도해도 초안은 하나만/);
   const busy = await runProof("professor-draft", {}, answer(409, { status: "refused", code: "draft_in_progress" }));
   assert.deepEqual(busy, { status: "failed", unknown: true,
-    reason: "같은 초안을 아직 만들고 있어요. 잠시 뒤 다시 시도해도 초안은 하나만 남아요." });
+    reason: "같은 초안 요청이 아직 끝나지 않았어요. 잠시 뒤 다시 시도해도 초안은 하나만 남아요." });
   const reused = await runProof("professor-draft", {}, answer(409, { status: "refused", code: "request_key_reused" }));
   assert.deepEqual(reused, { status: "failed", reason: "이전 요청과 내용이 달라 처리하지 않았어요. 다시 시도해 주세요." });
 });

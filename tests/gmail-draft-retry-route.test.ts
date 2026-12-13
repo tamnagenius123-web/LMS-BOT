@@ -34,6 +34,9 @@ test("U67: the same request key twice yields the first draft and one Gmail creat
     assert.equal(first.status, 200);
     assert.equal(retry.status, 200);
     const a = await first.json(), b = await retry.json();
+    // A made draft answers "ok": a success read as a failure would send the student to retry.
+    assert.equal(a.status, "ok");
+    assert.equal(b.status, "ok");
     assert.equal(b.draftKey, a.draftKey);
     assert.equal(b.remoteDraftId, "r-draft-1");
     assert.equal(calls.filter(c => c === "POST /gmail/v1/users/me/drafts").length, 1);

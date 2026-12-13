@@ -58,7 +58,7 @@ const REFUSALS: Record<string, string> = {
   recording_missing: "그 녹음을 찾지 못했어요.", recording_mismatch: "저장된 녹음이 원본과 달라 올리지 않았어요.",
   upload_unverified: "Drive에 올라간 파일의 확인 값이 맞지 않아요.", folder_not_selected: "Drive 폴더를 입력해 주세요.",
   cross_tenant: "다른 계정의 자료라 처리하지 않았어요.", sync_not_enabled: "캘린더 동기화가 꺼져 있어요.",
-  draft_in_progress: "같은 초안을 아직 만들고 있어요. 잠시 뒤 다시 시도해도 초안은 하나만 남아요.",
+  draft_in_progress: "같은 초안 요청이 아직 끝나지 않았어요. 잠시 뒤 다시 시도해도 초안은 하나만 남아요.",
   request_key_reused: "이전 요청과 내용이 달라 처리하지 않았어요. 다시 시도해 주세요.",
 };
 
