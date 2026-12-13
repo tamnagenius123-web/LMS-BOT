@@ -1,3 +1,12 @@
+---
+type: Plan
+title: "CI_PLAN — deterministic verification and merge procedure"
+description: "CI plan for deterministic verification: ci and policy as the only required merge checks, affected-test selection, and ALL/SELECTED/SMOKE evidence labels."
+tags: [ci, plan]
+x-lms-profile: "1"
+x-lms-id: lms.design.ci-plan
+x-lms-status: draft
+---
 # CI_PLAN.md — LMS-BOT deterministic verification and merge procedure
 
 **Revised:** 2026-11-29 (Muse audit revision; original preserved in docs/design/original/). This revision restores the owner's merge rule where the original deviated from it (branch protection, main-green, decision-row scope), adds the roadmap auto-update supplement (spec §6-7), and compresses production-grade machinery beyond the demo scope.

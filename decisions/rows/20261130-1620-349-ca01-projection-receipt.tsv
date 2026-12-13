@@ -1,0 +1,1 @@
+2026-11-30 16:20 KST	Reuse scoped learner projection bodies after revalidating their exact confirmed revision set.	FTS owns the existing text copy. A receipt can be invalidated by the same dependency deletion transaction.	dhkim0066	CA01, RAG_SUPPLEMENT section 8, tests/memory-broker.test.ts

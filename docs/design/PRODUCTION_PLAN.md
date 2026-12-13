@@ -1,3 +1,14 @@
+---
+type: Plan
+title: "PRODUCTION_PLAN — LMS-BOT"
+description: "Production plan scheduling implementation demo-first under the SpecKit constitution, with unit sizing, dependency order, lane split and per-unit evidence steps."
+tags: [production, plan]
+x-lms-profile: "1"
+x-lms-id: lms.design.production-plan
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.speckit-plan}
+---
 # PRODUCTION_PLAN.md — LMS-BOT
 
 Status: proposed production foundation, 2026-11-29, Asia/Seoul. This document schedules implementation; it does not assert that SpecKit, CI, infrastructure, integrations, or deployment have been implemented. Design authority: Astra Pro. Spec compilation: Muse.

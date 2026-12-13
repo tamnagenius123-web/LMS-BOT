@@ -1,0 +1,52 @@
+title = "LMS-BOT credential and student data rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "lms-session"
+description = "Issued LMS session cookie"
+regex = '''(?i)\b[0-9a-f]{32}_[0-9a-f]{64}\b'''
+
+[[rules]]
+id = "lms-student-number"
+description = "Literal numeric identifier in a student credential or record"
+regex = '''(?i)(?:student[_-]?(?:id|number|no)|학번|login[_-]?id)["']?\s*[:=,]\s*["']?([0-9]{8,10})\b'''
+secretGroup = 1
+
+[[rules]]
+id = "personal-chatgpt-reference"
+description = "Personal conversation or library asset identifier"
+regex = '''(?i)https?://chatgpt\.com/(?:c/[0-9a-f-]{32,36}|library\?[^\s)<>]*file_id=libfile_[a-z0-9_-]{12,})'''
+
+[[rules]]
+id = "private-work-session"
+description = "Private assistant work session reference"
+regex = '''(?i)https?://claude\.ai/code/session_[a-z0-9_-]{12,}'''
+
+[[rules]]
+id = "private-contact"
+description = "Personal or university email in uploaded material"
+regex = '''(?i)\b[a-z0-9._%+-]+@(?:[a-z0-9-]+\.)*(?:ssu\.ac\.kr|gmail\.com|naver\.com|daum\.net|hanmail\.net|outlook\.com|hotmail\.com|icloud\.com|yahoo\.com)\b'''
+
+[[rules]]
+id = "lms-mobile-number"
+description = "Korean mobile number in a personal record"
+regex = '''(?i)(?:phone|mobile|휴대폰|연락처|전화번호)["']?\s*[:=,]\s*["']?(?:\+82[- ]?10|010)[- ]?[0-9]{4}[- ]?[0-9]{4}\b'''
+
+[[rules]]
+id = "lms-csv-roster"
+description = "Student roster CSV header"
+regex = '''(?im)^[ \t"']*(?:학번|student[_ ]?(?:id|number))["']?[ \t]*,[^\r\n]{0,100}(?:성명|이름|수강과목|student[_ ]?name|course[_ ]?name)(?:[ \t"',;\r\n]|$)'''
+
+# Published SHA-256 checksums of the two versioned tokenizer assets.
+[[allowlists]]
+condition = "AND"
+paths = ['''^packages/runtime/src/(?:pinned-embedding-tokenizer|embedding-tokenizers)\.ts$''']
+regexTarget = "secret"
+regexes = [
+  '''^2f58f4bbd7bbce15d683f525954ef3a92cd82f5e06415a9c513859bf8ab72436$''',
+  '''^83cdf8c3a34f68862319cb1810ee7b1e2c0a44e0864ae930194ddb76bb7feb8d$''',
+  '''^958065109829c5a19c91e46df2ba6ea15ce3ca29aa61cb4c5ce1ecf90076348e$''',
+  '''^ebc5ee9bf039346d3641cb57b632b880b9548b80be55623ffbea196d15f61a17$''',
+]

@@ -1,0 +1,1 @@
+2026-12-01 11:04 KST	In option d's courses view, a need whose target is connect renders a button (data-need-connect) that calls ctx.ui.openConnect, instead of a link elsewhere.	R18: the courses view's account need did not open the connect gate.	claude (UI lane)	88b58730 (options/d/courses.ts). rep1-probe optd group green. check.mjs live c,a 200/200.

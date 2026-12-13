@@ -1,3 +1,14 @@
+---
+type: Supplement
+title: "REFERENCE_SUPPLEMENT — 레퍼런스 반영 보강안"
+description: "Merged muse/dots supplement filling reference gaps in the GPT-6 Pro design (OpenHuman, OpenBot and other references), with per-reference adoption and exclusion rulings."
+tags: [supplement, references]
+x-lms-profile: "1"
+x-lms-id: lms.design.reference-supplement
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.core}
+---
 # REFERENCE_SUPPLEMENT — 레퍼런스 반영 보강안 (muse·dots 병합 확정안)
 
 6 Pro 설계(DESIGN.md 등)에 레퍼런스가 비어 있거나 약한 지점을 muse 분석과 dots의 원본 대조로 병합한 보강안이다. 사실관계가 충돌하면 원본을 직접 확인한 dots 대조를 우선한다. 설계 본문에 넣을 때는 이 문서가 아니라 해당 절에 녹여 넣고, 출처 표기는 실제 근거 수준에 맞춘다.

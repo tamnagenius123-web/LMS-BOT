@@ -3,10 +3,17 @@
 import { analyzeMaterial } from "../material.js";
 import { applyBoardOp, applyNoteOp } from "./actions.js";
 import type {
-  AppState, BlockView, BoardDoc, BoardView, CourseFixture, CourseStatus, CourseView, DemoFixtures, DemoReadback,
-  InboxItemView, MascotArt, MascotPose, MaterialAnalysis, MaterialRecord, NeedKey, NeedView, NoteDoc, NotePageView, PendingMark,
-  RunView, SessionState, Source, StageMark, StatusTone, SubWorkerFixture, ViewModel,
+  AppState, Area, Availability, BlockView, BoardDoc, BoardView, CourseFixture, CourseStatus, CourseView, DataSource, DemoFixtures, DemoReadback,
+  InboxItemView, MascotArt, MascotPose, MaterialAnalysis, MaterialRecord, MaterialView, NeedKey, NeedView, NoteDoc, NotePageView, PendingMark,
+  NeedsCount, RunView, SessionState, Source, StageMark, StatusTone, StudyState, SubWorkerFixture, ViewModel,
 } from "./types.js";
+
+/** Every ViewModel area that carries an availability flag (DP03.2). */
+export const AREAS: readonly Area[] = ["inbox", "needs", "run", "courses", "classes", "deadlines", "calendar", "board", "notes", "study", "usage", "agent"];
+/** The preview story has data for every area. */
+export function allAvailable(): Record<Area, Availability> {
+  return Object.fromEntries(AREAS.map(a => [a, { state: "ok", reason: "" }])) as Record<Area, Availability>;
+}
 
 export const STATUS_LABEL: Record<CourseStatus, { word: string; tone: StatusTone }> = {
   collected: { word: "수집됨", tone: "ok" },
@@ -56,7 +63,7 @@ function courseView(c: CourseFixture, status: CourseStatus, review: AppState["re
   const caption = collected ? `${at.slice(0, 5)} · 새 ${newCount}`
     : { "awaiting-auth": "로그인 필요", verifying: "서버 확인 중", collecting: "본문 읽는 중", failed: review === "error" ? "학교 서버 응답 없음 · 모름" : "본문 단계 · 모름",
       queued: "차례 기다리는 중", "awaiting-budget": "한도 대기 · 내일 07:30", collected: "" }[status];
-  return { ...c, collectedAt: measured ? at : "", cost: measured ? c.cost : "$—", status, statusWord: label.word, tone: label.tone, newCount, stages, caption };
+  return { ...c, collectedAt: measured ? at : "", cost: measured ? c.cost : "$—", status, statusWord: label.word, tone: label.tone, newCount, stages, caption, detail: "", meetings: [] };
 }
 
 /** Counts only fully collected courses: waiting for auth or budget is never reported as complete. */
@@ -177,13 +184,28 @@ function activityFor(f: DemoFixtures, s: AppState, run: ReturnType<typeof summar
     case "empty": return [{ time: at, text: `${all} 수집 · 완료 ${run.ratio} · 새 항목 0` }];
   }
 }
-const SESSION_WORD: Record<SessionState, string> = { valid: "유효", expired: "로그인 필요", checking: "확인 중", unknown: "모름" };
+export const SESSION_WORD: Record<SessionState, string> = { valid: "유효", expired: "로그인 필요", checking: "확인 중", unknown: "모름" };
+/** ViewModel.needsCount for both builders: preview's queue lists every kind of need; live's lists account actions only. */
+export function needsCount(source: DataSource, needs: readonly NeedView[], av: Availability): NeedsCount {
+  if (av.state === "loading") return { n: null, complete: false, badge: "확인 중", phrase: "필요해요 확인 중", clear: false };
+  const n = needs.length, complete = source === "preview";
+  if (n) return { n, complete, badge: String(n), phrase: `필요해요 ${n}`, clear: false };
+  return complete ? { n, complete, badge: "0", phrase: "필요해요 없음", clear: true }
+    : { n, complete, badge: "—", phrase: "계정 할 일 없음 · 나머지는 모름", clear: false };
+}
 /** RunView.session: '유효' only after a fresh collection (see SessionState). */
 function sessionState(handoff: RunView["handoff"]["phase"], run: ReturnType<typeof summarizeRun>, loading: boolean, stale: boolean): SessionState {
   if (handoff === "waiting") return "expired";
   if (handoff === "verifying" || loading || run.phase === "collecting") return "checking";
   if (run.phase === "failed") return "unknown";
   return run.collected > 0 && !stale ? "valid" : "unknown";
+}
+
+/** The student's own materials, newest first (the same in preview and live: user-authored, never synthetic). */
+export function materialViews(s: AppState, analyses: Map<string, MaterialAnalysis>): MaterialView[] {
+  return [...s.materials].sort((a, b) => b.created - a.created).map(r => ({
+    ...r, analysis: analyses.get(r.id) ?? analyzeMaterial(r.material), read: s.marks[r.id] ?? [],
+    published: s.published.includes(r.id), unsaved: s.unsaved.includes(r.id) }));
 }
 
 /** `art` maps each pose to its image (context.ts passes the bundled WebP data URLs); without it `src` is empty. */
@@ -214,13 +236,18 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
     ...i, source: sourceOf(f, i.sourceId), fresh: afterResume, stale }));
   const inbox = all.filter(i => !s.inboxDone[i.id]);
 
+  // V-13: a study draft exists only when its course was collected this run (live, empty, auth after the hand-off).
+  const studyCourse = f.notes.find(n => n.id === f.study.noteId)?.courseId;
+  const studyState: StudyState = studyCourse === undefined || byId.get(studyCourse)?.status !== "collected" ? "none"
+    : s.study.confirmedHash === f.study.draftHash ? "confirmed" : "draft";
+
   // needs (ranked login > budget > draft > candidate)
   const need = (id: string) => f.needs.find(n => n.id === id)!;
   const needs: NeedView[] = [];
   const handoffPhase = s.review === "live" || s.review === "auth" ? s.handoff : "none";
   if (handoffPhase === "waiting" || handoffPhase === "verifying") needs.push({ ...need(s.review === "auth" ? "need-login-all" : "need-login"), rank: 0, wait: f.run.waited });
   if (s.review === "live" || (s.review === "auth" && resumed)) {
-    if (s.study.confirmedHash !== f.study.draftHash) needs.push({ ...need("need-draft"), rank: 0, wait: null });
+    if (studyState === "draft") needs.push({ ...need("need-draft"), rank: 0, wait: null });
     if (!s.candidates["c1"]) needs.push({ ...need("need-candidate"), rank: 0, wait: null });
   }
   if (s.review === "error") needs.push({ ...need("need-retry"), rank: 0, wait: null });
@@ -253,7 +280,8 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
   // notes projection
   const pn = projectNotes(s);
   const study = f.study, read = s.study.read.filter(i => i < study.units.length), checked = s.study.checked.filter(i => i < study.questions.length);
-  const percent = Math.round((read.length + checked.length) / (study.units.length + study.questions.length) * 100);
+  const steps = study.units.length + study.questions.length;
+  const percent = steps ? Math.round((read.length + checked.length) / steps * 100) : 0;
   const pages: Record<string, NotePageView> = {};
   for (const n of Object.values(pn.notes)) {
     const blocks: BlockView[] = n.blocks.map(b => ({ ...b, pending: pn.marks.get(b.id) ?? null }));
@@ -266,7 +294,10 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
   const finished = s.review === "live" || s.review === "empty";
   const session = sessionState(handoffPhase, run, loading, stale);
   const day = f.today.dayIndex;
+  const availability = allAvailable();
   return {
+    source: "preview",
+    availability,
     review: s.review,
     demoLabel: "데모 데이터 · 합성",
     loading,
@@ -277,8 +308,9 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
       id: f.run.id, label: f.run.label, budget: f.run.budget, task: f.run.task,
       window: finished ? f.run.window : f.run.window.split("–")[0] + "–",
       duration: finished ? f.run.duration : loading ? "진행 중" : "—", cost: finished ? f.run.cost : "$—",
-      ...run, stale, staleAt: stale ? f.today.stale : null, unknown, summary,
-      session: { state: session, word: SESSION_WORD[session] },
+      // The story's run is always a measured round (ratio n/t in every review state), never a retained one.
+      ...run, round: { retained: false }, stale, staleAt: stale ? f.today.stale : null, unknown, summary,
+      session: { state: session, word: SESSION_WORD[session], reason: null },
       handoff: {
         phase: handoffPhase, scope: s.review === "auth" ? "all" : "course", courseIds: handoffCourses,
         since: f.run.handoffSince, wait: resumed ? f.run.waitedAfter : f.run.waited, expires: f.run.expires,
@@ -286,7 +318,7 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
         steps: ["이어받기", "확인 중", "재개됨"].map((label, i) => ({ label, state: stepState(i) })),
       },
     },
-    courses, needs, inbox, inboxTotal: all.length,
+    courses, needs, needsCount: needsCount("preview", needs, availability.needs), inbox, inboxTotal: all.length,
     classes: f.classes.map(c => {
       const st = byId.get(c.courseId)?.status;
       const state = c.cancelled ? "cancelled" : st === "collected" ? "normal" : "unknown";
@@ -300,7 +332,10 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
     todos: f.todos.map(t => ({ ...t, done: s.todosDone.includes(t.id) })),
     plan: {
       days: f.plan.days, dows: f.plan.dows, todayIndex: f.plan.todayIndex, range: f.plan.range,
-      rows: f.plan.rows.map(r => r.kind === "task" ? { ...r, start: s.plan[r.id]?.start ?? r.start, who: s.plan[r.id]?.who ?? r.who, deps: [...r.deps] } : r),
+      rows: f.plan.rows.map(r => r.kind !== "task" ? r : {
+        ...r, start: s.plan[r.id]?.start ?? r.start, who: s.plan[r.id]?.who ?? r.who, deps: [...r.deps],
+        // V-13: no draft this run, so no reading progress on it and a name that says so.
+        ...(r.study && studyState === "none" ? { name: r.name + " · 초안 아직 없음", progress: 0 } : {}) }),
       agentCount: f.plan.rows.filter(r => r.kind === "task" && (s.plan[r.id]?.who ?? r.who) === "agent").length,
     },
     week: {
@@ -313,7 +348,11 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
       allDay: f.week.allDay,
     },
     candidates: f.candidates.map(c => ({ ...c, confirmed: s.candidates[c.id] ?? null, nodate: c.options.length === 0 })),
-    fleet: { subWorkers: f.subWorkers.map(w => subWorkerView(w, f, byId.get(w.parent), s.study.confirmedHash === f.study.draftHash, s.review === "live")) },
+    fleet: { subWorkers: f.subWorkers.map(w => {
+      const v = subWorkerView(w, f, byId.get(w.parent), studyState === "confirmed", s.review === "live");
+      // V-13: the parked draft worker names the job, not a draft that does not exist.
+      return w.study && studyState === "none" ? { ...v, name: "복습 노트 만들기" } : v;
+    }) },
     tools: f.tools,
     activity: [...turns.map(t => ({ time: t.time, text: t.label, turn: t.turn, undone: t.undone })), ...activityFor(f, s, run).map(a => ({ ...a, turn: null, undone: false }))],
     usage: f.usage,
@@ -322,18 +361,17 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
     notes: {
       tree: f.noteTree.map(g => ({ course: byId.get(g.courseId)!, open: g.open, notes: g.noteIds.map(id => {
         const page = pages[id]!;
-        return { id, title: page.title, kind: page.kind, progress: id === study.noteId ? `${read.length}/${study.units.length}` : null };
+        return { id, title: page.title, kind: page.kind, progress: id === study.noteId && studyState !== "none" ? `${read.length}/${study.units.length}` : null };
       }) })),
       pages, defaultId: "lec13",
     },
-    study: { ...study, read, checked, confirmed: s.study.confirmedHash === study.draftHash, percent, label: `${read.length}/${study.units.length}` },
+    study: { ...study, read, checked, confirmed: studyState === "confirmed", percent, label: `${read.length}/${study.units.length}`, state: studyState },
     proposals: s.proposals.map(p => ({ ...p, pending: p.steps.filter(x => x.status === "pending").length, accepted: p.steps.filter(x => x.status === "accepted").length })),
     undo,
     sources,
-    materials: [...s.materials].sort((a, b) => b.created - a.created).map(r => ({
-      ...r, analysis: analyses.get(r.id) ?? analyzeMaterial(r.material), read: s.marks[r.id] ?? [],
-      published: s.published.includes(r.id), unsaved: s.unsaved.includes(r.id) })),
+    materials: materialViews(s, analyses),
     readback,
     prefs: s.prefs,
+    passed: s.passed,
   };
 }

@@ -1,0 +1,1 @@
+2026-12-01 07:37 KST	check.mjs의 run·connections·liveRun 쿼리에 onboarding=0을 U3와 같은 커밋에 더한다. 단언은 바꾸지 않는다	무대가 생기면 새 컨텍스트의 모든 미리보기 렌더와 live signed-out 렌더가 무대를 보게 되어 기존 504 렌더가 깨진다	claude (UI lane)	fac4611d apps/web/scripts/check.mjs 322·358·490행; dp033/u3/iso-check-preview.log 52/52, iso-check-live.log 40/40 (HEAD+U3만)

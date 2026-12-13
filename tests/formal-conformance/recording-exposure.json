@@ -1,0 +1,24 @@
+{
+  "inputs": {
+    "cap": 1000000000,
+    "ratePerSecond": 250000000,
+    "firstSeconds": 3,
+    "tooLargeSeconds": 2,
+    "fittingSeconds": 1,
+    "fittingActual": 125000000,
+    "lateActual": 500000000
+  },
+  "expect": {
+    "firstHeld": 750000000,
+    "overCapAdmissible": false,
+    "concurrentFitsLedger": true,
+    "unknownExposure": 750000000,
+    "repeatAdmissible": false,
+    "atSecondDispatch": 1000000000,
+    "afterSecond": 875000000,
+    "afterLate": 625000000,
+    "receiptCount": 2,
+    "duplicateUnchanged": true,
+    "unpricedAdmissible": false
+  }
+}

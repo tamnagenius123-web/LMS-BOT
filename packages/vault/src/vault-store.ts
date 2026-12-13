@@ -65,7 +65,7 @@ export class VaultStore {
     // Atomic create-if-absent: of two racing writers exactly one stores its bytes.
     if (await this.objects.putIfMatch(key, body, null)) return ref;
     const existing = await this.objects.get(key);
-    if (!existing) throw new RevisionStoredError(key, null);
+    if (!existing?.body.length) throw new RevisionStoredError(key, null);
     if (!sameBytes(existing.body, body))
       throw new RevisionStoredError(key, (JSON.parse(decode(existing.body)) as Artifact<unknown>).contentHash);
     return ref;
@@ -73,7 +73,7 @@ export class VaultStore {
 
   async commitHead(ref: ArtifactRef, expectedRevisionId: string | null): Promise<CommitResult> {
     const stored = await this.objects.get(objectKey(ref));
-    if (!stored) throw new Error(`cannot commit unstored revision: ${ref.artifactId}/${ref.revisionId}`);
+    if (!stored?.body.length) throw new Error(`cannot commit unstored revision: ${ref.artifactId}/${ref.revisionId}`);
     const key = headKey(ref.tenantId, ref.artifactId);
     const head = await this.objects.get(key);
     const currentRevisionId = head ? decode(head.body) : null;
@@ -125,14 +125,35 @@ export class VaultStore {
   }
 
   async readRevision(ref: ArtifactRef): Promise<Artifact<unknown> | null> {
-    let cursor = await this.headRevision(ref.tenantId, ref.artifactId);
+    return this.findCommitted(ref.tenantId, ref.artifactId, (_manifest, revisionId) => revisionId === ref.revisionId);
+  }
+
+  /** Recheck the published head after the caller validates the selected original and its independent grant. */
+  readStableRevision(ref: ArtifactRef, validate: (artifact: Artifact<unknown>) => Promise<boolean>): Promise<Artifact<unknown> | null> {
+    return this.findCommitted(ref.tenantId, ref.artifactId, (_manifest, revisionId) => revisionId === ref.revisionId, validate);
+  }
+
+  readRevisionByContent(tenantId: string, artifactId: string, hashes: readonly string[]): Promise<Artifact<unknown> | null> {
+    return this.findCommitted(tenantId, artifactId, manifest => hashes.includes(manifest.contentHash));
+  }
+
+  private async findCommitted(tenantId: string, artifactId: string,
+    matches: (manifest: Manifest, revisionId: string) => boolean,
+    validate?: (artifact: Artifact<unknown>) => Promise<boolean>): Promise<Artifact<unknown> | null> {
+    const head = await this.headRevision(tenantId, artifactId);
+    let cursor = head;
     const visited = new Set<string>();
     while (cursor !== null) {
       // Write-once manifests cannot loop; a loop means the store was corrupted out of band.
-      if (visited.has(cursor)) throw new Error(`cyclic manifest chain: ${ref.artifactId}/${cursor}`);
+      if (visited.has(cursor)) throw new Error(`cyclic manifest chain: ${artifactId}/${cursor}`);
       visited.add(cursor);
-      const manifest = await this.readManifest({ ...ref, revisionId: cursor });
-      if (cursor === ref.revisionId) return (await this.readCommitted(ref, manifest)).artifact;
+      const ref = { tenantId, artifactId, revisionId: cursor };
+      const manifest = await this.readManifest(ref);
+      if (matches(manifest, cursor)) {
+        const { artifact } = await this.readCommitted(ref, manifest);
+        if (validate && (!await validate(artifact) || await this.headRevision(tenantId, artifactId) !== head)) return null;
+        return artifact;
+      }
       cursor = manifest.parentRevisionId;
     }
     return null;
@@ -143,22 +164,77 @@ export class VaultStore {
     const refs: ArtifactRef[] = [];
     for (const key of await this.objects.list(prefix)) {
       const head = await this.objects.get(key);
-      if (head) refs.push({ tenantId, artifactId: decodeURIComponent(key.slice(prefix.length)), revisionId: decode(head.body) });
+      if (head?.body.length) refs.push({ tenantId, artifactId: decodeURIComponent(key.slice(prefix.length)), revisionId: decode(head.body) });
     }
     return refs;
+  }
+
+  /** Bounded current-head candidates; callers still validate the original and its read grant. */
+  async listHeadRefsPage(tenantId: string, artifactIdPrefix: string, cursor?: string,
+    limit = 4): Promise<{ refs: ArtifactRef[]; cursor: string | null }> {
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20 || !this.objects.listPage)
+      throw new Error("bounded head listing unavailable");
+    const directory = `head/${part(tenantId)}/`, prefix = directory + part(artifactIdPrefix);
+    const page = await this.objects.listPage(prefix, cursor, limit);
+    if (page.keys.length > limit || new Set(page.keys).size !== page.keys.length ||
+      (page.cursor !== null && (!page.cursor || page.cursor === cursor))) throw new Error("invalid head page");
+    const refs: ArtifactRef[] = [];
+    for (const key of page.keys) {
+      if (!key.startsWith(prefix)) throw new Error("invalid head page");
+      const artifactId = decodeURIComponent(key.slice(directory.length));
+      if (!artifactId.startsWith(artifactIdPrefix) || headKey(tenantId, artifactId) !== key)
+        throw new Error("invalid head page");
+      const head = await this.objects.get(key);
+      if (head?.body.length) refs.push({ tenantId, artifactId, revisionId: decode(head.body) });
+    }
+    return { refs, cursor: page.cursor };
   }
 
   // Unpublish the head. Committed object bytes and manifests stay, so a
   // revision that was on the head remains readable by its exact ref.
   async deleteHead(tenantId: string, artifactId: string): Promise<boolean> {
     const key = headKey(tenantId, artifactId);
-    if (!(await this.objects.get(key))) return false;
+    if (!(await this.objects.get(key))?.body.length) return false;
     return this.objects.delete(key);
   }
 
-  private async headRevision(tenantId: string, artifactId: string): Promise<string | null> {
+  /** Internal erasure for an already-tombstoned learner entry, including orphan revisions. */
+  async eraseLearnerRevisions(tenantId: string, artifactId: string, pendingRevisions: readonly string[]): Promise<void> {
+    const target = scope(tenantId, artifactId);
+    const prefix = "obj/" + target + "/";
+    const bodies = await this.objects.list(prefix);
+    // A malformed tombstone must never erase lecture source artifacts, even during restore.
+    for (const key of bodies) {
+      const item = await this.objects.get(key);
+      if (!item?.body.length) continue;
+      const value = JSON.parse(decode(item.body)) as Artifact<unknown>;
+      if (value.kind !== "learner-entry" || value.tenantId !== tenantId || value.artifactId !== artifactId)
+        throw new Error("refusing to erase a non-learner artifact");
+    }
+    // A zero-byte head prevents late CAS publication. For revisions that had
+    // registered intent, zero-byte create-if-absent fences stop a delayed body
+    // or manifest write. Ordinary historical revisions are physically removed.
+    const empty = new Uint8Array();
+    await this.objects.put(headKey(tenantId, artifactId), empty);
+    for (const revisionId of pendingRevisions) {
+      const ref = { tenantId, artifactId, revisionId };
+      await this.objects.put(objectKey(ref), empty);
+      await this.objects.put(manifestKey(ref), empty);
+    }
+    const manifests = "manifest/" + target + "/";
+    for (const area of [prefix, manifests]) {
+      for (const key of await this.objects.list(area)) {
+        if ((await this.objects.get(key))?.body.length) await this.objects.delete(key);
+      }
+      for (const key of await this.objects.list(area)) {
+        if ((await this.objects.get(key))?.body.length) throw new Error("learner erasure incomplete");
+      }
+    }
+  }
+
+  async headRevision(tenantId: string, artifactId: string): Promise<string | null> {
     const head = await this.objects.get(headKey(tenantId, artifactId));
-    return head ? decode(head.body) : null;
+    return head?.body.length ? decode(head.body) : null;
   }
 
   // Every committed revision has a manifest (it is written before the head

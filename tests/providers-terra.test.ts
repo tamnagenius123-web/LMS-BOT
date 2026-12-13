@@ -158,6 +158,17 @@ test("two concurrent generations for one user serialize through the shared count
   assert.equal(fake.paidCalls(), 1);
 });
 
+test("the same OpenAI request cannot generate or charge again after a settled result", async () => {
+  const fake = fakeTransport(), meter = freshCounter();
+  const port = adapter(fake.http, meter);
+  await port.generate(request());
+  const original = meter.receipts();
+  await assert.rejects(port.generate(request()), isFault("provider_failed"));
+  await assert.rejects(port.generate(request({ input: "changed" })), isFault("budget_wait"));
+  assert.equal(fake.paidCalls(), 1);
+  assert.deepEqual(meter.receipts(), original);
+});
+
 // The DecisionPort tests that lived here covered TerraDecisionAdapter, removed
 // because a chat-model route must never stand in for the Decider
 // (docs/design/DECIDER_SKILL.md §0/§4). Decision behavior is specified against

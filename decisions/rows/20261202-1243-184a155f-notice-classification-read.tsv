@@ -1,0 +1,1 @@
+2026-12-02 12:43 KST	Read the stored classification for an observed notice through the current student course detail.	Bind lookup to the owner and exact original revision and display only categories with verified body offsets.	dhkim0066	Issue #822; course notice detail and digest readback fixtures

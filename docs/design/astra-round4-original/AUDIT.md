@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # Audit — Astra Round 4 Design Delta (Revision R4.1)
 
 - Audited: 2026-11-30 KST (audit lane, Muse)

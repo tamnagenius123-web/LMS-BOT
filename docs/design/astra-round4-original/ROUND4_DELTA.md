@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # LMS-BOT — Astra Round 4 Design Delta
 
 Commission accepted

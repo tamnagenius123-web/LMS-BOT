@@ -62,7 +62,7 @@
       },
       "expect": [
         {"lean":["unknown","1500000000","1500000000",false]},
-        {"lean":["refused",null,"1500000000",false],"sqlite":["settled","1250000000","500000000",false],"gap":"The SQLite meter starts a new daily bucket. Lean retains the prior day's unresolved bound."}
+        {"lean":["refused",null,"1500000000",false]}
       ]
     },
     {

@@ -3,26 +3,30 @@ import type {
   AudioCommandPort, AudioProbePort, DownloadPort, ItemSourcePort, MediaProbePort, VideoResolverPort,
 } from "../../../packages/contracts/src/media.js";
 import type { MeteredSpeechPort } from "../../../packages/contracts/src/speech.js";
-import type { WorkerEnvPorts } from "../../../packages/core/src/worker-entrypoint.js";
-import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import type { DomainSpeechBinding, PaidEnvelope } from "../../../packages/contracts/src/domain-paid.js";
+import { boundDomainSpeech } from "../../../packages/providers/src/speech-gate.js";
+import type { FrameCommandPort } from "../../../packages/contracts/src/media-highlights.js";
+import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { MediaDownloadStore, completeDownloadAction, prepareDownloadAction } from "./download.js";
 import { MediaAudioStore, extractAudioAction } from "./extract-audio.js";
 import { VideoResolutionStore, resolveVideoAction } from "./resolve-video.js";
 import { MediaStitchStore, stitchTranscriptAction } from "./stitch.js";
 import { MediaTranscribeStore, transcribeChunksAction } from "./transcribe.js";
+import { MediaFrameStore, captureFramesAction } from "./capture-frames.js";
 
 // The media worker's composition ports. Stitching runs over the vault
 // alone; every other registration is built only when the provider and
 // host ports it needs are bound (download and audio extraction also
 // need a local workdir, which a deployment unit supplies).
-export interface MediaPorts extends WorkerEnvPorts {
-  OBJECTS?: ObjectStorePort;
+export interface MediaPorts extends DomainWorkerPorts {
   SPEECH?: MeteredSpeechPort;
+  DOMAIN_SPEECH?: DomainSpeechBinding;
   DOWNLOAD?: DownloadPort;
   DOWNLOAD_PROBE?: MediaProbePort;
   AUDIO_COMMANDS?: AudioCommandPort;
   AUDIO_PROBE?: AudioProbePort;
+  FRAME_COMMANDS?: FrameCommandPort;
   ITEM_SOURCE?: ItemSourcePort;
   VIDEO_RESOLVER?: VideoResolverPort;
   WORKDIR?: string;
@@ -31,6 +35,7 @@ export interface MediaPorts extends WorkerEnvPorts {
 
 export function composeMediaActions(
   env: MediaPorts,
+  envelope?: PaidEnvelope,
 ): ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null {
   if (!env.OBJECTS) return null;
   const now = (): string => new Date().toISOString();
@@ -59,9 +64,14 @@ export function composeMediaActions(
     });
     registrations.push(resolveVideoAction(store));
   }
-  if (env.SPEECH) {
-    const store = new MediaTranscribeStore({ vault, speech: env.SPEECH, now, release });
+  const speech = env.SPEECH ?? boundDomainSpeech(env.DOMAIN_SPEECH, envelope);
+  if (speech) {
+    const store = new MediaTranscribeStore({ vault, speech, now, release });
     registrations.push(transcribeChunksAction(store));
+  }
+  if (env.FRAME_COMMANDS && env.WORKDIR) {
+    registrations.push(captureFramesAction(new MediaFrameStore({ vault, objects: env.OBJECTS,
+      commands: env.FRAME_COMMANDS, workdir: env.WORKDIR, now, release })));
   }
   return new Map(registrations.map((action) => [action.id, action]));
 }

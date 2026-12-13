@@ -1,0 +1,33 @@
+import { ModelFault, PaidCallActive, type ModelRequest, type ModelResult, type TaskKind } from "./model.js";
+import type { MeteredSpeechResult, SpeechChunk, SpeechProfile } from "./speech.js";
+import { studentCollectionAuthoritySchema, type StudentCollectionAuthority } from "./student-collection.js";
+
+export const domainTasks = {
+  "notice-digest.classify": ["notice-extract"],
+  "study-page-builder.build": ["study-outline", "study-unit", "study-final"],
+  "media-transcribe.transcribe": [],
+} as const satisfies Record<string, readonly TaskKind[]>;
+export type DomainPaidAction = keyof typeof domainTasks;
+export type DomainModelAction = Exclude<DomainPaidAction, "media-transcribe.transcribe">;
+
+export type DomainReply<T> = { ok: true; value: T } | { ok: false; code: ModelFault["code"] | "paid_call_active" };
+export interface DomainModelBinding {
+  generate(authority: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest): Promise<DomainReply<ModelResult>>;
+}
+export interface DomainSpeechBinding {
+  transcribe(authority: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number): Promise<DomainReply<MeteredSpeechResult>>;
+}
+export interface PaidEnvelope {
+  actionId: string; tenantId: string; userId: string; authority?: unknown;
+}
+
+export function paidOwner(envelope?: PaidEnvelope) {
+  const parsed = studentCollectionAuthoritySchema.safeParse(envelope?.authority);
+  return envelope && parsed.success && parsed.data.tenantId === envelope.tenantId
+    && parsed.data.userId === envelope.userId ? parsed.data : null;
+}
+export function unwrapDomainReply<T>(reply: DomainReply<T>): T {
+  if (reply.ok) return reply.value;
+  if (reply.code === "paid_call_active") throw new PaidCallActive();
+  throw new ModelFault(reply.code, "domain paid service " + reply.code);
+}

@@ -1,3 +1,12 @@
+---
+type: Design record
+title: "INTERNAL_SYSTEMS_LISTUP — consolidated internal-systems list-up"
+description: "Consolidated, audited list-up of LMS-BOT internal systems: feature and algorithm inventories, architecture and gap analysis, draft contracts, and the owner decisions recorded in it (attendance option (c), BK09.2 §5.2 as contract C20)."
+tags: [list-up, contracts]
+x-lms-profile: "1"
+x-lms-id: lms.design.internal-systems-listup
+x-lms-status: draft
+---
 # INTERNAL_SYSTEMS_LISTUP — Consolidated internal-systems list-up (Astra commission, audited)
 
 Status: design record, filed 2026-11-30 per the audit's landing recommendation.

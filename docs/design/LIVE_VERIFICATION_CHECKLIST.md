@@ -1,3 +1,14 @@
+---
+type: Checklist
+title: "LMS-BOT 실검증 체크리스트 — 실행용"
+description: "Execution checklist companion to the live-verification protocol, fixing step by step what to capture in a live session and where to record it."
+tags: [live-verification, checklist]
+x-lms-profile: "1"
+x-lms-id: lms.design.live-verification-checklist
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.live-verification-protocol}
+---
 # LMS-BOT 실검증 체크리스트 — 실행용
 
 `docs/design/LIVE_VERIFICATION_PROTOCOL.md`의 실행 동반 문서다. 프로토콜이 기준선과 원칙을 정하고,

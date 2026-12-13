@@ -190,7 +190,7 @@ test("the real BA02 gateway stores pending status and its audit in the local fix
       } },
       BROWSER_TASKS: { async readTask() { return TASK; } },
       BROWSER_AUDIT: new SqliteAudit(db.sql),
-      BROWSER_ADMISSION: store,
+      BROWSER_ADMISSION: { admitCurrent: (value: BrowserTask) => store.admit(value) },
     };
     const response = await gateway.fetch(new Request(origin + "/browser/tasks", {
       method: "POST",

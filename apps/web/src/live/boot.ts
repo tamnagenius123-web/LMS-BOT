@@ -1,0 +1,41 @@
+// DP03.2 normal-URL entry: the v3 workspace over the student's real data.
+// 1. The existing student surfaces (student-live: connection, timetable, course notes, memory, recording) mount once,
+//    unchanged, into the persistent account panel #lms-account outside the option host, before boot() injects the v3
+//    styles, so v3's later stylesheets win the cascade over student-live's global ones. Options show the panel through
+//    ctx.ui.accountSlot on their settings view; it is never re-mounted, so the overview is read exactly once per load.
+// 2. The live source reads GET /api/student/connection itself and receives the timetable's overview reads.
+// 3. boot() runs in live mode; it waits briefly for the first connection answer so the default route (today once
+//    anything answered) does not flash.
+// 4. DP03.3: the connection section's handle (mountStudentLive's return) is attached to the source for the onboarding
+//    gate, which borrows #live-connection and gives it back.
+import { boot } from "../core/context.js";
+import type { AppContext, OptionUI } from "../core/types.js";
+import { mountStudentLive } from "../student-live.js";
+import { loadStudentInbox } from "../student-inbox.js";
+import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
+import { bindLiveVisibility, createLiveSource } from "./source.js";
+
+/** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
+const FIRST_READ_WAIT_MS = 800;
+
+export async function bootLive(doc: Document, input: { options: OptionUI[]; baseCss: string }): Promise<AppContext> {
+  const host = doc.querySelector<HTMLElement>("#lms-account");
+  if (!host) throw new Error("Missing #lms-account");
+  host.dataset.source = "live";
+  const source = createLiveSource(host, undefined, undefined, undefined, undefined, loadStudentInbox);
+  doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
+  doc.addEventListener(LECTURE_COMPARISON_SAVED_EVENT, () => void source.refreshLectureComparisons());
+  const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
+  const { connection, refresh } = mountStudentLive(doc, { root: host,
+    onOverview: o => { invalidateLectures(); source.overview(o); },
+    onAccount: phase => { invalidateLectures(); source.account(phase); } });
+  // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the
+  // timetable's re-read lets the gate read everything again when 04 opens (source.refresh).
+  source.attach(connection, refresh);
+  bindLiveVisibility(doc, source);
+
+  const app = doc.querySelector<HTMLElement>("#app");
+  if (app) app.textContent = "학생 계정 상태를 확인하고 있어요…";
+  await Promise.race([source.load(), new Promise(resolve => setTimeout(resolve, FIRST_READ_WAIT_MS))]);
+  return boot({ mode: "live", source, options: input.options, baseCss: input.baseCss });
+}

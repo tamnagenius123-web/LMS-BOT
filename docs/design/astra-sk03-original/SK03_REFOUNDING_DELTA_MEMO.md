@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # LMS-BOT — SK03 Re-Founding and Session-Idea Elevation
 
 **Delta memo · 2026-11-30 KST · proposed revision R5.1**

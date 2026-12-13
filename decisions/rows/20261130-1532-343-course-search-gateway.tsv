@@ -1,0 +1,1 @@
+2026-11-30 15:32 KST	강의 검색은 인증된 학생의 현재 노트북에서 원문 근거를 조회하며 의미 검색에 동의한 요청만 호환 색인과 기존 결제 브로커로 보낸다.	공유 테넌트의 다른 학생 자료와 철회된 원문을 차단하고, 색인이나 결제 권한이 없으면 한국어 어휘 검색으로 답하기 위해서다.	dhkim0066	RAG-03, RAG_EMBEDDINGS_RESEARCH_MEMO §7.3·8, tests/course-retrieval-broker.test.ts, tests/embedding-broker.test.ts

@@ -1,3 +1,14 @@
+---
+type: Addendum
+title: "Browser-agent roadmap addendum"
+description: "Implementation-plan addendum for the browser-agent, Decider, voice and learner-memory follow-up: unit order, evidence scope and merge discipline."
+tags: [browser-agent, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.browser-agent-roadmap
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.browser-agent-design}
+---
 # BROWSER_AGENT_ROADMAP_ADDENDUM.md
 
 **Revision:** 2026-11-29, browser/Decider, voice and learner-memory follow-up. **Status:** implementation plan; no repository change, claim, paid execution or deployment is performed by this commission. Prior design files remain preserved. Repository evidence is pinned through `5ce66f422ba796a0016691347302f66457ba97d5`; refresh current state before implementation.

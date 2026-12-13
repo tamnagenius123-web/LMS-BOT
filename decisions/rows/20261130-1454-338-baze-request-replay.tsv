@@ -1,0 +1,1 @@
+2026-11-30 14:54 KST	Bind BAZE generation to the member and ModelRequest.requestId through the routed attempt ledger.	A replay can read its original financial status and must avoid a second gateway dispatch even after restart.	dhkim0066	#59, tests/providers-baze.test.ts, tests/formal-conformance/baze-replay.json

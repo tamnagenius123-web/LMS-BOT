@@ -107,6 +107,103 @@ test("publishing a proposed entry commits it through the head protocol and proje
   close();
 });
 
+test("deletion erases every learner revision and orphan, and preserves adjacent artifacts and tenants", async t => {
+  const objects = new MemoryObjectStore();
+  const { vault, store, projection, now, close } = setup(objects);
+  t.after(close);
+  const draft = await draftOf(data());
+  const first = await store.publishEntry(draft, now);
+  const changed = await draftOf(data({ statement: "Revised text." }));
+  const second = await store.publishEntry(changed, now);
+  await vault.putArtifact({ ...draft, revisionId: "orphan", observedAt: now() });
+  await store.publishEntry({ ...draft, artifactId: "entry-10" }, now);
+  await store.publishEntry({ ...draft, tenantId: TENANT_B }, now);
+  const source = { ...draft, artifactId: "source", kind: "lecture", revisionId: "r1", observedAt: now() };
+  await vault.putArtifact(source);
+  await vault.commitHead(source, null);
+  const record: LearnerDeletionRecord = { tenantId: TENANT_A, operationId: "erase-1", entryId: "entry-1",
+    recordedAt: now(), status: "pending", includeEpisodes: false };
+  let sweeps = 0;
+  const cleanup = async () => {
+    assert.equal(await store.readCurrentEntry(TENANT_A, "entry-1"), null);
+    assert.ok(await store.deletionFor(TENANT_A, "entry-1"));
+    sweeps++;
+  };
+  const result = await store.eraseEntry(record, cleanup);
+  assert.equal(result.status, "complete");
+  assert.equal(sweeps, 1);
+  assert.equal(await vault.readRevision(first.ref), null);
+  assert.equal(await vault.readRevision(second.ref), null);
+  assert.deepEqual(await objects.list("obj/tenant-a/entry-1/"), []);
+  assert.deepEqual(await objects.list("manifest/tenant-a/entry-1/"), []);
+  assert.deepEqual(projection.listRevisions(TENANT_A, "entry-1"), []);
+  assert.ok(await store.readCurrentEntry(TENANT_A, "entry-10"));
+  assert.ok(await store.readCurrentEntry(TENANT_B, "entry-1"));
+  assert.deepEqual(await vault.readHead(TENANT_A, "source"), source);
+  await assert.rejects(store.eraseEntry({ ...record, operationId: "bad", entryId: "source" }, cleanup));
+  assert.equal(await store.deletionFor(TENANT_A, "source"), null);
+});
+
+test("a restored application copy is removed again even if its authoritative tombstone was already complete", async t => {
+  const objects = new MemoryObjectStore();
+  const { store, projection, now, close } = setup(objects);
+  t.after(close);
+  const first = await store.publishEntry(await draftOf(data()), now);
+  const committed = (await store.readCurrentEntry(TENANT_A, "entry-1"))!;
+  const record: LearnerDeletionRecord = { tenantId: TENANT_A, operationId: "erase-1", entryId: "entry-1",
+    recordedAt: now(), status: "pending", includeEpisodes: false };
+  const copies = new Set([first.ref.artifactId]);
+  await assert.rejects(store.eraseEntry(record, async () => { throw new Error("copy unreachable"); }), /copy unreachable/);
+  assert.equal((await store.deletionFor(TENANT_A, "entry-1"))?.status, "pending");
+  await store.reconcileDeletions(TENANT_A, async r => { copies.delete(r.entryId); });
+  assert.equal((await store.deletionFor(TENANT_A, "entry-1"))?.status, "complete");
+  projection.applyHead(committed, 0, null);
+  copies.add(first.ref.artifactId);
+  await store.reconcileDeletions(TENANT_A, async r => { copies.delete(r.entryId); });
+  assert.deepEqual([...copies], []);
+  assert.equal(projection.readEntry(TENANT_A, "entry-1"), null);
+  assert.equal(await store.readCurrentEntry(TENANT_A, "entry-1"), null);
+});
+
+test("a paused revision write cannot restore erased bytes after a second store completes deletion", async t => {
+  const objects = new MemoryObjectStore(), a = setup(objects), b = setup(objects);
+  t.after(a.close); t.after(b.close);
+  await a.store.publishEntry(await draftOf(data()), a.now);
+  let pause!: () => void, resume!: () => void;
+  const started = new Promise<void>(resolve => { pause = resolve; });
+  const gate = new Promise<void>(resolve => { resume = resolve; });
+  const put = objects.putIfMatch.bind(objects);
+  objects.putIfMatch = async (...args) => {
+    if (args[0].startsWith("obj/")) { objects.putIfMatch = put; pause(); await gate; }
+    return put(...args);
+  };
+  const pending = a.store.publishEntry(await draftOf(data({ statement: "Late private edit." })), a.now);
+  await started;
+  try {
+    const result = await b.store.eraseEntry({ tenantId: TENANT_A, entryId: "entry-1", operationId: "forget",
+      recordedAt: b.now(), includeEpisodes: false, status: "pending" }, async () => {});
+    assert.equal(result.status, "complete");
+  } finally { resume(); await pending.catch(() => {}); }
+  assert.equal(await a.vault.readHead(TENANT_A, "entry-1"), null);
+  assert.deepEqual(await a.vault.listHeads(TENANT_A), []);
+  for (const key of await objects.list("obj/tenant-a/entry-1/"))
+    assert.equal((await objects.get(key))?.body.length, 0);
+});
+
+test("legacy records replay by fields, and a corrupt restore cannot erase another tenant", async t => {
+  const objects = new MemoryObjectStore(), { store, now, close } = setup(objects);
+  t.after(close);
+  const record: LearnerDeletionRecord = { tenantId: TENANT_A, entryId: "entry-1", operationId: "forget",
+    status: "pending", recordedAt: now(), includeEpisodes: false };
+  const key = "memory/tenant-a/deletions/forget.json";
+  await objects.put(key, new TextEncoder().encode(JSON.stringify(record)));
+  await store.recordDeletion(record);
+  await objects.put(key, new TextEncoder().encode(JSON.stringify({ ...record, tenantId: TENANT_B })));
+  await store.publishEntry(await draftOf(data(), { tenantId: TENANT_B }), now);
+  await assert.rejects(store.reconcileDeletions(TENANT_A, async () => {}), /invalid deletion record/);
+  assert.ok(await store.readCurrentEntry(TENANT_B, "entry-1"));
+});
+
 test("replaying a publication after a lost response returns the committed revision, no second revision", async () => {
   const { store, vault, projection, now, close } = setup();
   const d = data();

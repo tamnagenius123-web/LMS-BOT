@@ -245,18 +245,100 @@ test("a result stored for a stale chunk revision does not count — the chunk is
   assert.deepEqual(result.value.detail.segments.map(s => s.index), [0, 2]);
 });
 
-test("re-running the stitch over the same chunk results is a no-op returning the same transcript revision", async () => {
+test("re-running a complete stitch reuses its timestamp index without reading chunk transcript bodies", async t => {
   const h = setup();
   const { bundle, chunks } = await h.bundleWithChunks();
   for (const fixture of FIXTURE_TEXTS) await h.publishResult(bundle, chunks[fixture.index]!, fixture);
   const first = await h.run(input(bundle), "req-s1");
   expectOk(first); expectNotStatus(first.value, "refused");
+  const get = h.vault.readHeadEntry.bind(h.vault);
+  t.mock.method(h.vault, "readHeadEntry", (tenant: string, id: string) => {
+    assert.ok(!id.startsWith("chunk-transcript/"), "chunk result body read on warm stitch");
+    return get(tenant, id);
+  });
+  const revision = h.vault.readRevision.bind(h.vault);
+  t.mock.method(h.vault, "readRevision", (ref: ArtifactRef) => {
+    assert.ok(!ref.artifactId.startsWith("chunk-transcript/"), "chunk result revision read on warm stitch");
+    return revision(ref);
+  });
   const second = await h.run(input(bundle), "req-s2");
   expectOk(second); expectNotStatus(second.value, "refused");
   assert.deepEqual(second.value.transcript, first.value.transcript);
   assert.deepEqual(second.value.detail, first.value.detail);
   const head = await h.vault.readHeadEntry("tenant-a", first.value.transcript.artifactId);
   assert.equal(head?.sequence, 0); // the head never advanced: nothing was re-published
+});
+
+test("a withdrawn audio chunk invalidates its previously complete transcript", async () => {
+  const h = setup();
+  const { bundle, chunks } = await h.bundleWithChunks();
+  for (const fixture of FIXTURE_TEXTS) await h.publishResult(bundle, chunks[fixture.index]!, fixture);
+  const first = await h.run(input(bundle), "first");
+  expectOk(first); expectNotStatus(first.value, "refused"); assert.equal(first.value.status, "complete");
+  await h.vault.deleteHead(chunks[1]!.tenantId, chunks[1]!.artifactId);
+  const after = await h.run(input(bundle), "after");
+  expectOk(after); expectNotStatus(after.value, "refused"); assert.equal(after.value.status, "partial");
+  assert.deepEqual(after.value.detail.completeness.missing, [1]);
+  assert.equal(after.value.detail.accountedUSD, null);
+});
+
+test("a revised result rebuilds the index and a withdrawn occurrence is removed", async () => {
+  const h = setup();
+  const { item, prepare } = await h.publishLineage("2026-11-23T10:00:00+09:00");
+  const { bundle, chunks } = await h.bundleWithChunks(prepare);
+  const [firstResult] = await Promise.all(FIXTURE_TEXTS.map(f => h.publishResult(bundle, chunks[f.index]!, f)));
+  const first = await h.run(input(bundle), "first");
+  expectOk(first); expectNotStatus(first.value, "refused"); assert.equal(first.value.status, "complete");
+  const original = await h.vault.readRevision(firstResult!) as Artifact<ChunkTranscriptData>;
+  const data = { ...original.data, words: [{ text: "fixture", start: 2, end: 3 }] };
+  const revisionId = await hashValue(data);
+  const revised = await h.vault.putArtifact({ ...original, revisionId, contentHash: revisionId, data });
+  await h.vault.commitHead(revised, original.revisionId);
+  const next = await h.run(input(bundle), "revised");
+  expectOk(next); expectNotStatus(next.value, "refused"); assert.equal(next.value.status, "complete");
+  assert.notDeepEqual(next.value.transcript, first.value.transcript);
+  assert.equal(next.value.detail.segments[0]?.words[0]?.start, 2);
+  await h.vault.deleteHead(item.tenantId, item.artifactId);
+  const withdrawn = await h.run(input(bundle), "withdrawn");
+  expectOk(withdrawn); expectNotStatus(withdrawn.value, "refused"); assert.equal(withdrawn.value.status, "complete");
+  assert.equal(withdrawn.value.detail.occurrence, null);
+  assert.notDeepEqual(withdrawn.value.transcript, next.value.transcript);
+});
+
+test("a result withdrawn during assembly prevents the obsolete transcript from becoming head", async t => {
+  const h = setup();
+  const { bundle, chunks } = await h.bundleWithChunks();
+  for (const fixture of FIXTURE_TEXTS) await h.publishResult(bundle, chunks[fixture.index]!, fixture);
+  const put = h.vault.putArtifact.bind(h.vault);
+  t.mock.method(h.vault, "putArtifact", async (artifact: Artifact<unknown>) => {
+    if (artifact.kind === "Transcript") await h.vault.deleteHead(bundle.tenantId, resultArtifactId(1));
+    return put(artifact);
+  });
+  const first = await h.run(input(bundle), "racing");
+  expectOk(first); expectStatus(first.value, "refused");
+  assert.equal(await h.vault.readHead(bundle.tenantId, `transcript/${COURSE}/item-1`), null);
+  const retry = await h.run(input(bundle), "retry");
+  expectOk(retry); expectNotStatus(retry.value, "refused"); assert.equal(retry.value.status, "partial");
+  assert.deepEqual(retry.value.detail.completeness.missing, [1]);
+});
+
+test("a chunk withdrawal during transcript commit leaves the visible head without stale text", async t => {
+  const h = setup();
+  const { bundle, chunks } = await h.bundleWithChunks();
+  for (const fixture of FIXTURE_TEXTS) await h.publishResult(bundle, chunks[fixture.index]!, fixture);
+  const commit = h.vault.commitHead.bind(h.vault);
+  t.mock.method(h.vault, "commitHead", async (ref: ArtifactRef, parent: string | null) => {
+    if (!parent && ref.artifactId.startsWith("transcript/")) await h.vault.deleteHead(bundle.tenantId, resultArtifactId(0));
+    return commit(ref, parent);
+  });
+  const racing = await h.run(input(bundle), "racing");
+  expectOk(racing); expectStatus(racing.value, "refused");
+  const visible = await h.vault.readHead(bundle.tenantId, `transcript/${COURSE}/item-1`);
+  assert.equal(visible?.state, "partial");
+  assert.equal((visible?.data as TranscriptData).text, "");
+  const retry = await h.run(input(bundle), "retry");
+  expectOk(retry); expectNotStatus(retry.value, "refused");
+  assert.deepEqual(retry.value.detail.completeness.missing, [0]);
 });
 
 test("a bundle without extracted audio, or with no stored chunks, is refused", async () => {

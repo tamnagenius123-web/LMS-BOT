@@ -3,9 +3,6 @@ import {
   type BrowserTask,
 } from "../../../../packages/contracts/src/browser.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
-import type { BrowserAuthEnv } from "../browser-auth.js";
-
-type AdmissionPort = NonNullable<BrowserAuthEnv["BROWSER_ADMISSION"]>;
 
 export interface BrowserRuntimeOwner {
   tenantId: string;
@@ -24,7 +21,7 @@ export interface PendingBrowserJob {
  * The caller supplies the owner established by BA02. This component
  * does not authenticate users, launch browsers, or dispatch work.
  */
-export class UserRuntimeAdmission implements AdmissionPort {
+export class UserRuntimeAdmission {
   private readonly owner: BrowserRuntimeOwner;
 
   constructor(
@@ -56,11 +53,12 @@ export class UserRuntimeAdmission implements AdmissionPort {
     `);
   }
 
-  /**
-   * BA02's existing port returns void. Returning successfully
-   * means the pending job has been durably committed.
-   */
-  async admit(input: BrowserTask): Promise<void> {
+  async admit(input: BrowserTask): Promise<boolean> {
+    return this.admitIfCurrent(input, () => true);
+  }
+
+  /** Evaluate current authority in the same synchronous transaction as the pending-job write. */
+  admitIfCurrent(input: BrowserTask, authorized: (task: BrowserTask) => boolean): boolean {
     const task = browserTaskSchema.parse(input);
     this.assertOwner(task);
 
@@ -68,7 +66,8 @@ export class UserRuntimeAdmission implements AdmissionPort {
     // Keep the exact admitted task rather than mutable caller data.
     const taskJson = JSON.stringify(task);
 
-    this.sql.transaction(() => {
+    return this.sql.transaction(() => {
+      if (!authorized(task)) return false;
       const existing = this.readStatus(
         task.parentRunId,
         task.taskId,
@@ -81,7 +80,7 @@ export class UserRuntimeAdmission implements AdmissionPort {
           );
         }
 
-        return;
+        return true;
       }
 
       this.sql.run(
@@ -96,6 +95,7 @@ export class UserRuntimeAdmission implements AdmissionPort {
         taskJson,
         this.now(),
       );
+      return true;
     });
   }
 
