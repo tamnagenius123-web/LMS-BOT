@@ -137,16 +137,18 @@ export class CalendarStore {
     }
 
     // This item's existing events, by candidate ordinal, plus the
-    // course's confirmed slots held by other items' events.
+    // student's confirmed slots held by other items' events. U98: a slot
+    // is the student's, not the course's — a notice cross-posted to two
+    // courses, or two items in one hour, yields one confirmed event (F4-R10).
     const mine = new Map<number, ExistingEvent>();
-    const slots = new Map<string, string>(); // course|date|time -> holding eventKey
+    const slots = new Map<string, string>(); // date|time -> holding eventKey
     let cursor: string | null = null;
     do {
       const page = await this.eventPage(input.tenantId, owner, cursor ?? undefined);
       for (const { ref, data } of page.rows) {
         if (data.digest.artifactId === input.digest.artifactId) mine.set(data.candidateIndex, { ref, data });
         else if (data.status === "confirmed" && data.time !== null)
-          slots.set(`${data.courseKey}|${data.date}|${data.time}`, data.eventKey);
+          slots.set(`${data.date}|${data.time}`, data.eventKey);
       }
       cursor = page.cursor;
     } while (cursor !== null);
@@ -168,12 +170,12 @@ export class CalendarStore {
       const prior = mine.get(index) ?? null;
       const eventKey = eventKeyOf(digest, index);
       const placement = placementOf(candidate);
-      const slot = placement.time !== null ? `${digest.courseKey}|${placement.date}|${placement.time}` : null;
+      const slot = placement.time !== null ? `${placement.date}|${placement.time}` : null;
       let reason = openPointOf(candidate);
       if (reason === null && slot !== null) {
         const holder = slots.get(slot);
         if (holder !== undefined && holder !== eventKey)
-          reason = `conflicts with confirmed event ${holder} for the same course, date, and time — conflicting dates stay proposed (F4-R9)`;
+          reason = `conflicts with confirmed event ${holder} for the same date and time — conflicting dates stay proposed (F4-R9)`;
       }
       const status: CalendarEventData["status"] = reason === null ? "confirmed" : "proposed";
       const next: CalendarEventData = { eventKey, status, reason,
