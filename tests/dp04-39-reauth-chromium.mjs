@@ -147,7 +147,7 @@ async function withDraft(width) {
 async function withoutDraft(width) {
   const t = await setup(width);
   try {
-    await t.section.click(); // the student is on the page when the session ends (a later focus return re-checks the account, DP04.19)
+    await t.modal.locator(".lms-source__text").click(); // the student is on the page when the session ends (a later focus return re-checks the account, DP04.19)
     await t.endSession();
     await t.section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
     const s = await signInAgain(t, width, "empty");
