@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayRange, htmlText, isHtmlBody } from "../apps/web/src/core/html-text.js";
+import { displayQuote, displayRange, htmlText, isHtmlBody } from "../apps/web/src/core/html-text.js";
 
 // U59: a stored notice or assignment body that Canvas sent as HTML reads as text, while every span judged on the
 // stored body still lands on the right projected characters.
@@ -62,4 +62,15 @@ test("a plain-text body is shown exactly as stored, with an identity offset map"
   assert.equal(view.text, plain);
   assert.deepEqual(displayRange(view, 9, 11), { start: 9, end: 11 });
   assert.equal(isHtmlBody(plain), false);
+});
+
+// DP04.49: evidence spans are UTF-16 offsets. A character outside the BMP (an emoji, two code units) before a quote
+// must not shift it: the student reads the whole quoted sentence, its last character included.
+test("a quote after an emoji keeps every character, in a plain body and through an HTML entity", () => {
+  const quote = "실험 결과를 두 문장으로 정리하세요.";
+  for (const body of ["실험 🧪\n" + quote, "<p>실험 &#x1F9EA; " + quote + "</p>"]) {
+    const start = body.indexOf(quote), view = htmlText(body);
+    assert.equal(view.source.length, view.text.length, "one source offset per UTF-16 unit of the projected text");
+    assert.equal(displayQuote(view, { start, end: start + quote.length, text: quote }), quote);
+  }
 });
