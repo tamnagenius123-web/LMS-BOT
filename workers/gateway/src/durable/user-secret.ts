@@ -18,6 +18,7 @@ import { generateFundedStudentProposal, studentProposalReady } from "./student-p
 import { StudentAiKeyStore } from "./student-ai-key.js";
 import type { StudentAiKeyView } from "../../../../packages/contracts/src/student-ai-key.js";
 import type { GoogleFetch } from "../../../../packages/providers/src/google-http.js";
+import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import { WorkspaceAuthority } from "./workspace-authority.js";
 import { StudentConnectionStore, type CollectionStatus, type StudentConnectionState, type VerificationStatus } from "./student-connection.js";
 
@@ -33,7 +34,7 @@ export class UserSecretAuthority {
     private readonly acceptsTenant: (tenantId: string) => Promise<boolean>,
     private readonly proposalTransport?: typeof fetch,
     private readonly domainPorts?: { sessionCurrent(authority: StudentCollectionAuthority): Promise<boolean>; audio?: SpeechAudioPort; now?: () => number },
-    workspaceFetch?: GoogleFetch,
+    workspacePorts: { fetch?: GoogleFetch; objects?: ObjectStorePort } = {},
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS secret_authority_scope (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -44,7 +45,7 @@ export class UserSecretAuthority {
     this.vaultEnv = { [DEPLOYMENT_MASTER_KEY_ENV]: env[DEPLOYMENT_MASTER_KEY_ENV] };
     this.providers = new DeploymentProviderEnv(sql, this.vaultEnv);
     this.workspace = new WorkspaceAuthority(sql, { ...this.vaultEnv, GOOGLE_OAUTH_CLIENT_ID: env.GOOGLE_OAUTH_CLIENT_ID,
-      GOOGLE_OAUTH_CLIENT_SECRET: env.GOOGLE_OAUTH_CLIENT_SECRET }, (tenant, user) => this.authorize(tenant, user), workspaceFetch);
+      GOOGLE_OAUTH_CLIENT_SECRET: env.GOOGLE_OAUTH_CLIENT_SECRET }, (tenant, user) => this.authorize(tenant, user), workspacePorts.fetch, workspacePorts.objects);
   }
 
   private async authorize(tenantId: string, userId: string): Promise<void> {
@@ -65,6 +66,8 @@ export class UserSecretAuthority {
   workspaceRecord(...args: Parameters<WorkspaceAuthority["workspaceRecord"]>) { return this.workspace.workspaceRecord(...args); }
   workspaceReadThread(...args: Parameters<WorkspaceAuthority["workspaceReadThread"]>) { return this.workspace.workspaceReadThread(...args); }
   workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
+  workspaceUploadRecording(...args: Parameters<WorkspaceAuthority["workspaceUploadRecording"]>) { return this.workspace.workspaceUploadRecording(...args); }
+  workspaceCreateEvent(...args: Parameters<WorkspaceAuthority["workspaceCreateEvent"]>) { return this.workspace.workspaceCreateEvent(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -210,8 +213,10 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
-  | "generateAssignmentDraft" | "assignmentDraftReady" | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
-  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft">;
+  | "generateAssignmentDraft" | "assignmentDraftReady"
+  | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
+  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
+  | "workspaceUploadRecording" | "workspaceCreateEvent">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };
