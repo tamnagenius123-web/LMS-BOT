@@ -10,15 +10,15 @@ import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entryp
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { MediaDownloadStore, completeDownloadAction, prepareDownloadAction } from "./download.js";
 import { MediaAudioStore, extractAudioAction } from "./extract-audio.js";
-import { VideoResolutionStore, resolveVideoAction } from "./resolve-video.js";
+import { VideoResolutionStore, commonsVideoResolver, resolveVideoAction, vaultItemSource } from "./resolve-video.js";
 import { MediaStitchStore, stitchTranscriptAction } from "./stitch.js";
 import { MediaTranscribeStore, transcribeChunksAction } from "./transcribe.js";
 import { MediaFrameStore, captureFramesAction } from "./capture-frames.js";
 import { OfflineHandoffStore, handoffOfflineRecordingAction } from "./offline-handoff.js";
 import { OfflineUploadStore, attributeOfflineRecordingAction } from "./offline-upload.js";
 
-// The media worker's composition ports. Stitching runs over the vault
-// alone; every other registration is built only when the provider and
+// The media worker's composition ports. Stitching and video resolution run
+// over the vault alone; every other registration is built only when the provider and
 // host ports it needs are bound (download and audio extraction also
 // need a local workdir, which a deployment unit supplies).
 export interface MediaPorts extends DomainWorkerPorts {
@@ -64,12 +64,12 @@ export function composeMediaActions(
     });
     registrations.push(extractAudioAction(store));
   }
-  if (env.ITEM_SOURCE && env.VIDEO_RESOLVER) {
-    const store = new VideoResolutionStore({
-      vault, items: env.ITEM_SOURCE, resolver: env.VIDEO_RESOLVER, now, release,
-    });
-    registrations.push(resolveVideoAction(store));
-  }
+  // Resolution needs no host: by default it reads committed vault revisions and applies the
+  // measured Commons rule (LV01). An injected port replaces either default.
+  registrations.push(resolveVideoAction(new VideoResolutionStore({
+    vault, items: env.ITEM_SOURCE ?? vaultItemSource(vault), resolver: env.VIDEO_RESOLVER ?? commonsVideoResolver,
+    now, release,
+  })));
   const speech = env.SPEECH ?? boundDomainSpeech(env.DOMAIN_SPEECH, envelope);
   if (speech) {
     const store = new MediaTranscribeStore({ vault, speech, now, release });

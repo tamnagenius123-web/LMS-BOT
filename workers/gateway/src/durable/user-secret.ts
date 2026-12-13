@@ -68,6 +68,7 @@ export class UserSecretAuthority {
   workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
   workspaceUploadRecording(...args: Parameters<WorkspaceAuthority["workspaceUploadRecording"]>) { return this.workspace.workspaceUploadRecording(...args); }
   workspaceCreateEvent(...args: Parameters<WorkspaceAuthority["workspaceCreateEvent"]>) { return this.workspace.workspaceCreateEvent(...args); }
+  workspacePick(...args: Parameters<WorkspaceAuthority["workspacePick"]>) { return this.workspace.workspacePick(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -139,7 +140,16 @@ export class UserSecretAuthority {
   async generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
     return this.generateStudentModel("assignment", tenantId, userId, request);
   }
-  private async generateStudentModel(use: "proposal" | "assignment", tenantId: string, userId: string, request: ModelRequest) {
+  /** MY07.3: notebook answers on the student's own gateway key only; false sends the student the verified passages. */
+  async notebookAnswerReady(tenantId: string, userId: string) {
+    await this.authorize(tenantId, userId);
+    return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed, "notebook");
+  }
+  /** A typed reply, so budget and reauthentication refusals keep their codes across the RPC boundary. */
+  generateNotebookAnswer(tenantId: string, userId: string, request: ModelRequest) {
+    return paidReply(() => this.generateStudentModel("notebook", tenantId, userId, request));
+  }
+  private async generateStudentModel(use: "proposal" | "assignment" | "notebook", tenantId: string, userId: string, request: ModelRequest) {
     await this.authorize(tenantId, userId);
     const { epoch } = this.connectionEpoch();
     return generateFundedStudentProposal(this.sql, this.vaultEnv, tenantId, request, () => {
@@ -213,10 +223,10 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
-  | "generateAssignmentDraft" | "assignmentDraftReady"
+  | "generateAssignmentDraft" | "assignmentDraftReady" | "notebookAnswerReady" | "generateNotebookAnswer"
   | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"
-  | "workspaceUploadRecording" | "workspaceCreateEvent">;
+  | "workspaceUploadRecording" | "workspaceCreateEvent" | "workspacePick">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };

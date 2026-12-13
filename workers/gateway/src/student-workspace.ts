@@ -132,7 +132,7 @@ async function handleStudentWorkspaceProof(request: Request, env: StudentWorkspa
 type Navigation = "connected" | "denied" | "refused" | "failed" | "unavailable" | "sign_in_required" | "forbidden";
 const navigate = (url: URL, location: string) => new Response(null, { status: 303,
   headers: { location: new URL(location, url).toString(), "cache-control": "no-store", "referrer-policy": "no-referrer" } });
-const back = (url: URL, result: Navigation) => navigate(url, "/#workspace-" + result);
+const back = (url: URL, result: Navigation) => navigate(url, "/#settings/workspace-" + result);
 
 async function owner(request: Request, env: StudentWorkspaceEnv) {
   const token = sessionCookie(request), sessions = authorityBrowserEnv(env).APP_SESSIONS;
@@ -278,6 +278,32 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
   } catch { return reply(request, { status: "unavailable" }, 503); }
 }
 
+// ---------- pickers (GW06.2): the minimum needed to choose an operation's input ----------
+// GET lists (threads · folders · recordings); POST /pick/folders creates the app's own folder (idempotent by name).
+// Every answer is private and no-store; nothing is cached between requests.
+async function handlePick(request: Request, env: StudentWorkspaceEnv, url: URL, kind: "threads" | "folders" | "recordings"): Promise<Response> {
+  const create = request.method === "POST" && kind === "folders";
+  if (request.method !== "GET" && !create) return reply(request, { status: "method_not_allowed" }, 405, { allow: kind === "folders" ? "GET, POST" : "GET" });
+  const origin = request.headers.get("origin"), site = request.headers.get("sec-fetch-site");
+  if (url.protocol !== "https:" || url.search || (create ? origin !== url.origin
+    : (origin !== null && origin !== url.origin) || (site !== null && site !== "same-origin" && site !== "none")))
+    return reply(request, { status: "forbidden" }, 403);
+  try {
+    const who = await owner(request, env);
+    if (!who) return reply(request, { status: "sign_in_required" }, 401);
+    const authority = kind === "recordings" || configured(env) ? await ownerAuthority(env, who.tenantId) : null;
+    if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
+    const result = await authority.workspacePick(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH,
+      { kind: create ? "create-folder" : kind });
+    switch (result.status) {
+      case "ok": { const { kind: _kind, ...value } = result.value; return reply(request, { status: "ok", ...value }); }
+      case "refused": return reply(request, result, 409);
+      case "failed": return reply(request, result, 502);
+      default: return reply(request, { status: "unavailable" }, 503);
+    }
+  } catch { return reply(request, { status: "unavailable" }, 503); }
+}
+
 export async function handleStudentWorkspace(request: Request, env: StudentWorkspaceEnv,
   calendar?: () => WorkspaceCalendarSource | undefined): Promise<Response> {
   const url = new URL(request.url);
@@ -290,6 +316,9 @@ export async function handleStudentWorkspace(request: Request, env: StudentWorks
     case "/api/student/workspace/proof/professor-draft": return handleProof(request, env, url, "professor-draft");
     case "/api/student/workspace/proof/drive-upload": return handleProof(request, env, url, "drive-upload");
     case "/api/student/workspace/proof/calendar-event": return handleProof(request, env, url, "calendar-event", calendar);
+    case "/api/student/workspace/pick/threads": return handlePick(request, env, url, "threads");
+    case "/api/student/workspace/pick/folders": return handlePick(request, env, url, "folders");
+    case "/api/student/workspace/pick/recordings": return handlePick(request, env, url, "recordings");
     default: return reply(request, { worker: "gateway", status: "not_found" }, 404);
   }
 }

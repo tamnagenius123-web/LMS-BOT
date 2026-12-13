@@ -45,12 +45,15 @@ export class UserSecretDORuntime extends DurableObject {
   workspaceCreateDraft(...args: Parameters<UserSecretAuthority["workspaceCreateDraft"]>) { return this.impl.workspaceCreateDraft(...args); }
   workspaceUploadRecording(...args: Parameters<UserSecretAuthority["workspaceUploadRecording"]>) { return this.impl.workspaceUploadRecording(...args); }
   workspaceCreateEvent(...args: Parameters<UserSecretAuthority["workspaceCreateEvent"]>) { return this.impl.workspaceCreateEvent(...args); }
+  workspacePick(...args: Parameters<UserSecretAuthority["workspacePick"]>) { return this.impl.workspacePick(...args); }
   providerPresence() { return this.impl.providerPresence(); }
   domainPaidReady(...args: Parameters<UserSecretAuthority["domainPaidReady"]>) { return this.impl.domainPaidReady(...args); }
   domainGenerate(...args: Parameters<UserSecretAuthority["domainGenerate"]>) { return this.impl.domainGenerate(...args); }
   domainTranscribe(...args: Parameters<UserSecretAuthority["domainTranscribe"]>) { return this.impl.domainTranscribe(...args); }
   studentProposalReady(...args: Parameters<UserSecretAuthority["studentProposalReady"]>) { return this.impl.studentProposalReady(...args); }
   generateStudentProposal(...args: Parameters<UserSecretAuthority["generateStudentProposal"]>) { return this.impl.generateStudentProposal(...args); }
+  notebookAnswerReady(...args: Parameters<UserSecretAuthority["notebookAnswerReady"]>) { return this.impl.notebookAnswerReady(...args); }
+  generateNotebookAnswer(...args: Parameters<UserSecretAuthority["generateNotebookAnswer"]>) { return this.impl.generateNotebookAnswer(...args); }
   assignmentDraftReady(...args: Parameters<UserSecretAuthority["assignmentDraftReady"]>) { return this.impl.assignmentDraftReady(...args); }
   generateAssignmentDraft(...args: Parameters<UserSecretAuthority["generateAssignmentDraft"]>) { return this.impl.generateAssignmentDraft(...args); }
   studentAiKeyView(...args: Parameters<UserSecretAuthority["studentAiKeyView"]>) { return this.impl.studentAiKeyView(...args); }
