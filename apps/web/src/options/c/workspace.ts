@@ -184,7 +184,10 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const act = typeof read === "object" && read.status === "unreadable" ? '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="recheck">다시 확인</button>'
       : typeof read !== "object" || read.status !== "ready" || !configured() ? ""
       : reauth() ? '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 다시 연결</a>' + disconnect
-      : connected() ? disconnect
+      // U95: an operation whose scope is not granted (declined at consent, or Google said the token lacks it) is fixed by
+      // reconnecting with that permission
+      : connected() ? (read.value.operations.some(s => s.reason === "scope_not_granted")
+        ? '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 다시 연결</a>' : "") + disconnect
       : '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 계정 연결</a>';
     const show = read === "preview" || (typeof read === "object" && read.status === "ready");
     const rows = show ? OPERATIONS.map(op => {
