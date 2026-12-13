@@ -1,5 +1,5 @@
 import type { ArtifactRef } from "./artifacts.js";
-import type { Weekday } from "./timetable.js";
+import type { MeetingOccurrence } from "./timetable.js";
 
 // Notice and date candidate extraction (F4, unit U43): the deterministic
 // half of the notice pipeline. SPEC §5 draws the boundary this unit sits
@@ -127,10 +127,7 @@ export type CalendarEventStatus = "proposed" | "confirmed" | "cancelled";
 // of the course's meeting days in the U29 timetable. The meetings are
 // the timetable's own period wording, carried verbatim — the timetable
 // artifact is evidence, never edited by an apply (F4-R2).
-export interface CalendarOccurrence {
-  courseKey: string; date: string; dayOfWeek: Weekday;
-  meetings: readonly { periodText: string; room: string }[];
-}
+export type CalendarOccurrence = MeetingOccurrence;
 
 export interface CalendarEventData {
   eventKey: string;

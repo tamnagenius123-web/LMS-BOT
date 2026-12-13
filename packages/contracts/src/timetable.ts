@@ -27,6 +27,35 @@ export const studentCourseIdSchema = z.union([browserRefSchema, timetableCourseK
 
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
+const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+// A real calendar date written YYYY-MM-DD (the Asia/Seoul local date of a class), or null.
+export function weekdayOfDate(date: string): Weekday | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const [y, m, d] = date.split("-").map(Number), at = new Date(Date.UTC(y!, m! - 1, d!));
+  if (at.getUTCFullYear() !== y || at.getUTCMonth() !== m! - 1 || at.getUTCDate() !== d) return null;
+  return WEEKDAYS[(at.getUTCDay() + 6) % 7]!;
+}
+
+// The exact meeting occurrence of a course on a date (U29): the date must be one of the
+// course's meeting days, and the meetings are the timetable's own period wording, verbatim.
+export interface MeetingOccurrence {
+  courseKey: string; date: string; dayOfWeek: Weekday;
+  meetings: readonly { periodText: string; room: string }[];
+}
+export function meetingOccurrence(timetable: Pick<Timetable, "courses">, courseKey: string,
+  date: string): MeetingOccurrence | null {
+  const dayOfWeek = weekdayOfDate(date), course = timetable.courses.find(c => c.courseKey === courseKey);
+  if (!dayOfWeek || !course) return null;
+  const meetings = course.meetings.filter(m => m.dayOfWeek === dayOfWeek)
+    .map(m => ({ periodText: m.periodText, room: m.room }));
+  return meetings.length ? { courseKey, date, dayOfWeek, meetings } : null;
+}
+
+// Where a user's synced timetable (and its binding set) for one term is stored.
+// The user ID is an identity, not captured text: it is escaped, never trimmed.
+export const timetableArtifactId = (kind: "timetable" | "bindings", userId: string, term: string): string =>
+  `${kind}/${escapeTimetableKeyPart(userId)}/${escapeTimetableKeyPart(normalizeCoursePart(term))}`;
+
 // One meeting as captured: the day and the source's own period wording.
 // Exact period values come from capture (F2 source gaps), so the wording is
 // retained verbatim and never converted into invented clock times.
