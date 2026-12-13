@@ -1,19 +1,10 @@
-export const OPERATIONS = [
-  "driveUpload",
-  "gmailRead",
-  "professorDraft",
-  "calendarCreate",
-] as const;
+import {
+  OPERATIONS,
+  type WorkspaceOperation,
+  type WorkspaceStatus,
+} from "../../../../packages/contracts/src/workspace-proof-status.js";
 
-export type WorkspaceOperation =
-  typeof OPERATIONS[number];
-
-export type WorkspaceStatus =
-  | "verified"
-  | "synthetic"
-  | "missing"
-  | "revoked"
-  | "unavailable";
+export { OPERATIONS, type WorkspaceOperation, type WorkspaceStatus };
 
 export type WorkspaceStatusInput =
   Readonly<Partial<Record<WorkspaceOperation, WorkspaceStatus>>>;
