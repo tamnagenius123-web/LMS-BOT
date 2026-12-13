@@ -63,6 +63,9 @@ export function mapCalendarEventBody(data: CalendarEventData): GoogleCalendarEve
       `source: ${data.source.artifactId}@${data.source.revisionId}`,
       ...(data.periodStart !== null ? [`period start: ${data.periodStart} (this event is the period deadline)`] : []),
       ...(data.reason !== null ? [`note: ${data.reason}`] : []),
+      // U82: a date the student confirmed says so, and keeps what the school's own text said and left open
+      ...(data.decidedBy ? [`date confirmed by the student (내가 확정); the school's text: ${data.candidate.text}`,
+        ...(data.decidedBy.open.length ? [`the school's text left open: ${data.decidedBy.open.join(", ")}`] : [])] : []),
     ].join("\n"),
     status: data.status === "cancelled" ? "cancelled" : "confirmed",
     ...timing,

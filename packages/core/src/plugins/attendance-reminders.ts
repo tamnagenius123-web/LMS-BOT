@@ -59,7 +59,8 @@ export function scheduleReminders(input: ReminderScheduleInput): Reminder[] {
       due.push({ key, kind: subject.kind, eventKey: event.eventKey, courseKey: event.courseKey, itemId: event.itemId,
         leadMinutes: window.leadMinutes, dueAt, dueTimeStated: event.time !== null, opensAt: kst(opens),
         attendanceState: attendance && attendance.state !== "attended" ? attendance.state : null,
-        source: event.source, attendanceEvidence: attendance?.evidence ?? null });
+        source: event.source, attendanceEvidence: attendance?.evidence ?? null,
+        ...event.decidedBy ? { decidedBy: "student" as const } : {} });
     }
   }
   return due;

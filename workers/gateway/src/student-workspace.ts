@@ -1,3 +1,4 @@
+import { decidedEvent, type CalendarDecisionHead } from "../../../packages/core/src/calendar-decided.js";
 import {
   OPERATIONS, OPERATION_SCOPES, type WorkspaceOperationStatus, type WorkspaceProofReceipt, type WorkspaceProofRecord,
   type WorkspaceProofRecordPort, type WorkspaceProofStatusResponse,
@@ -16,7 +17,7 @@ import filedTokens from "../../../docs/design/sk03-design/tokens.json" with { ty
 // The owner's collected calendar (student-calendar.ts StudentCalendar.page).
 export interface WorkspaceCalendarSource {
   page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>):
-    Promise<{ events: readonly CalendarEventData[]; cursor: string | null }>;
+    Promise<{ events: readonly (CalendarEventData & Partial<CalendarDecisionHead>)[]; cursor: string | null }>;
 }
 
 // GW06.2 read route: the signed-in owner's workspace proof status, per
@@ -238,7 +239,8 @@ async function findEvent(calendar: WorkspaceCalendarSource, who: Owner, eventKey
   for (let pages = 0; pages < 20; pages++) {
     const page = await calendar.page(who, cursor, authorize);
     const found = page.events.find(event => event.eventKey === eventKey);
-    if (found) return found;
+    // U82: the student's decision rides with the event the page serves: 내가 확정 exports their date, dismissed is not found
+    if (found) return decidedEvent(found, found.decision === undefined ? null : { decision: found.decision, decisionStale: found.decisionStale });
     if (!page.cursor) return null;
     cursor = page.cursor;
   }
