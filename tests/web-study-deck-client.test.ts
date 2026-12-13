@@ -16,7 +16,7 @@ test("DP04.13 client: a deck is accepted only for the pinned draft, with slides,
 test("DP04.13 client: every agreed refusal has its own honest Korean line; the request pins the draft", async () => {
   const answer = (status: number): typeof fetch => async () => Response.json({ status: "x" }, { status });
   const reason = async (f: typeof fetch) => { const r = await readStudyDeck(draft, f); assert.equal(r.status, "failed"); return r.status === "failed" ? r.reason : ""; };
-  assert.match(await reason(answer(401)), /로그인/);
+  assert.deepEqual(await readStudyDeck(draft, answer(401)), { status: "session_expired" }); // DP04.27: the shared expired state
   assert.match(await reason(answer(403)), /만들 수 없어요/);
   assert.match(await reason(answer(404)), /찾지 못했어요/);
   assert.match(await reason(answer(409)), /학습 페이지가 바뀌었어요/);

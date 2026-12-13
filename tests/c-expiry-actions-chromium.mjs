@@ -167,7 +167,7 @@ const SCENARIOS = {
       if (path === "/api/student/assignment-drafts") return [200, assignmentDraft(1)];
       if (path === "/api/student/assignment-drafts/refine") {
         refines.push(body?.requestId);
-        return expired ? signInRequired : [200, { first: assignmentDraft(1), refined: assignmentDraft(2), delivery: { status: "ready" } }];
+        return expired ? signInRequired : [200, { first: assignmentDraft(1), refined: assignmentDraft(2), delivery: { accepted: false, failedGates: ["human-approval"] } }];
       }
       return undefined;
     } });

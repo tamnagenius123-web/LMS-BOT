@@ -244,8 +244,17 @@ test("comparison failures and invalid success bodies permit explicit retry witho
   }
 });
 
+test("DP04.27: an expired session on the comparison keeps the lecture and shows the shared expired state", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage());
+  f.find("button", "서면 공지와 날짜 비교").click(); await f.respond(1, { diagnostic: "private denial" }, 401);
+  assert.ok(f.panel.textContent.includes(lecture().title));
+  assert.ok(f.panel.textContent.includes("로그인이 만료되었어요"));
+  assert.equal(f.panel.all(e => e.text === "다시 로그인").length, 1);
+  assert.ok(!f.panel.textContent.includes("private denial")); f.view.dispose();
+});
+
 test("comparison permission or stale-resource failures erase prior evidence", async () => {
-  for (const status of [401, 403, 404, 409]) {
+  for (const status of [403, 404, 409]) {
     const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage());
     f.find("button", "서면 공지와 날짜 비교").click(); await f.respond(1, { diagnostic: "private denial" }, status);
     assert.ok(!f.panel.textContent.includes(lecture().title)); assert.ok(!f.panel.textContent.includes(comparison().entries[0]!.quote));

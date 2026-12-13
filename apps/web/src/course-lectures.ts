@@ -1,3 +1,4 @@
+import { expiredBlock, isSessionExpired } from "./live/session-expired.js";
 import { z } from "zod";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { StudentLecture, StudentLectureNoticeComparison, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
@@ -134,6 +135,8 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
         if (!current()) return;
         if (!response.ok) {
+          // DP04.27: an expired session keeps the lecture on screen; the shared block offers 다시 로그인.
+          if (isSessionExpired(response)) { message.replaceChildren(expiredBlock(doc)); return; }
           const reason = accessFailure(response.status);
           if (reason) { clearContent(); status.textContent = reason; return; }
           throw new Error("Comparison unavailable");

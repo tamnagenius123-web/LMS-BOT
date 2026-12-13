@@ -174,6 +174,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       const ticket = ++draftGeneration;
       const confirmed = await publishStudentDraft(fetcher, pin);
       if (ticket !== draftGeneration) return false;
+      // DP04.27: the drafts on screen stay as they are (a re-read would fail the same way); the view says so.
+      if (confirmed === "session_expired") return "session_expired";
       const page = await readDraftPage(fetcher, pageCursor);
       if (ticket !== draftGeneration) return false;
       drafts = page; emit();
