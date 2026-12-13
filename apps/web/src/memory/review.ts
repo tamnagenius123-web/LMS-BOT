@@ -2,6 +2,7 @@ import { postMemory } from "./request.js";
 import { mountMemoryProjections } from "./projections.js";
 import { z } from "zod";
 import type { MemoryReviewItem } from "../../../../packages/contracts/src/memory-review.js";
+import { kstDay, kstTime } from "../core/kst.js";
 
 const text = z.string().min(1);
 const scope = z.discriminatedUnion("kind", [
@@ -63,9 +64,9 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     const exact = { operationId: item.operationId, artifactId: item.artifactId, revisionId: item.revisionId, contentHash: item.contentHash };
     card.append(el("h3", states[item.state]), el("p", item.statement), el("p", "적용 범위 · " + scopeLabel(item.scope)));
     if (item.state === "confirmed" && item.updatedAt && Number.isFinite(Date.parse(item.updatedAt)))
-      card.append(el("p", "갱신일 · " + new Date(item.updatedAt).toLocaleDateString("ko-KR")));
+      card.append(el("p", "갱신일 · " + kstDay(item.updatedAt)));
     if (item.reason) card.append(el("p", "제안 이유 · " + item.reason));
-    if (item.expiresAt) card.append(el("p", "확인 기한 · " + new Date(item.expiresAt).toLocaleString("ko-KR")));
+    if (item.expiresAt) card.append(el("p", "확인 기한 · " + kstTime(item.expiresAt)));
     if (item.evidence.length) {
       const refs = el("details");
       refs.append(el("summary", "연결된 근거 " + item.evidence.length + "개"));
