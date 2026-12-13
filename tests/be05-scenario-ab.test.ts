@@ -1,17 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ModelPort } from "../packages/contracts/src/model.js";
 import type { ProviderCredentialPayload } from "../packages/contracts/src/provider-credentials.js";
-import type { StudentCollectionAuthority } from "../packages/contracts/src/student-collection.js";
 import { ConnectionService, documentedValidationChecks } from "../packages/providers/src/connection-service.js";
 import { masterKeyFromBase64 } from "../packages/vault/src/credentials.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { ProviderCredentialVault } from "../packages/vault/src/provider-credentials.js";
 import { isAppTenant } from "../workers/gateway/src/durable/authority-scope.js";
-import { studentCollectionAuthority } from "../workers/gateway/src/student-collection-authority.js";
 import { LMS_VERIFICATION_BLOCKED_REASON } from "../workers/gateway/src/student-connection.js";
-import { studyService } from "../workers/study/src/index.js";
 import { kstCollectionWeek } from "../workers/study/src/round-evidence.js";
+import { bindStudy } from "./fixtures/be05/harness.js";
 import { COLLECTION_NOTICE, studentCollectionFixture } from "./student-collection-fixture.js";
 
 // BE05 — Scenario integration acceptance, Scenarios A and B (Astra Round 4 delta §5.2, §5.3, §8).
@@ -22,20 +19,6 @@ import { COLLECTION_NOTICE, studentCollectionFixture } from "./student-collectio
 
 const SYNTHETIC_OPENAI: ProviderCredentialPayload = { kind: "openai-api-key", apiKey: "synthetic-be05-provider-key" };
 
-// Deterministic study model: outlines every member, cites the first source of each unit.
-const studyModel: ModelPort = { async generate(request) {
-  const payload = JSON.parse(request.input);
-  let value: unknown = { title: "Study draft", overview: "Summary" };
-  if (request.task === "study-outline") value = { units: [{ unitId: "one", header: "Evidence",
-    memberArtifactIds: payload.members.map((m: { artifactId: string }) => m.artifactId), expectedSelfTest: 0, expectedCheckpoints: 0 }] };
-  if (request.task === "study-unit") {
-    const source = payload.sources[0];
-    value = { cue: "Review", blocks: [{ kind: "body", text: "Review the reading", locator: source.locator,
-      evidence: { artifactId: source.artifactId, revisionId: source.revisionId, anchor: { kind: "body" } } }],
-      summary: "Summary", readCheck: "Ready?", selfTest: [], checkpoints: [], markers: [] };
-  }
-  return { provider: "openai", model: "be05-fixture", effort: request.effort, text: JSON.stringify(value),
-    receipt: { providerRequestId: request.requestId, inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
 } };
 
 // §5.2 "Web app → Gateway → UserIdentityDO → UserSecretDO → provider connection validation → LMS authentication →
@@ -121,19 +104,7 @@ test("BE05 Scenario A: with school login unavailable a manual recording upload s
 test("BE05 Scenario B: a seven-course week recovers from partial failure and produces one study draft per course", async t => {
   const f = studentCollectionFixture({ courses: 7 }); t.after(f.close);
   const cookie = await f.connect(), owner = await f.owner(cookie);
-  const secrets = f.env.USER_SECRET!;
-  // The payer is a fixture: the generation grant is available. The gateway still checks the session authority.
-  f.env.USER_SECRET = { ...secrets, get(id) {
-    const secret = secrets.get(id);
-    return new Proxy(secret, { get(target, key) {
-      if (key === "domainPaidReady") return async (a: StudentCollectionAuthority, action: string) =>
-        action === "study-page-builder.build" && await studentCollectionAuthority(f.env).current(a);
-      const value = Reflect.get(target, key, target);
-      return typeof value === "function" ? value.bind(target) : value;
-    } });
-  } };
-  let built = 0;
-  f.env.STUDY = { async fetch(request) { built++; return studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: studyModel }); } };
+  const study = bindStudy(f);
   const collect = async () => (await (await f.request("/api/student/collect", cookie, {})).json()).collection;
 
   // Round 1: two of seven courses fail. Successes are kept; no study page is published from a partial week.
@@ -145,7 +116,7 @@ test("BE05 Scenario B: a seven-course week recovers from partial failure and pro
   assert.deepEqual(first.result.courses.map((c: { status: string }) => c.status),
     ["collected", "collected", "failed", "collected", "collected", "failed", "collected"]);
   assert.equal((await f.originals.listRefs(owner)).refs.length, 5);
-  assert.equal(built, 0);
+  assert.equal(study.built, 0);
 
   // Round 2: recovery re-reads only the two failed courses and the week commits.
   f.faults.clear(); f.calls.length = 0;
@@ -164,7 +135,7 @@ test("BE05 Scenario B: a seven-course week recovers from partial failure and pro
   // Study-page production: one draft per course, each citing exactly the collected original it came from.
   const drafts = (await (await f.request("/api/student/study-drafts", cookie, { action: "list", requestId: "be05-b" })).json()).drafts;
   assert.equal(drafts.length, 7);
-  assert.equal(built, 7);
+  assert.equal(study.built, 7);
   for (const draft of drafts) {
     assert.equal(draft.state, "draft", "publication waits for the student's approval");
     assert.equal(draft.weekKey, kstCollectionWeek(second.result.finishedAt));
@@ -175,5 +146,5 @@ test("BE05 Scenario B: a seven-course week recovers from partial failure and pro
   assert.equal((await f.request("/api/student/study-drafts", cookie,
     { action: "confirm", requestId: crypto.randomUUID(), draft: drafts[0].draft })).status, 200);
   assert.equal((await collect()).status, "committed");
-  assert.equal(built, 7);
+  assert.equal(study.built, 7);
 });
