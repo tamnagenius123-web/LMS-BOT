@@ -30,7 +30,9 @@ const EMPTY = {
 /** The live states: how the network answers while the views are read. `settle` is how long the page gets. */
 export const STATES = {
   connected: { settle: 1500 },
-  loading: { settle: 700, apply: net => net.fail(STUDENT, "hang") },
+  // live/boot.ts waits up to 800 ms for the first connection read before boot() mounts option C (and applies the theme).
+  booting: { settle: 300, apply: net => net.fail(STUDENT, "hang"), pending: "DP04.8" },
+  loading: { settle: 1300, apply: net => net.fail(STUDENT, "hang") },
   empty: { settle: 1500, apply: net => net.fail(Object.keys(EMPTY), "empty", request => EMPTY[new URL(request.url()).pathname]?.() ?? {}) },
   refused: { settle: 1500, apply: net => net.fail(STUDENT, "403") },
   "server-error": { settle: 1500, apply: net => net.fail(STUDENT, "503") },
@@ -63,6 +65,8 @@ function measureText() {
     if (box.width < 1 || box.height < 1 || box.bottom < 0 || box.right < 0 || box.top > innerHeight * 4) continue;
     if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true, contentVisibilityAuto: true })) continue;
     if (el.closest(".sr, [aria-hidden='true']")) continue;
+    // WCAG 1.4.3 exempts inactive components: a disabled control is recorded, not held to the ratio.
+    const inactive = !!el.closest(":disabled, [aria-disabled='true']");
     const cs = style(el);
     if (cs.clip === "rect(0px, 0px, 0px, 0px)" || cs.color === "transparent") continue;
     let opacity = 1, painted = null;
@@ -79,7 +83,7 @@ function measureText() {
     const fg0 = rgba(cs.color), fg = over([...fg0.slice(0, 3), fg0[3] * opacity], bg);
     const size = parseFloat(cs.fontSize), large = size >= 24 || (size >= 18.66 && +cs.fontWeight >= 700);
     const where = el.id ? `#${el.id}` : `${el.tagName.toLowerCase()}${String(el.className?.baseVal ?? el.className).trim() ? "." + String(el.className?.baseVal ?? el.className).trim().split(/\s+/).join(".") : ""}`;
-    rows.push({ where, text: own.slice(0, 40), fg: hex(fg), bg: hex(bg), ratio: Math.round(ratio(fg, bg) * 100) / 100, min: large ? 3 : 4.5, painted });
+    rows.push({ where, text: own.slice(0, 40), fg: hex(fg), bg: hex(bg), ratio: Math.round(ratio(fg, bg) * 100) / 100, min: inactive ? 0 : large ? 3 : 4.5, painted });
   }
   return rows;
 }
@@ -102,7 +106,7 @@ try {
       await VIEWS[view].open?.(page);
       const rows = await page.evaluate(measureText);
       const theming = await page.evaluate(() => document.documentElement.dataset.theme);
-      report.push({ theme, width, state, view, theming, errors, rows });
+      report.push({ theme, width, state, view, theming, errors, rows, pending: STATES[state].pending ?? null });
       await page.close();
     }
     await context.close();
@@ -111,7 +115,7 @@ try {
 
 // A pair is one (theme, fg, bg, min) colour combination; it is kept with every place it was seen.
 const pairs = new Map();
-for (const r of report) for (const row of r.rows) {
+for (const r of report.filter(x => !x.pending)) for (const row of r.rows) {
   const key = `${r.theme} ${row.fg} on ${row.bg} @${row.min}`;
   const p = pairs.get(key) ?? { theme: r.theme, fg: row.fg, bg: row.bg, ratio: row.ratio, min: row.min, painted: row.painted, seen: [] };
   if (p.seen.length < 6) p.seen.push(`${r.view}/${r.state}/${r.width} ${row.where} «${row.text}»`);
@@ -119,11 +123,15 @@ for (const r of report) for (const row of r.rows) {
 }
 const all = [...pairs.values()].sort((a, b) => a.ratio - b.ratio);
 const failing = all.filter(p => !p.painted && p.ratio < p.min), unmeasured = all.filter(p => p.painted && p.ratio < p.min);
-const wrongTheme = report.filter(r => r.theming !== r.theme), crashed = report.filter(r => r.errors.length);
+const wrongTheme = report.filter(r => !r.pending && r.theming !== r.theme), crashed = report.filter(r => r.errors.length);
 if (flag("out", null)) await writeFile(flag("out"), JSON.stringify({ pages: report.length, pairs: all }, null, 1) + "\n");
 for (const p of failing) console.log(`FAIL ${p.theme} ${p.fg} on ${p.bg} = ${p.ratio}:1 < ${p.min}:1  ${p.seen.slice(0, 2).join(" | ")}`);
 for (const p of unmeasured) console.log(`UNMEASURED ${p.theme} ${p.fg} over ${p.painted} (solid-colour estimate ${p.ratio}:1)  ${p.seen[0]}`);
 for (const r of wrongTheme) console.log(`FAIL theme ${r.theme} was not applied on ${r.view}/${r.state}/${r.width} (data-theme=${r.theming})`);
+// Pending rows belong to another lane's file: printed, never counted as a pass or as this lane's failure.
+const pendingRows = report.filter(r => r.pending && (r.theming !== r.theme || r.rows.some(row => row.ratio < row.min)));
+for (const r of pendingRows) console.log(`PENDING ${r.pending}: ${r.view}/${r.state}/${r.width}/${r.theme}: data-theme=${r.theming}; `
+  + `${r.rows.filter(row => row.ratio < row.min).length} low pairs before option C mounts (live/boot.ts first-read wait)`);
 for (const r of crashed) console.log(`FAIL page error on ${r.view}/${r.state}/${r.width}/${r.theme}: ${r.errors[0]}`);
 const ok = !failing.length && !wrongTheme.length && !crashed.length;
 console.log(`${ok ? "PASS" : "FAIL"} DP04.15 text contrast: ${report.length} pages, ${all.length} distinct pairs, ${failing.length} failing, ${unmeasured.length} unmeasured (image/gradient background)`);

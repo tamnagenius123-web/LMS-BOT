@@ -30,6 +30,9 @@ for (const [theme, palette] of [["light", light], ["dark", dark]] as const) {
       .filter(p => p.r < 4.5).map(p => `${p.pair} = ${p.r.toFixed(2)}:1`);
     assert.deepEqual(low, []);
   });
+  test(`${theme}: soft text on an --ink slab (a pressed board tool's key hint) reaches 4.5:1`, () => {
+    assert.ok(ratio(palette["on-ink-soft"]!, palette.ink!) >= 4.5, `${palette["on-ink-soft"]} on ${palette.ink} = ${ratio(palette["on-ink-soft"]!, palette.ink!).toFixed(2)}:1`);
+  });
   test(`${theme}: the text steps stay in order (ink > ink-soft > muted > faint) on the canvas`, () => {
     const steps = TEXT.map(t => ratio(palette[t]!, palette.canvas!));
     assert.deepEqual([...steps].sort((a, b) => b - a), steps, steps.map(s => s.toFixed(2)).join(" > "));

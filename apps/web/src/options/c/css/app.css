@@ -21,7 +21,7 @@
   --canvas: #e8eaee; --pane: #ffffff; --field: #f3f4f7; --field-2: #eceef2;
   --side: #eef0f3;
   /* DP04.15: muted and faint are text; each reaches 4.5:1 on every surface (canvas is the lowest), see c-contrast-tokens.test.ts */
-  --ink: #0a0c12; --ink-soft: #383c47; --muted: #595d69; --faint: #646870;
+  --ink: #0a0c12; --ink-soft: #383c47; --muted: #595d69; --faint: #646870; --on-ink-soft: #8b92a6; /* soft text on an --ink slab: 6.3:1 */
   --line: #d9dce3; --line-strong: #c3c7d0; --line-soft: #e6e8ed;
   --bevel: inset 0 1px 0 #ffffff, 0 1px 2px rgba(10,12,18,.05);
   --shadow-card: inset 0 0 0 1px rgba(255,255,255,.9), 0 1px 2px rgba(10,12,18,.06), 0 10px 24px -14px rgba(10,12,18,.28);
@@ -62,7 +62,7 @@
 [data-theme="dark"] {
   color-scheme: dark;
   --canvas: #0c0e13; --pane: #151820; --field: #1b1f28; --field-2: #222632; --side: #10131a;
-  --ink: #eef1f7; --ink-soft: #c3c8d4; --muted: #959ba9; --faint: #8a8e99;
+  --ink: #eef1f7; --ink-soft: #c3c8d4; --muted: #959ba9; --faint: #8a8e99; --on-ink-soft: #595d69; /* 5.8:1 on the light ink slab */
   --line: #262b36; --line-strong: #343a47; --line-soft: #1f232c;
   --bevel: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.4);
   --shadow-card: inset 0 1px 0 rgba(255,255,255,.04), 0 1px 2px rgba(0,0,0,.4), 0 12px 28px -16px rgba(0,0,0,.7);
