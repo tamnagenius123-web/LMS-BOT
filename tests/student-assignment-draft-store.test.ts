@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { StudentAssignmentDrafts } from "../packages/vault/src/student-assignment-drafts.js";
+import { AssignmentDraftError, PENDING_LIMIT_MS, StudentAssignmentDrafts } from "../packages/vault/src/student-assignment-drafts.js";
 import { CourseNotes } from "../packages/vault/src/course-notes.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import type { ModelPort } from "../packages/contracts/src/model.js";
@@ -93,4 +93,40 @@ test("withdrawn permission after generation blocks draft publication and a revok
   await assert.rejects(f.drafts.save(course, source, ready.draftHash, authorize));
   const notes = await CourseNotes.forCourse(f.objects, owner.tenantId, owner.userId, course);
   assert.equal((await notes.list()).notes.length, 0);
+});
+
+// U73: a request still being written answers "in progress" (202), never "failed" (409); only a request that really failed,
+// or one whose pending admission outlived any model call, is closed. Polling the same request never calls the model again.
+test("U73: a request still being written is in progress, then picked up without a second model call", async () => {
+  const f = fixture();
+  let release!: () => void, entered!: () => void;
+  const admitted = new Promise<void>(r => entered = r), hold = new Promise<void>(r => release = r);
+  let called = 0;
+  const slow: ModelPort = { async generate(r) { called++; entered(); await hold; return f.model.generate(r); } };
+  const first = f.drafts.generate(course, source, "inflight", slow, authorized);
+  await admitted;
+  await assert.rejects(f.drafts.generate(course, source, "inflight", slow, authorized),
+    (e: unknown) => e instanceof AssignmentDraftError && e.status === 202);
+  release();
+  const done = await first;
+  assert.deepEqual(await f.drafts.generate(course, source, "inflight", slow, authorized), done, "the poll reads the stored draft");
+  assert.equal(called, 1);
+});
+
+test("U73: a request whose model call failed is closed (409), and so is a pending admission older than any model call", async () => {
+  let now = Date.parse("2026-12-14T00:00:00Z");
+  const objects = new MemoryObjectStore(), drafts = new StudentAssignmentDrafts(objects, owner, () => now);
+  const failing: ModelPort = { async generate() { throw Error("provider failed"); } };
+  await assert.rejects(drafts.generate(course, source, "failed", failing, authorized));
+  await assert.rejects(drafts.generate(course, source, "failed", failing, authorized),
+    (e: unknown) => e instanceof AssignmentDraftError && e.status === 409);
+  // A worker that died mid-call leaves the admission pending: in progress at first, closed once it is stale.
+  let entered!: () => void;
+  const admitted = new Promise<void>(r => entered = r);
+  const hung: ModelPort = { generate() { entered(); return new Promise(() => {}); } };
+  void drafts.generate(course, source, "hung", hung, authorized);
+  await admitted;
+  await assert.rejects(drafts.generate(course, source, "hung", hung, authorized), (e: unknown) => e instanceof AssignmentDraftError && e.status === 202);
+  now += PENDING_LIMIT_MS + 1;
+  await assert.rejects(drafts.generate(course, source, "hung", hung, authorized), (e: unknown) => e instanceof AssignmentDraftError && e.status === 409);
 });
