@@ -156,13 +156,14 @@ function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
 }
 
 /** Renders a validated minimal-report deck with tokens compiled from the profile the deck pins. */
-export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens): string {
+/** `fontFaceCss` (slide-fonts.ts) declares the stack faces from local files; without it the browser falls back. */
+export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, fontFaceCss = ""): string {
   validateReportDeck(deck);
   if (tokens.$meta.profile.contractVersion !== deck.profile.contractVersion || tokens.$meta.profile.sha256 !== deck.profile.sha256)
     throw new Error("compiled tokens come from a different profile than the deck pins");
   const cover = deck.slides.find((s): s is Extract<ReportSlide, { type: "cover" }> => s.type === "cover");
   const vars = Object.entries(tokens.modes[deck.mode].html).map(([k, v]) => `${k}:${v}`).join(";");
-  const css = `:root{${vars}}*{box-sizing:border-box;margin:0;padding:0}body{background:var(--slide-canvas-alt)}`
+  const css = `${fontFaceCss}:root{${vars}}*{box-sizing:border-box;margin:0;padding:0}body{background:var(--slide-canvas-alt)}`
     + `.slide{position:relative;width:var(--slide-width);height:var(--slide-height);background:var(--slide-canvas);overflow:hidden;margin:0 auto 24px}`
     + `.slot{position:absolute;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}`
     + `ul,ol{list-style:none;display:flex;flex-direction:column;gap:var(--slide-gap)}li{padding-left:20px;text-indent:-20px}`
