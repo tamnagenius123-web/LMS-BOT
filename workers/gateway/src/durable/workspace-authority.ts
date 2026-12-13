@@ -10,7 +10,13 @@ import type { DraftSourceCitation } from "../../../../packages/contracts/src/gma
 import { GmailProfessorContextReader } from "../../../../packages/providers/src/gmail-context.js";
 import { GmailDraftRefusal, ProfessorDraftService } from "../../../../packages/providers/src/gmail-drafts.js";
 import { GoogleApiError, type GoogleFetch } from "../../../../packages/providers/src/google-http.js";
-import { GmailHttp } from "../../../../packages/providers/src/google-workspace-http.js";
+import { GmailHttp, GoogleCalendarHttp, GoogleDriveHttp } from "../../../../packages/providers/src/google-workspace-http.js";
+import type { CalendarEventData } from "../../../../packages/contracts/src/digest.js";
+import { hashValue } from "../../../../packages/core/src/collection.js";
+import { CalendarSyncRefusal, WorkspaceCalendarSyncService } from "../../../../packages/providers/src/workspace-calendar.js";
+import { DriveRefusal, WorkspaceDriveService } from "../../../../packages/providers/src/workspace-drive.js";
+import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
+import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
 import { GoogleOAuthHttp, googleAuthorizationUrl } from "../../../../packages/providers/src/google-oauth.js";
 import { WorkspaceConnectionRefusal, WorkspaceConnectionService, type WorkspaceRefusalCode } from "../../../../packages/providers/src/workspace-connection.js";
 import { masterKeyFromEnv } from "../../../../packages/vault/src/credentials.js";
@@ -62,6 +68,7 @@ export class WorkspaceAuthority {
     private readonly env: Readonly<Record<string, string | undefined>>,
     private readonly authorize: (tenantId: string, userId: string) => Promise<void>,
     private readonly fetch: GoogleFetch = (url, init) => globalThis.fetch(url, init),
+    private readonly objects?: ObjectStorePort, // the VAULT bucket holding recordings
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS workspace_proof_receipts (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, operation TEXT NOT NULL,
@@ -143,7 +150,8 @@ export class WorkspaceAuthority {
         tenantId, userId, receipt.operation, Date.now(), receipt.remoteId);
       return { status: "ok", value };
     } catch (fault) {
-      if (fault instanceof WorkspaceConnectionRefusal || fault instanceof GmailDraftRefusal) return { status: "refused", code: fault.code };
+      if (fault instanceof WorkspaceConnectionRefusal || fault instanceof GmailDraftRefusal || fault instanceof DriveRefusal
+        || fault instanceof CalendarSyncRefusal) return { status: "refused", code: fault.code };
       if (fault instanceof CitationRefusal) return { status: "refused", code: "citation_not_read" };
       if (fault instanceof GoogleApiError) return { status: "failed", googleStatus: fault.status };
       throw fault;
@@ -174,6 +182,42 @@ export class WorkspaceAuthority {
         .createDraft(request);
       return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, status: draft.status },
         receipt: { operation: "professorDraft", remoteId: draft.remoteDraftId } };
+    });
+  }
+
+  // GW02 upload of one of the owner's own stored recordings. The object key
+  // is derived from the owner and the content hash exactly as the recording
+  // route stores it, so a request can only name this owner's bytes; the
+  // service re-hashes them and checks Drive's own checksum after upload.
+  workspaceUploadRecording(tenantId: string, userId: string, redirectUri: string, revisionId: string, folderId: string) {
+    return this.operate(tenantId, userId, redirectUri, async workspace => {
+      if (!this.objects) throw new DriveRefusal("recording_missing", "no recording store is bound");
+      const owner = await hashValue(["student-recording-owner", tenantId, userId]);
+      const objectKey = `student-recording-audio/${owner}/${revisionId}`;
+      const stored = await this.objects.get(objectKey);
+      if (!stored) throw new DriveRefusal("recording_missing", "no stored recording with that revision");
+      const { link } = await new WorkspaceDriveService(tenantId, userId, this.sql, { workspace, drive: new GoogleDriveHttp(this.fetch),
+        objects: this.objects, vault: new VaultStore(this.objects) }).exportRecording({
+        recording: { recording: { tenantId, artifactId: `recordings/${owner}/${revisionId}`, revisionId },
+          objectKey, sha256: revisionId, byteSize: stored.body.length, mimeType: "audio/wav" },
+        folderId, fileName: `lms-bot-recording-${revisionId.slice(0, 12)}.wav` });
+      return { value: { driveFileId: link.driveFileId, folderId: link.folderId, sha256: link.sha256 },
+        receipt: { operation: "driveUpload", remoteId: link.driveFileId } };
+    });
+  }
+
+  // GW05 write of one collected course event the owner chose. Choosing
+  // this exact event is the first-sync approval for it; a receipt is
+  // recorded only when the remote event reads back present.
+  workspaceCreateEvent(tenantId: string, userId: string, redirectUri: string, event: CalendarEventData) {
+    return this.operate(tenantId, userId, redirectUri, async workspace => {
+      const calendar = new WorkspaceCalendarSyncService(tenantId, userId, this.sql, { workspace, calendar: new GoogleCalendarHttp(this.fetch) });
+      if (!calendar.readback().settings.enabled) calendar.setEnabled(true, "primary");
+      const synced = await calendar.sync([event], { approveFirstSync: true });
+      const remote = await calendar.verifyRemote(event.eventKey);
+      return { value: { eventKey: event.eventKey, remoteEventId: remote.remoteEventId, present: remote.present,
+        action: synced.plan.entries[0]?.action ?? "noop" },
+        receipt: remote.present ? { operation: "calendarCreate", remoteId: remote.remoteEventId } : undefined };
     });
   }
 }

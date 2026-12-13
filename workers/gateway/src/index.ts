@@ -242,7 +242,7 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 export default {
   async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
     const url = new URL(request.url);
-    if (url.pathname.startsWith("/api/student/workspace")) return handleStudentWorkspace(request, env);
+    if (url.pathname.startsWith("/api/student/workspace")) return handleStudentWorkspace(request, env, () => calendarFor(env, request));
     if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
       const connection = resolveConnectionEnv(env).STUDENT_CONNECTION;
       return handleStudentLectureComparison(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
