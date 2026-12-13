@@ -47,6 +47,13 @@ function decodeEntities(value: string): string {
   return value.replace(/&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/g, entity => decodeEntity(entity) ?? entity);
 }
 
+/** U108: an image's alt text, decoded and with its whitespace collapsed; null when there is none. */
+function altOf(tag: string): string | null {
+  const match = /\salt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+  const alt = match ? decodeEntities(match[1] ?? match[2] ?? match[3] ?? "").replace(/\s+/g, " ").trim() : "";
+  return alt || null;
+}
+
 function hrefOf(tag: string): string | null {
   const match = /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
   return match ? safeHref(match[1] ?? match[2] ?? match[3] ?? "") : null;
@@ -57,6 +64,9 @@ export function htmlText(body: string): HtmlText {
   if (!isHtmlBody(body)) return { text: body, links: [], source: Array.from({ length: body.length }, (_, i) => i) };
   const out: string[] = [], source: number[] = [], links: TextLink[] = [];
   let hidden: string | null = null, pre = 0, link: { start: number; href: string } | null = null, pendingBreak = 0, at = 0;
+  // U108: open lists (an ordered one counts its items) and the cells seen in the current table row.
+  const lists: ({ next: number } | null)[] = [];
+  let cells = 0;
   const trailing = () => {
     let n = 0;
     for (let i = out.length - 1; i >= 0 && out[i] === "\n"; i--) n++;
@@ -77,6 +87,8 @@ export function htmlText(body: string): HtmlText {
     if (link && link.start < 0) link.start = out.length - 1;
   }
   const lineBreak = (count: number) => { pendingBreak = Math.max(pendingBreak, count); };
+  // U108: text the projection makes up for a tag. Every unit points at the tag's "<", so it never counts as body text.
+  const generate = (text: string, from: number) => { for (let k = 0; k < text.length; k++) emit(text[k]!, from); };
   while (at < body.length) {
     if (body.startsWith("<!--", at)) {
       const close = body.indexOf("-->", at + 4);
@@ -97,11 +109,24 @@ export function htmlText(body: string): HtmlText {
             link = null;
           }
         }
-        if (PARAGRAPH.has(name)) lineBreak(2);
+        // A list inside a list item starts on the next line, not after a paragraph gap.
+        const nested = (name === "ol" || name === "ul") && lists.length > (closing ? 1 : 0);
+        if (name === "ol" || name === "ul") {
+          if (closing) lists.pop();
+          else lists.push(name === "ol" ? { next: Number(/\sstart\s*=\s*["']?(-?\d+)/i.exec(tag[0])?.[1] ?? 1) } : null);
+        }
+        if (name === "tr") cells = 0;
+        if (nested) lineBreak(1);
+        else if (PARAGRAPH.has(name)) lineBreak(2);
         else if (LINE.has(name) && !(closing && name === "br")) {
           lineBreak(1);
-          if (name === "li" && !closing) { emit("•", at); emit(" ", at); pendingBreak = 0; }
+          if (name === "li" && !closing) {
+            const list = lists[lists.length - 1];
+            generate(list ? `${list.next++}.` : "•", at); emit(" ", at); pendingBreak = 0;
+          }
         }
+        if ((name === "td" || name === "th") && !closing && cells++ > 0) generate(" · ", at);
+        if (name === "img") { const alt = altOf(tag[0]); if (alt) generate(`[그림: ${alt}]`, at); }
       }
       at += tag[0].length;
       continue;
@@ -141,7 +166,8 @@ export function hasReadableText(body: string): boolean {
   const view = htmlText(body);
   return view.source.some((from, i) => fromBodyText(body, from) && view.text[i]!.trim().length > 0);
 }
-/** A display character came from body text, not from a tag (a generated bullet or placeholder points at its tag). */
+/** A display character came from body text, not from a tag (a generated bullet, number, cell separator or U108's
+ *  [그림: alt] placeholder points at its tag). */
 const fromBodyText = (body: string, from: number) => !/^<\/?[a-zA-Z]/.test(body.slice(from, from + 2));
 
 const IMAGE = /<img\b/i, MEDIA = /<(?:video|audio|iframe|embed|object|picture|source)\b/i;

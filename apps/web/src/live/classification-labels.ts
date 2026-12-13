@@ -1,7 +1,7 @@
 import type { NoticeBodyEvidence, NoticeCategory, NoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 
 export const categoryLabel: Record<NoticeCategory, string> = {
-  deadline: "마감", exam: "시험", submission: "제출", "class-cancellation": "휴강", general: "일반", unknown: "분류 미정",
+  deadline: "마감", exam: "시험", submission: "제출", "class-cancellation": "휴강", "assignment-cancellation": "과제 취소", general: "일반", unknown: "분류 미정",
 };
 
 export function classificationLabels(value: NoticeClassification): { key: string; label: string; evidence: NoticeBodyEvidence }[] {

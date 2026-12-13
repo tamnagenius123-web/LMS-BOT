@@ -1,7 +1,7 @@
 {
     "schema": "tracker-coordination-events/v1",
-    "asOf": "2026-12-14 07:30",
-    "boardRevision": 319,
+    "asOf": "2026-12-14 07:46",
+    "boardRevision": 321,
     "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added. Refresh (2026-12-13, board revision 239): owner-directed reclaim of claims idle for more than a day. Complete events for MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 at the observed merge time of their product PRs; transfer events plus claim-time exact-owner heartbeats for the ten reclaimed units; release events for FM04.1 and FM04.2; claim-time heartbeats for DP04.1-DP04.6. Appended only: no existing event is edited or backdated. Claim-time heartbeats for SK03.3, RAG-05 and AR02, which revision 239 makes ready, are appended in the same refresh. A claim-time heartbeat for MY07.3, registered in the same revision, is appended. MY04 then completes at the record time after the owner moved its tuning reset control to RI04. A claim-time heartbeat for DP04.7 is appended. Revision 240 merges main after PR #908: U43.2's registration and its claim-time heartbeat evt-20261202-u432-g1 arrive from main unchanged, and U43.2 completes at #908's merge time (2026-12-13T13:41:56Z). Revision 241 completes TX01 at #913's merge time (2026-12-13T13:49:55Z) and BE03 at #914's merge time (2026-12-13T13:46:47Z), each attributed to its claim identity. Revision 242 completes BA04.1, MY07.2, DP04.4, DP04.6, MR06, VX02.2 and SK03.3 at their merge times, each attributed to its claim identity, and appends claim-time heartbeats for BE05, MR03, OR05 and U40. Revision 243: complete events for the twelve units merged in #916-#977, claim heartbeats at PR creation for U47, SK03.4, MR04 and BA04.2, and heartbeats for the MR05, TF02, AR03 and SK03.5 claims. Revision 244: complete events for BE05 and MR05 and a heartbeat for the BA05 claim. Revision 245: complete events for U40, AR03 and RAG-05 and heartbeats for the U48 and RAG-06 claims. Revision 246: complete events for BK11 and BA05. Revision 247: a complete event for VX02 and a heartbeat for the BA06 claim. Revision 248 (2026-12-13T14:53:57Z): LV01-LV09 registered; heartbeats for the LV01, LV03, LV06 and LV07 claims. TF02 complete event (#1024). Revision 249 (2026-12-13T14:58:13Z): complete events for LV01 and GW06.2 and a heartbeat for the LV02 claim. Revision 250 (2026-12-13T15:02:23Z): complete events for U48 and BA06 and a heartbeat for the BA09 claim. Revision 251 (2026-12-13T15:06:06Z): complete events for LV06, LV07 and RAG-06 and heartbeats for the LV06.1 and RAG-07 claims. Revision 252 (2026-12-13T15:10:41Z): a complete event for SK03.5 and a heartbeat for the SK03.6 claim. Revision 253: LV02 and LV06.1 complete; LV09 claimed. Revision 254: BA09 complete; BA10 claimed. Revision 255: SK03.6, DP04.2 and LV03 complete; SK03.7-SK03.13 and LV04 claimed. Revision 256: DP04.5 and LV09 complete; DP04.8 registered and claimed. Revision 273 records BA11 complete (#1272) after a claim heartbeat dated to the owner-PC filing at 14:04Z. Revision 273 claims U33 and BA12.1 for new helper lanes. Revision 274: DP04.31, DP04.28, TF01.1, SK05.2 and SK06.1 complete; SK05.3, DP04.34, TF01.2, DP04.35 and DP04.36 registered and claimed. Revision 275: U33, DP04.32 and DP04.33 complete; U34.1 and DP04.37 registered; U33a, U34.1 and DP04.37 claimed. Revision 276: DP04.26 complete; DP04.38 registered and claimed. DP04.12 complete. Revision 277: BA12.1 complete. Revision 278: DP04.15 complete; DEP01 registered and claimed. Revision 279: TF01.2 complete; TF01.3 registered and claimed. Revision 280: DP04.27, SK05.3 and DP04.34 complete; SK07.1 registered and claimed. Revision 281: DP04.39 registered and claimed. Revision 282: U34.1 and DEP01 complete. Revision 283: DP04.29 and DP04.37 complete; U48.1 and LV10 registered and claimed.",
     "events": [
         {
@@ -3760,6 +3760,248 @@
             "agentId": "claude / BA12 lane (now U94) / generation 1 / resources: the round mode selection in workers/collector/src/student-collection.ts, an explicit-retry intent on the 실패한 과목 다시 수집 path in apps/web/src/student-connect.ts if needed, the optional carriedOver course field in packages/contracts/src/collection.ts and packages/core/src/collection.ts and its readers in packages/vault/src/current-collection.ts, workers/gateway/src/student-inbox-snapshot.ts and workers/digest/src/lecture-notice.ts (widened 2026-12-14 from the lane's PR), and tests/student-collection-integration.test.ts, tests/collection.test.ts and tests/student-inbox.test.ts; excludes the fencing guarantees, hot files, real school calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c",
             "signal": "progress",
             "unitId": "U94"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u94-complete",
+            "at": "2026-12-13T22:26:48Z",
+            "agentId": "claude / BA12 lane (now U94) / generation 1 / resources: the round mode selection in workers/collector/src/student-collection.ts, an explicit-retry intent on the 실패한 과목 다시 수집 path in apps/web/src/student-connect.ts if needed, the optional carriedOver course field in packages/contracts/src/collection.ts and packages/core/src/collection.ts and its readers in packages/vault/src/current-collection.ts, workers/gateway/src/student-inbox-snapshot.ts and workers/digest/src/lecture-notice.ts (widened 2026-12-14 from the lane's PR), and tests/student-collection-integration.test.ts, tests/collection.test.ts and tests/student-inbox.test.ts; excludes the fencing guarantees, hot files, real school calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c",
+            "unitId": "U94"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u99-complete",
+            "at": "2026-12-13T22:27:38Z",
+            "agentId": "claude / LV07 lane (now U99) / generation 1 / resources: retryable-fault mapping and an attempt bound in workers/gateway/src/lecture-pipeline.ts outcome() and advance(), the cursor's attempts field in packages/contracts/src/lecture-pipeline.ts, the retrying and gave-up rows in workers/gateway/src/student-lectures.ts and apps/web/src/course-lectures.ts, and their tests; excludes the transcribe step's retries and budget (U60, U79), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c",
+            "unitId": "U99"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u102-complete",
+            "at": "2026-12-13T22:28:56Z",
+            "agentId": "claude / DP04.30 lane (now U102) / generation 1 / resources: an attempt key and stored answer for the Slides export in apps/web/src/live/workspace.ts exportSlides, apps/web/src/options/c/slides-export.ts wording, workers/gateway/src/student-workspace.ts handleSlidesExport and workers/gateway/src/durable/workspace-authority.ts workspaceExportSlides, and their tests and Chromium checks; excludes runProof (U93), googleReason forwarding (U95), hot files, real Google calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 233d659c",
+            "unitId": "U102"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u107-complete",
+            "at": "2026-12-13T22:36:42Z",
+            "agentId": "claude / U68 lane (now U107) / generation 1 / resources: stall, resume and mid-recording end handling in apps/web/src/voice/microphone.ts and apps/web/src/voice/recording-live.ts, and their tests and Chromium checks in tests/recording-live-failure-chromium.mjs; excludes recording-files.ts (U84), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 233d659c",
+            "unitId": "U107"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u116-complete",
+            "at": "2026-12-13T22:36:57Z",
+            "agentId": "claude / DP04.46 lane (now U116, after the two-tab probe report) / generation 1 / resources: a base version on set-windows in workers/gateway/src/student-attendance-reminders.ts with a 409 that carries the current setting, the stale-save sentence and kept draft in apps/web/src/options/c/attendance-reminders.ts, the single contract type, and their tests and Chromium check; excludes the reminder scheduler (U82's decidedBy line), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 051084cb",
+            "unitId": "U116"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u125-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / TF lane (now U125; next U127) / generation 1 / resources: an assignment-cancellation category read from the body only with its quoted span in workers/digest/src/notice-classification.ts and its skill and schema version, the LMS deadline card marked with that quote instead of 마감 · 확인 전 in workers/gateway/src/course-notices.ts and apps/web/src/options/c/course-date-elements.ts, its single contract type, and their tests and a Chromium check; excludes backfill of stored classifications, the readable-text projection (U108, U126), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U125"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u127-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / TF lane (next U127, after U125) / generation 1 / resources: an LMS due_at moved after a student's confirmation flagged against the confirmed calendar date in workers/digest/src/calendar.ts and calendar-decision.ts readers, the reminder subject in attendance-reminder-wiring.ts, the 오늘 and calendar wording in apps/web/src/options/c, and their tests and a Chromium check; excludes the decision base (U118), the slot rule (U98), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U127"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u129-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / BA12 lane (now U129) / generation 1 / resources: pairing a course across rounds by course key and source in packages/core/src/collection.ts diffRounds, the baseline answer for a re-linked course in workers/collector/src/student-collection.ts and workers/gateway/src/student-inbox-snapshot.ts so the inbox never answers 404 for every course, and tests/collection.test.ts, tests/student-collection-integration.test.ts and tests/student-inbox.test.ts; excludes U94's retry bound, the fencing guarantees, hot files, real school calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U129"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u131-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / DP04.30 lane (now U131) / generation 1 / resources: a Drive check of the stored link before already-uploaded in packages/providers/src/workspace-drive.ts, a deleted folder recreated or named, the 404 wording in apps/web/src/live/workspace.ts, and their tests and a Chromium check with fake Google; excludes the refusal reasons (U95), the token refresh (U130), the account identity (U133), hot files, real Google calls, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U131"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u135-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / LV07 lane (now U135; next U134, U136) / generation 1 / resources: a cursor whose item revision is no longer the head parks with zero sends in workers/gateway/src/lecture-pipeline.ts, a bundle-still-current check in transcribe.ts like stitch.ts:211-213, the earlier transcript shown with replacing true in workers/gateway/src/student-lectures.ts, and their tests; excludes the waiting_budget wording (U134), the removed-lecture rule (U136), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U135"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u134-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / LV07 lane (next U134, after U135) / generation 1 / resources: waiting_budget mapped to a stated pause with its resume time in workers/gateway/src/student-lectures.ts, readiness saying why speech is not ready, an ended price window reported as an operator state rather than a missing key, the lecture row wording in apps/web/src/options/c, and their tests and a Chromium check; excludes the price window value in openrouter-speech.ts (owner question), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U134"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u136-g1",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / LV07 lane (next U136, after U134) / generation 1 / resources: a removed lecture never fetched and not retried in workers/gateway/src/lecture-pipeline.ts, stored bytes still transcribed, one row status in workers/gateway/src/student-lectures.ts, and their tests; excludes U100's read marking, U99's retry bound beyond reading it, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "signal": "progress",
+            "unitId": "U136"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u119-g1-r320",
+            "at": "2026-12-14 07:39",
+            "agentId": "claude / DP04.7 lane (now U119) / generation 1 / resources: an owner-checked read-back of an admitted proposal's stored quiz cards in workers/gateway/src/student-agent-proposals.ts (a 409 body or a read action), the quiz-attempt items() read in packages/vault/src/quiz-attempts.ts and its runtime method in workers/gateway/src/durable/user-runtime-do.ts, user-runtime-object.ts and runtime-scope.ts, the file holding generateStudentProposal if the step builder is extracted, its single contract type if one changes, showing them in apps/web/src/board-quiz.ts, and their tests and Chromium check (widened 2026-12-14 from the lane's plan); excludes invalid_output retries through retryOf (U103), Back on the quiz (U109), the cap wording (U122), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 942ecbb0",
+            "signal": "progress",
+            "unitId": "U119"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u95-complete",
+            "at": "2026-12-13T22:39:32Z",
+            "agentId": "claude / U67 lane (now U95) / generation 1 / resources: a whitelisted googleReason read from Google's error body in packages/providers/src/google-http.ts, forwarded beside googleStatus in workers/gateway/src/durable/workspace-authority.ts and its single contract type if one changes, scopeRejected(scope) on the leased credential version in packages/providers/src/workspace-connection.ts with U65's guard (widened 2026-12-14 from the lane's plan), mapped in runProof's refusal branch in apps/web/src/live/workspace.ts (storage full, rate limit, missing scope with U65's reconnect offer), apps/web/src/options/c/workspace.ts only if the reconnect offer needs it, and their tests and a Chromium check; excludes the 5xx and 429 branch (U93), exportSlides and workspaceExportSlides (U102; whoever lands second merges main), hot files, real Google calls, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base d1803376",
+            "unitId": "U95"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u106-complete",
+            "at": "2026-12-13T22:39:06Z",
+            "agentId": "claude / U64 lane (next U106, after U105) / generation 1 / resources: blank-title and blank-statement wording and focus in apps/web/src/course-notes.ts and apps/web/src/memory/review.ts, and their tests and Chromium checks; excludes memory/course-search.ts (U92), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 233d659c",
+            "unitId": "U106"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u114-complete",
+            "at": "2026-12-13T22:39:58Z",
+            "agentId": "claude / issue 860 lane (now U114) / generation 1 / resources: bounding the 과목 선택 selects in apps/web/src/course-notes.ts and apps/web/src/course-lectures.ts and option C's apps/web/src/options/c/style.css, and a long-course-name reflow assertion in the shell reflow Chromium check; excludes the course-notes submit handler (U106), the readable-text projection (U91, U108), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 051084cb",
+            "unitId": "U114"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u115-complete",
+            "at": "2026-12-13T22:41:31Z",
+            "agentId": "claude / U74 lane (now U115) / generation 1 / resources: the course and week words under each draft title in apps/web/src/live/study-view.ts, reading the course display name the web already holds, and its tests and Chromium check; excludes the study pack's evidence (U89, U100), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 051084cb",
+            "unitId": "U115"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u117-complete",
+            "at": "2026-12-13T22:43:16Z",
+            "agentId": "claude / OR05 lane (now U117) / generation 1 / resources: the unknown-course answer in apps/web/src/options/c/courses.ts renderLive(), the unknown-page answer in apps/web/src/options/c/notes.ts show(), the address handling of those two views, and their tests and a Chromium check; excludes apps/web/src/main.ts and other hot files, the course grid's loading and unavailable rows, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base d1803376",
+            "unitId": "U117"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u121-complete",
+            "at": "2026-12-13T22:43:50Z",
+            "agentId": "claude / U33 lane (now U121) / generation 1 / resources: persisting each finished unit and the final page keyed like the outline in workers/study/src/build-page.ts and reading them before the paid call, a classifiable replay fault in packages/providers/src/terra.ts and baze.ts if the plan shows it is needed, and tests/study-page.test.ts; excludes packages/vault/src/paid-counter.ts semantics and the daily-cap wording (U113), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 942ecbb0",
+            "unitId": "U121"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u112-complete",
+            "at": "2026-12-13T22:44:14Z",
+            "agentId": "claude / DP04.17 lane (now U112) / generation 1 / resources: the rotate, refused-rotation and unreachable states in apps/web/src/options/c/ai-key.ts and apps/web/src/live/ai-key.ts, the AI key send path in apps/web/src/options/c/settings.ts (widened 2026-12-14 from the lane's plan), the connect and view answers in workers/gateway/src/durable/student-ai-key.ts and their single contract type if one changes, and their tests and Chromium checks; excludes the own-key fault sentences of notebook answers (U88), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 051084cb",
+            "unitId": "U112"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u108-complete",
+            "at": "2026-12-13T22:44:17Z",
+            "agentId": "claude / issue 860 lane (next U108, after U114) / generation 1 / resources: table cell separators, numbered ordered lists and the [그림: alt] figure placeholder in the readable-text projection packages/core/src/html-text.ts, with generated characters mapped to their tag's offset so U91's readable-text rule holds, and tests/html-text.test.ts and the course-notice Chromium check; excludes U91's refusal and date filters, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 942ecbb0",
+            "unitId": "U108"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u125-complete",
+            "at": "2026-12-13T22:44:53Z",
+            "agentId": "claude / TF lane (now U125; next U127) / generation 1 / resources: an assignment-cancellation category read from the body only with its quoted span in workers/digest/src/notice-classification.ts and its skill and schema version, the LMS deadline card marked with that quote instead of 마감 · 확인 전 in workers/gateway/src/course-notices.ts and apps/web/src/options/c/course-date-elements.ts, its single contract type, and their tests and a Chromium check; excludes backfill of stored classifications, the readable-text projection (U108, U126), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 2edd6dce",
+            "unitId": "U125"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u130-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / U67 lane (now U130; next U132, U96) / generation 1 / resources: the refresh catch in packages/providers/src/workspace-connection.ts lease() (reauth_required only for invalid_grant at 400 or 401, otherwise a token_refresh_failed refusal), its 409 answer in workers/gateway/src/durable/workspace-authority.ts and workers/gateway/src/student-workspace.ts, the retry sentence in apps/web/src/live/workspace.ts, tests/student-workspace-route.test.ts and the oauth and connection tests, and a Chromium check; excludes completeConnect and the account identity (U133), workspace-drive.ts (U131), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U130"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u132-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / U67 lane (next U132, after U130) / generation 1 / resources: the ADDRESS rule exported from packages/providers/src/google-workspace-http.ts and used in packages/providers/src/gmail-drafts.ts assertRecipients (an invalid_recipients refusal before any lease or Gmail call), its 409 through workers/gateway/src/durable/workspace-authority.ts, the wording in apps/web/src/live/workspace.ts, and their tests and a Chromium check; excludes the account identity (U133), workspace-drive.ts (U131), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U132"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u96-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / U67 lane (next U96, after U132) / generation 1 / resources: a not_found googleReason for gmail-read and professor-draft in packages/providers/src/google-http.ts and its forwarding in workers/gateway/src/durable/workspace-authority.ts, the gone-thread wording, clearing the stale thread and reloading the picker in apps/web/src/live/workspace.ts and apps/web/src/options/c/workspace.ts while recorded source records stay, and their tests and a Chromium check; excludes the account identity (U133), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U96"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u133-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / U64 lane (now U133, in two PRs) / generation 1 / resources: the openid identity scope and the id_token subject in packages/providers/src/google-oauth.ts, the optional subject in packages/contracts/src/workspace-connection.ts, completeConnect and the record's salted accountKey and accountChangedAt in packages/providers/src/workspace-connection.ts, the account_key column on workspace_proof_receipts and account-prefixed keys for workspace_drive_links, workspace_calendar_links, gmail_draft_requests, workspace_gmail_sources and slides_export_requests in workers/gateway/src/durable/workspace-authority.ts and the providers' own load and save of those keys (workspace-drive.ts key load and save only), an account_unknown refusal, the pane wording in apps/web/src/options/c/workspace.ts and its live read, and their tests and a Chromium check; excludes the refresh catch (U130), the Drive link check (U131), showing the account email (owner question), D1 migrations, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U133"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u128-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / U33 lane (now U128, in four PRs) / generation 1 / resources: part 1 an attendance status store in workers/gateway/src/attendance-status-store.ts (one vault artifact per student, Canvas course id, week and lesson; latest wins with history); part 2 a trusted runtime operation in packages/runtime that opens LTI tool 73 in the browser runtime under the student's BA06 auth state and passes only table.xnlaltas-table to readAttendanceTable, with a red test that the launch response shell yields no rows; part 3 attendance subjects and a statusFor port in workers/gateway/src/attendance-reminder-wiring.ts for attendanceGate's caller; part 4 Chromium checks; and their tests with a fake browser runner over the BA11 fixture; excludes tool 79, the timetable join (owner question), model operations and DRIVER_OPERATIONS, any login submit (F1-R5), workers/gateway/src/index.ts without the coordinator's token, production activation (owner), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U128"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u124-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / U74 lane (now U124) / generation 1 / resources: the week label in apps/web/src/live/next-study.ts through weekWords from apps/web/src/live/study-words.ts, its ORDER wording, data-week-key on rows, tests/web-next-study.test.ts and tests/next-study-chromium.mjs; excludes a derived course week (U120), hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U124"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u126-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / issue 860 lane (now U126) / generation 1 / resources: a file-link-only body judged unreadable in packages/core/src/html-text.ts (hasReadableText and unreadableBodyKind), its refusal before a paid classification in workers/digest/src/notice-classification.ts, the attachment wording in apps/web/src/core/dialogs.ts, and their tests and the course-notice Chromium check; excludes U108's structure rules beyond reading them, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U126"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u137-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / DP04.54 lane (next U137, after U111) / generation 1 / resources: row identity, focus and scroll across live re-renders in apps/web/src/live/inbox.ts and the option C 수집함 view if the cause is the product, or a stable wait in tests/student-inbox-chromium.mjs if it is only the test; excludes U57's removed-row rule, retries, skips or loosened checks, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U137"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u138-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / DP04.46 lane (now U138) / generation 1 / resources: asOf on ReminderListAnswer in packages/contracts/src/attendance-reminder.ts set in workers/gateway/src/student-attendance-reminders.ts, the re-list wait and back-off in apps/web/src/options/c/attendance-reminders.ts, tests/attendance-reminders-chromium.mjs and the route test; excludes the scheduler in packages/core/src/plugins/attendance-reminders.ts, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U138"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261214-u139-g1",
+            "at": "2026-12-14 07:46",
+            "agentId": "claude / OR05 lane (now U139) / generation 1 / resources: bindUsageDay in apps/web/src/live/source.ts, the morning drop key in apps/web/src/options/c/today.ts, and their tests and a Chromium check; excludes the usage route and the paid counter, hot files, paid calls, real provider calls, board files and deployment; expires 2026-12-16T21:30:00Z; base e28dcac8",
+            "signal": "progress",
+            "unitId": "U139"
         }
     ]
 }

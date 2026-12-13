@@ -92,8 +92,9 @@ export function studentCollectionFixture(options: { courses?: number; bodies?: R
       ...(cookie ? { cookie } : {}), "content-type": "application/json" },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   }), env);
-  const connect = async (cookie?: string) => {
-    const response = await request("/api/student/connect", cookie, { loginId: "synthetic-student", password: "synthetic-password" });
+  // U111: a second synthetic student signs in with its own login id (the same synthetic password).
+  const connect = async (cookie?: string, loginId = "synthetic-student") => {
+    const response = await request("/api/student/connect", cookie, { loginId, password: "synthetic-password" });
     assert.equal(response.status, 200);
     return response.headers.get("set-cookie")!.split(";")[0]!;
   };
