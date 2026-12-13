@@ -16,7 +16,7 @@ bold-title is the first template migrated onto the SK03 template contract. It is
 - **Deviations from the TEMPLATES.md draft** are recorded in the module's `deviations` list, each with its reason. The main ones:
   - The vermilion accent becomes the ink hierarchy, not `primary`: index numerals use `ink` and `ink-muted`. Memo §1.2 reserves `primary` for actions, focus, source links and chart-data marks; using it for content emphasis is an owner decision not yet taken. bold-title uses `primary` only for citation marks, and a test enforces this.
   - Opaque `on-inverse` replaces opacity.
-  - The cover kicker uses `on-inverse` because `primary` on `inverse` is only about 2.7:1. The lint refuses that pair, and a unit test plants it.
+  - The cover kicker uses `on-inverse` because `primary` on `inverse` is 3.01:1, below the 4.5:1 that kicker-size text needs. The lint refuses that pair, and a unit test plants it.
 
 **Known follow-up (not changed here):** minimal-report (SK03.5 geometry, `minimal-report@h1.2`) still paints its kicker and cover/content rule in `primary`. Moving them to ink roles is a revision bump of that template (h1.3) with fresh receipts, so it is left as a separate change. Here minimal-report stays byte-identical so the SK03.5/6 evidence stays valid.
 

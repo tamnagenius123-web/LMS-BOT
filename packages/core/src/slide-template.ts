@@ -5,27 +5,43 @@ import type { CompiledTokens } from "./slide-design.js";
 // slide-templates/index.ts. The renderer (slide-deck.ts) is shared; lintTemplate is the template's source/profile check.
 
 export type Box = readonly [x: number, y: number, w: number, h: number];
-export type TextStyle = "display" | "title" | "heading" | "subheading" | "body" | "caption" | "kicker";
+export type TextStyle = "display" | "title" | "heading" | "subheading" | "body" | "small" | "caption" | "kicker" | "stat";
 /** Which DeckSpec field a text slot shows. `index` on a content slide is its ordinal ("01"). */
-export type SlotContent = "kicker" | "index" | "title" | "subtitle" | "meta" | "desc" | "bullets" | "footer" | "sources";
-export interface TextSlot { slot: SlotContent; box: Box; style: TextStyle; color: string; on: string }
+export type SlotContent = "kicker" | "index" | "title" | "subtitle" | "meta" | "desc" | "bullets" | "footer" | "sources"
+  | "stats" | "chart" | "takeaway";
+/** A second text pair inside the slot (a stat's label, a chart's category and value labels). */
+export interface SlotLabel { style: TextStyle; color: string }
+/** Each item of the slot sits on its own card: a surface fill with a role radius and no shadow (memo §1.2 Elevation). */
+/** `border` (SK03.12): an optional 1px role outline, the no-shadow way to separate cards on a light surface. */
+export interface SlotCard { fill: string; radius: string; border?: string }
+export interface TextSlot {
+  slot: SlotContent; box: Box; style: TextStyle; color: string; on: string;
+  label?: SlotLabel; card?: SlotCard;
+  /** Data-mark fill (chart bars): a scoped chart role, held to the 3:1 graphical-object contrast against `on`. */
+  mark?: string;
+}
 export interface FillSlot { slot: string; box: Box; fill: string }
 export type SlotDef = TextSlot | FillSlot;
-export type SlideType = "cover" | "section" | "content" | "closing";
+export type CoreSlideType = "cover" | "section" | "content" | "closing";
+/** `data` slides (source-bound stats and a chart) are admitted only by templates that define them. */
+export type SlideType = CoreSlideType | "data";
 export interface ExportClaim { target: "slides" | "pptx"; status: "NOT_RUN"; condition: string }
 
 export interface SlideTemplate {
   id: string;
   revision: string;
-  mode: "paper";
+  /** "ink" overlays DESIGN.md's roles-dark (SK03.13); a deck's mode must equal its template's. */
+  mode: "paper" | "ink";
   /** "columns": every edge sits on the 74px/24px column lattice (or the canvas edge). "draft": H1 geometry, not migrated. */
   grid: "columns" | "draft";
   maxBullets: number;
   maxClosingSources: number;
-  background: Readonly<Record<SlideType, string>>;
-  slides: Readonly<Record<SlideType, readonly SlotDef[]>>;
+  background: Readonly<Record<CoreSlideType, string>> & { readonly data?: string };
+  slides: Readonly<Record<CoreSlideType, readonly SlotDef[]>> & { readonly data?: readonly SlotDef[] };
   /** Claims are conditional on their target's own readback (SK03.7); nothing is claimed lossless in advance. */
   exportClaims: readonly ExportClaim[];
+  /** SK03.13: the role of citation marks (caption-size source links), default primary; linted at 4.5:1 wherever they sit. */
+  citation?: string;
   /** Recorded deviations from the TEMPLATES.md draft, each with its reason. */
   deviations: readonly string[];
 }
@@ -33,9 +49,9 @@ export interface SlideTemplate {
 export const isText = (s: SlotDef): s is TextSlot => "style" in s;
 const REQUIRED: Readonly<Record<SlideType, readonly SlotContent[]>> = {
   cover: ["kicker", "title", "subtitle", "meta"], section: ["index", "title", "desc"],
-  content: ["title", "bullets", "footer"], closing: ["title", "sources"],
+  content: ["title", "bullets", "footer"], closing: ["title", "sources"], data: ["title", "stats", "chart", "takeaway", "footer"],
 };
-const LARGE: readonly TextStyle[] = ["display", "title", "heading", "subheading"]; // ≥24px in DESIGN.md
+const LARGE: readonly TextStyle[] = ["display", "title", "heading", "subheading", "stat"]; // ≥24px in DESIGN.md
 const COLUMN_STARTS = Array.from({ length: 12 }, (_, i) => 64 + i * 98);
 const COLUMN_ENDS = COLUMN_STARTS.map(x => x + 74);
 
@@ -57,8 +73,15 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
     if (v === undefined) problems.push(`${where}: role ${r} is not in the compiled profile`);
     return v;
   };
+  const pair = (where: string, fgRole: string, onRole: string, min: number, what: string) => {
+    const fg = role(where, fgRole), on = role(where, onRole);
+    if (fg && on && /^#[0-9A-Fa-f]{6}$/.test(fg) && /^#[0-9A-Fa-f]{6}$/.test(on) && contrast(fg, on) < min)
+      problems.push(`${where}: ${what}${fgRole} on ${onRole} is ${contrast(fg, on).toFixed(2)}:1, below ${min}:1`);
+  };
   for (const type of Object.keys(REQUIRED) as SlideType[]) {
     const slots = t.slides[type], bg = t.background[type];
+    if (type === "data" && slots === undefined && bg === undefined) continue; // the template does not admit data slides
+    if (slots === undefined || bg === undefined) { problems.push(`${type}: slots and background must be declared together`); continue; }
     role(`${type} background`, bg);
     for (const need of REQUIRED[type]) if (!slots.some(s => isText(s) && s.slot === need)) problems.push(`${type}: missing ${need} slot`);
     for (const s of slots) {
@@ -68,12 +91,26 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
       if (t.grid === "columns" && !bleed && (!COLUMN_STARTS.includes(x) || !COLUMN_ENDS.includes(x + w)))
         problems.push(`${where}: ${x}..${x + w} is off the 74px column grid`);
       if (!isText(s)) { role(where, s.fill); continue; }
-      const fg = role(where, s.color), on = role(where, s.on);
-      if (s.on !== bg && !slots.some(f => !isText(f) && f.fill === s.on)) problems.push(`${where}: sits on ${s.on}, which nothing paints`);
-      if (fg && on && /^#[0-9A-Fa-f]{6}$/.test(fg) && /^#[0-9A-Fa-f]{6}$/.test(on)) {
-        const min = LARGE.includes(s.style) ? 3 : 4.5, ratio = contrast(fg, on);
-        if (ratio < min) problems.push(`${where}: ${s.color} on ${s.on} is ${ratio.toFixed(2)}:1, below ${min}:1`);
+      if (s.on !== bg && s.card?.fill !== s.on && !slots.some(f => !isText(f) && f.fill === s.on))
+        problems.push(`${where}: sits on ${s.on}, which nothing paints`);
+      if (s.card) {
+        role(where, s.card.radius);
+        if (s.card.border !== undefined) role(where, s.card.border);
+        if (s.slot !== "stats" && s.slot !== "bullets") problems.push(`${where}: only stats and bullets slots lay items out on cards`);
+        // Card bullets (SK03.12): text sits on the card; span-4 and span-6 cards need the full 1152px content width.
+        if (s.slot === "bullets" && s.on !== s.card.fill) problems.push(`${where}: card text sits on ${s.card.fill}, not ${s.on}`);
+        if (s.slot === "bullets" && t.grid === "columns" && (x !== 64 || w !== 1152)) problems.push(`${where}: card bullets span the full 1152px content width`);
       }
+      pair(where, s.color, s.on, LARGE.includes(s.style) ? 3 : 4.5, "");
+      if (s.label) pair(where, s.label.color, s.on, LARGE.includes(s.label.style) ? 3 : 4.5, "label ");
+      // Citation marks render inside bullets, stat labels and chart bar labels (every cite() call site), on the
+      // effective surface: the card fill when items sit on cards, otherwise the slot's own surface.
+      if (s.slot === "bullets" || s.slot === "stats" || s.slot === "chart") pair(where, t.citation ?? "primary", s.card?.fill ?? s.on, 4.5, "citation ");
+      if (s.mark !== undefined) {
+        if (!/^chart-\d$/.test(s.mark)) problems.push(`${where}: data mark ${s.mark} is not a scoped chart role`);
+        pair(where, s.mark, s.on, 3, "mark ");
+      }
+      if ((s.slot === "chart") !== (s.mark !== undefined)) problems.push(`${where}: a chart slot and only a chart slot carries a data mark`);
     }
   }
   return problems;

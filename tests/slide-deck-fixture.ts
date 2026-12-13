@@ -1,7 +1,7 @@
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { DocumentParseResult, ParsedDocumentBlock } from "../packages/contracts/src/document-parse.js";
 import type { ModelPort, ModelRequest, ModelResult } from "../packages/contracts/src/model.js";
-import { deckFromSummary, type ReportDeckSpec } from "../packages/core/src/slide-deck.js";
+import { deckFromSummary, type ReportDeckSpec, type ReportSlide } from "../packages/core/src/slide-deck.js";
 import { SK03_PROFILE_PIN } from "../packages/core/src/slide-profile.js";
 import { summarizeDocument } from "../packages/providers/src/study-summary.js";
 
@@ -27,4 +27,19 @@ export async function courseDeck(template?: string): Promise<ReportDeckSpec> {
   return deckFromSummary(summary, { profile: SK03_PROFILE_PIN, course: "자료구조 · 8주차", title: "그래프 탐색: BFS와 DFS",
     subtitle: "강의 자료를 근거로 정리한 발표 초안", meta: "자료구조 · 합성 발표자 · 2026-12-13",
     sourceTitles: { "uploads/ds-week8": "8주차 강의 자료" }, ...template ? { template } : {} });
+}
+
+// SK03.9 (memo C2): a data-focus deck adds one data slide whose every number cites a synthetic lab-result source.
+export async function dataDeck(): Promise<ReportDeckSpec> {
+  const deck = await courseDeck("data-focus");
+  const S8 = { key: "S8", title: "8주차 실습 측정표", artifactId: "uploads/ds-lab8", revisionId: "r1", locator: "p. 2" };
+  const pt = (label: string, value: number, unit: string) => ({ label, value, unit, source: "S8" });
+  const data: ReportSlide = { id: "data-1", type: "data", title: "그래프 크기별 BFS 탐색 시간",
+    stats: [pt("측정 그래프 수", 4, "개"), pt("최대 정점 수", 50000, "개"), pt("최대 탐색 시간", 63, "ms")],
+    chart: { kind: "bar", label: "정점 수별 평균 탐색 시간", unit: "ms",
+      bars: [pt("1,000 정점", 1.3, "ms"), pt("5,000 정점", 6.1, "ms"), pt("10,000 정점", 12.4, "ms"), pt("50,000 정점", 63, "ms")] },
+    takeaway: "탐색 시간은 정점 수에 거의 비례해 늘어난다. O(V+E)와 맞는 결과다." };
+  const slides = deck.slides.flatMap((s): ReportSlide[] => s.type !== "closing" ? [s]
+    : s.id === "closing-1" ? [data, { ...s, sources: [...s.sources, "S8"] }] : [s]);
+  return { ...deck, sources: [...deck.sources, S8], slides };
 }

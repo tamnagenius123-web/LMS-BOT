@@ -138,3 +138,44 @@ export const pickThreads = (fetcher: typeof fetch = fetch) => pick<GmailThreadSu
 export const pickFolders = (create = false, fetcher: typeof fetch = fetch) => pick<DriveFolderChoice>("folders", "folders", create ? "POST" : "GET", fetcher);
 /** The student's own stored recordings. */
 export const pickRecordings = (fetcher: typeof fetch = fetch) => pick<RecordingChoice>("recordings", "recordings", "GET", fetcher);
+
+// ---------- SK03.7: export an SK03 deck to a new Google Slides presentation ----------
+// POST /api/student/workspace/slides-export {deck}. "created" means Google made the presentation; whether it matches the
+// plan is readback.result, which the caller must show (a FAILED readback is never presented as a clean export).
+export interface SlidesLossView { code: string; element: string; detail: string }
+export type SlidesExportResult =
+  | { status: "created"; url: string; losses: SlidesLossView[]; readback: { result: "PASSED" | "FAILED"; mismatches: string[] } }
+  | { status: "failed"; reason: string };
+
+const SLIDES_URL = /^https:\/\/docs\.google\.com\/presentation\/d\/[A-Za-z0-9_-]{1,200}\/edit$/;
+export function parseSlidesExport(raw: unknown): Extract<SlidesExportResult, { status: "created" }> | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { status, url, losses, readback } = raw as Record<string, unknown>;
+  const rb = readback as { result?: unknown; mismatches?: unknown } | null;
+  if (status !== "ok" || typeof url !== "string" || !SLIDES_URL.test(url) || !Array.isArray(losses) || !rb
+    || (rb.result !== "PASSED" && rb.result !== "FAILED") || !Array.isArray(rb.mismatches)
+    || !rb.mismatches.every(m => typeof m === "string") || (rb.result === "PASSED") !== (rb.mismatches.length === 0)
+    || !losses.every((l: Record<string, unknown> | null) => !!l && typeof l.code === "string" && typeof l.element === "string" && typeof l.detail === "string"))
+    return null;
+  return { status: "created", url, losses: (losses as SlidesLossView[]).map(l => ({ code: l.code, element: l.element, detail: l.detail })),
+    readback: { result: rb.result, mismatches: rb.mismatches as string[] } };
+}
+
+export async function exportSlides(deck: unknown, fetcher: typeof fetch = fetch): Promise<SlidesExportResult> {
+  try {
+    const response = await fetcher("/api/student/workspace/slides-export", { ...base, method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ deck }),
+      signal: AbortSignal.timeout(60_000) });
+    const data = await response.json().catch(() => null) as Record<string, unknown> | null;
+    if (response.ok) return parseSlidesExport(data) ?? { status: "failed", reason: "Slides 결과를 읽지 못했어요. Drive에서 직접 확인해 주세요." };
+    if (response.status === 401) return { status: "failed", reason: "먼저 학생 계정으로 로그인해 주세요." };
+    if (response.status === 400) return { status: "failed", reason: "이 발표 자료는 Slides로 옮길 수 없는 형식이에요." };
+    if (response.status === 409) return { status: "failed", reason: data?.code === "scope_not_granted"
+      ? "Drive 권한을 허용하지 않아 Slides를 만들지 않았어요. 설정 · Google Workspace에서 다시 연결해 주세요."
+      : REFUSALS[String(data?.code)] ?? "요청을 처리하지 않았어요." };
+    if (response.status === 502) return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${Number(data?.googleStatus) || "?"}).` };
+    if (response.status === 503) return { status: "failed", reason: data?.reason === "oauth_app_not_configured"
+      ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
+    return { status: "failed", reason: "지금은 처리할 수 없어요." };
+  } catch { return { status: "failed", reason: "네트워크에 연결하지 못했어요." }; }
+}

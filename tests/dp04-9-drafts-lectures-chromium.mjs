@@ -1,0 +1,129 @@
+// DP04.9 slice 2: option C 과제 초안 (assignment drafts) and 저장된 강의 자료 (lectures and highlights) under injected failures,
+// over the shared helper (tests/live-failure-injection.mjs). Build first (node apps/web/build.mjs), then:
+//   node --import tsx tests/dp04-9-drafts-lectures-chromium.mjs        (synthetic data only, 1440 and 390)
+// Drafts: a generate refused for lost sign-in (401) or permission (403) says so instead of vanishing; 503, timeout and
+// offline keep a working retry with the same request. Lectures: 503, timeout and offline name the failure and offer a
+// 재시도 that works once the network heals; a highlight frame whose image fails shows its honest fallback.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { ORIGINALS, LONG_TITLE } from "../apps/web/scripts/check-scenarios.mjs";
+import { LEAK_SENTINEL, LOADING, leaked, mountLiveApp } from "./live-failure-injection.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
+const origin = "https://dp04-9-drafts-lectures.invalid", TENANT = "app:test", A2 = "test-assignment-a2";
+const BODY = ORIGINALS[A2].body, QUOTE = "9월 22일 22:15까지 제출", start = BODY.indexOf(QUOTE);
+const pin = { artifactId: A2, revisionId: "1" };
+const DRAFT = { draft: { artifactId: "assignment-draft/" + "d".repeat(64), revisionId: "e".repeat(64) }, draftHash: "d".repeat(64),
+  title: "테스트 과제 초안", body: "테스트 초안입니다. 보고서는 9월 22일 22:15까지 제출해요.", evidence: [{ start, end: start + QUOTE.length, text: QUOTE, sourceRef: pin }] };
+const ref = (artifactId, extra = {}) => ({ tenantId: TENANT, artifactId, revisionId: "1", ...extra });
+const transcript = ref("test-lecture/a/week3/transcript");
+const HIGHLIGHT_LECTURE = { title: "테스트 과목 A 3주차 강의", sourceRef: ref("test-lecture/a/week3/source"), bundleRef: ref("test-lecture/a/week3/bundle"),
+  transcriptRef: transcript, status: "complete", gaps: [], highlightStatus: "ready",
+  highlights: [{ candidateId: "test-candidate-1", playbackSeconds: 12, selectionReason: "테스트 장면 선택 이유",
+    transcriptRef: { ...transcript, anchor: { kind: "time", startSeconds: 0, endSeconds: 30 } } }],
+  segments: [{ index: 0, startSeconds: 0, endSeconds: 30, text: "테스트용 합성 전사입니다.", transcriptRef: transcript }] };
+
+const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+const results = [];
+const check = async (name, fn) => {
+  try { await fn(); results.push([name, true]); console.log("PASS " + name); }
+  catch (e) { results.push([name, false]); console.log("FAIL " + name + " — " + String(e.message).split("\n")[0].slice(0, 220)); }
+};
+const bodyText = page => page.evaluate(() => document.body.innerText);
+
+async function open(width, answer) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
+  const net = await mountLiveApp(context, { html, origin, answer });
+  const page = await context.newPage(); page.setDefaultTimeout(8000);
+  return { context, net, page };
+}
+/** 오늘 → 새로 온 것 → the long assignment → 본문 열기 → 원문 보기 → 과제 초안. */
+async function draftSection(page) {
+  await page.goto(origin + "/?onboarding=0#today");
+  const card = page.getByRole("region", { name: "새로 온 것", exact: true }).locator("article").filter({ hasText: LONG_TITLE });
+  await card.getByRole("button", { name: "본문 열기", exact: true }).click();
+  return page.getByRole("dialog", { name: "원문 보기", exact: true }).getByRole("region", { name: "과제 초안" });
+}
+const generate = section => section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" });
+
+try {
+  for (const width of [1440, 390]) {
+    for (const [mode, named] of [["401", /로그인/], ["403", /권한/]]) {
+      await check(`${width} draft generate ${mode}: the refusal is named (${named}), nothing leaks, no spinner`, async () => {
+        const { context, net, page } = await open(width);
+        try {
+          const section = await draftSection(page);
+          net.fail(["/api/student/assignment-drafts"], mode);
+          await generate(section).click();
+          const dialog = page.getByRole("dialog", { name: "원문 보기", exact: true });
+          await dialog.getByText(named).first().waitFor();
+          const text = await dialog.innerText();
+          assert.equal(leaked(await bodyText(page)), false);
+          assert.doesNotMatch(text, /만들고 있어요/);
+          assert.equal(text.includes(DRAFT.body), false, "no draft is shown");
+        } finally { await context.close(); }
+      });
+    }
+    for (const mode of ["503", "timeout", "offline"]) {
+      await check(`${width} draft generate ${mode}: named, retry with the same request works after healing`, async () => {
+        const bodies = [];
+        const { context, net, page } = await open(width, (method, path, body) => {
+          if (path === "/api/student/assignment-drafts") { bodies.push(body); return [200, DRAFT]; }
+          return undefined;
+        });
+        try {
+          const section = await draftSection(page);
+          net.fail(["/api/student/assignment-drafts"], mode);
+          await generate(section).click();
+          await section.getByText(/초안을 확인할 수 없어요|연결/).first().waitFor();
+          assert.doesNotMatch(await section.innerText(), /만들고 있어요/);
+          assert.equal(leaked(await bodyText(page)), false);
+          net.heal();
+          await generate(section).click();
+          await section.getByText(DRAFT.body).waitFor();
+          assert.ok(bodies.length >= 1 && bodies.every(b => b.requestId === bodies[0].requestId), "the retry reuses the paid request");
+        } finally { await context.close(); }
+      });
+    }
+    for (const mode of ["503", "timeout", "offline"]) {
+      await check(`${width} lectures ${mode}: named with 재시도, which works after healing; nothing leaks`, async () => {
+        const { context, net, page } = await open(width);
+        try {
+          await page.goto(origin + "/?onboarding=0#courses");
+          const panel = page.getByRole("region", { name: "저장된 강의 자료", exact: true });
+          await panel.getByRole("combobox", { name: "과목", exact: true }).selectOption({ index: 1 });
+          net.fail(["/api/student/lectures"], mode);
+          await panel.getByRole("button", { name: "강의 조회", exact: true }).click();
+          await panel.getByText("강의 자료를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.").waitFor();
+          assert.equal(leaked(await bodyText(page)), false);
+          assert.doesNotMatch(await panel.innerText(), LOADING);
+          net.heal();
+          await panel.getByRole("button", { name: "재시도" }).click();
+          await panel.getByText("테스트 과목 A 3주차 강의").waitFor();
+        } finally { await context.close(); }
+      });
+    }
+    await check(`${width} lectures: a highlight frame whose image fails shows the honest fallback`, async () => {
+      const { context, page } = await open(width, (method, path, body, query) => {
+        if (path === "/api/student/lectures" && query.get("frame")) return [503, { detail: LEAK_SENTINEL }];
+        if (path === "/api/student/lectures") return [200, { status: "ready", lectures: [HIGHLIGHT_LECTURE], cursor: null }];
+        return undefined;
+      });
+      try {
+        await page.goto(origin + "/?onboarding=0#courses");
+        const panel = page.getByRole("region", { name: "저장된 강의 자료", exact: true });
+        await panel.getByRole("combobox", { name: "과목", exact: true }).selectOption({ index: 1 });
+        await panel.getByRole("button", { name: "강의 조회", exact: true }).click();
+        // The broken image hides itself and its fallback line shows in its place (the img is never left broken on screen).
+        await panel.getByText("장면 이미지를 불러오지 못했어요.").waitFor();
+        assert.equal(await panel.locator("img:visible").count(), 0);
+        assert.equal(leaked(await bodyText(page)), false);
+      } finally { await context.close(); }
+    });
+  }
+} finally { await browser.close(); }
+const failed = results.filter(([, ok]) => !ok);
+console.log(`\n${results.length - failed.length}/${results.length} DP04.9 draft and lecture scenarios passed`);
+process.exit(failed.length ? 1 : 0);

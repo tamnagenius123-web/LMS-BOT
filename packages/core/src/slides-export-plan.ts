@@ -51,6 +51,8 @@ export function deckElements(deck: ReportDeckSpec): string[] {
     const id = `${slide.id}.${slot.name}`;
     if (slot.kind === "bullets") return [id, ...slot.bullets.flatMap((b, i) => [`${id}[${i}]`, ...b.sources.map(k => `${id}[${i}].cite.${k}`)])];
     if (slot.kind === "sources") return [id, ...slot.sources.map(src => `${id}.${src.key}`)];
+    if (slot.kind === "stats") return [id, ...slot.stats.map((_, i) => `${id}[${i}]`)];
+    if (slot.kind === "chart") return [id, ...slot.chart.bars.map((_, i) => `${id}[${i}]`)];
     return [id];
   })]);
 }
@@ -112,6 +114,9 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         record(id, start, []);
         continue;
       }
+      // Unreachable while the plan covers minimal-report only (refused above); named so a new slot kind cannot slip through.
+      if (slot.kind === "stats" || slot.kind === "chart") throw new Error(`the Slides plan has no mapping for ${slot.kind} slots`);
+      if (slot.kind === "bullets" && slot.card) throw new Error("the Slides plan has no mapping for card bullets");
       box(objectId, page, "TEXT_BOX", slot.box);
       if (slot.kind === "text") {
         requests.push({ insertText: { objectId, insertionIndex: 0, text: slot.text } });
