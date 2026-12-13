@@ -25,6 +25,15 @@ const BODY = "과제 안내: 9월 18일까지 보고서를 올려 주세요.";
 const DATE = { text: "9월 18일", span: { start: BODY.indexOf("9월 18일"), end: BODY.indexOf("9월 18일") + 6 }, status: "resolved", basis: "absolute",
   date: "2026-09-18", endDate: null, time: null, weekday: null, reason: null, flags: [], segmentIndex: null };
 
+/** Applied events in all three statuses (their own sources, so no course-date row is folded into them). */
+const applied = (n, status, date) => {
+  const text = `9월 ${Number(date.slice(8))}일`, body = `안내: ${text} 실습`;
+  return { eventKey: "ev-" + n, courseKey: COURSES[1].id, status, date, time: null, periodStart: null, reason: null,
+    source: { artifactId: "art-ev-" + n, revisionId: "rev-1" },
+    candidate: { ...DATE, text, span: { start: body.indexOf(text), end: body.indexOf(text) + text.length }, date } };
+};
+const APPLIED = [applied(1, "confirmed", "2026-09-16"), applied(2, "proposed", "2026-09-17"), applied(3, "cancelled", "2026-09-21")];
+
 async function live(page) {
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
@@ -39,6 +48,7 @@ async function live(page) {
         ? [{ artifactId: "art-1", revisionId: "rev-1", title: "보고서 과제", kind: "assignment", dates: [DATE] }] : [] } });
       if (cmd.action === "date-source") return route.fulfill({ json: { title: "보고서 과제", body: BODY } });
     }
+    if (url.pathname === "/api/student/calendar") return route.fulfill({ json: { events: APPLIED, pending: false, cursor: null } });
     return route.fulfill({ status: 503, json: { status: "unavailable" } });
   });
 }
@@ -89,6 +99,20 @@ try {
       if (kind === "live") await page.waitForFunction(() => document.querySelector("#c-mo .mo-cnt"), null, { timeout: 5000 });
       if (shots) await settle(page), await page.screenshot({ path: `${shots}/c-calendar-${kind}-month-${width}.png`, fullPage: true });
       let a = await audit(page); assert.deepEqual(a, { small: [], hscroll: false }, label + " month audit");
+      if (kind === "live" && width > 760) {
+        // applied rows read by status: confirmed solid, proposed dashed, cancelled struck; candidates dashed
+        const look = await page.evaluate(() => Object.fromEntries([["confirmed", "2026-09-16"], ["proposed", "2026-09-17"], ["cancelled", "2026-09-21"], ["candidate", "2026-09-18"]].map(([k, iso]) => {
+          const el = document.querySelector(`#c-mo .mo-c[data-iso="${iso}"] ${k === "candidate" ? ".lms-cd-open" : `.lms-ac-event[data-status="${k}"] .lms-ac-open`}`);
+          const cs = el && getComputedStyle(el);
+          return [k, cs ? { outline: cs.outlineStyle, deco: cs.textDecorationLine, bg: cs.backgroundColor } : null];
+        })));
+        assert.ok(look.confirmed && look.proposed && look.cancelled && look.candidate, label + " month rows present " + JSON.stringify(look));
+        assert.equal(look.confirmed.outline, "none", label + " confirmed is solid");
+        assert.equal(look.proposed.outline, "dashed", label + " proposed is dashed");
+        assert.equal(look.candidate.outline, "dashed", label + " candidate is dashed");
+        assert.match(look.cancelled.deco, /line-through/, label + " cancelled is struck");
+        assert.notEqual(look.confirmed.bg, look.proposed.bg, label + " confirmed and proposed differ");
+      }
       // the grid: one tab stop on today; Tab from the tablist reaches it; arrows move, the agenda follows
       const todayIso = kind === "live" ? "2026-09-15" : "2026-12-03", step = kind === "live" ? "2026-09-18" : "2026-12-04";
       assert.equal(await page.$$eval("#c-mo .mo-c[tabindex='0']", e => e.map(x => x.dataset.iso).join()), todayIso);

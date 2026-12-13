@@ -125,7 +125,7 @@ export function initCalendar(app: AppC): ViewMod {
         : `<div class="mo-items">${its.slice(0, 3).map(i => `<span class="mo-i ${KIND_CLS[i.kind]}">${i.kind === "deadline" ? "◆ " : i.kind === "candidate" ? "◇ " : i.kind === "video" ? "▶ " : i.kind === "confirmed" ? "✓ " : ""}${esc(i.text)}</span>`).join("")}${its.length > 3 ? `<span class="mo-more">+${its.length - 3}</span>` : ""}</div>`;
       return `<div class="mo-c ${c.out ? "out" : ""} ${c.today ? "td" : ""} ${c.week ? "cw" : ""} ${c.weekend ? "we" : ""}" role="gridcell" tabindex="${c.iso === sel ? 0 : -1}" aria-selected="${c.iso === sel}" data-iso="${c.iso}" aria-label="${esc(label)}"><span class="mo-n">${c.n}</span>${inner}</div>`;
     };
-    const legend = lv ? '<div class="legend mo-legend"><span><i class="lg-applied"></i>학교 원문에 적힌 일정 (확정·제안·취소)</span><span><i class="lg-cand"></i>◇ 후보 · 확인 전</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span><span class="muted">이번 달만 읽어요</span></div>'
+    const legend = lv ? '<div class="legend mo-legend"><span><i class="lg-applied"></i>확정 · 학교 원문</span><span><i class="lg-cand"></i>제안 · ◇ 후보 · 확인 전</span><span class="lg-x">취소</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span><span class="muted">이번 달만 읽어요</span></div>'
       : '<div class="legend mo-legend"><span><i class="lg-dl"></i>◆ 마감 (LMS)</span><span><i class="lg-cand"></i>◇ 후보 · 확인 전</span><span><span class="vid t-mono">▶</span>영상에서만</span><span><i class="lg-mine"></i>✓ 내가 확정</span></div>';
     return `${legend}<div class="mo" role="grid" aria-labelledby="c-cal-title" id="c-mo"><div class="mo-hr" role="row">${DOW.map((d, i) => `<span role="columnheader" class="${i >= 5 ? "we" : ""}">${d}</span>`).join("")}</div>
       ${rows.map(r => `<div class="mo-r" role="row">${r.map(cell).join("")}</div>`).join("")}</div>
@@ -153,9 +153,9 @@ export function initCalendar(app: AppC): ViewMod {
   /** Live agenda: '없어요' only when both elements rendered nothing (they decide what belongs to the day). */
   function syncAgenda() {
     const ag = $("#c-mo-agenda .ag-live"), none = $("[data-ag-none]");
-    if (ag && none) none.hidden = !!ag.querySelector("button, .lms-lecture-candidate");
+    if (ag && none) none.hidden = !!ag.querySelector(".lms-ac-event, .lms-cd-item, .lms-lecture-candidate");
     $$("#c-mo .mo-c").forEach(cell => {
-      const n = cell.querySelectorAll(".mo-items button, .mo-items .lms-lecture-candidate").length;
+      const n = cell.querySelectorAll(".mo-items .lms-ac-event, .mo-items .lms-cd-item, .mo-items .lms-lecture-candidate").length;
       if (!cell.querySelector(".mo-items[inert]")) return;
       cell.querySelector(".mo-cnt")?.remove();
       if (n) cell.querySelector(".mo-n")?.insertAdjacentHTML("afterend", `<span class="mo-cnt" aria-hidden="true">${n}</span>`);
@@ -207,7 +207,7 @@ export function initCalendar(app: AppC): ViewMod {
     const live = vm.source === "live", one = days.length === 1 && mode === "day";
     // live: the week knows the timetable's weekdays and periods only (종일 줄의 과목 칩); no times, no 휴강 judgement yet
     const weWord = !live ? (weTotal ? `일정 ${weTotal}` : "일정 없음") : vm.availability.courses.state !== "ok" ? "모름" : weTotal ? `수업 ${weTotal}` : "수업 없음";
-    return `<div class="legend">${live ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span><span><i class="lg-applied"></i>학교 원문에 적힌 일정</span><span><i class="lg-cand"></i>◇ 후보 · 확인 전</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
+    return `<div class="legend">${live ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span><span><i class="lg-applied"></i>확정 · 학교 원문</span><span><i class="lg-cand"></i>제안 · ◇ 후보 · 확인 전</span><span class="lg-x">취소</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
       <div class="wk ${one ? "one" : ""}" style="--days:${days.length}">
         <div class="wk-h"><div></div>${days.map(i => { const d = vm.week.days[i]; const inner = `${esc(d?.dow ?? "")} <span class="dn">${d?.date ?? ""}</span>${d?.today ? '<span class="tag acc today-tag">오늘</span>' : ""}`; return `<div class="${d?.today ? "today-h" : ""}">${one ? inner : `<button type="button" class="wk-day" data-day-open="${i}" aria-label="${esc(d?.dow ?? "")}요일 ${d?.date ?? ""}일 하루 보기">${inner}</button>`}</div>`; }).join("")}${one ? "" : '<div class="we we-h">토·일</div>'}</div>
         <div class="wk-ad"><div>종일</div>${days.map(i => `<div data-ad="${i}">${pins(i)}</div>`).join("")}${one ? "" : '<div class="we-a"></div>'}</div>
