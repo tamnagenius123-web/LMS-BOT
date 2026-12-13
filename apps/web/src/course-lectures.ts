@@ -1,6 +1,6 @@
 import { expiredBlock, isSessionExpired } from "./live/session-expired.js";
 import { z } from "zod";
-import { boundCourseSelect } from "./course-select.js";
+import { COURSE_LABEL_STYLE, COURSE_SELECT_STYLE, nameChosenCourse } from "./course-select.js";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { StudentLecture, StudentLectureNoticeComparison, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
 import { LECTURE_STEPS, type LectureStep } from "../../../packages/contracts/src/lecture-pipeline.js";
@@ -83,8 +83,8 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
   panel.setAttribute("aria-label", "저장된 강의 자료");
   panel.style.minWidth = "0"; panel.style.overflowWrap = "anywhere"; panel.style.marginTop = "1.5rem";
   const select = el("select"), label = el("label", "과목 ");
-  label.append(select);
-  const nameCourse = boundCourseSelect(label, select);
+  label.style.cssText = COURSE_LABEL_STYLE; select.style.cssText = COURSE_SELECT_STYLE; label.append(select);
+  const nameCourse = () => nameChosenCourse(select);
   const query = el("button", "강의 조회"); query.type = "button";
   const controls = el("div"); controls.style.display = "flex"; controls.style.flexWrap = "wrap"; controls.style.gap = ".5rem";
   controls.append(label, query);
