@@ -89,7 +89,7 @@ for (const [label, fault, status] of [
   ["speech profile", new ModelFault("speech_provider_required", CANARY), "speech_provider_required"],
   ["budget", new ModelFault("budget_wait", CANARY), "waiting_budget"],
   ["active paid call", Object.assign(new PaidCallActive(), { message: CANARY, name: CANARY }), "waiting_paid_call"],
-  ["reauthentication", new SpeechNotCharged("reauth_required", CANARY), "partial"],
+  ["reauthentication", new SpeechNotCharged("reauth_required", CANARY), "reauth_required"], // U62: its own outcome, not a retrying partial
   ["provider refusal", new SpeechNotCharged("provider_failed", CANARY), "partial"],
 ] as const) {
   test(`media preserves ${label} classification with private diagnostics excluded`, async t => {

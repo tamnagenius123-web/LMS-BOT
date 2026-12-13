@@ -2,6 +2,7 @@ import { expiredBlock, isSessionExpired } from "./live/session-expired.js";
 import { z } from "zod";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import type { StudentLecture, StudentLectureNoticeComparison, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
+import { LECTURE_STEPS, type LectureStep } from "../../../packages/contracts/src/lecture-pipeline.js";
 
 export const LECTURES_INVALIDATED_EVENT = "student-lectures-invalidated";
 export const LECTURE_COMPARISON_SAVED_EVENT = "student-lecture-comparison-saved";
@@ -34,7 +35,8 @@ const compared = z.strictObject({ status: z.literal("compared") });
 const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), sourceRef: ref, bundleRef: ref, transcriptRef: ref.nullable(),
   status: z.enum(["complete", "partial", "processing", "failed"]), segments: z.array(segment), gaps: z.array(gap),
   highlights: z.array(highlight), highlightStatus: z.enum(["unavailable", "ready"]), noticeComparison: comparison.optional(),
-  waiting: z.literal("speech_route_required").optional(),
+  waiting: z.enum(["speech_route_required", "speech_key_rejected"]).optional(),
+  stoppedAt: z.enum(LECTURE_STEPS).optional(),
 }).refine(value => {
   const tenant = value.sourceRef.tenantId;
   return value.bundleRef.tenantId === tenant && (!value.transcriptRef || value.transcriptRef.tenantId === tenant)
@@ -62,6 +64,8 @@ const waiting = (reason: StudentLectureNoticeComparison["pendingReason"], unreso
   }
 };
 const time = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+const STEP_NAMES: Record<LectureStep, string> = { resolve: "영상 확인", "download.prepare": "다운로드 준비", "download.complete": "다운로드",
+  "audio.extract": "오디오 추출", transcribe: "전사", stitch: "전사 정리" };
 const states = { complete: "전사 완료", partial: "일부 전사 · 전사가 없는 구간을 확인해 주세요.", processing: "전사 처리 중", failed: "전사 처리 실패" };
 const accessFailure = (status: number) => status === 401 ? "학생 계정을 다시 연결해 주세요."
   : status === 403 ? "이 과목의 강의를 볼 권한이 없어요. 계정과 수강 상태를 확인해 주세요."
@@ -175,6 +179,11 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
         // LV02.1: transcription runs on the student's own key; tell them what to add.
         if (lecture.waiting === "speech_route_required" && lecture.status === "processing")
           article.append(el("p", "강의 전사를 하려면 연결 설정에서 내 OpenRouter 키를 '강의 전사'에 연결해 주세요."));
+        // U62: a stopped lecture says why.
+        if (lecture.waiting === "speech_key_rejected" && lecture.status === "processing")
+          article.append(el("p", "강의 전사에 연결한 OpenRouter 키가 거절됐어요. 설정에서 키를 확인해 주세요."));
+        if (lecture.stoppedAt && lecture.status === "failed")
+          article.append(el("p", `${STEP_NAMES[lecture.stoppedAt]} 단계에서 멈췄어요.`));
         const spoken: { startSeconds: number; endSeconds: number; node: HTMLElement }[] = [];
         for (const segment of lecture.segments) {
           const text = el("p", segment.text); text.style.whiteSpace = "pre-wrap";
