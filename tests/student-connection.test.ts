@@ -380,18 +380,20 @@ test("a verified legacy session reconnects without changing its owner or stored 
   assert.equal(f.secretStores.size, 0, "legacy authority is retained without duplicating its credential");
 });
 
-test("an unverified legacy session cannot map a school ID or write credentials", async t => {
+test("an unverified legacy session cannot map a school ID: a connect over it reaches a new app tenant, never the legacy owner", async t => {
   const f = authorityFixture(); t.after(f.close);
   const token = "d".repeat(64);
   await f.runtime.putSession(createHash("sha256").update(token).digest("hex"), {
     tenantId: TENANT, userId: LOGIN_ID, enabledCapabilities: ["read-source"],
     expiresAt: "2099-01-01T00:00:00Z", revokedAt: null,
   });
+  // DP04.39: the unverified legacy session reads as no session, so this is a cookieless connect (one submit).
   const response = await connect({ ...f.env, LMS_VERIFY: verified }, undefined, "__Host-lms-session=" + token);
-  assert.equal(response.status, 401);
-  assert.deepEqual(await response.json(), { status: "sign_in_required" });
-  assert.match(response.headers.get("set-cookie")!, /Max-Age=0/);
-  assert.equal(f.state.sql.rows("SELECT 1 FROM sqlite_master WHERE name='credential_secrets'").length, 0);
-  assert.equal(f.secretStores.size, 0);
-  assert.equal(f.identityStores.size, 0);
+  assert.equal(response.status, 200);
+  const next = /__Host-lms-session=([^;]+)/.exec(response.headers.get("set-cookie")!)![1]!;
+  assert.notEqual(next, token);
+  const session = await readAppSession(next, authorityBrowserEnv(f.env).APP_SESSIONS!);
+  assert.ok(session);
+  assert.notEqual(session.tenantId, TENANT); assert.notEqual(session.userId, LOGIN_ID);
+  assert.match(session.tenantId, /^app:[a-f0-9]{32}$/);
 });
