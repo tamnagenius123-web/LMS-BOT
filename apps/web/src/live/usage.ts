@@ -44,5 +44,5 @@ export function usageView(read?: UsageRead): { availability: Availability; usage
   }));
   const summary = [date, "정산 " + spent, "오늘 접수분 예약 " + currency(heldUSD),
     capUSD === null ? "일일 한도 정보 없음" : "일일 한도 " + limit, ...parts.map(p => p.label + " " + p.amount)];
-  return { usage: { spent, limit, fraction: fraction(spentUSD), parts }, availability: { state: "ok", reason: summary.join(" · ") } };
+  return { usage: { spent, limit, fraction: fraction(spentUSD), parts, held: currency(heldUSD), heldFraction: fraction(heldUSD) }, availability: { state: "ok", reason: summary.join(" · ") } };
 }
