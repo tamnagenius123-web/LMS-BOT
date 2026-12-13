@@ -284,7 +284,7 @@ export function initNotes(app: AppC): ViewMod {
   }
   function proposeAI(kind: Extract<ProposalKind, `note-${string}`>) {
     const p = page(); if (!p) return;
-    if (app.live()) { ask = null; app.toast(m().availability.agent.reason, { mono: "연결 전" }); render(); return; }
+    if (app.live()) { ask = null; app.toast(m().availability.agent.reason, { mono: "에이전트" }); render(); return; }
     const afterId = ask?.replaceId ? (p.blocks[p.blocks.findIndex(b => b.id === ask?.replaceId) - 1]?.id ?? null) : ask?.afterId ?? p.blocks.at(-2)?.id ?? null;
     const replace = ask?.replaceId;
     ask = null;
