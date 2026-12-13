@@ -85,11 +85,12 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
       // draft, so only the refinement stops (DP04.9). A save conflict (DP04.33) keeps the draft too: the note it makes
       // was saved before and changed elsewhere since, and the gateway refused to write over that change (savedElsewhere).
-      // A gone draft or a conflicting first request still withdraws the dialog.
+      // A gone draft still withdraws the dialog. TF01.3: a spent first request (409) does not; the generate step offers a
+      // new request in the same logical run instead.
       // DP04.27: an expired session (401) withdraws nothing: the drafts stay, the step says so (see stopped()).
       if (await isOwnKeyRefused(response)) throw new DraftRequestError(424);
       if (response.status === 403) withdraw("이 과제로 초안을 만들 권한이 없어요. 학생 계정 연결을 확인해 주세요.");
-      else if (response.status === 404 || (response.status === 409 && suffix === "")) dispose();
+      else if (response.status === 404) dispose();
       throw new DraftRequestError(response.status);
     }
     return response.json();
@@ -156,10 +157,10 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   generate.addEventListener("click", async () => {
     if (!current() || generate.disabled) return;
     generate.disabled = true; status.textContent = "과제 초안을 만들고 있어요.";
-    const requestId = requests.get(key) ?? crypto.randomUUID();
+    const requestId = requests.get(key) ?? crypto.randomUUID(), retryOf = requests.get("retry-of:" + key);
     requests.set(key, requestId);
     try {
-      const data = await post("", { requestId });
+      const data = await post("", { requestId, ...retryOf ? { retryOf } : {} });
       if (!current()) return;
       const parsed = checkedDraft(data);
       draft = parsed;
@@ -168,7 +169,12 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       status.textContent = "초안과 원문 근거를 검토한 뒤 노트로 저장할 수 있어요.";
     } catch (error) {
       if (!current() || stopped(error, generate)) return;
-      status.textContent = "초안을 확인할 수 없어요. 모델 연결과 사용 한도를 확인한 뒤 같은 요청으로 다시 시도해 주세요.";
+      // TF01.3: 409 means this request already failed after admission and is closed; it is never sent again. The next
+      // click is a new paid request in the same logical run (retryOf names the first), and only the student starts it.
+      if (error instanceof DraftRequestError && error.status === 409) {
+        requests.set("retry-of:" + key, retryOf ?? requestId); requests.set(key, crypto.randomUUID());
+        status.textContent = "이전 요청은 실패한 채로 닫혔어요. 다시 누르면 새 요청으로 초안을 만들어요 (새 유료 호출).";
+      } else status.textContent = "초안을 확인할 수 없어요. 모델 연결과 사용 한도를 확인한 뒤 같은 요청으로 다시 시도해 주세요.";
       generate.disabled = false;
     }
   });
