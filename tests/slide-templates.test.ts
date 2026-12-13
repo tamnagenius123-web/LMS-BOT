@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { renderReportDeck, validateReportDeck } from "../packages/core/src/slide-deck.js";
+import { renderReportDeck, reportSlots, validateReportDeck } from "../packages/core/src/slide-deck.js";
+import { planSlidesExport } from "../packages/core/src/slides-export-plan.js";
 import { compileDesign } from "../packages/core/src/slide-design.js";
 import { SK03_PROFILE } from "../packages/core/src/slide-profile.js";
 import { contrast, lintTemplate, type SlideTemplate } from "../packages/core/src/slide-template.js";
@@ -71,4 +72,12 @@ test("a deck pinned to another template revision, or to an unknown template, is 
   assert.throws(() => validateReportDeck({ ...deck, template: "constructor" }), /unknown SK03 template constructor/);
   const minimal = await courseDeck();
   assert.throws(() => validateReportDeck({ ...minimal, template: "bold-title", templateRevision: bold.revision }), /1\.\.5 bullets/);
+});
+
+test("one slot model feeds every target: bold-title slots come from its template, and the minimal-report Slides plan refuses it", async () => {
+  const deck = await courseDeck("bold-title");
+  const cover = reportSlots(deck.slides[0]!, deck);
+  assert.deepEqual(cover.map(s => s.name), bold.slides.cover.map(s => s.slot));
+  assert.deepEqual(cover[1]!.box, [64, 200, 1152, 220]);
+  assert.throws(() => planSlidesExport(deck, tokens), /Slides plan covers minimal-report only, not bold-title/);
 });

@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 254 + GitHub PR merged_at timeline",
-  "units_revision": 254,
+  "generated_from": "units.json revision 255 + GitHub PR merged_at timeline",
+  "units_revision": 255,
   "total_units": 257,
   "states": {
-    "merged": 185,
+    "merged": 188,
     "blocked_source": 9,
-    "unclaimed": 52,
-    "claimed": 10,
+    "unclaimed": 44,
+    "claimed": 15,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 185,
+  "merged_units_on_curve": 188,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T00:17:35+09:00",
-  "merged_prs_total": 942,
+  "last_unit_merge_kst": "2026-12-14T00:23:17+09:00",
+  "merged_prs_total": 948,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T00:27:07+09:00",
+  "last_pr_merge_kst": "2026-12-14T00:31:16+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -63,7 +63,7 @@
     "12-02 17:00": 6,
     "12-13 22:00": 20,
     "12-13 23:00": 98,
-    "12-14 00:00": 52
+    "12-14 00:00": 58
   },
   "pr_peak_hour_kst": "12-13 23:00",
   "pr_peak_count": 98,
@@ -78,12 +78,12 @@
     "BA02": {
       "state": "merged",
       "descendants_total": 169,
-      "descendants_not_merged": 58
+      "descendants_not_merged": 56
     },
     "MY01": {
       "state": "merged",
       "descendants_total": 140,
-      "descendants_not_merged": 51
+      "descendants_not_merged": 48
     }
   },
   "ready_to_start": [],
@@ -196,9 +196,9 @@
     "0.12.0": {
       "total": 48,
       "states": {
-        "merged": 36,
-        "unclaimed": 10,
-        "claimed": 2
+        "merged": 37,
+        "unclaimed": 3,
+        "claimed": 8
       }
     },
     "1.0.0": {
@@ -238,9 +238,9 @@
       "total": 32,
       "states": {
         "blocked_authorization": 1,
-        "merged": 22,
-        "claimed": 6,
-        "unclaimed": 3
+        "merged": 24,
+        "claimed": 5,
+        "unclaimed": 2
       }
     }
   },

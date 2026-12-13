@@ -2,7 +2,7 @@ import type { EvidenceRef } from "../../contracts/src/artifacts.js";
 import type { StudySummary } from "../../contracts/src/study-summary.js";
 import type { CompiledTokens } from "./slide-design.js";
 import { resolveDeckProfile, type ProfilePin } from "./slide-profile.js";
-import { isText, type SlideTemplate, type SlotDef } from "./slide-template.js";
+import { isText, type Box, type SlideTemplate } from "./slide-template.js";
 import { SLIDE_TEMPLATES } from "./slide-templates/index.js";
 
 // SK03.5 (memo H1) and SK03.8+ (memo C*): a course-source DeckSpec rendered through a registered template
@@ -115,42 +115,62 @@ export function validateReportDeck(deck: ReportDeckSpec): void {
     throw new Error("the closing slides list every cited source");
 }
 
-// ---------- render ----------
+// ---------- slots and render ----------
+export type { Box } from "./slide-template.js";
 const esc = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const script = (text: string) => /[\u1100-\u11FF\u3130-\u318F\uAC00-\uD7A3]/.test(text) ? "ko" : "latin";
-const pos = ([x, y, w, h]: SlotDef["box"]) => `left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
+const pos = ([x, y, w, h]: Box) => `left:${x}px;top:${y}px;width:${w}px;height:${h}px;`;
 
-function renderSlide(slide: ReportSlide, deck: ReportDeckSpec, template: SlideTemplate, ordinal: number): string {
+/** One placed slot of a slide: the single geometry and content source for every target (the HTML renderer below and
+ *  the Google Slides plan in slides-export-plan.ts), resolved from the deck's registered template. Order is paint order. */
+export type ReportSlot =
+  | { kind: "text"; name: string; box: Box; type: string; color: string; text: string }
+  | { kind: "rule"; name: string; box: Box; color: string }
+  | { kind: "bullets"; name: string; box: Box; type: string; color: string; bullets: readonly ReportBullet[] }
+  | { kind: "sources"; name: string; box: Box; type: string; color: string; sources: readonly ReportSource[] };
+
+export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlot[] {
+  const template = templateOf(deck.template), defs = template.slides[slide.type];
+  // A slide type without a composition is refused, never skipped (no target may silently drop a slide).
+  if (!defs) throw new Error(`${template.id} has no composition for slide type ${slide.type}`);
   const source = (k: string) => deck.sources.find(s => s.key === k)!;
-  const cite = (k: string) => `<sup class="cite" data-cite="${esc(k)}">[${esc(k.slice(1))}]</sup>`;
-  // Each slot shows one DeckSpec field: [inner HTML, plain text used to pick the script's type role].
-  const field = (name: string): [string, string] | null => {
-    if (name === "index" && slide.type === "content") { const n = String(ordinal).padStart(2, "0"); return [n, n]; }
-    if (name === "bullets" && slide.type === "content") return [`<ul>${slide.bullets.map(b =>
-      `<li data-sources="${esc(b.sources.join(" "))}">${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("")}</ul>`, slide.bullets.map(b => b.text).join("")];
-    if (name === "footer" && slide.type === "content") {
+  return defs.map((def): ReportSlot => {
+    if (!isText(def)) return { kind: "rule", name: def.slot, box: def.box, color: def.fill };
+    const base = { name: def.slot, box: def.box, type: def.style, color: def.color };
+    if (def.slot === "bullets" && slide.type === "content") return { kind: "bullets", ...base, bullets: slide.bullets };
+    if (def.slot === "sources" && slide.type === "closing") return { kind: "sources", ...base, sources: slide.sources.map(source) };
+    if (def.slot === "index" && slide.type === "content") {
+      const n = String(deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "content").length).padStart(2, "0");
+      return { kind: "text", ...base, text: n };
+    }
+    if (def.slot === "footer" && slide.type === "content") {
       // Grouped by source so the footer stays one line: "출처 · title: [1] p. 1, [2] p. 2".
       const byTitle = new Map<string, string[]>();
       for (const k of new Set(slide.bullets.flatMap(b => b.sources)))
         byTitle.set(source(k).title, [...byTitle.get(source(k).title) ?? [], `[${k.slice(1)}] ${source(k).locator}`]);
-      const footer = "출처 · " + [...byTitle].map(([title, refs]) => `${title}: ${refs.join(", ")}`).join(" · ");
-      return [esc(footer), footer];
+      return { kind: "text", ...base, text: "출처 · " + [...byTitle].map(([title, refs]) => `${title}: ${refs.join(", ")}`).join(" · ") };
     }
-    if (name === "sources" && slide.type === "closing") return [`<ol class="sources">${slide.sources.map(k => source(k)).map(s =>
-      `<li data-source="${esc(s.key)}">[${esc(s.key.slice(1))}] ${esc(s.title)} · ${esc(s.locator)} · ${esc(s.artifactId)}@${esc(s.revisionId)}</li>`).join("")}</ol>`,
-      slide.sources.map(k => source(k).title).join("")];
-    const value = (slide as Record<string, unknown>)[name];
-    return typeof value === "string" ? [esc(value), value] : null;
-  };
-  const slots = template.slides[slide.type].map(def => {
-    if (!isText(def)) return `<div class="slot" data-slot="${def.slot}" style="${pos(def.box)}background:var(--slide-${def.fill})"></div>`;
-    const shown = field(def.slot);
-    if (!shown) throw new Error(`${template.id}.${slide.type}.${def.slot} has no DeckSpec field`);
-    const sc = script(shown[1]);
-    return `<div class="slot" data-slot="${def.slot}" style="${pos(def.box)}font:var(--slide-${def.style}-${sc}-font);`
-      + `letter-spacing:var(--slide-${def.style}-${sc}-tracking);color:var(--slide-${def.color});">${shown[0]}</div>`;
+    const value = (slide as Record<string, unknown>)[def.slot];
+    if (typeof value !== "string") throw new Error(`${template.id}.${slide.type}.${def.slot} has no DeckSpec field`);
+    return { kind: "text", ...base, text: value };
+  });
+}
+
+function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
+  const cite = (k: string) => `<sup class="cite" data-cite="${esc(k)}">[${esc(k.slice(1))}]</sup>`;
+  const text = (s: Exclude<ReportSlot, { kind: "rule" }>, inner: string, plain: string) => `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}`
+    + `font:var(--slide-${s.type}-${script(plain)}-font);letter-spacing:var(--slide-${s.type}-${script(plain)}-tracking);color:var(--slide-${s.color});">${inner}</div>`;
+  const slots = reportSlots(slide, deck).map(s => {
+    switch (s.kind) {
+      case "rule": return `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}background:var(--slide-${s.color})"></div>`;
+      case "text": return text(s, esc(s.text), s.text);
+      case "bullets": return text(s, `<ul>${s.bullets.map(b =>
+        `<li data-sources="${esc(b.sources.join(" "))}">${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("")}</ul>`, s.bullets.map(b => b.text).join(""));
+      case "sources": return text(s, `<ol class="sources">${s.sources.map(src => `<li data-source="${esc(src.key)}">[${esc(src.key.slice(1))}] `
+        + `${esc(src.title)} · ${esc(src.locator)} · ${esc(src.artifactId)}@${esc(src.revisionId)}</li>`).join("")}</ol>`, s.sources.map(src => src.title).join(""));
+    }
   }).join("");
-  const bg = template.background[slide.type];
+  const bg = templateOf(deck.template).background[slide.type];
   return `<section class="slide" data-slide="${esc(slide.id)}" data-type="${slide.type}"${bg === "canvas" ? "" : ` style="background:var(--slide-${bg})"`}>${slots}</section>`;
 }
 
@@ -160,7 +180,6 @@ export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, f
   validateReportDeck(deck);
   if (tokens.$meta.profile.contractVersion !== deck.profile.contractVersion || tokens.$meta.profile.sha256 !== deck.profile.sha256)
     throw new Error("compiled tokens come from a different profile than the deck pins");
-  const template = templateOf(deck.template);
   const cover = deck.slides.find((s): s is Extract<ReportSlide, { type: "cover" }> => s.type === "cover");
   const vars = Object.entries(tokens.modes[deck.mode].html).map(([k, v]) => `${k}:${v}`).join(";");
   const css = `${fontFaceCss}:root{${vars}}*{box-sizing:border-box;margin:0;padding:0}body{background:var(--slide-canvas-alt)}`
@@ -171,6 +190,5 @@ export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, f
     + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-primary);margin-left:4px}`;
   return `<!doctype html><html lang="ko" data-template="${deck.template}" data-template-revision="${esc(deck.templateRevision)}"`
     + ` data-profile="${esc(deck.profile.contractVersion)}@${deck.profile.sha256}"><head><meta charset="utf-8"><title>${esc(cover?.title ?? "deck")}</title>`
-    + `<style>${css}</style></head><body>${deck.slides.map(s => renderSlide(s, deck, template,
-      deck.slides.slice(0, deck.slides.indexOf(s) + 1).filter(x => x.type === "content").length)).join("")}</body></html>`;
+    + `<style>${css}</style></head><body>${deck.slides.map(s => renderSlide(s, deck)).join("")}</body></html>`;
 }
