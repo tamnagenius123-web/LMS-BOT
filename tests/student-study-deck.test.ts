@@ -39,7 +39,7 @@ async function setup(t: { after(fn: () => void): void }) {
   const send = (draft: object, origin = "https://fixture.invalid") => handleStudentStudyDeck(new Request("https://fixture.invalid/api/student/study-deck", {
     method: "POST", headers: { origin, cookie: "__Host-lms-session=" + "x".repeat(32) },
     body: JSON.stringify({ requestId: crypto.randomUUID(), draft }) }), bucket, sessions, audit);
-  return { db, vault, session, studyPage, cited, unit, ev, notes, send };
+  return { db, vault, bucket, audit, sessions, session, studyPage, cited, unit, ev, notes, send };
 }
 const pin = ({ artifactId, revisionId }: ArtifactRef) => ({ artifactId, revisionId });
 
@@ -80,4 +80,18 @@ test("admission follows the study-drafts rules: origin, tenant and read permissi
   assert.equal((await s.send(pin(draft), "https://elsewhere.invalid")).status, 403);
   s.session.read = false; assert.equal((await s.send(pin(draft))).status, 403);
   s.session.read = true; s.session.tenantId = "ssu"; assert.equal((await s.send(pin(draft))).status, 403);
+});
+
+test("the gateway entry serves the route: the mount itself, not only the handler", async t => {
+  const s = await setup(t);
+  const draft = await s.studyPage(TENANT, "w08", "r1", s.cited);
+  const { default: gateway } = await import("../workers/gateway/src/index.js");
+  const response = await gateway.fetch(new Request("https://fixture.invalid/api/student/study-deck", { method: "POST",
+    headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "x".repeat(32) },
+    body: JSON.stringify({ requestId: crypto.randomUUID(), draft: pin(draft) }) }), { VAULT: s.bucket, AUDIT: s.audit, APP_SESSIONS: s.sessions });
+  assert.equal(response.status, 200);
+  const body = await response.json() as { status: string; html: string };
+  assert.equal(body.status, "ok");
+  assert.doesNotMatch(body.html, /\b(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|url\(\s*["']?(?:https?:)?\/\/|@import/i,
+    "the preview HTML makes no external fetch, so it works in a sandboxed srcdoc iframe");
 });
