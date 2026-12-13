@@ -48,6 +48,10 @@ test("a pending, paged or unavailable calendar is stale: deadlines are unknown, 
     assert.equal(plan.deadlines, "unknown");
     assert.ok(plan.remaining.every(e => e.deadline === null && deadlineLabel(e, "stale") === "마감 모름"));
   }
-  const loading = nextStudyState({ overview, drafts, calendar: undefined }, TODAY);
+  // No calendar read at all (calendarPage is a no-op until the account is verified): unknown, never "reading".
+  const unread = nextStudyState({ overview, drafts, calendar: undefined }, TODAY);
+  assert.equal(unread.kind === "ready" && unread.calendar, "unread");
+  if (unread.kind === "ready") assert.ok((await nextStudyPlan(unread.input)).remaining.every(e => e.deadline === null && deadlineLabel(e, "unread") === "마감 모름"));
+  const loading = nextStudyState({ overview, drafts, calendar: calendar({ state: "loading" }) }, TODAY);
   assert.equal(loading.kind === "ready" && loading.calendar, "loading");
 });

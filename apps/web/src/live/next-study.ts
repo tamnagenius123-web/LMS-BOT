@@ -13,7 +13,9 @@ export interface NextStudyReads { overview: StudentOverview | null; drafts: Draf
 export type NextStudyState =
   | { kind: "no-courses" }
   | { kind: "no-pages" }
-  | { kind: "ready"; input: PlanStudyInput; calendar: "fresh" | "loading" | "stale" };
+  | { kind: "ready"; input: PlanStudyInput; calendar: CalendarState };
+/** fresh: read whole and applied; loading: a read is out; unread: no read (e.g. not yet possible); stale: incomplete. */
+export type CalendarState = "fresh" | "loading" | "unread" | "stale";
 
 const weekOrder = (weekKey: string) => { const m = /^(\d{4})-W(\d{2})$/.exec(weekKey); return m ? Number(m[1]) * 100 + Number(m[2]) : 999999; };
 
@@ -28,7 +30,8 @@ export function nextStudyState(reads: NextStudyReads, today: string, tenantId = 
     syllabusOrder: weekOrder(d.weekKey), evidence: { artifactId: d.draft.artifactId, revisionId: d.draft.revisionId, title: d.title, weekKey: d.weekKey } }));
   const cal = reads.calendar;
   // Fresh only when the whole calendar was read and nothing is still being applied; otherwise deadlines are unknown.
-  const calendar = !cal || cal.state === "loading" ? "loading" : cal.state === "ready" && !cal.pending && cal.cursor === null ? "fresh" : "stale";
+  const calendar: CalendarState = !cal ? "unread" : cal.state === "loading" ? "loading"
+    : cal.state === "ready" && !cal.pending && cal.cursor === null ? "fresh" : "stale";
   const deadlines: StudyDeadline[] = calendar === "fresh" ? cal!.events.filter(e => e.status !== "cancelled" && e.date)
     .map(e => ({ courseKey: e.courseKey, eventKey: e.eventKey, status: e.status, date: e.date })) : [];
   return { kind: "ready", calendar, input: { tenantId, runId: "next-study", today, candidates, logs: [], items: [], deadlines, memory: [],
@@ -48,9 +51,9 @@ const DAY = ["일", "월", "화", "수", "목", "금", "토"];
 const md = (iso: string) => { const d = new Date(iso + "T00:00:00Z"); return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${DAY[d.getUTCDay()]})`; };
 const week = (key: string) => { const m = /^\d{4}-W(\d{2})$/.exec(key); return m ? `${Number(m[1])}주차` : key; };
 
-export function deadlineLabel(entry: StudyPlanEntry, calendar: "fresh" | "loading" | "stale"): string {
+export function deadlineLabel(entry: StudyPlanEntry, calendar: CalendarState): string {
   if (calendar === "loading") return "마감 · 캘린더 읽는 중";
-  if (calendar === "stale") return "마감 모름";
+  if (calendar !== "fresh") return "마감 모름";
   if (!entry.deadline) return "다가오는 마감 없음";
   return entry.deadline.status === "confirmed" ? `마감 ${md(entry.deadline.date)} · 확정` : `마감 후보 ${md(entry.deadline.date)} · 확인 전`;
 }
@@ -83,7 +86,8 @@ export function mountNextStudy(host: HTMLElement, state: NextStudyState, courseN
   void nextStudyPlan(state.input).then(plan => {
     if (!live) return;
     const stale = state.calendar === "stale" ? `<p data-next-study-calendar>캘린더를 다 읽지 못해 마감은 모름으로 표시해요.</p>`
-      : state.calendar === "loading" ? `<p data-next-study-calendar>캘린더를 읽는 중이라 마감은 아직 모름이에요.</p>` : "";
+      : state.calendar === "loading" ? `<p data-next-study-calendar>캘린더를 읽는 중이라 마감은 아직 모름이에요.</p>`
+      : state.calendar === "unread" ? `<p data-next-study-calendar>캘린더를 아직 읽지 않아 마감은 모름이에요.</p>` : "";
     section.innerHTML = head + NOTICE.map(t => `<p>${t}</p>`).join("") + stale + `<p data-next-study-order>${ORDER}</p>`
       + `<ol class="next-study-list">${plan.remaining.map((e, i) => `<li data-entry="${esc(e.id)}">`
         + `<p class="next-study-title"><b>${esc(e.topic)}</b> · ${esc(courseName(e.courseKey))} · ${esc(week(e.evidence?.weekKey ?? ""))}</p>`
