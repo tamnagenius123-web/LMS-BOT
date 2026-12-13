@@ -10,9 +10,10 @@ import {
 } from "../../../../packages/contracts/src/workspace-proof-status.js";
 import type { DriveFolderChoice, GmailThreadSummary, RecordingChoice } from "../../../../packages/contracts/src/workspace-pickers.js";
 
-export type WorkspaceRead = { status: "ready"; value: WorkspaceProofStatusResponse } | { status: "signed-out" | "unreadable" };
+export type WorkspaceRead = { status: "ready"; value: WorkspaceProofStatusResponse } | { status: "signed-out" | "forbidden" | "unreadable" };
 export type ProofKind = "drive-upload" | "gmail-read" | "professor-draft" | "calendar-event";
-export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string };
+/** `unknown`: the request may have reached Google but no answer came back, so the recorded status must be re-read. */
+export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string; unknown?: true };
 
 const STATUSES = ["verified", "synthetic", "missing", "revoked", "unavailable"];
 const REASONS = ["oauth_app_not_configured", "not_connected", "revoked", "reauth_required", "scope_not_granted",
@@ -35,6 +36,7 @@ export async function readWorkspace(fetcher: typeof fetch = fetch): Promise<Work
     const response = await fetcher("/api/student/workspace-proof",
       { ...base, method: "GET", headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
     if (response.status === 401) return { status: "signed-out" };
+    if (response.status === 403) return { status: "forbidden" };
     const value = response.ok ? parseWorkspaceProof(await response.json()) : null;
     return value ? { status: "ready", value } : { status: "unreadable" };
   } catch { return { status: "unreadable" }; }
@@ -58,6 +60,13 @@ const REFUSALS: Record<string, string> = {
   cross_tenant: "다른 계정의 자료라 처리하지 않았어요.", sync_not_enabled: "캘린더 동기화가 꺼져 있어요.",
 };
 
+// 403: the session lacks the student capability or the request did not come from this page; retrying cannot help.
+const FORBIDDEN_RUN = "이 계정으로는 이 작업을 할 수 없어요. 학생 계정으로 다시 로그인해 주세요.";
+const OFFLINE = "네트워크에 연결하지 못했어요. 다시 시도해 주세요.";
+// A write that got no answer may still have happened at Google: never report it as simply failed.
+const UNKNOWN = "응답을 받지 못해 Google에서 실행됐는지 알 수 없어요. 기록된 상태를 다시 읽었어요.";
+const WRITES: readonly ProofKind[] = ["drive-upload", "professor-draft", "calendar-event"];
+
 /** Runs one operation. "done" carries the server's answer (with the Google id); "failed" the reason in Korean. */
 export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof fetch = fetch): Promise<ProofResult> {
   try {
@@ -67,6 +76,7 @@ export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof f
     const data = await response.json().catch(() => ({})) as Record<string, unknown>;
     if (response.ok && data.status === "ok") return { status: "done", value: data };
     if (response.status === 401) return { status: "failed", reason: "먼저 학생 계정으로 로그인해 주세요." };
+    if (response.status === 403) return { status: "failed", reason: FORBIDDEN_RUN };
     if (response.status === 400) return { status: "failed", reason: "입력한 값을 확인해 주세요." };
     if (response.status === 404) return { status: "failed", reason: "그 일정을 내 캘린더에서 찾지 못했어요." };
     if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "요청을 처리하지 않았어요." };
@@ -74,7 +84,7 @@ export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof f
     if (response.status === 503) return { status: "failed", reason: data.reason === "oauth_app_not_configured"
       ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
     return { status: "failed", reason: "지금은 처리할 수 없어요." };
-  } catch { return { status: "failed", reason: "네트워크에 연결하지 못했어요." }; }
+  } catch { return WRITES.includes(kind) ? { status: "failed", reason: UNKNOWN, unknown: true } : { status: "failed", reason: OFFLINE }; }
 }
 
 export interface CollectedEvent { eventKey: string; label: string }
@@ -107,7 +117,8 @@ export function workspaceNotice(hash: string): string {
 
 // ---------- pickers (GET/POST /api/student/workspace/pick/*): the inputs a student chooses, never typed ids ----------
 export type { DriveFolderChoice, GmailThreadSummary, RecordingChoice };
-export type Picked<T> = { status: "ok"; items: T[] } | { status: "failed"; reason: string };
+/** `retry`: whether reading the list again can help (not after a refusal or a forbidden account). */
+export type Picked<T> = { status: "ok"; items: T[] } | { status: "failed"; reason: string; retry: boolean };
 
 async function pick<T>(path: string, key: string, method: "GET" | "POST", fetcher: typeof fetch): Promise<Picked<T>> {
   try {
@@ -115,10 +126,11 @@ async function pick<T>(path: string, key: string, method: "GET" | "POST", fetche
       headers: { accept: "application/json" }, signal: AbortSignal.timeout(20_000) });
     const data = await response.json().catch(() => ({})) as Record<string, unknown>;
     if (response.ok && data.status === "ok" && Array.isArray(data[key])) return { status: "ok", items: data[key] as T[] };
-    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "목록을 불러오지 않았어요." };
-    if (response.status === 502) return { status: "failed", reason: `Google이 목록 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).` };
-    return { status: "failed", reason: "지금은 목록을 불러올 수 없어요." };
-  } catch { return { status: "failed", reason: "네트워크에 연결하지 못했어요." }; }
+    if (response.status === 403) return { status: "failed", reason: "이 계정으로는 목록을 볼 수 없어요. 학생 계정으로 다시 로그인해 주세요.", retry: false };
+    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "목록을 불러오지 않았어요.", retry: false };
+    if (response.status === 502) return { status: "failed", reason: `Google이 목록 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).`, retry: true };
+    return { status: "failed", reason: "지금은 목록을 불러올 수 없어요.", retry: true };
+  } catch { return { status: "failed", reason: OFFLINE, retry: true }; }
 }
 /** Recent inbox threads: subject, date and sender name or domain only. */
 export const pickThreads = (fetcher: typeof fetch = fetch) => pick<GmailThreadSummary>("threads", "threads", "GET", fetcher);
