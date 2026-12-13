@@ -6,7 +6,7 @@ import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/
 import type { SpeechAudioPort } from "../../../../packages/providers/src/openrouter-speech.js";
 import { DomainPaidFunding, paidReply } from "./domain-paid-funding.js";
 import { lastReceiptRow, paidAttemptSince } from "./settled-call-cost.js";
-import { linkPaidRequests, paidReceiptRow, paidRequestStates, type PaidRequestState } from "../../../../packages/vault/src/paid-request-links.js";
+import { linkPaidRequests, linkPaidRun, paidReceiptRow, paidRequestStates, type PaidRequestState } from "../../../../packages/vault/src/paid-request-links.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
@@ -127,12 +127,15 @@ export class UserSecretAuthority {
   async domainPaidReady(a: StudentCollectionAuthority, action: DomainPaidAction) {
     return (await this.domainFunding(a)).ready(action);
   }
-  domainGenerate(a: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest) {
+  domainGenerate(a: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest, runKey?: string) {
     // TF01.3: as for student generations, every receipt this call opened is linked to its request id, whatever the outcome.
     return this.reply(a.tenantId, async () => {
       const before = paidReceiptRow(this.sql, a.tenantId);
       try { return await (await this.domainFunding(a)).generate(action, request); }
-      finally { linkPaidRequests(this.sql, a.tenantId, request.requestId, before); }
+      finally {
+        linkPaidRequests(this.sql, a.tenantId, request.requestId, before);
+        if (typeof runKey === "string" && runKey.length <= 256) linkPaidRun(this.sql, a.tenantId, runKey, request.requestId);
+      }
     });
   }
   domainTranscribe(a: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number) {

@@ -31,19 +31,28 @@ export function linkPaidRequests(sql: SqlPort, owner: string, requestId: string,
 // Receipts carry sub-micro amounts (e.g. 0.0057041); keep them, only removing float noise from the sum.
 const exact = (usd: number) => Math.round(usd * 1e9) / 1e9;
 
-// TF01.3: "<prefix>/*@<YYYY-MM-DD>" names every receipt linked to a request under "<prefix>/" opened on that billing
-// day: a collection run reuses its model request ids across attempts, so its receipts are joined per day.
+/** TF01.3: record that `requestId` was made by the action request `runKey` (append-only). A collection run reuses its
+ * model request ids across attempts, since they are the paid counter's replay key, so the run is joined through this
+ * link and never by re-keying a request id. */
+export function linkPaidRun(sql: SqlPort, owner: string, runKey: string, requestId: string): void {
+  if (!runKey.trim() || !requestId.trim()) return;
+  sql.run(`CREATE TABLE IF NOT EXISTS paid_run_links (tenant TEXT NOT NULL, run_key TEXT NOT NULL, request_id TEXT NOT NULL,
+    PRIMARY KEY (tenant, run_key, request_id))`);
+  sql.run("INSERT OR IGNORE INTO paid_run_links(tenant, run_key, request_id) VALUES(?,?,?)", owner, runKey, requestId);
+}
+
+// "<runKey>/*@<YYYY-MM-DD>" names every receipt of a request that run made, opened on that billing day.
 const DAY_GROUP = /^(.+)\/\*@(\d{4}-\d{2}-\d{2})$/;
-const like = (prefix: string) => prefix.replace(/[\\%_]/g, c => "\\" + c) + "/%";
 
 export function paidRequestStates(sql: SqlPort, owner: string, requestIds: readonly string[]): PaidRequestState[] {
   if (!requestIds.length || !table(sql, "paid_request_links")) return [];
   const states: PaidRequestState[] = [];
   for (const requestId of new Set(requestIds)) {
     const group = DAY_GROUP.exec(requestId);
-    const receipts = group ? sql.rows(`SELECT r.status, r.bound_usd, r.accounted_usd FROM paid_request_links l
+    const receipts = group ? (table(sql, "paid_run_links") ? sql.rows(`SELECT r.status, r.bound_usd, r.accounted_usd
+      FROM paid_run_links g JOIN paid_request_links l ON l.tenant=g.tenant AND l.request_id=g.request_id
       JOIN paid_receipts r ON r.tenant=l.tenant AND r.reservation=l.reservation
-      WHERE l.tenant=? AND l.request_id LIKE ? ESCAPE '\\' AND r.day=?`, owner, like(group[1]!), group[2]!)
+      WHERE g.tenant=? AND g.run_key=? AND r.day=?`, owner, group[1]!, group[2]!) : [])
       : sql.rows(`SELECT r.status, r.bound_usd, r.accounted_usd FROM paid_request_links l
       JOIN paid_receipts r ON r.tenant=l.tenant AND r.reservation=l.reservation WHERE l.tenant=? AND l.request_id=?`, owner, requestId);
     if (!receipts.length) continue;

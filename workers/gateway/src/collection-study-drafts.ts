@@ -85,8 +85,10 @@ async function buildSnapshot(context: StudyCollectionContext, objects: ObjectSto
     }));
     // The action audit reserves the stable key before any model use, including across concurrent deliveries.
     const durationMs = Math.max(0, Date.now() - started);
-    // TF01.3: an attempt that may have dispatched claims this run's receipts opened today; a wait or refusal claims none.
-    const paid = { logicalRun: runId, paidRequests: [runId + "/*@" + day] };
+    // TF01.3: an attempt that may have dispatched claims the receipts of every model request this action request made
+    // that were opened today (the secret DO links them by run, the model request ids stay as they are); a wait or
+    // refusal claims none.
+    const paid = { logicalRun: runId, paidRequests: [requestId + "/*@" + day] };
     const failure = (attemptId: string, failureCause: TaskRunInput["failureCause"], dispatched = true) =>
       record(context, { attemptId, outcome: "failure", failureCause, route: null, model: null,
         settledUSD: failureCause === "unknown_outcome" ? null : 0, durationMs, ...dispatched ? paid : { logicalRun: runId } });

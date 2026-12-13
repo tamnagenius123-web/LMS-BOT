@@ -101,3 +101,13 @@ test("end to end: a collection round records the run in the runtime and the stud
   assert.equal(refused.status, 403);
   assert.ok(!JSON.stringify(refused.value).includes("study-page"));
 });
+
+test("TF01.3: study model request ids stay the paid counter's replay key, byte-for-byte; a replayed round sends none", async t => {
+  const seen: string[] = [], base = model(0.01);
+  const { f, again } = await round({ generate: request => { seen.push(request.requestId); return base.generate(request); } }); t.after(f.close);
+  assert.ok(seen.length > 0);
+  for (const id of seen) assert.match(id, /^[a-f0-9]{64}$/, "a plain hash of the run, cache key and payload, never re-keyed");
+  const before = seen.length;
+  await again();
+  assert.equal(seen.length, before, "a completed round is not sent to the model again");
+});
