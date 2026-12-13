@@ -42,7 +42,7 @@ export type WorkspaceCompleteResult =
 // (consent, scope, recipients, citation); "failed" is Google's status.
 export type WorkspaceOperationResult<T> =
   | { status: "ok"; value: T }
-  | { status: "refused"; code: string }
+  | { status: "refused"; code: string; url?: string }
   | { status: "failed"; googleStatus: number }
   | { status: "unavailable" };
 
@@ -51,7 +51,8 @@ export type WorkspaceOperationResult<T> =
 export type WorkspaceAttempt =
   | { operation: "professorDraft"; requestKey: string }
   | { operation: "driveUpload"; revisionId: string; folderId: string }
-  | { operation: "calendarCreate"; eventKey: string };
+  | { operation: "calendarCreate"; eventKey: string }
+  | { operation: "slidesExport"; attemptKey: string };
 
 export interface WorkspaceDraftRequest {
   to: string[];
@@ -92,6 +93,13 @@ export class WorkspaceAuthority {
     sql.run(`CREATE TABLE IF NOT EXISTS workspace_gmail_sources (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, message_id TEXT NOT NULL, source_hash TEXT NOT NULL,
       PRIMARY KEY (tenant_id, user_id, message_id, source_hash))`);
+    // U102: one Slides export attempt per (owner, attempt key), as gmail_draft_requests keeps a draft's request key.
+    // request_hash is the plan the key was first sent with; presentation_id is set the moment Google names the new
+    // presentation (before any content write); answer is the route's value once the export finished. Retention: none
+    // yet, like gmail_draft_requests (rows stay with the owner's authority).
+    sql.run(`CREATE TABLE IF NOT EXISTS slides_export_requests (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, attempt_key TEXT NOT NULL, request_hash TEXT NOT NULL,
+      presentation_id TEXT, answer TEXT, held_at INTEGER NOT NULL, PRIMARY KEY (tenant_id, user_id, attempt_key))`);
   }
 
   private client(redirectUri: string) {
@@ -152,6 +160,7 @@ export class WorkspaceAuthority {
   // service returned a Google resource id, records a real receipt for it.
   private async operate<T>(tenantId: string, userId: string, redirectUri: string,
     run: (service: WorkspaceConnectionService) => Promise<{ value: T; receipt?: { operation: WorkspaceProofReceipt["operation"]; remoteId: string } }>,
+    refusal: (fault: unknown) => WorkspaceOperationResult<T> | null = () => null,
   ): Promise<WorkspaceOperationResult<T>> {
     await this.authorize(tenantId, userId);
     const client = this.client(redirectUri);
@@ -164,6 +173,8 @@ export class WorkspaceAuthority {
         tenantId, userId, receipt.operation, Date.now(), receipt.remoteId);
       return { status: "ok", value };
     } catch (fault) {
+      const own = refusal(fault);
+      if (own) return own;
       if (fault instanceof WorkspaceConnectionRefusal || fault instanceof GmailDraftRefusal || fault instanceof DriveRefusal
         || fault instanceof CalendarSyncRefusal) return { status: "refused", code: fault.code };
       if (fault instanceof CitationRefusal) return { status: "refused", code: "citation_not_read" };
@@ -217,6 +228,11 @@ export class WorkspaceAuthority {
         objects: this.objects, vault: new VaultStore(this.objects) }).links()
         .find(l => l.sha256 === attempt.revisionId && l.folderId === attempt.folderId)?.driveFileId ?? null;
     }
+    if (attempt.operation === "slidesExport") {
+      const id = this.sql.rows(`SELECT presentation_id FROM slides_export_requests WHERE tenant_id = ? AND user_id = ? AND attempt_key = ?`,
+        tenantId, userId, attempt.attemptKey)[0]?.presentation_id;
+      return typeof id === "string" ? id : null;
+    }
     return new WorkspaceCalendarSyncService(tenantId, userId, this.sql, { workspace, calendar: new GoogleCalendarHttp(this.fetch) })
       .readback().links.find(l => l.eventKey === attempt.eventKey && l.state === "confirmed")?.remoteEventId ?? null;
   }
@@ -260,9 +276,45 @@ export class WorkspaceAuthority {
   // SK03.7 export of a planned SK03 deck into a new presentation in the owner's Drive (drive.file). The Drive lease is
   // taken first, so a connection without the Drive grant refuses before any Slides call. It is not a proof operation and
   // records no receipt; the answer carries the plan's named losses and the target readback.
-  workspaceExportSlides(tenantId: string, userId: string, redirectUri: string, plan: SlidesExportPlan) {
-    return this.operate<SlidesExportReceipt>(tenantId, userId, redirectUri, async workspace =>
-      ({ value: await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(this.fetch) }, plan) }));
+  // U102: the attempt key makes it idempotent. A repeat of a finished attempt returns its stored answer with no Google
+  // call; a repeat of one whose outcome was never recorded answers attempt_unknown (with the presentation's link when
+  // Google had already named it) and makes nothing. A failure before any request reached Google, or Google refusing
+  // the create (4xx), leaves no row, so the same attempt may run again.
+  workspaceExportSlides(tenantId: string, userId: string, redirectUri: string, plan: SlidesExportPlan,
+    attempt: { key: string; hash: string }): Promise<WorkspaceOperationResult<SlidesExportReceipt>> {
+    const scope = [tenantId, userId, attempt.key] as const;
+    return this.operate<SlidesExportReceipt>(tenantId, userId, redirectUri, async workspace => {
+      const row = this.sql.rows(`SELECT request_hash, presentation_id, answer FROM slides_export_requests
+        WHERE tenant_id = ? AND user_id = ? AND attempt_key = ?`, ...scope)[0];
+      if (row) {
+        if (row.request_hash !== attempt.hash) throw new SlidesAttemptRefusal("attempt_conflict");
+        if (typeof row.answer === "string") return { value: JSON.parse(row.answer) as SlidesExportReceipt };
+        throw new SlidesAttemptRefusal("attempt_unknown", typeof row.presentation_id === "string" ? row.presentation_id : undefined);
+      }
+      this.sql.run(`INSERT INTO slides_export_requests(tenant_id, user_id, attempt_key, request_hash, presentation_id, answer, held_at)
+        VALUES(?,?,?,?,NULL,NULL,?)`, ...scope, attempt.hash, Date.now());
+      const reached: { create: boolean; created: string | null } = { create: false, created: null };
+      try {
+        const receipt = await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(this.fetch) }, plan, {
+          creating: () => { reached.create = true; },
+          created: id => { reached.created = id; this.sql.run(`UPDATE slides_export_requests SET presentation_id = ?
+            WHERE tenant_id = ? AND user_id = ? AND attempt_key = ?`, id, ...scope); },
+        });
+        this.sql.run(`UPDATE slides_export_requests SET answer = ? WHERE tenant_id = ? AND user_id = ? AND attempt_key = ?`,
+          JSON.stringify(receipt), ...scope);
+        return { value: receipt };
+      } catch (fault) {
+        // Definite nothing (no request reached Google, or Google refused the create): forget the attempt and say why.
+        if (!reached.create || (!reached.created && fault instanceof GoogleApiError && fault.status >= 400 && fault.status < 500)) {
+          this.sql.run("DELETE FROM slides_export_requests WHERE tenant_id = ? AND user_id = ? AND attempt_key = ?", ...scope);
+          throw fault;
+        }
+        // Otherwise a presentation may exist (or does, when Google named it): the first answer is already unknown, so the
+        // student is never offered a plain retry that would make a second copy.
+        throw new SlidesAttemptRefusal("attempt_unknown", reached.created ?? undefined);
+      }
+    }, fault => fault instanceof SlidesAttemptRefusal ? { status: "refused", code: fault.code,
+      ...(fault.presentationId ? { url: `https://docs.google.com/presentation/d/${fault.presentationId}/edit` } : {}) } : null);
   }
 
   // GW06.2 pickers. Gmail threads and Drive folders go through the live connection (and its scope checks); a picker
@@ -301,3 +353,6 @@ export class WorkspaceAuthority {
 }
 
 class CitationRefusal extends Error {}
+class SlidesAttemptRefusal extends Error {
+  constructor(readonly code: "attempt_conflict" | "attempt_unknown", readonly presentationId?: string) { super(code); }
+}

@@ -30,7 +30,8 @@ test("the normal student collect route persists partial originals and retries on
   assert.equal(next.collection.status, "committed");
   assert.equal(next.collection.result.status, "collected");
   assert.equal(next.collection.result.baselineRoundId, view.collection.result.roundId);
-  assert.deepEqual(next.collection.result.courses.map((c: { added: number; changed: number }) => [c.added, c.changed]), [[0, 0], [1, 0]]);
+  // U94: the retry did not read SYN-101, so its counts are 모름 (null), not 0.
+  assert.deepEqual(next.collection.result.courses.map((c: { added: number | null; changed: number | null }) => [c.added, c.changed]), [[null, null], [1, 0]]);
   const readback = await f.request("/api/student/connection", cookie);
   assert.deepEqual((await readback.json()).collection.result, next.collection.result);
   assert.deepEqual([...new Set(f.calls.map(c => c.target.sourceId))], ["synthetic-source-102"]);
@@ -164,4 +165,40 @@ test("a crash after the interrupted round is sealed is safe to retry: it is seal
   const after = await head(a);
   assert.equal(after?.revisionId, sealed.revisionId, "A is sealed once and kept");
   assert.equal((await runs()).last?.roundId, c.collection.result.roundId);
+});
+
+// U94: one course that fails on every round (an LMS course answering 404) used to put every later round into
+// retry-failed, which reads only the failed course and copies the others: the healthy courses were never read again,
+// and their copied results counted 0 new items. A partial round now gets one bounded retry; after that, rounds run
+// fresh again. A course a round did not read reports 모름 (null), never 0.
+test("a course that keeps failing does not freeze the others, and a course not read this round is 모름, not 0", async t => {
+  const f = studentCollectionFixture(); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const open = f.collectorEnv.STUDENT_COLLECTION_SOURCE!.open;
+  let extra = false;
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(who) {
+    const source = await open(who); if (!source) return source;
+    return { ...source, source: { ...source.source, async list(target, cursor) {
+      const page = await source.source.list(target, cursor);
+      return extra && target.sourceId === "synthetic-source-101"
+        ? { ...page, items: [...page.items, { itemId: "notice-2", modifiedAt: "2099-01-02T00:00:00Z", kind: "notice" as const }] } : page;
+    } } };
+  } };
+  f.faults.set("synthetic-source-102", "unavailable");      // SYN-102 fails on every round
+  const collect = async () => (await (await f.request("/api/student/collect", cookie, {})).json()).collection.result;
+  const first = await collect();
+  assert.equal(first.courses[0].added, 1);
+  extra = true;                                              // the school posts a new notice in the healthy SYN-101
+  f.calls.length = 0;
+  const retry = await collect();                             // the one bounded retry reads only the failed course
+  assert.deepEqual([...new Set(f.calls.map(c => c.target.sourceId))], ["synthetic-source-102"]);
+  assert.deepEqual(counts(retry)[0], ["SYN-101", null, null], "a course the retry did not read is 모름, never 0");
+  f.calls.length = 0;
+  const fresh = await collect();                             // then a fresh round reads every course again
+  assert.ok(f.calls.some(c => c.target.sourceId === "synthetic-source-101"), "the healthy course is read again");
+  assert.deepEqual(counts(fresh)[0], ["SYN-101", 1, 0], "its new notice is counted");
+  const inbox = await (await f.request("/api/student/inbox", cookie, { requestId: crypto.randomUUID() })).json();
+  const known = inbox.courses.find((c: { courseKey: string }) => c.courseKey.endsWith("/SYN-101/01"));
+  assert.equal(known.state, "known"); assert.equal(known.items.length, 1, "수집함 lists the new notice");
+  assert.ok(owner.tenantId);
 });

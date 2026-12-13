@@ -49,6 +49,26 @@ test("U60: a partial transcript reads back as partial with the lecture range of 
   assert.doesNotMatch(JSON.stringify(lecture), new RegExp(CANARY));
 });
 
+test("U99: a passing media fault reads as retrying, and a lecture that gave up keeps its step and says it tried", async () => {
+  const f = await fixture(), row = await f.seed("flaky", { transcript: "none" });
+  const key = await lectureCursorKey(f.owner, artifactRef(row.source));
+  const put = async (cursor: object) => {
+    const stored = await f.objects.get(key);
+    await f.objects.putIfMatch(key, new TextEncoder().encode(JSON.stringify({ tenantId: f.owner.tenantId, ...cursor })), stored?.etag ?? null);
+  };
+  const read = async () => (await (await f.send()).json()).lectures[0];
+  await put({ step: "download.prepare", state: "waiting_dependency", reason: "retry 1/3 after media-download.prepare: execution_failed", attempts: 1 });
+  let lecture = await read();
+  assert.deepEqual([lecture.status, lecture.waiting, lecture.stoppedAt, lecture.gaveUp], ["processing", "media_retrying", undefined, undefined]);
+  await put({ step: "download.prepare", state: "failed", reason: "gave up after 3 attempts: media-download.prepare: execution_failed" });
+  lecture = await read();
+  assert.deepEqual([lecture.status, lecture.stoppedAt, lecture.gaveUp, lecture.waiting], ["failed", "download.prepare", true, undefined]);
+  assert.doesNotMatch(JSON.stringify(lecture), /execution_failed|media-download/, "the internal fault stays on the server");
+  await put({ step: "download.prepare", state: "failed", reason: "media-download.prepare: permission_denied" });
+  lecture = await read();
+  assert.deepEqual([lecture.status, lecture.stoppedAt, lecture.gaveUp], ["failed", "download.prepare", undefined]);
+});
+
 test("U62: a lecture whose pipeline stopped says why: a failed step reads as failed with that step, a refused key as its own wait", async () => {
   const f = await fixture(), row = await f.seed("stopped", { transcript: "none" });
   const key = await lectureCursorKey(f.owner, artifactRef(row.source));

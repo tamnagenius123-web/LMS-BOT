@@ -38,10 +38,15 @@ export function compareReadback(plan: SlidesExportPlan, readback: SlidesPresenta
   return mismatches;
 }
 
+/** U102: `creating` is called just before the create request leaves, and `created` as soon as Google names the new
+ *  presentation and before any content is written, so a caller can record which presentation an attempt made. */
+export interface SlidesExportProgress { creating?(): void; created?(presentationId: string): void }
 export async function exportDeckToSlides(deps: { workspace: WorkspaceConnectionService; slides: GoogleSlidesPort },
-  plan: SlidesExportPlan): Promise<SlidesExportReceipt> {
+  plan: SlidesExportPlan, progress: SlidesExportProgress = {}): Promise<SlidesExportReceipt> {
   const { accessToken } = await deps.workspace.leaseAccessToken("drive");
+  progress.creating?.();
   const created = await deps.slides.createPresentation(accessToken, plan.title, plan.pageSize);
+  progress.created?.(created.presentationId);
   // Google adds a default title slide to a new presentation; it is removed so only planned pages remain.
   await deps.slides.batchUpdate(accessToken, created.presentationId,
     [...created.defaultSlideIds.map(objectId => ({ deleteObject: { objectId } })), ...plan.requests]);

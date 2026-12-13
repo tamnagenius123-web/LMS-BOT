@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { artifactRef, type Artifact, type EvidenceRef } from "../packages/contracts/src/artifacts.js";
-import { ModelFault, type ModelPort, type ModelRequest } from "../packages/contracts/src/model.js";
+import { ModelFault, OwnKeyLimited, PaidCallActive, type ModelPort, type ModelRequest } from "../packages/contracts/src/model.js";
 import { hashValue } from "../packages/core/src/collection.js";
 import { NotebookSourceSetRepository } from "../packages/vault/src/learner-memory/notebooks.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
@@ -53,6 +53,24 @@ function fakeModel(reply: string | Error, seen: ModelRequest[] = []): ModelPort 
 const sentence = (text: string, ...citations: [string, string][]) =>
   ({ text, citations: citations.map(([passage, quote]) => ({ passage, quote })) });
 const reply = (...sentences: ReturnType<typeof sentence>[]) => JSON.stringify({ sentences });
+
+// U88: a stop on the student's own key keeps its own reason (BK11.1), never the daily cap's budget_wait. Credits used up
+// carries no wait (no retry until the credits change); the rate limit and another tab's generation carry a bounded one.
+test("an answer stopped on the student's own key says which, with a bounded wait where waiting works", async () => {
+  const f = await fixture();
+  for (const [fault, expected] of [
+    [new OwnKeyLimited("credits_exhausted"), { reason: "credits_exhausted" }],
+    [new OwnKeyLimited("rate_limited"), { reason: "rate_limited", retryAfterSeconds: 60 }],
+    [new PaidCallActive(), { reason: "busy_elsewhere", retryAfterSeconds: 20 }],
+    [new ModelFault("budget_wait", "cap reached"), { reason: "budget_wait" }],
+  ] as const) {
+    const result = await answerNotebookQuestion(f.repo, f.question, fakeModel(fault));
+    assert.equal(result.status, "passages_only");
+    const { passages, ...rest } = result as Extract<typeof result, { status: "passages_only" }>;
+    assert.deepEqual(rest, { status: "passages_only", ...expected });
+    assert.equal(passages[0]!.quote, BODY.slice(10), "the verified passages are still shown");
+  }
+});
 
 test("every shown sentence cites an exact, verified span of the pinned revision", async () => {
   const f = await fixture(), seen: ModelRequest[] = [];

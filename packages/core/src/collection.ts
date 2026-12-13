@@ -57,6 +57,9 @@ export function diffRounds(previous: CollectionSnapshot | null, current: Collect
     // before) or its whole first scan would otherwise all count as added.
     if (previous && !prior)
       return { courseKey: result.target.courseKey, added: [], changed: [], removed: null, notDiffable: "no-baseline" };
+    // U94: a course this round carried over without reading has no news to report: 모름, not 0.
+    if (result.snapshot.carriedOver)
+      return { courseKey: result.target.courseKey, added: [], changed: [], removed: null, notDiffable: "not-read" };
     // A course whose ledger could not be read in either round is not diffable: comparing
     // against an empty or carried-over ledger would report its whole history as added.
     if (result.snapshot.seenIdsUnknown || prior?.snapshot.seenIdsUnknown)
@@ -225,8 +228,10 @@ export async function collectRound(input: CollectionRound, ports: CollectionPort
   const selectedKeys = new Set(selected.map(targetKey));
   const refused: CourseResult[] = prior ? [] : conflicted.map(target =>
     ({ target, status: "failed", fault: "conflicting_target", snapshot: emptySnapshot() }));
+  // U94: a course this continuation did not select is carried over unread, and marked so.
   const results = reconcileResults(targets,
-    [...old.filter(r => !selectedKeys.has(targetKey(r.target))), ...changed, ...refused]);
+    [...old.filter(r => !selectedKeys.has(targetKey(r.target))).map(r => ({ ...r, snapshot: { ...r.snapshot, carriedOver: true as const } })),
+      ...changed, ...refused]);
   const status = results.every(r => r.status === "collected") ? "collected"
     : results.every(r => r.status === "awaiting-auth") ? "awaiting-auth"
     : results.every(r => r.status === "failed" && !r.snapshot.artifactRefs.length) ? "failed" : "partial";

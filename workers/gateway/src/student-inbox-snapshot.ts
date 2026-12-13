@@ -19,6 +19,7 @@ const snapshotSchema = z.object({
       discoveredIds: z.array(text), bodyFetchedIds: z.array(text), paginationComplete: z.boolean(),
       artifactRefs: z.array(refSchema), newRevisionRefs: z.array(refSchema), completeScanIds: z.array(text).nullable(),
       seenIdsUnknown: z.literal(true).optional(),
+      carriedOver: z.literal(true).optional(),   // U94: carried over unread by a retry
     }),
   })).min(1),
 });
