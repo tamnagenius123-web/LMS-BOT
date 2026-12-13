@@ -21,6 +21,14 @@ export interface ModelResult {
   provider: ProviderId; model: string; effort: ReasoningEffort; text: string;
   receipt: { providerRequestId: string; inputTokens: number; outputTokens: number;
     accountedUSD: number; accounting: "conservative-upper-bound" };
+  settled?: SettledCallCost;
+}
+// MR05: the observation derived from this call's settled BK04 receipt, attached where the receipt lives
+// (the per-user secret DO). Only derived figures cross that boundary, never key material or account ids;
+// absent when no settled receipt could be matched (the cost is then unknown, never zero).
+export interface SettledCallCost {
+  route: import("./model-routing.js").RoutingRoute; settledUSD: number;
+  native: { amount: number; unit: string } | null; inputTokens: number; outputTokens: number;
 }
 export interface ModelPort { generate(request: ModelRequest): Promise<ModelResult> }
 export interface Choice { id: string; description: string }

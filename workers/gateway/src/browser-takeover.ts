@@ -1,9 +1,9 @@
 import type { z } from "zod";
 import { takeoverLeaseSchema, type browserScopeSchema, type TakeoverLease } from "../../../packages/contracts/src/browser.js";
 import type { AuthStateSlot, PortableAuthState } from "../../../packages/contracts/src/browser-auth-state.js";
-import { TAKEOVER_LEASE_MS, type BrowserSessionProof } from "../../../packages/contracts/src/browser-takeover.js";
+import { TAKEOVER_LEASE_MS, type BrowserSessionProof, type TakeoverControlPort } from "../../../packages/contracts/src/browser-takeover.js";
 import type { LoginHandoff } from "../../../packages/contracts/src/login-handoff.js";
-import { handoffState } from "../../../packages/core/src/login-handoff.js";
+import { attachBrowser, handoffState, resumeWithBrowserProof } from "../../../packages/core/src/login-handoff.js";
 import type { BrowserAuthStateStore } from "../../../packages/vault/src/browser-auth-state.js";
 
 export { TAKEOVER_LEASE_MS };
@@ -27,15 +27,7 @@ type BrowserScope = z.infer<typeof browserScopeSchema>;
 // Expiry, browser loss, failed probe or another student never resume work.
 // Live headed-browser proof against SSU stays open until BA11 evidence.
 
-export interface TakeoverControlPort {
-  closeAdmission(newEpoch: number): Promise<void>;
-  drainDriver(): Promise<"quiescent" | "unknown">;
-  grantHumanInput(lease: TakeoverLease): Promise<void>;
-  revokeHumanInput(): Promise<"drained" | "unknown">;
-  observe(): Promise<{ observationId: string } | null>;
-  probeService(): Promise<"passed" | "failed">;
-  captureAuthState(): Promise<"committed" | "unsupported" | "failed">;
-}
+export type { TakeoverControlPort };
 
 export interface Principal { tenantId: string; userId: string }
 
@@ -44,7 +36,7 @@ export type TakeoverSession =
   | { phase: "recovering" | "awaiting_auth"; reason: string }
   | { phase: "refused"; reason: "not_owner" | "handoff_not_open" };
 export type ReturnResult =
-  | { phase: "resumed"; botEpoch: number; proof: BrowserSessionProof; observationId: string;
+  | { phase: "resumed"; botEpoch: number; proof: BrowserSessionProof; observationId: string; handoff: LoginHandoff;
       authState: "committed" | "unsupported" | "failed" }
   | Exclude<TakeoverSession, { phase: "human_control" }>;
 
@@ -58,16 +50,15 @@ export async function beginTakeover(input: { auth: Principal; handoff: LoginHand
   const { auth, handoff, scope, nowMs } = input;
   if (!owns(auth, handoff, scope)) return { phase: "refused", reason: "not_owner" };
   if (handoffState(handoff, nowMs) !== "open") return { phase: "refused", reason: "handoff_not_open" };
-  if (handoff.attachment && handoff.attachment.browserInstanceId !== input.browserInstanceId)
-    return { phase: "refused", reason: "handoff_not_open" };
   const epoch = input.botEpoch + 1;
+  const attached = attachBrowser(handoff, { kind: "headed-browser", browserInstanceId: input.browserInstanceId, controlEpoch: epoch }, nowMs);
+  if (!attached.ok) return { phase: "refused", reason: "handoff_not_open" };
   await port.closeAdmission(epoch);
   if (await port.drainDriver() !== "quiescent") return { phase: "recovering", reason: "driver effects did not drain: outcome unknown" };
   const lease = takeoverLeaseSchema.parse({ ...scope, browserInstanceId: input.browserInstanceId, controlEpoch: epoch,
     requestId: input.requestId, leaseId: input.leaseId, expiresAt: new Date(nowMs + TAKEOVER_LEASE_MS).toISOString() });
   await port.grantHumanInput(lease);
-  return { phase: "human_control", scope, lease, botEpoch: epoch,
-    handoff: { ...handoff, attachment: { kind: "headed-browser", browserInstanceId: input.browserInstanceId, controlEpoch: epoch } } };
+  return { phase: "human_control", scope, lease, botEpoch: epoch, handoff: attached.handoff };
 }
 
 export async function returnControl(input: { auth: Principal; session: Extract<TakeoverSession, { phase: "human_control" }>; nowMs: number },
@@ -82,8 +73,11 @@ export async function returnControl(input: { auth: Principal; session: Extract<T
   const authState = await port.captureAuthState();
   const final = await port.observe(); // export can navigate: re-observe before any bot action
   if (!final) return { phase: "recovering", reason: "browser lost: no fresh observation" };
-  return { phase: "resumed", botEpoch: session.botEpoch + 1, observationId: final.observationId, authState,
-    proof: { kind: "browser-session", browserInstanceId: session.lease.browserInstanceId, controlEpoch: session.lease.controlEpoch, probe: "passed" } };
+  const proof: BrowserSessionProof = { kind: "browser-session", browserInstanceId: session.lease.browserInstanceId,
+    controlEpoch: session.lease.controlEpoch, probe: "passed" };
+  const closed = resumeWithBrowserProof(session.handoff, proof, nowMs);
+  if (!closed.ok) return { phase: "awaiting_auth", reason: `handoff lease cannot resume: ${closed.reason}` };
+  return { phase: "resumed", botEpoch: session.botEpoch + 1, observationId: final.observationId, authState, proof, handoff: closed.handoff };
 }
 
 // Restore first (design section 7 steps 2-4): only BA06 state bound to the

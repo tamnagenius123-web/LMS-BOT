@@ -26,7 +26,11 @@ import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
+<<<<<<< HEAD
 import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, refineTarget, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
+=======
+import { rateStudyDraft, recordStudyRun, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
+>>>>>>> origin/main
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -260,7 +264,18 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.doesNotMatch(await section.innerText(), /제출했|제출 완료/);
     });
     await snap(page, "draft");
-    await refineTarget({ target, dialog });
+    // #1037: the refinement (PD01, #1003) is its own paid click; the first draft stays and nothing is submitted.
+    await must("assignment draft: a refinement can be requested beside the first draft (never submitted) (#1037)", async () => {
+      const section = dialog.getByRole("region", { name: "과제 초안" });
+      const before = s.state.generations;
+      const [r] = await Promise.all([reply(page, "/api/student/assignment-drafts/refine"),
+        section.getByRole("button", { name: "이 초안을 내 모델에 한 번 더 보내 다듬기" }).click()]);
+      assert.equal(r.status(), 200);
+      await section.getByText("다듬은 초안 · 검토 전 · 제출은 직접 해요", { exact: true }).waitFor();
+      assert.equal(s.state.generations, before + 1, "one generation for the refinement");
+      assert.equal(await section.getByRole("button", { name: "내 강의 노트로 저장", exact: true }).count(), 1, "the first draft stays savable");
+      assert.deepEqual(s.blocked, [], "no submit or outside request");
+    });
     await must("overlay: Esc closes 원문 보기", async () => {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });

@@ -64,7 +64,8 @@ test("selected course reads exact transcript text, offsets and gaps without a co
   assert.ok(f.panel.textContent.includes(lecture().title));
   assert.match(f.panel.textContent, /00:00.*00:30/); assert.match(f.panel.textContent, /00:30.*01:05/);
   assert.match(f.panel.textContent, /일부 전사/); assert.match(f.panel.textContent, /전사가 없는 구간/);
-  assert.match(f.panel.textContent, /영상 재생.*연결되지/); assert.match(f.panel.textContent, /하이라이트.*연결되지/);
+  assert.match(f.panel.textContent, /영상 재생.*연결되지/); assert.match(f.panel.textContent, /이 전사에 저장된 하이라이트가 없어요/);
+  assert.doesNotMatch(f.panel.textContent, /하이라이트는 아직 연결되지/);
   assert.equal(f.panel.all(e => e.tagName === "video" || e.tagName === "iframe").length, 0);
   f.view.dispose();
 });
@@ -114,8 +115,20 @@ const frame = (overrides: Record<string, unknown> = {}) => ({ candidateId: "c1",
 
 test("ready highlight frames bound to the lecture transcript are accepted; unbound or spanless frames refuse the page", async () => {
   const ok = fixture(); ok.choose("course-b"); ok.find("button", "강의 조회").click();
-  await ok.respond(0, page({ lectures: [lecture({ highlights: [frame()] as never, highlightStatus: "ready" })] }));
-  assert.ok(ok.panel.textContent.includes(lecture().title)); ok.view.dispose();
+  await ok.respond(0, page({ lectures: [lecture({ highlights: [frame({ selectionReason: "<b>시험 날짜</b> 언급" })] as never, highlightStatus: "ready" })] }));
+  assert.ok(ok.panel.textContent.includes(lecture().title));
+  const [img] = ok.panel.all(e => e.tagName === "img");
+  const src = new URL(img!.attributes.get("src")!, "https://fixture.invalid");
+  assert.equal(src.pathname, "/api/student/lectures");
+  assert.deepEqual(Object.fromEntries(src.searchParams), { courseId: "course-b", frame: "c1", transcript: "transcript/lecture", revision: "r1" });
+  assert.equal(img!.attributes.get("alt"), "00:12 장면");
+  assert.ok(ok.find("figcaption", "00:12 장면 · 선택 이유: <b>시험 날짜</b> 언급"));
+  assert.doesNotMatch(ok.panel.textContent, /이 전사에 저장된 하이라이트가 없어요/);
+  ok.find("button", "전사 근거 00:10–00:20").click();
+  assert.equal(ok.doc.activeElement, ok.find("p", lecture().segments[0]!.text));
+  img!.dispatchEvent(new Event("error"));
+  assert.equal(img!.hidden, true); assert.equal(ok.find("p", "장면 이미지를 불러오지 못했어요.").hidden, false);
+  ok.view.dispose();
   const invalid = [
     lecture({ highlights: [frame()] as never }),
     lecture({ highlightStatus: "ready" }),
@@ -268,4 +281,23 @@ test("invalid comparison data cannot assert video-only dates or unpaired transcr
     const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage(data));
     assert.ok(!f.panel.textContent.includes(entry.quote)); assert.match(f.panel.textContent, /불러오지 못/); f.view.dispose();
   }
+});
+
+test("#1060: a pending comparison says why, quoting the undated notice phrase, and a match is not hidden by it", async () => {
+  const video = comparison().entries[0]!, noticeRef = { ...ref("notice/raw"), anchor: { kind: "span", start: 12, end: 17 } };
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, comparedPage(comparison({ status: "pending", pendingReason: "notice_dates_unresolved",
+    unresolvedNotices: [{ quote: "이번 주", noticeRef }, { quote: "<b>다음 시간</b>", noticeRef }],
+    entries: [
+      { ...video, id: "u-1", status: "matched", asOf: null, pendingReason: null, quote: "같은 날짜" },
+      { ...video, id: "u-2", status: "comparison_pending", asOf: null, pendingReason: "notice_dates_unresolved", quote: "다른 날짜" },
+      { ...video, id: "u-3", status: "comparison_pending", asOf: null, pendingReason: "transcript_incomplete", quote: "전사 대기" },
+    ] })));
+  const text = f.panel.textContent;
+  assert.match(text, /서면 공지의 「이번 주」, 「<b>다음 시간<\/b>」를 날짜로 확정하지 못해 비교를 기다려요/);
+  assert.match(text, /서면 공지에 같은 날짜 있음/);
+  assert.match(text, /전사가 아직 끝나지 않아 비교를 기다려요/);
+  assert.ok(!text.includes("공지 수집 범위와 전사 근거를 확인해야 해요"));
+  assert.equal(f.panel.all(e => e.children.length > 0 && e.text.includes("<b>")).length, 0, "quotes stay plain text");
+  f.view.dispose();
 });

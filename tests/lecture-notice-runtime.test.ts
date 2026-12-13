@@ -329,3 +329,34 @@ test("cached preparation cannot survive source, grant or receipt changes before 
     }
   }
 });
+
+test("#1060: an unresolved notice phrase does not block a resolved same-date match", async () => {
+  const body = "합성 공지 본문입니다. 이번 주 수업은 정상 진행합니다.\n" + QUOTE + " 실습은 합성 실습실에서 합니다.";
+  const f = await fixture({ notices: [body], text: QUOTE + " 실습은 합성 실습실에서 합니다." });
+  const result = await f.store.compare(f.input()); assert.equal(result.status, "compared"); if (result.status !== "compared") return;
+  assert.deepEqual(result.detail.entries.map(entry => [entry.comparison.status, entry.pendingReason]), [["matched", null]]);
+  assert.equal(result.detail.pendingReason, null);
+  const [unresolved, ...rest] = result.detail.unresolvedNotices;
+  assert.equal(rest.length, 0); assert.equal(unresolved!.quote, "이번 주");
+  assert.equal(unresolved!.noticeSpan.anchor.kind, "span");
+  if (unresolved!.noticeSpan.anchor.kind === "span")
+    assert.equal(body.slice(unresolved!.noticeSpan.anchor.start, unresolved!.noticeSpan.anchor.end), "이번 주");
+  assert.ok(result.detail.noticeSources.some(ref => ref.artifactId === unresolved!.noticeSpan.artifactId));
+  assert.deepEqual((await readStoredLectureComparison(f.objects, f.vault, f.owner, f.transcript))?.data, result.detail);
+});
+
+test("#1060: a date absent from resolved notices stays pending while an unresolved phrase could cover it", async () => {
+  const f = await fixture({ notices: ["이번 주 수업은 정상 진행합니다."], text: "2099년 12월 5일 실습입니다." });
+  const result = await f.store.compare(f.input()); assert.equal(result.status, "compared"); if (result.status !== "compared") return;
+  assert.deepEqual(result.detail.entries.map(entry => [entry.comparison.status, entry.pendingReason]),
+    [["comparison_pending", "notice_dates_unresolved"]]);
+  assert.equal(result.detail.pendingReason, "notice_dates_unresolved");
+  assert.deepEqual(result.detail.unresolvedNotices.map(item => item.quote), ["이번 주"]);
+});
+
+test("#1060: with no unresolved notice phrase the video-only judgement stands", async () => {
+  const f = await fixture({ notices: [QUOTE + " 공지"], text: "2099년 12월 5일 실습입니다." });
+  const result = await f.store.compare(f.input()); assert.equal(result.status, "compared"); if (result.status !== "compared") return;
+  assert.deepEqual(result.detail.entries.map(entry => entry.comparison.status), ["video_only_as_of"]);
+  assert.deepEqual(result.detail.unresolvedNotices, []);
+});

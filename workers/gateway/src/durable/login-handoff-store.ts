@@ -8,10 +8,16 @@ import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 // ever reaches this table.
 const KEY = /^(session:[^\s]{1,300}|pending:[0-9a-f]{64})$/;
 
+// BA09 attachment: the headed browser granted to the student, or null.
+function attachmentWellFormed(a: LoginHandoff["attachment"]): boolean {
+  return a === null || (typeof a === "object" && a.kind === "headed-browser" && typeof a.browserInstanceId === "string"
+    && a.browserInstanceId.length > 0 && Number.isSafeInteger(a.controlEpoch) && a.controlEpoch >= 0);
+}
+
 function wellFormed(h: LoginHandoff): boolean {
   return typeof h.handoffId === "string" && h.handoffId.length > 0 && (HANDOFF_STATES as readonly string[]).includes(h.state)
     && (HANDOFF_REASONS as readonly string[]).includes(h.reason) && typeof h.detail === "string" && h.detail.length <= 500
-    && !Number.isNaN(Date.parse(h.openedAt)) && !Number.isNaN(Date.parse(h.deadline));
+    && !Number.isNaN(Date.parse(h.openedAt)) && !Number.isNaN(Date.parse(h.deadline)) && attachmentWellFormed(h.attachment ?? null);
 }
 
 export class LoginHandoffStore {

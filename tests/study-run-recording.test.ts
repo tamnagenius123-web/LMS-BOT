@@ -49,7 +49,7 @@ test("each study build records exactly one run under its build run id, and a rep
   for (const run of runs) {
     assert.equal(run.outcome, "success"); assert.equal(run.failureCause, null);
     assert.equal(run.taskType, "study-page"); assert.equal(run.model, "fixture-model"); assert.equal(run.route, null);
-    assert.ok(run.settledUSD > 0); assert.ok(Number.isSafeInteger(run.durationMs));
+    assert.ok(run.settledUSD === null, "the fixture model attaches no settled receipt, so the cost is unknown"); assert.ok(Number.isSafeInteger(run.durationMs));
     assert.ok(!JSON.stringify(run).includes("provider-account-secret"), "no provider receipt ids");
   }
   await again();
