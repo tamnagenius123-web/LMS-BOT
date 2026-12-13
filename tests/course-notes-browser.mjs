@@ -85,7 +85,7 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
     for (const refresh of [() => transition("pageshow"), () => retryTimetable.click()]) {
       const [failed] = await Promise.all([page.waitForResponse(overviewUrl), refresh()]);
       assert.equal(failed.status(), 503);
-      await page.getByText(/시간표 서비스가 연결되지 않았거나 응답하지 않아요/).waitFor();
+      await page.getByText(/시간표를 읽지 못했어요/).waitFor();
       assert.equal(await region.isVisible(), false);
       assert.equal(await page.locator(".course-notes form input").inputValue(), "");
       assert.equal(await editorValue(), "");
