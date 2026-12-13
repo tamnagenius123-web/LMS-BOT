@@ -137,7 +137,12 @@ export function displayQuote(view: HtmlText, span: { start: number; end: number;
 }
 
 /** U91: true when the stored body has text a student can read. A body of markup alone (an image, an embed) has none. */
-export function hasReadableText(body: string): boolean { return htmlText(body).text.trim().length > 0; }
+export function hasReadableText(body: string): boolean {
+  const view = htmlText(body);
+  return view.source.some((from, i) => fromBodyText(body, from) && view.text[i]!.trim().length > 0);
+}
+/** A display character came from body text, not from a tag (a generated bullet or placeholder points at its tag). */
+const fromBodyText = (body: string, from: number) => !/^<\/?[a-zA-Z]/.test(body.slice(from, from + 2));
 
 const IMAGE = /<img\b/i, MEDIA = /<(?:video|audio|iframe|embed|object|picture|source)\b/i;
 /** U91: what an unreadable HTML body carries instead of text: an image, other embedded media, or nothing. */
@@ -152,6 +157,7 @@ export function readableSpan(body: string): (start: number, end: number) => bool
   if (!isHtmlBody(body)) return (start, end) => start >= 0 && end <= body.length;
   const shown = new Uint8Array(body.length);
   for (const from of htmlText(body).source) {
+    if (!fromBodyText(body, from)) continue;
     shown[from] = 1;
     // An entity is one display character; the rest of its stored characters are shown with it.
     const entity = body[from] === "&" ? /^&(?:#\d+|#x[0-9a-fA-F]+|[a-zA-Z]+);/.exec(body.slice(from, from + 40)) : null;

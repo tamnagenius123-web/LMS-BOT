@@ -90,4 +90,10 @@ test("U91: an image or embed with no text is unreadable, and a span in an attrib
   assert.equal(inMixed(at, mixed.indexOf("일 ") + 1), true, "an entity inside visible text is shown");
   assert.equal(inMixed(0, 3), false, "the tag itself is not shown");
   assert.equal(readableSpan("plain 3월 12일")(6, 12), true);
+  // Only characters that come from body text count. A character the projection generates for a tag (a list bullet
+  // today, U108's [그림: alt] placeholder later) never makes an image-only body readable.
+  assert.equal(hasReadableText("<ul><li><img src=x alt=포스터></li></ul>"), false, "a bullet around an image is not text");
+  assert.equal(unreadableBodyKind("<ol><li><img src=x></li></ol>"), "image");
+  assert.equal(hasReadableText("<ul><li>과제 안내</li></ul>"), true);
+  assert.equal(hasReadableText("<p>a &lt; b</p>"), true);
 });
