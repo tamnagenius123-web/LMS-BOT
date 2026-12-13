@@ -27,10 +27,76 @@ export const studentCourseIdSchema = z.union([browserRefSchema, timetableCourseK
 
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 
+const WEEKDAYS: readonly Weekday[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+// A real calendar date written YYYY-MM-DD (the Asia/Seoul local date of a class), or null.
+export function weekdayOfDate(date: string): Weekday | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const [y, m, d] = date.split("-").map(Number), at = new Date(Date.UTC(y!, m! - 1, d!));
+  if (at.getUTCFullYear() !== y || at.getUTCMonth() !== m! - 1 || at.getUTCDate() !== d) return null;
+  return WEEKDAYS[(at.getUTCDay() + 6) % 7]!;
+}
+
+// The exact meeting occurrence of a course on a date (U29): the date must be one of the
+// course's meeting days, and the meetings are the timetable's own period wording, verbatim.
+export interface MeetingOccurrence {
+  courseKey: string; date: string; dayOfWeek: Weekday;
+  meetings: readonly { periodText: string; room: string }[];
+}
+export function meetingOccurrence(timetable: Pick<Timetable, "courses">, courseKey: string,
+  date: string): MeetingOccurrence | null {
+  const dayOfWeek = weekdayOfDate(date), course = timetable.courses.find(c => c.courseKey === courseKey);
+  if (!dayOfWeek || !course) return null;
+  const meetings = course.meetings.filter(m => m.dayOfWeek === dayOfWeek)
+    .map(m => ({ periodText: m.periodText, room: m.room }));
+  return meetings.length ? { courseKey, date, dayOfWeek, meetings } : null;
+}
+
+// Where a user's synced timetable (and its binding set) for one term is stored.
+// The user ID is an identity, not captured text: it is escaped, never trimmed.
+export const timetableArtifactId = (kind: "timetable" | "bindings", userId: string, term: string): string =>
+  `${kind}/${escapeTimetableKeyPart(userId)}/${escapeTimetableKeyPart(normalizeCoursePart(term))}`;
+
 // One meeting as captured: the day and the source's own period wording.
 // Exact period values come from capture (F2 source gaps), so the wording is
-// retained verbatim and never converted into invented clock times.
+// retained verbatim. It is never parsed or guessed into clock times; the only
+// clock times a meeting can carry come from a versioned, cited period table
+// below, by exact periodText match (decision row, issue #819 part B).
 export interface TimetableMeeting { dayOfWeek: Weekday; periodText: string; room: string }
+
+// The school's published period -> clock-time table, as a versioned artifact.
+// "unspecified" means no official table has been cited yet: it has no entries,
+// so every meeting's clock time stays an explicit unknown (null).
+export const clockTimeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
+const periodEntrySchema = z.strictObject({ periodText: z.string().min(1).max(300), start: clockTimeSchema, end: clockTimeSchema })
+  .refine(entry => entry.start < entry.end, "a period must end after it starts");
+const unspecifiedRef = z.strictObject({ status: z.literal("unspecified"), version: z.string().min(1).max(80), source: z.null() });
+const publishedRef = z.strictObject({
+  status: z.literal("published"), version: z.string().min(1).max(80),
+  source: z.strictObject({ url: z.url({ protocol: /^https?$/ }), retrievedOn: z.iso.date() }),
+});
+// What an overview names: which table (version) its clock times came from, and its citation.
+export const periodTableRefSchema = z.discriminatedUnion("status", [unspecifiedRef, publishedRef]);
+export const periodTableSchema = z.discriminatedUnion("status", [
+  unspecifiedRef.extend({ entries: z.tuple([]) }),
+  publishedRef.extend({ entries: z.array(periodEntrySchema).min(1).max(40)
+    .refine(entries => new Set(entries.map(e => e.periodText)).size === entries.length, "period wording must be unique") }),
+]);
+export type PeriodTable = z.infer<typeof periodTableSchema>;
+export type PeriodTableRef = z.infer<typeof periodTableRefSchema>;
+
+// Soongsil University's class periods. No officially published period table
+// could be reached and cited yet (owner question on issue #819), so this
+// artifact is unspecified and maps nothing. Replace it with a "published"
+// version carrying the page URL and retrieval date; never guessed values.
+export const SOONGSIL_PERIOD_TABLE: PeriodTable = periodTableSchema.parse({
+  status: "unspecified", version: "ssu-periods/unspecified-1", source: null, entries: [],
+});
+
+/** Exact periodText match only; any other wording (spacing, ranges, merged periods) stays unknown. */
+export function clockTimeOf(table: PeriodTable, periodText: string): { start: string; end: string } | null {
+  const entry = table.entries.find(e => e.periodText === periodText);
+  return entry ? { start: entry.start, end: entry.end } : null;
+}
 
 // One row of a captured timetable response. A course's identity on this side
 // is (courseCode, section) within the synced term — never its title, which
