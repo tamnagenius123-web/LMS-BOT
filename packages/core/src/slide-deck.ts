@@ -28,7 +28,7 @@ export interface ReportDeckSpec {
   /** A key of SLIDE_TEMPLATES; the revision pins that template's exact geometry. */
   template: string;
   templateRevision: string;
-  mode: "paper";
+  mode: "paper" | "ink";
   sources: readonly ReportSource[];
   slides: readonly ReportSlide[];
 }
@@ -146,7 +146,7 @@ const pos = ([x, y, w, h]: Box) => `left:${x}px;top:${y}px;width:${w}px;height:$
 export type ReportSlot =
   | { kind: "text"; name: string; box: Box; type: string; color: string; text: string }
   | { kind: "rule"; name: string; box: Box; color: string }
-  | { kind: "bullets"; name: string; box: Box; type: string; color: string; bullets: readonly ReportBullet[] }
+  | { kind: "bullets"; name: string; box: Box; type: string; color: string; bullets: readonly ReportBullet[]; card?: SlotCard }
   | { kind: "sources"; name: string; box: Box; type: string; color: string; sources: readonly ReportSource[] }
   | { kind: "stats"; name: string; box: Box; type: string; color: string; label: SlotLabel; card: SlotCard; stats: readonly DataPoint[] }
   | { kind: "chart"; name: string; box: Box; type: string; color: string; label: SlotLabel; mark: string; chart: DataChart };
@@ -159,7 +159,7 @@ export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlo
   return defs.map((def): ReportSlot => {
     if (!isText(def)) return { kind: "rule", name: def.slot, box: def.box, color: def.fill };
     const base = { name: def.slot, box: def.box, type: def.style, color: def.color };
-    if (def.slot === "bullets" && slide.type === "content") return { kind: "bullets", ...base, bullets: slide.bullets };
+    if (def.slot === "bullets" && slide.type === "content") return { kind: "bullets", ...base, bullets: slide.bullets, ...def.card ? { card: def.card } : {} };
     if (def.slot === "sources" && slide.type === "closing") return { kind: "sources", ...base, sources: slide.sources.map(source) };
     if (def.slot === "index" && slide.type === "content") {
       const n = String(deck.slides.slice(0, deck.slides.indexOf(slide) + 1).filter(x => x.type === "content").length).padStart(2, "0");
@@ -197,7 +197,13 @@ function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
     switch (s.kind) {
       case "rule": return `<div class="slot" data-slot="${s.name}" style="${pos(s.box)}background:var(--slide-${s.color})"></div>`;
       case "text": return text(s, esc(s.text), s.text);
-      case "bullets": return text(s, `<ul>${s.bullets.map(b =>
+      case "bullets": if (s.card) {
+        // SK03.12 card bullets: one bordered card per cited point, three across (2×2 for four); see CARD_CSS.
+        const card = s.card;
+        return text(s, `<ol class="cards" data-columns="${s.bullets.length === 4 ? 2 : 3}">${s.bullets.map(b => `<li data-sources="${esc(b.sources.join(" "))}" `
+          + `style="background:var(--slide-${card.fill});border-radius:var(--slide-${card.radius})${card.border ? `;border:1px solid var(--slide-${card.border})` : ""}">`
+          + `${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("")}</ol>`, s.bullets.map(b => b.text).join(""));
+      } else return text(s, `<ul>${s.bullets.map(b =>
         `<li data-sources="${esc(b.sources.join(" "))}">${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("")}</ul>`, s.bullets.map(b => b.text).join(""));
       case "sources": return text(s, `<ol class="sources">${s.sources.map(src => `<li data-source="${esc(src.key)}">[${esc(src.key.slice(1))}] `
         + `${esc(src.title)} · ${esc(src.locator)} · ${esc(src.artifactId)}@${esc(src.revisionId)}</li>`).join("")}</ol>`, s.sources.map(src => src.title).join(""));
@@ -233,11 +239,17 @@ export function renderReportDeck(deck: ReportDeckSpec, tokens: CompiledTokens, f
     + `ul,ol{list-style:none;display:flex;flex-direction:column;gap:var(--slide-gap)}li{padding-left:20px;text-indent:-20px}`
     + `.sources{gap:var(--slide-gap-small)}ul li::before{content:"–";display:inline-block;width:20px;text-indent:0;color:var(--slide-ink-subtle)}`
     + `.cite{font:var(--slide-caption-latin-font);color:var(--slide-primary);margin-left:4px}`
-    + (deck.slides.some(s => s.type === "data") ? DATA_CSS : "");
+    + (deck.slides.some(s => s.type === "data") ? DATA_CSS : "")
+    + (templateOf(deck.template).slides.content.some(d => isText(d) && d.slot === "bullets" && d.card) ? CARD_CSS : "");
   return `<!doctype html><html lang="ko" data-template="${deck.template}" data-template-revision="${esc(deck.templateRevision)}"`
     + ` data-profile="${esc(deck.profile.contractVersion)}@${deck.profile.sha256}"><head><meta charset="utf-8"><title>${esc(cover?.title ?? "deck")}</title>`
     + `<style>${css}</style></head><body>${deck.slides.map(s => renderSlide(s, deck)).join("")}</body></html>`;
 }
+// SK03.12 card bullets: half-height rows that still grow, so an overlong card overflows the slot and is measured
+// (a card never hides its own overflow). Emitted only for templates that use card bullets.
+const CARD_CSS = `.cards{display:grid;gap:var(--slide-gutter);height:100%;align-content:start;grid-auto-rows:minmax(calc((100% - var(--slide-gutter)) / 2),auto)}`
+    + `.cards[data-columns="2"]{grid-template-columns:repeat(2,1fr)}.cards[data-columns="3"]{grid-template-columns:repeat(3,1fr)}`
+    + `.cards li{padding:var(--slide-gutter);text-indent:0}`;
 // SK03.9 data slides: equal stat cards on the column grid (no shadow), tabular digits, direct-labelled bars from zero.
 const DATA_CSS = `.stats{display:grid;grid-template-columns:repeat(${MAX_STATS},1fr);gap:var(--slide-gutter);height:100%}`
     + `.stats .point{display:flex;flex-direction:column;justify-content:center;gap:var(--slide-gap-small);padding:0 var(--slide-gutter)}`
