@@ -119,7 +119,13 @@ async function withDraft(width) {
     record(`${width} cancel: focus is back on 다시 로그인`, await t.page.evaluate(() => document.activeElement?.textContent === "다시 로그인"));
     // 1b. a refused sign-in: untouched, focus back on 다시 로그인 after closing the gate
     s = await signInAgain(t, width, "refused");
+    if (process.env.DEBUG39) await t.page.evaluate(() => {
+      const d = [...document.querySelectorAll("dialog")].find(x => x.open);
+      const orig = d.close.bind(d); d.close = (...a) => { window.__closeStack = new Error().stack; return orig(...a); };
+      d.addEventListener("close", () => { window.__closed = (window.__closeStack ?? "event") + ""; });
+    });
     await submit(t, s.g, s.password, "wrong-password");
+    if (process.env.DEBUG39) console.log("DEBUGCLOSE", JSON.stringify(await t.page.evaluate(() => (window.__closed ?? "not closed"))));
     record(`${width} refused: the dialog and the draft are untouched`, await t.modal.isVisible() && await t.section.getByText(body, { exact: true }).isVisible());
     record(`${width} refused: no account change`, await t.page.evaluate(() => window.__accountChanged) === 0);
     await t.page.keyboard.press("Escape"); await t.page.waitForTimeout(400);

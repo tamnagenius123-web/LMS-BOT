@@ -225,7 +225,10 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   return {
     openAdd, openMaterial, openSource,
     refresh() {
-      if (bodyRead && !currentBody()) {
+      // DP04.39: while the student signs in from this dialog (the connect gate is mounted inside it), a read that finds
+      // the session ended does not close it: a cancelled or refused sign-in leaves the dialog and their work as they were.
+      const signingIn = source.open && !!source.querySelector("#lms-onboarding:not([hidden])");
+      if (bodyRead && !currentBody() && !signingIn) {
         cancelBody();
         for (const field of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) need<HTMLElement>(source, field).textContent = "";
         if (source.open) source.close();
