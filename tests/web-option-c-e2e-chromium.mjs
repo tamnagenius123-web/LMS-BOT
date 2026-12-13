@@ -26,11 +26,7 @@ import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
-<<<<<<< HEAD
-import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, refineTarget, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
-=======
-import { rateStudyDraft, recordStudyRun, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
->>>>>>> origin/main
+import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
