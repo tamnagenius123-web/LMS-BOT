@@ -1,6 +1,6 @@
 // Option C 「크롬」 — 설정 · 실행 기록 (TF01.1): the signed-in student's own runs from GET /api/student/runs, grouped by
-// logical run. A retry that succeeded keeps its failed attempt and that attempt's cost; an unknown cost reads 비용 모름,
-// never US$0. Today's total is settled plus still-held only when the server reconciled it, otherwise the pane says it
+// logical run. A retry that succeeded keeps its failed attempt and that attempt's cost; an unknown cost reads 비용 모름
+// (with the reserve still held for it, TF01.2), never US$0. Today's total is settled plus still-held only when the server reconciled it, otherwise the pane says it
 // could not and why. Live only: the preview has no runs to show. Its own persistent host, like the browser-status pane.
 import { loadRunHistory, type RunHistoryRead } from "../../live/run-history.js";
 import { currency } from "../../live/usage.js";
@@ -40,8 +40,11 @@ function total(t: RunHistory["today"]): string {
 export function runHistoryHTML(h: RunHistory): string {
   const runs = h.runs.map(run => {
     const tag = run.outcome === "success" ? statusTag("ok", "완료") : statusTag("fail", "실패");
+    // TF01.2: an unknown cost shows the reserve still held for it; once the ledger settles it, the settled cost.
+    const cost = (a: RunHistory["runs"][number]["attempts"][number]) => a.settledUSD !== null ? currency(a.settledUSD)
+      : a.heldUSD > 0 ? `비용 모름 · 예약 ${currency(a.heldUSD)}` : "비용 모름";
     const attempts = run.attempts.map(a => `<li>${esc(a.day)} · ${a.outcome === "success" ? "완료" : "실패"}${a.reason ? " · " + esc(a.reason) : ""} · ${
-      a.settledUSD === null ? "비용 모름" : currency(a.settledUSD)}</li>`).join("");
+      cost(a)}</li>`).join("");
     return `<li class="rh-run"><div class="rh-head"><span class="grow">${esc(TASKS[run.taskType] ?? run.taskType)}</span>${tag}${
       run.attempts.length > 1 ? `<span class="t-cap muted">시도 ${run.attempts.length}회</span>` : ""}</div><ol class="rh-att">${attempts}</ol></li>`;
   }).join("");

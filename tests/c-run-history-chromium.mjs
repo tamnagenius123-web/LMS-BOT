@@ -10,7 +10,7 @@ const origin = "https://c-run-history.invalid";
 const DAY = "2026-09-15";
 
 const attempt = (o) => ({ taskType: "assignment-draft", day: DAY, outcome: "success", failureCause: null, reason: null,
-  route: "generation", model: "fixture/model", settledUSD: 0.02, durationMs: 1200, ...o });
+  route: "generation", model: "fixture/model", settledUSD: 0.02, heldUSD: 0, durationMs: 1200, ...o });
 const today = (o) => ({ day: DAY, settledUSD: 0, heldUSD: 0, unknownCostAttempts: 0, totalUSD: 0, reconciliation: "reconciled", issues: [], ...o });
 const CASES = {
   empty: { day: DAY, runs: [], today: today({}) },
@@ -21,7 +21,10 @@ const CASES = {
       attempt({ taskType: "agent-proposal", outcome: "failure", failureCause: "parse_error", reason: "응답을 읽지 못했습니다", settledUSD: 0.004 })] }] },
   held: { day: DAY, today: today({ heldUSD: 0.05, unknownCostAttempts: 1, totalUSD: 0.05 }), runs: [
     { taskType: "study-page", outcome: "failure", attempts: [
-      attempt({ taskType: "study-page", outcome: "failure", failureCause: "unknown_outcome", reason: "결과를 확인하지 못했습니다", settledUSD: null })] }] },
+      attempt({ taskType: "study-page", outcome: "failure", failureCause: "unknown_outcome", reason: "결과를 확인하지 못했습니다", settledUSD: null, heldUSD: 0.05 })] }] },
+  reconciledLater: { day: DAY, today: today({ settledUSD: 0.04, totalUSD: 0.04 }), runs: [
+    { taskType: "study-page", outcome: "failure", attempts: [
+      attempt({ taskType: "study-page", outcome: "failure", failureCause: "unknown_outcome", reason: "결과를 확인하지 못했습니다", settledUSD: 0.04 })] }] },
   unreconciled: { day: DAY, today: today({ settledUSD: 0.02, unknownCostAttempts: 1, totalUSD: null, reconciliation: "unreconciled",
     issues: ["settled_mismatch", "unknown_cost_not_held"] }), runs: [
     { taskType: "study-page", outcome: "success", attempts: [
@@ -71,14 +74,20 @@ try {
           assert.match(text, /오늘 합계 US\$0\.034/);
         }
         if (name === "held") {
-          assert.match(text, /결과를 확인하지 못했습니다 · 비용 모름/);
+          assert.match(text, /결과를 확인하지 못했습니다 · 비용 모름 · 예약 US\$0\.05/, "the attempt shows the reserve held for it");
           assert.doesNotMatch(text, /결과를 확인하지 못했습니다 · US\$0(\.00)?\b/);
           assert.match(text, /오늘 합계 US\$0\.05 = 정산 US\$0\.00 \+ 예약 US\$0\.05/);
+        }
+        if (name === "reconciledLater") {
+          assert.match(text, /실패 · 결과를 확인하지 못했습니다 · US\$0\.04/, "once settled: the outcome stays a failure, its cost is known");
+          assert.doesNotMatch(text, /비용 모름|예약/);
+          assert.match(text, /오늘 합계 US\$0\.04/);
         }
         if (name === "unreconciled") {
           assert.match(text, /오늘 합계를 맞추지 못했어요/);
           assert.match(text, /정산 기록과 사용량 장부가 달라요/);
           assert.match(text, /결과를 모르는 시도의 비용이 예약으로 잡혀 있지 않아요/);
+          assert.match(text, /결과를 확인하지 못했습니다 · 비용 모름(?! · 예약)/, "nothing held: no reserve is claimed");
           assert.doesNotMatch(text, /오늘 합계 US\$/);
         }
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -90,5 +99,5 @@ try {
       } finally { await ctx.close(); }
     }
   }
-  console.log(`PASS: option C lists the student's own runs with failed and unknown attempts and an honest daily total (${n}/8 width × case).`);
+  console.log(`PASS: option C lists the student's own runs with failed and unknown attempts and an honest daily total (${n}/10 width × case).`);
 } finally { await browser.close(); }
