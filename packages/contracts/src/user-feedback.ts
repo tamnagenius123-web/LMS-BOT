@@ -1,26 +1,37 @@
-// User feedback collection contracts (TF02, collection slice).
-// Feedback attaches run context only — run ID, task type, route and
-// input format — and never the raw task input (`rawInputIncluded` is
-// structurally false on bug reports). Consent, retention and opt-out
-// inherit FB02 rather than creating a second consent surface. The
-// user/operator UI and retention integration are separate work in
-// TF02's scope. SPEC-UNDECIDED: rating scale labels; reason-code
-// taxonomy; free-text retention duration; purpose-context vocabulary;
-// masking patterns and detector; exact operator-view permissions.
+import { DOCUMENT_FILE_TYPES } from "./document-parse.js";
 
-export type FeedbackRating = 1 | 2 | 3 | 4 | 5;
-export type FeedbackReason = "incorrect" | "incomplete" | "irrelevant" | "unclear" | "too_slow" | "other";
+// User feedback collection contracts (TF02; docs/design/STUDENT_SKILL_LISTUP.md
+// section 6.2). Explicit feedback on one task run: a thumbs rating with
+// reason codes, optional free text with the purpose it was for, or a bug
+// report. Run context (run id, task type, route/model, input format) is
+// attached from the recorded run, never from the client, and the raw task
+// input is never attached (`rawInputIncluded` is structurally false).
+// Retention, reset and single-event delete follow FB02.
+
+export const FEEDBACK_RATINGS = ["up", "down"] as const;
+export type FeedbackRating = typeof FEEDBACK_RATINGS[number];
+// 부정확 / 형식 / 길이 / 기타
+export const FEEDBACK_REASONS = ["inaccurate", "format", "length", "other"] as const;
+export type FeedbackReason = typeof FEEDBACK_REASONS[number];
+// 과제 제출용 / 시험 공부용 / 발표용
+export const FEEDBACK_PURPOSES = ["assignment", "exam-study", "presentation"] as const;
+export type FeedbackPurpose = typeof FEEDBACK_PURPOSES[number];
+// The format of the run's input, never its content.
+export const FEEDBACK_INPUT_FORMATS = [...DOCUMENT_FILE_TYPES, "text", "audio", "video", "url", "none"] as const;
+export type FeedbackInputFormat = typeof FEEDBACK_INPUT_FORMATS[number];
+
 export interface FeedbackRunContext {
-  readonly runId: string; readonly taskType: string; readonly route: string | null; readonly inputFormat: string;
+  readonly runId: string; readonly taskType: string; readonly route: string | null;
+  readonly model: string | null; readonly inputFormat: FeedbackInputFormat;
 }
 export interface UserFeedback {
-  readonly tenantId: string; readonly feedbackId: string; readonly resultId: string;
+  readonly kind: "rating"; readonly feedbackId: string;
   readonly rating: FeedbackRating; readonly reasons: readonly FeedbackReason[];
-  readonly freeText: string | null; readonly purposeContext: string | null;
-  readonly runContext: FeedbackRunContext; readonly consentRevision: number;
-  readonly createdAt: string;
+  readonly freeText: string | null; readonly purposeContext: FeedbackPurpose | null;
+  readonly runContext: FeedbackRunContext; readonly createdAt: string;
 }
 export interface BugReport {
-  readonly tenantId: string; readonly reportId: string; readonly description: string;
-  readonly runContext: FeedbackRunContext; readonly rawInputIncluded: false;
+  readonly kind: "bug"; readonly feedbackId: string; readonly description: string;
+  readonly runContext: FeedbackRunContext; readonly rawInputIncluded: false; readonly createdAt: string;
 }
+export type ExplicitFeedbackRecord = UserFeedback | BugReport;
