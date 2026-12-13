@@ -135,10 +135,10 @@ export function initOverlays(app: AppC) {
       void detail?.open({ ...pin, source: { artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId } }, chip,
         { start: c.evidence.anchor.start, end: c.evidence.anchor.end, quote: c.quote });
     };
-    if (outcome.kind === "generated") { note.textContent = "원문 인용으로 만든 답변이에요. 문장마다 근거 원문을 열 수 있어요.";
+    if (outcome.kind === "generated") { note.textContent = "원문 인용으로 만든 답변이에요. 문장마다 근거 원문을 열 수 있어요. Tab으로 근거로 이동해요.";
       host.append(renderGeneratedAnswer(document, outcome.answer.answer, openCited)); return; }
     if (outcome.kind === "passages_only") {
-      note.textContent = fallbackMessage(outcome.reason);
+      note.textContent = fallbackMessage(outcome.reason) + " Tab으로 인용 원문으로 이동해요.";
       for (const p of outcome.passages) {
         const quote = document.createElement("blockquote"), go = document.createElement("button");
         quote.textContent = p.quote; go.type = "button"; go.className = "btn-link"; go.textContent = "인용 원문 열기";
@@ -206,7 +206,11 @@ export function initOverlays(app: AppC) {
     cmd = must(".cmdk", scrim);
     cmdEntry = overlayOpened(() => close(undefined, true)); // Back closes the palette and keeps the view
     detail = mountSourceDetail(must("#c-cmdk-detail", cmd), fetch, originalRefused);
-    cmd.addEventListener("keydown", e => { if (e.key === "Escape" && e.target !== $("#c-cmdk-q")) { e.preventDefault(); e.stopPropagation(); close(); } });
+    cmd.addEventListener("keydown", e => {
+      if (e.target === $("#c-cmdk-q")) return; // the input's own keys() handles it
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
+      else if (e.key === "Tab") tabWithin(e);
+    });
     if (!o.from) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: E.linear }); // keyboard: opacity only
     else {
       const r = o.from.getBoundingClientRect(), c = cmd.getBoundingClientRect();
@@ -260,9 +264,21 @@ export function initOverlays(app: AppC) {
     if (instant) { void hl.offsetWidth; hl.style.transition = ""; }
     r.scrollIntoView({ block: "nearest" });
   }
+  /** U71: the answer's citation buttons and the opened original's controls, in page order after the input. */
+  const answerStops = () => cmd ? [...cmd.querySelectorAll<HTMLElement>("#c-cmdk-out button, #c-cmdk-out a[href], #c-cmdk-detail button, #c-cmdk-detail a[href]")]
+    .filter(b => !(b as HTMLButtonElement).disabled && b.getClientRects().length > 0) : [];
+  /** The palette is modal: Tab cycles the input and an answer's citations (the rows stay options of the input, reached by
+   *  the arrow keys). With no answer on screen focus stays on the input. */
+  function tabWithin(e: KeyboardEvent) {
+    e.preventDefault();
+    const input = $<HTMLInputElement>("#c-cmdk-q"), all = [...(input ? [input] : []), ...answerStops()];
+    if (all.length < 2) { input?.focus(); return; }
+    const at = Math.max(0, all.indexOf(document.activeElement as HTMLElement));
+    all[(at + (e.shiftKey ? -1 : 1) + all.length) % all.length]!.focus();
+  }
   function keys(e: KeyboardEvent) {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
-    else if (e.key === "Tab") e.preventDefault(); // the palette is modal: focus stays on its input (rows are its options)
+    else if (e.key === "Tab") tabWithin(e);
     else if (e.key === "ArrowDown") { e.preventDefault(); setSel(sel + 1); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel(sel - 1); }
     else if (e.key === "Enter") { e.preventDefault(); if (e.metaKey || e.ctrlKey) { const k = filtered.findIndex(r => r.agent && !r.disabled); choose(k >= 0 ? k : sel); } else choose(sel); }

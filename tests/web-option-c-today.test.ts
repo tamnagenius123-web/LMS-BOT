@@ -8,6 +8,7 @@ import type { StudentConnectionView, StudentOverview, ViewModel } from "../apps/
 import type { CourseDate } from "../apps/web/src/live/course-dates.js";
 import type { AppliedEvent } from "../apps/web/src/live/applied-calendar.js";
 import { courseStateWords, dateWords, inboxCell, studyWords } from "../apps/web/src/options/c/today-words.js";
+import { minuteModel } from "../apps/web/src/core/clock-tick.js";
 
 // Tue 2026-09-15 10:00 KST
 const NOW = new Date("2026-09-15T01:00:00Z");
@@ -120,4 +121,28 @@ test("per-course state follows the stored round: collected, source unavailable, 
   assert.equal(c!.tone, "need");
   assert.match(c!.title, /로그인/);
   assert.equal(c!.action?.view, "settings");
+});
+
+// U74: Today follows the clock. A timed confirmed event whose KST time has passed is no longer the next date (no D-0
+// for a 10:00 quiz at 15:00); an untimed one stays today's date all day. A minute's rebuild changes the clock parts only.
+test("a timed confirmed event that already ended today is not the next date; a later or untimed one today still is", () => {
+  const at15 = (events: AppliedEvent[]) => vmOf({ now: new Date("2026-09-15T06:00:00Z"), appliedCalendar: calendar(events) });
+  const past = dateWords(at15([event(A, "confirmed", "2026-09-15", "10:00"), event(B, "confirmed", "2026-09-18", "09:00")]));
+  assert.equal(past.num, "D-3");
+  assert.equal(past.cap, "9/18(금) · 확정 날짜");
+  assert.equal(dateWords(at15([event(A, "confirmed", "2026-09-15", "10:00")]), A).kind, "unknown");
+  assert.equal(dateWords(at15([event(A, "confirmed", "2026-09-15", "16:30")])).num, "D-0");
+  assert.equal(dateWords(at15([event(A, "confirmed", "2026-09-15", "15:00")])).num, "D-0", "15:00 at 15:00 has not passed yet");
+  assert.equal(dateWords(at15([event(A, "confirmed", "2026-09-15")])).num, "D-0", "an untimed date is today's all day");
+});
+
+test("a minute's rebuild gives the new clock and keeps every unchanged part as the same object", () => {
+  const base = { appliedCalendar: calendar([event(A, "confirmed", "2026-09-18")]) };
+  const before = vmOf(base);
+  assert.equal(minuteModel(before, vmOf(base)), before, "the same minute changes nothing");
+  const later = minuteModel(before, vmOf({ ...base, now: new Date("2026-09-15T03:00:00Z") }));
+  assert.notEqual(later, before);
+  assert.equal(later.clock.stamp, "9/15(화) 12:00 KST");
+  assert.equal(later.appliedCalendar, before.appliedCalendar, "the date page is the same object, so its elements do not redraw");
+  assert.equal(later.availability, before.availability);
 });

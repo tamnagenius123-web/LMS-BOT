@@ -523,7 +523,9 @@ export interface ViewModel {
 
 // ---------- context handed to an option ----------
 export type Scope =
-  | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review" | "onboarding";
+  | "run" | "inbox" | "board" | "notes" | "calendar" | "plan" | "todos" | "study" | "materials" | "agent" | "prefs" | "review" | "onboarding"
+  /** U74: the minute tick; only the clock-dependent parts changed (stamp, next class, now-line, passed dates). */
+  | "clock";
 export interface Change { scopes: Scope[]; source: "action" | "sync" | "effect" }
 export type SourceRef = { sourceId: string; span?: Span; inboxEvidence?: string } | { materialId: string; start?: number; end?: number };
 

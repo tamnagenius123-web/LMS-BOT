@@ -30,6 +30,21 @@ export function kstCollectionWeek(instant: string): string {
   return "수집주-" + date.toISOString().slice(0, 10);
 }
 
+// U78 (F5-R1): the finished lecture transcript of one of the course's own listed video items, or null. Only what the
+// lecture pipeline stored for this student (media-stitch, derived from that item's bundle, at its current head) and only
+// a complete or partial one; a partial transcript has no text in its gaps, so nothing there can be quoted (F5-R6).
+async function finishedTranscript(vault: VaultStore, owner: Owner, courseKey: string, itemId: string): Promise<ArtifactRef | null> {
+  const stored = await vault.readHead(owner.tenantId, `transcript/${courseKey}/${itemId}`);
+  const data = stored?.data as { itemId?: unknown; courseKey?: unknown; status?: unknown; text?: unknown } | undefined;
+  const bundle = stored?.inputRefs[0];
+  if (!stored || stored.kind !== "Transcript" || stored.tenantId !== owner.tenantId || stored.courseKey !== courseKey
+    || stored.producer.pluginId !== "media-stitch" || stored.provenance.state !== "derived"
+    || (stored.state !== "complete" && stored.state !== "partial") || data?.status !== stored.state
+    || data.itemId !== itemId || data.courseKey !== courseKey || typeof data.text !== "string" || !data.text.trim()
+    || !bundle || !sameTenantRef(bundle, owner.tenantId) || bundle.artifactId !== `media-bundle/${courseKey}/${itemId}`) return null;
+  return artifactRef(stored);
+}
+
 export async function roundStudyPacks(objects: ObjectStorePort, owner: Owner, ref: ArtifactRef, onlyCourse?: string) {
   const packs: { courseKey: string; weekKey: string; members: ArtifactRef[] }[] = [];
   if (!isAppTenant(owner.tenantId) || owner.tenantId !== owner.userId || !sameTenantRef(ref, owner.tenantId)) return packs;
@@ -44,29 +59,36 @@ export async function roundStudyPacks(objects: ObjectStorePort, owner: Owner, re
   const timetable = new TimetableStore(vault, { now: () => stored.observedAt, release: "study-round" });
   for (const { target, status, snapshot: course } of snapshot.results) {
     const { courseKey } = target;
-    if (status !== "collected" || !course.newRevisionRefs.length || (onlyCourse && onlyCourse !== courseKey)) continue;
+    // A course with no new collected revision is still read: a transcript finished since the last round can change a pack.
+    if (status !== "collected" || (onlyCourse && onlyCourse !== courseKey)) continue;
     const term = timetableTermFromKey(courseKey);
     if (!term) continue;
     const scope = await timetable.collectionScope({ ...owner, term });
     if (!scope?.targets.some(row => row.courseKey === courseKey && row.tenantId === owner.tenantId
       && row.sourceId === target.sourceId && row.service === target.service)) continue;
     const changed = new Set(course.newRevisionRefs.map(refKey));
-    const groups = new Map<string, ArtifactRef[]>();
+    const groups = new Map<string, ArtifactRef[]>(), lectures = new Set<string>();
     for (const source of course.artifactRefs) {
       if (!sameTenantRef(source, owner.tenantId) || !source.artifactId.startsWith(namespace + "/raw/" + encodeURIComponent(target.sourceId) + "/")) continue;
       const observed = await originals.readObserved(owner, source);
       if (!observed || await vault.headRevision(owner.tenantId, source.artifactId) !== source.revisionId ||
-        observed.courseKey !== courseKey || observed.data.courseKey !== courseKey || observed.data.sourceId !== target.sourceId ||
-        !["notice", "assignment", "material"].includes(observed.data.kind) || !observed.data.body?.trim()) continue;
+        observed.courseKey !== courseKey || observed.data.courseKey !== courseKey || observed.data.sourceId !== target.sourceId) continue;
       const weekKey = observed.weekKey ?? fallback;
       if (!weekKey.trim() || weekKey.includes("/") || weekKey.length > 160) continue;
+      // A lecture item is not a study source itself; its finished transcript joins the week the item is grouped in.
+      const member = observed.data.kind === "video" ? await finishedTranscript(vault, owner, courseKey, observed.data.itemId)
+        : ["notice", "assignment", "material"].includes(observed.data.kind) && observed.data.body?.trim() ? artifactRef(source) : null;
+      if (!member) continue;
+      if (observed.data.kind === "video") lectures.add(weekKey);
       const members = groups.get(weekKey) ?? [];
-      members.push(artifactRef(source)); groups.set(weekKey, members);
+      members.push(member); groups.set(weekKey, members);
     }
     const current = await timetable.collectionScope({ ...owner, term });
     if (!current || refKey(current.timetableRef) !== refKey(scope.timetableRef) || refKey(current.bindingsRef) !== refKey(scope.bindingsRef)) continue;
     for (const [weekKey, members] of groups) {
-      if (members.length <= 64 && members.some(member => changed.has(refKey(member)))) {
+      // A week is offered when a collected member changed in this round, or when it holds a transcript: the build's run
+      // key is its exact member set, so a pack already built is skipped there and only a new transcript revision rebuilds.
+      if (members.length <= 64 && (lectures.has(weekKey) || members.some(member => changed.has(refKey(member))))) {
         members.sort((a, b) => refKey(a) < refKey(b) ? -1 : 1);
         packs.push({ courseKey, weekKey, members });
       }
