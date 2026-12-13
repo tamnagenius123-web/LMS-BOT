@@ -4,6 +4,7 @@
 // credential: it explains, points at the school page and asks core to verify independently.
 import type { ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
+import { afterOverlayPops, overlayClosed, overlayOpened } from "./back.js";
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
 import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
@@ -45,6 +46,7 @@ export function initOverlays(app: AppC) {
   // ---------------- ⌘K ----------------
   let cmd: HTMLElement | null = null, sel = 0, filtered: (Row & { i: number; free?: boolean })[] = [];
   let opener: HTMLElement | null = null; // focus goes back here on every close (#859)
+  let cmdEntry = 0; // the palette's history entry (back.ts)
   // DP04.16 live search: the latest notebook pin from 설정, this query's search, and its in-palette original/answer host.
   const notebook = trackNotebookSelection(document);
   let search: { query: string; state: PaletteSearchState; hits: SearchHit[] } | null = null;
@@ -152,7 +154,7 @@ export function initOverlays(app: AppC) {
     }
     out.push({ g: "실행", ic: ic.gear, lb: "설정 패널", sub: "⌘J · 세션 · 권한 · 화면", k: "", run: () => app.overlays.panel.toggle(true, "conn") });
     out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "퀴즈 3 범위로 연습문제 3개 만들어 줘", sub: "보드에 카드로 · 제안", k: "⌘↵", run: (row, label) => void agentRun(row, label) });
-    out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "이 보드 주제별로 묶어 줘", sub: "보드 정리 · 제안", k: "", run: () => { close(); ctx.go("board"); life.timeout(() => app.cmds.tidy?.(), 480); } });
+    out.push({ g: "에이전트에게 묻기", ic: ic.orb, agent: true, lb: "이 보드 주제별로 묶어 줘", sub: "보드 정리 · 제안", k: "", run: () => close(() => { ctx.go("board"); life.timeout(() => app.cmds.tidy?.(), 480); }) });
     return out;
   }
   function open(o: { from?: HTMLElement | null; q?: string } = {}) {
@@ -167,6 +169,7 @@ export function initOverlays(app: AppC) {
       <div class="cmdk-out" id="c-cmdk-out" aria-live="polite"></div><div class="cmdk-detail" id="c-cmdk-detail"></div>
       <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span><kbd>⌘↵</kbd> 에이전트에게</span><span class="cmdk-note">에이전트는 제출하지 않아요</span></div></div>`;
     cmd = must(".cmdk", scrim);
+    cmdEntry = overlayOpened(() => close(undefined, true)); // Back closes the palette and keeps the view
     detail = mountSourceDetail(must("#c-cmdk-detail", cmd), fetch, status => refused({ kind: "denied", status: status as 401 | 403 | 404 | 409 }, search?.query ?? ""));
     cmd.addEventListener("keydown", e => { if (e.key === "Escape" && e.target !== $("#c-cmdk-q")) { e.preventDefault(); e.stopPropagation(); close(); } });
     if (!o.from) anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: E.linear }); // keyboard: opacity only
@@ -233,14 +236,16 @@ export function initOverlays(app: AppC) {
     const r = filtered[k], row = $$(".cmdk-row")[k]; if (!r || !row) return;
     if (r.disabled) { setSel(k); ctx.ui.announce(r.sub ?? ""); return; }
     if (r.agent && !app.live()) { r.run(row, r.lb); return; }
-    if (r.stay) { $<HTMLInputElement>("#c-cmdk-q")?.focus({ preventScroll: true }); r.run(row, r.lb); return; }
-    close(); r.run(row, r.lb);
+    if (r.stay) { $<HTMLInputElement>("#c-cmdk-q")?.focus({ preventScroll: true }); r.run(row, r.lb); return; } // stays open: no history pop
+    close(() => r.run(row, r.lb)); // the row's action (often a navigation) runs once the palette's history entry is popped
   }
   /** Closes and gives focus back to the control that opened it (Esc, outside click, a chosen row: the row's action
    *  runs after this, so a dialog it opens takes focus from there). The fading scrim is inert at once. */
-  function close() {
-    const scrim = $("#c-cmdk"); if (!cmd || !scrim) return; cmd = null;
+  function close(then?: () => void, fromHistory = false) {
+    const scrim = $("#c-cmdk"); if (!cmd || !scrim) { then?.(); return; } cmd = null;
     resetSearch(); detail = null;
+    const entry = cmdEntry; cmdEntry = 0;
+    if (!fromHistory) overlayClosed(entry, then); else then?.();
     scrim.inert = true;
     const back = opener; opener = null;
     if (back?.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true }); else must("#c-views").focus({ preventScroll: true });
@@ -261,8 +266,7 @@ export function initOverlays(app: AppC) {
     const p = ctx.actions.agent.propose({ kind: "board-quiz" });
     const l2 = $("#c-ar-l"); if (l2) l2.textContent = p ? `보드에 카드 ${p.steps.length}장 제안함` : "이미 제안한 카드가 보드에 있어요";
     app.log(`⌘K · “${text}” → ${p ? `보드 ‘${m().board.title}’에 제안 카드 ${p.steps.length}장 (근거 2)` : "이미 같은 제안이 있어요"}`);
-    await wait(380); close();
-    if (app.view !== "board") ctx.go("board");
+    await wait(380); close(() => { if (app.view !== "board") ctx.go("board"); });
   }
   app.overlays.cmdk = { open, close, isOpen: () => !!cmd };
 
@@ -343,13 +347,13 @@ export function initOverlays(app: AppC) {
   life.on(window, "resize", panelRole);
   panelEl.addEventListener("click", e => {
     if (closest(e, "[data-close]")) { toggle(false); return; }
-    if (closest(e, "[data-go-settings]")) { toggle(false); ctx.go("settings"); return; }
+    if (closest(e, "[data-go-settings]")) { toggle(false); afterOverlayPops(() => ctx.go("settings")); return; }
     const pm = closest(e, "[data-pmode]"); if (pm) { mode = pm.dataset.pmode === "conn" ? "conn" : "agent"; renderPanel(); return; }
     const q = closest(e, "[data-q]");
     if (q) {
       const n = m().needs.find(x => x.id === q.dataset.q); if (!n) return;
       if (n.target.kind === "handoff") app.overlays.takeover.open();
-      else if (n.target.kind === "view") { if (m().source === "live") toggle(false); ctx.go(n.target.view, n.target.sub ?? null); }
+      else if (n.target.kind === "view") { const t = n.target; if (m().source === "live") toggle(false); afterOverlayPops(() => ctx.go(t.view, t.sub ?? null)); }
       else if (n.target.kind === "connect") { toggle(false); ctx.ui.openConnect(); }
       return;
     }
@@ -370,15 +374,17 @@ export function initOverlays(app: AppC) {
   });
   // #859: the panel remembers who opened it, takes focus on open, and gives it back on close (Esc, 닫기, a row that
   // leaves); on a phone it is a modal bottom sheet (dialog, Tab stays inside), at 1440 a side panel beside the page.
-  let panelOpener: HTMLElement | null = null;
+  let panelOpener: HTMLElement | null = null, panelEntry = 0; // the phone sheet's history entry; the docked desktop panel takes none
   const sheetMode = () => matchMedia("(max-width: 760px)").matches;
   function panelRole() {
     const open = must("#c-app").classList.contains("panel-open");
     if (open && sheetMode()) { panelEl.setAttribute("role", "dialog"); panelEl.setAttribute("aria-modal", "true"); }
     else { panelEl.removeAttribute("role"); panelEl.removeAttribute("aria-modal"); }
   }
-  function toggle(force?: boolean, md?: "agent" | "conn") {
+  function toggle(force?: boolean, md?: "agent" | "conn", fromHistory = false) {
     const appEl = must("#c-app"), wasOpen = appEl.classList.contains("panel-open"), openNow = force ?? !wasOpen;
+    if (openNow && !wasOpen && sheetMode()) panelEntry = overlayOpened(() => toggle(false, undefined, true));
+    if (!openNow && wasOpen && panelEntry) { const id = panelEntry; panelEntry = 0; if (!fromHistory) overlayClosed(id); }
     if (md) mode = md; else if (openNow && force == null) mode = "agent";
     const active = document.activeElement;
     if (openNow && !wasOpen) panelOpener = active instanceof HTMLElement && active !== document.body && !panelEl.contains(active) ? active : null;
@@ -401,7 +407,7 @@ export function initOverlays(app: AppC) {
   app.overlays.panel = { toggle, isOpen: () => must("#c-app").classList.contains("panel-open"), refresh: () => { if (must("#c-app").classList.contains("panel-open")) renderPanel(); } };
 
   // ---------------- login hand-off sheet (M6) ----------------
-  let sheet: HTMLElement | null = null, expT = 0, phaseSeen = "";
+  let sheet: HTMLElement | null = null, expT = 0, phaseSeen = "", tkEntry = 0;
   const mobile = () => innerWidth <= 760;
   function scopeLabel(vm: ViewModel) {
     const ids = vm.run.handoff.courseIds;
@@ -411,6 +417,7 @@ export function initOverlays(app: AppC) {
     const vm = m();
     if (sheet || vm.run.handoff.phase === "resumed" || vm.run.handoff.phase === "none") return;
     const scrim = must("#c-takeover"); scrim.hidden = false;
+    tkEntry = overlayOpened(() => closeTk(true, false, true));
     scrim.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="c-tk-h">
       <div class="sheet-h"><span class="needs-chip">${I.lock}지금 필요해요</span><h2 id="c-tk-h">로그인 이어받기 · ${esc(scopeLabel(vm))}</h2><div class="r"><button class="icon-btn" data-tk-close aria-label="닫기 (멈춘 채로 두기)" type="button">${I.x}</button></div></div>
       <div class="sheet-b">
@@ -458,13 +465,14 @@ export function initOverlays(app: AppC) {
       life.timeout(() => {
         closeTk(false);
         app.toast("재개됨 · 멈춘 지점부터 수집을 이어서 해요", { mono: "독립 확인 2/2" });
-        if (app.view !== "today") ctx.go("today");
+        afterOverlayPops(() => { if (app.view !== "today") ctx.go("today"); });
       }, reduced() ? 120 : 420);
     }
   }
-  function closeTk(paused: boolean, expired = false) {
+  function closeTk(paused: boolean, expired = false, fromHistory = false) {
     clearInterval(expT);
     const scrim = $("#c-takeover"); if (!sheet || !scrim) return;
+    const entry = tkEntry; tkEntry = 0; if (!fromHistory) overlayClosed(entry);
     const sh = sheet; sheet = null;
     const a = exitAnim(sh, [{ transform: "none" }, { transform: mobile() ? "translateY(100%)" : "translateX(calc(100% + 24px))" }], 350);
     exitAnim(scrim, [{ opacity: 1 }, { opacity: 0 }], 350);

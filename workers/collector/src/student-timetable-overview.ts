@@ -1,4 +1,4 @@
-import { clockTimeOf, SOONGSIL_PERIOD_TABLE, type PeriodTable, type Weekday } from "../../../packages/contracts/src/timetable.js";
+import { academicTermOf, clockTimeOf, SOONGSIL_PERIOD_TABLE, type PeriodTable, type Weekday } from "../../../packages/contracts/src/timetable.js";
 import type { TimetableStore } from "./timetable.js";
 
 const weekdays: Record<Weekday, string> = {
@@ -13,14 +13,15 @@ const weekdays: Record<Weekday, string> = {
 export function timetableOverviewPort(
   store: Pick<TimetableStore, "read">, term: string, periodTable: PeriodTable = SOONGSIL_PERIOD_TABLE,
 ) {
-  if (!term.trim()) throw new Error("An active academic term is required");
+  const active = academicTermOf(term);
+  if (!active) throw new Error("An active academic term is required");
   return {
     async readOverview(tenantId: string, userId: string) {
       const result = await store.read({ tenantId, userId, term });
       if (result.status === "absent") return null;
       return {
         // The committed content timestamp, not the latest collection attempt.
-        tenantId, userId, status: "ready" as const, updatedAt: result.observedAt,
+        tenantId, userId, status: "ready" as const, updatedAt: result.observedAt, term: active,
         periodTable: { status: periodTable.status, version: periodTable.version, source: periodTable.source },
         courses: result.timetable.courses.map(course => ({
           id: course.courseKey,

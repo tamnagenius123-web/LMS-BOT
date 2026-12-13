@@ -40,7 +40,7 @@ test("student overview carries the original connected session authority through 
   assert.equal(forwarded, 1);
   const body = await response.json() as { updatedAt: string };
   assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
-  assert.deepEqual(body, { status: "ready", updatedAt: body.updatedAt, periodTable: { status: "unspecified", version: "ssu-periods/unspecified-1", source: null },
+  assert.deepEqual(body, { status: "ready", updatedAt: body.updatedAt, term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "unspecified", version: "ssu-periods/unspecified-1", source: null },
     courses: [{ id: "2099-1/합성 (실습)%2FA%25/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM",
       meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM", start: null, end: null }] }] });
   f.env.COLLECTOR = binding;
