@@ -180,3 +180,10 @@
 /* the reserved (not yet settled) amount: a hatched lime segment after the settled ones, on the LCD in both themes */
 .use-meter span.held { background: repeating-linear-gradient(135deg, var(--acc) 0 2px, transparent 2px 5px); box-shadow: inset 1px 0 0 var(--lcd); }
 .use-held .num { color: var(--ink-soft); }
+/* DP04.16 · ⌘K live search: the status line names what happened; the original and the cited answer open in place */
+.cmdk-status { margin: 0; padding: 8px 10px 4px; font-size: 12.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
+.cmdk-out, .cmdk-detail { padding: 0 14px; overflow-wrap: anywhere; }
+.cmdk-out:empty, .cmdk-detail:empty { display: none; }
+.cmdk-out blockquote, .cmdk-detail blockquote { margin: 6px 0; padding-left: 10px; border-left: 3px solid var(--line-strong); font-size: 13px; }
+.cmdk-detail section { max-height: 40vh; overflow: auto; padding-bottom: 10px; font-size: 13px; }
+.cmdk-detail h3 { margin: 8px 0 4px; font-size: 14px; }

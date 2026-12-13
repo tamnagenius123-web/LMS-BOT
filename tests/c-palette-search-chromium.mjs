@@ -27,8 +27,9 @@ const source = id => ({ artifactId: `raw-item/test-course/${id}`, revisionId: `t
 const ref = id => ({ tenantId: "test-tenant", ...source(id), anchor: { kind: "span", start: 0, end: 14 } });
 const BODIES = { n1: "중간고사 범위는 3주차부터 7주차까지입니다.", a2: "과제 2는 10주차 일요일 자정까지 제출합니다." };
 const TITLES = { n1: "[공지] 중간고사 범위 안내", a2: "[과제] 과제 2 회귀분석" };
-let searchReply = () => [200, { mode: "lexical", matches: ["n1", "a2"].map(id => ({ ref: ref(id), title: TITLES[id], excerpt: BODIES[id] })),
+const lexicalReply = () => [200, { mode: "lexical", matches: ["n1", "a2"].map(id => ({ ref: ref(id), title: TITLES[id], excerpt: BODIES[id] })),
   pagination: { page: 0, pageCount: 1 } }];
+let searchReply = lexicalReply;
 let askReply = () => [200, { status: "passages_only", reason: "no_route", passages: [{ evidence: ref("n1"), quote: BODIES.n1.slice(0, 14) }] }];
 
 function answer(method, path, body) {
@@ -67,7 +68,9 @@ const palette = async (p, q) => {
   await p.waitForTimeout(150);
 };
 const listText = p => p.locator("#c-cmdk-list").innerText();
-const settle = async p => { for (let i = 0; i < 30 && LOADING.test(await listText(p)); i++) await p.waitForTimeout(200); };
+// The palette's own loading sentences, on top of DP04.8's: each must clear once the request answers or times out.
+const BUSY = new RegExp(LOADING.source + "|찾는 중");
+const settle = async p => { for (let i = 0; i < 80 && BUSY.test(await p.locator("#c-cmdk").innerText()); i++) await p.waitForTimeout(200); };
 async function selectNotebook(p) {
   await p.goto(`${origin}/?onboarding=0#settings`);
   await p.waitForTimeout(800);
@@ -78,6 +81,7 @@ async function selectNotebook(p) {
 }
 
 for (const width of [1440, 390]) {
+  searchReply = lexicalReply;
   const { context, net, p } = await page(width);
   try {
     await palette(p, "범위");
@@ -102,6 +106,9 @@ for (const width of [1440, 390]) {
     await p.getByRole("option", { name: new RegExp(TITLES.n1.replace(/[[\]]/g, "\\$&")) }).click();
     await p.waitForTimeout(400);
     check(`source-${width}`, (await p.locator("#c-cmdk").innerText()).includes(BODIES.n1));
+    // Esc from inside the opened original closes the palette (focus is on the original's heading, not the input).
+    await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+    check(`esc-from-source-${width}`, await p.locator("#c-cmdk").isHidden());
 
     await palette(p, "범위");
     await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
@@ -118,9 +125,11 @@ for (const width of [1440, 390]) {
     for (const mode of ["401", "403", "409", "503", "timeout", "offline"]) {
       net.fail(["/api/student/course-search"], mode);
       await p.keyboard.press("Escape"); await palette(p, "범위");
-      await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+      const row = p.getByRole("option", { name: /공지·과제에서 찾기/ });
+      if (await row.count() !== 1) { check(`fail-${mode}-${width}`, false, "no search row: " + await listText(p)); net.heal(); continue; }
+      await row.click(); await settle(p);
       const body = await p.evaluate(() => document.body.innerText), list = await listText(p);
-      check(`fail-${mode}-${width}`, /로그인|권한|선택이 바뀌었어요|가져오지 못했어요|응답이 늦어|오프라인/.test(list) && !LOADING.test(list) && !leaked(body), list);
+      check(`fail-${mode}-${width}`, /로그인|권한|선택이 바뀌었어요|가져오지 못했어요|응답이 늦어|오프라인/.test(list) && !BUSY.test(list) && !leaked(body), list);
       net.heal();
     }
   } finally { await context.close(); }

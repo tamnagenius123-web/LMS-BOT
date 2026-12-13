@@ -14,6 +14,60 @@ const response = z.object({ mode: z.enum(["lexical", "dense"]), matches: z.array
 })).max(10), pagination: z.object({ page: z.int().nonnegative(), pageCount: z.int().nonnegative(),
   requiresSelectionNarrowing: z.literal(true).optional() }).optional() });
 
+export type SearchPin = z.infer<typeof selection>;
+export type SearchHit = z.infer<typeof response>["matches"][number];
+export type Refusal = { kind: "denied"; status: 401 | 403 | 404 | 409 } | { kind: "failed"; cause: "server" | "timeout" | "offline" | "invalid" };
+export type SearchOutcome = { kind: "results"; mode: "lexical" | "dense"; matches: SearchHit[];
+  pagination?: { page: number; pageCount: number; requiresSelectionNarrowing?: true } } | Refusal;
+export type AskOutcome = { kind: "generated"; answer: Extract<z.infer<typeof askResponseSchema>, { status: "generated" }> }
+  | { kind: "passages_only"; reason: Extract<z.infer<typeof askResponseSchema>, { status: "passages_only" }>["reason"]; passages: AnswerCitation[] }
+  | Refusal;
+const DENIED = [401, 403, 404, 409] as const;
+/** A thrown fetch is classified, never echoed: a timeout, a lost connection, or (anything else) an unusable answer. */
+function failure(error: unknown): Refusal {
+  if (error instanceof DOMException && error.name === "TimeoutError") return { kind: "failed", cause: "timeout" };
+  if (error instanceof TypeError) return { kind: "failed", cause: "offline" };
+  return { kind: "failed", cause: "invalid" };
+}
+async function outcomeOf<T>(request: () => Promise<Response>, parse: (body: unknown) => T): Promise<T | Refusal> {
+  let res: Response;
+  try { res = await request(); } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    return failure(error);
+  }
+  if ((DENIED as readonly number[]).includes(res.status)) return { kind: "denied", status: res.status as (typeof DENIED)[number] };
+  if (!res.ok) return { kind: "failed", cause: "server" };
+  try { return parse(await res.json()); } catch (error) { return error instanceof DOMException ? failure(error) : { kind: "failed", cause: "invalid" }; }
+}
+
+/** DP04.16: the one course-search client. The settings panel and option C's palette both call it; the server's mode
+ *  is returned as it answered, and no response body reaches the caller for a refusal or failure. */
+export function searchCourseMaterials(pin: SearchPin, request: { query: string; semantic?: boolean; page?: number },
+  fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<SearchOutcome> {
+  return outcomeOf(() => fetcher("/api/student/course-search", { method: "POST", credentials: "same-origin",
+    cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
+    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(12_000)]),
+    body: JSON.stringify({ ...pin, requestId: crypto.randomUUID(), query: request.query, limit: 10, includeExcerpts: true,
+      ...(request.semantic ? { semantic: true } : { page: request.page ?? 0 }) }) }),
+  body => ({ kind: "results" as const, ...response.parse(body) }));
+}
+
+/** MY07.3's ask over the hits on screen, through the existing notebook path; a passages-only reply stays a fallback. */
+export function askNotebookQuestion(pin: SearchPin, question: string, hits: readonly z.infer<typeof ref>[],
+  fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<AskOutcome> {
+  return outcomeOf(() => fetcher("/api/student/notebooks", { method: "POST", credentials: "same-origin", cache: "no-store",
+    redirect: "error", headers: { "content-type": "application/json" },
+    signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(60_000)]),
+    body: JSON.stringify({ notebookId: pin.notebookId, sourceSetRevisionId: pin.sourceSetRevisionId, requestId: crypto.randomUUID(),
+      action: "ask", question, passages: hits.slice(0, 10).map(h =>
+        ({ artifactId: h.artifactId, revisionId: h.revisionId, anchor: { kind: "span", start: h.anchor.start, end: h.anchor.end } })) }) }),
+  body => {
+    const answer = askResponseSchema.parse(body);
+    return answer.status === "generated" ? { kind: "generated" as const, answer }
+      : { kind: "passages_only" as const, reason: answer.reason, passages: answer.passages };
+  });
+}
+
 export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {
   const doc = section.ownerDocument;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => {
@@ -268,18 +322,16 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
       if (!current()) return;
       ask.disabled = true; result.replaceChildren(); note.textContent = "원문 인용으로 답변을 만들고 있어요…";
       try {
-        const res = await send({ action: "ask", question, passages: hits.slice(0, 10).map(h =>
-          ({ artifactId: h.artifactId, revisionId: h.revisionId, anchor: { kind: "span", start: h.anchor.start, end: h.anchor.end } })) });
+        const outcome = await askNotebookQuestion(pin, question, hits, fetcher, signal);
         if (!current()) return;
-        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
-        if (!res.ok) throw new Error("answer unavailable");
-        const answer = askResponseSchema.parse(await res.json());
-        if (!current()) return;
-        if (answer.status === "passages_only") {
-          note.textContent = fallbackMessage(answer.reason);
-          appendCitations(result, answer.passages, pin);
+        if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
+        if (outcome.kind === "failed") throw new Error("answer unavailable");
+        if (outcome.kind === "passages_only") {
+          note.textContent = fallbackMessage(outcome.reason);
+          appendCitations(result, outcome.passages, pin);
           return;
         }
+        const answer = outcome.answer;
         note.textContent = "";
         const save = el("button", "답변 저장"), saved = el("span");
         save.type = "button";
@@ -312,28 +364,30 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
     submit.disabled = prepare.disabled = true;
     try {
       const active = selected;
-      const pin = { ...active, requestId: crypto.randomUUID() };
-      const res = await fetcher("/api/student/course-search", { method: "POST", credentials: "same-origin",
-        cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
-        body: JSON.stringify(preparing ? { ...pin, action: "prepare" } : {
-          ...pin, query, limit: 10, includeExcerpts: true, ...(semantic.checked ? { semantic: true } : { page: requestedPage }),
-        }) });
-      if (pending !== controller) return;
-      if (!res.ok) {
-        if ([401, 403, 404, 409].includes(res.status)) invalidateSelection(res.status);
-        else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
-        return;
-      }
-      const body: unknown = await res.json();
-      if (pending !== controller || doc.hidden) return;
       if (preparing) {
+        const res = await fetcher("/api/student/course-search", { method: "POST", credentials: "same-origin",
+          cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12_000)]),
+          body: JSON.stringify({ ...active, requestId: crypto.randomUUID(), action: "prepare" }) });
+        if (pending !== controller) return;
+        if (!res.ok) {
+          if ([401, 403, 404, 409].includes(res.status)) invalidateSelection(res.status);
+          else status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.";
+          return;
+        }
+        const body: unknown = await res.json();
+        if (pending !== controller || doc.hidden) return;
         const { state } = z.object({ state: z.enum(["ready", "more", "unavailable"]) }).parse(body);
         status.textContent = { ready: "의미 검색 자료가 준비됐어요.", more: "자료가 더 있어요. 다음 묶음을 준비하려면 색인 준비를 다시 눌러 주세요.",
           unavailable: "지금은 색인을 준비할 수 없어요. 단어 검색을 이용할 수 있어요." }[state];
         return;
       }
-      const page = response.parse(body);
+      const outcome = await searchCourseMaterials(active, { query, ...(semantic.checked ? { semantic: true } : { page: requestedPage }) },
+        fetcher, controller.signal);
+      if (pending !== controller || doc.hidden) return;
+      if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
+      if (outcome.kind === "failed") { status.textContent = "검색 결과를 가져오지 못했어요. 다시 시도해 주세요."; return; }
+      const page = outcome;
       for (const hit of page.matches) {
         const li = el("li"), title = el("button", hit.title || "제목 없는 자료");
         title.type = "button";

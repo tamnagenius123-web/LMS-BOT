@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { askNotebookQuestion, searchCourseMaterials } from "../apps/web/src/memory/course-search.js";
+import { askNotebookQuestion, searchCourseMaterials, type SearchOutcome } from "../apps/web/src/memory/course-search.js";
 import { paletteSearchView } from "../apps/web/src/options/c/palette-search.js";
 
 // DP04.16: option C's palette searches the student's own notices and assignments through the existing
@@ -42,7 +42,7 @@ test("the client classifies refusals and failures without passing any response b
 
 test("asking goes through the existing notebook ask path with the hits on screen, and a fallback stays a fallback", async () => {
   const seen: { url: string; body: any }[] = [];
-  const passages = [{ evidence: ref("a1"), quote: "중간고사 범위는" }];
+  const passages = [{ evidence: ref("a1"), quote: "중간고사 범위는 3주차", stale: false }];
   const out = await askNotebookQuestion(pin, "범위가 어디야?", [ref("a1")],
     fetcherReturning(200, { status: "passages_only", reason: "no_route", passages }, seen));
   assert.equal(seen[0]!.url, "/api/student/notebooks");
@@ -67,7 +67,7 @@ test("the palette states are honest Korean, name the mode actually used and neve
   assert.equal(status({ phase: "done", query: "범위", outcome: { kind: "results", mode: "lexical", matches: [] } }), "단어 검색에서 일치하는 공지나 과제가 없어요.");
   assert.match(status({ phase: "done", query: "범위", outcome: { kind: "results", mode: "lexical", matches: [hit("a1", "x")],
     pagination: { page: 0, pageCount: 3, requiresSelectionNarrowing: true } } }), /1\/3페이지.*노트북 선택 자료를 나눠/);
-  const states: [Parameters<typeof paletteSearchView>[0]["outcome"], RegExp][] = [
+  const states: [SearchOutcome, RegExp][] = [
     [{ kind: "denied", status: 401 }, /로그인/], [{ kind: "denied", status: 403 }, /권한/], [{ kind: "denied", status: 409 }, /노트북 선택이 바뀌었어요/],
     [{ kind: "failed", cause: "server" }, /가져오지 못했어요/], [{ kind: "failed", cause: "timeout" }, /응답이 늦어/],
     [{ kind: "failed", cause: "offline" }, /오프라인/], [{ kind: "failed", cause: "invalid" }, /가져오지 못했어요/],
