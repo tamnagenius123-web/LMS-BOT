@@ -1,7 +1,7 @@
 import { parseStudentUsage } from "../../../packages/contracts/src/student-usage.js";
 import { buildRunHistory, RUN_HISTORY_DAYS, RUN_HISTORY_LIMIT } from "../../../packages/vault/src/run-history.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
-import { authorityBrowserEnv, readAuthorityUsage, type AuthorityBindings } from "./durable/authority-env.js";
+import { authorityBrowserEnv, readAuthorityPaidRequests, readAuthorityUsage, type AuthorityBindings } from "./durable/authority-env.js";
 
 const seoulDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
 const json = (body: unknown, status = 200) =>
@@ -29,8 +29,13 @@ export async function handleStudentRunHistory(request: Request, env: AuthorityBi
     const owner = { tenantId: session.tenantId, userId: session.userId };
     const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
     if (!runtime?.taskRunHistory) return json({ status: "unavailable" }, 503);
-    const day = seoulDay.format(new Date());
-    const { attempts, rollup } = await runtime.taskRunHistory(owner, day, daysBefore(day, RUN_HISTORY_DAYS - 1), RUN_HISTORY_LIMIT);
+    const day = seoulDay.format(new Date()), since = daysBefore(day, RUN_HISTORY_DAYS - 1);
+    // TF01.2: before reading, ask the student's ledger about linked requests not yet settled and append its answer
+    // as settlement events (idempotent; nothing is dispatched, so no paid retry can come from a read).
+    const pending = await runtime.taskRunPending?.(owner, since) ?? [];
+    if (pending.length && runtime.recordTaskSettlements)
+      await runtime.recordTaskSettlements(owner, await readAuthorityPaidRequests(env, owner.tenantId, owner.userId, pending.slice(0, 200)));
+    const { attempts, rollup } = await runtime.taskRunHistory(owner, day, since, RUN_HISTORY_LIMIT);
     const usage = parseStudentUsage(await readAuthorityUsage(env, owner.tenantId, owner.userId, day));
     if (usage?.day !== day) return json({ status: "unavailable" }, 503);
     const history = buildRunHistory(day, attempts, rollup, usage);
