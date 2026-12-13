@@ -111,3 +111,38 @@ test("card-grid: each bullet becomes a filled, outlined card with its text and c
   assert.deepEqual(SLIDE_TEMPLATES["card-grid"]!.exportClaims.find(c => c.target === "slides")!.synthetic,
     { result: "PASSED", ref: "tests/slides-export-templates.test.ts" });
 });
+
+// SK03.15c: data-focus stats and chart. Each stat is a card holding its value and its label with the citation; the bar
+// chart is drawn as shapes (direct label, a bar from zero proportional to its value in the chart-data role, the value as
+// text), which is a named loss: it is not a linked Sheets chart, so the numbers are not editable as chart data.
+test("data-focus: stat cards and a bar chart drawn as shapes carry every source-bound number, with the chart gap named", async () => {
+  const deck = await dataDeck(), plan = planSlidesExport(deck, tokens), colors = tokens.modes.paper.slides.colors;
+  assertNoSilentDrop(deck, plan);
+  assert.deepEqual(plan.ledger.map(e => e.element).sort(), deckElements(deck).sort());
+  const data = deck.slides.find(s => s.type === "data")!;
+  assert.ok(data.type === "data");
+  if (data.type !== "data") return;
+  const texts = (objectId: string) => plan.requests.filter(r => op(r) === "insertText" && body(r).objectId === objectId).map(r => body(r).text).join("");
+  const num = (p: { value: number; unit: string }) => `${p.value.toLocaleString("en-US")} ${p.unit}`;
+  data.stats.forEach((p, i) => {
+    assert.equal(texts(`e_${data.id}_stats_v${i}`), num(p));
+    assert.equal(texts(`e_${data.id}_stats_l${i}`), `${p.label}[${p.source.slice(1)}]`);
+  });
+  const max = Math.max(...data.chart.bars.map(b => b.value));
+  const widths = data.chart.bars.map((_, i) => body(plan.requests.find(r => op(r) === "createShape" && body(r).objectId === `e_${data.id}_chart_b${i}`)!)
+    .elementProperties.size.width.magnitude as number);
+  data.chart.bars.forEach((b, i) => {
+    assert.ok(Math.abs(widths[i]! / Math.max(...widths) - b.value / max) < 0.01, `bar ${i} is proportional to its value`);
+    const fill = plan.requests.find(r => op(r) === "updateShapeProperties" && body(r).objectId === `e_${data.id}_chart_b${i}`)!;
+    assert.equal(hex(body(fill).shapeProperties.shapeBackgroundFill.solidFill.color), colors["chart-1"]);
+    assert.equal(texts(`e_${data.id}_chart_v${i}`), num(b));
+    assert.equal(texts(`e_${data.id}_chart_l${i}`), `${b.label}[${b.source.slice(1)}]`);
+  });
+  assert.equal(texts(`e_${data.id}_chart`), `${data.chart.label} (${data.chart.unit})`);
+  assert.ok(plan.ledger.find(e => e.element === `${data.id}.chart`)!.losses.includes("chart-drawn-as-shapes"));
+  const workspace = { leaseAccessToken: async () => ({ accessToken: "synthetic-access" }) } as unknown as WorkspaceConnectionService;
+  const receipt = await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(fakeSlides().fetch) }, plan);
+  assert.deepEqual(receipt.readback, { result: "PASSED", mismatches: [] });
+  assert.deepEqual(SLIDE_TEMPLATES["data-focus"]!.exportClaims.find(c => c.target === "slides")!.synthetic,
+    { result: "PASSED", ref: "tests/slides-export-templates.test.ts" });
+});
