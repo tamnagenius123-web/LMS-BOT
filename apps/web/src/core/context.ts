@@ -10,6 +10,7 @@ import { registerCourseDates } from "../live/course-date-elements.js";
 import { buildProposal, createActions, initialState, liveInitialState, resolveOption, resolveReview, resolveRoute, routeHash, type Effects } from "./actions.js";
 import { createDialogs } from "./dialogs.js";
 import { buildLiveViewModel, liveDefaultView, livePhase, liveReadback } from "./live-model.js";
+import { minuteModel } from "./clock-tick.js";
 import { MASCOT_ART } from "./mascot/art.js";
 import { analyzeRecords, buildViewModel } from "./model.js";
 import { applyMotion, cssTokens, isReduced } from "./motion.js";
@@ -313,13 +314,15 @@ export function boot(input: BootInput): AppContext {
       guardAccount();
       flow.live();
     });
-    // The clock is read at every rebuild; a new KST day also moves today's classes and the week.
-    let day = model.clock.iso.slice(0, 10);
+    // U74: the clock is read at every rebuild. Each minute the stamp, the next class and the now-line move ("clock",
+    // which views repaint in place); a new KST day also moves today's classes and the week ("calendar", "run").
+    // Unchanged parts stay the same objects, so nothing else redraws, loses focus or drops what is typed.
     setInterval(() => {
-      const next = build();
-      if (next.clock.iso.slice(0, 10) === day) return;
-      day = next.clock.iso.slice(0, 10); model = next;
-      notify({ scopes: ["calendar", "run"], source: "effect" });
+      const next = minuteModel(model, build());
+      if (next === model) return;
+      const newDay = next.clock.iso.slice(0, 10) !== model.clock.iso.slice(0, 10);
+      model = next;
+      notify({ scopes: newDay ? ["clock", "calendar", "run"] : ["clock"], source: "effect" });
     }, 60_000);
   }
 

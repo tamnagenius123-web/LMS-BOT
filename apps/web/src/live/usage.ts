@@ -10,7 +10,8 @@ export type UsageRead = { status: "ready"; value: StudentUsage; stale?: true }
  *  quiz paths already say so with 'student-proposal-finished', which boot.ts also hears. */
 export const PAID_ACTION_FINISHED_EVENT = "student-paid-action-finished";
 export function paidActionFinished(target: EventTarget | undefined = globalThis.document): void {
-  target?.dispatchEvent(new Event(PAID_ACTION_FINISHED_EVENT));
+  // the hook never breaks the paid flow it follows (a target without events, e.g. a partial document, is skipped)
+  target?.dispatchEvent?.(new Event(PAID_ACTION_FINISHED_EVENT));
 }
 
 export async function loadStudentUsage(fetcher: typeof fetch = fetch): Promise<UsageRead> {

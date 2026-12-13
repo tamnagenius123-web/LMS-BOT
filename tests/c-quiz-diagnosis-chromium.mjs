@@ -2,7 +2,8 @@
 // synthetic same-origin fixtures at 1440 and 390. Empty means no diagnosis; one response is item-level only; a
 // provisional topic hypothesis shows its observations and the visible uncertainty label (the threshold, a calibration
 // experiment); excluded responses are said; nothing is saved to learner memory; a 401 shows the shared expired state
-// (DP04.27); offline says so and a re-read works.
+// (DP04.27); offline says so and a re-read works. DP04.59: closing with 닫기 or Esc gives keyboard focus back to the
+// 내 퀴즈 진단 control that opened the dialog, never to <body>.
 // Build apps/web first, then: node --import tsx tests/c-quiz-diagnosis-chromium.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -72,6 +73,20 @@ try {
     await t.dialog.getByRole("button", { name: "다시 로그인" }).waitFor();
     await t.ctx.close();
 
+    // DP04.59: 닫기 and Esc both return focus to the opener (opened from the keyboard, as a keyboard user would).
+    t = await open(width, height, route => route.fulfill({ json: DIAGNOSIS }));
+    const opener = t.page.getByRole("button", { name: "내 퀴즈 진단" });
+    const focusIsOpener = () => t.page.evaluate(() => {
+      const a = document.activeElement; return !!a && a !== document.body && a.matches("[data-quiz-diagnosis]");
+    });
+    for (const how of ["닫기", "Escape"]) {
+      if (how === "닫기") await t.dialog.getByRole("button", { name: "닫기" }).click();
+      else { await opener.focus(); await t.page.keyboard.press("Enter"); await t.dialog.waitFor(); await t.page.keyboard.press("Escape"); }
+      await t.dialog.waitFor({ state: "detached" });
+      assert.equal(await focusIsOpener(), true, `${width}: ${how} returns focus to 내 퀴즈 진단, not <body>`);
+    }
+    await t.ctx.close();
+
     // Offline: say so; a re-read works once the network is back.
     let offline = true;
     t = await open(width, height, route => offline ? route.abort("internetdisconnected") : route.fulfill({ json: DIAGNOSIS }));
@@ -81,5 +96,5 @@ try {
     await t.dialog.getByText(LABEL).waitFor();
     await t.ctx.close();
   }
-  console.log("c-quiz-diagnosis-chromium: passed (empty, item-level review and unanswered, provisional hypothesis with its label and basis, excluded count, no memory, expired and offline; 1440 and 390)");
+  console.log("c-quiz-diagnosis-chromium: passed (empty, item-level review and unanswered, provisional hypothesis with its label and basis, excluded count, no memory, expired and offline, focus back to the opener on 닫기 and Esc; 1440 and 390)");
 } finally { await browser.close(); }

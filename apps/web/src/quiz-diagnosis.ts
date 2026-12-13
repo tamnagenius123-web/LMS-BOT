@@ -17,9 +17,11 @@ const diagnosis = z.discriminatedUnion("status", [z.object({ status: z.literal("
 /** Opens the diagnosis dialog when a [data-quiz-diagnosis] control inside `host` is pressed. */
 export function bindQuizDiagnosis(host: HTMLElement, fetcher: typeof fetch = fetch): () => void {
   const doc = host.ownerDocument;
-  let dialog: HTMLDialogElement | null = null;
+  let dialog: HTMLDialogElement | null = null, opener: HTMLElement | null = null;
   const p = (text: string) => { const el = doc.createElement("p"); el.textContent = text; return el; };
   const close = () => { dialog?.remove(); dialog = null; };
+  // DP04.59: 닫기 and Esc give keyboard focus back to the control that opened the dialog (the internal clears do not).
+  const dismiss = () => { const back = opener; close(); opener = null; if (back?.isConnected) back.focus(); };
   async function load(body: HTMLElement) {
     body.replaceChildren(p("진단을 읽고 있어요."));
     let response: Response;
@@ -58,14 +60,15 @@ export function bindQuizDiagnosis(host: HTMLElement, fetcher: typeof fetch = fet
     body.replaceChildren(...out);
   }
   const open = (event: MouseEvent) => {
-    if (!(event.target instanceof Element) || !event.target.closest("[data-quiz-diagnosis]")) return;
-    close();
+    const control = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-quiz-diagnosis]") : null;
+    if (!control) return;
+    close(); opener = control;
     const d = dialog = doc.createElement("dialog");
     d.setAttribute("aria-label", "내 퀴즈 진단");
     d.style.cssText = "max-width:min(34rem,90vw);max-height:85vh;overflow:auto;overflow-wrap:anywhere";
     const heading = doc.createElement("h2"), body = doc.createElement("div"), shut = doc.createElement("button");
     heading.textContent = "내 퀴즈 진단"; body.setAttribute("aria-live", "polite"); shut.type = "button"; shut.textContent = "닫기";
-    shut.onclick = close; d.addEventListener("cancel", close);
+    shut.onclick = dismiss; d.addEventListener("cancel", event => { event.preventDefault(); dismiss(); });
     d.append(heading, body, shut); doc.body.append(d); d.showModal();
     void load(body);
   };

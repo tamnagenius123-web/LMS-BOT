@@ -107,3 +107,21 @@ test("a foreign event is refused before any Calendar write, and a missing calend
     assert.deepEqual([r.status, await r.json()], [503, { status: "unavailable", reason: "calendar_unavailable" }]);
   } finally { none.close(); }
 });
+
+test("U86: the written event is titled with the course's display name and the item's title the calendar source resolves", async () => {
+  const calls: string[] = [], written: Record<string, unknown>[] = [], api = googleApi(calls);
+  const capture = (url: URL, init: RequestInit) => {
+    if (url.pathname.endsWith("/events") && init.method === "POST") written.push(JSON.parse(String(init.body)));
+    return api(url, init);
+  };
+  const s = await setup({ api: capture, calendar: () => ({ page: async () => ({ events: [event()], cursor: null }),
+    describe: async () => ({ courseName: "자료구조", itemTitle: "과제 3 제출" }) }) });
+  try {
+    await s.connected();
+    const done = await s.call("/api/student/workspace/proof/calendar-event", tokenA, post({ eventKey: "course-a#item-1#0" }));
+    assert.equal(done.status, 200);
+    assert.equal(written.length, 1);
+    assert.equal(written[0]!.summary, "자료구조: 과제 3 제출");
+    assert.match(String(written[0]!.description), /source: notices\/n1@r1\ndate phrase: 12월 17일 10:00$/);
+  } finally { s.close(); }
+});

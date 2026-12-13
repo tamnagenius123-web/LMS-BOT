@@ -104,18 +104,29 @@ export async function handleStudentCollection(request: Request, env: StudentColl
     const source = await env.STUDENT_COLLECTION_SOURCE.open(owner);
     if (!source || source.owner.tenantId !== owner.tenantId || source.owner.userId !== owner.userId || !source.timetable)
       return json({ ok: false, reason: reason.source }, 503);
+    // U55.1: the school session is asked (one HTTPS request to the LMS) only once per school call: its `true` is reused
+    // until the next school call starts (schoolCall), and is asked again right after that call. The app authority
+    // and the run lease, which are internal reads, are still checked on every guard.
+    let schoolConfirmed = false;
     const connectionCurrent = async () => {
       if (await auth.current(authority) !== true) throw new AuthorityChanged();
-      const schoolCurrent = await source.current().catch(error => {
-        if (error instanceof CollectionError && error.code === "source_unavailable") schoolDown = true;
-        throw error;
-      });
-      if (await auth.current(authority) !== true) throw new AuthorityChanged();
-      if (schoolCurrent === false) {
-        schoolExpired = true;
-        throw new CollectionError("reauth_required");
+      if (!schoolConfirmed) {
+        const schoolCurrent = await source.current().catch(error => {
+          if (error instanceof CollectionError && error.code === "source_unavailable") schoolDown = true;
+          throw error;
+        });
+        if (await auth.current(authority) !== true) throw new AuthorityChanged();
+        if (schoolCurrent === false) {
+          schoolExpired = true;
+          throw new CollectionError("reauth_required");
+        }
+        if (schoolCurrent !== true) throw new Error("school session status unavailable");
+        schoolConfirmed = true;
       }
-      if (schoolCurrent !== true) throw new Error("school session status unavailable");
+    };
+    const schoolCall = async <T>(call: () => Promise<T>): Promise<T> => {
+      schoolConfirmed = false;
+      try { return await call(); } finally { schoolConfirmed = false; }
     };
     const sourceCurrent = async () => {
       if (!await leaseCurrent()) throw new AuthorityChanged();
@@ -148,7 +159,7 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       secretInput: ["sessionDigest"],
       async execute() {
         try {
-          const capture = await guarded(() => source.timetable!());
+          const capture = await guarded(() => schoolCall(() => source.timetable!()));
           // Validate the school envelope before adding the request's owner and server sync ID.
           if (!capture || Object.keys(capture).some(key => !timetableSourceKeys.has(key))) return null;
           const sync = { ...capture, ...owner, syncId: crypto.randomUUID() };
@@ -224,8 +235,8 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       policy: env.FANOUT_POLICY ?? DEFAULT_FANOUT_POLICY,
       authenticated: { originals: new ObservedNotebookOriginals(objects, vault), sources: { async open() {
         return { owner, current, source: {
-          async list(target, cursor) { await check(); const result = await source.source.list(target, cursor); await check(); return result; },
-          async body(target, header) { await check(); const result = await source.source.body(target, header); await check(); return result; },
+          async list(target, cursor) { await check(); const result = await schoolCall(() => source.source.list(target, cursor)); await check(); return result; },
+          async body(target, header) { await check(); const result = await schoolCall(() => source.source.body(target, header)); await check(); return result; },
         } };
       } } } });
     await check();
@@ -252,6 +263,9 @@ export async function handleStudentCollection(request: Request, env: StudentColl
           added: delta.notDiffable ? null : delta.added.length, changed: delta.notDiffable ? null : delta.changed.length };
       }) };
     const state = await readRuns();
+    // U55.1: the one school-session check kept besides the per-call ones: the school is asked again before the round's
+    // completion is written, so a session that ended after the last school read still stops the round here.
+    schoolConfirmed = false;
     await check();
     if (!await objects.putIfMatch(key, bytes({ ...state.value, active: null,
       last: { roundId, sequence, generation: authority.generation, targets: scope.targets } }), state.etag))

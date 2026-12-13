@@ -5,8 +5,9 @@ import {
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { authorityBrowserEnv, type AuthorityBindings } from "./durable/authority-env.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
-import type { WorkspaceDraftRequest } from "./durable/workspace-authority.js";
+import type { WorkspaceAttempt, WorkspaceDraftRequest } from "./durable/workspace-authority.js";
 import type { CalendarEventData } from "../../../packages/contracts/src/digest.js";
+import type { CalendarEventDisplay } from "../../../packages/contracts/src/workspace-calendar.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import type { ReportDeckSpec } from "../../../packages/core/src/slide-deck.js";
 import type { CompiledTokens } from "../../../packages/core/src/slide-design.js";
@@ -17,6 +18,8 @@ import filedTokens from "../../../docs/design/sk03-design/tokens.json" with { ty
 export interface WorkspaceCalendarSource {
   page(owner: Owner, cursor: string | undefined, authorize: () => Promise<void>):
     Promise<{ events: readonly CalendarEventData[]; cursor: string | null }>;
+  /** U86: the course's display name and the item's title for an exported event, from the owner's own stored sources. */
+  describe?(owner: Owner, event: CalendarEventData, authorize: () => Promise<void>): Promise<CalendarEventDisplay>;
 }
 
 // GW06.2 read route: the signed-in owner's workspace proof status, per
@@ -200,6 +203,33 @@ function driveRequest(body: unknown): { revisionId: string; folderId: string } |
   return isRecord(body) && exactKeys(body, ["revisionId", "folderId"]) && typeof body.revisionId === "string" && HEX64.test(body.revisionId)
     && typeof body.folderId === "string" && ID.test(body.folderId) ? { revisionId: body.revisionId, folderId: body.folderId } : null;
 }
+const REQUEST_KEY = /^[A-Za-z0-9-]{16,64}$/;
+
+// U80: one attempt's identity, the same fields its write sent (request key / recording+folder / event key).
+function attemptRequest(body: unknown): WorkspaceAttempt | null {
+  if (!isRecord(body)) return null;
+  const { operation, ...rest } = body;
+  if (operation === "professorDraft") return exactKeys(rest, ["requestKey"]) && typeof rest.requestKey === "string"
+    && REQUEST_KEY.test(rest.requestKey) ? { operation, requestKey: rest.requestKey } : null;
+  if (operation === "driveUpload") { const drive = driveRequest(rest); return drive && Object.keys(rest).length === 2 ? { operation, ...drive } : null; }
+  if (operation === "calendarCreate") { const eventKey = eventRequest(rest); return eventKey ? { operation, eventKey } : null; }
+  return null;
+}
+
+async function handleAttempt(request: Request, env: StudentWorkspaceEnv, url: URL): Promise<Response> {
+  const read = await jsonPost(request, url, 4 * 1024);
+  if (read instanceof Response) return read;
+  const attempt = attemptRequest(read.body);
+  if (!attempt) return reply(request, { status: "bad_request" }, 400);
+  try {
+    const who = await owner(request, env);
+    if (!who) return reply(request, { status: "sign_in_required" }, 401);
+    const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
+    if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
+    return reply(request, { status: "ok", remoteId: await authority.workspaceAttempt(who.tenantId, who.userId, attempt) });
+  } catch { return reply(request, { status: "unavailable" }, 503); }
+}
+
 function eventRequest(body: unknown): string | null {
   return isRecord(body) && exactKeys(body, ["eventKey"]) && typeof body.eventKey === "string"
     && body.eventKey.length >= 1 && body.eventKey.length <= 512 ? body.eventKey : null;
@@ -226,7 +256,7 @@ function draftRequest(body: unknown): WorkspaceDraftRequest | null {
   if (!isRecord(body) || !exactKeys(body, ["to", "subject", "body", "threadId", "citedSources", "requestKey"])) return null;
   const { to, subject, body: text, threadId, citedSources, requestKey } = body;
   // U67: one key per draft request; a retry with the same key gets the first draft back.
-  if (typeof requestKey !== "string" || !/^[A-Za-z0-9-]{16,64}$/.test(requestKey)) return null;
+  if (typeof requestKey !== "string" || !REQUEST_KEY.test(requestKey)) return null;
   if (!Array.isArray(to) || to.length < 1 || to.length > 10 || !to.every(a => typeof a === "string" && a.length <= 254)) return null;
   if (typeof subject !== "string" || subject.length > 998 || /[\r\n]/.test(subject)) return null;
   if (typeof text !== "string" || text.length > 20_000 || typeof threadId !== "string" || !ID.test(threadId)) return null;
@@ -280,7 +310,8 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
       };
       const event = await findEvent(source, who, eventKey!, authorize);
       if (!event) return reply(request, { status: "not_found" }, 404);
-      result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, event);
+      const display = await source.describe?.(who, event, authorize);
+      result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, display ? { ...event, display } : event);
     }
     switch (result.status) {
       case "ok": return reply(request, { status: "ok", ...result.value });
@@ -362,6 +393,7 @@ export async function handleStudentWorkspace(request: Request, env: StudentWorks
     case "/api/student/workspace/connect": return handleConnect(request, env, url);
     case WORKSPACE_CALLBACK_PATH: return handleCallback(request, env, url);
     case "/api/student/workspace/disconnect": return handleDisconnect(request, env, url);
+    case "/api/student/workspace/attempt": return handleAttempt(request, env, url);
     case "/api/student/workspace/proof/gmail-read": return handleProof(request, env, url, "gmail-read");
     case "/api/student/workspace/proof/professor-draft": return handleProof(request, env, url, "professor-draft");
     case "/api/student/workspace/proof/drive-upload": return handleProof(request, env, url, "drive-upload");

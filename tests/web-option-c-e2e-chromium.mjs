@@ -176,9 +176,14 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     const cite = anchor => ({ artifactId: src.artifactId, revisionId: src.revisionId, anchor });
     const [first = "", second = first] = src.text.split("\n").filter(Boolean);
     const start = src.text.indexOf(first);
+    // U78: a transcript source arrives with its segment times (build-page.ts), so the professor's words cite the segment
+    // that holds them, as the unit instructions ask: a time anchor a real unit writer can emit from what it was sent.
+    const said = src.segments?.find(segment => segment.text.trim());
     return [
       { kind: "quote", text: first, locator: src.locator, evidence: cite({ kind: "span", start, end: start + first.length }) },
-      { kind: "professor-interpretation", text: second, locator: src.locator, evidence: cite({ kind: "body" }) },
+      said ? { kind: "professor-interpretation", text: said.text.trim(), locator: src.locator,
+        evidence: cite({ kind: "time", startSeconds: said.startSeconds, endSeconds: said.endSeconds }) }
+        : { kind: "professor-interpretation", text: second, locator: src.locator, evidence: cite({ kind: "body" }) },
       { kind: "generated-interpretation", text: "합성 해설: 이번 주 공지의 요점을 정리했어요.", locator: src.locator, evidence: cite({ kind: "body" }) },
       { kind: "body", text: "합성 복습 본문", locator: src.locator, evidence: cite({ kind: "body" }) },
     ];
@@ -452,12 +457,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       await region.getByRole("button", { name: "원문 닫기" }).click();
       assert.ok(await open.evaluate(el => el === document.activeElement), "closing returns focus to the block's 원문 보기");
     });
-    // DP04.55: the transcript-time 원문 stays pending on U78, a product unit, not on this journey. The round's study pack
-    // (workers/study/src/round-evidence.ts roundStudyPacks) admits only notice, assignment and material items, so no
-    // Transcript ever reaches a study build, while 005 F5-R1 says transcribed content is refined into study pages.
-    await target("U78 (round study packs include finished lecture transcripts)", "study draft: a 교수 해석 block citing a transcript opens its 원문 at the cited time", async () => {
-      assert.ok(built?.sourceMap?.some(ref => /transcript/i.test(ref.artifactId)), "the round's draft cites no transcript");
-    });
+    // U78: the transcript-citing 교수 해석 is proven after the lecture comparison step below, once the lecture is transcribed.
     // DP04.55 (005 F5-R1, F5-R7): only evidence-backed blocks exist. The study Worker refuses a unit whose block has no
     // evidence (tests/study-page-grounding.test.ts), and nothing on either round-built draft is shown without its source.
     await must("study draft (DP04.55): no block without evidence reaches the page; every block opens its 원문 and none reads 근거 없음", async () => {
@@ -561,6 +561,38 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
     await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });
+    // U78 (re-pointed from DP04.55): the lecture's finished transcript joins its week's 복습 노트 at the next collection, and
+    // the rebuilt draft's 교수 해석 cites the transcript at the spoken time. The student's own key pays, as in the first round.
+    await must("study draft: a 교수 해석 block citing a transcript opens its 원문 at the cited time", async () => {
+      const transport = ownSecret.proposalTransport;
+      const chats = await s.armStudy(owner);
+      try {
+        await go(page, "settings");
+        const [r] = await Promise.all([reply(page, "/api/student/collect"), accountPanel(page).getByRole("button", { name: "다시 수집", exact: true }).click()]);
+        assert.equal((await r.json()).collection.result.status, "collected");
+        assert.ok(chats.includes("unit"), "the transcript's week was rebuilt through the study Worker");
+        const list = await page.evaluate(async () => (await fetch("/api/student/study-drafts", { method: "POST",
+          headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "list", requestId: crypto.randomUUID() }) })).json());
+        const mine = list.drafts.find(d => d.courseKey === COURSE_101);
+        const talk = mine?.sourceMap.find(ref => ref.artifactId.startsWith(`transcript/${COURSE_101}/`));
+        assert.ok(talk, "the rebuilt draft cites the lecture transcript: " + JSON.stringify(mine?.sourceMap));
+        const timed = mine.units.flatMap(u => u.body).find(b => b.kind === "professor-interpretation" && b.evidence.artifactId === talk.artifactId);
+        assert.deepEqual(timed?.evidence.anchor, { kind: "time", startSeconds: 0, endSeconds: 30 });
+        await go(page, "notes");
+        const card = draftCard(STUDY_TITLE);
+        const block = card.locator("[data-study-kind=professor-interpretation]").filter({ hasText: timed.text }).last();
+        const [opened] = await Promise.all([reply(page, "/api/student/study-drafts", x => x.request().postDataJSON()?.action === "source"
+          && x.request().postDataJSON()?.evidence?.artifactId === talk.artifactId), block.getByRole("button", { name: /원문 보기/ }).click()]);
+        assert.equal(opened.status(), 200);
+        const region = card.getByRole("region", { name: "선택한 블록의 원문" });
+        await region.getByText("00:00–00:30").first().waitFor();
+        assert.ok((await region.innerText()).includes(timed.text), "the 원문 is the transcript's own words at that time");
+        await region.getByRole("button", { name: "원문 닫기" }).click();
+      } finally {
+        assert.equal(await page.evaluate(async () => (await fetch("/api/student/ai-key/disconnect", { method: "POST" })).status), 200);
+        ownSecret.proposalTransport = transport;
+      }
+    });
     await go(page, "settings");
     await textbookStep({ page, must, snap, go, courseName: "합성 자료구조", materialText: TEXTBOOK_TEXT });
 
