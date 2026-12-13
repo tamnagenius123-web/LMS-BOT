@@ -14,7 +14,8 @@ import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
 import { assignmentDraftRunId } from "../../../packages/contracts/src/task-run.js";
 import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
-import { ownKeyRefusal, ownKeyReply, type OwnKeyOutcome } from "./own-key-refusal.js";
+import { dailyCapReply, ownKeyRefusal, ownKeyReply, type OwnKeyOutcome } from "./own-key-refusal.js";
+import { DailyCapReached } from "../../../packages/contracts/src/model.js";
 import { capturing, failureCause, recordGeneration } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
@@ -96,7 +97,8 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
       if (!record.success || !record.data.body.trim()) throw new Refused(422);
       return record.data;
     };
-    let body: unknown, keyRefused: OwnKeyOutcome | null = null;
+    let body: unknown, keyRefused: OwnKeyOutcome | null = null, capped = null as ReturnType<typeof dailyCapReply> | null;
+    let notReady = false; // U113: the generation was refused before admission because no model is usable now
     const actionId = "student.assignment-drafts." + operation, caps = ["read-source"] as const;
     const digest = await hashValue(intent);
     const result = await dispatchAction(auth, { tenantId: owner.tenantId, pluginId: "assignment-drafts", actionId,
@@ -125,7 +127,7 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
               : await hashValue([owner.userId, intent.retryOf, first?.draftHash ?? null]));
             try {
               draft = await drafts.generate(intent.courseId, source, intent.requestId, run.port, authorize,
-                async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
+                async () => { const ready = !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId); notReady = !ready; return ready; }, first);
             } catch (error) {
               // A failure after the model was reached is one failed run, keyed by the request (no draft exists).
               const cause = error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
@@ -157,12 +159,21 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
           // DP04.27: the student's own key could not pay for the generation: the key's problem, not a retry.
           const refused = ownKeyRefusal(error);
           if (refused) { keyRefused = refused; return ownKeyReply(refused).status; }
+          // U113: the daily cap refused it before dispatch; the student is told the cap and when it is free again.
+          if (error instanceof DailyCapReached) { capped = dailyCapReply(Date.now()); return capped.status; }
+          // U113: no usable model, and the student has saved no key: say so (a saved key keeps the generic answer).
+          if (notReady && error instanceof AssignmentDraftError && error.status === 503 && secrets && isAppTenant(owner.tenantId)
+            && (await secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)))
+              .studentAiKeyView(owner.tenantId, owner.userId).catch(() => null))?.status === "none") {
+            keyRefused = "key_missing"; return ownKeyReply(keyRefused).status;
+          }
           return error instanceof Refused || error instanceof AssignmentDraftError ? error.status : 503;
         }
       },
     }, audit, () => new Date().toISOString());
     if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
     if (keyRefused && result.value === ownKeyReply(keyRefused).status) return reply(result.value, ownKeyReply(keyRefused).body);
+    if (capped && result.value === capped.status) return reply(capped.status, capped.body);
     if (result.value !== 200) return reply(result.value);
     await readSource();
     return reply(200, body);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ModelFault, PaidCallActive } from "../../contracts/src/model.js";
+import { DailyCapReached, ModelFault, PaidCallActive } from "../../contracts/src/model.js";
 import type { Metered, PaidMeter } from "../../contracts/src/model.js";
 import type { RouteCapability } from "../../contracts/src/provider-connection.js";
 import type { StudentUsage } from "../../contracts/src/student-usage.js";
@@ -391,7 +391,9 @@ export class SqlitePaidCounter implements PaidMeter {
       if (exceedsUSD(sumUSD(used, carry.total), this.capUSD)) {
         // The refusal is the student's to see (BK04.1): the usage report says paid calls stopped at the daily cap today.
         this.sql.run("UPDATE paid_counter SET cap_reached=1 WHERE tenant=?", this.tenant);
-        return new ModelFault("budget_wait", "daily model plus STT cap reached");
+        // U113: typed, so a route can name the cap and the next billing day. The exposure branch above stays a plain
+        // budget_wait: unresolved prior-day holds count there, and they do not clear when the day changes.
+        return new DailyCapReached();
       }
       if (route !== null) {
         this.sql.run("INSERT OR IGNORE INTO paid_counter_routes(tenant,day,route,used,frozen) VALUES(?,?,?,0,0)", this.tenant, day, route);
