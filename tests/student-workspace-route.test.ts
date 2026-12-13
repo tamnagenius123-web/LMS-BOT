@@ -51,7 +51,7 @@ function store() {
     return service(owner).completeConnect(consent.consentId, consent.state, "synthetic-code");
   };
   const receipt = (owner: string, operation: WorkspaceProofReceipt["operation"], kind: "real" | "synthetic", recordedAt: number) =>
-    receipts.push({ tenantId: owner, userId: owner, operation, kind, recordedAt });
+    receipts.push({ tenantId: owner, userId: owner, operation, kind, recordedAt, remoteId: `${kind}-${operation}-${recordedAt}` });
   return { db, oauth, service, port, reads, connect, receipt, tick: (ms: number) => { clock += ms; }, close: db.close };
 }
 
@@ -99,10 +99,10 @@ test("each status comes only from the recorded connection and receipts", async (
     const response = await gateway.fetch(request(), env);
     const body = await response.json();
     assert.deepEqual(body.operations, [
-      { operation: "driveUpload", status: "verified", reason: "receipt", recordedAt: T0 + 10 },
-      { operation: "gmailRead", status: "missing", reason: "scope_not_granted", recordedAt: null },
-      { operation: "professorDraft", status: "synthetic", reason: "synthetic_run", recordedAt: T0 - 5 },
-      { operation: "calendarCreate", status: "missing", reason: "no_receipt", recordedAt: null },
+      { operation: "driveUpload", status: "verified", reason: "receipt", recordedAt: T0 + 10, remoteId: `real-driveUpload-${T0 + 10}` },
+      { operation: "gmailRead", status: "missing", reason: "scope_not_granted", recordedAt: null, remoteId: null },
+      { operation: "professorDraft", status: "synthetic", reason: "synthetic_run", recordedAt: T0 - 5, remoteId: `synthetic-professorDraft-${T0 - 5}` },
+      { operation: "calendarCreate", status: "missing", reason: "no_receipt", recordedAt: null, remoteId: null },
     ]);
     // An expired token with a failing refresh drops to reauth: the old receipt no longer verifies.
     s.tick(3600_000 + 1);
@@ -132,7 +132,7 @@ test("owners are isolated: the session picks the owner and foreign records are r
     assert.equal(refused.status, 503);
     assert.equal((await refused.json()).operations, undefined);
     const leakyReceipt: WorkspaceProofRecordPort = { read: async () => ({ readback: s.service(B).readback(),
-      receipts: [{ tenantId: A, userId: A, operation: "driveUpload", kind: "real", recordedAt: T0 + 1 }] }) };
+      receipts: [{ tenantId: A, userId: A, operation: "driveUpload", kind: "real", recordedAt: T0 + 1, remoteId: "file-a" }] }) };
     assert.equal((await gateway.fetch(request(tokenB), { APP_SESSIONS: await sessions(), WORKSPACE_PROOF: leakyReceipt } as never)).status, 503);
   } finally { s.close(); }
 });
