@@ -1,8 +1,8 @@
 # SK03 슬라이드 디자인 토큰
 
-> **Superseded — 2026-11-30:** 토큰의 규범 계약은 [`DESIGN.md`](DESIGN.md)(v0.2.0-draft.1)로 이전됐다. 이 문서는 v0.1.0 기록으로 보존되며, 본문의 컬럼 폭 74.67px는 산수 결함이다(정정: 74px = (1152 − 11×24)/12). `tokens.json`은 프로파일 컴파일러가 DESIGN.md로부터 재생성할 때까지 핀(pin)된 v0.1.0 산출물로 그대로 둔다.
+> **Superseded — 2026-11-30:** 토큰의 규범 계약은 [`DESIGN.md`](DESIGN.md)(v0.2.0-draft.1)로 이전됐다. 이 문서는 v0.1.0 기록으로 보존되며, 본문의 컬럼 폭 74.67px는 산수 결함이다(정정: 74px = (1152 − 11×24)/12). The v0.1.0 machine-readable file is preserved byte-for-byte as [`tokens.v0.1.0.json`](tokens.v0.1.0.json) (SK03.4).
 
-- 기계 판독본: [`tokens.json`](tokens.json) — 이 문서와 JSON이 어긋나면 JSON이 정본이다.
+- [`tokens.v0.1.0.json`](tokens.v0.1.0.json) is the reproduction pin for v0.1 outputs and the SK03.1/SK03.2 renderers; it is never edited. Since SK03.4, [`tokens.json`](tokens.json) is generated from [`DESIGN.md`](DESIGN.md) through the SK03 profile (`node --import tsx scripts/sk03-tokens.ts`; `--check` and `tests/slide-design.test.ts` refuse a hand edit). Neither JSON file is a source of truth.
 - 1차 표면은 HTML이다. 토큰의 원형은 CSS 변수(`--slide-*`)이며, PPTX/Slides 값은 전부 파생 매핑이다 (소유자 지시 2026-11-30 00:26·00:27 KST).
 
 ## 네이밍 규약 (출처)
@@ -28,7 +28,7 @@
 | `--slide-accent-soft` | 강조 배경 틴트 | #E3EAFC | #1D2A4A |
 | `--slide-accent-2` | 강조 2 (차트2와 겸용) | #0E7C86 | #3EC6D3 |
 | `--slide-border` / `-strong` | 구분선 | #E2E5EA / #C9CFDA | #262E40 / #3A445C |
-| `--slide-chart-1..5` | 차트 범주 팔레트 | tokens.json 참조 | tokens.json 참조 |
+| `--slide-chart-1..5` | 차트 범주 팔레트 | tokens.v0.1.0.json 참조 | tokens.v0.1.0.json 참조 |
 
 대비 게이트: `text` on `bg`, `textMuted` on `bg`, `accentForeground` on `accent` 조합은 WCAG AA(본문 4.5:1, 큰 글자 3:1)를 만족해야 하며, 템플릿이 accent를 교체할 때도 같은 검사를 다시 돌린다 (WORKFLOW 3단계).
 

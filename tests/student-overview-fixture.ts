@@ -60,11 +60,14 @@ export function persistentFixtureBucket() {
   const bucket: R2BucketLike = {
     async get(key) {
       const found = await storage.objects.get(key);
-      return found && { etag: found.etag, arrayBuffer: async () => new Uint8Array(found.body).buffer };
+      // Shaped like an R2 object: buffered reads use arrayBuffer(); bounded readers (the lecture store) stream body.
+      return found && { etag: found.etag, size: found.body.byteLength,
+        arrayBuffer: async () => new Uint8Array(found.body).buffer,
+        get body() { return new Blob([new Uint8Array(found.body)]).stream(); } };
     },
     async head(key) {
       const found = await storage.objects.get(key);
-      return found && { etag: found.etag };
+      return found && { etag: found.etag, size: found.body.byteLength };
     },
     async put(key, body, options) {
       const guard = options?.onlyIf;
