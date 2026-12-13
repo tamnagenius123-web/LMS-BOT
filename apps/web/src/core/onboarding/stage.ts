@@ -492,7 +492,11 @@ export function createStage(d: StageDeps): Stage {
       const line = [...rg.getClientRects()].find(q => q.height > 1 && q.width > 1);
       if (line) trust = [y(trustEl), y(trustEl) + line.bottom - trustEl.getBoundingClientRect().top];
     }
-    const form = formIn(g), input = form?.querySelector<HTMLElement>("input:not([type=hidden])");
+    // The field that holds focus (the section moves it, #861: a refusal focuses the emptied password field), else the
+    // first: placing the gate around another field could leave the focused one under the dock.
+    const form = formIn(g), active = doc.activeElement;
+    const input = active instanceof HTMLElement && active.matches("input:not([type=hidden])") && !!form?.contains(active) ? active
+      : form?.querySelector<HTMLElement>("input:not([type=hidden])");
     const head = ext(g.el.querySelector<HTMLElement>(".lms-onb-needs__head")), title = ext(g.heading), cell = ext(g.el);
     if (!head || !title || !cell) return null;
     return { head, title, cell, trust, first: ext(g.el.querySelector<HTMLElement>(".lms-gate__lines p:not(.lms-gate__trust)")),
