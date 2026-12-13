@@ -169,12 +169,19 @@ export function initTodayLive(app: AppC): ViewMod {
     const hours = Array.from({ length: hi - lo + 1 }, (_, i) => lo + i);
     const lanes = timeLanes(vm.classes);
     const cls = vm.classes.map((c, i) => {
-      const co = vm.courses.find(x => x.id === c.courseId), [time, room] = c.note.split(" · "), { lane, of } = lanes[i]!;
+      const co = vm.courses.find(x => x.id === c.courseId), [time, room] = c.note.split(" · "), { lane, of } = lanes[i]!, off = c.state === "cancelled";
       const across = of > 1 ? `left:calc(8px + (100% - 8px) * ${lane / of});right:auto;width:calc((100% - 8px) / ${of} - 2px);` : "";
-      return `<a href="#courses/${encodeURIComponent(c.courseId)}" class="cls c-${co?.swatch ?? "mint"} ok" style="${across}top:${Y(c.start)}px;height:${Y(c.end) - Y(c.start)}px" title="${esc(`${c.title} · ${c.note}`)}" aria-label="${esc(`${c.title} ${time} · ${room}`)}"><b>${esc(c.title)}</b><span class="t-mono">${esc(time ?? "")} · ${esc(room ?? "")}</span></a>`;
+      return `<a href="#courses/${encodeURIComponent(c.courseId)}" class="cls c-${co?.swatch ?? "mint"} ${off ? "cancel" : "ok"}" style="${across}top:${Y(c.start)}px;height:${Y(c.end) - Y(c.start)}px" title="${esc(`${c.title} · ${c.note}`)}" aria-label="${esc(`${off ? "휴강 · " : ""}${c.title} ${time} · ${room}`)}"><b>${esc(c.title)}</b><span class="t-mono">${esc(time ?? "")} · ${esc(room ?? "")}</span>${off ? `<span class="tag ink">${I.hatch}휴강</span>` : ""}</a>`;
     }).join("");
     return `<div class="tl" style="height:${Y(hi)}px">${hours.map(hh => `<span class="hr ${Math.abs(now - hh) < 0.4 ? "hide" : ""}" style="top:${Y(hh)}px">${String(hh).padStart(2, "0")}</span><span class="hl" style="top:${Y(hh)}px"></span>`).join("")}
-      ${cls}${now >= lo && now <= hi ? `<div class="now" style="top:${Y(now)}px"><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`;
+      ${cls}${now >= lo && now <= hi ? `<div class="now" style="top:${Y(now)}px"><b>${esc(vm.clock.time)}</b></div>` : ""}</div>${cancelLines(vm)}`;
+  }
+  /** U52: each cancelled class today names its notice span and opens the notice. */
+  function cancelLines(vm: ViewModel): string {
+    const marked = [...vm.classes.filter(c => c.state === "cancelled" && c.sourceId).map(c => ({ title: c.title, sourceId: c.sourceId! })),
+      ...vm.week.allDay.filter(a => a.day === vm.clock.dayIndex && a.kind === "class" && a.sourceId).map(a => ({ title: a.text.replace(/^휴강 · /, ""), sourceId: a.sourceId! }))];
+    return marked.map(x => { const s = vm.sources[x.sourceId];
+      return `<p class="t-cap c-cancel-why" data-cancel-why><span class="tag ink">휴강</span> ${esc(x.title)} · 본문 “${esc(s?.body ?? "")}” <button type="button" class="btn-link" data-src="${esc(x.sourceId)}">본문 확인</button></p>`; }).join("");
   }
 
   // ---------- rail: today's classes (at their times when the period table gives them), then what is not connected yet ----------
