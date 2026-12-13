@@ -6,6 +6,7 @@
 // Synthetic data only (the full check scenario plus test-* ids); nothing leaves the page's origin.
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { LONG_TITLE, ORIGINALS } from "../apps/web/scripts/check-scenarios.mjs";
 import { leaked, mountLiveApp } from "./live-failure-injection.mjs";
 
 const args = process.argv.slice(2), only = (args[args.indexOf("--only") + 1] ?? "").split(",").filter(Boolean);
@@ -20,7 +21,8 @@ const signInRequired = [401, { status: "sign_in_required" }];
 const rows = [];
 const record = (name, label, ok, detail = "") => { rows.push({ ok }); console.log(`${ok ? "ok  " : "FAIL"} [${name}] ${label}${!ok && detail ? "  — " + detail : ""}`); };
 const settle = page => page.waitForTimeout(1500);
-const squash = text => text.replace(/\s+/g, " ").trim().slice(0, 160);
+const squash = text => text.replace(/\s+/g, " ").trim();
+const brief = text => text.slice(-200);
 
 async function open(context, width, view) {
   const page = await context.newPage();
@@ -46,9 +48,9 @@ async function nothingStored(page, consoleLines, secrets) {
 /** The shared expired state, inside `scope` (the action's own region). */
 async function expiredState(name, width, scope) {
   const text = squash(await scope.innerText());
-  record(name, `${width}: says ${EXPIRED} in the action's own place`, text.includes(EXPIRED), text);
+  record(name, `${width}: says ${EXPIRED} in the action's own place`, text.includes(EXPIRED), brief(text));
   record(name, `${width}: offers ${SIGN_IN}`, await scope.getByRole("button", { name: SIGN_IN }).count() > 0);
-  record(name, `${width}: not a generic error`, !GENERIC.test(text), text);
+  record(name, `${width}: not a generic error`, !GENERIC.test(text), brief(text));
 }
 
 const SCENARIOS = {
@@ -133,7 +135,83 @@ const SCENARIOS = {
     record("lecture-compare", `${width}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, []));
     await context.close();
   },
+  /** The student's own AI key is revoked (or refused by the gateway) while the assignment draft is generating. */
+  async "draft-key"(browser, width) {
+    for (const reason of ["reauth_required", "budget_wait"]) {
+      const context = await browser.newContext();
+      const posts = [];
+      await mountLiveApp(context, { html, origin, answer: (method, path) => {
+        if (path === "/api/student/assignment-drafts") { posts.push(path); return [424, { code: "ai_key_refused", reason }]; }
+        return undefined;
+      } });
+      const { page, consoleLines } = await open(context, width, "today");
+      const { modal, section } = await openAssignment(page);
+      await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
+      await page.waitForTimeout(5000);
+      const text = squash(await modal.innerText());
+      record("draft-key", `${width} ${reason}: the refusal names the student's AI key`, /게이트웨이 키|AI 키/.test(text), brief(text));
+      record("draft-key", `${width} ${reason}: the key settings are one step away`,
+        await modal.getByRole("link", { name: /키 설정/ }).or(modal.getByRole("button", { name: /키 설정/ })).count() > 0);
+      record("draft-key", `${width} ${reason}: no retry loop (one request in 5 s)`, posts.length === 1, String(posts.length));
+      record("draft-key", `${width} ${reason}: not the generic retry advice`, !/다시 시도해|잠시 후/.test(text), brief(text));
+      record("draft-key", `${width} ${reason}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, []));
+      await context.close();
+    }
+  },
+  /** A first draft is on screen; the session expires before 다듬기. The first draft stays; the refusal is the shared one. */
+  async "draft-refine"(browser, width) {
+    const context = await browser.newContext();
+    const refines = [];
+    let expired = false;
+    await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
+      if (path === "/api/student/assignment-drafts") return [200, assignmentDraft(1)];
+      if (path === "/api/student/assignment-drafts/refine") {
+        refines.push(body?.requestId);
+        return expired ? signInRequired : [200, { first: assignmentDraft(1), refined: assignmentDraft(2), delivery: { status: "ready" } }];
+      }
+      return undefined;
+    } });
+    const { page, consoleLines } = await open(context, width, "today");
+    const { section } = await openAssignment(page);
+    await section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
+    await settle(page);
+    const first = (await section.innerText()).includes("합성 초안 1");
+    record("draft-refine", `${width}: the first draft is on screen`, first);
+    if (first) {
+      expired = true;
+      await section.getByRole("button", { name: /다듬기/ }).click();
+      await settle(page);
+      await expiredState("draft-refine", width, section);
+      record("draft-refine", `${width}: the first draft stays on screen and savable`, (await section.innerText()).includes("합성 초안 1")
+        && await section.getByRole("button", { name: "내 강의 노트로 저장" }).count() > 0);
+      expired = false;
+      await section.getByRole("button", { name: /다듬기/ }).click().catch(() => {});
+      await settle(page);
+      record("draft-refine", `${width}: the retry reuses the refine request (no second paid call)`, refines.length === 2 && refines[0] === refines[1], refines.join(","));
+    }
+    record("draft-refine", `${width}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, ["합성 초안 1"]));
+    await context.close();
+  },
 };
+
+/** A generated assignment draft for the full scenario's test-assignment-a2, citing one line of its original. */
+function assignmentDraft(n) {
+  const original = ORIGINALS["test-assignment-a2"].body, quote = "보고서 형식은 자유이며, 제출은 학생이 직접 합니다.";
+  const start = original.indexOf(quote);
+  const hash = String(n).repeat(64);
+  return { draft: { artifactId: `assignment-draft/${hash}`, revisionId: hash }, draftHash: hash,
+    title: "테스트 과제 초안", body: `합성 초안 ${n}: 형식은 자유이고 제출은 직접 해요.`, runId: `test-draft-run-${n}`,
+    evidence: [{ start, end: start + quote.length, text: quote, sourceRef: { artifactId: "test-assignment-a2", revisionId: "1" } }] };
+}
+
+/** Opens the full scenario's assignment (the long title) on 오늘 and returns its 과제 초안 section. */
+async function openAssignment(page) {
+  const card = page.locator("article, li, section").filter({ hasText: LONG_TITLE }).filter({ has: page.getByRole("button", { name: "본문 열기" }) }).last();
+  await card.getByRole("button", { name: "본문 열기" }).first().click();
+  const modal = page.getByRole("dialog", { name: "원문 보기" });
+  await modal.waitFor({ timeout: 8000 });
+  return { modal, section: modal.getByRole("region", { name: "과제 초안" }) };
+}
 
 /** The full scenario's study draft row (apps/web/scripts/check-scenarios.mjs draftRow), restated with a run id. */
 function ratableDraft() {
