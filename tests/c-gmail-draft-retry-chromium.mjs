@@ -32,7 +32,7 @@ function gateway() {
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-")) return [200, { events: [], cursor: null }];
     if (path === "/api/student/workspace/proof/gmail-read") return (g.receipts.gmailRead = body.threadId, [200, { status: "ok", threadId: body.threadId,
       messages: [{ messageId: "m1", threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내",
-        sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1" }] }]);
+        sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1", fromSelf: false }] }]);
     if (path.startsWith("/api/student/workspace")) return [404, { status: "not_found" }];
     return null;
   };

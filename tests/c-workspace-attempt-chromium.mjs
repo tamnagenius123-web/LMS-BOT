@@ -32,7 +32,7 @@ function gateway() {
     if (path === "/api/student/workspace/pick/recordings") return [200, { status: "ok", recordings: [{ revisionId: REV, recordedAt: "2026-12-12T01:00:00.000Z", seconds: 95, bytes: 100 }] }];
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-")) return [200, { events: [], cursor: null }];
     if (path === "/api/student/workspace/proof/gmail-read") return (g.receipts.gmailRead = body.threadId, [200, { status: "ok", threadId: body.threadId, messages: [{ messageId: "m1",
-      threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1" }] }]);
+      threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1", fromSelf: false }] }]);
     if (path === "/api/student/workspace/attempt") {
       g.attempts.push(body);
       const remoteId = body.operation === "professorDraft" ? g.drafts.get(body.requestKey)

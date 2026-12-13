@@ -53,7 +53,7 @@ function fakeGateway(start, { threadsRefused = false } = {}) {
     if (path === "/api/student/workspace/proof/gmail-read") {
       s.receipts.gmailRead = body.threadId;
       return [200, { status: "ok", threadId: body.threadId, dateCandidates: 1, messages: [{ messageId: "m1", threadId: body.threadId,
-        senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1" }] }];
+        senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1", fromSelf: false }] }];
     }
     if (path === "/api/student/workspace/proof/professor-draft") {
       assert.deepEqual(body.citedSources, [{ messageId: "m1", sourceHash: "h1" }]);
