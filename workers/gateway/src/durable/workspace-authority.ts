@@ -9,7 +9,7 @@ import type { GmailMessageSource } from "../../../../packages/contracts/src/gmai
 import type { DraftSourceCitation } from "../../../../packages/contracts/src/gmail-drafts.js";
 import { GmailProfessorContextReader } from "../../../../packages/providers/src/gmail-context.js";
 import { GmailDraftRefusal, ProfessorDraftService } from "../../../../packages/providers/src/gmail-drafts.js";
-import { GoogleApiError, type GoogleFetch } from "../../../../packages/providers/src/google-http.js";
+import { GoogleApiError, type GoogleFetch, type GoogleReason } from "../../../../packages/providers/src/google-http.js";
 import { GmailHttp, GoogleCalendarHttp, GoogleDriveHttp } from "../../../../packages/providers/src/google-workspace-http.js";
 import type { CalendarEventData } from "../../../../packages/contracts/src/digest.js";
 import type { CalendarExportEvent } from "../../../../packages/contracts/src/workspace-calendar.js";
@@ -43,7 +43,7 @@ export type WorkspaceCompleteResult =
 export type WorkspaceOperationResult<T> =
   | { status: "ok"; value: T }
   | { status: "refused"; code: string; url?: string }
-  | { status: "failed"; googleStatus: number }
+  | { status: "failed"; googleStatus: number; googleReason?: GoogleReason }
   | { status: "unavailable" };
 
 // U80: one attempt's own idempotency key, as the client sent it: a draft's request key, a recording+folder upload,
@@ -181,7 +181,10 @@ export class WorkspaceAuthority {
       // U65: 401 means Google no longer honours this grant (the student revoked it in Google): reconnecting is the
       // way back, so the connection says so. Any other Google status stays a worded failure.
       if (fault instanceof GoogleApiError && fault.status === 401) { service.grantRejected(); return { status: "refused", code: "reauth_required" }; }
-      if (fault instanceof GoogleApiError) return { status: "failed", googleStatus: fault.status };
+      // U95: a missing scope is a consent problem for that one operation; storage and rate limits stay worded failures
+      // that carry Google's typed reason (never its message text).
+      if (fault instanceof GoogleApiError && fault.reason === "scope_insufficient") { service.scopeRejected(); return { status: "refused", code: "scope_not_granted" }; }
+      if (fault instanceof GoogleApiError) return { status: "failed", googleStatus: fault.status, ...fault.reason ? { googleReason: fault.reason } : {} };
       throw fault;
     }
   }
