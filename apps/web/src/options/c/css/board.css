@@ -173,8 +173,9 @@
 @media (max-width: 760px) {
   .wb-tray { display: none; }
   /* the 수집함 opens from its tab as a sheet over the canvas, above the tool dock */
-  .wb-tray.sheet { display: flex; left: 10px; right: 10px; width: auto; top: 64px; bottom: 136px; z-index: 40; box-shadow: var(--shadow-pop); }
-  .tray-tab { top: 64px; }
+  /* DP04.48: below the header's real height (board.ts sets --wb-head-h; the header wraps on phones) */
+  .wb-tray.sheet { display: flex; left: 10px; right: 10px; width: auto; top: calc(var(--wb-head-h, 56px) + 8px); bottom: 136px; z-index: 40; box-shadow: var(--shadow-pop); }
+  .tray-tab { top: calc(var(--wb-head-h, 56px) + 8px); }
   /* phone header: name · 정리 · a visible zoom pill (− % +), so the student is never stuck at one zoom */
   .wb-head { height: 56px; padding: 0 10px; gap: 8px; }
   .wb-name { height: 36px; padding: 0 10px 0 8px; gap: 8px; min-width: 0; overflow: hidden; }

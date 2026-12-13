@@ -16,7 +16,9 @@ import { readStoredNoticeClassification } from "../../digest/src/notice-classifi
 import type { NoticeBodyEvidence } from "../../../packages/contracts/src/notice-classification.js";
 import { extractDateCandidates } from "../../digest/src/notice-digest.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
-import { mayManageOwnStudentMemory } from "./student-connection.js";
+import { mayManageOwnStudentMemory, type StudentConnectionEnv } from "./student-connection.js";
+import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
+import { readInboxSnapshot } from "./student-inbox-snapshot.js";
 import { sourceLink } from "./student-source-detail.js";
 import type { GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 
@@ -64,9 +66,36 @@ function lmsDeadline(data: RawItem): { lmsDeadline?: { label: "LMS 마감"; dueA
   return { lmsDeadline: { label: "LMS 마감", dueAt: data.dueAt!, date: kst.slice(0, 10), time: kst.slice(11, 16) } };
 }
 
+type Connections = StudentConnectionEnv["STUDENT_CONNECTION"];
+const MAX_SCAN_LOOKBACK = 8;
+/** U57: item IDs the school no longer lists for this exact course source, from the latest complete from-start scan.
+ *  A round that could not list the course (partial, re-auth, failure) proves nothing, so earlier rounds are read back
+ *  until one has a complete scan. Without one, nothing is treated as removed. The stored revisions are never touched. */
+async function removedItemIds(vault: VaultStore, owner: { tenantId: string; userId: string }, namespace: string,
+  connections: NonNullable<Connections>, target: { courseKey: string; sourceId: string }): Promise<(itemId: string) => boolean> {
+  const status = await connections.connectionStatus(owner.tenantId, owner.userId);
+  const receipt = parseStudentCollectionResult(status.record?.collectionResult);
+  if (!receipt) return () => false;
+  const roundArtifact = (roundId: string) => `${namespace}/collection/${encodeURIComponent(roundId)}`;
+  if (receipt.snapshotRef.tenantId !== owner.tenantId || receipt.snapshotRef.artifactId !== roundArtifact(receipt.roundId))
+    throw new UnavailableNotice(409);
+  let ref: ArtifactRef | null = receipt.snapshotRef;
+  for (let step = 0; ref && step < MAX_SCAN_LOOKBACK; step++) {
+    const snapshot = await readInboxSnapshot(vault, owner, ref);
+    if (!snapshot) throw new UnavailableNotice(409);
+    const scan = snapshot.data.results.find(result => result.target.courseKey === target.courseKey &&
+      result.target.sourceId === target.sourceId)?.snapshot.completeScanIds;
+    if (scan) { const listed = new Set(scan); return itemId => !listed.has(itemId); }
+    // The receipt names the round this one was compared with; older snapshots may name their own predecessor.
+    const previous = step === 0 ? receipt.baselineRoundId ?? snapshot.data.previousRoundId : snapshot.data.previousRoundId;
+    ref = previous ? await vault.readHead(owner.tenantId, roundArtifact(previous)) : null;
+  }
+  return () => false;
+}
+
 export async function handleCourseNotices(request: Request, bucket: R2BucketLike | undefined,
   sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
-  overview: StudentOverviewEnv["STUDENT_OVERVIEW"]): Promise<Response> {
+  overview: StudentOverviewEnv["STUDENT_OVERVIEW"], connections?: Connections): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply({}, 403);
   const token = sessionCookie(request);
@@ -98,7 +127,8 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
     if (!admission.ok) return reply({}, admission.code === "permission_denied" ? 403 : admission.code === "request_conflict" ? 409 : 503);
     await authorize();
 
-    return await readBoundCourseSources(owner, bucket, overview, intent, authorize);
+    if (intent.action === "dates" && !connections) return reply({}, 503);
+    return await readBoundCourseSources(owner, bucket, overview, intent, authorize, undefined, undefined, connections);
   } catch (error) {
     return reply({}, error instanceof AuthorityChanged ? 403 : error instanceof UnavailableNotice ? error.status : 503);
   }
@@ -108,7 +138,7 @@ export async function handleCourseNotices(request: Request, bucket: R2BucketLike
 export async function readBoundCourseSources(owner: { tenantId: string; userId: string }, bucket: R2BucketLike,
   overview: NonNullable<StudentOverviewEnv["STUDENT_OVERVIEW"]>, intent: z.infer<typeof command>,
   authorize: () => Promise<void>, confirmMemoryEvidence?: () => Promise<number>,
-  projectOriginal?: (source: Artifact<RawItem>) => object | null | Promise<object | null>): Promise<Response> {
+  projectOriginal?: (source: Artifact<RawItem>) => object | null | Promise<object | null>, connections?: Connections): Promise<Response> {
   try {
     if (!command.safeParse(intent).success) return reply({}, 404);
     const objects = r2ObjectStore(bucket), vault = new VaultStore(objects), originals = new ObservedNotebookOriginals(objects, vault);
@@ -229,11 +259,18 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
         attachmentCount: source.data.attachments.length }, 200);
     }
     if (intent.action === "dates") {
-      const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,
+      if (!connections) return reply({}, 503);
+      const removed = await removedItemIds(vault, owner, namespace, connections, target);
+      await authorize();
+      const sources = checked.flatMap<object>(source => !source ? [] : removed(source.data.itemId)
+        // U57: the school deleted it. The stored revision stays cited, but it proposes no body date and no LMS 마감.
+        ? [{ artifactId: source.artifactId, revisionId: source.revisionId, kind: source.data.kind, title: source.data.title,
+          dates: [], removed: true }]
+        : [{ artifactId: source.artifactId, revisionId: source.revisionId,
         kind: source.data.kind, title: source.data.title,
         dates: extractDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
           !!(source.sourceOccurredAt || source.data.modifiedAt)), ...lmsDeadline(source.data),
-        cancellation: cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null }] : []);
+        cancellation: cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null }]);
       return reply({ sources, cursor: next }, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,

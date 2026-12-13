@@ -163,13 +163,17 @@ const amount = (s: string) => Number(s.replace(/[^0-9.]/g, ""));
  *  모름 with core's reason, never US$0. Core's reason line (day,
  *  reserved amount) stays below the meter, since the reserved amount is only in that sentence. */
 export function usageHTML(m: ViewModel): string {
-  const u = m.usage, a = m.availability.usage, why = (t: string) => t ? `<p class="t-cap muted use-why">${esc(t)}</p>` : "";
+  // U75: the stale sentence has its own status line here, so the reason line below does not repeat it
+  const u = m.usage, a = m.availability.usage, why = (t: string) => (t = u.stale ? t.replace(" · " + u.stale, "") : t)
+    ? `<p class="t-cap muted use-why">${esc(t)}</p>` : "";
   if (a.state === "loading") return `<div class="use use-none"><span class="tag line">확인 중</span></div>${why(a.reason)}`;
   if (a.state !== "ok") return `<div class="use use-none"><span class="tag line">모름</span></div>${why(a.reason)}`;
   // BK04.1: the enforced cap is always a figure, with whether it is the default or a configured one
   const src = u.capLabel ? ` <span class="use-src">${esc(u.capLabel)}</span>` : "";
   const stop = u.capReached ? `<p class="use-stop" role="status">${esc(u.capReached)}</p>` : "";
-  if (!/\d/.test(u.spent)) return `<div class="use use-none"><span class="tag line">${esc(u.spent)}</span>${/\d/.test(u.limit) ? `<span class="use-cap">일일 한도 <span class="num">${esc(u.limit)}</span>${src}</span>` : ""}</div>${why(a.reason)}`;
+  // U75: a failed re-read keeps the last figures on screen and says, in the same status style, that they may be old
+  const stale = u.stale ? `<p class="use-stop use-stale" role="status">${esc(u.stale)}</p>` : "";
+  if (!/\d/.test(u.spent)) return `<div class="use use-none"><span class="tag line">${esc(u.spent)}</span>${/\d/.test(u.limit) ? `<span class="use-cap">일일 한도 <span class="num">${esc(u.limit)}</span>${src}</span>` : ""}</div>${stale}${why(a.reason)}`;
   const pct = Math.round(Math.min(1, Math.max(0, u.fraction)) * 100);
   // the reserved (not yet settled) amount, only when core reports it (DP04.5 usage.held / heldFraction): its own segment
   // after the settled ones, and in the label; never a zero or a guess when the fields are absent
@@ -178,8 +182,8 @@ export function usageHTML(m: ViewModel): string {
   const head = `<div class="use-fig"><span class="lcd-num use-spent">${esc(u.spent)}</span><span class="use-cap">/ <span class="num">${esc(u.limit)}</span>${src}</span></div>`;
   const bar = `<div class="use-meter" role="meter" aria-label="오늘 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="정산 ${esc(u.spent)}${held ? ` · 예약 ${esc(held)}` : ""} · 일일 한도 ${esc(u.limit)}${u.capLabel ? ` (${esc(u.capLabel)})` : ""}">${u.parts.map(p => `<span style="width:${Math.round(Math.min(1, p.fraction) * 1000) / 10}%"></span>`).join("")}${heldPct ? `<span class="held" style="width:${heldPct}%"></span>` : ""}</div>`;
   const left = Math.max(0, amount(u.limit) - amount(u.spent) - (held ? amount(held) : 0));
-  const legend = `<div class="use-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">${esc(usd(p.amount))}</span></span>`).join("")}${held ? `<span class="use-held">예약 <span class="num">${esc(held)}</span></span>` : ""}<span>남음 <span class="num">US$${left.toFixed(2)}</span></span></div>`;
-  return `<div class="use lcd">${head}${bar}</div>${stop}${legend}${m.source === "live" ? why(a.reason) : '<p class="t-cap muted use-why">미리보기 · 합성 사용량</p>'}`;
+  const legend = `<div class="use-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">${esc(usd(p.amount))}</span></span>`).join("")}${held ? `<span class="use-held">예약 <span class="num">${esc(held)}</span></span>` : ""}<span>${u.stale ? "남음(최신 아님)" : "남음"} <span class="num">US$${left.toFixed(2)}</span></span></div>`;
+  return `<div class="use lcd">${head}${bar}</div>${stop}${stale}${legend}${m.source === "live" ? why(a.reason) : '<p class="t-cap muted use-why">미리보기 · 합성 사용량</p>'}`;
 }
 
 /** The school server did not answer this run at all: no school session can be claimed valid. */

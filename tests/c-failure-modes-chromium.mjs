@@ -122,6 +122,10 @@ async function job(g, mode, width) {
         net.heal();
         const retry = page.locator(`#v-${view}`).getByRole("button", { name: /^다시 확인$/ });
         const offered = await retry.count() > 0 && await retry.first().isVisible();
+        // DP04.48: offered means pressable: nothing (the 수집함 sheet, a header row) sits over its centre
+        record(name, "retry: nothing covers 다시 확인", !offered || await retry.first().evaluate(b => {
+          const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }));
         record(name, "retry: the view offers 다시 확인 for the failed read", offered);
         if (offered) {
           await retry.first().click();

@@ -41,7 +41,7 @@ const OUTCOME: Readonly<Record<string, ProductTaskState>> = {
   partial: "running", skipped: "completed", refused: "completed",
   unresolved: "blocked_source", conflict: "blocked_source", timed_out: "blocked_source",
   capability_absent: "blocked_source", speech_provider_required: "blocked_source",
-  waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed",
+  waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed", reauth_required: "blocked_source",
 };
 const RESUMABLE: readonly ProductTaskState[] = ["running", "waiting_budget"];
 /** LV10 (F2-R1): a cursor whose course the timetable no longer lists. Parked, never deleted; it runs again if the course returns. */
@@ -49,6 +49,9 @@ export const OFF_TIMETABLE = "course not on the timetable";
 /** LV02.1: the transcribe step waits for the student's own speech route (their OpenRouter key on 강의 전사). Parked, and
  *  re-checked on every run, so adding the key resumes the lecture without another collection. */
 export const SPEECH_ROUTE_REQUIRED = "student speech route not ready";
+/** U62: the provider refused the student's speech key. The lecture stops here with this reason and sends nothing more;
+ *  it is not re-checked, because nothing yet tells the pipeline the key was replaced (resuming is U79's). */
+export const SPEECH_KEY_REJECTED = "student speech key refused";
 /** LV02.2: a host step with no runtime host bound. Parked too, so binding a host later resumes the lecture. */
 export const HOST_NOT_BOUND = "runtime host not bound";
 const PARKED = new Set([OFF_TIMETABLE, SPEECH_ROUTE_REQUIRED, HOST_NOT_BOUND]);
@@ -226,6 +229,7 @@ export class LectureMediaPipeline {
         : { ...cursor, input: output, state: "completed", reason: null };
     }
     const state = OUTCOME[status] ?? "failed";
+    if (status === "reauth_required") return { ...cursor, state, reason: SPEECH_KEY_REJECTED };
     const detail = typeof value.reason === "string" ? `: ${value.reason}` : "";
     return { ...cursor, state, reason: state === "running" ? `retry after ${status}` : `${status}${detail}` };
   }
