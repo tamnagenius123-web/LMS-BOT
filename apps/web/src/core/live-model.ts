@@ -292,7 +292,10 @@ function runReason(o: Timetable, stored: RoundRead | null, measured: boolean): s
 function coursesAvailability(o: StudentOverview | null, phase: LivePhase): Availability {
   if (o === null) return phase === "signed-out" ? A("unavailable", "학생 계정을 연결하기 전이에요 · 연결 전에는 시간표를 표시하지 않아요") : A("loading", "시간표를 확인하고 있어요");
   switch (o.status) {
-    case "ready": return o.courses.length ? A("ok") : A("empty", "아직 수집된 시간표가 없어요");
+    // DP04.29: collected, and the school listed no course for the term. Without an academic calendar this is either a
+    // vacation or the days before the LMS lists the new term's courses; the words are true for both.
+    case "ready": return o.courses.length ? A("ok")
+      : A("empty", `${o.term ? o.term.label + " " : "이번 학기 "}시간표에 과목이 없어요 · 방학이거나 학교가 아직 과목을 올리지 않았을 수 있어요`);
     // No timetable exists yet: its course count is 모름, not a measured 0 (only 'empty' — a stored timetable with no
     // course — may be counted). The words follow student-live's own message in the account panel.
     case "disconnected": return A("unavailable", "LMS가 아직 연결되지 않았어요 · 연결한 뒤 시간표를 볼 수 있어요");
@@ -609,6 +612,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     source: "live",
     appliedCalendar: phase === "verified" && o?.status === "ready" ? input.appliedCalendar : undefined,
     courseDates,
+    ...(o?.status === "ready" && o.term ? { term: o.term } : {}),
     availability,
     review: "live",
     demoLabel: phase === "signed-out" ? "실제 데이터 · 계정 연결 전" : phase === "checking" ? "실제 데이터 · 확인 중" : "실제 데이터 · 내 학생 계정",
