@@ -45,38 +45,44 @@ const groups = flag("groups", Object.keys(GROUPS).join(",")).split(","), modes =
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 const rows = [];
 const record = (name, label, ok, detail = "") => { rows.push({ name, label, ok }); if (!ok) console.log(`FAIL [${name}] ${label}${detail ? "  — " + detail : ""}`); };
-try {
-  for (const g of groups) for (const mode of modes) for (const width of [1440, 390]) {
-    const group = GROUPS[g];
-    const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
-    const net = await mountLiveApp(context, { html, origin });
-    const setFailing = on => on ? net.fail(group.paths, mode, group.empty) : net.heal();
-    const page = await context.newPage();
-    await page.clock.setFixedTime(NOW);
-    const errors = [];
-    page.on("pageerror", e => errors.push(e.message));
-    const text = () => page.evaluate(() => document.body.innerText);
+/** One (group, mode, width) job: for each of the group's views, a fresh page that reads well and then re-reads under the
+ *  failure (kept), and a fresh page whose first read already fails (the other checks). */
+async function job(g, mode, width) {
+  const group = GROUPS[g];
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
+  const net = await mountLiveApp(context, { html, origin });
+  try {
     for (const view of group.views) {
       const name = `${g}-${mode}-${view}-${width}`;
-      // A good first read (kept), then the failure from the start of a fresh load (first read fails).
-      setFailing(false);
-      await page.goto(`${origin}/?onboarding=0#${view}`);
-      await page.waitForTimeout(1800);
-      const good = await text();
-      setFailing(true);
+      const open = async () => {
+        const page = await context.newPage(), errors = [];
+        await page.clock.setFixedTime(NOW);
+        page.on("pageerror", e => errors.push(e.message));
+        await page.goto(`${origin}/?onboarding=0#${view}`);
+        return { page, errors, text: () => page.evaluate(() => document.body.innerText) };
+      };
       if (["503", "timeout", "offline"].includes(mode)) {
-        // A transient failure on a re-read: 다시 확인 in the account panel re-reads everything (source.refresh).
+        net.heal();
+        const { page, text } = await open();
+        await page.waitForTimeout(1800);
+        const good = await text();
+        net.fail(group.paths, mode, group.empty);
+        // A transient failure on a re-read: the account panel's 다시 확인 re-reads everything (source.refresh).
         await page.evaluate(() => { location.hash = "#settings"; });
-        await page.waitForTimeout(300);
-        await page.locator("#live-connection").getByRole("button", { name: /다시 확인|상태 다시 확인/ }).first().click().catch(() => {});
+        await page.locator("#live-connection").getByRole("button", { name: /다시 확인/ }).first().click({ timeout: 3000 }).catch(() => {});
         await page.evaluate(v => { location.hash = "#" + v; }, view);
         await page.waitForTimeout(2500);
         const after = await text();
         const kept = FULL_COURSES.filter(c => good.includes(c.name)).every(c => after.includes(c.name));
         record(name, "kept: the timetable already read stays on screen after a transient failure", kept);
+        await page.close();
       }
-      await page.goto(`${origin}/?onboarding=0#${view}`);
+      net.fail(group.paths, mode, group.empty);
+      const { page, errors, text } = await open();
       await page.waitForTimeout(3500);
+      // On a phone the board's 수집함 tray is closed: open it as a student would before reading it.
+      if (view === "board") await page.getByRole("button", { name: /^수집함/ }).first().click({ timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
       const shown = await text();
       record(name, "leak: no raw error body, key or tenant id on the page", !leaked(shown));
       const stuck = shown.split("\n").filter(l => LOADING.test(l));
@@ -84,13 +90,17 @@ try {
       const claims = shown.split("\n").filter(l => group.never.test(l));
       record(name, "honest: no completed or zero reading for an unknown state", mode === "empty" || claims.length === 0, claims.slice(0, 2).join(" | "));
       record(name, "honest: the surface names its state in Korean", group.honest.test(shown));
-      const focus = await page.evaluate(() => !!document.activeElement && document.activeElement.isConnected);
-      record(name, "focus: focus is on a connected element", focus);
+      record(name, "focus: focus is on a connected element", await page.evaluate(() => !!document.activeElement?.isConnected));
       record(name, "no page errors", errors.length === 0, errors.slice(0, 1).join(""));
       if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/fm-${name}.png` });
+      await page.close();
     }
-    await context.close();
-  }
+  } finally { await context.close(); }
+}
+try {
+  const jobs = groups.flatMap(g => modes.flatMap(mode => [1440, 390].map(width => () => job(g, mode, width))));
+  const workers = Array.from({ length: Number(flag("jobs", "4")) }, async () => { while (jobs.length) await jobs.shift()(); });
+  await Promise.all(workers);
 } finally {
   await browser.close();
 }
