@@ -10,8 +10,9 @@
 // The stage-limit registry, its bounds and the immutable-dimension
 // comparator live in packages/core/src/retrieval-operations.ts (RAG-08
 // slice 1): a limit outside the registry or its bounds is refused.
-// SPEC-UNDECIDED: activation/rollback protocol; evaluation sample
-// sufficiency.
+// Activation and rollback are the append-only preset log in
+// packages/core/src/retrieval/preset-log.ts (RAG-08 slice 3).
+// SPEC-UNDECIDED: evaluation sample sufficiency.
 
 export interface RetrievalPreset {
   readonly id: string; readonly revision: number;
