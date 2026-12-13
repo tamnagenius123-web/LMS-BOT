@@ -366,10 +366,10 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
     if (answer.state === "failed" || answer.verification.status === "rejected") return gate({ title: "학교 로그인이 거부됐어요",
       lines: [REFUSED, main("이번 시도는 저장되지 않았어요")],
       cells: [cell("fail", "거부됨"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
-    if (answer.state === "needs_user_action" || answer.verification.status === "needs_user_action") return gate({ title: "학교 로그인을 직접 마쳐 주세요",
+    if (answer.state === "needs_user_action" || answer.verification.status === "needs_user_action") return gate({ title: "학교 확인이 한 번 더 필요해요",
       lines: [main("학교 로그인 페이지에서 추가 확인을 마친 뒤 다시 연결해 주세요 · 이번 시도는 저장되지 않았어요"), ...why(reason)],
       cells: [cell("fail", "직접 확인 필요"), todo, notices], ...WAITING, next: "primary", primary: REOPEN, exit: LATER });
-    if (answer.verification.status !== "verified") return gate({ title: "지금은 학교 로그인을 확인할 수 없어요",
+    if (answer.verification.status !== "verified") return gate({ title: "이번 연결은 아직 확인되지 않았어요",
       lines: [main("이번 연결 시도는 저장되지 않았고 아직 아무것도 읽지 않았어요"),
         main("학교 로그인을 확인할 수 있게 되면 '오늘' 맨 위 '필요해요'에서 다시 연결할 수 있어요"), ...why(reason)],
       cells: [cell("fail", "확인 불가"), todo, notices], pose: "oops", word: "로그인 확인 불가", next: "primary", primary: TO_TODAY });
@@ -384,7 +384,7 @@ function noSessionGate(phase: "signed-out" | "server-unavailable" | "checking", 
       lines: [main("연결은 학교 로그인만 확인해요 · 연결한 뒤 [첫 읽기 시작]을 누르기 전에는 읽지 않아요 · 과제 제출은 하지 않아요"),
         ...capabilityLines(caps)],
       cells: [cell("todo"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
-    case "server-unavailable": return gate({ title: "연결 상태를 확인하지 못했어요",
+    case "server-unavailable": return gate({ title: "서버가 지금 답하지 않아요",
       lines: [main("확인되기 전에는 아무것도 추측해서 보여 주지 않아요 · 아래 연결 구역에서 다시 확인할 수 있어요")],
       cells: [cell("unknown", "모름"), todo, notices], pose: "oops", word: "서버 응답 없음", next: "section", exit: TO_TODAY });
     case "checking": return gate({ title: "연결 상태를 확인하고 있어요", lines: [main("답이 오기 전에는 아무것도 추측해서 보여 주지 않아요")],
@@ -404,7 +404,7 @@ export function gateView(phase: LivePhase, connection: LiveConnection, overview:
     case "rejected": return gate({ title: "학교 로그인이 거부됐어요",
       lines: [REFUSED, main("다시 연결하기 전에는 아무것도 읽지 않아요")],
       cells: [cell("fail", "거부됨"), todo, notices], ...WAITING, next: "form", form: true, exit: LATER });
-    case "needs-user": return gate({ title: "학교 로그인을 직접 마쳐 주세요",
+    case "needs-user": return gate({ title: "학교 확인이 한 번 더 필요해요",
       lines: [main("로그인을 마치기 전에는 시간표와 공지를 읽지 않아요"), ...why(reason, "학교 로그인 페이지에서 추가 확인이 필요해요")],
       cells: [cell("fail", "직접 확인 필요"), todo, notices], ...WAITING, next: "primary", primary: REOPEN, exit: LATER });
     case "reauth": return gate({ title: "LMS 연결이 만료됐어요 · 다시 인증해 주세요", lines: [main("다시 인증하기 전에는 시간표를 표시하지 않아요")],
