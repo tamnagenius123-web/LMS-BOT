@@ -394,7 +394,7 @@ export default {
       const overview = studentOverviewPort(env, request);
       const { STUDY: study, VAULT: bucket } = env;
       const collect = withLoginHandoff(handleStudentCollect);
-      const lectures = lecturePipelineFor(env, ports.STUDENT_CONNECTION);
+      const lectures = lecturePipelineFor(env, ports.STUDENT_CONNECTION, overview);
       if (!consumers && !(study && bucket && overview) && !lectures) return collect(request, ports);
       return collect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
         if (lectures) {
