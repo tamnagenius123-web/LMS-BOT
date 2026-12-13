@@ -257,6 +257,7 @@ const MISSING = {
   runNoTimetable: "수집 시각·비용은 아직 연결 전이에요 · 저장된 시간표가 없어 과목별 결과는 모름",
   runNoCourse: "수집 시각·비용은 아직 연결 전이에요 · 시간표에 과목이 없어 과목별로 보여 줄 결과가 없어요",
   needsEmpty: "학생 계정에서 할 일은 없어요 · 공지·마감에서 나올 일은 아직 연결 전이라 모름",
+  needsNoDrafts: "학생 계정에서 필요한 조치는 없어요 · 복습 노트 초안을 지금 확인할 수 없어요 · 공지·마감에서 나올 일은 아직 연결 전이라 모름",
 } as const;
 /** What a verified connection can read (DP03.3): the stored timetable and original notices; deadlines still lack a source. The gate's
  *  and the landing's '지금 바로 보이는 것' and '준비 중' come from this one value; flip it when a server capability lands. */
@@ -303,7 +304,8 @@ function coursesAvailability(o: StudentOverview | null, phase: LivePhase): Avail
     case "sign_in_required": return A("unavailable", "학생 계정 연결이 필요해요 · 연결 전에는 시간표를 표시하지 않아요");
     case "reauth_required": return A("unavailable", "LMS 연결이 만료됐어요 · 다시 인증한 뒤 볼 수 있어요");
     case "forbidden": return A("unavailable", "학교 로그인이 확인되기 전이라 시간표를 볼 수 없어요");
-    case "unavailable": return A("unavailable", "시간표 서비스가 응답하지 않아요 · 미리보기 데이터로 대신 표시하지 않아요");
+    // a network failure and a 200 whose body could not be read both land here: say only what is known
+    case "unavailable": return A("unavailable", "시간표를 읽지 못했어요 · 응답을 받지 못했거나 읽을 수 없었어요 · 미리보기 데이터로 대신 표시하지 않아요");
   }
 }
 
@@ -333,7 +335,7 @@ function needsFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnection
       "로그인 정보는 저장됐지만 지금은 학교 로그인을 확인할 수 없어요",
       "확인되기 전에는 시간표와 공지를 읽지 않아요", "로그인 다시 확인하러 가기")];
     case "server-unavailable": return [need("need-account-unreadable", "retry", "상태 모름", "연결 상태를 확인하지 못했어요",
-      "서버가 응답하지 않아 학생 계정 상태를 모르는 채로 두었어요", "확인되기 전에는 실제 정보를 추측해서 보여주지 않아요", "설정에서 다시 확인")];
+      "서버 응답을 받지 못했거나 읽을 수 없어 학생 계정 상태를 모르는 채로 두었어요", "확인되기 전에는 실제 정보를 추측해서 보여주지 않아요", "설정에서 다시 확인")];
     case "verified": {
       // In the panel's order of recovery: a failed attempt, the school login a round waits for, failed courses,
       // collecting at all, and a timetable that is still not stored (overview awaiting_collection).
@@ -388,12 +390,12 @@ function mascotFor(phase: LivePhase, o: StudentOverview | null, c: LiveConnectio
   switch (phase) {
     case "signed-out": case "rejected": case "needs-user": case "reauth": return waiting;
     case "checking": return { pose: "reading", word: "확인 중" };
-    case "server-unavailable": return { pose: "oops", word: "서버 응답 없음" };
+    case "server-unavailable": return { pose: "oops", word: "서버 확인 불가" };
     case "unverified": return { pose: "oops", word: "로그인 확인 불가" };
     case "verified": {
       if ((c as StudentConnectionView).collection.fault === "reauth_required") return waiting;
       if (o === null) return { pose: "reading", word: "확인 중" };
-      if (o.status === "unavailable") return { pose: "oops", word: "서버 응답 없음" };
+      if (o.status === "unavailable") return { pose: "oops", word: "서버 확인 불가" };
       if (o.status === "forbidden") return { pose: "oops", word: "조회 불가" };
       const col = (c as StudentConnectionView).collection, round = roundOf(col), absent = o.status === "awaiting_collection";
       if (col.status === "blocked" && (!round || round.retained)) return { pose: "oops", word: "수집 막힘" };
@@ -578,7 +580,9 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
       ?? A("unavailable", MISSING.inbox)),
     // Verified with the overview unread: whether the timetable still has to be collected is not known yet.
     needs: phase === "checking" || (phase === "verified" && o === null && !needs.length) ? A("loading", "학생 계정 상태를 확인하고 있어요")
-      : needs.length ? A("ok") : A("empty", MISSING.needsEmpty),
+      : needs.length ? A("ok")
+      // without a readable study-drafts page the queue is not complete: no account action, never '할 일은 없어요' then
+      : A("empty", phase === "verified" && !studyPage ? MISSING.needsNoDrafts : MISSING.needsEmpty),
     run: phase === "checking" ? A("loading", "수집 상태를 확인하고 있어요")
       : phase === "server-unavailable" ? A("unavailable", "수집 상태를 확인하지 못했어요")
       : phase === "signed-out" ? A("unavailable", "학생 계정을 연결하기 전이에요") : A("ok", runReason(o, stored, round !== null)),

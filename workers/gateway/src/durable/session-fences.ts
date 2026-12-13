@@ -33,6 +33,12 @@ export class SessionFences {
     this.sql.run("UPDATE session_fences SET revoked = 1 WHERE tenant_id = ? AND user_id = ?", tenantId, userId);
   }
 
+  /** One browser signed out (DP04.32): only this digest stops, as a tombstone; the owner's other sessions keep working. */
+  revokeDigest(digest: string): void {
+    if (!/^[0-9a-f]{64}$/.test(digest)) throw new TypeError("invalid session digest");
+    this.sql.run("UPDATE session_fences SET revoked = 1 WHERE digest = ?", digest);
+  }
+
   current(digest: string): unknown {
     const [row] = this.sql.rows("SELECT tenant_id, user_id, session_json FROM session_fences WHERE digest = ? AND revoked = 0", digest);
     if (!row) return null;

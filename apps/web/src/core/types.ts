@@ -436,7 +436,8 @@ export interface LiveSnapshot {
 /** The live data source boot() reads in live mode (apps/web/src/live/source.ts makes it). */
 export interface LiveSource {
   pageStudy?(cursor?: string): Promise<void>;
-  confirmStudy?(draft: DraftPin): Promise<boolean>;
+  /** "session_expired": the app session ended before the confirm; the drafts are kept (DP04.27). */
+  confirmStudy?(draft: DraftPin): Promise<boolean | "session_expired">;
   snapshot(): LiveSnapshot;
   calendarPage?(mode: "first" | "refresh" | "next" | "comparisons"): void;
   /** Called after every snapshot change; returns the unsubscribe. */
@@ -579,6 +580,8 @@ export interface AppContext {
   ui: {
     announce(message: string): void;
     renderStudyDrafts?(host: HTMLElement): boolean;
+    /** SK06.1: live only. Renders the cold-start next-study list into `host` and returns its disposer; false in preview. */
+    renderNextStudy?(host: HTMLElement): false | (() => void);
     /** Renders the build-time DemoReadback (수집 시연) into a host element. */
     renderReadback(host: HTMLElement): void;
     /** Resolved theme after system preference. */

@@ -3,6 +3,7 @@ import type { StudentUsage } from "../../../../packages/contracts/src/student-us
 import { authorityName, isAppTenant } from "./authority-scope.js";
 import type { UserIdentityNamespace } from "./user-identity.js";
 import type { UserSecretNamespace } from "./user-secret.js";
+import type { SignOutPorts } from "../student-sign-out.js";
 import { runtimeBrowserEnv, runtimeStudentConnectionEnv, runtimeProviderEnv,
   type UserRuntimeNamespaceLike, type StudentConnectionPorts, type ProviderEnvPorts } from "./user-runtime-do.js";
 
@@ -37,6 +38,28 @@ export function authorityBrowserEnv(env: AuthorityBindings): BrowserAuthEnv {
     BROWSER_TASKS: env.BROWSER_TASKS ?? runtime.BROWSER_TASKS,
     BROWSER_ADMISSION: env.BROWSER_ADMISSION ?? runtime.BROWSER_ADMISSION,
     BROWSER_AUDIT: env.BROWSER_AUDIT ?? runtime.BROWSER_AUDIT,
+  };
+}
+
+/** DP04.32 sign-out over the owner's authorities. App tenants: the identity shard revokes one digest (and its runtime
+ *  fence) or, for every device, all of the owner's sessions. Legacy tenants: the runtime's session store. Neither path
+ *  touches the school credential or stored data. */
+export function authoritySignOutPorts(env: AuthorityBindings): SignOutPorts | undefined {
+  if (!env.USER_RUNTIME) return undefined;
+  const runtime = env.USER_RUNTIME.get(env.USER_RUNTIME.idFromName("gateway"));
+  const identity = async (tenant: string) => {
+    if (!env.USER_IDENTITY) throw new Error("identity authority unavailable");
+    return env.USER_IDENTITY.get(env.USER_IDENTITY.idFromName(await authorityName("identity", tenant)));
+  };
+  return {
+    async revokeSession(tenant, _user, digest) {
+      if (isAppTenant(tenant)) return (await identity(tenant)).revokeSession(tenant, digest);
+      return runtime.deleteSession(digest);
+    },
+    async revokeAllSessions(tenant, user) {
+      if (isAppTenant(tenant)) { await (await identity(tenant)).revokeOwnerSessions(tenant, user); return; }
+      return runtime.revokeOwnerSessions(tenant, user);
+    },
   };
 }
 

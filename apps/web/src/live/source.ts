@@ -128,7 +128,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
-    if (dateRead) return;
+    // a read in flight or answered stays; a failed one is read again by the next sync (retry, online, resume)
+    if (dateRead && courseDates?.state !== "unavailable") return;
     const controller = new AbortController();
     dateRead = controller; courseDates = { state: "loading" };
     void readDates(overview.courses.map(c => c.id), controller.signal).then(result => {
@@ -154,6 +155,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     calendarPage(mode) {
       if (changing || suspended || offline || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
       if (mode === "first" && calendar.page) return;
+      // 일정 새로고침 sits beside the date candidates' state: a failed date read is read again with it
+      if (mode === "refresh") syncDates();
       void calendar.load(mode === "comparisons" ? "comparisons" : mode === "next");
     },
     snapshot: () => ({ ...(offline && { offline: true as const }), overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
@@ -174,6 +177,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       const ticket = ++draftGeneration;
       const confirmed = await publishStudentDraft(fetcher, pin);
       if (ticket !== draftGeneration) return false;
+      // DP04.27: the drafts on screen stay as they are (a re-read would fail the same way); the view says so.
+      if (confirmed === "session_expired") return "session_expired";
       const page = await readDraftPage(fetcher, pageCursor);
       if (ticket !== draftGeneration) return false;
       drafts = page; emit();
