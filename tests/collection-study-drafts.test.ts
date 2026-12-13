@@ -22,12 +22,24 @@ async function writeTranscript(vault: VaultStore, owner: { tenantId: string }, c
     gaps: status === "partial" ? [{ index: 1, startSeconds: 60, endSeconds: 120, reason: "chunk failed" }] : [],
     accountedUSD: 0, completeness: { expected: status === "partial" ? 2 : 1, present: [0], missing: status === "partial" ? [1] : [] },
     occurrence: null, wordTimeFlags: [] } as unknown as TranscriptData;
+  const bundle = await writeBundle(vault, owner, courseKey, itemId);
   const artifactId = `transcript/${courseKey}/${itemId}`, previous = await vault.headRevision(owner.tenantId, artifactId);
   const artifact: Artifact<TranscriptData> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId,
     revisionId: "t-" + crypto.randomUUID(), kind: "Transcript", courseKey, observedAt: "2099-01-02T00:00:00Z", contentHash: "h",
     provenance: { state: "derived", method: "transcript stitching and timestamp index (F3-R6)" }, state: status,
     producer: { pluginId: opts.producer ?? "media-stitch", version: "0.1.0", runId: "fake", release: "fixture" },
-    inputRefs: [{ tenantId: owner.tenantId, artifactId: `media-bundle/${courseKey}/${itemId}`, revisionId: "b1" }], evidenceRefs: [], data };
+    inputRefs: [bundle], evidenceRefs: [], data };
+  await vault.putArtifact(artifact); await vault.commitHead(artifact, previous);
+  return { tenantId: owner.tenantId, artifactId, revisionId: artifact.revisionId };
+}
+// U89: the lecture's media bundle head, as the download and audio steps commit it (a failed download is a failed record).
+async function writeBundle(vault: VaultStore, owner: { tenantId: string }, courseKey: string, itemId = "video-1",
+  state: "partial" | "failed" = "partial"): Promise<ArtifactRef> {
+  const artifactId = `media-bundle/${courseKey}/${itemId}`, previous = await vault.headRevision(owner.tenantId, artifactId);
+  const artifact: Artifact<unknown> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId, revisionId: "b-" + crypto.randomUUID(),
+    kind: "MediaBundle", courseKey, observedAt: "2099-01-02T00:00:00Z", contentHash: "b", provenance: { state: "derived", method: "fixture" },
+    state, producer: { pluginId: "media-download", version: "0.1.0", runId: "fake", release: "fixture" }, inputRefs: [], evidenceRefs: [],
+    data: { itemId, courseKey, failure: state === "failed" ? "transport error" : null } };
   await vault.putArtifact(artifact); await vault.commitHead(artifact, previous);
   return { tenantId: owner.tenantId, artifactId, revisionId: artifact.revisionId };
 }
@@ -112,6 +124,44 @@ test("a newly finished transcript rebuilds its week's draft once, at the next co
     evidence: { artifactId: transcript.artifactId, revisionId: transcript.revisionId } });
   assert.equal(opened.status, 200);
   assert.equal((await opened.json()).text, SPOKEN);
+});
+
+// U89 (ARCHITECTURE §4.4): a transcript is quoted only while it is the transcript of the recording the course serves now,
+// as the lecture row already requires (student-lectures.ts): built from the bundle's current head, which is not a failed
+// record. A replaced recording (new bundle revision, re-download pending or failed for good) leaves the pack.
+test("a transcript of a superseded or failed recording leaves the pack, and its week is rebuilt once without it", async t => {
+  const f = studentCollectionFixture({ videos: ["101"] }); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const authority: StudentCollectionAuthority = { ...owner, generation: 1, sessionDigest: "a".repeat(64) };
+  const built: ArtifactRef[][] = [];
+  const study = { async fetch(request: Request) {
+    const body = await request.clone().json();
+    if (body.input.courseKey === COURSE_101) built.push(body.input.members);
+    return studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: model });
+  } };
+  const overview = { async readOverview() { const res = await f.request("/api/student/overview", cookie); return { ...owner, ...await res.json() }; } };
+  const run = async (receipt: unknown) => runStudyDraftsAfterCollection({ study, bucket: f.env.VAULT!, overview, owner, authority,
+    receipt: receipt as never, authorize: async () => {}, ready: async () => true });
+  const collect = async () => { f.reopen(); return (await (await f.request("/api/student/collect", cookie, {})).json()).collection.result; };
+  const transcript = await writeTranscript(f.vault, owner, COURSE_101);
+  const first = (await (await f.request("/api/student/collect", cookie, {})).json()).collection.result;
+  const cites = (members: ArtifactRef[] | undefined) => !!members?.some(m => m.artifactId === transcript.artifactId);
+  const packOf = async (receipt: { snapshotRef: ArtifactRef }) =>
+    (await roundStudyPacks(f.objects, owner, receipt.snapshotRef)).find(p => p.courseKey === COURSE_101)?.members;
+  await run(first);
+  assert.equal(built.length, 1); assert.ok(cites(built[0]), "the current recording's transcript is quoted");
+  // The school replaced the video: a new download is under way (a new bundle head), so the old words are not this lecture's.
+  await writeBundle(f.vault, owner, COURSE_101);
+  assert.equal(cites(await packOf(first)), false, "a transcript of a superseded bundle revision is not quoted");
+  // ...and the new download failed for good: the head is a failed record (download.ts), still no transcript to quote.
+  await writeBundle(f.vault, owner, COURSE_101, "video-1", "failed");
+  const second = await collect();
+  assert.equal(cites(await packOf(second)), false, "a failed recording has no transcript to quote");
+  await run(second);
+  assert.equal(built.length, 2, "the week is rebuilt once, without the stale quote, though no collected item changed");
+  assert.equal(cites(built[1]), false);
+  await run(await collect());
+  assert.equal(built.length, 2, "and not again while nothing changes");
 });
 
 const model: ModelPort = { async generate(request) {
