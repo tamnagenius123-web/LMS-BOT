@@ -8,6 +8,7 @@ import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekE
 import type { AppC, ViewMod } from "./app.js";
 import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { toMin } from "./shell.js";
+import { keepFocus } from "./focus-keep.js";
 import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
 
 const H0 = 9, H1 = 19, PX = 56, CW = 64;
@@ -26,6 +27,7 @@ export function initCalendar(app: AppC): ViewMod {
   const { ctx, life } = app;
   const m = () => app.m();
   let mode: Mode = savedMode() ?? "week", dirty = true, drag = false;
+  let lastHTML = "";
   /** The day view's week day index (null = today) and the month's selected ISO date (null = today). */
   let dayPick: number | null = null, monthPick: string | null = null;
   const dayIdx = (vm: ViewModel) => Math.max(0, Math.min(6, dayPick ?? vm.clock.dayIndex));
@@ -79,8 +81,8 @@ export function initCalendar(app: AppC): ViewMod {
     const blocked = live && mode !== "plan" && (st.kind === "loading" || st.kind === "empty" || st.kind === "unavailable");
     const body = mode === "plan" ? planHTML(vm) : blocked ? stateHTML(st) : mode === "month" ? monthHTML(vm) : weekHTML(vm, days, md);
     const sel = MODES.find(([k]) => k === mode)!;
-    must("#v-calendar").innerHTML = `<div class="cal">
-      <aside class="cal-side">
+    const html = `<div class="cal">
+      <aside class="cal-side" aria-label="캘린더 도구 · 미니 달력, 과목 필터, 날짜 후보">
         ${miniHTML(vm, today, dl)}
         <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${esc(c.id)}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div>${live && av.courses.state !== "ok" ? `<p class="t-cap muted cand-none">${esc(av.courses.reason)}</p>` : ""}</div>
         <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : live ? (blocked ? `<p class="t-cap muted cand-none">${esc(st.title)}</p>` : `<lms-course-dates calendar></lms-course-dates>`) : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
@@ -94,6 +96,11 @@ export function initCalendar(app: AppC): ViewMod {
         ${live && !blocked && mode !== "plan" ? (st.kind === "partial" ? stateHTML(st) : `<div class="cal-why"><p class="t-cap">${esc(av.calendar.reason)}</p></div>`) : ""}
         ${live && !blocked && mode !== "plan" ? '<div class="cal-applied" role="region" aria-label="학교 일정 · 영상 날짜 후보"><lms-applied-calendar></lms-applied-calendar></div>' : ""}<div id="c-cal-body" role="tabpanel" aria-labelledby="c-cal-tab-${sel[0]}" data-mode="${mode}">${body}</div>
       </section></div>`;
+    // an unchanged page is left alone: rebuilding it would re-create the live elements' status lines, and a screen
+    // reader would announce the same words again on every live refresh
+    const host = must("#v-calendar");
+    if (html === lastHTML && host.querySelector(".cal")) { dirty = false; return; }
+    host.innerHTML = html; lastHTML = html;
     bindBody();
     if (tabFocus) focusTab();
     requestAnimationFrame(() => moveSeg(true));
@@ -332,6 +339,13 @@ export function initCalendar(app: AppC): ViewMod {
   }
   function goMode(k: Mode) { saveMode(k); ctx.go("calendar", k); }
   function bindBody() { if (mode === "plan") bindPlan(); if (mode === "month") syncAgenda(); }
+  let popFrom: HTMLElement | null = null;
+  function closePop(refocus: boolean) {
+    const had = $$(".ev-pop").length > 0, from = popFrom; popFrom = null;
+    $$(".ev-pop").forEach(p => p.remove());
+    if (!had || !refocus || !from) return;
+    (from.isConnected ? from : $<HTMLElement>(`.event[data-ev="${CSS.escape(from.dataset.ev ?? "")}"]`))?.focus();
+  }
   function pop(ev: HTMLElement) {
     $$(".ev-pop").forEach(p => p.remove());
     const vm = m(), e = vm.week.events.find(x => x.id === ev.dataset.ev); if (!e) return;
@@ -347,6 +361,8 @@ export function initCalendar(app: AppC): ViewMod {
       <div class="acts">${e.state === "unknown" ? '<button class="btn btn-sm" type="button" data-tk>로그인 이어받기</button>' : ""}${item && !item.placed ? `<button class="btn btn-ghost btn-sm" type="button" data-toboard="${esc(item.item.id)}">보드에 올리기</button>` : ""}${e.state === "study" ? '<button class="btn btn-ghost btn-sm" type="button" data-mode-go="plan">플랜에서 보기</button>' : ""}</div>`;
     p.style.left = Math.min(r.right - hr.left + 8, hr.width - 340) + "px"; p.style.top = r.top - hr.top + "px";
     host.style.position = "relative"; host.append(p);
+    // a dialog the keyboard opened takes focus; Esc hands it back to the event (popFrom)
+    popFrom = ev; p.tabIndex = -1; p.focus({ preventScroll: true });
     anim(p, [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }], { dur: 200, ease: E.sheet });
   }
   function confirmCand(id: string, day: number | null, label: string) {
@@ -408,7 +424,7 @@ export function initCalendar(app: AppC): ViewMod {
       if (to === null) return;
       e.preventDefault(); pickMonth(cells[to]!.dataset.iso ?? "", true); return;
     }
-    const ev = closest(e, ".event[data-ev]"); if (ev && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pop(ev); } if (e.key === "Escape") $$(".ev-pop").forEach(p => p.remove()); });
+    const ev = closest(e, ".event[data-ev]"); if (ev && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pop(ev); } if (e.key === "Escape" && $(".ev-pop")) { e.preventDefault(); closePop(true); } });
   // drag a candidate onto its day (only the matching day lights up; others explain)
   sec.addEventListener("pointerdown", e => {
     const cand = closest(e, ".cand[data-cand]"); if (!cand || closest(e, "button") || e.button !== 0 || mode !== "week") return;
@@ -459,7 +475,7 @@ export function initCalendar(app: AppC): ViewMod {
       if (drag) return;
       const a = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       const focused = a?.dataset.bar, iso = a?.matches("#c-mo .mo-c") ? a.dataset.iso : undefined, tab = a?.closest("#c-cal-seg");
-      render();
+      keepFocus(must("#v-calendar"), render);
       if (focused) $<HTMLElement>(`[data-bar="${CSS.escape(focused)}"]`)?.focus();
       if (iso) $<HTMLElement>(`#c-mo .mo-c[data-iso="${iso}"]`)?.focus();
       if (tab) focusTab();

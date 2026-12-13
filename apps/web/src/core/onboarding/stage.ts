@@ -138,7 +138,7 @@ export interface GateParts {
 const TITLE_EDGE = 2;
 /** How 04 is placed: `arrive` no attempt answered yet; `wide` over 640 px; `keep` the gap keepForm keeps between the
  *  form's [연결하기] row and the band's bottom (repair r8: a window with that row leaves it, so keepForm never moves). */
-export interface PlaceHow { arrive: boolean; wide?: boolean; keep?: number }
+export interface PlaceHow { arrive: boolean; wide?: boolean; keep?: number; focused?: boolean }
 export function gatePlacement(p: GateParts, band: Extent, how: PlaceHow, gap: Extent = [0, 0]): number {
   const span = (a: Extent | null, b: Extent | null): Extent | null => a && b ? [a[0], b[1]] : null;
   /** A window and the gap it keeps under it (one with the [연결하기] row: keepForm's, less its 1px slack). */
@@ -148,7 +148,9 @@ export function gatePlacement(p: GateParts, band: Extent, how: PlaceHow, gap: Ex
     row(how.arrive && how.wide ? span(p.trust, p.row) : null),
     rest(span(p.head, p.field)), rest(span(p.title, p.field)),
     rest(how.arrive ? span(p.trust, p.field) : null),
-    rest(how.arrive ? p.field : null),
+    // On arrival the gate has focused the id field; after an answer the section may keep focus in the form (#861: the
+    // emptied password field after a refusal). Either way that field stands in the band (WCAG 2.2 2.4.11).
+    rest(how.arrive || how.focused ? p.field : null),
     rest(span(p.title, p.first)),
   ] : [rest(span(p.head, p.cell)), rest(span(p.title, p.first))];
   for (const [w, keep] of windows) {
@@ -451,7 +453,8 @@ export function createStage(d: StageDeps): Stage {
         const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
         // After this paint: the gate opens the form (its id field takes focus, without a scroll) right after telling the
         // stage; then the stage places the gate with the form it opened (placeGate).
-        if (prev && prev.title !== v.title && gate && (!typing || answering)) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
+        // A submit's passing 'wait' view (학교 로그인을 확인하고 있어요) is not placed: the answer that follows is, once (R8C).
+        if (prev && prev.title !== v.title && gate && (!typing || (answering && v.next !== "wait"))) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
       },
     });
     keepOff = watchForm(gate.el);
@@ -492,11 +495,20 @@ export function createStage(d: StageDeps): Stage {
       const line = [...rg.getClientRects()].find(q => q.height > 1 && q.width > 1);
       if (line) trust = [y(trustEl), y(trustEl) + line.bottom - trustEl.getBoundingClientRect().top];
     }
-    const form = formIn(g), input = form?.querySelector<HTMLElement>("input:not([type=hidden])");
+    // The field that holds focus (the section moves it, #861: a refusal focuses the emptied password field), else the
+    // first: placing the gate around another field could leave the focused one under the dock.
+    const form = formIn(g), active = doc.activeElement;
+    const input = active instanceof HTMLElement && active.matches("input:not([type=hidden])") && !!form?.contains(active) ? active
+      : form?.querySelector<HTMLElement>("input:not([type=hidden])");
     const head = ext(g.el.querySelector<HTMLElement>(".lms-onb-needs__head")), title = ext(g.heading), cell = ext(g.el);
     if (!head || !title || !cell) return null;
     return { head, title, cell, trust, first: ext(g.el.querySelector<HTMLElement>(".lms-gate__lines p:not(.lms-gate__trust)")),
       field: ext(input?.closest("label") ?? input), row: ext(form?.querySelector<HTMLElement>(":scope > .live-actions")) };
+  }
+  /** Focus is on a field of the section's open form. */
+  function focusInForm(g: StageGate): boolean {
+    const a = doc.activeElement, form = formIn(g);
+    return a instanceof HTMLElement && a.matches("input:not([type=hidden])") && !!form?.contains(a);
   }
   /** 04 comes into view (repair r5 M1): when it arrives (a step to it, a reload at it) and after each answer the stage
    *  places the gate itself (gatePlacement: the chip → [연결하기] when it fits; the title, the trust block and the id
@@ -517,7 +529,7 @@ export function createStage(d: StageDeps): Stage {
     const at = (e: Extent | null): Extent | null => e && [e[0] - off, e[1] - off];
     const q: GateParts = off ? { head: at(p.head)!, title: at(p.title)!, first: at(p.first), trust: at(p.trust), field: at(p.field), row: at(p.row), cell: at(p.cell)! } : p;
     const wide = !doc.defaultView?.matchMedia(NARROW).matches;
-    const to = from + gatePlacement(q, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo", wide, keep: KEEP_GAP }, [KEEP_GAP, REVEAL_GAP]);
+    const to = from + gatePlacement(q, band(0, 0), { arrive: g.view?.steps[0]?.state === "todo", wide, keep: KEEP_GAP, focused: focusInForm(g) }, [KEEP_GAP, REVEAL_GAP]);
     if (off && Math.abs(to - from) <= 1) return; // the running placement already ends there
     const smooth = !still && !motion.reduced && Math.abs(to - now) > 1;
     smoothUntil = smooth ? performance.now() + KEEP_SMOOTH_MS : 0;

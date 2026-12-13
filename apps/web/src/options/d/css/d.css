@@ -304,6 +304,7 @@ kbd, .kbd {
 /* view transitions between destinations (MOTION.md §4 shared element rules: never scale snapshots) */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 .vt-main { view-transition-name: main; }
+.vt-main:focus { outline: none; } /* focus lands here after the palette closes with no opener left; the views are not a control */
 ::view-transition-group(main) { animation-duration: 0ms; }
 ::view-transition-old(main) { animation: vt-out 150ms var(--ease-in) both; }
 ::view-transition-new(main) { animation: vt-in 320ms var(--ease-out) 60ms both; }
