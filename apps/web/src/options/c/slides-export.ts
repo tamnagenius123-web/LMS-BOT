@@ -45,18 +45,36 @@ const keep = (deck: string, key: string | null) => {
   try { if (key) sessionStorage.setItem(ATTEMPT + deck, key); else sessionStorage.removeItem(ATTEMPT + deck); } catch { /* per-tab only */ }
 };
 
+const RUNNING = "Slides에 만들고 다시 읽어 확인하고 있어요.", PASSED = "Slides에 만들고 다시 읽어 모든 글자가 그대로인 것을 확인했어요.";
+const MISMATCH = "프레젠테이션은 만들어졌지만, 다시 읽어 보니 계획과 달라요.";
+const unknownSentence = (url: string | null | undefined) => url
+  ? "Slides에 만들다가 멈췄어요. 만들어진 프레젠테이션을 열어 확인해 주세요."
+  : "Slides 결과를 확인하지 못했어요. 이미 만들어졌을 수 있으니 Google Drive에서 먼저 확인해 주세요.";
+
 export function mountSlidesExport(host: HTMLElement, o: { deck: ReportDeckSpec | null; fetcher?: typeof fetch }) {
   let state: "idle" | "running" | SlidesExportResult = "idle";
   const id = `sx-${Math.random().toString(36).slice(2, 8)}`;
+  // U104 (WCAG 4.1.3, ARIA22): the section and its one live region are made once, before any answer; render() repaints
+  // only the view inside, and the region is set once per answer (U102's unknown state included).
+  host.innerHTML = `<section class="sx" aria-labelledby="${id}-h"><div class="sx-view"></div>`
+    + '<p class="lms-sr" role="status" aria-live="polite" aria-atomic="true"></p></section>';
+  const view = host.querySelector<HTMLElement>(".sx-view")!, live = host.querySelector<HTMLElement>('[role="status"]')!;
+  let said = "";
+  /** What the region says for the current state; idle says nothing. */
+  function sentence(): string {
+    if (state === "idle") return "";
+    if (state === "running") return "Google Slides · " + RUNNING;
+    if (state.status === "failed") return "Google Slides · " + state.reason;
+    if (state.status === "unknown") return "Google Slides · " + unknownSentence(state.url);
+    return "Google Slides · " + (state.readback.result === "FAILED" ? MISMATCH : PASSED);
+  }
 
   function result(): string {
     if (state === "idle") return o.deck ? '<p class="t-cap muted set-why">내 Google Drive에 새 프레젠테이션을 만들어요. 이 발표 자료는 바뀌지 않아요.</p>'
       : '<p class="t-cap muted set-why">내보낼 발표 자료가 아직 없어요.</p>';
-    if (state === "running") return `<p class="t-cap set-why" role="status">${statusTag("run", "만드는 중")} Slides에 만들고 다시 읽어 확인하고 있어요.</p>`;
-    if (state.status === "failed") return `<p class="t-cap set-why sx-why" role="alert">${statusTag("fail", "실패")} ${esc(state.reason)}</p>`;
-    if (state.status === "unknown") return `<div role="alert"><p class="t-cap set-why sx-why">${statusTag("need", "확인 못 함")} ${state.url
-        ? "Slides에 만들다가 멈췄어요. 만들어진 프레젠테이션을 열어 확인해 주세요."
-        : "Slides 결과를 확인하지 못했어요. 이미 만들어졌을 수 있으니 Google Drive에서 먼저 확인해 주세요."}</p>`
+    if (state === "running") return `<p class="t-cap set-why">${statusTag("run", "만드는 중")} ${RUNNING}</p>`;
+    if (state.status === "failed") return `<p class="t-cap set-why sx-why">${statusTag("fail", "실패")} ${esc(state.reason)}</p>`;
+    if (state.status === "unknown") return `<div><p class="t-cap set-why sx-why">${statusTag("need", "확인 못 함")} ${unknownSentence(state.url)}</p>`
       + (state.url ? `<a class="btn btn-ghost btn-xs" href="${esc(state.url)}" target="_blank" rel="noopener noreferrer">만들다 만 Slides 열기</a>` : "")
       + `<button class="btn btn-xs" type="button" data-sx-check>다시 확인</button>`
       + `<p class="t-cap muted set-why">다시 확인은 같은 내보내기의 결과만 물어봐요. 새로 내보내면 Slides 사본이 하나 더 생길 수 있어요.</p>`
@@ -64,20 +82,22 @@ export function mountSlidesExport(host: HTMLElement, o: { deck: ReportDeckSpec |
     const url = state.url;
     const open = (label: string) => `<a class="btn btn-ghost btn-xs" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(label)}</a>`;
     if (state.readback.result === "FAILED")
-      return `<div role="alert"><p class="t-cap set-why sx-why">${statusTag("fail", "확인 실패")} 프레젠테이션은 만들어졌지만, 다시 읽어 보니 계획과 달라요.</p>`
+      return `<div><p class="t-cap set-why sx-why">${statusTag("fail", "확인 실패")} ${MISMATCH}</p>`
         + `<ul class="sx-mis">${state.readback.mismatches.map(m => `<li class="t-cap">${mismatch(m)}</li>`).join("")}</ul>`
         + `${open("Slides에서 열어 확인하기")}${losses(state.losses)}</div>`;
-    return `<div role="status"><p class="t-cap set-why sx-why">${statusTag("ok", "확인됨")} Slides에 만들고 다시 읽어 모든 글자가 그대로인 것을 확인했어요.</p>`
+    return `<div><p class="t-cap set-why sx-why">${statusTag("ok", "확인됨")} ${PASSED}</p>`
       + `${open("Slides에서 열기")}${losses(state.losses)}</div>`;
   }
 
   function render() {
     const busy = state === "running", unknown = typeof state === "object" && state.status === "unknown";
     // while an attempt's outcome is unknown the only ways on are 다시 확인 (same attempt) or 새로 내보내기 (said to copy)
-    host.innerHTML = `<section class="sx" aria-labelledby="${id}-h"><h4 class="t-ui" id="${id}-h">Google Slides</h4>`
+    view.innerHTML = `<h4 class="t-ui" id="${id}-h">Google Slides</h4>`
       + (unknown ? "" : `<button class="btn btn-xs" type="button" data-sx-go${!o.deck || busy ? " disabled" : ""}${busy ? ' aria-busy="true"' : ""}>`
         + `${state === "idle" || busy ? "Google Slides로 내보내기" : "다시 내보내기"}</button>`)
-      + `<div class="sx-out" aria-live="polite">${result()}</div></section>`;
+      + `<div class="sx-out">${result()}</div>`;
+    const next = sentence();
+    if (next !== said) { said = next; if (next) live.textContent = next; }
   }
 
   /** `fresh`: a new export intent (a new key); otherwise the deck's pending attempt is reused when there is one. */

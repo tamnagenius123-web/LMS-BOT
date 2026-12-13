@@ -19,7 +19,8 @@
 /* SK03.7 · Google Slides export (options/c/slides-export.ts), mounted where the deck lives. */
 .sx { display: grid; gap: 6px; min-width: 0; }
 .sx h4 { margin: 0; font-size: 13px; font-weight: 650; }
-.sx > .btn, .sx-out .btn { justify-self: start; }
+.sx-view { display: contents; }
+.sx-view > .btn, .sx-out .btn { justify-self: start; }
 .sx-out { display: grid; gap: 6px; min-width: 0; }
 .sx-out > div { display: grid; gap: 6px; min-width: 0; }
 .sx .sx-why { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
