@@ -246,7 +246,7 @@ const SCENARIOS = {
         return undefined;
       } });
       const { page, consoleLines } = await open(context, width, "board");
-      const opener = page.getByRole("button", { name: "노트로 퀴즈 만들기" });
+      const opener = page.locator("#c-wb-tidy"); // 노트로 퀴즈 만들기 (the long half is hidden at 390)
       if (!await opener.count()) { record("board-quiz", `${width} ${refusal}: 노트로 퀴즈 만들기 is on screen`, false); await context.close(); continue; }
       await opener.click();
       const dialog = page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" });
@@ -282,7 +282,8 @@ const SCENARIOS = {
       const asks = [];
       const CTX = "c".repeat(64), NOTE = { noteId: "d".repeat(64), revisionId: "e".repeat(64), title: "합성 요약 노트", body: "합성 본문: 실습은 102호" };
       await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
-        if (path === "/api/student/course-notes" && body?.action === "list") return [200, { context: CTX, cursor: null, notes: [NOTE] }];
+        if (path === "/api/student/course-notes" && body?.action === "list")
+          return [200, { context: CTX, cursor: null, notes: [{ noteId: NOTE.noteId, title: NOTE.title, revisionId: NOTE.revisionId }] }];
         if (path === "/api/student/course-notes" && body?.action === "read") return [200, { note: { courseId: body.courseId, ...NOTE } }];
         if (path === "/api/student/agent/proposals") {
           asks.push(body?.requestId);
