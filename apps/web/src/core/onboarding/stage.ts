@@ -453,7 +453,8 @@ export function createStage(d: StageDeps): Stage {
         const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
         // After this paint: the gate opens the form (its id field takes focus, without a scroll) right after telling the
         // stage; then the stage places the gate with the form it opened (placeGate).
-        if (prev && prev.title !== v.title && gate && (!typing || answering)) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
+        // A submit's passing 'wait' view (학교 로그인을 확인하고 있어요) is not placed: the answer that follows is, once (R8C).
+        if (prev && prev.title !== v.title && gate && (!typing || (answering && v.next !== "wait"))) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
       },
     });
     keepOff = watchForm(gate.el);
