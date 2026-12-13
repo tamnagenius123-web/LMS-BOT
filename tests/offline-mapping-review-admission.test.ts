@@ -55,7 +55,7 @@ test("with the independent review recorded in the PR, offline-mapping-review is 
   assert.ok(!TASK_TYPE_CATALOG.some(entry => String(entry.manifest.taskType) === "offline-mapping-review"));
 });
 
-test("the manifest states the card's contract: one reasoning stage, BYOK metering, student-confirmed proposals only", () => {
+test("the manifest states the card's contract: one reasoning stage, BYOK metering, proposals the student judges and that are never applied", () => {
   const reasoning = M.stages.filter(s => s.execution === "reasoning");
   assert.deepEqual(reasoning.map(s => s.stageId), ["textbook-typo"]);
   assert.deepEqual(M.stages.filter(s => s.execution === "deterministic").map(s => s.stageId), ["align", "stt-corrections", "typo-accept", "readback"]);

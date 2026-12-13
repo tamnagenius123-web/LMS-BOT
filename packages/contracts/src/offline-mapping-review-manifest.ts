@@ -73,10 +73,10 @@ export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
   executionAuthority: { kind: "no-external-action" },
 };
 
-// The independent review recorded in the U48.3 PR. reviewedAt is filled from the reviewer's written review; until then
-// admission is refused.
+// The independent review recorded verbatim in the U48.3 PR (#1506): the BA12 lane session approved the manifest at
+// head e64b3216 at this time. A change to the manifest content needs a new review.
 export const OFFLINE_MAPPING_REVIEW_REVIEW: AdmissionReview = {
   submittedBy: "claude/DP04.7-lane-session",
   reviewerId: "claude/BA12-lane-session",
-  reviewedAt: "",
+  reviewedAt: "2026-12-13T20:36:17Z",
 };
