@@ -7,7 +7,7 @@ import { createApp, type AppC } from "./app.js";
 import { initBoard } from "./board.js";
 import { initCalendar } from "./calendar.js";
 import { initCourses } from "./courses.js";
-import { installOverlayHistory, afterOverlayPops } from "./back.js";
+import { installOverlayHistory, afterOverlayPops } from "../../core/back.js";
 import { guardComposition } from "./ime.js";
 import { closest, must, setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
