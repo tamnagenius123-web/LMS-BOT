@@ -3,7 +3,7 @@ import { sameTenantRef, type ArtifactRef } from "../../../../packages/contracts/
 import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
 import { createPcm16Segmenter, LIVE_CAP_SECONDS, type Pcm16Segment } from "./pcm16-segments.js";
-import type { Microphone } from "./microphone.js";
+import { INPUT_STALLED, TRACK_ENDED, type Microphone } from "./microphone.js";
 import { bounded, RECORDING_LIMITS } from "./bounded-request.js";
 import { paidActionFinished } from "../live/usage.js";
 
@@ -30,9 +30,14 @@ const said = {
   held: (n: number) => `녹음을 멈추고 마이크를 껐어요. 저장하지 못한 구간 ${n}개를 이 화면에만 보관하고 있어요 · 다시 로그인한 뒤 '보관한 구간 저장'을 눌러 주세요.`,
   left: "화면을 떠나 녹음을 멈췄어요. 마이크를 껐고, 녹음한 구간은 저장해요.",
   leftDone: "화면을 떠나 녹음을 멈췄어요. 마이크를 껐어요.",
+  stalled: "마이크에서 소리가 들어오지 않아요. 녹음을 잠시 멈췄고, 이 사이의 소리는 녹음되지 않아요.",
+  stalledStop: "마이크에서 소리가 계속 들어오지 않아 녹음을 마쳤어요. 녹음한 구간은 저장해요.",
+  stalledDone: "마이크에서 소리가 계속 들어오지 않아 녹음을 마쳤어요. 마이크를 껐어요.",
+  disconnected: "마이크 연결이 끊겨 녹음을 멈췄어요. 녹음한 구간은 저장해요.",
+  disconnectedDone: "마이크 연결이 끊겨 녹음을 멈췄어요. 마이크를 다시 연결한 뒤 새로 녹음해 주세요.",
   replaced: "새 녹음을 시작해 이전 녹음의 남은 구간은 버렸어요. " + cost,
 } as const;
-type Phase = "closed" | "checking" | "unavailable" | "ready" | "acquiring" | "recording" | "paused" | "saving" | "held" | "done";
+type Phase = "closed" | "checking" | "unavailable" | "ready" | "acquiring" | "recording" | "stalled" | "paused" | "saving" | "held" | "done";
 interface Run {
   transcribe: boolean; dead: boolean; capped: boolean; release?: () => void; queue: Promise<void>;
   segmenter?: ReturnType<typeof createPcm16Segmenter>; aborts: Set<AbortController>; offset: number;
@@ -97,7 +102,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
   function paint(next: Phase, message: string) {
     phase = next; status.textContent = message; expired.replaceChildren();
     const focused = doc.activeElement;
-    const live = next === "recording" || next === "paused" || next === "acquiring";
+    const live = next === "recording" || next === "stalled" || next === "paused" || next === "acquiring";
     open.hidden = next !== "closed" && next !== "unavailable"; open.disabled = disposed || blocked;
     consents.hidden = !["ready", "saving", "done"].includes(next);
     start.hidden = consents.hidden; start.textContent = next === "ready" ? "녹음 시작" : "새로 녹음";
@@ -149,6 +154,9 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     paint("acquiring", said.prompt);
     current.release = microphone({
       ready() { if (run === current && !current.dead) paint("recording", said.recording); },
+      // U107: no sound is coming in. 녹음 중 is not claimed meanwhile, and the silence is not kept as recording.
+      stalled() { if (run === current && !current.dead && phase === "recording") paint("stalled", said.stalled); },
+      resumed() { if (run === current && !current.dead && phase === "stalled") paint("recording", said.recording); },
       frame(samples, rate) {
         if (run !== current || current.dead || phase !== "recording") return;
         if (!current.segmenter) current.segmenter = createPcm16Segmenter(rate);
@@ -160,24 +168,38 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
       failure(error) {
         if (run !== current || current.dead) return;
         const name = (error as { name?: unknown } | undefined)?.name;
-        const message = name === "NotAllowedError" || name === "SecurityError" ? said.denied
-          : name === "NotFoundError" || name === "OverconstrainedError" ? said.noDevice : said.micFailed;
         current.release = undefined;
-        if (current.segmenter?.seconds) finish(current, false, message); else { kill(current); paint("ready", message); }
+        const end = (message: string, ending = message) => {
+          if (current.segmenter?.seconds) finish(current, false, message, ending); else { kill(current); paint("ready", ending); }
+        };
+        // U107: the microphone ended mid-recording: unplugged, or its permission withdrawn (then the denied guidance).
+        if (name === TRACK_ENDED) {
+          void revoked().then(denied => {
+            if (run !== current || current.dead || (phase !== "recording" && phase !== "stalled")) return;
+            if (denied) end(said.denied); else end(said.disconnected, said.disconnectedDone);
+          });
+          return;
+        }
+        if (name === INPUT_STALLED) { end(said.stalledStop, said.stalledDone); return; }
+        end(name === "NotAllowedError" || name === "SecurityError" ? said.denied
+          : name === "NotFoundError" || name === "OverconstrainedError" ? said.noDevice : said.micFailed);
       },
     });
+  }
+  async function revoked() {
+    try { return (await win?.navigator.permissions?.query({ name: "microphone" as PermissionName }))?.state === "denied"; }
+    catch { return false; }
   }
   function halt() {
     if (!run || phase !== "recording") return;
     const release = run.release; run.release = undefined; release?.();
     paint("paused", said.paused);
   }
-  function finish(current: Run, capped: boolean, message?: string) {
+  function finish(current: Run, capped: boolean, message?: string, ending = message ?? (capped ? said.cap : said.done)) {
     const release = current.release; current.release = undefined; release?.();
     const tail = current.segmenter?.flush();
     if (tail) keep(current, tail);
     paint("saving", message ?? (capped ? said.cap : said.saving));
-    const ending = message === said.left ? said.leftDone : message ?? (capped ? said.cap : said.done);
     void current.queue.then(() => {
       if (run !== current || current.dead || current.held) return;
       paint("done", ending);
@@ -298,16 +320,16 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
    *  the unsaved tail is flushed and saved, and segments held after a session expiry stay held for '보관한 구간 저장'.
    *  A finished run keeps its saved parts and transcripts on screen; only a panel with nothing recorded in it is cleared. */
   const leave = () => {
-    if (run && !run.dead && (phase === "recording" || phase === "paused")) { finish(run, false, said.left); return; }
+    if (run && !run.dead && (phase === "recording" || phase === "stalled" || phase === "paused")) { finish(run, false, said.left, said.leftDone); return; }
     if (run && !run.dead && (phase === "saving" || phase === "held" || phase === "done")) return;
     if (phase !== "closed") reset();
   };
   /** U68: closing or reloading the tab with audio not yet saved asks first (the house beforeunload guard). */
   const unload = (event: Event) => {
-    if (run && !run.dead && ["recording", "paused", "saving", "held"].includes(phase)) event.preventDefault();
+    if (run && !run.dead && ["recording", "stalled", "paused", "saving", "held"].includes(phase)) event.preventDefault();
   };
   win?.addEventListener("beforeunload", unload);
-  const offline = () => { if (run && !run.dead && ["acquiring", "recording", "paused", "saving"].includes(phase)) drop(run, said.offlineCut); };
+  const offline = () => { if (run && !run.dead && ["acquiring", "recording", "stalled", "paused", "saving"].includes(phase)) drop(run, said.offlineCut); };
   win?.addEventListener("offline", offline);
   reset();
   return {

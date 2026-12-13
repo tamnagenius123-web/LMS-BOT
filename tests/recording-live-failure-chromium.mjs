@@ -218,14 +218,14 @@ try {
     {
       const t = await open(width, { upload: () => "ok" });
       await t.page.waitForTimeout(2_000);
+      await t.page.clock.install();
       await t.page.evaluate(() => { const c = window.__ctx.at(-1); c.resume = () => Promise.reject(new DOMException("interrupted", "InvalidStateError")); return c.suspend(); });
       await t.status.filter({ hasText: "소리가 들어오지 않아요" }).waitFor();
       assert.equal(await t.live.locator("[data-live-dot]:visible").count(), 0, `${width}: no recording dot while nothing is captured`);
       assert.doesNotMatch(await t.live.locator("[data-live-timer]").innerText(), /녹음 중/, `${width}: the timer does not claim recording`);
-      await t.page.clock.install();
       await t.page.clock.fastForward(11_000);
       await t.status.filter({ hasText: "소리가 계속 들어오지 않아 녹음을 마쳤어요" }).waitFor();
-      await t.live.locator("[data-live-transcript] li", { hasText: "저장됨" }).waitFor();
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사" }).waitFor();
       assert.equal(t.uploads.length, 1, `${width}: what was recorded is saved once`);
       assert.ok(t.uploads[0] >= 2, `${width}: the part before the interruption`);
       await noLeak(t.page, `${width} interrupted for good`);
@@ -261,7 +261,7 @@ try {
       const said = permission === "denied" ? "마이크 권한이 거부됐어요" : "마이크 연결이 끊겨 녹음을 멈췄어요";
       await t.status.filter({ hasText: said }).waitFor();
       assert.doesNotMatch(await t.status.innerText(), /열 수 없어요/, `${width} ${permission}: not called a failure to open`);
-      await t.live.locator("[data-live-transcript] li", { hasText: "저장됨" }).waitFor();
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사" }).waitFor();
       assert.equal(t.uploads.length, 1, `${width} ${permission}: what was recorded is saved`);
       await noLeak(t.page, `${width} ended ${permission}`);
       await t.context.close();

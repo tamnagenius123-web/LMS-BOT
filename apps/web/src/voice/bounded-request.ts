@@ -8,6 +8,8 @@ export const RECORDING_LIMITS = {
   statusMs: 10_000, attributeMs: 15_000, uploadMs: 60_000, transcribeMs: 180_000,
   /** Rechecks of a pending transcription before the surface stops asking and says the result is unknown. */
   rechecks: 3,
+  /** U107: how long a live input may deliver no sound (interrupted or muted) before the recording stops and saves. */
+  stallMs: 10_000,
 } as const;
 
 export function bounded(parent: AbortSignal, ms: number) {
