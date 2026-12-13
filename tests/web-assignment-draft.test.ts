@@ -127,6 +127,17 @@ test("an unavailable refinement says so honestly, keeps the first draft and its 
   f.click(refine); assert.equal(f.calls[2]!.data.requestId, f.calls[1]!.data.requestId);
 });
 
+// DP04.9: a refine conflict (409: the same refine request already answered differently) cannot be retried with the same
+// request, but nothing about the first draft changed, so the first draft and its save stay and the copy says so.
+test("a conflicting refinement keeps the first draft and its save, says it cannot continue, and offers no retry", async () => {
+  const f = await withFirstDraft();
+  f.click(refine); f.calls[1]!.resolve(new Response(JSON.stringify({ code: "request_conflict", detail: "LEAK-SENTINEL" }), { status: 409 })); await tick();
+  assert.ok(f.dialog.find(answer.body), "the first draft stays"); assert.equal(f.dialog.find(save)?.hidden, false);
+  assert.ok(f.dialog.find("이 초안은 더 다듬을 수 없어요. 첫 초안은 그대로 있고 저장할 수 있어요."));
+  assert.equal(f.dialog.find(refine)?.hidden ?? true, true, "a retry with the same request would conflict again");
+  assert.equal(f.dialog.find("LEAK-SENTINEL"), undefined);
+});
+
 test("a refinement that cites outside the original, names another first draft or claims acceptance is never shown", async () => {
   for (const reply of [
     { first: answer, refined: { ...refined, evidence: [{ ...quote, text: "other" }] }, delivery },
