@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { initialState, liveInitialState } from "../apps/web/src/core/actions.js";
 import { demoFixtures } from "../apps/web/src/core/fixtures.js";
-import { AREAS, buildLiveViewModel, LIVE_CAPABILITIES, liveDefaultView, livePhase, liveReadback, parseMeetings, type LiveModelInput } from "../apps/web/src/core/live-model.js";
+import { AREAS, buildLiveViewModel, LIVE_CAPABILITIES, liveDefaultView, livePhase, liveReadback, type LiveModelInput } from "../apps/web/src/core/live-model.js";
 import { buildViewModel } from "../apps/web/src/core/model.js";
 import type { LiveConnection, StudentConnectionView, StudentOverview, ViewModel } from "../apps/web/src/core/types.js";
 import { createLiveSource } from "../apps/web/src/live/source.js";
@@ -21,10 +21,13 @@ const view = (patch: Partial<StudentConnectionView> = {}): StudentConnectionView
   verification: { status: "verified", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null, ...patch,
 });
 const UNCONNECTED = view({ state: "unconnected", loginId: null, credential: "absent", verification: { status: "unavailable", reason: null } });
+// The overview's structured meetings (U29.2) under an unspecified period table: weekday and period wording only.
+const untimed = (dayOfWeek: "mon" | "tue" | "thu", periodText: string, room: string | null = null) => ({ dayOfWeek, periodText, room, start: null, end: null });
 const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [
-  { id: "2026-2:CSE2010:01", name: "자료구조", schedule: "화 3-4 · 목 3-4", room: "정보과학관 21203" },
-  { id: "2026-2:MAT1001:02", name: "선형대수", schedule: "월 5-6", room: null },
-  { id: "2026-2:ENG1003:07", name: "대학영어", schedule: null, room: null },
+  { id: "2026-2:CSE2010:01", name: "자료구조", schedule: "화 3-4 · 목 3-4", room: "정보과학관 21203",
+    meetings: [untimed("tue", "3-4", "정보과학관 21203"), untimed("thu", "3-4", "정보과학관 21203")] },
+  { id: "2026-2:MAT1001:02", name: "선형대수", schedule: "월 5-6", room: null, meetings: [untimed("mon", "5-6")] },
+  { id: "2026-2:ENG1003:07", name: "대학영어", schedule: null, room: null, meetings: [] },
 ] };
 
 test("candidate reads start only for verified courses and a late reply cannot populate the next account", async () => {
@@ -173,7 +176,8 @@ test("verified with a ready overview: real courses with weekday meetings only, h
   assertNoFixture(vm, "ready");
   assert.deepEqual(vm.courses.map(c => c.name), ["자료구조", "선형대수", "대학영어"]);
   assert.deepEqual(vm.courses.map(c => [c.schedule, c.room]), [["화 3-4 · 목 3-4", "정보과학관 21203"], ["월 5-6", ""], ["", ""]]);
-  assert.deepEqual(vm.courses[0]!.meetings, [{ day: 1, dow: "화", period: "3-4" }, { day: 3, dow: "목", period: "3-4" }]);
+  assert.deepEqual(vm.courses[0]!.meetings, [{ day: 1, dow: "화", period: "3-4", room: "정보과학관 21203", start: null, end: null },
+    { day: 3, dow: "목", period: "3-4", room: "정보과학관 21203", start: null, end: null }]);
   assert.match(vm.courses[0]!.next, /^오늘/, "Tuesday: today's class is named by its period");
   assert.ok(vm.courses.every(c => c.statusWord !== "수집됨" && c.collectedAt === "" && c.cost === "$—"));
   assert.equal(vm.availability.courses.state, "ok");
@@ -256,10 +260,10 @@ test("the student's own local board, notes and materials are real; the live seed
   assert.equal(live(READY, view()).availability.board.state, "empty");
 });
 
-test("schedule text parses into weekday meetings only", () => {
-  assert.deepEqual(parseMeetings("월 3-4 · 수 5-6"), [{ day: 0, dow: "월", period: "3-4" }, { day: 2, dow: "수", period: "5-6" }]);
-  assert.deepEqual(parseMeetings(null), []);
-  assert.deepEqual(parseMeetings("시간 미정"), []);
+test("the schedule string is display text only: meetings come from the overview's structured meetings", () => {
+  const vm = live({ ...READY, courses: [{ ...READY.courses[0]!, meetings: undefined }] } as StudentOverview, view());
+  assert.deepEqual(vm.courses[0]!.meetings, [], "a course without structured meetings has none; its schedule text is not re-parsed");
+  assert.equal(vm.courses[0]!.schedule, "화 3-4 · 목 3-4");
 });
 
 test("an account change clears live data at once and a late overview from the old account is dropped", async () => {
@@ -536,7 +540,7 @@ test("needsCount: options print it instead of needs.length — 확인 중 while 
   assert.equal(ready.needs.length, 0);
   assert.equal(ready.availability.needs.state, "empty");
   assert.match(ready.availability.needs.reason, /계정/);
-  assert.match(ready.availability.needs.reason, /모름/, "the live queue covers account actions only");
+  assert.match(ready.availability.needs.reason, /이 목록에 모으지 않아요/, "the live queue covers account actions only (DP04.42)");
   assert.deepEqual([ready.needsCount.n, ready.needsCount.complete, ready.needsCount.clear], [0, false, false]);
   assert.notEqual(ready.needsCount.badge, "0");
   assert.doesNotMatch(ready.needsCount.phrase, /필요해요 0|필요해요 없음|^없어요/);
@@ -608,7 +612,7 @@ test("the live 수집 기록 (ctx.ui.renderReadback) prints the stored round, ne
   const none = liveReadback(live(READY, view({ collection: { status: "committed", reason: null } })));
   assert.equal(none.headline, null);
   assert.deepEqual(none.lines, []);
-  assert.match(none.note, /저장된 수집 기록이 없어 과목별 결과는 모름/);
+  assert.match(none.note, /저장된 수집 기록이 없어 수집 시각과 과목별 결과는 모름/);
   assert.doesNotMatch(none.note, /과목별 결과는 아직 연결 전/, "the result channel exists (collection.result); only a stored round is missing");
   assert.equal(liveReadback(live(null, null)).note, "수집 상태를 확인하고 있어요");
   assert.match(liveReadback(live({ status: "sign_in_required" }, UNCONNECTED)).note, /연결하기 전/);
@@ -755,15 +759,15 @@ test("DP03.3: livePhase is the one phase mapping (liveDefaultView and the onboar
 });
 
 test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away and agrees with the availability flags", () => {
-  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: true, deadlines: false });
-  const vm = live(READY, view({ collection: { status: "committed", reason: null } }), { inbox: null });
+  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: true, deadlines: true });
+  const vm = live(READY, view({ collection: { status: "committed", reason: null } }), { inbox: null, courseDates: { state: "loading" } });
   assert.equal(vm.availability.courses.state === "ok", LIVE_CAPABILITIES.timetable, "timetable: the courses of a ready overview");
   assert.equal(vm.availability.inbox.state !== "unavailable", LIVE_CAPABILITIES.notices, "notices: the server reader is available, its response is still pending");
   assert.match(vm.availability.inbox.reason, /확인하고 있어요/);
   assert.equal(vm.inboxRead?.count, null, "an available reader does not invent a completed read");
   assert.equal(vm.availability.deadlines.state !== "unavailable", LIVE_CAPABILITIES.deadlines);
-  // DP04.5: still unavailable (no confirmed-deadline source), but the reason no longer calls the candidate reader 연결 전.
-  assert.match(vm.availability.deadlines.reason, /날짜 후보를 찾아요/);
+  // DP04.42: the candidate read is composed in production (course-notices action "dates"); candidates, not confirmed deadlines.
+  assert.match(vm.availability.deadlines.reason, /날짜를 읽고 있어요/);
   assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");
 });
 
@@ -792,7 +796,7 @@ test("DP04.17: with study drafts unread the live queue never says 할 일은 없
   assert.equal(unread.availability.needs.state, "empty");
   assert.doesNotMatch(unread.availability.needs.reason, /할 일은 없어요/);
   assert.match(unread.availability.needs.reason, /복습 노트 초안을 지금 확인할 수 없어요/);
-  assert.match(unread.availability.needs.reason, /모름/);
+  assert.match(unread.availability.needs.reason, /이 목록에 모으지 않아요/);
   const read = live(READY, v, { studyDrafts: { drafts: [], cursor: null } });
   assert.equal(read.availability.needs.state, "empty");
   assert.match(read.availability.needs.reason, /할 일은 없어요/, "a read, empty drafts page completes the account queue");

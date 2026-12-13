@@ -112,7 +112,10 @@ export async function handleStudentRecordingAlignment(
         const run = mappingRunSchema.safeParse((await vault.readRevision(attempt.mapping))?.data);
         if (!run.success) { recordings.push({ ...base, state: "pending" }); continue; }
         const results = run.data.results;
-        recordings.push({ ...base, state: "mapped", page: results.find(r => r.state === "mapped")?.primary?.page ?? null,
+        const first = results.find(r => r.state === "mapped")?.primary ?? null;
+        // U46.2: the section is the material's own heading over that span, citing its page; none is ever invented.
+        recordings.push({ ...base, state: "mapped", page: first?.page ?? null,
+          section: first?.section ? { heading: first.section.heading, page: first.section.page } : null,
           unresolved: results.filter(r => r.state !== "mapped").length });
       }
     }

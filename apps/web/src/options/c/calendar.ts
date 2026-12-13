@@ -8,10 +8,12 @@ import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekE
 import type { AppC, ViewMod } from "./app.js";
 import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.js";
 import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, keepFocus, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
-import { toMin } from "./shell.js";
+import { timeLanes, toMin } from "./shell.js";
 import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
 
-const H0 = 9, H1 = 19, PX = 56, CW = 64;
+// The week's hours: 09–19, widened (U29.2) to fit a class whose published clock time falls outside them.
+let H0 = 9, H1 = 19;
+const PX = 56, CW = 64;
 const WEEK0 = "2026-11-30";
 type Mode = "day" | "week" | "month" | "plan";
 const MODES: readonly (readonly [Mode, string])[] = [["day", "일"], ["week", "주"], ["month", "월"], ["plan", "플랜"]];
@@ -187,16 +189,18 @@ export function initCalendar(app: AppC): ViewMod {
       <div class="why">${esc(c.why)}</div>${s ? srcLine(s) : ""}
       <div class="opts">${c.nodate ? '<span class="t-cap muted">확정 공지가 오면 자동으로 바뀌어요</span>' : c.options.map(o => `<button class="btn btn-ghost btn-xs" type="button" data-pick="${esc(c.id)}" data-day="${o.day ?? ""}" data-label="${esc(o.label)}">${esc(o.label)}로 확정</button>`).join("")}</div></div>`;
   }
-  function evHTML(e: WeekEventView, vm: ViewModel): string {
+  function evHTML(e: WeekEventView, vm: ViewModel, lane = { lane: 0, of: 1 }): string {
     const c = vm.courses.find(x => x.id === e.courseId);
     const tall = e.end - e.start > 1.1;
     const st = e.state === "cancelled" ? `<span class="st"><span class="tag ink">${I.hatch}휴강</span></span>` : e.state === "unknown" ? `<span class="st"><span class="tag line">${I.lock}확인 못 함</span></span>` : e.state === "study" && tall ? '<span class="st"><span class="tag line">내 블록</span></span>' : "";
     const cls = e.state === "cancelled" ? "cancel" : e.state === "unknown" ? "need" : e.state === "study" ? "mine" : "";
     const room = e.day === vm.clock.dayIndex ? vm.classes.find(x => x.courseId === e.courseId)?.note.split(" · ")[1] : null;
-    return `<div class="event c-${c?.swatch ?? "mint"} ${cls}" style="top:${Y(e.start)}px;height:${Math.max(Y(e.end) - Y(e.start), 30)}px" data-ev="${esc(e.id)}" tabindex="0" role="button" aria-label="${esc(e.title)} ${fmtH(e.start)}–${fmtH(e.end)}">
+    const across = lane.of > 1 ? `left:calc(5px + (100% - 10px) * ${lane.lane / lane.of});right:auto;width:calc((100% - 10px) / ${lane.of} - 2px);` : "";
+    return `<div class="event c-${c?.swatch ?? "mint"} ${cls}" style="${across}top:${Y(e.start)}px;height:${Math.max(Y(e.end) - Y(e.start), 30)}px" data-ev="${esc(e.id)}" tabindex="0" role="button" aria-label="${esc(e.title)} ${fmtH(e.start)}–${fmtH(e.end)}">
       <b>${esc(e.title)}</b><br><small>${fmtH(e.start)}–${fmtH(e.end)}</small>${room && e.state === "class" ? `<br><small class="ev-note">${esc(room)}</small>` : ""}${st}</div>`;
   }
   function weekHTML(vm: ViewModel, days: number[], md: MatDate[]): string {
+    H0 = Math.min(9, ...vm.week.events.map(e => Math.floor(e.start))); H1 = Math.max(19, ...vm.week.events.map(e => Math.ceil(e.end)));
     const hours = Array.from({ length: H1 - H0 }, (_, i) => H0 + i), now = toMin(vm.clock.time) / 60;
     const agentRows = vm.plan.rows.filter((r): r is Extract<PlanRowView, { kind: "task" }> => r.kind === "task" && r.who === "agent");
     const pins = (d: number) => {
@@ -216,13 +220,16 @@ export function initCalendar(app: AppC): ViewMod {
     const live = vm.source === "live", one = days.length === 1 && mode === "day";
     // live: the week knows the timetable's weekdays and periods only (종일 줄의 과목 칩); no times, no 휴강 judgement yet
     const weWord = !live ? (weTotal ? `일정 ${weTotal}` : "일정 없음") : vm.availability.courses.state !== "ok" ? "모름" : weTotal ? `수업 ${weTotal}` : "수업 없음";
-    return `<div class="legend">${live ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span><span><i class="lg-applied"></i>자동 확정 · 원문 날짜 그대로</span><span><i class="lg-mine"></i>내가 확정 · 내가 고른 날짜</span><span><i class="lg-cand"></i>제안 · ◇ 후보 · 확인 전</span><span class="lg-x">취소</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
+    const timed = live && vm.week.events.some(e => e.kind === "class"), untimed = vm.week.allDay.some(a => a.kind === "class");
+    const classLegend = !timed ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span>'
+      : `<span><i class="lg-class"></i>수업 · ${esc(vm.periodCitation ?? "시간표 시각")}</span>${untimed ? '<span>시각 모르는 수업 · 요일과 교시만 (종일 줄)</span>' : ""}`;
+    return `<div class="legend">${live ? classLegend + '<span><i class="lg-applied"></i>자동 확정 · 원문 날짜 그대로</span><span><i class="lg-mine"></i>내가 확정 · 내가 고른 날짜</span><span><i class="lg-cand"></i>제안 · ◇ 후보 · 확인 전</span><span class="lg-x">취소</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
       <div class="wk ${one ? "one" : ""}" style="--days:${days.length}">
         <div class="wk-h"><div></div>${days.map(i => { const d = vm.week.days[i]; const inner = `${esc(d?.dow ?? "")} <span class="dn">${d?.date ?? ""}</span>${d?.today ? '<span class="tag acc today-tag">오늘</span>' : ""}`; return `<div class="${d?.today ? "today-h" : ""}">${one ? inner : `<button type="button" class="wk-day" data-day-open="${i}" aria-label="${esc(d?.dow ?? "")}요일 ${d?.date ?? ""}일 하루 보기">${inner}</button>`}</div>`; }).join("")}${one ? "" : '<div class="we we-h">토·일</div>'}</div>
         <div class="wk-ad"><div>종일</div>${days.map(i => `<div data-ad="${i}">${pins(i)}</div>`).join("")}${one ? "" : '<div class="we-a"></div>'}</div>
         <div class="week" style="height:${(H1 - H0) * PX}px">
           <div class="time">${hours.map(hh => `<span style="top:${(hh - H0) * PX}px">${String(hh).padStart(2, "0")}</span>`).join("")}</div>
-          ${days.map(i => `<div class="col ${vm.week.days[i]?.today ? "td" : ""}" data-day="${i}">${vm.week.events.filter(e => e.day === i && filters.has(e.courseId)).map(e => evHTML(e, vm)).join("")}${lines(i)}
+          ${days.map(i => `<div class="col ${vm.week.days[i]?.today ? "td" : ""}" data-day="${i}">${((evs: WeekEventView[]) => { const ln = timeLanes(evs); return evs.map((e, k) => evHTML(e, vm, ln[k])).join(""); })(vm.week.events.filter(e => e.day === i && filters.has(e.courseId)))}${lines(i)}
             ${vm.week.days[i]?.today ? `<div class="now-line" style="top:${Y(now)}px"><span></span><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`).join("")}
           ${one ? "" : `<div class="col we"><span>${esc(weWord)}</span></div>`}
         </div></div>`;
