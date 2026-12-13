@@ -3,6 +3,7 @@ import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
 import { createPcm16Segmenter, LIVE_CAP_SECONDS, type Pcm16Segment } from "./pcm16-segments.js";
 import type { Microphone } from "./microphone.js";
+import { bounded, RECORDING_LIMITS } from "./bounded-request.js";
 
 const path = "/api/student/recordings";
 const cost = "이미 요청한 전사는 비용이 발생할 수 있어요.";
@@ -34,6 +35,8 @@ interface Run {
   saved: ArtifactRef[];
 }
 class Fault extends Error { constructor(readonly kind: "reauth" | "unavailable" | "offline") { super(kind); } }
+/** A segment request that did not answer within its bound (DP04.10); never fatal to the run by itself. */
+class NoAnswer extends Error {}
 const clock = (seconds: number) => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
 const style = "[data-live-dot]{display:inline-block;width:.6em;height:.6em;border-radius:50%;background:#c62828;"
   + "margin-inline-end:.4em;animation:live-dot 1.2s ease-in-out infinite}@keyframes live-dot{50%{opacity:.25}}"
@@ -185,17 +188,35 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
       drop(current, kind === "reauth" ? said.reauth : kind === "offline" ? said.offlineCut : said.unavailable);
     });
   }
-  async function request(current: Run, url: string, init: RequestInit) {
+  async function request(current: Run, url: string, init: RequestInit, ms: number) {
     const op = new AbortController(); current.aborts.add(op);
+    const bound = bounded(op.signal, ms);
     try {
-      const response = await send(url, { ...init, credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send(url, { ...init, credentials: "same-origin", cache: "no-store", signal: bound.signal });
       if (response.status === 401) throw new Fault("reauth");
-      if (response.status === 403 || response.status === 503) throw new Fault("unavailable");
+      if (response.status === 403) throw new Fault("unavailable");
+      // 503 is transient: the caller decides whether a retry can work.
       return { response, body: response.ok ? await response.json() : undefined };
     } catch (error) {
       if (error instanceof Fault || current.dead) throw error;
+      if (bound.timedOut()) throw new NoAnswer();
       throw win?.navigator.onLine === false ? new Fault("offline") : error;
-    } finally { current.aborts.delete(op); }
+    } finally { bound.done(); current.aborts.delete(op); }
+  }
+  /** One segment upload, retried once when no answer, a dropped connection or a 503 says it may simply not have
+   *  landed: uploads are content-addressed, so the same bytes cannot be stored twice. */
+  async function saveSegment(current: Run, segment: Pcm16Segment) {
+    const init = { method: "POST", headers: { "content-type": "audio/wav", "x-recording-expected-tenant": tenant! },
+      body: segment.wav as BufferSource };
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const answer = await request(current, path, init, RECORDING_LIMITS.uploadMs);
+        if (answer.response.status === 503 && attempt < 2 && !current.dead) continue;
+        return answer;
+      } catch (error) {
+        if (error instanceof Fault || current.dead || attempt >= 2) throw error;
+      }
+    }
   }
   async function persist(current: Run, segment: Pcm16Segment) {
     if (current.dead) return;
@@ -204,21 +225,29 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     show("저장 중"); list.append(item);
     let saved: CommittedRecording;
     try {
-      const { response, body } = await request(current, path, { method: "POST",
-        headers: { "content-type": "audio/wav", "x-recording-expected-tenant": tenant! }, body: segment.wav as BufferSource });
-      if (!response.ok || !sameTenantRef(body?.recording, tenant!) || body.totalSeconds !== segment.seconds) { show("저장하지 못했어요"); return; }
+      const { response, body } = await saveSegment(current, segment);
+      // A failed segment does not stop the run: segments already saved stay saved and attributable at the end.
+      if (!response.ok || !sameTenantRef(body?.recording, tenant!) || body.totalSeconds !== segment.seconds) { show("저장하지 못했어요 · 다른 구간은 계속 저장해요"); return; }
       saved = { recording: body.recording, totalSeconds: body.totalSeconds };
       current.saved.push(body.recording);
-    } catch (error) { if (error instanceof Fault) throw error; show("저장을 확인하지 못했어요"); return; }
+    } catch (error) {
+      if (error instanceof Fault) throw error;
+      show(error instanceof NoAnswer ? "저장 응답이 없어요 · 다른 구간은 계속 저장해요" : "저장을 확인하지 못했어요"); return;
+    }
     if (!current.transcribe) { show("저장됨 · 전사하지 않음"); return; }
     show("저장됨 · 전사 중");
     try {
       const { response, body } = await request(current, path + "/transcribe", { method: "POST",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(saved) });
+        headers: { "content-type": "application/json" }, body: JSON.stringify(saved) }, RECORDING_LIMITS.transcribeMs);
       if (response.status === 422) { show("이 길이는 전사를 지원하지 않아 비용이 없어요"); return; }
+      if (response.status === 503) { show("저장됨 · 지금은 전사할 수 없어요"); return; }
       if (!response.ok) throw Error();
       show(transcriptTexts(body, saved).join(" "));
-    } catch (error) { if (error instanceof Fault) throw error; show("전사 결과를 확인하지 못했어요 · " + cost); }
+    } catch (error) {
+      if (error instanceof Fault) throw error;
+      // Never left as "전사 중": a transcription that did not answer is named as unknown, with its possible cost.
+      show(error instanceof NoAnswer ? "저장됨 · 전사 응답이 없어 결과를 아직 몰라요 · " + cost : "전사 결과를 확인하지 못했어요 · " + cost);
+    }
   }
   const leave = () => { if (phase !== "closed") reset(); };
   const offline = () => { if (run && !run.dead && ["acquiring", "recording", "paused", "saving"].includes(phase)) drop(run, said.offlineCut); };

@@ -1,0 +1,111 @@
+// DP04.10 slice 2: option C live-microphone recording failure modes (Chromium fake microphone), built app
+// (node apps/web/build.mjs first), synthetic only, no paid STT: node tests/recording-live-failure-chromium.mjs
+// A segment upload interrupted once is retried and lands; a segment that never answers, or keeps failing, says so and
+// the run carries on; a transcription that never answers is named as unknown, never left "전사 중"; parts already
+// saved stay attributable when a later part fails. leaked() is false everywhere.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { LEAK_SENTINEL, leaked, mountLiveApp } from "./live-failure-injection.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
+const origin = "https://recording-live-failures.invalid", TENANT = "app:recording-fixture";
+const SHORT = process.env.LMS_LIVE_SHORT === "1";
+const browser = await chromium.launch({ headless: true, args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
+
+/** Upload/transcribe answers with access to the WAV bytes (seconds come from the header), layered over the shared helper. */
+async function open(width, plan) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
+  await mountLiveApp(context, { html, origin, answer: (m, p) => p === "/api/student/recordings/status" ? [200, { available: true, tenantId: TENANT }] : null });
+  const uploads = [], transcribes = [];
+  let n = 0;
+  await context.route(origin + "/api/student/recordings", async route => {
+    const bytes = route.request().postDataBuffer(), rate = bytes.readUInt32LE(24), seconds = (bytes.length - 44) / 2 / rate;
+    const attempt = uploads.push(seconds);
+    const mode = plan.upload(attempt);
+    if (mode === "hang") return new Promise(() => {});
+    if (mode === "503") return route.fulfill({ status: 503, json: { status: "unavailable", detail: LEAK_SENTINEL } });
+    const recording = { tenantId: TENANT, artifactId: "recordings/live-" + (++n), revisionId: String(n).padStart(64, "0") };
+    return route.fulfill({ json: { recording, totalSeconds: seconds } });
+  });
+  await context.route(origin + "/api/student/recordings/transcribe", async route => {
+    const body = route.request().postDataJSON(), attempt = transcribes.push(body);
+    if (plan.transcribe?.(attempt) === "hang") return new Promise(() => {});
+    const r = body.recording;
+    return route.fulfill({ json: { recording: r, fragments: [{ index: 0, text: "합성 전사 " + attempt, recording: r,
+      transcript: { ...r, artifactId: r.artifactId + "#transcript-0" } }] } });
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  await page.goto(origin + "/?onboarding=0#settings");
+  const live = page.locator("[data-live-recording]");
+  const status = live.locator("[data-live-status]");
+  await live.getByRole("button", { name: "마이크 녹음 준비" }).click();
+  await status.filter({ hasText: "동의할 항목을 고른 뒤" }).waitFor();
+  await live.getByLabel("녹음 구간을 내 계정에 저장하는 데 동의해요").check();
+  await live.getByLabel(/구간마다 전사하는 데 동의해요/).check();
+  await live.getByRole("button", { name: "녹음 시작" }).click();
+  await status.filter({ hasText: "녹음 중이에요" }).waitFor();
+  return { context, page, live, status, uploads, transcribes, items: () => live.locator("[data-live-transcript] li").allTextContents() };
+}
+const noLeak = async (page, label) => assert.ok(!leaked(await page.evaluate(() => document.body.innerText)), label + ": nothing raw on the page");
+
+try {
+  for (const width of [1440, 390]) {
+    // 1) a segment upload interrupted once (503) is retried with the same bytes and lands; its transcript arrives.
+    {
+      const t = await open(width, { upload: a => a === 1 ? "503" : "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사 1" }).waitFor();
+      assert.equal(t.uploads.length, 2, `${width}: one retry`);
+      assert.equal(t.uploads[0], t.uploads[1], `${width}: the retry resends the same segment`);
+      await noLeak(t.page, `${width} upload retry`);
+      await t.context.close();
+    }
+    // 2) a transcription that never answers is bounded and named as unknown, never left as "전사 중".
+    {
+      const t = await open(width, { upload: () => "ok", transcribe: () => "hang" });
+      await t.page.waitForTimeout(2_000);
+      await t.page.clock.install();
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.live.locator("[data-live-transcript] li", { hasText: "저장됨 · 전사 중" }).waitFor();
+      await t.page.clock.fastForward(121_000);
+      await t.live.locator("[data-live-transcript] li", { hasText: "전사 응답이 없어 결과를 아직 몰라요" }).waitFor();
+      await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
+      assert.ok((await t.items()).every(i => !/전사 중/.test(i)), `${width}: nothing left transcribing`);
+      await noLeak(t.page, `${width} transcribe hang`);
+      await t.context.close();
+    }
+    // 3) an upload that never answers, twice: bounded, said, the run ends normally (nothing saved, nothing to attribute).
+    {
+      const t = await open(width, { upload: () => "hang" });
+      await t.page.waitForTimeout(2_000);
+      await t.page.clock.install();
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.page.clock.fastForward(61_000);
+      await t.page.clock.fastForward(61_000);
+      await t.live.locator("[data-live-transcript] li", { hasText: "저장 응답이 없어요" }).waitFor();
+      await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
+      assert.equal(t.uploads.length, 2, `${width}: one retry, then stop asking`);
+      assert.equal(await t.live.locator("[data-recording-attribution]:visible").count(), 0);
+      await noLeak(t.page, `${width} upload hang`);
+      await t.context.close();
+    }
+  }
+  // 4) parts already saved stay attributable when a later part keeps failing (one 30-second segment, then 503s).
+  if (!SHORT) {
+    const t = await open(390, { upload: a => a === 1 ? "ok" : "503" });
+    await t.live.locator("[data-live-transcript] li", { hasText: /^0:00–0:30 · 합성 전사/ }).waitFor({ timeout: 45_000 });
+    await t.page.waitForTimeout(2_500); // a tail beyond the first segment, which will fail to save
+    await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+    await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
+    await t.live.locator("[data-live-transcript] li", { hasText: "저장하지 못했어요 · 다른 구간은 계속 저장해요" }).waitFor();
+    await t.live.locator("[data-recording-attribution]:visible").waitFor();
+    await noLeak(t.page, "390 saved parts kept");
+    await t.context.close();
+  }
+  console.log(`PASS DP04.10 live recording at 1440 and 390: interrupted upload retried once and landed, hung transcription named unknown, hung upload bounded${SHORT ? "" : ", saved parts kept attributable after later failures"}; no leak`);
+} finally { await browser.close(); }
