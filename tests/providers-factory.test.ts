@@ -184,7 +184,7 @@ test("revocation and rotation refuse at call time: the pinned connection version
     const port = s.factory.modelPort(c);
     await port.generate(request());
     // Rotation: the connection still pins version 1, the envelope is at 2.
-    s.credentials.store(refOf(c), { kind: "openai-api-key", apiKey: "synthetic-rotated-key-3003" });
+    s.credentials.store(refOf(c), { kind: "openai-api-key", apiKey: "sk-test-rotated" });
     await assert.rejects(port.generate(request()), isFault("reauth_required"));
     // Revocation: nothing remains to resolve.
     s.credentials.revoke(refOf(c));
@@ -198,7 +198,7 @@ test("a stored payload whose kind disagrees with the connection is refused, neve
   try {
     const c = conn("openai", "api-key");
     // The envelope under this connectionId carries an Anthropic payload.
-    s.credentials.store(refOf(c), { kind: "anthropic-api-key", apiKey: "synthetic-anthropic-key-4004" });
+    s.credentials.store(refOf(c), { kind: "anthropic-api-key", apiKey: "sk-test-anthropic" });
     await assert.rejects(s.factory.modelPort(c).generate(request()), isRefusal("credential_kind_mismatch"));
     assert.equal(fake.calls.length, 0);
   } finally { s.close(); }
@@ -249,7 +249,7 @@ test("provider revocation does not erase unrelated SSU sessions (BK03 scope note
       () => Date.parse("2026-11-29T00:00:00Z"));
     school.store(
       { tenantId: "tenant-a", userId: "user-a", credentialId: "ssu-login" },
-      { loginId: "20229999", password: "synthetic-pw-9f3" });
+      { loginId: "syn-login-1", password: "syn-pass-1" });
     const ref = { tenantId: "tenant-a", userId: "user-a", service: "lms" as const };
     const issued = sessions.issue(ref, "ssu-login");
     assert.ok(issued);

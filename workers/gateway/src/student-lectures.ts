@@ -16,8 +16,28 @@ import { readbackSchema, type GatewayEnv } from "./student-overview.js";
 import { readStoredLectureComparisonWithFence } from "../../digest/src/lecture-notice.js";
 import { lectureCursorKey, SPEECH_KEY_REJECTED, SPEECH_ROUTE_REQUIRED } from "./lecture-pipeline.js";
 import { LECTURE_STEPS } from "../../../packages/contracts/src/lecture-pipeline.js";
+import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
+import { removedItemIds } from "./course-notices.js";
+import { authorityStudentConnectionEnv } from "./durable/authority-env.js";
+import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 
-export interface StudentLecturesEnv extends GatewayEnv { VAULT?: R2BucketLike }
+/** U100: the item ids the school no longer lists for this course source, by U57's latest-complete-scan rule over the
+ *  student's verified collection receipt. Without a readable receipt nothing is claimed removed. */
+async function removedLectures(env: StudentLecturesEnv, vault: VaultStore, owner: { tenantId: string; userId: string },
+  courseKey: string, sourceId: string): Promise<(itemId: string) => boolean> {
+  const connection = env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env);
+  if (!connection) return () => false;
+  try {
+    const state = await connection.connectionStatus(owner.tenantId, owner.userId);
+    const receipt = state.sealed && state.record?.verificationStatus === "verified"
+      ? parseStudentCollectionResult(state.record.collectionResult) : null;
+    return await removedItemIds(vault, owner, receipt, { courseKey, sourceId });
+  } catch { return () => false; }
+}
+
+export interface StudentLecturesEnv extends GatewayEnv { VAULT?: R2BucketLike;
+  // U100: the verified collection receipt, for which lectures the school no longer lists.
+  STUDENT_CONNECTION?: Pick<StudentConnectionPorts, "connectionStatus"> }
 const parkedCursor = z.object({ tenantId: z.string(), step: z.enum(LECTURE_STEPS).optional(), state: z.string(), reason: z.string().nullable() });
 const query = z.strictObject({ courseId: timetableCourseKeySchema, cursor: z.string().min(1).max(4096).optional() });
 // One committed frame image, addressed by what the readback already returned: the transcript ref and candidate id.
@@ -139,6 +159,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
       return { target: binding.target, key: await hashValue([owner, courseId, scope.timetableRef, scope.bindingsRef, binding.target]) };
     };
     const binding = await currentBinding(), headRefs = new Map<string, ArtifactRef>();
+    const removed = await removedLectures(env, vault, owner, courseId, binding.target.sourceId);
     const fence = async (value: ArtifactRef) => {
       if (value.tenantId !== owner.tenantId || !ref.safeParse(artifactRef(value)).success
         || await vault.headRevision(value.tenantId, value.artifactId) !== value.revisionId) return false;
@@ -230,7 +251,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
       sources.push(artifactRef(source));
       const result: StudentLecture = { title: source.data.title, sourceRef: artifactRef(source), bundleRef: artifactRef(bundle),
         transcriptRef: null, status: detail.failure !== null || bundle.state === "failed" ? "failed" : "processing",
-        segments: [], gaps: [], highlights: [], highlightStatus: "unavailable" };
+        segments: [], gaps: [], highlights: [], highlightStatus: "unavailable", ...(removed(detail.itemId) ? { removed: true } : {}) };
       const transcript = await vault.readHead(owner.tenantId, `transcript/${courseId}/${detail.itemId}`);
       if (result.status !== "failed" && transcript && valid(transcript, transcript, "Transcript") && transcript.producer.pluginId === "media-stitch"
         && transcript.provenance.state === "derived" && transcript.inputRefs[0] && same(transcript.inputRefs[0], bundle) && await fence(transcript)) {

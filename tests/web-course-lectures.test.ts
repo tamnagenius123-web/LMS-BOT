@@ -132,6 +132,18 @@ test("U62: a stopped lecture says why: the failed step, or a refused key with th
   f.view.dispose();
 });
 
+// U100: a lecture the school no longer lists says so, and its stored transcript stays readable.
+test("U100: a lecture the school took down says so and keeps its stored transcript", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ lectures: [lecture({ removed: true })] }));
+  assert.match(f.panel.textContent, /학교에서 내려간 강의예요 · 저장된 원문과 전사는 그대로 볼 수 있어요/);
+  assert.match(f.panel.textContent, /전사 원문/, "its transcript is still shown");
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ lectures: [lecture()] }));
+  assert.doesNotMatch(f.panel.textContent, /내려간 강의/, "a listed lecture says nothing of the kind");
+  f.view.dispose();
+});
+
 test("malformed pages, mixed tenant references and mismatched segment parents are refused as a whole", async () => {
   const invalid = [
     { ...page(), extra: "unexpected" },

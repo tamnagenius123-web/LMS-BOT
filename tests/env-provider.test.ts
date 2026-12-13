@@ -17,9 +17,9 @@ import { UserRuntimeDO } from "../workers/gateway/src/durable/user-runtime-do.js
 const MASTER_KEY = Buffer.alloc(32, 7).toString("base64");
 const KEYS = {
   OPENAI_API_KEY: "synthetic-openai-key-be04",
-  ANTHROPIC_API_KEY: "synthetic-anthropic-key-be04",
+  ANTHROPIC_API_KEY: "synthetic-anthropic-key",
   OPENROUTER_API_KEY: "synthetic-openrouter-key-be04",
-  SSU_API_KEY: "synthetic-ssu-key-be04",
+  SSU_API_KEY: "synthetic-ssu-key",
 };
 const TENANT = "tenant-be04";
 const USER = "owner-be04";
