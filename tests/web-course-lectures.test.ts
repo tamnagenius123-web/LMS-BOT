@@ -141,3 +141,110 @@ test("permission and changed-resource responses erase stale evidence and offer h
     assert.match(f.panel.textContent, expected); f.view.dispose();
   }
 });
+
+const comparison = (overrides: Record<string, unknown> = {}) => ({ status: "ready", entries: [
+  { id: "utterance-1", date: "2026-12-03", quote: "<img src=x onerror=alert(2)> 12월 3일 제출",
+    startSeconds: 12, endSeconds: 18, status: "video_only_as_of", asOf: "2026-12-02T01:00:00Z" },
+], ...overrides });
+const comparedPage = (noticeComparison: unknown = comparison()) => page({ lectures: [
+  lecture({ noticeComparison } as Partial<StudentLecture>),
+] });
+
+test("comparison readback distinguishes date matching, snapshot-limited absence and pending evidence as plain text", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  const video = comparison().entries[0]!;
+  await f.respond(0, comparedPage(comparison({ entries: [video,
+    { ...video, id: "utterance-2", status: "matched", quote: "서면과 같은 날짜", asOf: null },
+    { ...video, id: "utterance-3", status: "comparison_pending", date: null, quote: "다음 시간에", startSeconds: null, endSeconds: null, asOf: null },
+  ] })));
+  assert.match(f.panel.textContent, /영상에서만 언급된 날짜/);
+  assert.match(f.panel.textContent, /2026-12-02T01:00:00Z.*기준/);
+  assert.match(f.panel.textContent, /00:12–00:18/);
+  assert.match(f.panel.textContent, /서면 공지에 같은 날짜 있음/);
+  assert.match(f.panel.textContent, /비교 대기/); assert.match(f.panel.textContent, /전사 시각 미확인/);
+  assert.equal(f.find("p", video.quote).children.length, 0);
+  assert.ok(!f.panel.textContent.includes("동일한 행사"));
+  f.view.dispose();
+});
+
+test("student comparison POST uses the exact transcript and page cursor, then rereads reconciliation on that page", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, { ...comparedPage(), cursor: "opaque-next" });
+  f.find("button", "다음 페이지").click(); await f.respond(1, comparedPage());
+  const compare = f.find("button", "서면 공지와 날짜 비교"); compare.click(); compare.click();
+  assert.equal(f.requests.length, 3); assert.equal(compare.disabled, true);
+  assert.equal(f.find("button", "이전 페이지").disabled, true);
+  const request = f.requests[2]!;
+  assert.equal(request.url, "/api/student/lecture-notice-comparison"); assert.equal(request.options.method, "POST");
+  assert.equal(request.options.credentials, "same-origin"); assert.equal(request.options.cache, "no-store");
+  assert.equal(request.options.redirect, "error");
+  assert.deepEqual(JSON.parse(String(request.options.body)), { courseId: "course-b", transcript: ref("transcript/lecture"), cursor: "opaque-next" });
+  await f.respond(2, { status: "compared" });
+  assert.equal(f.requests.length, 4);
+  assert.equal(new URL(f.requests[3]!.url, "https://fixture.invalid").searchParams.get("cursor"), "opaque-next");
+  await f.respond(3, comparedPage(comparison({ entries: [{ ...comparison().entries[0]!, status: "matched", asOf: null }] })));
+  assert.match(f.panel.textContent, /서면 공지에 같은 날짜 있음/); assert.ok(!f.panel.textContent.includes("영상에서만 언급된 날짜"));
+  assert.equal(f.panel.all(e => e.text === comparison().entries[0]!.quote).length, 1);
+  f.view.dispose();
+});
+
+test("missing comparison and pending dates do not fabricate exclusivity, and missing transcripts cannot start comparison", async () => {
+  for (const noticeComparison of [undefined, comparison({ status: "not_compared", entries: [] }), comparison({ status: "pending", entries: [] })]) {
+    const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, noticeComparison === undefined ? page() : comparedPage(noticeComparison));
+    assert.match(f.panel.textContent, /비교 결과를 확인하지 못|비교 대기/); assert.ok(!f.panel.textContent.includes("영상에서만 언급된 날짜"));
+    assert.ok(f.find("button", "서면 공지와 날짜 비교")); f.view.dispose();
+  }
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ lectures: [lecture({ transcriptRef: null, segments: [], gaps: [] })] }));
+  assert.equal(f.panel.all(e => e.text === "서면 공지와 날짜 비교").length, 0); f.view.dispose();
+});
+
+test("comparison failures and invalid success bodies permit explicit retry without leaking diagnostics", async () => {
+  for (const [status, body] of [[503, { diagnostic: "private upstream detail" }], [200, { status: "compared", diagnostic: "private upstream detail" }]] as const) {
+    const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage());
+    f.find("button", "서면 공지와 날짜 비교").click(); await f.respond(1, body, status);
+    assert.match(f.panel.textContent, /비교하지 못/); assert.ok(!f.panel.textContent.includes("private upstream"));
+    assert.equal(f.requests.length, 2); f.find("button", "서면 공지와 날짜 비교").click();
+    assert.deepEqual(f.requests[2]!.options.body, f.requests[1]!.options.body);
+    await f.respond(2, { status: "compared" }); await f.respond(3, comparedPage()); f.view.dispose();
+  }
+});
+
+test("comparison permission or stale-resource failures erase prior evidence", async () => {
+  for (const status of [401, 403, 404, 409]) {
+    const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage());
+    f.find("button", "서면 공지와 날짜 비교").click(); await f.respond(1, { diagnostic: "private denial" }, status);
+    assert.ok(!f.panel.textContent.includes(lecture().title)); assert.ok(!f.panel.textContent.includes(comparison().entries[0]!.quote));
+    assert.equal(f.panel.all(e => e.text === "서면 공지와 날짜 비교").length, 0);
+    assert.ok(!f.panel.textContent.includes("private denial")); f.view.dispose();
+  }
+});
+
+test("comparison is aborted on course, account, page visibility and disposal changes, including late success", async () => {
+  for (const invalidate of [
+    (f: ReturnType<typeof fixture>) => f.choose("course/a & 1"),
+    (f: ReturnType<typeof fixture>) => f.doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT)),
+    (f: ReturnType<typeof fixture>) => { f.doc.hidden = true; f.doc.dispatchEvent(new Event("visibilitychange")); },
+    (f: ReturnType<typeof fixture>) => f.doc.defaultView.dispatchEvent(new Event("pagehide")),
+    (f: ReturnType<typeof fixture>) => f.view.dispose(),
+  ]) {
+    const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage());
+    f.find("button", "서면 공지와 날짜 비교").click(); invalidate(f);
+    assert.equal(f.requests[1]!.options.signal!.aborted, true);
+    await f.respond(1, { status: "compared" }); assert.equal(f.requests.length, 2);
+    assert.ok(!f.panel.textContent.includes(comparison().entries[0]!.quote)); f.view.dispose();
+  }
+});
+
+test("invalid comparison data cannot assert video-only dates or unpaired transcript times", async () => {
+  const entry = comparison().entries[0]!;
+  for (const data of [
+    comparison({ entries: [{ ...entry, date: null }] }), comparison({ entries: [{ ...entry, asOf: null }] }),
+    comparison({ entries: [{ ...entry, asOf: "not-a-date" }] }), comparison({ entries: [{ ...entry, startSeconds: null }] }),
+    comparison({ entries: [{ ...entry, endSeconds: -1 }] }), comparison({ entries: [{ ...entry, status: "matched", date: null }] }),
+    comparison({ entries: [entry, entry] }), comparison({ extra: "unexpected" }),
+  ]) {
+    const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, comparedPage(data));
+    assert.ok(!f.panel.textContent.includes(entry.quote)); assert.match(f.panel.textContent, /불러오지 못/); f.view.dispose();
+  }
+});

@@ -1,19 +1,33 @@
 import { z } from "zod";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
-import type { StudentLecture, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
+import type { StudentLecture, StudentLectureNoticeComparison, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
 
 export const LECTURES_INVALIDATED_EVENT = "student-lectures-invalidated";
+export const LECTURE_COMPARISON_SAVED_EVENT = "student-lecture-comparison-saved";
 const ref = z.strictObject({ tenantId: z.string().min(1), artifactId: z.string().min(1), revisionId: z.string().min(1) });
 const range = { index: z.number().int().nonnegative(), startSeconds: z.number().finite().nonnegative(), endSeconds: z.number().finite().nonnegative() };
 const segment = z.strictObject({ ...range, text: z.string(), transcriptRef: ref }).refine(v => v.endSeconds >= v.startSeconds);
 const gap = z.strictObject(range).refine(v => v.endSeconds >= v.startSeconds);
+const comparisonEntry = z.strictObject({ id: z.string().min(1), date: z.string().min(1).nullable(), quote: z.string(),
+  startSeconds: z.number().finite().nonnegative().nullable(), endSeconds: z.number().finite().nonnegative().nullable(),
+  status: z.enum(["matched", "video_only_as_of", "comparison_pending"]), asOf: z.string().nullable(),
+}).refine(value => (value.startSeconds === null ? value.endSeconds === null
+  : value.endSeconds !== null && value.endSeconds > value.startSeconds)
+  && (value.status === "comparison_pending" || value.date !== null)
+  && (value.status !== "video_only_as_of" || (value.asOf !== null && Number.isFinite(Date.parse(value.asOf)))));
+const comparison: z.ZodType<StudentLectureNoticeComparison> = z.strictObject({
+  status: z.enum(["not_compared", "pending", "ready"]), entries: z.array(comparisonEntry),
+}).refine(value => (value.status !== "not_compared" || value.entries.length === 0)
+  && new Set(value.entries.map(entry => entry.id)).size === value.entries.length);
+const compared = z.strictObject({ status: z.literal("compared") });
 const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), sourceRef: ref, bundleRef: ref, transcriptRef: ref.nullable(),
   status: z.enum(["complete", "partial", "processing", "failed"]), segments: z.array(segment), gaps: z.array(gap),
-  highlights: z.tuple([]), highlightStatus: z.literal("unavailable"),
+  highlights: z.tuple([]), highlightStatus: z.literal("unavailable"), noticeComparison: comparison.optional(),
 }).refine(value => {
   const tenant = value.sourceRef.tenantId;
   return value.bundleRef.tenantId === tenant && (!value.transcriptRef || value.transcriptRef.tenantId === tenant)
     && value.segments.every(s => value.transcriptRef && refKey(s.transcriptRef) === refKey(value.transcriptRef))
+    && (value.transcriptRef !== null || !value.noticeComparison?.entries.length)
     && new Set([...value.segments, ...value.gaps].map(s => s.index)).size === value.segments.length + value.gaps.length;
 });
 const page: z.ZodType<StudentLecturesPage> = z.strictObject({ status: z.enum(["empty", "ready", "in_progress"]),
@@ -21,6 +35,10 @@ const page: z.ZodType<StudentLecturesPage> = z.strictObject({ status: z.enum(["e
 }).refine(value => value.status !== "empty" || value.lectures.length === 0);
 const time = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 const states = { complete: "전사 완료", partial: "일부 전사 · 전사가 없는 구간을 확인해 주세요.", processing: "전사 처리 중", failed: "전사 처리 실패" };
+const accessFailure = (status: number) => status === 401 ? "학생 계정을 다시 연결해 주세요."
+  : status === 403 ? "이 과목의 강의를 볼 권한이 없어요. 계정과 수강 상태를 확인해 주세요."
+  : status === 404 ? "현재 이 과목이나 강의 자료를 찾을 수 없어요. 시간표에서 다시 확인해 주세요."
+  : status === 409 ? "계정이나 강의 자료가 변경됐어요. 시간표에서 다시 확인한 뒤 열어 주세요." : null;
 
 /** One live readback panel shared by the four course views. No media or preview defaults. */
 export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch) {
@@ -68,27 +86,54 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
     if (disposed || doc.hidden || !courses.some(row => row.id === courseId)) return;
     clearContent(); const mine = epoch, controller = new AbortController(); pending = controller;
     const current = () => !disposed && !doc.hidden && mine === epoch && pending === controller && select.value === courseId;
+    let comparing = false;
+    const pageButtons: HTMLButtonElement[] = [];
     const button = (text: string, action: () => void) => {
       const node = el("button", text); node.type = "button";
-      node.addEventListener("click", () => { if (current()) action(); }); return node;
+      node.addEventListener("click", () => { if (current() && !comparing) action(); }); pageButtons.push(node); return node;
     };
     const retry = () => content.append(button("재시도", () => void load()));
     const previous = () => { if (cursors.length) content.append(button("이전 페이지", () => { cursors.pop(); void load(); })); };
     query.disabled = true; status.textContent = "강의 자료를 불러오는 중이에요.";
     const params = new URLSearchParams({ courseId });
     const cursor = cursors.at(-1); if (cursor) params.set("cursor", cursor);
+    async function compare(lecture: StudentLecture, message: HTMLElement) {
+      if (!current() || comparing || !lecture.transcriptRef) return;
+      comparing = true; query.disabled = true;
+      for (const control of pageButtons) control.disabled = true;
+      message.textContent = "저장된 서면 공지와 날짜를 비교하고 있어요.";
+      try {
+        const response = await fetcher("/api/student/lecture-notice-comparison", { method: "POST", credentials: "same-origin",
+          cache: "no-store", redirect: "error", headers: { "content-type": "application/json", accept: "application/json" },
+          body: JSON.stringify({ courseId, transcript: lecture.transcriptRef, ...(cursor ? { cursor } : {}) }),
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
+        if (!current()) return;
+        if (!response.ok) {
+          const reason = accessFailure(response.status);
+          if (reason) { clearContent(); status.textContent = reason; return; }
+          throw new Error("Comparison unavailable");
+        }
+        const value: unknown = await response.json(); if (!current()) return;
+        compared.parse(value);
+        doc.dispatchEvent(new Event(LECTURE_COMPARISON_SAVED_EVENT));
+        void load();
+      } catch {
+        if (current()) message.textContent = "날짜를 비교하지 못했어요. 다시 비교해 주세요.";
+      } finally {
+        if (current()) {
+          comparing = false; query.disabled = false;
+          for (const control of pageButtons) control.disabled = false;
+        }
+      }
+    }
     try {
       const response = await fetcher("/api/student/lectures?" + params, { method: "GET", credentials: "same-origin",
         cache: "no-store", redirect: "error", headers: { accept: "application/json" },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
       if (!current()) return;
       if (!response.ok) {
-        status.textContent = response.status === 401 ? "학생 계정을 다시 연결해 주세요."
-          : response.status === 403 ? "이 과목의 강의를 볼 권한이 없어요. 계정과 수강 상태를 확인해 주세요."
-          : response.status === 404 ? "현재 이 과목이나 강의 자료를 찾을 수 없어요. 시간표에서 다시 확인해 주세요."
-          : response.status === 409 ? "계정이나 강의 자료가 변경됐어요. 시간표에서 다시 확인한 뒤 열어 주세요."
-          : "강의 자료를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
-        if (![401, 403, 404, 409].includes(response.status)) { previous(); retry(); }
+        status.textContent = accessFailure(response.status) ?? "강의 자료를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.";
+        if (!accessFailure(response.status)) { previous(); retry(); }
         return;
       }
       const value: unknown = await response.json(); if (!current()) return;
@@ -105,6 +150,23 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
         if (lecture.gaps.length) {
           article.append(el("h4", "전사가 없는 구간"));
           for (const gap of lecture.gaps) article.append(el("p", `${time(gap.startSeconds)}–${time(gap.endSeconds)} · 아직 확인할 수 없는 내용`));
+        }
+        if (lecture.transcriptRef) {
+          article.append(el("h4", "서면 공지와 날짜 비교"));
+          const notice = lecture.noticeComparison;
+          if (!notice || notice.status === "not_compared") article.append(el("p", "현재 자료의 저장된 날짜 비교 결과를 확인하지 못했어요."));
+          else if (notice.status === "pending") article.append(el("p", "날짜 비교 대기 · 공지 수집 범위와 전사 근거를 확인해야 해요."));
+          else if (!notice.entries.length) article.append(el("p", "비교할 날짜 후보가 없어요."));
+          for (const entry of notice?.entries ?? []) {
+            article.append(el("p", entry.status === "video_only_as_of"
+              ? `영상에서만 언급된 날짜 · ${entry.asOf} 기준 수집된 서면 공지에서 찾지 못했어요.`
+              : entry.status === "matched" ? "서면 공지에 같은 날짜 있음" : "날짜 비교 대기 · 서면 공지와 비교할 근거가 아직 부족해요."));
+            article.append(el("p", [entry.date ?? "날짜 미확정", entry.startSeconds === null || entry.endSeconds === null
+              ? "전사 시각 미확인" : `${time(entry.startSeconds)}–${time(entry.endSeconds)} · 전사 구간`].join(" · ")));
+            const quote = el("p", entry.quote); quote.style.whiteSpace = "pre-wrap"; article.append(quote);
+          }
+          const message = el("p"); message.setAttribute("role", "status");
+          article.append(button("서면 공지와 날짜 비교", () => void compare(lecture, message)), message);
         }
         content.append(article);
       }

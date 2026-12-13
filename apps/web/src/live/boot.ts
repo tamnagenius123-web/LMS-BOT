@@ -12,7 +12,7 @@ import { boot } from "../core/context.js";
 import type { AppContext, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
-import { LECTURES_INVALIDATED_EVENT } from "../course-lectures.js";
+import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
 import { bindLiveVisibility, createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
@@ -24,6 +24,7 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   host.dataset.source = "live";
   const source = createLiveSource(host, undefined, undefined, undefined, undefined, loadStudentInbox);
   doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
+  doc.addEventListener(LECTURE_COMPARISON_SAVED_EVENT, () => void source.refreshLectureComparisons());
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
   const { connection, refresh } = mountStudentLive(doc, { root: host,
     onOverview: o => { invalidateLectures(); source.overview(o); },

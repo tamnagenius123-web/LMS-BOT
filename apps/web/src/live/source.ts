@@ -17,7 +17,8 @@ import type { ConnectionHandle, LiveConnection, LiveSnapshot, LiveSource, Studen
 import { loadStudentUsage, type UsageRead } from "./usage.js";
 
 export interface LiveController extends LiveSource {
-  loadMoreInbox(): Promise<void>;
+  loadMoreInbox(kind?: "comparisons"): Promise<void>;
+  refreshLectureComparisons(): Promise<void>;
   /** student-live's onOverview. */
   overview(overview: StudentOverview): void;
   /** student-live's onAccount. */
@@ -42,7 +43,7 @@ export function toLiveConnection(read: ConnectionRead): StudentConnectionView | 
 export function createLiveSource(accountHost: HTMLElement, loadConnection: () => Promise<ConnectionRead> = () => loadStudentConnection(),
   readDates = loadCourseDates,
   readUsage: () => Promise<UsageRead> = loadStudentUsage, fetcher: typeof fetch = fetch,
-  loadInbox?: (cursor?: string, signal?: AbortSignal) => Promise<StudentInboxRead>): LiveController {
+  loadInbox?: (cursor?: string, signal?: AbortSignal, fetcher?: typeof fetch, comparisonCursor?: string) => Promise<StudentInboxRead>): LiveController {
   let usage: UsageRead | undefined, usageGeneration = 0;
   let overview: StudentOverview | null = null, connection: LiveConnection = null;
   let drafts: DraftPage | null = null, draftGeneration = 0, pageCursor: string | undefined;
@@ -51,26 +52,44 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   let connectionRequest = 0, inboxRequest = 0, pages = 0, inbox: StudentInboxRead | null = null;
   let pendingInbox: AbortController | null = null;
   const cursors = new Set<string>();
+  const comparisonCursors = new Set<string>();
+  let comparisonPages = 0;
   const listeners = new Set<() => void>();
   let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
-  const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear(); };
-  async function readInboxPage(cursor?: string): Promise<void> {
+  const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear();
+    comparisonPages = 0; comparisonCursors.clear(); };
+  async function readInboxPage(cursor?: string, comparisonCursor?: string): Promise<void> {
     if (!loadInbox || pendingInbox || changing || suspended) return;
     const mine = inboxRequest, controller = new AbortController(), previous = inbox?.kind === "ready" ? inbox : null;
     pendingInbox = controller;
-    if (previous) { inbox = { ...previous, pending: true, moreError: false }; emit(); }
-    const read = await loadInbox(cursor, controller.signal).catch((): StudentInboxRead => ({ kind: "unavailable" }));
+    if (previous) { inbox = { ...previous, ...(comparisonCursor ? { comparisonPending: true, comparisonMoreError: false }
+      : { pending: true, moreError: false }) }; emit(); }
+    const read = await loadInbox(cursor, controller.signal, undefined, comparisonCursor).catch((): StudentInboxRead => ({ kind: "unavailable" }));
     if (mine !== inboxRequest || controller.signal.aborted || changing || suspended) return;
     pendingInbox = null;
     if (read.kind !== "ready") {
-      inbox = previous && read.kind === "unavailable" ? { ...previous, pending: false, moreError: true } : read;
+      inbox = previous && read.kind === "unavailable" ? { ...previous, ...(comparisonCursor
+        ? { comparisonPending: false, comparisonMoreError: true } : { pending: false, moreError: true }) } : read;
     } else if (previous) {
       const prior = previous.value, next = read.value;
       const sameCourses = prior.courses.length === next.courses.length && prior.courses.every(course =>
         next.courses.some(other => other.courseKey === course.courseKey && other.state === course.state));
       if (prior.roundId !== next.roundId || prior.sequence !== next.sequence || prior.baseline !== next.baseline || !sameCourses
-        || (next.cursor !== null && (cursors.has(next.cursor) || next.cursor === cursor))) inbox = { kind: "changed" };
+        || (!comparisonCursor && next.cursor !== null && (cursors.has(next.cursor) || next.cursor === cursor))) inbox = { kind: "changed" };
+      else if (comparisonCursor) {
+        const comparisons = next.lectureComparisons;
+        if (!comparisons || (comparisons.cursor && (comparisonCursors.has(comparisons.cursor) || comparisons.cursor === comparisonCursor))) {
+          inbox = { ...previous, comparisonPending: false, comparisonMoreError: true };
+        } else {
+          comparisonCursors.add(comparisonCursor); comparisonPages++;
+          const items = new Map(prior.lectureComparisons?.items.map(row => [row.id, row]) ?? []);
+          for (const row of comparisons.items) items.set(row.id, row);
+          inbox = { ...previous, value: { ...prior, lectureComparisons: { ...comparisons,
+            items: comparisons.state === "ready" ? [...items.values()] : [] } }, comparisonPending: false,
+            comparisonMoreError: false, comparisonCapped: comparisonPages >= 8 && !!comparisons.cursor };
+        }
+      }
       else {
         if (cursor) cursors.add(cursor);
         pages++;
@@ -80,9 +99,10 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
             .filter(item => !seen.has(JSON.stringify([item.artifactId, item.revisionId])));
           return { ...course, items: [...course.items, ...added] };
         });
-        inbox = { kind: "ready", value: { ...next, courses }, capped: pages >= 8 && !!next.cursor };
+        inbox = { ...previous, kind: "ready", value: { ...next, courses, lectureComparisons: prior.lectureComparisons },
+          pending: false, moreError: false, capped: pages >= 8 && !!next.cursor };
       }
-    } else { pages = 1; inbox = read; }
+    } else { pages = 1; comparisonPages = 1; inbox = read; }
     emit();
   }
   const calendar = appliedCalendar(emit, fetcher);
@@ -121,7 +141,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     calendarPage(mode) {
       if (changing || suspended || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
       if (mode === "first" && calendar.page) return;
-      void calendar.load(mode === "next");
+      void calendar.load(mode === "comparisons" ? "comparisons" : mode === "next");
     },
     snapshot: (): LiveSnapshot => ({ overview, connection, ...(loadInbox ? { inbox, inboxEpoch: epoch } : {}),
       ...(calendar.page && { appliedCalendar: calendar.page }),
@@ -193,8 +213,18 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
         await Promise.all([source.pageStudy?.(), connection.state === "connected" ? readInboxPage() : undefined]);
       }
     },
-    async loadMoreInbox() {
-      if (inbox?.kind === "ready" && inbox.value.cursor && !inbox.capped) await readInboxPage(inbox.value.cursor);
+    async loadMoreInbox(kind) {
+      if (inbox?.kind !== "ready") return;
+      if (kind === "comparisons") {
+        if (inbox.value.lectureComparisons?.cursor && !inbox.comparisonCapped)
+          await readInboxPage(undefined, inbox.value.lectureComparisons.cursor);
+      } else if (inbox.value.cursor && !inbox.capped) await readInboxPage(inbox.value.cursor);
+    },
+    async refreshLectureComparisons() {
+      if (changing || suspended || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
+      const hadCalendar = !!calendar.page;
+      resetInbox(); calendar.clear(); emit();
+      await Promise.all([readInboxPage(), hadCalendar ? calendar.load() : undefined]);
     },
     async loadProposalProgress() {
       const mine = ++proposalRead;

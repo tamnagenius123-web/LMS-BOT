@@ -21,6 +21,7 @@ export interface StudentCollectionEnv extends CollectorPorts {
   COLLECTION_REQUEST_LIMIT?: number | string;
 }
 const inputSchema = studentCollectionAuthoritySchema;
+const timetableSourceKeys = new Set(["term", "capture", "mappings"]);
 interface RoundPointer { roundId: string; sequence: number; generation: number; targets: readonly CourseTarget[]; recoverable?: true }
 interface Running extends RoundPointer { requestId: string; authority: StudentCollectionAuthority; startedAt: number; prepared: boolean; interrupted?: true }
 interface Runs { owner: { tenantId: string; userId: string }; sequence: number; last: RoundPointer | null; active: Running | null }
@@ -127,6 +128,8 @@ export async function handleStudentCollection(request: Request, env: StudentColl
       async execute() {
         try {
           const capture = await guarded(() => source.timetable!());
+          // Validate the school envelope before adding the request's owner and server sync ID.
+          if (!capture || Object.keys(capture).some(key => !timetableSourceKeys.has(key))) return null;
           const sync = { ...capture, ...owner, syncId: crypto.randomUUID() };
           return isTimetableSyncInput(sync) && sync.term === term ? await timetables.sync(sync) : null;
         } catch (error) {
