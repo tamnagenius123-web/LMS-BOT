@@ -20,7 +20,9 @@
   cookie, slice 3b, nine synthetic courses); `W` = `tests/dp04-37-tenant-sweep-google.test.ts` (check 1 for the Google-backed ids, slice 3a, over the
   GW06 fixture's fake Google). `D` = `tests/dp04-37-tenant-sweep-drafts.test.ts` (assignment drafts over the source-detail fixture, the model a fake
   RPC) and `Y` = `tests/dp04-37-tenant-sweep-memory.test.ts` (memory decisions over a real MemoryBroker), slice 3c.
-  In `I`, `M`, `W`, `D` and `Y`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
+  `L` = `tests/dp04-37-tenant-sweep-lectures.test.ts` (lectures fixture with B as another enrolled tenant) and `R` =
+  `tests/dp04-37-tenant-sweep-retrieval.test.ts` (protected notebook fixture, real UserKnowledgeMemory), slice 3d.
+  In `I`, `M`, `W`, `D`, `Y`, `L` and `R`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
   exist (status and body), every pair answered a real refusal (403, 404 or 409, never a 400 for a malformed request), A's
   own reads of the same ids succeed, and A's data reads the same afterwards.
 - *pending* in column 1 means the fixture cannot reach that id yet, with the reason in "Not yet exercisable" below.
@@ -52,13 +54,13 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | recordings/transcribe | POST | recording pin | ✅ I | ✅ 401 G | ✅ G | ✅ G |
 | recordings/alignment | GET | recording, cursor | ✅ recording I | ✅ 401 G | — | ✅ G |
 | recordings/attribute | POST | recording pin | ✅ I | ✅ 401 G | ✅ G | ✅ G |
-| lecture-notice-comparison | POST | transcript pin, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
-| lectures | GET list · frame | courseId, cursor, frame/transcript | *pending* | ✅ 401 G | — | ✅ G |
+| lecture-notice-comparison | POST | transcript pin, cursor | ✅ transcript pin in A's tenant (refused before any read) L | ✅ 401 G | ✅ G | ✅ G |
+| lectures | GET list · frame | courseId, cursor, frame/transcript | ✅ sealed cursor, transcript id and revision (frame address) L | ✅ 401 G | — | ✅ G |
 | assignment-drafts | POST generate · /read · /confirm · /refine | assignment pin, draftHash, draft pin | ✅ assignment pin, draft hash and pin, on generate, read, confirm, refine D | ✅ 401 G | ✅ G | ✅ G |
 | agent/proposals | POST | sourceId (note or notice pin) | ✅ note and notice I | ✅ 401 G | ✅ G | ✅ G |
 | course-notes | POST list · read · create · save | noteId, context, cursor | ✅ read, save, context I | ✅ 401 G | ✅ G | ✅ G |
 | research-sources | POST | notebookId | *pending* | ✅ 401 G | ✅ G | ✅ G |
-| course-search | POST search · prepare | notebookId, sourceSetRevisionId | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| course-search | POST search · prepare | notebookId, sourceSetRevisionId | ✅ notebook id and revision, search and prepare, shared tenant and another tenant R | ✅ 401 G | ✅ G | ✅ G |
 | notebooks | POST list-notebooks · list-sources · read · select | notebookId, sources, cursor | ✅ read, select, sources I | ✅ 401 G | ✅ G | ✅ G |
 | source-detail | POST | notebookId, source pin | ✅ I | ✅ 401 G | ✅ G | ✅ G |
 | study-drafts | POST list · confirm | draft pin, cursor | ✅ confirm I | ✅ 401 G | ✅ G | ✅ G |
@@ -78,8 +80,8 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 
 | Ids | Why the collection fixture cannot reach them yet |
 |---|---|
-| lectures, lecture-notice-comparison | the synthetic collection produces no lecture bundles or transcripts |
-| research-sources, course-search | need the knowledge and retrieval bindings (USER_KNOWLEDGE, COURSE_RETRIEVAL) |
+| lecture frame images | the lectures fixture seeds no frame sets or images; B's frame request with A's real transcript id is compared (L), A's own frame is not |
+| research-sources | needs a RESEARCH_SOURCES binding no fixture provides (every call answers 503). In code, the store is opened for the session's owner and its owner re-checked before use (`research-sources.ts:44-50`), and the readback tenant is re-checked (`:79-81`) |
 | inbox cursors | the inbox reads every course in one page even with nine courses, the fixture's maximum, so it never returns a cursor |
 
 ## Findings

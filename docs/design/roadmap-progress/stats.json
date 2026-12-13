@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 279 + GitHub PR merged_at timeline",
-  "units_revision": 279,
-  "total_units": 301,
+  "generated_from": "units.json revision 280 + GitHub PR merged_at timeline",
+  "units_revision": 280,
+  "total_units": 302,
   "states": {
-    "merged": 238,
+    "merged": 241,
     "blocked_source": 7,
     "unclaimed": 40,
-    "claimed": 15,
+    "claimed": 13,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 238,
+  "merged_units_on_curve": 241,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T02:44:01+09:00",
-  "merged_prs_total": 1148,
+  "last_unit_merge_kst": "2026-12-14T02:52:44+09:00",
+  "merged_prs_total": 1154,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T02:55:45+09:00",
+  "last_pr_merge_kst": "2026-12-14T03:00:12+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -65,7 +65,8 @@
     "12-13 23:00": 98,
     "12-14 00:00": 100,
     "12-14 01:00": 78,
-    "12-14 02:00": 80
+    "12-14 02:00": 85,
+    "12-14 03:00": 1
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -80,12 +81,12 @@
     "BA02": {
       "state": "merged",
       "descendants_total": 206,
-      "descendants_not_merged": 59
+      "descendants_not_merged": 57
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 183,
-      "descendants_not_merged": 45
+      "descendants_total": 184,
+      "descendants_not_merged": 43
     }
   },
   "ready_to_start": [],
@@ -234,12 +235,12 @@
       }
     },
     "1.5.0": {
-      "total": 74,
+      "total": 75,
       "states": {
         "blocked_authorization": 1,
-        "merged": 59,
+        "merged": 62,
         "unclaimed": 1,
-        "claimed": 13
+        "claimed": 11
       }
     }
   },
@@ -264,7 +265,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 648,
+  "version_edges": 650,
   "version_order_violations": 17,
   "cross_version_flows": [
     {
@@ -400,7 +401,7 @@
     {
       "from": "0.12.0",
       "to": "1.5.0",
-      "count": 16
+      "count": 17
     },
     {
       "from": "1.1.0",
