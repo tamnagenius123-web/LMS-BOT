@@ -3,7 +3,9 @@ import {
   feedbackControls, feedbackSignals, isFeedbackControl, isFeedbackSurface,
   maxFeedbackCount, orderFeedbackCounts, type FeedbackExposure, type FeedbackSurface,
 } from "../../contracts/src/feedback.js";
+import type { FeedbackEligibility, FeedbackEventRef } from "../../contracts/src/feedback-consent.js";
 import type { AuthContext } from "../../contracts/src/gateway.js";
+import { feedbackEligibility } from "../../core/src/feedback-consent.js";
 import type { SqlPort } from "./sql.js";
 
 type Principal = Pick<AuthContext, "tenantId" | "userId">;
@@ -21,7 +23,16 @@ export type FeedbackCommand =
   | { kind: "status" }
   | { kind: "preference"; binding: string; enabled: boolean; generation: number }
   | { kind: "exposure"; binding: string; generation: number; surface: FeedbackSurface }
-  | { kind: "summary"; summary: z.infer<typeof feedbackSummarySchema> };
+  | { kind: "summary"; summary: z.infer<typeof feedbackSummarySchema> }
+  | { kind: "reset"; binding: string; generation: number }
+  | { kind: "delete"; binding: string; eventId: string };
+
+// FB02: one stored summary as learning input. Summaries are write-once, so
+// the only revision of an event is "1".
+export interface FeedbackLearningEvent {
+  ref: FeedbackEventRef; surface: FeedbackSurface; summary: z.infer<typeof feedbackSummarySchema>; observedAt: string;
+}
+const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface FeedbackReply { status: number; value: unknown }
 
@@ -35,6 +46,14 @@ export class FeedbackInbox {
       id TEXT PRIMARY KEY, tenant TEXT NOT NULL, actor TEXT NOT NULL, surface TEXT NOT NULL,
       summary TEXT, created_at INTEGER NOT NULL)`);
     sql.run("CREATE INDEX IF NOT EXISTS feedback_by_actor ON feedback_exposure (tenant, actor)");
+    // FB02: the consent generation an exposure was issued under (NULL for
+    // rows from before FB02, which are never learning-eligible), and the
+    // tombstones of deleted or expired summaries. A tombstone keeps only the
+    // opaque event id, so an old reference can never become eligible again.
+    try { sql.run("ALTER TABLE feedback_exposure ADD COLUMN generation INTEGER"); }
+    catch (error) { if (!/duplicate column/i.test(String(error))) throw error; }
+    sql.run(`CREATE TABLE IF NOT EXISTS feedback_tombstone (
+      tenant TEXT NOT NULL, actor TEXT NOT NULL, event_id TEXT NOT NULL, PRIMARY KEY (tenant, actor, event_id))`);
   }
 
   // Called by the trusted preferences service. No client report changes consent.
@@ -66,13 +85,15 @@ export class FeedbackInbox {
   execute(owner: Principal, command: FeedbackCommand): FeedbackReply {
     const setting = this.setting(owner);
     if ("binding" in command && command.binding !== setting.binding) return { status: 409, value: null };
-    if (command.kind === "exposure" && command.generation !== setting.generation) return { status: 409, value: null };
+    if ((command.kind === "exposure" || command.kind === "reset") && command.generation !== setting.generation) return { status: 409, value: null };
     switch (command.kind) {
       case "status": return { status: 200, value: { enabled: this.enabled(owner), ...setting } };
       case "preference":
         if (!this.setEnabled(owner, command.enabled, command.generation)) return { status: 409, value: null };
         return { status: 200, value: { enabled: this.enabled(owner), ...this.setting(owner) } };
       case "exposure": return { status: 200, value: this.issue(owner, command.surface) };
+      case "delete": return { status: 200, value: { deleted: this.deleteEvent(owner, command.eventId) } };
+      case "reset": return { status: 200, value: { deleted: this.reset(owner), enabled: this.enabled(owner), ...this.setting(owner) } };
       case "summary": {
         const result = this.accept(owner, command.summary);
         return { status: { invalid: 400, refused: 403, conflict: 409, stored: 200, duplicate: 200 }[result], value: { result } };
@@ -81,8 +102,10 @@ export class FeedbackInbox {
   }
 
   enabled({tenantId, userId}: Principal): boolean {
-    this.sql.run("DELETE FROM feedback_exposure WHERE tenant=? AND actor=? AND created_at<=?",
-      tenantId, userId, this.now() - 30 * 24 * 60 * 60 * 1000);
+    const cutoff = this.now() - RETENTION_MS;
+    this.sql.run(`INSERT OR IGNORE INTO feedback_tombstone SELECT tenant, actor, id FROM feedback_exposure
+      WHERE tenant=? AND actor=? AND created_at<=? AND summary IS NOT NULL`, tenantId, userId, cutoff);
+    this.sql.run("DELETE FROM feedback_exposure WHERE tenant=? AND actor=? AND created_at<=?", tenantId, userId, cutoff);
     return this.sql.rows("SELECT 1 FROM feedback_opt_in WHERE tenant = ? AND actor = ?", tenantId, userId).length > 0;
   }
 
@@ -90,8 +113,8 @@ export class FeedbackInbox {
     return this.sql.transaction(() => {
       if (!isFeedbackSurface(surface) || !this.enabled(actor)) return null;
       const id = crypto.randomUUID();
-      this.sql.run("INSERT INTO feedback_exposure (id,tenant,actor,surface,created_at) VALUES (?,?,?,?,?)",
-        id, actor.tenantId, actor.userId, surface, this.now());
+      this.sql.run("INSERT INTO feedback_exposure (id,tenant,actor,surface,created_at,generation) VALUES (?,?,?,?,?,?)",
+        id, actor.tenantId, actor.userId, surface, this.now(), this.setting(actor).generation);
       return { id, surface };
     });
   }
@@ -113,5 +136,65 @@ export class FeedbackInbox {
       this.sql.run("UPDATE feedback_exposure SET summary=? WHERE id=?", summary, exposureId);
       return "stored";
     });
+  }
+
+  // Reset: every stored summary is deleted and tombstoned, pending exposures
+  // are dropped, and the generation moves so stale bindings are refused. The
+  // consent switch itself is unchanged.
+  reset(actor: Principal): number {
+    return this.sql.transaction(() => {
+      const [row] = this.sql.rows("SELECT COUNT(*) AS n FROM feedback_exposure WHERE tenant=? AND actor=? AND summary IS NOT NULL",
+        actor.tenantId, actor.userId);
+      this.sql.run(`INSERT OR IGNORE INTO feedback_tombstone SELECT tenant, actor, id FROM feedback_exposure
+        WHERE tenant=? AND actor=? AND summary IS NOT NULL`, actor.tenantId, actor.userId);
+      this.sql.run("DELETE FROM feedback_exposure WHERE tenant=? AND actor=?", actor.tenantId, actor.userId);
+      this.setting(actor);
+      this.sql.run("UPDATE feedback_withdrawal SET generation=generation+1 WHERE tenant=? AND actor=?", actor.tenantId, actor.userId);
+      return Number(row?.n ?? 0);
+    });
+  }
+
+  deleteEvent(actor: Principal, eventId: string): boolean {
+    return this.sql.transaction(() => {
+      const found = this.sql.rows("SELECT 1 FROM feedback_exposure WHERE id=? AND tenant=? AND actor=? AND summary IS NOT NULL",
+        eventId, actor.tenantId, actor.userId).length > 0;
+      if (!found) return false;
+      this.sql.run("INSERT OR IGNORE INTO feedback_tombstone VALUES (?,?,?)", actor.tenantId, actor.userId, eventId);
+      this.sql.run("DELETE FROM feedback_exposure WHERE id=?", eventId);
+      return true;
+    });
+  }
+
+  // Learning input: stored summaries of the current consent generation that
+  // are within retention and not deleted. Nothing is returned while opted out.
+  learningEvents(actor: Principal): FeedbackLearningEvent[] {
+    if (!this.enabled(actor)) return [];
+    const { generation } = this.setting(actor);
+    return this.sql.rows(`SELECT id, surface, summary, created_at FROM feedback_exposure
+      WHERE tenant=? AND actor=? AND summary IS NOT NULL AND generation=? ORDER BY created_at, id`,
+      actor.tenantId, actor.userId, generation).flatMap(row => {
+      if (!isFeedbackSurface(row.surface)) return [];
+      return [{ ref: { tenantId: actor.tenantId, eventId: String(row.id), revision: "1" }, surface: row.surface,
+        summary: feedbackSummarySchema.parse(JSON.parse(String(row.summary))), observedAt: new Date(Number(row.created_at)).toISOString() }];
+    });
+  }
+
+  // Re-checks a reference a derived copy kept: deletion, expiry, opt-out and
+  // an earlier consent generation all make it ineligible, permanently.
+  eligibility(actor: Principal, ref: FeedbackEventRef): FeedbackEligibility {
+    if (ref.tenantId !== actor.tenantId) return { eligible: false, reason: "tenant_mismatch" };
+    const enabled = this.enabled(actor);
+    const { generation } = this.setting(actor);
+    const tombstoned = this.sql.rows("SELECT 1 FROM feedback_tombstone WHERE tenant=? AND actor=? AND event_id=?",
+      actor.tenantId, actor.userId, ref.eventId).length > 0;
+    const [row] = this.sql.rows("SELECT generation, created_at FROM feedback_exposure WHERE id=? AND tenant=? AND actor=? AND summary IS NOT NULL",
+      ref.eventId, actor.tenantId, actor.userId);
+    if (tombstoned || !row || ref.revision !== "1") return { eligible: false, reason: "deleted" };
+    if (!enabled || row.generation !== generation) return { eligible: false, reason: "revoked" };
+    return feedbackEligibility({
+      tenantId: actor.tenantId, userId: actor.userId, revision: generation, learningAllowed: true, grantedAt: null, revokedAt: null,
+      retentionUntil: new Date(Number(row.created_at) + RETENTION_MS).toISOString(),
+    }, ref, { tenantId: actor.tenantId, userId: actor.userId, generation, deletedEventRefs: [], committedAt: "" },
+    new Date(this.now()).toISOString());
   }
 }

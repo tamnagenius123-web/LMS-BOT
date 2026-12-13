@@ -11,6 +11,7 @@ import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { createNotebookNoteService } from "../../study/src/notebook-note-service.js";
+import type { ModelPort } from "../../../packages/contracts/src/model.js";
 
 const noteSpan = pin.extend({ anchor: z.strictObject({
   kind: z.literal("span"), start: z.int().nonnegative(), end: z.int().positive(),
@@ -20,6 +21,11 @@ const command = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("read"), requestId: id, notebookId: id }),
   z.strictObject({ action: z.literal("save-note"), requestId: id, notebookId: id,
     sourceSetRevisionId: id, citations: z.array(noteSpan).min(1).max(20) }),
+  z.strictObject({ action: z.literal("ask"), requestId: id, notebookId: id, sourceSetRevisionId: id,
+    question: z.string().trim().min(1).max(512), passages: z.array(noteSpan).min(1).max(10) }),
+  z.strictObject({ action: z.literal("save-answer"), requestId: id, notebookId: id, sourceSetRevisionId: id,
+    model: z.string().min(1).max(200), sentences: z.array(z.strictObject({ text: z.string().trim().min(1).max(600),
+      citations: z.array(noteSpan).min(1).max(3) })).min(1).max(12) }),
   z.strictObject({ action: z.literal("list-notes"), requestId: id, notebookId: id, cursor: z.string().min(1).max(2048).optional() }),
   z.strictObject({ action: z.literal("read-note"), requestId: id, notebookId: id, noteId: z.string().regex(/^[a-f0-9]{64}$/) }),
   z.strictObject({ action: z.literal("select"), requestId: id, notebookId: id, expectedRevisionId: id.nullable(),
@@ -27,8 +33,12 @@ const command = z.discriminatedUnion("action", [
 ]);
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 
+// `answerModel` resolves the owner's generation port for MY07.3 answers. No route resolves on main yet
+// (no OpenRouter generation adapter has landed), so callers pass none and "ask" returns the verified passages
+// with reason no_route.
 export async function handleStudentNotebooks(request: Request, bucket: R2BucketLike | undefined,
-  sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined): Promise<Response> {
+  sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
+  answerModel?: (owner: { tenantId: string; userId: string }) => Promise<ModelPort | null>): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply({}, 403);
   const token = sessionCookie(request);
@@ -57,8 +67,17 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
       id: actionId, capabilities: ["read-source"], manifest: { id: "notebooks", version: "1", contractVersion: "1",
         capabilities: ["read-source"], inputs: ["NotebookIntent"], outputs: ["AccessResult"], stages: {} },
       inputTenant: () => owner.tenantId, validateInput: (value): value is typeof intent => value === intent,
-      nonReplayable: true, secretInput: ["citations", "noteId"], secretResult: ["revisionId", "noteId"],
+      nonReplayable: true, secretInput: ["citations", "noteId", "question", "passages", "sentences"], secretResult: ["revisionId", "noteId"],
       execute: async (value): Promise<{ status: number; revisionId?: string; noteId?: string }> => {
+        if (value.action === "ask" || value.action === "save-answer") {
+          const { notebookId, sourceSetRevisionId } = value;
+          if (!await notebooks.readCurrentSourceSet(owner.tenantId, notebookId, sourceSetRevisionId)) return { status: 409 };
+          if (value.action === "ask") return { status: 200 };
+          const { model, sentences } = value;
+          const saved = await notes.saveAnswer({ notebookId, sourceSetRevisionId, model, sentences }, authorize);
+          return saved.status === "saved" ? { status: 200, noteId: saved.noteId }
+            : { status: saved.status === "invalid_request" ? 400 : 404 };
+        }
         if (value.action === "save-note") {
           const { notebookId, sourceSetRevisionId, citations } = value;
           if (!await notebooks.readCurrentSourceSet(owner.tenantId, notebookId, sourceSetRevisionId)) return { status: 409 };
@@ -82,7 +101,14 @@ export async function handleStudentNotebooks(request: Request, bucket: R2BucketL
     if (!result.ok) return reply({}, result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503);
     await authorize();
     if (result.value.status !== 200) return reply({}, result.value.status);
-    if (intent.action === "save-note") return reply({ noteId: result.value.noteId }, 200);
+    if (intent.action === "save-note" || intent.action === "save-answer") return reply({ noteId: result.value.noteId }, 200);
+    if (intent.action === "ask") {
+      const { requestId, notebookId, sourceSetRevisionId, question, passages } = intent;
+      const answer = await notes.ask({ requestId, notebookId, sourceSetRevisionId, question, passages },
+        answerModel ? await answerModel(owner) : null);
+      await authorize();
+      return answer.status === "unavailable" ? reply({}, 404) : answer.status === "invalid_request" ? reply({}, 400) : reply(answer, 200);
+    }
     if (intent.action === "read-note") {
       const note = await notes.read({ notebookId: intent.notebookId, noteId: intent.noteId });
       await authorize();

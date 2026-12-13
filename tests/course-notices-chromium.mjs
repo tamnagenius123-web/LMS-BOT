@@ -18,6 +18,9 @@ const courseName = "합성 자료 읽기", courseKey = courseKeyOf(term, courseC
 const title = "기말 자료 배부 안내", ending = "마지막 확인 문장입니다. 장소는 목요일에 안내합니다.";
 const body = "첫 문단입니다.\n\n" + "원문 확인용 중간 문장입니다. ".repeat(100) + "\n" + ending;
 const fixture = studentCollectionFixture(), originalFetch = globalThis.fetch;
+// This scenario serves /api/student/calendar from its own synthetic events, so it runs without the fixture's
+// real digest binding (otherwise a collection also commits real calendar evidence the scenario does not expect).
+fixture.env.DIGEST = undefined;
 let outbound = 0;
 globalThis.fetch = async () => { outbound++; throw new Error("external network forbidden"); };
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
