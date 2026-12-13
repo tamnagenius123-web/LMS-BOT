@@ -265,8 +265,7 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
       if (answer && !(answer.state === "connected" && answer.verification.status === "verified")) return;
       changing();
       // U72: a course note held across the sign-in comes back only for the same account; anything else discards it.
-      // Until the connection says whether the verified answer is the same account, every sign-in counts as another.
-      noteCourses([], "account");
+      noteCourses([], answer?.sameAccount ? "same-account" : "account");
     }
     files?.changed();
     memoryReview.changed();
