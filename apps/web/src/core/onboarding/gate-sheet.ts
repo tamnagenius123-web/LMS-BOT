@@ -435,7 +435,12 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     // dialog for as long as it is open: everything outside the topmost modal dialog is inert and under it, so the sheet
     // there would be neither visible nor reachable. The dialog itself stays open, with the student's kept input.
     const modal = opener?.closest<HTMLDialogElement>("dialog[open]") ?? null;
-    if (modal && el.parentNode) { home = { parent: el.parentNode, next: el.nextSibling }; modal.append(el); }
+    if (modal && el.parentNode) {
+      home = { parent: el.parentNode, next: el.nextSibling }; modal.append(el);
+      // The dialog can close under the open sheet (a successful sign-in is an account change, which closes it): the sheet
+      // then goes back to its own place, still open, visible and reachable.
+      modal.addEventListener("close", () => { if (root === el && home) { home.parent.insertBefore(el, home.next); home = null; part.title.focus({ preventScroll: true }); } }, { once: true });
+    }
     root = el; panel = build(el); opened = true; shown = null; quietUntil = 0;
     // DP04.39: a sign-in starts a new session, which is an account change (DP04.19 isolation): the dialog and what the
     // student has in it close. Said before they submit, only when the dialog holds their work, so they can copy it first.
