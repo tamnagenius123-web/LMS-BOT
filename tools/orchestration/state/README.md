@@ -119,7 +119,9 @@ and MY04 move to new `claude / <lane> / generation 1 / ...` holders: a
 get `release` events because their predecessors are not merged.
 DP04.1-DP04.6 are registered with claim-time heartbeats, and SK03.3,
 RAG-05 and AR02 (made ready by this revision) are claimed with
-claim-time heartbeats. Appended only;
+claim-time heartbeats. MY07.3 is registered and claimed with a claim-time
+heartbeat, and MY04 gets a `complete` event once the owner moves its tuning
+reset control to RI04. Appended only;
 `asOf` moves to the claim time.
 
 Known blind spots, stated plainly:
