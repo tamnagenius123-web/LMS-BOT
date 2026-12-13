@@ -1,4 +1,5 @@
 import type { Availability, InboxItemView, Source, ViewModel } from "../core/types.js";
+import { kstStamp } from "../core/kst.js";
 import type { InboxReadView, StudentInboxRead } from "../student-inbox.js";
 import { classificationLabels } from "./classification-labels.js";
 import type { StudentLectureNoticeRow } from "../../../../packages/contracts/src/student-lecture-notices.js";
@@ -21,12 +22,12 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
     const id = JSON.stringify([value.roundId, course.courseKey, entry.artifactId, entry.revisionId]);
     const summary = entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
     const source: Source = { id, kind: entry.kind, courseId: course.courseKey, title: entry.title,
-      label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${entry.modifiedAt}`, chip: "저장된 원문",
+      label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${kstStamp(entry.modifiedAt)}`, chip: "저장된 원문",
       body: "", highlight: null, timecode: null, note: summary,
       readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch } };
     sources[id] = source;
     items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary,
-      time: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: entry.classification });
+      time: kstStamp(entry.modifiedAt), timeISO: entry.modifiedAt, sourceId: id, source, why: null, dday: null, action: null, fresh: false, stale: false, classification: entry.classification });
   }
   const originalCount = items.length;
   const comparisons = value.lectureComparisons;
@@ -37,7 +38,8 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
       timecode: entry.startSeconds === null ? null : clock(entry.startSeconds), note: "저장된 전사 날짜 근거 · 영상 재생은 연결되지 않았어요." };
     sources[id] = source;
     items.push({ id, courseId: entry.courseKey, kind: entry.status === "video_only_as_of" ? "영상에서만" : "공지", title: entry.title,
-      summary: entry.quote, time: entry.asOf ?? "비교 기준 시각 미확인", sourceId: id, source, why: lectureNoticeLabel(entry),
+      summary: entry.quote, time: entry.asOf ? kstStamp(entry.asOf) : "비교 기준 시각 미확인",
+      ...(entry.asOf ? { timeISO: entry.asOf } : {}), sourceId: id, source, why: lectureNoticeLabel(entry),
       dday: null, action: null, fresh: false, stale: false, classification: null, lectureComparison: entry });
   }
   const incomplete = value.cursor !== null || value.courses.some(course => course.state === "unknown");
@@ -67,9 +69,13 @@ const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&am
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export const lectureNoticeTime = (row: StudentLectureNoticeRow) => row.startSeconds === null || row.endSeconds === null
   ? "전사 시각 미확인" : `${clock(row.startSeconds)}–${clock(row.endSeconds)} · 전사 구간`;
-export const lectureNoticeLabel = (row: StudentLectureNoticeRow) => row.status === "matched" ? "서면 공지에 같은 날짜 있음" + (row.asOf ? ` · ${row.asOf} 기준` : "")
-  : row.status === "video_only_as_of" ? `영상에서만 언급된 날짜 · ${row.asOf} 기준 수집된 서면 공지에서 찾지 못했어요.`
-  : `날짜 비교 대기 · ${row.asOf ? row.asOf + " 기준 " : ""}공지 수집 범위와 전사 근거를 확인해야 해요.`;
+// asOf is a stored timestamp: said in KST (#962); the exact value stays on the row (InboxItemView.timeISO).
+export const lectureNoticeLabel = (row: StudentLectureNoticeRow) => {
+  const asOf = row.asOf ? kstStamp(row.asOf) : null;
+  return row.status === "matched" ? "서면 공지에 같은 날짜 있음" + (asOf ? ` · ${asOf} 기준` : "")
+    : row.status === "video_only_as_of" ? `영상에서만 언급된 날짜 · ${asOf} 기준 수집된 서면 공지에서 찾지 못했어요.`
+    : `날짜 비교 대기 · ${asOf ? asOf + " 기준 " : ""}공지 수집 범위와 전사 근거를 확인해야 해요.`;
+};
 export const studentInboxLabel = (vm: ViewModel): string => vm.inboxRead?.label ?? "새 항목 모름";
 export const studentInboxBadge = (vm: ViewModel): string => vm.inboxRead?.count == null ? "?" : vm.inboxRead.count ? String(vm.inboxRead.count) : "";
 function evidenceLabels(item: InboxItemView): string {
@@ -108,7 +114,7 @@ function studentInboxContents(vm: ViewModel, filter: InboxFilter): string {
       return row ? `<article class="lms-inbox-entry lms-lecture-candidate"><p class="t-cap">${course} · ${escape(lectureNoticeLabel(row))}</p>`
         + `<h3 class="t-title">${escape(item.title || "제목 없는 강의")}</h3><p>${escape(row.date ?? "날짜 미확정")} · ${escape(lectureNoticeTime(row))}</p>`
         + `<p class="lms-lecture-quote">${escape(row.quote)}</p><p class="t-cap">저장된 전사 근거 · 영상 재생은 연결되지 않았어요.</p></article>`
-        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${evidenceLabels(item)}</p><p class="t-cap">${escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
+        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${evidenceLabels(item)}</p><p class="t-cap">${item.timeISO ? `<time datetime="${escape(item.timeISO)}">${escape(item.time)}</time>` : escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
     }).join("")
     + (filter === "all" && vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "")
     + (comparisons?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next="comparisons"${comparisons.pending ? " disabled" : ""}>${comparisons.pending ? "확인 중…" : "영상 비교 더 보기"}</button>` : "");

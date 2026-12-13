@@ -1,5 +1,6 @@
 import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
-import type { HighlightCandidate } from "./highlights.js";
+import type { GatewayResult } from "./gateway.js";
+import type { HighlightCandidate, MediaBounds } from "./highlights.js";
 import type { AudioRunOutcome } from "./media.js";
 
 // U42 consumes explicit U41 selections. It does not choose a ranking, reason or playback point.
@@ -30,3 +31,16 @@ export type CaptureFramesOutput =
 export interface FrameCommandPort {
   capture(inputPath: string, outputPath: string, playbackSeconds: number): Promise<AudioRunOutcome>;
 }
+
+// LV07 produces the U42 selection from U41 candidates. It is a model call on the automatic
+// assignment path only; without MR03 evidence the outcome is an explicit "no_selection".
+export interface SelectHighlightsInput {
+  tenantId: string; userId: string; runId: string;
+  bundle: ArtifactRef; transcript: ArtifactRef;
+  candidates: readonly HighlightCandidate[];
+  media: MediaBounds;
+}
+export type SelectHighlightsOutput =
+  | { status: "selected"; selected: readonly SelectedHighlight[]; modelId: string;
+      captureRequestId: string; capture: GatewayResult<CaptureFramesOutput> }
+  | { status: "no_selection" | "waiting_budget" | "refused"; reason: string };

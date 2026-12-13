@@ -187,15 +187,31 @@ function courseWord(collection: Collection | null, round: RoundRead | null, entr
   return { ...w, detail: [before, fault].filter(Boolean).join(" · "), caption: [before, w.word, fault, tail].filter(Boolean).join(" · ") };
 }
 
-function courseViews(o: StudentOverview | null, collection: Collection | null, today: number): CourseView[] {
+/** DP04.5 (#961): the stored inbox's word on one course, used only where the stored round gives no count for it. */
+type InboxCourses = { baseline: boolean; complete: boolean; byKey: Map<string, { known: boolean; items: number }> };
+function inboxCourses(read: LiveModelInput["inbox"]): InboxCourses | null {
+  if (read?.kind !== "ready") return null;
+  const v = read.value;
+  return { baseline: v.baseline, complete: v.cursor === null,
+    byKey: new Map(v.courses.map(c => [c.courseKey, { known: c.state === "known", items: c.items.length }])) };
+}
+
+function courseViews(o: StudentOverview | null, collection: Collection | null, today: number, inbox: InboxCourses | null = null): CourseView[] {
   if (o?.status !== "ready") return [];
   // The round's courseKey is the collector's timetable key, which the overview projects as the course id
   // (workers/collector/src/student-timetable-overview.ts, timetable.ts bindings): matched by equality only.
   const round = roundOf(collection), byKey = new Map(round?.result.courses.map(c => [c.courseKey, c]) ?? []);
   return o.courses.map((c, i) => {
     const entry = byKey.get(c.id);
-    const firstCollection = entry?.status === "collected" && typeof entry.added === "number" && !round?.result.baselineRoundId;
-    const newCount = entry?.status === "collected" && round?.result.baselineRoundId ? entry.added ?? null : null;
+    let firstCollection = entry?.status === "collected" && typeof entry.added === "number" && !round?.result.baselineRoundId;
+    let newCount = entry?.status === "collected" && round?.result.baselineRoundId ? entry.added ?? null : null;
+    // No count from the round: a course the inbox read is 첫 수집 in a baseline round, or its item count once the whole
+    // list was read (the inbox lists exactly the round's added and changed originals); otherwise 모름.
+    const read = inbox?.byKey.get(c.id);
+    if (!firstCollection && newCount === null && read?.known && (!entry || entry.status === "collected")) {
+      if (inbox!.baseline) firstCollection = true;
+      else if (inbox!.complete) newCount = read.items;
+    }
     const counts = firstCollection ? "첫 수집" : newCount === null ? "새 항목 모름" : `새 항목 ${newCount}개`;
     const tail = newCount !== null && entry?.changed != null ? counts + ` · 변경 ${entry.changed}개` : counts;
     const meetings = parseMeetings(c.schedule), w = courseWord(collection, round, entry, tail);
@@ -462,7 +478,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const at = (k: number) => kst(new Date(now.getTime() + (k - t.day) * DAY_MS));
   const week = Array.from({ length: 7 }, (_, i) => at(i)), plan = Array.from({ length: 12 }, (_, i) => at(i));
 
-  const courses = courseViews(o, collection, t.day);
+  const courses = courseViews(o, collection, t.day, phase === "verified" ? inboxCourses(input.inbox) : null);
   const total = courses.length, stored = roundOf(collection);
   const counts = Object.fromEntries(["collected", "awaiting-auth", "verifying", "collecting", "failed", "queued", "awaiting-budget"].map(k => [k, 0])) as Record<CourseStatus, number>;
   for (const course of courses) counts[course.status]++;
