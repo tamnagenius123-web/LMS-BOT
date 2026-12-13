@@ -63,11 +63,15 @@ test("Anki text export: one note per item, tab-separated with headers, fields qu
   ].join("\n"));
 });
 
-test("the response log admits only outcomes for items of the set, keeping the item's topic", async () => {
-  const set = await generateExamPrep(summary, opts(new FakeModel(goodItems)));
-  assert.deepEqual(admitResponse(set, { itemId: "run-1/1", outcome: "incorrect", answeredAt: "2026-11-30T10:00:00+09:00" }),
-    { itemId: "run-1/1", outcome: "incorrect", answeredAt: "2026-11-30T10:00:00+09:00", topic: "graph search", kind: "quiz" });
-  assert.throws(() => admitResponse(set, { itemId: "other/9", outcome: "correct", answeredAt: "2026-11-30T10:00:00+09:00" }));
-  assert.throws(() => admitResponse(set, { itemId: "run-1/1", outcome: "maybe" as "correct", answeredAt: "2026-11-30T10:00:00+09:00" }));
-  assert.throws(() => admitResponse(set, { itemId: "run-1/1", outcome: "correct", answeredAt: "yesterday" }));
+test("the response log admits only outcomes for validated items of the set, keeping the item's topic", async () => {
+  const generated = await generateExamPrep(summary, opts(new FakeModel(goodItems)));
+  const quiz = { ...generated.items[1]!, validity: { status: "validated" as const, reason: null } };
+  const set = { ...generated, items: [quiz] };
+  const at = "2026-11-30T10:00:00+09:00";
+  const input = { itemId: "run-1/1", itemRevision: quiz.revision, sourceRevision: quiz.sourceRevision, outcome: "incorrect" as const,
+    answeredAt: at, hintShown: false, attemptKey: "k-1" };
+  assert.deepEqual(admitResponse(set, input), { ...input, topic: "graph search", kind: "quiz" });
+  assert.throws(() => admitResponse(set, { ...input, itemId: "other/9" }));
+  assert.throws(() => admitResponse(set, { ...input, outcome: "maybe" as "correct" }));
+  assert.throws(() => admitResponse(set, { ...input, answeredAt: "yesterday" }));
 });

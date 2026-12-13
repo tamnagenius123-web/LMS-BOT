@@ -44,6 +44,7 @@ export function authorityFixture(secretEnv = { LMS_BOT_MASTER_KEY: Buffer.alloc(
           async tenant => await authorityName("identity", tenant) === name, {
             setSessionFence: (...args) => runtime.setSessionFence(...args),
             revokeSessionFences: (...args) => runtime.revokeSessionFences(...args),
+            revokeSessionFence: (...args) => runtime.revokeSessionFence(...args),
           });
         identities.set(name, value);
       }

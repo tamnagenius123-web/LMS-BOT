@@ -200,7 +200,7 @@ test("complete transcripts cannot silently omit the beginning of a lecture", asy
 
 test("oversized R2 metadata rejects before GET or whole-body allocation", async () => {
   const f = await fixture(); let gets = 0, buffers = 0;
-  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW, periodTable: UNSPECIFIED_PERIODS,
+  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW, term: { id: "2026-2", label: "2026학년도 2학기" }, periodTable: UNSPECIFIED_PERIODS,
     courses: [{ id: f.courseId, name: "Synthetic", schedule: null, room: null, meetings: [] }] });
   f.bucket.head = async () => ({ etag: "oversize", size: 2_000_001 });
   f.bucket.get = async () => { gets++; return { etag: "oversize", arrayBuffer: async () => {
@@ -213,7 +213,7 @@ test("oversized R2 metadata rejects before GET or whole-body allocation", async 
 
 test("remote R2 streams stop at the byte cap without invoking arrayBuffer", async () => {
   const f = await fixture(); let buffers = 0, pulls = 0, cancelled = false;
-  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW, periodTable: UNSPECIFIED_PERIODS,
+  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW, term: { id: "2026-2", label: "2026학년도 2학기" }, periodTable: UNSPECIFIED_PERIODS,
     courses: [{ id: f.courseId, name: "Synthetic", schedule: null, room: null, meetings: [] }] });
   f.bucket.head = async () => ({ etag: "stream" });
   f.bucket.get = async () => ({ etag: "stream", arrayBuffer: async () => { buffers++; throw Error(CANARY); },

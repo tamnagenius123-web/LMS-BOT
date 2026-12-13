@@ -84,6 +84,31 @@ export function trustBlock(doc: Document, text: string, id: string): HTMLElement
   return block;
 }
 
+const DOT: Record<GateView["steps"][number]["state"], string> = { done: "✓", fail: "!", todo: "", run: "", later: "", unknown: "?" };
+/** The gate's words as both gates draw them (DP04.28, #858: the stage's cell and this sheet each drew them): its lines
+ *  (the trust block's first lines describe the id field under `trustId`), the server's own words (verbatim, may be
+ *  English) as secondary detail behind 자세히, never the status, and ① → ② → ③. Returns each step's dot, in order. */
+export function paintGateWords(doc: Document, part: { lines: HTMLElement; why: HTMLElement; whyBody: HTMLElement; steps: HTMLElement },
+  v: GateView, trustId: string): HTMLElement[] {
+  const make = (tag: string, css: string, text = ""): HTMLElement => { const e = doc.createElement(tag); e.className = css; if (text) e.textContent = text; return e; };
+  part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => l.trust ? trustBlock(doc, l.text, trustId) : make("p", "", l.text)));
+  const aux = v.lines.filter(l => l.aux);
+  part.why.hidden = !aux.length;
+  part.whyBody.replaceChildren(...aux.map(l => make("p", "", l.text)));
+  const dots: HTMLElement[] = [];
+  part.steps.replaceChildren(...v.steps.map((s, i) => {
+    const li = make("li", "lms-gate__step");
+    li.dataset.state = s.state;
+    const dot = make("span", "lms-gate__dot", DOT[s.state] || String(i + 1));
+    dot.setAttribute("aria-hidden", "true");
+    li.append(dot, make("span", "lms-gate__label", s.label));
+    if (s.note) li.append(make("span", "lms-gate__note", s.note));
+    dots.push(dot);
+    return li;
+  }));
+  return dots;
+}
+
 // ---------- what the sheet's buttons do (DOM-free) ----------
 /** Standalone there is no landing stage: the gate's `land` (and an automatic landing A) becomes 오늘로 가기. */
 export type SheetCommand = "first-read" | "open-form" | "today" | "close";
@@ -230,7 +255,6 @@ const NARROW = "(max-width: 640px)";
 /** gate-5: a repaint that makes the panel shorter (the request going out drops the consent lines and the button) leaves
  *  the scrim where the pointer was; a second click that quick (a double-click, two fast clicks) is not a request to close. */
 const SCRIM_QUIET_MS = 600;
-const DOT: Record<GateView["steps"][number]["state"], string> = { done: "✓", fail: "!", todo: "", run: "", later: "", unknown: "?" };
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex='-1'])";
 
 export function createGateSheet(d: GateSheetDeps): GateSheet {
@@ -312,21 +336,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     part.word.textContent = v.word;
     part.title.textContent = v.title;
     // the trust block's first lines describe the id field while the sheet holds it
-    part.lines.replaceChildren(...v.lines.filter(l => !l.aux).map(l => l.trust ? trustBlock(doc, l.text, TRUST_LINE_ID.sheet) : make("p", "", l.text)));
+    paintGateWords(doc, part, v, TRUST_LINE_ID.sheet);
     part.lines.querySelector(":scope > :not(.lms-gate__trust)")?.setAttribute("id", "lms-gate-desc");
-    // The server's own words (verbatim, may be English) are secondary detail, behind 자세히, never the status.
-    const aux = v.lines.filter(l => l.aux);
-    part.why.hidden = !aux.length;
-    part.whyBody.replaceChildren(...aux.map(l => make("p", "", l.text)));
-    part.steps.replaceChildren(...v.steps.map((s, i) => {
-      const li = make("li", "lms-gate__step");
-      li.dataset.state = s.state;
-      const dot = make("span", "lms-gate__dot", DOT[s.state] || String(i + 1));
-      dot.setAttribute("aria-hidden", "true");
-      li.append(dot, make("span", "lms-gate__label", s.label));
-      if (s.note) li.append(make("span", "lms-gate__note", s.note));
-      return li;
-    }));
     const had = part.acts.contains(doc.activeElement) ? (doc.activeElement as HTMLElement).dataset.command ?? null : null;
     part.acts.replaceChildren(...sheetButtons(v).map(b => {
       const el = make("button", b.primary ? "lms-gate__btn lms-gate__btn--primary" : "lms-gate__btn", b.label);

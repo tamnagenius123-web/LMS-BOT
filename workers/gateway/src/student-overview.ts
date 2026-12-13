@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
-import { clockTimeSchema as clockTime, periodTableRefSchema, studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
+import { academicTermSchema, clockTimeSchema as clockTime, periodTableRefSchema, studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 
@@ -26,6 +26,8 @@ const readySchema = z.strictObject({
   updatedAt: z.iso.datetime({ offset: true }).nullable(),
   // Overviews stored before the period table existed carry no reference; they stay valid with unknown times.
   periodTable: periodTableRefSchema.optional(),
+  // DP04.29: the term this timetable is for (the collector's ACTIVE_TERM); absent from a collector deployed before it.
+  term: academicTermSchema.optional(),
 }).refine(overview => overview.periodTable?.status === "published"
   || overview.courses.every(course => (course.meetings ?? []).every(m => m.start === null)),
 "a clock time needs a published period table");
@@ -93,7 +95,8 @@ export async function handleStudentOverview(request: Request, env: GatewayEnv): 
       return json({ status: "unavailable" }, 503);
     const { status, courses, updatedAt } = parsed.data;
     const periodTable = parsed.data.status === "ready" ? parsed.data.periodTable : undefined;
-    const overview = periodTable ? { status, courses, updatedAt, periodTable } : { status, courses, updatedAt };
+    const term = parsed.data.status === "ready" ? parsed.data.term : undefined;
+    const overview = { status, courses, updatedAt, ...(periodTable ? { periodTable } : {}), ...(term ? { term } : {}) };
     return json(overview);
   } catch (error) {
     return error instanceof AuthorityChanged ? json({ status: "forbidden" }, 403) : json({ status: "unavailable" }, 503);
