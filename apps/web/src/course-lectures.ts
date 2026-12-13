@@ -19,15 +19,22 @@ const comparison: z.ZodType<StudentLectureNoticeComparison> = z.strictObject({
   status: z.enum(["not_compared", "pending", "ready"]), entries: z.array(comparisonEntry),
 }).refine(value => (value.status !== "not_compared" || value.entries.length === 0)
   && new Set(value.entries.map(entry => entry.id)).size === value.entries.length);
+const highlight = z.strictObject({ candidateId: z.string().min(1), playbackSeconds: z.number().finite().nonnegative(),
+  selectionReason: z.string().min(1), transcriptRef: ref.extend({ anchor: z.strictObject({ kind: z.literal("time"),
+    startSeconds: z.number().finite().nonnegative(), endSeconds: z.number().finite().nonnegative() }) }),
+}).refine(v => v.transcriptRef.anchor.endSeconds > v.transcriptRef.anchor.startSeconds
+  && v.playbackSeconds >= v.transcriptRef.anchor.startSeconds && v.playbackSeconds < v.transcriptRef.anchor.endSeconds);
 const compared = z.strictObject({ status: z.literal("compared") });
 const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), sourceRef: ref, bundleRef: ref, transcriptRef: ref.nullable(),
   status: z.enum(["complete", "partial", "processing", "failed"]), segments: z.array(segment), gaps: z.array(gap),
-  highlights: z.tuple([]), highlightStatus: z.literal("unavailable"), noticeComparison: comparison.optional(),
+  highlights: z.array(highlight), highlightStatus: z.enum(["unavailable", "ready"]), noticeComparison: comparison.optional(),
 }).refine(value => {
   const tenant = value.sourceRef.tenantId;
   return value.bundleRef.tenantId === tenant && (!value.transcriptRef || value.transcriptRef.tenantId === tenant)
     && value.segments.every(s => value.transcriptRef && refKey(s.transcriptRef) === refKey(value.transcriptRef))
     && (value.transcriptRef !== null || !value.noticeComparison?.entries.length)
+    && (value.highlightStatus === "ready") === (value.highlights.length > 0)
+    && value.highlights.every(h => value.transcriptRef && refKey(h.transcriptRef) === refKey(value.transcriptRef))
     && new Set([...value.segments, ...value.gaps].map(s => s.index)).size === value.segments.length + value.gaps.length;
 });
 const page: z.ZodType<StudentLecturesPage> = z.strictObject({ status: z.enum(["empty", "ready", "in_progress"]),
