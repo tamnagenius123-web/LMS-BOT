@@ -143,15 +143,17 @@ test("a usage re-read never lands across an account change, a hidden page or off
 test("the KST day change re-reads usage at Seoul midnight, then every midnight after", async t => {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.parse("2026-12-14T14:59:00Z") }); // 23:59 KST
   let reads = 0;
-  const stop = bindUsageDay(globalThis as unknown as Window, { refreshUsage: async () => { reads++; } });
-  t.mock.timers.tick(59_000);
+  const stop = bindUsageDay(globalThis as unknown as Window, { refreshUsage: async () => { reads++; }, snapshot: () => ({}) as never });
+  // U139: the next midnight is scheduled once the read has settled, so each tick lets its promise run
+  const tick = async (ms: number) => { t.mock.timers.tick(ms); for (let i = 0; i < 4; i++) await Promise.resolve(); };
+  await tick(59_000);
   assert.equal(reads, 0, "not before midnight");
-  t.mock.timers.tick(2_000);
+  await tick(2_000);
   assert.equal(reads, 1, "just after 00:00 KST");
-  t.mock.timers.tick(86_400_000);
+  await tick(86_400_000);
   assert.equal(reads, 2, "and the next midnight");
   stop();
-  t.mock.timers.tick(86_400_000);
+  await tick(86_400_000);
   assert.equal(reads, 2, "unbound");
 });
 
