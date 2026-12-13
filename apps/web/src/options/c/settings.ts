@@ -39,7 +39,7 @@ export function initSettings(app: AppC): ViewMod {
     // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
     // open and after each action (the key goes out once in the POST body and is never kept or shown again).
     const run = (p: Promise<AiKeyState>) => { ai?.set({ status: "checking" }); void p.then(s => { if (built) ai?.set(s); }); };
-    ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send: key => run(sendAiKey(key)), act: () => run(disconnectAiKey()) } : { preview: true });
+    ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send: key => run(sendAiKey(key)), act: (a, from) => { if (a === "signin") ctx.ui.openConnect(from); else run(disconnectAiKey()); } } : { preview: true });
     refreshAi = live ? () => run(readAiKey()) : () => undefined;
     // GW06.2: the Google Workspace pane, after the AI key, in its own persistent host (state is pane-local).
     workspace = mountWorkspace(must("#c-set-ws"), { live });

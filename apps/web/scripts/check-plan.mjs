@@ -4,7 +4,7 @@
 
 /** Every onboarding group, in check-onboarding.mjs order (its want("…") calls; tests/web-check-plan.test.ts keeps them equal). */
 export const ONBOARDING_GROUPS = ["main", "dark", "reduced", "exits", "drop", "gate", "needs", "keys", "connected",
-  "gate2", "gate3", "r3c", "gate4", "r5", "r7", "r8", "dock"];
+  "gate2", "gate3", "r3c", "gate4", "r5", "r7", "r8", "dock", "dup"];
 
 /** `--shard k/n` (default 1/1): this process runs every n-th row starting at the k-th (1-based). */
 export function parseShard(value = "1/1") {
