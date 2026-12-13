@@ -4,9 +4,11 @@ import test from "node:test";
 import { loadEvalCorpus } from "../evals/rag07/corpus.js";
 import { runEvaluation } from "../evals/rag07/harness.js";
 import { buildReport, renderReport } from "../evals/rag07/report.js";
+import { loadDenseRun } from "../evals/rag07/run-paid.js";
 
 test("the committed report is exactly what the harness produces now, so a number cannot drift from its code", async () => {
-  const report = buildReport(await runEvaluation(loadEvalCorpus()));
+  const dense = loadDenseRun();
+  const report = buildReport(await runEvaluation(loadEvalCorpus(), { dense }), dense);
   assert.equal(readFileSync(new URL("../evals/rag07/REPORT.md", import.meta.url), "utf8"), renderReport(report));
 });
 
