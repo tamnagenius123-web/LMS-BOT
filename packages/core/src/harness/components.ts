@@ -6,8 +6,12 @@
 import type { Capability } from "../../../contracts/src/plugin.js";
 import { executorProfile, type ExecutorId } from "../../../contracts/src/executor-inventory.js";
 import {
-  assignModel, MODEL_CATALOG, type AssignmentResult, type DifficultyTier, type RoutingRoute,
+  MODEL_CATALOG, resolveBazeOwnerPin, type DifficultyTier, type ModelCatalogEntry, type OwnerPinnedAssignment,
 } from "../../../contracts/src/model-routing.js";
+import { MODEL_PROFILES, type TaskModelProfile } from "../../../contracts/src/model-profile.js";
+import {
+  assignModel, type AssignmentRequest, type AvailableRoute, type ModelAssignment,
+} from "../../../providers/src/model-assignment.js";
 import type { RouteCapability } from "../../../contracts/src/provider-connection.js";
 import type { StudentUsage } from "../../../contracts/src/student-usage.js";
 import { planEffort, type EffortPlan, type StageEffortSignals } from "../effort-policy.js";
@@ -38,15 +42,25 @@ export const nativeEffortPolicy = {
   decide: signals => ({ plan: planEffort(signals) }),
 } satisfies EffortPolicyPort;
 
-// D — Model Router. A proposal, never a dispatch authorization; the pinned
-// Decider is not a catalog candidate (it is an executor, not a routed model).
-export interface ModelAssignmentProposal { readonly kind: "proposal"; readonly result: AssignmentResult }
+// D — Model Router. Two distinct paths, both proposals and never a dispatch
+// authorization (the pinned Decider is an executor, not a routed model):
+// - automatic: MR02 assignModel over MR01 profiles; MR03 excludes any model
+//   without measured or calibrated evidence for the exact task class at the
+//   delivered effort, so absent evidence leaves the stage unassigned;
+// - owner pin: the explicit BAZE pin (resolveBazeOwnerPin), never reached by
+//   the automatic path and never a fallback from it.
+export type ModelAssignmentProposal =
+  | { readonly kind: "proposal"; readonly path: "automatic"; readonly result: ModelAssignment }
+  | { readonly kind: "proposal"; readonly path: "owner-pin"; readonly result: OwnerPinnedAssignment | null };
 export interface ModelAssignmentPort {
-  propose(request: { tier: DifficultyTier; availableRoutes: readonly RoutingRoute[] }): ModelAssignmentProposal;
+  proposeAutomatic(request: AssignmentRequest, routes: readonly AvailableRoute[]): Extract<ModelAssignmentProposal, { path: "automatic" }>;
+  resolveOwnerPin(tier: DifficultyTier): Extract<ModelAssignmentProposal, { path: "owner-pin" }>;
 }
-export const nativeModelAssignment = {
-  propose: request => ({ kind: "proposal", result: assignModel(MODEL_CATALOG, request.tier, request.availableRoutes) }),
-} satisfies ModelAssignmentPort;
+export const modelAssignmentOver = (profiles: readonly TaskModelProfile[], catalog: readonly ModelCatalogEntry[]) => ({
+  proposeAutomatic: (request, routes) => ({ kind: "proposal", path: "automatic", result: assignModel(request, profiles, routes) }),
+  resolveOwnerPin: tier => ({ kind: "proposal", path: "owner-pin", result: resolveBazeOwnerPin(catalog, tier) }),
+}) satisfies ModelAssignmentPort;
+export const nativeModelAssignment: ModelAssignmentPort = modelAssignmentOver(MODEL_PROFILES, MODEL_CATALOG);
 
 // C — Executor Router. The assignment carries the effective capability set and
 // cannot carry more than the intersection.

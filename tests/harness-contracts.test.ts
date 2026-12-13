@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { CAPABILITIES, type Capability } from "../packages/contracts/src/plugin.js";
 import type { StudentUsage } from "../packages/contracts/src/student-usage.js";
+import { profileOf } from "../packages/contracts/src/model-profile.js";
+import { MODEL_CATALOG, type ModelCatalogEntry } from "../packages/contracts/src/model-routing.js";
+import type { TaskCapabilityEvidence } from "../packages/contracts/src/task-capability.js";
+import { planEffort } from "../packages/core/src/effort-policy.js";
 import {
   checkProductTransition, PRODUCT_TASK_STATES, type CoordinationRecord, type ProductTaskRecord, type ProductTaskState,
 } from "../packages/core/src/harness/task-graph.js";
 import {
   effectiveCapabilities, HARNESS_COMPONENTS, nativeArtifactVerification, nativeExecutorAssignment,
-  nativeModelAssignment, precheckBudget, type CapabilitySets,
+  modelAssignmentOver, nativeModelAssignment, precheckBudget, type CapabilitySets,
 } from "../packages/core/src/harness/components.js";
 import { HARNESS_SATISFACTION } from "../packages/core/src/harness/satisfaction.js";
 
@@ -89,10 +93,33 @@ test("a producer cannot certify its own output; only an independent readback acc
   assert.equal(accepted.status, "accepted");
 });
 
-test("model assignment is a proposal over the MR01 catalog, not a dispatch", () => {
-  const proposal = nativeModelAssignment.propose({ tier: "medium", availableRoutes: [] });
-  assert.equal(proposal.kind, "proposal");
-  assert.equal(proposal.result.status, "refused", "no available route yields no candidate");
+test("automatic model assignment refuses on absent task-capability evidence; the owner pin is a separate path", () => {
+  // Synthetic entry (as in tests/model-assignment.test.ts) so only the MR03 evidence differs between the two runs.
+  const entry: ModelCatalogEntry = { route: "openai-api-key", modelId: "m", priced: true, inputPriceUsdPerMillion: 1, outputPriceUsdPerMillion: 4,
+    priceBasis: { kind: "unmeasured" }, aa: { intelligenceIndex: 50, variant: "M (High)", sourceUrl: "https://artificialanalysis.ai/models/x", retrievedAt: "2026-11-30" } };
+  const evidence: TaskCapabilityEvidence = { taskType: "study-page", subShape: null, taskTypeVersion: "1.0.0", benchmarkName: "study-fixture",
+    benchmarkVersion: "1", benchmarkSource: "lms-bot-fixture-suite", score: 0.8, sampleCount: 40, evaluationSetHash: "a".repeat(64),
+    measuredEffortVariant: "high", modelId: entry.modelId, providerRoute: entry.route, modelRevision: "r", observedAt: "2026-12-13",
+    confidenceInterval: { low: 0.7, high: 0.9, level: 0.95 }, evidenceStatus: "measured",
+    provenance: { reference: "synthetic", commit: "b".repeat(40), retrievedAt: "2026-12-13" }, calibration: null };
+  const request = {
+    plan: planEffort({ workClass: "study-production", difficulty: "normal", stakes: "normal", failedAttempts: 0, evidenceConflict: false }),
+    requirement: { suite: "aa-intelligence-index", minScore: 0 },
+    capability: { taskType: "study-page", subShape: null, benchmarkName: "study-fixture", minScore: 0.5 },
+    shape: { inputTokens: 1000, maxOutputTokens: 1000 },
+  } as const;
+  const routes = [{ route: entry.route, connectionId: "c-openai", credentialVersion: 1 }];
+  const absent = modelAssignmentOver([profileOf(entry, [])], MODEL_CATALOG).proposeAutomatic(request, routes);
+  assert.equal(absent.path, "automatic");
+  assert.equal(absent.result.status, "unassigned", "no measured or calibrated evidence, no automatic model");
+  assert.match(absent.result.status === "unassigned" ? absent.result.rejections[0]!.reason : "", /no study-fixture evidence for study-page measured at high/);
+  const present = modelAssignmentOver([profileOf(entry, [evidence])], MODEL_CATALOG).proposeAutomatic(request, routes);
+  assert.equal(present.result.status, "assigned", "the same model is assignable once evidence lands");
+  assert.equal(nativeModelAssignment.proposeAutomatic(request, routes).result.status, "unassigned", "TASK_CAPABILITY_EVIDENCE is empty today");
+  const pinned = nativeModelAssignment.resolveOwnerPin("medium");
+  assert.equal(pinned.path, "owner-pin");
+  assert.equal(pinned.result?.status, "owner_pinned");
+  assert.equal(pinned.result?.assignment.route, "ssu-baze");
 });
 
 test("the satisfaction table covers every owner and component and names each gap", () => {
