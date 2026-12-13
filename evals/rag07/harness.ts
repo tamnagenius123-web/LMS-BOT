@@ -3,9 +3,9 @@ import { MEMO_PLAN_DEFAULTS, planHybridRetrieval, type Corpus, type ProtectedGro
 import { KOREAN_ANALYZER, KOREAN_MORPH_ANALYZER, koreanQueryTerms, koreanTerms } from "../../packages/core/src/retrieval/korean-terms.js";
 import { nativeReranker } from "../../packages/core/src/retrieval/rerank.js";
 import { packEvidence } from "../../packages/core/src/retrieval/token-packer.js";
-import { GROUNDED_RELEVANCE_THRESHOLD } from "../../workers/study/src/grounded-answer.js";
 import { CORPUS_FAMILIES, validateEvalCorpus, type CheckedQuery, type EvalCorpus, type EvalSource } from "./corpus.js";
 import type { DenseRun } from "./dense.js";
+import { defaultStageLimits } from "../../packages/core/src/retrieval-operations.js";
 
 // RAG-07 harness (memo §5.3–5.4): runs the deterministic retrieval arms over the frozen corpus and reports
 // per-stage support survival, ranking quality, distractor hits and abstention both ways, macro-averaged by family.
@@ -79,7 +79,15 @@ function macro(slices: Metrics[]): Metrics {
 }
 
 type RunKind = "surface" | "sidecar" | "plan" | "rerank" | "pack" | "dense" | "hybrid-dense";
-async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], dense?: DenseRun): Promise<{ ranking: string[];
+/** RAG-08 stage limits as the harness applies them; the defaults reproduce the shipped RAG-05/06 constants. */
+interface Limits { threshold: number; weights: { lexical: number; dense: number }; buffer: number; shortlist: number; links: number; pack: number }
+function limitsFrom(stage: Readonly<Record<string, number>> = defaultStageLimits()): Limits {
+  const v = (k: string) => { const x = stage[k]; if (typeof x !== "number") throw new RangeError("missing stage limit " + k); return x; };
+  return { threshold: v("rerank.relevanceThresholdPermille") / 1000, buffer: v("plan.candidateBuffer"), shortlist: v("plan.shortlist"),
+    weights: { lexical: v("fusion.lexicalWeightPermille") / 1000, dense: v("fusion.denseWeightPermille") / 1000 },
+    links: v("expand.maxLinkAdditions"), pack: v("pack.courseTokens") };
+}
+async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], dense: DenseRun | undefined, L: Limits): Promise<{ ranking: string[];
   shortlist: string[] | null; pack: string[] | null; abstained: boolean | null; packChars: number | null }> {
   const denseRanking = dense?.rankings[q.id]?.map(([id]) => id).filter(id => eligible.some(s => s.id === id)) ?? null;
   if (kind === "dense") return { ranking: denseRanking!, shortlist: null, pack: null, abstained: null, packChars: null };
@@ -87,7 +95,7 @@ async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], de
   const scored = eligible.map(s => ({ id: s.id, score: score(q.query, s.text) }));
   const lexical = rank(scored);
   const top = Math.max(0, ...scored.map(s => s.score));
-  if (kind === "surface" || kind === "sidecar") return { ranking: lexical, shortlist: null, pack: null, abstained: top < GROUNDED_RELEVANCE_THRESHOLD, packChars: null };
+  if (kind === "surface" || kind === "sidecar") return { ranking: lexical, shortlist: null, pack: null, abstained: top < L.threshold, packChars: null };
   const byId = new Map(eligible.map(s => [s.id, s]));
   const lanes = (["course", "wiki", "episode"] as Corpus[]).map(corpus => ({ corpus,
     lexical: lexical.filter(id => byId.get(id)!.corpus === corpus),
@@ -96,25 +104,32 @@ async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], de
   const groups: ProtectedGroup[] = eligible.filter(s => s.corrects && byId.has(s.corrects) && (lexical.includes(s.id) || lexical.includes(s.corrects)))
     .map(s => ({ id: "correction:" + s.id, kind: "correction", corpus: "course", members: [s.corrects!, s.id] }));
   const plan = planHybridRetrieval({ lanes, protectedGroups: groups },
-    { ...MEMO_PLAN_DEFAULTS, bufferQuotas: { course: 40, wiki: 12, episode: 12 } });
+    { ...MEMO_PLAN_DEFAULTS, laneWeights: L.weights, maxLinkAdditions: L.links, candidateBuffer: L.buffer, shortlist: L.shortlist,
+      bufferQuotas: { course: 40, wiki: 12, episode: 12 } });
   const shortlist = plan.shortlist.map(u => u.id);
-  if (kind === "plan") return { ranking: shortlist, shortlist, pack: null, abstained: top < GROUNDED_RELEVANCE_THRESHOLD, packChars: null };
+  if (kind === "plan") return { ranking: shortlist, shortlist, pack: null, abstained: top < L.threshold, packChars: null };
   const grouped = new Set(groups.flatMap(g => g.members));
   const reranked = await nativeReranker.rerank({ query: q.query, candidates: plan.shortlist.map(u =>
     ({ ...u, text: byId.get(u.id)!.text, ...(grouped.has(u.id) && { groups: ["protected"] }) })) });
   const ranking = reranked.order.map(s => s.id);
-  const relevant = reranked.order.some(s => s.score >= GROUNDED_RELEVANCE_THRESHOLD);
+  const relevant = reranked.order.some(s => s.score >= L.threshold);
   if (kind === "rerank" || kind === "hybrid-dense") return { ranking, shortlist, pack: null, abstained: !relevant, packChars: null };
-  const kept = relevant ? reranked.order.filter(s => s.score >= GROUNDED_RELEVANCE_THRESHOLD || s.protected) : [];
+  const kept = relevant ? reranked.order.filter(s => s.score >= L.threshold || s.protected) : [];
   const packed = packEvidence(kept.map((s, i) => ({ corpus: s.corpus, id: s.id, label: "E" + (i + 1), text: byId.get(s.id)!.text })),
-    { tokenizerRevision: "code-points", maxTokens: PACK_BUDGET_CHARS, countInput: t => [...t].length });
+    { tokenizerRevision: "code-points", maxTokens: L.pack, countInput: t => [...t].length });
   const pack = packed.status === "packed" ? packed.units.map(u => u.id) : packed.sections!.flatMap(s => s.units.map(u => u.id));
   return { ranking, shortlist, pack, abstained: !pack.length, packChars: packed.receipt.tokens };
 }
 
 /** `dense` is a separately labelled paid run (evals/rag07/dense.ts); without it the dense arms stay not run. */
-export async function runEvaluation(corpus: EvalCorpus, options: { dense?: DenseRun } = {}): Promise<EvalReport> {
-  const { sources, queries } = validateEvalCorpus(corpus);
+/** RAG-08: `limits` applies a preset's stage limits; `split: "development"` scores only development queries, so a tuning
+ * run never reads protected labels. Without them the run is the committed RAG-07 baseline. */
+export async function runEvaluation(corpus: EvalCorpus, options: { dense?: DenseRun; limits?: Readonly<Record<string, number>>;
+  split?: "development" } = {}): Promise<EvalReport> {
+  const validated = validateEvalCorpus(corpus);
+  const sources = validated.sources;
+  const queries = options.split ? validated.queries.filter(q => q.split === options.split) : validated.queries;
+  const L = limitsFrom(options.limits);
   // Eligibility is code-owned (memo §2.4 step 1): deleted episodes never enter any lane.
   const eligible = [...sources.values()].filter(s => !s.deleted);
   const deleted = new Set([...sources.values()].filter(s => s.deleted).map(s => s.id));
@@ -127,7 +142,7 @@ export async function runEvaluation(corpus: EvalCorpus, options: { dense?: Dense
     const rows: QueryResult[] = [], packChars: number[] = [];
     let deletedRetrieved = 0;
     for (const q of queries) {
-      const r = await runArm(arm.kind, q, eligible, options.dense);
+      const r = await runArm(arm.kind, q, eligible, options.dense, L);
       const top10 = r.ranking.slice(0, 10);
       deletedRetrieved += r.ranking.filter(id => deleted.has(id)).length;
       if (r.packChars !== null) packChars.push(r.packChars);
@@ -143,8 +158,8 @@ export async function runEvaluation(corpus: EvalCorpus, options: { dense?: Dense
       [s, macro(CORPUS_FAMILIES.map(f => metrics(rows.filter(r => r.split === s && r.family === f))).filter(m => m.forbiddenRate !== null))]));
     arms.push({ id: arm.id, status: "run", queries: rows, overall: macro(Object.values(byFamily)), byFamily, bySplit,
       invariants: { deletedRetrieved }, abstainThreshold: arm.kind === "dense" ? { value: null, source: "none" }
-        : { value: GROUNDED_RELEVANCE_THRESHOLD, source: "fixed-constant" },
-      tokens: packChars.length ? { packChars: { budget: PACK_BUDGET_CHARS, max: Math.max(...packChars),
+        : { value: L.threshold, source: "fixed-constant" },
+      tokens: packChars.length ? { packChars: { budget: L.pack, max: Math.max(...packChars),
         mean: Math.round(packChars.reduce((a, b) => a + b, 0) / packChars.length) } } : null,
       timing: { totalMs: Math.round(performance.now() - started) } });
   }
