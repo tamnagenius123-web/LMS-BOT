@@ -48,7 +48,9 @@ const identity = z.object({ itemId: z.string().min(1).max(512), courseKey: timet
 const range = z.object({ index: z.number().int().min(0), startSeconds: z.number().finite().min(0), endSeconds: z.number().finite().positive() })
   .refine(value => value.endSeconds > value.startSeconds);
 const chunk = range.extend({ chunk: ref });
-const bundleData = identity.extend({ original: z.object({ durationSeconds: z.number().finite().positive().nullable() }).nullable(),
+// U135: the original's sha256 tells a replaced video from a re-run over the same one; it is compared, never returned.
+const bundleData = identity.extend({ original: z.object({ durationSeconds: z.number().finite().positive().nullable(),
+  sha256: z.string().min(1).max(128).optional() }).nullable(),
   audio: z.object({ durationSeconds: z.number().finite().positive().nullable(), chunks: z.array(chunk).max(128) }).nullable(), failure: z.string().nullable() });
 const segment = chunk.extend({ result: ref, text: z.string().min(1).max(200_000) });
 const transcriptData = identity.extend({ status: z.enum(["complete", "partial"]), segments: z.array(segment).max(128),
@@ -253,8 +255,27 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
         transcriptRef: null, status: detail.failure !== null || bundle.state === "failed" ? "failed" : "processing",
         segments: [], gaps: [], highlights: [], highlightStatus: "unavailable", ...(removed(detail.itemId) ? { removed: true } : {}) };
       const transcript = await vault.readHead(owner.tenantId, `transcript/${courseId}/${detail.itemId}`);
-      if (result.status !== "failed" && transcript && valid(transcript, transcript, "Transcript") && transcript.producer.pluginId === "media-stitch"
-        && transcript.provenance.state === "derived" && transcript.inputRefs[0] && same(transcript.inputRefs[0], bundle) && await fence(transcript)) {
+      // U135: the transcript is bound to the current bundle, or, when the professor replaced the video (an earlier revision
+      // of this bundle chain with a different original), to that earlier revision: it stays readable, marked `replacing`,
+      // while the new video is processed or after it failed. Its parts are then checked on the chain, not at the heads.
+      const newFailed = result.status === "failed";
+      let bound: Artifact<unknown> | null = null, boundDetail: typeof detail | null = null;
+      const at = transcript?.inputRefs[0];
+      if (at && same(at, bundle)) { bound = bundle; boundDetail = detail; }
+      else if (at && at.artifactId === bundle.artifactId && at.tenantId === owner.tenantId) {
+        const earlier = await vault.readRevision(at), parsed = bundleData.safeParse(earlier?.data);
+        if (valid(earlier, at, "MediaBundle") && earlier!.provenance.state === "derived" && parsed.success
+          && parsed.data.itemId === detail.itemId && parsed.data.original?.sha256 && parsed.data.original.sha256 !== detail.original?.sha256) {
+          bound = earlier; boundDetail = parsed.data;
+        }
+      }
+      const replacing = bound !== null && bound !== bundle;
+      const current = async (value: ArtifactRef) => replacing
+        ? value.tenantId === owner.tenantId && ref.safeParse(artifactRef(value)).success && await vault.readRevision(value) !== null
+        : fence(value);
+      if ((!newFailed || replacing) && bound && boundDetail && transcript && valid(transcript, transcript, "Transcript") && transcript.producer.pluginId === "media-stitch"
+        && transcript.provenance.state === "derived" && await fence(transcript)) {
+        const detail = boundDetail, bundle = bound;
         const checked = transcriptData.safeParse(transcript.data);
         if (checked.success && checked.data.itemId === detail.itemId && checked.data.contentId === detail.contentId
           && checked.data.courseKey === courseId && transcript.state === checked.data.status && detail.audio) {
@@ -269,13 +290,13 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
             const expected = detail.audio.chunks.find(chunk => chunk.index === value.index);
             if (!expected || indices.has(value.index) || value.startSeconds !== covered || value.endSeconds > duration
               || !same(expected.chunk, value.chunk) || expected.startSeconds !== value.startSeconds
-              || expected.endSeconds !== value.endSeconds || !await fence(value.chunk)) { coherent = false; break; }
+              || expected.endSeconds !== value.endSeconds || !await current(value.chunk)) { coherent = false; break; }
             indices.add(value.index);
             covered = value.endSeconds;
           }
           if (covered !== duration) coherent = false;
           for (const value of coherent ? data.segments : []) {
-            if (!sameTenantRef(value.result, owner.tenantId) || !transcript.inputRefs.some(ref => same(ref, value.result)) || !await fence(value.result)) { coherent = false; break; }
+            if (!sameTenantRef(value.result, owner.tenantId) || !transcript.inputRefs.some(ref => same(ref, value.result)) || !await current(value.result)) { coherent = false; break; }
             const stored = await vault.readRevision(value.result);
             const words = z.object({ chunk: ref, text: z.string(), offsetSeconds: z.number(), durationSeconds: z.number() }).safeParse(stored?.data);
             if (!valid(stored, value.result, "ChunkTranscript") || !stored || stored.state !== "complete" || !words.success
@@ -285,6 +306,7 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
           }
           if (coherent) {
             result.transcriptRef = artifactRef(transcript); result.status = data.status;
+            if (replacing) result.replacing = newFailed ? "failed" : "processing";
             result.segments = data.segments.map(({ index, startSeconds, endSeconds, text }) =>
               ({ index, startSeconds, endSeconds, text, transcriptRef: artifactRef(transcript) }));
             result.gaps = data.gaps.map(({ index, startSeconds, endSeconds }) => ({ index, startSeconds, endSeconds }));
@@ -314,11 +336,13 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
       }
       // A lecture still processing says why it waits (LV02.1: no speech route; U62: the key was refused), or that its
       // pipeline step failed (U62), from the item's cursor.
-      if (result.status === "processing") {
+      if (result.status === "processing" || result.replacing === "processing") {
         const row = await objects.get(await lectureCursorKey(owner, chain.item));
         const parsed = row ? parkedCursor.safeParse(JSON.parse(new TextDecoder().decode(row.body))) : null;
         const cursor = parsed?.success && parsed.data.tenantId === owner.tenantId ? parsed.data : null;
-        if (cursor?.state === "failed" && cursor.step) {
+        // U135: while an earlier transcript is shown, the new video's cursor only says whether that processing failed.
+        if (result.replacing) { if (cursor?.state === "failed") result.replacing = "failed"; }
+        else if (cursor?.state === "failed" && cursor.step) {
           result.status = "failed"; result.stoppedAt = cursor.step;
           if (cursor.reason?.startsWith("gave up after ")) result.gaveUp = true; // U99
         }

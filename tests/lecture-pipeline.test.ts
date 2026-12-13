@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { artifactRef, type ArtifactRef } from "../packages/contracts/src/artifacts.js";
-import type { CourseTarget, ItemHeader } from "../packages/contracts/src/collection.js";
+import { artifactRef, type Artifact, type ArtifactRef } from "../packages/contracts/src/artifacts.js";
+import type { CourseTarget, ItemHeader, RawItem } from "../packages/contracts/src/collection.js";
 import type { StudentCollectionResult } from "../packages/contracts/src/student-collection.js";
-import { collectRound } from "../packages/core/src/collection.js";
+import { collectRound, rawContentHash, revisionIdOf } from "../packages/core/src/collection.js";
 import { PersistentCollectionStore, collectionNamespace } from "../packages/vault/src/collection-store.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
+import { VaultStore } from "../packages/vault/src/vault-store.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
-import { LectureMediaPipeline, MAX_STEP_RETRIES, type MediaHostPort } from "../workers/gateway/src/lecture-pipeline.js";
+import { LectureMediaPipeline, MAX_STEP_RETRIES, SUPERSEDED, type MediaHostPort } from "../workers/gateway/src/lecture-pipeline.js";
 import { mediaService } from "../workers/media/src/index.js";
 import { RULES, json } from "./canvas-raw.js";
 
@@ -282,4 +283,51 @@ test("U99: a non-passing refusal fails at once, and a transcribe failure is neve
     if (step === "transcribe") assert.equal(transcribes.length, 1, "transcribe is sent once and never retried here");
     else assert.equal(flaky.sent.length, 1, `${label} is sent once`);
   }
+});
+
+// U135: the professor replaces the lecture's video under the same item id. The next collection commits a new
+// revision of the item, chained on the old one through the same store, as collectRound does.
+async function supersede(objects: MemoryObjectStore, video: ArtifactRef): Promise<ArtifactRef> {
+  const old = (await new VaultStore(objects).readRevision(video))! as Artifact<RawItem>;
+  const data: RawItem = { ...old.data, modifiedAt: "2099-03-09T00:00:00Z", body: old.data.body.replace("SYNVID001", "SYNVID002") };
+  const contentHash = await rawContentHash(data);
+  const next: Artifact<RawItem> = { ...old, data, contentHash, revisionId: await revisionIdOf(old.revisionId, contentHash),
+    observedAt: "2099-03-09T00:00:00Z" };
+  assert.equal(await new PersistentCollectionStore(objects, owner, [target], { requestLimit: 10, current: async () => true })
+    .commitRaw(target, next), true);
+  return artifactRef(next);
+}
+
+test("U135: a revision the professor replaced stops before any further step, and only the new revision runs on", async () => {
+  const objects = new MemoryObjectStore();
+  const { receipt, video } = await collect(objects);
+  let budget = false;
+  const sent: { actionId: string; runId: string }[] = [];
+  const host: MediaHostPort = { async fetch(request) {
+    const { actionId, input } = await request.json() as Envelope;
+    sent.push({ actionId, runId: String(input.runId) });
+    return Response.json({ ok: true, value: { "media-download.prepare": { status: "prepared", prepare: ref("prepare") },
+      "media-download.complete": { status: "completed", bundle: ref("bundle") },
+      "media-audio.extract": { status: "extracted", bundle: ref("bundle") } }[actionId] });
+  } };
+  const media = mediaBinding(objects, {
+    "media-transcribe.transcribe": e => { sent.push({ actionId: "media-transcribe.transcribe", runId: String(e.input.runId) });
+      return budget ? { status: "completed", bundle: ref("bundle") } : { status: "waiting_budget", bundle: ref("bundle"), chunks: [], accountedUSD: 0, reason: "cap" }; },
+    "media-stitch.stitch": e => { sent.push({ actionId: "media-stitch.stitch", runId: String(e.input.runId) }); return { status: "complete", transcript: ref("transcript") }; },
+  });
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: async () => ({ id: "p" }) as never, overview });
+  await pipeline.run(authority, authorize, receipt);
+  const old = (await pipeline.read(owner, video))!;
+  assert.deepEqual([old.step, old.state], ["transcribe", "waiting_budget"]);
+  const replaced = await supersede(objects, video);
+  budget = true;
+  const before = sent.length;
+  await pipeline.run(authority, authorize);
+  assert.equal(sent.filter((s, i) => i >= before && s.runId === old.runId).length, 0, "the replaced revision sends nothing more");
+  const parked = await pipeline.read(owner, video);
+  assert.deepEqual([parked?.step, parked?.state, parked?.reason], ["transcribe", "blocked_source", SUPERSEDED]);
+  for (let run = 0; run < 2; run++) await pipeline.run(authority, authorize);
+  assert.equal(sent.filter((s, i) => i >= before && s.runId === old.runId).length, 0, "and stays stopped on later runs");
+  // The new revision is a new cursor; it is queued by the next collection, as any new revision is.
+  assert.notEqual(replaced.revisionId, video.revisionId);
 });

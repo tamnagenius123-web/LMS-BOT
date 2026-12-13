@@ -57,6 +57,11 @@ export const SPEECH_ROUTE_REQUIRED = "student speech route not ready";
  *  its own reason until the route is ready again; the refused key is marked, so it is not ready until the student
  *  replaces it (and the funding window is re-pinned to the new key, an owner step). */
 export const SPEECH_KEY_REJECTED = "student speech key refused";
+/** U135: the professor replaced the lecture (a newer revision of the same item exists). Terminal: a revision chain never
+ *  returns to an older revision, and the newer revision runs as its own cursor. */
+export const SUPERSEDED = "item revision superseded";
+/** The media worker's refusal when a transcribe or stitch input is no longer the bundle head (stitch.ts, transcribe.ts). */
+const BUNDLE_NOT_CURRENT = "bundle is no longer current";
 /** LV02.2: a host step with no runtime host bound. Parked too, so binding a host later resumes the lecture. */
 export const HOST_NOT_BOUND = "runtime host not bound";
 const PARKED = new Set([OFF_TIMETABLE, SPEECH_ROUTE_REQUIRED, HOST_NOT_BOUND, SPEECH_KEY_REJECTED]);
@@ -165,6 +170,10 @@ export class LectureMediaPipeline {
   async advance(authority: StudentCollectionAuthority, cursor: LecturePipelineCursor): Promise<LecturePipelineCursor> {
     const waiting = parked(cursor);
     if (!RESUMABLE.includes(cursor.state) && !waiting) return cursor;
+    // U135: a cursor runs only for the item's current revision; a replaced lecture stops for good, sending nothing.
+    const itemHead = await this.vault.headRevision(cursor.tenantId, cursor.item.artifactId);
+    if (itemHead === null) return cursor; // the item head is unreadable: send nothing, try again on a later run
+    if (itemHead !== cursor.item.revisionId) return this.persist(cursor, { ...cursor, state: "blocked_source", reason: SUPERSEDED });
     // LV10: the course must be on the student's timetable right before any step is sent (a paid one included).
     const listed = await this.onTimetable(cursor, cursor.item);
     if (listed === null) return cursor; // the timetable is unreadable: send nothing, try again on a later run
@@ -180,6 +189,11 @@ export class LectureMediaPipeline {
       next = profile === null ? { ...live, state: "blocked_source", reason: cursor.reason === SPEECH_KEY_REJECTED ? SPEECH_KEY_REJECTED : SPEECH_ROUTE_REQUIRED }
         : this.outcome(live, await this.dispatch(target, authority, live, profile));
     }
+    return this.persist(cursor, next);
+  }
+
+  /** Compare-and-swap the cursor: `next` replaces `cursor` only if the stored cursor is still exactly `cursor`. */
+  private async persist(cursor: LecturePipelineCursor, next: LecturePipelineCursor): Promise<LecturePipelineCursor> {
     const key = await lectureCursorKey(cursor, cursor.item);
     const stored = await this.objects.get(key);
     if (!stored || JSON.stringify(JSON.parse(new TextDecoder().decode(stored.body))) !== JSON.stringify(cursor)) return cursor;
@@ -250,6 +264,9 @@ export class LectureMediaPipeline {
       return step ? { ...cursor, step, input: output, state: "running", reason: null }
         : { ...cursor, input: output, state: "completed", reason: null };
     }
+    // U135: the media worker found the bundle replaced under it (transcribe or stitch): the lecture was superseded, not done.
+    if (status === "refused" && typeof value.reason === "string" && value.reason.startsWith(BUNDLE_NOT_CURRENT))
+      return { ...cursor, state: "blocked_source", reason: SUPERSEDED };
     const state = OUTCOME[status] ?? "failed";
     if (status === "reauth_required") return { ...cursor, state, reason: SPEECH_KEY_REJECTED };
     const detail = typeof value.reason === "string" ? `: ${value.reason}` : "";

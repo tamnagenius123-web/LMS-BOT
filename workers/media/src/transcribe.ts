@@ -78,6 +78,9 @@ export class MediaTranscribeStore {
     const stored = await this.deps.vault.readRevision(input.bundle) as Artifact<MediaBundleData> | null;
     if (!stored) throw new Error("referenced bundle artifact not found");
     if (stored.tenantId !== input.tenantId) throw new Error("referenced bundle artifact belongs to another tenant");
+    // U135: as stitch does, a pass runs only over the current bundle; a replaced video is never transcribed (or paid for).
+    if (await this.deps.vault.headRevision(input.tenantId, input.bundle.artifactId) !== input.bundle.revisionId)
+      return { status: "refused", reason: "bundle is no longer current — the lecture was replaced; nothing is transcribed for this revision" };
     const detail = stored.data;
     if (!detail.audio)
       return { status: "refused",

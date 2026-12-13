@@ -422,6 +422,22 @@ test("U60: a partial pass is exhausted only once every unfinished chunk has used
   }
 });
 
+test("U135: a bundle that is no longer the head is refused before any chunk is sent", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  // A newer revision of the same bundle chain (the professor replaced the video and it was downloaded again).
+  const old = (await h.vault.readRevision(bundleRef))!;
+  const data = { ...(old.data as object), failure: "superseded fixture" };
+  const contentHash = await hashValue(data), next = { ...bundleRef, revisionId: contentHash };
+  await h.vault.putArtifact({ ...old, revisionId: contentHash, contentHash, data, inputRefs: [bundleRef] });
+  await h.vault.commitHead(next, bundleRef.revisionId);
+  const speech = fixtureSpeech();
+  const result = await h.makeRun(speech.port, VERIFIED).run(input(bundleRef), "req-stale");
+  expectOk(result); expectStatus(result.value, "refused");
+  assert.match(result.value.reason, /no longer current/);
+  assert.deepEqual(speech.calls, [], "nothing is sent for the replaced bundle");
+});
+
 test("an overrun keeps the paid result: it is stored, the day freezes, and the chunk is never sent again", async () => {
   const h = setup();
   const bundleRef = await h.chunkedBundle();

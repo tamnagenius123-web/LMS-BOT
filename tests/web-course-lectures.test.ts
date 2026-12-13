@@ -107,6 +107,17 @@ test("a lecture parked for the student's own speech route says which key to conn
   f.view.dispose();
 });
 
+test("U135: an earlier transcript shown while a replaced video is processed, or after it failed, says so", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ lectures: [lecture({ status: "complete", gaps: [], replacing: "processing" })] }));
+  assert.match(f.panel.textContent, /새 영상 처리 중 · 이전 영상의 전사를 보여 드려요\./);
+  assert.ok(f.panel.textContent.includes(lecture().segments[0]!.text), "the earlier transcript is still shown");
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ lectures: [lecture({ status: "complete", gaps: [], replacing: "failed" })] }));
+  assert.match(f.panel.textContent, /새 영상을 처리하지 못했어요 · 이전 영상의 전사를 보여 드려요\./);
+  f.view.dispose();
+});
+
 test("U99: a lecture being retried and one that gave up say so", async () => {
   const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
   await f.respond(0, page({ status: "in_progress", lectures: [lecture({ status: "processing", transcriptRef: null, segments: [], gaps: [],

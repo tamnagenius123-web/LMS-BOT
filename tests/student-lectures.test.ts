@@ -49,6 +49,24 @@ test("U60: a partial transcript reads back as partial with the lecture range of 
   assert.doesNotMatch(JSON.stringify(lecture), new RegExp(CANARY));
 });
 
+test("U135: a replaced video keeps the earlier transcript visible, marked, while the new one processes or after it fails", async () => {
+  const f = await fixture(), row = await f.seed("one");
+  const before = (await (await f.send()).json()).lectures[0];
+  assert.equal(before.status, "complete");
+  // The professor replaced the video: a new download lands on the same bundle chain with a different original.
+  const prior = row.bundle.data as MediaBundleData;
+  const replaced: MediaBundleData = { ...prior, audio: null, original: { ...prior.original!, sha256: "fixture-sha-v2" } };
+  await f.publish("MediaBundle", row.bundle.artifactId, replaced, [artifactRef(row.bundle)], { state: "partial" });
+  let lecture = (await (await f.send()).json()).lectures[0];
+  assert.deepEqual([lecture.status, lecture.replacing, lecture.transcriptRef], ["complete", "processing", before.transcriptRef]);
+  assert.deepEqual(lecture.segments, before.segments, "the earlier transcript is shown unchanged");
+  // The new video fails: the earlier transcript stays, beside the failure.
+  await f.publish("MediaBundle", row.bundle.artifactId, { ...replaced, failure: "new video unreadable" }, [artifactRef(row.bundle)], { state: "failed" });
+  lecture = (await (await f.send()).json()).lectures[0];
+  assert.deepEqual([lecture.status, lecture.replacing], ["complete", "failed"]);
+  assert.equal(lecture.segments.length, before.segments.length);
+});
+
 test("U99: a passing media fault reads as retrying, and a lecture that gave up keeps its step and says it tried", async () => {
   const f = await fixture(), row = await f.seed("flaky", { transcript: "none" });
   const key = await lectureCursorKey(f.owner, artifactRef(row.source));

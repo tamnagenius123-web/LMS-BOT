@@ -38,6 +38,7 @@ const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), s
   highlights: z.array(highlight), highlightStatus: z.enum(["unavailable", "ready"]), noticeComparison: comparison.optional(),
   waiting: z.enum(["speech_route_required", "speech_key_rejected", "media_retrying"]).optional(),
   gaveUp: z.literal(true).optional(),
+  replacing: z.enum(["processing", "failed"]).optional(),
   stoppedAt: z.enum(LECTURE_STEPS).optional(),
   removed: z.literal(true).optional(),
 }).refine(value => {
@@ -189,6 +190,9 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
         if (lecture.waiting === "speech_key_rejected" && lecture.status === "processing")
           article.append(el("p", "강의 전사에 연결한 OpenRouter 키가 거절됐어요. 설정에서 키를 확인해 주세요."));
         // U99: a passing media fault is retried on a later collection; a lecture whose retries ran out says it tried.
+        // U135: the professor replaced the video; the earlier transcript is shown until the new one is ready.
+        if (lecture.replacing) article.append(el("p", lecture.replacing === "failed"
+          ? "새 영상을 처리하지 못했어요 · 이전 영상의 전사를 보여 드려요." : "새 영상 처리 중 · 이전 영상의 전사를 보여 드려요."));
         if (lecture.waiting === "media_retrying" && lecture.status === "processing")
           article.append(el("p", "영상을 가져오는 중 일시적인 문제가 있어 다음 수집 때 다시 시도해요."));
         if (lecture.stoppedAt && lecture.status === "failed")
