@@ -314,3 +314,40 @@ test("U40 UI: offline, the course list is not requested and the student is told 
   assert.equal(f.submit().disabled, true);
   f.mounted.dispose();
 });
+
+// DP04.9: a request that never answers ends at a bound with honest copy (no unbounded spinner). The double rejects only
+// when the client's own signal aborts, as fetch does; the clock is mocked so the bounds are reached instantly.
+const hang = (init?: RequestInit) => new Promise<Response>((_, reject) =>
+  init?.signal?.addEventListener("abort", () => reject(init.signal!.reason ?? new Error("aborted")), { once: true }));
+test("DP04.9: a hung status, upload, transcription or course-list request ends at its bound and says what is unknown", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const stuck of ["/status", "upload", "/transcribe", "/overview"] as const) {
+    const root = new DocumentDouble().createElement();
+    const panel = mountRecordingFiles(root as unknown as HTMLElement, async (url, init) => {
+      const path = String(url);
+      const which = path === "/api/student/overview" ? "/overview" : path.endsWith("/status") ? "/status"
+        : path.endsWith("/transcribe") ? "/transcribe" : "upload";
+      if (which === stuck) return hang(init);
+      if (which === "/status") return Response.json({ available: true, tenantId: input.recording.tenantId });
+      if (which === "/overview") return readyOverview();
+      if (which === "/transcribe") return Response.json(result);
+      return Response.json(input);
+    });
+    const click = (label: string) => root.find(item => item.textContent === label)!.click();
+    const text = (attr: string) => root.find(item => item.attrs.has(attr))?.textContent ?? "";
+    click("녹음 파일 열기"); await flush(); t.mock.timers.tick(10_000); await flush();
+    if (stuck === "/status") { assert.match(text("data-recording-status"), /사용할 수 없습니다/, stuck); panel.dispose(); continue; }
+    const picker = root.find(item => item.attrs.get("aria-label") === "PCM WAV 파일")!;
+    Object.assign(picker, { files: [new File(["RIFF", new Uint8Array(4), "WAVE", new Uint8Array(34)], "합성.wav")] });
+    picker.dispatchEvent(new Event("change"));
+    click("녹음 파일 업로드에 동의"); await flush(); t.mock.timers.tick(60_000); await flush(); await flush();
+    if (stuck === "upload") { assert.match(text("data-recording-status"), /저장을 확인하지 못했어요/, stuck); panel.dispose(); continue; }
+    if (stuck === "/overview") {
+      t.mock.timers.tick(10_000); await flush();
+      assert.match(text("data-attribution-status"), /과목 목록을 불러오지 못했어요/, stuck); panel.dispose(); continue;
+    }
+    click("전사 비용 사용에 동의하고 시작"); await flush(); t.mock.timers.tick(180_000); await flush(); await flush();
+    assert.match(text("data-recording-status"), /확인하지 못했어요.*비용이 발생할 수/, stuck);
+    panel.dispose();
+  }
+});

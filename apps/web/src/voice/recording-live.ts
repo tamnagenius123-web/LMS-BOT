@@ -3,6 +3,7 @@ import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
 import { createPcm16Segmenter, LIVE_CAP_SECONDS, type Pcm16Segment } from "./pcm16-segments.js";
 import type { Microphone } from "./microphone.js";
+import { bounded, RECORDING_TIMEOUT_MS } from "./bounded.js";
 
 const path = "/api/student/recordings";
 const cost = "이미 요청한 전사는 비용이 발생할 수 있어요.";
@@ -112,7 +113,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     reset(); const op = check0 = new AbortController();
     paint("checking", said.checking);
     try {
-      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: bounded(op.signal, RECORDING_TIMEOUT_MS.status) });
       const body = response.ok ? await response.json() : undefined;
       if (op.signal.aborted) return;
       if (body?.available !== true || typeof body.tenantId !== "string" || !body.tenantId.trim()) throw Error();
@@ -188,7 +189,8 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
   async function request(current: Run, url: string, init: RequestInit) {
     const op = new AbortController(); current.aborts.add(op);
     try {
-      const response = await send(url, { ...init, credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send(url, { ...init, credentials: "same-origin", cache: "no-store",
+        signal: bounded(op.signal, url.endsWith("/transcribe") ? RECORDING_TIMEOUT_MS.transcribe : RECORDING_TIMEOUT_MS.upload) });
       if (response.status === 401) throw new Fault("reauth");
       if (response.status === 403 || response.status === 503) throw new Fault("unavailable");
       return { response, body: response.ok ? await response.json() : undefined };

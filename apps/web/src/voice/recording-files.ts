@@ -3,6 +3,7 @@ import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
 import { browserMicrophone, type Microphone } from "./microphone.js";
 import { mountLiveRecording } from "./recording-live.js";
+import { bounded, RECORDING_TIMEOUT_MS } from "./bounded.js";
 
 const path = "/api/student/recordings";
 const noConnection = "녹음 및 전사 연결을 사용할 수 없습니다.";
@@ -67,7 +68,7 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     reset(); const op = operation = new AbortController();
     paint("checking", "녹음 및 전사 연결을 확인하고 있어요.");
     try {
-      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: bounded(op.signal, RECORDING_TIMEOUT_MS.status) });
       if (!response.ok) throw Error();
       const capability = await response.json();
       if (op.signal.aborted) return;
@@ -102,7 +103,7 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     paint("uploading", "녹음 파일을 저장하고 있어요.");
     try {
       const response = await send(path, { method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "content-type": "audio/wav", "x-recording-expected-tenant": tenant }, body: selected, signal: op.signal });
+        headers: { "content-type": "audio/wav", "x-recording-expected-tenant": tenant }, body: selected, signal: bounded(op.signal, RECORDING_TIMEOUT_MS.upload) });
       if (op.signal.aborted) return;
       if (!response.ok) { failed(response); return; }
       const body = await response.json();
@@ -120,7 +121,7 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     paint("transcribing", "전사 처리 중입니다.");
     try {
       const response = await send(path + "/transcribe", { method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(input), signal: op.signal });
+        headers: { "content-type": "application/json" }, body: JSON.stringify(input), signal: bounded(op.signal, RECORDING_TIMEOUT_MS.transcribe) });
       if (op.signal.aborted) return;
       if (!response.ok) { failed(response); return; }
       const result = await response.json();

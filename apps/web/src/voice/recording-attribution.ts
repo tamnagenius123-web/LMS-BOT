@@ -1,4 +1,5 @@
 import type { ArtifactRef } from "../../../../packages/contracts/src/artifacts.js";
+import { bounded, RECORDING_TIMEOUT_MS } from "./bounded.js";
 
 // U40 (F4-R11): the student says which course and class meeting an uploaded
 // recording belongs to. Courses and meeting days come from the student's own
@@ -51,7 +52,7 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
     const op = operation = new AbortController();
     paint("과목 목록을 불러오고 있어요.", false);
     try {
-      const response = await send("/api/student/overview", { credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send("/api/student/overview", { credentials: "same-origin", cache: "no-store", signal: bounded(op.signal, RECORDING_TIMEOUT_MS.overview) });
       if (op.signal.aborted) return;
       if (!response.ok) throw Error();
       const view = await response.json();
@@ -78,7 +79,7 @@ export function mountRecordingAttribution(root: HTMLElement, send: typeof fetch)
     try {
       for (const recording of targets) {
         const response = await send("/api/student/recordings/attribute", { method: "POST", credentials: "same-origin",
-          cache: "no-store", headers: { "content-type": "application/json" }, signal: op.signal,
+          cache: "no-store", headers: { "content-type": "application/json" }, signal: bounded(op.signal, RECORDING_TIMEOUT_MS.attribute),
           body: JSON.stringify({ recording, selection: { courseKey: course.value, date: date.value } }) });
         if (op.signal.aborted) return;
         body = await response.json().catch(() => null);
