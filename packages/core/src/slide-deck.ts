@@ -48,20 +48,14 @@ const locatorOf = (ref: EvidenceRef): string => {
   return a.kind === "span" ? `chars ${a.start}–${a.end}` : "whole source";
 };
 
-/** Outline an SK04 study summary into a minimal-report deck; every bullet keeps its source anchors as citations. */
-export function deckFromSummary(summary: StudySummary, input: {
-  profile: ProfilePin; course: string; title: string; subtitle: string; meta: string; sourceTitles: Readonly<Record<string, string>>;
-  template?: string;
-}): ReportDeckSpec {
-  const template = templateOf(input.template ?? "minimal-report");
-  const MAX_BULLETS = template.maxBullets, MAX_CLOSING_SOURCES = template.maxClosingSources;
-  if (!summary.points.length) throw new Error("a deck needs at least one summary point");
+/** One citation registry per deck: each distinct cited anchor becomes a numbered source, in first-cited order. */
+export function sourceRegistry(sourceTitles: Readonly<Record<string, string>>) {
   const sources: ReportSource[] = [], keyOf = new Map<string, string>();
-  const cite = (ref: EvidenceRef) => {
+  const cite = (ref: EvidenceRef): string => {
     const id = JSON.stringify([ref.artifactId, ref.revisionId, ref.anchor]);
     let key = keyOf.get(id);
     if (!key) {
-      const title = input.sourceTitles[ref.artifactId];
+      const title = Object.hasOwn(sourceTitles, ref.artifactId) ? sourceTitles[ref.artifactId] : undefined;
       if (!title) throw new Error(`no title for cited source ${ref.artifactId}`);
       key = `S${sources.length + 1}`;
       keyOf.set(id, key);
@@ -69,28 +63,49 @@ export function deckFromSummary(summary: StudySummary, input: {
     }
     return key;
   };
+  return { sources, cite };
+}
+
+/** Content slides for one titled group of bullets, split at the template's bullet limit. */
+export function contentSlides(idPrefix: string, kicker: string, title: string, bullets: readonly ReportBullet[], maxBullets: number): ReportSlide[] {
+  const parts = Math.ceil(bullets.length / maxBullets);
+  return Array.from({ length: parts }, (_, i): ReportSlide => ({ id: `${idPrefix}-${i + 1}`, type: "content", kicker,
+    title: parts > 1 ? `${title} (${i + 1}/${parts})` : title, bullets: bullets.slice(i * maxBullets, (i + 1) * maxBullets) }));
+}
+
+/** Closing slides that list every source key, split at the template's closing limit. */
+export function closingSlides(sources: readonly ReportSource[], maxClosingSources: number): ReportSlide[] {
+  const pages = Math.ceil(sources.length / maxClosingSources);
+  return Array.from({ length: pages }, (_, i): ReportSlide => ({ id: `closing-${i + 1}`,
+    type: "closing", title: pages > 1 ? `출처 (${i + 1}/${pages})` : "출처",
+    sources: sources.slice(i * maxClosingSources, (i + 1) * maxClosingSources).map(s => s.key) }));
+}
+
+/** The registered template a deck names; throws for an unknown id. */
+export const reportTemplate = (id: string): SlideTemplate => templateOf(id);
+
+/** Outline an SK04 study summary into a minimal-report deck; every bullet keeps its source anchors as citations. */
+export function deckFromSummary(summary: StudySummary, input: {
+  profile: ProfilePin; course: string; title: string; subtitle: string; meta: string; sourceTitles: Readonly<Record<string, string>>;
+  template?: string;
+}): ReportDeckSpec {
+  const template = templateOf(input.template ?? "minimal-report");
+  if (!summary.points.length) throw new Error("a deck needs at least one summary point");
+  const { sources, cite } = sourceRegistry(input.sourceTitles);
   const bullets = summary.points.map(point => {
     if (!point.anchors.length) throw new Error("an uncited summary point cannot become a slide bullet");
     return { text: point.text, sources: [...new Set(point.anchors.map(cite))] };
   });
-  const content: ReportSlide[] = [];
-  for (let i = 0; i < bullets.length; i += MAX_BULLETS) {
-    const part = content.length + 1, parts = Math.ceil(bullets.length / MAX_BULLETS);
-    content.push({ id: `content-${part}`, type: "content", kicker: input.course,
-      title: parts > 1 ? `${input.title} (${part}/${parts})` : input.title, bullets: bullets.slice(i, i + MAX_BULLETS) });
-  }
+  const content = contentSlides("content", input.course, input.title, bullets, template.maxBullets);
   // The coverage statement travels with the deck so a partial source is never presented as the whole.
   const desc = summary.coverage.complete ? "원문 전체를 근거로 정리했습니다."
     : `원문 일부만 근거로 정리했습니다. 빠진 구간: ${summary.coverage.missing.join(", ")}`;
-  const closingPages = Math.ceil(sources.length / MAX_CLOSING_SOURCES);
   return { profile: input.profile, template: template.id, templateRevision: template.revision, mode: template.mode, sources,
     slides: [
       { id: "cover", type: "cover", kicker: input.course, title: input.title, subtitle: input.subtitle, meta: input.meta },
       { id: "section-1", type: "section", index: "01", title: "핵심 정리", desc },
       ...content,
-      ...Array.from({ length: closingPages }, (_, i): ReportSlide => ({ id: `closing-${i + 1}`,
-        type: "closing", title: closingPages > 1 ? `출처 (${i + 1}/${closingPages})` : "출처",
-        sources: sources.slice(i * MAX_CLOSING_SOURCES, (i + 1) * MAX_CLOSING_SOURCES).map(s => s.key) })),
+      ...closingSlides(sources, template.maxClosingSources),
     ] };
 }
 
