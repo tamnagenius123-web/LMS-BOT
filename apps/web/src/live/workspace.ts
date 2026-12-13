@@ -15,7 +15,9 @@ export type ProofKind = "drive-upload" | "gmail-read" | "professor-draft" | "cal
 /** `unknown`: the request may have reached Google but no answer came back, so the recorded status must be re-read. */
 /** `reauth`: Google no longer honours the grant (U65), so the connection itself now says reconnect; re-read it. */
 export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string; unknown?: true; reauth?: true };
-const reauthCode = (data: Record<string, unknown>) => data.code === "reauth_required" || data.code === "credential_missing";
+// The connection record changed, so the pane re-reads it: a revoked grant (U65) or a scope now not granted (U95).
+const reauthCode = (data: Record<string, unknown>) => data.code === "reauth_required" || data.code === "credential_missing"
+  || data.code === "scope_not_granted";
 
 const STATUSES = ["verified", "synthetic", "missing", "revoked", "unavailable"];
 const REASONS = ["oauth_app_not_configured", "not_connected", "revoked", "reauth_required", "scope_not_granted",
@@ -74,6 +76,8 @@ const UNKNOWN_DRAFT = "응답을 받지 못해 Gmail에 초안이 만들어졌�
 const WRITES: readonly ProofKind[] = ["drive-upload", "professor-draft", "calendar-event"];
 const unknownFor = (kind: ProofKind) => kind === "professor-draft" ? UNKNOWN_DRAFT : UNKNOWN;
 const GOOGLE_BUSY = "Google에 요청이 몰려 잠시 처리하지 못했어요. 잠시 뒤 다시 시도해 주세요.";
+// U95: Google's typed reason (googleReason) for a refusal; a full Drive cannot be helped by trying again.
+const STORAGE_FULL = "Google Drive 저장공간이 가득 찼어요. 공간을 비운 뒤 다시 시도해 주세요.";
 
 /** Runs one operation. "done" carries the server's answer (with the Google id); "failed" the reason in Korean. */
 export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof fetch = fetch): Promise<ProofResult> {
@@ -93,7 +97,8 @@ export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof f
     if (response.status === 502) {
       const googleStatus = Number(data.googleStatus) || 0;
       // U93: a 429 means Google did not do it yet; a 5xx on a write may have happened at Google, so it is unknown
-      if (googleStatus === 429) return { status: "failed", reason: GOOGLE_BUSY };
+      if (googleStatus === 429 || data.googleReason === "rate_limited") return { status: "failed", reason: GOOGLE_BUSY };
+      if (data.googleReason === "storage_full") return { status: "failed", reason: STORAGE_FULL };
       if (googleStatus >= 500 && WRITES.includes(kind)) return { status: "failed", reason: unknownFor(kind), unknown: true };
       return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${googleStatus || "?"}).` };
     }
@@ -195,6 +200,8 @@ async function pick<T>(path: string, key: string, method: "GET" | "POST", fetche
     if (response.ok && data.status === "ok" && Array.isArray(data[key])) return { status: "ok", items: data[key] as T[] };
     if (response.status === 403) return { status: "failed", reason: "이 계정으로는 목록을 볼 수 없어요. 학생 계정으로 다시 로그인해 주세요.", retry: false };
     if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "목록을 불러오지 않았어요.", retry: false, ...reauthCode(data) ? { reauth: true as const } : {} };
+    if (response.status === 502 && data.googleReason === "storage_full") return { status: "failed", reason: STORAGE_FULL, retry: false };
+    if (response.status === 502 && (data.googleReason === "rate_limited" || Number(data.googleStatus) === 429)) return { status: "failed", reason: GOOGLE_BUSY, retry: true };
     if (response.status === 502) return { status: "failed", reason: `Google이 목록 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).`, retry: true };
     return { status: "failed", reason: "지금은 목록을 불러올 수 없어요.", retry: true };
   } catch { return { status: "failed", reason: OFFLINE, retry: true }; }

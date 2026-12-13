@@ -19,7 +19,7 @@ import { createGateMemory, createGateSheet, createSectionSlot, type SectionSlot 
 import { createLanding, type Landing } from "./onboarding/landing.js";
 import { createStage, type Stage } from "./onboarding/stage.js";
 import {
-  createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
+  accountPrefix, accountTag, adoptUnboundLive, createStore, deleteRecord, importLegacyPassed, LIVE_PREFIX, liveAccount, loadState, migrateLegacy, persist, saveRecord, syncFromStorage, tieredStorage,
   WARN_BLOCKED, type StorageLike,
 } from "./store.js";
 import { createSwitcher } from "./switcher.js";
@@ -84,9 +84,12 @@ export function boot(input: BootInput): AppContext {
   try { session = window.sessionStorage; } catch { session = null; }
   // Live keeps the student's own data apart from the preview's; option, theme and motion stay shared.
   const prefsStore = createStore(storage, warn);
-  const store = live ? createStore(storage, warn, LIVE_PREFIX) : prefsStore;
+  // U111: live data belongs to one verified account (core/store.ts accountTag). Until the connection read says which,
+  // nothing kept is read or written: a memory-only store, so a shared computer shows the next student none of it.
+  const unbound = () => createStore(tieredStorage(), () => {}, LIVE_PREFIX);
+  let store = live ? unbound() : prefsStore;
   // The onboarding record (DP03.3) under the same prefix, falling back to sessionStorage, then this page's memory.
-  const onbStore = createStore(tieredStorage(storage, session), warn, store.prefix);
+  let onbStore = live ? unbound() : createStore(tieredStorage(storage, session), warn, store.prefix);
 
   const review: ReviewState = fixtures ? resolveReview(location.search) : "live";
   const fresh = () => fixtures ? initialState(fixtures, {}, review) : liveInitialState();
@@ -303,6 +306,33 @@ export function boot(input: BootInput): AppContext {
   document.addEventListener("submit", e => { if (e.target instanceof Element && e.target.closest("#live-connection")) flow.submitted(); }, true);
 
   if (live) {
+    // U111: a verified account reads its own kept data; any other definite answer shows none. The tag is computed
+    // asynchronously, so a later answer wins over an earlier one still hashing.
+    let boundTag: string | null = null, bindSeq = 0;
+    const tagStorage = tieredStorage(storage, session);
+    const rebind = (tag: string | null) => {
+      if (tag === boundTag) return;
+      const carried = state.onboarding;
+      boundTag = tag;
+      if (tag) {
+        adoptUnboundLive([storage, session].filter((x): x is StorageLike => x !== null), tag);
+        store = createStore(storage, warn, accountPrefix(tag));
+        onbStore = createStore(tieredStorage(storage, session), warn, accountPrefix(tag));
+      } else { store = unbound(); onbStore = unbound(); }
+      const next: AppState = { ...loadState(store, fresh(), warn, prefsStore, onbStore), review: state.review, prefs: state.prefs };
+      // the first-run stage a signed-out student walked through to sign in carries into that account's first record
+      if (tag && !next.onboarding && carried) { next.onboarding = carried; persist(store, next, ["onboarding"], prefsStore, onbStore); }
+      commit(next, ["materials", "board", "notes", "inbox", "todos", "calendar", "plan", "study", "agent", "onboarding"], "sync");
+    };
+    const syncAccount = () => {
+      const who = liveAccount(live.snapshot().connection);
+      if (who.kind === "keep") return;
+      const seq = ++bindSeq;
+      if (who.kind === "unbind") rebind(null);
+      else void accountTag(tagStorage, who.loginId).then(tag => { if (seq === bindSeq) rebind(tag); }, () => {});
+    };
+    syncAccount();
+    live.subscribe(syncAccount);
     live.subscribe(() => {
       model = build();
       dialogs.refresh();

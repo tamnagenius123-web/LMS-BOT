@@ -314,3 +314,23 @@ test("a date digest withdrawn during the warm source-head check prevents cached 
   assert.equal(mutated, true); assert.equal(warm.status, "refused");
   assert.equal(h.calls.length, 1);
 });
+
+// U125: an assignment whose own body cancels it is labelled assignment-cancellation, quoted from text the student sees.
+// A span inside markup (a tag or an attribute such as alt text) is not shown, so that label is not accepted from it.
+test("assignment-cancellation is accepted from shown body text only, never from markup", async () => {
+  const body = '<p>이번 과제는 <b>취소되었습니다</b>.</p><img alt="과제 취소" src="x.png">';
+  const answer = (text: string) => JSON.stringify({ categories: [{ kind: "assignment-cancellation",
+    start: body.indexOf(text), end: body.indexOf(text) + text.length }], urgency: { level: "unspecified", spans: [] } });
+  const shown = setup(), source = await shown.publish(body, { kind: "assignment" });
+  shown.state.text = answer("취소되었습니다");
+  const result = await shown.open().classify(input(source));
+  assert.ok(result.status === "classified" && result.detail.outcome.status === "classified");
+  assert.deepEqual(result.detail.outcome.value.categories, [{ kind: "assignment-cancellation",
+    evidence: { start: body.indexOf("취소되었습니다"), end: body.indexOf("취소되었습니다") + 7, text: "취소되었습니다" } }]);
+  assert.match(shown.calls[0]!.instructions, /assignment-cancellation/);
+  const hidden = setup(), hiddenSource = await hidden.publish(body, { kind: "assignment" });
+  hidden.state.text = answer("과제 취소");
+  const refused = await hidden.open().classify(input(hiddenSource));
+  assert.equal(refused.status, "unresolved");
+  assert.equal(await readStoredNoticeClassification(hidden.vault, input(hiddenSource), hiddenSource, body), null);
+});

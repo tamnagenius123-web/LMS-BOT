@@ -72,5 +72,34 @@ try {
       }
     } finally { await ctx.close(); }
   }
-  console.log("PASS: all four live boards select a pinned course note, review safe quiz steps, and forget the result on hide.");
+  // DP04.59: 닫기 and Esc give keyboard focus back to the control that opened the quiz, never <body>, on every live board
+  // at 1440 and 390 (opened from the keyboard, as a keyboard user would).
+  for (const [width, height] of [[1440, 900], [390, 844]]) for (const ui of ["a", "b", "c", "d"]) {
+    const ctx = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
+    try {
+      const page = await ctx.newPage(); page.setDefaultTimeout(8000);
+      await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
+        if (url.pathname === "/api/student/connection") return route.fulfill({ json: { state: "connected", loginId: null,
+          credential: "sealed", verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null } });
+        if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", courses: [course], updatedAt: null } });
+        if (url.pathname === "/api/student/tasks") return route.fulfill({ json: { generationReady: true, tasks: [] } });
+        return route.fulfill({ status: 503, json: {} });
+      });
+      await page.goto(origin + "/?ui=" + ui + "&onboarding=0#board");
+      // option C's header key drops " 만들기" at narrow widths, so it is named 노트로 퀴즈 there
+      const open = page.getByRole("button", { name: /^노트로 퀴즈( 만들기)?$/ }).first(), dialog = page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" });
+      for (const how of ["닫기", "Escape"]) {
+        await open.focus(); await page.keyboard.press("Enter"); await dialog.waitFor();
+        if (how === "닫기") await dialog.getByRole("button", { name: "닫기" }).click(); else await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        const back = await page.evaluate(() => {
+          const a = document.activeElement; return !!a && a !== document.body && a.matches("[data-live-quiz]");
+        });
+        assert.equal(back, true, `${ui} ${width}: ${how} returns focus to the 노트로 퀴즈 control, not <body>`);
+      }
+    } finally { await ctx.close(); }
+  }
+  console.log("PASS: all four live boards select a pinned course note, review safe quiz steps, and forget the result on hide; 닫기 and Esc return focus to the opener at 1440 and 390.");
 } finally { await browser.close(); }

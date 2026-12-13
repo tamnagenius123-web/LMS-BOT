@@ -4,6 +4,7 @@
 // materials are pasted by the student.
 import { animate, DUR, EASE, flip as coreFlip, isReduced, SPRING } from "../../core/motion.js";
 import type { CourseView, Source, StageMark } from "../../core/types.js";
+import { overlayDepth } from "../../core/back.js";
 
 // ---------- DOM ----------
 // Resolved lazily (document.body until mount), so the pure state helpers stay importable where there is no DOM (tests).
@@ -242,3 +243,14 @@ export function createToaster(host: HTMLElement, life: Life) {
   return { toast, undoLast(): boolean { const u = lastUndo; lastUndo = null; if (u) { u(); return true; } return false; } };
 }
 export type Toaster = ReturnType<typeof createToaster>;
+
+/** U117: replaces a stale address with `hash` (location.replace: no new history entry, so Back goes to where the student
+ *  was before, and the hashchange keeps core's route in step). Under an open overlay it waits until every overlay has
+ *  closed, since changing the URL there would close the overlay and rewrite its entry. `ready` runs just before the
+ *  replacement and can call it off (false) when the student has moved on meanwhile. */
+export function replaceAddress(hash: string, ready: () => boolean): void {
+  const run = () => { if (location.hash !== hash && ready()) location.replace(hash); };
+  if (!overlayDepth()) { run(); return; }
+  const wait = () => setTimeout(() => { if (overlayDepth()) return; removeEventListener("popstate", wait); run(); }, 0);
+  addEventListener("popstate", wait);
+}

@@ -3,6 +3,7 @@ import { loadMappingSummary, type MappingSummaryLoad } from "./alignment-client.
 import { sectionWords } from "./alignment-review.js";
 import type { RecordingMappingSummary } from "../../../../packages/contracts/src/offline-mapping-wire.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
+import { studyRowWords } from "./study-words.js";
 import { readStudySource, studyBlockLabel, studyExcerpt, studyMarkerLabel, type DraftPin, type StudyEvidence, type StudyMarkerKind } from "./study-drafts.js";
 import { HIGHLIGHTER_KINDS, placeMarkers, type MarkerPlacement } from "../../../../packages/contracts/src/study-markers.js";
 
@@ -13,7 +14,8 @@ export function studyPageLink(vm: ViewModel): string {
 
 /** The same source-backed study page is available in every live notes layout. */
 export function renderStudentDrafts(host: HTMLElement, source: LiveSource, announce: (value: string) => void, available: boolean) {
-  const doc = host.ownerDocument, page = available ? source.snapshot().studyDrafts : undefined;
+  const doc = host.ownerDocument, snap = source.snapshot(), page = available ? snap.studyDrafts : undefined;
+  const overview = snap.overview?.status === "ready" ? snap.overview.courses : null;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text: string) => {
     const node = doc.createElement(tag); node.textContent = text; return node;
   };
@@ -28,8 +30,13 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
   }
   for (const row of page?.drafts ?? []) {
     const card = el("section", "");
-    card.append(el("h2", row.title), el("p", row.courseKey + " · " + row.weekKey),
-      el("p", row.overview), el("small", "초안 " + row.draft.revisionId));
+    // U115: the course's name and the week's dates, never the keys; the keys stay as evidence on the line
+    const words = studyRowWords(row, overview), meta = el("p", "");
+    meta.dataset.studyMeta = ""; meta.dataset.courseKey = row.courseKey; meta.dataset.weekKey = row.weekKey; meta.dataset.revisionId = row.draft.revisionId;
+    const course = el("span", words.course);
+    if (!words.courseKnown) course.title = row.courseKey;
+    meta.append(course, ` · ${words.week} · ${words.status}`);
+    card.append(el("h2", row.title), meta, el("p", row.overview));
     const trace = traceTo(doc, card, row.draft, announce);
     // U51.2: a visible legend for the marker kinds on this page (F5-R4: one kind, one meaning)
     const kinds = MARKER_ORDER.filter(k => row.units.some(u => u.markers.some(m => m.kind === k)));

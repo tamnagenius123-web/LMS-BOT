@@ -32,6 +32,8 @@ const anchorLabel = (a: MemoryReviewItem["evidence"][number]["anchor"]) =>
     ? a.startSeconds + "–" + a.endSeconds + "초" : "문자 " + a.start + "–" + a.end;
 
 
+const BLANK_STATEMENT = "저장할 문구를 입력해 주세요.";
+
 export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = fetch) {
   const doc = section.ownerDocument;
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, value = "") => {
@@ -181,7 +183,8 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
       box.append(note, label);
       const own = generation;
       if (now) box.append(button("내 문구로 현재 기억 바꾸기", () => {
-        if (own !== generation || !area.value.trim()) return;
+        if (own !== generation) return;
+        if (!area.value.trim()) { status.textContent = BLANK_STATEMENT; area.focus(); return; } // U106: never a silent no-op
         const action = now.state === "proposed" ? "edit-and-keep" : "edit-confirmed";
         void submit({ operationId: now.operationId, artifactId: now.artifactId, revisionId: now.revisionId, contentHash: now.contentHash,
           action, statement: area.value }, action, "수정한 문구를 기억에 저장했어요.", own, area.value);
@@ -199,7 +202,8 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
       label.append(input);
       editor.append(el("summary", item.state === "proposed" ? "수정해서 저장" : "저장한 문구 수정"), label, button("수정한 문구 저장", () => {
         const action = item.state === "proposed" ? "edit-and-keep" : "edit-confirmed";
-        if (input.value.trim()) void submit({ ...exact, action, statement: input.value }, action, "수정한 문구를 기억에 저장했어요.", current, input.value);
+        if (!input.value.trim()) { status.textContent = BLANK_STATEMENT; input.focus(); return; } // U106: never a silent no-op
+        void submit({ ...exact, action, statement: input.value }, action, "수정한 문구를 기억에 저장했어요.", current, input.value);
       }));
       card.append(editor);
     }

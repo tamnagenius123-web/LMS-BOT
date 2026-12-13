@@ -277,6 +277,39 @@ test("date pages carry a stored notice's class-cancellation span, and a withdraw
   assert.equal((await read()).find(x => x.artifactId === pin2.artifactId)?.cancellation, null);
 });
 
+// U125: an assignment whose own body says it is cancelled keeps its 'LMS 마감' candidate, marked with the body's
+// assignment-cancellation span (its stored classification of this exact revision, read without a model call).
+test("an assignment's LMS deadline carries its body's stored assignment-cancellation span, never dropped", async t => {
+  const f = await fixture(t);
+  const body = "<p>이번 과제는 <b>취소되었습니다</b>. 제출하지 않아도 됩니다.</p>", span = "취소되었습니다";
+  const classifier = (kind: string, text: string) => new NoticeClassificationStore({ vault: f.vault, release: "fixture",
+    modelProfileRevision: "fixture-profile", now: () => "2026-01-01T00:00:00Z", model: { async generate(req) {
+      const { body: read } = JSON.parse(req.input) as { body: string }, at = read.indexOf(text);
+      return { provider: "openai", model: "fixture-model", effort: "medium", text: JSON.stringify({
+        categories: [{ kind, start: at, end: at + text.length }], urgency: { level: "unspecified", spans: [] } }),
+        receipt: { providerRequestId: "fixture", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+    } } });
+  const due = "2026-12-14T14:59:59Z";
+  const cancelled = await f.seed("cancelled", { kind: "assignment", body, dueAt: due });
+  const plain = await f.seed("plain", { kind: "assignment", body: "<p>보고서를 제출하세요.</p>", dueAt: due });
+  assert.equal((await classifier("assignment-cancellation", span).classify({ ...f.owner, source: { ...cancelled, tenantId: f.owner.tenantId }, runId: "r1" })).status, "classified");
+  assert.equal((await classifier("submission", "제출하세요").classify({ ...f.owner, source: { ...plain, tenantId: f.owner.tenantId }, runId: "r1" })).status, "classified");
+  type Source = { artifactId: string; lmsDeadline?: { date: string; bodyCancellation?: unknown }; cancellation: unknown };
+  const read = async () => (await (await f.send({ action: "dates" })).json()).sources as Source[];
+  const first = await read(), mark = first.find(x => x.artifactId === cancelled.artifactId)!;
+  assert.equal(mark.lmsDeadline?.date, "2026-12-14", "the LMS deadline stays a candidate");
+  assert.deepEqual(mark.lmsDeadline?.bodyCancellation, { start: body.indexOf(span), end: body.indexOf(span) + span.length, text: span });
+  assert.equal(mark.cancellation, null, "an assignment cancellation is not a class cancellation");
+  assert.equal("bodyCancellation" in first.find(x => x.artifactId === plain.artifactId)!.lmsDeadline!, false);
+  // a later revision reinstates it and is classified as a submission: the mark is gone, the deadline stays
+  const revised = "<p>과제를 다시 진행합니다. 제출하세요.</p>";
+  const pin2 = await f.seed("cancelled", { kind: "assignment", body: revised, dueAt: due, revision: "r2" });
+  await classifier("submission", "제출하세요").classify({ ...f.owner, source: { ...pin2, tenantId: f.owner.tenantId }, runId: "r2" });
+  const again = (await read()).find(x => x.artifactId === pin2.artifactId)!;
+  assert.equal(again.lmsDeadline?.date, "2026-12-14");
+  assert.equal("bodyCancellation" in again.lmsDeadline!, false);
+});
+
 test("an attachment-only notice reads with its attachment count and the LMS link, never the file locators", async t => {
   const f = await fixture(t), lms = "https://canvas.ssu.ac.kr/courses/1/discussion_topics/9";
   const files = [{ name: "", sourceLocator: "https://canvas.ssu.ac.kr/files/555/download" },

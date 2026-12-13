@@ -306,3 +306,14 @@ test("a hidden-then-shown page still restores its parked note in the same sessio
   await f.reply(f.page());
   assert.equal(f.title.value, "Draft title");
 });
+
+test("red: a title of only spaces names the empty title, focuses it and sends nothing (U106)", async t => {
+  const f = fixture(t); await f.choose(); f.get("[data-new]").click();
+  f.title.value = "   "; f.body.value = "Draft body"; f.form.dispatchEvent(new Event("input"));
+  const before = f.calls.length;
+  f.submit();
+  assert.equal(f.calls.length, before, "nothing is sent");
+  assert.equal(f.get('[role="status"]').textContent, "노트 제목을 입력해 주세요.");
+  assert.equal(f.doc.focused, f.title, "focus goes to the title");
+  assert.equal(f.body.value, "Draft body");
+});
