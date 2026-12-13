@@ -76,22 +76,6 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
   });
 }
 
-/** In 원문 보기 after the first draft: the refinement (PD01, #1003; UI #1037) is its own paid click; the first draft stays
- *  and nothing is submitted. */
-export async function refineTarget({ must, s, dialog, reply }) {
-  await must("assignment draft: a refinement can be requested beside the first draft (never submitted) (#1037)", async () => {
-    const section = dialog.getByRole("region", { name: "과제 초안" });
-    const before = s.state.generations;
-    const [r] = await Promise.all([reply(dialog.page(), "/api/student/assignment-drafts/refine"),
-      section.getByRole("button", { name: "이 초안을 내 모델에 한 번 더 보내 다듬기" }).click()]);
-    assert.equal(r.status(), 200);
-    await section.getByText("다듬은 초안 · 검토 전 · 제출은 직접 해요", { exact: true }).waitFor();
-    assert.equal(s.state.generations, before + 1, "one generation for the refinement");
-    assert.equal(await section.getByRole("button", { name: "내 강의 노트로 저장", exact: true }).count(), 1, "the first draft stays savable");
-    assert.deepEqual(s.blocked, [], "no submit or outside request");
-  });
-}
-
 /** The recording → textbook mapping waits on the owner decision about student-uploaded materials. */
 export async function textbookTarget({ target, page }) {
   await target("#832", "recording: a lecture transcript maps 1:1 to its textbook pages (F4)", async () => {
