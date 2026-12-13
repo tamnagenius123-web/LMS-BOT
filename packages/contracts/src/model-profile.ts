@@ -1,5 +1,7 @@
 import { MODEL_CATALOG, type ModelCatalogEntry, type RoutingRoute } from "./model-routing.js";
-import { TASK_CAPABILITY_EVIDENCE, type TaskCapabilityEvidence } from "./task-capability.js";
+import {
+  EFFORT_CALIBRATIONS, TASK_CAPABILITY_EVIDENCE, type EffortCalibrationRecord, type TaskCapabilityEvidence,
+} from "./task-capability.js";
 import { LANDED_ADAPTER_CONTROLS, aaVariantLevel, type NativeEffortControl, type ThinkingLevel } from "./thinking-budget.js";
 
 // Task-specific model profiles (MR01): a consumer adapter over the BK10
@@ -43,10 +45,13 @@ export interface TaskModelProfile {
   // MR03: this entry's task-class capability records (empty = no task class
   // measured, so no automatic assignment for any class).
   taskCapabilities: readonly TaskCapabilityEvidence[];
+  // MR04: this entry's paired effort calibrations (empty = same-variant evidence only).
+  effortCalibrations: readonly EffortCalibrationRecord[];
 }
 
 export function profileOf(entry: ModelCatalogEntry,
-  evidence: readonly TaskCapabilityEvidence[] = TASK_CAPABILITY_EVIDENCE): TaskModelProfile {
+  evidence: readonly TaskCapabilityEvidence[] = TASK_CAPABILITY_EVIDENCE,
+  calibrations: readonly EffortCalibrationRecord[] = EFFORT_CALIBRATIONS): TaskModelProfile {
   const benchmarks: BenchmarkEvidence[] = entry.aa ? [{ suite: AA_INTELLIGENCE_INDEX, score: entry.aa.intelligenceIndex,
     variant: entry.aa.variant, level: aaVariantLevel(entry.aa.variant), sourceUrl: entry.aa.sourceUrl, retrievedAt: entry.aa.retrievedAt }] : [];
   const cost = entry.priced && entry.inputPriceUsdPerMillion !== null && entry.outputPriceUsdPerMillion !== null
@@ -55,7 +60,8 @@ export function profileOf(entry: ModelCatalogEntry,
   return { route: entry.route, modelId: entry.modelId, benchmarks, reasoningControl: LANDED_ADAPTER_CONTROLS[entry.route] ?? null,
     modality, tier: /flash/i.test(entry.modelId) ? "flash" : "standard", cost,
     routable: modality === "text" && cost !== null && benchmarks.length > 0,
-    taskCapabilities: evidence.filter(e => e.providerRoute === entry.route && e.modelId === entry.modelId) };
+    taskCapabilities: evidence.filter(e => e.providerRoute === entry.route && e.modelId === entry.modelId),
+    effortCalibrations: calibrations.filter(c => c.providerRoute === entry.route && c.modelId === entry.modelId) };
 }
 
 export const MODEL_PROFILES: readonly TaskModelProfile[] = MODEL_CATALOG.map(e => profileOf(e));
