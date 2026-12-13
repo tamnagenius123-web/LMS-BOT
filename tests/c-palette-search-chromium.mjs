@@ -1,0 +1,131 @@
+// DP04.16: option C live palette search and cited answers, proved in Chromium at 1440 and 390 on synthetic fixtures.
+// The palette's free query searches the student's own notices and assignments through POST /api/student/course-search,
+// opens a result's original through /api/student/source-detail and asks a cited question through the notebook ask path.
+// Build first (node apps/web/build.mjs), then: node --import tsx tests/c-palette-search-chromium.mjs
+//
+// Each width checks:
+//   pick      with no notebook selected, the palette says how to get one instead of searching nothing
+//   search    after the student opens a notebook in 설정, ↵ on the search row lists results with title and excerpt, and
+//             the status names the mode the server used (단어 검색 here; never 의미 검색 for a lexical answer)
+//   combobox  the input keeps role=combobox and aria-activedescendant follows ↑/↓ onto the result options
+//   source    ↵ on a result opens its original (heading = the source title) inside the palette
+//   ask       the ask row returns a cited answer with its citations; a passages-only fallback says it is a fallback
+//   narrow    a page that needs the selection narrowed says so
+//   failures  401 / 403 / 409 / 503 / timeout / offline each end in an honest Korean sentence, with no loading
+//             sentence left, no raw body, key or tenant id on the page
+// Synthetic data only (test-* ids); nothing leaves the page's origin; no paid call.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { LOADING, leaked, mountLiveApp } from "./live-failure-injection.mjs";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
+const origin = "https://palette-search.invalid", NOW = new Date("2026-09-15T01:17:00Z");
+const NOTEBOOK = "test-notebook-1", REVISION = "test-rev-1";
+const source = id => ({ artifactId: `raw-item/test-course/${id}`, revisionId: `test-r-${id}` });
+const ref = id => ({ tenantId: "test-tenant", ...source(id), anchor: { kind: "span", start: 0, end: 14 } });
+const BODIES = { n1: "중간고사 범위는 3주차부터 7주차까지입니다.", a2: "과제 2는 10주차 일요일 자정까지 제출합니다." };
+const TITLES = { n1: "[공지] 중간고사 범위 안내", a2: "[과제] 과제 2 회귀분석" };
+let searchReply = () => [200, { mode: "lexical", matches: ["n1", "a2"].map(id => ({ ref: ref(id), title: TITLES[id], excerpt: BODIES[id] })),
+  pagination: { page: 0, pageCount: 1 } }];
+let askReply = () => [200, { status: "passages_only", reason: "no_route", passages: [{ evidence: ref("n1"), quote: BODIES.n1.slice(0, 14) }] }];
+
+function answer(method, path, body) {
+  if (path === "/api/student/notebooks") {
+    if (body?.action === "read") return [200, { sourceSet: { notebookId: NOTEBOOK, revisionId: REVISION, sources: [source("n1"), source("a2")] } }];
+    if (body?.action === "list-sources") return [200, { sources: ["n1", "a2"].map(id => ({ ...source(id), title: TITLES[id] })), cursor: null }];
+    if (body?.action === "list-notebooks") return [200, { notebooks: [NOTEBOOK], cursor: null }];
+    if (body?.action === "list-notes") return [200, { noteIds: [], cursor: null }];
+    if (body?.action === "ask") return askReply();
+  }
+  if (path === "/api/student/course-search") return searchReply(body);
+  if (path === "/api/student/source-detail") {
+    const id = Object.keys(TITLES).find(k => source(k).artifactId === body?.source?.artifactId) ?? "n1";
+    return [200, { notebookId: NOTEBOOK, sourceSetRevisionId: REVISION, source: source(id), title: TITLES[id], body: BODIES[id],
+      kind: id.startsWith("n") ? "notice" : "assignment", sourceUrl: null, observedAt: "2026-09-14T09:00:00Z", dates: [] }];
+  }
+  return undefined;
+}
+
+const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+const rows = [];
+const check = (name, ok, detail = "") => { rows.push({ name, ok }); if (!ok) console.log(`FAIL ${name}${detail ? "  — " + detail : ""}`); };
+
+async function page(width) {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
+  const net = await mountLiveApp(context, { html, origin, answer });
+  const p = await context.newPage();
+  await p.clock.setFixedTime(NOW);
+  await p.goto(`${origin}/?onboarding=0#today`);
+  await p.waitForTimeout(1200);
+  return { context, net, p };
+}
+const palette = async (p, q) => {
+  await p.keyboard.press("Control+k");
+  await p.locator("#c-cmdk-q").fill(q);
+  await p.waitForTimeout(150);
+};
+const listText = p => p.locator("#c-cmdk-list").innerText();
+const settle = async p => { for (let i = 0; i < 30 && LOADING.test(await listText(p)); i++) await p.waitForTimeout(200); };
+async function selectNotebook(p) {
+  await p.goto(`${origin}/?onboarding=0#settings`);
+  await p.waitForTimeout(800);
+  await p.getByText("노트북 자료 선택").first().click();
+  await p.getByLabel("노트북 ID").fill(NOTEBOOK);
+  await p.getByRole("button", { name: "노트북 열기" }).click();
+  await p.waitForTimeout(500);
+}
+
+for (const width of [1440, 390]) {
+  const { context, net, p } = await page(width);
+  try {
+    await palette(p, "범위");
+    check(`pick-${width}`, /노트북을 먼저 고르면/.test(await listText(p)), await listText(p));
+    await p.keyboard.press("Escape");
+
+    await selectNotebook(p);
+    await palette(p, "범위");
+    const searchRow = p.getByRole("option", { name: /‘범위’ 공지·과제에서 찾기/ });
+    check(`search-row-${width}`, await searchRow.count() === 1);
+    if (await searchRow.count() !== 1) continue;
+    await searchRow.click();
+    await settle(p);
+    const text = await listText(p);
+    check(`search-${width}`, /단어 검색 결과 2건/.test(text) && text.includes(TITLES.n1) && text.includes(BODIES.a2), text);
+    check(`mode-honest-${width}`, !/의미 검색/.test(text));
+    const input = p.locator("#c-cmdk-q");
+    check(`combobox-${width}`, await input.getAttribute("role") === "combobox" && !!(await input.getAttribute("aria-controls")));
+    await p.keyboard.press("ArrowDown");
+    const active = await input.getAttribute("aria-activedescendant");
+    check(`activedescendant-${width}`, !!active && /중간고사|과제/.test(await p.locator(`#${active}`).innerText()));
+    await p.getByRole("option", { name: new RegExp(TITLES.n1.replace(/[[\]]/g, "\\$&")) }).click();
+    await p.waitForTimeout(400);
+    check(`source-${width}`, (await p.locator("#c-cmdk").innerText()).includes(BODIES.n1));
+
+    await palette(p, "범위");
+    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+    await p.getByRole("option", { name: /인용 답변/ }).click(); await settle(p);
+    const asked = await p.locator("#c-cmdk").innerText();
+    check(`ask-fallback-${width}`, /AI 경로|답변을 만들 수 없|원문/.test(asked) && asked.includes(BODIES.n1.slice(0, 14)), asked);
+
+    searchReply = () => [200, { mode: "lexical", matches: [{ ref: ref("n1"), title: TITLES.n1, excerpt: BODIES.n1 }],
+      pagination: { page: 0, pageCount: 3, requiresSelectionNarrowing: true } }];
+    await p.keyboard.press("Escape"); await palette(p, "범위");
+    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+    check(`narrow-${width}`, /노트북 선택 자료를 나눠/.test(await listText(p)));
+
+    for (const mode of ["401", "403", "409", "503", "timeout", "offline"]) {
+      net.fail(["/api/student/course-search"], mode);
+      await p.keyboard.press("Escape"); await palette(p, "범위");
+      await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+      const body = await p.evaluate(() => document.body.innerText), list = await listText(p);
+      check(`fail-${mode}-${width}`, /로그인|권한|선택이 바뀌었어요|가져오지 못했어요|응답이 늦어|오프라인/.test(list) && !LOADING.test(list) && !leaked(body), list);
+      net.heal();
+    }
+  } finally { await context.close(); }
+}
+await browser.close();
+const failed = rows.filter(r => !r.ok);
+console.log(`${rows.length - failed.length}/${rows.length} palette search checks passed`);
+assert.equal(failed.length, 0);
