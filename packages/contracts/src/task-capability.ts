@@ -112,24 +112,119 @@ export function validateTaskCapabilityEvidence(e: TaskCapabilityEvidence, catalo
 // What a task asks of a model: the class, the class benchmark and its bar.
 export interface TaskCapabilityRequirement extends TaskClass { benchmarkName: string; minScore: number }
 
-export type TaskCapabilityEligibility =
-  | { eligible: true; evidence: TaskCapabilityEvidence }
+// T2b effort-variant preservation (MR04; delta §3.3, §1.5). Benchmark effort
+// is part of the evidence identity: by default evidence counts only at the
+// variant it was measured at. Crossing variants needs an approved, paired
+// calibration for the same model, task class and benchmark family/version, at
+// the calibration revision the caller pins. A calibration never extrapolates to
+// another task class, and a stale or unapproved one is no calibration.
+export interface EffortCalibrationRecord extends TaskClass {
+  calibrationId: string;
+  calibrationRevision: string;
+  calibrationHash: string; // sha256 hex of the paired evaluation results
+  modelId: string;
+  providerRoute: RoutingRoute;
+  benchmarkName: string;
+  benchmarkVersion: string;
+  fromVariant: ThinkingLevel; // the measured variant
+  toVariant: ThinkingLevel; // the variant the calibration licenses
+  pairedSampleCount: number; // the same items evaluated at both settings
+  observedDelta: number; // score at toVariant minus score at fromVariant
+  uncertainty: { low: number; high: number; level: number }; // interval on the delta
+  approvalStatus: "approved" | "proposed" | "rejected";
+  provenance: CapabilityProvenance;
+}
+
+// No paired calibration has been run (2026-12-13): every assignment needs
+// same-variant evidence.
+export const EFFORT_CALIBRATIONS: readonly EffortCalibrationRecord[] = [];
+
+export function validateEffortCalibration(c: EffortCalibrationRecord, catalog: readonly ModelCatalogEntry[]): string[] {
+  const inCatalog = catalog.some(e => e.route === c.providerRoute && e.modelId === c.modelId);
+  return [...(inCatalog ? [] : [`${c.providerRoute}/${c.modelId} is not a BK10 catalog entry`]), ...calibrationShapeProblems(c)];
+}
+
+// The record's own consistency; catalog membership is checked where records
+// enter the catalog (validateEffortCalibration over EFFORT_CALIBRATIONS).
+function calibrationShapeProblems(c: EffortCalibrationRecord): string[] {
+  const problems: string[] = [];
+  if (!TASK_CAPABILITY_CLASSES.some(x => x.taskType === c.taskType && x.subShape === c.subShape))
+    problems.push(`${taskClassKey(c)} is not a capability class`);
+  for (const k of ["calibrationId", "calibrationRevision", "benchmarkName", "benchmarkVersion"] as const)
+    if (!nonblank(c[k])) problems.push(`${k} is blank`);
+  if (!SHA256.test(c.calibrationHash)) problems.push("calibration hash is not sha256 hex");
+  if (c.fromVariant === c.toVariant) problems.push("a calibration pairs two different variants");
+  if (!Number.isInteger(c.pairedSampleCount) || c.pairedSampleCount < 1) problems.push("paired sample count must be a positive integer");
+  const u = c.uncertainty;
+  if (![c.observedDelta, u.low, u.high].every(Number.isFinite) || !(u.low <= c.observedDelta && c.observedDelta <= u.high) || !(u.level > 0 && u.level < 1))
+    problems.push("observed delta must lie inside a stated uncertainty interval");
+  if (!nonblank(c.provenance.reference) || !DAY.test(c.provenance.retrievedAt)) problems.push("provenance needs a reference and a retrieval date");
+  return problems;
+}
+
+export type EffortCompatibility =
+  | { eligible: true; basis: "same-variant"; measuredVariant: ThinkingLevel; requestedLevel: ThinkingLevel; calibration: null;
+      effectiveScore: number }
+  | { eligible: true; basis: "calibrated"; measuredVariant: ThinkingLevel; requestedLevel: ThinkingLevel;
+      calibration: EffortCalibrationRecord; effectiveScore: number }
   | { eligible: false; reason: string };
 
-// Exact-class, same-variant eligibility over one model's records. Evidence
-// for another class, another sub-shape, another effort variant or an older
+// The T2b gate for one evidence record (which fixes the model, the task class
+// and the measured variant) at the requested level. Same variant passes as
+// measured. Otherwise only an approved calibration at `calibrationRevision`
+// for this exact model, class, benchmark and variant pair is admissible, and
+// the score it yields is the measured score shifted by the delta's LOWER
+// uncertainty bound, never by the point estimate. A null revision admits no
+// calibration at all.
+export function isEvidenceEligible(evidence: TaskCapabilityEvidence, requestedLevel: ThinkingLevel,
+  calibrationRevision: string | null, calibrations: readonly EffortCalibrationRecord[]): EffortCompatibility {
+  const measuredVariant = evidence.measuredEffortVariant;
+  if (measuredVariant === requestedLevel)
+    return { eligible: true, basis: "same-variant", measuredVariant, requestedLevel, calibration: null, effectiveScore: evidence.score };
+  const pair = calibrations.filter(c => c.providerRoute === evidence.providerRoute && c.modelId === evidence.modelId
+    && c.taskType === evidence.taskType && c.subShape === evidence.subShape && c.benchmarkName === evidence.benchmarkName
+    && c.benchmarkVersion === evidence.benchmarkVersion && c.fromVariant === measuredVariant && c.toVariant === requestedLevel);
+  const refuse = (why: string): EffortCompatibility =>
+    ({ eligible: false, reason: `evidence measured at ${measuredVariant} is not evidence at ${requestedLevel}: ${why}` });
+  if (pair.length === 0) return refuse("no paired calibration for this model, task class and benchmark");
+  if (calibrationRevision === null) return refuse("no calibration revision is pinned");
+  const current = pair.filter(c => c.calibrationRevision === calibrationRevision);
+  if (current.length === 0) return refuse(`calibration is stale (not at revision ${calibrationRevision})`);
+  const approved = current.find(c => c.approvalStatus === "approved" && calibrationShapeProblems(c).length === 0);
+  if (!approved) return refuse("calibration is not approved or not valid");
+  return { eligible: true, basis: "calibrated", measuredVariant, requestedLevel, calibration: approved,
+    effectiveScore: evidence.score + approved.uncertainty.low };
+}
+
+export interface CalibrationContext { revision: string | null; records: readonly EffortCalibrationRecord[] }
+export const NO_CALIBRATION: CalibrationContext = { revision: null, records: [] };
+
+export type TaskCapabilityEligibility =
+  | { eligible: true; evidence: TaskCapabilityEvidence; compatibility: Extract<EffortCompatibility, { eligible: true }> }
+  | { eligible: false; reason: string };
+
+// Exact-class eligibility over one model's records at the level it will run.
+// Evidence for another class, another sub-shape, another benchmark or an older
 // task-type version is never borrowed; owner-pinned, unmeasured, stale and
-// rejected records never qualify.
+// rejected records never qualify; another effort variant counts only through
+// isEvidenceEligible. The best effective score decides.
 export function taskCapabilityEligibility(records: readonly TaskCapabilityEvidence[], req: TaskCapabilityRequirement,
-  level: ThinkingLevel): TaskCapabilityEligibility {
+  level: ThinkingLevel, calibration: CalibrationContext = NO_CALIBRATION): TaskCapabilityEligibility {
   const key = taskClassKey(req);
   const current = TASK_TYPE_CATALOG.find(x => x.manifest.taskType === req.taskType)?.manifest.manifestVersion;
   const matching = records.filter(r => r.taskType === req.taskType && r.subShape === req.subShape
-    && r.benchmarkName === req.benchmarkName && r.measuredEffortVariant === level
-    && r.taskTypeVersion === current && AUTO_ASSIGNABLE_STATUSES.includes(r.evidenceStatus));
+    && r.benchmarkName === req.benchmarkName && r.taskTypeVersion === current && AUTO_ASSIGNABLE_STATUSES.includes(r.evidenceStatus));
   if (matching.length === 0) return { eligible: false, reason: `no ${req.benchmarkName} evidence for ${key} measured at ${level}` };
-  const best = [...matching].sort((a, b) => b.score - a.score || b.observedAt.localeCompare(a.observedAt))[0]!;
-  if (best.score < req.minScore)
-    return { eligible: false, reason: `${req.benchmarkName} ${best.score} for ${key} at ${level} is below ${req.minScore}` };
-  return { eligible: true, evidence: best };
+  const reasons: string[] = [];
+  const usable: { evidence: TaskCapabilityEvidence; compatibility: Extract<EffortCompatibility, { eligible: true }> }[] = [];
+  for (const evidence of matching) {
+    const compatibility = isEvidenceEligible(evidence, level, calibration.revision, calibration.records);
+    if (compatibility.eligible) usable.push({ evidence, compatibility }); else reasons.push(compatibility.reason);
+  }
+  if (usable.length === 0) return { eligible: false, reason: `no ${req.benchmarkName} evidence for ${key} usable at ${level} (${reasons.join("; ")})` };
+  const best = usable.sort((a, b) => b.compatibility.effectiveScore - a.compatibility.effectiveScore
+    || b.evidence.observedAt.localeCompare(a.evidence.observedAt))[0]!;
+  if (best.compatibility.effectiveScore < req.minScore)
+    return { eligible: false, reason: `${req.benchmarkName} ${best.compatibility.effectiveScore} for ${key} at ${level} is below ${req.minScore}` };
+  return { eligible: true, ...best };
 }
