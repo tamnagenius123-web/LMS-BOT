@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 299 + GitHub PR merged_at timeline",
-  "units_revision": 299,
-  "total_units": 326,
+  "generated_from": "units.json revision 300 + GitHub PR merged_at timeline",
+  "units_revision": 300,
+  "total_units": 328,
   "states": {
-    "merged": 266,
+    "merged": 268,
     "blocked_source": 7,
     "unclaimed": 42,
     "claimed": 10,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 266,
+  "merged_units_on_curve": 268,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T05:24:57+09:00",
-  "merged_prs_total": 1277,
+  "last_unit_merge_kst": "2026-12-14T05:30:38+09:00",
+  "merged_prs_total": 1284,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T05:30:58+09:00",
+  "last_pr_merge_kst": "2026-12-14T05:38:05+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -68,7 +68,7 @@
     "12-14 02:00": 85,
     "12-14 03:00": 67,
     "12-14 04:00": 27,
-    "12-14 05:00": 30
+    "12-14 05:00": 37
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -82,12 +82,12 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 229,
+      "descendants_total": 231,
       "descendants_not_merged": 59
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 207,
+      "descendants_total": 209,
       "descendants_not_merged": 44
     }
   },
@@ -236,10 +236,10 @@
       }
     },
     "1.5.0": {
-      "total": 97,
+      "total": 99,
       "states": {
         "blocked_authorization": 1,
-        "merged": 84,
+        "merged": 86,
         "unclaimed": 3,
         "claimed": 9
       }
@@ -266,7 +266,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 709,
+  "version_edges": 714,
   "version_order_violations": 18,
   "cross_version_flows": [
     {
@@ -322,7 +322,7 @@
     {
       "from": "0.4.0",
       "to": "1.5.0",
-      "count": 15
+      "count": 16
     },
     {
       "from": "0.6.0",
