@@ -8,7 +8,7 @@ import type { HandoffView } from "../../../../packages/contracts/src/login-hando
 // verification is not bound). The proof is sent once and never kept.
 
 export type HandoffRead = { status: "ready"; handoff: HandoffView } | { status: "unavailable" };
-export type HandoffAction = { status: "resumed" | "not_verified" | "cancelled" | "expired" | "not_open" | "no_handoff"; handoff: HandoffView }
+export type HandoffAction = { status: "open" | "resumed" | "not_verified" | "cancelled" | "expired" | "not_open" | "no_handoff"; handoff: HandoffView }
   | { status: "unavailable" };
 
 const base = "/api/student/login-handoff";
@@ -29,13 +29,15 @@ export async function loadLoginHandoff(fetcher: typeof fetch = fetch): Promise<H
   } catch { return { status: "unavailable" }; }
 }
 
-const ACTION_STATUSES = new Set(["resumed", "not_verified", "cancelled", "expired", "not_open", "no_handoff"]);
+const ACTION_STATUSES = new Set(["open", "resumed", "not_verified", "cancelled", "expired", "not_open", "no_handoff"]);
 
-export async function requestLoginHandoff(action: "resume" | "cancel", fetcher: typeof fetch = fetch,
+// "open": the student chooses to finish the school login after a
+// needs_user_action outcome (the connect response itself stores nothing).
+export async function requestLoginHandoff(action: "open" | "resume" | "cancel", fetcher: typeof fetch = fetch,
   credentials?: { loginId: string; password: string }): Promise<HandoffAction> {
   try {
     const body = action === "resume" ? { kind: "credentials", ...credentials } : {};
-    const response = await fetcher(`${base}/${action}`, init("POST", body));
+    const response = await fetcher(action === "open" ? base : `${base}/${action}`, init("POST", body));
     const reply = await response.json().catch(() => null) as { status?: unknown; handoff?: unknown } | null;
     const status = typeof reply?.status === "string" && ACTION_STATUSES.has(reply.status) ? reply.status as Exclude<HandoffAction["status"], "unavailable"> : null;
     return status && isView(reply?.handoff) ? { status, handoff: reply.handoff } : { status: "unavailable" };

@@ -11,3 +11,6 @@
 .set-ws .ws-form .btn { justify-self: start; }
 .set-ws .ws-notice { font-weight: 600; }
 .set-ws .t-mono { overflow-wrap: anywhere; }
+.set-ws .ws-check { display: flex; gap: 6px; align-items: flex-start; font-size: 12px; }
+.set-ws .ws-preview { font-weight: 600; overflow-wrap: anywhere; }
+.set-ws .ws-op > .btn-ghost { margin-top: 4px; }

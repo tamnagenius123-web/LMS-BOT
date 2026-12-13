@@ -8,6 +8,7 @@ import { PageProgressStore } from "../../../packages/vault/src/progress.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { StudyPageBuildStore, buildStudyPageAction } from "./build-page.js";
 import { OfflineMappingStore, offlineMappingAction } from "./offline-mapping.js";
+import { studyCostSummary } from "./study-cost.js";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "./round-evidence.js";
 import {
@@ -61,11 +62,9 @@ export function composeStudyActions(
     registrations.push({ ...action, async execute(input: Parameters<typeof action.execute>[0]) {
       const result = await action.execute(input);
       // The background dispatcher needs the published pin. Keep the student's generated text out of its durable audit.
-      // TF01: the cost summary carries no student text and no provider account ids; the route is not
-      // known here, so it is null and labelled as not attached.
+      // TF01: the cost summary comes from the settled receipts (MR05) and carries no student text or account ids.
       return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft,
-        cost: { route: null, routeNote: "not attached", model: result.detail.generation.model || null,
-          accountedUSD: result.detail.generation.accountedUSD } } : result;
+        cost: studyCostSummary(result.detail.generation) } : result;
     } });
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;

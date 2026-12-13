@@ -55,7 +55,7 @@ try {
         // live asks: real paths when core says generation is ready, else listed but disabled with core's reason
         const quiz = page.locator(".cmdk-row", { hasText: "강의 노트로 보드 퀴즈 제안 받기" });
         assert.equal(await quiz.getAttribute("aria-disabled"), generation ? null : "true");
-        if (!generation) assert.match(await quiz.innerText(), /연결 전/);
+        if (!generation) assert.match(await quiz.innerText(), /준비 전|연결 전/); // core's reason, verbatim
         assert.equal(await page.locator(".cmdk-row", { hasText: "에이전트에게 묻기" }).count(), 0, "no toast-only ask row");
         await page.keyboard.press("Escape");
         await scrim.waitFor({ state: "hidden" });
@@ -93,7 +93,7 @@ try {
         }
         // the pill and the panel follow core's agent read (never 연결 전 while generation is ready)
         const now = await panel.locator(".ap-sec").first().innerText();
-        if (generation) assert.doesNotMatch(now, /연결 전/); else assert.match(now, /연결 전/);
+        if (generation) assert.doesNotMatch(now, /연결 전|준비 전/); else assert.match(now, /에이전트 준비 전/); // tasks read, generation off
         // usage: spent against the daily cap on the meter, with core's figures only
         const meter = panel.locator("[role=meter]");
         assert.equal(await meter.getAttribute("aria-valuenow"), "50");

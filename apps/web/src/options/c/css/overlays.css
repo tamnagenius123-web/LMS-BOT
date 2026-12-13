@@ -163,3 +163,17 @@
 /* 설정 · 연결: the account outcome, its guidance and (only where one works) its button */
 .set-conn .set-act { margin: 2px 0 10px; }
 .set-conn[data-tone="need"] { box-shadow: var(--bevel), inset 3px 0 0 var(--need); }
+/* 설정 side column: the 연결, AI-key and rest hosts pass their panes straight to .set-side's column (its gap applies) */
+#c-set-conn, #c-set-ai, #c-set-side { display: contents; }
+/* 설정 · AI 모델 연결: the key goes in once (password field) and is never shown again */
+.ai-form { display: grid; gap: 6px; margin: 4px 0 10px; }
+.ai-lbl { font-size: 12px; font-weight: 650; color: var(--ink-soft); }
+.ai-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.ai-h h3 { margin: 0 0 8px; }
+.ai-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.ai-row input { flex: 1 1 160px; min-width: 0; width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); padding: 0 10px; font: inherit; }
+.ai-row input:disabled { opacity: .6; cursor: not-allowed; }
+.ai-models { display: grid; gap: 2px; margin: 2px 0 6px; }
+.ai-m { white-space: normal; overflow-wrap: anywhere; font-size: 12px; }
+.ai-acts { display: flex; gap: 6px; margin-top: 10px; }
+.ai-cr { margin-top: 8px; }

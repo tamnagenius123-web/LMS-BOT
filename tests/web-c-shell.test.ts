@@ -37,6 +37,11 @@ test("the agent state follows core: ready generation is never called 연결 전"
   assert.equal(agentState(off).reason, off.availability.agent.reason);
   assert.match(agentNow(off).label, /연결 전/);
 
+  // tasks were read but generation is off: core says 준비 전, and so does every C surface (never 연결 전)
+  const notReady = ready({ proposalProgress: { generationReady: false, count: 0, completed: 0, total: 0 } });
+  assert.equal(agentState(notReady).word, "준비 전");
+  assert.match(agentNow(notReady).label, /준비 전/);
+
   const checking = live(null, null);
   assert.equal(agentState(checking).tone, "checking");
   assert.equal(agentNow(checking).working, true);
