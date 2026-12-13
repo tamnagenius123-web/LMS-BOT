@@ -122,3 +122,46 @@ test("an interrupted round whose course set changed is sealed under its own cour
   assert.equal((sealed.data as { status: string }).status, "partial");
   assert.equal((sealed.data as { targetCourses: unknown[] }).targetCourses.length, 2, "sealed under its own two courses");
 });
+
+test("a crash after the interrupted round is sealed is safe to retry: it is sealed once and never lost", { timeout: 60_000 }, async t => {
+  const f = studentCollectionFixture(); f.env.DIGEST = undefined; t.after(f.close);
+  f.collectorEnv.FANOUT_POLICY = { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 50 };
+  let cookie = await f.connect();
+  const owner = await f.owner(cookie);
+  const { collectionNamespace } = await import("../packages/vault/src/collection-store.js");
+  const namespace = await collectionNamespace(owner), runsKey = `student-collection-runs/${encodeURIComponent(owner.tenantId)}/${namespace}`;
+  const runs = async () => JSON.parse(new TextDecoder().decode((await f.objects.get(runsKey))!.body)) as
+    { active: { roundId: string } | null; last: { roundId: string } | null };
+  const head = (roundId: string) => f.vault.readHead(owner.tenantId, `${namespace}/collection/${encodeURIComponent(roundId)}`);
+  // Interrupts the next round at its `at`-th body read by replacing the connection, as a crash or a lost lease would.
+  const interrupt = async (at: number) => {
+    let release!: () => void, entered!: () => void, bodies = 0;
+    const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { entered = resolve; });
+    t.after(() => release());
+    f.blockBody(async () => { if (++bodies === at) { entered(); await gate; } });
+    const pending = f.request("/api/student/collect", cookie, {});
+    await reached;
+    const roundId = (await runs()).active!.roundId;
+    cookie = await f.connect(cookie);
+    release();
+    assert.equal((await pending).status, 403);
+    f.reopen(); f.blockBody(undefined);
+    return roundId;
+  };
+
+  const a = await interrupt(2);                // round A over 101,102 is interrupted
+  f.enroll([101, 102, 103]);
+  const b = await interrupt(1);                // round B seals A, then crashes before it finishes
+  const sealed = await head(a);
+  assert.ok(sealed, "A was sealed before B crashed");
+  assert.equal((sealed.data as { targetCourses: unknown[] }).targetCourses.length, 2);
+
+  f.calls.length = 0;
+  const c = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.equal(c.collection.status, "committed", c.collection.reason);
+  assert.equal(c.collection.result.courses.length, 3);
+  assert.equal(c.collection.result.baselineRoundId, b, "the retry continues from B, not from A again");
+  const after = await head(a);
+  assert.equal(after?.revisionId, sealed.revisionId, "A is sealed once and kept");
+  assert.equal((await runs()).last?.roundId, c.collection.result.roundId);
+});
