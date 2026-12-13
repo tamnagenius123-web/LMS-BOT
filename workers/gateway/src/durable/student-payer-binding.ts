@@ -8,6 +8,15 @@ import { ProviderCredentialVault } from "../../../../packages/vault/src/provider
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 
 export const billingDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+/** U113: the first instant the paid counter's day (billingDay, the key its daily total resets on) is a new day, as an
+ *  ISO instant. Found on billingDay itself, so the reset a student is told follows the counter, whatever its zone. */
+export function nextBillingDayStart(now: number): string {
+  const today = billingDay.format(now);
+  let low = now, high = now + 26 * 3_600_000; // a day boundary lies within 26 hours of any instant
+  if (billingDay.format(high) === today) throw new Error("billing day did not advance");
+  while (high - low > 1) { const mid = Math.floor((low + high) / 2); if (billingDay.format(mid) === today) low = mid; else high = mid; }
+  return new Date(high).toISOString();
+}
 export interface StudentFundingPin {
   connectionId: string; credentialVersion: number; routeRevision: number; priceRevision: string;
   startsAtMs: number; endsAtMs: number;

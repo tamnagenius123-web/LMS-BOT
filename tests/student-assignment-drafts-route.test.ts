@@ -28,7 +28,10 @@ test("an owned assignment draft is generated once, read by hash and explicitly s
   assert.equal((await f.request(route, intent, "")).status, 401);
   assert.equal((await f.request(route + "/submit", intent)).status, 404);
   assert.equal((await f.request(route, { ...intent, userId: "untrusted" })).status, 400);
-  assert.equal((await f.request(route, { ...intent, requestId: "no-funding" })).status, 503);
+  // U113: no key saved and no other funding: the real key state says none, so the draft says so instead of a 503.
+  const unfunded = await f.request(route, { ...intent, requestId: "no-funding" });
+  assert.equal(unfunded.status, 424);
+  assert.deepEqual(await unfunded.json(), { code: "ai_key_refused", reason: "key_missing" });
   const ready = t.mock.method(f.secret, "assignmentDraftReady", async () => true);
   const text = "기말고사 안내", start = DETAIL_BODY.indexOf(text);
   const remote = t.mock.method(f.secret, "generateAssignmentDraft", asRpc(async (tenant: string, user: string, req: ModelRequest): Promise<ModelResult> => {

@@ -40,9 +40,11 @@ try {
   const cookie = await fixture.connect(), owner = await fixture.owner(cookie);
   const secrets = fixture.env.USER_SECRET;
   const secret = secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)));
-  secret.assignmentDraftReady = async () => true;
+  let ready = true, capped = false, keyView = { status: "connected", models: [], credits: null };
+  secret.assignmentDraftReady = async () => ready;
+  secret.studentAiKeyView = async () => keyView;
   // The secret DO answers a typed reply since TF01 (608c5e1e); asRpc wraps the model result the way the RPC does.
-  secret.generateAssignmentDraft = asRpc(async (tenant, user, request) => {
+  const generateOk = asRpc(async (tenant, user, request) => {
     assert.equal(tenant, owner.tenantId); assert.equal(user, owner.userId); assert.equal(request.task, "form-draft");
     generations++;
     const start = original.indexOf(quote);
@@ -50,6 +52,8 @@ try {
       text: JSON.stringify({ body, evidence: [{ start, end: start + quote.length, text: quote }] }),
       receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0, accounting: "conservative-upper-bound" } };
   });
+  // U113: at the daily cap the secret DO's typed reply refuses before any call (generations stays unchanged).
+  secret.generateAssignmentDraft = async (...args) => capped ? { ok: false, code: "daily_cap_reached" } : generateOk(...args);
   browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
     args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
   const context = await browser.newContext({ serviceWorkers: "block", reducedMotion: "reduce",
@@ -90,6 +94,27 @@ try {
   const section = modal.getByRole("region", { name: "과제 초안" });
   const path = "/api/student/assignment-drafts";
   assert.deepEqual(operations, []); assert.equal(generations, 0);
+  // U113: the two refusals before dispatch, each worded in place; the button stays off and no new paid call is offered.
+  const make = () => section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" });
+  async function refused(status, line) {
+    const [response] = await Promise.all([responseFor(path), make().click()]);
+    assert.equal(response.status(), status);
+    await section.getByText(line, { exact: false }).waitFor();
+    assert.doesNotMatch(await section.textContent(), /새 유료 호출|모델 연결과 사용 한도를 확인/);
+    assert.equal(await make().isDisabled(), true, "nothing changes until the key or the day does");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no page overflow at ${width}`);
+    if (process.env.U113_SHOTS) await modal.screenshot({ path: `${process.env.U113_SHOTS}/u113-${status}-${width}.png` });
+    await modal.getByRole("button", { name: "닫기", exact: true }).click();
+    await clickAndRead(card.getByRole("button", { name: "본문 열기" }), "/api/student/course-notices", "read");
+  }
+  ready = false; keyView = { status: "none" };
+  await refused(424, "AI 키가 아직 등록되지 않았어요");
+  assert.equal(await page.getByRole("link", { name: "키 설정 열기" }).count(), 0, "the dialog was closed and reopened");
+  ready = true; keyView = { status: "connected", models: [], credits: null }; capped = true;
+  await refused(429, "오늘 쓸 수 있는 AI 사용 한도에 닿았어요. 이번 요청은 보내지 않아 요금이 없어요");
+  capped = false;
+  assert.equal(generations, 0, "neither refusal reached a model");
+  operations.length = 0;
   const draft = await clickAndRead(section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }), path);
   await section.getByText(body, { exact: true }).waitFor();
   assert.equal(await section.getByRole("listitem").textContent(), quote);
@@ -107,7 +132,7 @@ try {
   assert.deepEqual(operations, [path, path + "/confirm"]); assert.equal(generations, 1);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no page overflow at ${width}`);
   assert.deepEqual(blocked, []); assert.deepEqual(errors, []);
-  console.log(`PASS ${width}px collected assignment → original → grounded draft → confirmed note → reopened course editor`);
+  console.log(`PASS ${width}px no-key and daily-cap refusals worded in place; collected assignment → original → grounded draft → confirmed note → reopened course editor`);
 } finally {
   await browser?.close(); globalThis.fetch = originalFetch; fixture.close(); auditDb.close();
 }

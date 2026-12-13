@@ -61,7 +61,8 @@ test("a draft whose model output is unusable records a parse_error run with the 
 
 test("a refusal before any model call records nothing", async t => {
   const { f, secret, intent, history, route } = await draftFixture(t);
-  assert.equal((await f.request(route, { ...intent, requestId: "no-funding" })).status, 503);
+  // U113: no key saved and no other funding is named as such (424 key_missing); still refused before any model call.
+  assert.equal((await f.request(route, { ...intent, requestId: "no-funding" })).status, 424);
   t.mock.method(secret, "assignmentDraftReady", async () => true);
   t.mock.method(secret, "generateAssignmentDraft", asRpc(async () => { throw new ModelFault("budget_wait", "daily cap reached"); }));
   assert.equal((await f.request(route, { ...intent, requestId: "budget" })).status, 503);

@@ -1,3 +1,4 @@
+import { kstTime } from "../core/kst.js";
 // DP04.19 / DP04.27: the one state for a student action the server refused because the app session ended under it (a
 // 401 on a POST the student pressed). Every action shows the same block in its own place: the wording names the expiry,
 // 다시 로그인 opens the account's sign-in (core's connection gate, through SIGN_IN_EVENT), never a generic error. The
@@ -44,11 +45,13 @@ export function bindSignIn(host: HTMLElement): void {
 // or a bounded wait (429 {code:"ai_generation_wait"}): the gateway's rate limit, or another generation of this account
 // (another tab) holding the paid reservation. None of them was charged, so a later try is a new request.
 export const OWN_KEY_REFUSED = "내 게이트웨이 키가 거부되었거나 취소됐어요. 키 설정에서 새 키를 등록한 뒤 다시 요청해 주세요.";
-export type OwnKeyStop = { reason: "reauth_required" | "credits_exhausted" }
+export type OwnKeyStop = { reason: "reauth_required" | "credits_exhausted" | "key_missing" }
   | { reason: "rate_limited" | "busy_elsewhere"; retryAfterSeconds: number };
 const OWN_KEY_LINE: Readonly<Record<OwnKeyStop["reason"], string>> = {
   reauth_required: OWN_KEY_REFUSED,
   credits_exhausted: "내 게이트웨이 키의 크레딧을 다 썼어요. 숭실대 게이트웨이에서 크레딧을 확인하거나 키 설정에서 다른 키를 등록해 주세요. 이번 요청은 청구되지 않았어요.",
+  // U113: no key saved (and nothing else funds the request); refused before any call.
+  key_missing: "AI 키가 아직 등록되지 않았어요. 키 설정에서 숭실대 게이트웨이 키를 등록하면 만들 수 있어요. 이번 요청은 보내지 않았어요.",
   rate_limited: "AI 게이트웨이가 요청이 많아 잠시 막았어요. 이번 요청은 청구되지 않았어요.",
   busy_elsewhere: "다른 탭이나 기기에서 AI 생성이 진행 중이에요. 이번 요청은 보내지 않았어요.",
 };
@@ -58,7 +61,7 @@ export async function ownKeyStop(response: Response): Promise<OwnKeyStop | null>
   if (response.status !== 424 && response.status !== 429) return null;
   const body = await response.clone().json().catch(() => null) as { code?: unknown; reason?: unknown; retryAfterSeconds?: unknown } | null;
   if (response.status === 424) return body?.code !== "ai_key_refused" ? null
-    : { reason: body.reason === "credits_exhausted" ? "credits_exhausted" : "reauth_required" };
+    : { reason: body.reason === "credits_exhausted" || body.reason === "key_missing" ? body.reason : "reauth_required" };
   const wait = body?.retryAfterSeconds;
   return body?.code === "ai_generation_wait" && (body.reason === "rate_limited" || body.reason === "busy_elsewhere")
     && typeof wait === "number" && Number.isInteger(wait) && wait > 0 && wait <= 300 ? { reason: body.reason, retryAfterSeconds: wait } : null;
@@ -84,4 +87,20 @@ export function ownKeyRefusedNodes(doc: Document, stop: OwnKeyStop = { reason: "
   settings.href = "#settings"; settings.textContent = "키 설정 열기";
   settings.addEventListener("click", () => settings.closest("dialog")?.close());
   return [OWN_KEY_LINE[stop.reason], " ", settings];
+}
+
+// U113: a generation refused at the daily cap before anything was sent (429 {code:"daily_cap_reached", resetsAt}).
+// resetsAt is the instant the gateway's paid counter starts its next day; the line says it in KST and keeps `retry`
+// off, since nothing changes before then. Shared by every generating action (U122 applies it beyond drafts).
+export type DailyCapStop = { resetsAt: string };
+export async function dailyCapStop(response: Response): Promise<DailyCapStop | null> {
+  if (response.status !== 429) return null;
+  const body = await response.clone().json().catch(() => null) as { code?: unknown; resetsAt?: unknown } | null;
+  const at = body?.resetsAt;
+  return body?.code === "daily_cap_reached" && typeof at === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(at)
+    && !Number.isNaN(Date.parse(at)) ? { resetsAt: at } : null;
+}
+export function dailyCapNodes(doc: Document, stop: DailyCapStop, retry?: HTMLButtonElement): (string | HTMLElement)[] {
+  if (retry) retry.disabled = true;
+  return [`오늘 쓸 수 있는 AI 사용 한도에 닿았어요. 이번 요청은 보내지 않아 요금이 없어요 · 한도는 ${kstTime(stop.resetsAt)}에 다시 채워져요.`];
 }

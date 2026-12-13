@@ -62,6 +62,11 @@ export const PAID_CALL_RECHECK_SECONDS = 20;
 // BK11.1: the student's own gateway key was refused for a reason the student can act on: its credits are used up
 // (402) or its rate limit was hit (429, or the member window before dispatch). Still a `budget_wait` refusal at zero
 // charge; `limit` is the typed reason the routes report, never the provider's own message.
+// U113: today's paid total would pass the daily cap (BK04.1). Still a `budget_wait` refusal before dispatch, so every
+// caller that only reads the code behaves as before; a route can name the cap and the counter's next day instead.
+export class DailyCapReached extends ModelFault {
+  constructor() { super("budget_wait", "daily model plus STT cap reached"); }
+}
 export type OwnKeyLimit = "credits_exhausted" | "rate_limited";
 export class OwnKeyLimited extends ModelFault {
   constructor(public readonly limit: OwnKeyLimit) { super("budget_wait", "own key " + limit); }
