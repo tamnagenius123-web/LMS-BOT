@@ -22,6 +22,9 @@ const sources = [
     dates: extractDateCandidates(differs, null), lmsDeadline: lms("2026-12-14T14:59:59Z", "2026-12-14", "23:59") },
   { artifactId: "assign-silent", revisionId: "rev-2", kind: "assignment", title: "합성 퀴즈",
     dates: [], lmsDeadline: lms("2026-12-14T15:00:00Z", "2026-12-15", "00:00") },
+  // U125: its own body says it is cancelled; the row stays, marked with the quoted body span.
+  { artifactId: "assign-cancelled", revisionId: "rev-3", kind: "assignment", title: "합성 취소 과제", dates: [], cancellation: null,
+    lmsDeadline: { ...lms("2026-12-16T14:59:59Z", "2026-12-16", "23:59"), bodyCancellation: { start: 12, end: 25, text: "과제는 &quot;취소&quot;되었습니다" } } },
 ];
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
@@ -54,14 +57,19 @@ try {
     await list.locator(".lms-cd-item:not(.lms-cd-lms)", { hasText: "합성 보고서" }).first().waitFor();
     const quizButton = (await quiz.locator(".lms-cd-open").textContent()).trim();
     assert.equal(quizButton, "◆ LMS 마감 · D-2 · 테스트 과목 A · 합성 퀴즈 · 12/15(화) 00:00");
-    assert.doesNotMatch(await quiz.locator(".lms-cd-excerpt").innerText(), /달라요/);
+    assert.doesNotMatch(await quiz.locator(".lms-cd-excerpt").innerText(), /달라요|취소/);
+    const cancelled = list.locator(".lms-cd-lms", { hasText: "합성 취소 과제" });
+    assert.equal((await cancelled.locator(".lms-cd-open").textContent()).trim(),
+      "◆ LMS 마감 · D-3 · 테스트 과목 A · 합성 취소 과제 · 12/16(수) 23:59 · 본문에 취소라고 적혀 있어요");
+    assert.match(await cancelled.locator(".lms-cd-excerpt").innerText(),
+      /본문에 과제 취소라고 적혀 있어요 · “과제는 "취소"되었습니다” · LMS 마감은 지우지 않았어요\. LMS에서 확인해 주세요\./);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     assert.ok(overflow <= 0, `no horizontal page scroll at ${width}px (overflow ${overflow})`);
     if (shots) { await report.scrollIntoViewIfNeeded(); await list.screenshot({ path: `${shots}/u541-dates-${width}.png` }); }
     assert.ok(!leaked(await page.evaluate(() => document.querySelector("#app").innerText)));
     assert.deepEqual(errors, []);
     await context.close();
-    console.log(`ok ${width}: LMS 마감 rows drawn with D-n and KST time; the differing body day is shown beside it; add is not offered`);
+    console.log(`ok ${width}: LMS 마감 rows drawn with D-n and KST time; the differing body day is shown beside it; add is not offered; a body cancellation marks its row`);
   }
   console.log("PASS LMS deadline in the course date list at 1440 and 390.");
 } finally { await browser.close(); }

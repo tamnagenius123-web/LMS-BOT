@@ -7,7 +7,7 @@ import { collectRound } from "../packages/core/src/collection.js";
 import { PersistentCollectionStore, collectionNamespace } from "../packages/vault/src/collection-store.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
-import { LectureMediaPipeline, type MediaHostPort } from "../workers/gateway/src/lecture-pipeline.js";
+import { LectureMediaPipeline, MAX_STEP_RETRIES, type MediaHostPort } from "../workers/gateway/src/lecture-pipeline.js";
 import { mediaService } from "../workers/media/src/index.js";
 import { RULES, json } from "./canvas-raw.js";
 
@@ -194,4 +194,92 @@ test("a run with a retryable partial transcribe pass dispatches the step once; t
   assert.deepEqual([cursor?.step, cursor?.state], ["transcribe", "running"]);
   await pipeline.run(authority, authorize);
   assert.equal(transcribes(), 2, "the next run's resume walk still reaches the cursor");
+});
+
+// U99: a passing fault on an unpaid step (a CDN 503, a curl exit, a transfer timeout) is retried on later runs, up to
+// MAX_STEP_RETRIES consecutive faults on that step; transcribe is never re-sent through this path (U60/U79 own it).
+type Sent = { actionId: string; requestId: string };
+function flakyHost(faults: Record<string, (attempt: number) => Response | null>) {
+  const sent: Sent[] = [], tries: Record<string, number> = {};
+  const host: MediaHostPort = { async fetch(request) {
+    const { actionId, requestId } = await request.json() as Sent;
+    sent.push({ actionId, requestId });
+    tries[actionId] = (tries[actionId] ?? 0) + 1;
+    const fault = faults[actionId]?.(tries[actionId]!);
+    if (fault) return fault;
+    return Response.json({ ok: true, value: { "media-download.prepare": { status: "prepared", prepare: ref("prepare") },
+      "media-download.complete": { status: "completed", bundle: ref("bundle") },
+      "media-audio.extract": { status: "extracted", bundle: ref("bundle") } }[actionId] });
+  } };
+  return { host, sent };
+}
+const crashed = () => Response.json({ ok: false, code: "execution_failed", reason: "download failed: curl exited 22" }, { status: 500 });
+const finish = { "media-transcribe.transcribe": () => ({ status: "completed", bundle: ref("bundle") }),
+  "media-stitch.stitch": () => ({ status: "complete", transcript: ref("transcript") }) };
+
+test("U99: a passing fault at download.prepare waits and is retried on the next run with a fresh request id, then finishes", async () => {
+  const objects = new MemoryObjectStore();
+  const { receipt, video } = await collect(objects);
+  const flaky = flakyHost({ "media-download.prepare": attempt => attempt === 1 ? crashed() : null });
+  const media = mediaBinding(objects, finish);
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt,
+    { host: flaky.host, speechProfile: async () => ({ id: "p" }) as never, overview });
+  await pipeline.run(authority, authorize, receipt);
+  const waiting = await pipeline.read(owner, video);
+  assert.deepEqual([waiting?.step, waiting?.state, waiting?.reason, waiting?.attempts],
+    ["download.prepare", "waiting_dependency", "retry 1/3 after media-download.prepare: execution_failed", 1]);
+  assert.equal(flaky.sent.length, 1, "the failed step is not re-sent in the same run");
+  await pipeline.run(authority, authorize);
+  const done = await pipeline.read(owner, video);
+  assert.deepEqual([done?.step, done?.state, done?.attempts], ["stitch", "completed", undefined]);
+  const prepares = flaky.sent.filter(s => s.actionId === "media-download.prepare");
+  assert.equal(prepares.length, 2);
+  assert.notEqual(prepares[0]!.requestId, prepares[1]!.requestId, "a retry is a new request, not a replay of the recorded failure");
+});
+
+test("U99: three consecutive passing faults on one step give up, and a gave-up lecture sends nothing more", async () => {
+  const objects = new MemoryObjectStore();
+  const { receipt, video } = await collect(objects);
+  const flaky = flakyHost({ "media-audio.extract": () => Response.json({ ok: true, value: { status: "timed_out", timeoutMs: 1000 } }) });
+  const media = mediaBinding(objects, finish);
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt,
+    { host: flaky.host, speechProfile: async () => ({ id: "p" }) as never, overview });
+  await pipeline.run(authority, authorize, receipt);
+  for (let run = 0; run < 4; run++) await pipeline.run(authority, authorize);
+  const cursor = await pipeline.read(owner, video);
+  assert.deepEqual([cursor?.step, cursor?.state, cursor?.reason],
+    ["audio.extract", "failed", "gave up after 3 attempts: media-audio.extract: timed_out"]);
+  assert.equal(flaky.sent.filter(s => s.actionId === "media-audio.extract").length, MAX_STEP_RETRIES);
+  assert.equal(media.calls.includes("media-transcribe.transcribe"), false);
+});
+
+test("U99: a non-passing refusal fails at once, and a transcribe failure is never re-sent through the retry path", async () => {
+  for (const [label, faults, scripted, step] of [
+    ["permission_denied at download.prepare", { "media-download.prepare": () => Response.json({ ok: false, code: "permission_denied", reason: "x" }, { status: 403 }) }, finish, "download.prepare"],
+    ["execution_failed at transcribe", {}, { ...finish, "media-transcribe.transcribe": () => { throw new Error("unused"); } }, "transcribe"],
+  ] as const) {
+    const objects = new MemoryObjectStore();
+    const { receipt, video } = await collect(objects);
+    const flaky = flakyHost(faults as Record<string, (attempt: number) => Response | null>);
+    const transcribes: number[] = [];
+    const media = { binding: { async fetch(request: Request) {
+      const envelope = await request.clone().json() as Envelope;
+      if (envelope.actionId === "media-transcribe.transcribe") {
+        transcribes.push(1);
+        if (step === "transcribe") return Response.json({ ok: false, code: "execution_failed", reason: "speech dispatch threw" }, { status: 500 });
+      }
+      const script = (scripted as Record<string, (e: Envelope) => object>)[envelope.actionId];
+      if (script) return Response.json({ ok: true, value: script(envelope) });
+      return mediaService.fetch(request, { OBJECTS: objects, AUDIT: audit });
+    } } };
+    const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt,
+      { host: flaky.host, speechProfile: async () => ({ id: "p" }) as never, overview });
+    await pipeline.run(authority, authorize, receipt);
+    for (let run = 0; run < 3; run++) await pipeline.run(authority, authorize);
+    const cursor = await pipeline.read(owner, video);
+    assert.deepEqual([cursor?.step, cursor?.state], [step, "failed"], label);
+    assert.equal(cursor?.attempts, undefined, label);
+    if (step === "transcribe") assert.equal(transcribes.length, 1, "transcribe is sent once and never retried here");
+    else assert.equal(flaky.sent.length, 1, `${label} is sent once`);
+  }
 });

@@ -97,3 +97,39 @@ test("U91: an image or embed with no text is unreadable, and a span in an attrib
   assert.equal(hasReadableText("<ul><li>과제 안내</li></ul>"), true);
   assert.equal(hasReadableText("<p>a &lt; b</p>"), true);
 });
+
+// U108: 원문 보기 keeps a notice's structure. Table cells stay apart, an ordered list keeps its numbers and an image
+// says what it shows. Every character the projection generates for a tag points at that tag's "<", so U91's refusal
+// still sees an image-only body as unreadable and a span inside an alt is still never shown.
+test("U108: table cells are separated, row by row", () => {
+  const view = htmlText("<table><tr><th>주차</th><th>내용</th><th>장소</th></tr><tr><td>8주차</td><td>중간고사</td><td>베어드홀 301</td></tr></table><p>끝</p>");
+  assert.equal(view.text, "주차 · 내용 · 장소\n8주차 · 중간고사 · 베어드홀 301\n\n끝");
+});
+
+test("U108: an ordered list numbers its items from its start, and a nested unordered list keeps bullets", () => {
+  assert.equal(htmlText("<ol><li>계산기 지참</li><li>신분증 지참</li></ol>").text, "1. 계산기 지참\n2. 신분증 지참");
+  assert.equal(htmlText('<ol start="3"><li>셋</li><li>넷</li></ol>').text, "3. 셋\n4. 넷");
+  assert.equal(htmlText("<ol><li>준비물<ul><li>펜</li></ul></li><li>시간</li></ol>").text, "1. 준비물\n• 펜\n2. 시간");
+});
+
+test("U108: an image with alt text reads as [그림: alt]; one without alt stays silent", () => {
+  assert.equal(htmlText('<p>아래 <img src="https://x.invalid/y.png" alt="좌석 &amp; 배치도"> 참고</p>').text, "아래 [그림: 좌석 & 배치도] 참고");
+  assert.equal(htmlText('<p>아래 <img src="https://x.invalid/y.png"> 참고</p>').text, "아래 참고");
+  assert.equal(htmlText('<p>아래 <img src=x alt="  "> 참고</p>').text, "아래 참고");
+});
+
+test("U108: generated characters point at their tag, so they never count as readable text", async () => {
+  const { hasReadableText, unreadableBodyKind, readableSpan } = await import("../packages/core/src/html-text.js");
+  const poster = '<p><img src="https://x.invalid/p.png" alt="3월 10일 시험"></p>';
+  const view = htmlText(poster), at = poster.indexOf("<img");
+  assert.equal(view.text, "[그림: 3월 10일 시험]");
+  assert.ok(view.source.every(from => from === at), "every placeholder character points at the img tag's <");
+  assert.equal(hasReadableText(poster), false);
+  assert.equal(unreadableBodyKind(poster), "image");
+  assert.equal(hasReadableText("<ol><li><img src=x alt=포스터></li></ol>"), false, "a number around an image is not text");
+  assert.equal(hasReadableText("<table><tr><td><img src=x alt=a></td><td><img src=x alt=b></td></tr></table>"), false);
+  const alt = poster.indexOf("3월");
+  assert.equal(readableSpan(poster)(alt, alt + 6), false, "the alt is shown only as a placeholder, never as body text");
+  const table = "<table><tr><td>8주차</td><td>시험</td></tr></table>", cell = table.indexOf("시험");
+  assert.equal(displayQuote(htmlText(table), { start: cell, end: cell + 2, text: "시험" }), "시험", "a cell's span still lands on its words");
+});

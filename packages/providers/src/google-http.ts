@@ -4,26 +4,42 @@
 // token, so a thrown error is safe to log.
 export type GoogleFetch = (url: string, init: RequestInit) => Promise<Response>;
 
+// U95: why Google refused, as a closed code the student's copy is chosen from. Only Google's machine reason fields are
+// read (errors[].reason, ErrorInfo.reason); its message text never is.
+export type GoogleReason = "storage_full" | "rate_limited" | "scope_insufficient";
+const REASONS: Readonly<Record<string, GoogleReason>> = {
+  storageQuotaExceeded: "storage_full", rateLimitExceeded: "rate_limited", userRateLimitExceeded: "rate_limited",
+  RATE_LIMIT_EXCEEDED: "rate_limited", insufficientPermissions: "scope_insufficient", ACCESS_TOKEN_SCOPE_INSUFFICIENT: "scope_insufficient",
+};
+
 export class GoogleApiError extends Error {
-  constructor(readonly status: number, readonly code: string) {
-    super(`Google API answered ${status}${code ? ` (${code})` : ""}`);
+  constructor(readonly status: number, readonly code: string, readonly reason: GoogleReason | null = null) {
+    super(`Google API answered ${status}${code ? ` (${code})` : ""}${reason ? ` [${reason}]` : ""}`);
   }
 }
 
-async function errorCode(response: Response): Promise<string> {
+async function errorOf(response: Response): Promise<{ code: string; reason: GoogleReason | null }> {
+  let code = "", reason: GoogleReason | null = response.status === 429 ? "rate_limited" : null;
   try {
     const body = await response.json() as { error?: unknown };
     const error = body.error;
-    const code = typeof error === "string" ? error
+    const status = typeof error === "string" ? error
       : typeof error === "object" && error !== null ? (error as { status?: unknown }).status : undefined;
-    return typeof code === "string" && /^[A-Za-z_]{1,64}$/.test(code) ? code : "";
-  } catch { return ""; }
+    if (typeof status === "string" && /^[A-Za-z_]{1,64}$/.test(status)) code = status;
+    if (typeof error === "object" && error !== null) {
+      const { errors, details } = error as { errors?: unknown; details?: unknown };
+      const named = [...(Array.isArray(errors) ? errors : []), ...(Array.isArray(details) ? details : [])]
+        .map(e => typeof e === "object" && e !== null ? (e as { reason?: unknown }).reason : undefined);
+      for (const r of named) if (typeof r === "string" && Object.hasOwn(REASONS, r)) { reason = REASONS[r]!; break; }
+    }
+  } catch { /* an unreadable body names no reason */ }
+  return { code, reason };
 }
 
 // One Google call; anything but 2xx throws GoogleApiError.
 export async function googleResponse(fetch: GoogleFetch, url: string, init: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
-  if (!response.ok) throw new GoogleApiError(response.status, await errorCode(response));
+  if (!response.ok) { const { code, reason } = await errorOf(response); throw new GoogleApiError(response.status, code, reason); }
   return response;
 }
 

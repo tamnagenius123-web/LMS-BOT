@@ -37,7 +37,7 @@ test("the route reads the calendar under its authority check and stores the dead
       headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "q".repeat(43) } }), sessions, bucket, calendar);
     return { status: response.status, value: await response.json() as { receipts?: { reminder: { key: string; kind: string } }[] } | null };
   };
-  assert.equal((await call({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 30 }, { kind: "attendance", leadMinutes: 60 }] })).status, 200);
+  assert.equal((await call({ action: "set-windows", base: null, windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 30 }, { kind: "attendance", leadMinutes: 60 }] })).status, 200);
   const listed = await call({ action: "list" });
   assert.equal(listed.status, 200);
   assert.ok(authorized >= 1);

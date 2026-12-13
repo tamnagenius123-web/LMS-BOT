@@ -10,6 +10,9 @@
 //   covered   a control whose centre is on screen is hit there by itself (nothing of the page lies over it)
 // and once per size: the six views and the agent panel are reachable (the nav shows each view, or a control reveals it;
 // Ctrl+J opens the panel with its header on screen; Esc closes it), and the ⌘K palette opens on screen and Esc closes it.
+// U114: a long course name (26 and 41 characters) keeps 설정's 강의 노트 and 과목's 저장된 강의 자료 course selects inside
+// their panel at 360, 390 and 1440: the view does not scroll across, and the closed select names the chosen course in its
+// title when its text is cut.
 // Build apps/web first. Synthetic live fixtures from an .invalid origin; nothing leaves the page.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -34,7 +37,11 @@ const SIZES = [
 ];
 const only = process.env.SIZES?.split(",");
 
-function routes(page) {
+// 26 and 41 characters with spaces
+const LONG_NAMES = ["인공지능 기반 소프트웨어 공학 프로젝트와 실습1", "인공지능 기반 소프트웨어 공학 프로젝트와 산학 연계 캡스톤디자인 종합설계1"];
+const LONG_WIDTHS = [360, 390, 1440];
+
+function routes(page, course) {
   return page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -97,11 +104,11 @@ const check = async (label, fn) => {
   try { await fn(); checks++; console.log(`ok   ${label}`); }
   catch (e) { failures.push(label); console.log(`FAIL ${label}: ${e.message.split("\n")[0]}`); }
 };
-async function open(size, view) {
+async function open(size, view, shown = course) {
   const ctx = await browser.newContext({ viewport: { width: size.width, height: size.height }, serviceWorkers: "block" });
   const page = await ctx.newPage(); page.setDefaultTimeout(8000);
   const errors = []; page.on("pageerror", e => errors.push(String(e)));
-  await routes(page);
+  await routes(page, shown);
   await page.goto(`${origin}/?ui=c&onboarding=0&drop=0#${view}`);
   await page.locator("#c-app").waitFor();
   await page.waitForFunction(() => !/확인 중/.test(document.querySelector("#c-acct-sub")?.textContent ?? "확인 중"));
@@ -148,6 +155,31 @@ try {
         await page.keyboard.press("Escape");
         await page.locator("#c-cmdk").waitFor({ state: "hidden" });
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, "no horizontal scroll after the overlays");
+        assert.deepEqual(errors, []);
+      } finally { await ctx.close(); }
+    });
+  }
+  for (const width of LONG_WIDTHS.filter(w => !only || only.includes(`long ${w}`))) for (const name of LONG_NAMES) for (const view of ["settings", "courses"]) {
+    await check(`long ${width} ${[...name].length} chars ${view}`, async () => {
+      const { ctx, page, errors } = await open({ width, height: 800 }, view, { ...course, name });
+      try {
+        const select = page.locator(`#v-${view} select:visible`).filter({ has: page.locator("option", { hasText: name }) }).first();
+        await select.waitFor();
+        const fits = () => page.evaluate(view => {
+          const scroller = document.querySelector(`#v-${view}`);
+          const out = scroller.scrollWidth > scroller.clientWidth + 1 ? [`#v-${view} scrolls ${scroller.scrollWidth - scroller.clientWidth}px across`] : [];
+          for (const s of scroller.querySelectorAll("select")) {
+            if (!s.checkVisibility() || ![...s.options].some(o => o.value)) continue;
+            const r = s.getBoundingClientRect(), p = s.closest("section").getBoundingClientRect();
+            if (r.right > p.right + 1 || r.left < p.left - 1) out.push(`${s.closest("section").getAttribute("aria-label")} select ${r.left | 0}–${r.right | 0} in ${p.left | 0}–${p.right | 0}`);
+          }
+          return out;
+        }, view);
+        let bad = await fits(); assert.ok(!bad.length, bad.join(" · "));
+        await select.selectOption({ label: name });
+        await page.waitForFunction(name => [...document.querySelectorAll("select")].some(s => s.checkVisibility() && s.selectedOptions[0]?.text === name), name);
+        bad = await fits(); assert.ok(!bad.length, `after choosing the course: ${bad.join(" · ")}`);
+        assert.equal(await select.getAttribute("title"), name, "the closed select names the chosen course");
         assert.deepEqual(errors, []);
       } finally { await ctx.close(); }
     });
