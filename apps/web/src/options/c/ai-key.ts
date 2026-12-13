@@ -77,7 +77,7 @@ export function mountAiKey(host: HTMLElement, o: { preview: boolean; send?: (key
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-ai]") : null; if (!b) return;
     if (b.dataset.ai === "rotate") { rotating = true; render(); host.querySelector<HTMLInputElement>("#c-ai-key")?.focus(); }
     else if (o.preview || !o.act) { const w = host.querySelector("#c-ai-why"); if (w) w.textContent = "미리보기에서는 연결을 끊지 않아요"; }
-    else if (b.dataset.ai === "signin") o.act("signin", b); // DP04.40 scratch: 연결 끊기 deliberately dead
+    else o.act(b.dataset.ai === "signin" ? "signin" : "disconnect", b);
   });
   host.ownerDocument.addEventListener(ACCOUNT_CHANGED_EVENT, () => {
     unsent = "";
