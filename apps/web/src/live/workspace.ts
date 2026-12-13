@@ -134,7 +134,18 @@ export interface CollectedEvent { eventKey: string; label: string }
  *  has not set aside (내가 뺌). A 취소 date, a 제안 and an undated event are never written, so they are not offered. */
 export function exportableCalendarEvent(e: Record<string, unknown>): boolean {
   const decision = (e.decision as { decision?: unknown } | null | undefined)?.decision;
-  return !!e.date && e.status === "confirmed" && decision !== "dismissed";
+  return (!!e.date && e.status === "confirmed" && decision !== "dismissed") || studentConfirmed(e) !== null;
+}
+/** U82: the date and time a student confirmed (내가 확정) on a proposal, while that decision is current; null otherwise. */
+function studentConfirmed(e: Record<string, unknown>): { date: string; time: string | null } | null {
+  const d = e.decision as { decision?: unknown; date?: unknown; time?: unknown } | null | undefined;
+  if (e.status !== "proposed" || e.decisionStale === true || d?.decision !== "confirmed" || typeof d.date !== "string") return null;
+  return { date: d.date, time: typeof d.time === "string" ? d.time : null };
+}
+/** The picker's date: the student's own (labelled 내가 확정) for a date they confirmed, else the event's. */
+function when(e: Record<string, unknown>): string {
+  const mine = studentConfirmed(e);
+  return mine ? `내가 확정 · ${mine.date}${mine.time ? " " + mine.time : ""}` : `${String(e.date)}${e.time ? " " + String(e.time) : ""}`;
 }
 /** The first page of the student's collected calendar (the same read the calendar view uses). */
 export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promise<CollectedEvent[] | null> {
@@ -146,7 +157,7 @@ export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promis
     const data = await response.json() as { events?: unknown };
     if (!Array.isArray(data.events)) return null;
     return data.events.flatMap((e: Record<string, unknown>) => typeof e?.eventKey === "string" && exportableCalendarEvent(e)
-      ? [{ eventKey: e.eventKey, label: `${String(e.date)}${e.time ? " " + String(e.time) : ""} · ${String(e.courseKey ?? "")} · ${String((e.candidate as { text?: unknown } | undefined)?.text ?? "")}` }]
+      ? [{ eventKey: e.eventKey, label: `${when(e)} · ${String(e.courseKey ?? "")} · ${String((e.candidate as { text?: unknown } | undefined)?.text ?? "")}` }]
       : []);
   } catch { return null; }
 }

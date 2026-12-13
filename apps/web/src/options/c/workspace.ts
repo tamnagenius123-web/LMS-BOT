@@ -48,6 +48,9 @@ const blank = (): Record<WorkspaceOperation, Op> =>
 // student deletes it in Google that receipt is still there, so the pane words this run's answer instead.
 function exported(value: Record<string, unknown>): Op {
   const remoteId = typeof value.remoteEventId === "string" ? value.remoteEventId : null;
+  // U82: a date nobody confirmed is not written; retrying would not change that, confirming it in the calendar does
+  if (value.action === "proposal")
+    return { phase: "ready", text: "아직 확정하지 않은 일정이라 넣지 않았어요. 캘린더에서 확정하면 넣을 수 있어요.", remoteId: null };
   if (value.present !== true) return { phase: "failed", text: "Google 캘린더에 넣지 못했어요. 캘린더를 확인한 뒤 다시 시도해 주세요.", remoteId: null };
   const text = value.action === "unchanged" ? "이미 Google 캘린더에 있어요. 다시 넣지 않았어요."
     : value.action === "create" ? "Google 캘린더에 넣었어요." : "Google 캘린더에 다시 넣었어요.";
