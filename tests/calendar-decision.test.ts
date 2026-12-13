@@ -138,3 +138,18 @@ test("a conflict proposal records the holding event as what was open", async () 
   assert.deepEqual(d.open, [`conflict:${COURSE}#item-1#0`]);
   assert.equal(d.time, "23:59");
 });
+
+test("probe: a decision made in a tab that never saw the other tab's decision does not silently replace it", async () => {
+  const h = setup();
+  const ev = await h.applyBody("item-1", "시험은 12월 3일 2시에 봅니다.");
+  // Tabs A and B both read the calendar: the proposal is undecided in both.
+  const seenByB = (await h.readList()).events.find(e => e.eventKey === ev.data.eventKey);
+  assert.ok(seenByB);
+  // Tab A confirms 12/3.
+  decided(await h.call({ event: ev.ref, decision: "confirm", date: "2026-12-03" }, "req-a"));
+  // Tab B, still showing 제안 (it never re-read), presses 빼기 on the same event revision.
+  const b = await h.call({ event: ev.ref, decision: "dismiss" }, "req-b");
+  // Expected: B is told the decision changed elsewhere (or refused); A's confirmation stands.
+  const after = (await h.readList()).events.find(e => e.eventKey === ev.data.eventKey) as unknown as { decision?: { decision: string } | null };
+  assert.equal(after?.decision?.decision, "confirmed", `A's confirmation was replaced by B's stale dismiss: ${JSON.stringify(b.ok ? b.value : b)}`);
+});

@@ -204,3 +204,17 @@ test("U83: the list answers when the next reminder opens, so the page can list a
   assert.equal((await call({ action: "set-windows", windows: [] })).status, 200);
   assert.equal((await call({ action: "list" })).value?.nextOpensAt, null, "no window, nothing to open");
 });
+
+test("probe: a window list saved from a tab that never saw the other tab's save does not silently drop it", async () => {
+  const { call } = harness();
+  // Tabs A and B both read the setting: no windows.
+  assert.deepEqual((await call({ action: "list" })).value?.setting?.windows, []);
+  // Tab A adds 마감 1일 전 and saves.
+  assert.equal((await call({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 1440 }] })).status, 200);
+  // Tab B, still holding the empty list it read, adds 출석 2시간 전 and saves.
+  const b = await call({ action: "set-windows", windows: [{ kind: "attendance", leadMinutes: 120 }] });
+  const after = (await call({ action: "list" })).value?.setting?.windows;
+  // Expected: B is told the setting changed elsewhere (409), or A's window survives.
+  assert.ok(b.status === 409 || JSON.stringify(after).includes('"leadMinutes":1440'),
+    `A's 마감 1일 전 was dropped by B's stale save (status ${b.status}): ${JSON.stringify(after)}`);
+});
