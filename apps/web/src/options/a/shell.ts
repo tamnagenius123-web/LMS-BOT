@@ -112,7 +112,7 @@ export function shellHTML(app: AppA): string {
       <span id="top-think"><button class="think agent-btn" type="button" data-apanel id="agent-btn" data-lms-connections-via data-lms-region="agent" aria-label="에이전트 패널 열기 (⌘J)"><span class="a-mslot" data-mascot-slot="pill"></span><span class="orb" aria-hidden="true"></span><span class="lblbox"><span class="lbl">에이전트<span class="d-only"> · <span data-mascot-word></span></span></span></span><kbd class="d-only" style="background:transparent;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25);color:inherit">⌘J</kbd></button></span>
       <button class="ibtn" id="theme-btn" type="button" aria-label="테마 전환">${icon("moon")}</button>
     </header>
-    <main class="views" id="views">
+    <main class="views" id="views" tabindex="-1">
       <section class="view" id="v-today" data-view="today" aria-label="오늘"></section>
       <section class="view" id="v-board" data-view="board" aria-label="보드"></section>
       <section class="view" id="v-notes" data-view="notes" aria-label="노트"></section>
@@ -287,16 +287,17 @@ export function initShell(app: AppA) {
       ["lock", "로그인 이어받기", app.m().run.handoff.scope === "all" ? "6과목" : "텍스트 분석", () => app.today.openTakeover($("#needs-go"))], ["shield", "연결", "LMS · 세션 · 권한 · 사용량", () => ctx.ui.openConnections()]]],
     ["에이전트에게 묻기", [["agent", "퀴즈 3 범위로 연습문제 3개 만들어 줘", "보드에 카드 추가", "quiz"], ["agent", "보드 정리해 줘", "기말 지도 · 묶기와 연결", "arrange"], ["agent", "이번 주 공부 날짜 제안해 줘", "플랜에 제안 막대", "plan"]]],
   ];
-  let cmd: { wrap: HTMLElement; i: number; rows: HTMLButtonElement[] } | null = null;
+  let cmd: { wrap: HTMLElement; i: number; rows: HTMLButtonElement[]; back: HTMLElement | null } | null = null;
   function openCmd(prefill = "", origin: HTMLElement | null = null, viaKey = false) {
     if (cmd) return;
+    const active = document.activeElement;
     const host = must("#overlays");
     const wrap = document.createElement("div"); wrap.className = "cmdk-wrap"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "찾기·실행");
     wrap.innerHTML = `<div class="cmdk-scrim"></div><div class="cmdk"><div class="cmdk-in">${icon("search")}<input id="cmd-in" placeholder="무엇이든 물어보세요, / 로 기능" autocomplete="off" aria-label="검색 또는 명령"><kbd>Esc</kbd></div><div class="cmdk-list" id="cmd-list" role="listbox"><span class="cmdk-hl" id="cmd-hl"></span></div>
       <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span style="margin-left:auto"><span class="orb" style="width:12px;height:12px"></span>에이전트는 실행 전에 무엇을 건드릴지 먼저 보여줘요</span></div></div>`;
     host.append(wrap);
     const box = must(".cmdk", wrap), scrim = must(".cmdk-scrim", wrap), input = must<HTMLInputElement>("#cmd-in", wrap);
-    cmd = { wrap, i: 0, rows: [] };
+    cmd = { wrap, i: 0, rows: [], back: origin ?? (active instanceof HTMLElement && active !== document.body ? active : null) };
     // Used dozens of times a day: keyboard opens with opacity only (no travel).
     if (reduced() || viaKey) { anim(box, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: "linear" }); anim(scrim, [{ opacity: 0 }, { opacity: 1 }], { dur: 120, ease: "linear" }); }
     else {
@@ -389,9 +390,12 @@ export function initShell(app: AppA) {
     else app.go("calendar:plan");
     app.log(label);
   }
+  /** Closes and gives focus back to what had it when the palette opened (WCAG 2.4.3), else to the views. A chosen
+   *  row's action runs after this, so a view or dialog it opens takes focus from there. */
   async function closeCmd() {
     if (!cmd) return;
-    const { wrap } = cmd; cmd = null;
+    const { wrap, back } = cmd; cmd = null;
+    if (back?.isConnected && !back.closest("[inert]")) back.focus({ preventScroll: true }); else must("#views").focus({ preventScroll: true });
     await done(anim($(".cmdk", wrap), [{ opacity: 1 }, { opacity: 0, transform: "scale(.98)" }], { dur: 140 }));
     wrap.remove();
   }

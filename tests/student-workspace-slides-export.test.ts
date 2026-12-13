@@ -83,3 +83,37 @@ test("SK03.7 route: bad input, cross-origin, signed-out and unconfigured request
     assert.deepEqual(await response.json(), { status: "unavailable", reason: "oauth_app_not_configured" });
   } finally { off.close(); }
 });
+
+// A large study page outlines to a deck well past the old 64 KiB body cap (SK03.14 measured ~155 KB for 20 units × 12
+// bullets). Such a deck exports whole; only a body past the named limit is refused, by name, before any Google call.
+async function bigDeck(slidesCount: number) {
+  const deck = await courseDeck();
+  const key = deck.sources[0]!.key;
+  const long = "그래프 탐색에서 너비 우선 탐색은 시작 정점에서 가까운 정점부터 차례로 방문하며 큐를 사용하고, 깊이 우선 탐색은 한 경로를 끝까지 따라간 뒤 되돌아오며 스택이나 재귀를 사용한다는 점을 강의 자료 근거와 함께 정리한다";
+  const extra = Array.from({ length: slidesCount }, (_, i) => ({ id: `extra-${i + 1}`, type: "content" as const, kicker: "자료구조",
+    title: `추가 정리 ${i + 1}`, bullets: Array.from({ length: 6 }, (_, j) => ({ text: `${i + 1}.${j + 1} ${long}`, sources: [key] })) }));
+  const closing = deck.slides.findIndex(s => s.type === "closing");
+  return { ...deck, slides: [...deck.slides.slice(0, closing), ...extra, ...deck.slides.slice(closing)] };
+}
+
+test("SK03.7 route: a realistic large study deck (>155 KB) exports whole; a body past 1 MiB is refused by name", async () => {
+  const slides = fakeSlides();
+  const s = await setup({ api: (url, init) => slides.fetch(url.toString(), init) });
+  try {
+    await s.connected();
+    const large = await bigDeck(80), body = JSON.stringify({ deck: large });
+    assert.ok(Buffer.byteLength(body) > 155_000, `the fixture is a large deck (${Buffer.byteLength(body)} bytes)`);
+    const response = await s.call(PATH, tokenA, { method: "POST", headers: { origin, "content-type": "application/json" }, body });
+    assert.equal(response.status, 200);
+    const answer = await response.json();
+    assert.deepEqual(answer.readback, { result: "PASSED", mismatches: [] });
+    assert.equal(slides.slides.length, large.slides.length, "every slide of the large deck was created");
+    const before = slidesCalls(s.google).length;
+    const huge = JSON.stringify({ deck: await bigDeck(1300) });
+    assert.ok(huge.length > 1024 * 1024);
+    const refused = await s.call(PATH, tokenA, { method: "POST", headers: { origin, "content-type": "application/json" }, body: huge });
+    assert.equal(refused.status, 413);
+    assert.deepEqual(await refused.json(), { status: "bad_request", reason: "deck_too_large" });
+    assert.equal(slidesCalls(s.google).length, before, "a refused deck reaches no Google API");
+  } finally { s.close(); }
+});
