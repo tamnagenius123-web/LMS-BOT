@@ -12,7 +12,9 @@ test("the gateway routes the reminder route: unauthenticated is refused, a windo
   assert.equal((await post({ action: "list" })).status, 401);
   const empty = await post({ action: "list" }, f.cookie);
   assert.equal(empty.status, 200);
-  assert.deepEqual(await empty.json(), { setting: { windows: [], updatedAt: null }, receipts: [], nextOpensAt: null });
+  const { asOf, ...answer } = await empty.json() as { asOf: string };
+  assert.deepEqual(answer, { setting: { windows: [], updatedAt: null }, receipts: [], nextOpensAt: null });
+  assert.ok(!Number.isNaN(Date.parse(asOf)), "U138: the answer carries the server's instant");
   const set = await post({ action: "set-windows", base: null, windows: [{ kind: "deadline", leadMinutes: 60 }] }, f.cookie);
   assert.equal(set.status, 200);
   assert.deepEqual((await set.json() as { setting: { windows: unknown[] } }).setting.windows, [{ kind: "deadline", leadMinutes: 60 }]);

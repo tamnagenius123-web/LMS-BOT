@@ -5,6 +5,8 @@
 // window edits in memory for the same button. Live only, in its own host, built once per Today build.
 // U83: with 오늘 left open, the pane lists again when the route's nextOpensAt comes (one timer, re-armed by every list,
 // at most RELIST_CEILING_MS away) and when the tab is shown again (at most once per VISIBLE_RELIST_MS); never polls.
+// U138: the wait is timed by the server's clock (the answer's asOf), never the device's, and a timer re-list that finds
+// the same nextOpensAt backs off (30 s, doubling), so a clock minutes off can neither storm nor show a reminder late.
 // After 확인했어요, focus lands on the row's 확인함, or on the pane heading when the row is gone.
 // U116: 알림 시간 is saved on the setting it was edited from. Another device's newer save is never overwritten unseen:
 // the refused save shows the stored windows with a sentence, keeps the student's draft, and 저장 then re-applies it on
@@ -33,7 +35,7 @@ const STYLE = `
 const KIND = { attendance: "출석", deadline: "마감" } as const;
 /** The latest the next list may wait: new calendar events and windows set elsewhere reach an always-open tab this often. */
 export const RELIST_CEILING_MS = 6 * 60 * 60_000;
-const RELIST_FLOOR_MS = 1_000, RELIST_SLACK_MS = 1_000, VISIBLE_RELIST_MS = 30_000;
+const RELIST_FLOOR_MS = 1_000, RELIST_SLACK_MS = 1_000, VISIBLE_RELIST_MS = 30_000, RELIST_BACKOFF_MS = 30_000;
 const DAY = ["일", "월", "화", "수", "목", "금", "토"];
 const lead = (minutes: number) => minutes % 1440 === 0 ? `${minutes / 1440}일 전` : minutes % 60 === 0 ? `${minutes / 60}시간 전` : `${minutes}분 전`;
 function due(r: ReminderReceipt["reminder"]): string {
@@ -112,10 +114,15 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
   };
   // The owner disposes on unmount; a host detached any other way stops at its next wake, with no read.
   const detached = () => { if (!disposed && !host.isConnected) dispose(); return disposed; };
-  function arm(nextOpensAt: string | null) {
+  // The opening the running timer waits for, whether the last list came from that timer, and the current backoff.
+  let armedFor: string | null = null, fromTimer = false, backoff = 0;
+  function arm(nextOpensAt: string | null, opensInMs: number | null) {
     stop();
-    const wait = nextOpensAt === null ? RELIST_CEILING_MS : Date.parse(nextOpensAt) - Date.now() + RELIST_SLACK_MS;
-    timer = setTimeout(() => { timer = undefined; if (!detached()) void load({ action: "list" }); },
+    // The timer fired for this opening and the server still names it: wait longer each time instead of re-listing.
+    backoff = fromTimer && nextOpensAt !== null && nextOpensAt === armedFor ? Math.max(RELIST_BACKOFF_MS, backoff * 2) : 0;
+    fromTimer = false; armedFor = nextOpensAt;
+    const wait = opensInMs === null ? RELIST_CEILING_MS : Math.max(opensInMs + RELIST_SLACK_MS, backoff);
+    timer = setTimeout(() => { timer = undefined; fromTimer = true; if (!detached()) void load({ action: "list" }); },
       Math.min(RELIST_CEILING_MS, Math.max(RELIST_FLOOR_MS, wait)));
   }
   function onVisible() {
@@ -129,7 +136,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
     listedAt = Date.now();
     const next = await readReminders(command, fetcher);
     if (detached()) return next.status;
-    if (next.status === "ready") arm(next.nextOpensAt);
+    if (next.status === "ready") arm(next.nextOpensAt, next.opensInMs);
     expired = next.status === "expired";
     if (next.status === "ready") {
       read = next;

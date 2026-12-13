@@ -261,3 +261,15 @@ test("U116 red: every save gets a new version, even within one clock instant", a
   assert.notEqual(v2, v1);
   assert.equal((await call({ action: "set-windows", base: v1, windows: [] })).status, 409, "the first version is stale now");
 });
+
+test("U138 red: the list answers the server's own instant (asOf), so a page times the next opening by it, not by the device clock", async () => {
+  const { call, at } = harness();
+  at("2026-12-14T12:00:00+09:00");
+  assert.equal((await call({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 }] })).status, 200);
+  const listed = await call({ action: "list" });
+  assert.equal(listed.value?.asOf, "2026-12-14T12:00:00+09:00");
+  assert.equal(listed.value?.nextOpensAt, "2026-12-14T17:00:00+09:00");
+  // Without a window (nothing scheduled) the answer still carries asOf.
+  assert.equal((await call({ action: "set-windows", windows: [] })).status, 200);
+  assert.equal((await call({ action: "list" })).value?.asOf, "2026-12-14T12:00:00+09:00");
+});

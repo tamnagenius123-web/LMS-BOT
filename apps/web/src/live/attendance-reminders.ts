@@ -4,8 +4,10 @@ import type { ReminderListAnswer, ReminderReceipt, ReminderWindow, ReminderWindo
 // and stores newly due ones; shown and acknowledge set their time once. Nothing here acts on attendance.
 export type ReminderCommand = { action: "list" } | { action: "set-windows"; base: string | null; windows: readonly ReminderWindow[] }
   | { action: "shown" | "acknowledge"; key: string };
-/** U83: nextOpensAt is when the next reminder opens (null when none will), read from the list answer. */
-export type ReminderRead = { status: "ready"; setting: ReminderWindowSetting; receipts: readonly ReminderReceipt[]; nextOpensAt: string | null }
+/** U83: nextOpensAt is when the next reminder opens (null when none will), read from the list answer. U138: opensInMs is
+ *  how long after this answer that is by the server's own clock (nextOpensAt − asOf); without asOf, by this device's. */
+export type ReminderRead = { status: "ready"; setting: ReminderWindowSetting; receipts: readonly ReminderReceipt[]; nextOpensAt: string | null;
+  opensInMs: number | null }
   | ReminderWindowsChanged
   | { status: "expired" | "unavailable" };
 
@@ -31,7 +33,9 @@ export async function readReminders(command: ReminderCommand & { action: "list" 
     if (!body.setting || !Array.isArray(body.setting.windows)) return { status: "unavailable" };
     if (command.action === "set-windows") return readReminders({ action: "list" }, fetcher);
     const next = typeof body.nextOpensAt === "string" && !Number.isNaN(Date.parse(body.nextOpensAt)) ? body.nextOpensAt : null;
-    return { status: "ready", setting: body.setting, receipts: Array.isArray(body.receipts) ? body.receipts : [], nextOpensAt: next };
+    const asOf = typeof body.asOf === "string" ? Date.parse(body.asOf) : NaN;
+    const opensInMs = next === null ? null : Date.parse(next) - (Number.isNaN(asOf) ? Date.now() : asOf);
+    return { status: "ready", setting: body.setting, receipts: Array.isArray(body.receipts) ? body.receipts : [], nextOpensAt: next, opensInMs };
   } catch { return { status: "unavailable" }; }
 }
 

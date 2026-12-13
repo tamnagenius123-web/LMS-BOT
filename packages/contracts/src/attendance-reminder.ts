@@ -53,6 +53,9 @@ export interface ReminderListAnswer {
   setting: ReminderWindowSetting;
   receipts: readonly ReminderReceipt[];
   nextOpensAt?: string | null;
+  // U138: the server's own instant when it answered. A page times nextOpensAt from it (nextOpensAt − asOf after the
+  // answer arrived), never from the device clock, which may be minutes off.
+  asOf?: string;
 }
 
 // U116: set-windows names the setting it was edited from (base: that setting's updatedAt, null when none was saved).

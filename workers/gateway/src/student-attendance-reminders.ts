@@ -140,7 +140,7 @@ export async function handleStudentAttendanceReminders(request: Request, session
       // U83: when the next one opens, so the page can list again at that moment instead of polling.
       nextOpensAt = nextReminderOpening({ now, setting, subjects, emitted });
     }
-    const answer: ReminderListAnswer = { setting, receipts, nextOpensAt };
+    const answer: ReminderListAnswer = { setting, receipts, nextOpensAt, asOf: now };
     return reply(200, answer);
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }
