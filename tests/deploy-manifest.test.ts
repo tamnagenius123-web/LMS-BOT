@@ -172,3 +172,18 @@ test("the reader sees every env access form it claims to", () => {
   const parsed = parseWrangler('name = "x"\n[[queues.producers]]\nbinding = "Q"\n');
   assert.deepEqual(parsed.unsupported, ["queues.producers"]);
 });
+
+test("docs/deploy/REDEPLOY.md names every binding, secret, migration tag, D1 migration and deploy-time or deferred port", () => {
+  const runbook = readFileSync(join(ROOT, "docs/deploy/REDEPLOY.md"), "utf8");
+  const named = (name: string) => new RegExp(`\`${name}\``).test(runbook);
+  const d1 = readdirSync(join(ROOT, "packages/vault/migrations/domain-d1")).filter(f => f.endsWith(".sql")).sort();
+  const missing = [
+    ...WORKERS.flatMap(w => [...wrangler[w].bindings.keys(), ...secretsOf(w), ...wrangler[w].migrations.map(m => m.tag),
+      ...Object.entries(ENV_PORTS[w]).filter(([, port]) => port.kind === "deploy-var" || port.kind === "deferred"
+        || port.reason.includes("reported by DEP01")).map(([name]) => name)]),
+    ...d1,
+  ].filter(name => !named(name));
+  assert.deepEqual([...new Set(missing)], []);
+  // Registry order: the runbook lists the D1 migrations in file-name order.
+  assert.deepEqual(d1.map(f => runbook.indexOf(`\`${f}\``)), [...d1.map(f => runbook.indexOf(`\`${f}\``))].sort((a, b) => a - b));
+});
