@@ -120,8 +120,8 @@
 .aib .acts { display: flex; gap: 6px; margin-top: 12px; align-items: center; }
 .aib .acts .t-cap { margin-left: auto; color: var(--muted); }
 .aib .ask { display: flex; gap: 8px; align-items: center; }
-.aib .ask input { flex: 1; height: 36px; border-radius: 9px; border: 1px solid var(--line); background: var(--pane); padding: 0 12px; font-size: 14px; outline: none; }
-.aib .ask input:focus-visible { border-color: var(--ink); box-shadow: 0 0 0 4px var(--acc); }
+.aib .ask input { flex: 1; height: 36px; border-radius: 9px; border: 1px solid var(--field-edge); background: var(--pane); padding: 0 12px; font-size: 14px; outline: none; }
+.aib .ask input:focus-visible { border-color: var(--ink); box-shadow: 0 0 0 4px var(--acc); outline: 2px solid transparent; } /* forced colours paint the outline */
 .hl-src { background: color-mix(in srgb, var(--acc) 35%, transparent) !important; box-shadow: 0 0 0 2px var(--ink); border-radius: 8px; }
 /* board embed */
 .blk.embed .em { position: relative; height: 150px; border-radius: 12px; border: 1px solid var(--line); overflow: hidden; margin: 6px 0; background-color: var(--paper); background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px); background-size: 14px 14px; cursor: pointer; }

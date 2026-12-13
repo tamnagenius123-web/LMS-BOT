@@ -2,7 +2,7 @@
 .cmdk-scrim { position: fixed; inset: 0; z-index: 70; background: rgba(10,12,18,.28); display: flex; justify-content: center; align-items: flex-start; padding-top: 14vh; }
 [data-theme="dark"] .cmdk-scrim { background: rgba(0,0,0,.5); }
 .cmdk { width: min(640px, calc(100vw - 32px)); background: var(--pane); border: 1px solid var(--line); border-radius: var(--r-xl); box-shadow: var(--shadow-pop); overflow: hidden; }
-.cmdk-in { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--line); }
+.cmdk-in { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 14px 0 16px; border-bottom: 1px solid var(--field-edge); }
 .cmdk-in svg { width: 16px; height: 16px; color: var(--muted); }
 .cmdk-in input { flex: 1; border: 0; outline: 0; background: none; font-size: 16px; font-weight: 500; height: 100%; }
 .cmdk-in input::placeholder { color: var(--faint); }
@@ -69,7 +69,7 @@
 .big-cost small { font-size: 14px; color: var(--muted); }
 .ap-compose { flex: none; border-top: 1px solid var(--line); padding: 12px; }
 /* lib .composer kept (column, gap 8, border, 16px radius) */
-.composer { border-radius: 14px; border-color: var(--line); background: var(--field); padding: 10px 10px 8px; }
+.composer { border-radius: 14px; border-color: var(--field-edge); background: var(--field); padding: 10px 10px 8px; }
 .composer textarea { min-height: 40px; font-size: 14px; line-height: 1.45; }
 .composer textarea:focus-visible { outline: 0; box-shadow: none; }
 .composer .send { width: 30px; height: 30px; border-radius: 9px; background: var(--ink); color: var(--pane); transition: transform var(--m-press) var(--ease-out); }
@@ -157,9 +157,9 @@
 .cmdk-row.off .ic { opacity: .55; }
 .cmdk-row.off .lb small { color: var(--ink-soft); }
 .cmdk-empty { margin: 0; padding: 14px 10px; font-size: 13px; color: var(--muted); }
-.cmdk-in:focus-within { box-shadow: inset 0 -2px 0 var(--ink); }
+.cmdk-in:focus-within { box-shadow: inset 0 -2px 0 var(--ink); outline: 2px solid transparent; outline-offset: -2px; } /* forced colours paint the outline */
 [data-theme="dark"] .cmdk-in:focus-within { box-shadow: inset 0 -2px 0 var(--acc); }
-.composer:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px var(--acc); }
+.composer:focus-within { border-color: var(--ink); box-shadow: 0 0 0 3px var(--acc); outline: 2px solid transparent; }
 /* 설정 · 연결: the account outcome, its guidance and (only where one works) its button */
 .set-conn .set-act { margin: 2px 0 10px; }
 .set-conn[data-tone="need"] { box-shadow: var(--bevel), inset 3px 0 0 var(--need); }
@@ -171,7 +171,7 @@
 .ai-h { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 .ai-h h3 { margin: 0 0 8px; }
 .ai-row { display: flex; flex-wrap: wrap; gap: 6px; }
-.ai-row input { flex: 1 1 160px; min-width: 0; width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); padding: 0 10px; font: inherit; }
+.ai-row input { flex: 1 1 160px; min-width: 0; width: 100%; height: 32px; border-radius: 8px; border: 1px solid var(--field-edge); background: var(--field); color: var(--ink); padding: 0 10px; font: inherit; }
 .ai-row input:disabled { opacity: .6; cursor: not-allowed; }
 .ai-models { display: grid; gap: 2px; margin: 2px 0 6px; }
 .ai-m { white-space: normal; overflow-wrap: anywhere; font-size: 12px; }

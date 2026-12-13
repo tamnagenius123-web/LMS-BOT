@@ -504,7 +504,7 @@
   ],
   "ratio": 9.65,
   "min": 4.5,
-  "seen": "today/connected/1440 span.lbl «보드»"
+  "seen": "today/connected/1440 #c-nav-board «보드»"
  },
  {
   "theme": "light",
@@ -588,7 +588,7 @@
   ],
   "ratio": 11.09,
   "min": 4.5,
-  "seen": "today/connected/1440 span.lbl «보드»"
+  "seen": "today/connected/1440 #c-nav-board «보드»"
  },
  {
   "theme": "dark",
@@ -631,6 +631,16 @@
   "seen": "today/connected/1440 #c-think-w «수집 완료»"
  },
  {
+  "theme": "light",
+  "fg": "#192842",
+  "bg": "#edf4ff",
+  "fgTokens": [],
+  "bgTokens": [],
+  "ratio": 13.34,
+  "min": 4.5,
+  "seen": "today/booting/1440 #app «학생 계정 상태를 확인하고 있어요…»"
+ },
+ {
   "theme": "dark",
   "fg": "#eef1f7",
   "bg": "#222632",
@@ -643,6 +653,16 @@
   "ratio": 13.34,
   "min": 4.5,
   "seen": "calendar/connected/1440 #c-cal-tab-week «주»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#192842",
+  "bg": "#edf4ff",
+  "fgTokens": [],
+  "bgTokens": [],
+  "ratio": 13.34,
+  "min": 4.5,
+  "seen": "today/booting/1440 #app «학생 계정 상태를 확인하고 있어요…»"
  },
  {
   "theme": "dark",
