@@ -3,6 +3,7 @@
 // review, reading units with read progress after publishing). Markup lives in index.html; options style the
 // stable class hooks (.lms-dialog, .lms-field, .lms-btn, mark.lms-mark, .lms-mat__…).
 import type { Actions, MaterialInput, MaterialView, SourceRef, ViewModel } from "./types.js";
+import { dialogHistory } from "./back.js";
 import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignment-draft.js";
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 import { parseNoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
@@ -46,9 +47,11 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   };
   source.addEventListener("close", cancelBody);
 
+  // DP04.17: each dialog takes a history entry while an option takes part (core/back.ts): Back closes it
+  const entries = new Map([add, source, material].map(d => [d, dialogHistory(d)] as const));
   const show = (d: HTMLDialogElement) => {
     returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
-    if (!d.open) d.showModal();
+    if (!d.open) { d.showModal(); entries.get(d)?.opened(); }
   };
   for (const d of [add, source, material]) {
     d.addEventListener("close", () => { if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); });
@@ -96,8 +99,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
             if (s.kind === "assignment" && openSavedNote) {
               closeDraft = mountAssignmentDraft(source, request.ref, read.body,
                 () => bodyRead === request && source.open && currentBody(), pin => {
-                  source.close();
-                  openSavedNote(pin);
+                  entries.get(source)?.close(() => openSavedNote(pin));
                 }, fetcher);
             }
             note.textContent = "저장된 원문이에요.";
@@ -155,7 +157,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
     matTitle.textContent = "자료함";
     const head = el("div", "lms-mat__head");
     head.append(el("p", "lms-dialog__note", "이 브라우저에 저장한 공지와 강의노트예요. 데모 데이터와 섞이지 않아요."),
-      btn("＋ 자료 추가", () => { material.close(); openAdd(); }, "lms-btn lms-btn--primary"));
+      btn("＋ 자료 추가", () => { entries.get(material)?.close(openAdd); }, "lms-btn lms-btn--primary"));
     const list = el("div", "lms-mat__list");
     if (!items.length) list.append(el("p", "lms-empty", "저장한 자료가 없습니다. ‘자료 추가’에서 첫 공지나 강의노트를 붙여넣으세요."));
     for (const m of items.slice((page - 1) * PAGE, page * PAGE)) {
