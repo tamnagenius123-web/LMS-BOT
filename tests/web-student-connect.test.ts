@@ -22,11 +22,16 @@ test("a submitted connection rechecks the session even when the gateway changed 
     children: Element[] = [];
     value = "";
     setAttribute() {}
+    removeAttribute() {}
+    setCustomValidity() {}
+    dataset: Record<string, string> = {};
+    hidden = false;
     append(...nodes: Element[]) { this.children.push(...nodes); }
     replaceChildren(...nodes: Element[]) { this.children = nodes; }
   }
   const elements = new Map<string, Element>();
-  const doc = { createElement(tag: string) { const el = new Element(); elements.set(tag, el); return el; } };
+  const inputs: Element[] = [];
+  const doc = { createElement(tag: string) { const el = new Element(); elements.set(tag, el); if (tag === "input") inputs.push(el); return el; } };
   let session = "first", finish!: () => void;
   const reads: string[] = [], events: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string) => {
@@ -42,6 +47,7 @@ test("a submitted connection rechecks the session even when the gateway changed 
   mountStudentConnection(doc as unknown as Document, new Element() as unknown as HTMLElement,
     () => events.push("read " + session), () => events.push("hide " + session));
   await flush();
+  for (const input of inputs) input.value = "fixture-value";
   elements.get("form")!.dispatchEvent(new Event("submit"));
   assert.deepEqual(events, ["hide first"]);
   finish(); await flush();
@@ -101,7 +107,8 @@ test("needs-user-action is its own state with the verbatim reason and a way out"
     state: "needs_user_action", loginId: "fixture-student", credential: "sealed",
     verification: { status: "needs_user_action", reason },
   }));
-  assert.deepEqual(presentation.lines, [reason]);
+  assert.equal(presentation.lines[0], reason);
+  assert.match(presentation.lines.slice(1).join(" "), /학교 LMS 사이트에 직접 로그인.*마친 뒤/);
   assert.deepEqual(presentation.actions.map((a) => a.id), ["retry", "disconnect"]);
 });
 
@@ -147,6 +154,8 @@ test("a blocked collection offers recovery without exposing internal collector d
 function roundResult(status: StudentCollectionResult["status"], courses: StudentCollectionResult["courses"]): StudentCollectionResult {
   return { roundId: "synthetic-round", snapshotRef: { tenantId: "synthetic-tenant", artifactId: "snapshot", revisionId: "1" }, status, courses };
 }
+/** These fixtures key courses by their names; the timetable names them so (DP04.5: a key is never shown itself). */
+const named = (key: string) => ["수학", "미술", "과학"].includes(key) ? key : undefined;
 function collectedView(result: StudentCollectionResult): StudentConnectionView {
   return view({ state: "connected", loginId: "fixture-student", credential: "sealed",
     verification: { status: "verified", reason: null },
@@ -168,7 +177,7 @@ test("stored round status and each course outcome are shown separately with appr
     ["awaiting-auth", [{ courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" }], /로그인 확인.*필요/, ["retry", "reload", "disconnect"]],
     ["failed", [{ courseKey: "미술", status: "failed", fault: "source_unavailable" }], /수집을 마치지 못/, ["collect", "disconnect"]],
   ] as const) {
-    const presentation = describeConnection(collectedView(roundResult(status, courses)));
+    const presentation = describeConnection(collectedView(roundResult(status, courses)), "session", named);
     assert.match(presentation.headline, headline);
     assert.deepEqual(presentation.actions.map(action => action.id), actionIds);
     assert.ok(presentation.lines.some(line => line.includes(courses[0]!.courseKey)));
@@ -177,7 +186,7 @@ test("stored round status and each course outcome are shown separately with appr
   const mixed = describeConnection(collectedView(roundResult("partial", [
     { courseKey: "수학", status: "collected" }, { courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" },
     { courseKey: "과학", status: "failed", fault: "request_budget_exhausted" },
-  ])));
+  ])), "session", named);
   assert.match(mixed.lines.join(" "), /수학: 수집 완료/);
   assert.match(mixed.lines.join(" "), /미술: 로그인 확인 필요/);
   assert.match(mixed.lines.join(" "), /과학: 수집 실패/);
@@ -188,7 +197,7 @@ test("stored round status and each course outcome are shown separately with appr
 test("a partial snapshot with saved artifacts does not claim any failed course finished", () => {
   const presentation = describeConnection(collectedView(roundResult("partial", [
     { courseKey: "수학", status: "failed", fault: "page_limit_reached" },
-  ])));
+  ])), "session", named);
   assert.match(presentation.headline, /일부/);
   assert.doesNotMatch(presentation.headline, /마쳤|완료/);
   assert.match(presentation.lines.join(" "), /수학: 수집 실패/);
@@ -201,7 +210,7 @@ test("a failed new attempt shows failure before the retained previous completed 
   failed.collection = { status: "blocked", reason: "source_unavailable", result: previous };
   const read = await requestStudentCollection(async () => Response.json(failed));
   assert.deepEqual(read, { kind: "view", view: failed });
-  const presentation = describeConnection(failed);
+  const presentation = describeConnection(failed, "session", named);
   assert.match(presentation.headline, /수집을 마치지 못/);
   assert.doesNotMatch(presentation.headline, /완료/);
   assert.match(presentation.lines[0]!, /학교 자료에 접근하지 못/);
@@ -324,10 +333,16 @@ class UiElement extends EventTarget {
   attributes = new Map<string, string>();
   value = "";
   name = "";
+  id = "";
   textContent = "";
   hidden = false;
+  noValidate = false;
+  validity = "";
+  dataset: Record<string, string> = {};
   constructor(readonly tag: string) { super(); }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+  setCustomValidity(message: string) { this.validity = message; }
   focus(options?: FocusOptions) { UiElement.focused = this; UiElement.focusOptions = options; }
   append(...nodes: UiElement[]) { this.children.push(...nodes); }
   replaceChildren(...nodes: UiElement[]) { this.children = nodes; }
@@ -343,6 +358,9 @@ function mountUi(events: string[], onChanged: () => void = () => {}, onChanging:
     handle, section,
     form: () => elements.find(element => element.tag === "form")!,
     input: (name: string) => elements.find(element => element.name === name)!,
+    byId: (id: string) => elements.find(element => element.id === id),
+    formAlert: () => elements.find(element => element.tag === "p" && element.attributes.get("role") === "alert"
+      && element.id === "live-connect-error")!,
     actions: () => section.children[1]!.children,
     text: () => section.children[0]!.children.map(element => element.textContent).join(" "),
     click(label: RegExp) {
@@ -429,11 +447,11 @@ test("disconnect immediately closes a pending retry form and clears its password
   await flushUi();
   ui.click(/로그인 다시 확인/);
   ui.input("password").value = "fixture-password";
-  ui.form().children[2]!.textContent = "이전 입력을 확인해 주세요.";
+  ui.formAlert().textContent = "이전 입력을 확인해 주세요.";
   ui.click(/연결 해제/);
   assert.equal(ui.form().hidden, true);
   assert.equal(ui.input("password").value, "");
-  assert.equal(ui.form().children[2]!.textContent, "");
+  assert.equal(ui.formAlert().textContent, "");
   assert.deepEqual(events, ["changing"]);
   finish();
   await flushUi();
@@ -510,6 +528,7 @@ test("collection buttons show the returned round and auth recovery never automat
     return Response.json(verified);
   });
   const ui = mountUi(events); await flushUi();
+  ui.handle.setCourseNames?.(new Map(["수학", "미술", "과학"].map(name => [name, name])));
   ui.click(/수집 시작/); await flushUi();
   assert.match(ui.text(), /일부 과목.*수집/);
   assert.match(ui.text(), /수학: 수집 완료/);
@@ -545,10 +564,10 @@ test("handle.openForm opens the form like 계정 연결: id focused, password em
   // a second call (the gate re-rendering) never wipes what the student is typing or an error the form shows
   ui.input("loginId").value = "test-student";
   ui.input("password").value = "typed-secret";
-  ui.form().children[2]!.textContent = "아이디와 비밀번호를 확인해 주세요.";
+  ui.formAlert().textContent = "아이디와 비밀번호를 확인해 주세요.";
   UiElement.focused = ui.input("password");
   ui.handle.openForm();
-  assert.deepEqual([ui.input("loginId").value, ui.input("password").value, ui.form().children[2]!.textContent, UiElement.focused],
+  assert.deepEqual([ui.input("loginId").value, ui.input("password").value, ui.formAlert().textContent, UiElement.focused],
     ["test-student", "typed-secret", "아이디와 비밀번호를 확인해 주세요.", ui.input("password")]);
 });
 
@@ -563,11 +582,11 @@ test("handle.closeForm does what 취소 does: the form hides and the password an
   });
   const ui = mountUi([]);
   await flushUi();
-  const error = () => ui.form().children[2]!.textContent;
+  const error = () => ui.formAlert().textContent;
   ui.handle.openForm();
   ui.input("loginId").value = "test-student";
   ui.input("password").value = "typed-secret";
-  ui.form().children[2]!.textContent = "아이디와 비밀번호를 확인해 주세요.";
+  ui.formAlert().textContent = "아이디와 비밀번호를 확인해 주세요.";
   ui.handle.closeForm();
   assert.deepEqual([ui.form().hidden, ui.input("password").value, error()], [true, "", ""],
     "a gate that closes leaves no typed password waiting for its next opening");
@@ -723,7 +742,7 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   assert.deepEqual(ui.handle.submission(), settled);
   assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
     "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
-  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "collectsSent", "openForm", "reload", "section", "submission"]);
+  assert.deepEqual(Object.keys(ui.handle).sort(), ["closeForm", "collect", "collecting", "collectsSent", "openForm", "reload", "section", "setCourseNames", "submission"]);
   const exposed = JSON.stringify([ui.handle.submission(), Object.entries(ui.handle).filter(([k]) => k !== "section")]);
   assert.doesNotMatch(exposed, /test-student|typed-secret|loginId|password/);
   const copy = ui.handle.submission()!;
@@ -826,4 +845,146 @@ test("handle.openForm({ preventScroll: true }) focuses the id field without scro
   ui.click(/계정 연결/);
   assert.equal(UiElement.focused, ui.input("loginId"));
   assert.ok(!UiElement.focusOptions?.preventScroll, "the section's button focuses as before");
+});
+
+// ---------- DP04.5 (#861, #833): course names, Korean validation, focus after a refusal, school-side guidance ----------
+const OPAQUE_NAMES = new Map([["lms-course-8841", "자료구조"]]);
+
+test("round lines name each course by its timetable name and never show the raw course key", () => {
+  const presentation = describeConnection(collectedView(roundResult("partial", [
+    { courseKey: "lms-course-8841", status: "collected" },
+    { courseKey: "lms-course-9902", status: "failed", fault: "source_unavailable" },
+    { courseKey: "lms-course-9903", status: "awaiting-auth", fault: "reauth_required" },
+  ])), "session", key => OPAQUE_NAMES.get(key));
+  const text = presentation.lines.join("\n");
+  assert.match(text, /자료구조: 수집 완료/);
+  assert.match(text, /이름을 확인하지 못한 과목 1: 수집 실패/);
+  assert.match(text, /이름을 확인하지 못한 과목 2: 로그인 확인 필요/);
+  assert.doesNotMatch(text, /lms-course-/);
+  // No timetable names at all (the overview has not answered): still no raw keys.
+  assert.doesNotMatch(describeConnection(collectedView(roundResult("collected", [{ courseKey: "lms-course-8841", status: "collected" }])))
+    .lines.join(" "), /lms-course-/);
+});
+
+test("the mounted panel redraws its round lines with course names once the timetable names them", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(collectedView(roundResult("collected", [
+    { courseKey: "lms-course-8841", status: "collected" }]))));
+  const ui = mountUi([]);
+  await flushUi();
+  assert.match(ui.text(), /이름을 확인하지 못한 과목 1: 수집 완료/);
+  ui.handle.setCourseNames?.(OPAQUE_NAMES);
+  assert.match(ui.text(), /자료구조: 수집 완료/);
+  assert.doesNotMatch(ui.text(), /lms-course-/);
+});
+
+test("empty fields are refused in Korean next to the field, with no browser bubble and nothing sent", async t => {
+  const paths: string[] = [], events: string[] = [];
+  t.mock.method(globalThis, "fetch", async (path: string) => { paths.push(path); return Response.json(view()); });
+  const ui = mountUi(events);
+  await flushUi();
+  ui.click(/계정 연결/);
+  assert.equal(ui.form().noValidate, true, "the browser's own (English) required bubble never shows");
+  const id = ui.input("loginId"), password = ui.input("password");
+  UiElement.focused = null;
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.deepEqual(paths, ["/api/student/connection"], "nothing is sent");
+  assert.deepEqual(events, []);
+  const describedBy = (input: UiElement) => (input.attributes.get("aria-describedby") ?? "").split(" ")
+    .map(ref => ui.byId(ref)?.textContent ?? "").join(" ");
+  assert.equal(id.attributes.get("aria-invalid"), "true");
+  assert.match(describedBy(id), /LMS 아이디를 입력해 주세요/);
+  assert.match(describedBy(password), /비밀번호를 입력해 주세요/);
+  assert.equal(UiElement.focused, id, "focus goes to the first empty field");
+  id.value = "fixture-student";
+  id.dispatchEvent(new Event("input"));
+  assert.equal(id.attributes.get("aria-invalid"), undefined, "typing clears the field's error");
+  assert.doesNotMatch(describedBy(id), /입력해 주세요/);
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.equal(UiElement.focused, password);
+  assert.deepEqual(paths, ["/api/student/connection"]);
+  // Whitespace is not an id.
+  id.value = "   "; password.value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.equal(UiElement.focused, id);
+  assert.deepEqual(paths, ["/api/student/connection"]);
+});
+
+for (const reason of ["아이디 또는 비밀번호가 올바르지 않습니다.", null]) {
+  test(`a refused submission (${reason ? "with" : "without"} the school's reason) keeps the form open and moves focus to the password field`, async t => {
+    t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/connect"
+      ? Response.json(view({ state: "failed", loginId: "fixture-student", verification: { status: "rejected", reason } }))
+      : Response.json(view()));
+    const ui = mountUi([]);
+    await flushUi();
+    ui.click(/계정 연결/);
+    ui.input("loginId").value = "fixture-student";
+    ui.input("password").value = "wrong-password";
+    ui.form().dispatchEvent(new Event("submit"));
+    await flushUi();
+    assert.equal(ui.form().hidden, false, "the form stays open for the next try");
+    assert.equal(ui.input("loginId").value, "fixture-student");
+    assert.equal(ui.input("password").value, "", "the refused password is never kept");
+    assert.equal(UiElement.focused, ui.input("password"));
+    const alert = ui.formAlert();
+    assert.match(alert.textContent, /거부/);
+    assert.ok((ui.input("password").attributes.get("aria-describedby") ?? "").split(" ").includes(alert.id));
+    if (reason) assert.ok(ui.text().includes(reason), "the school's reason is shown verbatim");
+    else assert.match(ui.text(), /거부 사유가 전달되지 않았어요/);
+    // A retyped password clears the refusal note.
+    ui.input("password").value = "x";
+    ui.input("password").dispatchEvent(new Event("input"));
+    assert.equal(ui.formAlert().textContent, "");
+  });
+}
+
+test("needs_user_action says exactly what to do on the school site, offers no handoff button, and moves focus to it", async t => {
+  const reason = "학교 로그인 페이지에서 추가 인증이 필요합니다.";
+  t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/connect"
+    ? Response.json(view({ state: "needs_user_action", loginId: "fixture-student", verification: { status: "needs_user_action", reason } }))
+    : Response.json(view()));
+  const ui = mountUi([]);
+  await flushUi();
+  ui.click(/계정 연결/);
+  ui.input("loginId").value = "fixture-student";
+  ui.input("password").value = "fixture-password";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.equal(ui.form().hidden, true);
+  const text = ui.text();
+  assert.ok(text.includes(reason));
+  assert.match(text, /학교 LMS 사이트에 직접 로그인/);
+  assert.match(text, /마친 뒤/);
+  assert.match(text, /대신 마칠 수는 없어요/);
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["다시 연결하기"], "no fake handoff or resume button");
+  assert.equal(UiElement.focused, ui.section.children[0]!.children[0], "focus lands on the guidance headline");
+  assert.equal(UiElement.focused!.attributes.get("tabindex"), "-1");
+});
+
+test("a reauth-required round re-enters through the form with the id kept and focus on the password field", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(collectedView(roundResult("awaiting-auth", [
+    { courseKey: "lms-course-8841", status: "awaiting-auth", fault: "reauth_required" }]))));
+  const ui = mountUi([]);
+  await flushUi();
+  UiElement.focused = null;
+  ui.click(/로그인 다시 확인/);
+  assert.equal(ui.form().hidden, false);
+  assert.equal(ui.input("loginId").value, "fixture-student");
+  assert.equal(UiElement.focused, ui.input("password"), "the id is known, so the password is what is asked");
+});
+
+test("while the form is open the row's buttons that only open it are hidden, and 취소 brings them back", async t => {
+  t.mock.method(globalThis, "fetch", async () => Response.json(view({ state: "connected", loginId: "fixture-student",
+    credential: "sealed", verification: { status: "unavailable", reason: BLOCKED_REASON } })));
+  const ui = mountUi([]);
+  await flushUi();
+  const visible = () => ui.actions().filter(button => !button.hidden).map(button => button.textContent);
+  assert.deepEqual(visible(), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
+  ui.click(/로그인 다시 확인/);
+  assert.deepEqual(visible(), ["상태 다시 확인", "연결 해제"]);
+  ui.form().children.at(-1)!.children.find(child => child.textContent === "취소")!.dispatchEvent(new Event("click"));
+  assert.equal(ui.form().hidden, true);
+  assert.deepEqual(visible(), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
 });
