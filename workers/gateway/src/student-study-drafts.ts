@@ -29,7 +29,8 @@ function project(artifact: Artifact<StudyPageDraftData>) {
     if (ref.tenantId !== artifact.tenantId) throw new Error("invalid draft source scope");
     return pin(ref);
   };
-  return { draft: pin(artifact), courseKey, weekKey, title, overview, state: artifact.state, observedAt: artifact.observedAt,
+  // runId: the build run, so the student can rate this result (TF02).
+  return { draft: pin(artifact), runId: artifact.producer.runId, courseKey, weekKey, title, overview, state: artifact.state, observedAt: artifact.observedAt,
     units: units.map(unit => ({ unitId: unit.unitId, header: unit.header, summary: unit.summary,
       selfTest: unit.selfTest.map(({ question, answer, evidence }) => ({ question, answer, evidence: { ...own(evidence), anchor: evidence.anchor } })),
       checkpoints: unit.checkpoints.map(({ text, evidence }) => ({ text, evidence: { ...own(evidence), anchor: evidence.anchor } })),

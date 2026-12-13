@@ -151,6 +151,58 @@ class Policy(unittest.TestCase):
         self.assertTrue(check(BODY, [board_path], "", "",
                               head_board="{nope", head_versions=doc_with))
 
+    def test_entrypoint_keeps_rows_main_gained_after_the_fork(self):
+        # A PR that branched before main gained another lane's row file has
+        # not lost that row: the merge keeps it. History loss is judged
+        # against the merge base, not against main's tip.
+        entry = Path(__file__).with_name("bootstrap.py").resolve()
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            rows = root / "decisions" / "rows"
+            def git(*args):
+                return subprocess.check_output(["git", "-C", td, *args], stderr=subprocess.PIPE).decode().strip()
+            def commit():
+                git("add", "-A")
+                git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+                return git("rev-parse", "HEAD")
+            def add_row(line, slug):
+                path = rows / slug
+                path.write_text(line + "\n")
+                path.rename(rows / expected_row_name(slug, line + "\n"))
+            git("init", "-q")
+            rows.mkdir(parents=True)
+            for name, text in GENERATED_TEXTS.items():
+                (rows / name).write_text(text)
+            (root / TSV).write_text(GENERATED)
+            fork = commit()
+            (root / "src").mkdir()
+            (root / "src" / "a.ts").write_text("export {};")
+            add_row("2026-11-30 03:00 KST\t결정 C\t이유\t주체\t근거", "c.tsv")
+            head = commit()
+            git("checkout", "-q", "--detach", fork)
+            add_row("2026-11-30 04:00 KST\t결정 D\t이유\t주체\t근거", "d.tsv")
+            base = commit()
+            event = root / ".git" / "event.json"
+            event.write_text(json.dumps({"number": 1, "pull_request": {"body": BODY, "base": {"sha": base}, "head": {"sha": head}}}))
+            git("fetch", "-q", "--no-tags", ".", head)
+            run = subprocess.run([sys.executable, str(entry)], cwd=td, capture_output=True, text=True,
+                env=dict(os.environ, GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="pull_request_target"))
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            self.assertEqual(json.loads(run.stdout)["findings"], [])
+            # Deleting a row the merge base had is still history loss.
+            git("checkout", "-q", "--detach", head)
+            for f in rows.iterdir():
+                if f.read_text().startswith("2026-11-30 01:00 KST"):
+                    f.unlink()
+            dropped = commit()
+            git("checkout", "-q", "--detach", base)
+            git("fetch", "-q", "--no-tags", ".", dropped)
+            event.write_text(json.dumps({"number": 1, "pull_request": {"body": BODY, "base": {"sha": base}, "head": {"sha": dropped}}}))
+            run = subprocess.run([sys.executable, str(entry)], cwd=td, capture_output=True, text=True,
+                env=dict(os.environ, GITHUB_EVENT_PATH=str(event), GITHUB_EVENT_NAME="pull_request_target"))
+            self.assertEqual(run.returncode, 1, run.stdout + run.stderr)
+            self.assertIn("decision history lost: 1 recorded row(s) missing at head", run.stdout)
+
     def test_entrypoint_runs_base_checker_on_exact_head(self):
         entry = Path(__file__).with_name("bootstrap.py").resolve()
         with tempfile.TemporaryDirectory() as td:
