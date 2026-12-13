@@ -67,12 +67,17 @@ try {
     const text = await s.section.innerText();
     assert.match(text, /개인 진단은 할 수 없어요/);
     assert.match(text, /추천기는 연결되어 있지 않아요/);
-    assert.match(text, /정렬: 확정 마감이 가까운 순, 같으면 주차 순 · 고정된 순서이고 개인 진단이 아니에요/);
+    assert.match(text, /정렬: 확정 마감이 가까운 순, 같으면 이른 주 순 · 고정된 순서이고 개인 진단이 아니에요/);
     const rows = await s.section.locator("li[data-entry]").allInnerTexts();
     assert.equal(rows.length, 3);
     assert.match(rows[0], /A-W37 복습[\s\S]*마감 9\/30\(수\) · 확정/, "A's confirmed deadline, earlier week first");
     assert.match(rows[1], /A-W38 복습[\s\S]*마감 9\/30\(수\) · 확정/);
     assert.match(rows[2], /B-W37 복습[\s\S]*마감 후보 9\/20\(일\) · 확인 전/, "a proposed event is a labelled candidate");
+    // U124: the week is the ISO week's dates, never the ISO week number as N주차
+    assert.match(rows[0], /A-W37 복습 · 테스트 과목 A · 9\/7\(월\)–9\/13\(일\)/, `${width}: the week by its dates`);
+    assert.match(rows[1], /A-W38 복습 · 테스트 과목 A · 9\/14\(월\)–9\/20\(일\)/);
+    assert.doesNotMatch(text, /\b3[78]주차|2026-W3\d/, `${width}: no ISO week number or week key is visible`);
+    assert.deepEqual(await s.section.locator("li[data-entry]").evaluateAll(ls => ls.map(l => l.dataset.weekKey)), ["2026-W37", "2026-W38", "2026-W37"]);
     assert.doesNotMatch(text, /9\/10/, "the past deadline is never attached");
     assert.ok(rows.every(r => /근거: 복습 노트 「/.test(r)), "every action cites its study page");
     const before = [...s.posts];
@@ -96,5 +101,5 @@ try {
     await s.context.close();
     console.log(`ok ${width}`);
   }
-  console.log("PASS next study: no courses, no pages, past/upcoming/candidate deadlines, stale calendar, choice writes nothing, at 1440 and 390.");
+  console.log("PASS next study: no courses, no pages, past/upcoming/candidate deadlines, stale calendar, choice writes nothing, week named by its dates, at 1440 and 390.");
 } finally { await browser.close(); }
