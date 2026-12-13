@@ -1,7 +1,10 @@
 import type { PortableCookie } from "../../../packages/contracts/src/browser-auth-state.js";
 import type { CourseTarget, ItemHeader } from "../../../packages/contracts/src/collection.js";
 import { CollectionError } from "../../../packages/core/src/collection.js";
-import type { CanvasFetchPort, CanvasItemBody, CanvasRawResponse, CanvasResponseRules } from "./canvas-source.js";
+import type { NotebookOwner } from "../../../packages/vault/src/learner-memory/notebooks.js";
+import { classifyCanvasResponse, createCanvasSource, type CanvasFetchPort, type CanvasItemBody, type CanvasRawResponse,
+  type CanvasResponseRules } from "./canvas-source.js";
+import type { AuthenticatedCollectionSources } from "./fanout.js";
 
 // Session/API adapters over the routes BA11 observed (BA12.1). Source of every
 // route, host and marker here: the BA11 route register
@@ -42,18 +45,60 @@ export type HttpFetch = (url: string,
 // Null when the student has no usable stored school session.
 export interface SchoolCookieSupplier { cookies(): Promise<readonly PortableCookie[] | null> }
 
-// The Cookie header a browser would send to url from this jar (domain, path,
-// Secure and expiry rules), or null when no cookie applies.
-export function cookieHeaderFor(jar: readonly PortableCookie[], url: URL, nowMs: number): string | null {
+// The cookies a browser would send to url from this jar (domain, path, Secure
+// and expiry rules), in jar order.
+function applicableCookies(jar: readonly PortableCookie[], url: URL, nowMs: number): PortableCookie[] {
   const host = url.hostname.toLowerCase();
-  const pairs = jar.filter(c => {
+  return jar.filter(c => {
     const domain = c.domain.toLowerCase();
     const domainMatch = domain.startsWith(".") ? host === domain.slice(1) || host.endsWith(domain) : host === domain;
     return domainMatch && url.pathname.startsWith(c.path) && (!c.secure || url.protocol === "https:")
       && (c.session || c.expires <= 0 || c.expires * 1000 > nowMs) && !/[;\r\n]/.test(c.name + c.value);
-  }).map(c => `${c.name}=${c.value}`);
+  });
+}
+// The Cookie header for url, or null when no cookie applies.
+export function cookieHeaderFor(jar: readonly PortableCookie[], url: URL, nowMs: number): string | null {
+  const pairs = applicableCookies(jar, url, nowMs).map(c => `${c.name}=${c.value}`);
   return pairs.length ? pairs.join("; ") : null;
 }
+
+export interface SsuSessionOptions { fetch: HttpFetch; cookies: SchoolCookieSupplier; now?: () => number }
+// Request headers carrying this session's credentials for url, or null when the jar has none for it.
+type Credentials = (jar: readonly PortableCookie[], url: URL, nowMs: number) => Record<string, string> | null;
+
+// One GET on the session, redirects followed by hand within `origin` only. A
+// redirect elsewhere is reported (status and target) and never followed, so
+// credentials reach no other host. Faults are bare codes.
+async function sessionGet(options: SsuSessionOptions, start: URL, origin: string,
+  credentials: Credentials): Promise<CanvasRawResponse> {
+  let jar: readonly PortableCookie[] | null;
+  try { jar = await options.cookies.cookies(); } catch { throw new CollectionError("source_unavailable"); }
+  let url = start;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const headers = jar && credentials(jar, url, (options.now ?? Date.now)());
+    if (!headers) throw new CollectionError("reauth_required");
+    let response: Response, body: string;
+    try {
+      response = await options.fetch(url.href, { method: "GET", redirect: "manual", headers });
+      body = await response.text();
+    } catch { throw new CollectionError("source_unavailable"); }
+    const location = response.headers.get("location");
+    if (response.status >= 300 && response.status < 400 && location) {
+      let next: URL;
+      try { next = new URL(location, url); } catch { throw new CollectionError("source_unavailable"); }
+      if (next.origin !== origin) return { status: response.status, finalUrl: next.href, contentType: null, body: "", link: null };
+      url = next;
+      continue;
+    }
+    return { status: response.status, finalUrl: url.href, contentType: response.headers.get("content-type"),
+      body, link: response.headers.get("link") };
+  }
+  throw new CollectionError("source_unavailable");
+}
+const withCookies: Credentials = (jar, url, nowMs) => {
+  const cookie = cookieHeaderFor(jar, url, nowMs);
+  return cookie ? { accept: "application/json", cookie } : null;
+};
 
 // The registered route a cursor names for this course, or a refusal. Checked
 // before any request, so a tampered checkpoint can never carry cookies elsewhere.
@@ -68,40 +113,12 @@ function pageUrl(target: CourseTarget, cursor: string | null): URL {
   return url;
 }
 
-export interface SsuCanvasFetchOptions { fetch: HttpFetch; cookies: SchoolCookieSupplier; now?: () => number }
-export function createSsuCanvasFetch(options: SsuCanvasFetchOptions): CanvasFetchPort {
+export function createSsuCanvasFetch(options: SsuSessionOptions): CanvasFetchPort {
   const lastPage = new Map<string, CanvasRawResponse>();
   const keyOf = (target: CourseTarget) => JSON.stringify([target.tenantId, target.sourceId]);
-  const get = async (start: URL): Promise<CanvasRawResponse> => {
-    let jar: readonly PortableCookie[] | null;
-    try { jar = await options.cookies.cookies(); } catch { throw new CollectionError("source_unavailable"); }
-    let url = start;
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-      const cookie = jar && cookieHeaderFor(jar, url, (options.now ?? Date.now)());
-      if (!cookie) throw new CollectionError("reauth_required");
-      let response: Response, body: string;
-      try {
-        response = await options.fetch(url.href, { method: "GET", redirect: "manual",
-          headers: { accept: "application/json", cookie } });
-        body = await response.text();
-      } catch { throw new CollectionError("source_unavailable"); }
-      const location = response.headers.get("location");
-      if (response.status >= 300 && response.status < 400 && location) {
-        let next: URL;
-        try { next = new URL(location, url); } catch { throw new CollectionError("source_unavailable"); }
-        // Off the Canvas origin (a login hop, typically): report where it points, never follow it.
-        if (next.origin !== CANVAS) return { status: response.status, finalUrl: next.href, contentType: null, body: "", link: null };
-        url = next;
-        continue;
-      }
-      return { status: response.status, finalUrl: url.href, contentType: response.headers.get("content-type"),
-        body, link: response.headers.get("link") };
-    }
-    throw new CollectionError("source_unavailable");
-  };
   return {
     async fetchPage(target, cursor) {
-      const raw = await get(pageUrl(target, cursor));
+      const raw = await sessionGet(options, pageUrl(target, cursor), CANVAS, withCookies);
       lastPage.set(keyOf(target), raw);
       return raw;
     },
@@ -207,3 +224,96 @@ export const SSU_CANVAS_RULES: CanvasResponseRules = {
     return item && item.kind === header.kind ? item : null;
   },
 };
+
+// LearningX (/learningx/api/v1/...) takes Authorization: Bearer <xn_api_token
+// cookie> and answers 401 { message } without it (register probe
+// learningx.unauthenticated). Only the Bearer header is sent; without the
+// token cookie nothing is sent at all.
+const withBearer: Credentials = (jar, url, nowMs) => {
+  const token = applicableCookies(jar, url, nowMs).find(c => c.name === "xn_api_token")?.value;
+  return token ? { accept: "application/json", authorization: `Bearer ${token}` } : null;
+};
+
+// The student's courses for one LearningX term, from the dashboard's
+// learn_activities/courses route. Their ids equal the Canvas course ids (14 of
+// 14 matched in BA11), so each is a valid Canvas CourseTarget sourceId. They
+// are candidates only: BA11 observed no join key from a u-Saint timetable
+// cell to a Canvas course (the cell shows text only), so nothing here binds a
+// timetable course, and the link is reported as unconfirmed.
+export interface SsuCourseCandidates {
+  timetableLink: "unconfirmed";
+  courses: readonly { canvasCourseId: string; name: string; termId: string }[];
+}
+export async function readSsuCourseCandidates(options: SsuSessionOptions, termId: string): Promise<SsuCourseCandidates> {
+  if (!/^\d+$/.test(termId)) throw new CollectionError("invalid_output");
+  const raw = await sessionGet(options, new URL(`/learningx/api/v1/learn_activities/courses?term_ids[]=${termId}`, CANVAS),
+    CANVAS, withBearer);
+  const kind = classifyCanvasResponse(raw, SSU_CANVAS_RULES);
+  if (kind !== "content") throw new CollectionError(kind === "auth-required" ? "reauth_required" : "source_unavailable");
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw.body); } catch { throw new CollectionError("invalid_output"); }
+  if (!Array.isArray(parsed)) throw new CollectionError("invalid_output");
+  const courses = parsed.map(entry => {
+    const o = record(entry), id = o && idOf(o.id);
+    if (!o || !id || typeof o.name !== "string" || idOf(o.term_id) !== termId) throw new CollectionError("invalid_output");
+    return { canvasCourseId: id, name: o.name, termId };
+  });
+  if (new Set(courses.map(c => c.canvasCourseId)).size !== courses.length) throw new CollectionError("invalid_output");
+  return { timetableLink: "unconfirmed", courses };
+}
+
+// The LMS session probe: GET /session/status with the LMS cookies and the
+// page script's headers returns { authenticated, expires_at, reason,
+// server_now, ttl } (ORIGINALS_FIELDS section 9). This is the LMS app session;
+// Canvas and smartID lifetimes were not measured, so a Canvas read still
+// classifies its own response. No stored session, a 401 or a hop to the
+// smartID host is false; any other answer is not evidence either way.
+export async function ssuLmsSessionCurrent(options: SsuSessionOptions): Promise<boolean> {
+  const lms = SSU_ORIGINS.lms;
+  let raw: CanvasRawResponse;
+  try {
+    raw = await sessionGet(options, new URL("/session/status", lms), lms, (jar, url, nowMs) => {
+      const cookie = cookieHeaderFor(jar, url, nowMs);
+      return cookie ? { accept: "application/json", "x-requested-with": "XMLHttpRequest", cookie } : null;
+    });
+  } catch (error) {
+    if (error instanceof CollectionError && error.code === "reauth_required") return false;
+    throw error;
+  }
+  let host = "";
+  try { host = new URL(raw.finalUrl).host; } catch { /* unreadable target stays unavailable */ }
+  if (raw.status === 401 || host === new URL(SSU_ORIGINS.smartid).host) return false;
+  const mediaType = raw.contentType?.split(";")[0]!.trim().toLowerCase();
+  if (raw.status === 200 && host === new URL(lms).host && mediaType === "application/json") {
+    try {
+      const authenticated = record(JSON.parse(raw.body))?.authenticated;
+      if (typeof authenticated === "boolean") return authenticated;
+    } catch { /* not the status document */ }
+  }
+  throw new CollectionError("source_unavailable");
+}
+
+// The composition seam into the existing student collection flow. The school
+// auth state is opened by whoever holds it (the BA06 BrowserAuthStateStore in
+// the student's secret store); the owner returned is the one its sealed slot
+// names, which the flow checks against the requesting student. A student
+// with no stored state gets null (the flow then reports the source unready).
+// timetable is deliberately absent: the u-Saint capture is a WebDynpro page
+// read (browser path), and no join key from its cells to a Canvas course was
+// observed, so no capture or mapping is offered here.
+export interface SchoolAuthStatePort {
+  open(owner: NotebookOwner): Promise<{ owner: NotebookOwner; cookies: readonly PortableCookie[] } | null>;
+}
+export function ssuStudentCollectionSources(deps: { fetch: HttpFetch; authState: SchoolAuthStatePort; now?: () => number }):
+  AuthenticatedCollectionSources {
+  return {
+    async open(owner) {
+      const opened = await deps.authState.open(owner);
+      if (!opened) return null;
+      const cookies = opened.cookies;
+      const options: SsuSessionOptions = { fetch: deps.fetch, cookies: { cookies: async () => cookies }, now: deps.now };
+      return { owner: opened.owner, source: createCanvasSource(createSsuCanvasFetch(options), SSU_CANVAS_RULES),
+        current: () => ssuLmsSessionCurrent(options) };
+    },
+  };
+}

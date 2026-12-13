@@ -3,6 +3,7 @@ import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
 import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
+import { OWN_KEY_REFUSED_STATUS, ownKeyRefusal, ownKeyRefusedBody, type OwnKeyRefusal } from "./own-key-refusal.js";
 import { decodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
 import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
 import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
@@ -85,7 +86,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
       return { title: note.title, body: note.body };
     };
     const actionId = "student.agent.proposals", requestId = "proposal:" + await hashValue([userId, intent.requestId]);
-    let admittedBefore = false, refusedBeforeGeneration = false;
+    let admittedBefore = false, refusedBeforeGeneration = false, keyRefused: OwnKeyRefusal | null = null;
     let proposal: Awaited<ReturnType<typeof generateStudentProposal>> | undefined;
     // nonReplayable normally rechecks a read by running it again. A paid action
     // instead executes only for the caller that inserted the admission row.
@@ -132,11 +133,15 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
           // A failure after the model was reached is one failed run under the admitted request id.
           const cause = !run ? null : error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
           if (run && cause) await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run, cause);
+          // DP04.27: the student's own key refused the generation: the key's problem, not a retry.
+          const refused = ownKeyRefusal(error);
+          if (refused) { keyRefused = refused; return OWN_KEY_REFUSED_STATUS; }
           return error instanceof Refused ? error.status : 503;
         }
       },
     }, once, () => new Date().toISOString());
     if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
+    if (result.value === OWN_KEY_REFUSED_STATUS && keyRefused) return reply(OWN_KEY_REFUSED_STATUS, ownKeyRefusedBody(keyRefused));
     if (result.value === 503 && refusedBeforeGeneration) return reply(503, { code: "agent_unavailable", retryable: true });
     if (result.value !== 200 || !proposal) return reply(result.value);
     await readSource();
