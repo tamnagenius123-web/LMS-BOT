@@ -6,7 +6,7 @@
 import { courseDateDays } from "../../live/course-dates.js";
 import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekEventView } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { afterOverlayPops, overlayClosed, overlayOpened } from "./back.js";
+import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.js";
 import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, keepFocus, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { toMin } from "./shell.js";
 import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";

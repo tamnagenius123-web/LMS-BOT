@@ -1,11 +1,15 @@
-// DP04.26 · option C overlays and the browser's Back/Forward. Views are hash entries (core go()); an overlay that
-// covers the page (⌘K palette, the phone agent sheet, the hand-off sheet, the event popover…) takes one history entry
-// of its own: same URL, no hashchange, marked in history.state. So:
+// DP04.26 · overlays and the browser's Back/Forward, shared by every option and by core's own dialogs. Views are hash
+// entries (core go()); an overlay that covers the page takes one history entry of its own: same URL, no hashchange,
+// marked in history.state (core reads no history.state, and its replaceState calls keep the mark). So:
 // - Back closes the topmost overlay, keeping the view; the overlay's own close returns focus to its opener.
 // - An overlay closed from its UI (Esc, scrim, a control) pops its entry, so no dead Back step is left behind. Work
-//   that navigates afterwards runs once that pop has landed; otherwise the pending Back would undo the navigation.
+//   that navigates afterwards runs once that pop has landed (`then`, afterOverlayPops); otherwise the pending Back
+//   would undo the navigation.
 // - Forward onto a dismissed overlay's entry steps straight back: a closed overlay is never reopened with stale content.
 // - After a reload the overlay is gone, so its entry is stepped over the same way.
+// Usage: installOverlayHistory(window) once while the UI is mounted; an overlay calls overlayOpened(closeWithoutHistory)
+// when it opens and overlayClosed(id, then?) when its own UI closes it. Used today by option C (palette, agent sheet,
+// hand-off sheet, event popover, 수집함 sheet).
 const KEY = "cOverlay";
 interface Entry { id: number; close: () => void }
 const stack: Entry[] = [];
