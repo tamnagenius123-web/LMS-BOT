@@ -9,7 +9,11 @@ import { PersistentCollectionStore, collectionNamespace } from "../packages/vaul
 import { r2ObjectStore } from "../packages/vault/src/r2-object-store.js";
 import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/src/canvas-source.js";
 import { sessionDigest } from "../workers/gateway/src/browser-auth.js";
-import { lectureCursorKey, SPEECH_ROUTE_REQUIRED, type MediaHostPort } from "../workers/gateway/src/lecture-pipeline.js";
+import { lectureCursorKey, SPEECH_KEY_REJECTED, SPEECH_ROUTE_REQUIRED, type MediaHostPort } from "../workers/gateway/src/lecture-pipeline.js";
+import { domainPaidGateway } from "../workers/gateway/src/domain-paid.js";
+import gateway from "../workers/gateway/src/index.js";
+import { recordingChunk } from "../workers/gateway/src/student-recording-wav.js";
+import { planRollingWindows } from "../packages/providers/src/rolling-transcription.js";
 import { lecturePipelineFor } from "../workers/gateway/src/lecture-pipeline-wiring.js";
 import { mediaService } from "../workers/media/src/index.js";
 import { RULES, json } from "./canvas-raw.js";
@@ -43,7 +47,10 @@ async function collect(objects: ReturnType<typeof r2ObjectStore>, owner: { tenan
   return { receipt, video: video as ArtifactRef, courseKey: target.courseKey };
 }
 
-async function setup() {
+type Fixture = Awaited<ReturnType<typeof studentRecordingSpeechFixture>>;
+type Authority = { tenantId: string; userId: string; sessionDigest: string; generation: number };
+// U62: `transcribe` replaces the scripted transcribe outcome (it may dispatch through the real Secret authority).
+async function setup(transcribe?: (f: Fixture, authority: Authority, bundle: ArtifactRef) => Promise<object>) {
   const f = await studentRecordingSpeechFixture();
   const owner = { tenantId: f.tenantId, userId: f.tenantId };
   const authority = { ...owner, sessionDigest: await sessionDigest(f.token),
@@ -65,6 +72,7 @@ async function setup() {
     calls.push(envelope.actionId);
     if (envelope.actionId === "media-transcribe.transcribe") {
       profiles.push(envelope.input.profile);
+      if (transcribe) return Response.json({ ok: true, value: await transcribe(f, authority, ref("bundle-3")) });
       return Response.json({ ok: true, value: { status: "completed", bundle: ref("bundle-3"), chunks: [], accountedUSD: 0 } });
     }
     if (envelope.actionId === "media-stitch.stitch") return Response.json({ ok: true, value: { status: "complete", transcript: ref("transcript") } });
@@ -125,4 +133,34 @@ test("the lecture view marks only a processing lecture whose cursor is parked fo
   assert.equal(await waiting(), undefined, "another blocked reason is not the speech route");
   await put(SPEECH_ROUTE_REQUIRED, "app:" + "b".repeat(32));
   assert.equal(await waiting(), undefined, "a cursor naming another tenant is ignored");
+});
+
+// U62: a speech dispatch through the real Secret authority, for a stored 4 s WAV recording, as the media worker's
+// transcribe pass sends it; a refused key comes back as the pass's own reauth_required outcome.
+async function realDispatch(f: Fixture, authority: Authority, bundle: ArtifactRef) {
+  const wav = new Uint8Array(44 + 4 * 16000), v = new DataView(wav.buffer);
+  for (const [at, tag] of [[0, "RIFF"], [8, "WAVE"], [12, "fmt "], [36, "data"]] as const) wav.set(new TextEncoder().encode(tag), at);
+  v.setUint32(4, wav.length - 8, true); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 8000, true); v.setUint32(28, 16000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); v.setUint32(40, wav.length - 44, true);
+  const upload = await gateway.fetch(new Request(f.origin + "/api/student/recordings", { method: "POST",
+    headers: { origin: f.origin, cookie: "__Host-lms-session=" + f.token, "content-type": "audio/wav" }, body: wav }), f.env);
+  const { recording } = await upload.json() as { recording: ArtifactRef };
+  const reply = await domainPaidGateway(f.env).transcribe(authority, recordingChunk(recording, planRollingWindows(4)[0]!), MAI_TRANSCRIBE_PROFILE, 1);
+  if (reply.ok) return { status: "completed", bundle, chunks: [], accountedUSD: 0 };
+  return reply.code === "reauth_required" ? { status: "reauth_required", bundle, chunks: [], accountedUSD: 0, reason: "reauth_required: key refused" }
+    : { status: "waiting_budget", bundle, chunks: [], accountedUSD: 0, reason: reply.code };
+}
+
+test("U62: a refused speech key stops the lecture under its own reason and is not sent again", async t => {
+  const s = await setup(realDispatch); t.after(s.f.close);
+  s.f.grant(); s.f.reject(true);
+  await s.pipeline.run(s.authority, async () => {}, s.receipt);
+  const stopped = await s.pipeline.read(s.owner, s.video);
+  assert.deepEqual([stopped?.step, stopped?.state, stopped?.reason], ["transcribe", "blocked_source", SPEECH_KEY_REJECTED]);
+  assert.equal(s.f.calls.length, 1, "the refused key was tried once");
+  const sent = s.calls.length;
+  for (let run = 0; run < 3; run++) await s.pipeline.run(s.authority, async () => {});
+  assert.equal(s.f.calls.length, 1, "the refused key is not sent again on later runs");
+  assert.equal(s.calls.length, sent, "no transcribe pass is dispatched again");
+  assert.deepEqual(await s.pipeline.read(s.owner, s.video), stopped, "the lecture keeps saying the key was refused");
 });

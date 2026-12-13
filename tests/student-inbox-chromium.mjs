@@ -56,6 +56,14 @@ try {
   });
   const page = await context.newPage(); page.setDefaultTimeout(15_000);
   page.on("pageerror", error => errors.push(error.name));
+  // DP04.54: an overlay closed from its own UI pops its history entry (core/back.ts, DP04.17). That Back step lands
+  // asynchronously, and a reload or navigation started before it lands is cancelled by it (net::ERR_ABORTED). So a
+  // close that is followed by a navigation waits for that step: the popstate the product promises, not a timer.
+  const closesWithBack = async close => {
+    await page.evaluate(() => { window.__backLanded = false; addEventListener("popstate", () => { window.__backLanded = true; }, { once: true }); });
+    await close();
+    await page.waitForFunction(() => window.__backLanded === true);
+  };
   const reply = (path, predicate = () => true) => page.waitForResponse(response =>
     new URL(response.url()).pathname === path && response.status() === 200 && predicate(response));
   await page.goto(origin + "/?onboarding=0#settings");
@@ -95,7 +103,7 @@ try {
   const original = page.getByRole("dialog", { name: "원문 보기", exact: true });
   await original.getByText(assignmentBody, { exact: true }).waitFor();
   assert.equal(await original.locator(".lms-source__text").textContent(), assignmentBody);
-  await original.getByRole("button", { name: "닫기", exact: true }).click();
+  await closesWithBack(() => original.getByRole("button", { name: "닫기", exact: true }).click());
   console.log("PASS first collection: cross-course unclassified headers, explicit pagination, exact assignment body");
 
   fixture.reopen();
@@ -141,7 +149,7 @@ try {
     assert.equal((await storedBody.json()).body, deleted.body);
     const dialog = page.getByRole("dialog", { name: "원문 보기", exact: true });
     await dialog.getByText(deleted.body, { exact: true }).waitFor();
-    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+    await closesWithBack(() => dialog.getByRole("button", { name: "닫기", exact: true }).click());
   }
   await page.setViewportSize({ width: 1365, height: 950 });
   assert.equal(collectRequests, 2); assert.equal(outbound, 0); assert.deepEqual(errors, []);

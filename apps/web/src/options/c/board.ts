@@ -841,11 +841,22 @@ export function initBoard(app: AppC): ViewMod {
     if (!phone()) { if (trayEntry) phoneTray(false); must("#c-wb-tray").classList.remove("sheet"); tab.setAttribute("aria-expanded", String(!trayClosed)); }
   }
 
+  // DP04.48: on a phone the header wraps (its right-hand group drops to a second row), so the sheet and its tab start
+  // below the header's real height, never over 다시 확인 or 정리. The height is published as --wb-head-h.
+  function followHeader() {
+    const head = $<HTMLElement>(".wb-head"), host = head?.parentElement;
+    if (!head || !host || typeof ResizeObserver === "undefined") return;
+    const sync = () => host.style.setProperty("--wb-head-h", `${Math.ceil(head.getBoundingClientRect().height)}px`);
+    const watch = new ResizeObserver(sync); watch.observe(head); sync();
+    life.add(() => watch.disconnect());
+  }
+
   // ---------- chrome + keys ----------
   function bindChrome() {
     $$(".wb-tools .tb").forEach(b => b.addEventListener("click", () => setTool(b.dataset.tool ?? "v")));
     must("#c-wb-tidy").addEventListener("click", () => void tidy());
     $("#c-wb-retry")?.addEventListener("click", () => ctx.ui.retryReads?.());
+    followHeader();
     $("#c-wb-ask")?.addEventListener("click", () => void tidy());
     $$(".zoom [data-z]").forEach(b => b.addEventListener("click", () => zoomAt(view.z * (Number(b.dataset.z) > 0 ? 1.2 : 1 / 1.2))));
     must("#c-wb-zoom").addEventListener("click", () => fit(true));

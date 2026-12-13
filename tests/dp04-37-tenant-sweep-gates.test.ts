@@ -84,7 +84,7 @@ export const OPS: Op[] = [
   get("workspace oauth callback", S + "workspace/oauth/callback?state=s&code=c", { anon: 303, writes: true, navigation: true }),
   post("workspace disconnect", S + "workspace/disconnect", undefined),
   post("workspace gmail-read", S + "workspace/proof/gmail-read", { threadId: "t1" }),
-  post("workspace professor-draft", S + "workspace/proof/professor-draft", { to: ["p@synthetic.invalid"], subject: "s", body: "b", threadId: "t1", citedSources: [{ messageId: "m1", sourceHash: "h" }] }),
+  post("workspace professor-draft", S + "workspace/proof/professor-draft", { to: ["p@synthetic.invalid"], subject: "s", body: "b", threadId: "t1", citedSources: [{ messageId: "m1", sourceHash: "h" }], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" }),
   post("workspace drive-upload", S + "workspace/proof/drive-upload", { revisionId: HEX, folderId: "f1" }),
   post("workspace calendar-event", S + "workspace/proof/calendar-event", { eventKey: "e1" }),
   ...["threads", "folders", "recordings"].map(kind => get("workspace pick " + kind, S + "workspace/pick/" + kind)),

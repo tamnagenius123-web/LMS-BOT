@@ -24,10 +24,15 @@ const owner = { tenantId: "ssu", userId: "fixture-owner" };
 const peer = { ...owner, userId: "fixture-peer" };
 const tokens = ["a".repeat(43), "b".repeat(43)];
 const digest = token => createHash("sha256").update(token).digest("hex");
-const sessions = new Map([[digest(tokens[0]), owner], [digest(tokens[1]), peer]]);
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
+// DP04.53: the whole journey runs at 1440 and at 390, each width from a fresh store, session table and browser context.
+try { for (const width of [1440, 390]) await journey(width); } finally { await browser.close(); }
+
+async function journey(width) {
+const sessions = new Map([[digest(tokens[0]), owner], [digest(tokens[1]), peer]]);
 const db = nodeSqlitePort();
 const storage = persistentFixtureBucket();
+let ctx;
 try {
   const bucket = storage.bucket, objects = r2ObjectStore(bucket), vault = new VaultStore(objects);
   const grants = new ObservedNotebookOriginals(objects, vault);
@@ -58,7 +63,7 @@ try {
         expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
     },
   } };
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  ctx = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 }, serviceWorkers: "block" });
   const useSession = token => ctx.addCookies([{ name: "__Host-lms-session", value: token, url: origin, secure: true, httpOnly: true }]);
   await useSession(tokens[0]);
   const actions = [], requests = [];
@@ -299,5 +304,6 @@ try {
   await savedPanel.getByText("저장한 인용이 없어요.").waitFor();
   assert.equal(await savedPanel.locator("blockquote").count(), 0);
   assert.deepEqual([...new Set(requests)], [origin]);
-  console.log("PASS built student workspace: separate prose notes and exact cited notes, revoked note suppression, source selection repair and account switch");
-} finally { await browser.close(); db.close(); storage.close(); }
+  console.log(`PASS ${width}: built student workspace: separate prose notes and exact cited notes, revoked note suppression, source selection repair and account switch`);
+} finally { await ctx?.close(); db.close(); storage.close(); }
+}
