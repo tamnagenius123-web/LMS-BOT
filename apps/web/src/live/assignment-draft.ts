@@ -45,6 +45,12 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     doc.defaultView?.removeEventListener("pagehide", dispose);
     dialog?.removeEventListener("close", dispose);
   }
+  // Lost sign-in or permission: the draft and every control are withdrawn, but one line says why (DP04.9), instead of the
+  // section silently vanishing. Closing the dialog still disposes it.
+  function withdraw(message: string) {
+    lifetime.abort(); draft = refined = saved = null;
+    status.textContent = message; section.replaceChildren(status);
+  }
   function visibility() { if (doc.hidden) dispose(); }
   doc.addEventListener("visibilitychange", visibility);
   doc.defaultView?.addEventListener("pagehide", dispose);
@@ -55,8 +61,10 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) });
     if (!response.ok) {
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
-      // draft, so only the refinement stops (DP04.9). Lost authority or a changed draft still withdraws the dialog.
-      if ([401, 403, 404].includes(response.status) || (response.status === 409 && suffix !== "/refine")) dispose();
+      // draft, so only the refinement stops (DP04.9). A gone draft or a conflicting save still withdraws the dialog.
+      if (response.status === 401) withdraw("로그인이 끝나 과제 초안을 닫았어요. 다시 로그인한 뒤 열어 주세요.");
+      else if (response.status === 403) withdraw("이 과제로 초안을 만들 권한이 없어요. 학생 계정 연결을 확인해 주세요.");
+      else if (response.status === 404 || (response.status === 409 && suffix !== "/refine")) dispose();
       throw new DraftRequestError(response.status);
     }
     return response.json();
