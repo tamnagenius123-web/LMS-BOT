@@ -17,7 +17,8 @@ import { readAppSession, sessionCookie } from "./browser-auth.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
 import { removedItemIds, readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
-import type { GatewayEnv as OverviewEnv } from "./student-overview.js";
+import { readbackSchema, type GatewayEnv as OverviewEnv } from "./student-overview.js";
+import type { CalendarEventDisplay } from "../../../packages/contracts/src/workspace-calendar.js";
 import { readStudentLectureNotices } from "./student-lecture-notices.js";
 
 type Owner = { tenantId: string; userId: string };
@@ -78,6 +79,22 @@ export class StudentCalendar {
     const previous = await this.originals.readObserved(owner, event.source);
     return previous?.data.courseKey === event.courseKey && previous.data.itemId === event.itemId &&
       (previous.data.kind === "notice" || previous.data.kind === "assignment");
+  }
+
+  /** U86: what the student's own calendar shows for an exported event: the course's display name from the overview and the
+   *  item's title from the stored original the event was read from. Either is null when it cannot be shown truthfully. */
+  async describe(owner: Owner, event: CalendarEventData, authorize: () => Promise<void>): Promise<CalendarEventDisplay> {
+    const [original, overview] = await Promise.all([
+      sameTenantRef(event.source, owner.tenantId) ? this.originals.readObserved(owner, event.source).catch(() => null) : null,
+      this.overview.readOverview(owner.tenantId, owner.userId).catch(() => null),
+    ]);
+    await authorize();
+    const item = original?.data;
+    const itemTitle = item?.courseKey === event.courseKey && item.itemId === event.itemId ? item.title.trim() || null : null;
+    const parsed = readbackSchema.safeParse(overview);
+    const course = parsed.success && parsed.data.tenantId === owner.tenantId && parsed.data.userId === owner.userId
+      ? parsed.data.courses.find(c => c.id === event.courseKey) : undefined;
+    return { courseName: course?.name.trim() || null, itemTitle };
   }
 
   enqueue(owner: Owner, receipt: StudentCollectionResult, authorize: () => Promise<void>) {
