@@ -1,73 +1,95 @@
-// GW06.2: the live Google Workspace read for the 설정 pane. GET /api/student/workspace-proof answers one status per
-// proof operation from what the gateway recorded; this module parses it strictly and words it. Nothing here can show
-// a state the server did not report: an unreadable answer is "확인할 수 없어요", never a guessed status.
+// GW06.2: the thin client for option C's Google Workspace pane (the same pattern as live/ai-key.ts). Settings is the
+// only consumer, so state stays in the pane (no ViewModel field). Routes (gateway student-workspace.ts):
+//   GET  /api/student/workspace-proof            → per-operation status from what the gateway recorded
+//   GET  /api/student/workspace/connect          → (navigation) Google consent, back to #settings/workspace-<result>
+//   POST /api/student/workspace/disconnect       → revoke (local first, then Google)
+//   POST /api/student/workspace/proof/<kind>     → run one operation; a receipt is recorded only from a Google id
+// Nothing here can show a state the server did not report: an unreadable answer is "unreadable", never a guess.
 import {
-  OPERATIONS, type WorkspaceOperationStatus, type WorkspaceProofStatusResponse, type WorkspaceStatusReason,
+  OPERATIONS, type WorkspaceOperationStatus, type WorkspaceProofStatusResponse,
 } from "../../../../packages/contracts/src/workspace-proof-status.js";
-import type { Availability } from "../core/types.js";
-import { workspaceStatusRows, type WorkspaceStatusRow } from "../workspace/status-panel.js";
 
-export type WorkspaceRead = { status: "ready"; value: WorkspaceProofStatusResponse }
-  | { status: "loading" | "signed-out" | "unavailable" };
-
-/** Fired after a disconnect so the live source reads the status again. */
-export const WORKSPACE_CHANGED = "lms:workspace-changed";
+export type WorkspaceRead = { status: "ready"; value: WorkspaceProofStatusResponse } | { status: "signed-out" | "unreadable" };
+export type ProofKind = "drive-upload" | "gmail-read" | "professor-draft" | "calendar-event";
+export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string };
 
 const STATUSES = ["verified", "synthetic", "missing", "revoked", "unavailable"];
-const REASONS: Record<WorkspaceStatusReason, string> = {
-  oauth_app_not_configured: "Google 연동 앱이 아직 설정되지 않았어요.",
-  not_connected: "Google 계정이 연결되지 않았어요.",
-  revoked: "연결 권한을 철회했어요.",
-  reauth_required: "Google 연결을 다시 해야 해요.",
-  scope_not_granted: "이 작업 권한을 허용하지 않았어요.",
-  no_receipt: "연결됐지만 아직 실행한 기록이 없어요.",
-  synthetic_run: "합성 데모로만 실행했어요.",
-  receipt: "Google에서 받은 실행 기록이 있어요.",
-};
+const REASONS = ["oauth_app_not_configured", "not_connected", "revoked", "reauth_required", "scope_not_granted",
+  "no_receipt", "synthetic_run", "receipt"];
 
 export function parseWorkspaceProof(raw: unknown): WorkspaceProofStatusResponse | null {
   if (typeof raw !== "object" || raw === null) return null;
   const { status, operations } = raw as { status?: unknown; operations?: unknown };
   if (status !== "ok" || !Array.isArray(operations) || operations.length !== OPERATIONS.length) return null;
-  const parsed = operations.map((o: unknown, i): WorkspaceOperationStatus | null => {
-    const op = o as Record<string, unknown> | null;
-    return op && op.operation === OPERATIONS[i] && STATUSES.includes(op.status as string) && (op.reason as string) in REASONS
-      && (op.recordedAt === null || typeof op.recordedAt === "number") && (op.remoteId === null || typeof op.remoteId === "string")
-      ? op as unknown as WorkspaceOperationStatus : null;
-  });
-  return parsed.every(Boolean) ? { status: "ok", operations: parsed as WorkspaceOperationStatus[] } : null;
+  const ok = operations.every((o: Record<string, unknown> | null, i) => !!o && o.operation === OPERATIONS[i]
+    && STATUSES.includes(o.status as string) && REASONS.includes(o.reason as string)
+    && (o.recordedAt === null || typeof o.recordedAt === "number") && (o.remoteId === null || typeof o.remoteId === "string"));
+  return ok ? { status: "ok", operations: operations as WorkspaceOperationStatus[] } : null;
 }
 
-export async function loadWorkspaceProof(fetcher: typeof fetch = fetch): Promise<WorkspaceRead> {
+const base: RequestInit = { credentials: "same-origin", cache: "no-store", redirect: "error" };
+
+export async function readWorkspace(fetcher: typeof fetch = fetch): Promise<WorkspaceRead> {
   try {
-    const response = await fetcher("/api/student/workspace-proof", {
-      method: "GET", credentials: "same-origin", cache: "no-store", redirect: "error",
-      headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000),
-    });
+    const response = await fetcher("/api/student/workspace-proof",
+      { ...base, method: "GET", headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
     if (response.status === 401) return { status: "signed-out" };
     const value = response.ok ? parseWorkspaceProof(await response.json()) : null;
-    return value ? { status: "ready", value } : { status: "unavailable" };
-  } catch { return { status: "unavailable" }; }
+    return value ? { status: "ready", value } : { status: "unreadable" };
+  } catch { return { status: "unreadable" }; }
 }
 
-/** Revokes the owner's grant (locally first, then at Google) and asks the live source to read the status again. */
-export async function disconnectWorkspace(fetcher: typeof fetch = fetch, target: EventTarget = globalThis): Promise<boolean> {
+export async function disconnectWorkspace(fetcher: typeof fetch = fetch): Promise<boolean> {
   try {
-    const response = await fetcher("/api/student/workspace/disconnect", {
-      method: "POST", credentials: "same-origin", cache: "no-store", redirect: "error",
-      headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000),
-    });
+    const response = await fetcher("/api/student/workspace/disconnect",
+      { ...base, method: "POST", headers: { accept: "application/json" }, signal: AbortSignal.timeout(15_000) });
     return response.ok;
-  } catch { return false; } finally { target.dispatchEvent(new Event(WORKSPACE_CHANGED)); }
+  } catch { return false; }
 }
 
-export interface WorkspaceView {
-  availability: Availability;
-  rows: (WorkspaceStatusRow & { reason: string })[];
-  /** none: no Google OAuth app (nothing to press) · available: can connect · connected: can disconnect. */
-  connect: "none" | "available" | "connected";
-  /** The result the gateway's callback reported in the URL (#settings/workspace-<result>), worded; "" when none. */
-  notice: string;
+const REFUSALS: Record<string, string> = {
+  no_connection: "Google 계정이 연결되지 않았어요.", connection_not_active: "Google 연결이 철회됐어요.",
+  scope_not_granted: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.",
+  reauth_required: "Google 연결을 다시 해야 해요.", credential_missing: "Google 연결을 다시 해야 해요.",
+  citation_not_read: "먼저 이 앱에서 읽은 메일만 근거로 쓸 수 있어요.", empty_recipients: "받는 사람을 입력해 주세요.",
+  recording_missing: "그 녹음을 찾지 못했어요.", recording_mismatch: "저장된 녹음이 원본과 달라 올리지 않았어요.",
+  upload_unverified: "Drive에 올라간 파일의 확인 값이 맞지 않아요.", folder_not_selected: "Drive 폴더를 입력해 주세요.",
+  cross_tenant: "다른 계정의 자료라 처리하지 않았어요.", sync_not_enabled: "캘린더 동기화가 꺼져 있어요.",
+};
+
+/** Runs one operation. "done" carries the server's answer (with the Google id); "failed" the reason in Korean. */
+export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof fetch = fetch): Promise<ProofResult> {
+  try {
+    const response = await fetcher(`/api/student/workspace/proof/${kind}`, { ...base, method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(30_000) });
+    const data = await response.json().catch(() => ({})) as Record<string, unknown>;
+    if (response.ok && data.status === "ok") return { status: "done", value: data };
+    if (response.status === 401) return { status: "failed", reason: "먼저 학생 계정으로 로그인해 주세요." };
+    if (response.status === 400) return { status: "failed", reason: "입력한 값을 확인해 주세요." };
+    if (response.status === 404) return { status: "failed", reason: "그 일정을 내 캘린더에서 찾지 못했어요." };
+    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "요청을 처리하지 않았어요." };
+    if (response.status === 502) return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).` };
+    if (response.status === 503) return { status: "failed", reason: data.reason === "oauth_app_not_configured"
+      ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
+    return { status: "failed", reason: "지금은 처리할 수 없어요." };
+  } catch { return { status: "failed", reason: "네트워크에 연결하지 못했어요." }; }
+}
+
+export interface CollectedEvent { eventKey: string; label: string }
+/** The first page of the student's collected calendar (the same read the calendar view uses). */
+export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promise<CollectedEvent[] | null> {
+  try {
+    const response = await fetcher("/api/student/calendar", { ...base, method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" },
+      body: JSON.stringify({ action: "list", requestId: "workspace-" + crypto.randomUUID() }), signal: AbortSignal.timeout(20_000) });
+    if (!response.ok) return null;
+    const data = await response.json() as { events?: unknown };
+    if (!Array.isArray(data.events)) return null;
+    return data.events.flatMap((e: Record<string, unknown>) => typeof e?.eventKey === "string" && e.date
+      ? [{ eventKey: e.eventKey, label: `${String(e.date)}${e.time ? " " + String(e.time) : ""} · ${String(e.courseKey ?? "")} · ${String((e.candidate as { text?: unknown } | undefined)?.text ?? "")}` }]
+      : []);
+  } catch { return null; }
 }
 
 const NOTICES: Record<string, string> = {
@@ -76,30 +98,8 @@ const NOTICES: Record<string, string> = {
   unavailable: "Google 연동 앱이 아직 설정되지 않았어요.", sign_in_required: "먼저 학생 계정으로 로그인해 주세요.",
   forbidden: "이 창에서는 연결할 수 없어요.",
 };
-/** The callback's result from a route sub such as "workspace-connected"; "" for anything else. */
-export function workspaceNotice(sub: string | null | undefined): string {
-  const result = sub?.startsWith("workspace-") ? sub.slice("workspace-".length) : "";
-  return NOTICES[result] ?? "";
-}
-
-export function workspaceView(read: WorkspaceRead | undefined, notice = ""): WorkspaceView {
-  if (read?.status !== "ready") {
-    const reasons = { loading: "Google 연결 상태를 확인하고 있어요.", "signed-out": "로그인하면 Google 연결 상태를 볼 수 있어요.",
-      unavailable: "지금은 Google 연결 상태를 확인할 수 없어요." };
-    const status = read?.status ?? "unavailable";
-    return { availability: { state: status === "loading" ? "loading" : "unavailable", reason: reasons[status] }, rows: [], connect: "none", notice };
-  }
-  const ops = read.value.operations;
-  const rows = workspaceStatusRows(Object.fromEntries(ops.map(o => [o.operation, o.status])))
-    .map((row, i) => ({ ...row, reason: REASONS[ops[i]!.reason] }));
-  const configured = ops.some(o => o.reason !== "oauth_app_not_configured");
-  const connected = ops.some(o => ["receipt", "no_receipt", "scope_not_granted", "reauth_required"].includes(o.reason));
-  return { availability: { state: "ok", reason: "" }, rows, connect: !configured ? "none" : connected ? "connected" : "available", notice };
-}
-
-/** Preview: the four operations as a synthetic demo, never as a real connection. */
-export function workspacePreview(): WorkspaceView {
-  return { availability: { state: "ok", reason: "" }, connect: "none", notice: "",
-    rows: workspaceStatusRows({ driveUpload: "synthetic", gmailRead: "synthetic", professorDraft: "synthetic", calendarCreate: "synthetic" })
-      .map(row => ({ ...row, reason: "미리보기 · 합성 데이터예요." })) };
+/** The callback's result from the URL hash "#settings/workspace-<result>"; "" for anything else. */
+export function workspaceNotice(hash: string): string {
+  const result = /^#settings\/workspace-([a-z_]+)$/.exec(hash)?.[1];
+  return result ? NOTICES[result] ?? "" : "";
 }

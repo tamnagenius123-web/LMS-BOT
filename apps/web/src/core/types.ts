@@ -421,7 +421,6 @@ export interface LiveSnapshot {
   appliedCalendar?: import("../live/applied-calendar.js").CalendarPage;
   studyDrafts?: DraftPage;
   usage?: import("../live/usage.js").UsageRead;
-  workspace?: import("../live/workspace.js").WorkspaceRead;
   courseDates?: import("../live/course-dates.js").CourseDates;
   proposalProgress?: import("../live/proposal-progress.js").ProposalProgress;
 }
@@ -476,8 +475,6 @@ export interface ViewModel {
   tools: ToolFixture[];
   activity: { time: string; text: string; turn: number | null; undone: boolean }[];
   usage: DemoFixtures["usage"];
-  /** GW06.2: the Google Workspace pane (live: the gateway's recorded status; preview: synthetic). */
-  workspace: import("../live/workspace.js").WorkspaceView;
   segments: DemoFixtures["segments"];
   board: BoardView;
   notes: { tree: { course: CourseView; open: boolean; notes: { id: string; title: string; kind: NoteDoc["kind"]; progress: string | null }[] }[]; pages: Record<string, NotePageView>; defaultId: string };

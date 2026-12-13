@@ -96,23 +96,3 @@ export function mountWorkspaceStatusPanel(
     },
   };
 }
-
-const escapeHTML = (text: string) => text.replace(/[&<>"']/g, ch =>
-  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-
-/** GW06.2: option C's 설정 pane. Plain markup with one action hook (data-ws-act="disconnect"); connecting is a
- *  top-level navigation to the gateway, which returns to #settings/workspace-<result>. */
-export function workspacePaneHTML(view: import("../live/workspace.js").WorkspaceView): string {
-  const notice = view.notice ? `<p class="t-cap set-why" role="status">${escapeHTML(view.notice)}</p>` : "";
-  const body = view.availability.state !== "ok"
-    ? `<p class="t-cap muted set-why" role="status">${escapeHTML(view.availability.reason)}</p>`
-    : `<dl class="ws-rows">${view.rows.map(row => `<div class="sess-row ws-row"><dt class="grow">${escapeHTML(row.label)}</dt>`
-      + `<dd><span class="tag line" data-status="${row.status}">${escapeHTML(row.statusLabel)}</span></dd>`
-      + `<dd class="t-cap muted set-why ws-why">${escapeHTML(row.reason)}</dd></div>`).join("")}</dl>`;
-  const act = view.connect === "available"
-    ? `<a class="btn btn-xs set-act" href="/api/student/workspace/connect">Google 계정 연결</a>`
-    : view.connect === "connected"
-      ? `<button class="btn btn-ghost btn-xs set-act" type="button" data-ws-act="disconnect">Google 연결 해제</button>` : "";
-  return `<section class="pane set-pane set-ws" aria-labelledby="c-set-ws-h"><h3 class="t-ui" id="c-set-ws-h">Google Workspace</h3>`
-    + `${notice}${body}${act}<p class="t-cap muted set-why">메일은 초안까지만 만들고 보내지 않아요.</p></section>`;
-}

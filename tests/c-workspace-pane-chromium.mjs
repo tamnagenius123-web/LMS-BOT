@@ -1,7 +1,8 @@
-// GW06.2 · Option C 설정 mounts the Google Workspace pane from the live view model. Built app -> actual gateway for the
-// student's session (synthetic fixture); only the workspace status and disconnect answers are stubbed per scenario.
-// States: unavailable (no OAuth app), not connected, mixed + disconnect -> revoked, unreadable, callback notice;
-// 1440 and 390 widths; keyboard-only disconnect; accessible names. Nothing leaves the process.
+// GW06.2 · Option C 설정 · Google Workspace pane (options/c/workspace.ts) over the built app. The student's session and
+// every other read go to the actual gateway (synthetic fixture); only the workspace routes answer from a fake gateway
+// state here, because a live Google run needs the deployed OAuth client. Covers: no OAuth app, not connected,
+// connected → read a thread → draft (never sent) → calendar refusal → disconnect → 권한 철회됨, unreadable, callback
+// notice; 1440 and 390 widths; keyboard-only; accessible names. Nothing leaves the process.
 // Run after `node apps/web/build.mjs` with: node --import tsx tests/c-workspace-pane-chromium.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -18,98 +19,134 @@ let outbound = 0;
 globalThis.fetch = async () => { outbound++; throw new Error("external network forbidden"); };
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN,
   args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
-
 const OPS = ["driveUpload", "gmailRead", "professorDraft", "calendarCreate"];
-const status = (...rows) => ({ status: "ok", operations: OPS.map((operation, i) => ({ operation, ...rows[i] })) });
-const all = row => status(row, row, row, row);
-const none = { recordedAt: null, remoteId: null };
-const UNAVAILABLE = all({ status: "unavailable", reason: "oauth_app_not_configured", ...none });
-const NOT_CONNECTED = all({ status: "missing", reason: "not_connected", ...none });
-const REVOKED = all({ status: "revoked", reason: "revoked", ...none });
-const MIXED = status({ status: "verified", reason: "receipt", recordedAt: 1765584000000, remoteId: "drive-file-1" },
-  { status: "missing", reason: "scope_not_granted", ...none }, { status: "synthetic", reason: "synthetic_run", recordedAt: 1, remoteId: "fixture" },
-  { status: "missing", reason: "no_receipt", ...none });
+
+/** The fake gateway's record: a connection state and the receipts runs produced. */
+function fakeGateway(start) {
+  const s = { mode: start, receipts: {}, calls: [] };
+  const status = () => s.mode === 500 ? null : { status: "ok", operations: OPS.map(operation => {
+    if (s.mode === "unconfigured") return { operation, status: "unavailable", reason: "oauth_app_not_configured", recordedAt: null, remoteId: null };
+    if (s.mode === "disconnected") return { operation, status: "missing", reason: "not_connected", recordedAt: null, remoteId: null };
+    if (s.mode === "revoked") return { operation, status: "revoked", reason: "revoked", recordedAt: null, remoteId: null };
+    const r = s.receipts[operation];
+    return r ? { operation, status: "verified", reason: "receipt", recordedAt: 1765584000000, remoteId: r }
+      : { operation, status: "missing", reason: "no_receipt", recordedAt: null, remoteId: null };
+  }) };
+  async function handle(path, method, body, sameOrigin) {
+    s.calls.push(`${method} ${path}${sameOrigin ? "" : " CROSS"}`);
+    if (path === "/api/student/workspace-proof") { const v = status(); return v ? [200, v] : [500, { status: "unavailable" }]; }
+    if (path === "/api/student/workspace/disconnect") { s.mode = "revoked"; s.receipts = {}; return [200, { status: "revoked" }]; }
+    if (path === "/api/student/calendar") return [200, { events: [{ eventKey: "course-a#exam", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
+    if (path === "/api/student/workspace/proof/gmail-read") {
+      s.receipts.gmailRead = body.threadId;
+      return [200, { status: "ok", threadId: body.threadId, dateCandidates: 1, messages: [{ messageId: "m1", threadId: body.threadId,
+        senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1" }] }];
+    }
+    if (path === "/api/student/workspace/proof/professor-draft") {
+      assert.deepEqual(body.citedSources, [{ messageId: "m1", sourceHash: "h1" }]);
+      assert.equal("send" in body, false);
+      s.receipts.professorDraft = "r-draft-1";
+      return [200, { status: "ok", draftKey: "d1", remoteDraftId: "r-draft-1", status2: "active" }];
+    }
+    if (path === "/api/student/workspace/proof/calendar-event") return [409, { status: "refused", code: "cross_tenant" }];
+    return null;
+  }
+  return { s, handle };
+}
 
 try {
   const f = await studentLectureNoticesFixture({ notices: 1 });
-  async function open({ width = 1440, height = 900, answers, hash = "#settings" }) {
+  async function open(mode, { width = 1440, height = 900, hash = "#settings" } = {}) {
+    const fake = fakeGateway(mode);
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", serviceWorkers: "block" });
     await context.addCookies([{ name: "__Host-lms-session", value: "q".repeat(43), url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
-    const calls = [], errors = [];
+    const errors = [];
     await context.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url());
       if (url.origin !== origin) { outbound++; return route.abort(); }
-      if (url.pathname === "/api/student/workspace-proof") {
-        calls.push("GET status");
-        const answer = answers.shift() ?? answers.last;
-        return answer === 500 ? route.fulfill({ status: 500, json: { status: "unavailable" } }) : route.fulfill({ json: answer });
-      }
-      if (url.pathname === "/api/student/workspace/disconnect") {
-        calls.push(`${request.method()} disconnect ${request.headers().origin === origin ? "same-origin" : "cross"}`);
-        return route.fulfill({ json: { status: "revoked" } });
+      if (url.pathname.startsWith("/api/student/workspace") || (url.pathname === "/api/student/calendar" && request.postData()?.includes('"workspace-'))) {
+        const out = await fake.handle(url.pathname, request.method(), JSON.parse(request.postData() || "{}"), request.headers().origin === origin || request.method() === "GET");
+        if (out) return route.fulfill({ status: out[0], json: out[1] });
       }
       const response = await app.fetch(new Request(url, { method: request.method(), headers: await request.allHeaders(), body: request.postData() }), f.env);
       await route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() });
     });
-    answers.last = answers.at(-1);
     const page = await context.newPage(); page.setDefaultTimeout(10_000);
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(origin + "/?ui=c&onboarding=0" + hash);
     const pane = page.getByRole("region", { name: "Google Workspace" });
     await pane.waitFor();
-    return { context, page, pane, calls, errors };
+    const op = name => pane.getByRole("group", { name });
+    const noHScroll = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, `${width}: no horizontal scroll`);
+    return { context, page, pane, op, fake, errors, noHScroll };
   }
-  const tags = pane => pane.locator("[data-status]").allTextContents();
 
-  // 1. No Google OAuth app (today's honest default): every operation unavailable, nothing to press.
-  let s = await open({ answers: [UNAVAILABLE] });
-  await s.pane.getByText("사용 불가").first().waitFor();
-  assert.deepEqual(await tags(s.pane), ["사용 불가", "사용 불가", "사용 불가", "사용 불가"]);
-  assert.equal(await s.pane.getByText("Google 연동 앱이 아직 설정되지 않았어요.").count(), 4);
-  assert.equal(await s.pane.getByRole("link").count() + await s.pane.getByRole("button").count(), 0, "no control without an OAuth app");
-  assert.deepEqual(await s.pane.getByRole("term").allTextContents(), ["Drive 업로드", "Gmail 스레드 읽기", "교수님 메일 초안 생성", "Calendar 일정 생성"]);
-  assert.deepEqual(s.errors, []); await s.context.close();
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
+    // 1. No Google OAuth app (today's honest default): nothing to press, nothing pretends to work.
+    let t = await open("unconfigured", { width, height });
+    await t.pane.getByText("사용 불가").waitFor();
+    assert.equal(await t.pane.getByRole("link").count() + await t.pane.getByRole("button").count(), 0, "no control without an OAuth app");
+    for (const name of ["Drive 업로드", "Gmail 스레드 읽기", "교수님 메일 초안", "Calendar 일정"])
+      await t.op(name).getByText("준비 안 됨").waitFor();
+    await t.pane.getByText("이 앱은 메일을 보내지 않아요").waitFor();
+    await t.noHScroll(); assert.deepEqual(t.errors, []); await t.context.close();
 
-  // 2. Configured but not connected: one connect link, a top-level navigation to the gateway.
-  s = await open({ answers: [NOT_CONNECTED] });
-  const connect = s.pane.getByRole("link", { name: "Google 계정 연결" });
-  await connect.waitFor();
-  assert.equal(await connect.getAttribute("href"), "/api/student/workspace/connect");
-  assert.deepEqual(await tags(s.pane), ["미확인", "미확인", "미확인", "미확인"]);
-  await s.context.close();
+    // 2. Configured, not connected: one link that navigates to the gateway's consent start.
+    t = await open("disconnected", { width, height });
+    const connect = t.pane.getByRole("link", { name: "Google 계정 연결" });
+    await connect.waitFor();
+    assert.equal(await connect.getAttribute("href"), "/api/student/workspace/connect");
+    await t.noHScroll(); await t.context.close();
+  }
 
-  // 3. Mixed at 390px; keyboard-only disconnect re-reads the status, which now says revoked.
-  s = await open({ width: 390, height: 844, answers: [MIXED, REVOKED] });
-  await s.pane.getByText("검증된 결과").waitFor();
-  assert.deepEqual(await tags(s.pane), ["검증된 결과", "미확인", "합성 데모", "미확인"]);
-  await s.pane.getByText("이 작업 권한을 허용하지 않았어요.").waitFor();
-  assert.equal(await s.page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "no horizontal scroll at 390px");
-  const box = await s.pane.boundingBox();
-  assert.ok(box && box.x >= 0 && box.x + box.width <= 390, "the pane fits the phone width");
-  const off = s.pane.getByRole("button", { name: "Google 연결 해제" });
-  await off.focus();
-  assert.equal(await s.page.evaluate(() => document.activeElement?.textContent), "Google 연결 해제");
-  await s.page.keyboard.press("Enter");
-  await s.pane.getByText("권한 철회됨").first().waitFor();
-  assert.deepEqual(await tags(s.pane), ["권한 철회됨", "권한 철회됨", "권한 철회됨", "권한 철회됨"]);
-  assert.deepEqual(s.calls.filter(c => c.includes("disconnect")), ["POST disconnect same-origin"]);
-  assert.equal(await s.pane.getByRole("button").count(), 0);
-  assert.deepEqual(s.errors, []); await s.context.close();
+  // 3. Connected at 390px, keyboard only: read a thread → draft from it (never sent) → a calendar refusal → disconnect.
+  let t = await open("connected", { width: 390, height: 844 });
+  await t.pane.getByText("연결됨").waitFor();
+  const gmail = t.op("Gmail 스레드 읽기");
+  await gmail.getByLabel("Gmail 스레드 ID").focus();
+  await t.page.keyboard.type("18c0ffee");
+  await t.page.keyboard.press("Enter");
+  await gmail.getByText("완료").waitFor();
+  await gmail.getByText("18c0ffee").waitFor();
+  const draft = t.op("교수님 메일 초안");
+  assert.equal(await draft.getByLabel("받는 사람").inputValue(), "prof.kim@example.edu");
+  assert.equal(await draft.getByLabel("제목").inputValue(), "Re: 기말 과제 안내");
+  await draft.getByText("초안만 만들고 보내지 않아요").waitFor();
+  await draft.getByLabel("본문").fill("교수님, 제출 기한을 여쭙니다.");
+  await draft.getByRole("button", { name: "초안 만들기" }).focus();
+  await t.page.keyboard.press("Enter");
+  await draft.getByText("r-draft-1").waitFor();
+  const cal = t.op("Calendar 일정");
+  await cal.getByLabel("일정").waitFor();
+  await cal.getByRole("button", { name: "Google 캘린더에 넣기" }).click();
+  await cal.getByText("실패").waitFor();
+  await cal.getByText("다른 계정의 자료라 처리하지 않았어요.").waitFor();
+  await t.noHScroll();
+  const off = t.pane.getByRole("button", { name: "Google 연결 해제" });
+  await off.focus(); await t.page.keyboard.press("Enter");
+  await t.pane.getByText("권한 철회됨").waitFor();
+  await t.op("Drive 업로드").getByText("연결 권한을 철회했어요.").waitFor();
+  assert.equal(await t.pane.getByRole("button").count(), 0, "no control after revocation");
+  assert.deepEqual(t.fake.s.calls.filter(c => c.startsWith("POST")), ["POST /api/student/calendar",
+    "POST /api/student/workspace/proof/gmail-read", "POST /api/student/workspace/proof/professor-draft",
+    "POST /api/student/workspace/proof/calendar-event", "POST /api/student/workspace/disconnect"]);
+  assert.equal(t.fake.s.calls.some(c => c.includes("CROSS")), false, "every POST is same-origin");
+  assert.equal(t.fake.s.calls.some(c => /send/.test(c)), false, "no send path is ever called");
+  assert.deepEqual(t.errors, []); await t.context.close();
 
   // 4. The gateway cannot be read: say so, never guess a status.
-  s = await open({ answers: [500] });
-  await s.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").waitFor();
-  assert.equal(await s.pane.locator("[data-status]").count(), 0);
-  await s.context.close();
+  t = await open(500);
+  await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").waitFor();
+  assert.equal(await t.pane.getByRole("group").count(), 0);
+  await t.context.close();
 
-  // 5. Back from Google: the callback's result is announced in the pane.
-  s = await open({ answers: [MIXED], hash: "#settings/workspace-connected" });
-  const notice = s.pane.getByRole("status").filter({ hasText: "Google 계정을 연결했어요." });
-  await notice.waitFor();
-  await s.context.close();
+  // 5. Back from Google: the callback's result is announced.
+  t = await open("connected", { hash: "#settings/workspace-connected" });
+  await t.pane.getByRole("status").filter({ hasText: "Google 계정을 연결했어요." }).waitFor();
+  await t.context.close();
 
   assert.equal(outbound, 0, "nothing left the process");
-  console.log("c-workspace-pane-chromium: 5 scenarios passed (unavailable, not connected, mixed+disconnect at 390px, unreadable, callback notice)");
+  console.log("c-workspace-pane-chromium: passed (unconfigured + not connected at 1440/390, connected flow at 390 keyboard-only, unreadable, callback notice)");
 } finally {
   await browser.close();
   globalThis.fetch = originalFetch;

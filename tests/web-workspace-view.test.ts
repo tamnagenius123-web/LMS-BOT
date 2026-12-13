@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { disconnectWorkspace, parseWorkspaceProof, WORKSPACE_CHANGED, workspaceNotice, workspaceView } from "../apps/web/src/live/workspace.js";
-import { workspacePaneHTML } from "../apps/web/src/workspace/status-panel.js";
+import { disconnectWorkspace, listCollectedEvents, parseWorkspaceProof, readWorkspace, runProof, workspaceNotice } from "../apps/web/src/live/workspace.js";
 
 const OPS = ["driveUpload", "gmailRead", "professorDraft", "calendarCreate"];
 const row = (status: string, reason: string) => ({ status, reason, recordedAt: null, remoteId: null });
-const body = (...rows: ReturnType<typeof row>[]) => ({ status: "ok", operations: OPS.map((operation, i) => ({ operation, ...rows[i % rows.length] })) });
+const body = (r: ReturnType<typeof row>) => ({ status: "ok", operations: OPS.map(operation => ({ operation, ...r })) });
+type Fetch = typeof fetch;
+const answer = (status: number, json: unknown): Fetch => async () => Response.json(json, { status });
 
-test("the status answer is parsed strictly: order, vocabulary and shape, or nothing", () => {
+test("the status answer is parsed strictly: order, vocabulary and shape, or nothing", async () => {
   assert.ok(parseWorkspaceProof(body(row("unavailable", "oauth_app_not_configured"))));
   for (const bad of [null, {}, { ...body(row("missing", "no_receipt")), status: "maybe" },
     { status: "ok", operations: body(row("missing", "no_receipt")).operations.slice(0, 3) },
@@ -15,30 +16,37 @@ test("the status answer is parsed strictly: order, vocabulary and shape, or noth
     body(row("verified-ish", "receipt")), body(row("verified", "made_up")),
     { status: "ok", operations: body(row("verified", "receipt")).operations.map(o => ({ ...o, recordedAt: "now" })) }])
     assert.equal(parseWorkspaceProof(bad), null, JSON.stringify(bad));
+  assert.deepEqual(await readWorkspace(answer(401, {})), { status: "signed-out" });
+  assert.deepEqual(await readWorkspace(answer(200, { status: "ok" })), { status: "unreadable" });
+  assert.deepEqual(await readWorkspace(async () => { throw new Error("offline"); }), { status: "unreadable" });
 });
 
-test("the view offers connect only with an OAuth app and disconnect only while connected; text is escaped", () => {
-  const read = (b: ReturnType<typeof body>) => ({ status: "ready" as const, value: parseWorkspaceProof(b)! });
-  assert.equal(workspaceView(read(body(row("unavailable", "oauth_app_not_configured")))).connect, "none");
-  assert.equal(workspaceView(read(body(row("missing", "not_connected")))).connect, "available");
-  assert.equal(workspaceView(read(body(row("revoked", "revoked")))).connect, "available");
-  assert.equal(workspaceView(read(body(row("verified", "receipt"), row("missing", "scope_not_granted")))).connect, "connected");
-  assert.deepEqual(workspaceView({ status: "unavailable" }).rows, []);
-  assert.equal(workspaceView({ status: "signed-out" }).availability.reason, "로그인하면 Google 연결 상태를 볼 수 있어요.");
-  assert.equal(workspaceNotice("workspace-denied"), "Google 연결을 취소했어요.");
-  assert.equal(workspaceNotice("workspace-<script>"), "");
-  const html = workspacePaneHTML({ ...workspaceView(read(body(row("verified", "receipt")))), notice: "<b>x</b>" });
-  assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
-  assert.match(html, /data-ws-act="disconnect"/);
-  assert.match(html, /aria-labelledby="c-set-ws-h"/);
+test("each operation answer becomes done (with the server's value) or failed with a Korean reason", async () => {
+  const calls: string[] = [];
+  const ok = await runProof("gmail-read", { threadId: "t1" }, async (url, init) => {
+    calls.push(`${init?.method} ${url} ${init?.body}`);
+    return Response.json({ status: "ok", threadId: "t1", messages: [] });
+  });
+  assert.deepEqual(ok, { status: "done", value: { status: "ok", threadId: "t1", messages: [] } });
+  assert.deepEqual(calls, ['POST /api/student/workspace/proof/gmail-read {"threadId":"t1"}']);
+  assert.deepEqual(await runProof("professor-draft", {}, answer(409, { status: "refused", code: "citation_not_read" })),
+    { status: "failed", reason: "먼저 이 앱에서 읽은 메일만 근거로 쓸 수 있어요." });
+  assert.deepEqual(await runProof("drive-upload", {}, answer(502, { status: "failed", googleStatus: 403 })),
+    { status: "failed", reason: "Google이 요청을 거절했어요 (HTTP 403)." });
+  assert.deepEqual(await runProof("calendar-event", {}, answer(503, { status: "unavailable", reason: "oauth_app_not_configured" })),
+    { status: "failed", reason: "Google 연동 앱이 아직 설정되지 않았어요." });
+  assert.equal((await runProof("calendar-event", {}, answer(404, { status: "not_found" }))).status, "failed");
 });
 
-test("disconnect posts once and always asks for a fresh status", async () => {
-  const calls: string[] = [], target = new EventTarget();
-  let changed = 0;
-  target.addEventListener(WORKSPACE_CHANGED, () => { changed++; });
-  assert.equal(await disconnectWorkspace(async (url, init) => { calls.push(`${init?.method} ${url}`); return Response.json({ status: "revoked" }); }, target), true);
-  assert.equal(await disconnectWorkspace(async () => { throw new Error("offline"); }, target), false);
+test("disconnect posts once; the callback notice and the collected-event list are read defensively", async () => {
+  const calls: string[] = [];
+  assert.equal(await disconnectWorkspace(async (url, init) => { calls.push(`${init?.method} ${url}`); return Response.json({ status: "revoked" }); }), true);
+  assert.equal(await disconnectWorkspace(async () => { throw new Error("offline"); }), false);
   assert.deepEqual(calls, ["POST /api/student/workspace/disconnect"]);
-  assert.equal(changed, 2);
+  assert.equal(workspaceNotice("#settings/workspace-connected"), "Google 계정을 연결했어요.");
+  assert.equal(workspaceNotice("#settings/workspace-<script>"), "");
+  assert.equal(workspaceNotice("#today"), "");
+  assert.deepEqual(await listCollectedEvents(answer(200, { events: [{ eventKey: "k1", date: "2026-12-17", time: "10:00", courseKey: "c", candidate: { text: "시험" } }, { eventKey: "k2", date: null }] })),
+    [{ eventKey: "k1", label: "2026-12-17 10:00 · c · 시험" }]);
+  assert.equal(await listCollectedEvents(answer(503, {})), null);
 });
