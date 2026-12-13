@@ -1,8 +1,12 @@
 import { timetableReference } from "./core/kst.js";
+import { periodTableRefSchema, type PeriodTableRef, type Weekday } from "../../../packages/contracts/src/timetable.js";
 
-export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
+/** U29.2: one meeting as the overview projects it: the weekday, the timetable's own period wording, and clock times
+ *  only from the period table the overview names (both null otherwise). */
+export interface StudentMeeting { dayOfWeek: Weekday; periodText: string; room: string | null; start: string | null; end: string | null }
+export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null; meetings?: StudentMeeting[] }
 export type StudentOverview =
-  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null; term?: AcademicTerm }
+  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null; term?: AcademicTerm; periodTable?: PeriodTableRef }
   | { status: "sign_in_required" | "disconnected" | "awaiting_collection" | "reauth_required" | "forbidden" | "unavailable" };
 
 /** DP04.29: the term the server says this timetable is for; the browser never derives one from dates. */
@@ -14,11 +18,21 @@ const isTerm = (value: unknown): value is AcademicTerm => typeof value === "obje
 export const isPreview = (url: URL) =>
   url.protocol === "file:" || url.searchParams.get("mode") === "preview";
 
+const DAYS: readonly string[] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+const isClock = (v: unknown): v is string => typeof v === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+function isMeeting(value: unknown): value is StudentMeeting {
+  if (typeof value !== "object" || value === null) return false;
+  const m = value as Record<string, unknown>;
+  const timed = isClock(m.start) && isClock(m.end) && m.start < m.end, untimed = m.start === null && m.end === null;
+  return typeof m.dayOfWeek === "string" && DAYS.includes(m.dayOfWeek) && typeof m.periodText === "string" && !!m.periodText
+    && (m.room === null || typeof m.room === "string") && (timed || untimed);
+}
 function isCourse(value: unknown): value is StudentCourse {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
   return typeof v.id === "string" && !!v.id.trim() && typeof v.name === "string" && !!v.name.trim()
-    && (v.schedule === null || typeof v.schedule === "string") && (v.room === null || typeof v.room === "string");
+    && (v.schedule === null || typeof v.schedule === "string") && (v.room === null || typeof v.room === "string")
+    && (v.meetings === undefined || (Array.isArray(v.meetings) && v.meetings.every(isMeeting)));
 }
 
 export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promise<StudentOverview> {
@@ -38,7 +52,10 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
       || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
       return { status: "unavailable" };
     const term = isTerm(x.term) ? { term: { id: x.term.id, label: x.term.label } } : {};
-    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt, ...term };
+    // The gateway already refuses a clock time without a published table; a reference it would not send is unreadable.
+    const table = x.periodTable === undefined ? null : periodTableRefSchema.safeParse(x.periodTable);
+    if (table && !table.success) return { status: "unavailable" };
+    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt, ...term, ...(table ? { periodTable: table.data } : {}) };
   } catch { return { status: "unavailable" }; }
 }
 

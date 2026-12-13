@@ -120,6 +120,13 @@ export const SOONGSIL_PERIOD_TABLE: PeriodTable = periodTableSchema.parse({
   ],
 });
 
+/** True only when the table lists `next` directly after `first` (entries keep the source's period order), so a reader
+ *  may draw the two as one block; any wording the table does not hold is never consecutive. */
+export function periodsConsecutive(table: PeriodTable, first: string, next: string): boolean {
+  const i = table.entries.findIndex(e => e.periodText === first);
+  return i >= 0 && table.entries[i + 1]?.periodText === next;
+}
+
 /** Exact periodText match only; any other wording (spacing, ranges, merged periods) stays unknown. */
 export function clockTimeOf(table: PeriodTable, periodText: string): { start: string; end: string } | null {
   const entry = table.entries.find(e => e.periodText === periodText);

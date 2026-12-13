@@ -182,9 +182,9 @@ export function usageHTML(m: ViewModel): string {
 export const schoolSilent = (m: ViewModel) => m.run.collected === 0 && m.run.counts.failed > 0 && m.run.handoff.phase === "none";
 
 /** Live: today's meetings from the timetable (weekday and period wording only; never a clock time). */
-export function todayMeetings(m: ViewModel): { course: CourseView; period: string }[] {
+export function todayMeetings(m: ViewModel): { course: CourseView; period: string; timed: boolean }[] {
   if (m.availability.courses.state !== "ok") return [];
-  return m.courses.flatMap(c => c.meetings.filter(x => x.day === m.clock.dayIndex).map(x => ({ course: c, period: x.period })));
+  return m.courses.flatMap(c => c.meetings.filter(x => x.day === m.clock.dayIndex).map(x => ({ course: c, period: x.period, timed: !!x.start })));
 }
 /** Live: what the timetable can say about today, in one short phrase (the next-class chip, the 오늘 수업 pane). */
 export function timetableWord(m: ViewModel): string {
@@ -280,8 +280,14 @@ export function initShell(app: AppC) {
     must("#c-acct").setAttribute("aria-label", m.source === "live" ? `설정 열기 · 내 학생 계정 · ${sessText}` : `연결 열기 · 하린 · ${sessText}`);
     must("#c-sess").style.background = tone === "ok" ? "" : tone === "need" ? "var(--need)" : "var(--muted)";
     const nx = must<HTMLAnchorElement>("#c-next");
-    if (m.source === "live") {
-      // live: the timetable knows weekdays and period wording only, so the chip names today's meeting, never a time
+    if (m.source === "live" && m.classes.length) {
+      // U29.2: with clock times from the published period table, the chip names the class going on now or the next one
+      const now = toMin(m.clock.time), cur = m.classes.find(c => c.start * 60 <= now && now < c.end * 60) ?? m.classes.find(c => c.start * 60 > now);
+      const course = cur && m.courses.find(c => c.id === cur.courseId);
+      nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
+      nx.innerHTML = cur ? `<span class="sw"></span>${cur.start * 60 <= now ? "지금 수업" : "다음 수업"} <span class="num">${esc(cur.note.split(" · ")[0] ?? "")}</span> ${esc(cur.title)}` : '<span class="sw"></span>오늘 수업 끝';
+    } else if (m.source === "live") {
+      // live without clock times: the timetable knows weekdays and period wording only, so the chip names today's meeting
       const t = todayMeetings(m)[0];
       nx.className = `next-chip c-${t?.course.swatch ?? "mint"}`;
       nx.innerHTML = t ? `<span class="sw"></span>오늘 수업 ${esc(t.course.name)} <span class="num">${esc(t.period)}</span>` : `<span class="sw"></span>${esc(timetableWord(m))}`;
@@ -359,6 +365,23 @@ export function initShell(app: AppC) {
   return { show, paint, moveInd, title: (v: ViewId) => TITLES[v] };
 }
 
+/** Side-by-side lanes for blocks on one time axis (U29.2): a block takes the first lane free at its start, and every
+ *  block of an overlapping run is drawn 1/n wide, so two classes at the same time never hide one another. */
+export function timeLanes(items: readonly { start: number; end: number }[]): { lane: number; of: number }[] {
+  const order = items.map((x, i) => i).sort((a, b) => items[a]!.start - items[b]!.start || items[a]!.end - items[b]!.end);
+  const out: { lane: number; of: number }[] = items.map(() => ({ lane: 0, of: 1 }));
+  let run: number[] = [], ends: number[] = [], runEnd = -Infinity;
+  const close = () => { for (const i of run) out[i]!.of = ends.length; run = []; ends = []; };
+  for (const i of order) {
+    const x = items[i]!;
+    if (x.start >= runEnd) { close(); runEnd = -Infinity; }
+    let lane = ends.findIndex(e => e <= x.start);
+    if (lane < 0) { lane = ends.length; ends.push(x.end); } else ends[lane] = x.end;
+    out[i]!.lane = lane; run.push(i); runEnd = Math.max(runEnd, x.end);
+  }
+  close();
+  return out;
+}
 export const toMin = (t: string) => { const [hh, mm] = t.split(":").map(Number); return (hh ?? 0) * 60 + (mm ?? 0); };
 /** 13.5 → "13:30" */
 export const fmtH = (x: number) => `${String(Math.floor(x)).padStart(2, "0")}:${String(Math.round((x % 1) * 60)).padStart(2, "0")}`;

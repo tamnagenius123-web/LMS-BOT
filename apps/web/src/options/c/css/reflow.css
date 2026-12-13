@@ -34,6 +34,15 @@
   .wb-name .t-cap, .wb-head .presence { display: none; }
 }
 
+/* at phone widths (390 with 1.4.12 spacing, 320 at 400% zoom) the header's right group (퀴즈 · 내 퀴즈 진단 · zoom) is wider
+   than what the name leaves it: it wraps right-aligned onto a second row instead of pushing the zoom pill off screen.
+   The wrapping box takes no pointer events, so its empty part never covers the canvas below (WCAG 1.4.10, 1.4.12). */
+@media (max-width: 760px) {
+  .wb-head { height: auto; min-height: 56px; padding-top: 10px; padding-bottom: 10px; align-items: flex-start; }
+  .wb-head .r { flex: 1 1 0; min-width: 0; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; pointer-events: none; }
+  .wb-head .r > * { pointer-events: auto; }
+}
+
 /* a short screen (400% zoom: 200px tall) leaves the canvas no room between the board header, the tool dock and the
    tab bar, so they lay over one another. There the board keeps a 380px stage and the view scrolls down to its dock
    (one-direction scrolling; the canvas itself still pans in two, as a board must). */

@@ -33,6 +33,7 @@
     {"file": "tests/c-live-surfaces-chromium.mjs", "seconds": 5, "paths": ["@web", "@gateway", "tests/student-lecture-notices-fixture.ts"]},
     {"file": "tests/c-nontext-chromium.mjs", "seconds": 250, "heavy": true, "paths": ["apps/web/dist/index.html", "tests/live-failure-injection.mjs"]},
     {"file": "tests/c-palette-search-chromium.mjs", "seconds": 21, "paths": ["@web", "tests/live-failure-injection.mjs"]},
+    {"file": "tests/c-period-times-chromium.mjs", "seconds": 4, "paths": ["@web", "packages/**"]},
     {"file": "tests/c-quiz-diagnosis-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/c-rating-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**", "tests/fake-r2-bucket.ts"]},
     {"file": "tests/c-run-history-chromium.mjs", "seconds": 5, "paths": ["@web"]},
@@ -78,8 +79,9 @@
     {"file": "tests/student-source-detail-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "tests/student-source-detail-fixture.ts"]},
     {"file": "tests/student-study-drafts-chromium.mjs", "seconds": 9, "paths": ["@web", "@gateway", "packages/**", "tests/fake-r2-bucket.ts"]},
     {"file": "tests/switcher-phone-chromium.mjs", "seconds": 2, "paths": ["@web"]},
+    {"file": "tests/u46-2-mapping-section-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**", "tests/alignment-review-fixture.ts", "tests/fake-r2-bucket.ts"]},
     {"file": "tests/u48-1-study-mapping-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "packages/**", "tests/alignment-review-fixture.ts", "tests/fake-r2-bucket.ts"]},
-    {"file": "tests/web-option-c-e2e-chromium.mjs", "seconds": 162, "heavy": true, "paths": ["apps/web/dist/index.html", "packages/contracts/src/model.ts", "packages/contracts/src/timetable.ts", "packages/core/src/collection.ts", "packages/vault/src/node-sqlite.ts", "packages/vault/src/object-audit.ts", "packages/vault/src/sql-audit.ts", "tests/secret-rpc.ts", "tests/student-collection-fixture.ts", "tests/web-option-c-e2e-journey.mjs", "workers/gateway/src/durable/authority-scope.ts", "workers/gateway/src/index.ts", "workers/gateway/src/web-serving.ts", "workers/study/src/index.ts"]},
+    {"file": "tests/web-option-c-e2e-chromium.mjs", "seconds": 158, "heavy": true, "paths": ["apps/web/dist/index.html", "packages/contracts/src/model.ts", "packages/contracts/src/timetable.ts", "packages/core/src/collection.ts", "packages/vault/src/node-sqlite.ts", "packages/vault/src/object-audit.ts", "packages/vault/src/sql-audit.ts", "tests/secret-rpc.ts", "tests/student-collection-fixture.ts", "tests/web-option-c-e2e-journey.mjs", "workers/gateway/src/durable/authority-scope.ts", "workers/gateway/src/index.ts", "workers/gateway/src/web-serving.ts", "workers/study/src/index.ts"]},
     {"file": "tests/web-option-lazy-chromium.mjs", "seconds": 14, "paths": ["@web"]},
     {"file": "tests/web-performance-chromium.mjs", "seconds": 50, "paths": ["@web", "@gateway", "tests/student-collection-fixture.ts", "tests/web-performance-budgets.json"]},
     {"file": "tests/web-security-chromium.mjs", "seconds": 23, "paths": ["@web", "@gateway"]}

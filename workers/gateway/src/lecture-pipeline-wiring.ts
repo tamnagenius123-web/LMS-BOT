@@ -1,8 +1,11 @@
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { StudentCollectionAuthority, StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import type { TaskRunInput } from "../../../packages/vault/src/task-telemetry.js";
+import { MAI_TRANSCRIBE_PROFILE } from "../../../packages/providers/src/openrouter-speech.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
+import { domainPaidReady } from "./domain-paid.js";
 import { LectureMediaPipeline, type MediaHostPort } from "./lecture-pipeline.js";
+import type { StudentCollectionAuthorityEnv } from "./student-collection-authority.js";
 import type { GatewayEnv as OverviewEnv } from "./student-overview.js";
 import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 
@@ -11,7 +14,7 @@ import type { StudentConnectionPorts } from "./durable/user-runtime-do.js";
 // connection port (the latest verified collection receipt bounds the queue).
 // No runtime host is bound in production yet (LV04/LV05), so host steps
 // stop at blocked_source "runtime host not bound".
-export interface LecturePipelineBindings {
+export interface LecturePipelineBindings extends Omit<StudentCollectionAuthorityEnv, "STUDENT_CONNECTION"> {
   VAULT?: R2BucketLike;
   MEDIA?: CollectorBindingLike;
   LECTURE_MEDIA_HOST?: MediaHostPort;
@@ -25,8 +28,14 @@ export function lecturePipelineFor(env: LecturePipelineBindings, connection: Stu
     const state = await connection.connectionStatus(owner.tenantId, owner.userId);
     return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
   };
+  // LV02.1: transcription uses the student's own speech route, the one recordings use (VX04): their OpenRouter
+  // connection selected for 강의 전사, inside its funding window, with the pinned MAI profile. Nothing here reads an
+  // operator key; without the student's route the transcribe step parks with a reason the lecture view shows.
+  const authorityEnv = { ...env, STUDENT_CONNECTION: connection };
+  const speechProfile = async (authority: StudentCollectionAuthority) =>
+    await domainPaidReady(authorityEnv, authority, "media-transcribe.transcribe") ? MAI_TRANSCRIBE_PROFILE : null;
   return new LectureMediaPipeline(r2ObjectStore(env.VAULT), env.MEDIA, latestReceipt,
-    { ...(env.LECTURE_MEDIA_HOST ? { host: env.LECTURE_MEDIA_HOST } : {}), ...(overview ? { overview } : {}) });
+    { ...(env.LECTURE_MEDIA_HOST ? { host: env.LECTURE_MEDIA_HOST } : {}), ...(overview ? { overview } : {}), speechProfile });
 }
 
 const koreanDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" });
