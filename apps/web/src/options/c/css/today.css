@@ -372,3 +372,6 @@
   /* snapping honours the strip's own 16px gutter, so the first chip never lands against the screen edge */
   .strip { scroll-padding-inline: 16px; }
 }
+/* U117 · a deep link to a course or note that is not there: said above the grid or the default page */
+.live-gone { margin: 0 0 12px; padding: 6px 10px; border-radius: 8px; background: var(--need-soft); color: var(--ink); box-shadow: inset 3px 0 0 var(--need); font-weight: 600; overflow-wrap: anywhere; }
+.live-gone:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
