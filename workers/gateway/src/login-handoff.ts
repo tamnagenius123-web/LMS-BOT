@@ -29,7 +29,7 @@ export interface LoginHandoffEnv extends StudentConnectionEnv {
 type Handler = (request: Request, env: LoginHandoffEnv) => Promise<Response>;
 
 const HANDOFF_COOKIE = "__Host-lms-handoff";
-const NONE: HandoffView = { state: "none", handoffId: null, reason: null, detail: null, openedAt: null, deadline: null };
+const NONE: HandoffView = { state: "none", handoffId: null, reason: null, detail: null, openedAt: null, deadline: null, browserAttached: false };
 
 function json(body: unknown, status = 200, headers: Headers | Record<string, string> = {}): Response {
   const out = new Headers(headers);
@@ -77,8 +77,10 @@ async function locate(request: Request, env: LoginHandoffEnv): Promise<{ key: st
 
 function view(h: LoginHandoff | null, nowMs: number): HandoffView {
   if (!h) return NONE;
-  return { state: handoffState(h, nowMs), handoffId: h.handoffId, reason: h.reason, detail: h.detail, openedAt: h.openedAt, deadline: h.deadline };
+  return { state: handoffState(h, nowMs), handoffId: h.handoffId, reason: h.reason, detail: h.detail, openedAt: h.openedAt,
+    deadline: h.deadline, browserAttached: h.attachment !== null };
 }
+export { view as handoffView };
 
 // Opens (or reuses) the caller's lease. A caller without an application
 // session gets a fresh handoff cookie; the cookie is returned so the
