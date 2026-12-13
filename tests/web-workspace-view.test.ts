@@ -77,7 +77,7 @@ test("pickers return their items or a Korean reason; creating a folder is a POST
   assert.deepEqual(ok, { status: "ok", items: [{ folderId: "f1", name: "LMS-BOT 녹음" }] });
   assert.deepEqual(calls, ["POST /api/student/workspace/pick/folders"]);
   assert.deepEqual(await pickThreads(answer(409, { status: "refused", code: "scope_not_granted" })),
-    { status: "failed", reason: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.", retry: false });
+    { status: "failed", reason: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.", retry: false, reauth: true }); // U95: re-read
   assert.deepEqual(await pickRecordings(answer(200, { status: "ok" })), { status: "failed", reason: "지금은 목록을 불러올 수 없어요.", retry: true });
   // DP04.14: a forbidden account cannot be helped by reading again; a lost network can.
   assert.deepEqual(await pickThreads(answer(403, { status: "forbidden" })),

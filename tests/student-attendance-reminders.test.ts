@@ -27,12 +27,20 @@ function harness(initial: readonly ReminderSubject[] = [{ kind: "deadline", even
   const sessions = { async readSession() {
     return { ...actor, enabledCapabilities: capabilities, studentMemoryVerified: true, expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
   } };
-  const call = async (body: unknown, init: { origin?: string; cookie?: boolean } = {}) => {
+  // U116: a save names the setting it was edited from. A test that leaves base out saves on the stored setting, as a
+  // client holding the current one does; the U116 tests pass their own (stale) base.
+  const storedBase = async () => {
+    const found = await bucket.get(`attendance-reminders/${encodeURIComponent(actor.tenantId)}/${encodeURIComponent(actor.userId)}/setting.json`);
+    return found ? (JSON.parse(new TextDecoder().decode(await found.arrayBuffer())) as { updatedAt: string | null }).updatedAt : null;
+  };
+  const call = async (input: unknown, init: { origin?: string; cookie?: boolean; noBase?: boolean } = {}) => {
+    const command = input as Record<string, unknown>;
+    const body = command?.action === "set-windows" && !("base" in command) && !init.noBase ? { ...command, base: await storedBase() } : input;
     const headers: Record<string, string> = { origin: init.origin ?? "https://fixture.invalid" };
     if (init.cookie !== false) headers.cookie = "__Host-lms-session=" + "q".repeat(43);
     const response = await handleStudentAttendanceReminders(new Request("https://fixture.invalid/api/student/attendance-reminders", {
       method: "POST", body: JSON.stringify(body), headers }), sessions, { bucket, subjects: async () => subjects, now: () => now });
-    return { status: response.status, value: await response.json() as { setting?: { windows: unknown[] }; receipts?: ReminderReceipt[] } & Record<string, unknown> | null };
+    return { status: response.status, value: await response.json() as { setting?: { windows: unknown[]; updatedAt: string | null }; receipts?: ReminderReceipt[] } & Record<string, unknown> | null };
   };
   return { call, bucket, as: (who: typeof owner) => { actor = who; }, at: (iso: string) => { now = iso; },
     revoke: () => { capabilities = []; }, calendar: (next: readonly ReminderSubject[]) => { subjects = next; } };
@@ -189,7 +197,7 @@ test("without a calendar, window edits and stored receipts still work and schedu
     method: "POST", body: JSON.stringify(body), headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "q".repeat(43) } }),
     sessions, { bucket })).status;
   assert.equal(await call({ action: "list" }), 200);
-  assert.equal(await call(DAY), 200);
+  assert.equal(await call({ ...DAY, base: null }), 200);
   assert.equal(await call({ action: "list" }), 503);
 });
 
@@ -203,4 +211,53 @@ test("U83: the list answers when the next reminder opens, so the page can list a
   assert.deepEqual([keys(due.value), due.value?.nextOpensAt], [[["deadline:hw-1:60@2026-12-14T18:00:00+09:00", "2026-12-14T18:00:00+09:00"]], null]);
   assert.equal((await call({ action: "set-windows", windows: [] })).status, 200);
   assert.equal((await call({ action: "list" })).value?.nextOpensAt, null, "no window, nothing to open");
+});
+
+// U116: reminder times edited on two devices never silently overwrite each other. A save names the setting it was
+// edited from (base: that setting's updatedAt, null when none was saved); a stale base gets 409 with the current setting.
+test("U116 red: a save from a device holding the old setting is refused with the current one, not applied over it", async () => {
+  const { call } = harness();
+  const old = (await call({ action: "list" })).value?.setting as { windows: unknown[]; updatedAt: string | null };
+  assert.deepEqual(old, { windows: [], updatedAt: null });
+  // Device 1 adds an attendance window.
+  const one = await call({ action: "set-windows", base: old.updatedAt, windows: [{ kind: "attendance", leadMinutes: 120 }] });
+  assert.equal(one.status, 200);
+  // Device 2, still holding the old setting, adds 마감 1일 전.
+  const two = await call({ action: "set-windows", base: old.updatedAt, windows: [{ kind: "deadline", leadMinutes: 1440 }] });
+  assert.equal(two.status, 409, "the stale save is refused");
+  assert.equal(two.value?.status, "changed");
+  assert.deepEqual((two.value?.setting as { windows: unknown[] }).windows, [{ kind: "attendance", leadMinutes: 120 }], "with the current setting");
+  assert.deepEqual((await call({ action: "list" })).value?.setting?.windows, [{ kind: "attendance", leadMinutes: 120 }], "device 1's window stands");
+  // Saved again on the setting it now holds, device 2's change applies.
+  const current = (two.value?.setting as { updatedAt: string }).updatedAt;
+  const again = await call({ action: "set-windows", base: current,
+    windows: [{ kind: "attendance", leadMinutes: 120 }, { kind: "deadline", leadMinutes: 1440 }] });
+  assert.equal(again.status, 200);
+});
+
+test("U116 red: a save without a base is refused", async () => {
+  const { call } = harness();
+  assert.equal((await call({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 }] }, { noBase: true })).status, 400);
+  assert.deepEqual((await call({ action: "list" })).value?.setting?.windows, []);
+});
+
+test("U116 red: two saves from the same base at the same instant: one applies, the other gets 409", async () => {
+  const { call } = harness();
+  const [a, b] = await Promise.all([
+    call({ action: "set-windows", base: null, windows: [{ kind: "attendance", leadMinutes: 120 }] }),
+    call({ action: "set-windows", base: null, windows: [{ kind: "deadline", leadMinutes: 1440 }] })]);
+  assert.deepEqual([a.status, b.status].sort(), [200, 409]);
+  const won = (a.status === 200 ? a : b).value?.setting as { windows: unknown[] };
+  assert.deepEqual((await call({ action: "list" })).value?.setting?.windows, won.windows);
+});
+
+test("U116 red: every save gets a new version, even within one clock instant", async () => {
+  const { call } = harness();
+  const first = await call({ action: "set-windows", base: null, windows: [{ kind: "deadline", leadMinutes: 60 }] });
+  const v1 = (first.value?.setting as { updatedAt: string }).updatedAt;
+  const second = await call({ action: "set-windows", base: v1, windows: [{ kind: "deadline", leadMinutes: 120 }] });
+  const v2 = (second.value?.setting as { updatedAt: string }).updatedAt;
+  assert.equal(second.status, 200);
+  assert.notEqual(v2, v1);
+  assert.equal((await call({ action: "set-windows", base: v1, windows: [] })).status, 409, "the first version is stale now");
 });
