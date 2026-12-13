@@ -1,5 +1,6 @@
 import { isSessionExpired } from "./session-expired.js";
 import { z } from "zod";
+import { displayRange, htmlText } from "../core/html-text.js";
 
 const pin = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1) });
 const seconds = z.number().nonnegative(), offset = z.int().nonnegative();
@@ -71,11 +72,13 @@ const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${St
  *  the body. A page anchor has no text here (교재 p.N is named by the caller). */
 export function studyExcerpt(source: StudySource | null, at: StudyAnchor): { before: string; mark: string; after: string } | null {
   if (!source || at.kind === "page") return null;
-  const text = source.text, CONTEXT = 80, LEAD = 600;
-  if (at.kind === "span" && at.start < at.end && at.end <= text.length) {
-    const from = Math.max(0, at.start - CONTEXT), to = Math.min(text.length, at.end + CONTEXT);
-    return { before: (from ? "…" : "") + text.slice(from, at.start), mark: text.slice(at.start, at.end),
-      after: text.slice(at.end, to) + (to < text.length ? "…" : "") };
+  // U59: an HTML original reads as its text projection; the span, judged on the stored text, maps onto it.
+  const view = htmlText(source.text), text = view.text, CONTEXT = 80, LEAD = 600;
+  const span = at.kind === "span" && at.start < at.end && at.end <= source.text.length ? displayRange(view, at.start, at.end) : null;
+  if (span) {
+    const from = Math.max(0, span.start - CONTEXT), to = Math.min(text.length, span.end + CONTEXT);
+    return { before: (from ? "…" : "") + text.slice(from, span.start), mark: text.slice(span.start, span.end),
+      after: text.slice(span.end, to) + (to < text.length ? "…" : "") };
   }
   if (at.kind === "time") {
     const hit = source.segments.filter(s => s.endSeconds > at.startSeconds && s.startSeconds < at.endSeconds);

@@ -8,6 +8,7 @@ import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignme
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 import { parseNoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 import { classificationLabels } from "../live/classification-labels.js";
+import { displayRange, htmlText, renderHtmlText } from "./html-text.js";
 
 const PAGE = 20;
 export interface Dialogs { openAdd(): void; openMaterial(id: string | null): void; openSource(ref: SourceRef): void; refresh(): void }
@@ -96,8 +97,10 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
           if (read.kind === "ready") {
             meta.textContent = read.title + " · " + s.label;
             // U56: a notice of attachments only is not shown blank, and a body without text offers no draft.
-            const empty = !read.body.trim(), files = read.attachmentCount;
-            text.textContent = !empty ? read.body : files ? `본문 없이 첨부파일 ${files}개` : "본문이 비어 있어요";
+            // U59: the stored body may be HTML; the student reads its text projection. A body of markup alone is empty.
+            const view = htmlText(read.body), empty = !view.text.trim(), files = read.attachmentCount;
+            if (!empty) renderHtmlText(doc, text, view);
+            else text.textContent = files ? `본문 없이 첨부파일 ${files}개` : "본문이 비어 있어요";
             const lines = [files && !empty ? `첨부파일 ${files}개` : "",
               empty && s.kind === "assignment" ? "본문이 없는 과제라 초안을 만들 수 없어요 · LMS에서 과제 원문과 첨부파일을 확인해 주세요" : ""]
               .filter(Boolean);
@@ -122,7 +125,9 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
               const label = checked && classificationLabels(checked).find(item => item.key === ref.inboxEvidence);
               if (label) {
                 note.textContent = label.label + " · 강조한 구간이 원문 근거예요.";
-                highlight(read.body, label.evidence.start, label.evidence.end).scrollIntoView({ block: "nearest" });
+                // The span was judged on the stored body; it marks the same words in the projection.
+                renderHtmlText(doc, text, view, displayRange(view, label.evidence.start, label.evidence.end))
+                  ?.scrollIntoView({ block: "nearest" });
               } else {
                 note.textContent = "분류 근거가 현재 원문과 일치하지 않아요. 목록을 다시 확인해 주세요.";
               }

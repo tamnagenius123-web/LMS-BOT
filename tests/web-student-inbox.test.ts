@@ -209,6 +209,7 @@ class DialogNode extends EventTarget {
   nodes = new Map<string, DialogNode>();
   querySelector(selector: string) { return this.nodes.get(selector) ?? null; }
   showModal() { this.open = true; }
+  replaceChildren(...children: { textContent: string }[]) { this.textContent = children.map(child => child.textContent).join(""); }
   close() { this.open = false; this.dispatchEvent(new Event("close")); }
   focus() {}
 }
@@ -218,7 +219,8 @@ test("the existing original dialog reads on explicit open and clears held and di
   for (const key of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) source.nodes.set(key, new DialogNode());
   for (const key of [".lms-dialog__body", ".lms-dialog__title"]) material.nodes.set(key, new DialogNode());
   const nodes = new Map([["#lms-add-dialog", add], ["#lms-source-dialog", source], ["#lms-material-dialog", material]]);
-  const doc = { querySelector: (key: string) => nodes.get(key), querySelectorAll: () => [], activeElement: null } as unknown as Document;
+  const doc = { querySelector: (key: string) => nodes.get(key), querySelectorAll: () => [], activeElement: null,
+    createTextNode: (text: string) => ({ textContent: text }) } as unknown as Document;
   const priorElement = globalThis.HTMLElement;
   Object.assign(globalThis, { HTMLElement: DialogNode });
   let vm: ViewModel = model(page(), { inboxEpoch: 1 });
@@ -241,8 +243,9 @@ test("the existing original dialog reads on explicit open and clears held and di
     responses[0]!(Response.json({ title: "old", body: "prior-account-body" })); await tick();
     assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
     dialogs.openSource({ sourceId: vm.inbox[0]!.sourceId });
-    responses[1]!(Response.json({ title: "current", body: "<script>plain original</script>" })); await tick();
-    assert.equal(source.querySelector(".lms-source__text")!.textContent, "<script>plain original</script>");
+    // U59: the original reads as its text projection; a script never runs and never shows.
+    responses[1]!(Response.json({ title: "current", body: "<script>alert(1)</script><p>plain original</p>" })); await tick();
+    assert.equal(source.querySelector(".lms-source__text")!.textContent, "plain original");
     vm = model(null); dialogs.refresh();
     assert.equal(source.open, false);
     assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
