@@ -16,12 +16,16 @@ export interface LectureComparisonEntry {
   comparison: LectureNoticeComparison;
   pendingReason: LectureComparisonPendingReason | null;
 }
+/** A written-notice date phrase that could not be dated (e.g. 이번 주); the notice body span is its evidence. */
+export interface UnresolvedNoticeDate { quote: string; noticeSpan: EvidenceRef }
 export interface LectureComparisonData {
   userId: string; courseKey: string; snapshot: ArtifactRef; originSnapshot: ArtifactRef | null;
   transcript: ArtifactRef; transcriptDigest: ArtifactRef;
   collectionSequence: number; generation: number; receiptVersion: string;
   asOf: string | null; noticeSources: readonly ArtifactRef[]; noticeDigests: readonly ArtifactRef[];
   pendingReason: LectureComparisonPendingReason | "no_transcript_dates" | null;
+  // A resolved same-date match is reported despite these; a date without a resolved match stays pending while any exist.
+  unresolvedNotices: readonly UnresolvedNoticeDate[];
   entries: readonly LectureComparisonEntry[]; evaluationKey: string;
 }
 export type CompareLectureNoticesOutput =

@@ -269,11 +269,14 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
               comparisonFences.push(comparison.fence);
               result.noticeComparison = {
                 status: detail.pendingReason !== null || detail.entries.some(entry => entry.comparison.status === "comparison_pending") ? "pending" : "ready",
+                pendingReason: detail.pendingReason,
+                unresolvedNotices: detail.unresolvedNotices.map(item => ({ quote: item.quote, noticeRef: item.noticeSpan })),
                 entries: detail.entries.map(entry => {
                   const time = entry.playback?.anchor.kind === "time" ? entry.playback.anchor : null;
                   return { id: entry.id, date: entry.date, quote: entry.quote, startSeconds: time?.startSeconds ?? null,
                     endSeconds: time?.endSeconds ?? null, status: entry.comparison.status,
-                    asOf: entry.comparison.status === "video_only_as_of" ? entry.comparison.asOf : detail.asOf };
+                    asOf: entry.comparison.status === "video_only_as_of" ? entry.comparison.asOf : detail.asOf,
+                    pendingReason: entry.pendingReason };
                 }),
               };
             }
