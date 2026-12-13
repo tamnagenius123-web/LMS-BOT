@@ -69,7 +69,10 @@ export async function studentRecordingSpeechFixture() {
         priceRevision: MAI_TRANSCRIBE_PRICING.verifiedAt, model: MAI_TRANSCRIBE_PROFILE.model,
         upperUSDPerSecond: MAI_TRANSCRIBE_UPPER_USD_PER_SECOND },
     }); },
-    revoke() { active = false; }, charge(amount: number) { cost = amount; },
+    revoke() { active = false; },
+    /** The student signs in again: the same app session answers once more. */
+    restore() { active = true; },
+    charge(amount: number) { cost = amount; },
     onProvider(callback: () => void) { afterProvider = callback; },
   };
 }
