@@ -24,11 +24,16 @@ COPY packages/runtime/package.json packages/runtime/
 COPY packages/vault/package.json packages/vault/
 RUN corepack enable && pnpm install --frozen-lockfile
 
-COPY packages/contracts/src/artifacts.ts packages/contracts/src/plugin.ts packages/contracts/src/provider-connection.ts packages/contracts/src/
+COPY packages/contracts/src/artifacts.ts packages/contracts/src/browser.ts packages/contracts/src/plugin.ts \
+     packages/contracts/src/provider-connection.ts packages/contracts/src/runtime.ts packages/contracts/src/
 COPY packages/core/src/action-gateway.ts packages/core/src/collection.ts packages/core/src/plugin-registry.ts packages/core/src/
 COPY packages/core/src/retrieval/korean-terms.ts packages/core/src/retrieval/
-COPY packages/runtime/src/browser.ts packages/runtime/src/dispatcher.ts packages/runtime/src/embedding-tokenizers.ts \
-     packages/runtime/src/korean-analysis.ts packages/runtime/src/main.ts packages/runtime/src/pinned-embedding-tokenizer.ts \
+# BA04.2 serving loop (lifecycle.ts, server.ts) and BA05 driver (browser-driver.ts). The pinned agent-browser
+# native binary comes from the lockfile install above (@agent-browser/cli-linux-x64-gnu); its launcher's install
+# script is disabled in pnpm-workspace.yaml. The driver is given the Debian chromium installed above (LMS_CHROMIUM_BIN) as its executable.
+COPY packages/runtime/src/browser.ts packages/runtime/src/browser-driver.ts packages/runtime/src/dispatcher.ts \
+     packages/runtime/src/embedding-tokenizers.ts packages/runtime/src/korean-analysis.ts packages/runtime/src/lifecycle.ts \
+     packages/runtime/src/main.ts packages/runtime/src/pinned-embedding-tokenizer.ts packages/runtime/src/server.ts \
      packages/runtime/src/stages.ts packages/runtime/src/tokenizer-request.ts packages/runtime/src/
 COPY packages/runtime/assets/qwen3-embedding-8b/LICENSE packages/runtime/assets/qwen3-embedding-8b/tokenizer.json.gz \
      packages/runtime/assets/qwen3-embedding-8b/tokenizer_config.json.gz packages/runtime/assets/qwen3-embedding-8b/
@@ -37,5 +42,7 @@ COPY packages/vault/src/memory-object-store.ts packages/vault/src/node-sqlite.ts
 
 # The container serves exactly one tenant for its lifetime and never switches;
 # it runs as the image's non-root node user.
+ENV LMS_CHROMIUM_BIN=/usr/bin/chromium RUNTIME_PORT=8080
+EXPOSE 8080
 USER node
 ENTRYPOINT ["node", "--import", "tsx", "packages/runtime/src/main.ts"]
