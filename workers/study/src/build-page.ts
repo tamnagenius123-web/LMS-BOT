@@ -215,7 +215,7 @@ export class StudyPageBuildStore {
     const units: StudyUnit[] = [];
     for (const plan of plans) {
       const sources = plan.memberIds.map(id => byId.get(id)!);
-      const raw = (await this.call(input, buildCacheKey, "study-unit", `unit/${plan.unitId}`,
+      const raw = (await this.saved(input, buildCacheKey, "study-unit", `unit/${plan.unitId}`, parseUnit,
         HOUSE_FORMAT.unitInstructions + (sources.some(m => m.kind === "Transcript") ? HOUSE_FORMAT.transcriptInstructions : ""),
         { stage: "unit", unitId: plan.unitId, header: plan.header,
           expectedSelfTest: plan.expectedSelfTest, expectedCheckpoints: plan.expectedCheckpoints,
@@ -228,7 +228,7 @@ export class StudyPageBuildStore {
         4096, calls)).parsed;
       units.push(assembleUnit(input.tenantId, plan, sources, parseUnit(raw)));
     }
-    const fin = (await this.call(input, buildCacheKey, "study-final", "final",
+    const fin = (await this.saved(input, buildCacheKey, "study-final", "final", parseFinal,
       "You are the final assembly stage of a study-page builder. Given the finished units' headers and summaries, name the page and write a one-paragraph overview. The overview is generated interpretation; do not quote or attribute anything to the professor. Return only JSON: {\"title\":\"...\",\"overview\":\"...\"}.",
       { stage: "final", courseKey: input.courseKey, weekKey: input.weekKey,
         units: units.map(u => ({ unitId: u.unitId, header: u.header, summary: u.summary })) },
@@ -279,6 +279,46 @@ export class StudyPageBuildStore {
         data: { cacheKey, outline: generated.parsed, model: generated.model } }, this.deps.now,
       input.collectionSnapshot ? () => this.checkCollection(input) : undefined);
     return { plans, model: generated.model };
+  }
+
+  /** U121: a unit or final stage whose output this pack already paid for is read back, never paid again. Each stage's
+   *  parsed output is saved as soon as it returns (before the next paid call), keyed like the outline: over the stage's
+   *  exact payload (plan, sources at their revisions, professor list) and the build's stable fields. A cap refusal
+   *  partway (waiting_budget) therefore resumes at the first unfinished stage. The saved call record joins `calls`, so
+   *  the page's cost shows each stage once. An entry that does not match or does not parse is ignored and regenerated. */
+  private async saved(input: BuildStudyPageInput, buildCacheKey: string, task: "study-unit" | "study-final", suffix: string,
+    validate: (raw: unknown) => unknown, instructions: string, payload: unknown, maxOutputTokens: number,
+    calls: StudyGenerationRecord["calls"][number][]): Promise<{ parsed: unknown; model: string }> {
+    const profileRevision = this.deps.modelProfileRevision?.trim();
+    const cacheKey = await hashValue({
+      tenant: input.tenantId, user: input.userId, course: input.courseKey, week: input.weekKey, stage: suffix, task,
+      payload, instructions, skill: manifest.version, release: this.deps.release,
+      profile: profileRevision ? { revision: profileRevision } : { runId: input.runId },
+      effort: ROUTES[task], template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1",
+    });
+    const artifactId = `study-stage/${input.courseKey}/${input.weekKey}/${suffix}`;
+    const head = await this.deps.vault.readHead(input.tenantId, artifactId);
+    const cached = head?.kind === "StudyPageStage" && head.state === "complete" && head.producer.pluginId === manifest.id
+      ? record(head.data) : null;
+    const savedCall = record(cached?.call);
+    if (cached?.cacheKey === cacheKey && typeof cached.model === "string" && savedCall && savedCall.task === task) {
+      try {
+        validate(cached.parsed);
+        calls.push(savedCall as StudyGenerationRecord["calls"][number]);
+        return { parsed: cached.parsed, model: cached.model };
+      } catch { /* A malformed saved stage is regenerated from the validated evidence pack. */ }
+    }
+    const generated = await this.call(input, buildCacheKey, task, suffix, instructions, payload, maxOutputTokens, calls);
+    validate(generated.parsed);
+    await publishRevision(this.deps.vault, { schemaVersion: "1", tenantId: input.tenantId,
+      artifactId, kind: "StudyPageStage", courseKey: input.courseKey, weekKey: input.weekKey,
+      provenance: { state: "derived", method: "one paid study-page stage output, kept so a resumed build never pays for it again (F5)" },
+      state: "complete",
+      producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
+      inputRefs: input.members.map(artifactRef), evidenceRefs: [],
+      data: { cacheKey, parsed: generated.parsed, model: generated.model, call: calls[calls.length - 1] } }, this.deps.now,
+    input.collectionSnapshot ? () => this.checkCollection(input) : undefined);
+    return generated;
   }
 
   private async call(input: BuildStudyPageInput, buildCacheKey: string, task: TaskKind, suffix: string,
