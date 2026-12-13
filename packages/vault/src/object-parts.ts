@@ -20,6 +20,10 @@ export interface R2MultipartUploadLike {
   complete(parts: readonly R2UploadedPart[]): Promise<{ size: number }>;
   abort(): Promise<void>;
 }
+export const isMultipartBucket = (bucket: unknown): bucket is R2MultipartBucketLike =>
+  typeof bucket === "object" && bucket !== null
+  && ["head", "createMultipartUpload", "resumeMultipartUpload", "delete"]
+    .every(method => typeof (bucket as Record<string, unknown>)[method] === "function");
 export interface R2MultipartBucketLike {
   head(key: string): Promise<{ size: number } | null>;
   createMultipartUpload(key: string): Promise<R2MultipartUploadLike>;
@@ -28,7 +32,10 @@ export interface R2MultipartBucketLike {
 }
 
 export interface PartBrokerConfig { partBytes: number; requestBodyLimitBytes: number }
-export class PartRefused extends Error {}
+// `scope`: the key is not a media key of the calling tenant; `invalid`: a bad part or layout.
+export class PartRefused extends Error {
+  constructor(readonly code: "scope" | "invalid", message: string) { super(message); }
+}
 
 // What a host sees. The tenant is bound by the transport from the verified
 // runtime slice, never taken from the request body.
@@ -57,7 +64,7 @@ export function partBroker(bucket: R2MultipartBucketLike, config: PartBrokerConf
   const shaOf = (tenantId: string, key: string): string => {
     const prefix = `media-bytes/${encodeURIComponent(tenantId)}/`;
     const sha = key.startsWith(prefix) ? key.slice(prefix.length) : "";
-    if (!tenantId || !SHA256.test(sha)) throw new PartRefused("key is not a media-bytes key of this tenant");
+    if (!tenantId || !SHA256.test(sha)) throw new PartRefused("scope", "key is not a media-bytes key of this tenant");
     return sha;
   };
   return (tenantId: string): PartUploadPort => ({
@@ -69,22 +76,22 @@ export function partBroker(bucket: R2MultipartBucketLike, config: PartBrokerConf
     async part(key, uploadId, partNumber, body) {
       shaOf(tenantId, key);
       if (!Number.isSafeInteger(partNumber) || partNumber < 1 || partNumber > R2_MAX_PARTS)
-        throw new PartRefused("part number out of range");
-      if (body.length === 0 || body.length > config.partBytes) throw new PartRefused("part size out of range");
+        throw new PartRefused("invalid", "part number out of range");
+      if (body.length === 0 || body.length > config.partBytes) throw new PartRefused("invalid", "part size out of range");
       return bucket.resumeMultipartUpload(key, uploadId).uploadPart(partNumber, body);
     },
     async complete(key, uploadId, parts, byteSize) {
       const sha = shaOf(tenantId, key);
       const n = parts.length;
       if (!n || n > R2_MAX_PARTS || parts.some((p, i) => p.partNumber !== i + 1 || !p.etag))
-        throw new PartRefused("parts must be numbered 1..n without gaps");
+        throw new PartRefused("invalid", "parts must be numbered 1..n without gaps");
       const last = byteSize - (n - 1) * config.partBytes;
       if (!Number.isSafeInteger(byteSize) || last <= 0 || last > config.partBytes)
-        throw new PartRefused("byte size does not match the part layout");
+        throw new PartRefused("invalid", "byte size does not match the part layout");
       const stored = await bucket.resumeMultipartUpload(key, uploadId).complete(parts);
       if (stored.size !== byteSize) {
         await bucket.delete(key);
-        throw new PartRefused("stored size differs from the declared byte size");
+        throw new PartRefused("invalid", "stored size differs from the declared byte size");
       }
       return { etag: sha };
     },
