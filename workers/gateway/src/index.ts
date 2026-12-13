@@ -45,6 +45,7 @@ import {
   handleLoginHandoffCancel, handleLoginHandoffOpen, handleLoginHandoffResume, handleLoginHandoffStatus, withLoginHandoff,
   type LoginHandoffEnv,
 } from "./login-handoff.js";
+import { lecturePipelineFor, type LecturePipelineBindings } from "./lecture-pipeline-wiring.js";
 import {
   collectorCollectPort, handleStudentCollect, handleStudentConnect,
   handleStudentConnectionStatus, handleStudentDisconnect,
@@ -83,7 +84,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, LoginHandoffEnv, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, LoginHandoffEnv, LecturePipelineBindings, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
   USER_KNOWLEDGE?: KnowledgeNamespace;
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
@@ -375,8 +376,15 @@ export default {
       const overview = studentOverviewPort(env, request);
       const { STUDY: study, VAULT: bucket } = env;
       const collect = withLoginHandoff(handleStudentCollect);
-      if (!consumers && !(study && bucket && overview)) return collect(request, ports);
+      const lectures = lecturePipelineFor(env, ports.STUDENT_CONNECTION);
+      if (!consumers && !(study && bucket && overview) && !lectures) return collect(request, ports);
       return collect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
+        if (lectures) {
+          // LV09: queue committed video items and advance the F3 lecture pipeline.
+          const media = lectures.run(authority, authorize, receipt).catch(() => {});
+          if (context) context.waitUntil(media);
+          else await media;
+        }
         if (consumers) {
           const analysis = consumers.notices.run(authority, authorize, receipt).catch(() => {});
           if (context) context.waitUntil(analysis);
