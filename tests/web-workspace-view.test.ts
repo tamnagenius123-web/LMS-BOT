@@ -58,6 +58,23 @@ test("pickers return their items or a Korean reason; creating a folder is a POST
   assert.deepEqual(ok, { status: "ok", items: [{ folderId: "f1", name: "LMS-BOT 녹음" }] });
   assert.deepEqual(calls, ["POST /api/student/workspace/pick/folders"]);
   assert.deepEqual(await pickThreads(answer(409, { status: "refused", code: "scope_not_granted" })),
-    { status: "failed", reason: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요." });
-  assert.deepEqual(await pickRecordings(answer(200, { status: "ok" })), { status: "failed", reason: "지금은 목록을 불러올 수 없어요." });
+    { status: "failed", reason: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.", retry: false });
+  assert.deepEqual(await pickRecordings(answer(200, { status: "ok" })), { status: "failed", reason: "지금은 목록을 불러올 수 없어요.", retry: true });
+  // DP04.14: a forbidden account cannot be helped by reading again; a lost network can.
+  assert.deepEqual(await pickThreads(answer(403, { status: "forbidden" })),
+    { status: "failed", reason: "이 계정으로는 목록을 볼 수 없어요. 학생 계정으로 다시 로그인해 주세요.", retry: false });
+  assert.deepEqual(await pickFolders(false, async () => { throw new TypeError("Failed to fetch"); }),
+    { status: "failed", reason: "네트워크에 연결하지 못했어요. 다시 시도해 주세요.", retry: true });
+});
+
+test("DP04.14: a 403 names the account, and a write with no answer is an unknown outcome, never a plain failure", async () => {
+  const { readWorkspace, runProof } = await import("../apps/web/src/live/workspace.js");
+  assert.deepEqual(await readWorkspace(answer(403, { status: "forbidden" })), { status: "forbidden" });
+  assert.deepEqual(await runProof("calendar-event", {}, answer(403, { status: "forbidden" })),
+    { status: "failed", reason: "이 계정으로는 이 작업을 할 수 없어요. 학생 계정으로 다시 로그인해 주세요." });
+  const lost = async () => { throw new DOMException("signal timed out", "TimeoutError"); };
+  for (const kind of ["drive-upload", "professor-draft", "calendar-event"] as const)
+    assert.deepEqual(await runProof(kind, {}, lost),
+      { status: "failed", reason: "응답을 받지 못해 Google에서 실행됐는지 알 수 없어요. 기록된 상태를 다시 읽었어요.", unknown: true });
+  assert.deepEqual(await runProof("gmail-read", {}, lost), { status: "failed", reason: "네트워크에 연결하지 못했어요. 다시 시도해 주세요." });
 });
