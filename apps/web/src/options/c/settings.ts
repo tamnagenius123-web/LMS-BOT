@@ -9,6 +9,7 @@ import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
 import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
+import { mountWorkspace } from "./workspace.js";
 
 const THEMES = [["system", "시스템"], ["light", "라이트"], ["dark", "다크"]] as const;
 
@@ -16,7 +17,7 @@ export function initSettings(app: AppC): ViewMod {
   const { ctx } = app;
   const m = () => app.m();
   const sec = must("#v-settings");
-  let built = false;
+  let built = false, workspace: ReturnType<typeof mountWorkspace> | null = null;
 
   function build() {
     const live = app.live();
@@ -28,9 +29,11 @@ export function initSettings(app: AppC): ViewMod {
           ${live ? '<p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>' : ""}
           <div class="acct-slot" id="c-set-slot"></div>
         </section>
-        <aside class="set-side" id="c-set-side" aria-label="세션과 화면"></aside>
+        <aside class="set-side" aria-label="세션과 화면"><div id="c-set-conn"></div><div id="c-set-ws"></div><div id="c-set-side"></div></aside>
       </div></div>`;
     built = true;
+    // GW06.2: the Google Workspace pane, right after 연결, in its own persistent host (state is pane-local).
+    workspace = mountWorkspace(must("#c-set-ws"), { live });
   }
 
   /** A state word in c's tags (glyph + word): ok · run (checking) · line for anything not known. */
@@ -97,7 +100,8 @@ export function initSettings(app: AppC): ViewMod {
     if (!built) return;
     const vm = m();
     must("#c-set-sub").textContent = vm.source === "live" ? vm.demoLabel : "세션 · 권한 · 화면";
-    must("#c-set-side").innerHTML = sessionHTML(vm) + prefsHTML(vm) + agentHTML(vm);
+    must("#c-set-conn").innerHTML = sessionHTML(vm);
+    must("#c-set-side").innerHTML = prefsHTML(vm) + agentHTML(vm);
   }
   /** A preference change only moves the two controls (the select keeps its focus). */
   function syncPrefs() {
@@ -129,6 +133,7 @@ export function initSettings(app: AppC): ViewMod {
     show() {
       if (!built) build();
       paint();
+      void workspace?.refresh();
       app.account.show(must("#c-set-slot"));
     },
     hide() { if (built) app.account.hide(must("#c-set-slot")); },
