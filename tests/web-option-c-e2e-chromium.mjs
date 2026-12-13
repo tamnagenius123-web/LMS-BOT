@@ -24,7 +24,6 @@ import { SqliteAudit } from "../packages/vault/src/sql-audit.ts";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.ts";
 import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
-import { digestService } from "../workers/digest/src/index.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
 
@@ -76,16 +75,8 @@ async function target(lane, label, fn) {
 async function session(browser, { width, reducedMotion = "no-preference" }) {
   const fixture = studentCollectionFixture(), auditDb = nodeSqlitePort();
   fixture.env.AUDIT = new SqliteAudit(auditDb.sql);
-  // R2's get() also exposes the body as a stream with its size; the shared fixture bucket offers only arrayBuffer(), which the
-  // gateway's bounded lecture reader refuses (lecture-object-store.ts). Same objects, the R2 shape.
-  const bucket = fixture.env.VAULT;
-  fixture.env.VAULT = { ...bucket, async get(key) {
-    const found = await bucket.get(key); if (!found) return found;
-    const bytes = new Uint8Array(await found.arrayBuffer());
-    return { etag: found.etag, size: bytes.byteLength, arrayBuffer: async () => bytes.slice().buffer, body: new Blob([bytes]).stream() };
-  } };
-  // the real digest service over the same objects: the calendar applies date candidates from the collected bodies
-  fixture.env.DIGEST = { fetch: request => digestService.fetch(request, { OBJECTS: fixture.objects, AUDIT: fixture.env.AUDIT }) };
+  // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
+  // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
   const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, generations: 0 };
   fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
     const opened = await school.open(owner); if (!opened) return null;
@@ -231,10 +222,16 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     // 새로 온 것 → the exact original → its draft
     const inbox = page.getByRole("region", { name: "새로 온 것", exact: true });
     const card = inbox.locator("article").filter({ hasText: LONG_TITLE });
-    await must("inbox: the long Korean assignment title is shown whole, unclassified", async () => {
+    await must("inbox: the long Korean assignment title is shown whole, as 과제 (분류 전 or a label read from its body)", async () => {
       await card.getByRole("heading", { name: LONG_TITLE, exact: true }).waitFor();
-      assert.match(await card.innerText(), /과제 · 분류 전/);
+      assert.match(await card.innerText(), /과제/);
       const box = await card.boundingBox(); assert.ok(box && box.width <= width, "the card fits the viewport");
+    });
+    await must("inbox: the notice titled '휴강?' is not labelled 휴강 — its body says class runs as usual (body, never title)", async () => {
+      const notice = inbox.locator("article").filter({ has: page.getByRole("heading", { name: /^휴강\? 합성 공지/ }) });
+      await notice.waitFor();
+      const text = (await notice.innerText()).replace(/휴강\? 합성 공지 — 본문을 확인하세요/g, "");
+      assert.doesNotMatch(text, /휴강/, text);
     });
     await target("DP04.5", "inbox: no raw ISO timestamp is shown on an item", async () => {
       assert.doesNotMatch(await inbox.innerText(), /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
