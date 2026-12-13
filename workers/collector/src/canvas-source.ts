@@ -13,12 +13,10 @@ import { CollectionError } from "../../../packages/core/src/collection.js";
 // empty successful course — an empty listing counts only when the response is
 // positively content and positively decodes as a listing).
 //
-// The live Canvas routes stay blank: ORIGINALS_FIELDS §3's cookie/API route
-// matrix is unobserved, and DESIGN forbids inventing endpoints from a
-// familiar Canvas shape. So the actual fetching sits behind CanvasFetchPort
-// — the seam a live implementation (F2-T1 observation) later fills, bound to
-// its U19 session at construction. Tests drive this adapter with synthetic
-// raw responses only; nothing here names a URL, a cookie, or a token.
+// No route is named here. The actual fetching sits behind CanvasFetchPort;
+// the production port and rules for the BA11-observed SSU routes live in
+// session-fetch.ts (BA12.1), and tests may drive this adapter with synthetic
+// raw responses. Nothing here names a URL, a cookie, or a token.
 
 // One fetched body as the source reports it. Scope fields (tenant, source,
 // course) are deliberately absent: the adapter stamps them from the target,
@@ -32,7 +30,8 @@ export interface CanvasItemBody {
 // What the fetch port hands back: the response as it arrived, unjudged. The
 // port follows redirects and reports where it ended up; deciding what the
 // response IS happens here, at the adapter boundary, never in the port.
-export interface CanvasRawResponse { status: number; finalUrl: string; contentType: string | null; body: string }
+// link is the raw Link header when the source paginates by it (BA11: Canvas REST does).
+export interface CanvasRawResponse { status: number; finalUrl: string; contentType: string | null; body: string; link?: string | null }
 export interface CanvasFetchPort {
   fetchPage(target: CourseTarget, cursor: string | null): Promise<CanvasRawResponse>;
   fetchBody(target: CourseTarget, header: ItemHeader): Promise<CanvasRawResponse>;
@@ -41,12 +40,14 @@ export interface CanvasFetchPort {
 // which hosts serve content and which serve login, what marks a login page,
 // which media types a listing/body arrives as, and how one decodes. A decoder
 // returns null for anything it does not positively recognise — it must never
-// turn an unrecognised document into an empty listing.
+// turn an unrecognised document into an empty listing. The raw response (and,
+// for a body, the header asked for) is passed too, for decoders whose page
+// position lives in the URL or Link header rather than the body.
 export interface CanvasResponseRules {
   contentHosts: readonly string[]; loginHosts: readonly string[];
   loginMarkers: readonly string[]; contentTypes: readonly string[];
-  decodePage(body: string): { items: readonly ItemHeader[]; nextCursor: string | null } | null;
-  decodeBody(body: string): CanvasItemBody | null;
+  decodePage(body: string, raw: CanvasRawResponse): { items: readonly ItemHeader[]; nextCursor: string | null } | null;
+  decodeBody(body: string, raw: CanvasRawResponse, header: ItemHeader): CanvasItemBody | null;
 }
 
 // content: positively a successful response of the expected kind from a content
@@ -72,22 +73,22 @@ export function createCanvasSource(fetch: CanvasFetchPort, rules: CanvasResponse
   };
   // The one gate every response passes: classified first, decoded only as
   // content, and an undecodable content response is a fault, not "no items".
-  const read = <T>(raw: CanvasRawResponse, decode: (body: string) => T | null): T => {
+  const read = <T>(raw: CanvasRawResponse, decode: (body: string, raw: CanvasRawResponse) => T | null): T => {
     const kind = classifyCanvasResponse(raw, rules);
     if (kind !== "content") throw new CollectionError(kind === "auth-required" ? "reauth_required" : "source_unavailable");
-    const decoded = decode(raw.body);
+    const decoded = decode(raw.body, raw);
     if (decoded === null) throw new CollectionError("invalid_output");
     return decoded;
   };
   return {
     async list(target, cursor) {
       guard(target);
-      const page = read(await fetch.fetchPage(target, cursor), rules.decodePage);
+      const page = read(await fetch.fetchPage(target, cursor), (body, raw) => rules.decodePage(body, raw));
       return { items: page.items, nextCursor: page.nextCursor };
     },
     async body(target, header) {
       guard(target);
-      const item = read(await fetch.fetchBody(target, header), rules.decodeBody);
+      const item = read(await fetch.fetchBody(target, header), (body, raw) => rules.decodeBody(body, raw, header));
       // The fetched body must belong to the header that was asked for, and
       // must actually carry a body; the round re-checks scope on its side,
       // but this boundary never stamps bodyFetched onto an absent body.

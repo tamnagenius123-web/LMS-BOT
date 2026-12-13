@@ -19,8 +19,9 @@ import { handleStudentInbox } from "./student-inbox.js";
 import { handleStudentSourceDetail } from "./student-source-detail.js";
 import type { R2BucketLike } from "../../collector/src/r2-object-store.js";
 import type { BrowserAuthEnv } from "./browser-auth.js";
-import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv,
+import { authorityBrowserEnv, authorityStudentConnectionEnv, authorityProviderEnv, authoritySignOutPorts,
   type AuthorityBindings } from "./durable/authority-env.js";
+import { handleStudentSignOut } from "./student-sign-out.js";
 import { handleMemoryProposal, type MemoryBrokerEnv } from "./memory-broker.js";
 import { handleMemoryReview } from "./memory-review.js";
 import { knowledgePort, type KnowledgeNamespace } from "./durable/user-knowledge.js";
@@ -418,6 +419,8 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/disconnect")
       return handleStudentDisconnect(request, resolveConnectionEnv(env));
+    if (url.pathname === "/api/student/sign-out") // DP04.32: every method; the handler answers 405 for non-POST
+      return handleStudentSignOut(request, { APP_SESSIONS: resolveBrowserEnv(env).APP_SESSIONS, SIGN_OUT: authoritySignOutPorts(env) });
     if (request.method === "POST" && url.pathname === "/browser/tasks")
       return handleBrowserTask(request, resolveBrowserEnv(env));
     if (request.method === "POST" && ["/memory/proposals", "/memory/projections", "/memory/review", "/memory/episodes", "/memory/evidence",

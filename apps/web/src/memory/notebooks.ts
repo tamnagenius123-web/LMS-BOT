@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expiredBlock, isSessionExpired } from "../live/session-expired.js";
 import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
 import { MAX_NOTEBOOK_SELECTION, studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
 
@@ -22,12 +23,13 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
   const button = (text: string) => { const node = el("button", text); node.type = "button"; return node; };
   const panel = el("details"), summary = el("summary", "노트북 자료 선택"), form = el("form"), label = el("label", "노트북 ID"), name = el("input"), names = el("datalist");
   const moreBooks = button("노트북 더 보기"), open = button("노트북 열기"), choices = el("fieldset"), status = el("p");
-  const moreSources = button("자료 더 보기"), save = button("선택 저장");
+  const moreSources = button("자료 더 보기"), save = button("선택 저장"), theirs = button("다른 곳에서 저장한 선택 불러오기");
   names.id = "student-notebook-choices"; name.setAttribute("list", names.id); name.required = true; name.maxLength = 256;
   choices.className = "notebook-source-list";
   label.append(name); open.type = "submit"; status.setAttribute("role", "status");
   form.className = "live-connect-form"; form.autocomplete = "off"; form.append(label, names, moreBooks, open);
-  panel.append(summary, form, choices, moreSources, save, status); section.append(panel);
+  panel.append(summary, form, choices, moreSources, save, status, theirs); section.append(panel);
+  theirs.hidden = true;
   let generation = 0, bookCursor: string | null = null, sourceCursor: string | null = null;
   let current: { notebookId: string; revisionId: string | null } | null = null;
   const sources = new Map<string, Pin & { title: string }>(), selected = new Map<string, Pin>();
@@ -35,7 +37,7 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
     section.dispatchEvent(new CustomEvent(NOTEBOOK_SELECTION_EVENT, { bubbles: true, detail: { notebookId, sourceSetRevisionId } }));
   function clearEditor() {
     generation++; current = null; sources.clear(); selected.clear(); sourceCursor = null;
-    status.textContent = ""; choices.replaceChildren(); choices.disabled = false; choices.hidden = moreSources.hidden = save.hidden = true;
+    status.textContent = ""; choices.replaceChildren(); choices.disabled = false; choices.hidden = moreSources.hidden = save.hidden = theirs.hidden = true;
   }
   function clearPanel() {
     clearEditor(); name.value = ""; names.replaceChildren(); bookCursor = null; moreBooks.hidden = true;
@@ -107,6 +109,28 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
       await loadSources(version);
     } catch { fail(version); }
   }
+  /** DP04.33: the select was refused (409) because another tab or device saved this notebook's selection since it was
+   *  opened. The student's ticks stay; the editor moves to the selection now stored, so saving again replaces it only by
+   *  the student's choice (a select from the new revision), or the stored selection can be loaded instead. */
+  async function selectionChanged(version: number, notebookId: string) {
+    const response = await request({ action: "read", notebookId });
+    if (!response.ok) return fail(version, response.status);
+    const { sourceSet: stored } = setReply.parse(await response.json());
+    if (version !== generation) return;
+    if (stored.notebookId !== notebookId) return fail(version);
+    current = { notebookId, revisionId: stored.revisionId };
+    for (const ref of stored.sources) if (!sources.has(key(ref))) sources.set(key(ref), { ...ref, title: "" });
+    choices.disabled = false; renderChoices();
+    status.textContent = "다른 곳에서 이 노트북의 자료 선택이 바뀌었어요 (저장된 자료 " + stored.sources.length + "개). "
+      + "내가 고른 자료는 그대로 체크해 두었어요 · 선택 저장을 누르면 내 선택으로 바꾸고, 아래 버튼으로 저장된 선택을 불러올 수 있어요.";
+    theirs.hidden = false;
+    theirs.onclick = () => {
+      if (version !== generation) return;
+      selected.clear(); for (const ref of stored.sources) selected.set(key(ref), ref);
+      theirs.hidden = true; renderChoices(); emit(notebookId, stored.revisionId);
+      status.textContent = "다른 곳에서 저장한 선택을 불러왔어요.";
+    };
+  }
   async function saveBook() {
     if (!current) return;
     if (selected.size > MAX_NOTEBOOK_SELECTION) {
@@ -114,9 +138,17 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
       return;
     }
     const version = ++generation, { notebookId, revisionId } = current;
-    save.disabled = choices.disabled = true; moreSources.hidden = true;
+    save.disabled = choices.disabled = true; moreSources.hidden = true; theirs.hidden = true;
     try {
       const response = await request({ action: "select", notebookId, expectedRevisionId: revisionId, sources: [...selected.values()] });
+      if (response.status === 409) return await selectionChanged(version, notebookId);
+      // DP04.27: an expired session keeps the notebook and the ticks (like DP04.33's 409); saving again after sign-in
+      // sends the same selection against the same revision.
+      if (isSessionExpired(response)) {
+        if (version !== generation) return;
+        status.replaceChildren(expiredBlock(doc)); save.disabled = choices.disabled = false; moreSources.hidden = !sourceCursor;
+        return;
+      }
       if (!response.ok) return fail(version, response.status);
       const { sourceSet } = setReply.parse(await response.json());
       if (version !== generation) return;

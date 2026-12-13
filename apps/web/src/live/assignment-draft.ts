@@ -1,15 +1,11 @@
 import { ACCOUNT_CHANGED_EVENT } from "./account-signal.js";
-import { expiredBlock, isSessionExpired } from "./session-expired.js";
+import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./session-expired.js";
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
 
 /** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
 class DraftRequestError extends Error { constructor(readonly status: number) { super("draft unavailable"); } }
-
-/** DP04.27: the gateway's 424 ai_key_refused: the student's own AI key was rejected, revoked or is gone (the provider
- *  path's 401, or the gateway's own key check). It is the key's problem, never a retry. */
-const KEY_REFUSED = "내 게이트웨이 키가 거부되었거나 취소됐어요. 키 설정에서 새 키를 등록한 뒤 다시 만들어 주세요.";
 
 interface AssignmentPin { courseKey: string; artifactId: string; revisionId: string }
 export interface SavedAssignmentNote { courseId: string; noteId: string; revisionId: string }
@@ -63,14 +59,17 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   function stopped(error: unknown, control: HTMLButtonElement): boolean {
     if (!(error instanceof DraftRequestError)) return false;
     if (isSessionExpired(error)) { status.replaceChildren(expiredBlock(doc)); control.disabled = false; return true; }
-    if (error.status === 424) {
-      const settings = doc.createElement("a");
-      settings.href = "#settings"; settings.textContent = "키 설정 열기";
-      settings.addEventListener("click", () => dialog?.close());
-      status.replaceChildren(KEY_REFUSED, " ", settings);
-      return true;
-    }
+    if (error.status === 424) { status.replaceChildren(...ownKeyRefusedNodes(doc)); return true; }
     return false;
+  }
+  /** DP04.33: a save answered 409. The note this draft makes already exists and was edited elsewhere (another tab or
+   *  device); nothing was overwritten. The draft stays on screen and the same save, which would conflict again, is not
+   *  offered; the student finds the changed note in 강의 노트. True when handled. */
+  function savedElsewhere(error: unknown, control: HTMLButtonElement): boolean {
+    if (!(error instanceof DraftRequestError) || error.status !== 409) return false;
+    control.disabled = true;
+    status.textContent = "이 초안은 이미 내 강의 노트로 저장됐고, 그 노트가 다른 곳에서 바뀌었어요. 바뀐 노트를 덮어쓰지 않았어요 · 설정의 강의 노트에서 확인해 주세요.";
+    return true;
   }
   function visibility() { if (doc.hidden) dispose(); }
   doc.addEventListener("visibilitychange", visibility);
@@ -84,14 +83,13 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) });
     if (!response.ok) {
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
-      // draft, so only the refinement stops (DP04.9). A gone draft or a conflicting save still withdraws the dialog.
+      // draft, so only the refinement stops (DP04.9). A save conflict (DP04.33) keeps the draft too: the note it makes
+      // was saved before and changed elsewhere since, and the gateway refused to write over that change (savedElsewhere).
+      // A gone draft or a conflicting first request still withdraws the dialog.
       // DP04.27: an expired session (401) withdraws nothing: the drafts stay, the step says so (see stopped()).
-      if (response.status === 424) {
-        const body = await response.json().catch(() => null) as { code?: unknown } | null;
-        if (body?.code === "ai_key_refused") throw new DraftRequestError(424);
-      }
+      if (await isOwnKeyRefused(response)) throw new DraftRequestError(424);
       if (response.status === 403) withdraw("이 과제로 초안을 만들 권한이 없어요. 학생 계정 연결을 확인해 주세요.");
-      else if (response.status === 404 || (response.status === 409 && suffix !== "/refine")) dispose();
+      else if (response.status === 404 || (response.status === 409 && suffix === "")) dispose();
       throw new DraftRequestError(response.status);
     }
     return response.json();
@@ -185,7 +183,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       saved = { courseId, noteId: note.noteId, revisionId: note.revisionId };
       open.hidden = false; status.textContent = "내 강의 노트에 저장했어요.";
     } catch (error) {
-      if (current() && !stopped(error, save)) { save.disabled = false; status.textContent = "저장 결과를 확인할 수 없어요. 같은 초안으로 다시 저장할 수 있어요."; }
+      if (current() && !stopped(error, save) && !savedElsewhere(error, save)) { save.disabled = false; status.textContent = "저장 결과를 확인할 수 없어요. 같은 초안으로 다시 저장할 수 있어요."; }
     }
   });
   refine.addEventListener("click", async () => {
@@ -231,7 +229,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       saved = { courseId, noteId: note.noteId, revisionId: note.revisionId };
       open.hidden = false; status.textContent = "다듬은 초안을 내 강의 노트에 저장했어요.";
     } catch (error) {
-      if (current() && !stopped(error, saveRefined)) { saveRefined.disabled = false; status.textContent = "저장 결과를 확인할 수 없어요. 같은 초안으로 다시 저장할 수 있어요."; }
+      if (current() && !stopped(error, saveRefined) && !savedElsewhere(error, saveRefined)) { saveRefined.disabled = false; status.textContent = "저장 결과를 확인할 수 없어요. 같은 초안으로 다시 저장할 수 있어요."; }
     }
   });
   open.addEventListener("click", () => { if (current() && saved) openSavedNote(saved); });

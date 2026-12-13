@@ -22,6 +22,8 @@ export function initCourses(app: AppC): ViewMod {
   if (lectures) app.life.add(lectures.dispose);
   const m = () => app.m();
   let dirty = true, cur = "", sub: string | null = null, focusHead = false;
+  /** Back from a course page to the grid: that course's card takes focus (else it would fall to <body>). */
+  let focusCard: string | null = null;
 
   function lines(s: Source) {
     return s.body.split("\n").map(l => /^\[(\d+:\d+)\]\s*(.*)$/.exec(l)).filter((x): x is RegExpExecArray => !!x).map(x => ({ t: x[1] ?? "", text: x[2] ?? "" }));
@@ -79,6 +81,7 @@ export function initCourses(app: AppC): ViewMod {
     </div>`;
     if (lectures) { lectures.setCourses(vm.courses); must("#v-courses .view-inner").append(lectures.panel); }
     dirty = false;
+    if (focusCard) { const id = focusCard; focusCard = null; document.querySelector<HTMLElement>(`#v-courses .ccard[data-c="${CSS.escape(id)}"]`)?.focus(); }
   }
   function matSection(vm: ViewModel): string {
     return `<div class="sec-h hub-h"><h2 class="t-section">내 자료</h2><span class="t-mono ks muted">${vm.materials.length} · 직접 붙여넣은 공지·강의노트 · 이 브라우저에만</span><span class="r"><button class="btn btn-ghost btn-sm" type="button" data-mat-lib>자료함</button><button class="btn btn-sm" type="button" data-mat-add>자료 추가</button></span></div>
@@ -153,8 +156,9 @@ export function initCourses(app: AppC): ViewMod {
 
   return {
     show(next) {
-      const moved = app.live() && next !== sub; sub = app.live() ? next : null;
+      const moved = app.live() && next !== sub, prev = sub; sub = app.live() ? next : null;
       focusHead = moved && !!sub;
+      focusCard = moved && !sub && prev ? prev : null;
       if (moved || dirty || !document.querySelector("#v-courses .cgrid, #v-courses .course-page")) render();
     },
     hide() { lectures?.clear(); dirty = true; },

@@ -582,6 +582,8 @@ export interface AppContext {
     renderStudyDrafts?(host: HTMLElement): boolean;
     /** DP04.17: live only — a view's own 다시 확인 for a read that failed (LiveSource.retry); absent in preview. */
     retryReads?(): void;
+    /** SK06.1: live only. Renders the cold-start next-study list into `host` and returns its disposer; false in preview. */
+    renderNextStudy?(host: HTMLElement): false | (() => void);
     /** Renders the build-time DemoReadback (수집 시연) into a host element. */
     renderReadback(host: HTMLElement): void;
     /** Resolved theme after system preference. */

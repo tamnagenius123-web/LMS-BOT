@@ -20,5 +20,6 @@ export class UserIdentityDORuntime extends DurableObject {
   readSession(...args: Parameters<UserIdentityAuthority["readSession"]>) { return this.impl.readSession(...args); }
   putSession(...args: Parameters<UserIdentityAuthority["putSession"]>) { return this.impl.putSession(...args); }
   revokeOwnerSessions(...args: Parameters<UserIdentityAuthority["revokeOwnerSessions"]>) { return this.impl.revokeOwnerSessions(...args); }
+  revokeSession(...args: Parameters<UserIdentityAuthority["revokeSession"]>) { return this.impl.revokeSession(...args); }
   fetch() { return Response.json({ error: "rpc_only" }, { status: 404 }); }
 }

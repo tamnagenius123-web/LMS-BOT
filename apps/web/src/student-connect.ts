@@ -1,3 +1,4 @@
+import { mountSignOut } from "./sign-out.js";
 import type { StudentCollectionResult } from "../../../packages/contracts/src/student-collection.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
 import { isCollectionFault, type CollectionFault } from "../../../packages/contracts/src/collection.js";
@@ -457,7 +458,9 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   handoffBox.setAttribute("role", "group");
   handoffBox.setAttribute("aria-label", "학교 로그인 이어서 하기");
   handoffBox.hidden = true;
-  section.replaceChildren(status, actionsRow, handoffBox, form);
+  // DP04.32: 로그아웃 for shared computers, apart from 연결 해제; shown while this browser holds a session.
+  const signOut = mountSignOut(doc);
+  section.replaceChildren(status, actionsRow, handoffBox, form, signOut.el);
 
   let busy = false, collecting = false, collects = 0;
   let current: { view: StudentConnectionView; source: ConnectionViewSource } | null = null;
@@ -479,6 +482,8 @@ export function mountStudentConnection(doc: Document, section: HTMLElement, onCh
   let lastRead: ConnectionRead | null = null, lastSource: ConnectionViewSource = "session";
   const render = (read: ConnectionRead, source: ConnectionViewSource = "session") => {
     actionsRow.replaceChildren();
+    signOut.show(read.kind === "view" ? read.view.state !== "unconnected"
+      : read.kind === "verification_required" || read.kind === "identity_mapping_required");
     if (read.kind === "view") current = { view: read.view, source };
     else if (read.kind === "sign_in_required" || read.kind === "unavailable") current = null;
     const presentation = read.kind === "view" ? describeConnection(read.view, source, courseName) : RECOVERY_PRESENTATIONS[read.kind];
