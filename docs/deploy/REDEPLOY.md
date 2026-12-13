@@ -99,6 +99,30 @@ Follow the release order in DESIGN §10 (as in `DEPLOY_PREP.md` §5): storage fi
 2. lms-bot-collector, lms-bot-digest, lms-bot-media, lms-bot-study (any order among the four).
 3. lms-bot-gateway. Its durable-object migrations and the bundled web app go out here.
 
+## Before you deploy: bundle check (DEP02)
+
+`node scripts/deploy/bundle-check.mjs` bundles each Worker the way `wrangler deploy` will, using the pinned `wrangler` devDependency (4.169.0, so `npx wrangler` in the steps below is that version). It makes no Cloudflare call, needs no account, and reads no secret.
+
+For each Worker it does three things:
+
+1. It runs `wrangler deploy --dry-run --outdir <tmp>`, which runs the gateway's `[build]` command too. A bundling error fails that Worker and names each module esbuild could not resolve.
+2. It checks the bundle's gzip size against 3 MiB, the Free-plan script limit and the stricter of the two published limits. The Paid plan allows 10 MiB.
+3. It starts the dry-run output itself under the pinned workerd (`wrangler dev <bundle> --no-bundle --local`), with the declared bindings simulated locally, and requires `GET /health` to answer `200 {"worker": <name>, "status": "ok"}`.
+
+CI runs the same check on every PR, right after the gateway build.
+
+Measured on branch `claude/dep02-bundle-check` over main `ff4750c4` (whole check 16 s):
+
+| Worker | Bundle (raw) | Bundle (gzip) | Limit (gzip) | Dry-run time | workerd `/health` |
+|---|---|---|---|---|---|
+| lms-bot-collector | 902.10 KiB | 151.79 KiB | 3072 KiB | 1.3 s | 200 |
+| lms-bot-digest | 920.81 KiB | 155.77 KiB | 3072 KiB | 1.3 s | 200 |
+| lms-bot-gateway (with the web app) | 3603.28 KiB | 1573.06 KiB | 3072 KiB | 2.6 s | 200 |
+| lms-bot-media | 904.36 KiB | 151.24 KiB | 3072 KiB | 1.2 s | 200 |
+| lms-bot-study | 898.31 KiB | 151.70 KiB | 3072 KiB | 1.1 s | 200 |
+
+The gateway carries the student web app and uses about half of the Free-plan limit.
+
 ## Owner steps
 
 Run these from a clean checkout of the `main` commit you are deploying. Below, `<sha>` stands for `git rev-parse --short HEAD`.
@@ -108,7 +132,10 @@ Run these from a clean checkout of the `main` commit you are deploying. Below, `
    ```
    pnpm install --frozen-lockfile && pnpm typecheck
    node --import tsx --test tests/deploy-manifest.test.ts
+   node scripts/deploy/bundle-check.mjs
    ```
+
+   The last command is the bundle check described in [Before you deploy](#before-you-deploy-bundle-check-dep02). It must end with `5/5 Workers bundle and answer /health; 0 failed`.
 
 2. **Storage.**
    - `npx wrangler r2 bucket list` must show `lms-bot-vault`.
