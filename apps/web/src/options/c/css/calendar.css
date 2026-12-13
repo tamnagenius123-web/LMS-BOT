@@ -148,3 +148,114 @@
 [data-theme="dark"] .now-line { border-top-color: var(--acc); }
 [data-theme="dark"] .now-line span { background: var(--acc); }
 [data-theme="dark"] .wk-h .today-h .dn { background: var(--acc); color: var(--acc-ink); }
+
+/* ---------- DP04.3: view tabs, day view, month grid, honest states, live date semantics ---------- */
+.segm button:focus-visible, .wk-day:focus-visible, .mo-c:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+[data-theme="dark"] .segm button:focus-visible, [data-theme="dark"] .mo-c:focus-visible { outline-color: var(--acc); }
+.wk-day { all: unset; display: flex; align-items: baseline; gap: 6px; cursor: pointer; border-radius: 6px; padding: 0 2px; }
+.wk-day:hover .dn { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.wk.one .wk-h, .wk.one .wk-ad, .wk.one .week { grid-template-columns: 56px minmax(0, 1fr); }
+.cal-h .r .btn[data-day-step] { width: 32px; padding: 0; font-family: var(--f-num); font-size: 16px; }
+.cal-h .r .btn[disabled] { opacity: .4; cursor: default; }
+
+/* states: loading pulses its tag only · empty is a plain pane · unavailable is hatched · partial carries the needs-you bar */
+.cal-state { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; margin: 0 0 12px; border-radius: 14px; background: var(--pane); border: 1px solid var(--line); box-shadow: var(--bevel); position: relative; }
+.cal-state .cs-text { flex: 1; min-width: 0; }
+.cal-state b { display: block; font-size: 15px; font-weight: 800; line-height: 1.4; }
+.cal-state p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; word-break: keep-all; }
+.cal-state .btn { flex: none; align-self: center; }
+.cal-state .cs-tag { flex: none; margin-top: 1px; }
+.cal-state[data-state="loading"] { border-style: dashed; box-shadow: none; }
+.cal-state[data-state="loading"] .cs-tag { background: var(--lcd); color: var(--lcd-ink); }
+.cs-dots { width: 14px; height: 6px; background: radial-gradient(circle, currentColor 1.5px, transparent 2px) 0 50% / 5px 6px repeat-x; animation: cs-blink 1.2s steps(3) infinite; }
+@keyframes cs-blink { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+.cal-state[data-state="unavailable"] { background: repeating-linear-gradient(135deg, var(--pane) 0 8px, var(--field) 8px 9px); }
+.cal-state[data-state="unavailable"] .cs-tag { background: var(--ink); color: var(--pane); }
+.cal-state[data-state="partial"] { padding-left: 19px; }
+.cal-state[data-state="partial"]::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 2px 2px 0; background: var(--need); }
+.cal-state[data-state="partial"] .cs-tag { background: var(--need); color: var(--need-ink); }
+@media (prefers-reduced-motion: reduce) { .cs-dots { animation: none; } }
+
+/* live elements (styled through their own markup until DP04.5 gives them classes) */
+.cal-applied { margin: 0 0 12px; }
+.cal-applied lms-applied-calendar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.cal-applied lms-applied-calendar > p { margin: 0; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
+.cal-applied lms-applied-calendar > p + p { padding-left: 10px; border-left: 1px solid var(--line); }
+.cal-applied lms-applied-calendar > button, .ag-live button, .cands lms-course-dates button { height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--pane); box-shadow: var(--bevel); font-size: 12.5px; font-weight: 650; color: var(--ink); cursor: pointer; }
+.cal-applied lms-applied-calendar > div { flex: 1 1 100%; }
+.cal-applied lms-applied-calendar > div > button, .ag-live button, .cands lms-course-dates button { height: auto; min-height: 28px; padding: 6px 10px; text-align: left; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.cal-applied lms-applied-calendar > div > button { width: 100%; }
+lms-applied-calendar [data-excerpt], lms-course-dates [aria-live] { font-size: 13px; line-height: 1.6; color: var(--ink-soft); overflow-wrap: anywhere; }
+lms-applied-calendar [data-excerpt]:not(:empty), lms-course-dates [aria-live]:not(:empty) { margin: 6px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--field); }
+lms-applied-calendar mark, lms-course-dates mark { background: var(--acc); color: var(--acc-ink); padding: 0 2px; border-radius: 2px; }
+/* candidates (lms-course-dates, lecture comparisons) are dashed everywhere: never a confirmed deadline */
+lms-course-dates button, .ag-live lms-course-dates button { border-style: dashed !important; border-color: var(--ink-soft) !important; box-shadow: none !important; background: transparent !important; }
+:where(#c-app) .lms-lecture-candidate { border-radius: 10px; font-size: 13px; line-height: 1.55; color: var(--ink-soft); background: transparent; }
+:where(#c-app) .lms-lecture-candidate p { margin: 0 0 2px; }
+:where(#c-app) .lms-lecture-candidate p:first-child { font-family: var(--f-tag); font-size: 12px; font-weight: 700; color: var(--muted); }
+/* the week's day pins from the elements: compact, wrapping, applied solid · candidates dashed */
+[data-ad] lms-applied-calendar, [data-ad] lms-course-dates { display: flex; flex-direction: column; gap: 4px; }
+[data-ad] lms-applied-calendar button, [data-ad] lms-course-dates button { width: 100%; min-height: 24px; padding: 3px 8px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--field-2); font-size: 12px; font-weight: 650; line-height: 1.4; text-align: left; color: var(--ink); white-space: normal; overflow-wrap: anywhere; cursor: pointer; }
+[data-ad] .lms-lecture-candidate { padding: 6px 8px !important; margin-block: 0 !important; font-size: 12px; }
+.legend .lg-applied { background: var(--field-2); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.legend .lg-dl { background: var(--lcd); }
+.legend .vid { font-size: 11px; background: var(--ink); color: var(--pane); padding: 1px 4px; border-radius: 3px; }
+
+/* month: one tab stop (roving cell), the selected day's agenda below */
+.mo { background: var(--pane); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--bevel); overflow: hidden; }
+.mo-hr, .mo-r { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.mo-hr span { padding: 8px 10px; font-size: 12px; font-weight: 650; color: var(--muted); border-bottom: 1px solid var(--line); }
+.mo-hr span.we { color: var(--faint); }
+.mo-r + .mo-r .mo-c { border-top: 1px solid var(--line-soft); }
+.mo-c { position: relative; min-height: 104px; padding: 6px 6px 8px; border-left: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 3px; cursor: pointer; min-width: 0; outline-offset: -3px; }
+.mo-c:first-child { border-left: 0; }
+.mo-c.we { background: color-mix(in srgb, var(--field) 50%, transparent); }
+.mo-c.out { color: var(--faint); background: repeating-linear-gradient(135deg, transparent 0 6px, var(--line-soft) 6px 7px); }
+.mo-c.cw:not(.out) { background-color: color-mix(in srgb, var(--field) 70%, transparent); }
+.mo-c[aria-selected="true"] { box-shadow: inset 0 0 0 2px var(--ink); }
+.mo-n { font-family: var(--f-num); font-size: 14px; line-height: 22px; width: 26px; text-align: center; border-radius: 6px; color: var(--ink); }
+.mo-c.out .mo-n { color: var(--faint); }
+.mo-c.td .mo-n { background: var(--lcd); color: var(--acc); }
+.mo-cnt { position: absolute; top: 7px; right: 7px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 5px; background: var(--lcd); color: var(--lcd-ink); font-family: var(--f-num); font-size: 12px; line-height: 20px; text-align: center; }
+.mo-items { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow: hidden; max-height: 72px; }
+.mo-i { display: block; padding: 2px 6px; border-radius: 5px; font-size: 12px; font-weight: 650; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--field-2); color: var(--ink); }
+.mo-i.k-dl { background: var(--lcd); color: var(--lcd-ink); }
+.mo-i.k-cand, .mo-i.k-vid { background: transparent; outline: 1px dashed var(--ink-soft); outline-offset: -1px; color: var(--ink-soft); }
+.mo-i.k-mine { background: var(--pane); box-shadow: inset 0 0 0 1.5px var(--ink); }
+.mo-i.k-chg { text-decoration: line-through; color: var(--muted); }
+.mo-more { font-family: var(--f-num); font-size: 12px; color: var(--muted); padding-left: 4px; }
+/* live cells: the elements' rows as one-line chips (the cell itself is the control; the agenda holds the buttons) */
+.mo-items lms-applied-calendar, .mo-items lms-course-dates { display: contents; }
+.mo-items button, .mo-items .lms-lecture-candidate { display: block !important; width: 100%; padding: 2px 6px !important; margin: 0 !important; border-radius: 5px; border: 0; font: 650 12px/1.45 var(--f-ui); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: var(--field-2); color: var(--ink); }
+.mo-items lms-course-dates button, .mo-items .lms-lecture-candidate { background: transparent; outline: 1px dashed var(--ink-soft); outline-offset: -1px; border: 0 !important; color: var(--ink-soft); }
+.mo-items .lms-lecture-candidate p { display: inline; margin: 0; }
+.mo-items .lms-lecture-candidate p:not(:first-child)::before { content: " · "; }
+.mo-items [data-excerpt], .mo-items [aria-live] { display: none; }
+.mo-agenda { margin-top: 12px; padding: 14px 16px; border-radius: 14px; background: var(--pane); border: 1px solid var(--line); box-shadow: var(--bevel); }
+.ag-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.ag-h h3 { margin: 0; font-size: 16px; font-weight: 800; }
+.ag-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ag-i { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; line-height: 1.5; }
+.ag-i .ag-t { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ag-i.k-chg .ag-t { text-decoration: line-through; color: var(--muted); }
+.ag-live { display: flex; flex-direction: column; gap: 6px; }
+.ag-live lms-applied-calendar, .ag-live lms-course-dates { display: flex; flex-direction: column; gap: 6px; }
+.ag-live button { width: 100%; }
+
+@media (max-width: 760px) {
+  .cal-h .r { margin-left: 0; width: 100%; flex-wrap: wrap; }
+  .cal-h .r .segm { margin-left: auto; }
+  .cal-h .r .btn[data-day-step] { display: inline-flex; align-items: center; justify-content: center; }
+  .segm button { padding: 0 12px; }
+  .cal-state { flex-wrap: wrap; }
+  .cal-state .btn { margin-left: 32px; }
+  .mo-hr span { padding: 6px 0; text-align: center; }
+  .mo-c { min-height: 52px; padding: 4px 2px; align-items: center; }
+  .mo-items { display: none; }
+  .mo-c .mo-n { font-size: 13px; width: 24px; }
+  /* a dot per cell that has something (preview chips or live rows); the agenda below lists it */
+  .mo-c:has(.mo-i, .mo-items button, .mo-items .lms-lecture-candidate)::after { content: ""; width: 6px; height: 6px; border-radius: 2px; background: var(--ink); }
+  .mo-c.td:has(.mo-i, .mo-items button, .mo-items .lms-lecture-candidate)::after { background: var(--ink); }
+  .mo-cnt { position: static; min-width: 0; height: 16px; line-height: 16px; padding: 0 4px; font-size: 12px; }
+  .mo-c:has(.mo-cnt)::after { display: none; }
+}
