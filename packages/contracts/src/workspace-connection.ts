@@ -67,11 +67,12 @@ export interface GoogleTokenGrant {
 }
 
 // The Google-facing seam. exchangeCode and refresh return token grants;
-// revoke is Google's token revocation endpoint. No implementation in
-// this unit performs a real call: the registered OAuth app and its
-// client configuration are a separate, owner-side step.
+// revoke is Google's token revocation endpoint. exchangeCode carries the
+// consent's PKCE verifier (RFC 7636, S256), which never leaves the
+// server. The HTTP implementation is packages/providers/src/google-oauth.ts;
+// its client configuration is an owner-side deployment step.
 export interface GoogleOAuthPort {
-  exchangeCode(code: string): Promise<GoogleTokenGrant>;
+  exchangeCode(code: string, codeVerifier: string): Promise<GoogleTokenGrant>;
   refresh(refreshToken: string): Promise<Omit<GoogleTokenGrant, "grantedScopeUris">>;
   revoke(accessToken: string): Promise<void>;
 }

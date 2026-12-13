@@ -101,7 +101,7 @@ export const SK03_PROFILE: Sk03Profile = {
   contractVersion: "0.2.0-draft.1",
   sources: {
     design: { path: DESIGN, version: "0.2.0-draft.1", sha256: "e988e029969718487b7d43759b8f815e4e95f053c295839cd5c75f6709def381" },
-    legacyTokens: { path: "docs/design/sk03-design/tokens.json", version: "0.1.0", sha256: "47593ab19dab677002d7a11593d063b3544fee752d318389f79776955f9ac0af" },
+    legacyTokens: { path: "docs/design/sk03-design/tokens.v0.1.0.json", version: "0.1.0", sha256: "47593ab19dab677002d7a11593d063b3544fee752d318389f79776955f9ac0af" },
   },
   font: {
     families: { latin: "Inter", ko: "Pretendard", numeric: "JetBrains Mono" },
@@ -188,7 +188,7 @@ export function sk03ProfileHash(profile: Sk03Profile): string {
 
 export const SK03_PROFILE_PIN: ProfilePin = {
   contractVersion: "0.2.0-draft.1",
-  sha256: "607df61aa24476690cc7a5c863b14eecb4e8c55c23c45694ce23724ea52a8ca6",
+  sha256: "0520277c21bb8bf59ac35f0ec6378dfdeede1ccbe9afefb60d965849cb39d6cd",
 };
 
 function walk(value: unknown, path: string[], visit: (value: unknown, path: string[]) => void): void {
