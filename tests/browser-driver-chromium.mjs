@@ -1,6 +1,6 @@
 // Explicit browser E2E (BA05): node --import tsx tests/browser-driver-chromium.mjs
 // Runs the pinned agent-browser binary against a local fixture server on 127.0.0.1 with the preinstalled Chromium
-// (LMS_CHROMIUM_BIN or /opt/pw-browsers/chromium). No school site, no network beyond loopback.
+// (LMS_CHROMIUM_BIN, else the pinned Playwright Chromium). No school site, no network beyond loopback.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AGENT_BROWSER_PIN, BrowserDriver, agentBrowserRunner, pinnedAgentBrowserBinary }
   from "../packages/runtime/src/browser-driver.ts";
+import { chromiumPath } from "./chromium-path.mjs";
 
 const pages = {
   "/list": `<!doctype html><meta charset="utf-8"><title>공지 목록</title><h1>공지 목록</h1>
@@ -24,7 +25,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const home = mkdtempSync(join(tmpdir(), "browser-driver-"));
 const binary = pinnedAgentBrowserBinary();
 assert.ok(binary && existsSync(binary), "the pinned agent-browser binary is installed by the lockfile");
-const executablePath = process.env.LMS_CHROMIUM_BIN ?? "/opt/pw-browsers/chromium";
+const executablePath = chromiumPath();
 const run = agentBrowserRunner({ binary, session: "ba05-" + process.pid, home, executablePath, timeoutMs: 60_000 });
 const driver = new BrowserDriver(run, [origin], home);
 try {
