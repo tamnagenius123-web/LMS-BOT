@@ -74,7 +74,8 @@
 //   overview   exactly one GET /api/student/overview per page load (student-live's read, shared with v3)
 //   account    on 오늘 and 설정 the one account panel (#lms-account) is visible and holds the real #live-connection;
 //              never more than one #live-connection anywhere
-//   leak       no '미리보기' in the shown text outside the account panel (its own preview link is the one exception), and
+//   leak       no '미리보기' in the shown text outside the account panel (its own preview link is the one exception; core's
+//              honest '미리보기 데이터로 대신 표시하지 않…' is not preview copy), and
 //              no preview fixture marker in the page's text or title/aria-label/placeholder/alt (scripts excluded): course
 //              names and rooms, note ids and titles, source ids and titles, the run id, the board title, the story's
 //              dates and times other than round hours (all read from core/fixtures.ts at start through
@@ -541,6 +542,11 @@ const truthProbe = () => {
     for (const a of ["title", "aria-label"]) { const v = el.getAttribute(a); if (v) out.push(v); }
   return out;
 };
+/** Preview copy on a live page: '미리보기' anywhere, except core's honest denial '미리보기 데이터로 대신 표시하지 않…' (an
+ *  unavailable timetable says it will not substitute the story). Checked at start on both kinds of line. */
+const previewCopy = t => /미리보기/.test(t.replace(/미리보기 데이터로 대신 표시하지 않/g, ""));
+if (!previewCopy("미리보기 · 합성") || !previewCopy("합성 데이터로 미리보기") || previewCopy("시간표 서비스가 응답하지 않아요 · 미리보기 데이터로 대신 표시하지 않습니다"))
+  throw new Error("preview-copy rule controls");
 const DONE = /수집 완료|수집이 완료/, LOADING = /확인하고 있어요/, UNSCOPED = /이 시간표의 과목이 없/;
 
 /** One normal-URL render over a mocked gateway state (see the header). `view` 'default' loads the empty hash. A scenario
@@ -598,7 +604,7 @@ async function liveRun(scen, option, view, width) {
     // one overview read per page load; a step without a reload may re-read once (an account change re-reads the timetable)
     checks.overview = (phase && !step?.reload ? overviews <= 1 : overviews === 1) ? "ok" : "FAIL";
     checks.account = l.account.count <= 1 && (!["today", "settings"].includes(at) || (l.account.visible && l.account.real)) ? "ok" : "FAIL";
-    checks.leak = l.leaks.length || shownText.some(t => /미리보기/.test(t)) ? "FAIL" : "ok";
+    checks.leak = l.leaks.length || shownText.some(previewCopy) ? "FAIL" : "ok";
     checks.origin = foreign.size ? "FAIL" : "ok";
     if (view === "default" && !phase) checks.route = l.hash === s.defaultHash ? "ok" : "FAIL";
     if (s.holdMs) checks.held = early === 0 ? "ok" : "FAIL";
