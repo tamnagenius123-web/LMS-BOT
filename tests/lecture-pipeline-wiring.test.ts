@@ -10,7 +10,8 @@ import { createCanvasSource, type CanvasFetchPort } from "../workers/collector/s
 import { readAppSession } from "../workers/gateway/src/browser-auth.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
 import gateway from "../workers/gateway/src/index.js";
-import { lecturePipelineFor } from "../workers/gateway/src/lecture-pipeline-wiring.js";
+import { lecturePipelineFor, runLecturePipeline } from "../workers/gateway/src/lecture-pipeline-wiring.js";
+import type { TaskRunInput } from "../packages/vault/src/task-telemetry.js";
 import { mediaService } from "../workers/media/src/index.js";
 import { RULES, json } from "./canvas-raw.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
@@ -77,4 +78,21 @@ test("a committed collection queues its video item and the driver stops at the u
 
   assert.equal((await post("/api/student/collect", cookie, {})).status, 200);
   assert.deepEqual(calls, ["media-resolve.resolve"], "a later collection replays nothing for a blocked cursor");
+});
+
+test("a pipeline failure before any cursor exists becomes one content-free run record", async () => {
+  const runs: TaskRunInput[] = [];
+  const receipt = { roundId: "round-9", sequence: 9, snapshotRef: { tenantId: "t", artifactId: "a", revisionId: "r" },
+    status: "collected", courses: [] } as unknown as StudentCollectionResult;
+  const authority = { tenantId: "t", userId: "t", sessionDigest: "a".repeat(64), generation: 1 };
+  await runLecturePipeline({ run: async () => { throw new Error("vault unreadable: secret-ish detail"); } }, authority,
+    async () => {}, receipt, async run => void runs.push(run));
+  assert.equal(runs.length, 1);
+  assert.deepEqual([runs[0]!.taskType, runs[0]!.outcome, runs[0]!.failureCause, runs[0]!.attemptId],
+    ["lecture-media", "failure", "unknown_outcome", "lecture-media:round-9:9"]);
+  assert.equal(JSON.stringify(runs).includes("secret-ish"), false);
+  await runLecturePipeline({ run: async () => {} }, authority, async () => {}, receipt, async run => void runs.push(run));
+  assert.equal(runs.length, 1, "a successful run records nothing; its cursors carry the state");
+  await runLecturePipeline({ run: async () => { throw new Error("x"); } }, authority, async () => {}, receipt,
+    async () => { throw new Error("telemetry down"); });
 });

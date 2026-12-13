@@ -45,7 +45,7 @@ import {
   handleLoginHandoffCancel, handleLoginHandoffOpen, handleLoginHandoffResume, handleLoginHandoffStatus, withLoginHandoff,
   type LoginHandoffEnv,
 } from "./login-handoff.js";
-import { lecturePipelineFor, type LecturePipelineBindings } from "./lecture-pipeline-wiring.js";
+import { lecturePipelineFor, runLecturePipeline, type LecturePipelineBindings } from "./lecture-pipeline-wiring.js";
 import {
   collectorCollectPort, handleStudentCollect, handleStudentConnect,
   handleStudentConnectionStatus, handleStudentDisconnect,
@@ -381,7 +381,8 @@ export default {
       return collect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
         if (lectures) {
           // LV09: queue committed video items and advance the F3 lecture pipeline.
-          const media = lectures.run(authority, authorize, receipt).catch(() => {});
+          const media = runLecturePipeline(lectures, authority, authorize, receipt,
+            async run => env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway")).recordTaskRun?.(owner, run));
           if (context) context.waitUntil(media);
           else await media;
         }
