@@ -38,8 +38,8 @@ const BODIES = {
  *  the board, whose 수집함 is folded away at 390. `within` scopes the retry to the read's own section when the view has
  *  several (설정 holds the account panel's 다시 확인 too). */
 const READS = [
-  { path: "/api/student/overview", view: "courses", named: /시간표/, forbid: /응답하지 않아요|응답 없음/, away: ["today", /새 소식 3건/] },
-  { path: "/api/student/connection", view: "settings", named: /연결 상태를 확인하지 못했어요/, forbid: /응답하지 않아|응답 없음/, away: ["notes", /노트/] },
+  { path: "/api/student/overview", view: "courses", named: /시간표를 읽지 못했어요/, forbid: /응답하지 않아요|응답 없음/, away: ["today", /새 소식 3건/] },
+  { path: "/api/student/connection", view: "settings", named: /연결 상태를 확인하지 못했어요/, forbid: /응답하지 않아|응답 없음/, away: ["notes", /노트 만들기/] },
   { path: "/api/student/inbox", view: "today", named: /새 항목 모름/, away: ["settings", /US\$0\.42/] },
   { path: "/api/student/tasks", view: "board", named: /에이전트 제안 기록을 읽지 못했어요/, away: ["today", /새 소식 3건/] },
   { path: "/api/student/usage", view: "settings", named: /사용량을 확인할 수 없어요/, away: ["today", /새 소식 3건/] },
@@ -109,7 +109,7 @@ try {
           if (read.forbid) assert.doesNotMatch(text, read.forbid, "nothing claimed while the read is unknown");
           const [away, intact] = read.away;
           await go(page, away);
-          await page.locator(`#v-${away}`).getByText(intact).first().waitFor();
+          await page.locator(`#v-${away}`).getByText(intact).filter({ visible: true }).first().waitFor();
           assert.equal(leaked(await page.evaluate(() => document.body.innerText)), false, "no raw body, key or tenant id");
           assert.deepEqual(errors, [], "nothing thrown and no console error for a malformed answer");
           await go(page, read.view);

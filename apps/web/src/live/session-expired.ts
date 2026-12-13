@@ -37,3 +37,21 @@ export function bindSignIn(host: HTMLElement): void {
     if (button) requestSignIn(button);
   });
 }
+
+// DP04.27: a generation the gateway refused because of the student's own AI key (424 {code:"ai_key_refused"}): the
+// key's problem, never a retry, with the key settings one step away. Shared by every generating action.
+export const OWN_KEY_REFUSED = "내 게이트웨이 키가 거부되었거나 취소됐어요. 키 설정에서 새 키를 등록한 뒤 다시 요청해 주세요.";
+
+export async function isOwnKeyRefused(response: Response): Promise<boolean> {
+  if (response.status !== 424) return false;
+  const body = await response.clone().json().catch(() => null) as { code?: unknown } | null;
+  return body?.code === "ai_key_refused";
+}
+
+/** The refusal line and its 키 설정 열기 link (#settings); a dialog it sits in closes when the link is followed. */
+export function ownKeyRefusedNodes(doc: Document): (string | HTMLElement)[] {
+  const settings = doc.createElement("a");
+  settings.href = "#settings"; settings.textContent = "키 설정 열기";
+  settings.addEventListener("click", () => settings.closest("dialog")?.close());
+  return [OWN_KEY_REFUSED, " ", settings];
+}

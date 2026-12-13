@@ -7,7 +7,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // Every change is a ctx.actions.board / ctx.actions.agent call; the student's own ops keep an undo stack of inverses.
 import type { BoardArrowView, BoardFrameView, BoardItem, BoardItemView, BoardOp, Change, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { overlayClosed, overlayOpened } from "./back.js";
+import { overlayClosed, overlayOpened } from "../../core/back.js";
 import { boardAgent, trayCaption, trayHtml, traySubtitle } from "./live-state.js";
 import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, srcParts } from "./kit.js";
 

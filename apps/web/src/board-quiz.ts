@@ -1,3 +1,4 @@
+import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./live/session-expired.js";
 import { z } from "zod";
 import { courseNotePageSchema } from "../../../packages/contracts/src/student-course-notes.js";
 import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
@@ -43,6 +44,9 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
         signal: AbortSignal.any([ctl.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify(body) });
       if (!response.ok) {
+        // DP04.27: the shared expired state and the own-key refusal, not a closed dialog.
+        if (isSessionExpired(response)) throw new Error("expired");
+        if (path === "agent/proposals" && await isOwnKeyRefused(response)) throw new Error("own-key");
         const failure = response.status === 503 && path === "agent/proposals" ? await response.json().catch(() => null) : null;
         if (failure?.code === "agent_unavailable" && failure.retryable === true) throw new Error("unfunded");
         throw new Error(String(response.status));
@@ -51,6 +55,9 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
     };
     function failed(error: unknown) {
       cards.replaceChildren();
+      // The course and note stay selected; the retry after sign-in reuses the same request id (attempts).
+      if (error instanceof Error && error.message === "expired") { status.replaceChildren(expiredBlock(doc)); return; }
+      if (error instanceof Error && error.message === "own-key") { status.replaceChildren(...ownKeyRefusedNodes(doc)); return; }
       if (error instanceof Error && ["401", "403", "404", "409"].includes(error.message)) {
         close(); ctx.ui.announce("계정이나 노트 상태가 바뀌었거나 이미 처리한 요청이에요. 퀴즈를 닫았어요."); return;
       }
@@ -106,7 +113,8 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         if (error instanceof Error && error.message === "unfunded") attempts.delete(key);
         if (pending === ctl) {
           failed(error);
-          if (error instanceof Error && error.message === "unfunded") generate.disabled = false;
+          if (error instanceof Error && (error.message === "unfunded" || error.message === "expired")) generate.disabled = false;
+          else if (error instanceof Error && error.message === "own-key") { /* nothing to retry until the key changes */ }
           else if (dialog.isConnected) status.textContent = "제안 처리 결과를 확인할 수 없어요. 추가 요청을 보내지 않았어요.";
         }
       }
