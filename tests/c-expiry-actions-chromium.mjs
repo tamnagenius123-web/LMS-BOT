@@ -314,6 +314,48 @@ const SCENARIOS = {
       await context.close();
     }
   },
+  /** 노트북 자료 선택 (내 기억): two sources ticked, then 선택 저장 after the session ended. The ticks must stay. */
+  async "notebook-select"(browser, width) {
+    const context = await browser.newContext();
+    let expired = false;
+    const saves = [];
+    const SOURCES = [{ artifactId: "test-notice-a1", revisionId: "1", title: "테스트 공지: 실습 장소 안내" },
+      { artifactId: "test-assignment-a2", revisionId: "1", title: "테스트 과제 원문" }];
+    await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
+      if (path !== "/api/student/notebooks") return undefined;
+      if (body?.action === "list-notebooks") return [200, { notebooks: ["test-notebook"], cursor: null }];
+      if (body?.action === "read") return [404, { status: "not_found" }];
+      if (body?.action === "list-sources") return [200, { sources: SOURCES, cursor: null }];
+      if (body?.action === "select") {
+        saves.push(body.sources.length);
+        return expired ? signInRequired : [200, { sourceSet: { notebookId: body.notebookId, revisionId: "rev-2", sources: body.sources } }];
+      }
+      return undefined;
+    } });
+    const { page, consoleLines } = await open(context, width, "settings");
+    const panel = page.locator("details").filter({ has: page.locator("summary", { hasText: "노트북 자료 선택" }) }).first();
+    if (!await panel.count()) { record("notebook-select", `${width}: 노트북 자료 선택 is on screen`, false); await context.close(); return; }
+    await panel.locator("summary").click();
+    await settle(page);
+    await panel.getByLabel("노트북 ID").fill("test-notebook");
+    await panel.getByRole("button", { name: "노트북 열기" }).click();
+    await settle(page);
+    const boxes = panel.getByRole("checkbox");
+    if (await boxes.count() < 2) { record("notebook-select", `${width}: the notebook's sources are listed`, false); await context.close(); return; }
+    await boxes.nth(0).check(); await boxes.nth(1).check();
+    expired = true;
+    await panel.getByRole("button", { name: "선택 저장" }).click();
+    await settle(page);
+    await expiredState("notebook-select", width, panel);
+    record("notebook-select", `${width}: both ticks and the notebook stay`, await boxes.nth(0).isChecked().catch(() => false)
+      && await boxes.nth(1).isChecked().catch(() => false) && (await panel.getByLabel("노트북 ID").inputValue().catch(() => "")) === "test-notebook");
+    expired = false;
+    await panel.getByRole("button", { name: "선택 저장" }).click().catch(() => {});
+    await settle(page);
+    record("notebook-select", `${width}: the retry saves the same two sources`, saves.length === 2 && saves[1] === 2, saves.join(","));
+    record("notebook-select", `${width}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, []));
+    await context.close();
+  },
 };
 
 /** A generated assignment draft for the full scenario's test-assignment-a2, citing one line of its original. */
