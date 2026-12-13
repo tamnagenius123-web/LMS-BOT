@@ -1,7 +1,8 @@
 // U115: how the 복습 노트 page names a draft's course, week and state for the student. Pure: no DOM
 // (tests/web-study-words.test.ts). The keys themselves stay on the card as data attributes for evidence.
 // - course: the course's own name from the student's overview, matched on the timetable key (the overview projects that
-//   key as the course id); a course the overview does not name is 과목 이름 모름, never the key.
+//   key as the course id). A loaded overview that no longer lists it (dropped at 수강정정) is 지금 시간표에 없는 과목; an
+//   overview that cannot be read is 과목 이름 모름. Never the key.
 // - week: a week key is the LMS item's own label. An ISO week (2026-W38) reads as its Monday–Sunday dates; a week
 //   number (week-3, 3주차) as N주차; anything else as 주 모름. No term start is known, so no N주차 is derived from a date.
 // - status: 확정본 once the draft is published, else 초안 · 확인 전 (a revision id means nothing to a student).
@@ -31,8 +32,18 @@ export function weekWords(weekKey: string): string {
   return num >= 1 ? `${num}주차` : "주 모름";
 }
 
+export const COURSE_NOT_LISTED = "지금 시간표에 없는 과목", COURSE_UNKNOWN = "과목 이름 모름";
+
+/** The one course-name lookup the 복습 노트 rows share (drafts here; recording rows reuse it): `courses` is the ready
+ *  overview's course list, null when the overview cannot be read. */
+export function studyCourseName(courseKey: string, courses: readonly { id: string; name: string }[] | null): string {
+  if (!courses) return COURSE_UNKNOWN;
+  return courses.find(c => c.id === courseKey)?.name.trim() || COURSE_NOT_LISTED;
+}
+
 export function studyRowWords(row: { courseKey: string; weekKey: string; publication: unknown },
   courses: readonly { id: string; name: string }[] | null): StudyRowWords {
-  const name = courses?.find(c => c.id === row.courseKey)?.name.trim();
-  return { course: name || "과목 이름 모름", courseKnown: !!name, week: weekWords(row.weekKey), status: row.publication ? "확정본" : "초안 · 확인 전" };
+  const course = studyCourseName(row.courseKey, courses);
+  return { course, courseKnown: course !== COURSE_UNKNOWN && course !== COURSE_NOT_LISTED, week: weekWords(row.weekKey),
+    status: row.publication ? "확정본" : "초안 · 확인 전" };
 }

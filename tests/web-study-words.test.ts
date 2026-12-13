@@ -3,7 +3,7 @@
 // and a draft as 초안 · 확인 전 or 확정본 (never a bare revision id). Unknown stays unknown.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studyRowWords } from "../apps/web/src/live/study-words.js";
+import { studyCourseName, studyRowWords } from "../apps/web/src/live/study-words.js";
 
 const COURSES = [{ id: "2026-2/TST1001/01", name: "테스트 과목 A" }, { id: "2026-2/TST1002/01", name: "테스트 과목 B" }];
 const row = (courseKey: string, weekKey: string, publication: { artifactId: string; revisionId: string } | null = null) =>
@@ -15,12 +15,14 @@ test("a draft's course is the student's own course name, matched on the timetabl
   assert.equal(w.courseKnown, true);
 });
 
-test("a course the overview does not name says so instead of printing the key", () => {
-  for (const courses of [COURSES, null]) {
-    const w = studyRowWords(row("2026-2/2150123401/01", "2026-W38"), courses);
-    assert.equal(w.course, "과목 이름 모름");
-    assert.equal(w.courseKnown, false);
-  }
+test("a course the loaded overview no longer lists is not on the timetable; an unread overview leaves the name unknown", () => {
+  const dropped = studyRowWords(row("2026-2/2150123401/01", "2026-W38"), COURSES);
+  assert.equal(dropped.course, "지금 시간표에 없는 과목");
+  assert.equal(dropped.courseKnown, false);
+  const unread = studyRowWords(row("2026-2/TST1001/01", "2026-W38"), null);
+  assert.equal(unread.course, "과목 이름 모름");
+  assert.equal(unread.courseKnown, false);
+  assert.equal(studyCourseName("2026-2/2150123401/01", COURSES), "지금 시간표에 없는 과목", "the one lookup the 복습 노트 rows share");
 });
 
 test("an ISO week key reads as its Monday–Sunday dates; a week number as N주차; anything else as 주 모름", () => {

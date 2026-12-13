@@ -1,5 +1,5 @@
 // U115: the 복습 노트 page names each draft's course and week the way the student reads them. Under each title: the
-// course's own name from the student's overview (과목 이름 모름 when the overview does not name it), the week as its
+// course's own name from the student's overview (지금 시간표에 없는 과목 when the loaded overview no longer lists it, 과목 이름 모름 when it cannot be read), the week as its
 // Monday–Sunday dates (or the LMS's own week number, else 주 모름), and 초안 · 확인 전 or 확정본. No timetable key,
 // week key or revision id is visible text; the keys stay in data attributes for evidence. At 1440 and 390, synthetic
 // data only. Build first (node apps/web/build.mjs), then:
@@ -41,7 +41,7 @@ try {
     const line = async title => (await card(title).locator("[data-study-meta]").innerText().catch(() => "")).replace(/\s+/g, " ").trim();
     record(`${width}: the course's own name and the week's dates`, await line("가 38주 복습") === "테스트 과목 A · 9/14(월)–9/20(일) · 초안 · 확인 전", await line("가 38주 복습"));
     record(`${width}: the LMS's own week number, and a published draft is 확정본`, await line("가 3주차 복습") === "테스트 과목 A · 3주차 · 확정본", await line("가 3주차 복습"));
-    record(`${width}: an unnamed course and an unreadable week say so`, await line("모르는 과목 복습") === "과목 이름 모름 · 주 모름 · 초안 · 확인 전", await line("모르는 과목 복습"));
+    record(`${width}: a course no longer on the timetable and an unreadable week say so`, await line("모르는 과목 복습") === "지금 시간표에 없는 과목 · 주 모름 · 초안 · 확인 전", await line("모르는 과목 복습"));
     const meta = await card("모르는 과목 복습").locator("[data-study-meta]").evaluate(e => [e.dataset.courseKey, e.dataset.weekKey, e.dataset.revisionId, e.querySelector("[title]")?.getAttribute("title")]).catch(() => []);
     record(`${width}: the keys stay as evidence in data attributes and the course key in a title`,
       JSON.stringify(meta) === JSON.stringify([UNKNOWN, "spring", "1", UNKNOWN]), JSON.stringify(meta));
