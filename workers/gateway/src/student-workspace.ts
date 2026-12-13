@@ -1,4 +1,6 @@
 import { decidedEvent, type CalendarDecisionHead } from "../../../packages/core/src/calendar-decided.js";
+import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
+import { hashValue } from "../../../packages/core/src/collection.js";
 import {
   OPERATIONS, OPERATION_SCOPES, type WorkspaceOperationStatus, type WorkspaceProofReceipt, type WorkspaceProofRecord,
   type WorkspaceProofRecordPort, type WorkspaceProofStatusResponse,
@@ -329,12 +331,14 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
 // that does not validate, does not match the profile, or would drop an element without a recorded loss is refused
 // before any Google call; the owner's authority then leases Drive first, so no Drive grant means no Slides call.
 const SLIDES_TOKENS: CompiledTokens = filedTokens;
-function slidesPlan(body: unknown): SlidesExportPlan | null {
-  if (!isRecord(body) || !exactKeys(body, ["deck"]) || !isRecord(body.deck)) return null;
+// U102: an export names its attempt (one per student intent); a repeat of the same attempt returns what it made.
+function slidesPlan(body: unknown): { plan: SlidesExportPlan; attemptKey: string } | null {
+  if (!isRecord(body) || !exactKeys(body, ["deck", "attemptKey"]) || !isRecord(body.deck)
+    || !browserRefSchema.safeParse(body.attemptKey).success) return null;
   try {
     const deck = body.deck as unknown as ReportDeckSpec, plan = planSlidesExport(deck, SLIDES_TOKENS);
     assertNoSilentDrop(deck, plan);
-    return plan;
+    return { plan, attemptKey: body.attemptKey as string };
   } catch { return null; }
 }
 
@@ -344,14 +348,15 @@ const SLIDES_EXPORT_MAX = 1024 * 1024;
 async function handleSlidesExport(request: Request, env: StudentWorkspaceEnv, url: URL): Promise<Response> {
   const read = await jsonPost(request, url, SLIDES_EXPORT_MAX, "deck_too_large");
   if (read instanceof Response) return read;
-  const plan = slidesPlan(read.body);
-  if (!plan) return reply(request, { status: "bad_request", reason: "deck_invalid" }, 400);
+  const parsed = slidesPlan(read.body);
+  if (!parsed) return reply(request, { status: "bad_request", reason: "deck_invalid" }, 400);
   try {
     const who = await owner(request, env);
     if (!who) return reply(request, { status: "sign_in_required" }, 401);
     const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
     if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
-    const result = await authority.workspaceExportSlides(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH, plan);
+    const result = await authority.workspaceExportSlides(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH, parsed.plan,
+      { key: parsed.attemptKey, hash: await hashValue(["slides-export", parsed.plan]) });
     switch (result.status) {
       case "ok": return reply(request, { status: "ok", ...result.value });
       case "refused": return reply(request, result, 409);

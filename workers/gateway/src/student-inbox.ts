@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { unreadableBodyKind } from "../../../packages/core/src/html-text.js";
 import { refKey, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import { studentInboxIntentSchema, studentInboxSchema, type StudentInbox } from "../../../packages/contracts/src/student-inbox.js";
 import { parseStudentCollectionResult } from "../../../packages/contracts/src/student-collection-result.js";
@@ -178,6 +179,7 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
           ? { kind: source.data.kind, title: source.data.title, modifiedAt: source.data.modifiedAt,
             ...(!removed && source.data.kind === "assignment" && typeof source.data.dueAt === "string" ? { dueAt: source.data.dueAt } : {}),
             artifactId: source.artifactId, revisionId: source.revisionId,
+            ...unreadableBodyKind(source.data.body) ? { unreadable: unreadableBodyKind(source.data.body) } : {},
             ...removed ? { classification: null, removed: true }
               : { classification: await readStoredNoticeClassification(vault, owner, source, source.data.body) } } : { skipped: true });
       if (response.status !== 200) throw new Unavailable(response.status);

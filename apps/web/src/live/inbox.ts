@@ -32,14 +32,16 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
   const value = read.value;
   for (const course of value.courses) for (const entry of course.items) {
     const id = JSON.stringify([value.roundId, course.courseKey, entry.artifactId, entry.revisionId]);
-    const summary = entry.removed ? REMOVED_NOTE : entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
+    const summary = entry.removed ? REMOVED_NOTE : entry.unreadable ? UNREADABLE[entry.unreadable]
+      : entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
     // U57: a deleted assignment's LMS deadline is no longer proposed; the row shows when its original was last stored.
     const due = entry.kind === "assignment" && !entry.removed ? deadlineWords(entry.dueAt, now) : null;
     const time = due ? due.time : kstStamp(entry.modifiedAt), timeISO = due ? entry.dueAt ?? "" : entry.modifiedAt;
     const source: Source = { id, kind: entry.kind, courseId: course.courseKey, title: entry.title,
       label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${time}`, chip: entry.removed ? REMOVED : "저장된 원문",
       body: "", highlight: null, timecode: null, note: summary,
-      readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch } };
+      readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch },
+      ...entry.unreadable ? { unreadable: entry.unreadable } : {} };
     sources[id] = source;
     items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary,
       time, timeISO, sourceId: id, source, why: null, dday: due?.dday ?? null, action: null, fresh: false, stale: false,
@@ -89,6 +91,9 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
         more: !!comparisons?.cursor && !read.comparisonCapped, pending: !!read.comparisonPending } } };
 }
 
+// U91: an image or embed alone was not judged; the student reads it in the LMS.
+const UNREADABLE = { image: "본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요",
+  media: "본문이 영상이나 첨부 미디어로만 되어 있어요 · LMS에서 확인해 주세요" } as const;
 const REMOVED = "학교에서 삭제됨", REMOVED_NOTE = "학교 목록에서 사라졌어요. 저장된 마지막 원문은 지우지 않고 남겨 두었어요.";
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
@@ -140,7 +145,7 @@ function studentInboxContents(vm: ViewModel, filter: InboxFilter): string {
         + `<h3 class="t-title">${escape(item.title || "제목 없는 강의")}</h3><p>${escape(row.date ?? "날짜 미확정")} · ${escape(lectureNoticeTime(row))}</p>`
         + `<p class="lms-lecture-quote">${escape(row.quote)}</p><p class="t-cap">저장된 전사 근거 · 영상 재생은 연결되지 않았어요.</p></article>`
         : item.removed ? `<article class="lms-inbox-entry lms-inbox-removed"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"} · <b>${REMOVED}</b></p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${REMOVED_NOTE}</p><p class="t-cap">${item.timeISO ? `마지막 저장 <time datetime="${escape(item.timeISO)}">${escape(item.time)}</time>` : escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`
-        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${evidenceLabels(item)}</p><p class="t-cap">${item.timeISO ? `<time datetime="${escape(item.timeISO)}">${escape(item.time)}</time>` : escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
+        : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${item.source.unreadable ? escape(UNREADABLE[item.source.unreadable]) : evidenceLabels(item)}</p><p class="t-cap">${item.timeISO ? `<time datetime="${escape(item.timeISO)}">${escape(item.time)}</time>` : escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
     }).join("")
     + (filter === "all" && vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "")
     + (comparisons?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next="comparisons"${comparisons.pending ? " disabled" : ""}>${comparisons.pending ? "확인 중…" : "영상 비교 더 보기"}</button>` : "");

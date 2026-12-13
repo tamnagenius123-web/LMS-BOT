@@ -229,7 +229,9 @@ async function scanOrigin(scope: ReadScope, snapshot: Artifact<CollectionSnapsho
         || !["failed", "awaiting-auth"].includes(prior.status)) return null;
       scope.heads.set(previous.artifactId, artifactRef(previous)); scope.inputs.set(refKey(previous), artifactRef(previous)); return cursor;
     }
-    if (JSON.stringify(prior) !== JSON.stringify(current)) return null;
+    // U94: a carried result is marked carriedOver; everything it observed must still equal the prior result exactly.
+    const observed = (r: CourseResult) => JSON.stringify({ ...r, snapshot: { ...r.snapshot, carriedOver: undefined } });
+    if (observed(prior) !== observed(current)) return null;
     cursor = previous;
   }
   return null;

@@ -5,6 +5,7 @@
 // a suspected textbook typo, and the material text (verbatim). Proposals are
 // listed beside the text and never applied to it. The primary anchor, its
 // alternatives and unresolved spans stay inspectable. Read only.
+import { dialogHistory } from "../../core/back.js";
 import { loadAlignmentReviews, type AlignmentLoad, type ReviewedRun } from "../../live/alignment-client.js";
 import type { ProposalView, ReviewSpan } from "../../live/alignment-review.js";
 import { esc } from "./kit.js";
@@ -97,6 +98,7 @@ export function openAlignmentReview(opener: HTMLElement, options: AlignmentRevie
   dialog.addEventListener("close", () => { read.abort(); dialog.remove(); if (opener.isConnected) opener.focus(); });
   doc.body.append(dialog);
   dialog.showModal();
+  dialogHistory(dialog).opened(); // U109: Back closes the review (its close event above) before the view changes
   void loadAlignmentReviews(options.send ?? fetch.bind(globalThis), read.signal, options.online).then(result => {
     if (read.signal.aborted) return;
     if (result.state !== "ready") { status.textContent = message[result.state]; return; }

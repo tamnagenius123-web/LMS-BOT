@@ -257,7 +257,8 @@ test("retrying a failed course does not relabel carried successful-course refere
   const response = await f.inbox(cookie); assert.equal(response.status, 200);
   const view = studentInboxSchema.parse(await response.json());
   assert.equal(view.baseline, false);
-  assert.deepEqual(view.courses.find(course => course.courseKey === firstCourse), { courseKey: firstCourse, state: "known", items: [], removals: "known" });
+  // U94: the retry did not read the first course: it is 모름 (unknown), and nothing carried is relabelled as new.
+  assert.deepEqual(view.courses.find(course => course.courseKey === firstCourse), { courseKey: firstCourse, state: "unknown", items: [], removals: "unknown" });
   assert.deepEqual(view.courses.find(course => course.courseKey === secondCourse)?.items.map(item => item.title), ["합성 과제 안내"]);
 });
 

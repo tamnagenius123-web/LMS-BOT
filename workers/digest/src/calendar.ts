@@ -12,7 +12,8 @@ import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import { meetingOccurrence, type Timetable } from "../../../packages/contracts/src/timetable.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
-import type { CalendarDecisionStore } from "./calendar-decision.js";
+import { CalendarDecisionStore, type EventDecisionHead } from "./calendar-decision.js";
+import { decidedEvent } from "../../../packages/core/src/calendar-decided.js";
 
 // Calendar apply (F4, unit U44): the deterministic internal calendar.
 // A digest revision (U43) is applied candidate by candidate, in the
@@ -97,6 +98,9 @@ const sameContent = (a: CalendarEventData, b: CalendarEventData): boolean =>
   JSON.stringify(eventContent(a)) === JSON.stringify(eventContent(b));
 
 interface ExistingEvent { ref: ArtifactRef; data: CalendarEventData }
+// U98: two revisions that differ only in what the slot rule decides (status and reason).
+const sameBeyondSlot = (a: CalendarEventData, b: CalendarEventData): boolean =>
+  sameContent({ ...a, status: b.status, reason: b.reason }, b);
 
 export class CalendarStore {
   constructor(private readonly deps: CalendarDeps) {}
@@ -137,16 +141,23 @@ export class CalendarStore {
     }
 
     // This item's existing events, by candidate ordinal, plus the
-    // course's confirmed slots held by other items' events.
-    const mine = new Map<number, ExistingEvent>();
-    const slots = new Map<string, string>(); // course|date|time -> holding eventKey
+    // student's confirmed slots held by other items' events. U98: a slot
+    // is the student's, not the course's — a notice cross-posted to two
+    // courses, or two items in one hour, yields one confirmed event (F4-R10).
+    // The student's own decisions count: a 내가 확정 date holds its slot at the student's date and time, a dismissed
+    // proposal holds none (U82's decidedEvent), and a withdrawn event holds none.
+    const mine = new Map<number, ExistingEvent & { head: EventDecisionHead }>();
+    const slots = new Map<string, string>(); // date|time -> holding eventKey
+    const decisions = new CalendarDecisionStore(this.deps);
     let cursor: string | null = null;
     do {
       const page = await this.eventPage(input.tenantId, owner, cursor ?? undefined);
-      for (const { ref, data } of page.rows) {
-        if (data.digest.artifactId === input.digest.artifactId) mine.set(data.candidateIndex, { ref, data });
-        else if (data.status === "confirmed" && data.time !== null)
-          slots.set(`${data.courseKey}|${data.date}|${data.time}`, data.eventKey);
+      const heads = await decisions.heads(input.tenantId, page.rows.map(row => row.ref));
+      for (const [i, { ref, data }] of page.rows.entries()) {
+        if (data.digest.artifactId === input.digest.artifactId) { mine.set(data.candidateIndex, { ref, data, head: heads[i]! }); continue; }
+        const effective = decidedEvent(data, heads[i]);
+        if (effective?.status === "confirmed" && effective.time !== null)
+          slots.set(`${effective.date}|${effective.time}`, data.eventKey);
       }
       cursor = page.cursor;
     } while (cursor !== null);
@@ -168,12 +179,12 @@ export class CalendarStore {
       const prior = mine.get(index) ?? null;
       const eventKey = eventKeyOf(digest, index);
       const placement = placementOf(candidate);
-      const slot = placement.time !== null ? `${digest.courseKey}|${placement.date}|${placement.time}` : null;
+      const slot = placement.time !== null ? `${placement.date}|${placement.time}` : null;
       let reason = openPointOf(candidate);
       if (reason === null && slot !== null) {
         const holder = slots.get(slot);
         if (holder !== undefined && holder !== eventKey)
-          reason = `conflicts with confirmed event ${holder} for the same course, date, and time — conflicting dates stay proposed (F4-R9)`;
+          reason = `conflicts with confirmed event ${holder} for the same date and time — conflicting dates stay proposed (F4-R9)`;
       }
       const status: CalendarEventData["status"] = reason === null ? "confirmed" : "proposed";
       const next: CalendarEventData = { eventKey, status, reason,
@@ -182,11 +193,16 @@ export class CalendarStore {
         digest: artifactRef(input.digest), source: digest.source,
         occurrence: occurrenceFor(timetable, digest.courseKey, placement.date),
         supersedesRevision: prior?.ref.revisionId ?? null };
-      if (prior && sameContent(prior.data, next)) {
+      // U98: the slot rule never undoes the student's own decision. A decided event whose candidate is unchanged keeps
+      // its revision (a new one would leave the decision stale) and holds the slot the decision gives it.
+      const decided = prior?.head.decision ? decidedEvent(prior.data, prior.head) : undefined;
+      if (prior && (sameContent(prior.data, next) || (prior.head.decision && sameBeyondSlot(prior.data, next)))) {
         changes.push({ eventKey, event: prior.ref, candidateIndex: index, change: "unchanged" });
-      } else {
-        await publish(next, status === "proposed" ? "proposed" : prior ? "updated" : "created");
+        if (decided?.status === "confirmed" && decided.time !== null) slots.set(`${decided.date}|${decided.time}`, eventKey);
+        else if (decided === undefined && status === "confirmed" && slot !== null) slots.set(slot, eventKey);
+        continue;
       }
+      await publish(next, status === "proposed" ? "proposed" : prior ? "updated" : "created");
       if (status === "confirmed" && slot !== null) slots.set(slot, eventKey);
     }
     // Events whose candidate is gone from the applied digest entirely:
