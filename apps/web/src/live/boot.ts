@@ -40,7 +40,9 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const { connection, refresh } = mountStudentLive(doc, { root: host,
     onOverview: o => { invalidateLectures(); source.overview(o);
       if (o.status === "ready") nameCourses(new Map(o.courses.map(course => [course.id, course.name]))); },
-    onAccount: phase => { invalidateLectures(); source.account(phase); if (phase === "changing") { nameCourses(new Map()); accountChanged(); } } });
+    onAccount: phase => { invalidateLectures(); source.account(phase); if (phase === "changing") { nameCourses(new Map()); accountChanged(); } },
+    // DP04.17: the panel's [다시 확인] reads every other source read again too, so a read that failed heals in one press
+    onRetry: () => { void source.load(); void source.loadProposalProgress(); } });
   handle = connection;
   connection.setCourseNames?.(names);
   // DP03.3: the onboarding gate borrows this section (ctx.ui.openConnect) and drives it through the handle; the

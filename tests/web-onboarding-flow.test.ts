@@ -215,7 +215,7 @@ function* gateCases(): Generator<Case> {
 }
 const textOf = (v: GateView) => [v.chip, v.title, v.word, v.primary?.label ?? "", v.exit?.label ?? "", ...v.lines.map(l => l.text), ...v.steps.flatMap(s => [s.label, s.note])].join("\n");
 const POSES: MascotPose[] = ["idle-wave", "reading", "waiting-you", "done", "oops", "sleepy"];
-const WORDS = ["작업 중", "나를 기다림", "완료", "확인 중", "오류", "로그인 확인 불가", "서버 응답 없음"];
+const WORDS = ["작업 중", "나를 기다림", "완료", "확인 중", "오류", "로그인 확인 불가", "서버 확인 불가"];
 
 test("gateView: every phase × collection × overview has a title and exactly one way forward", () => {
   const seen = new Set<LivePhase>();
@@ -324,7 +324,7 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.deepEqual([stored.title, stored.canLand, stored.primary?.label, stored.word], ["학교 로그인을 아직 확인하지 못했어요", "button", "오늘로 가기", "로그인 확인 불가"]);
   assert.match(textOf(stored), /저장돼 있/, "true here: the credential is stored");
   const down = g("server-unavailable", "unavailable", null);
-  assert.deepEqual([down.title, down.canLand, down.next, down.word], ["서버가 지금 답하지 않아요", "button", "section", "서버 응답 없음"]);
+  assert.deepEqual([down.title, down.canLand, down.next, down.word], ["서버가 지금 답하지 않아요", "button", "section", "서버 확인 불가"]);
   assert.equal([down.primary, down.exit].find(b => b?.action === "land")?.label, "오늘로 가기");
   assert.deepEqual([g("rejected", CONNECTIONS[3]!, null).form, g("reauth", view(), { status: "reauth_required" }).form], [true, true]);
   // r3 D5: the section beside the gate shows the school's reason (or its own fallback); the gate says what it means.

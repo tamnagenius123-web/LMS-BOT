@@ -51,7 +51,7 @@ export function initTodayLive(app: AppC): ViewMod {
 
   // ---------- identity band: words from core, counts only where a source answered ----------
   /** The hero names the cause in the timetable's own words: '아직 저장된 시간표가 없어요' (awaiting_collection),
-   *  'LMS가 아직 연결되지 않았어요', '시간표 서비스가 응답하지 않아요' …; never '읽지 못했어요' for a timetable that
+   *  'LMS가 아직 연결되지 않았어요', '시간표를 읽지 못했어요' (no or unreadable answer) …; never '읽지 못했어요' for a timetable that
    *  simply is not stored yet. */
   function heroText(vm: ViewModel): string {
     const av = vm.availability.courses;
