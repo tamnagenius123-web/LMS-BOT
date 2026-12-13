@@ -13,6 +13,8 @@ import type { AppContext, ConnectionHandle, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
 import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
+import { loadStudentConnection } from "../student-connect.js";
+import { bindAccountSignal } from "./account-signal.js";
 import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
@@ -22,7 +24,10 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const host = doc.querySelector<HTMLElement>("#lms-account");
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
-  const source = createLiveSource(host, undefined, undefined, undefined, undefined, loadStudentInbox);
+  // DP04.19: another tab that reads a different account makes this one read everything again.
+  const signal = doc.defaultView ? bindAccountSignal(doc.defaultView, () => source.refresh()) : null;
+  const loadConnection = signal ? signal.watch(() => loadStudentConnection()) : undefined;
+  const source = createLiveSource(host, loadConnection, undefined, undefined, undefined, loadStudentInbox);
   doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
   doc.addEventListener(LECTURE_COMPARISON_SAVED_EVENT, () => void source.refreshLectureComparisons());
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
