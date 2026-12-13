@@ -611,7 +611,7 @@
             "kind": "heartbeat",
             "eventId": "evt-20261213-bk11-g1",
             "at": "2026-12-13T13:21:00Z",
-            "agentId": "claude / BK11 SSU gateway production route lane / generation 1 / resources: BAZE composition binding in packages/providers, the BAZE generation pin of the gateway domain paid grant in workers/gateway, deployment SSU_API_KEY registration readback, live BAZE acceptance under the owner's credit approval; excludes deployment and Worker secret setting (owner), OpenAI and OpenRouter routes, speech routes and the per-user daily ceiling; expires 2026-12-16T13:00:00Z; base c053ada6",
+            "agentId": "claude / BK11 SSU gateway production route lane / generation 1 / resources: BAZE settlement and composition binding in packages/providers, the student BAZE key connection routes and payer binding in workers/gateway, live BAZE acceptance under the owner's credit approval; excludes deployment (owner), the option C settings UI, OpenAI and OpenRouter routes, speech routes and the per-user daily ceiling; expires 2026-12-16T13:00:00Z; base c053ada6",
             "signal": "progress",
             "unitId": "BK11"
         },
