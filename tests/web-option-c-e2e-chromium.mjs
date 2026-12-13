@@ -31,7 +31,8 @@ import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM 
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
-  classTimesHonestStep, classTimesTargets, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
+  classTimesHonestStep, classTimesTargets, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE,
+  laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 
 const args = process.argv.slice(2);
@@ -91,10 +92,13 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     ? Promise.resolve({ status: "rejected", reason: "합성 거절: 비밀번호가 맞지 않아요" }) : verify.verify(tenant, user, material) };
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
-  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0, due: null, timed: false };
+  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0, due: null, timed: false,
+    round2: false };
   fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
     const opened = await school.open(owner); if (!opened) return null;
-    const items = target => [...ITEMS[target.sourceId] ?? [], ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
+    // U31.1: the second round edits one notice's body and renames the assignment, nothing else.
+    const items = target => [...(state.round2 ? laterRoundItems(ITEMS[target.sourceId] ?? []) : ITEMS[target.sourceId] ?? []),
+      ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
       ...(state.video && target.sourceId === "synthetic-source-101" ? [LECTURE_VIDEO] : []),
       ...(state.due && target.sourceId === "synthetic-source-101" ? [state.due] : [])];
     return { ...opened,
@@ -381,6 +385,9 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await go(page, "settings");
     await textbookStep({ page, must, snap, go, courseName: "합성 자료구조" });
 
+    // U31.1: a second collection round shows a new notice as 새로 and an edited body as changed; a renamed title is neither
+    await laterRoundStep({ s, page, must, reply, go, accountPanel, later: LATER, renamed: LONG_TITLE });
+
     // a later round: the school login expired
     s.state.expired = true;
     await must("later round: 다시 수집 records reauth_required and keeps the earlier timetable", async () => {
@@ -415,7 +422,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal(s.count("POST /api/student/collect"), collectsBeforeReauth, "re-auth never starts a collection");
     });
     await snap(page, "reauth-done");
-    await signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading: LONG_TITLE });
+    await signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading: LATER.title });
     await must("no page errors, nothing left the origin", async () => {
       assert.deepEqual(s.errors, []); assert.deepEqual(s.blocked, []);
     });
