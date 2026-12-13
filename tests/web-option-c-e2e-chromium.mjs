@@ -31,7 +31,7 @@ import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM 
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
-  classTimesHonestStep, classTimesTargets, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
+  classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 
 const args = process.argv.slice(2);
@@ -49,6 +49,7 @@ const app = withStudentWeb(gateway, () => html);
 const LONG_TITLE = "합성 과제: 2학기 중간 프로젝트 보고서의 제출 형식과 평가 기준, 그리고 팀 구성 변경 신청 방법에 관한 아주 긴 안내 제목";
 const QUOTE = "보고서는 두 쪽 이내로 정리하세요.";
 const ASSIGNMENT_BODY = "합성 과제 원문입니다.\n" + QUOTE + "\n제출은 학생이 직접 합니다.";
+const TEXTBOOK_TEXT = "합성전사1 정사";
 const DRAFT_BODY = "합성 보고서 초안입니다. 두 쪽 이내로 정리할 내용을 적었어요.";
 const ITEMS = {
   "synthetic-source-101": [
@@ -268,22 +269,44 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     });
     const opener = card.getByRole("button", { name: "본문 열기", exact: true });
     const dialog = page.getByRole("dialog", { name: "원문 보기", exact: true });
+    let original = null; // DP04.44: the stored original the draft's 근거 spans must resolve to
     await must("notice body: 본문 열기 reads the exact stored original", async () => {
       await opener.scrollIntoViewIfNeeded();
       const [r] = await Promise.all([reply(page, "/api/student/course-notices", x => x.request().postDataJSON()?.action === "read"), opener.click()]);
-      assert.equal((await r.json()).body, ASSIGNMENT_BODY);
+      const read = r.request().postDataJSON();
+      original = { artifactId: read.artifactId, revisionId: read.revisionId, body: (await r.json()).body };
+      assert.equal(original.body, ASSIGNMENT_BODY);
       assert.equal(await dialog.locator(".lms-source__text").textContent(), ASSIGNMENT_BODY);
     });
     await snap(page, "original");
+    let drafted = null;
     await must("assignment draft: one generation, a grounded draft shown, nothing submitted", async () => {
       const section = dialog.getByRole("region", { name: "과제 초안" });
       const [r] = await Promise.all([reply(page, "/api/student/assignment-drafts"),
         section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click()]);
       assert.equal(r.status(), 200);
+      drafted = await r.json();
       await section.getByText(DRAFT_BODY, { exact: true }).waitFor();
       assert.equal(s.state.generations, 1);
       assert.deepEqual(s.blocked, [], "no submit or outside request");
       assert.doesNotMatch(await section.innerText(), /제출했|제출 완료/);
+    });
+    // DP04.44 (audit card 9): the student sees where the draft came from. Every 과제 원문의 근거 span is listed, and each
+    // listed span is an exact span of the stored original the student just read (same artifact, revision and offsets).
+    await must("assignment draft: 과제 원문의 근거 lists every cited span, each an exact span of the stored original (DP04.44)", async () => {
+      const section = dialog.getByRole("region", { name: "과제 초안" });
+      assert.ok(original && drafted, "the original and the draft were read");
+      const evidence = drafted.evidence ?? [];
+      assert.ok(evidence.length >= 1, "the draft cites at least one span");
+      await section.getByRole("heading", { name: "과제 원문의 근거", exact: true }).waitFor();
+      const listed = await section.getByRole("heading", { name: "과제 원문의 근거", exact: true })
+        .locator("xpath=following-sibling::ul[1]/li").allTextContents();
+      assert.deepEqual(listed, evidence.map(span => span.text), "each cited span is listed, in order");
+      for (const span of evidence) {
+        assert.deepEqual([span.sourceRef.artifactId, span.sourceRef.revisionId], [original.artifactId, original.revisionId], "the span cites the opened original");
+        assert.equal(original.body.slice(span.start, span.end), span.text, "the span resolves to the stored original");
+      }
+      assert.ok(listed.includes(QUOTE));
     });
     await snap(page, "draft");
     // #1037: the refinement (PD01, #1003) is its own paid click; the first draft stays and nothing is submitted.
@@ -374,13 +397,15 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await boardQuizStep({ page, must, reply, go, courseId: COURSE_101, calls: armQuiz(ownSecret, asRpc) });
     await quizDiagnosisStep({ page, must, reply, go });
     await go(page, "settings"); // the recording steps start on 설정
-    await seedCourseMaterial(s.fixture, owner, COURSE_101, "합성 전사 1");
+    // DP04.44: the textbook spells one word the way the lecturer meant it ("정사"); the synthetic STT hears "전사", one
+    // letter apart. The span still maps (4 of the anchor's 6 bigrams are heard), and the review gets a real STT proposal.
+    await seedCourseMaterial(s.fixture, owner, COURSE_101, TEXTBOOK_TEXT);
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
     await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });
     await go(page, "settings");
-    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조" });
+    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조", materialText: TEXTBOOK_TEXT });
 
     // a later round: the school login expired
     s.state.expired = true;
@@ -544,15 +569,19 @@ async function runs(browser) {
   } finally { await s.close(); }
 }
 
-/** U29.2: the timetable with one more course whose period label carries u-Saint's clock time. Pending until U29.2 lands. */
+/** U29.2 (#1441): the timetable with one more course whose period label carries u-Saint's clock time. */
 async function times(browser) {
-  // U52: the timed course also carries a notice whose body cancels today's class, classified from the body.
+  // U52: the timed course also carries a notice whose body cancels today's class. Its classification is armed only after
+  // the U29.2 musts, so those read the class as scheduled; then the inbox read classifies the body and the class is 휴강.
   const s = await collected(browser, 1440, x => { x.state.timed = true; x.state.cancel = true; x.fixture.env.DIGEST = classifyingDigest(x.fixture.objects); });
   try {
-    await classTimesTargets({ page: s.page, target, go });
+    await classTimesSteps({ page: s.page, must, go });
+    await snap(s.page, "times");
     const cookie = (await s.context.cookies(origin)).find(c => c.name === "__Host-lms-session");
     await armNoticeClassification(s.fixture, cookie.value);
     await classCancelStep({ page: s.page, must, go });
+    await snap(s.page, "times-cancel");
+    await must("times: no page errors", async () => { assert.deepEqual([...s.errors], []); });
   } finally { await s.close(); }
 }
 

@@ -6,7 +6,10 @@ import { MAPPING_ALGORITHM, type MappingRunData } from "./offline-mapping.js";
 // defined there and only there.
 const ref = z.strictObject({ tenantId: z.string().min(1), artifactId: z.string().min(1), revisionId: z.string().min(1) });
 const candidate = z.strictObject({ anchorId: z.string().min(1), material: ref, edition: z.string().min(1),
-  page: z.number().int().positive().nullable(), blockIndex: z.number().int().nonnegative(), score: z.number().min(0).max(1) });
+  page: z.number().int().positive().nullable(), blockIndex: z.number().int().nonnegative(), score: z.number().min(0).max(1),
+  // U46.2: absent on runs stored before sections existed.
+  section: z.strictObject({ heading: z.string().trim().min(1), page: z.number().int().positive().nullable(), anchorId: z.string().min(1) })
+    .nullable().optional() });
 const correction = z.strictObject({ heard: z.string(), suggested: z.string(), anchorId: z.string().min(1) });
 const result = z.strictObject({
   span: z.strictObject({ segmentIndex: z.number().int().nonnegative(), startSeconds: z.number().nonnegative(), endSeconds: z.number().nonnegative() }),
@@ -29,6 +32,9 @@ export const recordingMappingSummarySchema = z.discriminatedUnion("state", [
   z.strictObject({ recording: z.string().regex(/^[a-f0-9]{64}$/), courseKey: z.string().min(1), date: z.string().min(1),
     state: z.enum(["awaiting-transcript", "pending", "no-material", "failed"]) }),
   z.strictObject({ recording: z.string().regex(/^[a-f0-9]{64}$/), courseKey: z.string().min(1), date: z.string().min(1),
-    state: z.literal("mapped"), page: z.number().int().positive().nullable(), unresolved: z.number().int().nonnegative() }),
+    state: z.literal("mapped"), page: z.number().int().positive().nullable(),
+    // U46.2: the heading the first mapped span sits under, with its own page; null when the material has none.
+    section: z.strictObject({ heading: z.string().trim().min(1), page: z.number().int().positive().nullable() }).nullable(),
+    unresolved: z.number().int().nonnegative() }),
 ]);
 export type RecordingMappingSummary = z.infer<typeof recordingMappingSummarySchema>;

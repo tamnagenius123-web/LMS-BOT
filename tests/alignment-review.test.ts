@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { UNRESOLVED_LOCATOR, alignmentReview, textbookLocator } from "../apps/web/src/live/alignment-review.js";
+import { UNRESOLVED_LOCATOR, alignmentReview, sectionWords, textbookLocator } from "../apps/web/src/live/alignment-review.js";
 import { mappingRunSchema } from "../packages/contracts/src/offline-mapping-wire.js";
 import { alignmentFixture } from "./alignment-review-fixture.js";
 
@@ -50,9 +50,29 @@ test("U48: the textbook locator names page and edition, or the block when the pa
   assert.equal(textbookLocator(null), UNRESOLVED_LOCATOR);
 });
 
+test("U46.2: the locator names the section from the material's own heading and cites the heading's page", () => {
+  const section = { heading: "3장 스택", page: 140, anchorId: "h" };
+  assert.equal(textbookLocator({ edition: "3판", page: 142, blockIndex: 4, section }), "교재 p.142 · 3판 · 단원 「3장 스택」 p.140");
+  assert.equal(textbookLocator({ edition: "3판", page: null, blockIndex: 4, section: { ...section, page: null } }),
+    "교재 3판 · 5번째 단락 · 단원 「3장 스택」");
+  // No heading in the material: the page only, nothing about a section.
+  assert.equal(textbookLocator({ edition: "3판", page: 142, blockIndex: 4, section: null }), "교재 p.142 · 3판");
+  assert.equal(sectionWords(null), null);
+  assert.equal(sectionWords({ heading: "4장 큐", page: 5 }), "단원 「4장 큐」 p.5");
+});
+
 test("U48: the wire check accepts a real mapping run and refuses a mapped span without its material", async () => {
   const run = await alignmentFixture(tenantId, recording, transcript);
   assert.equal(mappingRunSchema.safeParse(JSON.parse(JSON.stringify(run))).success, true);
   const broken = { ...run, results: run.results.map((r, i) => i === 0 ? { ...r, materialText: null } : r) };
   assert.equal(mappingRunSchema.safeParse(broken).success, false);
+});
+
+test("U46.2: the review's span locator carries the section of a material with headings and none for one without", async () => {
+  const review = alignmentReview(await alignmentFixture(tenantId, recording, transcript, { sections: true }));
+  assert.deepEqual(review.spans.map(s => s.locator), ["교재 p.141 · 3판 · 단원 「3장 스택」 p.140",
+    "교재 p.142 · 3판 · 단원 「3장 스택」 p.140", UNRESOLVED_LOCATOR, "교재 p.141 · 3판 · 단원 「3장 스택」 p.140", UNRESOLVED_LOCATOR]);
+  const ambiguous = review.spans[4]!.alternatives.map(a => a.locator);
+  assert.ok(ambiguous.includes("교재 p.144 · 3판 · 단원 「4장 큐」 p.143") && ambiguous.includes("교재 p.1 · 2026 유인물"));
+  assert.deepEqual(alignmentReview(await alignmentFixture(tenantId, recording, transcript)).spans[0]!.locator, "교재 p.141 · 3판");
 });

@@ -110,6 +110,7 @@ try {
       assert.equal(await why.count(), 1, `${tag}: one cancelled class today`);
       assert.match(await why.innerText(), /휴강 합성 과목 가 · 본문 “수업은 휴강합니다”/);
       await why.getByRole("button", { name: "본문 확인" }).waitFor();
+      if (width > 760) assert.doesNotMatch(await page.locator("#c-next").innerText(), /합성 과목 가/, `${tag}: a cancelled class is never the next class`);
       await noHScroll(page, `${tag} today`);
       assert.deepEqual(errors, []);
       await ctx.close();
