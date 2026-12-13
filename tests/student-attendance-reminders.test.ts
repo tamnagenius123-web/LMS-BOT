@@ -261,3 +261,17 @@ test("U116 red: every save gets a new version, even within one clock instant", a
   assert.notEqual(v2, v1);
   assert.equal((await call({ action: "set-windows", base: v1, windows: [] })).status, 409, "the first version is stale now");
 });
+
+// U127: a deadline reminder whose event's assignment now has an LMS due date on another day still stands (its date is
+// the confirmed one), but the list says so beside it; when the LMS day agrees again, the note is gone. Never stored.
+test("U127 red: a standing reminder lists the moved LMS due date beside it, read from the current event, never stored", async () => {
+  const lmsDue = { dueAt: "2026-12-21T14:59:00Z", date: "2026-12-21", time: "23:59" };
+  const { call, bucket, calendar } = harness([{ kind: "deadline", event: { ...event("hw-1"), lmsDue } }]);
+  assert.equal((await call(DAY)).status, 200);
+  const listed = (await call({ action: "list" })).value!.receipts!;
+  assert.deepEqual(listed.map(r => [r.reminder.key, r.reminder.lmsDue]), [[K18, lmsDue]]);
+  const stored = await bucket.get(`attendance-reminders/${encodeURIComponent(owner.tenantId)}/${encodeURIComponent(owner.userId)}/receipts/${encodeURIComponent(K18)}.json`);
+  assert.equal("lmsDue" in (JSON.parse(new TextDecoder().decode(await stored!.arrayBuffer())) as ReminderReceipt).reminder, false);
+  calendar([{ kind: "deadline", event: event("hw-1") }]);
+  assert.deepEqual((await call({ action: "list" })).value!.receipts!.map(r => [r.reminder.key, "lmsDue" in r.reminder]), [[K18, false]]);
+});

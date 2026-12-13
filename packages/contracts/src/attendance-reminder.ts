@@ -4,7 +4,7 @@
 
 import type { AttendanceEvidence, AttendanceStatus } from "./attendance.js";
 import type { ArtifactRef } from "./artifacts.js";
-import type { CalendarEventData } from "./digest.js";
+import type { CalendarEventData, LmsDue } from "./digest.js";
 
 export type ReminderKind = "attendance" | "deadline";
 
@@ -36,6 +36,8 @@ export interface Reminder {
   attendanceEvidence: AttendanceEvidence | null;
   // U82: set when the deadline is a date the student confirmed (내가 확정), not one the school's text stated.
   decidedBy?: "student";
+  // U127: set on a listed reminder (never stored) when its event's assignment now has an LMS due date on another day.
+  lmsDue?: LmsDue;
 }
 
 // The stored record of one emitted reminder. shownAt and acknowledgedAt are set once.

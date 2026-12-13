@@ -13,6 +13,8 @@ const event = z.object({
   ref: ref.nullable().optional(), decision: decision.nullable().optional(), decisionStale: z.boolean().optional(),
   // U57: the school deleted this event's item. Only a confirmed event arrives so; it stays for the student to review.
   removed: z.literal(true).optional(),
+  // U127: the assignment's current LMS due date names another day than this confirmed event; the event's date stays.
+  lmsDue: z.strictObject({ dueAt: z.string(), date: z.string(), time: z.string() }).optional(),
 });
 const pageSchema = z.object({ events: z.array(event), pending: z.boolean(), cursor: z.string().min(1).nullable(),
   lectureComparisons: studentLectureNoticesPageSchema.optional() });

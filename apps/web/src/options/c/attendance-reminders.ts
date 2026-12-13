@@ -46,7 +46,9 @@ function due(r: ReminderReceipt["reminder"]): string {
 export function reminderWords(r: ReminderReceipt["reminder"], courseName: (key: string) => string): string {
   const what = r.kind === "deadline" ? "마감 알림"
     : r.attendanceState === "not-attended" ? "출석 알림 · 결석으로 표시되어 있어요" : "출석 알림 · 출석 미확인 (출석 표시를 확인하지 못했어요)";
-  return `${what} · ${courseName(r.courseKey)} · ${due(r)} · ${lead(r.leadMinutes)} 알림`;
+  // U127: the confirmed day stays the reminder's; the LMS due date that now names another day is said beside it.
+  const moved = r.lmsDue ? ` · LMS 마감이 ${Number(r.lmsDue.date.slice(5, 7))}/${Number(r.lmsDue.date.slice(8, 10))} ${r.lmsDue.time}로 바뀌었어요 · 확인해 주세요` : "";
+  return `${what} · ${courseName(r.courseKey)} · ${due(r)} · ${lead(r.leadMinutes)} 알림${moved}`;
 }
 
 export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (key: string) => string; fetcher?: typeof fetch }) {

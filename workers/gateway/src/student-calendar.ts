@@ -16,6 +16,7 @@ import type { BrowserAuthEnv } from "./browser-auth.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
 import { decidedEvent } from "../../../packages/core/src/calendar-decided.js";
+import { lmsDueDisagreement, lmsDueOf } from "../../../packages/core/src/lms-due.js";
 import { removedItemIds, readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { readbackSchema, type GatewayEnv as OverviewEnv } from "./student-overview.js";
@@ -131,10 +132,12 @@ export class StudentCalendar {
       // DP04.34: the head revision the student is shown, and their decision on it (tenant stays server-side).
       const head = page.heads?.[i];
       // U57: an event of a deleted item is no longer proposed. A confirmed one stays, flagged for the student to review.
-      const gone = await removed(event);
-      if (gone && decidedEvent(event, head)?.status !== "confirmed") return null;
+      const gone = await removed(event), effective = decidedEvent(event, head);
+      if (gone && effective?.status !== "confirmed") return null;
+      const lmsDue = effective && await this.lmsDue(owner, effective);
       return { ...event, ref: head ? { artifactId: head.event.artifactId, revisionId: head.event.revisionId } : null,
-        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false, ...gone ? { removed: true as const } : {} };
+        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false, ...gone ? { removed: true as const } : {},
+        ...lmsDue ? { lmsDue } : {} };
     }));
     await authorize();
     return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0, lectureComparisons };
@@ -154,6 +157,20 @@ export class StudentCalendar {
     };
   }
 
+  /** U127: the LMS deadline of the current stored revision of a confirmed event's assignment, when it names another day
+   *  than the event. The current head is read, not the revision the event cites: an unchanged body keeps the event's
+   *  revision while a moved due_at is a new revision. Only a revision this owner observed is read. */
+  async lmsDue(owner: Owner, event: CalendarEventData) {
+    if (event.status !== "confirmed" || event.date === null || !sameTenantRef(event.source, owner.tenantId)) return null;
+    const revisionId = await this.vault.headRevision(owner.tenantId, event.source.artifactId);
+    if (!revisionId) return null;
+    const current = await this.originals.readObserved(owner, { tenantId: owner.tenantId, artifactId: event.source.artifactId, revisionId })
+      .catch(() => null);
+    const item = current?.data;
+    if (!item || item.courseKey !== event.courseKey || item.itemId !== event.itemId) return null;
+    return lmsDueDisagreement(event, lmsDueOf(item));
+  }
+
   /** U33a: the student's visible calendar events, read only (no drain, no extraction), for reminder deadlines. */
   async events(owner: Owner, authorize: () => Promise<void>): Promise<CalendarEventData[]> {
     const events: CalendarEventData[] = [], removed = this.removals(owner);
@@ -166,7 +183,9 @@ export class StudentCalendar {
       for (const [i, event] of page.events.entries()) {
         if (!await this.visibleEvent(owner, event, authorize)) continue;
         const effective = decidedEvent(event, page.heads?.[i]);
-        if (effective && !(effective.status === "proposed" && await removed(event))) events.push(effective);
+        if (!effective || (effective.status === "proposed" && await removed(event))) continue;
+        const lmsDue = await this.lmsDue(owner, effective);
+        events.push(lmsDue ? { ...effective, lmsDue } : effective);
       }
       if (page.cursor === null) return events;
       cursor = page.cursor;

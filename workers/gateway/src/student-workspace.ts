@@ -314,6 +314,8 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
       };
       const event = await findEvent(source, who, eventKey!, authorize);
       if (!event) return reply(request, { status: "not_found" }, 404);
+      // U127: the assignment's LMS due date now names another day; the confirmed date is not written until the student looks again.
+      if (event.lmsDue) return reply(request, { status: "refused", reason: "lms_due_changed", lmsDue: event.lmsDue }, 409);
       const display = await source.describe?.(who, event, authorize);
       result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, display ? { ...event, display } : event);
     }

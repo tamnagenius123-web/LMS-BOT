@@ -196,3 +196,14 @@ test("U57: the applied calendar keeps a confirmed event's 학교에서 삭제됨
   await calendar.load();
   assert.deepEqual(calendar.page?.events.map(event => [event.eventKey, event.removed]), [["k", true], ["kept", undefined]]);
 });
+
+test("U127: the applied calendar keeps an event's moved LMS due date", async () => {
+  const body = "보고서는 2026년 12월 10일까지 제출하세요.", [candidate] = extractDateCandidates(body, null);
+  const row = { eventKey: "k", courseKey: "course-a", status: "confirmed", date: "2026-12-10", time: null, periodStart: null, reason: null,
+    source: { artifactId: "a", revisionId: "r" }, candidate, ref: null, decision: null, decisionStale: false };
+  const lmsDue = { dueAt: "2026-12-17T14:59:00Z", date: "2026-12-17", time: "23:59" };
+  const calendar = appliedCalendar(() => {}, async () => Response.json({ events: [{ ...row, lmsDue }, { ...row, eventKey: "same" }],
+    cursor: null, pending: false }));
+  await calendar.load();
+  assert.deepEqual(calendar.page?.events.map(event => [event.eventKey, event.lmsDue]), [["k", lmsDue], ["same", undefined]]);
+});

@@ -146,6 +146,8 @@ export interface CollectedEvent { eventKey: string; label: string }
 /** U86: an event the Google Calendar export writes — the one rule the picker offers by. A dated, confirmed event the student
  *  has not set aside (내가 뺌). A 취소 date, a 제안 and an undated event are never written, so they are not offered. */
 export function exportableCalendarEvent(e: Record<string, unknown>): boolean {
+  // U127: the assignment's LMS due date moved to another day; the gateway refuses to write it until the student looks again.
+  if (e.lmsDue) return false;
   const decision = (e.decision as { decision?: unknown } | null | undefined)?.decision;
   return (!!e.date && e.status === "confirmed" && decision !== "dismissed") || studentConfirmed(e) !== null;
 }

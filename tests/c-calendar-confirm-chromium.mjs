@@ -31,7 +31,7 @@ const CONFLICT = event(3, "proposed", "9월 16일 10:00 보강", "2026-09-16", "
 const NODATE = event(4, "proposed", "다음 시간 퀴즈", null, null, [], "the date expression is unresolved");
 
 function server() {
-  const state = { decisions: new Map(), posts: [], lists: 0, fault: null, hangLists: false, autoRemoved: false };
+  const state = { decisions: new Map(), posts: [], lists: 0, fault: null, hangLists: false, autoRemoved: false, autoLmsDue: false };
   const route = async r => {
     const url = new URL(r.request().url());
     if (url.origin !== origin) return r.abort();
@@ -46,7 +46,8 @@ function server() {
       state.lists++;
       if (state.hangLists) return new Promise(() => {});
       return r.fulfill({ json: { pending: false, cursor: null, events: [AUTO, FLAGGED, CONFLICT, NODATE].map(e => ({ ...e,
-        decision: state.decisions.get(e.eventKey) ?? null, decisionStale: false, ...state.autoRemoved && e === AUTO ? { removed: true } : {} })) } });
+        decision: state.decisions.get(e.eventKey) ?? null, decisionStale: false, ...state.autoRemoved && e === AUTO ? { removed: true } : {},
+        ...state.autoLmsDue && e === AUTO ? { lmsDue: { dueAt: "2026-09-23T14:59:00Z", date: "2026-09-23", time: "23:59" } } : {} })) } });
     }
     state.posts.push(body);
     await new Promise(done => setTimeout(done, 350)); // long enough to see the pending state and press again
@@ -160,6 +161,18 @@ try {
     assert.ok(box && box.x >= 0 && box.x + box.width <= width + 0.5, `${label}: the flagged row fits`);
     assert.ok(await a.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label}: no horizontal page scroll`);
     if (process.env.SHOT_DIR) await a.page.screenshot({ path: `${process.env.SHOT_DIR}/removed-${width}.png`, fullPage: false });
+    // U127: the assignment's LMS due date moved to another day. The confirmed date stays; the row says the LMS day changed.
+    srv.state.autoRemoved = false; srv.state.autoLmsDue = true;
+    await a.page.reload();
+    const moved = row(a.page, "9월 16일 10:00 실습");
+    await moved.getByText(/LMS 마감이 9\/23 23:59로 바뀌었어요/).waitFor();
+    assert.match(await moved.locator(".lms-ac-open").textContent(),
+      /^자동 확정 · LMS 마감이 9\/23 23:59로 바뀌었어요 · 확인해 주세요 · D-1 · .* · 2026-09-16 · 10:00 · /, `${label}: kept at its date and flagged`);
+    assert.equal(await moved.getAttribute("data-lms-due"), "2026-09-23", `${label}: the style hook names the LMS day`);
+    const movedBox = await moved.locator(".lms-ac-open").boundingBox();
+    assert.ok(movedBox && movedBox.x >= 0 && movedBox.x + movedBox.width <= width + 0.5, `${label}: the flagged row fits`);
+    assert.ok(await a.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label}: no horizontal page scroll`);
+    srv.state.autoLmsDue = false;
     if (process.env.SHOT_DIR) await a.page.screenshot({ path: `${process.env.SHOT_DIR}/stall-${width}.png`, fullPage: false });
     assert.deepEqual([...a.errors, ...b.errors], [], `${label}: no page errors`);
     await ctxA.close(); await ctxB.close();

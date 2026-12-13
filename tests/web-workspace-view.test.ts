@@ -100,3 +100,11 @@ test("DP04.14: a 403 names the account, and a write with no answer is an unknown
     reason: "응답을 받지 못해 Gmail에 초안이 만들어졌는지 알 수 없어요. 기록된 상태를 다시 읽었어요. 같은 내용으로 다시 시도해도 초안은 하나만 남아요." });
   assert.deepEqual(await runProof("gmail-read", {}, lost), { status: "failed", reason: "네트워크에 연결하지 못했어요. 다시 시도해 주세요." });
 });
+
+test("U127: an event whose LMS due date moved to another day is not offered for export until the student looks again", async () => {
+  const row = (eventKey: string, over: Record<string, unknown>) => ({ eventKey, status: "confirmed", date: "2026-12-17", time: null,
+    courseKey: "c", candidate: { text: eventKey }, decision: null, ...over });
+  const page = { events: [row("agrees", {}), row("moved", { lmsDue: { dueAt: "2026-12-24T14:59:00Z", date: "2026-12-24", time: "23:59" } })] };
+  assert.deepEqual(page.events.filter(exportableCalendarEvent).map(e => e.eventKey), ["agrees"]);
+  assert.deepEqual((await listCollectedEvents(answer(200, page)))?.map(e => e.eventKey), ["agrees"]);
+});

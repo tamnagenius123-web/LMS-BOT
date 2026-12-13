@@ -72,3 +72,21 @@ test("a 내가 확정 date is exported once at the student's date, said to be th
     assert.equal(writes.length, 1, "neither a dismissed nor an undecided date is written");
   } finally { s.close(); }
 });
+
+// U127: when the assignment's current LMS due_at names another day than the confirmed date, the calendar page carries
+// lmsDue. The export does not write that date silently: it is refused, naming why, until the student looks again.
+test("an event whose LMS due date moved to another day is refused for export, and nothing is written", async () => {
+  const writes: Record<string, unknown>[] = [];
+  const lmsDue = { dueAt: "2026-12-24T14:59:00Z", date: "2026-12-24", time: "23:59" };
+  const events = [{ ...proposal(1, "confirmed"), lmsDue }, proposal(2, "confirmed")];
+  const s = await setup({ api: calendarApi(writes), calendar: () => ({ page: async () => ({ events, cursor: null }) }) });
+  try {
+    await s.connected();
+    const refused = await s.call("/api/student/workspace/proof/calendar-event", tokenA, post({ eventKey: "course-a#item-1#0" }));
+    assert.equal(refused.status, 409);
+    assert.deepEqual(await refused.json(), { status: "refused", reason: "lms_due_changed", lmsDue });
+    assert.equal(writes.length, 0, "the moved deadline is not exported");
+    assert.equal((await s.call("/api/student/workspace/proof/calendar-event", tokenA, post({ eventKey: "course-a#item-2#0" }))).status, 200);
+    assert.equal(writes.length, 1, "an agreeing event still exports");
+  } finally { s.close(); }
+});

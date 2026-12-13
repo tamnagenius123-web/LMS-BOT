@@ -161,7 +161,14 @@ export interface CalendarEventData {
   // U82: present only on the effective event derived from the student's own decision (내가 확정) on a proposal: the
   // date and time above are then the student's, and `school` is what the school's text said, kept for the student to see.
   decidedBy?: CalendarStudentDecision;
+  // U127: present only when derived at read time: the event is confirmed (by the school or the student) and the current
+  // stored revision of its assignment gives an LMS due_at on another day. The stored event is never rewritten; readers
+  // show it beside the event, and the export refuses it until the student looks again (body-first stays).
+  lmsDue?: LmsDue;
 }
+
+/** U54/U127: an assignment's stored Canvas due_at and the KST day and time it names. */
+export interface LmsDue { dueAt: string; date: string; time: string }
 
 export interface CalendarStudentDecision {
   by: "student";

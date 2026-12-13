@@ -136,7 +136,13 @@ export async function handleStudentAttendanceReminders(request: Request, session
       const emitted = new Set((await store.receipts(owner)).map(receipt => reminderKey(receipt.reminder)));
       const due = scheduleReminders({ now, setting, subjects, emitted });
       for (const reminder of due) { await store.record(owner, reminder, now); emitted.add(reminderKey(reminder)); }
-      receipts = (await store.receipts(owner)).filter(receipt => reminderStands(receipt.reminder, subjects, now));
+      // U127: a standing reminder says when its event's LMS due date now names another day. Derived from the current
+      // event on each list, never stored, so it goes away when the days agree again.
+      receipts = (await store.receipts(owner)).filter(receipt => reminderStands(receipt.reminder, subjects, now)).map(receipt => {
+        const { lmsDue: _stored, ...reminder } = receipt.reminder;
+        const lmsDue = subjects.find(s => s.kind === reminder.kind && s.event.eventKey === reminder.eventKey)?.event.lmsDue;
+        return { ...receipt, reminder: lmsDue ? { ...reminder, lmsDue } : reminder };
+      });
       // U83: when the next one opens, so the page can list again at that moment instead of polling.
       nextOpensAt = nextReminderOpening({ now, setting, subjects, emitted });
     }

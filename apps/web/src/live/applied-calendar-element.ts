@@ -121,7 +121,10 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         if (offset !== null && offset < 0) box.dataset.when = "past";
         // U57: kept, never removed automatically; the student decides what to do with it.
         if (row.removed) box.dataset.removed = "";
-        const summary = [label, row.removed ? "학교에서 삭제됨 · 확인해 주세요" : null, when, course, row.periodStart, row.date, row.time,
+        // U127: the assignment's LMS due date now names another day. The confirmed date stays; the student looks again.
+        if (row.lmsDue) box.dataset.lmsDue = row.lmsDue.date;
+        const moved = row.lmsDue && `LMS 마감이 ${Number(row.lmsDue.date.slice(5, 7))}/${Number(row.lmsDue.date.slice(8, 10))} ${row.lmsDue.time}로 바뀌었어요 · 확인해 주세요`;
+        const summary = [label, row.removed ? "학교에서 삭제됨 · 확인해 주세요" : null, moved, when, course, row.periodStart, row.date, row.time,
           row.candidate.text, reason].filter(Boolean).join(" · ");
         const show = async () => {
           this.reading?.abort();

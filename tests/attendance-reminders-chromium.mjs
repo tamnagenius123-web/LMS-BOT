@@ -42,7 +42,9 @@ async function open(browser, width) {
     }
     if (command.action === "list") {
       if (state.windows.length && !state.receipts.length) state.receipts = [
-        { reminder: reminder("deadline:hw:1440", "deadline", null), emittedAt: "x", shownAt: null, acknowledgedAt: null },
+        // U127: the assignment's LMS due date moved to another day; the list says so beside the confirmed deadline.
+        { reminder: { ...reminder("deadline:hw:1440", "deadline", null), lmsDue: { dueAt: "2026-09-23T14:59:00Z", date: "2026-09-23", time: "23:59" } },
+          emittedAt: "x", shownAt: null, acknowledgedAt: null },
         { reminder: reminder("attendance:lec:1440", "attendance", "unconfirmed"), emittedAt: "x", shownAt: null, acknowledgedAt: null }];
       return route.fulfill({ json: { setting: { windows: state.windows, updatedAt: state.version ? `v${state.version}` : null }, receipts: state.receipts } });
     }
@@ -231,7 +233,7 @@ try {
     await rows.first().waitFor();
     const texts = await rows.allInnerTexts();
     assert.equal(texts.length, 2);
-    assert.match(texts[0], new RegExp(`마감 알림 · ${A.name} · 9/16\\(수\\) 18:00 마감 · 1일 전 알림`));
+    assert.match(texts[0], new RegExp(`마감 알림 · ${A.name} · 9/16\\(수\\) 18:00 마감 · 1일 전 알림 · LMS 마감이 9/23 23:59로 바뀌었어요 · 확인해 주세요`));
     assert.match(texts[1], /출석 알림 · 출석 미확인 \(출석 표시를 확인하지 못했어요\)/);
     assert.doesNotMatch(await s.pane.innerText(), /출석했|출석 완료|출석 처리했/);
     await s.page.waitForFunction(() => true);
