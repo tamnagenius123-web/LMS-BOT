@@ -12,6 +12,9 @@ import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-au
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { createNotebookNoteService } from "../../study/src/notebook-note-service.js";
 import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import { unwrapDomainReply } from "../../../packages/contracts/src/domain-paid.js";
+import { authorityName, isAppTenant } from "./durable/authority-scope.js";
+import type { UserSecretNamespace } from "./durable/user-secret.js";
 
 const noteSpan = pin.extend({ anchor: z.strictObject({
   kind: z.literal("span"), start: z.int().nonnegative(), end: z.int().positive(),
@@ -33,9 +36,22 @@ const command = z.discriminatedUnion("action", [
 ]);
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 
-// `answerModel` resolves the owner's generation port for MY07.3 answers. No route resolves on main yet
-// (no OpenRouter generation adapter has landed), so callers pass none and "ask" returns the verified passages
-// with reason no_route.
+/**
+ * MY07.3 production route: the student's own SSU gateway key, held and paid in their Secret DO (BK11 BYOK).
+ * Null (the answer falls back with reason no_route) without a Secret DO, for a non-app tenant, or while the student
+ * has no active own key. Refusals come back typed and surface as budget_wait / reauth_required fallbacks.
+ */
+export function notebookAnswerModel(secrets: UserSecretNamespace | undefined) {
+  return async (owner: { tenantId: string; userId: string }): Promise<ModelPort | null> => {
+    if (!secrets || !isAppTenant(owner.tenantId)) return null;
+    const stub = secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)));
+    if (!await stub.notebookAnswerReady(owner.tenantId, owner.userId)) return null;
+    return { generate: async request => unwrapDomainReply(await stub.generateNotebookAnswer(owner.tenantId, owner.userId, request)) };
+  };
+}
+
+// `answerModel` resolves the owner's generation port for MY07.3 answers (production passes notebookAnswerModel);
+// without one, "ask" returns the verified passages with reason no_route.
 export async function handleStudentNotebooks(request: Request, bucket: R2BucketLike | undefined,
   sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
   answerModel?: (owner: { tenantId: string; userId: string }) => Promise<ModelPort | null>): Promise<Response> {

@@ -43,19 +43,23 @@ function resolveFunding(sql: SqlPort, env: Readonly<Record<string, string | unde
     () => readPolicy() === serialized && currentStudent()) };
 }
 
+type StudentModelUse = "proposal" | "assignment" | "notebook";
 export function studentProposalReady(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
-  owner: string, currentStudent: () => boolean, use: "proposal" | "assignment" = "proposal"): boolean {
+  owner: string, currentStudent: () => boolean, use: StudentModelUse = "proposal"): boolean {
   try {
     const own = studentBazeGeneration(sql, env, owner, currentStudent);
     if (own) return own.current();
+    // MY07.3: notebook answers run only on the student's own gateway key (BK11 BYOK), never on operator funding.
+    if (use === "notebook") return false;
     resolveFunding(sql, env, owner, currentStudent, use); return true;
   } catch { return false; }
 }
 
 export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
   owner: string, request: ModelRequest, currentStudent: () => boolean, http: typeof fetch = fetch,
-  use: "proposal" | "assignment" = "proposal") {
-  const allowed = use === "assignment" ? request.task === "form-draft" : ["summary-notes", "exam-prep"].includes(request.task);
+  use: StudentModelUse = "proposal") {
+  const allowed = use === "assignment" ? request.task === "form-draft" : use === "notebook" ? request.task === "notebook-answer"
+    : ["summary-notes", "exam-prep"].includes(request.task);
   if (request.tenantId !== owner || !allowed)
     throw new ModelFault("invalid_input", "invalid student proposal scope");
   // BK11: the student's own gateway key pays first; no operator policy is needed for it.
@@ -65,6 +69,7 @@ export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<
     if (!currentStudent()) throw unavailable();
     return result;
   }
+  if (use === "notebook") throw unavailable();
   const { credentials, connection, policy, current } = resolveFunding(sql, env, owner, currentStudent, use);
   const counter = new SqlitePaidCounter(sql, owner, () => billingDay.format(Date.now()), {
     capUSD: policy.capUSD, subBudgetsUSD: { generation: policy.generationUSD },
