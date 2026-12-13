@@ -1,7 +1,6 @@
 // Bootstrap only: storage → option resolution → CSS injection → mount (see core/context.ts).
 // ?mode=preview and file: open the synthetic story; the normal URL opens the same workspace over the student's real
 // data (live/boot.ts, DP03.2), with student-live's surfaces in the settings view.
-import "./zod-jitless.js"; // first: no eval probe under the CSP (DP04.24)
 import baseCss from "./core/base.css";
 import { boot, readReadback } from "./core/context.js";
 import { resolveReadback } from "./live-readback.js";

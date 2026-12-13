@@ -83,7 +83,8 @@ const [html, demo, bundle] = await Promise.all([
   readFile(new URL("index.html", root), "utf8"),
   promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/export-demo-readback.ts"], { cwd: repo, encoding: "utf8" }),
   build({
-    stdin: { contents: `import "lms:registry";\nimport ${JSON.stringify(fileURLToPath(new URL("src/main.ts", root)))};`,
+    // zod-jitless first (DP04.24): the registry's shared modules may parse at load, and zod must not probe eval under the CSP.
+    stdin: { contents: `import ${JSON.stringify(fileURLToPath(new URL("src/zod-jitless.ts", root)))};\nimport "lms:registry";\nimport ${JSON.stringify(fileURLToPath(new URL("src/main.ts", root)))};`,
       resolveDir: fileURLToPath(root), loader: "ts", sourcefile: "entry.ts" },
     bundle: true, platform: "browser", target: "es2022", format: "iife",
     write: false, minify: true, legalComments: "inline", plugins: [withRegistry, cssText, zodEnglishOnly],

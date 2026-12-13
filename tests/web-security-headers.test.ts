@@ -50,6 +50,17 @@ test("the app document carries the production header set on 200, HEAD and 304", 
   assert.equal(notModified.status, 304); assertProductionHeaders(notModified);
 });
 
+test("an option payload marked data-lms-option is hashed whatever its type, and an unmarked text block is not", async () => {
+  // DP04.18 2a ships each inert option as <script type="text/plain" data-lms-option="b"> (to become text/x-lms-option);
+  // its loader runs a <script> with byte-identical text, which only the hash of that marked block allows.
+  const payload = "optionD();", note = "not an option";
+  const body = html().replace("</body>", `<script type="text/plain" data-lms-option="d">${payload}</script>`
+    + `<script type="text/plain">${note}</script></body>`);
+  const csp = policy(await withStudentWeb(gateway, () => body, hex(body)).fetch(new Request(origin + "/")));
+  assert.ok(csp.get("script-src")!.includes(sha(payload)));
+  assert.ok(!csp.get("script-src")!.includes(sha(note)));
+});
+
 test("the JSON data block is not trusted as script, and gateway responses are left as they were", async () => {
   const body = html(), worker = withStudentWeb(gateway, () => body, hex(body));
   const csp = policy(await worker.fetch(new Request(origin + "/")));

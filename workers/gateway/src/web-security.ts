@@ -3,8 +3,9 @@
 // Scripts run only when their exact text is in the policy: the sha256 of every inline <script> the document can run,
 // computed from the served HTML (once per revision by the caller). No 'unsafe-inline', 'unsafe-eval', host, blob:,
 // data: or 'strict-dynamic' source, so an injected script or a constructed one is blocked and reported
-// (securitypolicyviolation). `text/x-lms-option` blocks are inert option payloads (DP04.18 2a): the browser never runs
-// them, and their loader activates one by inserting a <script> with byte-identical text, which this hash allows.
+// (securitypolicyviolation). A block marked `data-lms-option` is an inert option payload (DP04.18 2a, typed text/plain
+// or text/x-lms-option so the browser never runs it); its loader (apps/web/src/options/lazy.ts) activates it by
+// inserting a <script> with byte-identical text, which this hash allows. An unmarked non-JS block is never trusted.
 // Styles keep 'unsafe-inline' (the app writes style attributes); fonts come from the one CDN the CSS names; requests
 // go to this origin only; nothing may frame the page. The slide preview is a sandboxed, script-less srcdoc frame,
 // which inherits this policy and needs no frame-src.
@@ -19,7 +20,7 @@ export function runnableScripts(html: string): string[] {
   for (const [, attributes = "", text = ""] of html.matchAll(SCRIPT)) {
     if (/\bsrc\s*=/i.test(attributes)) continue; // an external script is not allowed by any source here
     const type = TYPE.exec(attributes), value = (type?.[1] ?? type?.[2] ?? type?.[3] ?? "").trim().toLowerCase();
-    if (RUNNABLE.has(value)) texts.push(text);
+    if (RUNNABLE.has(value) || /\sdata-lms-option\s*=/i.test(attributes)) texts.push(text);
   }
   return texts;
 }
