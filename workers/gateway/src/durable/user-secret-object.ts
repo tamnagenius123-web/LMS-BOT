@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { authorityName } from "./authority-scope.js";
 import type { UserIdentityNamespace } from "./user-identity.js";
-import { currentAppSession } from "../browser-auth.js";
+import { domainSessionCurrent } from "./domain-session.js";
 import { domainSpeechAudio } from "./domain-speech-audio.js";
 import { r2ObjectStore, type R2BucketLike } from "../../../../packages/vault/src/r2-object-store.js";
 import { doSqlPort, type DoStorageLike } from "./do-sql.js";
@@ -20,13 +20,7 @@ export class UserSecretDORuntime extends DurableObject {
       async tenantId => env.USER_SECRET.idFromName(await authorityName("secret", tenantId)).toString() === ctx.id.toString(),
       undefined, {
         audio: env.VAULT && domainSpeechAudio(r2ObjectStore(env.VAULT)),
-        async sessionCurrent(a) {
-          if (!env.USER_IDENTITY) return false;
-          const identity = env.USER_IDENTITY.get(env.USER_IDENTITY.idFromName(await authorityName("identity", a.tenantId)));
-          const s = currentAppSession(await identity.readSession(a.tenantId, a.sessionDigest));
-          return !!s && s.tenantId === a.tenantId && s.userId === a.userId && s.studentMemoryVerified === true
-            && s.enabledCapabilities.includes("read-source");
-        },
+        sessionCurrent: domainSessionCurrent(env.USER_IDENTITY),
       }, { objects: env.VAULT && r2ObjectStore(env.VAULT) });
   }
   fetch() { return Response.json({ error: "rpc_only" }, { status: 404 }); }
@@ -63,5 +57,6 @@ export class UserSecretDORuntime extends DurableObject {
   providerRegister(...args: Parameters<UserSecretAuthority["providerRegister"]>) { return this.impl.providerRegister(...args); }
   providerStatus(...args: Parameters<UserSecretAuthority["providerStatus"]>) { return this.impl.providerStatus(...args); }
   usage(...args: Parameters<UserSecretAuthority["usage"]>) { return this.impl.usage(...args); }
+  paidRequestStates(...args: Parameters<UserSecretAuthority["paidRequestStates"]>) { return this.impl.paidRequestStates(...args); }
   providerValidate(...args: Parameters<UserSecretAuthority["providerValidate"]>) { return this.impl.providerValidate(...args); }
 }

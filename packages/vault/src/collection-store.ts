@@ -1,7 +1,7 @@
 import { artifactRef, refKey, type Artifact, type ArtifactRef } from "../../contracts/src/artifacts.js";
 import type { CollectionSnapshot, CollectionStore, CourseResult, CourseTarget, DailyBudgetSnapshot, RawItem,
   SourceSyncState } from "../../contracts/src/collection.js";
-import { hashValue, revisionIdOf } from "../../core/src/collection.js";
+import { hashValue, rawContentHash, revisionIdOf } from "../../core/src/collection.js";
 import type { ObjectStorePort } from "./object-store.js";
 import { VaultStore } from "./vault-store.js";
 
@@ -148,9 +148,7 @@ export class PersistentCollectionStore implements CollectionStore {
         || artifact.producer.pluginId !== "lms-watch"
         || artifact.artifactId !== `${await this.namespace}/raw/${encodeURIComponent(target.sourceId)}/${encodeURIComponent(raw.itemId)}`)
       throw new Error("raw collection owner or target scope mismatch");
-    const hash = await hashValue([raw.itemId, raw.modifiedAt, raw.kind, raw.title, raw.body,
-      raw.sourceLocator, raw.weekKey ?? null, raw.attachments.map(a => [a.name, a.sourceLocator])]);
-    if (hash !== artifact.contentHash) throw new Error("raw collection content mismatch");
+    if (await rawContentHash(raw) !== artifact.contentHash) throw new Error("raw collection content mismatch");
   }
   async commitRaw(target: CourseTarget, artifact: Artifact<RawItem>): Promise<boolean> {
     await this.current(); await this.checkRaw(target, artifact);

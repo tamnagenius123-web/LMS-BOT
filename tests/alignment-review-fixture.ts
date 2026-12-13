@@ -9,9 +9,10 @@ import type { TranscriptData } from "../packages/contracts/src/speech.js";
 export function alignmentFixtureParts(tenantId: string) {
   const book: ArtifactRef = { tenantId, artifactId: "material-ds", revisionId: "rev-1" };
   const handout: ArtifactRef = { tenantId, artifactId: "material-ds-handout", revisionId: "rev-1" };
-  const parsed = (ref: ArtifactRef, blocks: readonly [number, string][]): DocumentParseResult => ({
+  const parsed = (ref: ArtifactRef, blocks: readonly (readonly [number, string, "heading"?])[]): DocumentParseResult => ({
     markdown: blocks.map(([, t]) => t).join("\n"),
-    blocks: blocks.map(([page, text], index) => ({ index, kind: "paragraph", text, level: null, markdownSpan: { start: 0, end: 1 },
+    blocks: blocks.map(([page, text, heading], index) => ({ index, kind: heading ?? "paragraph", text, level: heading ? 1 : null,
+      markdownSpan: { start: 0, end: 1 },
       leaf: { kind: "source", ref: { ...ref, anchor: { kind: "page", page } } } })),
     receipt: { tenantId, source: ref, sourceSha256: "f".repeat(64), fileType: "pdf", parser: { id: "fixture", version: "1" },
       markdownSha256: "0".repeat(64), blockCount: blocks.length, pageCount: 9,
@@ -36,18 +37,26 @@ export function alignmentFixtureParts(tenantId: string) {
   return { book, handout, parsed, transcript };
 }
 
-export async function alignmentFixture(tenantId: string, recording: ArtifactRef, transcriptRef: ArtifactRef): Promise<MappingRunData> {
+// U46.2: with sections, the book carries its own chapter headings (3장 스택 on p.140, 4장 큐 on p.143); the handout
+// never has one, so its anchors stay page-only.
+export async function alignmentFixture(tenantId: string, recording: ArtifactRef, transcriptRef: ArtifactRef,
+  options: { sections?: boolean; typoReview?: MappingRunData["typoReview"] } = {}): Promise<MappingRunData> {
   const { book, handout, parsed, transcript } = alignmentFixtureParts(tenantId);
   const anchors = [
     ...await cutMaterialAnchors({ edition: "3판", parse: parsed(book, [
-      [141, "스택은 후입선출 구조이다."], [142, "push 연산은 원소를 맨 위에 넣는다."], [144, "큐는 선입선출 구조이다."]]) }),
+      ...(options.sections ? [[140, "3장 스택", "heading"] as const] : []),
+      [141, "스택은 후입선출 구조이다."], [142, "push 연산은 원소를 맨 위에 넣는다."],
+      ...(options.sections ? [[143, "4장 큐", "heading"] as const] : []),
+      [144, "큐는 선입선출 구조이다."]]) }),
     ...await cutMaterialAnchors({ edition: "2026 유인물", parse: parsed(handout, [[1, "큐는 선입선출 구조이다!"]]) }),
   ];
   const run = mapTranscriptToAnchors(transcriptRef, transcript,
     { recording, courseKey: transcript.courseKey, meetingId: "2026-12-14" }, anchors);
-  // U47 leaves suspected typos to a later reasoning stage; one is added here
+  // U47 leaves suspected typos to the U48.2 reasoning stage; one verbatim-quoted proposal stands in for its output here,
   // so the review can show that a typo proposal never edits the material.
-  const results = run.results.map(r => r.span.segmentIndex === 0 && r.primary
-    ? { ...r, textbookTypos: [{ heard: "후입선출", suggested: "후입 선출", anchorId: r.primary.anchorId }] } : r);
-  return { ...run, results };
+  const typoReview = options.typoReview ?? "checked";
+  const results = run.results.map(r => typoReview === "checked" && r.span.segmentIndex === 0 && r.primary
+    ? { ...r, textbookTypos: [{ quote: "후입선출", suggested: "후입 선출", anchorId: r.primary.anchorId, blockIndex: r.primary.blockIndex,
+      page: r.primary.page }] } : r);
+  return { ...run, results, typoReview };
 }

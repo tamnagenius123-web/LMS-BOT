@@ -80,7 +80,8 @@ export async function handleStudentRecordingAlignment(
       if (head?.kind !== "MappingResult" || head.tenantId !== auth.tenantId) continue;
       const parsed = mappingRunSchema.safeParse(head.data);
       if (!parsed.success) continue;
-      const run = parsed.data, of = run.recording.recording;
+      // U48.2: a run stored before the typo stage existed never ran it, so it reads as not enabled.
+      const run = { ...parsed.data, typoReview: parsed.data.typoReview ?? "not-enabled" as const }, of = run.recording.recording;
       // Only the caller's own uploads: recordings/<owner>/<sha256>, whose revision is that hash.
       const hash = of.artifactId.startsWith(mine) ? of.artifactId.slice(mine.length) : "";
       if (of.tenantId !== auth.tenantId || !/^[a-f0-9]{64}$/.test(hash) || of.revisionId !== hash
@@ -112,7 +113,10 @@ export async function handleStudentRecordingAlignment(
         const run = mappingRunSchema.safeParse((await vault.readRevision(attempt.mapping))?.data);
         if (!run.success) { recordings.push({ ...base, state: "pending" }); continue; }
         const results = run.data.results;
-        recordings.push({ ...base, state: "mapped", page: results.find(r => r.state === "mapped")?.primary?.page ?? null,
+        const first = results.find(r => r.state === "mapped")?.primary ?? null;
+        // U46.2: the section is the material's own heading over that span, citing its page; none is ever invented.
+        recordings.push({ ...base, state: "mapped", page: first?.page ?? null,
+          section: first?.section ? { heading: first.section.heading, page: first.section.page } : null,
           unresolved: results.filter(r => r.state !== "mapped").length });
       }
     }

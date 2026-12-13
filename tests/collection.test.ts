@@ -185,6 +185,18 @@ test("body precedes diff; same revision is idempotent, changed body creates an i
     requestUnits: ports.store.states.get(target("c1").sourceId)!.dailyBudget.requestsUsed }));
 });
 
+test("U31.1: a title-only edit is a new revision and counts as changed; the stored original carries the new title", async () => {
+  const ports = fixture(); let title = "Fixture";
+  ports.source.body = async (t, h) => ({ ...body(t, h), title });
+  const r1 = (await collectRound(round("r1"), ports)).data;
+  assert.equal((await collectRound(round("r1b"), ports)).data.results[0]!.snapshot.newRevisionRefs.length, 0, "unchanged: no revision");
+  title = "Fixture (renamed by the school)";
+  const r2 = (await collectRound(round("r2"), ports)).data;
+  assert.equal(r2.results[0]!.snapshot.newRevisionRefs.length, 1, "a renamed title is a new immutable revision");
+  assert.deepEqual(diffRounds(r1, r2).totals, { added: 0, changed: 1, removed: 0 });
+  assert.equal([...ports.store.raw.values()].at(-1)!.data.title, "Fixture (renamed by the school)");
+});
+
 test("a body reverting A → B → A is a change, and the next change is reported from the reverted revision", async () => {
   const ports = fixture(); let text = "A", at = Date.now();
   ports.now = () => new Date(at += 1000).toISOString();

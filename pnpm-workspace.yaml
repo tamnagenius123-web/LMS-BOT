@@ -7,6 +7,9 @@ allowBuilds:
   # platform binary (@agent-browser/cli-linux-x64-gnu) directly, so no install script runs.
   agent-browser: false
   esbuild: true
+  # DEP02: workerd's postinstall only verifies and relinks its launcher; Miniflare resolves the pinned platform binary
+  # (@cloudflare/workerd-linux-64) itself, so no install script runs.
+  workerd: false
 # kordoc (SK08.2) optional native engines: OCR (onnxruntime-node, tokenizers), image/PDF
 # rasterizing (sharp, pdfium) and QR (zxing-wasm). None can run in a Worker isolate, and
 # installing them would add ~430 MB to every CI install. Text/table parsing does not use them.

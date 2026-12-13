@@ -11,7 +11,8 @@ import type { TranscriptData, TranscriptSegment } from "./speech.js";
 // keeps its candidates. The four kinds of claim stay separate: lecturer
 // speech (verbatim), material text (the anchor's), proposed STT corrections
 // and suspected textbook typos. Nothing here rewrites the transcript or the
-// material; suspected typos need a reasoning stage and are empty here.
+// material; suspected typos come from a separate reasoning stage (U48.2,
+// TextbookTypoPort below) and are empty in this deterministic slice.
 
 export const MAPPING_ALGORITHM = "bigram-containment/v1";
 export const CANDIDATE_MIN = 0.3; // minimum share of the anchor's bigrams heard in the span
@@ -22,8 +23,18 @@ export const ACCEPT_MARGIN = 0.15; // the primary must lead the runner-up by thi
 // course and meeting.
 export interface AttributedRecording { recording: ArtifactRef; courseKey: string; meetingId: string }
 
-export interface AnchorCandidate { anchorId: string; material: ArtifactRef; edition: string; page: number | null; blockIndex: number; score: number }
+// U46.2: the section (단원) an anchor sits under — the nearest heading block at or before it in the same material
+// revision, citing that heading's own page. Null when the material has no heading before the anchor: a section is
+// never invented. Runs stored before U46.2 carry no section field at all, which reads as null.
+export interface MaterialSection { heading: string; page: number | null; anchorId: string }
+export interface AnchorCandidate {
+  anchorId: string; material: ArtifactRef; edition: string; page: number | null; blockIndex: number; score: number;
+  section?: MaterialSection | null;
+}
 export interface CorrectionProposal { heard: string; suggested: string; anchorId: string }
+// U48.2: a suspected textbook typo. The quote is exact text of the span's anchored material block (a quote that does not
+// occur verbatim there is dropped, never shown); it cites that block and page. A proposal only: never applied.
+export interface TextbookTypo { quote: string; suggested: string; anchorId: string; blockIndex: number; page: number | null }
 
 export interface MappingResult {
   span: { segmentIndex: number; startSeconds: number; endSeconds: number };
@@ -35,7 +46,36 @@ export interface MappingResult {
   lecturerSpeech: string;          // verbatim transcript text of the span
   materialText: string | null;     // the primary anchor's own text
   sttCorrections: readonly CorrectionProposal[];
-  textbookTypos: readonly CorrectionProposal[];
+  textbookTypos: readonly TextbookTypo[];
+}
+
+// U48.2: whether the typo stage ran for this run. not-enabled: no stage is bound (production until a task type for it is
+// admitted, ROUND5_DELTA section 1.3); no-student-key: the stage runs only on the student's own key and they have none;
+// failed: the stage was asked and did not answer. Runs stored before U48.2 carry no field and read as not-enabled.
+export type TypoReviewState = "checked" | "no-student-key" | "not-enabled" | "failed";
+export interface TextbookTypoRequest {
+  tenantId: string; userId: string; runId: string;
+  spans: readonly { segmentIndex: number; lecturerSpeech: string; anchorId: string; materialText: string; page: number | null }[];
+}
+export type TextbookTypoReply =
+  | { status: "proposed"; typos: readonly { segmentIndex: number; anchorId: string; quote: string; suggested: string }[] }
+  | { status: "no-student-key" };
+// The reasoning stage. Its binding (the student's own key, model routing and the paid counter) lands with the task type.
+export interface TextbookTypoPort { propose(request: TextbookTypoRequest): Promise<TextbookTypoReply> }
+
+// Keeps only proposals whose quote occurs verbatim in the block of that span's own primary anchor.
+export function acceptTextbookTypos(results: readonly MappingResult[], reply: Extract<TextbookTypoReply, { status: "proposed" }>,
+  anchors: ReadonlyMap<string, { blockIndex: number; page: number | null; text: string }>): MappingResult[] {
+  return results.map(result => {
+    const primary = result.state === "mapped" ? result.primary : null, block = primary ? anchors.get(primary.anchorId) : undefined;
+    if (!primary || !block) return result;
+    const typos = reply.typos.filter(t => t.segmentIndex === result.span.segmentIndex && t.anchorId === primary.anchorId
+      && typeof t.quote === "string" && t.quote.trim().length > 0 && block.text.includes(t.quote)
+      && typeof t.suggested === "string" && t.suggested.trim().length > 0 && t.suggested !== t.quote);
+    const seen = new Set<string>();
+    return { ...result, textbookTypos: typos.filter(t => !seen.has(t.quote + "\u0000" + t.suggested) && !!seen.add(t.quote + "\u0000" + t.suggested))
+      .map(t => ({ quote: t.quote, suggested: t.suggested, anchorId: primary.anchorId, blockIndex: block.blockIndex, page: block.page })) };
+  });
 }
 
 // U48.1: one mapping attempt per attributed recording revision, recorded
@@ -60,6 +100,7 @@ export interface MappingRunData {
   recording: AttributedRecording;
   materials: readonly ArtifactRef[];
   results: readonly MappingResult[];
+  typoReview?: TypoReviewState; // U48.2; absent on runs stored before it (read as not-enabled)
 }
 
 const normalize = (text: string): string => text.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -95,11 +136,30 @@ export function assertAttributed(recording: AttributedRecording, transcript: Map
   if (transcript.courseKey !== recording.courseKey) throw new Error("transcript and recording belong to different courses");
 }
 
+// For every anchor, the nearest heading at or before it within its own material revision, in reading order.
+function sectionsOf(anchors: readonly MaterialAnchor[]): Map<string, MaterialSection | null> {
+  const byMaterial = new Map<string, MaterialAnchor[]>();
+  for (const anchor of anchors) {
+    const key = JSON.stringify([anchor.material.tenantId, anchor.material.artifactId, anchor.material.revisionId]);
+    byMaterial.set(key, [...(byMaterial.get(key) ?? []), anchor]);
+  }
+  const out = new Map<string, MaterialSection | null>();
+  for (const list of byMaterial.values()) {
+    let current: MaterialSection | null = null;
+    for (const anchor of [...list].sort((a, b) => a.block.index - b.block.index)) {
+      if (anchor.block.kind === "heading") current = { heading: anchor.block.text.trim(), page: anchor.page, anchorId: anchor.anchorId };
+      out.set(anchor.anchorId, current);
+    }
+  }
+  return out;
+}
+
 export function mapTranscriptToAnchors(
   transcript: ArtifactRef, data: MappingTranscript, recording: AttributedRecording, anchors: readonly MaterialAnchor[],
 ): MappingRunData {
   assertAttributed(recording, data);
   const materials = new Map<string, ArtifactRef>();
+  const sections = sectionsOf(anchors);
   const prepared = [...anchors]
     .sort((a, b) => a.anchorId < b.anchorId ? -1 : a.anchorId > b.anchorId ? 1 : 0)
     .map(anchor => {
@@ -116,7 +176,7 @@ export function mapTranscriptToAnchors(
       for (const g of grams) if (heard.has(g)) hit++;
       const score = Math.round((hit / grams.size) * 1000) / 1000;
       return score >= CANDIDATE_MIN ? [{ anchorId: anchor.anchorId, material: anchor.material, edition: anchor.edition,
-        page: anchor.page, blockIndex: anchor.block.index, score }] : [];
+        page: anchor.page, blockIndex: anchor.block.index, score, section: sections.get(anchor.anchorId) ?? null }] : [];
     }).sort((a, b) => b.score - a.score || (a.anchorId < b.anchorId ? -1 : 1));
     const [best, runnerUp] = candidates;
     const base = { span: { segmentIndex: segment.index, startSeconds: segment.startSeconds, endSeconds: segment.endSeconds },

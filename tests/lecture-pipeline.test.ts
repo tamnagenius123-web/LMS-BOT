@@ -92,7 +92,7 @@ test("with a host bound, the cursor walks every step to the stitched transcript"
     "media-stitch.stitch": e => { seen.push(e.input); return { status: "complete", transcript: ref("transcript") }; },
   });
   const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt,
-    { host, speechProfile: { id: "synthetic-profile" } as never, overview });
+    { host, speechProfile: async () => ({ id: "synthetic-profile" }) as never, overview });
   await pipeline.run(authority, authorize, receipt);
   assert.deepEqual(hostCalls, ["media-download.prepare", "media-download.complete", "media-audio.extract"]);
   assert.deepEqual(media.calls, ["media-resolve.resolve", "media-transcribe.transcribe", "media-stitch.stitch"]);
@@ -117,15 +117,14 @@ test("a budget wait maps to the OR05 waiting_budget state and resumes on a later
       : { status: "waiting_budget", bundle: ref("bundle"), chunks: [], accountedUSD: 0, reason: "daily cap reached" },
     "media-stitch.stitch": () => ({ status: "complete", transcript: ref("transcript") }),
   });
-  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: { id: "p" } as never, overview });
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: async () => ({ id: "p" }) as never, overview });
   await pipeline.run(authority, authorize, receipt);
   const waiting = await pipeline.read(owner, video);
   assert.deepEqual([waiting?.step, waiting?.state, waiting?.reason], ["transcribe", "waiting_budget", "waiting_budget: daily cap reached"]);
   budget = true;
   await pipeline.run(authority, authorize);
-  assert.equal((await pipeline.read(owner, video))?.state, "running", "the next run resumes transcription and advances");
-  await pipeline.run(authority, authorize);
-  assert.equal((await pipeline.read(owner, video))?.state, "completed");
+  // LV02.2: a resumed cursor walks on as far as it can in one visit, like a freshly drained one.
+  assert.equal((await pipeline.read(owner, video))?.state, "completed", "the next run resumes transcription and reaches the stitched transcript");
 });
 
 test("an unbound media action blocks instead of failing, and a refused dispatch fails", async () => {

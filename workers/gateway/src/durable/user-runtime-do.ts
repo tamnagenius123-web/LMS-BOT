@@ -22,6 +22,9 @@ import type { NotebookDensePort } from "./user-knowledge.js";
 import type { CourseEmbeddingBindings } from "./course-embedding-runtime.js";
 import type { CourseOwner } from "./course-embedding-policy.js";
 import { isAppTenant } from "./authority-scope.js";
+import { sharedRuntime } from "./runtime-scope.js";
+import { adoptOwnerRows, exportOwnerRows, ownerAdopted, prepareAdoption, releaseOwnerRows,
+  type Owner, type OwnerRowBatch } from "./runtime-owner-rows.js";
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
@@ -127,6 +130,7 @@ export class BrowserTaskStore {
 
 export interface UserRuntimeStateLike {
   storage: DoStorageLike;
+  id?: { toString(): string };
 }
 
 // The gateway state object. One instance holds the session store, the
@@ -147,6 +151,7 @@ export class UserRuntimeDO {
   private readonly studentConnections: StudentConnectionStore;
   private readonly loginHandoffs: LoginHandoffStore;
   private readonly quizzes: QuizAttempts;
+  private readonly instance: string | null;
 
   constructor(
     state: UserRuntimeStateLike,
@@ -165,9 +170,27 @@ export class UserRuntimeDO {
     this.studentConnections = new StudentConnectionStore(this.sql, this.env);
     this.loginHandoffs = new LoginHandoffStore(this.sql);
     this.quizzes = new QuizAttempts(this.sql);
+    prepareAdoption(this.sql);
+    this.instance = state.id?.toString() ?? null;
     this.sql.run(`CREATE TABLE IF NOT EXISTS legacy_connection_epochs (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, epoch INTEGER NOT NULL,
       PRIMARY KEY (tenant_id, user_id)) STRICT`);
+  }
+
+  // GW07 read-through: a tenant shard adopts its owner's rows from the shared instance once, in bounded batches.
+  async runtimeOwnerAdopted(owner: Owner): Promise<boolean> { return ownerAdopted(this.sql, owner); }
+  async runtimeExportOwner(owner: Owner, limit: number): Promise<OwnerRowBatch[]> {
+    if (!isAppTenant(owner.tenantId)) throw new Error("only app tenants move to a runtime shard");
+    return exportOwnerRows(this.sql, owner, limit);
+  }
+  async runtimeAdoptOwner(owner: Owner, batches: readonly OwnerRowBatch[], complete: boolean): Promise<{ present: number; instance: string | null }> {
+    if (!isAppTenant(owner.tenantId)) throw new Error("only app tenants move to a runtime shard");
+    return { present: adoptOwnerRows(this.sql, owner, batches, complete), instance: this.instance };
+  }
+  /** Deletes the exported rows once another, identified instance holds them; null when that cannot be shown. */
+  async runtimeReleaseOwner(owner: Owner, batches: readonly OwnerRowBatch[], adopter: string | null): Promise<number | null> {
+    if (!isAppTenant(owner.tenantId) || adopter === null || this.instance === null || adopter === this.instance) return null;
+    return releaseOwnerRows(this.sql, owner, batches);
   }
 
   // Issue #833 handoff leases, one per owner key.
@@ -416,6 +439,10 @@ export interface UserRuntimeStubLike {
   quizSave?: UserRuntimeDO["quizSave"];
   quizAnswer?: UserRuntimeDO["quizAnswer"];
   quizDiagnosis?: UserRuntimeDO["quizDiagnosis"];
+  runtimeOwnerAdopted?: UserRuntimeDO["runtimeOwnerAdopted"];
+  runtimeExportOwner?: UserRuntimeDO["runtimeExportOwner"];
+  runtimeAdoptOwner?: UserRuntimeDO["runtimeAdoptOwner"];
+  runtimeReleaseOwner?: UserRuntimeDO["runtimeReleaseOwner"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
   revokeSessionFence(digest: string): Promise<void>;
@@ -453,9 +480,8 @@ export interface UserRuntimeNamespaceLike {
 // the durable object instead of failing closed with 503.
 export function runtimeBrowserEnv(
   namespace: UserRuntimeNamespaceLike,
-  instanceName = "gateway",
 ): Required<BrowserAuthEnv> {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+  const stub = sharedRuntime(namespace);
   return {
     APP_SESSIONS: { readSession: (digest) => stub.readSession(digest) },
     BROWSER_TASKS: {
@@ -471,8 +497,8 @@ export function runtimeBrowserEnv(
 
 // The handoff lease store (issue #833) on the shared runtime object:
 // pending owners have no tenant authority yet, so leases live here.
-export function runtimeLoginHandoffs(namespace: UserRuntimeNamespaceLike, instanceName = "gateway"): HandoffStorePort {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+export function runtimeLoginHandoffs(namespace: UserRuntimeNamespaceLike): HandoffStorePort {
+  const stub = sharedRuntime(namespace);
   return {
     read: async key => {
       if (!stub.loginHandoffRead) throw new Error("handoff store unavailable");
@@ -512,9 +538,8 @@ export interface StudentConnectionPorts {
 
 export function runtimeStudentConnectionEnv(
   namespace: UserRuntimeNamespaceLike,
-  instanceName = "gateway",
 ): StudentConnectionPorts {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+  const stub = sharedRuntime(namespace);
   return {
     sealCredential: (tenantId, userId, material) => stub.studentSealCredential(tenantId, userId, material),
     connectionStatus: (tenantId, userId) => stub.studentConnectionStatus(tenantId, userId),
@@ -529,9 +554,8 @@ export function runtimeStudentConnectionEnv(
 
 export function runtimeProviderEnv(
   namespace: UserRuntimeNamespaceLike,
-  instanceName = "gateway",
 ): Required<ProviderEnvPorts> {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+  const stub = sharedRuntime(namespace);
   return {
     PROVIDER_STATUS: (tenantId, userId) => stub.providerStatus(tenantId, userId),
     PROVIDER_VALIDATE: (tenantId, userId, connectionId) => stub.providerValidate(tenantId, userId, connectionId),
