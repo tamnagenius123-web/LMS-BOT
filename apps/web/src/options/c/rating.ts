@@ -20,6 +20,9 @@ const states = new Map<string, Draft>();
 if (typeof document !== "undefined") document.addEventListener(ACCOUNT_CHANGED_EVENT, () => states.clear());
 const fresh = (): Draft => ({ rating: null, reasons: new Set(), purpose: null, text: "", requestId: crypto.randomUUID(), status: "idle", message: "", expired: false });
 let drafts: RatableDraft[] = [], loadedAt = 0, loading: Promise<void> | null = null, unreadable = false;
+// The box the view mounted last: a re-render while the list is still loading mounts a new box, and the finished read
+// paints that one, not the detached box it was started from (else the new box stays empty until the next render).
+let current: HTMLElement | null = null;
 // A refusal or a conflicting earlier rating is final: sending again cannot succeed, so no 보내기 is offered (DP04.9).
 const FINAL: ReadonlySet<SendResult> = new Set(["refused", "conflict"]);
 
@@ -46,11 +49,11 @@ function paint(box: HTMLElement): void {
     + `<button type="button" class="btn btn-sm" data-rate-reload>평가할 결과 다시 불러오기</button>` : drafts.map(card).join("");
 }
 
-function load(box: HTMLElement, read: () => Promise<RatableDraft[] | null>): void {
+function load(read: () => Promise<RatableDraft[] | null>): void {
   loading = read().then(list => {
     loading = null; unreadable = list === null;
     if (list) { drafts = list; loadedAt = Date.now(); }
-    if (box.isConnected) paint(box);
+    if (current?.isConnected) paint(current);
   });
 }
 
@@ -60,15 +63,15 @@ export function mountRatings(host: HTMLElement, deps: { load: () => Promise<Rata
     box = document.createElement("div"); box.className = "c-rates"; host.append(box);
     bindSignIn(box);
     box.addEventListener("click", e => {
-      if ((e.target as Element).closest("[data-rate-reload]")) { if (!loading) { unreadable = false; paint(box!); load(box!, deps.load); } return; }
+      if ((e.target as Element).closest("[data-rate-reload]")) { if (!loading) { unreadable = false; paint(box!); load(deps.load); } return; }
       void onClick(e, box!, deps.send);
     });
     box.addEventListener("change", e => onChange(e));
     box.addEventListener("input", e => onChange(e));
   }
-  paint(box);
+  current = box; paint(box);
   if (Date.now() - loadedAt < 30_000 || loading) return;
-  load(box, deps.load);
+  load(deps.load);
 }
 
 function stateOf(e: Event): Draft | null {
