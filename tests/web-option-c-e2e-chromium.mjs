@@ -207,7 +207,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       const cells = await page.locator(".lcd .cell").allInnerTexts();
       assert.doesNotMatch(cells[2] ?? "", /연결 전/);
     });
-    await target("DP04.5", "today: the summary does not say 공지·과제 were not read once the inbox answered", async () => {
+    await must("today: the summary does not say 공지·과제 were not read once the inbox answered (DP04.5 #939)", async () => {
       assert.doesNotMatch(await page.locator("#c-daysum").innerText(), /읽어 오지 못해/);
     });
     if (reducedMotion === "reduce") await must("reduced motion: no infinite animation is running on 오늘", async () => {
@@ -434,14 +434,20 @@ async function offline(browser) {
       await page.getByRole("region", { name: "새로 온 것", exact: true }).getByRole("heading", { name: LONG_TITLE }).waitFor();
       await page.locator("#c-hero").filter({ hasText: "시간표 2과목" }).waitFor();
     });
-    await target("DP04.5", "offline: the page says it is offline (오프라인 / 인터넷 연결)", async () => {
+    await must("offline: the page says it is offline (오프라인 / 인터넷 연결) (DP04.5 #927)", async () => {
       assert.match(await visibleText(page), /오프라인|인터넷 연결/);
     });
     await snap(page, "offline");
+    // event-driven (#860): the page re-reads after its own reconnect settle, so wait for that request (bounded), not a sleep
+    // a response, not the request event: the route handler (which counts) has run by the time it resolves
+    const reread = page.waitForResponse(r => new URL(r.url()).pathname.startsWith("/api/student/"), { timeout: 10_000 }).catch(() => null);
     s.net.offline = false; await s.context.setOffline(false);
-    await page.waitForTimeout(1500);
-    await target("DP04.5", "online: coming back online re-reads the student state", async () => {
-      assert.ok([...s.counts.values()].reduce((a, b) => a + b, 0) > before, "no request after the online event");
+    await must("online: coming back online re-reads the student state (DP04.5 #927)", async () => {
+      assert.ok(await reread, "no request within 10 s of the online event");
+      assert.ok([...s.counts.values()].reduce((a, b) => a + b, 0) > before);
+    });
+    await must("online: the offline notice is gone once the re-read answered", async () => {
+      await page.waitForFunction(() => !/오프라인|인터넷 연결이 끊/.test(document.body.innerText), null, { timeout: 10_000 });
     });
     await must("online: a reload renders the full state again", async () => {
       await page.reload();
