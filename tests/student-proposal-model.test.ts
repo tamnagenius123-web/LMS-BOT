@@ -9,6 +9,7 @@ import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { ProviderCredentialVault } from "../packages/vault/src/provider-credentials.js";
 import { registerStudentProposalPolicy } from "../workers/gateway/src/durable/student-proposal-model.js";
 import { UserSecretAuthority } from "../workers/gateway/src/durable/user-secret.js";
+import { unwrapped } from "./secret-rpc.js";
 
 function fixture(t: TestContext) {
   const { sql, close } = nodeSqlitePort(); t.after(close);
@@ -38,7 +39,7 @@ function fixture(t: TestContext) {
   });
   const request: ModelRequest = { tenantId: owner, requestId: "job/summary-0", task: "summary-notes", effort: "medium",
     input: "synthetic lesson", instructions: "Summarize", maxOutputTokens: 30 };
-  const run = () => secret.generateStudentProposal(owner, owner, request);
+  const run = () => unwrapped(secret.generateStudentProposal(owner, owner, request));
   return { owner, other, secret, keys, ref, sql, policy, hooks, request, run, calls: () => [counts, sends] };
 }
 
@@ -46,9 +47,9 @@ test("only explicit current app funding opens generation and the shared owner le
   const f = fixture(t);
   await assert.rejects(f.run());
   registerStudentProposalPolicy(f.sql, f.owner, f.policy);
-  await assert.rejects(f.secret.generateStudentProposal(f.owner, f.other, f.request));
-  await assert.rejects(f.secret.generateStudentProposal(f.other, f.other, f.request));
-  await assert.rejects(f.secret.generateStudentProposal(f.owner, f.owner, { ...f.request, task: "daily-chat" }));
+  await assert.rejects(unwrapped(f.secret.generateStudentProposal(f.owner, f.other, f.request)));
+  await assert.rejects(unwrapped(f.secret.generateStudentProposal(f.other, f.other, f.request)));
+  await assert.rejects(unwrapped(f.secret.generateStudentProposal(f.owner, f.owner, { ...f.request, task: "daily-chat" })));
   registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, priceRevision: "other" });
   await assert.rejects(f.run());
   registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, startsAtMs: 0, endsAtMs: 1 });
@@ -64,7 +65,7 @@ test("only explicit current app funding opens generation and the shared owner le
   assert.equal(receipt!.accountedUSD, result.receipt.accountedUSD);
   assert.equal(receipt!.route, "generation");
   registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, generationUSD: 0.000001 });
-  await assert.rejects(f.secret.generateStudentProposal(f.owner, f.owner, { ...f.request, requestId: "job-2" }));
+  await assert.rejects(unwrapped(f.secret.generateStudentProposal(f.owner, f.owner, { ...f.request, requestId: "job-2" })));
   assert.equal(f.calls()[1], 1);
 });
 
@@ -79,7 +80,7 @@ test("selection or credential withdrawal after counting prevents the billed requ
 test("assignment drafting requires a separate opt-in, fixes the task, and charges the existing generation partition once", async t => {
   const f = fixture(t);
   const task = { ...f.request, requestId: "assignment-1", task: "form-draft" as const };
-  const draft = () => f.secret.generateAssignmentDraft(f.owner, f.owner, task);
+  const draft = () => unwrapped(f.secret.generateAssignmentDraft(f.owner, f.owner, task));
   registerStudentProposalPolicy(f.sql, f.owner, f.policy);
   assert.equal(await f.secret.studentProposalReady(f.owner, f.owner), true);
   assert.equal(await f.secret.assignmentDraftReady(f.owner, f.owner), false);
@@ -88,8 +89,8 @@ test("assignment drafting requires a separate opt-in, fixes the task, and charge
   registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, assignmentDrafts: true, generationUSD: 0.0002 });
   assert.equal(await f.secret.assignmentDraftReady(f.owner, f.owner), true);
   await assert.rejects(f.secret.assignmentDraftReady(f.owner, f.other));
-  await assert.rejects(f.secret.generateAssignmentDraft(f.owner, f.owner, f.request));
-  await assert.rejects(f.secret.generateStudentProposal(f.owner, f.owner, task));
+  await assert.rejects(unwrapped(f.secret.generateAssignmentDraft(f.owner, f.owner, f.request)));
+  await assert.rejects(unwrapped(f.secret.generateStudentProposal(f.owner, f.owner, task)));
   assert.deepEqual(f.calls(), [0, 0]);
   const result = await draft();
   await assert.rejects(draft());
@@ -105,7 +106,7 @@ test("withdrawing assignment-only consent during token counting leaves the provi
   const f = fixture(t);
   registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, assignmentDrafts: true });
   f.hooks.afterCount = () => registerStudentProposalPolicy(f.sql, f.owner, { ...f.policy, assignmentDrafts: false });
-  await assert.rejects(f.secret.generateAssignmentDraft(f.owner, f.owner, { ...f.request, task: "form-draft" }));
+  await assert.rejects(unwrapped(f.secret.generateAssignmentDraft(f.owner, f.owner, { ...f.request, task: "form-draft" })));
   assert.deepEqual(f.calls(), [1, 0]);
   const receipts = new SqlitePaidCounter(f.sql, f.owner, () => "unused").receipts();
   assert.equal(receipts.length, 1);
