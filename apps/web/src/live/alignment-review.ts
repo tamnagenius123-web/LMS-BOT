@@ -1,6 +1,6 @@
 import type { ArtifactRef } from "../../../../packages/contracts/src/artifacts.js";
 import type {
-  AnchorCandidate, CorrectionProposal, MappingResult, MappingRunData,
+  AnchorCandidate, CorrectionProposal, MappingResult, MappingRunData, MaterialSection,
 } from "../../../../packages/contracts/src/offline-mapping.js";
 
 // U48 (F4-R13): review view-data over U47's MappingRunData. Per span the four
@@ -14,6 +14,7 @@ import type {
 export interface AnchorView {
   anchorId: string; material: ArtifactRef; edition: string; page: number | null; blockIndex: number;
   score: number; locator: string;
+  section: MaterialSection | null; // U46.2: the material's own heading over the anchor; null when it has none
 }
 export interface ProposalView { heard: string; suggested: string; anchorId: string }
 export interface ReviewSpan {
@@ -42,11 +43,19 @@ const unresolvedWords: Record<NonNullable<MappingResult["unresolvedReason"]>, st
   ambiguous: "후보가 비슷해서 하나로 정하지 않았어요.",
 };
 
+// U46.2: the section (단원) an anchor sits under, as the material's own heading with that heading's page. Null when the
+// material has no heading there: nothing is said about a section then.
+export function sectionWords(section: { heading: string; page: number | null } | null | undefined): string | null {
+  if (!section) return null;
+  return `단원 「${section.heading}」${section.page !== null ? ` p.${section.page}` : ""}`;
+}
+
 // The textbook location of one anchor, as notes and study pages cite it.
-export function textbookLocator(anchor: Pick<AnchorCandidate, "edition" | "page" | "blockIndex"> | null): string {
+export function textbookLocator(anchor: Pick<AnchorCandidate, "edition" | "page" | "blockIndex" | "section"> | null): string {
   if (!anchor) return UNRESOLVED_LOCATOR;
-  const edition = anchor.edition.trim();
-  return anchor.page !== null ? `교재 p.${anchor.page} · ${edition}` : `교재 ${edition} · ${anchor.blockIndex + 1}번째 단락`;
+  const edition = anchor.edition.trim(), section = sectionWords(anchor.section);
+  const where = anchor.page !== null ? `교재 p.${anchor.page} · ${edition}` : `교재 ${edition} · ${anchor.blockIndex + 1}번째 단락`;
+  return section ? `${where} · ${section}` : where;
 }
 
 const clock = (seconds: number): string => {
@@ -55,7 +64,7 @@ const clock = (seconds: number): string => {
   return h ? `${h}:${two(m)}:${two(s)}` : `${two(m)}:${two(s)}`;
 };
 const anchorView = (c: AnchorCandidate): AnchorView => ({ anchorId: c.anchorId, material: { ...c.material }, edition: c.edition,
-  page: c.page, blockIndex: c.blockIndex, score: c.score, locator: textbookLocator(c) });
+  page: c.page, blockIndex: c.blockIndex, score: c.score, locator: textbookLocator(c), section: c.section ?? null });
 const proposal = (p: CorrectionProposal): ProposalView => ({ heard: p.heard, suggested: p.suggested, anchorId: p.anchorId });
 
 export function alignmentReview(run: MappingRunData): AlignmentReview {
