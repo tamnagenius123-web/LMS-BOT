@@ -22,7 +22,14 @@ export const COLLECTION_TERM = "2099-1";
 export const COLLECTION_NOTICE = "합성 학교 공지: 다음 수업은 실습실에서 진행합니다.";
 
 /** Only school verification/capture/upstream responses are synthetic. No collected artifacts are preseeded. */
-export function studentCollectionFixture() {
+// Optional course count (default two, as before). Scenario acceptance (BE05 Scenario B) needs a seven-course week.
+export function studentCollectionFixture(options: { courses?: number } = {}) {
+  const count = options.courses ?? 2;
+  if (!Number.isSafeInteger(count) || count < 1 || count > 9) throw new Error("fixture course count must be 1-9");
+  const codes = Array.from({ length: count }, (_, i) => String(101 + i));
+  const titles = ["합성 자료구조", "합성 운영체제", "합성 알고리즘", "합성 데이터베이스", "합성 네트워크",
+    "합성 컴파일러", "합성 보안", "합성 그래픽스", "합성 인공지능"];
+  const days = ["mon", "tue", "wed", "thu", "fri"] as const;
   const authorities = authorityFixture(), storage = persistentFixtureBucket();
   const objects = r2ObjectStore(storage.bucket), vault = new VaultStore(objects);
   const timetables = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "synthetic-school-capture" });
@@ -32,13 +39,11 @@ export function studentCollectionFixture() {
   const scope = (tenant: string, user: string) => JSON.stringify([tenant, user]);
   const capture = (tenantId: string, userId: string): TimetableSyncInput => ({ tenantId, userId,
     syncId: crypto.randomUUID(), term: COLLECTION_TERM,
-    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: [
-      { courseCode: "SYN-101", title: "합성 자료구조", section: "01", meetings: [{ dayOfWeek: "mon", periodText: "1교시", room: "합성 실습실" }] },
-      { courseCode: "SYN-102", title: "합성 운영체제", section: "01", meetings: [{ dayOfWeek: "tue", periodText: "2교시", room: "합성 강의실" }] },
-    ] }, mappings: [
-      { term: COLLECTION_TERM, courseCode: "SYN-101", section: "01", service: "canvas", sourceId: "synthetic-source-101" },
-      { term: COLLECTION_TERM, courseCode: "SYN-102", section: "01", service: "canvas", sourceId: "synthetic-source-102" },
-    ] });
+    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: codes.map((code, i) => (
+      { courseCode: "SYN-" + code, title: titles[i]!, section: "01",
+        meetings: [{ dayOfWeek: days[i % days.length]!, periodText: (i % 2) + 1 + "교시", room: i === 0 ? "합성 실습실" : "합성 강의실" }] })) },
+    mappings: codes.map(code => (
+      { term: COLLECTION_TERM, courseCode: "SYN-" + code, section: "01", service: "canvas" as const, sourceId: "synthetic-source-" + code })) });
   // The calendar reads through the digest service binding, as in production; tests may still replace DIGEST.
   const env: GatewayEnv = { ...authorities.env, VAULT: storage.bucket,
     DIGEST: { fetch: request => digestService.fetch(request, { OBJECTS: objects, AUDIT: new ObjectAudit(objects) }) }, LMS_VERIFY: { async verify(tenantId, userId) {
