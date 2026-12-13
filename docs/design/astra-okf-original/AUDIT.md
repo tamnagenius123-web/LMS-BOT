@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # AUDIT — Astra Pro OKF commission (design completion + implementation package)
 
 - **Audited answer:** ChatGPT session "OKF Specification Design" (https://chatgpt.com/c/6b0c6c04-8a6c-83ee-b71c-251d966ea3d3), harvested as byte-exact downloads.

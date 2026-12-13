@@ -3,7 +3,11 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { resolve } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { assertClaimRevisions, buildFormalCertificates } from "../../formal/ci/formal-certificates.mjs";
+import { formalRun, publishFormalReceipt } from "../../formal/ci/formal-receipt.mjs";
+import { conformanceChangedPaths, runConformanceFixtures, selectConformanceClaims } from "../../formal/ci/conformance-plan.mjs";
+import { buildConformanceReceipts } from "../../formal/ci/conformance-receipts.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const formal = resolve(root, "formal");
@@ -17,7 +21,9 @@ const version = /^leanprover\/lean4:v(\d+\.\d+\.\d+)$/.exec(pin)?.[1];
 assert.ok(version, "expected a pinned Lean release");
 const installed = execFileSync("lean", ["--version"], { cwd: formal, encoding: "utf8" });
 assert.ok(installed.includes(`(version ${version},`), `expected ${pin}, got ${installed}`);
-const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+const run = formalRun(root, process.env);
+const previous = execFileSync("git", ["show", "HEAD^1:formal/claims.json"], { cwd: root, encoding: "utf8" });
+assertClaimRevisions(JSON.parse(previous), registry);
 for (const [path, expected] of Object.entries(registry.sources)) assert.equal(hash(path), expected, path);
 
 const pairs = [];
@@ -35,6 +41,7 @@ for (const claim of registry.claims) {
     assert.equal(claim.status, "model-checked", claim.id);
     assert.equal(claim.conformance, "observed-budget-subset-with-gaps", claim.id);
     assert.equal(claim.fixture, "tests/formal-conformance/budget-traces.json", claim.id);
+    assert.equal(claim.actionFixture, "tests/formal-conformance/action-traces.json", claim.id);
   } else {
     assert.equal(claim.conformance, "not-run", "a TypeScript conformance claim requires its own replay runner");
   }
@@ -53,8 +60,6 @@ for (const claim of registry.claims) {
     assert.ok(claim.assumptions.length > 0, claim.id);
     assert.equal(hash(claim.model), claim.modelSha256, "pinned model/statement changed: " + claim.id);
     const dependencies = claim.modelDependencies ?? {};
-    const required = claim.id === "governed_execution_preserves_exposure" ? ["formal/LmsBot/ActionTrace.lean"] : [];
-    assert.deepEqual(Object.keys(dependencies), required, "expected model dependencies for " + claim.id);
     for (const [path, digest] of Object.entries(dependencies)) assert.equal(hash(path), digest, path);
     pairs.push(claim.statement, claim.proof ?? "-");
   }
@@ -62,8 +67,58 @@ for (const claim of registry.claims) {
 assert.ok(pairs.length, "no formal statements were selected");
 const lake = (args) => execFileSync("lake", args, { cwd: formal, stdio: "inherit" });
 lake(["--wfail", "build"]);
-lake(["env", "lean", "-DwarningAsError=true", "--run", "Audit.lean", ...pairs]);
-execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget.ts"], { cwd: root, stdio: "inherit" });
-execFileSync(process.execPath, ["--import", "tsx", "tests/formal-conformance/budget-boundaries.ts"], { cwd: root, stdio: "inherit" });
-console.log(`Formal check at checkout ${sha}, ${pin}`);
+const leanOutput = args => execFileSync("lake", ["env", "lean", ...args],
+  { cwd: formal, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+const auditOutput = leanOutput(["-DwarningAsError=true", "--run", "Audit.lean", ...pairs]);
+const audits = auditOutput.split(/\r?\n/).filter(line => line.startsWith("FM07_AUDIT "))
+  .map(line => JSON.parse(line.slice("FM07_AUDIT ".length)));
+
+// Ask Lean for the resolved imports so comments, multiline imports, or an indirect import
+// cannot silently drop a local definition from the pinned proof/model source set.
+const toolchainLib = resolve(leanOutput(["--print-prefix"]).trim(), "lib/lean");
+const projectLib = resolve(formal, ".lake/build/lib/lean");
+function within(base, file) {
+  const path = relative(base, file);
+  return path !== ".." && !path.startsWith(".." + sep) && !isAbsolute(path);
+}
+for (const audit of audits) {
+  const claim = registry.claims.find(item => item.statement === audit.statement && item.proof === audit.proof);
+  assert.ok(claim, "unexpected Lean audit declaration");
+  assert.match(audit.proofModule, /^LmsBot(?:\.[A-Za-z_][A-Za-z0-9_]*)*$/);
+  const pending = [claim.model, "formal/" + audit.proofModule.replaceAll(".", "/") + ".lean"];
+  const sources = new Set();
+  while (pending.length) {
+    const source = pending.pop();
+    if (sources.has(source)) continue;
+    sources.add(source);
+    const deps = leanOutput(["--deps", resolve(root, source)]).trim();
+    for (const entry of deps.split(/\r?\n/).filter(Boolean)) {
+      const file = resolve(formal, entry);
+      if (within(toolchainLib, file)) continue;
+      assert.ok(within(projectLib, file) && file.endsWith(".olean"), "unregistered Lean import location");
+      pending.push("formal/" + relative(projectLib, file).split(sep).join("/").replace(/\.olean$/, ".lean"));
+    }
+  }
+  sources.delete(claim.model);
+  assert.deepEqual([...sources].sort(), Object.keys(claim.modelDependencies ?? {}).sort(), "incomplete local import closure: " + claim.id);
+}
+const selectedIds = selectConformanceClaims(registry, conformanceChangedPaths(root, process.env));
+const observations = runConformanceFixtures(registry, selectedIds, args => {
+  const output = execFileSync(process.execPath, ["--import", "tsx", ...args],
+    { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  process.stdout.write(output);
+  return output;
+});
+const generatedAt = new Date().toISOString();
+const certificates = buildFormalCertificates({ registry, audits, run, generatedAt, readFile: path => readFileSync(resolve(root, path)) });
+const conformanceReceipts = buildConformanceReceipts({ certificates, observations, selectedIds, run, executedAt: generatedAt });
+const certificateJson = JSON.stringify(certificates);
+console.log(`Formal check at checkout ${run.commit}, ${pin}`);
+console.log("FM07_CERTIFICATES_SHA256 " + createHash("sha256").update(certificateJson).digest("hex"));
+console.log("FM07_CERTIFICATES " + certificateJson);
+console.log("FM07_CONFORMANCE " + JSON.stringify(conformanceReceipts));
+if (run.kind === "github") {
+  const { sha256 } = publishFormalReceipt(root, process.env, { schemaVersion: 2, job: "ci", run, generatedAt, audits, certificates, conformanceReceipts });
+  console.log("FM07_RECEIPT " + JSON.stringify({ run, job: "ci", sha256, count: certificates.length }));
+}
 for (const claim of registry.claims) console.log(`${claim.id}: ${claim.status}; TS conformance: ${claim.conformance}`);

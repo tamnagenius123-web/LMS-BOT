@@ -1,0 +1,48 @@
+name: privacy advisory
+# Non-blocking notification only (owner directive 2026-12-01). The privacy
+# scanner was removed from the policy / scan-feature-push gates and runs
+# here instead: same rules as ci/privacy/scan.py, executed from the trusted
+# base, and the result is a classification-only comment on the PR (commit,
+# field class, rule — never the flagged values). This workflow never fails
+# a PR: a human reads the alert and directs any removal.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+concurrency:
+  group: privacy-advisory-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  advisory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch candidate Git objects without checkout
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]]
+          git fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+      - name: Install checksum-pinned privacy scanner
+        continue-on-error: true
+        run: bash ci/privacy/install-gitleaks.sh
+      - name: Post classification-only advisory comment (never blocks)
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD"
+          python3 -B ci/privacy/advisory.py "$BASE" "$HEAD" \
+            --event-file "$GITHUB_EVENT_PATH" --pr "$PR_NUMBER"

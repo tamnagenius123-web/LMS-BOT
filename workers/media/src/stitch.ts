@@ -2,14 +2,14 @@ import { artifactRef, sameTenantRef } from "../../../packages/contracts/src/arti
 import type { Artifact, ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import type { RawItem } from "../../../packages/contracts/src/collection.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
-import type { MediaBundleData } from "../../../packages/contracts/src/media.js";
+import type { MediaAudioChunkRef, MediaBundleData } from "../../../packages/contracts/src/media.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type {
   ChunkTranscriptData, StitchTranscriptInput, StitchTranscriptOutput,
   TranscriptData, TranscriptGap, TranscriptOccurrence, TranscriptSegment, TranscriptWord, TranscriptWordTimeFlag,
 } from "../../../packages/contracts/src/speech.js";
-import { hashValue } from "../../../packages/core/src/collection.js";
-import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import { hashValue, revisionIdOf } from "../../../packages/core/src/collection.js";
+import { RevisionStoredError, type VaultStore } from "../../../packages/vault/src/vault-store.js";
 
 // Transcript stitching and timestamp index (F3, unit U39): the media
 // chain's fifth unit. The bundle's chunk transcripts (U38) are joined
@@ -88,6 +88,7 @@ export class MediaStitchStore {
     const stored = await this.deps.vault.readRevision(input.bundle) as Artifact<MediaBundleData> | null;
     if (!stored) throw new Error(`referenced bundle artifact not found: ${input.bundle.artifactId}/${input.bundle.revisionId}`);
     if (stored.tenantId !== input.tenantId) throw new Error("referenced bundle artifact belongs to another tenant");
+    if (stored.kind !== "MediaBundle") return { status: "refused", reason: "source is not a media bundle" };
     const detail = stored.data;
     if (!detail.audio)
       return { status: "refused",
@@ -100,11 +101,21 @@ export class MediaStitchStore {
     // readable and in order before any word is placed inside them.
     let covered = 0;
     for (const chunk of chunks) {
+      if (!sameTenantRef(chunk.chunk, stored.tenantId)) return { status: "refused", reason: "invalid audio chunk reference" };
       if (!Number.isFinite(chunk.startSeconds) || !Number.isFinite(chunk.endSeconds)
         || chunk.startSeconds < covered || chunk.endSeconds <= chunk.startSeconds)
         return { status: "refused",
           reason: `bundle chunk ranges are not monotonic at chunk ${chunk.index} — no timestamp index can be built over them` };
       covered = chunk.endSeconds;
+    }
+    const head = await this.deps.vault.readHead(stored.tenantId, transcriptArtifactId(detail));
+    const snapshot = await this.snapshot(stored, chunks);
+    if (!snapshot) return { status: "refused", reason: "bundle is no longer current" };
+    if (head?.kind === "Transcript" && head.producer.pluginId === manifest.id && head.state === "complete") {
+      const cached = head.data as TranscriptData;
+      if (cached.status === "complete" && cached.stitchCacheKey === snapshot.key
+        && await this.deps.vault.headRevision(stored.tenantId, head.artifactId) === head.revisionId)
+        return { status: "complete", transcript: artifactRef(head), detail: cached };
     }
     const segments: TranscriptSegment[] = [];
     const wordTimeFlags: TranscriptWordTimeFlag[] = [];
@@ -112,24 +123,25 @@ export class MediaStitchStore {
     const gaps: TranscriptGap[] = [];
     const inputRefs: ArtifactRef[] = [artifactRef(input.bundle)];
     let accountedUSD = 0;
-    for (const chunkRef of chunks) {
+    for (const [i, chunkRef] of chunks.entries()) {
       const range = { index: chunkRef.index, chunk: chunkRef.chunk,
         startSeconds: chunkRef.startSeconds, endSeconds: chunkRef.endSeconds };
       // The same resume rule as U38: a stored result counts only when it
       // is bound to this exact chunk revision. Anything else is a gap.
-      const head = await this.deps.vault.readHeadEntry(input.tenantId, resultArtifactId(detail, chunkRef.index));
-      if (!head || head.artifact.kind !== "ChunkTranscript"
-        || !head.artifact.inputRefs.some(ref => sameRef(ref, chunkRef.chunk))) {
+      const resultRef = snapshot.results[i];
+      const resultArtifact = resultRef ? await this.deps.vault.readRevision(resultRef) : null;
+      if (!resultArtifact || resultArtifact.kind !== "ChunkTranscript"
+        || !resultArtifact.inputRefs.some(ref => sameRef(ref, chunkRef.chunk))) {
         gaps.push({ ...range, reason: "no stored chunk transcript for this chunk revision" });
         continue;
       }
-      const data = head.artifact.data as ChunkTranscriptData;
+      const data = resultArtifact.data as ChunkTranscriptData;
       if (data.text.trim().length === 0) {
         gaps.push({ ...range,
           reason: "stored chunk transcript is empty — a complete transcript cannot be assembled over an empty chunk (F3-R6)" });
         continue;
       }
-      const result = artifactRef(head.artifact);
+      const result = artifactRef(resultArtifact);
       const indexed = indexWords(data.words, data.text, textOffset, chunkRef.startSeconds, chunkRef.endSeconds);
       if (indexed.clamped + indexed.rejected > 0)
         wordTimeFlags.push({ index: chunkRef.index, clamped: indexed.clamped, rejected: indexed.rejected });
@@ -145,9 +157,56 @@ export class MediaStitchStore {
       segments, gaps, accountedUSD: gaps.length === 0 ? accountedUSD : null,
       completeness: { expected: chunks.length, present: segments.map(segment => segment.index),
         missing: gaps.map(gap => gap.index) },
-      occurrence: await this.occurrenceOf(stored), wordTimeFlags };
-    const ref = await this.publish(input, stored, data, inputRefs);
+      occurrence: snapshot.occurrence, wordTimeFlags,
+      ...(status === "complete" ? { stitchCacheKey: snapshot.key } : {}) };
+    const vault = this.deps.vault;
+    const parent = head?.revisionId ?? null;
+    const contentHash = await hashValue(data);
+    if (head?.contentHash === contentHash) {
+      if ((await this.snapshot(stored, chunks))?.key !== snapshot.key)
+        return { status: "refused", reason: "stitch inputs changed during assembly" };
+      return { status, transcript: artifactRef(head), detail: data };
+    }
+    const ref = { tenantId: stored.tenantId, artifactId: transcriptArtifactId(detail),
+      revisionId: await revisionIdOf(parent, contentHash) };
+    await this.storeRevision(input, stored, data, inputRefs, ref, contentHash);
+    if ((await this.snapshot(stored, chunks))?.key !== snapshot.key)
+      return { status: "refused", reason: "stitch inputs changed during assembly" };
+    const committed = await vault.commitHead(ref, parent);
+    if (committed.status === "conflict") return { status: "refused", reason: "another stitch updated the transcript" };
+    if ((await this.snapshot(stored, chunks))?.key !== snapshot.key) {
+      // The vault cannot commit across source and transcript heads atomically. Fence this
+      // exact publication with an empty partial result; a later winner keeps its head.
+      const reason = "stitch inputs changed during publication";
+      const pending: TranscriptData = { itemId: detail.itemId, courseKey: detail.courseKey, contentId: detail.contentId,
+        status: "partial", text: "", segments: [], gaps: chunks.map(({ index, chunk, startSeconds, endSeconds }) =>
+          ({ index, chunk, startSeconds, endSeconds, reason })), accountedUSD: null,
+        completeness: { expected: chunks.length, present: [], missing: chunks.map(c => c.index) },
+        occurrence: null, wordTimeFlags: [] };
+      const hash = await hashValue(pending);
+      const fence = { ...ref, revisionId: await revisionIdOf(ref.revisionId, hash) };
+      await this.storeRevision(input, stored, pending, [artifactRef(stored)], fence, hash);
+      await vault.commitHead(fence, ref.revisionId);
+      return { status: "refused", reason };
+    }
     return { status, transcript: ref, detail: data };
+  }
+
+  private async snapshot(bundle: Artifact<MediaBundleData>, chunks: readonly MediaAudioChunkRef[]) {
+    const { vault } = this.deps;
+    const tenant = bundle.tenantId;
+    const results = await Promise.all(chunks.map(async ({ chunk, index }) => {
+      const artifactId = resultArtifactId(bundle.data, index);
+      const [audio, revisionId] = await Promise.all([
+        vault.headRevision(tenant, chunk.artifactId), vault.headRevision(tenant, artifactId),
+      ]);
+      return audio === chunk.revisionId && revisionId ? { tenantId: tenant, artifactId, revisionId } : null;
+    }));
+    const occurrence = await this.occurrenceOf(bundle);
+    if (await vault.headRevision(tenant, bundle.artifactId) !== bundle.revisionId) return null;
+    const key = await hashValue([artifactRef(bundle), results, occurrence, "media-stitch.stitch",
+      manifest.version, "verbatim-lecture-offsets-v1", "F3-R5-R6/v1"]);
+    return { key, results, occurrence };
   }
 
   // When the lecture occurred: the collected item's own recorded
@@ -168,6 +227,7 @@ export class MediaStitchStore {
         const occurredAt = next.sourceOccurredAt;
         if ((next.data as RawItem).itemId !== bundle.data.itemId || !occurredAt
           || !Number.isFinite(Date.parse(occurredAt))) return null;
+        if (await this.deps.vault.headRevision(bundle.tenantId, next.artifactId) !== next.revisionId) return null;
         return { occurredAt, basis: "item-source-occurred-at", item: artifactRef(next) };
       }
       if (!LINEAGE_KINDS.has(next.kind)) return null;
@@ -176,32 +236,20 @@ export class MediaStitchStore {
     return null;
   }
 
-  // Same publication rules as U35–U38: revisionId is the content hash, so
-  // re-stitching an unchanged chunk set is a no-op returning the
-  // committed ref, and a changed outcome advances the head on the chain.
-  private async publish(input: StitchTranscriptInput, bundle: Artifact<MediaBundleData>,
-    data: TranscriptData, inputRefs: readonly ArtifactRef[]): Promise<ArtifactRef> {
-    const contentHash = await hashValue(data);
-    const ref: ArtifactRef = { tenantId: input.tenantId,
-      artifactId: transcriptArtifactId(bundle.data), revisionId: contentHash };
-    const head = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-    if (head?.artifact.revisionId === contentHash) return ref;
+  private async storeRevision(input: StitchTranscriptInput, bundle: Artifact<MediaBundleData>,
+    data: TranscriptData, inputRefs: readonly ArtifactRef[], ref: ArtifactRef, contentHash: string): Promise<void> {
     const artifact: Artifact<unknown> = { schemaVersion: "1", ...ref, kind: "Transcript",
       courseKey: bundle.data.courseKey, ...(bundle.weekKey ? { weekKey: bundle.weekKey } : {}),
       observedAt: this.deps.now(),
       ...(data.occurrence ? { sourceOccurredAt: data.occurrence.occurredAt } : {}), contentHash,
       provenance: { state: "derived", method: "transcript stitching and timestamp index (F3-R6)" },
       state: data.status,
-      producer: { pluginId: "media-stitch", version: "0.1.0", runId: input.runId, release: this.deps.release },
+      producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
       inputRefs, evidenceRefs: [], data };
-    await this.deps.vault.putArtifact(artifact);
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const current = await this.deps.vault.readHeadEntry(input.tenantId, ref.artifactId);
-      if (current?.artifact.revisionId === contentHash) return ref;
-      const result = await this.deps.vault.commitHead(ref, current?.artifact.revisionId ?? null);
-      if (result.status !== "conflict") return result.ref;
+    try { await this.deps.vault.putArtifact(artifact); }
+    catch (error) {
+      if (!(error instanceof RevisionStoredError) || error.storedContentHash !== contentHash) throw error;
     }
-    throw new Error(`transcript publish conflict: ${ref.artifactId}`);
   }
 }
 

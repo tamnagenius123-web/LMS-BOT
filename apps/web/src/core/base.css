@@ -1,5 +1,7 @@
 /* Core base layer: always present, under every option. Neutral looks for the shared dialogs, the option
    chooser, the storage warning and the readback panel. Options restyle these hooks; they never rename them. */
+/* DP03.3: the onboarding's token bridge and the connection gate (bundled in place by the build). */
+@import "./onboarding/onboarding.css";
 :root {
   --lms-bg: #ffffff; --lms-fg: #111214; --lms-soft: #55575e; --lms-line: #e3e3de; --lms-field: #f3f3f0;
   --lms-accent: #d4ff3f; --lms-accent-ink: #0d0e10; --lms-mark: #f1ffb8; --lms-warn: #8a3b12;
@@ -102,6 +104,7 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-switcher__opt b { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--lms-field); }
 .lms-switcher__opt[aria-checked="true"] b { background: var(--lms-accent); color: var(--lms-accent-ink); }
 .lms-switcher__row { display: flex; gap: 8px; align-items: center; justify-content: space-between; min-height: 36px; font-size: 13px; }
+.lms-switcher__row[hidden] { display: none; }
 .lms-switcher__row select { padding: 4px 8px; border: 1px solid var(--lms-line); border-radius: 8px; background: var(--lms-field); color: inherit; font: inherit; }
 .lms-switcher__note { margin: 6px 0 0; color: var(--lms-soft); font-size: 12px; font-weight: 500; }
 /* An ink ring in both themes: a lime ring alone disappears on the white dialog (owner decision 6: lime is a fill under ink). */
@@ -132,3 +135,25 @@ mark.lms-mark { background: var(--lms-mark); color: inherit; padding: 1px 2px; b
 .lms-readback .trace-quote { margin: 8px 0; padding: 8px 12px; border-left: 3px solid var(--lms-fg); }
 .lms-readback h2, .lms-readback h3, .lms-readback h4 { margin: 8px 0; }
 .lms-readback .unit-text { white-space: pre-wrap; }
+
+/* ---------- account panel (ctx.ui.accountSlot, DP03.2) ---------- */
+/* One panel, moved (never re-mounted) into the option's settings view; parked hidden outside the option host otherwise.
+   Live: student-live's own surfaces (.student-live and its children). Preview: an honest note and a button.
+   Options restyle .lms-account and .lms-account .student-live inside their slot; they never rename them. */
+#lms-account-park, .lms-account[hidden] { display: none; }
+:is(lms-course-dates, lms-applied-calendar) { display: block; min-width: 0; overflow-wrap: anywhere; }
+:is(lms-course-dates, lms-applied-calendar) button { max-width: 100%; white-space: normal; text-align: start; color: inherit; font: inherit; cursor: pointer; }
+:is(lms-course-dates, lms-applied-calendar) mark { background: #ffec9b; color: #302710; }
+.lms-account { display: block; min-width: 0; color: inherit; font: inherit; overflow-wrap: anywhere; }
+.lms-account[data-source="preview"] { padding: 16px 0; }
+.lms-account__title { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
+.lms-account__note { margin: 0 0 12px; color: var(--lms-soft); font-size: 14px; line-height: 1.6; }
+/* student-live centres itself as a page card; inside a slot it fills the slot's width. */
+.lms-account .student-live { margin: 0; width: 100%; max-width: none; box-sizing: border-box; }
+
+.lms-study-drafts { box-sizing: border-box; max-width: 68ch; margin-inline: auto; padding: clamp(16px, 3vw, 32px); line-height: 1.6; overflow-wrap: anywhere; }
+.lms-study-drafts > section { padding-block: 16px; border-bottom: 1px solid var(--lms-line, currentColor); }
+.lms-study-drafts h1, .lms-study-drafts h2, .lms-study-drafts h3 { margin-block: .5em .25em; }
+.lms-study-drafts p { margin-block: .4em; white-space: pre-wrap; }
+.lms-study-drafts small { display: block; margin-block: .5rem; font-family: monospace; }
+.lms-study-drafts button { min-height: 44px; margin: 8px 8px 0 0; padding: 6px 14px; border: 1px solid currentColor; border-radius: 6px; font: inherit; cursor: pointer; }

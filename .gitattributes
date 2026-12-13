@@ -1,0 +1,2 @@
+.githooks/pre-push text eol=lf
+ci/privacy/install-gitleaks.sh text eol=lf

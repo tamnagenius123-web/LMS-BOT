@@ -16,6 +16,8 @@ import {
 const TENANT_A = "tenant-a";
 const TENANT_B = "tenant-b";
 const NOTEBOOK = "notebook-1";
+const owner = { tenantId: TENANT_A, userId: "first" };
+const fixtureAccess = { async canRead() { return true; } };
 
 const ref = (artifactId: string, revisionId: string, tenantId = TENANT_A): ArtifactRef =>
   ({ tenantId, artifactId, revisionId });
@@ -43,7 +45,7 @@ const setup = (): Setup => {
   const objects = new MemoryObjectStore();
   const vault = new VaultStore(objects);
   const index = new ArtifactProjection(nodeSqlitePort().sql);
-  const repo = new NotebookSourceSetRepository(objects, vault, index);
+  const repo = new NotebookSourceSetRepository(objects, vault, index, owner, fixtureAccess);
   return { objects, vault, index, repo };
 };
 
@@ -62,6 +64,58 @@ const commitSource = async (
 
 const draft = (sources: readonly ArtifactRef[], over: Partial<NotebookSourceSetDraft> = {}): NotebookSourceSetDraft => ({
   tenantId: TENANT_A, notebookId: NOTEBOOK, sources, ...over,
+});
+
+test("same-tenant notebook names and identical sets have independent owner-bound histories; unowned legacy keys stay invisible", async () => {
+  const s = setup();
+  const other = new NotebookSourceSetRepository(s.objects, s.vault, s.index, { ...owner, userId: "second" }, fixtureAccess);
+  const source = ref("lec-1", "rev-lec-1");
+  const legacy = { ...draft([source]), revisionId: "legacy" };
+  const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
+  await s.objects.put(`memory/${TENANT_A}/notebooks/${NOTEBOOK}/head.json`, encode({ revisionId: "legacy" }));
+  await s.objects.put(`memory/${TENANT_A}/notebooks/${NOTEBOOK}/revisions/legacy.json`, encode({ sourceSet: legacy, parentRevisionId: null }));
+  assert.equal(await s.repo.readCurrentSourceSet(TENANT_A, NOTEBOOK), null);
+  const a = await s.repo.publishSourceSet(draft([source]));
+  assert.equal(await other.readCurrentSourceSet(TENANT_A, NOTEBOOK), null);
+  const b = await other.publishSourceSet(draft([source]));
+  assert.notEqual(a.sourceSet.revisionId, b.sourceSet.revisionId);
+  assert.equal(await other.readSourceSetRevision(TENANT_A, NOTEBOOK, a.sourceSet.revisionId), null);
+  await assert.rejects(other.retrieve(a.sourceSet));
+  await assert.rejects(s.repo.publishSourceSet(draft([], { tenantId: TENANT_B })));
+});
+
+test("an exact independent grant and the published set content bind each readback, including after revocation", async () => {
+  const s = setup(), source = await sourceArtifact("original", "old"), second = await sourceArtifact("other", "two");
+  await commitSource(s, source); await commitSource(s, second);
+  let allowed = true;
+  const repo = new NotebookSourceSetRepository(s.objects, s.vault, s.index, owner, {
+    async canRead(principal, r) { return allowed && principal.userId === owner.userId && r.artifactId === source.artifactId && r.revisionId === source.revisionId; },
+  });
+  const pin = ref(source.artifactId, source.revisionId), foreign = ref(second.artifactId, second.revisionId);
+  await assert.rejects(repo.publishSourceSet(draft([foreign])));
+  const { sourceSet } = await repo.publishSourceSet(draft([pin]));
+  const forged = { ...sourceSet, sources: [foreign] };
+  await assert.rejects(repo.retrieve(forged));
+  await assert.rejects(repo.readBackEvidence(forged, { ...foreign, anchor: { kind: "body" } }));
+  const read = s.vault.readRevision.bind(s.vault);
+  s.vault.readRevision = async (...args) => { const artifact = await read(...args); allowed = false; return artifact; };
+  await assert.rejects(repo.retrieve(sourceSet));
+  assert.equal(await repo.readCurrentSourceSet(TENANT_A, NOTEBOOK), null);
+  assert.deepEqual(await repo.listSourceSetRevisions(TENANT_A, NOTEBOOK), []);
+  assert.equal(await repo.readSourceSetRevision(TENANT_A, NOTEBOOK, sourceSet.revisionId), null);
+  await assert.rejects(repo.readBackEvidence(sourceSet, { ...pin, anchor: { kind: "body" } }));
+});
+
+test("removing a source from the notebook during a read leaves its historical reference but withholds its body", async () => {
+  const s = setup(), source = await sourceArtifact("removed", "one");
+  await commitSource(s, source);
+  const pin = ref(source.artifactId, source.revisionId);
+  const { sourceSet } = await s.repo.publishSourceSet(draft([pin]));
+  const read = s.vault.readRevision.bind(s.vault);
+  s.vault.readRevision = async (...args) => { const result = await read(...args); await s.repo.publishSourceSet(draft([])); return result; };
+  await assert.rejects(s.repo.readBackEvidence(sourceSet, { ...pin, anchor: { kind: "body" } }));
+  assert.deepEqual(await s.repo.readSourceSetRevision(TENANT_A, NOTEBOOK, sourceSet.revisionId), sourceSet);
+  await assert.rejects(s.repo.retrieve(sourceSet));
 });
 
 test("publish commits a first source-set revision and reads it back", async () => {
@@ -231,7 +285,7 @@ test("evidence readback refuses a member whose pinned revision is gone", async (
 test("retrieval without a source index falls back to committed revisions only", async () => {
   const objects = new MemoryObjectStore();
   const vault = new VaultStore(objects);
-  const repo = new NotebookSourceSetRepository(objects, vault, null);
+  const repo = new NotebookSourceSetRepository(objects, vault, null, owner, fixtureAccess);
   const lec1 = await sourceArtifact("lec-1", "lec-1");
   await vault.putArtifact(lec1);
   await vault.commitHead(ref("lec-1", lec1.revisionId), null);

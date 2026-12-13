@@ -1,0 +1,1 @@
+2026-12-01 06:16 KST	check.mjs의 fixtureMarkers() 계산을 apps/web/scripts/fixture-markers.mjs(markersOf, fixtureMarkers, markerHits; .d.mts 타입)로 옮겨 check.mjs leak 규칙과 단위 테스트가 같이 쓴다. 라이브 시계·테스트 과목과의 충돌 검사는 check.mjs에 남긴다	예시 말뭉치 × 픽스처 표지 = 0을 단위 테스트가 check.mjs와 같은 계산으로 단언해야 한다	claude (UI lane)	f6b640a8 apps/web/scripts/fixture-markers.mjs; 표지 94개, 말뭉치 59개 문자열 0건, 음성 대조 '데이터 분석 입문' 검출

@@ -1,6 +1,10 @@
 name = "lms-bot-gateway"
 main = "dist/worker.mjs"
 compatibility_date = "2026-11-29"
+# The env-provider port (BE04) runs the vault's node:crypto envelope code
+# inside the gateway Durable Object; build.mjs leaves node:crypto external
+# for the runtime to provide under this flag.
+compatibility_flags = ["nodejs_compat"]
 
 [build]
 command = "node build.mjs"
@@ -14,9 +18,29 @@ command = "node build.mjs"
 name = "USER_RUNTIME"
 class_name = "UserRuntimeDO"
 
+[[durable_objects.bindings]]
+name = "USER_KNOWLEDGE"
+class_name = "UserKnowledgeDO"
+
+[[durable_objects.bindings]]
+name = "USER_IDENTITY"
+class_name = "UserIdentityDO"
+
+[[durable_objects.bindings]]
+name = "USER_SECRET"
+class_name = "UserSecretDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["UserRuntimeDO"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["UserKnowledgeDO"]
+
+[[migrations]]
+tag = "be01-identity-secret-v1"
+new_sqlite_classes = ["UserIdentityDO", "UserSecretDO"]
 
 [[r2_buckets]]
 binding = "VAULT"
@@ -25,15 +49,19 @@ bucket_name = "lms-bot-vault"
 [[services]]
 binding = "COLLECTOR"
 service = "lms-bot-collector"
+entrypoint = "CollectorServiceEntrypoint"
 
 [[services]]
 binding = "MEDIA"
 service = "lms-bot-media"
+entrypoint = "MediaServiceEntrypoint"
 
 [[services]]
 binding = "DIGEST"
 service = "lms-bot-digest"
+entrypoint = "DigestServiceEntrypoint"
 
 [[services]]
 binding = "STUDY"
 service = "lms-bot-study"
+entrypoint = "StudyServiceEntrypoint"

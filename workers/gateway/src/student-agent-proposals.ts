@@ -1,0 +1,134 @@
+import { z } from "zod";
+import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
+import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
+import type { ModelPort } from "../../../packages/contracts/src/model.js";
+import { decodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
+import { studentCourseIdSchema } from "../../../packages/contracts/src/timetable.js";
+import { dispatchAction } from "../../../packages/core/src/action-gateway.js";
+import { hashValue } from "../../../packages/core/src/collection.js";
+import { generateStudentProposal } from "../../../packages/providers/src/student-source-proposal.js";
+import { CourseNotes } from "../../../packages/vault/src/course-notes.js";
+import { r2ObjectStore } from "../../collector/src/r2-object-store.js";
+import { readAppSession, sessionCookie } from "./browser-auth.js";
+import { readBoundCourseSources } from "./course-notices.js";
+import { authorityName, isAppTenant } from "./durable/authority-scope.js";
+import type { GatewayEnv } from "./index.js";
+import { mayManageOwnStudentMemory } from "./student-connection.js";
+import { readbackSchema } from "./student-overview.js";
+import { proposalTaskPort, trackStudentProposal } from "./student-tasks.js";
+
+const command = z.strictObject({ requestId: browserRefSchema, kind: z.enum(["note-summary", "board-quiz"]),
+  courseKey: studentCourseIdSchema, sourceId: z.string().min(1).max(14_000) });
+const capabilities = ["read-source"] as const;
+const reply = (status: number, body: unknown = status === 503 ? { code: "agent_unavailable" } : {}) =>
+  Response.json(body, { status, headers: { "cache-control": "private, no-store", vary: "Cookie" } });
+class Refused extends Error { constructor(readonly status: number) { super(); } }
+
+async function readCommand(request: Request) {
+  const reader = request.body?.getReader();
+  if (!reader) throw new Refused(400);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let bytes = 0, text = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (bytes > 20_000) { void reader.cancel().catch(() => {}); throw new Refused(413); }
+      text += decoder.decode(value, { stream: true });
+    }
+    return command.parse(JSON.parse(text + decoder.decode()));
+  } catch (error) { throw error instanceof Refused ? error : new Refused(400); }
+  finally { reader.releaseLock(); }
+}
+
+export async function handleStudentProposal(request: Request, env: GatewayEnv, audit?: AuditPort): Promise<Response> {
+  const url = new URL(request.url);
+  if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply(403);
+  if (url.search) return reply(400);
+  const token = sessionCookie(request);
+  if (!token) return reply(401);
+  const { APP_SESSIONS: sessions, VAULT: bucket, STUDENT_OVERVIEW: overview, USER_SECRET: secrets } = env;
+  if (!sessions) return reply(503);
+  try {
+    const auth = await readAppSession(token, sessions);
+    if (!auth) return reply(401);
+    if (!mayManageOwnStudentMemory(auth) || !auth.enabledCapabilities.includes("read-source")) return reply(403);
+    const { tenantId, userId } = auth, intent = await readCommand(request);
+    const pin = decodeStudentProposalSource(intent.sourceId);
+    if (!pin) return reply(400);
+    if (!bucket || !overview || !audit) return reply(503);
+    const authorize = async () => {
+      const current = await readAppSession(token, sessions);
+      if (!current || current.tenantId !== tenantId || current.userId !== userId || !mayManageOwnStudentMemory(current)
+        || !current.enabledCapabilities.includes("read-source")) throw new Refused(403);
+    };
+    const readSource = async () => {
+      if (pin.kind === "notice") {
+        const res = await readBoundCourseSources({ tenantId, userId }, bucket, overview, { action: "read",
+          courseKey: intent.courseKey, requestId: intent.requestId, artifactId: pin.artifactId, revisionId: pin.revisionId },
+          authorize, undefined, source => source.data.kind === "notice" && source.state === "complete" && source.data.bodyFetched
+            ? { title: source.data.title, body: source.data.body } : null);
+        if (!res.ok) throw new Refused(res.status);
+        return await res.json() as { title: string; body: string };
+      }
+      const notes = await CourseNotes.forCourse(r2ObjectStore(bucket), tenantId, userId, intent.courseKey);
+      const view = readbackSchema.safeParse(await overview.readOverview(tenantId, userId));
+      if (!view.success || view.data.tenantId !== tenantId || view.data.userId !== userId) throw new Refused(503);
+      if (view.data.status !== "ready" || !view.data.courses.some(course => course.id === intent.courseKey)) throw new Refused(404);
+      const note = await notes.read(pin.artifactId);
+      await authorize();
+      if (!note) throw new Refused(404);
+      if (note.revisionId !== pin.revisionId) throw new Refused(409);
+      return { title: note.title, body: note.body };
+    };
+    const actionId = "student.agent.proposals", requestId = "proposal:" + await hashValue([userId, intent.requestId]);
+    let admittedBefore = false, refusedBeforeGeneration = false;
+    let proposal: Awaited<ReturnType<typeof generateStudentProposal>> | undefined;
+    // nonReplayable normally rechecks a read by running it again. A paid action
+    // instead executes only for the caller that inserted the admission row.
+    const once: AuditPort = { async record(row) {
+      const prior = await audit.record(row); admittedBefore = prior !== null; return prior;
+    }, async complete(...args) { if (!admittedBefore) await audit.complete(...args); } };
+    const digest = await hashValue(intent);
+    const result = await dispatchAction(auth, { tenantId, pluginId: "student-proposals", actionId, requestId,
+      input: digest, resourceRefs: [] }, { id: actionId, capabilities, manifest: { id: "student-proposals", version: "1",
+        contractVersion: "1", inputs: ["IntentDigest"], outputs: ["Status"], capabilities, stages: {} },
+      inputTenant: () => tenantId, validateInput: (v): v is string => v === digest, nonReplayable: true,
+      execute: async () => {
+        if (admittedBefore) return 409;
+        try {
+          const source = await readSource();
+          if (!source.body.trim() || source.body.length > 32_000 || source.title.length > 300) return 422;
+          if (!isAppTenant(tenantId) || !secrets || !env.USER_RUNTIME) {
+            refusedBeforeGeneration = true;
+            return 503;
+          }
+          const stub = secrets.get(secrets.idFromName(await authorityName("secret", tenantId)));
+          if (!await stub.studentProposalReady(tenantId, userId)) {
+            refusedBeforeGeneration = true;
+            return 503;
+          }
+          const model: ModelPort = { generate: async modelRequest => {
+            await readSource();
+            return stub.generateStudentProposal(tenantId, userId, modelRequest);
+          } };
+          const tasks = proposalTaskPort(env.USER_RUNTIME, tenantId);
+          proposal = await trackStudentProposal(tasks, { tenantId, userId }, requestId.slice("proposal:".length), intent.kind,
+            model, async tracked => {
+              const generated = await generateStudentProposal({ tenantId, requestId, kind: intent.kind, sourceId: intent.sourceId,
+                revisionId: pin.revisionId, ...source }, tracked);
+              await readSource();
+              return generated;
+            });
+          return 200;
+        } catch (error) { return error instanceof Refused ? error.status : 503; }
+      },
+    }, once, () => new Date().toISOString());
+    if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
+    if (result.value === 503 && refusedBeforeGeneration) return reply(503, { code: "agent_unavailable", retryable: true });
+    if (result.value !== 200 || !proposal) return reply(result.value);
+    await readSource();
+    return reply(200, { proposal });
+  } catch (error) { return reply(error instanceof Refused ? error.status : 503); }
+}

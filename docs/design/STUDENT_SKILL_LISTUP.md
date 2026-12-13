@@ -1,3 +1,12 @@
+---
+type: Survey
+title: "학생 작업 스킬 리스트업 — LMS-BOT 설문"
+description: "Survey of student-work skills for LMS-BOT, grounded in actually searched social demand and open-source facts verified on project pages, filed by owner instruction on 2026-11-30."
+tags: [skills, survey]
+x-lms-profile: "1"
+x-lms-id: lms.design.student-skill-listup
+x-lms-status: draft
+---
 # 학생 작업 스킬 리스트업 — LMS-BOT 설문
 
 - 작성: 2026-11-30 (소유자 지시 00:17 KST, 추가 범위 00:20 KST)

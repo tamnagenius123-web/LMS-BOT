@@ -63,7 +63,7 @@ test("readback for a user with no connections reports every capability as a gap"
   try {
     const readback = s.service.statusReadback(TENANT, USER);
     assert.deepEqual(readback.connections, []);
-    assert.deepEqual(readback.gaps.map(g => g.capability), ["generation", "decider", "lecture-stt", "transcription", "image"]);
+    assert.deepEqual(readback.gaps.map(g => g.capability), ["generation", "decider", "lecture-stt", "transcription", "image", "embedding"]);
     assert.ok(readback.gaps.every(g => g.code === "no_connection"));
   } finally { s.close(); }
 });

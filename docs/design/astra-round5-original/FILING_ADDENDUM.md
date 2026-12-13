@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # Filing addendum — Astra Round 5 Research & Design Delta
 
 Filed alongside `ROUND5_DELTA.md` (the audited answer, byte-identical) and `AUDIT.md` at landing time, 2026-11-30. The filed original and the audit are not edited; the corrections and state notes below are recorded here instead.

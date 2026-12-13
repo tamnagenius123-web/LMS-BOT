@@ -1,0 +1,185 @@
+import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
+import type { ModelRequest } from "../../../../packages/contracts/src/model.js";
+import type { DomainPaidAction, DomainModelAction } from "../../../../packages/contracts/src/domain-paid.js";
+import type { StudentCollectionAuthority } from "../../../../packages/contracts/src/student-collection.js";
+import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/src/speech.js";
+import type { SpeechAudioPort } from "../../../../packages/providers/src/openrouter-speech.js";
+import { DomainPaidFunding, paidReply } from "./domain-paid-funding.js";
+import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
+import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
+import {
+  DEPLOYMENT_MASTER_KEY_ENV, DeploymentProviderEnv, type DeploymentProviderStatus, type DeploymentProviderValidation,
+  type DeploymentRegistrationReport, type DeploymentSecretPresence,
+} from "../../../../packages/providers/src/env-provider.js";
+import type { SqlPort } from "../../../../packages/vault/src/sql.js";
+import { readPaidUsage } from "../../../../packages/vault/src/paid-counter.js";
+import { isAppTenant } from "./authority-scope.js";
+import { generateFundedStudentProposal, studentProposalReady } from "./student-proposal-model.js";
+import { StudentConnectionStore, type CollectionStatus, type StudentConnectionState, type VerificationStatus } from "./student-connection.js";
+
+export class UserSecretAuthority {
+  private readonly students: StudentConnectionStore;
+  private readonly providers: DeploymentProviderEnv;
+  private readonly vaultEnv: Readonly<Record<string, string | undefined>>;
+
+  constructor(
+    private readonly sql: SqlPort,
+    env: Readonly<Record<string, string | undefined>>,
+    private readonly acceptsTenant: (tenantId: string) => Promise<boolean>,
+    private readonly proposalTransport?: typeof fetch,
+    private readonly domainPorts?: { sessionCurrent(authority: StudentCollectionAuthority): Promise<boolean>; audio?: SpeechAudioPort; now?: () => number },
+  ) {
+    sql.run(`CREATE TABLE IF NOT EXISTS secret_authority_scope (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL,
+      epoch INTEGER NOT NULL DEFAULT 0, closed INTEGER NOT NULL DEFAULT 0) STRICT`);
+    this.students = new StudentConnectionStore(sql, env);
+    // A student's vault can unwrap its own provisioned keys, never inherit the deployment owner's keys.
+    this.vaultEnv = { [DEPLOYMENT_MASTER_KEY_ENV]: env[DEPLOYMENT_MASTER_KEY_ENV] };
+    this.providers = new DeploymentProviderEnv(sql, this.vaultEnv);
+  }
+
+  private async authorize(tenantId: string, userId: string): Promise<void> {
+    if (typeof tenantId !== "string" || !isAppTenant(tenantId) || tenantId !== userId || !await this.acceptsTenant(tenantId))
+      throw new Error("secret authority scope mismatch");
+    // Persist ownership independently of the namespace check, including after eviction.
+    this.sql.transaction(() => {
+      this.sql.run("INSERT OR IGNORE INTO secret_authority_scope (singleton, tenant_id, user_id) VALUES (1, ?, ?)", tenantId, userId);
+      const [bound] = this.sql.rows("SELECT tenant_id, user_id FROM secret_authority_scope WHERE singleton = 1");
+      if (bound?.tenant_id !== tenantId || bound.user_id !== userId)
+        throw new Error("secret authority scope mismatch");
+    });
+  }
+
+  async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
+    await this.authorize(tenantId, userId);
+    this.validateEpoch(epoch);
+    const current = this.connectionEpoch();
+    if (epoch < current.epoch || (epoch === current.epoch && current.closed)) throw new Error("secret connection epoch changed");
+    this.sql.run("UPDATE secret_authority_scope SET epoch = ?, closed = 0 WHERE singleton = 1", epoch);
+  }
+
+  async studentSealCredential(tenantId: string, userId: string, material: CredentialMaterial, expectedEpoch?: number): Promise<void> {
+    await this.authorize(tenantId, userId);
+    this.assertCurrentEpoch(expectedEpoch);
+    this.students.sealCredential(tenantId, userId, material);
+  }
+  async studentConnectionStatus(tenantId: string, userId: string): Promise<StudentConnectionState> {
+    await this.authorize(tenantId, userId);
+    return { ...this.students.connectionState(tenantId, userId), generation: this.connectionEpoch().epoch };
+  }
+  async studentRecordVerification(tenantId: string, userId: string, status: VerificationStatus, reason: string | null, expectedEpoch?: number): Promise<void> {
+    await this.authorize(tenantId, userId);
+    this.assertCurrentEpoch(expectedEpoch);
+    this.students.recordVerification(tenantId, userId, status, reason);
+  }
+  async studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): Promise<void> {
+    await this.authorize(tenantId, userId);
+    this.assertCurrentEpoch(expectedEpoch);
+    this.students.recordCollection(tenantId, userId, status, reason, result, fault, expectedResultSequence);
+  }
+  async studentRevokeCredential(tenantId: string, userId: string, epoch?: number): Promise<boolean> {
+    await this.authorize(tenantId, userId);
+    this.closeConnection(epoch);
+    return this.students.revokeCredential(tenantId, userId);
+  }
+  async studentDisconnect(tenantId: string, userId: string, epoch?: number): Promise<boolean> {
+    await this.authorize(tenantId, userId);
+    this.closeConnection(epoch);
+    return this.students.disconnect(tenantId, userId);
+  }
+  async providerPresence(): Promise<DeploymentSecretPresence> {
+    return this.providers.presence();
+  }
+  async studentProposalReady(tenantId: string, userId: string) {
+    await this.authorize(tenantId, userId);
+    return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed);
+  }
+  private async domainFunding(a: StudentCollectionAuthority) {
+    await this.authorize(a.tenantId, a.userId);
+    return new DomainPaidFunding(this.sql, this.vaultEnv, a.tenantId, () => {
+      const state = this.connectionEpoch(), student = this.students.connectionState(a.tenantId, a.userId);
+      return state.epoch === a.generation && !state.closed && student.sealed && student.record?.verificationStatus === "verified";
+    }, async () => !!await this.domainPorts?.sessionCurrent(a), this.proposalTransport ?? fetch, this.domainPorts?.audio, this.domainPorts?.now);
+  }
+  async domainPaidReady(a: StudentCollectionAuthority, action: DomainPaidAction) {
+    return (await this.domainFunding(a)).ready(action);
+  }
+  domainGenerate(a: StudentCollectionAuthority, action: DomainModelAction, request: ModelRequest) {
+    return paidReply(async () => (await this.domainFunding(a)).generate(action, request));
+  }
+  domainTranscribe(a: StudentCollectionAuthority, chunk: SpeechChunk, profile: SpeechProfile, attempt: number) {
+    return paidReply(async () => (await this.domainFunding(a)).transcribe(chunk, profile, attempt));
+  }
+  async generateStudentProposal(tenantId: string, userId: string, request: ModelRequest) {
+    return this.generateStudentModel("proposal", tenantId, userId, request);
+  }
+  async assignmentDraftReady(tenantId: string, userId: string) {
+    await this.authorize(tenantId, userId);
+    return studentProposalReady(this.sql, this.vaultEnv, tenantId, () => !this.connectionEpoch().closed, "assignment");
+  }
+  async generateAssignmentDraft(tenantId: string, userId: string, request: ModelRequest) {
+    return this.generateStudentModel("assignment", tenantId, userId, request);
+  }
+  private async generateStudentModel(use: "proposal" | "assignment", tenantId: string, userId: string, request: ModelRequest) {
+    await this.authorize(tenantId, userId);
+    const { epoch } = this.connectionEpoch();
+    return generateFundedStudentProposal(this.sql, this.vaultEnv, tenantId, request, () => {
+      const state = this.connectionEpoch();
+      return !state.closed && state.epoch === epoch;
+    }, this.proposalTransport, use);
+  }
+  async providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport> {
+    await this.authorize(tenantId, userId);
+    return this.providers.registerDeploymentConnections(tenantId, userId);
+  }
+  async providerStatus(tenantId: string, userId: string): Promise<DeploymentProviderStatus> {
+    await this.authorize(tenantId, userId);
+    return this.providers.status(tenantId, userId);
+  }
+  async usage(tenantId: string, userId: string, day: string) {
+    await this.authorize(tenantId, userId);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new Error("invalid usage day");
+    return readPaidUsage(this.sql, tenantId, day);
+  }
+  async providerValidate(tenantId: string, userId: string, connectionId: string): Promise<DeploymentProviderValidation> {
+    await this.authorize(tenantId, userId);
+    return this.providers.validate(tenantId, userId, connectionId);
+  }
+
+  private connectionEpoch(): { epoch: number; closed: boolean } {
+    const [row] = this.sql.rows("SELECT epoch, closed FROM secret_authority_scope WHERE singleton = 1");
+    if (!row) throw new Error("secret authority unbound");
+    return { epoch: Number(row.epoch), closed: row.closed !== 0 };
+  }
+
+  private validateEpoch(epoch: number): void {
+    if (!Number.isSafeInteger(epoch) || epoch < 0) throw new TypeError("invalid secret connection epoch");
+  }
+
+  private assertCurrentEpoch(expectedEpoch: number | undefined): void {
+    const current = this.connectionEpoch();
+    if (expectedEpoch !== undefined) this.validateEpoch(expectedEpoch);
+    if (current.closed || (expectedEpoch !== undefined && expectedEpoch !== current.epoch))
+      throw new Error("secret connection epoch changed");
+  }
+
+  private closeConnection(epoch: number | undefined): void {
+    const current = this.connectionEpoch();
+    if (epoch !== undefined) this.validateEpoch(epoch);
+    if (epoch !== undefined && epoch < current.epoch) throw new Error("secret connection epoch changed");
+    // Persist the fence before vault deletion, so late calls stay blocked after a crash.
+    this.sql.run("UPDATE secret_authority_scope SET epoch = ?, closed = 1 WHERE singleton = 1", epoch ?? current.epoch);
+  }
+}
+
+export type UserSecretStub = Pick<UserSecretAuthority,
+  "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
+  | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
+  | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
+  | "generateAssignmentDraft" | "assignmentDraftReady">;
+
+export interface UserSecretNamespace {
+  idFromName(name: string): { toString(): string };
+  get(id: { toString(): string }): UserSecretStub;
+}

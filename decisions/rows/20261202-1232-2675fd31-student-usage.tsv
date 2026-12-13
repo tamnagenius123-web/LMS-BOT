@@ -1,0 +1,1 @@
+2026-12-02 12:32 KST	Expose the verified student session owner usage from the existing secret authority ledger.	Show the amount actually settled and held on the Seoul admission date and expose a limit only when explicitly recorded.	dhkim0066	Issue #825; student usage route and ledger fixtures

@@ -412,3 +412,15 @@ test("overrun: the paid result is returned with the freeze reason, and the overr
   assert.ok(approx(Number(settled.overrun), 0.05 - 600 * MAI_TRANSCRIBE_UPPER_USD_PER_SECOND));
   assert.equal(Number(settled.frozen), 1);
 });
+test("a direct key reference that changes while audio loads cannot authorize the replacement credential", async () => {
+  let value = "synthetic-first";
+  const fake = fixtureHttp(() => jsonResponse(okBody(0.001)));
+  const adapter = new OpenRouterSpeechAdapter("tenant-a", "fixture-ref", { resolve: async () => value },
+    { readChunkAudio: async () => { value = "synthetic-next"; return { bytes: new Uint8Array([1]), format: "mp3" }; } },
+    fake.http, async () => {}, { now: () => new Date("2026-11-29T00:00:00Z") });
+  const { meter, row } = counter();
+  await assert.rejects(guardedSpeechPort(adapter, meter, VERIFIED_SPEECH_PROFILES).transcribe(CHUNK, MAI_TRANSCRIBE_PROFILE),
+    (e: unknown) => e instanceof SpeechNotCharged && e.code === "reauth_required");
+  assert.equal(fake.calls.length, 0);
+  assert.equal(Number(row()!.used), 0);
+});

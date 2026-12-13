@@ -1,3 +1,12 @@
+---
+type: Contract
+title: "SNIPPETS — executable LMS-BOT demo contracts"
+description: "Guide to the executable demo contracts: real TypeScript source specimens with imports, pinned dependencies, tests and a roadmap seed, locally verified as an implementation starting point."
+tags: [snippets, contracts]
+x-lms-profile: "1"
+x-lms-id: lms.design.snippets
+x-lms-status: draft
+---
 # SNIPPETS.md — executable LMS-BOT demo contracts
 
 **Status:** complete, locally verified code specimen, 2026-11-29, Asia/Seoul. These are real source files, with imports, pinned dependencies, tests, a JSON Schema and a complete logical roadmap seed. They are an implementation starting point for the revised demo path. They are not an installed LMS-BOT repository, deployed Workers or a live-school/provider acceptance result.

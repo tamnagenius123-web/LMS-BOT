@@ -1,0 +1,1 @@
+2026-11-30 20:03 KST	Generate proof certificates from kernel-audited declarations and bind build readback to the checked source and formal run	Build consumers can identify the exact model proof and observed conformance coverage without promoting a claim	dhkim0066	FM07.1, ROUND5_DELTA sections 2.2–2.4, formal/Audit.lean, formal/claims.json, scripts/ci/formal.mjs

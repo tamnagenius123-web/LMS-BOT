@@ -1,3 +1,15 @@
+---
+type: Addendum
+title: "Dedicated browser-agent design addendum"
+description: "BA-2 implementation design for the dedicated browser-only agent, amending the seams of the revised DESIGN and ARCHITECTURE: Decider choice contract, computer-control lease, sessions and takeover."
+tags: [browser-agent, addendum]
+x-lms-profile: "1"
+x-lms-id: lms.design.browser-agent-design
+x-lms-status: draft
+x-lms-relations:
+  - {kind: depends_on, target: lms.design.core}
+  - {kind: depends_on, target: lms.design.architecture}
+---
 # BROWSER_AGENT_DESIGN_ADDENDUM.md — dedicated browser-agent design
 
 **Revision:** BA-2, 2026-11-29, Asia/Seoul. **Status:** implementation design, not an implementation or live-verification report. **Authority:** the owner's browser-agent instruction and subsequent **OpenBot (CopilotKit/OpenBot)** correction, followed by the attached current spec, revised DESIGN.md and ARCHITECTURE.md. Earlier originals remain unchanged.

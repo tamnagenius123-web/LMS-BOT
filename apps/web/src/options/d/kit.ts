@@ -2,7 +2,7 @@
 // and its source/status helpers. Motion goes through core/motion.ts, so reduced motion (system or the in-app
 // 모션 줄이기 toggle) softens every animation to a short fade; nothing here reads or writes app state.
 import { animate, EASE, isReduced, SPRING, type AnimOptions } from "../../core/motion.js";
-import type { CourseStatus, CourseView, InboxItemView, ItemKind, Source, Span } from "../../core/types.js";
+import type { CourseStatus, CourseView, InboxItemView, ItemKind, RunView, Source, Span, ViewModel } from "../../core/types.js";
 
 let ROOT: HTMLElement = document.body;
 export const setRoot = (el: HTMLElement) => { ROOT = el; };
@@ -224,6 +224,17 @@ const ST: Record<CourseStatus, { cls: string; glyph: string; spin: boolean }> = 
 export function stChip(c: Pick<CourseView, "status" | "statusWord">, word?: string): string {
   const s = ST[c.status];
   return `<span class="chip ${s.cls} ${s.spin ? "spinning" : ""}" data-st="${c.status}">${icon(s.glyph)}<span>${esc(word ?? c.statusWord)}</span></span>`;
+}
+/** Live: a run ratio worth printing beside the verdict — the measured 'n/t' of a stored round (core's RunView.round).
+ *  Without a round it is '모름' (or '—' with no courses), which the verdict already says, so it prints nothing rather
+ *  than a second 모름. */
+export const measuredRatio = (run: RunView) => run.round ? run.ratio : "";
+/** Live: the timetable's course count as core allows it (LIVE.md §3 과목 수): 'N과목' only while
+ *  availability.courses is ok; a stored timetable with no course is '과목 없음', still reading '시간표 확인 중', and no
+ *  timetable yet (disconnected, awaiting_collection, not readable) '과목 모름' — never a counted 0. */
+export function liveCourseCount(m: Pick<ViewModel, "availability" | "courses">): string {
+  const st = m.availability.courses.state;
+  return st === "ok" ? `${m.courses.length}과목` : st === "empty" ? "과목 없음" : st === "loading" ? "시간표 확인 중" : "과목 모름";
 }
 export const STATUS_ORDER: Record<CourseStatus, number> = { "awaiting-auth": 0, "awaiting-budget": 1, failed: 2, verifying: 3, collecting: 3, queued: 4, collected: 5 };
 /** Trial D's kind tokens: 휴강 cancel · 영상에서만 video · 마감 due · 복습 draft · 공지 notice. */

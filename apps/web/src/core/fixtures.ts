@@ -171,7 +171,7 @@ export const demoFixtures: DemoFixtures = {
     dows: ["월", "화", "수", "목", "금", "토", "일", "월", "화", "수", "목", "금"], todayIndex: 3, range: "11/30 – 12/11",
     rows: [
       { kind: "group", label: "경제학 기초 · 퀴즈 3" },
-      { kind: "task", id: "p1", name: "13주차 복습 노트 읽기", courseId: "ec", start: 1, span: 2, progress: 0.43, who: "me", deps: [] },
+      { kind: "task", id: "p1", name: "13주차 복습 노트 읽기", courseId: "ec", start: 1, span: 2, progress: 0.43, who: "me", deps: [], study: true },
       { kind: "task", id: "p2", name: "연습문제 3개", courseId: "ec", start: 3, span: 1, progress: 0, who: "agent", deps: ["p1"] },
       { kind: "milestone", id: "m1", name: "퀴즈 3 · LMS 마감", courseId: "ec", at: 4.75, deps: ["p2"], lock: "18:00" },
       { kind: "group", label: "텍스트 분석 · 실습 2" },
@@ -217,7 +217,7 @@ export const demoFixtures: DemoFixtures = {
     { id: "s-ta", parent: "ta", name: "로그인 이어받기", detail: "smartID · 서버 브라우저", status: "wait", word: "필요해요", time: "2:11 대기", action: "이어받기" },
     { id: "s-fm", parent: "fm", name: "본문 다시 읽기", detail: "10:00 자동 재시도 예약", status: "scheduled", word: "예약됨", time: "본문 단계 실패", action: null },
     { id: "s-ec1", parent: "ec", name: "전사 · 13주차 영상", detail: "52:10 · 핵심 구간 6", status: "done", word: "완료", time: "2분 11초 · $0.05", action: null },
-    { id: "s-ec2", parent: "ec", name: "복습 노트 초안", detail: "근거 6 · 확인 필요", status: "review", word: "확인 필요", time: "07:32 · $0.03", action: null },
+    { id: "s-ec2", parent: "ec", name: "복습 노트 초안", detail: "근거 6 · 확인 필요", status: "review", word: "확인 필요", time: "07:32 · $0.03", action: null, study: true },
   ],
   tools: [
     { name: "LMS 읽기", allowed: true, detail: "6회" }, { name: "영상 전사", allowed: true, detail: "1회" },

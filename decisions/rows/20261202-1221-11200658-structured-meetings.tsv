@@ -1,0 +1,1 @@
+2026-12-02 12:21 KST	Preserve each timetable meeting in the student overview with its weekday, captured period, and room.	Keep legacy display fields and leave clock times unknown until an authoritative period source exists.	dhkim0066	Issue #819(A); collector timetable projection and authenticated gateway overview tests.

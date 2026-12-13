@@ -1,3 +1,6 @@
+---
+x-lms-scope: excluded
+---
 # Audit — Astra Round 5 Research & Design Delta
 
 - Audited: 2026-11-30 KST (audit lane, Muse)

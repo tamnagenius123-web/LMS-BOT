@@ -1,0 +1,1 @@
+2026-11-30 21:13 KST	Execute the named conformance fixtures for affected claims and verify their measured receipts in the gateway build	An implementation or fixture edit must refresh its bounded evidence while retaining known differences and excluded inputs	dhkim0066	FM07.2, ROUND5_DELTA sections 2.5–2.6 and 5.8, scripts/ci/formal.mjs, formal/ci/conformance-receipts.mjs
