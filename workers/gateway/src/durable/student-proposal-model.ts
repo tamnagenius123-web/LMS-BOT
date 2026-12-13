@@ -7,6 +7,7 @@ import { TERRA_MODEL, TERRA_PRICING, type TerraAttemptMeter } from "../../../../
 import { SqlitePaidCounter } from "../../../../packages/vault/src/paid-counter.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { isAppTenant } from "./authority-scope.js";
+import { studentBazeGeneration } from "./student-baze-generation.js";
 
 const usd = z.number().positive().max(5);
 const policySchema = z.strictObject({
@@ -44,7 +45,11 @@ function resolveFunding(sql: SqlPort, env: Readonly<Record<string, string | unde
 
 export function studentProposalReady(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
   owner: string, currentStudent: () => boolean, use: "proposal" | "assignment" = "proposal"): boolean {
-  try { resolveFunding(sql, env, owner, currentStudent, use); return true; } catch { return false; }
+  try {
+    const own = studentBazeGeneration(sql, env, owner, currentStudent);
+    if (own) return own.current();
+    resolveFunding(sql, env, owner, currentStudent, use); return true;
+  } catch { return false; }
 }
 
 export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<Record<string, string | undefined>>,
@@ -53,6 +58,13 @@ export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<
   const allowed = use === "assignment" ? request.task === "form-draft" : ["summary-notes", "exam-prep"].includes(request.task);
   if (request.tenantId !== owner || !allowed)
     throw new ModelFault("invalid_input", "invalid student proposal scope");
+  // BK11: the student's own gateway key pays first; no operator policy is needed for it.
+  const own = studentBazeGeneration(sql, env, owner, currentStudent, http);
+  if (own) {
+    const result = await own.generate(request, async () => currentStudent());
+    if (!currentStudent()) throw unavailable();
+    return result;
+  }
   const { credentials, connection, policy, current } = resolveFunding(sql, env, owner, currentStudent, use);
   const counter = new SqlitePaidCounter(sql, owner, () => billingDay.format(Date.now()), {
     capUSD: policy.capUSD, subBudgetsUSD: { generation: policy.generationUSD },

@@ -28,6 +28,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleStudentAiKey } from "./student-ai-key.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentWorkspace } from "./student-workspace.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
@@ -338,6 +339,7 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (url.pathname.startsWith("/api/student/ai-key")) return handleStudentAiKey(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/usage")
       return handleStudentUsage(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")
