@@ -1,0 +1,1 @@
+2026-12-14 02:28 KST	The option C keyboard journey holds no cross-lane PENDING rows: every finding it routed has landed (DP04.17 #1226 shell names, DP04.14 #1231 Workspace region name), so any new miss fails the run	Keeping stale PENDING rows would let a regression in the <main> name or the board sidebar names pass silently	DP04.12	tests/c-keyboard-journey-chromium.mjs
