@@ -566,8 +566,9 @@ async function liveRun(scen, option, view, width) {
   const foreign = new Set();
   page.on("request", r => { const u = new URL(r.url()); if (/^https?:$/.test(u.protocol) && u.origin !== origin) foreign.add(u.origin); });
   await page.clock.setFixedTime(LIVE_NOW);
-  let landed = 0, closed = false;
-  const answer = async route => {
+  let landed = 0, closed = false, inflight = 0;
+  const answer = async route => { inflight++; try { await answerOne(route); } finally { inflight--; } };
+  const answerOne = async route => {
     const req = route.request(), u = new URL(req.url());
     calls.push(req.method() + " " + u.pathname);
     // page.route still answers while the context is offline: a scenario that took the browser offline fails its requests
@@ -628,8 +629,16 @@ async function liveRun(scen, option, view, width) {
   try {
     await inspect("");
     for (const step of (option === s.only || !s.only ? s.steps ?? [] : [])) {
+      // event-driven, not a fixed sleep (#860): the step may wait for what it triggers (step.awaits), then every mocked
+      // answer has landed and none started for 300 ms (bounded at 10 s); the 300 ms after it is only the repaint
       await step.act(page, own);
-      await page.waitForTimeout(1200);
+      // a response, not the request event: by then this page's route handler has run and counted the call
+      if (step.awaits) await page.waitForResponse(r => /^\/(api|memory)\//.test(new URL(r.url()).pathname), { timeout: 10_000 }).catch(() => undefined);
+      for (let quiet = 0, t = 0; quiet < 300 && t < 10_000; t += 50) {
+        const n = calls.length; await page.waitForTimeout(50);
+        quiet = inflight === 0 && calls.length === n ? quiet + 50 : 0;
+      }
+      await page.waitForTimeout(300);
       await inspect(step.name, step);
     }
   } catch (e) {
