@@ -148,16 +148,16 @@ export const SCENARIOS = {
         out.push({ label: "full today: the long Korean assignment title is on screen", ok: text.some(t => t.includes(LONG_TITLE)) });
         out.push({ label: "full today: the inbox names a later round's count (새 소식 3건)", ok: has(text, /새 소식 3건/) });
         out.push({ label: "full today: lecture comparisons are summarised (영상 날짜 비교)", ok: has(text, /영상 날짜 비교/) });
-        out.push({ label: "full today: the 마감 LCD cell does not say 연결 전 once the calendar answered", ok: !has(text, /^마감 · 연결 전$/), lane: "DP04.1" });
+        out.push({ label: "full today: the 마감 LCD cell does not say 연결 전 once the calendar answered", ok: !has(text, /^마감 · 연결 전$/) });
         out.push({ label: "full today: date candidates are listed in the rail (9월 17일)", ok: has(text, /9월 17일|9\/17/) });
         out.push({ label: "full today: the summary does not say 공지·과제 were not read once the inbox answered", ok: !has(text, /공지·과제는 아직 읽어 오지 못해/), lane: "DP04.5" });
         out.push({ label: "full today: course chips do not say 새 항목 모름 for courses the inbox read (state known)", ok: !has(text, /^새 항목 모름$/), lane: "DP04.5" });
       }
-      if (view === "courses") out.push({ label: "full courses: no course says 다음 마감 연결 전 once dates answered", ok: !(text.includes("다음 마감") && text.includes("연결 전")), lane: "DP04.1" });
+      if (view === "courses") out.push({ label: "full courses: no course says 다음 마감 연결 전 once dates answered", ok: !(text.includes("다음 마감") && text.includes("연결 전")) });
       if (view === "calendar") {
         out.push({ label: "full calendar: the confirmed event's day is shown (17)", ok: has(text, /17/) });
-        out.push({ label: "full calendar: a month view exists (월 toggle or month grid)", ok: has(text, /^월$|월간|한 달/), lane: "DP04.3" });
-        out.push({ label: "full calendar: the plan does not say 연결 전 once the calendar answered", ok: !has(text, /^연결 전$/), lane: "DP04.3" });
+        out.push({ label: "full calendar: a month view exists (월 toggle or month grid)", ok: has(text, /^월$|월간|한 달/) });
+        out.push({ label: "full calendar: the plan does not say 연결 전 once the calendar answered", ok: !has(text, /^연결 전$/) });
       }
       if (view === "settings") out.push({ label: "full settings: today's usage is shown (US$0.42)", ok: has(text, /US\$0\.42/) });
       out.push({ label: `full ${view}: no raw ISO timestamp reaches the screen (2026-09-14T09:00…)`, ok: !has(text, /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/), lane: "DP04.5" });
