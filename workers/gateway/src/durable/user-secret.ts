@@ -61,6 +61,8 @@ export class UserSecretAuthority {
   workspaceComplete(...args: Parameters<WorkspaceAuthority["workspaceComplete"]>) { return this.workspace.workspaceComplete(...args); }
   workspaceRevoke(...args: Parameters<WorkspaceAuthority["workspaceRevoke"]>) { return this.workspace.workspaceRevoke(...args); }
   workspaceRecord(...args: Parameters<WorkspaceAuthority["workspaceRecord"]>) { return this.workspace.workspaceRecord(...args); }
+  workspaceReadThread(...args: Parameters<WorkspaceAuthority["workspaceReadThread"]>) { return this.workspace.workspaceReadThread(...args); }
+  workspaceCreateDraft(...args: Parameters<WorkspaceAuthority["workspaceCreateDraft"]>) { return this.workspace.workspaceCreateDraft(...args); }
 
   async studentBeginConnection(tenantId: string, userId: string, epoch: number): Promise<void> {
     await this.authorize(tenantId, userId);
@@ -189,7 +191,7 @@ export type UserSecretStub = Pick<UserSecretAuthority,
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
   | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
   | "generateAssignmentDraft" | "assignmentDraftReady"
-  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord">;
+  | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft">;
 
 export interface UserSecretNamespace {
   idFromName(name: string): { toString(): string };
