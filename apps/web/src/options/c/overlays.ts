@@ -8,7 +8,7 @@ import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
 import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
-import { fallbackMessage, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
+import { fallbackNodes, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
 import { mountSourceDetail } from "../../memory/source-detail.js";
 import { expiredBlock } from "../../live/session-expired.js";
 import { originalRefusedLine, PALETTE_QUERY_MAX, paletteSearchView, trackNotebookSelection, type PaletteSearchState } from "./palette-search.js";
@@ -138,7 +138,8 @@ export function initOverlays(app: AppC) {
     if (outcome.kind === "generated") { note.textContent = "원문 인용으로 만든 답변이에요. 문장마다 근거 원문을 열 수 있어요. Tab으로 근거로 이동해요.";
       host.append(renderGeneratedAnswer(document, outcome.answer.answer, openCited)); return; }
     if (outcome.kind === "passages_only") {
-      note.textContent = fallbackMessage(outcome.reason) + " Tab으로 인용 원문으로 이동해요.";
+      // U88: an own-key stop says which (BK11.1's line with 키 설정 열기 or its wait), never the daily cap.
+      note.replaceChildren(...fallbackNodes(document, outcome.reason, outcome.retryAfterSeconds), " Tab으로 인용 원문으로 이동해요.");
       for (const p of outcome.passages) {
         const quote = document.createElement("blockquote"), go = document.createElement("button");
         quote.textContent = p.quote; go.type = "button"; go.className = "btn-link"; go.textContent = "인용 원문 열기";

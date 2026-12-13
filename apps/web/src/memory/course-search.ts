@@ -1,10 +1,10 @@
-import { expiredBlock, isSessionExpired, ownKeyRefusedNodes } from "../live/session-expired.js";
+import { expiredBlock, isSessionExpired } from "../live/session-expired.js";
 import { z } from "zod";
 import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
 import { studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
 import { NOTEBOOK_SELECTION_EVENT } from "./notebooks.js";
 import { mountSourceDetail } from "./source-detail.js";
-import { askResponseSchema, fallbackMessage, renderGeneratedAnswer, savedAnswerSchema, type AnswerCitation } from "./notebook-answer-view.js";
+import { askResponseSchema, fallbackNodes, renderGeneratedAnswer, savedAnswerSchema, type AnswerCitation } from "./notebook-answer-view.js";
 import { paidActionFinished } from "../live/usage.js";
 
 const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
@@ -22,7 +22,8 @@ export type Refusal = { kind: "denied"; status: 401 | 403 | 404 | 409 } | { kind
 export type SearchOutcome = { kind: "results"; mode: "lexical" | "dense"; matches: SearchHit[];
   pagination?: { page: number; pageCount: number; requiresSelectionNarrowing?: true } } | Refusal;
 export type AskOutcome = { kind: "generated"; answer: Extract<z.infer<typeof askResponseSchema>, { status: "generated" }> }
-  | { kind: "passages_only"; reason: Extract<z.infer<typeof askResponseSchema>, { status: "passages_only" }>["reason"]; passages: AnswerCitation[] }
+  | { kind: "passages_only"; reason: Extract<z.infer<typeof askResponseSchema>, { status: "passages_only" }>["reason"];
+      retryAfterSeconds?: number; passages: AnswerCitation[] }
   | Refusal;
 const DENIED = [401, 403, 404, 409] as const;
 /** A thrown fetch is classified, never echoed: a timeout, a lost connection, or (anything else) an unusable answer. */
@@ -66,7 +67,7 @@ export function askNotebookQuestion(pin: SearchPin, question: string, hits: read
   body => {
     const answer = askResponseSchema.parse(body);
     return answer.status === "generated" ? { kind: "generated" as const, answer }
-      : { kind: "passages_only" as const, reason: answer.reason, passages: answer.passages };
+      : { kind: "passages_only" as const, reason: answer.reason, retryAfterSeconds: answer.retryAfterSeconds, passages: answer.passages };
   }).finally(() => paidActionFinished()); // U75: today's usage is read again, whatever the answer
 }
 
@@ -324,6 +325,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
       anchor: { kind: "span" as const, start: c.evidence.anchor.start, end: c.evidence.anchor.end } });
     ask.addEventListener("click", async () => {
       if (!current()) return;
+      let held = false; // an own-key stop holds 이 결과로 답변 생성 itself (fallbackNodes)
       ask.disabled = true; result.replaceChildren(); note.textContent = "원문 인용으로 답변을 만들고 있어요…";
       try {
         const outcome = await askNotebookQuestion(pin, question, hits, fetcher, signal);
@@ -332,9 +334,11 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
         if (outcome.kind === "failed") throw new Error("answer unavailable");
         if (outcome.kind === "passages_only") {
-          // DP04.27: a refused own key is the key's problem, named with the key settings one step away.
-          if (outcome.reason === "reauth_required") note.replaceChildren(...ownKeyRefusedNodes(doc), " 확인된 원문 인용만 보여 드려요.");
-          else note.textContent = fallbackMessage(outcome.reason);
+          // DP04.27 / U88: an own-key stop is named with its action: the key settings (the button stays off until the key
+          // or its credits change), or a bounded wait that holds the button and then gives it back.
+          ask.disabled = false;
+          note.replaceChildren(...fallbackNodes(doc, outcome.reason, outcome.retryAfterSeconds, ask));
+          held = ask.disabled;
           appendCitations(result, outcome.passages, pin);
           return;
         }
@@ -359,7 +363,7 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
           finally { if (current()) save.disabled = false; }
         });
       } catch { if (current()) note.textContent = "답변을 가져오지 못했어요. 다시 시도해 주세요."; }
-      finally { if (current()) ask.disabled = false; }
+      finally { if (current() && !held) ask.disabled = false; }
     });
   }
   async function run(preparing: boolean, requestedPage = 0) {
