@@ -6,8 +6,11 @@
 // U83: with 오늘 left open, the pane lists again when the route's nextOpensAt comes (one timer, re-armed by every list,
 // at most RELIST_CEILING_MS away) and when the tab is shown again (at most once per VISIBLE_RELIST_MS); never polls.
 // After 확인했어요, focus lands on the row's 확인함, or on the pane heading when the row is gone.
+// U116: 알림 시간 is saved on the setting it was edited from. Another device's newer save is never overwritten unseen:
+// the refused save shows the stored windows with a sentence, keeps the student's draft, and 저장 then re-applies it on
+// the new setting (저장된 시간으로 바꾸기 takes the stored ones instead). An untouched draft follows every read.
 import type { ReminderReceipt, ReminderWindow } from "../../../../../packages/contracts/src/attendance-reminder.js";
-import { markReminder, readReminders, type ReminderRead } from "../../live/attendance-reminders.js";
+import { draftAfterConflict, draftAfterRead, markReminder, readReminders, type ReminderRead, type WindowsDraft } from "../../live/attendance-reminders.js";
 import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
 import { esc, statusTag } from "./kit.js";
 
@@ -23,6 +26,8 @@ const STYLE = `
 .rm-pane label{display:flex;flex-direction:column;gap:2px;font-size:.85rem}
 .rm-pane button,.rm-pane select,.rm-pane input{min-height:44px}
 .rm-pane input{width:7em}
+.rm-pane .rm-changed{margin:8px 0;padding:8px 12px;border:1px solid var(--line,#d9dce3);border-radius:8px}
+.rm-pane .rm-changed p{margin:0 0 6px}
 `;
 
 const KIND = { attendance: "출석", deadline: "마감" } as const;
@@ -49,7 +54,8 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
     const style = document.createElement("style"); style.id = "c-rm-style"; style.textContent = STYLE; document.head.append(style);
   }
   const fetcher = o.fetcher ?? fetch;
-  let draft: ReminderWindow[] | null = null, read: ReminderRead | "checking" = "checking", expired = false;
+  let draft: WindowsDraft | null = null, conflict: ReminderWindow[] | null = null, expired = false;
+  let read: Exclude<ReminderRead, { status: "changed" }> | "checking" = "checking";
   host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="rm-head"><h2 class="t-ui" id="c-rm-h" tabindex="-1">출석·마감 알림</h2>
     <span class="t-cap muted">알림만 보여 줘요 · 출석 처리는 하지 않아요</span></div><div data-rm-body></div><div data-rm-expired></div>
     <div data-rm-windows></div></section>`;
@@ -79,9 +85,14 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
   function paintWindows() {
     const ready = read !== "checking" && read.status === "ready";
     if (!ready && !draft) { windowsHost.innerHTML = ""; return; }
-    const list = draft ?? (read !== "checking" && read.status === "ready" ? [...read.setting.windows] : []);
-    draft ??= list;
-    windowsHost.innerHTML = `<h3 class="t-ui">알림 시간</h3>${list.length ? `<ul aria-label="알림 시간">${list.map((w, i) =>
+    if (!draft && read !== "checking" && read.status === "ready") draft = draftAfterRead(null, read.setting);
+    const list = draft?.windows ?? [];
+    const words = (ws: readonly ReminderWindow[]) => ws.length ? ws.map(w => `${KIND[w.kind]} ${lead(w.leadMinutes)}`).join(", ") : "없음";
+    windowsHost.innerHTML = `<h3 class="t-ui">알림 시간</h3>${conflict ? `<div class="rm-changed" role="alert">
+      <p class="t-ui">다른 기기에서 알림 시간이 바뀌었어요. 아래 바꾼 내용은 아직 저장되지 않았어요.</p>
+      <p class="t-cap" data-rm-stored>지금 저장된 시간: ${esc(words(conflict))}</p>
+      <p class="t-cap muted">저장을 누르면 아래 내용으로 바뀌어요.</p>
+      <button type="button" class="btn btn-ghost btn-sm" data-rm-adopt>저장된 시간으로 바꾸기</button></div>` : ""}${list.length ? `<ul aria-label="알림 시간">${list.map((w, i) =>
       `<li class="rm-row"><span class="grow">${KIND[w.kind]} ${lead(w.leadMinutes)}</span><button type="button" class="btn btn-ghost btn-sm" data-rm-drop="${i}" aria-label="${KIND[w.kind]} ${lead(w.leadMinutes)} 빼기">빼기</button></li>`).join("")}</ul>`
       : `<p class="t-cap muted">정한 알림 시간이 없어요.</p>`}
       <div class="rm-win"><label>종류<select data-rm-kind><option value="deadline">마감</option><option value="attendance">출석</option></select></label>
@@ -120,8 +131,17 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
     if (detached()) return next.status;
     if (next.status === "ready") arm(next.nextOpensAt);
     expired = next.status === "expired";
-    if (next.status === "ready") { read = next; if (command.action === "set-windows") draft = null; }
-    else if (read === "checking" || command.action === "list") read = next;
+    if (next.status === "ready") {
+      read = next;
+      // A save applied: the draft is the stored setting again. A read: an untouched draft follows it.
+      if (command.action === "set-windows") { draft = null; conflict = null; }
+      draft = draftAfterRead(draft, next.setting);
+    } else if (next.status === "changed") {
+      // U116: another device saved first. Show what is stored, keep the student's draft on the new base.
+      if (read !== "checking" && read.status === "ready") read = { ...read, setting: next.setting };
+      conflict = [...next.setting.windows];
+      draft = draftAfterConflict(draft ?? draftAfterRead(null, next.setting), next.setting);
+    } else if (read === "checking" || command.action === "list") read = next;
     paint();
     if (next.status !== "ready") return next.status;
     for (const r of next.receipts) if (!r.shownAt) void markReminder({ action: "shown", key: r.reminder.key }, fetcher);
@@ -148,20 +168,29 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
       });
       return;
     }
-    if (target.dataset.rmDrop !== undefined && draft) { draft.splice(Number(target.dataset.rmDrop), 1); paintWindows(); windowsHost.querySelector<HTMLElement>("[data-rm-add]")?.focus(); return; }
+    if (target.dataset.rmDrop !== undefined && draft) {
+      draft = { ...draft, windows: draft.windows.filter((_, i) => i !== Number(target.dataset.rmDrop)), edited: true };
+      paintWindows(); windowsHost.querySelector<HTMLElement>("[data-rm-add]")?.focus(); return;
+    }
+    if (target.hasAttribute("data-rm-adopt") && conflict && draft) {
+      draft = { windows: [...conflict], base: draft.base, edited: false }; conflict = null;
+      paintWindows(); note("저장된 알림 시간으로 바꿨어요."); windowsHost.querySelector<HTMLElement>("[data-rm-add]")?.focus(); return;
+    }
     if (target.hasAttribute("data-rm-add") && draft) {
       const kind = windowsHost.querySelector<HTMLSelectElement>("[data-rm-kind]")!.value as ReminderWindow["kind"];
       const hours = Number(windowsHost.querySelector<HTMLInputElement>("[data-rm-hours]")!.value);
       if (!Number.isInteger(hours) || hours < 1 || hours > 720) { note("1부터 720 사이의 시간을 넣어 주세요."); return; }
-      if (draft.length >= 8) { note("알림 시간은 8개까지 정할 수 있어요."); return; }
-      if (!draft.some(w => w.kind === kind && w.leadMinutes === hours * 60)) draft.push({ kind, leadMinutes: hours * 60 });
+      if (draft.windows.length >= 8) { note("알림 시간은 8개까지 정할 수 있어요."); return; }
+      if (!draft.windows.some(w => w.kind === kind && w.leadMinutes === hours * 60))
+        draft = { ...draft, windows: [...draft.windows, { kind, leadMinutes: hours * 60 }], edited: true };
       paintWindows(); note("추가했어요. 저장을 눌러야 적용돼요."); windowsHost.querySelector<HTMLElement>("[data-rm-save]")?.focus();
       return;
     }
     if (target.hasAttribute("data-rm-save") && draft) {
       target.setAttribute("disabled", "");
-      void load({ action: "set-windows", windows: draft }).then(status => {
+      void load({ action: "set-windows", base: draft.base, windows: draft.windows }).then(status => {
         if (status === "ready") note("알림 시간을 저장했어요.");
+        else if (status === "changed") windowsHost.querySelector<HTMLElement>("[data-rm-adopt]")?.focus();
         else if (status === "unavailable") note("저장하지 못했어요. 다시 눌러 주세요.");
         windowsHost.querySelector<HTMLElement>("[data-rm-save]")?.removeAttribute("disabled");
       });
