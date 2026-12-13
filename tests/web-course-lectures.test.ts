@@ -95,6 +95,18 @@ test("empty, processing and failed lectures say what is available without invent
   f.view.dispose();
 });
 
+test("a lecture parked for the student's own speech route says which key to connect", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ status: "in_progress", lectures: [lecture({ status: "processing", transcriptRef: null, segments: [], gaps: [],
+    waiting: "speech_route_required" })] }));
+  assert.match(f.panel.textContent, /전사 처리 중/);
+  assert.match(f.panel.textContent, /연결 설정에서 내 OpenRouter 키를 '강의 전사'에 연결해 주세요/);
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ status: "in_progress", lectures: [lecture({ status: "processing", transcriptRef: null, segments: [], gaps: [] })] }));
+  assert.doesNotMatch(f.panel.textContent, /OpenRouter/, "only a parked lecture names the key");
+  f.view.dispose();
+});
+
 test("malformed pages, mixed tenant references and mismatched segment parents are refused as a whole", async () => {
   const invalid = [
     { ...page(), extra: "unexpected" },

@@ -3,6 +3,7 @@ import type { TaskRunId } from "../../../packages/contracts/src/task-run.js";
 import type { FailureCause } from "../../../packages/vault/src/task-telemetry.js";
 import { studyCostSummary } from "../../study/src/study-cost.js";
 import type { UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
+import { ownerMethod } from "./durable/runtime-scope.js";
 
 // TF01 run for a generating route (assignment drafts, agent proposals): the calls made in this request
 // give the route, model and settled cost (MR05; unknown stays null), filed under the owner in the runtime DO.
@@ -55,7 +56,7 @@ export async function recordGeneration(env: { USER_RUNTIME?: UserRuntimeNamespac
     ...Array.from({ length: run.attempted - run.calls.length }, () => ({ task: "form-draft" as const, effort: "unknown", accountedUSD: 0 }))];
   const cost = studyCostSummary({ model: run.calls.at(-1)?.model ?? "", accountedUSD: 0, calls });
   try {
-    await env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway")).recordTaskRun?.(owner, { attemptId, taskType,
+    if (env.USER_RUNTIME) await ownerMethod(env.USER_RUNTIME, "recordTaskRun")(owner, { attemptId, taskType,
       outcome: failure ? "failure" : "success", failureCause: failure, route: cost.route, model: cost.model, settledUSD: cost.accountedUSD,
       durationMs: Math.max(0, Date.now() - run.started), day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date()),
       paidRequests: [...new Set(run.requests)], ...logicalRun ? { logicalRun } : {} });

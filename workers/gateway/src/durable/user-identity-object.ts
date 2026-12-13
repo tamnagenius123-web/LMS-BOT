@@ -3,6 +3,7 @@ import { authorityName } from "./authority-scope.js";
 import { doSqlPort, type DoStorageLike } from "./do-sql.js";
 import { UserIdentityAuthority, type UserIdentityNamespace } from "./user-identity.js";
 import type { UserRuntimeNamespaceLike } from "./user-runtime-do.js";
+import { sharedRuntime } from "./runtime-scope.js";
 
 export class UserIdentityDORuntime extends DurableObject {
   private readonly impl: UserIdentityAuthority;
@@ -13,7 +14,7 @@ export class UserIdentityDORuntime extends DurableObject {
     super(ctx, env);
     this.impl = new UserIdentityAuthority(doSqlPort(ctx.storage),
       async tenantId => env.USER_IDENTITY.idFromName(await authorityName("identity", tenantId)).toString() === ctx.id.toString(),
-      env.USER_RUNTIME.get(env.USER_RUNTIME.idFromName("gateway")));
+      sharedRuntime(env.USER_RUNTIME)); // session fences are read by digest by shared admission
   }
   bind(...args: Parameters<UserIdentityAuthority["bind"]>) { return this.impl.bind(...args); }
   beginConnection(...args: Parameters<UserIdentityAuthority["beginConnection"]>) { return this.impl.beginConnection(...args); }

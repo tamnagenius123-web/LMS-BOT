@@ -55,6 +55,23 @@ export class UserRuntimeDORuntime extends DurableObject {
     return this.impl.studentFeedback(...args);
   }
 
+  // Forwarders the deployed class lacked before GW07 (the stub members were undefined in a deployed gateway).
+  loginHandoffRead(...args: Parameters<UserRuntimeDO["loginHandoffRead"]>) { return this.impl.loginHandoffRead(...args); }
+  loginHandoffWrite(...args: Parameters<UserRuntimeDO["loginHandoffWrite"]>) { return this.impl.loginHandoffWrite(...args); }
+  recordTaskRun(...args: Parameters<UserRuntimeDO["recordTaskRun"]>) { return this.impl.recordTaskRun(...args); }
+  taskRunPending(...args: Parameters<UserRuntimeDO["taskRunPending"]>) { return this.impl.taskRunPending(...args); }
+  recordTaskSettlements(...args: Parameters<UserRuntimeDO["recordTaskSettlements"]>) { return this.impl.recordTaskSettlements(...args); }
+  taskRunHistory(...args: Parameters<UserRuntimeDO["taskRunHistory"]>) { return this.impl.taskRunHistory(...args); }
+  quizSave(...args: Parameters<UserRuntimeDO["quizSave"]>) { return this.impl.quizSave(...args); }
+  quizAnswer(...args: Parameters<UserRuntimeDO["quizAnswer"]>) { return this.impl.quizAnswer(...args); }
+  quizDiagnosis(...args: Parameters<UserRuntimeDO["quizDiagnosis"]>) { return this.impl.quizDiagnosis(...args); }
+  revokeSessionFence(...args: Parameters<UserRuntimeDO["revokeSessionFence"]>) { return this.impl.revokeSessionFence(...args); }
+
+  runtimeOwnerAdopted(...args: Parameters<UserRuntimeDO["runtimeOwnerAdopted"]>) { return this.impl.runtimeOwnerAdopted(...args); }
+  runtimeExportOwner(...args: Parameters<UserRuntimeDO["runtimeExportOwner"]>) { return this.impl.runtimeExportOwner(...args); }
+  runtimeAdoptOwner(...args: Parameters<UserRuntimeDO["runtimeAdoptOwner"]>) { return this.impl.runtimeAdoptOwner(...args); }
+  runtimeReleaseOwner(...args: Parameters<UserRuntimeDO["runtimeReleaseOwner"]>) { return this.impl.runtimeReleaseOwner(...args); }
+
   semanticNotebook(...args: Parameters<UserRuntimeDO["semanticNotebook"]>) {
     return this.impl.semanticNotebook(...args);
   }

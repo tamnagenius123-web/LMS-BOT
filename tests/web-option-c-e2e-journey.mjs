@@ -148,6 +148,45 @@ export async function seedCourseMaterial(fixture, owner, courseKey, text) {
     parse: { ...ref, artifactId: "parses/" + ref.artifactId }, anchorCount: anchors.length } });
 }
 
+// U31.1: what the school changed between the first round and the second, on the first round's own items.
+export const EDITED_BODY = "합성 공지 본문입니다. 이번 주 수업은 정상 진행합니다.\n2099년 1월 7일 실습은 합성 실습실에서 합니다.\n(수정) 실습 준비물: 노트북.";
+export const RENAMED_TITLE = "합성 과제: 중간 프로젝트 보고서 안내 (제목만 수정)";
+export function laterRoundItems(items) {
+  return items.map(item => item.itemId === "notice-1" ? { ...item, body: EDITED_BODY }
+    : item.itemId === "assignment-1" ? { ...item, title: RENAMED_TITLE } : item);
+}
+
+/** A later collection round: one new notice (새로), one notice whose body changed (변경), and one assignment whose title alone
+ *  changed, which is also a change: a stored original always equals what the school shows (decision row, U31.1). */
+export async function laterRoundStep({ s, page, must, reply, go, accountPanel, later, renamed }) {
+  s.state.later = true; s.state.round2 = true;
+  await must("later round (U31.1): 다시 수집 counts one new and one changed in 합성 자료구조, the renamed assignment as changed in 합성 운영체제", async () => {
+    await go(page, "settings");
+    const [r] = await Promise.all([reply(page, "/api/student/collect"),
+      accountPanel(page).getByRole("button", { name: "다시 수집", exact: true }).click()]);
+    const body = await r.json(), courses = new Map(body.collection.result.courses.map(c => [c.courseKey.split("/")[1], c]));
+    assert.equal(body.collection.result.status, "collected");
+    assert.ok(body.collection.result.baselineRoundId, "the round is compared with the one before it");
+    assert.deepEqual([courses.get("SYN-101")?.added, courses.get("SYN-101")?.changed], [1, 1]);
+    assert.deepEqual([courses.get("SYN-102")?.added, courses.get("SYN-102")?.changed], [0, 1], "a renamed title is a change");
+  });
+  await must("later round (U31.1): the course cards read 새 항목 1개 · 변경 1개 and 새 항목 0개 · 변경 1개", async () => {
+    await go(page, "courses");
+    const card = name => page.locator("#v-courses").locator("button, article").filter({ hasText: name }).first();
+    await card("합성 자료구조").getByText("새 항목 1개 · 변경 1개").waitFor();
+    await card("합성 운영체제").getByText("새 항목 0개 · 변경 1개").waitFor();
+  });
+  await must("later round (U31.1): 새로 온 것 lists the new notice, the edited notice and the renamed assignment under its new title", async () => {
+    await go(page, "today");
+    const inbox = page.getByRole("region", { name: "새로 온 것", exact: true });
+    await inbox.getByRole("heading", { name: later.title, exact: true }).waitFor();
+    await inbox.getByRole("heading", { name: "휴강? 합성 공지 — 본문을 확인하세요", exact: true }).waitFor();
+    await inbox.getByRole("heading", { name: RENAMED_TITLE, exact: true }).waitFor();
+    assert.equal(await inbox.getByRole("heading", { name: renamed, exact: true }).count(), 0, "the old title is gone");
+  });
+  await go(page, "settings");
+}
+
 /** The live 복습 노트 shows where the attributed recording sits in the textbook; 매핑 검토 opens the review. */
 export async function textbookStep({ page, must, snap, go, courseName, materialText }) {
   await must(`recording (U48.1, F4): the live 복습 노트 places the attributed recording at 교재 p.${MATERIAL_PAGE} and 매핑 검토 opens the review`, async () => {

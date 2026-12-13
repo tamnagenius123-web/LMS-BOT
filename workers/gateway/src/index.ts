@@ -48,6 +48,7 @@ import { handleStudentProposal } from "./student-agent-proposals.js";
 import { handleAssignmentDraft, assignmentDraftOperation } from "./student-assignment-drafts.js";
 import { handleStudentTasks } from "./student-tasks.js";
 import { runtimeLoginHandoffs, type ProviderEnvPorts, type UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
+import { ownerMethod } from "./durable/runtime-scope.js";
 import {
   handleLoginHandoffCancel, handleLoginHandoffOpen, handleLoginHandoffResume, handleLoginHandoffStatus, withLoginHandoff,
   type LoginHandoffEnv,
@@ -318,9 +319,8 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/course-search") {
       const ports = resolveBrowserEnv(env);
-      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleCourseSearch(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
-        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE), runtime?.semanticNotebook && ((...args) => runtime.semanticNotebook!(...args)));
+        env.USER_KNOWLEDGE && knowledgePort(env.USER_KNOWLEDGE), env.USER_RUNTIME && ownerMethod(env.USER_RUNTIME, "semanticNotebook"));
     }
     if (request.method === "POST" && url.pathname === "/api/student/study-drafts") {
       const ports = resolveBrowserEnv(env);
@@ -340,19 +340,16 @@ export default {
       return handleStudentSourceDetail(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/quiz-attempts") {
-      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleStudentQuizAttempt(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
-        runtime?.quizAnswer && ((owner, input) => runtime.quizAnswer!(owner, input)));
+        env.USER_RUNTIME && ownerMethod(env.USER_RUNTIME, "quizAnswer"));
     }
     if (url.pathname === "/api/student/quiz-diagnosis") {
-      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleStudentQuizDiagnosis(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
-        runtime?.quizDiagnosis && (owner => runtime.quizDiagnosis!(owner)));
+        env.USER_RUNTIME && ownerMethod(env.USER_RUNTIME, "quizDiagnosis"));
     }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
-      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleStudentFeedback(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
-        runtime && ((owner, command) => runtime.studentFeedback(owner, command)));
+        env.USER_RUNTIME && ownerMethod(env.USER_RUNTIME, "studentFeedback"));
     }
     if (request.method === "GET" && url.pathname === "/health")
       return json({ worker: "gateway", status: "ok" });
@@ -409,7 +406,7 @@ export default {
         if (lectures) {
           // LV09: queue committed video items and advance the F3 lecture pipeline.
           const media = runLecturePipeline(lectures, authority, authorize, receipt,
-            async run => env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway")).recordTaskRun?.(owner, run));
+            async run => env.USER_RUNTIME && ownerMethod(env.USER_RUNTIME, "recordTaskRun")(owner, run));
           if (context) context.waitUntil(media);
           else await media;
         }
@@ -427,7 +424,7 @@ export default {
         }
         if (study && bucket && overview) try {
           await runStudyDraftsAfterCollection({ study, bucket, overview, owner, receipt, authorize, authority,
-            recordRun: async run => env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway")).recordTaskRun?.(owner, run),
+            recordRun: async run => env.USER_RUNTIME && ownerMethod(env.USER_RUNTIME, "recordTaskRun")(owner, run),
             ready: () => domainPaidReady(env, authority, "study-page-builder.build") });
         } catch {
           // Optional generation cannot change an already committed collection receipt.

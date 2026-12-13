@@ -34,6 +34,7 @@ const compared = z.strictObject({ status: z.literal("compared") });
 const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), sourceRef: ref, bundleRef: ref, transcriptRef: ref.nullable(),
   status: z.enum(["complete", "partial", "processing", "failed"]), segments: z.array(segment), gaps: z.array(gap),
   highlights: z.array(highlight), highlightStatus: z.enum(["unavailable", "ready"]), noticeComparison: comparison.optional(),
+  waiting: z.literal("speech_route_required").optional(),
 }).refine(value => {
   const tenant = value.sourceRef.tenantId;
   return value.bundleRef.tenantId === tenant && (!value.transcriptRef || value.transcriptRef.tenantId === tenant)
@@ -171,6 +172,9 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
       for (const lecture of found.lectures) {
         const article = el("article"); article.style.marginBlock = "1rem";
         article.append(el("h3", lecture.title || "제목 없는 강의"), el("p", states[lecture.status]));
+        // LV02.1: transcription runs on the student's own key; tell them what to add.
+        if (lecture.waiting === "speech_route_required" && lecture.status === "processing")
+          article.append(el("p", "강의 전사를 하려면 연결 설정에서 내 OpenRouter 키를 '강의 전사'에 연결해 주세요."));
         const spoken: { startSeconds: number; endSeconds: number; node: HTMLElement }[] = [];
         for (const segment of lecture.segments) {
           const text = el("p", segment.text); text.style.whiteSpace = "pre-wrap";
