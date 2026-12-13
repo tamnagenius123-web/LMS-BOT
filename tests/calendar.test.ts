@@ -342,7 +342,8 @@ async function decidedSetup() {
     return { digest, change: out.value.changes[0] };
   };
   const decide = async (event: ArtifactRef, decision: "confirm" | "dismiss") => {
-    const out = await decisions.decide({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", event, decision });
+    const decisionBase = (await h.vault.readHeadEntry("tenant-a", "calendar-decisions/" + event.artifactId))?.artifact.revisionId ?? null;
+    const out = await decisions.decide({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", event, decision, decisionBase });
     assert.equal(out.status, "decided", JSON.stringify(out));
   };
   const head = async (eventKey: string) => {

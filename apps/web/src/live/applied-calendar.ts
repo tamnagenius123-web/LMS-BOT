@@ -11,9 +11,13 @@ const event = z.object({
   date: z.string().nullable(), time: z.string().nullable(), periodStart: z.string().nullable(), reason: z.string().nullable(),
   source: ref, candidate: dateCandidateSchema,
   ref: ref.nullable().optional(), decision: decision.nullable().optional(), decisionStale: z.boolean().optional(),
+  // U118: the decision revision this row shows (null for none); a press names it, so a stale tab cannot replace a newer one.
+  decisionRevision: z.string().min(1).nullable().optional(),
   // U57: the school deleted this event's item. Only a confirmed event arrives so; it stays for the student to review.
   removed: z.literal(true).optional(),
 });
+// U118: the gateway's 409 when the decision changed since the row was shown.
+const changedSchema = z.object({ status: z.literal("changed"), decision: decision.nullable(), decisionRevision: z.string().min(1).nullable() });
 const pageSchema = z.object({ events: z.array(event), pending: z.boolean(), cursor: z.string().min(1).nullable(),
   lectureComparisons: studentLectureNoticesPageSchema.optional() });
 export type AppliedEvent = z.infer<typeof event>;
@@ -114,16 +118,29 @@ export function appliedCalendar(emit: () => void, send: typeof fetch = fetch) {
     try {
       const response = await send("/api/student/calendar", { method: "POST", credentials: "same-origin", cache: "no-store",
         headers: { "content-type": "application/json" }, signal: timed(),
-        body: JSON.stringify({ action, requestId: crypto.randomUUID(), event: row.ref, ...(date ? { date } : {}) }) });
+        body: JSON.stringify({ action, requestId: crypto.randomUUID(), event: row.ref, decisionBase: row.decisionRevision ?? null,
+          ...(date ? { date } : {}) }) });
       // The event moved: nothing was stored. Read the calendar again and keep saying why on the re-read row.
-      if (response.status === 409) { await load(); mark("failed", "원문이 바뀌어서 저장하지 않았어요 · 바뀐 일정을 다시 읽었어요"); return; }
+      if (response.status === 409) {
+        // U118: another tab or device decided this event first. Nothing was stored; show what stands now and say so.
+        const changed = changedSchema.safeParse(await response.clone().json().catch(() => null));
+        if (changed.success) {
+          if (!page || mine !== epoch) return;
+          const { decision: now, decisionRevision } = changed.data;
+          page = { ...page, events: page.events.map(e => e.eventKey !== eventKey ? e
+            : { ...e, decision: now && now.decision !== "none" ? now : null, decisionStale: false, decisionRevision }) };
+          mark("failed", "다른 창에서 이 일정을 먼저 정했어요 · 지금 상태로 다시 보여 드려요"); return;
+        }
+        await load(); mark("failed", "원문이 바뀌어서 저장하지 않았어요 · 바뀐 일정을 다시 읽었어요"); return; }
       if (response.status === 422) { mark("failed", "이 일정은 그렇게 저장할 수 없어요"); return; }
       if (!response.ok) throw Error("decision not saved");
-      const saved = decision.parse(((await response.json()) as { decision: unknown }).decision);
+      const answer = (await response.json()) as { decision: unknown; decisionRevision?: unknown };
+      const saved = decision.parse(answer.decision);
+      const decisionRevision = typeof answer.decisionRevision === "string" ? answer.decisionRevision : null;
       if (!page || mine !== epoch) return;
       const { [eventKey]: _done, ...rest } = page.deciding ?? {};
       page = { ...page, deciding: rest, events: page.events.map(e => e.eventKey !== eventKey ? e
-        : { ...e, decision: saved.decision === "none" ? null : saved, decisionStale: false }) };
+        : { ...e, decision: saved.decision === "none" ? null : saved, decisionStale: false, decisionRevision }) };
       emit();
     } catch (error) {
       if (!(error instanceof DOMException && error.name === "TimeoutError")) { mark("failed", "저장하지 못했어요 · 다시 눌러 주세요"); return; }

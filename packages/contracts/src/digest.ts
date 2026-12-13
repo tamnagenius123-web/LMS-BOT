@@ -202,7 +202,9 @@ export interface ListCalendarEventsOutput {
   // DP04.34, aligned with `events`: each event's head revision and the student's decision on it. `decision` is null when
   // there is none or it was undone; `decisionStale` is true when the latest decision was made on an older revision of
   // the event (the notice changed), so it no longer applies and the event reads as its own status again.
-  heads?: readonly { event: ArtifactRef; decision: CalendarDecisionData | null; decisionStale: boolean }[];
+  // U118: `decisionRevision` is the decision chain's head revision (null when the event never had a decision); a decide
+  // request names it back as its `decisionBase`.
+  heads?: readonly { event: ArtifactRef; decision: CalendarDecisionData | null; decisionStale: boolean; decisionRevision: string | null }[];
 }
 
 // Student decisions on proposed events (DP04.34; F4-R2, F4-R9: the agent proposes, the user confirms). A decision is
@@ -227,10 +229,16 @@ export interface DecideCalendarEventInput {
   event: ArtifactRef;
   decision: "confirm" | "dismiss" | "undo";
   date?: string;
+  // U118: the decision revision the student's row was shown (null for none). A different current one is refused as
+  // "changed", so a press in a stale tab never silently replaces a newer decision.
+  decisionBase: string | null;
 }
 export type DecideCalendarEventOutput =
   | { status: "decided"; decision: ArtifactRef; detail: CalendarDecisionData }
   // The named event revision is not the head any more (the notice changed) or the event is gone: nothing is recorded,
   // and the current head comes back so the student decides on what is there now.
   | { status: "moved"; current: ArtifactRef | null }
+  // U118: the decision changed since the student's row was shown (another tab or device): nothing is recorded, and the
+  // current decision (null when none stands) and its revision come back so the row shows what stands now.
+  | { status: "changed"; current: CalendarDecisionData | null; decisionRevision: string | null }
   | { status: "refused"; reason: string };

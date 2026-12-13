@@ -28,8 +28,9 @@ const list = z.strictObject({ action: z.literal("list"), requestId: browserRefSc
   comparisonCursor: z.string().min(1).max(4096).optional() });
 // DP04.34: the student's confirm, dismiss and undo on a proposed event, naming the exact revision they were shown.
 const eventRef = z.strictObject({ artifactId: z.string().min(1).max(1024), revisionId: z.string().min(1).max(128) });
+// U118: decisionBase is the decision revision the row was shown (null for none), so a stale tab cannot replace a newer one.
 const decide = z.strictObject({ action: z.enum(["confirm", "dismiss", "undo"]), requestId: browserRefSchema, event: eventRef,
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() });
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), decisionBase: z.string().min(1).max(128).nullable() });
 const intentSchema = z.union([list, decide]);
 type DecideIntent = z.infer<typeof decide>;
 const reply = (status: number, value: unknown = {}) => Response.json(value, { status, headers: { "cache-control": "private, no-store" } });
@@ -134,7 +135,7 @@ export class StudentCalendar {
       const gone = await removed(event);
       if (gone && decidedEvent(event, head)?.status !== "confirmed") return null;
       return { ...event, ref: head ? { artifactId: head.event.artifactId, revisionId: head.event.revisionId } : null,
-        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false, ...gone ? { removed: true as const } : {} };
+        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false, decisionRevision: head?.decisionRevision ?? null, ...gone ? { removed: true as const } : {} };
     }));
     await authorize();
     return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0, lectureComparisons };
@@ -182,11 +183,13 @@ export class StudentCalendar {
     if (read.status === "found" && !await this.visibleEvent(owner, read.detail, authorize)) return { status: 404, body: {} };
     await authorize();
     const result = await this.action<DecideCalendarEventOutput>(owner, "calendar-decision.decide",
-      { runId: intent.requestId, event, decision: intent.action, ...(intent.date ? { date: intent.date } : {}) },
+      { runId: intent.requestId, event, decision: intent.action, decisionBase: intent.decisionBase, ...(intent.date ? { date: intent.date } : {}) },
       "calendar-decision:" + await hashValue([owner.userId, intent.requestId]));
-    if (result.status === "decided") return { status: 200, body: { status: "decided", decision: result.detail } };
+    // U118: the stored decision's revision is the base this row's next press names
+    if (result.status === "decided") return { status: 200, body: { status: "decided", decision: result.detail, decisionRevision: result.decision.revisionId } };
     if (result.status === "moved") return { status: 409, body: { status: "moved",
       current: result.current && { artifactId: result.current.artifactId, revisionId: result.current.revisionId } } };
+    if (result.status === "changed") return { status: 409, body: { status: "changed", decision: result.current, decisionRevision: result.decisionRevision } };
     return { status: 422, body: { status: "refused", reason: result.reason } };
   }
 }
