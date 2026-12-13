@@ -7,7 +7,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // Every change is a ctx.actions.board / ctx.actions.agent call; the student's own ops keep an undo stack of inverses.
 import type { BoardArrowView, BoardFrameView, BoardItem, BoardItemView, BoardOp, Change, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { boardAgent, trayCaption, trayHtml } from "./live-state.js";
+import { boardAgent, trayCaption, trayHtml, traySubtitle } from "./live-state.js";
 import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, srcParts } from "./kit.js";
 
 type Pt = { x: number; y: number };
@@ -73,7 +73,7 @@ export function initBoard(app: AppC): ViewMod {
         </div>
       </header>
       <aside class="wb-tray" id="c-wb-tray" aria-label="수집함"><div class="tray-h"><span class="t-section">수집함</span><span class="t-cap muted" id="c-tray-cap">${live ? "" : "오늘"}</span><button class="icon-btn r" id="c-tray-x" type="button" aria-label="수집함 접기">${I.x}</button></div>
-        <div class="tray-sub">${live ? "최근 수집한 원문이에요 · 본문을 열어 확인해 주세요" : "끌어서 보드에 놓으면 원문 줄이 같이 와요"}</div>${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="c-tray-list"></div></aside>
+        <div class="tray-sub" id="c-tray-sub"${live && !traySubtitle(m()) ? " hidden" : ""}>${live ? esc(traySubtitle(m())) : "끌어서 보드에 놓으면 원문 줄이 같이 와요"}</div>${live ? "<lms-course-dates></lms-course-dates>" : ""}<div class="tray-list" id="c-tray-list"></div></aside>
       <button class="btn btn-ghost btn-sm tray-tab" id="c-tray-open" type="button" aria-controls="c-wb-tray" aria-expanded="false" hidden>수집함</button>
       <div class="wb-tools" role="toolbar" aria-label="보드 도구">
         ${TOOLS.map(([k, l, p]) => `<button class="tb" type="button" data-tool="${k}" aria-pressed="${k === "v"}" title="${l} (${k.toUpperCase()})" aria-label="${l}"><svg viewBox="0 0 20 20">${p}</svg><kbd>${k.toUpperCase()}</kbd></button>`).join("")}
@@ -575,6 +575,7 @@ export function initBoard(app: AppC): ViewMod {
     const l = $("#c-tray-list"); if (!l) return;
     if (app.live()) {
       const cap = $("#c-tray-cap"); if (cap) cap.textContent = trayCaption(m());
+      const sub = $("#c-tray-sub"); if (sub) { sub.textContent = traySubtitle(m()); sub.hidden = !sub.textContent; }
       const html = trayHtml(m()); if (l.dataset.sig === html) return;
       // keep the student's place: a focused filter tab or key is focused again after the re-render
       const fe = document.activeElement instanceof HTMLElement && l.contains(document.activeElement) ? document.activeElement : null;

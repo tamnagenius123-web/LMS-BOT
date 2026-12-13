@@ -101,6 +101,9 @@ async function job(g, mode, width) {
       const claims = shown.split("\n").filter(l => group.never.test(l));
       record(name, "honest: no completed or zero reading for an unknown state", mode === "empty" || claims.length === 0, claims.slice(0, 2).join(" | "));
       record(name, "honest: the surface names its state in Korean", group.honest.test(shown));
+      // The 수집함 never asks to open bodies that are not there (an inbox that failed, or read with nothing in it).
+      if (g === "inbox" && view === "board")
+        record(name, "honest: the board tray does not ask to open bodies it does not have", !/본문을 열어 확인해 주세요/.test(shown));
       record(name, "focus: focus is on a connected element", await page.evaluate(() => !!document.activeElement?.isConnected));
       record(name, "no page errors", errors.length === 0, errors.slice(0, 1).join(""));
       if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/fm-${name}.png` });
