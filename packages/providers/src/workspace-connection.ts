@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   GOOGLE_WORKSPACE_CONNECTION_ID, WORKSPACE_SCOPES, WORKSPACE_SCOPE_URIS,
   workspaceScopeOfUri, type GoogleOAuthPort, type WorkspaceConnectionRecord,
@@ -31,10 +31,13 @@ export interface WorkspaceConnectionDeps {
   now?: () => number;
 }
 
-export interface BeginConnectResult { consent: WorkspaceConsent; scopeUris: string[] }
+// codeChallenge is the PKCE S256 challenge for the authorization URL; its
+// verifier stays in the stored consent and is used once, at completion.
+export interface BeginConnectResult { consent: WorkspaceConsent; scopeUris: string[]; codeChallenge: string }
 export interface AccessTokenLease { accessToken: string; credentialVersion: number; expiresAt: number | null }
 export type WorkspaceRevokeOutput = { status: "revoked" } | { status: "absent" };
 
+type StoredConsent = WorkspaceConsent & { authorityEpoch?: number; codeVerifier?: string };
 type GoogleOAuthPayload = Extract<ProviderCredentialPayload, { kind: "google-workspace" }>;
 
 export class WorkspaceConnectionService {
@@ -68,10 +71,13 @@ export class WorkspaceConnectionService {
       state: randomBytes(16).toString("hex"),
       createdAt: this.now(),
     };
+    const codeVerifier = randomBytes(32).toString("base64url");
     this.sql.run(`INSERT INTO workspace_consents(tenant_id, user_id, consent_id, metadata) VALUES(?,?,?,?)
       ON CONFLICT(tenant_id, user_id, consent_id) DO UPDATE SET metadata = excluded.metadata`,
-      this.tenantId, this.userId, consent.consentId, JSON.stringify({ ...consent, authorityEpoch: this.authorityEpoch() }));
-    return { consent, scopeUris: scopes.map(s => WORKSPACE_SCOPE_URIS[s]) };
+      this.tenantId, this.userId, consent.consentId,
+      JSON.stringify({ ...consent, authorityEpoch: this.authorityEpoch(), codeVerifier }));
+    return { consent, scopeUris: scopes.map(s => WORKSPACE_SCOPE_URIS[s]),
+      codeChallenge: createHash("sha256").update(codeVerifier).digest("base64url") };
   }
 
   async completeConnect(consentId: string, state: string, code: string): Promise<WorkspaceConnectionRecord> {
@@ -80,13 +86,13 @@ export class WorkspaceConnectionService {
       throw new WorkspaceConnectionRefusal("consent_not_found", `no pending consent ${consentId} for this tenant/user`);
     if (state !== consent.state)
       throw new WorkspaceConnectionRefusal("consent_state_mismatch", "the callback state does not match the issued consent nonce");
-    const epoch = consent.authorityEpoch;
-    if (epoch === undefined)
+    const epoch = consent.authorityEpoch, codeVerifier = consent.codeVerifier;
+    if (epoch === undefined || codeVerifier === undefined)
       throw new WorkspaceConnectionRefusal("consent_not_found", "legacy consent cannot prove current authority; start a fresh consent");
     this.assertAuthority(epoch);
     this.sql.run("DELETE FROM workspace_consents WHERE tenant_id = ? AND user_id = ? AND consent_id = ?",
       this.tenantId, this.userId, consentId);
-    const grant = await this.deps.oauth.exchangeCode(code);
+    const grant = await this.deps.oauth.exchangeCode(code, codeVerifier);
     const granted: WorkspaceScope[] = [];
     for (const uri of grant.grantedScopeUris) {
       const scope = workspaceScopeOfUri(uri);
@@ -252,10 +258,10 @@ export class WorkspaceConnectionService {
     return record;
   }
 
-  private loadConsent(consentId: string): (WorkspaceConsent & { authorityEpoch?: number }) | null {
+  private loadConsent(consentId: string): StoredConsent | null {
     const rows = this.sql.rows(
       "SELECT metadata FROM workspace_consents WHERE tenant_id = ? AND user_id = ? AND consent_id = ?",
       this.tenantId, this.userId, consentId);
-    return rows.length ? JSON.parse(String(rows[0]!.metadata)) as WorkspaceConsent & { authorityEpoch?: number } : null;
+    return rows.length ? JSON.parse(String(rows[0]!.metadata)) as StoredConsent : null;
   }
 }
