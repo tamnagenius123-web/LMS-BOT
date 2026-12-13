@@ -56,6 +56,15 @@ const NARROW = "(max-width: 640px)";
 const TOAST_IN_DOCK = "(min-width: 641px)";
 /** Landing A starts by itself this long after the gate says 내 시간표를 찾았어요 (a cut, or the dock's button, hurries it). */
 const AUTO_LAND_MS = 1400;
+/** Under reduced motion 04 that arrives on a passing 'wait' view (the connection read again, 연결 상태를 확인하고
+ *  있어요) waits this long for the view that follows (the form) before it places itself, so the gate is placed once and
+ *  the stage never jumps one way and then back (#857: 1366 768 218 → 166 → 174, 1280 720 289 → 166 → 244). An answer
+ *  slower than this places the wait view first, as before. */
+const REDUCED_PLACE_WAIT_MS = 600;
+/** For this long after 04 places itself, the gate's cell growing or shrinking before the student touches the form places
+ *  it again: the borrowed connection section reads the connection on its own and may repaint its status after the gate
+ *  has already shown the form (1366 768: '확인 중' → two lines, +3px, left [연결하기] 8px above the dock). */
+const FOLLOW_MS = 1000;
 
 export function createStageMotion(clock: MotionClock = {
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id as ReturnType<typeof setTimeout>), reduced: isReduced,
@@ -239,6 +248,14 @@ export function createStage(d: StageDeps): Stage {
   let keepOff: (() => void) | null = null, smoothUntil = 0, engaged = false;
   /** Where a smooth placement is taking the stage's scroll while it runs (until smoothUntil; placeGate). */
   let placeTo: number | null = null;
+  /** A reduced-motion arrival's placement held for the view that follows (REDUCED_PLACE_WAIT_MS). */
+  let placeWait: ReturnType<typeof setTimeout> | undefined;
+  /** The last placement: when it ran and the gate cell's height it measured (FOLLOW_MS). */
+  let placedAt = 0, placedH = 0;
+  /** The student submitted the form and has not touched it since: the answers that follow are placed even though the
+   *  section keeps focus in the form (#861: a refusal keeps the form open and focuses the emptied password field, which
+   *  is not the student typing). */
+  let answering = false;
   /** The dock at 04 knows whether the gate's title is on screen (repair r5 M2); a scroll re-checks it once a frame. */
   let dockSeen = false, seenFrame = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -434,7 +451,7 @@ export function createStage(d: StageDeps): Stage {
         const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
         // After this paint: the gate opens the form (its id field takes focus, without a scroll) right after telling the
         // stage; then the stage places the gate with the form it opened (placeGate).
-        if (prev && prev.title !== v.title && gate && !typing) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
+        if (prev && prev.title !== v.title && gate && (!typing || answering)) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
       },
     });
     keepOff = watchForm(gate.el);
@@ -452,13 +469,22 @@ export function createStage(d: StageDeps): Stage {
     const dockTop = dockWrap?.getClientRects().length ? dockWrap.getBoundingClientRect().top : edge;
     return [lo + gapTop, Math.min(edge, dockTop, navTop) - gapBottom];
   }
-  /** The gate's parts where they are laid out (offsetTop down to the stage's root, less its scroll), so a rise still
-   *  running (the cell, its lines) does not move the target by its offset. */
+  /** The gate's parts where they are laid out (viewport px), so a rise still running (the cell, its lines: translateY
+   *  only) does not move the target by its offset: each box less the translation of every transformed box from it up
+   *  to the stage's root. Fractional, as drawn: summed offsetTops round at every level. */
   function gateParts(g: StageGate): GateParts | null {
     if (!root || !g.el.getClientRects().length) return null;
-    const r = root, base = r.getBoundingClientRect().top - r.scrollTop;
-    const y = (el: HTMLElement) => { let t = 0; for (let n: HTMLElement | null = el; n && n !== r; n = n.offsetParent as HTMLElement | null) t += n.offsetTop; return base + t; };
-    const ext = (el: HTMLElement | null | undefined): Extent | null => el?.getClientRects().length ? [y(el), y(el) + el.offsetHeight] : null;
+    const r = root, win = doc.defaultView;
+    const lift = (el: Element) => {
+      let t = 0;
+      for (let n: Element | null = el; n && n !== r; n = n.parentElement) {
+        const m = win?.getComputedStyle(n).transform;
+        if (m && m !== "none") t += new DOMMatrixReadOnly(m).m42;
+      }
+      return t;
+    };
+    const y = (el: HTMLElement) => el.getBoundingClientRect().top - lift(el);
+    const ext = (el: HTMLElement | null | undefined): Extent | null => el?.getClientRects().length ? [y(el), y(el) + el.getBoundingClientRect().height] : null;
     const trustEl = g.el.querySelector<HTMLElement>(".lms-gate__trust");
     let trust: Extent | null = null;
     if (trustEl?.getClientRects().length) {
@@ -478,10 +504,12 @@ export function createStage(d: StageDeps): Stage {
    *  its title and first line, with the id field when both fit). The gate's own focus on the id field does not scroll
    *  (preventScroll), and keepForm stays out until the student touches the form. */
   function placeGate(g: StageGate, still: boolean): void {
+    clearTimeout(placeWait); placeWait = undefined;
     if (!root) return;
     engaged = false;
     const p = gateParts(g);
     if (!p) return;
+    placedAt = performance.now(); placedH = g.el.getBoundingClientRect().height;
     // A smooth placement still on its way (the gate's first view, then the form it opens a moment later) is measured
     // where it ends: from mid-way the next window may already look in view and the first one's target would stand
     // (repair r8: 1280 720's 03 → 04 kept the checking view's scroll and left [연결하기] under the dock).
@@ -518,27 +546,36 @@ export function createStage(d: StageDeps): Stage {
       band(0, 0), KEEP_GAP);
     if (Math.abs(dy) > 1) root.scrollBy({ top: Math.round(dy), behavior: "auto" });
   }
+  /** 04 placed itself a moment ago and the student has not touched the form: a cell that changed size since is placed
+   *  again (FOLLOW_MS). */
+  function follow(): void {
+    const g = gate;
+    if (!open || !g || engaged || placeWait !== undefined || root?.dataset.step !== "gate" || performance.now() - placedAt > FOLLOW_MS) return;
+    if (Math.abs(g.el.getBoundingClientRect().height - placedH) > 0.5) placeGate(g, false);
+  }
   /** keepForm's triggers: the student's own touch of the form (a tap, a button, typing; keys() marks a key), the gate's
    *  and the dock's size, focus coming into the gate, and the (visual) viewport's size. */
   function watchForm(el: HTMLElement): () => void {
     let frame = 0, viewport = false;
     const soon = (vp = false) => { viewport ||= vp; if (!frame) frame = requestAnimationFrame(() => { frame = 0; const v = viewport; viewport = false; keepForm(v); }); };
-    const touched = (e: Event) => { if (e.target instanceof Element && e.target.closest("form, button")) { engaged = true; soon(); } };
-    const typed = () => soon();
+    const touched = (e: Event) => { answering = false; if (e.target instanceof Element && e.target.closest("form, button")) { engaged = true; soon(); } };
+    const typed = () => { answering = false; soon(); };
+    const submitted = () => { answering = true; };
     const focused = (e: Event) => { if (e.target instanceof Node && el.contains(e.target)) soon(); };
     const resized = () => soon(true);
-    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => soon()) : null;
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { soon(); follow(); }) : null;
     ro?.observe(el);
     if (dockWrap) ro?.observe(dockWrap);
     const vv = globalThis.visualViewport;
     el.addEventListener("pointerdown", touched, true);
     el.addEventListener("input", typed, true);
+    el.addEventListener("submit", submitted, true);
     doc.addEventListener("focusin", focused);
     addEventListener("resize", resized);
     vv?.addEventListener("resize", resized);
     return () => {
       ro?.disconnect(); cancelAnimationFrame(frame);
-      el.removeEventListener("pointerdown", touched, true); el.removeEventListener("input", typed, true);
+      el.removeEventListener("pointerdown", touched, true); el.removeEventListener("input", typed, true); el.removeEventListener("submit", submitted, true);
       doc.removeEventListener("focusin", focused); removeEventListener("resize", resized); vv?.removeEventListener("resize", resized);
     };
   }
@@ -659,7 +696,9 @@ export function createStage(d: StageDeps): Stage {
         // (1440), else its title and trust block first (390; the dock folds to its button row while a field has focus,
         // and the form's buttons come up once the student touches the form).
         const into = g.enter();
-        if (still) requestAnimationFrame(() => placeGate(g, true)); else placeGate(g, false);
+        if (still) requestAnimationFrame(() => placeGate(g, true));
+        else if (motion.reduced && g.view?.next === "wait") placeWait = setTimeout(() => { if (open && gate === g && root?.dataset.step === "gate") placeGate(g, false); }, REDUCED_PLACE_WAIT_MS);
+        else placeGate(g, false);
         if (into === "form" && moving) { d.announce(view.title); return; }
       }
     }
@@ -705,6 +744,7 @@ export function createStage(d: StageDeps): Stage {
     for (const off of unbind.splice(0)) off();
     resize?.disconnect(); resize = null;
     keepOff?.(); keepOff = null;
+    clearTimeout(placeWait); placeWait = undefined;
     cancelAnimationFrame(seenFrame); seenFrame = 0;
     root = null; scene = null; view = null; beats = null; dock = null; dockWrap = null; toastEl = null; gate = null;
     return { el, gate: g };
