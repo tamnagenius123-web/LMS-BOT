@@ -267,22 +267,44 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     });
     const opener = card.getByRole("button", { name: "본문 열기", exact: true });
     const dialog = page.getByRole("dialog", { name: "원문 보기", exact: true });
+    let original = null; // DP04.44: the stored original the draft's 근거 spans must resolve to
     await must("notice body: 본문 열기 reads the exact stored original", async () => {
       await opener.scrollIntoViewIfNeeded();
       const [r] = await Promise.all([reply(page, "/api/student/course-notices", x => x.request().postDataJSON()?.action === "read"), opener.click()]);
-      assert.equal((await r.json()).body, ASSIGNMENT_BODY);
+      const read = r.request().postDataJSON();
+      original = { artifactId: read.artifactId, revisionId: read.revisionId, body: (await r.json()).body };
+      assert.equal(original.body, ASSIGNMENT_BODY);
       assert.equal(await dialog.locator(".lms-source__text").textContent(), ASSIGNMENT_BODY);
     });
     await snap(page, "original");
+    let drafted = null;
     await must("assignment draft: one generation, a grounded draft shown, nothing submitted", async () => {
       const section = dialog.getByRole("region", { name: "과제 초안" });
       const [r] = await Promise.all([reply(page, "/api/student/assignment-drafts"),
         section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click()]);
       assert.equal(r.status(), 200);
+      drafted = await r.json();
       await section.getByText(DRAFT_BODY, { exact: true }).waitFor();
       assert.equal(s.state.generations, 1);
       assert.deepEqual(s.blocked, [], "no submit or outside request");
       assert.doesNotMatch(await section.innerText(), /제출했|제출 완료/);
+    });
+    // DP04.44 (audit card 9): the student sees where the draft came from. Every 과제 원문의 근거 span is listed, and each
+    // listed span is an exact span of the stored original the student just read (same artifact, revision and offsets).
+    await must("assignment draft: 과제 원문의 근거 lists every cited span, each an exact span of the stored original (DP04.44)", async () => {
+      const section = dialog.getByRole("region", { name: "과제 초안" });
+      assert.ok(original && drafted, "the original and the draft were read");
+      const evidence = drafted.evidence ?? [];
+      assert.ok(evidence.length >= 1, "the draft cites at least one span");
+      await section.getByRole("heading", { name: "과제 원문의 근거", exact: true }).waitFor();
+      const listed = await section.getByRole("heading", { name: "과제 원문의 근거", exact: true })
+        .locator("xpath=following-sibling::ul[1]/li").allTextContents();
+      assert.deepEqual(listed, evidence.map(span => span.text), "each cited span is listed, in order");
+      for (const span of evidence) {
+        assert.deepEqual([span.sourceRef.artifactId, span.sourceRef.revisionId], [original.artifactId, original.revisionId], "the span cites the opened original");
+        assert.equal(original.body.slice(span.start, span.end), span.text, "the span resolves to the stored original");
+      }
+      assert.ok(listed.includes(QUOTE));
     });
     await snap(page, "draft");
     // #1037: the refinement (PD01, #1003) is its own paid click; the first draft stays and nothing is submitted.
@@ -379,7 +401,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
     await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });
     await go(page, "settings");
-    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조" });
+    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조", materialText: "합성 전사 1" });
 
     // a later round: the school login expired
     s.state.expired = true;

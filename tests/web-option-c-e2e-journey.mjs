@@ -149,7 +149,7 @@ export async function seedCourseMaterial(fixture, owner, courseKey, text) {
 }
 
 /** The live 복습 노트 shows where the attributed recording sits in the textbook; 매핑 검토 opens the review. */
-export async function textbookStep({ page, must, snap, go, courseName }) {
+export async function textbookStep({ page, must, snap, go, courseName, materialText }) {
   await must(`recording (U48.1, F4): the live 복습 노트 places the attributed recording at 교재 p.${MATERIAL_PAGE} and 매핑 검토 opens the review`, async () => {
     await page.evaluate(() => { location.hash = "#notes/study"; });
     await page.reload();
@@ -161,6 +161,30 @@ export async function textbookStep({ page, must, snap, go, courseName }) {
     const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
     await dialog.getByText(/녹음 \d+개 · 구간 \d+개/).waitFor();
     await snap(page, "textbook-review");
+  });
+  // DP04.44 (audit card 10): on the journey's own recording and textbook, the review shows an STT proposal, and the
+  // professor's speech and the material are separate parts: the speech is the transcript as heard (the proposal is not
+  // applied to it) and the material part is the stored textbook text.
+  await must("recording (DP04.44, F4): 매핑 검토 shows an STT proposal, with 교수 발화 and 교재 shown apart", async () => {
+    const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
+    const span = dialog.locator("li.ar-span[data-state=mapped]").filter({ has: page.locator(".ar-stt") }).first();
+    await span.waitFor({ timeout: 10_000 });
+    const proposals = await span.locator(".ar-stt li").allTextContents();
+    assert.ok(proposals.length >= 1, "at least one STT proposal");
+    const [heard, suggested] = proposals[0].split(" → ");
+    const speech = (await span.locator(".ar-speech p").textContent()) ?? "";
+    const material = (await span.locator(".ar-material p").textContent()) ?? "";
+    assert.equal(await span.locator(".ar-speech .ar-material, .ar-material .ar-speech").count(), 0, "neither part sits inside the other");
+    assert.match(await span.locator(".ar-speech b").textContent(), /강의 원문 · 들은 그대로/);
+    assert.match(await span.locator(".ar-material b").textContent(), /^자료 원문 · /);
+    assert.equal(material, materialText, "the material part is the stored textbook text");
+    assert.ok(speech.includes(heard) && !speech.includes(suggested), "the speech is shown as heard; the proposal is not applied to it");
+    assert.ok(material.includes(suggested), "the proposal points at the textbook's wording");
+  });
+  await must(`recording (U48.1, F4): Esc closes 매핑 검토 and focus returns to it`, async () => {
+    const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
+    const open = page.getByRole("region", { name: "교재 위치 · 오프라인 매핑" }).getByRole("listitem").filter({ hasText: courseName })
+      .filter({ hasText: `교재 p.${MATERIAL_PAGE}` }).first().getByRole("button", { name: "매핑 검토" });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.ok(await open.evaluate(el => el === document.activeElement), "focus returns to 매핑 검토");
