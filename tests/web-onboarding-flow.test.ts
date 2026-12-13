@@ -307,7 +307,7 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   const unverifiedSubmit = { submission: answer("unconnected", "unavailable"), requested: false };
   for (const [phase, c, o] of [["signed-out", unconnected, signedOut], ["server-unavailable", "unavailable", null], ["checking", null, null]] as const) {
     const v = g(phase, c, o, unverifiedSubmit);
-    assert.deepEqual([v.title, v.pose, v.word, v.canLand, v.primary], ["지금은 학교 로그인을 확인할 수 없어요", "oops", "로그인 확인 불가", "button", { action: "land", label: "오늘로 가기" }], phase);
+    assert.deepEqual([v.title, v.pose, v.word, v.canLand, v.primary], ["이번 연결은 아직 확인되지 않았어요", "oops", "로그인 확인 불가", "button", { action: "land", label: "오늘로 가기" }], phase);
     assert.doesNotMatch(textOf(v), /저장했어요|저장됐어요|저장돼 있/, phase + ": nothing was stored, so nothing says it was");
     assert.match(textOf(v), /저장되지 않았/);
     assert.equal(v.steps[0]!.state, "fail");
@@ -317,14 +317,14 @@ test("gateView: the table of SPEC §4.5 as the code reads today (a refused or un
   assert.deepEqual([refused.title, refused.form, refused.next, refused.exit?.label, refused.pose], ["학교 로그인이 거부됐어요", true, "form", "나중에 연결", "waiting-you"]);
   assert.doesNotMatch(textOf(refused), /저장했어요|저장됐어요/);
   const needsUser = g("signed-out", unconnected, signedOut, { submission: answer("needs_user_action", "needs_user_action"), requested: false });
-  assert.deepEqual([needsUser.title, needsUser.primary], ["학교 로그인을 직접 마쳐 주세요", { action: "open-form", label: "다시 연결하기" }]);
+  assert.deepEqual([needsUser.title, needsUser.primary], ["학교 확인이 한 번 더 필요해요", { action: "open-form", label: "다시 연결하기" }]);
 
   // Stored states (a legacy sealed credential) are the phase's own.
   const stored = g("unverified", CONNECTIONS[6]!, { status: "forbidden" });
   assert.deepEqual([stored.title, stored.canLand, stored.primary?.label, stored.word], ["학교 로그인을 아직 확인하지 못했어요", "button", "오늘로 가기", "로그인 확인 불가"]);
   assert.match(textOf(stored), /저장돼 있/, "true here: the credential is stored");
   const down = g("server-unavailable", "unavailable", null);
-  assert.deepEqual([down.title, down.canLand, down.next, down.word], ["연결 상태를 확인하지 못했어요", "button", "section", "서버 응답 없음"]);
+  assert.deepEqual([down.title, down.canLand, down.next, down.word], ["서버가 지금 답하지 않아요", "button", "section", "서버 응답 없음"]);
   assert.equal([down.primary, down.exit].find(b => b?.action === "land")?.label, "오늘로 가기");
   assert.deepEqual([g("rejected", CONNECTIONS[3]!, null).form, g("reauth", view(), { status: "reauth_required" }).form], [true, true]);
   // r3 D5: the section beside the gate shows the school's reason (or its own fallback); the gate says what it means.
