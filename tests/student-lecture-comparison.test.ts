@@ -85,6 +85,9 @@ test("normal explicit command persists comparison and GET replaces the spoken-da
   assert.equal(pending.entries[0].status, "comparison_pending");
   assert.equal(pending.entries[0].id, first.entries[0].id);
   assert.equal(pending.entries[0].asOf, null);
+  assert.equal(typeof pending.pendingReason, "string", "#1060: the pending reason reaches the student");
+  assert.equal(pending.entries[0].pendingReason, pending.pendingReason);
+  assert.deepEqual(pending.unresolvedNotices, []);
   assert.doesNotMatch(JSON.stringify([f.records, f.completions]), new RegExp(CANARY + "|" + DATE));
 });
 
