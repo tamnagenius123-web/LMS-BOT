@@ -5,6 +5,7 @@ import { boundDomainModel } from "../../../packages/core/src/domain-model.js";
 import type { DomainWorkerPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { CalendarStore, calendarApplyAction, calendarListAction, calendarReadAction } from "./calendar.js";
+import { CalendarDecisionStore, calendarDecideAction } from "./calendar-decision.js";
 import { NoticeDigestStore, noticeDigestAction } from "./notice-digest.js";
 import { NoticeClassificationStore, noticeClassificationAction } from "./notice-classification.js";
 import { LectureNoticeStore, lectureNoticeCompareAction } from "./lecture-notice.js";
@@ -27,12 +28,13 @@ export function composeDigestActions(
   const now = (): string => new Date().toISOString();
   const release = env.RELEASE ?? "local";
   const vault = new VaultStore(env.OBJECTS);
-  const calendar = new CalendarStore({ vault, now, release });
+  const calendar = new CalendarStore({ vault, now, release }), decisions = new CalendarDecisionStore({ vault, now, release });
   const digest = new NoticeDigestStore({ vault, now, release });
   const registrations: ActionRegistration<unknown, unknown>[] = [
     calendarApplyAction(calendar),
     calendarReadAction(calendar),
-    calendarListAction(calendar),
+    calendarListAction(calendar, decisions),
+    calendarDecideAction(decisions),
     noticeDigestAction(digest),
     lectureNoticeCompareAction(new LectureNoticeStore({ objects: env.OBJECTS, vault, now, release })),
   ];
