@@ -61,7 +61,11 @@ export function composeStudyActions(
     registrations.push({ ...action, async execute(input: Parameters<typeof action.execute>[0]) {
       const result = await action.execute(input);
       // The background dispatcher needs the published pin. Keep the student's generated text out of its durable audit.
-      return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft } : result;
+      // TF01: the cost summary carries no student text and no provider account ids; the route is not
+      // known here, so it is null and labelled as not attached.
+      return input.collectionSnapshot && "draft" in result ? { status: result.status, draft: result.draft,
+        cost: { route: null, routeNote: "not attached", model: result.detail.generation.model || null,
+          accountedUSD: result.detail.generation.accountedUSD } } : result;
     } });
   }
   return registrations.length > 0 ? new Map(registrations.map((action) => [action.id, action])) : null;
