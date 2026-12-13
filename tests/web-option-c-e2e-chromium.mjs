@@ -203,7 +203,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await must("today: the course strip lists both synthetic courses", async () => {
       for (const name of ["합성 자료구조", "합성 운영체제"]) await page.locator("#c-strip").getByRole("button", { name: new RegExp(name) }).waitFor();
     });
-    await target("DP04.1", "today: the 마감 LCD cell does not say 연결 전 once the calendar path answered", async () => {
+    await must("today: the 마감 LCD cell does not say 연결 전 once the calendar path answered (DP04.1 #916)", async () => {
       const cells = await page.locator(".lcd .cell").allInnerTexts();
       assert.doesNotMatch(cells[2] ?? "", /연결 전/);
     });
@@ -260,7 +260,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
     });
-    await target("DP04.2", "overlay: focus returns to the 본문 열기 opener after Esc", async () => {
+    await must("overlay: focus returns to the 본문 열기 opener after Esc", async () => {
       assert.ok(await opener.evaluate(el => el === document.activeElement), "focus on " + await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80)));
     });
 
@@ -275,12 +275,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     });
     const month = page.locator("#c-cal-seg").getByRole("tab", { name: "월", exact: true });
     await month.click();
-    await target("DP04.3", "calendar: 월 switches to a month grid", async () => {
+    await must("calendar: 월 switches to a month grid (DP04.3 #945)", async () => {
       await month.and(page.locator('[aria-selected="true"]')).waitFor({ timeout: 2500 });
-    });
-    await must("calendar: 월 never pretends — it is selected, or the page says the month view is not there yet", async () => {
-      const selected = await month.getAttribute("aria-selected") === "true";
-      if (!selected) await page.getByText(/월 보기는 아직 없어요/).first().waitFor({ timeout: 2500 });
     });
     await snap(page, "calendar-month");
 
@@ -313,7 +309,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       await page.waitForTimeout(300);
       assert.match(await panel.innerText(), /저장된 강의가 없|강의가 없|전사/);
     });
-    await target("DP04.1", "courses: a first collection's card does not say 새 항목 모름 when the first inventory was read", async () => {
+    await must("courses: a first collection's card does not say 새 항목 모름 when the first inventory was read (DP04.1 #916)", async () => {
       assert.doesNotMatch(await page.locator("#v-courses").innerText(), /모름 \(0 아님\)/);
     });
     await snap(page, "courses");
@@ -393,7 +389,7 @@ async function keys(browser) {
       for (const name of ["오늘", "보드", "노트", "캘린더", "과목", "설정"]) assert.ok(at(new RegExp("^" + name)) >= 0, `${name} not reached: ${order.slice(0, 30).join(" | ")}`);
     });
     await must("keys: Tab reaches 본문 열기 in 새로 온 것", async () => { assert.ok(at(/^본문 열기$/) >= 0, order.join(" | ")); });
-    await target("DP04.2", "keys: the needs band / main content comes before the inbox's rows in Tab order (no 30+ stops first)", async () => {
+    await must("keys: the needs band / main content comes before the inbox's rows in Tab order (no 30+ stops first)", async () => {
       assert.ok(at(/^본문 열기$/) <= 30, `본문 열기 is stop #${at(/^본문 열기$/) + 1}`);
     });
     // open the original with the keyboard, then Esc
@@ -408,7 +404,7 @@ async function keys(browser) {
     await snap(page, "keys-original");
     await page.keyboard.press("Escape");
     await must("keys: Esc closes 원문 보기", async () => { await dialog.waitFor({ state: "hidden" }); });
-    await target("DP04.2", "keys: focus returns to 본문 열기 after Esc", async () => {
+    await must("keys: focus returns to 본문 열기 after Esc", async () => {
       assert.ok(await opener.evaluate(el => el === document.activeElement), "focus is on " + await focused(page));
     });
     // the command palette
@@ -419,7 +415,7 @@ async function keys(browser) {
     await snap(page, "keys-palette");
     await page.keyboard.press("Escape");
     await must("keys: Esc closes the palette", async () => { await page.waitForFunction(() => ![...document.querySelectorAll("dialog[open], [role=dialog]")].some(d => d.checkVisibility?.())); });
-    await target("DP04.2", "keys: focus returns to the 찾기 button after the palette closes", async () => {
+    await must("keys: focus returns to the 찾기 button after the palette closes (DP04.2 #922)", async () => {
       assert.ok(await search.evaluate(el => el === document.activeElement), "focus is on " + await focused(page));
     });
     await must("keys: no page errors", async () => { assert.deepEqual(s.errors, []); });

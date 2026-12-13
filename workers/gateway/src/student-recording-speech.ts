@@ -15,6 +15,7 @@ import { requestCollectorAuthority } from "./collector-overview.js";
 import { domainPaidGateway, domainPaidReady } from "./domain-paid.js";
 import { isAppTenant } from "./durable/authority-scope.js";
 import { studentCollectionAuthority, type StudentCollectionAuthorityEnv } from "./student-collection-authority.js";
+import { stitchRollingFragments } from "../../media/src/stitch.js";
 import { MAX_RECORDING_SECONDS, recordingChunk, recordingOwnedBy } from "./student-recording-wav.js";
 
 export interface RecordingSpeechEnv extends StudentCollectionAuthorityEnv { VAULT?: R2BucketLike; AUDIT?: AuditPort }
@@ -68,6 +69,8 @@ export async function handleStudentRecordingSpeech(request: Request, env: Record
       checkRequest();
     };
     const broker = domainPaidGateway(env);
+    // Each window's result as read back or paid for in this request; the final stitch (#972) is built from these.
+    const results = new Map<number, MeteredSpeechResult>();
     let stopped = false;
     const port = boundDomainSpeech({ async transcribe(owner, chunk, profile, attempt) {
       await authorize();
@@ -101,6 +104,7 @@ export async function handleStudentRecordingSpeech(request: Request, env: Record
       if (committed.status === "conflict") throw new Error("recording fragment changed");
       if (!saved && result.budgetStop !== null) stopped = true;
       await authorize();
+      results.set(chunk.index, result);
       return { ok: true, value: result };
     } }, { ...authority, actionId: action, authority });
     if (!port) return reply(503);
@@ -120,7 +124,14 @@ export async function handleStudentRecordingSpeech(request: Request, env: Record
     }, env.AUDIT, () => new Date().toISOString());
     if (!audited.ok || !output) return reply(!audited.ok && audited.code === "permission_denied" ? 403 : 503);
     await authorize();
-    return reply(200, output);
+    // The final stitch is derived from the committed fragments, so a repeated request returns the same transcript.
+    const transcript = stitchRollingFragments(planRollingWindows(totalSeconds), output.fragments.map(fragment => {
+      const result = results.get(fragment.index);
+      if (!result) throw new Error("recording fragment missing from this request");
+      return { index: fragment.index, transcript: fragment.transcript, text: result.text, words: result.words,
+        accountedUSD: result.accountedUSD };
+    }));
+    return reply(200, { ...output, transcript });
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }
 
