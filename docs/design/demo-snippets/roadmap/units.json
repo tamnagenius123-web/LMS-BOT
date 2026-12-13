@@ -1,7 +1,7 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 314,
+ "revision": 315,
  "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured. Revision 62 registers the SK08.2 claim (lms-bot-opus-high, claude lane). Revision 64 registers the VX01 claim (cursor grok builder b60b). Revision 65 records VX01 merged (PR #196). Revision 66 registers the FO02 claim (cursor grok builder b60b). Revision 67 records FO02 merged (PR #213). Revision 68 registers the PK03 claim (cursor grok builder b60b). Revision 69 records PK03 merged (PR #220). Revision 71 registers the VX03 claim (cursor grok builder b60b). Revision 72 records VX03 merged (PR #227). Revision 73 registers the PK04.2 claim (cursor grok builder b60b). Revision 74 records PK04.2 merged (PR #231). Revision 75 registers the SK11 claim (cursor grok builder b60b). Revision 76 records SK11 merged (PR #238). Revision 78 registers the VX04 claim (cursor grok builder b60b). Revision 79 records VX04 merged (PR #247). Revision 80 registers the TF01 claim (cursor grok builder b60b). Revision 81 records TF01 merged (PR #255). Revision 82 registers the SK01 claim (cursor grok builder b60b). Revision 83 records SK01 merged (PR #263). Revision 84 records SK08.2 merged (PR #189). Revision 85 registers the SK02 claim (cursor grok builder b60b). Revision 86 records SK02 merged (PR #270). Revision 87 registers the SK10 claim (lms-bot-opus-high, claude lane). Revision 88 registers the VS01 claim (cursor grok builder b60b). Revision 89 records VS01 merged (PR #285). Revision 90 records SK10 merged (PR #298). Revision 91 registers the SK04 claim (lms-bot-opus-high, claude lane). Revision 93 records SK04 merged (PR #313). Revision 95 registers the SK05 claim (lms-bot-opus-high, claude lane). Revision 97 registers the SK12 claim (cursor grok builder b60b). Revision 98 records SK12 merged (PR #325). Revision 100 records SK05 merged (PR #338). Revision 101 registers the SK14 claim (lms-bot-opus-high, claude lane). Revision 102 registers the DP03 claim (cursor grok builder b60b). Revision 103 records SK14 merged (PR #346). Revision 104 registers the SK06 claim (lms-bot-opus-high, claude lane). Revision 105 records DP03 merged (PR #337). Revision 106 registers the SK07 claim (cursor grok builder b60b). Revision 107 records SK06 merged (PR #359). Revision 108 registers the SK09 claim (lms-bot-opus-high, claude lane). Revision 109 (2026-11-30): Astra Round 4 registration — 17 units registered from docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 per the Round 4 audit landing plan: OR01-OR04 (v1.1.0), ER01-ER02 and MR01-MR02 (v1.2.0), AR04 (v1.3.0), IM01, PD01 and CA01 (v1.4.0), BE01-BE05 (v1.5.0). Version placements follow the delta section 7.1 ladder-extension proposal, pending owner confirmation of the extension. AR02 and AR03 are held for the tracker/OM answer (audit section 8); the delta's SK01/SK02 pair is not registered — those labels are merged student-skill units and the pair's naming is an open owner decision (SV01/SV02 proposed in the audit). AR04 is registered with predecessor OR04 only and PD01 with OR04/AR04: the AR02 edge and the bundle-unit edge are deferred and recorded in their implementationScope. Revision 110 records SK07 merged (PR #356). Revision 111 records SK09 merged (PR #366). Revision 112 records VS02 merged (PR #292). Revision 113 registers the ER01 claim (lms-bot-opus-high, claude lane). Revision 114 registers the OR01 claim (cursor grok builder b60b). Revision 115 records OR01 merged (PR #371). Revision 116 records ER01 merged (PR #375). Revision 117 registers the ER02 claim (lms-bot-opus-high, claude lane). Revision 118 (2026-11-30): Astra Round 5 registration — FM07.1-FM07.3 registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.3 per the Round 5 audit landing plan: FM07.1 formal claim certificate and registry conformance, FM07.2 implementation-drift and conformance gate, FM07.3 proof-lag reporting and promotion policy (all v1.0.0, formal lane). TX01, MR03-MR06 and OR05-OR09 are not registered: their version placements presuppose the owner's unconfirmed ladder-extension confirmation. ER01/ER02 are not re-registered — delta section 5.2 is their design fill; they were registered once by PR #336. AR02/AR03 remain held for the owner's tracker D19 answer. Revision 119 records ER02 merged (PR #383). Revision 120 registers the MR01 claim (lms-bot-opus-high, claude lane). Revision 121 registers the IM01 claim (cursor grok builder b60b). Revision 122 records IM01 merged (PR #377). Revision 123 records MR01 merged (PR #387). Revision 124 registers the OR02 claim (cursor grok builder b60b). Revision 125 records OR02 merged (PR #390). Revision 126 corrects observation.pr and the merged_pr evidence ref of SK04 to PR #309 (was #313), SK05 to PR #327 (was #338), SK06 to PR #355 (was #359), ER01 to PR #373 (was #375), MR01 to PR #386 (was #387): the board-sync PR number had been recorded in place of the code PR. Revision 127 registers the HZ02 claim (cursor grok builder b60b). Revision 128 records HZ02 merged (PR #395). Revision 129 registers SK03.1 and SK03.2 and claims SK03.1 (cursor grok builder b60b). Revision 130 records SK03.1 merged (PR #399). Revision 131 registers the MR02 claim (lms-bot-opus-high, claude lane). Revision 132 registers the SK03.2 claim (cursor grok builder b60b). Revision 133 records SK03.2 merged (PR #403). Revision 134 registers the HZ03 claim (cursor grok builder b60b). Revision 135 records HZ03 merged (PR #408). Revision 136 registers the OR03 claim (cursor grok builder b60b). Revision 137 records OR03 merged (PR #411). Revision 138 registers the OR04 claim (cursor grok builder b60b). Revision 139 records OR04 merged (PR #414). Revision 140 registers the AR04 claim (cursor grok builder b60b). Revision 141 records AR04 merged (PR #417). Revision 142 registers PK02.1 and PK02.2 and claims PK02.1 (cursor grok builder b60b). Revision 143 records PK02.1 merged (PR #420). Revision 144 registers the PD01 claim (cursor grok builder b60b). Revision 145 records PD01 merged (PR #423). Revision 146 registers the PK02.2 claim (cursor grok builder b60b). Revision 147 records PK02.2 merged (PR #426). Revision 148 registers BE01.1 and BE01.2 and claims BE01.1 (cursor grok builder b60b). Revision 149 records BE01.1 merged (PR #429). Revision 150 registers VX02.1 and VX02.2 and claims VX02.1 (cursor grok builder b60b). Revision 151 records VX02.1 merged (PR #432). Revision 152 registers GW06.1 and GW06.2 and claims GW06.1 (cursor grok builder b60b). Revision 153 records GW06.1 merged (PR #435). Revision 154 registers the BE01.2 claim (cursor grok builder b60b). Revision 155 records BE01.2 merged (PR #438). Revision 156 retargets dependents of BE01, SK03, and PK02 onto BE01.2, SK03.2, and PK02.2. SK03 has no predecessor dependents. Revision 157 registers the BE02 claim (cursor grok builder b60b). Revision 158 records BE02 merged as PR #442. Revision 159 registers the PK05 claim (cursor grok builder b60b). Revision 160 records PK05 merged as PR #445. Revision 161 records SK08.3 offline evaluation merged as PR #450. Revision 166 (2026-11-30): Astra Round 5 ladder-gated registration - TX01 (v1.1.0), MR03-MR05 (v1.2.0), MR06 (v1.4.0) and OR05 (v1.1.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md sections 5.2, 5.4 and 5.5 after the owner confirmed the v1.1.0-v1.5.0 ladder extension (2026-11-30), discharging the pending-confirmation condition recorded at revision 109 for the Round 4 placements (OR01-OR04, ER01-ER02, MR01-MR02, AR04, IM01, PD01, CA01, BE01-BE05). OR06-OR09 are not registered: OR06 cites AR01, whose disposition is an open owner question (Round 5 audit section C), and OR07-OR09 chain through OR06/OR07. ER01/ER02 and FM07.1-FM07.3 are not re-registered. Revision 167 (2026-11-30): AR01 (v1.3.0) registered under the owner's disposition (Round 5 audit section C item 4 - register, not a predecessor amendment), and OR06-OR09 (v1.3.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.5, discharging the revision-166 hold on the OR06-OR09 chain. Revision 168 (2026-11-30): AR02 and AR03 registered from ROUND4_DELTA.md section 7.2 under owner decision D19 (tracker D1-D19 package approved 2026-11-30 09:04 KST), superseding PR #469 (closed unmerged after its base drifted into a units.json merge conflict). AR02's claim discipline adopts the tracker/OM answer's vocabulary (Astra Pro tracker answer section 4, filed in repo agent-workroom at roadmap/design/tracker-copilot/TRACKER_ANSWER.md): two-level WorkItem/Claim states, monotonic assignment-epoch fencing with pair re-assignment ban and 2-hour cooldown, wake-mode heartbeat freshness classes (Algorithm H) and ACK-TTL lease semantics. AR02 takes the delta's full predecessor set (AR01, OR03) - AR01 was registered at revision 167 (PR #471) under the owner's disposition, so the deferral recorded in PR #469 no longer applies. AR03's ready frontier adopts the computed definition (all predecessors merged and no active primary claim) and its bottleneck priority is Algorithm A's lexicographic tuple, NOT the delta section 3.5 scalar B = D x W x A; the substitution is recorded in decisions/rows/20261130-0926-257-tracker-d19-ar02-ar03-registration.tsv. AR04's deferred AR02 predecessor edge is added in this revision. Revision 169 (2026-11-30): SK03 children registered under the owner's naming ruling (numeric suffixes in memo order, decisions row 274) and section 2.3 rulings (row 275): SK03.3 (memo D1, contract and explicit profile), SK03.4 (D2, profile compiler and alias migration), SK03.5 (H1, one-template HTML deck), SK03.6 (H2, evidence and visual receipts), SK03.7 (E1, Google Slides export) and SK03.8-SK03.13 (C1-C6 template migrations: bold-title, data-focus, photo-cover, academic, card-grid, dark-keynote), all v0.12.0 in the study lane. Memo label E2 (PPTX file generation) is not registered - dropped by owner ruling (row 276). The memo's SK08.2 and SK08.3 slices are not registered here; existing claimants own them. Revision 170 (2026-11-30): SK15 (Skill vendor and provenance pipeline) and SK16 (Assignment artifact skill bundles) registered at v1.4.0 - the Round 4 delta's SK01/SK02 pair under the owner's naming ruling (decisions row 278), renamed because board SK01 (paper search, PR #263) and SK02 (citation formatting, PR #270) are merged student-skill units. SK15's predecessors are TR01 and PK01; SK16's are SK15, PK05 and GW01, all verified on the live board. Revision 174 (2026-11-30): PD01's deferred bundle-unit predecessor edge discharged: SK16 (the Round 4 delta's SK02, registered at revision 170 under the owner's naming ruling, decisions row 278) is added to PD01's predecessors (now OR04, AR04 and SK16), closing the deferral recorded at revision 109 and in PD01's implementationScope. Revision 175 (2026-11-30): BE06 registered — collector R2 objects adapter and gateway student-overview production source, closing the STUDENT_OVERVIEW boundary that DEPLOY_PREP 9.6 named and BE04 left open in 9.7; predecessors BE02, BE04, DP01 and DP03 verified merged on the live board. Revision 176 (2026-11-30): BE06 claimed by muse (student-overview production source lane). Revision 177 (2026-11-30): BE06 merged — collector R2 objects adapter (PR #528), collector overview read surface (PR #530) and gateway STUDENT_OVERVIEW binding (PR #532) landed; collector and gateway redeployed and smoked (DEPLOY_PREP 9.8). Revision 182 reserves RAG-01 for dhkim0066 Revision 183 (2026-11-30): BE07 registered — student account connection flow, closing the no-connection-path gap measured live on 2026-11-30 (E2E 12:41-12:46 KST); predecessors BE06, DP03, BK05.1 and BA17.. Revision 184 (2026-11-30): BE07 claimed by muse — build starts with the UserRuntimeDO student-connection store and RPC surface. Revision 205 (2026-11-30): MY07.2 claimed by dots-direct under the owner's direct assignment (owner decision 2026-11-30), in place of the verification-slot designation dots requested as the alternative. Revision 221 (2026-11-30): DP03.2 registered and claimed by claude (UI lane) under the owner's direction to show the v3 workspace on the normal URL over real student data; predecessors DP03, BE07 and DP03.1 verified merged on the live board. Revision 228 (2026-12-01): DP03.2 merged via PR #844, so its claim record is cleared; DP03.3 registered and claimed by claude (UI lane) for the v3 first-run onboarding, under the owner's 2026-11-30 feedback that the first screen does not say what the site is or does (predecessors DP03.2 and BE07, both merged). Revision 229 (2026-12-02): DP03.3 merged — U1+U2 via PR #849 and U3-U7 with repair rounds 1-10 via PR #848 — so its claim record is cleared. Revision 239 (2026-12-13): under the owner's directive that claims idle for more than a day are taken back and finished, MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 are recorded merged from their merged PRs (#404, #796, #792, #399+#403, #539+#543, #899); TX01, MR06, BE03, MY07.2, VX02, VX02.2, BA04.1, GW06, GW06.2 and MY04 move to new claude holders with claim-time heartbeats; FM04.1 and FM04.2 are released because their predecessors are not merged; and DP04.1-DP04.6 are registered at v1.5.0 (web lane, predecessors merged) for the option C end-to-end work. U43.2 is not touched here: its registration travels with PR #908. The three units this revision makes ready (SK03.3, RAG-05, AR02) are claimed for new claude lanes with claim-time heartbeats. MY07.3 (generated cited answers in notebook chat) is registered and claimed under the owner's 2026-12-13 decision to include generated answers and approve paid calls. Under the owner's 2026-12-13 decision the MY04 tuning reset control moves to RI04, so MY04 is recorded merged on its merged surface (last PR #785). DP04.7 (first-run onboarding follow-ups for issues #857, #858 and #860) is registered and claimed. Under the owner's 2026-12-13 decisions that paid features in production run on the SSU gateway (BAZE) API with each student's own gateway key, BK11 (production BAZE generation route, predecessors BK04, BK06, BK09.2, BK10, MR02 and BE04 merged) is registered and claimed, and MY07.3 consumes that route instead of building its own production adapter. Issue #832 (offline upload, material anchors, offline alignment and the review surface) is registered as U40, U46, U47 and U48 at v0.4.0, the ledger stage of their C/D siblings. Card predecessors that are not on the board map to BE02 (U15), U30 plus SK08.2 (U32) and BK04 (U28). U46 is claimed for a new claude lane (U47 follows once U46 merges); U40 waits for the recording-upload path of #902. FB02 and AU01, made ready by the MY04 completion, are claimed for claude lanes. Revision 240 (2026-12-13) merges this board with main after PR #908 landed: U43.2, registered and claimed by #908 at main's revision 239, is recorded merged from PR #908 (merge 15be5e48, ci and policy success) and its claim record is cleared. Revision 241 (2026-12-13) records TX01 merged from PR #913 (merge c748f50f) and BE03 merged from PR #914 (merge 8e16caef), both with ci and policy success, and clears their claim records. Revision 242 (2026-12-13) records BA04.1 (PR #188), MY07.2 (#920), DP04.4 (#918), DP04.6 (#928 and #933), MR06 (#917), VX02.2 (#555) and SK03.3 (#921) merged, each with ci and policy success, clears their claim records, and claims the newly ready BE05, MR03, OR05 and U40 for new claude lanes. Revision 243 (2026-12-13T14:24Z) records merged U46 (#935), U47 (#941), MY07.3 (#944), AR02 (#929), MR03 (#965), DP04.1 (#916), FB02 (#946 + #952), AU01 (#947), OR05 (#966), SK03.4 (#970), MR04 (#974) and BA04.2 (#977). U47, SK03.4, MR04 and BA04.2 were merged by their lanes before a board claim landed, so each carries a claim heartbeat at its PR's creation time and a complete event at its merge time. Claims MR05, TF02, AR03 and SK03.5 for new lanes. Revision 244 (2026-12-13T14:32:00Z) records merged BE05 (#967, #976, #981) and MR05 (#978, #985) and claims BA05 for the runtime lane. Revision 245 (2026-12-13T14:36:45Z) records merged U40 (#968, #975, #980, #986), AR03 (#983, #990) and RAG-05 (#925, #930) and claims the newly ready U48 and RAG-06 for the lanes that built U40 and RAG-05. Revision 246 (2026-12-13T14:46:21Z) records merged BK11 (#949, #959, #963) and BA05 (#1000). Revision 247 (2026-12-13T14:49:34Z) records merged VX02 (#987) and claims BA06 for the portable auth state lane, whose real-site restore proof stays open until BA11 evidence lands. Revision 248 (2026-12-13T14:53:57Z) registers the F3 lecture-video pipeline units LV01-LV09 at v1.5.0 from docs/design/F3_LECTURE_VIDEO_PIPELINE.md section 5 (#1021), claims LV01 and LV03 for the OR05 lane that wrote the design and LV06 and LV07 for new lanes; LV05 stays owner-gated on the media host, spend ceiling, allowedHosts and gateway redeploy decisions. It also records merged TF02 (#993, #1008, #1024). Revision 249 (2026-12-13T14:58:13Z) records merged LV01 (#1033) and GW06.2 (#924, #1007) and claims LV02 for the OR05 lane. Revision 250 (2026-12-13T15:02:23Z) records merged U48 (#1006, #1015, #1045) and BA06 (#1034, #1046; its BA11-dependent restore and takeover proof stays open as the card's partial block says), claims the newly ready BA09 for the lane that built BA06, and notes on BA13 that the broker sets the media part route's tenant header from the verified runtime slice. Revision 251 (2026-12-13T15:06:06Z) records merged LV06 (#1052), LV07 (#1056; the highlight-selection task class is deferred under the eleven-type canon) and RAG-06 (#1023, #1028, #1039, #1059), registers LV06.1 (the option C highlight panel and a bounded frame-image route) and claims it for the LV06 lane, and claims the newly ready RAG-07 for the lane that built RAG-06. Revision 252 (2026-12-13T15:10:41Z) records merged SK03.5 (#1072) and claims the newly ready SK03.6 for the lane that built SK03.5. Revision 253 records LV02 (#1082) and LV06.1 (#1076) merged, claims LV09 for the lecture pipeline wiring lane with the index.ts token, and notes on BA13 that the BA09 takeover routes mount through an env-optional TAKEOVER_CONTROL binding. Revision 254 records BA09 (#1067, #1077, #1089) merged with its BA11 live proof and BA13 route mounting left open on the card, and claims BA10 for the lane that built BA09. Revision 255 records SK03.6 (#1096), DP04.2 (#922, #951, #1101) and LV03 (#1043, #1058, #1090, #1102) merged, and claims SK03.7 through SK03.13 across four lanes and LV04 for the OR05 lane. Revision 256 records DP04.5 (twelve PRs, #919 through #1112) and LV09 (#1108) merged, registers DP04.8 (option C live failure-mode scenarios) under the owner's 2026-12-13 option C direction, and claims it for the DP04.5 lane. Revision 273 lifts blocked_source on BA11 and BA12.1: the owner takeover observation filed by #1272 supplies the route matrix, selectors and Canvas binding route both blocks named. Revision 273 records BA11 as merged (#1272, 52c07068), with its claim dated to the 2026-12-13 23:04 KST filing of the owner-PC observation. Revision 273 claims U33 (read-only attendance status) and BA12.1 (session/API adapters) for two new helper lanes, base 52c07068. Revision 274 records DP04.31, DP04.28, TF01.1, SK05.2 and SK06.1 as merged; it registers SK05.3, DP04.34, TF01.2, DP04.35 and DP04.36 and claims them for the TF, LV07, RAG-08, DP04.7 and VX02 lanes, base 9d16bd55. Revision 275 records U33, DP04.32 and DP04.33 as merged. It registers U34.1 (attendance opt-in and attempt ledger, no dispatch) and DP04.37 (two-student route sweep), makes U34's executor wait on U34.1 and BA08, and claims U33a, U34.1 and DP04.37 for the U33, issue 860 and DP04.10 lanes, base 98789c57. Revision 276 records DP04.26 as merged. It registers DP04.38 (the E2E journey extended with sign-out, a second device, expiry mid-action and Back) and claims it for the GW06 lane, base 54e4b4d0. It also records DP04.12 as merged. Revision 277 records BA12.1 as merged; its live readback still needs the BA06 auth-state service binding (BA13), the u-Saint capture (BA12.2) and two owner observations, the timetable-cell to Canvas-course join and a route yielding canvas_user_id. Revision 278 records DP04.15 as merged. It registers DEP01 (a CI check of every Worker's bindings and secret names against its code, an owner redeploy runbook and a read-only post-deploy readback script) and claims it for the BA12 lane, base 361bdb9a. Revision 279 records TF01.2 as merged. It registers TF01.3 (request links for the collection study-draft and lecture-media paid calls, and a failed assignment draft's retry recorded in its logical run without a second charge) and claims it for the RAG-08 lane, base e3ad60e3. Revision 280 records DP04.27, SK05.3 and DP04.34 as merged. It registers SK07.1 (item-level and provisional diagnosis from stored quiz responses: one wrong answer is a review prompt for that item, a topic hypothesis needs repeated independent unhinted responses and names its observations and uncertainty, and nothing is written to learner memory) and claims it for the TF lane, base 8c677fc0. Revision 281 registers DP04.39 (the first sign-in after a server-ended session succeeds with one submit, and 다시 로그인 inside a dialog opens a reachable sign-in gate that re-reads the connection; found by DP04.38) and claims it for the OR05 lane, base f3e9dab8. Which account a later sign-in reaches is an open owner decision on application identity (DESIGN.md section 6.1, issue #964). Revision 282 records U34.1 and DEP01 as merged. DEP01 found that LMS_VERIFY has no production composition, so a deployed gateway signs no one in until the browser-login path (BA07.2, BA08) lands; PYTHON_KERNEL needs an owner deploy decision. Revision 283 records DP04.29 and DP04.37 as merged. It registers U48.1 (an attributed recording's finished transcript is mapped against its course's collected material anchors, and the live study view opens 매핑 검토) and LV10 (lecture media dispatch is timetable-bound: no resolve, download or paid transcription for a course dropped from the timetable), and claims U48.1 for the BA12 lane and LV10 for the DP04.29 lane, base 9ce82e80.",
  "units": [
   {
@@ -6749,7 +6749,9 @@
      "reference": "PR #944 merged as e106e27d; ci and policy green on head 0311044e"
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U101"
+   ]
   },
   {
    "unit_id": "DP04.7",
@@ -7545,7 +7547,9 @@
      "reference": "PR #1236 (6f063ef6) merged, ci and policy green on head c3e391de (ci run 49135297298, policy run 49135297176): option C's palette free query searches the student's own collected notices and assignments through POST /api/student/course-search and asks cited notebook questions, results open source detail and state the mode the server used; built on the RAG-08 lane's branch (6932accf) and taken over by the DP04.9 lane, which moved the status line to one persistent #c-cmdk-status outside the listbox, added a 노트북 다시 고르기 row for 404 and 409, and fixed a schema-invalid passages_only fixture whose check had passed vacuously. Red then green: unit 3/4 to 4/4, Chromium 38/42 to 42/42 at 1440 and 390; keyboard journey, shell keyboard and rating Chromium pass; ALL 416/416 suites, 2677 tests"
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U92"
+   ]
   },
   {
    "unit_id": "DP04.17",
@@ -8300,8 +8304,10 @@
     }
    ],
    "followUps": [
-      "U82"
-     ]
+    "U82",
+    "U97",
+    "U98"
+   ]
   },
   {
    "unit_id": "TF01.2",
@@ -9320,7 +9326,10 @@
      "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1519 merged 935cc070 (head b0500856; ci run 49162213386, policy run 49162213520). A changed course set starts a fresh round: the earlier round is read under its own course set (sealed with recoverSnapshot if it was interrupted) and used only as the diff baseline. Shared courses keep 새로 and 변경; an added course is notDiffable 'no-baseline' and shows 새 항목 모름; a dropped course is no longer collected and its stored originals are kept. The 설정 panel prints the collector's own sentence. Coordinator-approved deviation, recorded in the PR's row: the card's remaining refusal (continuing an interrupted round whose targets changed) would have been permanent on main, so the interrupted round is sealed under its own targets instead and no refusal for a changed course set remains."
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U90",
+    "U94"
+   ]
   },
   {
    "unit_id": "U54",
@@ -9502,7 +9511,9 @@
      "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1524 merged 63e2a8f1 (head 531f14ac; ci run 49163575461, policy run 49163572559). Own-key failures are now typed: credits used up (BAZE 402) answers 424 ai_key_refused with reason credits_exhausted and the key settings action, rate-limited (BAZE 429 or a full member window) answers 429 with reason rate_limited and a 60-second wait, and busy in another tab (PaidCallActive) answers 429 with reason busy_elsewhere and a 20-second wait. OwnKeyLimited is still a budget_wait at zero charge, so metering and settlement are unchanged; a plain budget_wait, including the BK04.1 daily cap, keeps the generic 503. Surfaces: assignment drafts (generate and refine), the board quiz and the note summary. Red first (23 pass, 8 fail) and then green (31 pass); dp04-9-drafts-lectures-chromium 24/24 and c-expiry-actions-chromium 128/128 at 1440 and 390."
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U88"
+   ]
   },
   {
    "unit_id": "U59",
@@ -9531,7 +9542,8 @@
     }
    ],
    "followUps": [
-    "U77"
+    "U77",
+    "U91"
    ]
   },
   {
@@ -9653,7 +9665,8 @@
     }
    ],
    "followUps": [
-    "U79"
+    "U79",
+    "U99"
    ]
   },
   {
@@ -9732,7 +9745,9 @@
      "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1539 merged 4a599b6a (head a007a192; ci run 49163608538, policy run 49163608545). In workspace-authority.ts operate(), a Google 401 calls WorkspaceConnectionService.grantRejected() and answers refused / reauth_required (409); other Google statuses stay failed with googleStatus (502). grantRejected() marks reauth_required only while the connection is still active on the credential version that call leased, so a reconnect or rotation in between is left alone; every proof action and picker goes through operate(). Option C's workspace pane re-reads the connection on a 409 reauth and shows 다시 연결 필요 with Google 다시 연결, keeping focus on the control used. tests/student-workspace-proof-ops.test.ts (red 502 vs 409, then 4/4) and the new tests/c-workspace-reconnect-chromium.mjs at 1440 and 390, including a 503 that keeps 연결됨."
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U95"
+   ]
   },
   {
    "unit_id": "U66",
@@ -9789,8 +9804,11 @@
     }
    ],
    "followUps": [
-      "U80",
-      "DP04.57", "U85"]
+    "U80",
+    "DP04.57",
+    "U85",
+    "U93"
+   ]
   },
   {
    "unit_id": "U68",
@@ -10085,17 +10103,23 @@
     "DP04.33"
    ],
    "lane": "C",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / U64 lane (now U72) / generation 1 / resources: keeping a parked course note across a same-account re-sign-in in apps/web/src/course-notes.ts and apps/web/src/student-live.ts, and a sameAccount boolean on ConnectionHandle.submission() in apps/web/src/student-connect.ts (the login id never leaves that module), and their tests and Chromium checks; excludes hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 166b588c"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1601
    },
    "implementationScope": "From the third failure and edge scenario audit read on main c6c98341 (2026-12-14), with node probes against the real modules where noted; the coordinator re-read the cited lines on main 166b588c before registering. apps/web/src/live/session-expired.ts:5-6 promises '입력한 내용은 그대로 두었어요. 다시 로그인한 뒤 같은 버튼을 눌러 주세요.', and course-notes.ts keeps the text on the 401. Then a verified sign-in runs changing() (apps/web/src/student-live.ts:263-264), which reaches clear('account'); course-notes.ts:86-87 sets parked = null on state 'account' and clears the title and body. The probe course-note-wipe shows 'Draft title' after the 401 and '' after the sign-in; the beforeunload guard goes with it. Keep the parked note across a re-sign-in by the same student (compare the account identity before and after), and discard it only when a different account signs in. Red first in tests/course-notes-editor.test.ts and a 'course-note' case doing a real 다시 로그인 in tests/c-expiry-actions-chromium.mjs at 1440 and 390. No hot files, no paid calls, no deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "A course note typed when the login expires survives the sign-in the app asks for: the same student gets the title and body back, and another account never sees them",
+     "outcome": "passed",
+     "evaluatedSha": "accc78dad905e09ccc2cbd201d8c73da041e0a00",
+     "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1601 merged 9b5ec905 (head accc78da; ci run 49168220990, policy run 49168221208). course-notes holds a typed note across an expired session and restores it, under the new session's course context and the same save requestId, only when the new sign-in is the same account; a different or unknown account or an unconfirmed ready list discards it. student-connect keeps the last verified login in module memory and exposes only submission().answer.sameAccount; no identity leaves the module. tests/web-student-live.test.ts now expects signed-out for an expired overview. Affected 500/500 suites (3621 tests); c-expiry-actions-chromium 152/152 including course-note sign-in same and other account at 1440 and 390; student-connection and student-connection-panel Chromium pass."
+    }
+   ],
    "followUps": []
   },
   {
@@ -10138,17 +10162,23 @@
     "U29.2"
    ],
    "lane": "C",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / U74 lane / generation 1 / resources: the minute rebuild of the clock-dependent parts in apps/web/src/core/context.ts and option C's stamp, chip and now-line, and the passed-event filter in apps/web/src/options/c/today-words.ts, with their tests and Chromium checks; excludes hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 166b588c"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1563
    },
    "implementationScope": "From the third failure and edge scenario audit read on main c6c98341 (2026-12-14), with node probes against the real modules where noted; the coordinator re-read the cited lines on main 166b588c before registering. apps/web/src/core/context.ts:316-322 rebuilds the model every 60 s and then throws it away unless the KST date changed (if (next.clock.iso.slice(0, 10) === day) return;). The clock is fixed at build, and shell.ts (the stamp and chip) and today-live.ts (the now-line) read that model, so a tab opened at 09:00 still says '다음 수업 10:30' at 12:00. Separately, apps/web/src/options/c/today-words.ts:27 keeps confirmed events with e.date >= today and ignores e.time, so at 15:00 a 10:00 quiz is still the next confirmed date, shown as D-0, and the real next date is hidden (probe datewords). Apply the minute rebuild to the clock-dependent parts without re-rendering or moving focus in the rest of the page, and skip timed events whose KST time has passed. Red first in tests/web-option-c-today.test.ts and tests/c-period-times-chromium.mjs with page.clock.runFor across a class end, at 1440 and 390. No hot files, no paid calls, no deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Today follows the clock: '지금 수업 / 다음 수업', the now-line and the KST stamp move minute by minute, and a timed event that already ended today no longer shows as D-0",
+     "outcome": "passed",
+     "evaluatedSha": "a76d0bde8aedc988d6b8058b03af5645a7db22d5",
+     "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1563 merged 35e9616e (head a76d0bde; ci run 49165661892, policy run 49165661824). core/clock-tick.ts minuteModel keeps unchanged model parts as the same object, and context.ts notifies a clock scope every minute that option C repaints in place: the stamp, the chip, the now-line, the LCD date cell and each course chip's next meeting. today-words drops a confirmed event dated today whose KST time has passed. Red to green in tests/web-option-c-today.test.ts and tests/c-period-times-chromium.mjs (page.clock.runFor across 10:30 and 13:15 at 1440 and 390; the agent panel's open record, typed palette text and focus survive the ticks). The 과목 page's 다음 수업 line refreshes on that view's next repaint (out of scope)."
+    }
+   ],
    "followUps": []
   },
   {
@@ -10434,7 +10464,10 @@
      "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1585 merged d605d71e (head 568a8c41; ci run 49167726224, policy run 49167726196). Each lecture video a course lists, under the same timetable fence, observed-original and tenant checks, contributes its finished media-stitch transcript (complete or partial, at its head) to the week it is grouped in, inside the 64-member bound, with no index and no migration. The run key is the exact member set, so an unchanged pack is skipped before any write and a new transcript revision rebuilds its week once. build-page.ts adds transcript segment times and one unit-writer sentence only when a unit has a transcript; non-transcript requests are byte-identical, pinned by SHA-256 taken on 319c2476; HOUSE_FORMAT.revision is not bumped. A test counts zero model calls for an unchanged pack. The journey's transcript target is a must and its 원문 shows 00:00–00:30. Full suite 3619/3620 (TODO #964); the journey's two remaining failures are the overlay focus check, DP04.58, which also fails on main."
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U89",
+    "U100"
+   ]
   },
   {
    "unit_id": "U79",
@@ -10446,17 +10479,23 @@
     "VX04"
    ],
    "lane": "C",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / LV07 lane (now U79) / generation 1 / resources: refusal marking in workers/gateway/src/durable/domain-paid-funding.ts and packages/providers/src/connection-service.ts, the credential version in the domain speech meter attempt id, the SPEECH_KEY_REJECTED re-check move, recordings (VX04) on the same path, and their tests; excludes writing domain_paid_grant (owner/operator), real provider calls, hot files, migrations without a registry number from the coordinator, board files and deployment; expires 2026-12-16T21:30:00Z; base 62d3cbf0"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1607
    },
    "implementationScope": "Split from U62 by the coordinator (2026-12-14) on the LV07 lane's findings. (1) Nothing marks a refused key: the pinned connection stays ready, so every run re-sends the key the provider refused, for lectures and recordings alike. (2) The domain speech meter's attempt id is hash(owner, chunk audio, attempt), so a refused attempt (sent, $0) replays forever under the same key, and under a new credential version the same id is a conflicting paid attempt, so the window stays at budget_wait even after the student saves a new key. In workers/gateway/src/durable/domain-paid-funding.ts, when the provider refuses the key while the pin, session and grant are all current, mark the connection reauth_required through a version-guarded ConnectionService.markRefused (packages/providers/src/connection-service.ts) and the payer binding's refuse(); include the credential version in the attempt id, and refuse a new-version attempt unless every earlier attempt at the same request digest settled at a definite $0, so a replaced key never re-buys an uncertain, charged or overrun window. Apply the same to recordings (VX04). This changes the idempotency key of every paid speech attempt: the PR names every caller of the meter and shows that a re-run of the same request under the same key is still idempotent. Resuming after a key replacement also needs the operator's domain_paid_grant re-pinned to the new credential version; no production code writes grants, so that stays an owner/operator item and the student copy promises no automatic resume. U62 stops a refused lecture as blocked_source under SPEECH_KEY_REJECTED, deliberately outside the parked, re-checked set, so nothing is re-sent; once a refused key is marked and a replaced key recognised, move that reason into the re-checked set so a replaced key (with its grant re-pinned) resumes the lecture. Red first in the domain-paid-funding, connection-service and media-transcribe tests. No real provider calls, no hot files; a migration only with a registry number from the coordinator. No deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "A refused speech key stops being sent, and a replaced key resumes without re-buying an uncertain window: the refusal marks the connection, and paid attempt ids carry the credential version",
+     "outcome": "passed",
+     "evaluatedSha": "1ccd2ef6ad6a817b8002027c205e71ec24bec389",
+     "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1607 merged 64820ff2 (head 1ccd2ef6; ci run 49168795428, policy run 49168795365). ConnectionService.markRefused marks a speech connection reauth_required only while it is still active at the refused credential version, so a key saved afterwards is never marked; DomainPaidFunding.transcribe marks it only when the session, pin and grant are all still current, so a changed key, grant or session is never mistaken for a provider refusal. The domain speech attempt id now includes the credential version, and a new-version attempt is refused unless every earlier attempt at the same request digest settled at a definite $0, so nothing is bought twice; a re-run under the same key keeps its id. lecture-pipeline.ts advance() parks SPEECH_KEY_REJECTED in the re-checked set. Only the lecture-stt meter call site changes; generation and embedding attempt ids are unchanged. Resuming after a key replacement still needs the operator's domain_paid_grant re-pinned to the new credential version (owner list)."
+    }
+   ],
    "followUps": []
   },
   {
@@ -10468,17 +10507,23 @@
     "VX02"
    ],
    "lane": "C",
-   "state": "claimed",
-   "claim": {
-    "owner": "claude / U68 lane (now DP04.56) / generation 1 / resources: tests/student-live-recording-chromium.mjs and its fixtures; excludes product code unless the script proves a product bug (then ask first), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 80e78b03"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 1592
    },
    "implementationScope": "Reported by the U68 lane (2026-12-14) and the VX02 lane. tests/student-live-recording-chromium.mjs:242 still expects '로그인을 다시 확인해 주세요.' on a 401, which went stale with DP04.27's held state; the VX02 lane also saw the script red in its container because it needs env vars and the pinned Chromium exits before DevTools. Reproduce on main first; if the script passes at your base, report that to the coordinator with the output and open no PR. Otherwise confirm from the design canon and DP04.27 which side is right, fix that side without weakening what the script proves, state what the script needs to run, and never add a retry or a longer wait to hide a race. The script itself is the red test, at 1440 and 390. If DP04.40's ci/affected/chromium-manifest.json is on main, move the repaired script into its enforced set. No hot files, no paid calls, no deployment.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "The live recording Chromium check passes on main again: student-live-recording agrees with DP04.27's held state on a 401",
+     "outcome": "passed",
+     "evaluatedSha": "8f068dbd2457330f76112751a44b4825a8e06608",
+     "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1592 merged d4eb8fa1 (head 8f068dbd; ci run 49168259399, policy run 49168257170). Only the script was stale: DP04.27's held state and recording-live.ts hold() agree, so no product code changed. tests/student-live-recording-chromium.mjs's 401 step runs at 1440 and 390 through the real gateway and checks the held status with the shared expired block, 0 live tracks, exactly one refused upload not retried, no 버렸어요, no audio in web storage and no horizontal scroll; after signing in again, 보관한 구간 저장 sends byte-identical audio (401 then 200), transcribes once and shows the transcript. All 12 scenarios pass with no retries or longer waits."
+    }
+   ],
    "followUps": []
   },
   {
@@ -10506,7 +10551,9 @@
      "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1598 merged 95e619b3 (head cacb9726; ci run 49168106299, policy run 49168106498). After an unknown answer the option C Workspace pane shows 완료 only when the server holds this attempt's result: a new read-only POST /api/student/workspace/attempt in the student-workspace.ts route module (index.ts untouched) looks up the attempt's own idempotency key (draft request key, Drive recording and folder link, or confirmed calendar event link) in the owner's local records, with no lease, no Google call and no write, through workspace-authority.ts workspaceAttempt and the user-secret object, plus a read-only ProfessorDraftService.requestedDraft. refresh() merges through an exported mergeOp(server, held): the pane's held answer for an operation's last attempt outranks the latest receipt, a held failure keeps its reason until the next run (U65's reconnect check), and a held done gives way to a lost connection. Red: the Chromium check on main's pane replaced the unknown draft with the older receipt's 완료. Drive and Calendar keys are idempotent per (recording, folder) and per event, so found can include an earlier identical attempt. tests/workspace-attempt-merge, workspace-attempt-route and c-workspace-attempt-chromium at 1440 and 390; the reconnect, failures, pane, gmail-draft-retry and calendar-restore Chromium checks pass."
     }
    ],
-   "followUps": []
+   "followUps": [
+    "U102"
+   ]
   },
   {
    "unit_id": "DP04.57",
@@ -10576,7 +10623,9 @@
      "reference": "One PR, merged after its pre-merge ci and policy pair completed green on its head, read back from the API. #1604 merged 7e0e7b13 (head d47fd526; ci run 49168417514, policy run 49168417445). Synthetic request keys in five test fixtures (dp04-37-tenant-sweep-gates, dp04-37-tenant-sweep-google, gmail-draft-retry-route, gmail-drafts, student-workspace-proof-ops) become low-entropy values, so the advisory generic-api-key rule no longer fires on them at every merge of main; 11 lines changed, no scanner rule or allowlist change under ci/privacy/."
     }
    ],
-   "followUps": []
+   "followUps": [
+    "SEC01.2"
+   ]
   },
   {
    "unit_id": "DP04.58",
@@ -10611,7 +10660,7 @@
    "lane": "C",
    "state": "claimed",
    "claim": {
-    "owner": "claude / U66 lane (now U82) / generation 1 / resources: the decidedEvent fold in packages/core/src/calendar-decided.ts, optional decidedBy in packages/contracts/src/digest.ts and the reminder contract, StudentCalendar page() and events() in workers/gateway/src/student-calendar.ts, the export path's findEvent fold, the student-confirmed description lines in packages/providers/src/workspace-calendar.ts mapCalendarEventBody, exported() in apps/web/src/options/c/workspace.ts and, after U86 lands, the exportableCalendarEvent predicate in apps/web/src/live/workspace.ts (widened 2026-12-14 from the lane's plan), and their tests and Chromium checks; excludes the event title and StudentCalendar.describe() (U86), workspace.ts refresh() (U80), new consent, hot files, real Google calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9da10650"
+    "owner": "claude / U66 lane (now U82) / generation 1 / resources: the decidedEvent fold in packages/core/src/calendar-decided.ts, optional decidedBy in packages/contracts/src/digest.ts and the reminder contract, StudentCalendar page() and events() in workers/gateway/src/student-calendar.ts, the export path's findEvent fold, the student-confirmed description lines in packages/providers/src/workspace-calendar.ts mapCalendarEventBody, the decidedBy spread in the scheduler of packages/core/src/plugins/attendance-reminders.ts (one line; nextReminderOpening in the same file is U83's), exported() in apps/web/src/options/c/workspace.ts and, after U86 lands, the exportableCalendarEvent predicate in apps/web/src/live/workspace.ts (widened 2026-12-14 from the lane's plan), and their tests and Chromium checks; excludes the event title and StudentCalendar.describe() (U86), workspace.ts refresh() (U80), new consent, hot files, real Google calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9da10650"
    },
    "block": null,
    "observation": {
@@ -10746,6 +10795,339 @@
     "pr": null
    },
    "implementationScope": "From the fourth failure and edge scenario audit (2026-12-14), verified by a probe on main 62d3cbf0; the coordinator re-read the cited lines on main 92fe8cd4. apps/web/src/options/c/workspace.ts:98 (day = iso.slice(0, 10)) is used at :107 and :111, and apps/web/src/options/c/attendance.ts:29 does the same at :41, so any instant before 09:00 KST shows the previous day. The server writes toISOString(), while tests/web-attendance-automation.test.ts:25 uses a +09:00 fixture that hides the bug. Format the KST calendar day from the instant (one shared helper if a KST formatter already exists in apps/web/src/core; otherwise in the two files), and add UTC-string fixtures. Stay out of workspace.ts refresh() (U80). Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real Google calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U88",
+   "version": "1.5.0",
+   "title": "A notebook answer stopped on the student's own key says why: used-up credits, a rate limit or another tab generating are named with the key settings or a bounded wait, never as the daily cap",
+   "predecessors": [
+    "BK11.1",
+    "MY07.3"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / BK11.1 lane (now U88) / generation 1 / resources: the notebook answer's fault reasons in workers/study/src/notebook-answer.ts, the reasons enum and askResponseSchema in apps/web/src/memory/notebook-answer-view.ts, the answer's fallback rendering in apps/web/src/memory/course-search.ts and the palette ask's passages_only branch in apps/web/src/options/c/overlays.ts, through ownKeyRefusedNodes, and their tests and Chromium checks; excludes transport failure wording (U92), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 64820ff2. workers/study/src/notebook-answer.ts faultReason() maps only error.code, so OwnKeyLimited(credits_exhausted), OwnKeyLimited(rate_limited) and PaidCallActive all become budget_wait, which apps/web/src/memory/notebook-answer-view.ts renders as the daily-cap sentence (오늘 쓸 수 있는 사용 한도에 닿아…); apps/web/src/memory/course-search.ts offers the key settings only for reauth_required and re-enables 이 결과로 답변 생성 at once. BK11.1's scope says credits used up point to 설정 · AI 키 with no retry, a rate limit retries after a bounded wait, busy in another tab says so and waits, and the daily cap wording (BK04.1) stays distinct; MY07.3 and notebook-answer.ts:14 require an honest reason. Add the three reasons to AnswerFallbackReason and the web schema, and render them through BK11.1's ownKeyRefusedNodes. The palette ask renders the same fallbackMessage(outcome.reason) in apps/web/src/options/c/overlays.ts (passages_only branch), so it carries the same wrong sentence and no key settings link for reauth_required; cover it too. Transport failures (offline, timeout) of the same request are U92's; whichever lands second merges main. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U89",
+   "version": "1.5.0",
+   "title": "A study pack quotes only the lecture recording the course serves now: a transcript of a replaced or failed recording leaves the week's pack, which is rebuilt once without the stale quote",
+   "predecessors": [
+    "U78"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / U54 lane (now U89) / generation 1 / resources: the bundle-head and failed-state check in workers/study/src/round-evidence.ts finishedTranscript() and its tests in tests/collection-study-drafts.test.ts; excludes build-page.ts, the lecture row, real provider calls, hot files, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 64820ff2. workers/study/src/round-evidence.ts finishedTranscript() admits transcript/<course>/<item> when inputRefs[0] names media-bundle/<course>/<item>, without checking that it is the bundle's current head; a failed download advances the bundle head to a failed record (workers/media/src/download.ts) while the transcript still names the earlier revision. The lecture row (workers/gateway/src/student-lectures.ts, same(transcript.inputRefs[0], bundle)) already hides it, but the pack keeps citing it and, with an unchanged member set, is never rebuilt. ARCHITECTURE.md section 4.4 requires exact revision references. Admit a transcript only when inputRefs[0] is the bundle's current head and that head is not failed; the changed member set then rebuilds the week once. If the week is left with no member, keep U78's existing no-member behaviour and state it. Scope: round-evidence.ts and tests/collection-study-drafts.test.ts. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U90",
+   "version": "1.5.0",
+   "title": "수집함 keeps the last stored round after a course is dropped: a round that fails after the timetable re-sync no longer makes the inbox unreadable",
+   "predecessors": [
+    "U53",
+    "U57"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / BA12 lane (now U90) / generation 1 / resources: readScope in workers/gateway/src/student-inbox.ts, a dropped-course label in apps/web/src/live/inbox.ts if needed, and their tests and a gateway integration test; excludes workers/gateway/src/index.ts and other hot files, the collector's round logic, real school calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 64820ff2. workers/gateway/src/student-inbox.ts readScope throws Unavailable(404) when a course in the stored round is missing from the current overview (and 409 when it is outside the bound targets), so after a 수강정정 drop followed by a round that fails at the school, the whole inbox is refused and option C says 최근 수집한 공지·과제를 읽지 못했어요… 잠시 후 다시 확인해 주세요, which a retry cannot fix, until a later round commits. Spec 002 F2-R9 makes a course-correction re-sync a normal input and its acceptance criterion 2 keeps what was already collected. Read the stored round against its own snapshot targets: skip (or label) courses no longer in the overview while keeping the owner and binding checks for the rest. Probe the second trigger (a round refused after the re-sync because an added course is unresolved) and cover it if it reproduces. Scope: student-inbox.ts readScope, apps/web/src/live/inbox.ts only for a label, and inbox tests with a gateway integration test. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U91",
+   "version": "1.5.0",
+   "title": "A notice whose body is only an image is not sent to a paid model: it is refused with a named reason before the call, and the student reads that the notice is an image to check in the LMS, not that it is empty",
+   "predecessors": [
+    "U56",
+    "U59"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / U57 lane (now U91) / generation 1 / resources: a shared readable-text projection moved from apps/web/src/core/html-text.ts into packages/, the no-readable-text refusal in workers/digest/src/notice-classification.ts and the digest's date extraction, the image-body wording in apps/web/src/live/inbox.ts and, after DP04.58 merges, apps/web/src/core/dialogs.ts, and their tests and Chromium checks; excludes hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 64820ff2. workers/digest/src/notice-classification.ts refuses only a whitespace body (!raw.body.trim()), so a markup-only body such as <p><img alt=…></p> is sent as raw HTML to the paid notice-extract model, evidence can land inside the alt attribute, and the inbox's evidence dialog then shows 본문이 비어 있어요 (apps/web/src/core/dialogs.ts). SPEC_DRAFT_v2 lines 25 and 49 and the domain invariant require judging from a read body. Share U59's text projection (apps/web/src/core/html-text.ts) from packages/ now that the digest is a second caller, refuse a body with no readable text before any model call (and in date extraction if it uses the same raw body), and word the dialog and inbox for an image or embedded-media body, for example 본문이 이미지로만 되어 있어요 · LMS에서 확인해 주세요. Edit apps/web/src/core/dialogs.ts only after DP04.58 merges. It removes paid calls rather than adding any. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U92",
+   "version": "1.5.0",
+   "title": "설정's notebook search and cited answer say offline or timed out, like the palette: the same request no longer reads as a generic failure in one place and a named one in the other",
+   "predecessors": [
+    "DP04.16",
+    "MY07.3"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / OR05 lane (now U92) / generation 1 / resources: transport failure wording (offline, timeout) for search and the cited answer in apps/web/src/memory/course-search.ts, one exported copy of the palette's failure sentences, and their tests and Chromium checks; excludes the answer's fallback reasons (U88), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 64820ff2. apps/web/src/memory/course-search.ts maps every failed outcome, including the shared client's offline and timeout causes, to 검색 결과를 가져오지 못했어요 (search, 색인 준비 and page change), and the answer path throws the cause away (throw new Error(\"answer unavailable\")) before saying 답변을 가져오지 못했어요; the palette (palette-search.ts FAILED, overlays.ts runAsk) already names both. Pass the outcome through and use the palette's offline and timeout sentences from one exported place rather than a copy. Covers transport failures only; the answer's own fallback reasons are U88's, and whichever lands second merges main. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U93",
+   "version": "1.5.0",
+   "title": "A Google 5xx on a Workspace write is shown as unknown, not as a refusal: a professor draft keeps its request key so a retry cannot make a second Gmail draft, and a 429 says to wait and try again",
+   "predecessors": [
+    "U67",
+    "U80"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / U67 lane (now U93) / generation 1 / resources: the 502 branch of runProof in apps/web/src/live/workspace.ts (googleStatus >= 500 on a write is unknown, 429 is wait-and-retry), and its unit tests and a Chromium check; excludes exportableCalendarEvent (U86, U82), options/c/workspace.ts, the gateway, hot files, real Google calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 64820ff2. packages/providers/src/gmail-drafts.ts keeps the request key held on a Google 5xx because the draft may exist, but apps/web/src/live/workspace.ts maps the gateway's 502 to Google이 요청을 거절했어요 (HTTP n) with no unknown flag, so DraftRequestKeys.settle drops the key and the retry goes out under a fresh one, leaving two drafts; a 429 and a 5xx are both worded as Google refusing. The client's own rule (live/workspace.ts: a write that got no answer may still have happened at Google) and ASTRA_ROUND3_DELTA GW04/GW05 apply. In runProof, a 502 with googleStatus >= 500 on a write becomes failed with unknown: true and the existing unknown wording, so U80's attempt read decides 완료; a 429 stays definite with wait-and-retry wording. Scope: live/workspace.ts runProof and its tests, and a Chromium check on the c-gmail-draft-retry pattern; excludes exportableCalendarEvent (U86, U82) and the gateway. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "SEC01.2",
+   "version": "1.5.0",
+   "title": "The remaining credential-shaped and student-number-shaped values in older test fixtures stop matching the privacy scanner, without any scanner rule or allowlist change",
+   "predecessors": [
+    "SEC01.1"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / U33 lane (now SEC01.2) / generation 1 / resources: synthetic values in the older test fixtures gitleaks flags (env-provider, credentials, gateway-provider-actions, provider-credentials, providers-baze, providers-factory, sessions, demo-readback.ts, workspace-attempt-merge, workspace-attempt-route); excludes ci/privacy rules and allowlists (owner), product code, hot files, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From the SEC01.1 lane's gitleaks 8.30.1 run with the repo config on main 7e0e7b13: 21 rule hits remain in older test fixtures (env-provider, credentials, gateway-provider-actions, provider-credentials, providers-baze, providers-factory, sessions and demo-readback.ts), 8 of them lms-student-number. Two more files reached main with #1598 (tests/workspace-attempt-merge.test.ts and tests/workspace-attempt-route.test.ts, 4 generic-api-key hits, reported by the LV07 and issue 860 lanes). They surface as advisory hits whenever those files change. Replace each with a synthetic value that keeps the test's meaning (equal or distinct where the test needs it) and no longer matches. Where a test needs a value in the real format, leave it and list it with the rule name for the owner; ci/privacy rules and allowlists are the owner's and are not touched. Prove the count before and after with the same gitleaks run, and that the touched suites pass. No product code, no hot files, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U94",
+   "version": "1.5.0",
+   "title": "One course that keeps failing no longer freezes the others: an ordinary round after a partial one reads every course again, and a course a round did not read reports 모름, never 새 항목 0개",
+   "predecessors": [
+    "U53",
+    "U55.1"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / BA12 lane (next U94, after U90) / generation 1 / resources: the round mode selection in workers/collector/src/student-collection.ts, an explicit-retry intent on the 실패한 과목 다시 수집 path in apps/web/src/student-connect.ts if needed, and tests/student-collection-integration.test.ts; excludes packages/core/src/collection.ts beyond what the intent needs, the fencing guarantees, hot files, real school calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. workers/collector/src/student-collection.ts sets round.mode = \"retry-failed\" (with previousRoundId) for every round that follows a partial one, and packages/core/src/collection.ts then reads only the failed courses and copies the others from the prior round. A course that fails on every round (404, closed or unpublished) keeps each later round partial, so healthy courses are never listed again and the receipt reports them as added 0 / changed 0 against a baseline; apps/web/src/core/live-model.ts shows 새 항목 0개 and 수집함 marks the course known with 0 items. DESIGN.md line 466 (multi-course sync survives one-course failure), line 288 (a retry is a new linked run) and spec 002 F2-R6 (a course not read is not a pass) apply. An ordinary round after a partial one runs fresh with diffBaselineRoundId set to the previous round; retry-failed stays only for an explicit retry and the bounded auto-resume, with an intent flag on the 실패한 과목 다시 수집 path if needed. Keep the existing retry and reauth-resume tests green. Scope: student-collection.ts round mode selection, the retry action's intent if needed, and tests/student-collection-integration.test.ts. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U95",
+   "version": "1.5.0",
+   "title": "Google's reason for a refused Workspace write reaches the student: full Drive storage, a Google rate limit and a missing permission each get their own sentence, and a missing permission offers to reconnect with it",
+   "predecessors": [
+    "U93"
+   ],
+   "lane": "C",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. packages/providers/src/google-http.ts errorCode keeps only error.status, so Drive 403 reasons in error.errors[0].reason (storageQuotaExceeded, userRateLimitExceeded) become an empty code and Gmail's ACCESS_TOKEN_SCOPE_INSUFFICIENT in details becomes a generic PERMISSION_DENIED; workers/gateway/src/durable/workspace-authority.ts forwards only googleStatus, and apps/web/src/live/workspace.ts shows Google이 요청을 거절했어요 (HTTP 403) for all three, with no reconnect for the missing scope. ASTRA_ROUND3_DELTA section 6.1 GW01 (scope-specific consent) applies. Read the reason (sanitised by the existing pattern), forward a whitelisted googleReason beside googleStatus, and map it in runProof: storage full says so with no retry, a rate limit says to try again shortly, a missing scope uses the scope_not_granted wording and offers reconnect (marking the connection only if U65's pattern fits). Builds on U93's 502 branch. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U96",
+   "version": "1.5.0",
+   "title": "A professor thread deleted in Gmail after it was read is named as gone: the pane says the thread was not found, drops it from the draft form and reloads the picker, while the recorded source stays as history",
+   "predecessors": [
+    "U95"
+   ],
+   "lane": "C",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. A Gmail 404 for the read thread reaches the pane as Google이 요청을 거절했어요 (HTTP 404) through the 502 path (workspace-authority.ts, student-workspace.ts, live/workspace.ts), and apps/web/src/options/c/workspace.ts keeps the deleted thread as the draft's source until disconnect, so every retry fails the same way. ASTRA_ROUND3_DELTA GW03 (read only user-selected threads; preserve message IDs, timestamps and source hashes) applies. Forward googleReason not_found for gmail-read and professor-draft (sharing U95's forwarding), word it as Gmail에서 그 스레드를 찾지 못했어요 · 삭제됐을 수 있어요, clear the stale thread and reload the picker, and keep recorded source records. If real Gmail answers drafts.create with 400 for a missing thread, state the assumption in the PR. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U97",
+   "version": "1.5.0",
+   "title": "An edit that leaves a date unchanged keeps the student's 내가 확정: a decision carries over to the superseding event revision when the decided candidate is identical, and goes stale only when the candidate itself changed",
+   "predecessors": [
+    "U82"
+   ],
+   "lane": "C",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. workers/digest/src/calendar-decision.ts keeps a decision only while data.event.revisionId equals the current event revision, so any body edit (for example adding a room number) gives the event a new revision with an identical candidate and returns decision null with decisionStale true; option C then says 원문이 바뀌어 전에 고른 내용은 적용하지 않았어요, and after U82 the date's reminders and export would disappear too. Spec 004 F4-R9 and F4-R10 (a changed notice supersedes the prior revision; the same candidate is the same event) apply. On a revision mismatch, compare the decided revision's candidate (date, time, flags and original text) with the current one and keep the decision when equal; a real date move stays stale. No schema change. Scope: calendar-decision.ts and tests/student-calendar-decisions.test.ts, with U82's reminder and export readers checked. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U98",
+   "version": "1.5.0",
+   "title": "One time slot holds one confirmed event across courses: a notice cross-posted to two courses or two exams that clash stay proposals naming the other course, so the student gets one reminder set and one export",
+   "predecessors": [
+    "DP04.34"
+   ],
+   "lane": "C",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. workers/digest/src/calendar.ts keys the conflict slot as courseKey|date|time, so a holder in another course is never seen and both events become confirmed; reminders (packages/core/src/plugins/attendance-reminders.ts) and Google export (packages/providers/src/workspace-calendar.ts) then run once per event. Spec 004 F4-R9 (conflicts remain proposals) and F4-R10 (duplicate events from one candidate fail) apply. Make the slot student-wide, using the student's confirmed events across courses (check how slots is built; a per-student read may be needed), so a later cross-course candidate stays proposed through the existing holder wording (같은 시간: <과목> … 일정과 겹쳐요); optionally mark an identical-text cross-post as the same 일정 so one press dismisses it. Check U64's reminder keys and U82's readers. Scope: calendar.ts and tests/calendar.test.ts with a two-course fixture. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U99",
+   "version": "1.5.0",
+   "title": "A lecture whose media fetch hits a passing fault is tried again: a retryable fault waits and is revisited by a later run, a bounded number of attempts ends in an honest reason, and the row says it will try again",
+   "predecessors": [
+    "U62",
+    "U79"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / LV07 lane (now U99) / generation 1 / resources: retryable-fault mapping and an attempt bound in workers/gateway/src/lecture-pipeline.ts outcome() and advance(), the cursor's attempts field in packages/contracts/src/lecture-pipeline.ts, the retrying and gave-up rows in workers/gateway/src/student-lectures.ts and apps/web/src/course-lectures.ts, and their tests; excludes the transcribe step's retries and budget (U60, U79), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. workers/gateway/src/lecture-pipeline.ts outcome() turns any ok:false step answer except worker_unavailable and unknown_action into state failed, ignoring the fault's retryable flag; failed is not in RESUMABLE, and the cursor is per raw item revision, so a CDN 503, a timeout or an audit-store hiccup fails the lecture for good and the row (apps/web/src/course-lectures.ts) shows only the step name. DESIGN.md section 2.3 (the orchestrator maps faults to run transitions), line 286 (retry_wait) and line 36 (retries preserve completed work) apply. Map a retryable fault on the unpaid steps (resolve, download.*, audio.extract, stitch) to a retry state revisited by later runs, with an attempt count on the cursor and a bound after which failed carries a gave-up reason; never re-send transcribe through this path (U60 and U79 own its retries and budget). Scope: lecture-pipeline.ts, the cursor's attempts field in packages/contracts/src/lecture-pipeline.ts, student-lectures.ts and course-lectures.ts for the retrying and gave-up rows, and tests. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U100",
+   "version": "1.5.0",
+   "title": "A lecture the school took down is labelled, not shown as current: the latest complete scan's removal marks the lecture 학교에서 내려간 강의 while its original and transcript stay readable",
+   "predecessors": [
+    "U57",
+    "U78"
+   ],
+   "lane": "C",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / U54 lane (next U100, after U89) / generation 1 / resources: the removed flag from the latest complete scan in workers/gateway/src/student-lectures.ts, packages/contracts/src/student-lectures.ts, the label in apps/web/src/course-lectures.ts, and the 영상에서만 tagging in student-lecture-notices if it reads the same listing, and their tests; excludes U99's retrying rows in the same files (merge main), hot files, paid calls, board files and deployment; expires 2026-12-16T21:30:00Z; base 9703413c"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. workers/gateway/src/student-lectures.ts lists every media-bundle head whose lineage reaches an observed raw video and never consults the round's completeScanIds or U57's removedItemIds (workers/gateway/src/course-notices.ts), so a lecture a complete scan no longer lists stays 전사 완료 as a current lecture. The collection contract (packages/contracts/src/collection.ts: removal claims rest on completeScanIds only) and U57's rule apply; ARCHITECTURE.md line 33 keeps derived text inspectable. Apply the same latest-complete-scan rule as removedItemIds (a round that could not list the course proves nothing), add a removed flag to the lecture contract and a label in apps/web/src/course-lectures.ts, and, if the lecture and notice comparison reads the same listing, skip removed lectures when tagging 영상에서만. Whether a removed lecture may still be quoted in an older 복습 노트 is left as an owner question. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U101",
+   "version": "1.5.0",
+   "title": "A slow notebook or palette answer is paid once: a retry of the same question reuses its request id and gets the stored outcome, and the client waits as long as the server's provider deadline or says the answer may still arrive",
+   "predecessors": [
+    "U88",
+    "U92"
+   ],
+   "lane": "C",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. apps/web/src/memory/course-search.ts askNotebookQuestion gives up at 60 s and sends a fresh crypto.randomUUID() request id on every click, while packages/providers/src/baze.ts waits for the provider for up to 120 s and keys the paid attempt by that id; the timeout copy (overlays.ts and course-search.ts) invites a retry, so one question is paid twice and the first answer is never shown. BROWSER_AGENT_ROADMAP_ADDENDUM BA03.2 (repeated delivery never charges twice), LMS_BOT_DELTA_BYOK_DECIDER_MEMO BK04 (unknown outcomes stay reserved) and the assignment-draft precedent (U73) apply. Keep one request id per question across retries, make the client outlast the server deadline or word the timeout as may-still-arrive with a re-read, and answer a repeated requestId in workers/gateway/src/student-notebooks.ts ask with the stored outcome (one small record keyed by request id). Builds on U88 and U92 in the same file. Proven with a fake BAZE counting chat calls. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "U102",
+   "version": "1.5.0",
+   "title": "A Slides export whose answer was lost is not made twice: the export carries an attempt key, a lost answer says it is unknown whether the presentation was made and points to Drive, and a retry of the same deck returns the same presentation",
+   "predecessors": [
+    "U80"
+   ],
+   "lane": "C",
+   "state": "unclaimed",
+   "claim": null,
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "From a lane scenario probe (2026-12-14); the coordinator re-read the cited lines on main 9703413c. apps/web/src/live/workspace.ts exportSlides answers 네트워크에 연결하지 못했어요 for any thrown fetch, including its own 60 s timeout after the request reached the gateway; apps/web/src/options/c/slides-export.ts then offers 다시 내보내기, and the route (workers/gateway/src/student-workspace.ts handleSlidesExport, durable/workspace-authority.ts workspaceExportSlides) has no idempotency key, so the retry makes a second presentation. The client's own rule for writes (a lost answer is unknown) and the make-operations-idempotent principle apply. Send an attempt key, store key to presentationId on the owner's authority (reuse U80's attempt store if its shape fits) and return the stored answer on a repeat, and turn a thrown fetch into the unknown state with a Drive pointer. Coordinate with U95, which edits workspace-authority.ts for googleReason. Red first; Chromium at 1440 and 390 where the surface is in the browser. No hot files, no paid or real provider calls, no deployment.",
    "evidence": [],
    "followUps": []
   }

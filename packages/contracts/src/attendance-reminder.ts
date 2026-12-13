@@ -45,3 +45,12 @@ export interface ReminderReceipt {
   shownAt: string | null;
   acknowledgedAt: string | null;
 }
+
+// The student route's list answer. Receipts are the reminders whose event still stands. nextOpensAt (U83) is when the
+// next reminder not yet emitted opens, KST ISO 8601, or null when none will; a list at that time emits it. Additive:
+// an answer without it means the same as null.
+export interface ReminderListAnswer {
+  setting: ReminderWindowSetting;
+  receipts: readonly ReminderReceipt[];
+  nextOpensAt?: string | null;
+}

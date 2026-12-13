@@ -52,8 +52,10 @@ export function initTodayLive(app: AppC): ViewMod {
         <aside class="trail" id="c-trail" aria-label="오늘 수업과 마감"></aside>
       </div></div>`;
     built = true;
-    // U33a: the reminder pane, mounted once per build in its own host (no repaint replaces it).
-    mountAttendanceReminders(must("#c-remind"), { courseName: key => m().courses.find(c => c.id === key)?.name ?? key });
+    // U33a: the reminder pane, mounted once per build in its own host (no repaint replaces it). U83: it lists again on its
+    // own (next opening, tab shown again); the option's lifetime stops its timer and listeners on unmount.
+    const reminders = mountAttendanceReminders(must("#c-remind"), { courseName: key => m().courses.find(c => c.id === key)?.name ?? key });
+    app.life.add(reminders.dispose);
   }
 
   // ---------- identity band: words from core, counts only where a source answered ----------
