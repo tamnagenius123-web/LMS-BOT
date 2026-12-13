@@ -7,8 +7,8 @@
 // first-run guide again ('처음 안내 다시 보기') and the landing's name tags ('이름표 다시 보기'), in preview and live.
 import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { closest, esc, I, must, statusTag } from "./kit.js";
-import { lmsSession, measuredRatio, schoolSilent } from "./shell.js";
+import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
+import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 
 const THEMES = [["system", "시스템"], ["light", "라이트"], ["dark", "다크"]] as const;
 
@@ -47,7 +47,14 @@ export function initSettings(app: AppC): ViewMod {
       // else (수집 전 · 요청됨 · 결과 모름 · 일부 수집) stays a plain line tag beside the measured ratio
       const runTag = vm.run.phase === "complete" ? statusTag("ok", vm.run.verdict) : vm.run.phase === "failed" ? statusTag("fail", vm.run.verdict)
         : `<span class="tag line">${esc(vm.run.verdict)}</span>`;
-      return `<div class="pane set-pane"><h3 class="t-ui">세션</h3>
+      const acct = accountState(vm);
+      const acctTag = acct.tone === "ok" ? statusTag("ok", acct.word) : acct.tone === "need" ? statusTag("need", acct.word) : acct.tone === "checking" ? statusTag("run", acct.word) : `<span class="tag line">${esc(acct.word)}</span>`;
+      // the one control centre of the real flow: the account outcome, what to do about it, and a button only where one works
+      const act = acct.action === "connect" ? `<button class="btn btn-xs set-act" type="button" data-set-act="connect" aria-describedby="c-set-guide">${esc(acct.label)}</button>`
+        : acct.action === "settings" ? `<button class="btn btn-ghost btn-xs set-act" type="button" data-set-act="slot" aria-describedby="c-set-guide">${esc(acct.label)}</button>` : "";
+      return `<div class="pane set-pane set-conn" data-tone="${acct.tone}"><h3 class="t-ui">연결</h3>
+        <div class="sess-row"><span class="grow">학생 계정</span>${acctTag}</div>
+        <p class="t-cap muted set-why" id="c-set-guide">${esc(acct.guide)}</p>${act}
         <div class="sess-row"><span class="grow">LMS 세션</span>${sessTag(sess)}</div>
         ${reason ? `<p class="t-cap muted set-why">서버가 알려 준 사유 · <span class="set-verbatim">${esc(reason)}</span></p>` : ""}
         <div class="sess-row"><span class="grow">시간표</span>${avTag(c, `${vm.courses.length}과목`)}</div>
@@ -70,8 +77,12 @@ export function initSettings(app: AppC): ViewMod {
   }
   function agentHTML(vm: ViewModel): string {
     if (vm.source === "live") {
-      return `<div class="pane set-pane"><h3 class="t-ui">에이전트</h3><p class="t-cap muted set-why">${esc(vm.availability.agent.reason)}</p>
-        <p class="t-cap muted set-why">오늘 사용량 · ${esc(vm.availability.usage.reason)}</p>
+      const ag = agentState(vm);
+      return `<div class="pane set-pane"><h3 class="t-ui">에이전트</h3>
+        <div class="sess-row"><span class="grow">제안 요청</span>${ag.tone === "ok" ? statusTag("ok", ag.word) : ag.tone === "checking" ? statusTag("run", ag.word) : `<span class="tag line">${esc(ag.word)}</span>`}</div>
+        ${ag.reason ? `<p class="t-cap muted set-why">${esc(ag.reason)}</p>` : ""}
+        <p class="t-cap muted set-why">제출은 언제나 내가 해요 · 에이전트는 초안과 제안까지만 만들어요.</p></div>
+      <div class="pane set-pane"><h3 class="t-ui">오늘 사용량</h3>${usageHTML(vm)}
         <p class="t-cap muted set-why">보드 ${vm.board.items.length}개 · 내 자료 ${vm.materials.length}개는 이 브라우저에만 저장돼요.</p></div>`;
     }
     // preview: the trial's map and rules, the same as the ⌘J 설정 panel
@@ -98,6 +109,13 @@ export function initSettings(app: AppC): ViewMod {
   // DP03.3: the first-run stage and the landing's name tags are core's; this card only asks for them again. The tags sit on
   // 오늘's regions, so 오늘 is shown first (core offers the tour only after a landing; before one it changes nothing).
   sec.addEventListener("click", e => {
+    const a = closest(e, "[data-set-act]");
+    if (a) {
+      e.preventDefault();
+      if (a.dataset.setAct === "connect") ctx.ui.openConnect(a);
+      else { const slot = must("#c-set-slot"); slot.scrollIntoView({ block: "start" }); slot.querySelector<HTMLElement>("#live-retry, button")?.focus({ preventScroll: true }); }
+      return;
+    }
     const b = closest(e, "[data-onb]"); if (!b) return;
     if (b.dataset.onb === "replay") ctx.actions.onboarding.replay();
     else { ctx.go("today"); ctx.actions.onboarding.tour(); }
@@ -117,7 +135,7 @@ export function initSettings(app: AppC): ViewMod {
     onChange(_vm: ViewModel, c: Change) {
       if (!built) return;
       if (c.scopes.length === 1 && c.scopes[0] === "prefs") { syncPrefs(); return; }
-      if (c.scopes.some(s => ["prefs", "run", "review", "board", "materials", "agent"].includes(s))) paint();
+      if (c.scopes.some(s => ["prefs", "run", "review", "board", "materials", "agent"].includes(s))) keepFocus(sec, paint);
     },
   };
 }
