@@ -24,7 +24,7 @@ node apps/web/build.mjs
 Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포됐다. 배포 2단계(PR #120)로 현행 main 코드가 재배포돼 gateway는 `/`에서 학생 웹 앱을 서빙하고 `POST /actions`·`POST /browser/tasks`를 받지만, 나머지 4종은 아직 health 진입점만 연다. 바인딩·비밀은 아직 붙지 않았다.
 
 - gateway — https://lms-bot-gateway.tamnagenius123.workers.dev/health
-- collector — https://lms-bot-collector.tamnagenius123.workers.dev/health
+- collector — no public address: its workers.dev URL was disabled on 2026-11-30 by owner decision (the collector must not be publicly reachable), so `/health` there returns 404. The gateway reaches it only through the `COLLECTOR` service binding.
 - media — https://lms-bot-media.tamnagenius123.workers.dev/health
 - digest — https://lms-bot-digest.tamnagenius123.workers.dev/health
 - study — https://lms-bot-study.tamnagenius123.workers.dev/health
