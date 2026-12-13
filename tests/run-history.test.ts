@@ -77,3 +77,10 @@ test("the wire schema rejects attempt identifiers and a reconciled day without a
   assert.equal(parseRunHistory(leaked), null);
   assert.equal(parseRunHistory({ ...view, today: { ...view.today, totalUSD: null } }), null);
 });
+
+test("TF01.3: each logical run says what started it: the student, or a collection round", () => {
+  const view = history([attempt("draft-1", { taskType: "assignment-draft" }), attempt("study-1", { taskType: "study-page" }),
+    attempt("media-1", { taskType: "lecture-media" })], { metered: true, spentUSD: 0.06, heldUSD: 0 });
+  assert.deepEqual(view.runs.map(r => [r.taskType, r.trigger]),
+    [["lecture-media", "collection"], ["study-page", "collection"], ["assignment-draft", "student"]]);
+});

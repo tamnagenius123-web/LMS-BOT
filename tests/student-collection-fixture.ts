@@ -97,7 +97,7 @@ export function studentCollectionFixture(options: { courses?: number; bodies?: R
     const session = await readAppSession(cookie.slice(cookie.indexOf("=") + 1), authorityBrowserEnv(env).APP_SESSIONS!);
     assert.ok(session); return { tenantId: session.tenantId, userId: session.userId };
   };
-  return { env, collectorEnv, objects, vault, timetables, calls, faults, request, connect, owner, capture,
+  return { env, collectorEnv, objects, vault, timetables, calls, faults, request, connect, owner, capture, authorities, storage,
     originals: new ObservedNotebookOriginals(objects, vault),
     blockBody: (callback: (() => Promise<void>) | undefined) => { gate = callback; },
     reopen() { storage.reopen(); authorities.restart(); },

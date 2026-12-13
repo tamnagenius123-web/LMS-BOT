@@ -9,6 +9,7 @@ import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
 import { ExplicitFeedback } from "../../../../packages/vault/src/explicit-feedback.js";
 import { QuizAttempts } from "../../../../packages/vault/src/quiz-attempts.js";
+import { diagnoseResponses } from "../../../../packages/core/src/weakness-diagnosis.js";
 import type { ExamItem, QuizAttemptInput } from "../../../../packages/contracts/src/exam-prep.js";
 import { TaskTelemetry, taskRunTenant, type TaskRollup, type TaskRunInput, type TaskRunSettlement, type TaskRunView } from "../../../../packages/vault/src/task-telemetry.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
@@ -203,6 +204,11 @@ export class UserRuntimeDO {
     this.quizzes.save(owner, quizId, items);
   }
   async quizAnswer(owner: {tenantId: string; userId: string}, input: QuizAttemptInput) { return this.quizzes.answer(owner, input); }
+  // SK07.1: the owner's own provisional diagnosis, read only (no model call, no learner-memory write).
+  async quizDiagnosis(owner: {tenantId: string; userId: string}) {
+    const { responses, items } = this.quizzes.ownerResponses(owner);
+    return diagnoseResponses(responses, items);
+  }
 
   async studentFeedback(owner: {tenantId: string; userId: string}, command: FeedbackCommand): Promise<FeedbackReply> {
     return this.feedback.execute(owner, command);
@@ -409,6 +415,7 @@ export interface UserRuntimeStubLike {
   recordTaskSettlements?: UserRuntimeDO["recordTaskSettlements"];
   quizSave?: UserRuntimeDO["quizSave"];
   quizAnswer?: UserRuntimeDO["quizAnswer"];
+  quizDiagnosis?: UserRuntimeDO["quizDiagnosis"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
   revokeSessionFence(digest: string): Promise<void>;

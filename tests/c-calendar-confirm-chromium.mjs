@@ -1,75 +1,119 @@
-// DP04.31: option C's live calendar tells the truth about who confirmed a date (run after `node apps/web/build.mjs`).
+// DP04.34 (supersedes the DP04.31 check): option C's live calendar lets the student decide proposed dates, and the
+// decision is stored, not kept in the tab (run after `node apps/web/build.mjs`).
 //   node --import tsx tests/c-calendar-confirm-chromium.mjs
-// No gateway route stores a student's own confirmation (POST /api/student/calendar accepts `list` only), and GW05 marks
-// a candidate confirmed by itself when it resolves with no conflict. So in live mode, at 1440 and 390, in week, day and
-// month:
-// - there is no student 확정 or 되돌리기 control and no "내가 확정" / "학생 확정" wording (a tab-only confirmation would be lost
-//   on reload and on another browser);
-// - an applied confirmed event reads "자동 확정", and the legends credit automatic resolution, not the school or the student;
-// - a note says direct confirmation is not stored yet; and the page never writes to the calendar route.
+// One stateful mock gateway is shared by two browser contexts (a reload and a second browser), at 1440 and 390:
+// - 자동 확정 rows offer nothing; a 제안 row offers 확정 only on the dates its candidate names, and 빼기; a proposal with no
+//   date offers only 빼기; a conflict proposal names the event holding the slot
+// - 확정 shows a pending state, a repeated press is sent once, and the row reads 내가 확정 with what the source left open
+// - the decision survives a reload and shows in a second browser; 되돌리기 there returns it to 제안 everywhere
+// - a failed save says so and keeps 제안; a moved event is not saved and the calendar is read again
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
-const origin = "https://c-calendar-confirm.invalid";
+const origin = "https://c-calendar-decide.invalid";
 const NOW = new Date("2026-09-15T01:17:00Z"); // Tue 10:17 KST
-const COURSES = [{ id: "test-2026-2:TST1002:01", name: "테스트 과목 B", schedule: "화 5-6", room: null }];
-const event = (n, status, date) => {
-  const text = `9월 ${Number(date.slice(8))}일`, body = `안내: ${text} 실습`;
-  return { eventKey: "ev-" + n, courseKey: COURSES[0].id, status, date, time: null, periodStart: null, reason: null,
-    source: { artifactId: "art-ev-" + n, revisionId: "rev-1" },
-    candidate: { text, span: { start: body.indexOf(text), end: body.indexOf(text) + text.length }, status: "resolved", basis: "absolute",
-      date, endDate: null, time: null, weekday: null, reason: null, flags: [], segmentIndex: null } };
+const COURSE = { id: "test-2026-2:TST1002:01", name: "테스트 과목 B", schedule: "화 5-6", room: null };
+const event = (n, status, text, date, time, flags = [], reason = null) => {
+  const body = `안내: ${text}`;
+  return { eventKey: `${COURSE.id}#item-${n}#0`, courseKey: COURSE.id, status, date, time, periodStart: null, reason,
+    source: { artifactId: "art-" + n, revisionId: "rev-1" }, ref: { artifactId: "calendar-events/x/" + n, revisionId: "ev-rev-1" },
+    candidate: { text, span: { start: body.indexOf(text), end: body.indexOf(text) + text.length }, status: date ? "resolved" : "unresolved",
+      basis: date ? "absolute" : "relative", date, endDate: null, time, weekday: null, reason: null, flags, segmentIndex: null } };
 };
-const APPLIED = [event(1, "confirmed", "2026-09-16"), event(2, "proposed", "2026-09-17"), event(3, "confirmed", "2026-09-18")];
+const AUTO = event(1, "confirmed", "9월 16일 10:00 실습", "2026-09-16", "10:00");
+const FLAGGED = event(2, "proposed", "9월 17일 2시 시험", "2026-09-17", null, ["time-unresolved"], "the source text leaves this open (time-unresolved)");
+const CONFLICT = event(3, "proposed", "9월 16일 10:00 보강", "2026-09-16", "10:00", [], `conflicts with confirmed event ${AUTO.eventKey} for the same course`);
+const NODATE = event(4, "proposed", "다음 시간 퀴즈", null, null, [], "the date expression is unresolved");
+
+function server() {
+  const state = { decisions: new Map(), posts: [], lists: 0, fault: null };
+  const route = async r => {
+    const url = new URL(r.request().url());
+    if (url.origin !== origin) return r.abort();
+    if (url.pathname === "/") return r.fulfill({ contentType: "text/html", body: html });
+    if (url.pathname === "/api/student/connection") return r.fulfill({ json: { state: "connected", loginId: "test-student", credential: "sealed",
+      verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null } });
+    if (url.pathname === "/api/student/overview") return r.fulfill({ json: { status: "ready", courses: [COURSE], updatedAt: null } });
+    if (url.pathname === "/api/student/course-notices") return r.fulfill({ json: { cursor: null, sources: [] } });
+    if (url.pathname !== "/api/student/calendar") return r.fulfill({ status: 503, json: { status: "unavailable" } });
+    const body = JSON.parse(r.request().postData() ?? "{}");
+    if (body.action === "list") {
+      state.lists++;
+      return r.fulfill({ json: { pending: false, cursor: null, events: [AUTO, FLAGGED, CONFLICT, NODATE].map(e => ({ ...e,
+        decision: state.decisions.get(e.eventKey) ?? null, decisionStale: false })) } });
+    }
+    state.posts.push(body);
+    await new Promise(done => setTimeout(done, 350)); // long enough to see the pending state and press again
+    if (state.fault === "fail") { state.fault = null; return r.fulfill({ status: 503, json: {} }); }
+    if (state.fault === "moved") { state.fault = null; return r.fulfill({ status: 409, json: { status: "moved", current: { artifactId: body.event.artifactId, revisionId: "ev-rev-2" } } }); }
+    const e = [FLAGGED, CONFLICT, NODATE].find(x => x.ref.artifactId === body.event.artifactId);
+    const open = [...e.candidate.flags, ...(e.date ? [] : ["unresolved"]), ...(e === CONFLICT ? [`conflict:${AUTO.eventKey}`] : [])];
+    const decision = body.action === "undo" ? { decision: "none", date: null, time: null, open: [] }
+      : body.action === "dismiss" ? { decision: "dismissed", date: null, time: null, open } : { decision: "confirmed", date: body.date, time: body.date === e.date ? e.time : null, open };
+    if (decision.decision === "none") state.decisions.delete(e.eventKey); else state.decisions.set(e.eventKey, decision);
+    return r.fulfill({ json: { status: "decided", decision: { eventKey: e.eventKey, event: e.ref, supersedesRevision: null, ...decision } } });
+  };
+  return { state, route };
+}
+
+const row = (page, text) => page.locator(".cal-applied .lms-ac-event").filter({ hasText: text });
+async function open(context, srv) {
+  const page = await context.newPage(), errors = [];
+  await page.clock.setFixedTime(NOW);
+  page.on("pageerror", e => errors.push(String(e)));
+  await page.route("**/*", srv.route);
+  await page.goto(origin + "/?ui=c&drop=0&onboarding=0#calendar");
+  await row(page, "9월 17일 2시").waitFor({ timeout: 8000 });
+  return { page, errors };
+}
 
 const browser = await chromium.launch({ headless: true, args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"] });
 try {
   for (const width of [1440, 390]) {
-    const context = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 800 }, deviceScaleFactor: 1 });
-    const page = await context.newPage(), writes = [], errors = [];
-    await page.clock.setFixedTime(NOW);
-    page.on("pageerror", e => errors.push(String(e)));
-    await page.route("**/*", async route => {
-      const url = new URL(route.request().url());
-      if (url.origin !== origin) return route.abort();
-      if (url.pathname === "/") return route.fulfill({ contentType: "text/html", body: html });
-      if (url.pathname === "/api/student/connection") return route.fulfill({ json: { state: "connected", loginId: "test-student", credential: "sealed",
-        verification: { status: "verified", reason: null }, collection: { status: "committed", reason: null }, updatedAt: null } });
-      if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", courses: COURSES, updatedAt: null } });
-      if (url.pathname === "/api/student/course-notices") return route.fulfill({ json: { cursor: null, sources: [] } });
-      if (url.pathname === "/api/student/calendar") {
-        const action = JSON.parse(route.request().postData() ?? "{}").action;
-        if (action !== "list") writes.push(action);
-        return route.fulfill({ json: { events: APPLIED, pending: false, cursor: null } });
-      }
-      return route.fulfill({ status: 503, json: { status: "unavailable" } });
-    });
-    for (const mode of ["week", "day", "month"]) {
-      const label = `live ${width} ${mode}`;
-      await page.goto(origin + "/?ui=c&drop=0&onboarding=0#calendar" + (mode === "week" ? "" : "/" + mode));
-      await page.waitForFunction(() => document.querySelectorAll('.cal-applied .lms-ac-event[data-status="confirmed"]').length === 2, null, { timeout: 8000 });
-      const seen = await page.evaluate(() => {
-        const cal = document.querySelector("#v-calendar");
-        return { text: cal.innerText, controls: cal.querySelectorAll("[data-pick], [data-unconfirm], [data-cand]").length,
-          confirmed: [...cal.querySelectorAll('.cal-applied .lms-ac-event[data-status="confirmed"] .lms-ac-open')].map(e => e.textContent),
-          legend: [...cal.querySelectorAll(".legend")].map(e => e.textContent).join(" | "),
-          note: cal.querySelector("[data-confirm-note]")?.textContent ?? "" };
-      });
-      assert.equal(seen.controls, 0, `${label}: no student confirm, undo or candidate-to-confirm control`);
-      assert.doesNotMatch(seen.text, /내가 확정|확정 · 내가|학생 확정|로 확정/, `${label}: no student-confirmation wording`);
-      for (const c of seen.confirmed) assert.match(c, /^자동 확정 · /, `${label}: an applied confirmation names automatic resolution: ${c}`);
-      if (seen.legend) {
-        assert.match(seen.legend, /자동 확정/, `${label}: the legend credits automatic resolution`);
-        assert.doesNotMatch(seen.legend, /확정 · 학교 원문/, `${label}: the school did not confirm it`);
-      }
-      assert.match(seen.note, /직접 확정.*저장/, `${label}: the page says direct confirmation is not stored yet`);
-    }
-    assert.deepEqual(writes, [], `live ${width}: nothing but list requests reach the calendar route`);
-    assert.deepEqual(errors, [], `live ${width}: no page errors`);
-    await context.close();
-    console.log(`PASS live ${width}: no tab-only confirmation; applied confirmations read 자동 확정; the missing student path is stated`);
+    const srv = server(), viewport = { width, height: width > 500 ? 900 : 800 }, label = `live ${width}`;
+    const ctxA = await browser.newContext({ viewport, deviceScaleFactor: 1 }), ctxB = await browser.newContext({ viewport, deviceScaleFactor: 1 });
+    const a = await open(ctxA, srv);
+    // before any decision
+    assert.equal(await row(a.page, "9월 16일 10:00 실습").locator("[data-decide]").count(), 0, `${label}: 자동 확정 offers nothing`);
+    assert.match(await row(a.page, "9월 16일 10:00 실습").textContent(), /자동 확정/);
+    const flagged = row(a.page, "9월 17일 2시");
+    assert.deepEqual(await flagged.locator("[data-decide]").allTextContents(), ["9월 17일로 확정", "빼기"], `${label}: only the named date`);
+    assert.deepEqual(await row(a.page, "다음 시간 퀴즈").locator("[data-decide]").allTextContents(), ["빼기"]);
+    assert.match(await row(a.page, "다음 시간 퀴즈").textContent(), /원문에 날짜가 없어/);
+    assert.match(await row(a.page, "9월 16일 10:00 보강").textContent(), /같은 시간: 테스트 과목 B 2026-09-16 10:00 일정과 겹쳐요/, `${label}: the holder is named`);
+    // confirm, pressed twice while pending
+    await flagged.getByRole("button", { name: "9월 17일로 확정" }).click();
+    await flagged.getByText("저장하는 중이에요").waitFor();
+    assert.equal(await flagged.getByRole("button", { name: "9월 17일로 확정" }).isDisabled(), true, `${label}: pending disables the row`);
+    await flagged.getByRole("button", { name: "9월 17일로 확정" }).click({ force: true }).catch(() => {});
+    await flagged.getByText(/내가 고른 날짜예요 · 원문은 시간이 없어요/).waitFor();
+    assert.equal(srv.state.posts.length, 1, `${label}: a repeated press is sent once`);
+    assert.match(await flagged.locator(".lms-ac-open").textContent(), /^내가 확정 · /);
+    // reload, and a second browser
+    await a.page.reload(); await row(a.page, "9월 17일 2시").getByText("내가 고른 날짜예요", { exact: false }).waitFor();
+    const b = await open(ctxB, srv);
+    const inB = row(b.page, "9월 17일 2시");
+    assert.match(await inB.locator(".lms-ac-open").textContent(), /^내가 확정 · /, `${label}: the second browser reads the student's confirmation`);
+    await inB.getByRole("button", { name: "되돌리기" }).click();
+    await inB.getByRole("button", { name: "9월 17일로 확정" }).waitFor();
+    await a.page.reload(); await row(a.page, "9월 17일 2시").getByRole("button", { name: "9월 17일로 확정" }).waitFor();
+    assert.match(await row(a.page, "9월 17일 2시").locator(".lms-ac-open").textContent(), /^제안 · /, `${label}: undo returns it to 제안`);
+    // a failed save, then a moved event
+    srv.state.fault = "fail";
+    await row(a.page, "다음 시간 퀴즈").getByRole("button", { name: "빼기" }).click();
+    await row(a.page, "다음 시간 퀴즈").getByText("저장하지 못했어요 · 다시 눌러 주세요").waitFor();
+    assert.match(await row(a.page, "다음 시간 퀴즈").locator(".lms-ac-open").textContent(), /^제안 · /, `${label}: a failed save keeps 제안`);
+    const listsBefore = srv.state.lists;
+    srv.state.fault = "moved";
+    await row(a.page, "9월 17일 2시").getByRole("button", { name: "9월 17일로 확정" }).click();
+    await row(a.page, "9월 17일 2시").getByText("원문이 바뀌어서 저장하지 않았어요 · 바뀐 일정을 다시 읽었어요").waitFor();
+    assert.ok(srv.state.lists > listsBefore, `${label}: a moved event makes the calendar read again`);
+    assert.equal(srv.state.decisions.size, 0, `${label}: nothing was stored by the failed or moved presses`);
+    assert.deepEqual([...a.errors, ...b.errors], [], `${label}: no page errors`);
+    await ctxA.close(); await ctxB.close();
+    console.log(`PASS ${label}: 제안 rows decide on named dates; pending, once-only, reload and second-browser readback, undo, failure and moved states`);
   }
 } finally { await browser.close(); }

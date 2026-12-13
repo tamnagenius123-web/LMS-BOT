@@ -171,12 +171,17 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
   const material: CredentialMaterial = { loginId: parsed.data.loginId, password: parsed.data.password };
   // A typed school login is not application identity. Preserve a verified
   // legacy session's exact owner, but never infer an old owner from this form.
-  const token = sessionCookie(request);
-  if (token && !env.APP_SESSIONS) return json({ status: "unavailable" }, 503);
+  const cookie = sessionCookie(request);
+  if (cookie && !env.APP_SESSIONS) return json({ status: "unavailable" }, 503);
   let existing;
-  try { existing = token && env.APP_SESSIONS ? await readAppSession(token, env.APP_SESSIONS) : null; }
+  try { existing = cookie && env.APP_SESSIONS ? await readAppSession(cookie, env.APP_SESSIONS) : null; }
   catch { return json({ status: "unavailable" }, 503); }
-  if (token && !existing) return json({ status: "sign_in_required" }, 401, { "set-cookie": clearedCookieValue });
+  // DP04.39: a cookie whose session the server ended (or never knew) is no session. This submit takes the cookieless
+  // path below, the same tenant a cookieless connect reaches, with one school verification; a verified answer replaces
+  // the dead cookie and any other answer clears it. (It used to answer 401 before verifying, so only a second student
+  // submit got through.) No owner is ever inferred from the dead cookie.
+  const token = existing ? cookie : undefined;
+  const dead = cookie && !existing ? { "set-cookie": clearedCookieValue } : undefined;
   if (existing && !isAppTenant(existing.tenantId) && (existing.studentMemoryVerified !== true
       || (existing.tenantId === STUDENT_TENANT_ID && existing.userId !== material.loginId)))
     return json({ status: "identity_mapping_required" }, 409);
@@ -209,7 +214,7 @@ export async function handleStudentConnect(request: Request, env: StudentConnect
       verification: { status: outcome.status, reason: outcome.reason.slice(0, 500) },
       collection: { status: "not_started", reason: null }, updatedAt: new Date().toISOString(),
     };
-    return json(view);
+    return json(view, 200, dead);
   }
   if (!ports.prepareIdentity || !ports.abortConnection) return json({ status: "unavailable" }, 503);
   let preparedEpoch: number | undefined;

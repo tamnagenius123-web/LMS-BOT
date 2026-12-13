@@ -290,10 +290,24 @@ function runReason(o: Timetable, stored: RoundRead | null, measured: boolean): s
   }
 }
 
+/** DP04.29: one scoped copy per (read, timetable) pair, so an unchanged read keeps its identity across model builds (the
+ *  calendar element re-renders, and moves focus, only when the object it is handed changes). */
+const scopedCache = new WeakMap<object, { scope: string; value: unknown }>();
+function scoped<T extends object>(read: T, scope: string, make: (read: T) => T): T {
+  const hit = scopedCache.get(read);
+  if (hit && hit.scope === scope) return hit.value as T;
+  const value = make(read);
+  scopedCache.set(read, { scope, value });
+  return value;
+}
+
 function coursesAvailability(o: StudentOverview | null, phase: LivePhase): Availability {
   if (o === null) return phase === "signed-out" ? A("unavailable", "학생 계정을 연결하기 전이에요 · 연결 전에는 시간표를 표시하지 않아요") : A("loading", "시간표를 확인하고 있어요");
   switch (o.status) {
-    case "ready": return o.courses.length ? A("ok") : A("empty", "아직 수집된 시간표가 없어요");
+    // DP04.29: collected, and the school listed no course for the term. Without an academic calendar this is either a
+    // vacation or the days before the LMS lists the new term's courses; the words are true for both.
+    case "ready": return o.courses.length ? A("ok")
+      : A("empty", `${o.term ? o.term.label + " " : "이번 학기 "}시간표에 과목이 없어요 · 방학이거나 학교가 아직 과목을 올리지 않았을 수 있어요`);
     // No timetable exists yet: its course count is 모름, not a measured 0 (only 'empty' — a stored timetable with no
     // course — may be counted). The words follow student-live's own message in the account panel.
     case "disconnected": return A("unavailable", "LMS가 아직 연결되지 않았어요 · 연결한 뒤 시간표를 볼 수 있어요");
@@ -481,6 +495,11 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const week = Array.from({ length: 7 }, (_, i) => at(i)), plan = Array.from({ length: 12 }, (_, i) => at(i));
 
   const courses = courseViews(o, collection, t.day, phase === "verified" ? inboxCourses(input.inbox) : null);
+  // DP04.29: a course the current timetable no longer lists (dropped at add/drop, or a previous term's) is never shown
+  // as current: its stored drafts and applied events stay where they are, they just do not count here.
+  const current = o?.status === "ready" ? new Set(o.courses.map(c => c.id)) : null;
+  const ofCurrent = <T extends { courseKey: string }>(rows: readonly T[]): T[] => rows.filter(r => !current || current.has(r.courseKey));
+  const scope = current ? [...current].sort().join("\n") : "";
   const total = courses.length, stored = roundOf(collection);
   const counts = Object.fromEntries(["collected", "awaiting-auth", "verifying", "collecting", "failed", "queued", "awaiting-budget"].map(k => [k, 0])) as Record<CourseStatus, number>;
   for (const course of courses) counts[course.status]++;
@@ -548,7 +567,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const study: StudyView = { noteId: "", draftHash: "", drafted: "", units: [], questions: [], integrity: "", initialRead: [],
     read: [], checked: [], confirmed: false, percent: 0, label: "—", state: "none" };
 
-  const studyPage = phase === "verified" ? input.studyDrafts : undefined;
+  const studyPage = phase === "verified" && input.studyDrafts ? scoped(input.studyDrafts, scope, d => ({ ...d, drafts: ofCurrent(d.drafts) })) : undefined;
   const latest = studyPage?.drafts.find(row => row.state === "draft" && !row.violations.length && !row.publication)
     ?? studyPage?.drafts.find(row => row.publication);
   if (latest) {
@@ -611,8 +630,12 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
 
   return {
     source: "live",
-    appliedCalendar: phase === "verified" && o?.status === "ready" ? input.appliedCalendar : undefined,
+    appliedCalendar: phase === "verified" && o?.status === "ready" && input.appliedCalendar
+      ? scoped(input.appliedCalendar, scope, cal => ({ ...cal, events: ofCurrent(cal.events),
+        ...(cal.lectureComparisons && { lectureComparisons: { ...cal.lectureComparisons, items: ofCurrent(cal.lectureComparisons.items) } }) }))
+      : undefined,
     courseDates,
+    ...(o?.status === "ready" && o.term ? { term: o.term } : {}),
     availability,
     review: "live",
     demoLabel: phase === "signed-out" ? "실제 데이터 · 계정 연결 전" : phase === "checking" ? "실제 데이터 · 확인 중" : "실제 데이터 · 내 학생 계정",

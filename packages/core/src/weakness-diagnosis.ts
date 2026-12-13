@@ -1,89 +1,47 @@
-import { scorableResponses, type ExamItem, type ResponseLogEntry } from "../../contracts/src/exam-prep.js";
-import {
-  assertLearnerEntry,
-  type LearnerEntry, type MemoryProposal,
-} from "../../contracts/src/learner-memory.js";
-import { hashValue, revisionIdOf } from "./collection.js";
+import { scorableResponses, type ExamItem, type ItemFeedback, type ItemObservation, type QuizDiagnosis, type QuizResponse,
+  type TopicHypothesis } from "../../contracts/src/exam-prep.js";
 
-// Weakness diagnosis (SK07). A topic with a missed exam response becomes
-// a proposed learner-memory entry. Confirmed memory is never written here.
-// The feedback is a question; it does not supply an answer.
+// SK07.1 (memo SK07.D1, DiagnosticEvidenceGate): a deterministic, provisional diagnosis of the student's own stored
+// quiz responses. A wrong answer can be an item defect, a typo, a hint effect or an isolated error, so:
+// - only responses to an item still validated at the revision answered count (stale or invalid items are excluded);
+// - only the first response per item is scored (a later retry is not a fresh, unaided observation);
+// - one response supports only "review this item"; a skipped item is only an unanswered prompt, never evidence;
+// - a hinted wrong answer stays item-level;
+// - a topic hypothesis needs unhinted wrong answers in at least TOPIC_HYPOTHESIS_MIN_INDEPENDENT_QUIZZES distinct
+//   quizzes (several near-identical items in one quiz are one observation), names its observations and shows its
+//   uncertainty, threshold included; no responses means no diagnosis.
+// Nothing here calls a model or proposes or writes learner memory (a durable claim follows propose→confirm elsewhere).
 
-export interface WeaknessDiagnosis {
-  topic: string;
-  missed: number;
-  attempts: number;
-  feedback: string;
-  proposal: MemoryProposal;
-}
+/** Calibration experiment SK07-C1: how many distinct quizzes with an unhinted wrong answer on a topic make a
+ *  provisional hypothesis. A product threshold under review, not a scientific constant; it is shown to the student. */
+export const TOPIC_HYPOTHESIS_MIN_INDEPENDENT_QUIZZES = 2;
 
-export async function diagnoseWeakness(input: {
-  tenantId: string;
-  courseKey: string;
-  responses: readonly ResponseLogEntry[];
-  items: readonly ExamItem[]; // SK05.1: only responses to a validated item, at the revision answered, are evidence
-  createdAt: string;
-}): Promise<readonly WeaknessDiagnosis[]> {
-  const byTopic = new Map<string, ResponseLogEntry[]>();
-  for (const response of scorableResponses(input.responses, input.items)) {
-    const rows = byTopic.get(response.topic) ?? [];
-    rows.push(response);
-    byTopic.set(response.topic, rows);
+const KIND = { incorrect: "wrong", correct: "correct", skipped: "skipped" } as const;
+
+export function diagnoseResponses(responses: readonly QuizResponse[], items: readonly ExamItem[]): QuizDiagnosis {
+  if (!responses.length) return { status: "no_responses" };
+  const scorable = new Set(scorableResponses(responses.map(r => r.entry), items));
+  const firsts = new Map<string, ItemObservation>();
+  let excluded = 0;
+  for (const { quizId, entry } of responses) {
+    if (!scorable.has(entry)) { excluded++; continue; }
+    const key = quizId + "\u0000" + entry.itemId;
+    if (firsts.has(key)) continue;
+    firsts.set(key, { quizId, itemId: entry.itemId, itemRevision: entry.itemRevision, topic: entry.topic,
+      kind: KIND[entry.outcome], hinted: entry.hintShown, answeredAt: entry.answeredAt });
   }
-  const diagnoses: WeaknessDiagnosis[] = [];
-  for (const [topic, rows] of byTopic) {
-    const missed = rows.filter(row => row.outcome !== "correct").length;
-    if (missed === 0) continue;
-    const statement = `Missed ${missed} of ${rows.length} exam items on ${topic}.`;
-    const data = {
-      entryKind: "misconception_hypothesis" as const,
-      scope: { kind: "concept" as const, courseKey: input.courseKey, conceptId: topic },
-      statement,
-      epistemicState: "observed" as const,
-      lifecycle: "proposed" as const,
-      confirmation: null,
-      validFrom: null,
-      validUntil: null,
-      evidenceWindow: null,
-      supersedes: [],
-      contradictedBy: [],
-      alternatives: [],
-      sourceStatus: "current" as const,
-    };
-    const contentHash = await hashValue(data);
-    const revisionId = await revisionIdOf(null, contentHash);
-    const candidate: LearnerEntry = {
-      tenantId: input.tenantId,
-      artifactId: `weakness:${topic}`,
-      revisionId,
-      schemaVersion: "1",
-      kind: "learner-entry",
-      observedAt: input.createdAt,
-      contentHash,
-      provenance: { state: "original", sourceLocator: `exam-response:${topic}` },
-      state: "complete",
-      producer: { pluginId: "weakness-diagnosis", version: "1", runId: input.createdAt, release: "sk07" },
-      inputRefs: [],
-      evidenceRefs: [],
-      data,
-    };
-    assertLearnerEntry(candidate);
-    const proposal: MemoryProposal = {
-      operationId: `weakness:${input.tenantId}:${topic}`,
-      tenantId: input.tenantId,
-      candidate,
-      reason: statement,
-      episodeRefs: [],
-      expiresAt: null,
-      createdAt: input.createdAt,
-    };
-    diagnoses.push({
-      topic,
-      missed,
-      attempts: rows.length,
-      feedback: `Which step in ${topic} did the missed item turn on?`,
-      proposal,
-    });
+  const observations = [...firsts.values()];
+  const feedback: ItemFeedback[] = observations.filter(o => o.kind !== "correct").map(o => ({ quizId: o.quizId, itemId: o.itemId,
+    topic: o.topic, feedback: o.kind === "skipped" ? "unanswered" : "review_item", observation: o }));
+  const hypotheses: TopicHypothesis[] = [];
+  for (const topic of [...new Set(observations.map(o => o.topic))]) {
+    const onTopic = observations.filter(o => o.topic === topic);
+    const unhintedWrongQuizzes = new Set(onTopic.filter(o => o.kind === "wrong" && !o.hinted).map(o => o.quizId)).size;
+    if (unhintedWrongQuizzes < TOPIC_HYPOTHESIS_MIN_INDEPENDENT_QUIZZES) continue;
+    hypotheses.push({ topic, status: "provisional", observations: onTopic.filter(o => o.kind === "wrong"),
+      basis: { unhintedWrongQuizzes, hintedWrong: onTopic.filter(o => o.kind === "wrong" && o.hinted).length,
+        skipped: onTopic.filter(o => o.kind === "skipped").length, correct: onTopic.filter(o => o.kind === "correct").length },
+      uncertainty: `잠정 · 서로 다른 퀴즈 ${unhintedWrongQuizzes}개에서 힌트 없이 틀림 · 기준 ${TOPIC_HYPOTHESIS_MIN_INDEPENDENT_QUIZZES}개 (보정 실험)` });
   }
-  return diagnoses;
+  return { status: "ok", items: feedback, hypotheses, excluded };
 }
