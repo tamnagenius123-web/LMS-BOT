@@ -12,23 +12,22 @@ export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
   schemaVersion: 1,
   manifestVersion: "1.0.0",
   taskType: "offline-mapping-review",
+  // The type's inputs are the run's: align produces the mapping that the later stages read (review finding 1).
   inputs: [
-    "accepted anchors: each mapped span's primary MaterialAnchor (anchorId, material revision, blockIndex, page)",
-    "the material block text of each accepted anchor, verbatim",
-    "the lecturer's verbatim span (MappingResult.lecturerSpeech) of each mapped span",
+    "the committed transcript revision of an attributed recording (course and meeting, U40)",
+    "the course's committed material revisions with their U46 anchors",
   ],
   evidencePrerequisites: [
-    "a committed transcript of an attributed recording (course and meeting, U40)",
-    "the course's committed material revisions with U46 anchors",
-    "a committed offline-mapping run (U47/U48.1) whose spans are mapped to a primary anchor; unresolved spans are not sent",
-    "the student's own active SSU gateway key (BK11) for the reasoning stage",
+    "the recording is attributed to a course and meeting before mapping (U40)",
+    "the course has collected material with U46 anchors; without any the attempt is recorded as no-material (U48.1) and no stage after align runs",
+    "the student's own active SSU gateway key (BK11) before the reasoning stage is sent",
   ],
   stages: [
     { stageId: "align", description: "Map transcript spans to material anchors with candidates and the U46.2 section (mapTranscriptToAnchors, bigram-containment/v1); never force-matches",
       execution: "deterministic", dependsOn: [] },
     { stageId: "stt-corrections", description: "Propose one-edit STT corrections from the accepted anchor's text (MappingResult.sttCorrections), in the same deterministic pass as align",
       execution: "deterministic", dependsOn: ["align"] },
-    { stageId: "textbook-typo", description: "Send only mapped spans whose primary anchor has a block (TextbookTypoRequest) to TextbookTypoPort.propose; with no such span the port is not called",
+    { stageId: "textbook-typo", description: "Send each mapped span whose primary anchor has a block (TextbookTypoRequest: lecturerSpeech, anchorId, materialText, page) to TextbookTypoPort.propose; with no such span the port is not called",
       execution: "reasoning", dependsOn: ["align"] },
     { stageId: "typo-accept", description: "acceptTextbookTypos: keep a proposal only for its span's own primary anchor, with a nonempty quote found verbatim in that block and a nonempty, different suggestion; drop duplicates; attach blockIndex and page",
       execution: "deterministic", dependsOn: ["textbook-typo"] },
@@ -46,18 +45,22 @@ export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
     "textbook-typo reasoning executor on the student's own SSU gateway key",
   ],
   humanGates: [
-    "the student confirms every proposal (suspected typo or STT correction) in 매핑 검토 before it means anything",
+    "proposals (suspected typos, STT corrections) are shown in 매핑 검토 as proposals, labelled 자료에 적용하지 않음 and kept apart from the lecturer's speech and the material text (F4-R13); the student judges them",
     "a proposal is never applied: the material and the transcript are never rewritten",
     "the reasoning stage runs only when the student has connected their own gateway key",
   ],
+  // Both rules are enforced where the stage is bound (U48.4), not by this manifest (review finding 2).
   retrySemantics: {
-    retry: "The reasoning stage is sent at most once per mapping run revision. A thrown provider fault is recorded as typoReview 'failed', the mapping is still published without typos, and the request is not re-sent; a new transcript or material revision is a new run",
-    idempotency: "Keyed by the mapping artifact (transcript revision and material set); the run's content hash includes typoReview, so a rerun with the same inputs and outcome commits nothing new and makes no new paid call",
+    retry: "Enforced by the U48.4 binding: the reasoning stage is sent at most once per mapping artifact. A thrown provider fault is recorded as typoReview 'failed', the mapping is still published without typos, and that request is not re-sent. A budget wait sends nothing, is recorded as 'budget-wait' and may be sent on a later Korean day. A new transcript or material revision is a new run",
+    idempotency: "Enforced by the U48.4 binding: before asking, it reads back an existing mapping artifact for the same transcript revision and material set and does not re-ask; publishRevision's content hash (which includes typoReview) commits nothing new for an identical result",
   },
+  // The four attributions stay separate (F4-R7, F4-R13; review finding 5).
   outputContracts: [
+    "MappingResult.lecturerSpeech: the transcript span's text, verbatim",
+    "MappingResult.materialText: the primary anchor's own material text",
     "MappingResult.textbookTypos: TextbookTypo { quote, suggested, anchorId, blockIndex, page } whose quote occurs verbatim in the cited material block and page",
-    "MappingRunData.typoReview: 'checked' (also when no span was mapped) | 'no-student-key' | 'not-enabled' (no port bound; legacy runs read so) | 'failed'",
     "MappingResult.sttCorrections: CorrectionProposal { heard, suggested, anchorId }, kept separate from typos",
+    "MappingRunData.typoReview: 'checked' (also when no span was mapped) | 'no-student-key' | 'not-enabled' (no port bound; legacy runs read so) | 'failed' | 'budget-wait' (held back by the BK04 daily cap; nothing sent)",
   ],
   observableCompletion: [
     "the published mapping run reads back with typoReview set",
