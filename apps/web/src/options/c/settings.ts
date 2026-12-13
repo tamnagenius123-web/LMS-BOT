@@ -9,7 +9,7 @@ import type { Availability, Change, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
 import { disconnectAiKey, readAiKey, sendAiKey } from "../../live/ai-key.js";
-import { mountAiKey, type AiKeyState } from "./ai-key.js";
+import { mountAiKey, settleSend, type AiKeyState } from "./ai-key.js";
 import { mountAttendanceSettings } from "./attendance.js";
 import { mountBrowserStatus } from "./browser-status.js";
 import { mountRunHistory } from "./run-history.js";
@@ -42,7 +42,14 @@ export function initSettings(app: AppC): ViewMod {
     // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
     // open and after each action (the key goes out once in the POST body and is never kept or shown again).
     const run = (p: Promise<AiKeyState>) => { ai?.set({ status: "checking" }); void p.then(s => { if (built) ai?.set(s); }); };
-    ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send: key => run(sendAiKey(key)), act: (a, from) => { if (a === "signin") ctx.ui.openConnect(from); else run(disconnectAiKey()); } } : { preview: true });
+    // U112: a sent key settles against the stored key (a refused or unanswered one re-reads it), so the pane names it
+    const send = (key: string) => {
+      const had = ai?.hasKey() ?? false;
+      ai?.set({ status: "checking" });
+      void sendAiKey(key).then(sent => settleSend(sent, () => readAiKey(), had)).then(r => { if (built) ai?.set(r.state, r.note); });
+    };
+    ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send, act: (a, from) => {
+      if (a === "signin") ctx.ui.openConnect(from); else if (a === "recheck") run(readAiKey()); else run(disconnectAiKey()); } } : { preview: true });
     refreshAi = live ? () => run(readAiKey()) : () => undefined;
     // GW06.2: the Google Workspace pane, after the AI key, in its own persistent host (state is pane-local).
     workspace = mountWorkspace(must("#c-set-ws"), { live });
