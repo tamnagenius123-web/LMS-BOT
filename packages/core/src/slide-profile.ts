@@ -218,7 +218,9 @@ export function listUnspecified(profile: Sk03Profile): Array<Unspecified & { pat
   return blanks;
 }
 
-export function resolveDeckProfile(deck: DeckSpec, registry: readonly Sk03Profile[] = [SK03_PROFILE]): Sk03Profile {
+/** Any deck shape that pins a profile (the format-neutral DeckSpec or a template deck such as minimal-report). */
+export function resolveDeckProfile(deck: { profile: ProfilePin; slides: readonly unknown[] },
+  registry: readonly Sk03Profile[] = [SK03_PROFILE]): Sk03Profile {
   if (!deck.slides.length) throw new Error("a deck needs a slide");
   if (!/^[0-9a-f]{64}$/.test(deck.profile.sha256)) throw new Error("a deck profile pin needs a sha256");
   const profile = registry.find(entry => entry.contractVersion === deck.profile.contractVersion);
