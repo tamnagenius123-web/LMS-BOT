@@ -10,6 +10,7 @@ import { collectorOverviewPort, requestCollectorAuthority, type CollectorBinding
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentQuizAttempt } from "./student-quiz-attempts.js";
+import { handleStudentQuizDiagnosis } from "./student-quiz-diagnosis.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
 import { handleStudentStudyDeck } from "./student-study-deck.js";
 import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
@@ -342,6 +343,11 @@ export default {
       return handleStudentQuizAttempt(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
         runtime?.quizAnswer && ((owner, input) => runtime.quizAnswer!(owner, input)));
     }
+    if (url.pathname === "/api/student/quiz-diagnosis") {
+      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
+      return handleStudentQuizDiagnosis(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
+        runtime?.quizDiagnosis && (owner => runtime.quizDiagnosis!(owner)));
+    }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleStudentFeedback(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
@@ -484,6 +490,6 @@ export default {
       }, action, audit, now);
       return json(result, result.ok ? 200 : 403);
     }
-    return json({ worker: "gateway", status: "not_found" }, 404);
+    return url.pathname.startsWith("/api/") ? Response.json({ worker: "gateway", status: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }) : json({ worker: "gateway", status: "not_found" }, 404);
   },
 };

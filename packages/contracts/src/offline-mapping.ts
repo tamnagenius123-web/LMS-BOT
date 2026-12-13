@@ -1,6 +1,6 @@
 import type { ArtifactRef } from "./artifacts.js";
 import type { MaterialAnchor } from "./material-anchors.js";
-import type { TranscriptData } from "./speech.js";
+import type { TranscriptData, TranscriptSegment } from "./speech.js";
 
 // Offline transcript-to-material 1:1 alignment (U47; DESIGN section 4
 // MappingResult and section 8 Offline alignment; spec F4-R6..R8).
@@ -38,6 +38,22 @@ export interface MappingResult {
   textbookTypos: readonly CorrectionProposal[];
 }
 
+// U48.1: one mapping attempt per attributed recording revision, recorded
+// whether or not it produced a mapping. no-material means the course had no
+// collected material anchors at the time (never an empty MappingRunData);
+// failed carries the contract's refusal. Attempts are revisions of one
+// artifact per recording, so a later material set adds a revision and never
+// rewrites the earlier attempt or its mapping.
+export type MappingAttemptStatus = "mapped" | "no-material" | "failed";
+export interface MappingAttemptData {
+  recording: AttributedRecording;
+  transcript: ArtifactRef;
+  materials: readonly ArtifactRef[]; // the course's anchored material revisions read, by refKey
+  status: MappingAttemptStatus;
+  mapping: ArtifactRef | null;       // the MappingResult, when mapped
+  reason: string | null;             // the refusal, when failed
+}
+
 export interface MappingRunData {
   algorithm: typeof MAPPING_ALGORITHM;
   transcript: ArtifactRef;
@@ -65,7 +81,14 @@ function oneEditApart(a: string, b: string): boolean {
   return edits + (a.length - i) + (b.length - j) === 1;
 }
 
-export function assertAttributed(recording: AttributedRecording, transcript: TranscriptData): void {
+// What mapping reads of a transcript: its course and its timed segment texts.
+// A stitched F3 Transcript satisfies it, and so does a student upload's
+// RecordingTranscript seen under its attribution (U48.1).
+export type MappingTranscript = Pick<TranscriptData, "courseKey"> & {
+  segments: readonly Pick<TranscriptSegment, "index" | "text" | "startSeconds" | "endSeconds">[];
+};
+
+export function assertAttributed(recording: AttributedRecording, transcript: MappingTranscript): void {
   if (!recording?.recording?.artifactId || !recording.courseKey?.trim() || !recording.meetingId?.trim()) {
     throw new Error("a recording enters mapping only with its course and meeting selected");
   }
@@ -73,7 +96,7 @@ export function assertAttributed(recording: AttributedRecording, transcript: Tra
 }
 
 export function mapTranscriptToAnchors(
-  transcript: ArtifactRef, data: TranscriptData, recording: AttributedRecording, anchors: readonly MaterialAnchor[],
+  transcript: ArtifactRef, data: MappingTranscript, recording: AttributedRecording, anchors: readonly MaterialAnchor[],
 ): MappingRunData {
   assertAttributed(recording, data);
   const materials = new Map<string, ArtifactRef>();

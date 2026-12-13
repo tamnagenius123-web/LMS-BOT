@@ -28,7 +28,7 @@ export function domainPaidGateway(env: StudentCollectionAuthorityEnv): DomainMod
     } catch { return { ok: false, code: "budget_wait" }; }
   }
   return {
-    generate: (authority, action, request) => call(authority, secret => secret.domainGenerate(authority, action, request)),
+    generate: (authority, action, request, runKey) => call(authority, secret => secret.domainGenerate(authority, action, request, runKey)),
     transcribe: (authority, chunk, profile, attempt) => call(authority, secret => secret.domainTranscribe(authority, chunk, profile, attempt)),
   };
 }
