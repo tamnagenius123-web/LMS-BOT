@@ -17,6 +17,7 @@ import { CalendarSyncRefusal, WorkspaceCalendarSyncService } from "../../../../p
 import { DriveRefusal, WorkspaceDriveService } from "../../../../packages/providers/src/workspace-drive.js";
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
 import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
+import { APP_FOLDER_NAME, type RecordingChoice, type WorkspacePickRequest, type WorkspacePickValue } from "../../../../packages/contracts/src/workspace-pickers.js";
 import { GoogleOAuthHttp, googleAuthorizationUrl } from "../../../../packages/providers/src/google-oauth.js";
 import { WorkspaceConnectionRefusal, WorkspaceConnectionService, type WorkspaceRefusalCode } from "../../../../packages/providers/src/workspace-connection.js";
 import { masterKeyFromEnv } from "../../../../packages/vault/src/credentials.js";
@@ -218,6 +219,40 @@ export class WorkspaceAuthority {
       return { value: { eventKey: event.eventKey, remoteEventId: remote.remoteEventId, present: remote.present,
         action: synced.plan.entries[0]?.action ?? "noop" },
         receipt: remote.present ? { operation: "calendarCreate", remoteId: remote.remoteEventId } : undefined };
+    });
+  }
+
+  // GW06.2 pickers. Gmail threads and Drive folders go through the live connection (and its scope checks); a picker
+  // records no receipt. Recordings are this owner's stored revisions, read from the vault under the owner's prefix.
+  async workspacePick(tenantId: string, userId: string, redirectUri: string, request: WorkspacePickRequest): Promise<WorkspaceOperationResult<WorkspacePickValue>> {
+    if (request.kind === "recordings") {
+      await this.authorize(tenantId, userId);
+      if (!this.objects) return { status: "unavailable" };
+      const owner = await hashValue(["student-recording-owner", tenantId, userId]);
+      const vault = new VaultStore(this.objects), prefix = `student-recording-audio/${owner}/`;
+      const revisions = (await this.objects.list(prefix)).map(key => key.slice(prefix.length)).filter(rev => /^[0-9a-f]{64}$/.test(rev));
+      const recordings: RecordingChoice[] = [];
+      for (const revisionId of revisions.slice(0, 50)) {
+        const head = await vault.readHead(tenantId, `recordings/${owner}/${revisionId}`).catch(() => null);
+        const data = head?.data as { totalSeconds?: unknown; byteSize?: unknown } | undefined;
+        recordings.push({ revisionId, recordedAt: typeof head?.observedAt === "string" ? head.observedAt : null,
+          seconds: typeof data?.totalSeconds === "number" ? data.totalSeconds : null, bytes: typeof data?.byteSize === "number" ? data.byteSize : null });
+      }
+      recordings.sort((a, b) => (b.recordedAt ?? "").localeCompare(a.recordedAt ?? ""));
+      return { status: "ok", value: { kind: "recordings", recordings } };
+    }
+    return this.operate<WorkspacePickValue>(tenantId, userId, redirectUri, async workspace => {
+      if (request.kind === "threads") {
+        const { accessToken } = await workspace.leaseAccessToken("gmail-read");
+        return { value: { kind: "threads" as const, threads: await new GmailHttp(this.fetch).listRecentThreads(accessToken, 10) } };
+      }
+      const { accessToken } = await workspace.leaseAccessToken("drive");
+      const drive = new GoogleDriveHttp(this.fetch);
+      const folders = await drive.listAppFolders(accessToken);
+      // Creating is idempotent by name: an app folder that already exists is returned instead of a duplicate.
+      if (request.kind === "create-folder" && !folders.some(f => f.name === APP_FOLDER_NAME))
+        folders.unshift(await drive.createAppFolder(accessToken, APP_FOLDER_NAME));
+      return { value: { kind: "folders" as const, folders } };
     });
   }
 }

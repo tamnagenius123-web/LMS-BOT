@@ -13,6 +13,7 @@ import type {
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
 import type { VaultStore } from "../../../packages/vault/src/vault-store.js";
+import { groundStudyUnits } from "./page-grounding.js";
 
 // Study-page draft generation (F5, unit U49): the study worker's first
 // unit. The flow is the F5 plan's: a scoped evidence pack is read at its
@@ -125,7 +126,7 @@ export class StudyPageBuildStore {
       sources: input.members.map(artifactRef), task: "study-page-builder.build", skill: manifest.version,
       release: this.deps.release, profile: profileRevision ? { revision: profileRevision } : { runId: input.runId },
       efforts: [ROUTES["study-outline"], ROUTES["study-unit"], ROUTES["study-final"]],
-      template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1",
+      template: HOUSE_FORMAT.revision, integrityPolicy: "F5-R1-R7/v1+RAG-06/v1",
     });
     const head = await this.deps.vault.readHeadEntry(input.tenantId, draftArtifactId(input));
     if (head?.artifact.kind === "StudyPageDraft") {
@@ -165,6 +166,9 @@ export class StudyPageBuildStore {
         generated.expectedSelfTest, generated.expectedCheckpoints)];
     if (cited.size !== content.length)
       violations.push(`chunk count mismatch: expected ${content.length} cited content members, actual ${cited.size} (F5-R7)`);
+    // RAG-06: source-check model-written body text; removed claims and lost coverage are recorded, not hidden.
+    const grounded = groundStudyUnits(generated.units, content, sourceText);
+    violations.push(...grounded.violations);
     const integrity: StudyIntegrity = {
       chunks: { expected: content.length, actual: cited.size },
       selfTest: { expected: generated.expectedSelfTest,
@@ -172,12 +176,12 @@ export class StudyPageBuildStore {
       checkpoints: { expected: generated.expectedCheckpoints,
         actual: generated.units.reduce((n, u) => n + u.checkpoints.length, 0) },
       violations,
-      rendering: { status: "not-verified", note: RENDERING_NOTE },
+      rendering: { status: "not-verified", note: RENDERING_NOTE }, grounding: grounded.grounding,
     };
     const generation: StudyGenerationRecord = { model: generated.model,
       calls, accountedUSD: calls.reduce((sum, c) => sum + c.accountedUSD, 0) };
     const data: StudyPageDraftData = { courseKey: input.courseKey, weekKey: input.weekKey,
-      title: generated.title, overview: generated.overview, units: generated.units,
+      title: generated.title, overview: generated.overview, units: grounded.units,
       sourceMap: input.members.map(artifactRef), integrity, generation,
       houseFormatRevision: HOUSE_FORMAT.revision, buildCacheKey };
     const status = violations.length === 0 ? "draft" : "failed";
@@ -279,7 +283,7 @@ export class StudyPageBuildStore {
       requestId: await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
       input: JSON.stringify(payload), maxOutputTokens });
     await this.checkCollection(input);
-    calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD });
+    calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD, ...(result.settled ? { settled: result.settled } : {}) });
     try { return { parsed: JSON.parse(result.text) as unknown, model: result.model }; }
     catch { throw new Error(`study generation returned invalid JSON for ${task}`); }
   }

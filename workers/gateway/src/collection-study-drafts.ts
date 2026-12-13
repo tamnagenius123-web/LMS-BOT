@@ -90,9 +90,10 @@ async function buildSnapshot(context: StudyCollectionContext, objects: ObjectSto
     if (!response.ok) { await failure(`${runId}#unknown/${day}`, "unknown_outcome"); complete = false; continue; }
     const result = await response.json() as { ok?: boolean; value?: { status?: string; draft?: { tenantId?: string; artifactId?: string };
       cost?: { route?: unknown; model?: unknown; accountedUSD?: unknown } } };
+    // MR05 summary: a settled total, or null when a receipt is missing (모름, never recorded as zero).
     const status = result.ok ? result.value?.status : undefined, cost = result.value?.cost;
     if (status === "draft" || status === "failed") {
-      const settledUSD = typeof cost?.accountedUSD === "number" && Number.isFinite(cost.accountedUSD) && cost.accountedUSD >= 0 ? cost.accountedUSD : 0;
+      const settledUSD = typeof cost?.accountedUSD === "number" && Number.isFinite(cost.accountedUSD) && cost.accountedUSD >= 0 ? cost.accountedUSD : null;
       await record(context, { attemptId: runId, outcome: status === "draft" ? "success" : "failure",
         failureCause: status === "draft" ? null : "parse_error", route: typeof cost?.route === "string" ? cost.route : null,
         model: typeof cost?.model === "string" ? cost.model : null, settledUSD, durationMs });

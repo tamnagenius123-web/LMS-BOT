@@ -1,4 +1,5 @@
-import { sameTenantRef } from "../../../../packages/contracts/src/artifacts.js";
+import { sameTenantRef, type ArtifactRef } from "../../../../packages/contracts/src/artifacts.js";
+import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
 import { createPcm16Segmenter, LIVE_CAP_SECONDS, type Pcm16Segment } from "./pcm16-segments.js";
 import type { Microphone } from "./microphone.js";
@@ -29,6 +30,8 @@ type Phase = "closed" | "checking" | "unavailable" | "ready" | "acquiring" | "re
 interface Run {
   transcribe: boolean; dead: boolean; capped: boolean; release?: () => void; queue: Promise<void>;
   segmenter?: ReturnType<typeof createPcm16Segmenter>; aborts: Set<AbortController>; offset: number;
+  /** Originals the server committed for this recording, in segment order (U40 attribution targets). */
+  saved: ArtifactRef[];
 }
 class Fault extends Error { constructor(readonly kind: "reauth" | "unavailable" | "offline") { super(kind); } }
 const clock = (seconds: number) => Math.floor(seconds / 60) + ":" + String(Math.floor(seconds % 60)).padStart(2, "0");
@@ -74,6 +77,8 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
   const css = el("style", style);
   section.append(css, title, status, timer, note, consents, controls, list);
   root.append(section);
+  // After the segments are saved, the student may assign the whole recording to one class meeting (U40).
+  const attribution = mountRecordingAttribution(section, send);
 
   let phase: Phase = "closed", tenant: string | undefined, run: Run | undefined, check0: AbortController | undefined, disposed = false, blocked = false;
   function paint(next: Phase, message: string) {
@@ -100,7 +105,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
   }
   function reset() {
     check0?.abort(); if (run) kill(run); run = undefined; tenant = undefined;
-    upload.checked = false; transcribe.checked = false; list.replaceChildren(); note.textContent = "";
+    upload.checked = false; transcribe.checked = false; list.replaceChildren(); note.textContent = ""; attribution.hide();
     paint("closed", "");
   }
   async function check() {
@@ -120,8 +125,8 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     if (win?.navigator.onLine === false) { paint(phase, said.offline); return; }
     note.textContent = "";
     if (run && phase === "saving") { kill(run); note.textContent = said.replaced; }
-    list.replaceChildren();
-    run = { transcribe: transcribe.checked, dead: false, capped: false, queue: Promise.resolve(), aborts: new Set(), offset: 0 };
+    list.replaceChildren(); attribution.hide();
+    run = { transcribe: transcribe.checked, dead: false, capped: false, queue: Promise.resolve(), aborts: new Set(), offset: 0, saved: [] };
     listen(run);
   }
   function listen(current: Run) {
@@ -157,10 +162,14 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     if (tail) keep(current, tail);
     paint("saving", message ?? (capped ? said.cap : said.saving));
     const ending = message ?? (capped ? said.cap : said.done);
-    void current.queue.then(() => { if (run === current && !current.dead) paint("done", ending); });
+    void current.queue.then(() => {
+      if (run !== current || current.dead) return;
+      paint("done", ending);
+      if (current.saved.length) attribution.show(current.saved);
+    });
   }
   function kill(current: Run) {
-    current.dead = true;
+    current.dead = true; attribution.hide();
     const release = current.release; current.release = undefined; release?.();
     current.segmenter?.discard();
     for (const op of current.aborts) op.abort();
@@ -199,6 +208,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
         headers: { "content-type": "audio/wav", "x-recording-expected-tenant": tenant! }, body: segment.wav as BufferSource });
       if (!response.ok || !sameTenantRef(body?.recording, tenant!) || body.totalSeconds !== segment.seconds) { show("저장하지 못했어요"); return; }
       saved = { recording: body.recording, totalSeconds: body.totalSeconds };
+      current.saved.push(body.recording);
     } catch (error) { if (error instanceof Fault) throw error; show("저장을 확인하지 못했어요"); return; }
     if (!current.transcribe) { show("저장됨 · 전사하지 않음"); return; }
     show("저장됨 · 전사 중");

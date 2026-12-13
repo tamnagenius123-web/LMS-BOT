@@ -41,3 +41,27 @@ export async function uploadFileInParts(path: string, tenantId: string, port: Pa
     await file.close();
   }
 }
+
+// The host's view of the media Worker part route. The request carries no
+// tenant: the trusted broker that forwards it to the media Worker adds it.
+export type PartSend = (path: string, init: { method: "POST" | "PUT"; body: string | Uint8Array; contentType: string }) => Promise<Response>;
+export function httpPartUploadPort(send: PartSend): PartUploadPort {
+  const call = async <T>(path: string, method: "POST" | "PUT", body: string | Uint8Array, contentType: string): Promise<T> => {
+    const response = await send(path, { method, body, contentType });
+    const value = await response.json().catch(() => null) as ({ ok: boolean; code?: string; reason?: string } & T) | null;
+    if (!response.ok || !value?.ok) throw new Error(`part route refused (${response.status} ${value?.code ?? "unknown"}): ${value?.reason ?? ""}`);
+    return value;
+  };
+  const post = <T>(op: string, payload: object) => call<T>(`/parts/${op}`, "POST", JSON.stringify(payload), "application/json");
+  return {
+    begin: key => post("begin", { key }),
+    async part(key, uploadId, partNumber, body) {
+      const query = new URLSearchParams({ key, uploadId, partNumber: String(partNumber) });
+      return (await call<{ part: R2UploadedPart }>(`/parts/part?${query}`, "PUT", body, "application/octet-stream")).part;
+    },
+    async complete(key, uploadId, parts, byteSize) {
+      return { etag: (await post<{ etag: string }>("complete", { key, uploadId, parts, byteSize })).etag };
+    },
+    async abort(key, uploadId) { await post("abort", { key, uploadId }); },
+  };
+}
