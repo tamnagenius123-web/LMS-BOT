@@ -482,6 +482,10 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const week = Array.from({ length: 7 }, (_, i) => at(i)), plan = Array.from({ length: 12 }, (_, i) => at(i));
 
   const courses = courseViews(o, collection, t.day, phase === "verified" ? inboxCourses(input.inbox) : null);
+  // DP04.29: a course the current timetable no longer lists (dropped at add/drop, or a previous term's) is never shown
+  // as current: its stored drafts and applied events stay where they are, they just do not count here.
+  const current = o?.status === "ready" ? new Set(o.courses.map(c => c.id)) : null;
+  const ofCurrent = <T extends { courseKey: string }>(rows: readonly T[]): T[] => rows.filter(r => !current || current.has(r.courseKey));
   const total = courses.length, stored = roundOf(collection);
   const counts = Object.fromEntries(["collected", "awaiting-auth", "verifying", "collecting", "failed", "queued", "awaiting-budget"].map(k => [k, 0])) as Record<CourseStatus, number>;
   for (const course of courses) counts[course.status]++;
@@ -549,7 +553,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const study: StudyView = { noteId: "", draftHash: "", drafted: "", units: [], questions: [], integrity: "", initialRead: [],
     read: [], checked: [], confirmed: false, percent: 0, label: "—", state: "none" };
 
-  const studyPage = phase === "verified" ? input.studyDrafts : undefined;
+  const studyPage = phase === "verified" && input.studyDrafts ? { ...input.studyDrafts, drafts: ofCurrent(input.studyDrafts.drafts) } : undefined;
   const latest = studyPage?.drafts.find(row => row.state === "draft" && !row.violations.length && !row.publication)
     ?? studyPage?.drafts.find(row => row.publication);
   if (latest) {
@@ -610,7 +614,10 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
 
   return {
     source: "live",
-    appliedCalendar: phase === "verified" && o?.status === "ready" ? input.appliedCalendar : undefined,
+    appliedCalendar: phase === "verified" && o?.status === "ready" && input.appliedCalendar
+      ? { ...input.appliedCalendar, events: ofCurrent(input.appliedCalendar.events),
+        ...(input.appliedCalendar.lectureComparisons && { lectureComparisons: { ...input.appliedCalendar.lectureComparisons,
+          items: ofCurrent(input.appliedCalendar.lectureComparisons.items) } }) } : undefined,
     courseDates,
     ...(o?.status === "ready" && o.term ? { term: o.term } : {}),
     availability,
