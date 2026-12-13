@@ -110,6 +110,25 @@ export class DraftRequestKeys {
   settle(result: ProofResult): void { if (!(result.status === "failed" && result.unknown)) this.pending = null; }
 }
 
+// U80: POST /api/student/workspace/attempt. After an unknown answer, whether the server holds what THIS attempt asked
+// for (its own idempotency key), so an older receipt is never shown as this attempt's result.
+export type AttemptIdentity =
+  | { operation: "professorDraft"; requestKey: string }
+  | { operation: "driveUpload"; revisionId: string; folderId: string }
+  | { operation: "calendarCreate"; eventKey: string };
+export type AttemptRead = { status: "found"; remoteId: string } | { status: "absent" | "unreadable" };
+export async function readAttempt(identity: AttemptIdentity, fetcher: typeof fetch = fetch): Promise<AttemptRead> {
+  try {
+    const response = await fetcher("/api/student/workspace/attempt", { ...base, method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(identity),
+      signal: AbortSignal.timeout(10_000) });
+    const data = response.ok ? await response.json() as { status?: unknown; remoteId?: unknown } : null;
+    if (data?.status !== "ok") return { status: "unreadable" };
+    if (data.remoteId === null) return { status: "absent" };
+    return typeof data.remoteId === "string" && data.remoteId ? { status: "found", remoteId: data.remoteId } : { status: "unreadable" };
+  } catch { return { status: "unreadable" }; }
+}
+
 export interface CollectedEvent { eventKey: string; label: string }
 /** The first page of the student's collected calendar (the same read the calendar view uses). */
 export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promise<CollectedEvent[] | null> {

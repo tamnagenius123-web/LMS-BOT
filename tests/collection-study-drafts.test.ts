@@ -5,8 +5,33 @@ import type { StudentCollectionAuthority } from "../packages/contracts/src/stude
 import { studyService } from "../workers/study/src/index.js";
 import { kstCollectionWeek, roundStudyPacks } from "../workers/study/src/round-evidence.js";
 import { runStudyDraftsAfterCollection } from "../workers/gateway/src/collection-study-drafts.js";
-import { studentCollectionFixture } from "./student-collection-fixture.js";
+import { COLLECTION_TERM, studentCollectionFixture } from "./student-collection-fixture.js";
 import { studentCollectionAuthority } from "../workers/gateway/src/student-collection-authority.js";
+import type { Artifact, ArtifactRef } from "../packages/contracts/src/artifacts.js";
+import type { TranscriptData } from "../packages/contracts/src/speech.js";
+import type { VaultStore } from "../packages/vault/src/vault-store.js";
+
+// U78: a fake lecture-pipeline writer. It commits a Transcript the way media-stitch stores one (derived, its bundle first in
+// inputRefs, at transcript/<course>/<item>); a partial one has a gap where no text was transcribed.
+const SPOKEN = "교수: 프로세스와 스레드의 차이는 시험에 나옵니다.";
+async function writeTranscript(vault: VaultStore, owner: { tenantId: string }, courseKey: string, opts:
+  { status?: "complete" | "partial"; producer?: string; itemId?: string; text?: string } = {}): Promise<ArtifactRef> {
+  const itemId = opts.itemId ?? "video-1", status = opts.status ?? "complete", text = opts.text ?? SPOKEN;
+  const segments = [{ index: 0, startSeconds: 0, endSeconds: 60, text, chunk: { tenantId: owner.tenantId, artifactId: "chunk", revisionId: "c1" } }];
+  const data = { itemId, courseKey, contentId: "content-1", status, text, segments,
+    gaps: status === "partial" ? [{ index: 1, startSeconds: 60, endSeconds: 120, reason: "chunk failed" }] : [],
+    accountedUSD: 0, completeness: { expected: status === "partial" ? 2 : 1, present: [0], missing: status === "partial" ? [1] : [] },
+    occurrence: null, wordTimeFlags: [] } as unknown as TranscriptData;
+  const artifactId = `transcript/${courseKey}/${itemId}`, previous = await vault.headRevision(owner.tenantId, artifactId);
+  const artifact: Artifact<TranscriptData> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId,
+    revisionId: "t-" + crypto.randomUUID(), kind: "Transcript", courseKey, observedAt: "2099-01-02T00:00:00Z", contentHash: "h",
+    provenance: { state: "derived", method: "transcript stitching and timestamp index (F3-R6)" }, state: status,
+    producer: { pluginId: opts.producer ?? "media-stitch", version: "0.1.0", runId: "fake", release: "fixture" },
+    inputRefs: [{ tenantId: owner.tenantId, artifactId: `media-bundle/${courseKey}/${itemId}`, revisionId: "b1" }], evidenceRefs: [], data };
+  await vault.putArtifact(artifact); await vault.commitHead(artifact, previous);
+  return { tenantId: owner.tenantId, artifactId, revisionId: artifact.revisionId };
+}
+const COURSE_101 = COLLECTION_TERM + "/SYN-101/01";
 
 test("a collection week starts on the Monday in Korea", () => {
   assert.equal(kstCollectionWeek("2026-11-29T14:59:59Z"), "수집주-2026-11-23");
@@ -24,6 +49,69 @@ test("private study evidence requires a committed course snapshot and a current 
   assert.deepEqual(await roundStudyPacks(f.objects, owner, { ...receipt.snapshotRef, revisionId: "other" }), []);
   for (const key of await f.objects.list("memory/" + encodeURIComponent(owner.tenantId) + "/observed-originals/")) await f.objects.delete(key);
   assert.deepEqual(await roundStudyPacks(f.objects, owner, receipt.snapshotRef), []);
+});
+
+// U78 (F5-R1): a course week's finished lecture transcripts join that week's study pack, beside the collected items.
+test("a finished transcript of the course's own lecture joins its week's pack; an unfinished, foreign or other-course one does not", async t => {
+  const f = studentCollectionFixture({ videos: ["101"] }); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const receipt = (await (await f.request("/api/student/collect", cookie, {})).json()).collection.result;
+  const course = async () => (await roundStudyPacks(f.objects, owner, receipt.snapshotRef)).find(p => p.courseKey === COURSE_101)!;
+  const before = await course();
+  assert.equal(before.members.length, 1, "the video item itself is not a study source");
+  // A transcript by another producer, or for an item this course does not list, never joins.
+  await writeTranscript(f.vault, owner, COURSE_101, { producer: "someone-else" });
+  await writeTranscript(f.vault, owner, COURSE_101, { itemId: "video-unlisted" });
+  assert.deepEqual((await course()).members, before.members);
+  const finished = await writeTranscript(f.vault, owner, COURSE_101);
+  const pack = await course();
+  assert.equal(pack.weekKey, before.weekKey, "the transcript joins the week its lecture item is grouped in");
+  assert.deepEqual(pack.members, [...before.members, finished].sort((a, b) => JSON.stringify([a.tenantId, a.artifactId, a.revisionId])
+    < JSON.stringify([b.tenantId, b.artifactId, b.revisionId]) ? -1 : 1));
+  // A partial transcript (U60) is a finished revision too; its gaps carry no text to cite.
+  const partial = await writeTranscript(f.vault, owner, COURSE_101, { status: "partial" });
+  assert.ok((await course()).members.some(m => m.revisionId === partial.revisionId));
+  const peer = { tenantId: "app:" + "e".repeat(32), userId: "app:" + "e".repeat(32) };
+  assert.deepEqual(await roundStudyPacks(f.objects, peer, receipt.snapshotRef), []);
+});
+
+test("a newly finished transcript rebuilds its week's draft once, at the next collection, and an unchanged pack never rebuilds", async t => {
+  const f = studentCollectionFixture({ videos: ["101"] }); t.after(f.close);
+  const cookie = await f.connect(), owner = await f.owner(cookie);
+  const authority: StudentCollectionAuthority = { ...owner, generation: 1, sessionDigest: "a".repeat(64) };
+  const built: { courseKey: string; members: ArtifactRef[] }[] = [];
+  let modelCalls = 0;
+  const counted: ModelPort = { generate: request => { modelCalls++; return model.generate(request); } };
+  const study = { async fetch(request: Request) {
+    const body = await request.clone().json();
+    built.push({ courseKey: body.input.courseKey, members: body.input.members });
+    return studyService.fetch(request, { VAULT: f.env.VAULT, MODEL: counted });
+  } };
+  const overview = { async readOverview() { const res = await f.request("/api/student/overview", cookie); return { ...owner, ...await res.json() }; } };
+  const run = async (receipt: unknown) => runStudyDraftsAfterCollection({ study, bucket: f.env.VAULT!, overview, owner, authority,
+    receipt: receipt as never, authorize: async () => {}, ready: async () => true });
+  const collect = async () => { f.reopen(); return (await (await f.request("/api/student/collect", cookie, {})).json()).collection.result; };
+  const first = (await (await f.request("/api/student/collect", cookie, {})).json()).collection.result;
+  await run(first);
+  assert.equal(built.length, 2, "each changed course builds once");
+  const transcript = await writeTranscript(f.vault, owner, COURSE_101);
+  await run(first);
+  assert.equal(built.length, 2, "replaying the same round builds nothing new");
+  await run(await collect());
+  assert.equal(built.length, 3, "the next collection rebuilds the transcript's week, though no collected item changed");
+  assert.equal(built[2]!.courseKey, COURSE_101);
+  assert.ok(built[2]!.members.some(m => m.artifactId === transcript.artifactId && m.revisionId === transcript.revisionId));
+  const callsAfterRebuild = modelCalls;
+  await run(await collect());
+  assert.equal(built.length, 3, "an unchanged pack never rebuilds");
+  assert.equal(modelCalls, callsAfterRebuild, "and spends no model call (the student's own key pays for each)");
+  const { drafts } = await (await f.request("/api/student/study-drafts", cookie, { action: "list", requestId: "read-u78" })).json();
+  const draft = drafts.find((d: { courseKey: string }) => d.courseKey === COURSE_101);
+  assert.ok(draft.sourceMap.some((ref: ArtifactRef) => ref.artifactId === transcript.artifactId), "the draft cites the transcript");
+  const opened = await f.request("/api/student/study-drafts", cookie, { action: "source", requestId: crypto.randomUUID(), draft: draft.draft,
+    evidence: { artifactId: transcript.artifactId, revisionId: transcript.revisionId } });
+  assert.equal(opened.status, 200);
+  assert.equal((await opened.json()).text, SPOKEN);
 });
 
 const model: ModelPort = { async generate(request) {

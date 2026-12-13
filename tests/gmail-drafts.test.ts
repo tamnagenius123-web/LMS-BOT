@@ -316,7 +316,7 @@ test("drafts are invisible and uneditable across users on the same store", async
 
 // U67 — a request key makes draft creation idempotent. After an UNKNOWN answer the student retries
 // the same draft with the same key; Gmail must still hold exactly one draft.
-const KEYED = { ...INPUT1, requestKey: "req-0001-synthetic" };
+const KEYED = { ...INPUT1, requestKey: "req-1" };
 const gmailCreates = (s: ReturnType<typeof setup>) => s.gmail.calls.filter(c => c.method === "createDraft").length;
 
 test("U67: a retry with the same request key returns the first draft and creates no second one", async () => {
@@ -331,7 +331,7 @@ test("U67: a retry with the same request key returns the first draft and creates
     assert.equal(s.gmail.store.size, 1);
     assert.deepEqual(s.drafts.listDrafts().map(d => d.draftKey), [first.draftKey]);
     // A deliberate new draft carries a new key and is a second draft.
-    const second = await s.drafts.createDraft({ ...KEYED, requestKey: "req-0002-synthetic" });
+    const second = await s.drafts.createDraft({ ...KEYED, requestKey: "req-2" });
     assert.notEqual(second.draftKey, first.draftKey);
     assert.equal(s.gmail.store.size, 2);
   } finally { s.close(); }
@@ -395,7 +395,7 @@ test("U67: a key is freed when Google refused (4xx), kept when the answer is unk
     const made = await drafts.createDraft(KEYED); // Google said no, so nothing exists: the same key may create
     assert.equal(s.gmail.store.size, 1);
     // A lost answer (network fault after the request left) may have created a draft: the key stays held.
-    const lost = { ...KEYED, requestKey: "req-0003-synthetic" };
+    const lost = { ...KEYED, requestKey: "req-3" };
     s.gmail.createDraft = async (token, message) => { await create(token, message); throw new TypeError("network connection lost"); };
     await assert.rejects(drafts.createDraft(lost), (e: unknown) => e instanceof TypeError);
     s.gmail.createDraft = create;

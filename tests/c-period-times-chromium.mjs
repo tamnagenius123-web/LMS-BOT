@@ -25,12 +25,13 @@ const OVERVIEW = { status: "ready", updatedAt: "2026-09-14T00:00:00Z",
     course("fixture-d", "합성 과목 라", [at("tue", 1), at("tue", 3)]),
   ] };
 
-async function open(browser, width, height, hash) {
+async function open(browser, width, height, hash, ticking = null) {
   const ctx = await browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
   const page = await ctx.newPage(); page.setDefaultTimeout(8000);
   const errors = []; page.on("pageerror", e => errors.push(String(e)));
-  // Tue 2026-09-15 10:00 KST; timers keep running.
-  await page.clock.setFixedTime(new Date("2026-09-15T10:00:00+09:00"));
+  // Tue 2026-09-15 10:00 KST; timers keep running. U74: a ticking clock instead, moved by page.clock.runFor.
+  if (ticking) await page.clock.install({ time: ticking });
+  else await page.clock.setFixedTime(new Date("2026-09-15T10:00:00+09:00"));
   await page.route("**/*", route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -86,6 +87,55 @@ try {
       assert.deepEqual(errors, []);
       await ctx.close();
     }
+    // U74: Today follows the clock. Opened at 09:00, the stamp, the chip and the now-line move minute by minute across
+    // a class start and the last class end, without moving focus, closing the search dialog or wiping what is typed.
+    {
+      const { ctx, page, errors } = await open(browser, width, height, "#today", new Date("2026-09-15T09:00:00+09:00"));
+      const pane = page.locator('#c-trail [data-lms-region="classes"]'), now = pane.locator(".tl .now");
+      await pane.locator(".tl .cls").first().waitFor();
+      const stamp = () => page.locator("#c-stamp").textContent(), chip = async () => (await page.locator("#c-next").textContent()).replace(/\s+/g, " ").trim();
+      assert.equal(await stamp(), "9/15(화) 09:00 KST");
+      assert.equal(await now.textContent(), "09:00");
+      assert.match(await chip(), /^다음 수업 10:30/);
+      const y0 = (await box(now)).y;
+      await page.clock.runFor(61 * 60_000); // 10:01: the 10:30 class has not started
+      assert.equal(await stamp(), "9/15(화) 10:01 KST", `${tag}: the stamp follows the clock`);
+      assert.equal(await now.textContent(), "10:01", `${tag}: the now-line follows the clock`);
+      assert.ok((await box(now)).y > y0 + 25, `${tag}: the now-line moved down an hour`);
+      await page.clock.runFor(60 * 60_000); // 11:01: inside 10:30–13:15
+      assert.match(await chip(), /^지금 수업 10:30/, `${tag}: the chip names the class going on now`);
+      // the date pane is not redrawn by a tick: its rendered node is the same one
+      await page.evaluate(() => { window.__dates = document.querySelector("#c-trail lms-course-dates")?.firstChild ?? null; });
+      // the agent panel (⌘J) with its record section opened and focused, a focused chip, then the open search dialog
+      // with typed text, survive minute ticks
+      await page.keyboard.press("Control+j");
+      const rec = page.locator("#c-apanel details.rb-wrap");
+      await rec.locator("summary").click();
+      await page.clock.runFor(2 * 60_000);
+      assert.equal(await rec.evaluate(d => d.open && d.isConnected), true, `${tag}: the panel's opened record stays open`);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest("#c-apanel details.rb-wrap") !== null), true, `${tag}: focus stays in the panel`);
+      await page.keyboard.press("Control+j");
+      const strip = page.locator("#c-strip .cchip").first();
+      await strip.focus();
+      await page.clock.runFor(2 * 60_000);
+      assert.equal(await page.evaluate(() => document.activeElement?.closest("#c-strip .cchip") !== null), true, `${tag}: focus stays on the course chip`);
+      await page.keyboard.press("Control+k");
+      const q = page.locator("#c-cmdk-q");
+      await q.waitFor();
+      await q.pressSequentially("퀴즈 범위");
+      await page.clock.runFor(3 * 60_000);
+      assert.equal(await page.locator("#c-cmdk").isHidden(), false, `${tag}: the search dialog stays open`);
+      assert.equal(await q.inputValue(), "퀴즈 범위", `${tag}: the typed text stays`);
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "c-cmdk-q", `${tag}: focus stays in the search field`);
+      assert.equal(await page.evaluate(() => window.__dates !== null && window.__dates === document.querySelector("#c-trail lms-course-dates")?.firstChild), true,
+        `${tag}: the date pane was not redrawn`);
+      await page.keyboard.press("Escape");
+      await page.clock.runFor(128 * 60_000); // 13:16: the last class today ended at 13:15
+      assert.equal(await chip(), "오늘 수업 끝", `${tag}: after the last class end the chip says today's classes are over`);
+      assert.equal(await stamp(), "9/15(화) 13:16 KST");
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    }
     // Calendar week: the timed meetings are events at their times; the untimed one is a weekday chip.
     {
       const { ctx, page, errors } = await open(browser, width, height, "#calendar");
@@ -126,4 +176,4 @@ try {
     done.push(tag);
   }
 } finally { await browser.close(); }
-console.log(`PASS U29.2 option C class times at ${done.join(" and ")}: today timeline, week slots, next class with time, citation, untimed wording kept`);
+console.log(`PASS U29.2 option C class times at ${done.join(" and ")}: today timeline, week slots, next class with time, citation, untimed wording kept; Today follows the clock across a class end without moving focus`);

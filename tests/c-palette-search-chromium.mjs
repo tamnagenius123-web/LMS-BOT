@@ -13,6 +13,9 @@
 //   narrow    a page that needs the selection narrowed says so
 //   once      (U69) while an answer is pending the ask row reads 답변 만드는 중 and is disabled; repeated ↵ sends one ask
 //   long      (U69) the query is capped at the gateway's 512 characters and the palette says so; a search goes through
+//   keyboard  (U71) keyboard only: ⌘K from a toolbar button, ↵ search, ↓ to the ask row, ↵, then Tab reaches each answer
+//             citation (generated chips and the fallback's 인용 원문 열기) and wraps back to the input, Shift+Tab goes back,
+//             ↵ opens the cited original, and Esc closes the palette with focus back on the opener
 //   failures  401 / 403 / 409 / 503 / timeout / offline each end in an honest Korean sentence, with no loading
 //             sentence left, no raw body, key or tenant id on the page
 //   refused   (U70) a refused original clears its pane: 404 names that one source and keeps the other hits (which
@@ -138,6 +141,43 @@ for (const width of [1440, 390]) {
       check(`ask-${kind}-source-${width}`, (await p.locator("#c-cmdk-detail").innerText()).includes(want));
       await p.keyboard.press("Escape"); await p.waitForTimeout(300);
     }
+    // U71: the answer's citations are reachable by keyboard only, and Esc still returns focus to the opener.
+    const activeLabel = () => p.evaluate(() => { const a = document.activeElement; return a ? (a.getAttribute("aria-label") || a.id || a.textContent || "").trim() : ""; });
+    for (const [kind, reply, first, second] of [["generated", generatedReply, "근거 1 원문 열기", "근거 2 원문 열기"], ["fallback", fallbackReply, "인용 원문 열기", null]]) {
+      askReply = reply;
+      await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+      const opener = await p.evaluate(() => {
+        const b = [...document.querySelectorAll("#c-top-search, #c-side-search")].find(x => x.getBoundingClientRect().width > 0);
+        b?.focus(); return b?.id ?? "";
+      });
+      await p.keyboard.press("Control+k");
+      await p.keyboard.type("범위"); await p.waitForTimeout(150);
+      await p.keyboard.press("Enter"); await settle(p);
+      for (let i = 0; i < 6 && !/이 결과로 묻기/.test(await p.evaluate(() => document.getElementById(document.querySelector("#c-cmdk-q")?.getAttribute("aria-activedescendant") ?? "")?.textContent ?? "")); i++)
+        await p.keyboard.press("ArrowDown");
+      await p.keyboard.press("Enter"); await settle(p); await p.waitForTimeout(200);
+      check(`keyboard-${kind}-status-${width}`, /Tab/.test(await outText(p)), await outText(p));
+      await p.keyboard.press("Tab");
+      check(`keyboard-${kind}-tab-reaches-citation-${width}`, await activeLabel() === first, await activeLabel());
+      if (second) {
+        await p.keyboard.press("Tab");
+        check(`keyboard-${kind}-tab-next-${width}`, await activeLabel() === second, await activeLabel());
+        await p.keyboard.press("Shift+Tab");
+        check(`keyboard-${kind}-shift-tab-${width}`, await activeLabel() === first, await activeLabel());
+        await p.keyboard.press("Tab");
+      }
+      await p.keyboard.press("Enter"); await p.waitForTimeout(400);
+      check(`keyboard-${kind}-opens-${width}`, (await p.locator("#c-cmdk-detail").innerText()).includes(second ? BODIES.a2 : BODIES.n1));
+      check(`keyboard-${kind}-inside-${width}`, await p.evaluate(() => !!document.activeElement?.closest(".cmdk")));
+      await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+      check(`keyboard-${kind}-esc-closes-${width}`, await p.locator("#c-cmdk").isHidden());
+      check(`keyboard-${kind}-focus-back-${width}`, !!opener && await p.evaluate(() => document.activeElement?.id ?? "") === opener, opener);
+    }
+    // Tab from the input with no answer on screen keeps the palette modal (focus stays on the input).
+    await palette(p, "범위"); await p.keyboard.press("Tab");
+    check(`keyboard-no-answer-stays-${width}`, await p.evaluate(() => document.activeElement?.id) === "c-cmdk-q");
+    await p.keyboard.press("Escape");
+
     // U69: one ask per question. The answer hangs; ↵ three more times on the ask row sends nothing more.
     askReply = fallbackReply;
     await p.keyboard.press("Escape"); await palette(p, "범위");

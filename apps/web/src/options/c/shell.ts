@@ -243,9 +243,35 @@ export function initShell(app: AppC) {
     else apply(view, sub);
   }
 
-  function paint() {
+  /** U74: the parts that follow the clock (the KST stamp and the 지금 / 다음 수업 chip), repainted in place each minute. */
+  function paintClock() {
     const m = app.m();
     const stamp = must("#c-stamp"); stamp.textContent = m.clock.stamp; stamp.title = m.clock.stamp;
+    const nx = must<HTMLAnchorElement>("#c-next");
+    if (m.source === "live" && m.classes.length) {
+      // U29.2: with clock times from the published period table, the chip names the class going on now or the next one
+      // a class cancelled by a notice body (U52) is never the class going on now or the next one
+      const held = m.classes.filter(c => c.state !== "cancelled"), now = toMin(m.clock.time);
+      const cur = held.find(c => c.start * 60 <= now && now < c.end * 60) ?? held.find(c => c.start * 60 > now);
+      const course = cur && m.courses.find(c => c.id === cur.courseId);
+      nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
+      nx.innerHTML = cur ? `<span class="sw"></span>${cur.start * 60 <= now ? "지금 수업" : "다음 수업"} <span class="num">${esc(cur.note.split(" · ")[0] ?? "")}</span> ${esc(cur.title)}` : '<span class="sw"></span>오늘 수업 끝';
+    } else if (m.source === "live") {
+      // live without clock times: the timetable knows weekdays and period wording only, so the chip names today's meeting
+      const t = todayMeetings(m)[0];
+      nx.className = `next-chip c-${t?.course.swatch ?? "mint"}`;
+      nx.innerHTML = t ? `<span class="sw"></span>오늘 수업 ${esc(t.course.name)} <span class="num">${esc(t.period)}</span>` : `<span class="sw"></span>${esc(timetableWord(m))}`;
+    } else {
+      const next = m.classes.find(c => c.state !== "cancelled" && c.start * 60 > toMin(m.clock.time));
+      const course = next && m.courses.find(c => c.id === next.courseId);
+      nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
+      nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
+    }
+  }
+
+  function paint() {
+    const m = app.m();
+    paintClock();
     must("#c-demo").textContent = m.demoLabel;
     // sidebar names can be cut by the rail's width: full text stays in the link's name and a title for pointer users
     const board = `${m.board.title} · ${m.board.subtitle.replace(/^보드 · /, "")}`;
@@ -287,26 +313,6 @@ export function initShell(app: AppC) {
     must("#c-acct-sub").textContent = `연결 · ${sessText}`;
     must("#c-acct").setAttribute("aria-label", m.source === "live" ? `설정 열기 · 내 학생 계정 · ${sessText}` : `연결 열기 · 하린 · ${sessText}`);
     must("#c-sess").style.background = tone === "ok" ? "" : tone === "need" ? "var(--need)" : "var(--muted)";
-    const nx = must<HTMLAnchorElement>("#c-next");
-    if (m.source === "live" && m.classes.length) {
-      // U29.2: with clock times from the published period table, the chip names the class going on now or the next one
-      // a class cancelled by a notice body (U52) is never the class going on now or the next one
-      const held = m.classes.filter(c => c.state !== "cancelled"), now = toMin(m.clock.time);
-      const cur = held.find(c => c.start * 60 <= now && now < c.end * 60) ?? held.find(c => c.start * 60 > now);
-      const course = cur && m.courses.find(c => c.id === cur.courseId);
-      nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
-      nx.innerHTML = cur ? `<span class="sw"></span>${cur.start * 60 <= now ? "지금 수업" : "다음 수업"} <span class="num">${esc(cur.note.split(" · ")[0] ?? "")}</span> ${esc(cur.title)}` : '<span class="sw"></span>오늘 수업 끝';
-    } else if (m.source === "live") {
-      // live without clock times: the timetable knows weekdays and period wording only, so the chip names today's meeting
-      const t = todayMeetings(m)[0];
-      nx.className = `next-chip c-${t?.course.swatch ?? "mint"}`;
-      nx.innerHTML = t ? `<span class="sw"></span>오늘 수업 ${esc(t.course.name)} <span class="num">${esc(t.period)}</span>` : `<span class="sw"></span>${esc(timetableWord(m))}`;
-    } else {
-      const next = m.classes.find(c => c.state !== "cancelled" && c.start * 60 > toMin(m.clock.time));
-      const course = next && m.courses.find(c => c.id === next.courseId);
-      nx.className = `next-chip c-${course?.swatch ?? "mint"}`;
-      nx.innerHTML = next ? `<span class="sw"></span>다음 수업 <span class="num">${fmtH(next.start)}</span> ${esc(next.title)}` : '<span class="sw"></span>오늘 수업 끝';
-    }
     setMascot(mascot, m.mascot);
     const d = agentDetail(m);
     must("#c-think-w").textContent = m.mascot.word; must("#c-think-lbl").textContent = d.text; must("#c-think-t").textContent = d.t;
@@ -372,7 +378,7 @@ export function initShell(app: AppC) {
   life.on(window, "resize", moveInd);
   life.add(ctx.onRoute(r => show(r.view, r.sub)));
 
-  return { show, paint, moveInd, title: (v: ViewId) => TITLES[v] };
+  return { show, paint, paintClock, moveInd, title: (v: ViewId) => TITLES[v] };
 }
 
 /** Side-by-side lanes for blocks on one time axis (U29.2): a block takes the first lane free at its start, and every

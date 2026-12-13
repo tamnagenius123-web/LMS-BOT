@@ -35,7 +35,7 @@ test("reading the selected thread and drafting from it records real receipts tha
     assert.equal(sources.messages[0].body, undefined); // source records only; the body is not echoed
     const { messageId, sourceHash } = sources.messages[0];
     const draft = await s.call("/api/student/workspace/proof/professor-draft", tokenA, post("", {
-      to: ["kim@example.edu"], subject: "기말 과제 문의", body: "교수님, 질문이 있습니다.", threadId: "t1", citedSources: [{ messageId, sourceHash }], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" }));
+      to: ["kim@example.edu"], subject: "기말 과제 문의", body: "교수님, 질문이 있습니다.", threadId: "t1", citedSources: [{ messageId, sourceHash }], requestKey: "00000000-0000-4000-8000-000000000001" }));
     assert.equal(draft.status, 200);
     assert.equal((await draft.json()).remoteDraftId, "r-draft-1");
     const status = await (await s.call("/api/student/workspace-proof")).json();
@@ -59,7 +59,7 @@ test("a draft may cite only messages its owner read; failures and refusals recor
     await s.connected(); await s.connected(tokenB);
     const read = await (await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }))).json();
     const cite = { messageId: read.messages[0].messageId, sourceHash: read.messages[0].sourceHash };
-    const draft = { to: ["kim@example.edu"], subject: "문의", body: "본문", threadId: "t1", citedSources: [cite], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" };
+    const draft = { to: ["kim@example.edu"], subject: "문의", body: "본문", threadId: "t1", citedSources: [cite], requestKey: "00000000-0000-4000-8000-000000000001" };
     const foreign = await s.call("/api/student/workspace/proof/professor-draft", tokenB, post("", draft));
     assert.equal(foreign.status, 409);
     assert.deepEqual(await foreign.json(), { status: "refused", code: "citation_not_read" });
@@ -88,7 +88,7 @@ test("operations refuse without a client, a session, a grant, the same origin or
     const ungranted = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }));
     assert.deepEqual([ungranted.status, await ungranted.json()], [409, { status: "refused", code: "scope_not_granted" }]);
     const path = "/api/student/workspace/proof/professor-draft";
-    const good = { to: ["kim@example.edu"], subject: "s", body: "b", threadId: "t1", citedSources: [{ messageId: "m1", sourceHash: "h" }], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" };
+    const good = { to: ["kim@example.edu"], subject: "s", body: "b", threadId: "t1", citedSources: [{ messageId: "m1", sourceHash: "h" }], requestKey: "00000000-0000-4000-8000-000000000001" };
     for (const bad of [{ ...good, subject: "a\r\nBcc: x@evil.test" }, { ...good, citedSources: [] }, { ...good, send: true },
       { ...good, to: [] }, { ...good, threadId: "../x" }])
       assert.equal((await s.call(path, tokenA, post("", bad))).status, 400);
