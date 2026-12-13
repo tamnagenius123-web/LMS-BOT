@@ -26,7 +26,7 @@ import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
-import { armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, refineTarget, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
+import { armGoogle, armProviders, armSpeech, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, rateStudyDraft, recordStudyRun, recordingSteps, refineTarget, settingsSteps, textbookTarget } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -326,9 +326,11 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.match(await visibleText(page), /사용량/);
     });
     await snap(page, "settings");
-    await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101 });
-    const speechSecret = s.fixture.env.USER_SECRET.get(s.fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
-    const speechCalls = armSpeech(s.fixture, owner, speechSecret);
+    const ownSecret = s.fixture.env.USER_SECRET.get(s.fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
+    const providers = armProviders(ownSecret), google = await armGoogle(s.fixture, ownSecret, s.context, origin,
+      request => app.fetch(request, s.fixture.env));
+    await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101, providers, google });
+    const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
     await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });

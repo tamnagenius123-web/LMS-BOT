@@ -38,7 +38,7 @@ export async function rateStudyDraft({ s, page, must, reply, snap, owner, runtim
 }
 
 /** 설정: today's usage, course notes, and the settings-side steps that have no live UI yet. */
-export async function settingsSteps({ s, page, must, target, reply, snap, courseId }) {
+export async function settingsSteps({ s, page, must, target, reply, snap, courseId, providers, google }) {
   await must("settings: 오늘 사용량 reads from the gateway and never invents a figure (meter, 유료 호출 없음, 한도 정보 없음, or 모름)", async () => {
     assert.ok(s.count("GET /api/student/usage") >= 1, "the usage route was read");
     const block = page.locator(".use").filter({ visible: true }).first();
@@ -68,19 +68,43 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
     assert.deepEqual([again.noteId, again.revisionId, again.body], [note.noteId, note.revisionId, noteBody]);
   });
   await snap(page, "course-notes");
-  await target("#1035", "settings: the student can register and check their own AI key (/api/student/ai-key)", async () => {
-    assert.ok(s.count("GET /api/student/ai-key") + s.count("POST /api/student/ai-key") > 0, "no live UI calls /api/student/ai-key");
+  const ai = page.locator(".set-ai"), KEY = "synthetic-baze-key-0000";
+  await must("settings (#951): the student's own AI key is checked at the gateway (credits read only) and never stays in the page", async () => {
+    const field = ai.getByLabel("게이트웨이 API 키");
+    await field.scrollIntoViewIfNeeded();
+    assert.equal(await field.getAttribute("type"), "password");
+    await field.fill(KEY);
+    const [r] = await Promise.all([reply(page, "/api/student/ai-key", x => x.request().method() === "POST"), ai.getByRole("button", { name: "확인하고 연결" }).click()]);
+    assert.equal(r.status(), 200);
+    await ai.getByText("연결됨").first().waitFor();
+    assert.ok(providers.baze.length >= 1 && providers.baze.every(c => c.authorization === "Bearer " + KEY), "only the BAZE credits read, with the typed key");
+    assert.equal((await page.content()).includes(KEY), false, "the key never stays in the page");
+    await Promise.all([reply(page, "/api/student/ai-key/disconnect"), ai.getByRole("button", { name: "연결 끊기" }).click()]);
+    await ai.getByLabel("게이트웨이 API 키").waitFor();
   });
-  // GW06.2 (#1007) mounted the Google Workspace panel in option C; a real Google connect needs the registered OAuth app.
+  await snap(page, "ai-key");
+  // GW06.2 (#1007, #1053, #1066): the Workspace pane. Google itself is faked at its HTTP boundary (token, revoke) and the
+  // consent page answers with a redirect back to the gateway callback; the gateway routes and the secret DO are real.
   const ws = page.locator("section.set-ws");
-  await must("settings: the Google Workspace panel reads its status through the gateway and claims no connection here", async () => {
+  await must("settings: the Google Workspace pane reads its status through the gateway, before connecting", async () => {
+    // The pane read its status at app start, before this run configured the (synthetic) OAuth client: read it again.
+    await Promise.all([reply(page, "/api/student/workspace-proof"), page.reload()]);
     await ws.waitFor();
     assert.ok(s.count("GET /api/student/workspace-proof") >= 1, "the panel read /api/student/workspace-proof");
-    assert.match(await ws.innerText(), /사용 불가|연결 안 됨/);
-    assert.doesNotMatch(await ws.innerText(), /연결됨|Google에서 받은 실행 기록/);
+    assert.match(await ws.innerText(), /연결 안 됨/);
   });
-  await target("owner: Google OAuth app (ROUND4 §6)", "settings: Google connect completes and a Drive/Gmail/Calendar proof records a Google receipt", async () => {
-    assert.match(await ws.innerText(), /연결됨/, "no registered Google OAuth client in this environment");
+  await must("settings: Google connect runs the OAuth round trip through the gateway, and disconnect revokes", async () => {
+    await Promise.all([page.waitForURL(/#settings\/workspace-/, { timeout: 15_000 }), ws.getByRole("link", { name: "Google 계정 연결" }).click()]);
+    assert.ok(google.callback >= 300 && google.callback < 400, "the gateway callback exchanged the code and sent the student back: " + google.callback);
+    assert.ok(google.consent >= 1 && google.token === 1, "consent and one token exchange");
+    await page.locator("section.set-ws").getByText("연결됨").first().waitFor();
+    await Promise.all([reply(page, "/api/student/workspace/disconnect"), page.locator("section.set-ws").getByRole("button", { name: "Google 연결 해제" }).click()]);
+    assert.equal(google.revoke, 1, "Google's revoke endpoint was called once");
+    await page.locator("section.set-ws").getByText(/연결 안 됨|권한 철회됨/).first().waitFor();
+  });
+  await snap(page, "workspace");
+  await target("owner: live Google run after redeploy", "settings: a Drive/Gmail/Calendar proof records a receipt from the real Google account", async () => {
+    assert.fail("the live Google run is an owner step after redeploy (ROUND4_DELTA §6)");
   });
 }
 
@@ -112,7 +136,7 @@ import { domainSpeechAudio } from "../workers/gateway/src/durable/domain-speech-
  * speech grant, and an in-process provider. Only the provider HTTP is fake; the DO, meter and gateway routes are real.
  * The grant uses the server clock (the browser clock is pinned to 2099 and does not reach the server).
  */
-export function armSpeech(fixture, owner, secret) {
+export function armSpeech(fixture, owner, secret, providers) {
   const sql = secret.sql, connectionId = "synthetic-openrouter", ref = { ...owner, connectionId };
   const keys = new ProviderCredentialVault(sql, masterKeyFromEnv({ LMS_BOT_MASTER_KEY: Buffer.alloc(32, 7).toString("base64") }, "LMS_BOT_MASTER_KEY", "v1"));
   const routes = new ConnectionService(sql, { credentials: keys, checks: { async check() { return null; } } });
@@ -120,20 +144,12 @@ export function armSpeech(fixture, owner, secret) {
   routes.registerConnection({ ...ref, credentialKind: "api-key", provider: "openrouter", secretRef: connectionId, credentialVersion: 1,
     status: "active", routeRevision: 0, pricingRevision: MAI_TRANSCRIBE_PRICING.verifiedAt, capabilityObservations: {} });
   assert.equal(routes.switchRoute(owner.tenantId, owner.userId, "lecture-stt", connectionId).status, "switched");
-  const calls = [];
-  secret.proposalTransport = async (url, init) => {
-    assert.equal(String(url), OPENROUTER_TRANSCRIPTIONS_URL);
-    const { input_audio } = JSON.parse(String(init?.body));
-    calls.push({ format: input_audio.format, byteSize: Buffer.from(input_audio.data, "base64").length });
-    return Response.json({ id: "synthetic-" + calls.length, text: "합성 전사 " + calls.length,
-      words: [{ word: "합성", start: 0, end: 0.1 }], usage: { cost: 0.000001 } });
-  };
   secret.domainPorts = { sessionCurrent: async () => true, audio: domainSpeechAudio(fixture.objects) };
   const now = Date.now();
   registerDomainPaidPolicy(sql, owner.tenantId, { capUSD: 0.5, startsAtMs: now - 1000, endsAtMs: now + 600_000,
     actions: ["media-transcribe.transcribe"], speech: { subBudgetUSD: 0.2, connectionId, credentialVersion: 1, routeRevision: 1,
       priceRevision: MAI_TRANSCRIBE_PRICING.verifiedAt, model: MAI_TRANSCRIBE_PROFILE.model, upperUSDPerSecond: MAI_TRANSCRIBE_UPPER_USD_PER_SECOND } });
-  return calls;
+  return providers.speech;
 }
 
 /** A 31-second 8 kHz mono PCM WAV of silence: two rolling windows (30 s + 3 s). */
@@ -246,4 +262,55 @@ export async function lectureComparisonStep({ s, page, must, target, reply, snap
     assert.ok(await page.getByRole("region", { name: "저장된 강의 자료", exact: true }).getByText("서면 공지에 같은 날짜 있음").count() > 0,
       "an unresolved 이번 주 elsewhere in the notice keeps the comparison pending");
   });
+}
+
+// ---------- provider and Google boundaries (slice 3) ----------
+import { BAZE_CREDITS_URL } from "../packages/providers/src/baze-credits.ts";
+import { WorkspaceAuthority } from "../workers/gateway/src/durable/workspace-authority.ts";
+import { WORKSPACE_SCOPE_URIS, WORKSPACE_SCOPES } from "../packages/contracts/src/workspace-connection.ts";
+
+/** One in-process provider HTTP on the student's secret DO: BAZE credits (AI key check) and OpenRouter speech. */
+export function armProviders(secret) {
+  const calls = { baze: [], speech: [] };
+  secret.proposalTransport = async (url, init) => {
+    if (String(url) === BAZE_CREDITS_URL) {
+      calls.baze.push({ authorization: new Headers(init?.headers).get("authorization") });
+      return Response.json({ total: { remaining: 3840, quota: 5000 }, monthly_allocated: { renewal_date: "2099-02-01" } });
+    }
+    assert.equal(String(url), OPENROUTER_TRANSCRIPTIONS_URL);
+    const { input_audio } = JSON.parse(String(init?.body));
+    calls.speech.push({ format: input_audio.format, byteSize: Buffer.from(input_audio.data, "base64").length });
+    return Response.json({ id: "synthetic-" + calls.speech.length, text: "합성 전사 " + calls.speech.length,
+      words: [{ word: "합성", start: 0, end: 0.1 }], usage: { cost: 0.000001 } });
+  };
+  return calls;
+}
+
+/** A synthetic Google OAuth client for the gateway and a fake Google token/revoke endpoint behind the secret DO. */
+export async function armGoogle(fixture, secret, context, origin, appFetch) {
+  const counts = { consent: 0, token: 0, revoke: 0 }, env = { GOOGLE_OAUTH_CLIENT_ID: "synthetic-client.apps.googleusercontent.com",
+    GOOGLE_OAUTH_CLIENT_SECRET: "synthetic-client-secret" };
+  Object.assign(fixture.env, env);
+  secret.workspace = new WorkspaceAuthority(secret.sql, { ...secret.vaultEnv, ...env }, (t, u) => secret.authorize(t, u), async (url, init) => {
+    if (url.endsWith("/revoke")) { counts.revoke++; return new Response(null, { status: 200 }); }
+    if (url.startsWith("https://oauth2.googleapis.com/token")) { counts.token++;
+      return Response.json({ access_token: "synthetic-access", refresh_token: "synthetic-refresh", expires_in: 3600,
+        scope: WORKSPACE_SCOPES.map(scope => WORKSPACE_SCOPE_URIS[scope]).join(" ") }); }
+    throw new Error("unexpected Google call " + url);
+  }, fixture.objects);
+  // The consent screen. The gateway's real connect answer names Google's consent URL (state + PKCE); the student approves
+  // at once and the gateway's real callback runs with that state and the student's cookie. Playwright does not route a
+  // redirect it fulfilled, so the browser gets a page that navigates to where the callback sent it (a routed request).
+  await context.route(origin + "/api/student/workspace/connect", async route => {
+    const headers = await route.request().allHeaders();
+    const real = await appFetch(new Request(route.request().url(), { headers }));
+    const consent = new URL(real.headers.get("location") ?? "");
+    assert.equal(consent.origin, "https://accounts.google.com", "the gateway sends the student to Google's consent screen");
+    counts.consent++;
+    const back = await appFetch(new Request(`${origin}/api/student/workspace/oauth/callback?state=${consent.searchParams.get("state")}&code=synthetic-code`, { headers }));
+    counts.callback = back.status;
+    const next = new URL(back.headers.get("location") ?? "/", origin).href;
+    return route.fulfill({ status: 200, contentType: "text/html;charset=utf-8", body: `<!doctype html><script>location.replace(${JSON.stringify(next)})</script>` });
+  });
+  return counts;
 }
