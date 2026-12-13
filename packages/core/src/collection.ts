@@ -19,10 +19,11 @@ export async function hashValue(value: unknown): Promise<string> {
 // title included. A title-only edit is a new revision (counted as changed), because a stored revision is
 // immutable and must equal what the school showed; the judgments that SPEC §2 bases on the body alone
 // (new/cancelled, notice classification) read the body, never this hash. One definition, used by the round
-// and by the store that re-checks it.
-export const rawContentHash = (raw: Pick<RawItem, "itemId" | "modifiedAt" | "kind" | "title" | "body" | "sourceLocator" | "weekKey" | "attachments">):
+// and by the store that re-checks it. U54: a served deadline (dueAt) is such a field, so a moved deadline is a new
+// revision; it is appended only when present, so an item without one keeps the identity it had before dueAt existed.
+export const rawContentHash = (raw: Pick<RawItem, "itemId" | "modifiedAt" | "kind" | "title" | "body" | "sourceLocator" | "weekKey" | "attachments" | "dueAt">):
   Promise<string> => hashValue([raw.itemId, raw.modifiedAt, raw.kind, raw.title, raw.body, raw.sourceLocator, raw.weekKey ?? null,
-    raw.attachments.map(a => [a.name, a.sourceLocator])]);
+    raw.attachments.map(a => [a.name, a.sourceLocator]), ...(raw.dueAt === undefined ? [] : [raw.dueAt])]);
 export const revisionIdOf = (parentRevisionId: string | null, contentHash: string): Promise<string> =>
   hashValue([parentRevisionId, contentHash]);
 const uniqueRefs = (refs: readonly ArtifactRef[]): ArtifactRef[] => [...new Map(refs.map(r => [refKey(r), r])).values()];

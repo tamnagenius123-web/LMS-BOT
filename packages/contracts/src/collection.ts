@@ -11,6 +11,9 @@ export interface RawItem extends ItemHeader {
   tenantId: string; sourceId: string; courseKey: string;
   body: string; title: string; sourceLocator: string; bodyFetched: true; weekKey?: string;
   attachments: readonly { name: string; sourceLocator: string }[];
+  // U54: the LMS deadline exactly as the school served it (Canvas due_at, a full timestamp with an offset). Absent when
+  // the school set none or served one that is not a timestamp. A deadline, never a modification time.
+  dueAt?: string;
 }
 export interface SourcePage { items: readonly ItemHeader[]; nextCursor: string | null }
 export interface CourseSnapshot {
