@@ -60,11 +60,14 @@ function writeCursor(position: PagePosition | null, scope: string): string | nul
 // U54: an assignment's LMS deadline (its stored Canvas due_at) as one 'LMS 마감' candidate: the KST day and time of the
 // exact served instant, which stays on the candidate as evidence. A candidate only; the student confirms calendar entries.
 const DUE_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
-function lmsDeadline(data: RawItem): { lmsDeadline?: { label: "LMS 마감"; dueAt: string; date: string; time: string } } {
+// U125: bodyCancellation is the assignment's own body span saying it is cancelled; the candidate stays, marked.
+function lmsDeadline(data: RawItem, bodyCancellation: NoticeBodyEvidence | null): { lmsDeadline?: { label: "LMS 마감"; dueAt: string;
+  date: string; time: string; bodyCancellation?: NoticeBodyEvidence } } {
   const at = data.kind === "assignment" && typeof data.dueAt === "string" && DUE_AT.test(data.dueAt) ? Date.parse(data.dueAt) : NaN;
   if (Number.isNaN(at)) return {};
   const kst = new Date(at + 9 * 3_600_000).toISOString();
-  return { lmsDeadline: { label: "LMS 마감", dueAt: data.dueAt!, date: kst.slice(0, 10), time: kst.slice(11, 16) } };
+  return { lmsDeadline: { label: "LMS 마감", dueAt: data.dueAt!, date: kst.slice(0, 10), time: kst.slice(11, 16),
+    ...bodyCancellation ? { bodyCancellation } : {} } };
 }
 
 type Connections = StudentConnectionEnv["STUDENT_CONNECTION"];
@@ -222,10 +225,12 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       ? await readStoredNoticeClassification(vault, owner, notice, notice.data.body) : undefined;
     // U52.1: a date page also carries each notice's stored class-cancellation span (the stored classification of this
     // exact revision, read without a model call), so a cancellation stays visible in every later round; null otherwise.
+    // U125: likewise an assignment's stored assignment-cancellation span, which marks its LMS deadline (never drops it).
     const cancellations = new Map<string, NoticeBodyEvidence | null>();
     if (intent.action === "dates") await Promise.all(candidates.map(async source => {
-      if (source?.data.kind === "notice") cancellations.set(source.artifactId + "\n" + source.revisionId, (await readStoredNoticeClassification(vault, owner, source,
-        source.data.body))?.categories.find(c => c.kind === "class-cancellation")?.evidence ?? null);
+      const kind = source?.data.kind === "notice" ? "class-cancellation" : source?.data.kind === "assignment" ? "assignment-cancellation" : null;
+      if (source && kind) cancellations.set(source.artifactId + "\n" + source.revisionId, (await readStoredNoticeClassification(vault, owner, source,
+        source.data.body))?.categories.find(c => c.kind === kind)?.evidence ?? null);
     }));
     const current = await currentBinding();
     if (current.sourceId !== target.sourceId || current.service !== target.service) return reply({}, 409);
@@ -270,8 +275,9 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
         : [{ artifactId: source.artifactId, revisionId: source.revisionId,
         kind: source.data.kind, title: source.data.title,
         dates: readableDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
-          !!(source.sourceOccurredAt || source.data.modifiedAt)), ...lmsDeadline(source.data),
-        cancellation: cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null }]);
+          !!(source.sourceOccurredAt || source.data.modifiedAt)),
+        ...lmsDeadline(source.data, source.data.kind === "assignment" ? cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null : null),
+        cancellation: source.data.kind === "notice" ? cancellations.get(source.artifactId + "\n" + source.revisionId) ?? null : null }]);
       return reply({ sources, cursor: next }, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,
