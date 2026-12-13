@@ -28,7 +28,7 @@ function gateway(outcomes) {
     if (path === "/api/student/workspace/pick/folders") return [200, { status: "ok", folders: [] }];
     if (path === "/api/student/workspace/pick/recordings") return [200, { status: "ok", recordings: [] }];
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-"))
-      return [200, { events: [{ eventKey: "course-a#exam", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
+      return [200, { events: [{ eventKey: "course-a#exam", status: "confirmed", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
     if (path === "/api/student/workspace/proof/calendar-event") {
       s.posts++;
       const { action, present } = outcomes.shift();

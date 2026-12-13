@@ -15,6 +15,7 @@ import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
+import { decidedEvent } from "../../../packages/core/src/calendar-decided.js";
 import { removedItemIds, readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { readbackSchema, type GatewayEnv as OverviewEnv } from "./student-overview.js";
@@ -131,7 +132,7 @@ export class StudentCalendar {
       const head = page.heads?.[i];
       // U57: an event of a deleted item is no longer proposed. A confirmed one stays, flagged for the student to review.
       const gone = await removed(event);
-      if (gone && event.status !== "confirmed" && (head?.decision?.decision !== "confirmed" || head.decisionStale)) return null;
+      if (gone && decidedEvent(event, head)?.status !== "confirmed") return null;
       return { ...event, ref: head ? { artifactId: head.event.artifactId, revisionId: head.event.revisionId } : null,
         decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false, ...gone ? { removed: true as const } : {} };
     }));
@@ -160,9 +161,13 @@ export class StudentCalendar {
     for (let pages = 0; pages < 20; pages += 1) {
       await authorize();
       const page = await this.action<ListCalendarEventsOutput>(owner, "calendar-apply.list", { cursor });
+      // U82: the student's decision decides the date (내가 확정 → their date; dismissed → no reminder).
       // U57: a proposal from a deleted item gives no reminder; a confirmed event keeps its reminder until the student acts.
-      for (const event of page.events) if (await this.visibleEvent(owner, event, authorize) &&
-        !(event.status === "proposed" && await removed(event))) events.push(event);
+      for (const [i, event] of page.events.entries()) {
+        if (!await this.visibleEvent(owner, event, authorize)) continue;
+        const effective = decidedEvent(event, page.heads?.[i]);
+        if (effective && !(effective.status === "proposed" && await removed(event))) events.push(effective);
+      }
       if (page.cursor === null) return events;
       cursor = page.cursor;
     }

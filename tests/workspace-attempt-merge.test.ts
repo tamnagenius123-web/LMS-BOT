@@ -31,10 +31,10 @@ test("U80: with no attempt of its own the pane shows the server's record; a lost
 type Fetch = typeof fetch;
 test("U80: the attempt read answers found, absent or unreadable, and never guesses", async () => {
   const sent: string[] = [];
-  const found = await readAttempt({ operation: "professorDraft", requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" },
+  const found = await readAttempt({ operation: "professorDraft", requestKey: "00000000-0000-4000-8000-000000000001" },
     (async (url, init) => { sent.push(`${init?.method} ${url} ${init?.body}`); return Response.json({ status: "ok", remoteId: "r-draft-2" }); }) as Fetch);
   assert.deepEqual(found, { status: "found", remoteId: "r-draft-2" });
-  assert.deepEqual(sent, ['POST /api/student/workspace/attempt {"operation":"professorDraft","requestKey":"0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b"}']);
+  assert.deepEqual(sent, ['POST /api/student/workspace/attempt {"operation":"professorDraft","requestKey":"00000000-0000-4000-8000-000000000001"}']);
   const answer = (status: number, json: unknown): Fetch => async () => Response.json(json, { status });
   assert.deepEqual(await readAttempt({ operation: "calendarCreate", eventKey: "e" }, answer(200, { status: "ok", remoteId: null })), { status: "absent" });
   for (const bad of [answer(200, { status: "ok" }), answer(200, { status: "ok", remoteId: 7 }), answer(503, { status: "unavailable" }),

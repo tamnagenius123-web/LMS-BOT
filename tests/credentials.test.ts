@@ -18,7 +18,7 @@ const NOW = "2026-11-29T00:00:00Z";
 const now = (): string => NOW;
 const KEY_A = Buffer.alloc(32, 7).toString("base64");
 const KEY_B = Buffer.alloc(32, 9).toString("base64");
-const MATERIAL: CredentialMaterial = { loginId: "20229999", password: "synthetic-pw-9f3" };
+const MATERIAL: CredentialMaterial = { loginId: "syn-login-1", password: "syn-pass-1" };
 const REF: CredentialRef = { tenantId: "tenant-a", userId: "user-a", credentialId: "ssu-login" };
 const AUTH: AuthContext = { tenantId: "tenant-a", userId: "user-a", enabledCapabilities: ["write-internal"] };
 
@@ -113,7 +113,7 @@ test("cross-tenant dispatch is denied before execution and recorded; cross-user 
     const refused = { ok: false, code: "permission_denied", reason: "user mismatch" };
     assert.deepEqual(await dispatch(s, peer, credentialGetAction(s.vault), "req-x-2", { ...REF }), refused);
     assert.deepEqual(await dispatch(s, peer, credentialStoreAction(s.vault), "req-x-3",
-      { ...REF, material: { loginId: "20220000", password: "synthetic-other" } }), refused);
+      { ...REF, material: { loginId: "syn-login-2", password: "synthetic-other" } }), refused);
     assert.deepEqual(await dispatch(s, peer, credentialRevokeAction(s.vault), "req-x-4", { ...REF }), refused);
     assert.deepEqual(s.vault.retrieve(REF), MATERIAL);
   } finally { s.close(); }

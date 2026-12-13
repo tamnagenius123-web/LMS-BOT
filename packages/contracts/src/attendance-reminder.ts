@@ -34,6 +34,8 @@ export interface Reminder {
   attendanceState: Exclude<AttendanceStatus["state"], "attended"> | null;
   source: ArtifactRef; // the event's own source (notice or transcript)
   attendanceEvidence: AttendanceEvidence | null;
+  // U82: set when the deadline is a date the student confirmed (내가 확정), not one the school's text stated.
+  decidedBy?: "student";
 }
 
 // The stored record of one emitted reminder. shownAt and acknowledgedAt are set once.
