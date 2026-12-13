@@ -9,7 +9,7 @@ export type PaletteSearchState =
   | { phase: "no-notebook"; query: string }
   | { phase: "idle"; query: string }
   | { phase: "searching"; query: string }
-  | { phase: "done"; query: string; outcome: SearchOutcome };
+  | { phase: "done"; query: string; outcome: SearchOutcome; asking?: boolean };
 export interface PaletteSearchRow { kind: "pick-notebook" | "search" | "hit" | "ask"; lb: string; sub?: string; index?: number; disabled: boolean }
 export interface PaletteSearchView { status: string; rows: PaletteSearchRow[] }
 
@@ -27,12 +27,17 @@ const FAILED: Record<"server" | "timeout" | "offline" | "invalid", string> = {
   offline: "오프라인이에요. 인터넷에 연결되면 다시 시도해 주세요.",
 };
 
+/** The gateway refuses a search or ask query over 512 characters (memory-broker.ts, notebook-semantic.ts); U69. */
+export const PALETTE_QUERY_MAX = 512;
+
 const PICK: PaletteSearchRow = { kind: "pick-notebook", lb: "노트북 고르기", sub: "설정 · 내 기억 · 노트북 자료 선택", disabled: false };
 
 export function paletteSearchView(state: PaletteSearchState): PaletteSearchView {
   const search: PaletteSearchRow = { kind: "search", lb: `${quoted(state.query)} 공지·과제에서 찾기`, disabled: false };
   if (state.phase === "no-notebook") return { status: "노트북을 먼저 고르면 내 공지·과제에서 찾을 수 있어요.", rows: [PICK] };
-  if (state.phase === "idle") return { status: "", rows: [search] };
+  // U69: never offer a search the gateway would refuse; at the cap, say the input stops there.
+  if (state.query.length > PALETTE_QUERY_MAX) return { status: `검색어가 너무 길어요 · ${PALETTE_QUERY_MAX}자 이하로 줄여 주세요.`, rows: [] };
+  if (state.phase === "idle") return { status: state.query.length === PALETTE_QUERY_MAX ? `검색어는 ${PALETTE_QUERY_MAX}자까지 쓸 수 있어요.` : "", rows: [search] };
   if (state.phase === "searching") return { status: "내 공지·과제에서 찾는 중…", rows: [{ ...search, disabled: true }] };
   const o = state.outcome;
   // 404/409: the pinned selection is gone or moved on, so the way back to 설정 is offered; 401/403 are account matters.
@@ -45,8 +50,10 @@ export function paletteSearchView(state: PaletteSearchState): PaletteSearchView 
   if (o.pagination && o.pagination.pageCount > 1) status += ` · ${o.pagination.page + 1}/${o.pagination.pageCount}페이지`;
   if (o.pagination?.requiresSelectionNarrowing) status += " · 일치하는 자료가 많아 일부만 보여줘요. 노트북 선택 자료를 나눠 주세요.";
   const hits: PaletteSearchRow[] = o.matches.map((m, index) => ({ kind: "hit", lb: m.title || "제목 없는 자료", sub: m.excerpt, index, disabled: false }));
-  const ask: PaletteSearchRow[] = o.matches.length
-    ? [{ kind: "ask", lb: `${quoted(state.query)} 이 결과로 묻기`, sub: "인용 답변 · 원문 근거만", disabled: false }] : [];
+  // U69: one request per question; while its answer is pending the row says so and cannot be pressed again.
+  const ask: PaletteSearchRow[] = !o.matches.length ? [] : state.asking
+    ? [{ kind: "ask", lb: "답변 만드는 중", sub: "답변이 오면 다시 물을 수 있어요", disabled: true }]
+    : [{ kind: "ask", lb: `${quoted(state.query)} 이 결과로 묻기`, sub: "인용 답변 · 원문 근거만", disabled: false }];
   return { status, rows: [...hits, ...ask] };
 }
 
