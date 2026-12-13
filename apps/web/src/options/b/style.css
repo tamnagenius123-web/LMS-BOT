@@ -248,6 +248,10 @@ button.pin svg { width: 14px; height: 14px; color: var(--muted); }
 @media (max-width: 760px) {
   .crumb { flex-direction: column; align-items: flex-start; gap: 4px; }
   .crumb .demo-tag { margin: 0; padding: 0; box-shadow: none; font: 500 12px/1 var(--f-ui); }
+  /* 360: the label under the view name gives way (ellipsis) so the controls stay on screen; the view name never wraps */
+  .topbar .crumb { flex: 0 1 auto; min-width: 0; }
+  .crumb .crumb-v { white-space: nowrap; }
+  .crumb .demo-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* ---------- mascot: one per screen, in the agent status chip (docs/design/ui/v3/mascot/README.md) ---------- */
