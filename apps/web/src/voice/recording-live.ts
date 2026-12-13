@@ -27,6 +27,8 @@ const said = {
   discarded: "녹음을 버렸어요. 저장 전 구간은 지웠고, 이미 저장된 구간은 남아 있어요. 요청한 전사의 서버 취소는 확인되지 않았어요.",
   offlineCut: "오프라인이 되어 녹음을 멈췄어요. 저장하지 못한 구간은 버렸어요.",
   held: (n: number) => `녹음을 멈추고 마이크를 껐어요. 저장하지 못한 구간 ${n}개를 이 화면에만 보관하고 있어요 · 다시 로그인한 뒤 '보관한 구간 저장'을 눌러 주세요.`,
+  left: "화면을 떠나 녹음을 멈췄어요. 마이크를 껐고, 녹음한 구간은 저장해요.",
+  leftDone: "화면을 떠나 녹음을 멈췄어요. 마이크를 껐어요.",
   replaced: "새 녹음을 시작해 이전 녹음의 남은 구간은 버렸어요. " + cost,
 } as const;
 type Phase = "closed" | "checking" | "unavailable" | "ready" | "acquiring" | "recording" | "paused" | "saving" | "held" | "done";
@@ -174,7 +176,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     const tail = current.segmenter?.flush();
     if (tail) keep(current, tail);
     paint("saving", message ?? (capped ? said.cap : said.saving));
-    const ending = message ?? (capped ? said.cap : said.done);
+    const ending = message === said.left ? said.leftDone : message ?? (capped ? said.cap : said.done);
     void current.queue.then(() => {
       if (run !== current || current.dead || current.held) return;
       paint("done", ending);
@@ -290,7 +292,19 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
       show(error instanceof NoAnswer ? "저장됨 · 전사 응답이 없어 결과를 아직 몰라요 · " + cost : "전사 결과를 확인하지 못했어요 · " + cost);
     }
   }
-  const leave = () => { if (phase !== "closed") reset(); };
+  /** U68: leaving the screen (another hash route, the account panel hidden, pagehide) stops a recording like 녹음 마치기:
+   *  the unsaved tail is flushed and saved, and segments held after a session expiry stay held for '보관한 구간 저장'.
+   *  A finished run keeps its saved parts and transcripts on screen; only a panel with nothing recorded in it is cleared. */
+  const leave = () => {
+    if (run && !run.dead && (phase === "recording" || phase === "paused")) { finish(run, false, said.left); return; }
+    if (run && !run.dead && (phase === "saving" || phase === "held" || phase === "done")) return;
+    if (phase !== "closed") reset();
+  };
+  /** U68: closing or reloading the tab with audio not yet saved asks first (the house beforeunload guard). */
+  const unload = (event: Event) => {
+    if (run && !run.dead && ["recording", "paused", "saving", "held"].includes(phase)) event.preventDefault();
+  };
+  win?.addEventListener("beforeunload", unload);
   const offline = () => { if (run && !run.dead && ["acquiring", "recording", "paused", "saving"].includes(phase)) drop(run, said.offlineCut); };
   win?.addEventListener("offline", offline);
   reset();
@@ -299,7 +313,7 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     /** While the account is invalidated, the microphone cannot be prepared. */
     block(value: boolean) { blocked = value; if (value) reset(); else paint(phase, status.textContent ?? ""); },
     dispose() {
-      disposed = true; reset(); win?.removeEventListener("offline", offline); section.remove();
+      disposed = true; reset(); win?.removeEventListener("offline", offline); win?.removeEventListener("beforeunload", unload); section.remove();
     },
   };
 }
