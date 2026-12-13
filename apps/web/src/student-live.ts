@@ -2,8 +2,14 @@ import { timetableReference } from "./core/kst.js";
 
 export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
 export type StudentOverview =
-  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
+  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null; term?: AcademicTerm }
   | { status: "sign_in_required" | "disconnected" | "awaiting_collection" | "reauth_required" | "forbidden" | "unavailable" };
+
+/** DP04.29: the term the server says this timetable is for; the browser never derives one from dates. */
+export interface AcademicTerm { id: string; label: string }
+const isTerm = (value: unknown): value is AcademicTerm => typeof value === "object" && value !== null
+  && typeof (value as AcademicTerm).id === "string" && !!(value as AcademicTerm).id.trim() && (value as AcademicTerm).id.length <= 32
+  && typeof (value as AcademicTerm).label === "string" && !!(value as AcademicTerm).label.trim() && (value as AcademicTerm).label.length <= 40;
 
 export const isPreview = (url: URL) =>
   url.protocol === "file:" || url.searchParams.get("mode") === "preview";
@@ -31,7 +37,8 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
     if (x.status !== "ready" || !Array.isArray(x.courses) || !x.courses.every(isCourse)
       || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
       return { status: "unavailable" };
-    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt };
+    const term = isTerm(x.term) ? { term: { id: x.term.id, label: x.term.label } } : {};
+    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt, ...term };
   } catch { return { status: "unavailable" }; }
 }
 
