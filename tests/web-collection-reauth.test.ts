@@ -10,6 +10,8 @@ import type { CollectionFault } from "../packages/contracts/src/collection.js";
 import type { StudentCollectionResult } from "../packages/contracts/src/student-collection.js";
 
 const COURSE = "2026-2:SYNTHETIC:01";
+/** The panel names round courses by the timetable (DP04.5). */
+const named = (key: string) => key === COURSE ? "저장된 과목" : undefined;
 const READY: StudentOverview = { status: "ready", updatedAt: null, courses: [
   { id: COURSE, name: "저장된 과목", schedule: "월 3-4", room: null },
 ] };
@@ -56,7 +58,7 @@ test("unknown or malformed faults and faults on a non-blocked attempt fail close
 
 test("latest reauth failure keeps the stored timetable and historical receipt while asking for school login", () => {
   for (const result of [undefined, SUCCESS]) {
-    const view = blocked("reauth_required", result), vm = model(view), panel = describeConnection(view);
+    const view = blocked("reauth_required", result), vm = model(view), panel = describeConnection(view, "session", named);
     assert.equal(livePhase({ connection: view, overview: READY }), "verified", "the app session still reads its stored timetable");
     assert.deepEqual(vm.courses.map(course => course.id), [COURSE]);
     assert.equal(vm.availability.courses.state, "ok");
@@ -74,14 +76,14 @@ test("latest reauth failure keeps the stored timetable and historical receipt wh
       assert.equal(vm.run.round?.retained, true);
       assert.match(vm.courses[0]!.caption, /이전 수집 결과/);
       assert.ok(panel.lines.includes("아래는 이전에 저장된 수집 결과예요."));
-      assert.ok(panel.lines.some(line => line.startsWith(`${COURSE}: 수집 완료`)));
+      assert.ok(panel.lines.some(line => line.startsWith("저장된 과목: 수집 완료")));
     }
     assert.equal(model(view, null).run.session.state, "expired", "a known school expiry survives an in-flight overview read");
   }
 });
 
 test("a later non-auth failure takes priority over a historical login failure without asserting school-session validity", () => {
-  const view = blocked("source_unavailable", WAITING), vm = model(view), panel = describeConnection(view);
+  const view = blocked("source_unavailable", WAITING), vm = model(view), panel = describeConnection(view, "session", named);
   assert.equal(vm.run.session.state, "unknown");
   assert.equal(vm.needs[0]?.key, "retry");
   assert.match(vm.needs[0]?.why ?? "", /학교 자료에 접근하지 못했어요/);
