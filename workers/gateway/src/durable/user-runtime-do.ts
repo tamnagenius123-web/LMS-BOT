@@ -22,6 +22,7 @@ import type { NotebookDensePort } from "./user-knowledge.js";
 import type { CourseEmbeddingBindings } from "./course-embedding-runtime.js";
 import type { CourseOwner } from "./course-embedding-policy.js";
 import { isAppTenant } from "./authority-scope.js";
+import { sharedRuntime } from "./runtime-scope.js";
 import { adoptOwnerRows, exportOwnerRows, ownerAdopted, prepareAdoption, releaseOwnerRows,
   type Owner, type OwnerRowBatch } from "./runtime-owner-rows.js";
 import type { CredentialMaterial } from "../../../../packages/contracts/src/credentials.js";
@@ -479,9 +480,8 @@ export interface UserRuntimeNamespaceLike {
 // the durable object instead of failing closed with 503.
 export function runtimeBrowserEnv(
   namespace: UserRuntimeNamespaceLike,
-  instanceName = "gateway",
 ): Required<BrowserAuthEnv> {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+  const stub = sharedRuntime(namespace);
   return {
     APP_SESSIONS: { readSession: (digest) => stub.readSession(digest) },
     BROWSER_TASKS: {
@@ -497,8 +497,8 @@ export function runtimeBrowserEnv(
 
 // The handoff lease store (issue #833) on the shared runtime object:
 // pending owners have no tenant authority yet, so leases live here.
-export function runtimeLoginHandoffs(namespace: UserRuntimeNamespaceLike, instanceName = "gateway"): HandoffStorePort {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+export function runtimeLoginHandoffs(namespace: UserRuntimeNamespaceLike): HandoffStorePort {
+  const stub = sharedRuntime(namespace);
   return {
     read: async key => {
       if (!stub.loginHandoffRead) throw new Error("handoff store unavailable");
@@ -538,9 +538,8 @@ export interface StudentConnectionPorts {
 
 export function runtimeStudentConnectionEnv(
   namespace: UserRuntimeNamespaceLike,
-  instanceName = "gateway",
 ): StudentConnectionPorts {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+  const stub = sharedRuntime(namespace);
   return {
     sealCredential: (tenantId, userId, material) => stub.studentSealCredential(tenantId, userId, material),
     connectionStatus: (tenantId, userId) => stub.studentConnectionStatus(tenantId, userId),
@@ -555,9 +554,8 @@ export function runtimeStudentConnectionEnv(
 
 export function runtimeProviderEnv(
   namespace: UserRuntimeNamespaceLike,
-  instanceName = "gateway",
 ): Required<ProviderEnvPorts> {
-  const stub = namespace.get(namespace.idFromName(instanceName));
+  const stub = sharedRuntime(namespace);
   return {
     PROVIDER_STATUS: (tenantId, userId) => stub.providerStatus(tenantId, userId),
     PROVIDER_VALIDATE: (tenantId, userId, connectionId) => stub.providerValidate(tenantId, userId, connectionId),

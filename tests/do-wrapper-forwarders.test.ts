@@ -7,6 +7,7 @@ import { UserIdentityAuthority } from "../workers/gateway/src/durable/user-ident
 import { UserKnowledgeMemory } from "../workers/gateway/src/durable/user-knowledge.js";
 import { UserRuntimeDO, type UserRuntimeNamespaceLike } from "../workers/gateway/src/durable/user-runtime-do.js";
 import { UserSecretAuthority, type UserSecretNamespace } from "../workers/gateway/src/durable/user-secret.js";
+import { ownerRuntime } from "../workers/gateway/src/durable/runtime-scope.js";
 import gateway from "../workers/gateway/src/index.js";
 import { storageFixture } from "./gateway-authority-fixture.js";
 
@@ -46,11 +47,15 @@ const token = "a".repeat(32) + "_" + "e".repeat(64), tenant = "app:" + "a".repea
 const origin = "https://gateway.fixture.invalid", masterKey = Buffer.alloc(32, 7).toString("base64");
 
 test("quiz and run-history routes work through the deployed wrapper classes, not only the inner ones", async t => {
-  const runtimeState = storageFixture(), secretState = storageFixture();
-  t.after(() => { runtimeState.db.close(); secretState.db.close(); });
-  // Every get() builds a fresh wrapper over the same storage, as after an eviction.
+  const secretState = storageFixture(), runtimeStates = new Map<string, ReturnType<typeof storageFixture>>();
+  t.after(() => { secretState.db.close(); for (const state of runtimeStates.values()) state.db.close(); });
+  const runtimeStorage = (name: string) => {
+    if (!runtimeStates.has(name)) runtimeStates.set(name, storageFixture());
+    return runtimeStates.get(name)!.storage;
+  };
+  // Every get() builds a fresh wrapper over that name's own storage, as after an eviction.
   const USER_RUNTIME: UserRuntimeNamespaceLike = { idFromName: name => name,
-    get: id => new UserRuntimeDORuntime({ storage: runtimeState.storage, id: { toString: () => String(id) } }, {}) as never };
+    get: id => new UserRuntimeDORuntime({ storage: runtimeStorage(String(id)), id: { toString: () => String(id) } }, {}) as never };
   const USER_SECRET: UserSecretNamespace = { idFromName: name => ({ toString: () => name }),
     get: id => new UserSecretDORuntime({ storage: secretState.storage, id }, { USER_SECRET, LMS_BOT_MASTER_KEY: masterKey }) as never };
   const APP_SESSIONS = { async readSession() { return { tenantId: tenant, userId: tenant, studentMemoryVerified: true,
@@ -63,7 +68,7 @@ test("quiz and run-history routes work through the deployed wrapper classes, not
     acceptedAnswers: [], choices: ["스택", "큐"], correctChoice: 1, topic: "그래프",
     anchors: [{ tenantId: tenant, artifactId: "note/1", revisionId: "r1", anchor: { kind: "span", start: 0, end: 5 } }] }),
     validity: { status: "validated", reason: null } };
-  const runtime = USER_RUNTIME.get(USER_RUNTIME.idFromName("probe"));
+  const runtime = await ownerRuntime(USER_RUNTIME, owner);
   await runtime.quizSave!(owner, "quiz-1", [item]);
   const attempt = await send("/api/student/quiz-attempts", { quizId: "quiz-1", itemId: item.id, itemRevision: item.revision,
     sourceRevision: item.sourceRevision, choice: 1, hintShown: false, attemptKey: "k-1" });

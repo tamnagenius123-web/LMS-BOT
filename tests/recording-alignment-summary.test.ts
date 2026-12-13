@@ -27,7 +27,7 @@ async function seeded() {
     kind, courseKey, state: "complete" as const, provenance: { state: "derived" as const, method: "fixture" },
     producer: { pluginId: "fixture", version: "1", runId: "r", release: "fixture" }, inputRefs: [], evidenceRefs: [], data });
   const recording = async (digit: string, courseKey: string, state: "untranscribed" | "transcribed" | MappingAttemptData["status"],
-    section?: { heading: string; page: number | null; anchorId: string }) => {
+    section?: { heading: string; page: number | null; anchorId: string }, typoReview?: MappingRunData["typoReview"]) => {
     const sha = digit.repeat(64), ref: ArtifactRef = { tenantId, artifactId: `recordings/${owner}/${sha}`, revisionId: sha };
     await publishRevision(vault, draft(attributedArtifactId(owner, sha), "AttributedRecording", courseKey, { recording: ref,
       occurrence: { courseKey, date: "2026-12-14", dayOfWeek: "mon", meetings: [] } }), now);
@@ -43,7 +43,8 @@ async function seeded() {
             unresolvedReason: "no-defensible-anchor", repeatOfSegment: null, lecturerSpeech: "점심", materialText: null, sttCorrections: [], textbookTypos: [] },
           { span: { segmentIndex: 1, startSeconds: 30, endSeconds: 60 }, state: "mapped", primary: { anchorId: "a", edition: "collected",
             material: { tenantId, artifactId: "m", revisionId: "1" }, page: 4, blockIndex: 0, score: 1, ...(section ? { section } : {}) }, candidates: [],
-            unresolvedReason: null, repeatOfSegment: null, lecturerSpeech: "스택", materialText: "스택", sttCorrections: [], textbookTypos: [] }] };
+            unresolvedReason: null, repeatOfSegment: null, lecturerSpeech: "스택", materialText: "스택", sttCorrections: [], textbookTypos: [] }],
+        ...(typoReview ? { typoReview } : {}) };
       mapping = (await publishRevision(vault, draft("offline-mapping:" + digit, "MappingResult", courseKey, run), now)).ref;
     }
     const attempt: MappingAttemptData = { recording: { recording: ref, courseKey, meetingId: "2026-12-14" }, transcript, materials: [],
@@ -55,7 +56,8 @@ async function seeded() {
       { headers: { cookie: "__Host-lms-session=" + "x".repeat(32) } }), { readSession: async () => session }, bucket, new SqliteAudit(db.sql));
     assert.equal(response.status, 200);
     const body = await response.json();
-    return body as { recordings: { courseKey: string; date: string; state: string; page?: number | null; unresolved?: number; section?: unknown }[] };
+    return body as { recordings: { courseKey: string; date: string; state: string; page?: number | null; unresolved?: number; section?: unknown }[];
+      runs: { run: { recording: { courseKey: string }; typoReview?: string } }[] };
   };
   return { recording, read };
 }
@@ -85,4 +87,12 @@ test("U46.2: a mapped recording names the section its first mapped span sits und
   await s.recording("6", "2026-2/F101/01", "mapped", { heading: "3장 스택", page: 2, anchorId: "h" });
   assert.deepEqual((await s.read()).recordings.find(r => r.courseKey === "2026-2/F101/01"), { recording: "6".repeat(64),
     courseKey: "2026-2/F101/01", date: "2026-12-14", state: "mapped", page: 4, section: { heading: "3장 스택", page: 2 }, unresolved: 1 });
+});
+
+test("U48.2: each served run says whether the typo stage ran; a run stored before it reads as not enabled", async () => {
+  const s = await seeded();
+  await s.recording("7", "2026-2/G101/01", "mapped");
+  await s.recording("8", "2026-2/H101/01", "mapped", undefined, "no-student-key");
+  const runs = new Map((await s.read()).runs.map(r => [r.run.recording.courseKey, r.run.typoReview]));
+  assert.deepEqual([runs.get("2026-2/G101/01"), runs.get("2026-2/H101/01")], ["not-enabled", "no-student-key"]);
 });

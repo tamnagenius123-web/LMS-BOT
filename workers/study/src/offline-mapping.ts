@@ -1,13 +1,14 @@
 import { refKey, sameTenantRef, type ArtifactRef, type EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import {
-  MAPPING_ALGORITHM, mapTranscriptToAnchors, type AttributedRecording, type MappingAttemptData, type MappingAttemptStatus,
-  type MappingRunData, type MappingTranscript,
+  MAPPING_ALGORITHM, acceptTextbookTypos, mapTranscriptToAnchors, type AttributedRecording, type MappingAttemptData,
+  type MappingAttemptStatus, type MappingRunData, type MappingTranscript, type TextbookTypoPort,
 } from "../../../packages/contracts/src/offline-mapping.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { TranscriptData } from "../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { latestAnchoredMaterials } from "../../../packages/vault/src/course-materials.js";
+import type { MaterialAnchor } from "../../../packages/contracts/src/material-anchors.js";
 import { MaterialAnchorStore } from "../../../packages/vault/src/material-anchors.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
@@ -66,7 +67,10 @@ function isRecordingInput(input: unknown): input is MapRecordingInput {
 }
 
 export class OfflineMappingStore {
-  constructor(private readonly deps: { objects: ObjectStorePort; vault: VaultStore; now: () => string; release: string }) {}
+  // typos: the U48.2 reasoning stage. Unbound in production until its task type is admitted (ROUND5_DELTA section 1.3):
+  // every run then records typoReview "not-enabled" and proposes no typo.
+  constructor(private readonly deps: { objects: ObjectStorePort; vault: VaultStore; now: () => string; release: string;
+    typos?: TextbookTypoPort }) {}
 
   // The course's current collected materials that have anchors, for this student only: U46.1's
   // owner-scoped read (each material at its head revision, and only while that head is anchored).
@@ -108,6 +112,10 @@ export class OfflineMappingStore {
     return this.mapResolved(input, transcript.data as TranscriptData);
   }
 
+  private reviewTypos(input: OfflineMapInput, run: MappingRunData, anchors: readonly MaterialAnchor[]) {
+    return reviewTyposFor(this.deps.typos, input, run, anchors);
+  }
+
   private async mapResolved(input: OfflineMapInput, data: MappingTranscript): Promise<OfflineMapOutput> {
     const store = new MaterialAnchorStore(this.deps.objects, input.tenantId);
     const anchors = [];
@@ -119,6 +127,7 @@ export class OfflineMappingStore {
     let run: MappingRunData;
     try { run = mapTranscriptToAnchors(input.transcript, data, input.recording, anchors); }
     catch (error) { return { status: "refused", reason: (error as Error).message }; }
+    run = await this.reviewTypos(input, run, anchors);
 
     const materialKeys = input.materials.map(refKey).sort();
     const artifactId = "offline-mapping:" + await hashValue([input.transcript.artifactId, input.transcript.revisionId, materialKeys]);
@@ -135,6 +144,23 @@ export class OfflineMappingStore {
     const mapped = run.results.filter(r => r.state === "mapped").length;
     return { status: "mapped", mapping: published.ref, publication: published.status, mapped, unresolved: run.results.length - mapped };
   }
+}
+
+// U48.2: ask the typo stage about each mapped span (its verbatim speech and its anchored block) and keep only proposals
+// that quote that block verbatim. The mapping itself never depends on the stage: a failure publishes it without typos.
+async function reviewTyposFor(port: TextbookTypoPort | undefined, input: OfflineMapInput, run: MappingRunData,
+  anchors: readonly MaterialAnchor[]): Promise<MappingRunData> {
+  if (!port) return { ...run, typoReview: "not-enabled" };
+  const blocks = new Map(anchors.map(a => [a.anchorId, { blockIndex: a.block.index, page: a.page, text: a.block.text }]));
+  const spans = run.results.flatMap(r => r.state === "mapped" && r.primary && blocks.has(r.primary.anchorId) ? [{
+    segmentIndex: r.span.segmentIndex, lecturerSpeech: r.lecturerSpeech, anchorId: r.primary.anchorId,
+    materialText: blocks.get(r.primary.anchorId)!.text, page: r.primary.page }] : []);
+  if (spans.length === 0) return { ...run, typoReview: "checked" };
+  try {
+    const reply = await port.propose({ tenantId: input.tenantId, userId: input.userId, runId: input.runId, spans });
+    if (reply.status === "no-student-key") return { ...run, typoReview: "no-student-key" };
+    return { ...run, results: acceptTextbookTypos(run.results, reply, blocks), typoReview: "checked" };
+  } catch { return { ...run, typoReview: "failed" }; }
 }
 
 export function offlineMappingAction(store: OfflineMappingStore): ActionRegistration<OfflineMapInput, OfflineMapOutput> {

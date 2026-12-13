@@ -94,8 +94,6 @@ test("once the student's route is ready, the parked lecture resumes with the pin
   await s.pipeline.run(s.authority, async () => {}, s.receipt);
   s.f.grant();
   await s.pipeline.run(s.authority, async () => {});
-  assert.deepEqual(s.calls, ["media-resolve.resolve", "media-transcribe.transcribe"], "a resumed cursor advances one step per run");
-  await s.pipeline.run(s.authority, async () => {});
   assert.deepEqual(s.calls, ["media-resolve.resolve", "media-transcribe.transcribe", "media-stitch.stitch"]);
   assert.deepEqual(s.profiles, [MAI_TRANSCRIBE_PROFILE], "transcription is requested with the recordings' pinned profile");
   const cursor = await s.pipeline.read(s.owner, s.video);

@@ -123,9 +123,8 @@ test("a budget wait maps to the OR05 waiting_budget state and resumes on a later
   assert.deepEqual([waiting?.step, waiting?.state, waiting?.reason], ["transcribe", "waiting_budget", "waiting_budget: daily cap reached"]);
   budget = true;
   await pipeline.run(authority, authorize);
-  assert.equal((await pipeline.read(owner, video))?.state, "running", "the next run resumes transcription and advances");
-  await pipeline.run(authority, authorize);
-  assert.equal((await pipeline.read(owner, video))?.state, "completed");
+  // LV02.2: a resumed cursor walks on as far as it can in one visit, like a freshly drained one.
+  assert.equal((await pipeline.read(owner, video))?.state, "completed", "the next run resumes transcription and reaches the stitched transcript");
 });
 
 test("an unbound media action blocks instead of failing, and a refused dispatch fails", async () => {
