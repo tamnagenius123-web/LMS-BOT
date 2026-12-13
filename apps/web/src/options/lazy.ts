@@ -1,10 +1,11 @@
 import type { AppContext, OptionId, OptionUI } from "../core/types.js";
 
 // DP04.18: an option the student is not using is carried in the document as inert text
-// (<script type="text/plain" data-lms-option="x">, written by apps/web/build.mjs) and evaluated only when it is first
+// (<script type="text/x-lms-option" data-lms-option="x">, written by apps/web/build.mjs) and evaluated only when it is first
 // needed: the switcher reads its css right before mounting it. Evaluation inserts an inline <script> element (which runs
 // synchronously, so the switcher API stays synchronous) — never eval or new Function, so a future CSP can allow it by
-// hash. The option bundle registers itself on globalThis.__lmsOptionLoaded and takes shared modules from the main bundle.
+// hash: DP04.24's serve-time CSP hashes every script typed text/x-lms-option, so the inserted text must stay byte-identical
+// to the carried text (no wrapping, nothing added). The option bundle registers itself on globalThis.__lmsOptionLoaded and takes shared modules from the main bundle.
 
 declare global { var __lmsOptionLoaded: Partial<Record<OptionId, OptionUI>> | undefined }
 
@@ -16,7 +17,7 @@ export function lazyOption(id: OptionId, name: string, doc: Document = document)
   let loaded: OptionUI | undefined;
   const load = (): OptionUI => {
     if (loaded) return loaded;
-    const source = doc.querySelector<HTMLScriptElement>(`script[type="text/plain"][data-lms-option="${id}"]`);
+    const source = doc.querySelector<HTMLScriptElement>(`script[type="text/x-lms-option"][data-lms-option="${id}"]`);
     if (!source?.textContent) throw new Error(`option ${id} is not carried in this document`);
     const run = doc.createElement("script");
     run.dataset.lmsOptionLoaded = id;

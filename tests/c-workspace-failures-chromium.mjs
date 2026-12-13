@@ -104,7 +104,7 @@ try {
       t.net.heal();
       await retry.focus(); await t.page.keyboard.press("Enter");
       await t.pane.getByText("연결됨").waitFor();
-      assert.equal(await t.focused(), "Google Workspace", at("focus moves to the pane heading once the retry button is gone"));
+      assert.equal(await t.focused(), "Google Workspace 연결", at("focus moves to the pane heading once the retry button is gone"));
       await t.settled(at("status healed")); await t.context.close();
     });
     // 3. A run answers 403: the operation fails with a named reason, the typed draft is kept, focus stays on the button.

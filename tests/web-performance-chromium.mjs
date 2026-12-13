@@ -32,9 +32,9 @@ const ITEMS = [{ itemId: "notice-1", kind: "notice", title: "합성 공지", bod
 export const SLOW_4G = { rttMs: 150, downKbps: 1600 };
 
 // ---------- document composition (exact, from the built file) ----------
-// The executable script runs on load; options carried inert (text/plain) are parsed only when a student chooses one.
+// The executable script runs on load; options carried inert (text/x-lms-option) are parsed only when a student chooses one.
 const executable = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
-const inert = [...html.matchAll(/<script type="text\/plain" data-lms-option="[a-z]">([\s\S]*?)<\/script>/g)].reduce((n, m) => n + Buffer.byteLength(m[1]), 0);
+const inert = [...html.matchAll(/<script type="text\/x-lms-option" data-lms-option="[a-z]">([\s\S]*?)<\/script>/g)].reduce((n, m) => n + Buffer.byteLength(m[1]), 0);
 export const documentBytes = { html: Buffer.byteLength(html), htmlGzip: gzipSync(html).length,
   executableScript: Buffer.byteLength(executable), inertOptions: inert };
 

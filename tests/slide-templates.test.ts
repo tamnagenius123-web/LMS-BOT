@@ -74,12 +74,17 @@ test("a deck pinned to another template revision, or to an unknown template, is 
   assert.throws(() => validateReportDeck({ ...minimal, template: "bold-title", templateRevision: bold.revision }), /1\.\.5 bullets/);
 });
 
-test("one slot model feeds every target: bold-title slots come from its template, and the minimal-report Slides plan refuses it", async () => {
+test("one slot model feeds every target: bold-title slots come from its template, and the Slides plan places them from the same boxes", async () => {
   const deck = await courseDeck("bold-title");
   const cover = reportSlots(deck.slides[0]!, deck);
   assert.deepEqual(cover.map(s => s.name), bold.slides.cover.map(s => s.slot));
   assert.deepEqual(cover[1]!.box, [64, 200, 1152, 220]);
-  assert.throws(() => planSlidesExport(deck, tokens), /Slides plan covers minimal-report only, not bold-title/);
+  // SK03.15: the Slides plan places the cover title from the same slot box (1280×720 px → 9144000×5143500 EMU).
+  const shape = planSlidesExport(deck, tokens).requests.map(r => (r as { createShape?: { objectId: string; elementProperties: any } }).createShape)
+    .find(c => c?.objectId === "e_cover_title")!;
+  assert.deepEqual([shape.elementProperties.transform.translateX, shape.elementProperties.transform.translateY,
+    shape.elementProperties.size.width.magnitude, shape.elementProperties.size.height.magnitude],
+  [64, 200, 1152, 220].map(px => Math.round(px * 7143.75)));
 });
 
 // SK03.9 (memo C2): data-focus admits source-bound stats and a chart; nothing else does.
