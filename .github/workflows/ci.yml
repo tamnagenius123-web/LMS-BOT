@@ -25,9 +25,13 @@ jobs:
         run: |
           python3 -B -m unittest discover -s ci/policy -p 'test_*.py'
           if [[ -n "$PR_HEAD" ]]; then
+            # PRs add row files only; main regenerates decisions.tsv. Regenerate
+            # in a scratch copy of the PR head: it must succeed (every row file
+            # valid, no index row without a source file). The committed index
+            # may lag main and is not compared.
             index_tree=$(mktemp -d)
             git archive "$PR_HEAD" decisions.tsv decisions/rows scripts/decisions-index.py | tar -x -C "$index_tree"
-            python3 -B "$index_tree/scripts/decisions-index.py" --check
+            python3 -B "$index_tree/scripts/decisions-index.py"
           fi
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
