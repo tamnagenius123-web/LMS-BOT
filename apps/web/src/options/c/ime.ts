@@ -8,8 +8,10 @@
 // handlers as it would for Latin input.
 const IME_KEYS = new Set(["Enter", "Escape", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
-/** True while the key belongs to an IME composition. */
-export const composing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
+import { composing } from "../../core/ime.js";
+
+/** True while the key belongs to an IME composition (core's test, shared with the sign-in sheet; U105). */
+export { composing };
 
 /** Installs the guard on `target` (the window) and returns its remover. */
 export function guardComposition(target: Window): () => void {

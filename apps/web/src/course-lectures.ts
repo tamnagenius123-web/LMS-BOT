@@ -35,7 +35,8 @@ const compared = z.strictObject({ status: z.literal("compared") });
 const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), sourceRef: ref, bundleRef: ref, transcriptRef: ref.nullable(),
   status: z.enum(["complete", "partial", "processing", "failed"]), segments: z.array(segment), gaps: z.array(gap),
   highlights: z.array(highlight), highlightStatus: z.enum(["unavailable", "ready"]), noticeComparison: comparison.optional(),
-  waiting: z.enum(["speech_route_required", "speech_key_rejected"]).optional(),
+  waiting: z.enum(["speech_route_required", "speech_key_rejected", "media_retrying"]).optional(),
+  gaveUp: z.literal(true).optional(),
   stoppedAt: z.enum(LECTURE_STEPS).optional(),
   removed: z.literal(true).optional(),
 }).refine(value => {
@@ -185,8 +186,12 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
         // U62: a stopped lecture says why.
         if (lecture.waiting === "speech_key_rejected" && lecture.status === "processing")
           article.append(el("p", "강의 전사에 연결한 OpenRouter 키가 거절됐어요. 설정에서 키를 확인해 주세요."));
+        // U99: a passing media fault is retried on a later collection; a lecture whose retries ran out says it tried.
+        if (lecture.waiting === "media_retrying" && lecture.status === "processing")
+          article.append(el("p", "영상을 가져오는 중 일시적인 문제가 있어 다음 수집 때 다시 시도해요."));
         if (lecture.stoppedAt && lecture.status === "failed")
-          article.append(el("p", `${STEP_NAMES[lecture.stoppedAt]} 단계에서 멈췄어요.`));
+          article.append(el("p", lecture.gaveUp ? `${STEP_NAMES[lecture.stoppedAt]} 단계에서 여러 번 시도했지만 멈췄어요.`
+            : `${STEP_NAMES[lecture.stoppedAt]} 단계에서 멈췄어요.`));
         const spoken: { startSeconds: number; endSeconds: number; node: HTMLElement }[] = [];
         for (const segment of lecture.segments) {
           const text = el("p", segment.text); text.style.whiteSpace = "pre-wrap";
