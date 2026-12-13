@@ -257,6 +257,15 @@ const NARROW = "(max-width: 640px)";
 const SCRIM_QUIET_MS = 600;
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex='-1'])";
 
+/** DP04.39: the one line the gate says when it is opened from a dialog that holds the student's work. */
+export const KEPT_WORK_NOTICE = "로그인하면 새 세션이 시작되고 지금 열린 창과 그 안의 내용이 닫혀요. 필요한 내용은 먼저 복사해 두세요.";
+/** Typed text in a field, or a draft the surface marked as the student's work ([data-lms-kept]). */
+function holdsWork(dialog: HTMLElement): boolean {
+  if (dialog.querySelector("[data-lms-kept]")) return true;
+  return [...dialog.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type]), input[type=text], input[type=search]")]
+    .some(field => field.value.trim() !== "");
+}
+
 export function createGateSheet(d: GateSheetDeps): GateSheet {
   const { doc, live, memory } = d;
   const win = doc.defaultView;
@@ -428,6 +437,12 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     const modal = opener?.closest<HTMLDialogElement>("dialog[open]") ?? null;
     if (modal && el.parentNode) { home = { parent: el.parentNode, next: el.nextSibling }; modal.append(el); }
     root = el; panel = build(el); opened = true; shown = null; quietUntil = 0;
+    // DP04.39: a sign-in starts a new session, which is an account change (DP04.19 isolation): the dialog and what the
+    // student has in it close. Said before they submit, only when the dialog holds their work, so they can copy it first.
+    if (modal && holdsWork(modal)) {
+      const notice = make("p", "lms-gate__notice", KEPT_WORK_NOTICE); notice.setAttribute("role", "note");
+      part.title.after(notice);
+    }
     // code-2: an answer given before this opening is not replayed as if it were current (the form comes back).
     memory.opened();
     if (handle) { restore = d.slot(part.slot); undescribe = describeIdField(handle.section, TRUST_LINE_ID.sheet); }
