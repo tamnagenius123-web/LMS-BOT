@@ -1,5 +1,6 @@
 import { expiredBlock, SESSION_EXPIRED } from "./session-expired.js";
 import { loadMappingSummary, type MappingSummaryLoad } from "./alignment-client.js";
+import { sectionWords } from "./alignment-review.js";
 import type { RecordingMappingSummary } from "../../../../packages/contracts/src/offline-mapping-wire.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
 import { readStudySource, studyBlockLabel, studyExcerpt, type DraftPin, type StudyEvidence } from "./study-drafts.js";
@@ -171,7 +172,8 @@ function show(b: MappingBlock, result: MappingSummaryLoad): void {
     }
     row.querySelector("b")!.textContent = `${b.names.get(r.courseKey) ?? r.courseKey} · ${r.date}`;
     row.querySelector("div")!.textContent = r.state === "mapped"
-      ? `${r.page === null ? "교재 위치 (쪽 정보 없음)" : "교재 p." + r.page} · 미해결 ${r.unresolved}` : stateWords[r.state];
+      ? [r.page === null ? "교재 위치 (쪽 정보 없음)" : "교재 p." + r.page, sectionWords(r.section), `미해결 ${r.unresolved}`]
+        .filter(Boolean).join(" · ") : stateWords[r.state];
     const review = row.querySelector<HTMLButtonElement>("button[data-align-review]");
     if (r.state === "mapped" && !review) {
       const button = doc.createElement("button");
