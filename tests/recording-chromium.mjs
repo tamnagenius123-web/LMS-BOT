@@ -1,7 +1,6 @@
 // After web build: LMS_E2E_HTML=apps/web/dist/index.html LMS_CHROMIUM_BIN=<Chromium> node --import tsx tests/recording-chromium.mjs
 // Only synthetic committed media, local transport and local SQLite; no microphone or provider connection.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -15,6 +14,7 @@ import { guardedSpeechPort } from "../packages/providers/src/speech-gate.ts";
 import { MAI_TRANSCRIBE_PROFILE, VERIFIED_SPEECH_PROFILES } from "../packages/providers/src/openrouter-speech.ts";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.ts";
+import { spawnChromium, stopChromium } from "./chromium-process.ts";
 
 const binary = process.env.LMS_CHROMIUM_BIN;
 const htmlPath = process.env.LMS_E2E_HTML;
@@ -79,10 +79,9 @@ try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   origin = `http://127.0.0.1:${server.address().port}`;
-  browser = spawn(binary, ["--headless", "--disable-background-networking", "--disable-component-update",
+  browser = spawnChromium(binary, ["--headless", "--disable-background-networking", "--disable-component-update",
     "--no-first-run", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND,EXCLUDE 127.0.0.1",
-    "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--user-data-dir=${join(dir, "chrome")}`, "about:blank"],
-  { stdio: "ignore" });
+    "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--user-data-dir=${join(dir, "chrome")}`, "about:blank"]);
   let launchError, port;
   browser.on("error", error => { launchError = error; });
   async function until(read, message) {
@@ -203,11 +202,7 @@ try {
 } finally {
   for (const pending of requests) pending.release();
   socket?.close();
-  if (browser && browser.exitCode === null && browser.signalCode === null && browser.pid) {
-    const exited = once(browser, "exit"); browser.kill("SIGTERM");
-    await Promise.race([exited, delay(3_000)]);
-    if (browser.exitCode === null && browser.signalCode === null) { browser.kill("SIGKILL"); await exited; }
-  }
+  await stopChromium(browser);
   server.closeAllConnections();
   await new Promise(resolve => server.close(resolve));
   db.close();
