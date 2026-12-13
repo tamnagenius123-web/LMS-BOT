@@ -108,7 +108,7 @@ export function validateReportDeck(deck: ReportDeckSpec): void {
 }
 
 // ---------- render ----------
-type Box = [x: number, y: number, w: number, h: number];
+export type Box = [x: number, y: number, w: number, h: number];
 const esc = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const script = (text: string) => /[ᄀ-ᇿ㄰-㆏가-힣]/.test(text) ? "ko" : "latin";
 function slot(name: string, [x, y, w, h]: Box, role: { type: string; color: string } | null, inner: string, plain: string): string {
@@ -118,40 +118,59 @@ function slot(name: string, [x, y, w, h]: Box, role: { type: string; color: stri
 const text = (name: string, box: Box, type: string, color: string, value: string) => slot(name, box, { type, color }, esc(value), value);
 const rule = (name: string, box: Box, role: string) => `<div class="slot" data-slot="${name}" style="left:${box[0]}px;top:${box[1]}px;width:${box[2]}px;height:${box[3]}px;background:var(--slide-${role})"></div>`;
 
-function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
+/** One placed slot of a minimal-report slide: the single geometry and content source for every target (the HTML
+ *  renderer below, and the Google Slides plan in slides-export-plan.ts). Order is paint order. */
+export type ReportSlot =
+  | { kind: "text"; name: string; box: Box; type: string; color: string; text: string }
+  | { kind: "rule"; name: string; box: Box; color: string }
+  | { kind: "bullets"; name: string; box: Box; type: "body"; color: "ink"; bullets: readonly ReportBullet[] }
+  | { kind: "sources"; name: string; box: Box; type: "caption"; color: "ink-muted"; sources: readonly ReportSource[] };
+
+export function reportSlots(slide: ReportSlide, deck: ReportDeckSpec): ReportSlot[] {
   const source = (k: string) => deck.sources.find(s => s.key === k)!;
-  const cite = (k: string) => `<sup class="cite" data-cite="${esc(k)}">[${esc(k.slice(1))}]</sup>`;
-  let slots: string;
+  const t = (name: string, box: Box, type: string, color: string, text: string): ReportSlot => ({ kind: "text", name, box, type, color, text });
   switch (slide.type) {
     case "cover":
-      slots = text("kicker", [64, 150, 700, 24], "kicker", "primary", slide.kicker) + text("title", [64, 186, 900, 170], "display", "ink", slide.title)
-        + rule("rule", [64, 372, 72, 3], "primary") + text("subtitle", [64, 396, 760, 64], "subheading", "ink-muted", slide.subtitle)
-        + text("meta", [64, 620, 900, 24], "caption", "ink-subtle", slide.meta);
-      break;
+      return [t("kicker", [64, 150, 700, 24], "kicker", "primary", slide.kicker), t("title", [64, 186, 900, 170], "display", "ink", slide.title),
+        { kind: "rule", name: "rule", box: [64, 372, 72, 3], color: "primary" }, t("subtitle", [64, 396, 760, 64], "subheading", "ink-muted", slide.subtitle),
+        t("meta", [64, 620, 900, 24], "caption", "ink-subtle", slide.meta)];
     case "section":
-      slots = text("index", [64, 250, 200, 90], "display", "ink-subtle", slide.index) + text("title", [64, 330, 1000, 60], "title", "ink", slide.title)
-        + text("desc", [64, 404, 800, 36], "body", "ink-muted", slide.desc);
-      break;
+      return [t("index", [64, 250, 200, 90], "display", "ink-subtle", slide.index), t("title", [64, 330, 1000, 60], "title", "ink", slide.title),
+        t("desc", [64, 404, 800, 36], "body", "ink-muted", slide.desc)];
     case "content": {
-      const items = slide.bullets.map(b => `<li data-sources="${esc(b.sources.join(" "))}">${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("");
       const used = [...new Set(slide.bullets.flatMap(b => b.sources))];
       // Grouped by source so the footer stays one line: "출처 · title: [1] p. 1, [2] p. 2".
       const byTitle = new Map<string, string[]>();
       for (const k of used) byTitle.set(source(k).title, [...byTitle.get(source(k).title) ?? [], `[${k.slice(1)}] ${source(k).locator}`]);
       const footer = "출처 · " + [...byTitle].map(([title, refs]) => `${title}: ${refs.join(", ")}`).join(" · ");
-      slots = text("kicker", [64, 56, 600, 24], "kicker", "primary", slide.kicker) + text("title", [64, 84, 1152, 48], "heading", "ink", slide.title)
-        + rule("rule", [64, 148, 1152, 1], "hairline")
-        + slot("bullets", [64, 176, 1152, 440], { type: "body", color: "ink" }, `<ul>${items}</ul>`, slide.bullets.map(b => b.text).join(""))
-        + text("footer", [64, 672, 1152, 24], "caption", "ink-subtle", footer);
-      break;
+      return [t("kicker", [64, 56, 600, 24], "kicker", "primary", slide.kicker), t("title", [64, 84, 1152, 48], "heading", "ink", slide.title),
+        { kind: "rule", name: "rule", box: [64, 148, 1152, 1], color: "hairline" },
+        { kind: "bullets", name: "bullets", box: [64, 176, 1152, 440], type: "body", color: "ink", bullets: slide.bullets },
+        t("footer", [64, 672, 1152, 24], "caption", "ink-subtle", footer)];
     }
-    case "closing": {
-      const lines = slide.sources.map(k => source(k)).map(s => `<li data-source="${esc(s.key)}">[${esc(s.key.slice(1))}] ${esc(s.title)} · ${esc(s.locator)} · ${esc(s.artifactId)}@${esc(s.revisionId)}</li>`).join("");
-      slots = text("title", [64, 280, 1000, 60], "title", "ink", slide.title)
-        + slot("sources", [64, 380, 1000, 288], { type: "caption", color: "ink-muted" }, `<ol class="sources">${lines}</ol>`, slide.sources.map(k => source(k).title).join(""));
-      break;
-    }
+    case "closing":
+      return [t("title", [64, 280, 1000, 60], "title", "ink", slide.title),
+        { kind: "sources", name: "sources", box: [64, 380, 1000, 288], type: "caption", color: "ink-muted", sources: slide.sources.map(source) }];
+    default:
+      // A slide type without a composition is refused, never skipped (no target may silently drop a slide).
+      throw new Error(`minimal-report has no composition for slide type ${(slide as { type: string }).type}`);
   }
+}
+
+function renderSlide(slide: ReportSlide, deck: ReportDeckSpec): string {
+  const cite = (k: string) => `<sup class="cite" data-cite="${esc(k)}">[${esc(k.slice(1))}]</sup>`;
+  const slots = reportSlots(slide, deck).map(s => {
+    switch (s.kind) {
+      case "text": return text(s.name, s.box, s.type, s.color, s.text);
+      case "rule": return rule(s.name, s.box, s.color);
+      case "bullets": return slot(s.name, s.box, { type: s.type, color: s.color },
+        `<ul>${s.bullets.map(b => `<li data-sources="${esc(b.sources.join(" "))}">${esc(b.text)}${b.sources.map(cite).join("")}</li>`).join("")}</ul>`,
+        s.bullets.map(b => b.text).join(""));
+      case "sources": return slot(s.name, s.box, { type: s.type, color: s.color },
+        `<ol class="sources">${s.sources.map(src => `<li data-source="${esc(src.key)}">[${esc(src.key.slice(1))}] ${esc(src.title)} · ${esc(src.locator)} · ${esc(src.artifactId)}@${esc(src.revisionId)}</li>`).join("")}</ol>`,
+        s.sources.map(src => src.title).join(""));
+    }
+  }).join("");
   return `<section class="slide" data-slide="${esc(slide.id)}" data-type="${slide.type}">${slots}</section>`;
 }
 
