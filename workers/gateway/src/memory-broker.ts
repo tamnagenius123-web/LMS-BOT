@@ -428,32 +428,36 @@ export interface MemoryBrokerEnv extends Pick<BrowserAuthEnv, "APP_SESSIONS">, M
   MEMORY_AUDIT?: AuditPort;
 }
 
+/** DP04.37: every answer of the memory routes, refusals and failures included, is personal and never cached. */
+const privateJson = (body: unknown, init: ResponseInit) =>
+  Response.json(body, { ...init, headers: { ...init.headers as Record<string, string> | undefined, "cache-control": "private, no-store" } });
+
 export async function handleMemoryProposal(request: Request, env: MemoryBrokerEnv): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin)
-    return Response.json({ ok: false }, { status: 403 });
+    return privateJson({ ok: false }, { status: 403 });
   const token = sessionCookie(request);
-  if (!token) return Response.json({ ok: false }, { status: 401 });
-  if (!env.APP_SESSIONS) return Response.json({ ok: false }, { status: 503 });
+  if (!token) return privateJson({ ok: false }, { status: 401 });
+  if (!env.APP_SESSIONS) return privateJson({ ok: false }, { status: 503 });
   let auth: Awaited<ReturnType<typeof readAppSession>>;
   try { auth = await readAppSession(token, env.APP_SESSIONS); }
-  catch { return Response.json({ ok: false }, { status: 503 }); }
-  if (!auth) return Response.json({ ok: false }, { status: 401 });
-  if (!mayAccessStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
+  catch { return privateJson({ ok: false }, { status: 503 }); }
+  if (!auth) return privateJson({ ok: false }, { status: 401 });
+  if (!mayAccessStudentMemory(auth)) return privateJson({ ok: false }, { status: 403 });
   const input = inputSchema.safeParse(await request.json().catch(() => null));
   const isProjection = url.pathname === "/memory/projections";
   const isEvidence = url.pathname === "/memory/evidence";
   const isStudentDecision = url.pathname === "/api/student/memory/decisions";
   if (!input.success || isProjection !== (input.data.action === "read-projection")
     || isEvidence !== (input.data.action === "read-evidence" || input.data.action === "read-original"))
-    return Response.json({ ok: false }, { status: 400 });
+    return privateJson({ ok: false }, { status: 400 });
   if (isStudentDecision) {
-    if (!mayManageOwnStudentMemory(auth)) return Response.json({ ok: false }, { status: 403 });
+    if (!mayManageOwnStudentMemory(auth)) return privateJson({ ok: false }, { status: 403 });
     if (!["keep", "edit-and-keep", "edit-confirmed", "not-now", "dont-remember", "delete"].includes(input.data.action))
-      return Response.json({ ok: false }, { status: 400 });
+      return privateJson({ ok: false }, { status: 400 });
   }
   const { MEMORY_BROKER: broker, MEMORY_AUDIT: audit } = env;
-  if (!broker || !audit) return Response.json({ ok: false }, { status: 503 });
+  if (!broker || !audit) return privateJson({ ok: false }, { status: 503 });
   const actionId = isProjection ? "memory.projection" : isEvidence ? "memory.evidence" : isStudentDecision ? "student.memory-decision" : "memory.proposal";
   const capability = isProjection || isEvidence || isStudentDecision ? "read-source" : "write-internal";
   const result = await dispatchAction(auth, { requestId: "memory:" + input.data.requestId, tenantId: auth.tenantId,
@@ -475,7 +479,7 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
       return broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, value);
     },
   }, audit, time);
-  if (!result.ok) return Response.json({ ok: false, code: result.code }, {
+  if (!result.ok) return privateJson({ ok: false, code: result.code }, {
     status: result.code === "permission_denied" ? 403 : result.code === "request_conflict" ? 409 : 503 });
   let output = result.value;
   if (isProjection || isEvidence) {
@@ -484,9 +488,9 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
       return current && current.tenantId === auth.tenantId && current.userId === auth.userId
         && mayAccessStudentMemory(current) && current.enabledCapabilities.includes("read-source");
     };
-    if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
+    if (!await mayDisclose()) return privateJson({ ok: false }, { status: 403 });
     if (input.data.action === "read-original") {
-      if (!mayManageOwnStudentMemory(auth)) return Response.json({}, { status: 403 });
+      if (!mayManageOwnStudentMemory(auth)) return privateJson({}, { status: 403 });
       const owner = { tenantId: auth.tenantId, userId: auth.userId };
       const intent = input.data;
       return readMemoryOriginal(env, owner, intent, () => broker.handle(owner, intent), async () => {
@@ -497,8 +501,8 @@ export async function handleMemoryProposal(request: Request, env: MemoryBrokerEn
       });
     }
     try { output = await broker.handle({ tenantId: auth.tenantId, userId: auth.userId }, input.data); }
-    catch { return Response.json({ ok: false }, { status: 503 }); }
-    if (!await mayDisclose()) return Response.json({ ok: false }, { status: 403 });
+    catch { return privateJson({ ok: false }, { status: 503 }); }
+    if (!await mayDisclose()) return privateJson({ ok: false }, { status: 403 });
   }
-  return Response.json(output, { status: output.status, headers: { "cache-control": "private, no-store" } });
+  return privateJson(output, { status: output.status });
 }

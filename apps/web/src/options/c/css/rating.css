@@ -11,6 +11,6 @@
 .c-rate-reasons legend { width: 100%; margin-bottom: 4px; color: var(--muted); }
 .c-rate-chip { display: inline-flex; align-items: center; gap: 4px; padding: 6px 10px; min-height: 36px; border: 1px solid var(--line); border-radius: 999px; }
 .c-rate-field { display: grid; gap: 4px; color: var(--muted); }
-.c-rate-field input, .c-rate-field select { min-height: 36px; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; background: var(--field); color: var(--ink); max-width: 100%; }
+.c-rate-field input, .c-rate-field select { min-height: 36px; border: 1px solid var(--field-edge); border-radius: 8px; padding: 4px 8px; background: var(--field); color: var(--ink); max-width: 100%; }
 .c-rate-msg { margin: 0; min-height: 1em; color: var(--muted); }
 .c-rate-msg:empty { display: none; }

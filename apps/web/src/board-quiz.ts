@@ -4,8 +4,21 @@ import { courseNotePageSchema } from "../../../packages/contracts/src/student-co
 import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
 import type { AppContext } from "./core/types.js";
 
+// SK05.3: a quiz card carries its stored item's answer-free attempt view (id, revisions, prompt, choices, topic).
+const attemptItem = z.object({ id: z.string().min(1), revision: z.string().min(1), sourceRevision: z.string().min(1),
+  prompt: z.string().min(1), choices: z.array(z.string().min(1)).min(2).max(8), topic: z.string() });
 const quiz = z.object({ proposal: z.object({ kind: z.literal("board-quiz"), title: z.string().max(320),
-  steps: z.array(z.object({ kind: z.literal("add-card"), sourceId: z.string(), title: z.string().min(1), text: z.string().min(1) })).min(1).max(8) }) });
+  steps: z.array(z.object({ kind: z.literal("add-card"), sourceId: z.string(), title: z.string().min(1), text: z.string().min(1),
+    quizId: z.string().min(1).optional(), item: attemptItem.optional() })).min(1).max(8) }) });
+const revealSchema = z.object({ status: z.enum(["admitted", "repeat"]), reveal: z.object({
+  outcome: z.enum(["correct", "incorrect", "skipped"]), correctChoice: z.int().nullable(), answer: z.string(),
+  acceptedAnswers: z.array(z.string()), anchors: z.array(z.object({ anchor: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("body") }), z.object({ kind: z.literal("page"), page: z.number() }),
+    z.object({ kind: z.literal("time"), startSeconds: z.number(), endSeconds: z.number() }),
+    z.object({ kind: z.literal("span"), start: z.number(), end: z.number() })]) }).passthrough()) }) });
+const OUTCOME = { correct: "맞았어요", incorrect: "틀렸어요", skipped: "건너뛰었어요" } as const;
+const whereOf = (a: z.infer<typeof revealSchema>["reveal"]["anchors"][number]["anchor"]) => a.kind === "span"
+  ? `노트의 ${a.start + 1}–${a.end}번째 글자` : a.kind === "page" ? `${a.page}쪽` : a.kind === "time" ? `${a.startSeconds}–${a.endSeconds}초` : "노트 본문";
 // The owner-scoped note context also isolates attempts when options switch within one tab.
 const attempts = new Map<string, string>();
 
@@ -102,6 +115,7 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         if (pending !== ctl) return;
         if (courseNotePageSchema.parse(page).context !== context) throw new Error("409");
         for (const step of proposal.steps) {
+          if (step.quizId && step.item) { cards.append(attemptCard(step.quizId, step.item)); continue; }
           const card = doc.createElement("li"), title = doc.createElement("strong"), body = doc.createElement("p");
           title.textContent = step.title; body.textContent = step.text; body.style.whiteSpace = "pre-wrap";
           const accept = doc.createElement("button"); accept.type = "button"; accept.textContent = "이 화면에서 카드 수락";
@@ -123,6 +137,51 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         doc.dispatchEvent(new Event("student-proposal-finished"));
       }
     };
+    /** SK05.3: one quiz item. The answer is not here until the server scored the attempt; the attempt key is made once
+     *  per card, so a retry (or a resubmit after sign-in or offline) never stores a second response. */
+    function attemptCard(quizId: string, item: z.infer<typeof attemptItem>): HTMLLIElement {
+      const card = doc.createElement("li"), set = doc.createElement("fieldset"), legend = doc.createElement("legend");
+      const attemptKey = crypto.randomUUID(), name = "quiz-" + attemptKey;
+      let hintShown = false;
+      legend.textContent = item.prompt; set.append(legend);
+      const radios = item.choices.map((choice, i) => {
+        const label = doc.createElement("label"), radio = doc.createElement("input");
+        radio.type = "radio"; radio.name = name; radio.value = String(i);
+        label.append(radio, ` ${i + 1}. ${choice}`); label.style.display = "block"; set.append(label);
+        return radio;
+      });
+      const hint = doc.createElement("button"), hintText = doc.createElement("p"), submit = doc.createElement("button");
+      const retry = doc.createElement("button"), note = doc.createElement("p"), result = doc.createElement("div");
+      hint.type = submit.type = retry.type = "button";
+      hint.textContent = "힌트 보기"; submit.textContent = "답 제출"; retry.textContent = "다시 풀기"; retry.hidden = true;
+      note.setAttribute("aria-live", "polite"); // the shared expired block brings its own role=status, so this one is not
+      hint.onclick = () => { hintShown = true; hint.disabled = true; hintText.textContent = "주제 · " + (item.topic || "주제 없음"); };
+      const lock = (locked: boolean) => { for (const r of radios) r.disabled = locked; submit.hidden = locked; retry.hidden = !locked; };
+      retry.onclick = () => { result.replaceChildren(); lock(false); note.textContent = ""; };
+      submit.onclick = async () => {
+        const chosen = radios.findIndex(r => r.checked);
+        submit.disabled = true; note.textContent = "답을 저장하고 있어요.";
+        try {
+          const data = revealSchema.parse(await post("quiz-attempts", { quizId, itemId: item.id, itemRevision: item.revision,
+            sourceRevision: item.sourceRevision, choice: chosen < 0 ? null : chosen, hintShown, attemptKey }, new AbortController()));
+          const { reveal } = data, lines: string[] = [OUTCOME[reveal.outcome]];
+          if (data.status === "repeat") lines.push("처음 답이 기록돼 있어요");
+          if (reveal.correctChoice !== null) lines.push(`정답 · ${reveal.correctChoice + 1}. ${item.choices[reveal.correctChoice] ?? reveal.answer}`);
+          if (reveal.acceptedAnswers.length) lines.push("다른 정답 · " + reveal.acceptedAnswers.join(", "));
+          for (const a of reveal.anchors) lines.push("근거 · " + whereOf(a.anchor));
+          result.replaceChildren(...lines.map(text => { const p = doc.createElement("p"); p.textContent = text; return p; }));
+          note.textContent = ""; lock(true);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "";
+          if (message === "expired") note.replaceChildren(expiredBlock(doc));
+          else note.textContent = message === "409" ? "문제가 바뀌었어요. 퀴즈를 다시 만들어 주세요."
+            : message === "404" ? "이 문제를 찾지 못했어요." : error instanceof TypeError ? "네트워크에 연결하지 못했어요. 답은 저장되지 않았어요."
+            : "답을 저장하지 못했어요. 다시 제출해 주세요.";
+        } finally { submit.disabled = false; }
+      };
+      set.append(hint, hintText, submit, retry, note, result); card.append(set);
+      return card;
+    }
     doc.body.append(dialog);
     dialog.showModal();
   };

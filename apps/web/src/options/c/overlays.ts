@@ -4,7 +4,7 @@
 // credential: it explains, points at the school page and asks core to verify independently.
 import type { ViewModel } from "../../core/types.js";
 import type { AppC } from "./app.js";
-import { afterOverlayPops, overlayClosed, overlayOpened } from "./back.js";
+import { afterOverlayPops, overlayClosed, overlayOpened } from "../../core/back.js";
 import { $, $$, anim, cState, closest, done, E, esc, exitAnim, focusable, I, keepFocus, must, reduced, statusTag, wait } from "./kit.js";
 import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
 import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";

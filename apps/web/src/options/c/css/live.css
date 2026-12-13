@@ -54,7 +54,7 @@ dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]::backdrop { backgr
 :root[data-theme="dark"] dialog[aria-label="강의 노트로 보드 퀴즈 만들기"]::backdrop { background: rgba(0, 0, 0, .5); }
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] h2 { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 18px; font-weight: 800; letter-spacing: -.01em; line-height: 1.35; }
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] label { display: grid; gap: 4px; margin: 0 0 10px; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
-dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); color: var(--ink); box-shadow: var(--bevel); font: inherit; }
+dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] select { width: 100%; min-height: 38px; padding: 0 10px; border: 1px solid var(--field-edge); border-radius: var(--r-md); background: var(--field); color: var(--ink); box-shadow: var(--bevel); font: inherit; }
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button { display: inline-flex; align-items: center; justify-content: center; min-height: 36px; margin: 4px 8px 4px 0; padding: 4px 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; line-height: 1.35; text-align: center; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button[data-generate] { background: var(--ink); color: var(--pane); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
 dialog[aria-label="강의 노트로 보드 퀴즈 만들기"] button:disabled { opacity: .5; cursor: not-allowed; }
@@ -71,7 +71,7 @@ section[aria-label="저장된 강의 자료"] h3 { margin: 14px 0 4px; font-size
 section[aria-label="저장된 강의 자료"] p { margin: 6px 0; }
 section[aria-label="저장된 강의 자료"] > p:not([role]) { font-size: 13px; color: var(--muted); }
 section[aria-label="저장된 강의 자료"] label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 650; color: var(--ink-soft); }
-section[aria-label="저장된 강의 자료"] select { min-height: 36px; max-width: 100%; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--field); color: var(--ink); font: inherit; }
+section[aria-label="저장된 강의 자료"] select { min-height: 36px; max-width: 100%; padding: 0 10px; border: 1px solid var(--field-edge); border-radius: var(--r-md); background: var(--field); color: var(--ink); font: inherit; }
 section[aria-label="저장된 강의 자료"] button { min-height: 36px; padding: 0 14px; border-radius: var(--r-md); font-size: 13px; font-weight: 650; background: var(--pane); color: var(--ink); box-shadow: var(--bevel), inset 0 0 0 1px var(--line); }
 section[aria-label="저장된 강의 자료"] button:not(:disabled):hover { background: var(--field); }
 section[aria-label="저장된 강의 자료"] button:disabled { opacity: .5; cursor: not-allowed; }

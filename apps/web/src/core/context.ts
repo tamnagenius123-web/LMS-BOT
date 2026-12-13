@@ -347,6 +347,7 @@ export function boot(input: BootInput): AppContext {
           model.clock.iso.slice(0, 10)), key => names.get(key) ?? key);
       },
       renderReadback: host => live ? renderLiveReadback(host, model) : renderDemo(host, readback),
+      ...(live && { retryReads: () => live.retry?.() }),
       theme: resolvedTheme,
       reducedMotion: isReduced,
       // Live has no synthetic Connections dialog: the real account panel lives on the settings view.

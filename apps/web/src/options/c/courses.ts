@@ -72,7 +72,7 @@ export function initCourses(app: AppC): ViewMod {
     const one = sub && av.state === "ok" ? vm.courses.find(x => x.id === sub) : undefined;
     if (one) { renderCourse(one, vm); return; }
     const body = av.state === "ok" ? `<div class="cgrid">${vm.courses.map(c => liveCard(c, vm)).join("")}</div>`
-      : `<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">시간표</span><span class="tag line">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span></div><h3>${esc(av.reason)}</h3></div>${av.state === "loading" ? "" : '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>'}</div>`;
+      : `<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">시간표</span><span class="tag line">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span></div><h3>${esc(av.reason)}</h3></div>${av.state === "loading" ? "" : `${av.state === "unavailable" && ctx.ui.retryReads ? '<button class="btn btn-ghost btn-sm" type="button" data-c-retry>다시 확인</button>' : ""}<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>`}</div>`;
     must("#v-courses").innerHTML = `<div class="view-inner">
       <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${esc([vm.term?.label, courseCount(vm), vm.run.label, measuredRatio(vm)].filter(Boolean).join(" · "))}</span></div>
       ${body}
@@ -139,6 +139,7 @@ export function initCourses(app: AppC): ViewMod {
     }
   }
   must("#v-courses").addEventListener("click", e => {
+    if (closest(e, "[data-c-retry]")) { ctx.ui.retryReads?.(); return; }
     const go = closest(e, "[data-cp-go]"); if (go) { ctx.go(go.dataset.cpGo === "settings" ? "settings" : "today"); return; }
     const to = closest(e, "[data-to]"); if (to) { send(to.dataset.to ?? "", to.dataset.tc ?? ""); return; }
     const sk = closest(e, "[data-seek]"); if (sk) { seek(sk.dataset.seek ?? ""); return; }
