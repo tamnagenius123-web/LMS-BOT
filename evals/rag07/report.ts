@@ -1,7 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadEvalCorpus } from "./corpus.js";
+import type { DenseRun } from "./dense.js";
 import { runEvaluation, type EvalReport, type Metrics, type QueryResult } from "./harness.js";
+import { loadDenseRun } from "./run-paid.js";
 
 // RAG-07 report: the committed, deterministic summary of one harness run (memo §5.3). It names failing queries by id,
 // keeps development and protected apart, and lists what was not measured. Wall time is left out because it is not
@@ -16,7 +18,7 @@ const NOT_MEASURED = [
   "acceptance quality: the corpus is synthetic and not adjudicated by two Korean-speaking annotators over authorized sources",
 ];
 
-export function buildReport(run: EvalReport) {
+export function buildReport(run: EvalReport, dense?: DenseRun) {
   const failed = (rows: QueryResult[], f: (r: QueryResult) => boolean) => rows.filter(f).map(r => r.id);
   return {
     label: "synthetic, unadjudicated; not an acceptance result",
@@ -28,11 +30,14 @@ export function buildReport(run: EvalReport) {
         supportLost: failed(arm.queries, r => r.expect === "answer" &&
           !(r.supportSurvived.pack ?? r.supportSurvived.shortlist ?? r.supportSurvived.top10)),
         forbiddenInTop10: failed(arm.queries, r => r.forbiddenTop10),
-        missedAbstention: failed(arm.queries, r => r.expect === "abstain" && !r.abstained),
-        unnecessaryAbstention: failed(arm.queries, r => r.expect === "answer" && r.abstained),
+        missedAbstention: failed(arm.queries, r => r.expect === "abstain" && r.abstained === false),
+        unnecessaryAbstention: failed(arm.queries, r => r.expect === "answer" && r.abstained === true),
       },
     }),
-    notMeasured: NOT_MEASURED,
+    // The paid stage is shared by the dense arms; its receipts are reported once, without the rankings.
+    paidRun: dense ? { label: dense.label, model: dense.model, dimensions: dense.dimensions, usdPerToken: dense.usdPerToken,
+      calls: dense.calls, promptTokens: dense.promptTokens, costUsd: dense.costUsd, latencyMs: dense.latencyMs } : null,
+    notMeasured: dense ? NOT_MEASURED.filter(n => !n.startsWith("dense, hybrid-dense")) : NOT_MEASURED,
   };
 }
 export type Rag07Report = ReturnType<typeof buildReport>;
@@ -69,12 +74,19 @@ export function renderReport(report: Rag07Report): string {
     "- RAG-08: evaluate a pack admission rule that keeps whole support sets (for example, admit the members of a candidate's multi-source group or a relative-score cut) on the development split only, then confirm on the protected split; the threshold stays 0.2 until then.",
     "- RAG-08: evaluate an abstention policy that does not rest on one lexical top score (for example, required-term coverage or a verified-claim check before answering) against both correct and unnecessary abstention.",
     "- Owner: an adjudicated acceptance corpus over authorized sources, and a separately labelled paid run for the dense and Decider arms once their routes are settled.", "");
+  if (report.paidRun) {
+    const p = report.paidRun;
+    out.push("## Paid run (separately labelled)", "", `${p.label}. ${p.model} at ${p.dimensions} dimensions, ${p.usdPerToken} USD per prompt token (OpenRouter listing at run time): ` +
+      `${p.calls} calls, ${p.promptTokens} prompt tokens, ${p.costUsd} USD reported by the provider; embedding latency total ${p.latencyMs.total} ms, ` +
+      `p50 ${p.latencyMs.p50} ms, p95 ${p.latencyMs.p95} ms per call. The dense-only and hybrid-dense arms share this stage. Nothing was tuned.`, "");
+  }
   out.push("## Not run", "", ...report.arms.filter(a => a.status === "not-run").map(a => `- \`${a.id}\`: ${"reason" in a ? a.reason : ""}`), "",
     "## Not measured", "", ...report.notMeasured.map(n => "- " + n), "");
   return out.join("\n");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv.includes("--write")) {
-  const report = buildReport(await runEvaluation(loadEvalCorpus()));
+  const dense = loadDenseRun();
+  const report = buildReport(await runEvaluation(loadEvalCorpus(), { dense }), dense);
   writeFileSync(new URL("./REPORT.md", import.meta.url), renderReport(report));
 }
