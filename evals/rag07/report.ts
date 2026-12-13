@@ -58,6 +58,17 @@ export function renderReport(report: Rag07Report): string {
       `missed abstention ${a.failures.missedAbstention.join(", ") || "none"}; unnecessary abstention ${a.failures.unnecessaryAbstention.join(", ") || "none"}. ` +
       `Deleted items retrieved: ${a.invariants.deletedRetrieved}.` + (a.tokens ? ` Pack size max ${a.tokens.packChars.max} / mean ${a.tokens.packChars.mean} code points (budget ${a.tokens.packChars.budget}).` : ""), "");
   }
+  // Measured findings are computed from this run, so the drift test covers them too. Nothing here is tuned.
+  const arm = (id: string) => run.find(a => a.id === id)!;
+  const shortlist = arm("sidecar-plan-rerank").overall.supportFinal, pack = arm("sidecar-plan-rerank-pack").overall.supportFinal;
+  const abstain = Math.max(...run.map(a => a.overall.correctAbstention ?? 0));
+  out.push("## Measured findings (synthetic, not adjudicated)", "",
+    `- The shipped 0.2 grounded threshold drops whole support sets at the pack stage: minimal-support-set survival is ${cell(shortlist)} after the shortlist and ${cell(pack)} in the pack (sidecar-plan-rerank → sidecar-plan-rerank-pack). Lost: ${arm("sidecar-plan-rerank-pack").failures.supportLost.join(", ")}.`,
+    `- Correct abstention on unanswerable queries is at most ${cell(abstain)} in every run arm; a top-score threshold over lexical overlap does not separate tempting distractors from support.`, "",
+    "## Recommended follow-ups (not applied in RAG-07)", "",
+    "- RAG-08: evaluate a pack admission rule that keeps whole support sets (for example, admit the members of a candidate's multi-source group or a relative-score cut) on the development split only, then confirm on the protected split; the threshold stays 0.2 until then.",
+    "- RAG-08: evaluate an abstention policy that does not rest on one lexical top score (for example, required-term coverage or a verified-claim check before answering) against both correct and unnecessary abstention.",
+    "- Owner: an adjudicated acceptance corpus over authorized sources, and a separately labelled paid run for the dense and Decider arms once their routes are settled.", "");
   out.push("## Not run", "", ...report.arms.filter(a => a.status === "not-run").map(a => `- \`${a.id}\`: ${"reason" in a ? a.reason : ""}`), "",
     "## Not measured", "", ...report.notMeasured.map(n => "- " + n), "");
   return out.join("\n");

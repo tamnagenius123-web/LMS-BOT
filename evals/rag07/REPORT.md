@@ -99,6 +99,17 @@ Failures: support lost T09, T11, W15, E13, E14; forbidden in top-10 R01, R04, R0
 
 Failures: support lost R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M05, M06, M07, M08, M10, W03, W07, W08, W12, W14, W15, W17, W19, W20, W21, W22, W23, W24, E01, E02, E13, E14, E22; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W01, W02, W03, W04, W05, W07, W08, W10, W12, W15, W18, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12, W04, W05, W10; unnecessary abstention R06, T02, T05, T07, T09, T10, T11, F06, M05, M08, W03, W07, W14, W17, W19, W20, W21, W23, E01, E02, E13, E14. Deleted items retrieved: 0. Pack size max 674 / mean 170 code points (budget 3150).
 
+## Measured findings (synthetic, not adjudicated)
+
+- The shipped 0.2 grounded threshold drops whole support sets at the pack stage: minimal-support-set survival is 0.953 after the shortlist and 0.677 in the pack (sidecar-plan-rerank → sidecar-plan-rerank-pack). Lost: R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M05, M06, M07, M08, M10, W03, W07, W08, W12, W14, W15, W17, W19, W20, W21, W22, W23, W24, E01, E02, E13, E14, E22.
+- Correct abstention on unanswerable queries is at most 0.444 in every run arm; a top-score threshold over lexical overlap does not separate tempting distractors from support.
+
+## Recommended follow-ups (not applied in RAG-07)
+
+- RAG-08: evaluate a pack admission rule that keeps whole support sets (for example, admit the members of a candidate's multi-source group or a relative-score cut) on the development split only, then confirm on the protected split; the threshold stays 0.2 until then.
+- RAG-08: evaluate an abstention policy that does not rest on one lexical top score (for example, required-term coverage or a verified-claim check before answering) against both correct and unnecessary abstention.
+- Owner: an adjudicated acceptance corpus over authorized sources, and a separately labelled paid run for the dense and Decider arms once their routes are settled.
+
 ## Not run
 
 - `dense-only`: needs a paid embedding route; fixed mock vectors cannot measure embedding quality (memo §5.4)
