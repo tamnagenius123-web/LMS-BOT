@@ -2,14 +2,28 @@ import { isSessionExpired } from "./session-expired.js";
 import { z } from "zod";
 
 const pin = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1) });
+const seconds = z.number().nonnegative(), offset = z.int().nonnegative();
+const anchor = z.discriminatedUnion("kind", [z.object({ kind: z.literal("body") }),
+  z.object({ kind: z.literal("time"), startSeconds: seconds, endSeconds: seconds }),
+  z.object({ kind: z.literal("page"), page: z.int().positive() }), z.object({ kind: z.literal("span"), start: offset, end: offset })]);
+// U51.1: every block names the source it came from; a block without one is shown as generated, never as a quote.
+const evidence = pin.extend({ anchor }).nullable().default(null);
+const blockKind = z.enum(["quote", "professor-interpretation", "generated-interpretation", "body"]);
 const row = z.object({ draft: pin, title: z.string(), overview: z.string(), courseKey: z.string(), weekKey: z.string(),
   state: z.enum(["draft", "failed"]), observedAt: z.iso.datetime({ offset: true }), publication: pin.nullable(),
-  units: z.array(z.object({ unitId: z.string(), header: z.string(), summary: z.string(),
-    selfTest: z.array(z.object({ question: z.string(), answer: z.string() })),
-    checkpoints: z.array(z.object({ text: z.string() })) })), violations: z.array(z.string()) });
+  units: z.array(z.object({ unitId: z.string(), header: z.string(), cue: z.string().default(""),
+    body: z.array(z.object({ kind: blockKind, text: z.string(), evidence })).default([]),
+    summary: z.string(), readCheck: z.string().default(""),
+    selfTest: z.array(z.object({ question: z.string(), answer: z.string(), evidence })),
+    checkpoints: z.array(z.object({ text: z.string(), evidence })) })), violations: z.array(z.string()) });
 const list = z.object({ drafts: z.array(row).max(20), cursor: z.string().min(1).nullable() });
 export type DraftPage = z.infer<typeof list>;
 export type DraftPin = z.infer<typeof pin>;
+export type StudyEvidence = z.infer<typeof evidence>;
+export type StudyAnchor = z.infer<typeof anchor>;
+const sourceSchema = z.object({ kind: z.string(), title: z.string(), text: z.string(), observedAt: z.string(),
+  segments: z.array(z.object({ startSeconds: seconds, endSeconds: seconds, text: z.string() })) });
+export type StudySource = z.infer<typeof sourceSchema>;
 
 async function send(fetcher: typeof fetch, value: object) {
   return fetcher("/api/student/study-drafts", { method: "POST", credentials: "same-origin", cache: "no-store",
@@ -31,4 +45,40 @@ export async function publishStudentDraft(fetcher: typeof fetch, draft: DraftPin
     if (isSessionExpired(r)) return "session_expired";
     return r.ok ? z.object({ publication: pin }).parse(await r.json()).publication : null;
   } catch { return null; }
+}
+
+/** U51.1: the 원문 behind one block, read through the draft that cites it (only its own sources are readable). */
+export async function readStudySource(fetcher: typeof fetch, draft: DraftPin, cited: NonNullable<StudyEvidence>):
+  Promise<StudySource | null | "session_expired"> {
+  try {
+    const r = await send(fetcher, { action: "source", draft, evidence: { artifactId: cited.artifactId, revisionId: cited.revisionId } });
+    if (isSessionExpired(r)) return "session_expired";
+    return r.ok ? sourceSchema.parse(await r.json()) : null;
+  } catch { return null; }
+}
+
+const LABEL = { quote: "인용 · 교수 발언 그대로", "professor-interpretation": "교수 해석 · 원문 그대로",
+  "generated-interpretation": "생성된 해설", body: "본문 정리" } as const;
+/** Who said it (F5-R6). Without evidence nothing is dressed as the professor's words. */
+export function studyBlockLabel(block: { kind: keyof typeof LABEL; evidence: StudyEvidence }): string {
+  return block.evidence ? LABEL[block.kind] : "생성된 해설 · 근거 없음";
+}
+
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+/** The part of the original the anchor points at: a marked span with context, the cited transcript time, or the start of
+ *  the body. A page anchor has no text here (교재 p.N is named by the caller). */
+export function studyExcerpt(source: StudySource | null, at: StudyAnchor): { before: string; mark: string; after: string } | null {
+  if (!source || at.kind === "page") return null;
+  const text = source.text, CONTEXT = 80, LEAD = 600;
+  if (at.kind === "span" && at.start < at.end && at.end <= text.length) {
+    const from = Math.max(0, at.start - CONTEXT), to = Math.min(text.length, at.end + CONTEXT);
+    return { before: (from ? "…" : "") + text.slice(from, at.start), mark: text.slice(at.start, at.end),
+      after: text.slice(at.end, to) + (to < text.length ? "…" : "") };
+  }
+  if (at.kind === "time") {
+    const hit = source.segments.filter(s => s.endSeconds > at.startSeconds && s.startSeconds < at.endSeconds);
+    if (hit.length) return { before: `${mmss(hit[0]!.startSeconds)}–${mmss(hit[hit.length - 1]!.endSeconds)} `,
+      mark: hit.map(s => s.text).join(" "), after: "" };
+  }
+  return { before: "", mark: "", after: text.slice(0, LEAD) + (text.length > LEAD ? "…" : "") };
 }

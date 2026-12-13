@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { artifactRef, type Artifact } from "../packages/contracts/src/artifacts.js";
 import type { CollectionSnapshot, CourseTarget, RawItem } from "../packages/contracts/src/collection.js";
-import { hashValue, revisionIdOf } from "../packages/core/src/collection.js";
+import { hashValue, rawContentHash, revisionIdOf } from "../packages/core/src/collection.js";
 import { PersistentCollectionStore, collectionNamespace } from "../packages/vault/src/collection-store.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { VaultStore } from "../packages/vault/src/vault-store.js";
@@ -16,8 +16,7 @@ const storeOf = (objects: MemoryObjectStore, principal = owner) => new Persisten
 async function raw(principal = owner, text = "Synthetic original body", parent: string | null = null): Promise<Artifact<RawItem>> {
   const data: RawItem = { ...target, itemId: "notice/1", modifiedAt: now, kind: "notice", title: "Synthetic notice",
     body: text, sourceLocator: "https://fixture.invalid/notice/1", bodyFetched: true, attachments: [] };
-  const contentHash = await hashValue([data.itemId, data.modifiedAt, data.kind, data.title, data.body,
-    data.sourceLocator, null, []]);
+  const contentHash = await rawContentHash(data);
   return { schemaVersion: "1", tenantId: principal.tenantId,
     artifactId: `${await collectionNamespace(principal)}/raw/${encodeURIComponent(target.sourceId)}/${encodeURIComponent(data.itemId)}`,
     revisionId: await revisionIdOf(parent, contentHash), contentHash, kind: "RawItem", courseKey: target.courseKey,
