@@ -29,5 +29,7 @@ export function studentPayerBinding(sql: SqlPort, env: Readonly<Record<string, s
   };
   const connection = selected();
   if (!connection || !current()) throw new ModelFault("budget_wait", "student billing unavailable");
-  return { credentials, connection, current };
+  /** U62: mark the pinned key refused after the provider rejected it on a real call. */
+  const refuse = () => connections.markRefused(owner, owner, pin.connectionId, pin.credentialVersion);
+  return { credentials, connection, current, refuse };
 }

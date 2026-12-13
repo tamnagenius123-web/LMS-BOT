@@ -296,6 +296,14 @@ export class ConnectionService {
     return this.save({ ...connection, credentialVersion, status: "active", capabilityObservations: {} });
   }
 
+  /** U62: the provider refused this credential version on a real call. The connection then needs a new key (or a passing
+   *  validation) before any route resolves to it again. A newer version is left alone: it was saved after the refused one. */
+  markRefused(tenantId: string, userId: string, connectionId: string, credentialVersion: number): void {
+    const connection = this.getConnection(tenantId, userId, connectionId);
+    if (connection && connection.credentialVersion === credentialVersion && connection.status === "active")
+      this.save({ ...connection, status: "reauth_required" });
+  }
+
   selectedConnection(tenantId: string, userId: string, capability: RouteCapability): ProviderConnection | null {
     const selected = this.selection(tenantId, userId, capability);
     return selected ? this.getConnection(tenantId, userId, selected.connectionId) : null;

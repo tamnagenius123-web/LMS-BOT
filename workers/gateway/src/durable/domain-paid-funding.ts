@@ -125,8 +125,16 @@ export class DomainPaidFunding {
     const counter = new SqlitePaidCounter(this.sql, this.owner, () => billingDay.format(this.now()), {
       now: this.now, capUSD: b.grant.capUSD, subBudgetsUSD: { "lecture-stt": b.pin.subBudgetUSD },
     });
-    const attemptId = "domain-stt/" + await hashValue([this.owner, chunk.audio, attempt]);
+    // U62: the attempt is per credential version, so a replaced key can send a window its refused predecessor could not.
+    // A replaced key never re-buys work: any earlier attempt at this same request that is not a definite $0 settlement
+    // (reserved, unknown, charged or overrun under an older key) refuses the new one.
+    const version = b.connection.credentialVersion;
+    const attemptId = "domain-stt/" + await hashValue([this.owner, chunk.audio, attempt, version]);
     const requestDigest = await hashValue([chunk, profile]);
+    const earlier = this.sql.rows(`SELECT r.status, r.accounted_usd FROM paid_attempts a JOIN paid_receipts r
+      ON r.tenant=a.tenant AND r.reservation=a.reservation
+      WHERE a.tenant=? AND a.request_digest=? AND a.attempt_id<>? AND r.credential_version<>?`, this.owner, requestDigest, attemptId, version);
+    if (earlier.some(row => row.status !== "settled" || Number(row.accounted_usd) !== 0)) throw unavailable();
     const meter: PaidMeter = { run: async (bound, call) => {
       const paid = await counter.runAuthorizedRoutedAttempt({ route: "lecture-stt", attemptId, requestDigest,
         connectionId: b.connection.connectionId, credentialVersion: b.connection.credentialVersion }, bound, b.authorized, call);
@@ -135,6 +143,13 @@ export class DomainPaidFunding {
     } };
     const port = new TenantProviderFactory(this.owner, this.owner, { credentials: b.credentials, meter, audio: this.audio,
       http: this.http, speechOptions: { maySend: b.current, sessionCurrent: b.authorized, now: () => new Date(this.now()) } }).speechPort(b.connection);
-    return port.transcribe(chunk, profile);
+    try { return await port.transcribe(chunk, profile); }
+    catch (error) {
+      // U62: the provider refused the key while the pin, the session and the grant were all still current, so it is
+      // the key itself; mark it so neither lectures nor recordings send it again until the student replaces it.
+      // (A key or session that changed before dispatch also reports reauth_required, but then `current` is false.)
+      if (error instanceof ModelFault && error.code === "reauth_required" && b.current()) b.refuse();
+      throw error;
+    }
   }
 }

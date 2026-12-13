@@ -26,13 +26,15 @@ export async function studentRecordingSpeechFixture() {
     credentialVersion: 1, status: "active", routeRevision: 0, pricingRevision: MAI_TRANSCRIBE_PRICING.verifiedAt,
     capabilityObservations: {} });
   assert.equal(routes.switchRoute(tenantId, tenantId, "lecture-stt", connectionId).status, "switched");
-  let active = true, cost = 0.000001, afterProvider: (() => void) | undefined;
+  let active = true, cost = 0.000001, rejecting = false, afterProvider: (() => void) | undefined;
   const calls: { format: string; byteSize: number; firstSampleByte: number }[] = [];
   const http: typeof fetch = async (url, init) => {
     assert.equal(String(url), OPENROUTER_TRANSCRIPTIONS_URL);
     const { input_audio } = JSON.parse(String(init?.body)), bytes = Buffer.from(input_audio.data, "base64");
     calls.push({ format: input_audio.format, byteSize: bytes.length, firstSampleByte: bytes[44]! });
     afterProvider?.();
+    // U62: the provider refuses the key (OpenRouter answers 401 to an invalid or revoked key).
+    if (rejecting) return Response.json({ error: { code: 401, message: "fixture key refused" } }, { status: 401 });
     return Response.json({ id: "fixture-" + calls.length, text: "synthetic fragment " + calls.length,
       words: [{ word: "synthetic", start: 0, end: 0.1 }], usage: { cost } });
   };
@@ -63,13 +65,17 @@ export async function studentRecordingSpeechFixture() {
     };
   }
   return { env, tenantId, token, origin, calls, db, close: db.close,
-    grant() { registerDomainPaidPolicy(db.sql, tenantId, {
+    grant(credentialVersion = 1) { registerDomainPaidPolicy(db.sql, tenantId, {
       capUSD: 0.5, startsAtMs: now - 1000, endsAtMs: now + 60_000, actions: ["media-transcribe.transcribe"],
-      speech: { subBudgetUSD: 0.2, connectionId, credentialVersion: 1, routeRevision: 1,
+      speech: { subBudgetUSD: 0.2, connectionId, credentialVersion, routeRevision: 1,
         priceRevision: MAI_TRANSCRIBE_PRICING.verifiedAt, model: MAI_TRANSCRIBE_PROFILE.model,
         upperUSDPerSecond: MAI_TRANSCRIBE_UPPER_USD_PER_SECOND },
     }); },
     revoke() { active = false; }, charge(amount: number) { cost = amount; },
+    /** U62: the provider refuses (true) or accepts (false) the stored key. */
+    reject(on: boolean) { rejecting = on; },
+    /** U62: the student saves a new key for the same connection; returns its credential version. */
+    replaceKey() { return routes.reconnect(tenantId, tenantId, connectionId, { kind: "openrouter-api-key", apiKey: "fixture-only-2" }).credentialVersion; },
     onProvider(callback: () => void) { afterProvider = callback; },
   };
 }

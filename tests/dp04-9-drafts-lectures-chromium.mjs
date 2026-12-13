@@ -160,6 +160,30 @@ try {
         assert.equal(leaked(await bodyText(page)), false);
       } finally { await context.close(); }
     });
+    // U62: a stopped lecture says why — the step it failed at, or a refused speech key with the way to 설정 — on one line each.
+    await check(`${width} lectures: a failed step and a refused speech key are named, readable and unclipped`, async () => {
+      const stopped = (title, extra) => ({ ...HIGHLIGHT_LECTURE, title, transcriptRef: null, segments: [], gaps: [], highlights: [],
+        highlightStatus: "unavailable", ...extra });
+      const { context, page } = await open(width, (method, path) => path === "/api/student/lectures" ? [200, { status: "in_progress", cursor: null,
+        lectures: [stopped("테스트 과목 A 4주차 강의", { status: "failed", stoppedAt: "audio.extract" }),
+          stopped("테스트 과목 A 5주차 강의", { status: "processing", waiting: "speech_key_rejected" })] }] : undefined);
+      try {
+        await page.goto(origin + "/?onboarding=0#courses");
+        const panel = page.getByRole("region", { name: "저장된 강의 자료", exact: true });
+        await panel.getByRole("combobox", { name: "과목", exact: true }).selectOption({ index: 1 });
+        await panel.getByRole("button", { name: "강의 조회", exact: true }).click();
+        for (const text of ["오디오 추출 단계에서 멈췄어요.", "강의 전사에 연결한 OpenRouter 키가 거절됐어요. 설정에서 키를 확인해 주세요."]) {
+          const line = panel.getByText(text, { exact: true });
+          await line.waitFor();
+          const box = await line.boundingBox();
+          assert.ok(box && box.width > 0 && box.x >= 0 && box.x + box.width <= width + 1, `${text} fits ${width}px`);
+          assert.equal(await line.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true, `${text} is not clipped`);
+        }
+        await panel.getByText("전사 처리 실패", { exact: true }).waitFor();
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, "no sideways scroll");
+        assert.equal(leaked(await bodyText(page)), false);
+      } finally { await context.close(); }
+    });
   }
 } finally { await browser.close(); }
 const failed = results.filter(([, ok]) => !ok);
