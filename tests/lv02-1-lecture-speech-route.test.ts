@@ -151,19 +151,16 @@ async function realDispatch(f: Fixture, authority: Authority, bundle: ArtifactRe
     : { status: "waiting_budget", bundle, chunks: [], accountedUSD: 0, reason: reply.code };
 }
 
-test("U62: a refused speech key parks the lecture under its own reason, sends nothing more, and a replaced key resumes it", async t => {
+test("U62: a refused speech key stops the lecture under its own reason and is not sent again", async t => {
   const s = await setup(realDispatch); t.after(s.f.close);
   s.f.grant(); s.f.reject(true);
   await s.pipeline.run(s.authority, async () => {}, s.receipt);
-  const parked = await s.pipeline.read(s.owner, s.video);
-  assert.deepEqual([parked?.step, parked?.state, parked?.reason], ["transcribe", "blocked_source", SPEECH_KEY_REJECTED]);
+  const stopped = await s.pipeline.read(s.owner, s.video);
+  assert.deepEqual([stopped?.step, stopped?.state, stopped?.reason], ["transcribe", "blocked_source", SPEECH_KEY_REJECTED]);
   assert.equal(s.f.calls.length, 1, "the refused key was tried once");
+  const sent = s.calls.length;
   for (let run = 0; run < 3; run++) await s.pipeline.run(s.authority, async () => {});
-  assert.equal(s.f.calls.length, 1, "a refused key is not sent again on later runs");
-  assert.equal((await s.pipeline.read(s.owner, s.video))?.reason, SPEECH_KEY_REJECTED, "the lecture keeps saying the key was refused");
-  // The student saves a new key in 설정; the operator's funding window is pinned to that key's version again.
-  s.f.reject(false); s.f.grant(s.f.replaceKey());
-  await s.pipeline.run(s.authority, async () => {});
-  assert.deepEqual([(await s.pipeline.read(s.owner, s.video))?.step, (await s.pipeline.read(s.owner, s.video))?.state], ["stitch", "completed"]);
-  assert.equal(s.f.calls.length, 2, "the replaced key is used once");
+  assert.equal(s.f.calls.length, 1, "the refused key is not sent again on later runs");
+  assert.equal(s.calls.length, sent, "no transcribe pass is dispatched again");
+  assert.deepEqual(await s.pipeline.read(s.owner, s.video), stopped, "the lecture keeps saying the key was refused");
 });

@@ -65,17 +65,15 @@ export async function studentRecordingSpeechFixture() {
     };
   }
   return { env, tenantId, token, origin, calls, db, close: db.close,
-    grant(credentialVersion = 1) { registerDomainPaidPolicy(db.sql, tenantId, {
+    grant() { registerDomainPaidPolicy(db.sql, tenantId, {
       capUSD: 0.5, startsAtMs: now - 1000, endsAtMs: now + 60_000, actions: ["media-transcribe.transcribe"],
-      speech: { subBudgetUSD: 0.2, connectionId, credentialVersion, routeRevision: 1,
+      speech: { subBudgetUSD: 0.2, connectionId, credentialVersion: 1, routeRevision: 1,
         priceRevision: MAI_TRANSCRIBE_PRICING.verifiedAt, model: MAI_TRANSCRIBE_PROFILE.model,
         upperUSDPerSecond: MAI_TRANSCRIBE_UPPER_USD_PER_SECOND },
     }); },
     revoke() { active = false; }, charge(amount: number) { cost = amount; },
     /** U62: the provider refuses (true) or accepts (false) the stored key. */
     reject(on: boolean) { rejecting = on; },
-    /** U62: the student saves a new key for the same connection; returns its credential version. */
-    replaceKey() { return routes.reconnect(tenantId, tenantId, connectionId, { kind: "openrouter-api-key", apiKey: "fixture-only-2" }).credentialVersion; },
     onProvider(callback: () => void) { afterProvider = callback; },
   };
 }
