@@ -13,6 +13,13 @@ export interface AuthorityBindings extends BrowserAuthEnv {
   USER_SECRET?: UserSecretNamespace;
 }
 
+/** TF01.2: the ledger state of the student's own linked model requests, from their secret shard. */
+export async function readAuthorityPaidRequests(env: AuthorityBindings, tenant: string, user: string, requestIds: readonly string[]) {
+  if (!env.USER_SECRET || !isAppTenant(tenant)) throw new Error("ledger authority unavailable");
+  const shard = env.USER_SECRET.idFromName(await authorityName("secret", tenant));
+  return env.USER_SECRET.get(shard).paidRequestStates(tenant, user, requestIds);
+}
+
 export async function readAuthorityUsage(env: AuthorityBindings, tenant: string, user: string, day: string): Promise<StudentUsage> {
   if (!env.USER_SECRET || !isAppTenant(tenant)) throw new Error("usage authority unavailable");
   const shard = env.USER_SECRET.idFromName(await authorityName("secret", tenant));

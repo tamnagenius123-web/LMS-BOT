@@ -44,10 +44,8 @@ export async function generateStudentProposal(input: StudentSourceInput, model: 
     validation: { offered: gate.validated.length, rejected: prep.items.length - gate.validated.length, reasons: gate.reasons },
     steps: gate.validated.map(item => {
       if (!item.choices || item.correctChoice === null) throw new ModelFault("invalid_output", "quiz choices missing");
+      // SK05.3: the card lists the choices only; the answer is revealed by the attempt route after the student answers
       const lines = item.choices.map((choice, i) => `${i + 1}. ${choice}`);
-      const correct = item.choices[item.correctChoice];
-      lines.push(`정답: ${item.correctChoice + 1}. ${correct}`);
-      if (item.answer !== correct) lines.push(item.answer);
       return { kind: "add-card" as const, sourceId, title: item.prompt, text: lines.join("\n"), quizId: id, item: toAttemptItem(item) };
     }) };
 }

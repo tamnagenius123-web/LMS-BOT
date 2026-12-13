@@ -152,6 +152,13 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       handle?.reload();
       rereadTimetable?.();
     },
+    retry() {
+      if (offline || changing || suspended) return;
+      handle?.reload();
+      rereadTimetable?.();
+      void source.load();
+      void source.loadProposalProgress();
+    },
     calendarPage(mode) {
       if (changing || suspended || offline || overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") return;
       if (mode === "first" && calendar.page) return;
