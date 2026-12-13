@@ -33,11 +33,11 @@ async function fixture(t: TestContext) {
     APP_SESSIONS: { async readSession() { return { ...state.actor, ...(state.verified ? { studentMemoryVerified: true as const } : {}),
       enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
   async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string;
-    sourceLocator?: string; attachments?: RawItem["attachments"] } = {}) {
+    dueAt?: string; sourceLocator?: string; attachments?: RawItem["attachments"] } = {}) {
     const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
     const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, code, section), kind: opts.kind ?? "notice",
       sourceId, itemId: id, title: "공지 " + id, body: opts.body ?? "원문 " + id, sourceLocator: opts.sourceLocator ?? "fixture:original",
-      attachments: opts.attachments ?? [], modifiedAt: stamp, bodyFetched: true };
+      attachments: opts.attachments ?? [], modifiedAt: stamp, bodyFetched: true, ...(opts.dueAt ? { dueAt: opts.dueAt } : {}) };
     const artifact: Artifact<RawItem> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId: "raw/" + sourceId + "/" + id,
       revisionId: opts.revision ?? "r1", contentHash: id + (opts.revision ?? "r1"), kind: "RawItem", state: "complete",
       courseKey: data.courseKey, data, producer: { pluginId: "lms-watch", version: "1", runId: "test", release: "fixture" },
@@ -94,6 +94,23 @@ test("date pages bind course, cursor and original revision and preserve unconfir
   assert.equal((await f.send({ action: "dates", courseKey: f.other })).status, 404);
   f.env.STUDENT_OVERVIEW.readOverview = async () => { throw Error("unavailable"); };
   assert.equal((await f.send({ action: "dates" })).status, 503);
+});
+
+// U54: an assignment whose description omits its deadline still shows as due. The LMS deadline is offered as one
+// 'LMS 마감' candidate in KST that cites the assignment revision; it is a candidate the student confirms, like body dates.
+test("the dates route offers an assignment's LMS deadline in KST as an 'LMS 마감' candidate citing the assignment", async t => {
+  const f = await fixture(t);
+  const late = await f.seed("a", { kind: "assignment", body: "보고서를 제출하세요.", dueAt: "2026-12-14T14:59:59Z" });
+  const midnight = await f.seed("b", { kind: "assignment", body: "", dueAt: "2026-12-14T15:00:00Z" });
+  await f.seed("c", { kind: "assignment", body: "마감 없음" });
+  await f.seed("d", { body: "공지", dueAt: "2026-12-14T14:59:59Z" });
+  const { sources } = await (await f.send({ action: "dates" })).json();
+  const byId = new Map(sources.map((source: { artifactId: string }) => [source.artifactId, source]));
+  assert.deepEqual(byId.get(late.artifactId), { ...late, kind: "assignment", title: "공지 a", dates: [],
+    lmsDeadline: { label: "LMS 마감", dueAt: "2026-12-14T14:59:59Z", date: "2026-12-14", time: "23:59" } });
+  assert.deepEqual((byId.get(midnight.artifactId) as { lmsDeadline: object }).lmsDeadline,
+    { label: "LMS 마감", dueAt: "2026-12-14T15:00:00Z", date: "2026-12-15", time: "00:00" });
+  for (const source of sources) if (source.title !== "공지 a" && source.title !== "공지 b") assert.equal("lmsDeadline" in source, false);
 });
 
 test("the student's timetable opens only current, personally observed notices for its exact source and section", async t => {

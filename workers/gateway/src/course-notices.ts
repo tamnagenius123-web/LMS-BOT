@@ -53,6 +53,16 @@ function writeCursor(position: PagePosition | null, scope: string): string | nul
   return value;
 }
 
+// U54: an assignment's LMS deadline (its stored Canvas due_at) as one 'LMS 마감' candidate: the KST day and time of the
+// exact served instant, which stays on the candidate as evidence. A candidate only; the student confirms calendar entries.
+const DUE_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
+function lmsDeadline(data: RawItem): { lmsDeadline?: { label: "LMS 마감"; dueAt: string; date: string; time: string } } {
+  const at = data.kind === "assignment" && typeof data.dueAt === "string" && DUE_AT.test(data.dueAt) ? Date.parse(data.dueAt) : NaN;
+  if (Number.isNaN(at)) return {};
+  const kst = new Date(at + 9 * 3_600_000).toISOString();
+  return { lmsDeadline: { label: "LMS 마감", dueAt: data.dueAt!, date: kst.slice(0, 10), time: kst.slice(11, 16) } };
+}
+
 export async function handleCourseNotices(request: Request, bucket: R2BucketLike | undefined,
   sessions: BrowserAuthEnv["APP_SESSIONS"], audit: AuditPort | undefined,
   overview: StudentOverviewEnv["STUDENT_OVERVIEW"]): Promise<Response> {
@@ -214,7 +224,7 @@ export async function readBoundCourseSources(owner: { tenantId: string; userId: 
       const sources = checked.flatMap(source => source ? [{ artifactId: source.artifactId, revisionId: source.revisionId,
         kind: source.data.kind, title: source.data.title,
         dates: extractDateCandidates(source.data.body, source.sourceOccurredAt || source.data.modifiedAt || source.observedAt,
-          !!(source.sourceOccurredAt || source.data.modifiedAt)) }] : []);
+          !!(source.sourceOccurredAt || source.data.modifiedAt)), ...lmsDeadline(source.data) }] : []);
       return reply({ sources, cursor: next }, 200);
     }
     const notices = checked.flatMap(source => source ? [{ artifactId: source.artifactId,

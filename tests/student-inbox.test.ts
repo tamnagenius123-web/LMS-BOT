@@ -11,7 +11,7 @@ import gateway, { type GatewayEnv } from "../workers/gateway/src/index.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
 import { studentCollectionFixture, COLLECTION_ORIGIN, COLLECTION_TERM } from "./student-collection-fixture.js";
 
-type SchoolItem = Pick<RawItem, "itemId" | "kind" | "title" | "body" | "modifiedAt">;
+type SchoolItem = Pick<RawItem, "itemId" | "kind" | "title" | "body" | "modifiedAt" | "dueAt">;
 const firstCourse = COLLECTION_TERM + "/SYN-101/01", secondCourse = COLLECTION_TERM + "/SYN-102/01";
 const item = (itemId: string, kind: RawItem["kind"], title: string): SchoolItem => ({ itemId, kind, title,
   body: `합성 원문 ${itemId}: 제목으로 판정하지 않는 전체 본문.`, modifiedAt: "2099-01-01T00:00:00Z" });
@@ -90,6 +90,28 @@ test("the first real collection exposes cross-course notice and assignment heade
   const wrongCourse = await f.request("/api/student/course-notices", cookie, { action: "read", requestId: crypto.randomUUID(),
     courseKey: firstCourse, artifactId: assignment.artifactId, revisionId: assignment.revisionId });
   assert.equal(wrongCourse.status, 404);
+});
+
+// U54 + U31.1: an assignment's LMS deadline reaches its 수집함 row, and a deadline the school moved is a new revision
+// that the next round lists as changed, never a silent edit of the stored one.
+test("an assignment row carries its LMS deadline, and a moved deadline comes back as a changed revision", async t => {
+  const f = fixture(t), cookie = await f.connect();
+  const assignment = f.items.get("synthetic-source-102")![0]!;
+  assignment.dueAt = "2099-01-05T14:59:59Z";
+  await f.collect(cookie);
+  const rowOf = async () => studentInboxSchema.parse(await (await f.inbox(cookie)).json()).courses
+    .flatMap(course => course.items).filter(row => row.kind === "assignment");
+  const [first] = await rowOf();
+  assert.equal(first!.dueAt, "2099-01-05T14:59:59Z");
+  assignment.dueAt = "2099-01-12T14:59:59Z";
+  await f.collect(cookie);
+  const moved = await rowOf();
+  assert.equal(moved.length, 1, "the moved deadline is listed as a change");
+  assert.equal(moved[0]!.artifactId, first!.artifactId);
+  assert.notEqual(moved[0]!.revisionId, first!.revisionId);
+  assert.equal(moved[0]!.dueAt, "2099-01-12T14:59:59Z");
+  const notices = (await f.inbox(cookie).then(r => r.json())).courses.flatMap((course: { items: { kind: string }[] }) => course.items);
+  assert.ok(notices.every((row: { kind: string; dueAt?: string }) => row.kind === "assignment" || !("dueAt" in row)));
 });
 
 test("a valid inbox page resumes pending work and reads the resulting exact-body classification", async t => {
