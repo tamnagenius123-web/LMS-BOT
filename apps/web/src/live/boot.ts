@@ -16,7 +16,8 @@ import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../c
 import { loadStudentConnection } from "../student-connect.js";
 import { ACCOUNT_CHANGED_EVENT, bindAccountSignal } from "./account-signal.js";
 import { SIGN_IN_EVENT } from "./session-expired.js";
-import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./source.js";
+import { bindLiveConnectivity, bindLiveVisibility, bindUsageDay, createLiveSource } from "./source.js";
+import { PAID_ACTION_FINISHED_EVENT } from "./usage.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
 const FIRST_READ_WAIT_MS = 800;
@@ -33,7 +34,11 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
     () => { accountChanged(); source.refresh(); }) : null;
   const loadConnection = signal ? signal.watch(() => loadStudentConnection()) : undefined;
   const source = createLiveSource(host, loadConnection, undefined, undefined, undefined, loadStudentInbox);
-  doc.addEventListener("student-proposal-finished", () => void source.loadProposalProgress());
+  // U75: a finished paid action (summary and quiz say 'student-proposal-finished'; draft and ask the paid event) changes
+  // today's spend, so usage is read again; so is the KST day change, when the counter starts a new day.
+  doc.addEventListener("student-proposal-finished", () => { void source.loadProposalProgress(); void source.refreshUsage(); });
+  doc.addEventListener(PAID_ACTION_FINISHED_EVENT, () => void source.refreshUsage());
+  if (doc.defaultView) bindUsageDay(doc.defaultView, source);
   doc.addEventListener(LECTURE_COMPARISON_SAVED_EVENT, () => void source.refreshLectureComparisons());
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
   // DP04.5 (#861): the connection section names a round's courses by the timetable's names, never by their keys. An
