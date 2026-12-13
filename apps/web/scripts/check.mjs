@@ -2,7 +2,8 @@
 // Local visual check for apps/web (not in CI: needs Playwright + Chromium).
 //
 //   node apps/web/scripts/check.mjs <screenshot-dir> [--options a,b,c,d] [--views today,board] [--port 8931] [--no-build]
-//                                   [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early]
+//                                   [--modes preview,live] [--scenarios signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early,
+//                                    full,rejected,needs-user,reauth,offline,first-vs-later] [--jobs 3] [--shard 1/2]
 //                                   [--modes onboarding [--groups main,dark,reduced,exits,drop,gate,gate2,needs,keys,connected,gate3,r3c,gate4,r5,r7,r8]]
 //
 // PREVIEW (?mode=preview, the synthetic story).
@@ -48,17 +49,34 @@
 //   early        the down scenario's connection, but the overview (ready, the three test courses) answers 6 s after it
 //                and the page is read at 2 s: the ordinary first paint before the timetable lands (audit r2 #2: it said
 //                the stored round had none of the timetable's courses while the panel said 수집이 완료됐어요).
+// DP04.6 (scripts/check-scenarios.mjs; option c only unless --scenarios names them, its per-page state made fresh for every render):
+//   full         verified, a collected round over three timetable-keyed test courses; EVERY student endpoint answers 200 with
+//                clearly-test data: an inbox (later round: two notices and an assignment with a long Korean title) with lecture
+//                comparisons (matched · video_only_as_of · comparison_pending), course dates (resolved and unresolved candidates
+//                from exact bodies), the applied calendar (confirmed + proposed), a study draft, usage parts with a limit, tasks
+//   rejected     signed out, then the connection form is submitted (synthetic login) and the school refuses it: its reason verbatim
+//   needs-user   the same, but the school wants the login finished by hand (needs_user_action), its reason verbatim
+//   reauth       verified, a later round blocked with reauth_required, the earlier round and the timetable kept
+//   offline      the full scenario, then the browser goes offline (every request fails) and later comes back online
+//   first-vs-later  the baseline round (첫 수집), then — reloaded — a later round with one new item
+//   A step (rejected/needs-user 'submitted', offline 'offline'/'online', first-vs-later 'later') is read and checked like the
+//   first render, as its own row <name>~<step>. Each of these scenarios adds its own assertions (scenario): a miss fails the run,
+//   except an assertion marked with the lane that is building it — the owner directive's target behaviour — which prints
+//   `PENDING <lane>: <assertion>` and is listed in report.json's pending, without failing the run.
 // Every other /api/* and /memory/* call answers what that gateway state would (401, 403, 503). The browser clock is fixed
 // at Tue 2026-09-15 10:17 KST, a week and time the synthetic story never uses, so a date or time from the story is a leak.
-// Per scenario × option: today, settings and courses at 1440 and 390; board, notes and calendar at 1440; and the empty hash
-// at 1440 (default route). Each render is checked for:
+// Per scenario × option: today, settings and courses at 1440 and 390 (and 360×740 for option c); board, notes and calendar at
+// 1440; and the empty hash at 1440 (default route). --jobs n renders n pages at once; --shard k/n keeps every n-th render.
+// Each render is checked for:
 //   console    no console or page errors, and no unmocked request answered ≥ 400 (the browser's own 'Failed to load
 //              resource' lines for the mocked 401/403/503 are expected and only counted)
 //   hangul · hscroll · mascot   as in preview (exactly one mascot on 오늘)
 //   overview   exactly one GET /api/student/overview per page load (student-live's read, shared with v3)
 //   account    on 오늘 and 설정 the one account panel (#lms-account) is visible and holds the real #live-connection;
 //              never more than one #live-connection anywhere
-//   leak       no preview fixture marker in the page's text or title/aria-label/placeholder/alt (scripts excluded): course
+//   leak       no '미리보기' in the shown text outside the account panel (its own preview link is the one exception; core's
+//              honest '미리보기 데이터로 대신 표시하지 않…' is not preview copy), and
+//              no preview fixture marker in the page's text or title/aria-label/placeholder/alt (scripts excluded): course
 //              names and rooms, note ids and titles, source ids and titles, the run id, the board title, the story's
 //              dates and times other than round hours (all read from core/fixtures.ts at start through
 //              scripts/fixture-markers.mjs, shared with the onboarding corpus test; a calendar's hour axis prints 09:00 …
@@ -106,6 +124,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { inflateSync } from "node:zlib";
 import { fixtureMarkers as storyMarkers } from "./fixture-markers.mjs";
+import { SCENARIOS as MORE, SCENARIO_TEXT } from "./check-scenarios.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -114,8 +133,15 @@ if (!outDir) { console.error("usage: node apps/web/scripts/check.mjs <screenshot
 const OPTIONS = flag("options", "a,b,c,d").split(",");
 const VIEWS = flag("views", "today,board,notes,calendar,courses,settings").split(",");
 const PORT = Number(flag("port", "8931"));
+/** The narrow live widths for today · settings · courses; 360 runs for option c only (the owner directive's target option). */
+const NARROW = [390, 360];
+const heightOf = width => width === 360 ? 740 : width < 500 ? 844 : 900;
 const MODES = flag("modes", "preview,live").split(",");
-const SCENARIOS = flag("scenarios", "signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early").split(",");
+const SCENARIOS = flag("scenarios", "signed-out,unverified,ready,checking,awaiting,collected,rollover,late,down,early,full,rejected,needs-user,reauth,offline,first-vs-later").split(",");
+/** --jobs n renders n pages at once (default 1: the checking/early scenarios read at fixed times); --shard k/n runs every
+ *  n-th render starting at the k-th (1-based), so n machines split one run (issue #860). */
+const JOBS = Math.max(1, Number(flag("jobs", "1")) || 1);
+const [SHARD_K, SHARD_N] = (flag("shard", "1/1")).split("/").map(Number);
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const require = createRequire(import.meta.url);
@@ -181,6 +207,7 @@ const LIVE = {
     overview: [200, { status: "ready", courses: TEST_COURSES, updatedAt: null }], other: [503, { status: "unavailable" }],
     expect: vm => vm.availability.courses.state === "loading" && vm.run.round === null && vm.run.phase !== "complete" },
 };
+Object.assign(LIVE, MORE);
 /** Per scenario, what core lets count (see 'count' in the header): the scenario's mocked answers run through the page's own
  *  readers (student-live loadStudentOverview, student-connect loadStudentConnection, live/source toLiveConnection) and
  *  buildLiveViewModel, bundled with esbuild. A held scenario is read before anything answered: both reads are null; an
@@ -189,7 +216,8 @@ async function countableAreas() {
   const { build } = await import("esbuild");
   const entry = ["export { buildLiveViewModel, AREAS } from './src/core/live-model.ts';", "export { liveInitialState } from './src/core/actions.ts';",
     "export { loadStudentOverview } from './src/student-live.ts';", "export { loadStudentConnection } from './src/student-connect.ts';",
-    "export { toLiveConnection } from './src/live/source.ts';"].join("\n");
+    "export { toLiveConnection } from './src/live/source.ts';", "export { loadStudentInbox } from './src/student-inbox.ts';",
+    "export { loadStudentUsage } from './src/live/usage.ts';"].join("\n");
   const out = await build({ stdin: { contents: entry, resolveDir: web, loader: "ts" }, bundle: true, format: "esm", platform: "neutral", write: false, logLevel: "silent" });
   const m = await import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].text).toString("base64"));
   const reply = ([status, body]) => async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -198,7 +226,12 @@ async function countableAreas() {
     const s = LIVE[name];
     const overview = s.holdMs || s.unreadOverview ? null : await m.loadStudentOverview(reply(s.overview));
     const connection = s.holdMs ? null : m.toLiveConnection(await m.loadStudentConnection(reply(s.connection)));
-    const vm = m.buildLiveViewModel({ overview, connection, now: LIVE_NOW, state: m.liveInitialState(), analyses: new Map() });
+    // a scenario with its own api (check-scenarios.mjs) also has an inbox and usage answer: read them as the page would
+    const api = s.make?.().api, own = (method, path) => { const a = api?.(method, path, {}, new URLSearchParams()); return a ? reply(a) : null; };
+    const inbox = !s.holdMs && own("POST", "/api/student/inbox") ? await m.loadStudentInbox(undefined, undefined, own("POST", "/api/student/inbox")) : undefined;
+    const usage = !s.holdMs && own("GET", "/api/student/usage") ? await m.loadStudentUsage(own("GET", "/api/student/usage")) : undefined;
+    const vm = m.buildLiveViewModel({ overview, connection, now: LIVE_NOW, state: m.liveInitialState(), analyses: new Map(),
+      ...(inbox && { inbox, inboxEpoch: 1 }), ...(usage && { usage }) });
     if (s.expect && !s.expect(vm)) throw new Error(`live scenario ${name}: the mocked answers do not make the state it names`);
     result[name] = Object.fromEntries(m.AREAS.map(a => [a, a === "needs" ? vm.needsCount.clear : a === "run" ? vm.run.round !== null
       : vm.availability[a].state === "ok" || vm.availability[a].state === "empty"]));
@@ -278,7 +311,7 @@ countControls();
  *  plus the preview persona and label). This scenario set's own live clock and test courses must not contain one. */
 async function fixtureMarkers() {
   const markers = await storyMarkers();
-  const clash = markers.filter(m => [...LIVE_CLOCK_TEXT, ...TEST_COURSES.flatMap(c => [c.id, c.name, c.room ?? ""])].some(t => t.includes(m)));
+  const clash = markers.filter(m => [...LIVE_CLOCK_TEXT, ...TEST_COURSES.flatMap(c => [c.id, c.name, c.room ?? ""]), ...SCENARIO_TEXT].some(t => t.includes(m)));
   if (clash.length) throw new Error("live clock or test courses contain fixture markers: " + clash.join(", "));
   return markers;
 }
@@ -509,12 +542,19 @@ const truthProbe = () => {
     for (const a of ["title", "aria-label"]) { const v = el.getAttribute(a); if (v) out.push(v); }
   return out;
 };
+/** Preview copy on a live page: '미리보기' anywhere, except core's honest denial '미리보기 데이터로 대신 표시하지 않…' (an
+ *  unavailable timetable says it will not substitute the story). Checked at start on both kinds of line. */
+const previewCopy = t => /미리보기/.test(t.replace(/미리보기 데이터로 대신 표시하지 않/g, ""));
+if (!previewCopy("미리보기 · 합성") || !previewCopy("합성 데이터로 미리보기") || previewCopy("시간표 서비스가 응답하지 않아요 · 미리보기 데이터로 대신 표시하지 않습니다"))
+  throw new Error("preview-copy rule controls");
 const DONE = /수집 완료|수집이 완료/, LOADING = /확인하고 있어요/, UNSCOPED = /이 시간표의 과목이 없/;
 
-/** One normal-URL render over a mocked gateway state (see the header). `view` 'default' loads the empty hash. */
+/** One normal-URL render over a mocked gateway state (see the header). `view` 'default' loads the empty hash. A scenario
+ *  from check-scenarios.mjs answers through its own per-page api() first and may act on the page (steps): every step is
+ *  read and checked like the first render, as its own row `<name>~<step>`. */
 async function liveRun(scen, option, view, width) {
-  const s = LIVE[scen], origin = `http://127.0.0.1:${PORT}`;
-  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: "no-preference" });
+  const s = LIVE[scen], origin = `http://127.0.0.1:${PORT}`, own = s.make?.() ?? {};
+  const ctx = await browser.newContext({ viewport: { width, height: heightOf(width) }, deviceScaleFactor: 1, reducedMotion: "no-preference" });
   const page = await ctx.newPage(), errors = [], calls = [];
   let network = 0;
   page.on("console", m => { if (m.type() !== "error") return; if (/^Failed to load resource/.test(m.text())) network++; else errors.push(m.text().slice(0, 200)); });
@@ -530,68 +570,110 @@ async function liveRun(scen, option, view, width) {
   const answer = async route => {
     const req = route.request(), u = new URL(req.url());
     calls.push(req.method() + " " + u.pathname);
-    const [status, body] = u.pathname === "/api/student/connection" && req.method() === "GET" ? s.connection
-      : u.pathname === "/api/student/overview" && req.method() === "GET" ? s.overview : s.other;
+    // page.route still answers while the context is offline: a scenario that took the browser offline fails its requests
+    if (own.offline) { await route.abort("internetdisconnected").catch(() => undefined); return; }
+    let body = null; try { body = req.postDataJSON(); } catch { /* not JSON */ }
+    const [status, json] = own.api?.(req.method(), u.pathname, body, u.searchParams)
+      ?? (u.pathname === "/api/student/connection" && req.method() === "GET" ? s.connection
+        : u.pathname === "/api/student/overview" && req.method() === "GET" ? s.overview : s.other);
     if (s.holdMs) { await new Promise(r => setTimeout(r, s.holdMs)); if (closed) return; }
     if (s.delayMs?.[u.pathname]) { await new Promise(r => setTimeout(r, s.delayMs[u.pathname])); if (closed) return; }
-    await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) }).then(() => { landed++; }, () => undefined);
+    await route.fulfill({ status, contentType: "application/json", body: JSON.stringify(json) }).then(() => { landed++; }, () => undefined);
   };
   await page.route(`${origin}/api/**`, answer);
   await page.route(`${origin}/memory/**`, answer);
   await page.goto(`${origin}/?ui=${option}&drop=0&onboarding=0${view === "default" ? "" : "#" + view}`, { waitUntil: "load" });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(s.readAtMs ?? 1600);
-  const name = `live-${scen}-${option}-${view}-${width}`;
-  const p = await page.evaluate(probe), l = await page.evaluate(liveProbe, MARKERS), counted = countFindings(await page.evaluate(countProbe), COUNTABLE[scen]);
-  const shownText = await page.evaluate(truthProbe), done = CORE[scen].collected ? [] : shownText.filter(t => DONE.test(t));
-  const waiting = s.holdMs || !CORE[scen].settled ? [] : shownText.filter(t => LOADING.test(t));
-  const unscoped = CORE[scen].timetable ? [] : shownText.filter(t => UNSCOPED.test(t));
-  const early = landed;
-  await page.screenshot({ path: join(outDir, name + ".png") });
+  const base = `live-${scen}-${option}-${view}-${width}`;
   const shown = view === "default" ? (s.defaultHash ? "settings" : "today") : view;
-  const overviews = calls.filter(c => c === "GET /api/student/overview").length;
-  const checks = { console: errors.length || l.source !== "live" || p.option !== option ? "FAIL" : "ok", hangul: p.small.length ? "FAIL" : "ok" };
-  checks.hscroll = p.hscroll > 0 ? "FAIL" : "ok";
-  checks.mascot = (shown === "today" ? p.mascots === 1 : p.mascots <= 1) ? "ok" : "FAIL";
-  checks.overview = overviews === 1 ? "ok" : "FAIL";
-  checks.account = l.account.count <= 1 && (!["today", "settings"].includes(shown) || (l.account.visible && l.account.real)) ? "ok" : "FAIL";
-  checks.leak = l.leaks.length ? "FAIL" : "ok";
-  checks.origin = foreign.size ? "FAIL" : "ok";
-  if (view === "default") checks.route = l.hash === s.defaultHash ? "ok" : "FAIL";
-  if (s.holdMs) checks.held = early === 0 ? "ok" : "FAIL";
-  checks.count = counted.length ? "FAIL" : "ok";
-  checks.done = done.length ? "FAIL" : "ok";
-  checks.scoped = unscoped.length ? "FAIL" : "ok";
-  if (!s.holdMs) checks.settled = waiting.length ? "FAIL" : "ok";
-  const row = { name, mode: "live", checks, errors, network, overviews, calls: [...new Set(calls)], foreign: [...foreign], leaks: l.leaks, account: l.account, hash: l.hash,
-    small: p.small, hscroll: p.hscroll, mascots: p.mascots, counted, done, waiting, unscoped };
-  results.push(row);
-  const bad = Object.entries(checks).filter(([, v]) => v === "FAIL").map(([k]) => k);
-  console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(38)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")} net=${network}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), leaks: l.leaks.slice(0, 6), foreign: [...foreign], account: l.account, overviews, hash: l.hash, small: p.small.slice(0, 2), hscroll: p.hscroll, mascots: p.mascots, counted: counted.slice(0, 4), done: done.slice(0, 3), waiting: waiting.slice(0, 3), unscoped: unscoped.slice(0, 2), early }) : ""}`);
+  let from = 0, early = landed;
+  /** Reads, checks and records the page as it stands; `phase` '' is the first render, else the step's name. */
+  const inspect = async (phase, step) => {
+    const name = base + (phase ? "~" + phase : ""), seg = calls.slice(from); from = calls.length;
+    const p = await page.evaluate(probe), l = await page.evaluate(liveProbe, MARKERS), counted = countFindings(await page.evaluate(countProbe), COUNTABLE[scen]);
+    const shownText = await page.evaluate(truthProbe), done = CORE[scen].collected ? [] : shownText.filter(t => DONE.test(t));
+    const waiting = s.holdMs || !CORE[scen].settled ? [] : shownText.filter(t => LOADING.test(t));
+    const unscoped = CORE[scen].timetable ? [] : shownText.filter(t => UNSCOPED.test(t));
+    await page.screenshot({ path: join(outDir, name + ".png") });
+    const overviews = seg.filter(c => c === "GET /api/student/overview").length;
+    const checks = { console: errors.length || l.source !== "live" || p.option !== option ? "FAIL" : "ok", hangul: p.small.length ? "FAIL" : "ok" };
+    checks.hscroll = p.hscroll > 0 ? "FAIL" : "ok";
+    const at = phase ? (l.hash.replace(/^#/, "") || "today") : shown;
+    checks.mascot = (at === "today" ? p.mascots === 1 : p.mascots <= 1) ? "ok" : "FAIL";
+    // one overview read per page load; a step without a reload may re-read once (an account change re-reads the timetable)
+    checks.overview = (phase && !step?.reload ? overviews <= 1 : overviews === 1) ? "ok" : "FAIL";
+    checks.account = l.account.count <= 1 && (!["today", "settings"].includes(at) || (l.account.visible && l.account.real)) ? "ok" : "FAIL";
+    checks.leak = l.leaks.length || shownText.some(previewCopy) ? "FAIL" : "ok";
+    checks.origin = foreign.size ? "FAIL" : "ok";
+    if (view === "default" && !phase) checks.route = l.hash === s.defaultHash ? "ok" : "FAIL";
+    if (s.holdMs) checks.held = early === 0 ? "ok" : "FAIL";
+    checks.count = counted.length ? "FAIL" : "ok";
+    checks.done = done.length ? "FAIL" : "ok";
+    checks.scoped = unscoped.length ? "FAIL" : "ok";
+    if (!s.holdMs) checks.settled = waiting.length ? "FAIL" : "ok";
+    // the scenario's own assertions: a miss without a lane fails; a miss with a lane is a PENDING target for that lane
+    const all = s.assert ? (await page.evaluate(() => document.body.innerText)).split("\n").map(t => t.trim()).filter(Boolean) : [];
+    const asserted = s.assert && option === s.only ? s.assert({ view: at, text: shownText, all, phase, width, calls: seg }) : [];
+    const missed = asserted.filter(a => !a.ok && !a.lane).map(a => a.label), pending = asserted.filter(a => !a.ok && a.lane).map(a => `${a.lane}: ${a.label}`);
+    if (asserted.length) checks.scenario = missed.length ? "FAIL" : "ok";
+    const row = { name, mode: "live", scenario: scen, option, view: at, width, phase, checks, errors: [...errors], network, overviews, calls: [...new Set(seg)],
+      foreign: [...foreign], leaks: l.leaks, account: l.account, hash: l.hash, small: p.small, hscroll: p.hscroll, mascots: p.mascots, counted, done, waiting,
+      unscoped, missed, pending, asserted: asserted.length };
+    results.push(row);
+    const bad = Object.entries(checks).filter(([, v]) => v === "FAIL").map(([k]) => k);
+    console.log(`${bad.length ? "FAIL" : " ok "} ${name.padEnd(38)} ${Object.entries(checks).map(([k, v]) => k + ":" + v).join(" ")} net=${network}${bad.length ? "  " + JSON.stringify({ errors: errors.slice(0, 2), leaks: l.leaks.slice(0, 6), foreign: [...foreign], account: l.account, overviews, hash: l.hash, small: p.small.slice(0, 2), hscroll: p.hscroll, mascots: p.mascots, counted: counted.slice(0, 4), done: done.slice(0, 3), waiting: waiting.slice(0, 3), unscoped: unscoped.slice(0, 2), early, missed }) : ""}`);
+    for (const x of pending) console.log(`     PENDING ${x}`);
+  };
+  try {
+    await inspect("");
+    for (const step of (option === s.only || !s.only ? s.steps ?? [] : [])) {
+      await step.act(page, own);
+      await page.waitForTimeout(1200);
+      await inspect(step.name, step);
+    }
+  } catch (e) {
+    results.push({ name: base, mode: "live", scenario: scen, option, view, width, checks: { run: "FAIL" }, errors: [e.message.split("\n")[0].slice(0, 200)] });
+    console.log(`FAIL ${base.padEnd(38)} run:FAIL ${e.message.split("\n")[0].slice(0, 200)}`);
+  }
   closed = true;
   await ctx.close();
 }
 
+/** Runs the jobs `JOBS` at a time, keeping only this shard's share (--shard k/n). */
+async function runJobs(jobs) {
+  const mine = jobs.filter((_, i) => i % SHARD_N === SHARD_K - 1);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(JOBS, mine.length) }, async () => { while (next < mine.length) await mine[next++](); }));
+}
+
 try {
+  const jobs = [];
   if (MODES.includes("preview")) for (const o of OPTIONS) {
-    for (const v of VIEWS) { await run(o, v, 1440, ""); await run(o, v, 390, ""); await run(o, v, 1440, "dark"); }
-    for (const v of VIEWS.filter(x => x === "today" || x === "calendar")) { await run(o, v, 1440, "auth"); await run(o, v, 390, "auth"); }
-    for (const v of VIEWS.filter(x => x === "today" || x === "board")) await run(o, v, 1440, "reduced");
-    if (VIEWS.includes("today")) { await connections(o, 1440); await connections(o, 390); }
+    for (const v of VIEWS) { jobs.push(() => run(o, v, 1440, ""), () => run(o, v, 390, ""), () => run(o, v, 1440, "dark")); }
+    for (const v of VIEWS.filter(x => x === "today" || x === "calendar")) jobs.push(() => run(o, v, 1440, "auth"), () => run(o, v, 390, "auth"));
+    for (const v of VIEWS.filter(x => x === "today" || x === "board")) jobs.push(() => run(o, v, 1440, "reduced"));
+    if (VIEWS.includes("today")) jobs.push(() => connections(o, 1440), () => connections(o, 390));
   }
+  // a scenario marked only: c runs for the other options only when --scenarios names it
+  const named = args.includes("--scenarios");
   if (MODES.includes("live")) for (const scen of SCENARIOS) for (const o of OPTIONS) {
-    await liveRun(scen, o, "default", 1440);
+    if (LIVE[scen].only && LIVE[scen].only !== o && !named) continue;
+    jobs.push(() => liveRun(scen, o, "default", 1440));
     for (const v of VIEWS) {
-      await liveRun(scen, o, v, 1440);
-      if (["today", "settings", "courses"].includes(v)) await liveRun(scen, o, v, 390);
+      jobs.push(() => liveRun(scen, o, v, 1440));
+      if (["today", "settings", "courses"].includes(v)) for (const w of NARROW) if (w !== 360 || o === "c") jobs.push(() => liveRun(scen, o, v, w));
     }
   }
+  await runJobs(jobs);
   if (MODES.includes("onboarding")) await (await import("./check-onboarding.mjs")).runOnboarding({ browser, port: PORT, outDir, options: OPTIONS, results,
     markers: MARKERS, probe, liveProbe, view, TEST_COURSES, COVERING, BLOCKED_REASON, LIVE_NOW, web, groups: flag("groups", null)?.split(",") ?? null });
 } finally { await browser.close(); server.close(); }
 const failed = results.filter(r => Object.values(r.checks).includes("FAIL"));
 const live = results.filter(r => r.mode === "live"), liveFailed = failed.filter(r => r.mode === "live");
-await writeFile(join(outDir, "report.json"), JSON.stringify({ when: new Date().toISOString(), total: results.length, failed: failed.length, markers: MARKERS, results }, null, 2));
+const pendingAll = [...new Set(results.flatMap(r => r.pending ?? []))];
+if (pendingAll.length) console.log(`\nPENDING targets (owner directive, not failures): ${pendingAll.length}\n` + pendingAll.map(x => "  PENDING " + x).join("\n"));
+await writeFile(join(outDir, "report.json"), JSON.stringify({ when: new Date().toISOString(), total: results.length, failed: failed.length, pending: pendingAll, markers: MARKERS, results }, null, 2));
 const onb = results.filter(r => r.mode === "onboarding"), onbFailed = failed.filter(r => r.mode === "onboarding");
 console.log(`\n${results.length - failed.length}/${results.length} renders clean (${results.filter(r => r.connections).length} of them 연결 paths; live ${live.length - liveFailed.length}/${live.length}, ${MARKERS.length} fixture markers${onb.length ? `; onboarding ${onb.length - onbFailed.length}/${onb.length}` : ""}) · report ${join(outDir, "report.json")}`);
 process.exit(failed.length ? 1 : 0);
