@@ -53,6 +53,23 @@ const noLeak = async (page, label) => assert.ok(!leaked(await page.evaluate(() =
 
 try {
   for (const width of [1440, 390]) {
+    // 0) the live microphone's connection check: a hung /status is bounded and says so; the student can retry.
+    {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
+      const net = await mountLiveApp(context, { html, origin });
+      net.fail(["/api/student/recordings/status"], "hang");
+      const page = await context.newPage();
+      page.setDefaultTimeout(10_000);
+      await page.clock.install({ time: new Date("2026-09-15T01:00:00Z") });
+      await page.goto(origin + "/?onboarding=0#settings");
+      const live = page.locator("[data-live-recording]");
+      await live.getByRole("button", { name: "마이크 녹음 준비" }).click();
+      await page.clock.fastForward(11_000);
+      await live.locator("[data-live-status]").filter({ hasText: /응답이 없어/ }).waitFor();
+      assert.ok(await live.getByRole("button", { name: "마이크 녹음 준비" }).isVisible(), `${width}: the student can try again`);
+      await noLeak(page, `${width} live status hang`);
+      await context.close();
+    }
     // 1) a segment upload interrupted once (503) is retried with the same bytes and lands; its transcript arrives.
     {
       const t = await open(width, { upload: a => a === 1 ? "503" : "ok" });
@@ -72,7 +89,7 @@ try {
       await t.page.clock.install();
       await t.live.getByRole("button", { name: "녹음 마치기" }).click();
       await t.live.locator("[data-live-transcript] li", { hasText: "저장됨 · 전사 중" }).waitFor();
-      await t.page.clock.fastForward(121_000);
+      await t.page.clock.fastForward(181_000);
       await t.live.locator("[data-live-transcript] li", { hasText: "전사 응답이 없어 결과를 아직 몰라요" }).waitFor();
       await t.status.filter({ hasText: "녹음을 마쳤어요" }).waitFor();
       assert.ok((await t.items()).every(i => !/전사 중/.test(i)), `${width}: nothing left transcribing`);

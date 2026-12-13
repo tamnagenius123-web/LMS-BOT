@@ -10,6 +10,7 @@ const cost = "이미 요청한 전사는 비용이 발생할 수 있어요.";
 const said = {
   checking: "녹음 연결을 확인하고 있어요.",
   unavailable: "녹음 및 전사 연결을 사용할 수 없습니다.",
+  noAnswer: "녹음 연결 확인에 응답이 없어요. 잠시 후 다시 준비해 주세요.",
   ready: "동의할 항목을 고른 뒤 녹음을 시작해 주세요.",
   noUpload: "저장에 동의하지 않아 녹음하지 않았어요. 마이크는 켜지 않았어요.",
   offline: "오프라인이에요. 연결된 뒤 다시 시작해 주세요.",
@@ -114,13 +115,15 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
   async function check() {
     reset(); const op = check0 = new AbortController();
     paint("checking", said.checking);
+    const bound = bounded(op.signal, RECORDING_LIMITS.statusMs);
     try {
-      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: op.signal });
+      const response = await send(path + "/status", { credentials: "same-origin", cache: "no-store", signal: bound.signal });
       const body = response.ok ? await response.json() : undefined;
       if (op.signal.aborted) return;
       if (body?.available !== true || typeof body.tenantId !== "string" || !body.tenantId.trim()) throw Error();
       tenant = body.tenantId; paint("ready", said.ready);
-    } catch { if (!op.signal.aborted) paint("unavailable", said.unavailable); }
+    } catch { if (!op.signal.aborted) paint("unavailable", bound.timedOut() ? said.noAnswer : said.unavailable); }
+    finally { bound.done(); }
   }
   function begin() {
     if (!tenant || consents.hidden) return;
