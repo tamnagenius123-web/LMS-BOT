@@ -4,12 +4,14 @@ import type { SpeechChunk } from "../../../../packages/contracts/src/speech.js";
 import { MAX_CHUNK_AUDIO_BYTES, type SpeechAudioPort } from "../../../../packages/providers/src/openrouter-speech.js";
 import { VaultStore } from "../../../../packages/vault/src/vault-store.js";
 import type { ObjectStorePort } from "../../../../packages/vault/src/object-store.js";
+import { readStudentRecordingWindow } from "../student-recording-wav.js";
 
 export function domainSpeechAudio(objects: ObjectStorePort): SpeechAudioPort {
   const vault = new VaultStore(objects);
   return { async readChunkAudio(chunk: SpeechChunk) {
     const owner = chunk.tenantId;
     if (!sameTenantRef(chunk.audio, owner) || !sameTenantRef(chunk.recording, owner)) throw new Error("invalid speech source");
+    if (chunk.recording.artifactId.startsWith("recordings/")) return readStudentRecordingWindow(objects, chunk);
     const head = () => vault.readHeadEntry(owner, chunk.recording.artifactId);
     const bundle = (await head())?.artifact;
     if (bundle?.revisionId !== chunk.recording.revisionId || bundle?.kind !== "MediaBundle") throw new Error("stale speech source");
