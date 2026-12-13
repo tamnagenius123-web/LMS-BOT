@@ -2,6 +2,11 @@ name = "lms-bot-collector"
 main = "src/worker-entry.ts"
 compatibility_date = "2026-11-29"
 
+# The collector's public workers.dev URL stays disabled: its HTTP surface
+# is health-only and collection is reached through the gateway's service
+# binding. A deploy without this flag would revive the public URL (#815).
+workers_dev = false
+
 # The VAULT bucket binding (DP01 conventions; bound by BE06): the
 # entrypoint translates it into the composition's OBJECTS port through
 # the R2 adapter, so the timetable read model commits into the same
