@@ -145,13 +145,22 @@ function eligible(ctx: RetrievalContext, purpose: RetrievalPurpose, hit: Retriev
         scopeKey(data.scope) !== scopeKey(ctx.scope) || (data.validFrom !== null && !(Date.parse(data.validFrom) <= now)) ||
         (data.validUntil !== null && !(Date.parse(data.validUntil) > now))) return false;
     try { assertLearnerEntry(entry); } catch { return false; }
-    return (data.lifecycle === "confirmed" && data.confirmation?.userId === ctx.userId) ||
-      (data.lifecycle === "active_derived" && ctx.allowDerivedLearnerContext);
+    return retrievableLifecycle(data.lifecycle, { confirmedByOwner: data.confirmation?.userId === ctx.userId,
+      allowDerived: ctx.allowDerivedLearnerContext });
   }
   return hit.corpus === "episode" && row.corpus === "episode" && row.ref.tenantId === ctx.tenantId &&
     !!hit.ref.sessionId && !!hit.ref.turnRevision && row.ref.sessionId === hit.ref.sessionId &&
     row.ref.turnRevision === hit.ref.turnRevision && scopeKey(row.scope) === scopeKey(ctx.scope) &&
     row.contentHash === hit.contentHash && Date.parse(row.retainedUntil) > Date.parse(ctx.now);
+}
+
+/** RAG-10: the one lifecycle rule for learner context. Only an entry its owner confirmed, or an active derived entry
+ *  where derived context is allowed, can be retrieved; proposed, contested, superseded, archived and deleted entries
+ *  never are, so a superseded entry cannot outrank or replace its confirmed successor. History questions are answered
+ *  from episodes, not from superseded learner entries. Evaluations apply this same predicate. */
+export function retrievableLifecycle(lifecycle: LearnerEntry["data"]["lifecycle"],
+  owner: { confirmedByOwner: boolean; allowDerived: boolean }): boolean {
+  return (lifecycle === "confirmed" && owner.confirmedByOwner) || (lifecycle === "active_derived" && owner.allowDerived);
 }
 
 /** Keep exact pointers and hashes without copying raw corpus text or index-supplied metadata. */

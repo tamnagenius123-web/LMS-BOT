@@ -8,21 +8,39 @@ A forbidden source in the top 10 is a retrieval-stage signal (for abstain querie
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| surface-fts | 0.838 | 0.746 | 0.806 | 0.806 | 0.219 | 0.417 | 0.217 |
-| korean-sidecar | 0.946 | 0.844 | 0.929 | 0.929 | 0.271 | 0.444 | 0.171 |
-| sidecar-plan | 0.939 | 0.691 | 0.922 | 0.953 | 0.260 | 0.444 | 0.171 |
-| sidecar-plan-rerank | 0.939 | 0.838 | 0.922 | 0.953 | 0.271 | 0.444 | 0.208 |
-| sidecar-plan-rerank-pack | 0.939 | 0.838 | 0.922 | 0.677 | 0.271 | 0.444 | 0.208 |
+| surface-fts | 0.816 | 0.736 | 0.785 | 0.785 | 0.182 | 0.667 | 0.224 |
+| korean-sidecar | 0.925 | 0.833 | 0.908 | 0.908 | 0.219 | 0.694 | 0.186 |
+| sidecar-plan | 0.925 | 0.687 | 0.908 | 0.932 | 0.219 | 0.694 | 0.186 |
+| sidecar-plan-rerank | 0.925 | 0.834 | 0.908 | 0.932 | 0.219 | 0.694 | 0.222 |
+| sidecar-plan-rerank-pack | 0.925 | 0.834 | 0.908 | 0.670 | 0.219 | 0.694 | 0.222 |
 
 ## Arms, protected split only
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| surface-fts | 0.824 | 0.729 | 0.788 | 0.788 | 0.195 | 0.422 | 0.231 |
-| korean-sidecar | 0.930 | 0.824 | 0.908 | 0.908 | 0.253 | 0.447 | 0.169 |
-| sidecar-plan | 0.930 | 0.683 | 0.908 | 0.937 | 0.253 | 0.447 | 0.169 |
-| sidecar-plan-rerank | 0.930 | 0.811 | 0.908 | 0.937 | 0.253 | 0.447 | 0.202 |
-| sidecar-plan-rerank-pack | 0.930 | 0.811 | 0.908 | 0.659 | 0.253 | 0.447 | 0.202 |
+| surface-fts | 0.791 | 0.710 | 0.755 | 0.755 | 0.151 | 0.672 | 0.231 |
+| korean-sidecar | 0.897 | 0.804 | 0.875 | 0.875 | 0.194 | 0.697 | 0.180 |
+| sidecar-plan | 0.897 | 0.672 | 0.875 | 0.904 | 0.194 | 0.697 | 0.180 |
+| sidecar-plan-rerank | 0.897 | 0.794 | 0.875 | 0.904 | 0.194 | 0.697 | 0.213 |
+| sidecar-plan-rerank-pack | 0.897 | 0.794 | 0.875 | 0.648 | 0.194 | 0.697 | 0.213 |
+
+## Adjudication: design-excluded cases (labels unchanged)
+
+These queries expect support that the design rules out of retrieval. Their labels are kept as written; a relabelled evaluation-set revision (rag07-synthetic-2) is proposed for a later unit. The table above is primary (as labelled); this one leaves them out.
+
+- **W16**: asks for a past preference: history is answered from retained episodes, not superseded learner entries (LEARNER_MEMORY_ADDENDUM §History, line 205).
+- **W17**: asks for a proposed entry: unconfirmed hypotheses are excluded from personalization and reviewed on the pending-memories surface, not retrieved (retrievableLifecycle; LEARNER_MEMORY_ADDENDUM lines 136 and 207).
+- **W24**: asks for proposed and contested entries: unconfirmed hypotheses are excluded from personalization and reviewed on the pending-memories surface, not retrieved (retrievableLifecycle; LEARNER_MEMORY_ADDENDUM lines 136 and 207).
+
+| | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| surface-fts | 0.832 | 0.748 | 0.799 | 0.799 | 0.182 | 0.667 | 0.223 |
+| korean-sidecar | 0.946 | 0.852 | 0.928 | 0.928 | 0.220 | 0.694 | 0.183 |
+| sidecar-plan | 0.946 | 0.703 | 0.928 | 0.952 | 0.220 | 0.694 | 0.183 |
+| sidecar-plan-rerank | 0.946 | 0.852 | 0.928 | 0.952 | 0.220 | 0.694 | 0.218 |
+| sidecar-plan-rerank-pack | 0.946 | 0.852 | 0.928 | 0.677 | 0.220 | 0.694 | 0.218 |
+
+- **W08** stays an unnecessary abstention by design for now: the superseded entry w8 is no longer eligible, and its confirmed successor w7 shares no words with the query. Resolving it needs supersedes resolution (current eligible head only, bounded depth and cycle guard, no resurrection, provenance without the superseded text) in the first production learner-context retrieval caller; no such caller exists yet, so it is a board follow-up, not a helper here.
 
 ## surface-fts: by family
 
@@ -34,75 +52,75 @@ A forbidden source in the top 10 is a retrieval-stage signal (for abstain querie
 | course-table | 1.000 | 0.969 | 1.000 | 1.000 | 0.167 | – | 0.000 |
 | course-multisource | 0.708 | 0.679 | 0.583 | 0.583 | 0.167 | – | 0.333 |
 | course-unanswerable | – | – | – | – | 0.833 | 0.167 | – |
-| wiki | 0.767 | 0.584 | 0.700 | 0.700 | 0.292 | 0.250 | 0.600 |
+| wiki | 0.617 | 0.509 | 0.550 | 0.550 | 0.000 | 1.000 | 0.650 |
 | episode | 0.806 | 0.672 | 0.778 | 0.778 | 0.042 | 0.833 | 0.167 |
 
-Failures: support lost R06, T01, T09, T11, X06, M01, M06, M07, M09, M10, W03, W08, W12, W15, W20, W21, E01, E02, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, U01, U02, U03, U04, U06, U07, U08, U09, U10, U12, W01, W02, W04, W05, W08, W10, W15, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U12, W04, W05, W10, E10; unnecessary abstention R06, T01, T09, T11, X06, M05, M06, M08, M09, W02, W03, W07, W12, W13, W14, W16, W17, W19, W20, W21, W23, E01, E13, E14. Deleted items retrieved: 0.
+Failures: support lost R06, T01, T09, T11, X06, M01, M06, M07, M09, M10, W03, W08, W12, W15, W16, W17, W20, W21, W24, E01, E02, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, U01, U02, U03, U04, U06, U07, U08, U09, U10, U12, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U12, E10; unnecessary abstention R06, T01, T09, T11, X06, M05, M06, M08, M09, W02, W03, W07, W08, W12, W13, W14, W16, W17, W19, W20, W21, W23, E01, E13, E14. Deleted items retrieved: 0.
 
 ## korean-sidecar: by family
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | course-rules | 1.000 | 0.845 | 1.000 | 1.000 | 0.250 | – | 0.000 |
-| course-terminology | 0.833 | 0.707 | 0.833 | 0.833 | 0.000 | – | 0.500 |
+| course-terminology | 0.833 | 0.721 | 0.833 | 0.833 | 0.000 | – | 0.500 |
 | course-transcript | 1.000 | 0.939 | 1.000 | 1.000 | 0.000 | – | 0.000 |
 | course-table | 1.000 | 0.939 | 1.000 | 1.000 | 0.167 | – | 0.000 |
 | course-multisource | 0.917 | 0.852 | 0.833 | 0.833 | 0.250 | – | 0.083 |
 | course-unanswerable | – | – | – | – | 1.000 | 0.083 | – |
-| wiki | 0.983 | 0.824 | 0.950 | 0.950 | 0.458 | 0.250 | 0.450 |
+| wiki | 0.833 | 0.737 | 0.800 | 0.800 | 0.042 | 1.000 | 0.550 |
 | episode | 0.889 | 0.801 | 0.889 | 0.889 | 0.042 | 1.000 | 0.167 |
 
-Failures: support lost T09, T11, M06, M07, W15, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W01, W02, W03, W04, W05, W07, W08, W10, W12, W15, W18, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12, W04, W05, W10; unnecessary abstention T02, T05, T07, T08, T09, T10, M05, W03, W07, W12, W14, W17, W19, W20, W21, W23, E01, E13, E14. Deleted items retrieved: 0.
+Failures: support lost T09, T11, M06, M07, W15, W16, W17, W24, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W12, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12; unnecessary abstention T02, T05, T07, T08, T09, T10, M05, W03, W07, W08, W12, W14, W16, W17, W19, W20, W21, W23, E01, E13, E14. Deleted items retrieved: 0.
 
 ## sidecar-plan: by family
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| course-rules | 1.000 | 0.737 | 1.000 | 1.000 | 0.167 | – | 0.000 |
+| course-rules | 1.000 | 0.737 | 1.000 | 1.000 | 0.250 | – | 0.000 |
 | course-terminology | 0.833 | 0.653 | 0.833 | 0.833 | 0.000 | – | 0.500 |
 | course-transcript | 1.000 | 0.907 | 1.000 | 1.000 | 0.000 | – | 0.000 |
-| course-table | 1.000 | 0.665 | 1.000 | 1.000 | 0.167 | – | 0.000 |
+| course-table | 1.000 | 0.671 | 1.000 | 1.000 | 0.167 | – | 0.000 |
 | course-multisource | 0.917 | 0.803 | 0.833 | 1.000 | 0.250 | – | 0.083 |
 | course-unanswerable | – | – | – | – | 1.000 | 0.083 | – |
-| wiki | 0.933 | 0.647 | 0.900 | 0.950 | 0.458 | 0.250 | 0.450 |
+| wiki | 0.833 | 0.613 | 0.800 | 0.800 | 0.042 | 1.000 | 0.550 |
 | episode | 0.889 | 0.426 | 0.889 | 0.889 | 0.042 | 1.000 | 0.167 |
 
-Failures: support lost T09, T11, W15, E13, E14; forbidden in top-10 R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W01, W02, W03, W04, W05, W07, W08, W10, W12, W15, W18, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12, W04, W05, W10; unnecessary abstention T02, T05, T07, T08, T09, T10, M05, W03, W07, W12, W14, W17, W19, W20, W21, W23, E01, E13, E14. Deleted items retrieved: 0.
+Failures: support lost T09, T11, W15, W16, W17, W24, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W12, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12; unnecessary abstention T02, T05, T07, T08, T09, T10, M05, W03, W07, W08, W12, W14, W16, W17, W19, W20, W21, W23, E01, E13, E14. Deleted items retrieved: 0.
 
 ## sidecar-plan-rerank: by family
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | course-rules | 1.000 | 0.825 | 1.000 | 1.000 | 0.250 | – | 0.083 |
-| course-terminology | 0.833 | 0.718 | 0.833 | 0.833 | 0.000 | – | 0.500 |
+| course-terminology | 0.833 | 0.751 | 0.833 | 0.833 | 0.000 | – | 0.500 |
 | course-transcript | 1.000 | 0.922 | 1.000 | 1.000 | 0.000 | – | 0.000 |
 | course-table | 1.000 | 0.939 | 1.000 | 1.000 | 0.167 | – | 0.083 |
 | course-multisource | 0.917 | 0.828 | 0.833 | 1.000 | 0.250 | – | 0.167 |
 | course-unanswerable | – | – | – | – | 1.000 | 0.083 | – |
-| wiki | 0.933 | 0.809 | 0.900 | 0.950 | 0.458 | 0.250 | 0.400 |
+| wiki | 0.833 | 0.746 | 0.800 | 0.800 | 0.042 | 1.000 | 0.500 |
 | episode | 0.889 | 0.824 | 0.889 | 0.889 | 0.042 | 1.000 | 0.222 |
 
-Failures: support lost T09, T11, W15, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W01, W02, W03, W04, W05, W07, W08, W10, W12, W15, W18, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12, W04, W05, W10; unnecessary abstention R06, T02, T05, T07, T09, T10, T11, F06, M05, M08, W03, W07, W14, W17, W19, W20, W21, W23, E01, E02, E13, E14. Deleted items retrieved: 0.
+Failures: support lost T09, T11, W15, W16, W17, W24, E13, E14; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W12, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12; unnecessary abstention R06, T02, T05, T07, T09, T10, T11, F06, M05, M08, W03, W07, W08, W14, W16, W17, W19, W20, W21, W23, E01, E02, E13, E14. Deleted items retrieved: 0.
 
 ## sidecar-plan-rerank-pack: by family
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | course-rules | 1.000 | 0.825 | 1.000 | 0.917 | 0.250 | – | 0.083 |
-| course-terminology | 0.833 | 0.718 | 0.833 | 0.500 | 0.000 | – | 0.500 |
+| course-terminology | 0.833 | 0.751 | 0.833 | 0.500 | 0.000 | – | 0.500 |
 | course-transcript | 1.000 | 0.922 | 1.000 | 0.917 | 0.000 | – | 0.000 |
 | course-table | 1.000 | 0.939 | 1.000 | 0.917 | 0.167 | – | 0.083 |
 | course-multisource | 0.917 | 0.828 | 0.833 | 0.417 | 0.250 | – | 0.167 |
 | course-unanswerable | – | – | – | – | 1.000 | 0.083 | – |
-| wiki | 0.933 | 0.809 | 0.900 | 0.350 | 0.458 | 0.250 | 0.400 |
+| wiki | 0.833 | 0.746 | 0.800 | 0.300 | 0.042 | 1.000 | 0.500 |
 | episode | 0.889 | 0.824 | 0.889 | 0.722 | 0.042 | 1.000 | 0.222 |
 
-Failures: support lost R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M05, M06, M07, M08, M10, W03, W07, W08, W12, W14, W15, W17, W19, W20, W21, W22, W23, W24, E01, E02, E13, E14, E22; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W01, W02, W03, W04, W05, W07, W08, W10, W12, W15, W18, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12, W04, W05, W10; unnecessary abstention R06, T02, T05, T07, T09, T10, T11, F06, M05, M08, W03, W07, W14, W17, W19, W20, W21, W23, E01, E02, E13, E14. Deleted items retrieved: 0. Pack size max 674 / mean 170 code points (budget 3150).
+Failures: support lost R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M05, M06, M07, M08, M10, W03, W07, W08, W12, W14, W15, W16, W17, W19, W20, W21, W22, W23, W24, E01, E02, E13, E14, E22; forbidden in top-10 R01, R04, R08, F11, F12, M03, M04, M07, U01, U02, U03, U04, U05, U06, U07, U08, U09, U10, U11, U12, W12, E15; missed abstention U01, U02, U03, U04, U06, U07, U08, U09, U10, U11, U12; unnecessary abstention R06, T02, T05, T07, T09, T10, T11, F06, M05, M08, W03, W07, W08, W14, W16, W17, W19, W20, W21, W23, E01, E02, E13, E14. Deleted items retrieved: 0. Pack size max 674 / mean 167 code points (budget 3150).
 
 ## Measured findings (synthetic, not adjudicated)
 
-- The shipped 0.2 grounded threshold drops whole support sets at the pack stage: minimal-support-set survival is 0.953 after the shortlist and 0.677 in the pack (sidecar-plan-rerank → sidecar-plan-rerank-pack). Lost: R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M05, M06, M07, M08, M10, W03, W07, W08, W12, W14, W15, W17, W19, W20, W21, W22, W23, W24, E01, E02, E13, E14, E22.
-- Correct abstention on unanswerable queries is at most 0.444 in every run arm; a top-score threshold over lexical overlap does not separate tempting distractors from support.
+- The shipped 0.2 grounded threshold drops whole support sets at the pack stage: minimal-support-set survival is 0.932 after the shortlist and 0.670 in the pack (sidecar-plan-rerank → sidecar-plan-rerank-pack). Lost: R06, T02, T05, T07, T09, T10, T11, X09, F06, M01, M02, M05, M06, M07, M08, M10, W03, W07, W08, W12, W14, W15, W16, W17, W19, W20, W21, W22, W23, W24, E01, E02, E13, E14, E22.
+- Correct abstention on unanswerable queries is at most 0.694 in every run arm; a top-score threshold over lexical overlap does not separate tempting distractors from support.
 
 ## Recommended follow-ups (not applied in RAG-07)
 

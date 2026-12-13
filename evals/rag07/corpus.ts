@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { retrievableLifecycle } from "../../packages/contracts/src/retrieval.js";
 
 // RAG-07: the protected Korean evaluation corpus (RAG memo §5.1). Ground truth is stable source coordinates: each
 // support is a (source, quote) pair that must occur exactly once in a source whose bytes are pinned by SHA-256, so
@@ -31,6 +32,12 @@ export type CheckedQuery = Omit<EvalQuery, "supports"> & { supportSets: SupportS
 
 const SHAPE: Record<CorpusFamily, number> = { "course-rules": 12, "course-terminology": 12, "course-transcript": 12,
   "course-table": 12, "course-multisource": 12, "course-unanswerable": 12, wiki: 24, episode: 24 };
+
+/** Production eligibility for a corpus source (memo §2.4 step 1; RAG-10): never a deleted episode, and a learner entry
+ *  only when the shared retrieval predicate admits it. The synthetic entries are the owner's own; no derived context. */
+export function eligibleSource(s: EvalSource): boolean {
+  return !s.deleted && (s.corpus !== "wiki" || retrievableLifecycle(s.status ?? "proposed", { confirmedByOwner: true, allowDerived: false }));
+}
 
 export function loadEvalCorpus(path = new URL("./corpus.json", import.meta.url)): EvalCorpus {
   return JSON.parse(readFileSync(path, "utf8")) as EvalCorpus;
