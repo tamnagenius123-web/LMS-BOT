@@ -17,7 +17,7 @@ const KEY = Buffer.alloc(32, 9).toString("base64");
 const TENANT = "tenant-a";
 const USER = "user-a";
 const ACCESS = "synthetic-google-access-1001";
-const PROF = "prof.kim@ssu.ac.kr";
+const PROF = "prof.kim@example.edu";
 
 const MSG1: GmailMessage = {
   messageId: "msg-1", threadId: "thread-1", senderAddress: PROF, senderName: "김교수",
@@ -30,7 +30,7 @@ const MSG2: GmailMessage = {
   body: "지난 공지를 확인해 주세요.",
 };
 const MSG3: GmailMessage = {
-  messageId: "msg-3", threadId: "thread-2", senderAddress: "other@ssu.ac.kr", senderName: null,
+  messageId: "msg-3", threadId: "thread-2", senderAddress: "other@example.edu", senderName: null,
   subject: "다른 스레드", sentAt: "2026-11-25T12:00:00+09:00",
   body: "이 메시지는 선택되지 않은 스레드에 있다.",
 };

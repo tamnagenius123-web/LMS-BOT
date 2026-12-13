@@ -5,6 +5,9 @@ import { sessionDigest } from "../workers/gateway/src/browser-auth.js";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
 import { UserSecretAuthority, type UserSecretNamespace } from "../workers/gateway/src/durable/user-secret.js";
 import gateway from "../workers/gateway/src/index.js";
+import { handleStudentWorkspace } from "../workers/gateway/src/student-workspace.js";
+import type { CalendarEventData } from "../packages/contracts/src/digest.js";
+import type { ObjectStorePort } from "../packages/vault/src/object-store.js";
 
 // Shared by the GW06 gateway suites: the owner's real secret authority on
 // SQLite behind a fake USER_SECRET namespace, two signed-in owners, and a
@@ -20,7 +23,9 @@ const session = (owner: string) => ({ tenantId: owner, userId: owner, enabledCap
 // The owner's real secret authority on SQLite, reached through a fake
 // USER_SECRET namespace, and a fake Google token/revoke endpoint.
 export async function setup(opts: { configured?: boolean; granted?: (requested: string) => string;
-  api?: (url: URL, init: RequestInit) => Response | Promise<Response> } = {}) {
+  api?: (url: URL, init: RequestInit) => Response | Promise<Response>; objects?: ObjectStorePort;
+  calendar?: () => { page(owner: { tenantId: string; userId: string }, cursor: string | undefined, authorize: () => Promise<void>):
+    Promise<{ events: readonly CalendarEventData[]; cursor: string | null }> } | undefined } = {}) {
   const configured = opts.configured ?? true;
   const google: { url: string; form: Record<string, string> }[] = [];
   const fetch: GoogleFetch = async (url, init) => {
@@ -46,7 +51,7 @@ export async function setup(opts: { configured?: boolean; granted?: (requested: 
       if (!stores.has(name)) {
         const db = nodeSqlitePort(); dbs.push(db);
         stores.set(name, new UserSecretAuthority(db.sql, secretEnv, async tenant => await authorityName("secret", tenant) === name,
-          undefined, undefined, fetch));
+          undefined, undefined, { fetch, objects: opts.objects }));
       }
       return stores.get(name)!;
     },
@@ -54,8 +59,12 @@ export async function setup(opts: { configured?: boolean; granted?: (requested: 
   const byDigest = new Map([[await sessionDigest(tokenA), session(ownerOf(tokenA))], [await sessionDigest(tokenB), session(ownerOf(tokenB))]]);
   const env = { APP_SESSIONS: { async readSession(digest: string) { return byDigest.get(digest) ?? null; } }, USER_SECRET,
     ...(configured ? { GOOGLE_OAUTH_CLIENT_ID: secretEnv.GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}) };
-  const call = (path: string, token = tokenA, init: RequestInit = {}) => gateway.fetch(new Request(origin + path,
-    { ...init, headers: { cookie: "__Host-lms-session=" + token, ...(init.headers as Record<string, string> ?? {}) } }), env as never);
+  const call = (path: string, token = tokenA, init: RequestInit = {}) => {
+    const request = new Request(origin + path,
+      { ...init, headers: { cookie: "__Host-lms-session=" + token, ...(init.headers as Record<string, string> ?? {}) } });
+    // index.ts builds the calendar from DIGEST/VAULT bindings this fixture lacks; a test calendar is injected directly.
+    return opts.calendar ? handleStudentWorkspace(request, env as never, opts.calendar) : gateway.fetch(request, env as never);
+  };
   const connect = async (token = tokenA) => new URL((await call("/api/student/workspace/connect", token)).headers.get("location")!);
   const statuses = async (token = tokenA) => Object.fromEntries(((await (await call("/api/student/workspace-proof", token)).json())
     .operations as { operation: string; status: string; reason: string }[]).map(o => [o.operation, `${o.status}/${o.reason}`]));
