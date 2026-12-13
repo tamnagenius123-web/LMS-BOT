@@ -49,7 +49,6 @@ export function guardRestoredPages(win: Window): void {
 
 /** The account area's sign-out group; `show` follows whether this browser holds a session. */
 export function mountSignOut(doc: Document, fetcher: typeof fetch = (...args) => fetch(...args)) {
-  const win = doc.defaultView!;
   const group = doc.createElement("div");
   group.className = "live-signout"; group.setAttribute("role", "group"); group.setAttribute("aria-label", "로그아웃");
   const note = doc.createElement("p");
@@ -62,10 +61,12 @@ export function mountSignOut(doc: Document, fetcher: typeof fetch = (...args) =>
   };
   const buttons = [button("로그아웃", "this"), button("모든 기기에서 로그아웃", "all")];
   row.append(...buttons); group.append(note, row, status); group.hidden = true;
-  guardRestoredPages(win);
+  // A document without a window (a detached or test document) has no history to guard and nothing to sign out of.
+  if (doc.defaultView) guardRestoredPages(doc.defaultView);
   let busy = false;
   async function run(scope: SignOutScope) {
-    if (busy) return;
+    const win = doc.defaultView;
+    if (busy || !win) return;
     busy = true; for (const b of buttons) b.disabled = true;
     status.textContent = "로그아웃하고 있어요.";
     const result = await requestSignOut(fetcher, scope);
