@@ -30,6 +30,29 @@ function need<T extends Element>(root: ParentNode, sel: string): T {
   return found;
 }
 
+/** DP04.58: where a dialog's opener stood. A live update while the dialog is open (a usage re-read after a paid draft,
+ *  a new inbox page) can re-render the view and replace the opener with an identical new element. */
+interface OpenerPlace { tag: string; data: [string, string][]; scopeId: string | null }
+function openerPlace(el: HTMLElement): OpenerPlace | null {
+  const data = el.getAttributeNames().filter(name => name.startsWith("data-")).map(name => [name, el.getAttribute(name) ?? ""] as [string, string]);
+  if (!data.length) return null; // nothing names what it opens: no stand-in can be told apart
+  return { tag: el.tagName, data, scopeId: el.parentElement?.closest<HTMLElement>("[id]")?.id || null };
+}
+/** The element now standing where a replaced opener stood: same tag and the same data-* identity (what it opens), first
+ *  inside the region that held it, then anywhere in the page; a rendered one first. Null when none matches. */
+function standIn(doc: Document, place: OpenerPlace): HTMLElement | null {
+  const same = (el: Element): el is HTMLElement => el instanceof HTMLElement && el.tagName === place.tag && !el.closest("dialog")
+    && el.getAttributeNames().filter(name => name.startsWith("data-")).length === place.data.length
+    && place.data.every(([name, value]) => el.getAttribute(name) === value);
+  const scope = place.scopeId ? doc.getElementById(place.scopeId) : null;
+  for (const root of scope ? [scope, doc] : [doc]) {
+    const found = [...root.querySelectorAll(place.tag)].filter(same);
+    const shown = found.find(el => el.getClientRects().length > 0) ?? found[0];
+    if (shown) return shown;
+  }
+  return null;
+}
+
 export function createDialogs(doc: Document, getModel: () => ViewModel, getActions: () => Actions, fetcher: typeof fetch = fetch,
   openSavedNote?: (ref: SavedAssignmentNote) => void): Dialogs {
   const add = need<HTMLDialogElement>(doc, "#lms-add-dialog"), form = need<HTMLFormElement>(add, "form");
@@ -50,12 +73,17 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
 
   // DP04.17: each dialog takes a history entry while an option takes part (core/back.ts): Back closes it
   const entries = new Map([add, source, material].map(d => [d, dialogHistory(d)] as const));
+  let returnPlace: OpenerPlace | null = null;
   const show = (d: HTMLDialogElement) => {
     returnFocus = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
+    returnPlace = returnFocus ? openerPlace(returnFocus) : null;
     if (!d.open) { d.showModal(); entries.get(d)?.opened(); }
   };
   for (const d of [add, source, material]) {
-    d.addEventListener("close", () => { if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true }); });
+    d.addEventListener("close", () => {
+      const target = returnFocus?.isConnected ? returnFocus : returnPlace && standIn(doc, returnPlace);
+      target?.focus({ preventScroll: true });
+    });
     d.addEventListener("click", e => { if (e.target === d) d.close(); });
   }
   for (const closer of doc.querySelectorAll<HTMLElement>("[data-lms-close]")) closer.addEventListener("click", () => closer.closest("dialog")?.close());
