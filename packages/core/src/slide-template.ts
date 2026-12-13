@@ -28,7 +28,11 @@ export type CoreSlideType = "cover" | "section" | "content" | "closing";
 /** `data` slides (source-bound stats and a chart) and `figure` slides (SK03.11: a contained, source-bound figure beside
  *  cited bullets) are admitted only by templates that define them. */
 export type SlideType = CoreSlideType | "data" | "figure";
-export interface ExportClaim { target: "slides" | "pptx"; status: "NOT_RUN"; condition: string }
+/** `status` is the target's own readback (live); `synthetic` is the plan's regression result, a separate evidence class. */
+export interface ExportClaim {
+  target: "slides" | "pptx"; status: "NOT_RUN"; condition: string;
+  synthetic?: { result: "PASSED"; ref: string };
+}
 
 export interface SlideTemplate {
   id: string;

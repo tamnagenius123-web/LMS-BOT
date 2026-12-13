@@ -1,7 +1,8 @@
 import type { CompiledTokens } from "./slide-design.js";
 import { reportSlots, validateReportDeck, type Box, type ReportDeckSpec, type ReportSlot } from "./slide-deck.js";
+import { SLIDE_TEMPLATES } from "./slide-templates/index.js";
 
-// SK03.7 (memo E1): a validated minimal-report DeckSpec planned as Google Slides batchUpdate requests. Every deck
+// SK03.7 (memo E1) and SK03.15: a validated DeckSpec planned as Google Slides batchUpdate requests. Every deck
 // element (page, slot, bullet, citation, listed source) becomes Slides requests, a named recorded loss, or both: the
 // ledger lists each element, and assertNoSilentDrop refuses a plan that leaves one out. Geometry comes from the same
 // reportSlots() the HTML renderer uses. Pure: no network; the Slides adapter sends the requests.
@@ -59,8 +60,8 @@ export function deckElements(deck: ReportDeckSpec): string[] {
 
 export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): SlidesExportPlan {
   validateReportDeck(deck);
-  // SK03.8: other registered templates (inverse backgrounds, other slots) claim Slides export only as NOT_RUN.
-  if (deck.template !== "minimal-report") throw new Error(`the Slides plan covers minimal-report only, not ${deck.template}`);
+  // SK03.15: any registered template, in its own mode; slot kinds without a mapping are refused by name below.
+  const template = SLIDE_TEMPLATES[deck.template]!, citation = template.citation ?? "primary";
   if (tokens.$meta.profile.contractVersion !== deck.profile.contractVersion || tokens.$meta.profile.sha256 !== deck.profile.sha256)
     throw new Error("compiled tokens come from a different profile than the deck pins");
   const mode = tokens.modes[deck.mode];
@@ -103,7 +104,7 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
     const page = `p_${slide.id}`, from = requests.length;
     requests.push({ createSlide: { objectId: page, slideLayoutReference: { predefinedLayout: "BLANK" } } });
     requests.push({ updatePageProperties: { objectId: page, fields: "pageBackgroundFill.solidFill.color",
-      pageProperties: { pageBackgroundFill: { solidFill: { color: color("canvas") } } } } });
+      pageProperties: { pageBackgroundFill: { solidFill: { color: color(template.background[slide.type] ?? "canvas") } } } } });
     record(slide.id, from, []);
     for (const slot of reportSlots(slide, deck) as ReportSlot[]) {
       const id = `${slide.id}.${slot.name}`, objectId = `e_${slide.id}_${slot.name}`, start = requests.length;
@@ -114,7 +115,7 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         record(id, start, []);
         continue;
       }
-      // Unreachable while the plan covers minimal-report only (refused above); named so a new slot kind cannot slip through.
+      // Named refusals: these slot kinds have no Slides mapping yet, and a plan must never drop them silently.
       if (slot.kind === "stats" || slot.kind === "chart" || slot.kind === "image")
         throw new Error(`the Slides plan has no mapping for ${slot.kind} slots`);
       if (slot.kind === "bullets" && slot.card) throw new Error("the Slides plan has no mapping for card bullets");
@@ -150,7 +151,7 @@ export function planSlidesExport(deck: ReportDeckSpec, tokens: CompiledTokens): 
         const before = requests.length;
         requests.push({ updateTextStyle: { objectId, fields: "baselineOffset,foregroundColor",
           textRange: { type: "FIXED_RANGE", startIndex: cite.start, endIndex: cite.end },
-          style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color("primary") } } } });
+          style: { baselineOffset: "SUPERSCRIPT", foregroundColor: { opaqueColor: color(citation) } } } });
         record(cite.element, before, []);
       }
     }
