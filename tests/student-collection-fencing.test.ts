@@ -19,6 +19,9 @@ async function auditRecords(f: ReturnType<typeof studentCollectionFixture>): Pro
     return (JSON.parse(new TextDecoder().decode(stored.body)) as AuditEntry).record;
   }));
 }
+// These tests isolate the collection round's own audits, so they run without the calendar's digest binding
+// (the fixture binds it by default; with it, a committed round also audits notice-digest/calendar-apply).
+const collectionOnly = () => { const f = studentCollectionFixture(); f.env.DIGEST = undefined; return f; };
 const assertRoundAudits = (records: readonly AuditRecord[]) =>
   assert.deepEqual(records.map(record => record.actionId).sort(), ["lms-watch.fanout", "student-collection.prepare"]);
 
@@ -56,7 +59,7 @@ for (const change of ["disconnect", "reconnect"] as const) {
 }
 
 test("a concurrent student request waits without issuing another course read or replacing the admitted round", { timeout: 30_000 }, async t => {
-  const f = studentCollectionFixture(); t.after(f.close);
+  const f = collectionOnly(); t.after(f.close);
   const cookie = await f.connect(), owner = await f.owner(cookie);
   const entered = signal(), release = signal(); t.after(release.resolve);
   f.blockBody(async () => { entered.resolve(); await release.promise; });
@@ -110,7 +113,7 @@ test("an unbound source leaves an explicit waiting state and becomes collectible
 });
 
 test("an interrupted actual registry recovers committed originals after reconnect and storage reconstruction", { timeout: 30_000 }, async t => {
-  const f = studentCollectionFixture(); t.after(f.close);
+  const f = collectionOnly(); t.after(f.close);
   f.collectorEnv.FANOUT_POLICY = { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 50 };
   const cookie = await f.connect(), owner = await f.owner(cookie), namespace = await collectionNamespace(owner);
   const entered = signal(), release = signal(); t.after(release.resolve);
