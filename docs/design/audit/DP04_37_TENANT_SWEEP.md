@@ -16,7 +16,8 @@
 - "No store change" is a snapshot of every object (key and etag) in the fixture bucket and every row of every authority
   database (runtime, identity and secret), taken before and after the request.
 - Tests: `G` = `tests/dp04-37-tenant-sweep-gates.test.ts` (checks 2–4, slice 1); `I` = `tests/dp04-37-tenant-sweep-ids.test.ts`
-  (check 1, slice 2). In `I`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
+  (check 1, slice 2); `W` = `tests/dp04-37-tenant-sweep-google.test.ts` (check 1 for the Google-backed ids, slice 3a, over the
+  GW06 fixture's fake Google). In `I` and `W`, B's answer to A's id is compared with B's answer to an id of the same shape that does not
   exist (status and body), every pair answered a real refusal (403, 404 or 409, never a 400 for a malformed request), A's
   own reads of the same ids succeed, and A's data reads the same afterwards.
 - *pending* in column 1 means the fixture cannot reach that id yet, with the reason in "Not yet exercisable" below.
@@ -65,9 +66,9 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | memory/decisions | POST keep · not-now · dont-remember · edit-and-keep · delete | operationId, artifact pin | *pending* | ✅ 401 G | ✅ G | ✅ G (fixed in slice 1) |
 | workspace-proof | GET | — | — | ✅ 401 G | — | ✅ G |
 | workspace/connect | GET (navigation) | — | — | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
-| workspace/oauth/callback | GET (navigation from Google) | state, code | *pending* | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
+| workspace/oauth/callback | GET (navigation from Google) | state, code | ✅ A's pending state W | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
 | workspace/disconnect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
-| workspace/proof/gmail-read · professor-draft · drive-upload · calendar-event | POST | threadId, revisionId, eventKey | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| workspace/proof/gmail-read · professor-draft · drive-upload · calendar-event | POST | threadId, revisionId, eventKey | ✅ cited message, recording revision, event key W | ✅ 401 G | ✅ G | ✅ G |
 | workspace/pick/threads · folders · recordings | GET; POST folders | — | — | ✅ 401 G | ✅ G (POST) | ✅ G |
 
 ## Not yet exercisable (check 1)
@@ -81,7 +82,6 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 | memory/decisions | needs the memory broker (MEMORY_BROKER / USER_KNOWLEDGE) |
 | inbox, calendar cursors | the synthetic school has one notice per course, so no second page and no cursor |
 | feedback delete (eventId) | no exposure events are recorded for the student in this fixture |
-| workspace oauth callback, proof and pick ids | need a Google OAuth stand-in; without one every call answers 503 |
 
 ## Findings
 
@@ -89,6 +89,20 @@ Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (th
 |---|---|---|---|---|
 | T1 | memory/decisions (`handleMemoryProposal`, memory-broker.ts) | Every refusal and failure (400, 401, 403, 409, 503) carried no `Cache-Control`; only the success set `private, no-store`. Red: 15 cases in G. | 4 | Fixed in slice 1: one private-response helper for every answer of the handler |
 | T2 | gateway fallthrough (index.ts `not_found`) | A wrong method on a student path (e.g. GET `/api/student/feedback`) gets a 404 without `Cache-Control`. It carries no student data. | 4 | Recorded; index.ts is a hot file |
-| T3 | study-drafts list · confirm, study-deck | Lookups are keyed by tenant only (`listHeadRefsPage(tenantId, "study-page/")`, `readHead(tenantId, …)`); safe while an app tenant holds one user (`userId = tenantId` at connect), which the routes do not assert. | 1 | To be exercised in slice 2 |
+| T3 | study-drafts list · confirm, study-deck | Lookups are keyed by tenant only (`listHeadRefsPage(tenantId, "study-page/")`, `readHead(tenantId, …)`). Safe because an app tenant is exactly one student; see "One student per app tenant" below. The routes refuse non-app tenants (`isAppTenant`). | 1 | Proven, no change (slice 3a) |
 | T4 | recordings/alignment, study-drafts, calendar, notebooks | Cursors are raw store cursors (bounded by an owner or tenant prefix), not sealed like the lectures cursor. | 1 | To be exercised in slice 2 |
 | T5 | ai-key connect, sign-out, lecture-notice-comparison, lectures, recordings/alignment, workspace proofs, slides-export | A malformed body or query is answered 400 before the session is read; a well-formed one without a session is 401. Nothing is read or stored either way. | 2 | Recorded (ordering only) |
+
+## One student per app tenant
+
+The tenant-only lookups (T3) are a cross-student path only if two students can share an app tenant. They cannot:
+
+- Only `issueSession` (`workers/gateway/src/student-connection.ts:143`) mints a session; it is called only from
+  `handleStudentConnect` (`:221`), which `login-handoff/resume` also reaches.
+- `handleStudentConnect` takes the tenant from the existing session, or mints a fresh `app:<uuid>` with `userId = tenantId`
+  (`:183-184`). An app session therefore always has `userId === tenantId`, by induction from the only minting path.
+- A second login id on an existing app session is refused with `identity_mapping_required` (409, `:186-189`), so one app
+  tenant never holds two school accounts.
+- The shared legacy tenant (`ssu`) can hold several users, but study-drafts and study-deck refuse it (`isAppTenant`).
+- Proven in practice by `I` (B, a different app tenant, gets the missing-id answer for A's draft pin) and by the existing
+  BE05 Scenario G (`tests/be05-scenario-fgh.test.ts`: two connects give two tenants).
