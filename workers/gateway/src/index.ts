@@ -40,7 +40,11 @@ import { handleStudentLectureComparison } from "./student-lecture-comparison.js"
 import { handleStudentProposal } from "./student-agent-proposals.js";
 import { handleAssignmentDraft, assignmentDraftOperation } from "./student-assignment-drafts.js";
 import { handleStudentTasks } from "./student-tasks.js";
-import type { ProviderEnvPorts, UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
+import { runtimeLoginHandoffs, type ProviderEnvPorts, type UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
+import {
+  handleLoginHandoffCancel, handleLoginHandoffOpen, handleLoginHandoffResume, handleLoginHandoffStatus, withLoginHandoff,
+  type LoginHandoffEnv,
+} from "./login-handoff.js";
 import {
   collectorCollectPort, handleStudentCollect, handleStudentConnect,
   handleStudentConnectionStatus, handleStudentDisconnect,
@@ -79,7 +83,7 @@ const pingAction: ActionRegistration<PingInput, PingOutput> = {
 // env-provider ports (BE04), the USER_RUNTIME state-object namespace
 // and the COLLECTOR service binding (DP01 declares both), and an
 // optional direct audit port for non-browser action surfaces.
-export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
+export interface GatewayEnv extends StudentOverviewEnv, ProviderEnvPorts, StudentConnectionEnv, LoginHandoffEnv, MemoryBrokerEnv, CourseRetrievalEnv, AuthorityBindings, ResearchSourcesEnv {
   USER_KNOWLEDGE?: KnowledgeNamespace;
   VAULT?: R2BucketLike;
   USER_RUNTIME?: UserRuntimeNamespaceLike;
@@ -158,9 +162,12 @@ function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
     ?? authorityStudentConnectionEnv(env);
   const dispatch = env.COLLECT_DISPATCH
     ?? (env.COLLECTOR ? collectorCollectPort(env.COLLECTOR) : undefined);
-  if (!sessions && !connection && !dispatch) return env;
+  // Issue #833: school-login handoff leases on the runtime object.
+  const handoffs = env.LOGIN_HANDOFFS ?? (env.USER_RUNTIME ? runtimeLoginHandoffs(env.USER_RUNTIME) : undefined);
+  if (!sessions && !connection && !dispatch && !handoffs) return env;
   return {
     ...env,
+    ...(handoffs ? { LOGIN_HANDOFFS: handoffs } : {}),
     ...(sessions ? { APP_SESSIONS: sessions } : {}),
     ...(connection ? { STUDENT_CONNECTION: connection } : {}),
     ...(dispatch ? { COLLECT_DISPATCH: dispatch } : {}),
@@ -345,6 +352,14 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/login-handoff")
+      return handleLoginHandoffOpen(request, resolveConnectionEnv(env));
+    if (request.method === "GET" && url.pathname === "/api/student/login-handoff")
+      return handleLoginHandoffStatus(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/login-handoff/resume")
+      return handleLoginHandoffResume(request, resolveConnectionEnv(env));
+    if (request.method === "POST" && url.pathname === "/api/student/login-handoff/cancel")
+      return handleLoginHandoffCancel(request, resolveConnectionEnv(env));
     if (url.pathname.startsWith("/api/student/ai-key")) return handleStudentAiKey(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/usage")
       return handleStudentUsage(request, env);
@@ -359,8 +374,9 @@ export default {
       const consumers = collectionConsumersFor(env, request);
       const overview = studentOverviewPort(env, request);
       const { STUDY: study, VAULT: bucket } = env;
-      if (!consumers && !(study && bucket && overview)) return handleStudentCollect(request, ports);
-      return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
+      const collect = withLoginHandoff(handleStudentCollect);
+      if (!consumers && !(study && bucket && overview)) return collect(request, ports);
+      return collect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
         if (consumers) {
           const analysis = consumers.notices.run(authority, authorize, receipt).catch(() => {});
           if (context) context.waitUntil(analysis);
