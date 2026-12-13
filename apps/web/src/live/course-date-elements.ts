@@ -1,5 +1,6 @@
 import type { AppContext } from "../core/types.js";
 import { readDateExcerpt, type CourseDate } from "./course-dates.js";
+import { openedExcerpt, rememberExcerpt } from "./open-excerpt.js";
 
 // Style hooks (DP04.5). Light DOM, no inline styles; options restyle these classes. This element has no default look of
 // its own beyond the browser's (applied-calendar-element.ts shows how a default is kept overridable).
@@ -45,7 +46,7 @@ export function registerCourseDates(ctx: AppContext) {
         if (day === null && monthDay === null) note(model.availability.deadlines.reason);
         return;
       }
-      const today = Date.parse(date + "T00:00:00Z");
+      const today = Date.parse(date + "T00:00:00Z"), reopen = new Map<string, () => void>();
       if (day === null && monthDay === null && dates.unreadCourses) note("일부 과목의 본문을 읽지 못했어요");
       for (const row of dates.rows) {
         const c = row.candidate;
@@ -67,9 +68,13 @@ export function registerCourseDates(ctx: AppContext) {
         const excerpt = this.ownerDocument.createElement("div");
         excerpt.className = "lms-cd-excerpt";
         excerpt.setAttribute("aria-live", "polite");
-        button.addEventListener("click", () => void this.open(row, excerpt));
+        const key = [row.artifactId, row.revisionId, c.span.start, c.span.end].join("|");
+        reopen.set(key, () => void this.open(row, excerpt));
+        button.addEventListener("click", () => { rememberExcerpt(this, key); void this.open(row, excerpt); });
         box.append(button, excerpt); this.append(box);
       }
+      // A re-render (or this view being rebuilt) keeps the excerpt the student opened, while its candidate is still listed.
+      reopen.get(openedExcerpt(this) ?? "")?.();
     }
     private async open(row: CourseDate, host: HTMLElement) {
       this.reading?.abort();

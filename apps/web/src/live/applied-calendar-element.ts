@@ -1,6 +1,7 @@
 import type { AppContext, LiveSource } from "../core/types.js";
 import type { AppliedEvent, CalendarDecisionAction } from "./applied-calendar.js";
 import { readDateExcerpt } from "./course-dates.js";
+import { openedExcerpt, rememberExcerpt } from "./open-excerpt.js";
 import { lectureNoticeLabel, lectureNoticeTime } from "./inbox.js";
 
 // Style hooks (DP04.5). Light DOM, no inline styles: an option restyles these classes; the defaults below sit in
@@ -97,6 +98,7 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         return held ? `같은 시간: ${[model.courses.find(c => c.id === held.courseKey)?.name, held.date, held.time].filter(Boolean).join(" ")} 일정과 겹쳐요`
           : "같은 시간에 확정된 일정이 있어요";
       };
+      const reopen = new Map<string, () => void>();
       for (const row of page.events) {
         if (day !== null && (!row.date || (Date.parse(row.date + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000 !== Number(day) - model.clock.dayIndex)) continue;
         if (monthDay !== null && row.date !== date.slice(0, 8) + monthDay.padStart(2, "0")) continue;
@@ -117,7 +119,7 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         const when = offset === null ? null : offset < 0 ? `지난 일정 · D+${-offset}` : offset === 0 ? "D-day" : `D-${offset}`;
         if (offset !== null && offset < 0) box.dataset.when = "past";
         const summary = [label, when, course, row.periodStart, row.date, row.time, row.candidate.text, reason].filter(Boolean).join(" · ");
-        const open = button(summary + " · 원문", async () => {
+        const show = async () => {
           this.reading?.abort();
           this.querySelectorAll("[data-excerpt]").forEach(el => el.replaceChildren());
           const read = this.reading = new AbortController();
@@ -130,13 +132,17 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
           } catch {
             if (!read.signal.aborted && excerpt.isConnected) excerpt.textContent = "현재 열 수 있는 원문에서 이 근거를 확인하지 못했어요";
           }
-        });
+        };
+        reopen.set(row.eventKey, () => void show());
+        const open = button(summary + " · 원문", () => { rememberExcerpt(this, row.eventKey); void show(); });
         open.className = "lms-ac-open";
         excerpt.dataset.excerpt = ""; excerpt.setAttribute("aria-live", "polite");
         box.append(open, excerpt);
         if (list && row.status === "proposed" && row.ref) box.append(this.controls(row, page, live));
         this.append(box);
       }
+      // A re-render (or this view being rebuilt) keeps the excerpt the student opened, while its event is still listed.
+      reopen.get(openedExcerpt(this) ?? "")?.();
       const comparisons = page.lectureComparisons;
       if (list) {
         const status = doc.createElement("p"); status.className = "lms-ac-status"; status.setAttribute("role", "status");
