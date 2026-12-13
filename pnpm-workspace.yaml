@@ -3,6 +3,9 @@ packages:
   - "workers/*"
   - "apps/*"
 allowBuilds:
+  # BA05: the postinstall only relinks the launcher shim; the runtime driver resolves the pinned
+  # platform binary (@agent-browser/cli-linux-x64-gnu) directly, so no install script runs.
+  agent-browser: false
   esbuild: true
 # kordoc (SK08.2) optional native engines: OCR (onnxruntime-node, tokenizers), image/PDF
 # rasterizing (sharp, pdfium) and QR (zxing-wasm). None can run in a Worker isolate, and
