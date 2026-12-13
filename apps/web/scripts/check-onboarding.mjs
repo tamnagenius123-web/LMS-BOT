@@ -963,14 +963,18 @@ export async function runOnboarding(env) {
     };
     /** Keys while a landing plays (repair r6, keys-landing-window): ~100 ms after the key that lands, the stage is still on
      *  screen and #app inert until the landing uncovers today (LAND.reveal); 'g c' and Ctrl+K then reach nothing (landed
-     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing. */
+     *  judges where they would have gone). The keys must really fall in that window, or the judge proves nothing: the
+     *  caller holds the page's timers before the key that lands (issue #860), so a slow machine cannot reach the reveal
+     *  first, and the record, written at once, shows the landing has begun. The timers are released after the read. */
     const landingKeys = async where => {
       await sleep(100);
       for (const k of ["g", "c", "Control+k"]) await page.keyboard.press(k);
       const mid = await page.evaluate(() => { const s = document.querySelector("#lms-onboarding");
         return { onb: document.documentElement.dataset.lmsOnb ?? null, inert: !!document.querySelector("#app")?.inert, up: !!s && !s.hidden && s.dataset.mode === "stage" }; });
-      judge("K1", mid.onb === "stage" && mid.inert && mid.up,
-        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up}`);
+      const r = await c.record();
+      await releaseTimers();
+      judge("K1", mid.onb === "stage" && mid.inert && mid.up && r?.completed === true,
+        `${where}: 'g c' and Ctrl+K ~100 ms into the landing, while it still shows the stage: html[data-lms-onb]=${mid.onb} #app inert=${mid.inert} stage up=${mid.up} record completed=${r?.completed}`);
     };
     /** After a landing: today, no stage, and nothing the keys could have opened in the hidden option. */
     const landed = async where => {
@@ -983,21 +987,37 @@ export async function runOnboarding(env) {
       const hash = await page.evaluate(() => location.hash);
       judge("K1", hash === "#calendar", `${where}: 'g c' after the landing reached the option: hash=${JSON.stringify(hash)}`);
     };
-    // 00: Enter, then Space (after ↻ 다시 보기 replays the card), with focus on <body> cut the proof card to its end
+    // 00: Enter, then Space, with focus on <body> cut a playing proof card to its end. The card's phases run on the page's
+    // timers, so on a busy machine it could reach its end before the key and the judge would prove nothing (issue #860).
+    // Each key therefore replays the card (↻ 다시 보기) with the page's timers held, so it is still at its plain title
+    // when the key lands; the timers are released right after (ones the page cleared, as the key's cut does, are dropped).
+    const holdTimers = () => page.evaluate(() => {
+      const real = { set: window.setTimeout, clear: window.clearTimeout }, held = new Map();
+      let next = 0;
+      window.__k1Held = { real, held };
+      window.setTimeout = (fn, ms, ...rest) => { const id = -++next; held.set(id, [fn, ms, rest]); return id; };
+      window.clearTimeout = id => { if (!held.delete(id)) real.clear.call(window, id); };
+    });
+    const releaseTimers = () => page.evaluate(() => {
+      const { real, held } = window.__k1Held; delete window.__k1Held;
+      window.setTimeout = real.set; window.clearTimeout = real.clear;
+      for (const [fn, ms, rest] of held.values()) real.set.call(window, fn, ms, ...rest);
+    });
     await loaded(c);
     await page.waitForFunction(() => document.querySelector("#lms-onboarding[data-step='arrive'] .lms-onb-proof"), null, { timeout: 6000 }).catch(() => undefined);
     for (const key of ["Enter", "Space"]) {
-      if (key === "Space") { await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first()); await sleep(60); }
+      await holdTimers();
+      await c.click(page.locator("#lms-onboarding .lms-onb-proof__replay").first());
       await body();
       const before = (await at()).phase;
-      await page.keyboard.press(key); await sleep(60);
+      await page.keyboard.press(key); await releaseTimers(); await sleep(60);
       const after = await at();
       judge("K1", before !== "end" && after.phase === "end" && after.up && after.step === "arrive",
         `00 ${key} on body: proof card ${before} → ${after.phase} (end expected at once) stage=${after.up ? after.step : "closed"}`);
     }
     await chords("00", "arrive");
     await frame("00-keys");
-    await body(); await page.keyboard.press("Escape");
+    await body(); await holdTimers(); await page.keyboard.press("Escape");
     await landingKeys("00 Esc");
     await landed("00-esc-landed");
     // the gate, on a fresh first visit: the same chords with focus on <body>
@@ -1033,7 +1053,7 @@ export async function runOnboarding(env) {
     }
     await frame("gate-keys", { arrival: true });
     // Esc outside the form = 나중에 연결
-    await body(); await page.keyboard.press("Escape");
+    await body(); await holdTimers(); await page.keyboard.press("Escape");
     await landingKeys("gate Esc");
     await landed("gate-esc-landed");
   });
