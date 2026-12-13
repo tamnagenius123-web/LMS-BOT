@@ -36,6 +36,8 @@
   background: var(--lms-bg); color: var(--lms-fg); font: 400 15px/1.6 var(--lms-font); word-break: keep-all;
   box-shadow: 0 24px 60px -18px rgba(0, 0, 0, .35), 0 0 0 1px var(--lms-line); }
 .lms-dialog::backdrop { background: rgba(13, 14, 16, .32); }
+/* U110: 원문 보기 held after a hide: only the heading and the status line show until the same account is confirmed */
+.lms-dialog[data-held] > :not(.lms-dialog__head):not([data-source-held]) { display: none !important; }
 .lms-dialog[open] { animation: lms-pop var(--lms-dur-popover, 200ms) var(--lms-ease-out, ease-out); }
 @keyframes lms-pop { from { opacity: 0; transform: translateY(6px) scale(.98); } }
 :root[data-motion="reduced"] .lms-dialog[open] { animation: lms-fade 120ms linear; }

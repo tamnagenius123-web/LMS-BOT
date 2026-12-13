@@ -7,6 +7,7 @@ import { readDraftPage, publishStudentDraft, type DraftPage } from "./study-draf
 // An account change ('changing') clears both at once and bumps the epoch, so a late answer from before it is dropped;
 // 'changed' reads the connection again (the timetable re-reads the overview itself). pagehide does the same (bfcache).
 import { loadStudentConnection, type ConnectionRead } from "../student-connect.js";
+import { accountFingerprint } from "./account-signal.js";
 import type { StudentInboxRead } from "../student-inbox.js";
 import { livePhase } from "../core/live-model.js";
 import { appliedCalendar } from "./applied-calendar.js";
@@ -29,8 +30,9 @@ export interface LiveController extends LiveSource {
   /** U75: reads usage again in place after a paid action finished or the KST day changed. The card is not blanked while
    *  it reads; a failed read keeps the last reading, marked stale; a sign-out or refusal replaces it. */
   refreshUsage(): Promise<void>;
-  /** pagehide: clear and fence until resume. */
-  suspend(): void;
+  /** pagehide: clear and fence until resume. `hidden` (U110): the tab was only hidden (visibilitychange), so a reader
+   *  that kept what it showed may show it again once the resume read confirms the same account (continuity). */
+  suspend(hidden?: boolean): void;
   /** pageshow from the back-forward cache: read the connection again. */
   resume(): void;
   /** DP03.3: the connection section's handle, once student-live has mounted (live/boot.ts; the source is made first), and
@@ -42,6 +44,11 @@ export interface LiveController extends LiveSource {
   /** The network is back (bindLiveConnectivity calls it once the events settle): reads the connection, the section and
    *  the timetable once, keeping what is on screen until they answer. Nothing when it was not offline. */
   online(): Promise<void>;
+  /** U110: whether what was read at `epoch` still speaks for this account. 'held': only a hide cleared since, and the
+   *  resume read has not yet named the same account; 'same': it has; 'changed': anything else cleared since (an account
+   *  change, a refresh, pagehide, a different or unidentifiable account on return). Readers other than one that asks
+   *  keep the epoch fence as it is. */
+  continuity(epoch: number): "same" | "held" | "changed";
 }
 
 /** How long the network must stay up before the reconnect read (a flapping connection sends no request storm). */
@@ -63,7 +70,13 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   // staleAfterSuspend: the page was hidden while offline. Nothing can change the session without a network, so the clear
   // that suspend() does is put off until the network is back while the page is still hidden (then nothing on screen is
   // lost), or until a resume with the network up.
-  let offline = false, staleAfterSuspend = false;
+  let offline = false, staleAfterSuspend = false, staleHidden = false;
+  // U110: why each epoch was bumped. A clear for a hide holds the account last read; the resume read confirms it
+  // (confirmedThrough) or turns the hold into a change. Only an account the read names (connected with a login id) can be
+  // confirmed; anything else is a change, so nothing is shown again on a guess.
+  const bumps: { epoch: number; hide: boolean }[] = [];
+  let nextClearIsHide = false, heldAccount: string | null = null, lastAccount: string | null = null, confirmedThrough = 0;
+  const identified = (fingerprint: string | null) => fingerprint !== null && /^connected:.+/.test(fingerprint) ? fingerprint : null;
   let epoch = 0, changing = false, suspended = false, handle: ConnectionHandle | null = null, rereadTimetable: (() => void) | null = null;
   let connectionRequest = 0, inboxRequest = 0, pages = 0, inbox: StudentInboxRead | null = null;
   let pendingInbox: AbortController | null = null;
@@ -139,7 +152,9 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const calendar = appliedCalendar(emit, fetcher);
   const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
   const clear = () => {
-    epoch++; connectionRequest++; usageGeneration++; usage = undefined;
+    epoch++; bumps.push({ epoch, hide: nextClearIsHide }); nextClearIsHide = false;
+    if (bumps.length > 64) bumps.splice(0, bumps.length - 64);
+    connectionRequest++; usageGeneration++; usage = undefined;
     proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
     overview = null; connection = null; resetInbox(); clearDates(); datesRefreshed = false; emit();
@@ -156,6 +171,14 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       if (!controller.signal.aborted) { courseDates = { state: "unavailable" }; emit(); }
     });
   }
+  /** A clear for a hidden tab holds the account last read, when the read named one; a second clear while held (pagehide
+   *  after the hide) or a clear with nothing to hold is a plain change. */
+  const holdIfHidden = (hidden: boolean) => {
+    const account = identified(lastAccount);
+    nextClearIsHide = hidden && heldAccount === null && account !== null && !bumps.some(bump => bump.hide && bump.epoch > confirmedThrough);
+    if (nextClearIsHide) heldAccount = account;
+    else { heldAccount = null; for (const bump of bumps) bump.hide = false; }
+  };
   const source: LiveController = {
     accountHost,
     // DP03.3: student-connect's handle, attached after mountStudentLive; until then the gate has no section.
@@ -253,6 +276,14 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       });
       const read = await loadConnection();
       if (mine !== epoch || request !== connectionRequest || suspended || changing) return;
+      // U110: the first read after a hide confirms the held account or ends the hold; a read that failed keeps it held
+      const named = accountFingerprint(read);
+      if (heldAccount !== null && read.kind !== "unavailable") {
+        if (identified(named) === heldAccount) confirmedThrough = epoch;
+        else for (const bump of bumps) bump.hide = false;
+        heldAccount = null;
+      }
+      if (named !== null) lastAccount = named;
       // The network went away while the read was out: a failed answer keeps the stored connection.
       if (offline && read.kind === "unavailable" && connection !== null) return;
       if (read.kind === "sign_in_required") {
@@ -303,7 +334,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     async online() {
       if (!offline) return;
       offline = false;
-      if (suspended && staleAfterSuspend) { staleAfterSuspend = false; clear(); return; }
+      if (suspended && staleAfterSuspend) { staleAfterSuspend = false; holdIfHidden(staleHidden); clear(); return; }
       staleAfterSuspend = false; // shown again while still offline: the network was down the whole time
       emit();
       if (changing || suspended) return;
@@ -312,16 +343,21 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       rereadTimetable?.();
       await source.load();
     },
-    suspend() {
+    suspend(hidden = false) {
       suspended = true;
-      if (offline) staleAfterSuspend = true; else clear();
+      if (offline) { staleAfterSuspend = true; staleHidden = hidden; } else { holdIfHidden(hidden); clear(); }
     },
     resume() {
       if (!suspended) return;
       suspended = false;
       if (offline) return;
-      if (staleAfterSuspend) { staleAfterSuspend = false; clear(); }
+      if (staleAfterSuspend) { staleAfterSuspend = false; holdIfHidden(staleHidden); clear(); }
       void source.load();
+    },
+    continuity(since) {
+      const after = bumps.filter(bump => bump.epoch > since);
+      if (since < (bumps[0]?.epoch ?? 1) - 1 || after.some(bump => !bump.hide)) return "changed";
+      return after.some(bump => bump.epoch > confirmedThrough) ? "held" : "same";
     },
   };
   return source;
@@ -355,7 +391,8 @@ export function bindUsageDay(win: Pick<Window, "setTimeout" | "clearTimeout">, s
 
 /** A tab may return to a cookie changed by a different tab, including without a page navigation. */
 export function bindLiveVisibility(doc: Document, source: Pick<LiveController, "suspend" | "resume">) {
-  const sync = () => { if (doc.hidden) source.suspend(); else source.resume(); };
+  // U110: a hidden tab may be shown again to the same account; pagehide always clears as a change
+  const sync = () => { if (doc.hidden) source.suspend(true); else source.resume(); };
   doc.addEventListener("visibilitychange", sync);
   doc.defaultView?.addEventListener("pagehide", () => source.suspend());
   doc.defaultView?.addEventListener("pageshow", event => { if (event.persisted) sync(); });

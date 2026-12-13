@@ -91,15 +91,19 @@ test("a conflicting save keeps the draft, names the change made elsewhere and of
   assert.notEqual(g.dialog.find(open)?.hidden, false); assert.equal(g.opened(), null);
 });
 
-test("an ambiguous request reuses its paid admission on reopening; closing, hiding and stale epochs suppress late replies", async () => {
+test("an ambiguous request reuses its paid admission on reopening; a hidden tab keeps a late reply, closing and stale epochs suppress it", async () => {
   const f = fixture(); f.click(generate);
   f.calls[0]!.resolve(new Response(null, { status: 503 })); await tick();
   f.dialog.dispatchEvent(new Event("close")); f.mount(); f.click(generate);
   assert.equal(f.calls[0]!.data.requestId, f.calls[1]!.data.requestId);
+  // U110: hiding the tab (the student checks the LMS original) keeps the draft; 원문 보기 masks it until the account is
+  // confirmed, and closing the dialog still withdraws it
   f.doc.hidden = true; f.doc.dispatchEvent(new Event("visibilitychange"));
   f.calls[1]!.resolve(Response.json(answer)); await tick();
+  assert.ok(f.dialog.find(answer.body), "a reply landing while the tab is hidden is kept");
+  f.doc.hidden = false; f.dialog.dispatchEvent(new Event("close"));
   assert.equal(f.dialog.children.length, 0);
-  f.doc.hidden = false; f.mount(); f.click(generate); f.change();
+  f.mount(); f.click(generate); f.change();
   f.calls[2]!.resolve(Response.json(answer)); await tick();
   assert.equal(f.dialog.find(answer.body), undefined);
 });
