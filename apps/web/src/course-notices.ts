@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { parseNoticeClassification } from "../../../packages/contracts/src/notice-classification.js";
 import { categoryLabel } from "./live/classification-labels.js";
+import { displayQuote, htmlText, renderHtmlText } from "./core/html-text.js";
 
 const notice = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1), title: z.string() });
 const page = z.object({ notices: z.array(notice), cursor: z.string().min(1).nullable() });
@@ -68,7 +69,9 @@ export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch)
           const found = detail.parse(value);
           const title = el("h3", found.title || "제목 없는 공지");
           title.tabIndex = -1;
-          const body = el("p", found.body);
+          // U59: the stored body may be HTML; the student reads its text projection. Judgments use the stored body.
+          const view = htmlText(found.body), body = el("p");
+          renderHtmlText(doc, body, view);
           body.style.whiteSpace = "pre-wrap";
           body.style.overflowWrap = "anywhere";
           status.textContent = "";
@@ -77,11 +80,11 @@ export function mountCourseNotices(doc: Document, fetcher: typeof fetch = fetch)
           if (classification) {
             const details = el("dl");
             for (const { kind, evidence } of classification.categories) {
-              details.append(el("dt", "분류 · " + categoryLabel[kind]), el("dd", "원문 근거 “" + evidence.text + "”"));
+              details.append(el("dt", "분류 · " + categoryLabel[kind]), el("dd", "원문 근거 “" + displayQuote(view, evidence) + "”"));
             }
             const urgent = classification.urgency.level === "explicit_urgent";
             details.append(el("dt", "긴급도 · " + (urgent ? "긴급 명시" : "명시되지 않음")));
-            for (const span of classification.urgency.evidence) details.append(el("dd", "원문 근거 “" + span.text + "”"));
+            for (const span of classification.urgency.evidence) details.append(el("dd", "원문 근거 “" + displayQuote(view, span) + "”"));
             panel.append(details);
           } else {
             panel.append(el("p", "분류 모름"));
