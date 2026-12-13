@@ -54,3 +54,7 @@ export interface ReminderListAnswer {
   receipts: readonly ReminderReceipt[];
   nextOpensAt?: string | null;
 }
+
+// U116: set-windows names the setting it was edited from (base: that setting's updatedAt, null when none was saved).
+// A stale base, or a save that lost to another at the same instant, is refused with the setting stored now.
+export interface ReminderWindowsChanged { status: "changed"; setting: ReminderWindowSetting }

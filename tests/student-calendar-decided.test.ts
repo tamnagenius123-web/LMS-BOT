@@ -50,7 +50,7 @@ test("a 내가 확정 date gets its reminder at the student's date, labelled as 
   const [mine, notMine] = [...events].sort((a, b) => a.courseKey.localeCompare(b.courseKey));
   assert.equal((await send({ action: "confirm", requestId: crypto.randomUUID(), event: mine!.ref, date: day.iso })).status, 200);
   assert.equal((await send({ action: "dismiss", requestId: crypto.randomUUID(), event: notMine!.ref })).status, 200);
-  assert.equal((await reminders({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 3 }] })).status, 200);
+  assert.equal((await reminders({ action: "set-windows", base: null, windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 3 }] })).status, 200);
   const read = await reminders({ action: "list" });
   assert.equal(read.status, 200);
   const receipts = (await read.json() as { receipts: Receipt[] }).receipts;
@@ -69,7 +69,7 @@ test("undoing the student's confirmation takes its reminder away again", async t
   const { day, send, list, reminders } = await setup(t);
   const [mine] = [...await list()].sort((a, b) => a.courseKey.localeCompare(b.courseKey));
   await send({ action: "confirm", requestId: crypto.randomUUID(), event: mine!.ref, date: day.iso });
-  await reminders({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 3 }] });
+  await reminders({ action: "set-windows", base: null, windows: [{ kind: "deadline", leadMinutes: 60 * 24 * 3 }] });
   assert.equal((await (await reminders({ action: "list" })).json() as { receipts: Receipt[] }).receipts.length, 1);
   await send({ action: "undo", requestId: crypto.randomUUID(), event: mine!.ref });
   assert.deepEqual((await (await reminders({ action: "list" })).json() as { receipts: Receipt[] }).receipts, [],
