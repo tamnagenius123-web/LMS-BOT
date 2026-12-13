@@ -9,7 +9,7 @@
 import type { BoardItem, Change, CourseView, Source, ViewModel } from "../../core/types.js";
 import { mountCourseLectures } from "../../course-lectures.js";
 import type { AppC, ViewMod } from "./app.js";
-import { $$, anim, cState, closest, E, esc, I, must, PIPE, statusTag } from "./kit.js";
+import { $$, anim, cState, closest, E, esc, I, keepFocus, must, PIPE, statusTag } from "./kit.js";
 import { courseCount, courseWord, measuredRatio } from "./shell.js";
 import { courseStateWords, dateWords } from "./today-words.js";
 
@@ -159,7 +159,7 @@ export function initCourses(app: AppC): ViewMod {
     hide() { lectures?.clear(); dirty = true; },
     onChange(_vm: ViewModel, c: Change) {
       if (!c.scopes.some(s => ["run", "review", "materials", "inbox", "prefs"].includes(s))) return;
-      if (app.view === "courses") render(); else dirty = true;
+      if (app.view === "courses") keepFocus(must("#v-courses"), render); else dirty = true;
     },
   };
 }

@@ -117,8 +117,14 @@ try {
     await key.focus();
     if (!agentOk) {
       assert.equal(await key.getAttribute("aria-disabled"), "true");
+      // the toast says core's reason verbatim (the key's description carries the same words), and since DP04.5 (#939) a
+      // served route that is not ready is never called 연결 전 — not in the reason, not in the toast's chip
+      const reason = (await page.locator("#c-wb-agent-why").textContent())?.trim() ?? "";
+      assert.ok(reason.length > 0, `${tag}: the disabled key describes core's reason`);
       await page.keyboard.press("Enter");
-      await page.locator(".toast", { hasText: "아직 연결 전" }).first().waitFor();
+      const toast = page.locator(".toast", { hasText: reason }).first();
+      await toast.waitFor();
+      assert.doesNotMatch(await toast.innerText(), /연결 전/, `${tag}: an unavailable agent's toast does not say 연결 전 for a served route`);
       assert.equal(await page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" }).count(), 0, `${tag}: no quiz dialog while the agent is unavailable`);
       await page.keyboard.press("Control+Enter");
       assert.equal(await page.locator(".toast", { hasText: "보드 정리" }).count(), 0, `${tag}: an unavailable agent never claims a board route`);

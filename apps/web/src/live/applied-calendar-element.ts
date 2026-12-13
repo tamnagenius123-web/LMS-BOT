@@ -7,7 +7,7 @@ import { lectureNoticeLabel, lectureNoticeTime } from "./inbox.js";
 //   <lms-applied-calendar [day] [month-day]>  host; data-state = loading | unavailable | ready
 //   .lms-ac-status         list mode only: the page status line (role=status) and the comparison status line
 //   .lms-ac-action         list mode only: 일정 새로고침 · 일정 더 보기 · 영상 비교 더 보기 buttons
-//   .lms-ac-event          one applied event; data-status = proposed | confirmed | cancelled
+//   .lms-ac-event          one applied event; data-status = proposed | confirmed | cancelled; data-when = past (before today, KST)
 //   .lms-ac-open           the event's button (summary · 원문); opens the excerpt
 //   .lms-ac-excerpt        where the original excerpt appears (aria-live); its <mark> is the matched text
 //   .lms-lecture-candidate a lecture-video date candidate (◇ 후보 · 확인 전); .lms-lecture-candidate__line per line
@@ -92,13 +92,18 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         if (monthDay !== null && row.date !== date.slice(0, 8) + monthDay.padStart(2, "0")) continue;
         const box = doc.createElement("div"), excerpt = doc.createElement("div");
         box.className = "lms-ac-event"; box.dataset.status = row.status; excerpt.className = "lms-ac-excerpt";
-        const label = { proposed: "제안", confirmed: "확정", cancelled: "취소" }[row.status];
+        // DP04.31: "confirmed" is GW05's own resolution (one unambiguous date, no conflict); no student confirmation is stored.
+        const label = { proposed: "제안", confirmed: "자동 확정", cancelled: "취소" }[row.status];
         const course = model.courses.find(c => c.id === row.courseKey)?.name;
         const reason = row.status === "cancelled" ? "원문에서 날짜가 삭제됐어요"
           : row.status !== "proposed" ? null : row.reason?.startsWith("conflicts with confirmed event") ? "같은 시간에 확정된 일정이 있어요"
           : row.candidate.flags.includes("midnight-day-ambiguous") ? "자정이 어느 날인지 확인해 주세요"
           : row.candidate.flags.includes("time-unresolved") ? "시간을 확인해 주세요" : "날짜를 확인해 주세요";
-        const summary = [label, course, row.periodStart, row.date, row.time, row.candidate.text, reason].filter(Boolean).join(" · ");
+        // DP04.17: how far the date is from the student's day (Asia/Seoul, model.clock); a past date is named, never hidden.
+        const offset = row.date && row.status !== "cancelled" ? Math.round((Date.parse(row.date + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000) : null;
+        const when = offset === null ? null : offset < 0 ? `지난 일정 · D+${-offset}` : offset === 0 ? "D-day" : `D-${offset}`;
+        if (offset !== null && offset < 0) box.dataset.when = "past";
+        const summary = [label, when, course, row.periodStart, row.date, row.time, row.candidate.text, reason].filter(Boolean).join(" · ");
         const open = button(summary + " · 원문", async () => {
           this.reading?.abort();
           this.querySelectorAll("[data-excerpt]").forEach(el => el.replaceChildren());

@@ -11,7 +11,7 @@ import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { HOLD_HINT, noteAgentHtml } from "./live-state.js";
-import { $, $$, anim, closest, done, E, esc, flip, h, I, must, reduced, reel, srcLine, viewTransition, wait } from "./kit.js";
+import { $, $$, anim, closest, done, E, esc, flip, h, I, keepFocus, must, reduced, reel, srcLine, viewTransition, wait } from "./kit.js";
 
 const SLASH: [BlockType, string, string][] = [["p", "텍스트", "T"], ["h2", "제목 2", "H2"], ["h3", "제목 3", "H3"], ["todo", "할 일", "☐"], ["toggle", "토글", "▸"], ["callout", "콜아웃", "!"], ["quote", "인용", "❝"], ["divider", "구분선", "—"], ["ai", "AI 블록 · 에이전트에게", "AI"]];
 const EDITABLE: BlockType[] = ["p", "h1", "h2", "h3", "todo", "toggle", "callout", "quote"];
@@ -198,7 +198,7 @@ export function initNotes(app: AppC): ViewMod {
     }
     must("#v-notes").innerHTML = `<div class="nt">
       <nav class="ntree" aria-label="노트 목록">${treeHTML(vm)}</nav>
-      <div class="npage-wrap"><div class="cover c-${sw}"><span class="big">${esc(big)}</span></div>
+      <div class="npage-wrap"><div class="cover c-${sw}"><span class="big" aria-hidden="true">${esc(big)}</span></div>
         <article class="npage" id="c-npage">
           <div class="pico c-${sw}">${esc(icon)}</div>
           <h1 class="t-page ptitle" ${p && !study ? 'contenteditable="true"' : ""} spellcheck="false" id="c-n-title">${esc(title)}</h1>
@@ -284,7 +284,7 @@ export function initNotes(app: AppC): ViewMod {
   }
   function proposeAI(kind: Extract<ProposalKind, `note-${string}`>) {
     const p = page(); if (!p) return;
-    if (app.live()) { ask = null; app.toast(m().availability.agent.reason, { mono: "연결 전" }); render(); return; }
+    if (app.live()) { ask = null; app.toast(m().availability.agent.reason, { mono: "에이전트" }); render(); return; }
     const afterId = ask?.replaceId ? (p.blocks[p.blocks.findIndex(b => b.id === ask?.replaceId) - 1]?.id ?? null) : ask?.afterId ?? p.blocks.at(-2)?.id ?? null;
     const replace = ask?.replaceId;
     ask = null;
@@ -535,18 +535,18 @@ export function initNotes(app: AppC): ViewMod {
       if (app.view !== "notes") { dirty = true; return; }
       if (c.scopes.includes("study") && isStudy()) {
         const prog = $("#c-n-prog"); const before = prog?.textContent;
-        render(); const p2 = $("#c-n-prog"); if (p2 && before && before !== vm.study.label) { p2.textContent = before; reel(p2, vm.study.label); }
+        keepFocus(sec, render); const p2 = $("#c-n-prog"); if (p2 && before && before !== vm.study.label) { p2.textContent = before; reel(p2, vm.study.label); }
         return;
       }
       if (c.scopes.includes("materials") && mat()) {
         const prog = $("#c-n-prog"), before = prog?.textContent, x = mat();
-        render(); const p2 = $("#c-n-prog"); if (p2 && before && x) { const to = `${x.read.length}/${x.analysis.units.length}`; if (to !== before) { p2.textContent = before; reel(p2, to); } }
+        keepFocus(sec, render); const p2 = $("#c-n-prog"); if (p2 && before && x) { const to = `${x.read.length}/${x.analysis.units.length}`; if (to !== before) { p2.textContent = before; reel(p2, to); } }
         return;
       }
       if (pageId().startsWith("mat-") && !mat()) { cur = ""; }
       const focused = document.activeElement?.closest<HTMLElement>(".blk[data-b]")?.dataset.b;
       const before = new Map($$("#c-blocks .blk[data-b]").map(b => [b.dataset.b ?? "", b.getBoundingClientRect()]));
-      render();
+      keepFocus(sec, render);
       if (wantFocus) focusBlock(wantFocus.id, wantFocus.end); else if (focused) focusBlock(focused, true);
       if (!reduced()) $$("#c-blocks .blk[data-b]").forEach(b => {
         const a = before.get(b.dataset.b ?? ""), r = b.getBoundingClientRect();

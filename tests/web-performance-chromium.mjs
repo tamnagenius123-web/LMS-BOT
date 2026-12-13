@@ -108,6 +108,9 @@ export async function measure(browser, profile) {
     });
     // Interactions: settle, then switch every primary view by tapping/clicking the visible nav link, then the palette.
     await page.waitForTimeout(500);
+    // Every first-load read, after the course date reads have settled (they can finish after first content).
+    const settled = await page.evaluate(() => performance.getEntriesByType("resource").filter(r => r.name.includes("/api/"))
+      .map(r => ({ path: new URL(r.name).pathname, start: Math.round(r.startTime), end: Math.round(r.responseEnd) })));
     const mark = await page.evaluate(() => performance.now());
     for (const view of ["board", "notes", "calendar", "courses", "settings", "today"]) {
       // The side nav (주 메뉴) at desktop width, the bottom tab bar (탭) on a phone.
@@ -126,7 +129,15 @@ export async function measure(browser, profile) {
       events: window.__perf.events.filter(e => e.start >= start && ["click", "pointerup", "keydown", "pointerdown"].includes(e.name)),
     }), mark);
     return {
-      firstContentMs: load.firstContent, domContentLoadedMs: load.domContentLoaded, injectedCssChars: load.css, api: load.api,
+      firstContentMs: load.firstContent, domContentLoadedMs: load.domContentLoaded, injectedCssChars: load.css, api: settled,
+      // DP04.25: the course date reads (one or more pages per course). Overlap is structural (it does not depend on the
+      // machine): a waterfall shows as at most one read in flight at a time.
+      ...(() => {
+        const reads = settled.filter(r => r.path === "/api/student/course-notices");
+        const span = reads.length ? Math.max(...reads.map(r => r.end)) - Math.min(...reads.map(r => r.start)) : 0;
+        const overlap = Math.max(0, ...reads.map(r => reads.filter(o => o.start <= r.start && o.end > r.start).length));
+        return { courseNoticeReads: reads.length, courseNoticesSpanMs: span, courseNoticesMaxInFlight: overlap };
+      })(),
       scriptDurationMs: metrics.ScriptDuration * 1000, taskDurationMs: metrics.TaskDuration * 1000,
       longtasksToFirstContent: { count: load.longtasksToFirstContent.length, maxMs: Math.max(0, ...load.longtasksToFirstContent.map(t => t.duration)),
         totalMs: load.longtasksToFirstContent.reduce((n, t) => n + t.duration, 0) },
@@ -154,7 +165,8 @@ export async function runPerformance(runs = RUNS) {
         firstContentMs: pick("firstContentMs"), scriptDurationMs: pick("scriptDurationMs"), taskDurationMs: pick("taskDurationMs"),
         longtaskMaxToFirstContentMs: pick(s => s.longtasksToFirstContent.maxMs), longtaskTotalToFirstContentMs: pick(s => s.longtasksToFirstContent.totalMs),
         interactionLongtaskMaxMs: pick(s => s.interactionLongtasks.maxMs), interactionLongtaskCount: pick(s => s.interactionLongtasks.count),
-        maxInteractionToPaintMs: pick("maxInteractionToPaintMs"), injectedCssChars: pick("injectedCssChars") };
+        maxInteractionToPaintMs: pick("maxInteractionToPaintMs"), injectedCssChars: pick("injectedCssChars"),
+        courseNoticeReads: pick("courseNoticeReads"), courseNoticesSpanMs: pick("courseNoticesSpanMs"), courseNoticesMaxInFlight: pick("courseNoticesMaxInFlight") };
     }
     const modelledTransferMs = Math.round(SLOW_4G.rttMs * 2 + documentBytes.htmlGzip * 8 / SLOW_4G.downKbps);
     return {
@@ -172,6 +184,9 @@ export function overBudget(report, budgets) {
   const over = [];
   for (const [key, max] of Object.entries(budgets.document))
     if (!(report.document[key] <= max)) over.push(`document.${key} ${report.document[key]} > ${max}`);
+  // Structural minimums hold on any machine (DP04.25: independent course reads must overlap).
+  for (const [profile, mins] of Object.entries(budgets.minimums ?? {})) for (const [key, min] of Object.entries(mins))
+    if (!(report.results[profile][key] >= min)) over.push(`${profile}.${key} ${report.results[profile][key]} < ${min}`);
   if (report.environment.name !== budgets.environment) return over;
   for (const profile of ["phone", "desktop"]) for (const [key, max] of Object.entries(budgets[profile]))
     if (!(report.results[profile][key] <= max)) over.push(`${profile}.${key} ${Math.round(report.results[profile][key])} > ${max}`);

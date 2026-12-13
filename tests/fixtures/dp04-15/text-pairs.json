@@ -1,0 +1,1073 @@
+[
+ {
+  "theme": "light",
+  "fg": "#0f7a47",
+  "bg": "#e1f3ea",
+  "fgTokens": [
+   "ok"
+  ],
+  "bgTokens": [
+   "ok-soft"
+  ],
+  "ratio": 4.68,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.tag.ok «수집 완료»"
+ },
+ {
+  "theme": "light",
+  "fg": "#646870",
+  "bg": "#eceef1",
+  "fgTokens": [
+   "faint"
+  ],
+  "bgTokens": [],
+  "ratio": 4.81,
+  "min": 4.5,
+  "seen": "notes/connected/1440 div.gh «복습»"
+ },
+ {
+  "theme": "light",
+  "fg": "#646870",
+  "bg": "#eef0f3",
+  "fgTokens": [
+   "faint"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 4.9,
+  "min": 4.5,
+  "seen": "today/connected/1440 div.side-h «고정»"
+ },
+ {
+  "theme": "light",
+  "fg": "#7d86a8",
+  "bg": "#0b0e1a",
+  "fgTokens": [
+   "lcd-muted"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 5.36,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.cap «새 소식 3건»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#8a8e99",
+  "bg": "#151820",
+  "fgTokens": [
+   "faint"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 5.42,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.dw «월»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#959ba9",
+  "bg": "#222632",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "field-2"
+  ],
+  "ratio": 5.42,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 #c-cal-tab-day «일»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#e8eaee",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 5.46,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-stamp «9/15(화) 10:17 KST»"
+ },
+ {
+  "theme": "light",
+  "fg": "#646870",
+  "bg": "#ffffff",
+  "fgTokens": [
+   "faint"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 5.59,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.dw «월»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#ebedf1",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [],
+  "ratio": 5.61,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 h4 «과목»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#7d86a8",
+  "bg": "#05070d",
+  "fgTokens": [
+   "lcd-muted"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 5.61,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.cap «새 소식 3건»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#eceef2",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "field-2"
+  ],
+  "ratio": 5.66,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 #c-cal-tab-day «일»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#eceef1",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [],
+  "ratio": 5.66,
+  "min": 4.5,
+  "seen": "notes/connected/1440 span.num «—»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#8a8e99",
+  "bg": "#10131a",
+  "fgTokens": [
+   "faint"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 5.67,
+  "min": 4.5,
+  "seen": "today/connected/1440 div.side-h «고정»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#eef0f3",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 5.76,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-acct-sub «연결 · LMS 세션 유효»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#8a8e99",
+  "bg": "#0e1117",
+  "fgTokens": [
+   "faint"
+  ],
+  "bgTokens": [],
+  "ratio": 5.77,
+  "min": 4.5,
+  "seen": "notes/connected/1440 div.gh «복습»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#595d69",
+  "bg": "#eef1f7",
+  "fgTokens": [
+   "on-ink-soft"
+  ],
+  "bgTokens": [
+   "ink"
+  ],
+  "ratio": 5.81,
+  "min": 4.5,
+  "seen": "board/connected/1440 kbd «V»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#959ba9",
+  "bg": "#1b1f28",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "field"
+  ],
+  "ratio": 5.92,
+  "min": 4.5,
+  "seen": "today/connected/1440 p.t-cap «테스트 과목 A · 서면 공지에 같은 날짜 있음 · 9/15(화) 09:»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#f3f4f7",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "field"
+  ],
+  "ratio": 5.98,
+  "min": 4.5,
+  "seen": "today/connected/1440 p.t-cap «테스트 과목 A · 서면 공지에 같은 날짜 있음 · 9/15(화) 09:»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#ff5a1f",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "need"
+  ],
+  "ratio": 6.27,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-need-count «1»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#0a0c12",
+  "bg": "#ff5a1f",
+  "fgTokens": [
+   "acc-ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "need"
+  ],
+  "ratio": 6.27,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-need-count «1»"
+ },
+ {
+  "theme": "light",
+  "fg": "#8b92a6",
+  "bg": "#0a0c12",
+  "fgTokens": [
+   "on-ink-soft"
+  ],
+  "bgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "ratio": 6.29,
+  "min": 4.5,
+  "seen": "board/connected/1440 kbd «V»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#959ba9",
+  "bg": "#151820",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 6.37,
+  "min": 4.5,
+  "seen": "today/connected/1440 span «찾기 · 실행 · 묻기»"
+ },
+ {
+  "theme": "light",
+  "fg": "#595d69",
+  "bg": "#ffffff",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 6.57,
+  "min": 4.5,
+  "seen": "today/connected/1440 span «찾기 · 실행 · 묻기»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#959ba9",
+  "bg": "#10131a",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 6.67,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-acct-sub «연결 · LMS 세션 유효»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#959ba9",
+  "bg": "#0e1117",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [],
+  "ratio": 6.78,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 h4 «과목»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#959ba9",
+  "bg": "#0c0e13",
+  "fgTokens": [
+   "muted"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 6.93,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-stamp «9/15(화) 10:17 KST»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#aab3c9",
+  "bg": "#1e2330",
+  "fgTokens": [
+   "run"
+  ],
+  "bgTokens": [
+   "run-soft"
+  ],
+  "ratio": 7.47,
+  "min": 4.5,
+  "seen": "today/loading/1440 span.tag.run «확인 중»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#b0b3bb",
+  "bg": "#1e2330",
+  "fgTokens": [],
+  "bgTokens": [
+   "run-soft"
+  ],
+  "ratio": 7.49,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lms-switcher__kicker «옵션»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#adb3c9",
+  "bg": "#1e2330",
+  "fgTokens": [],
+  "bgTokens": [
+   "run-soft"
+  ],
+  "ratio": 7.51,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-think-lbl «초안 보기»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#4fd08a",
+  "bg": "#12291d",
+  "fgTokens": [
+   "ok"
+  ],
+  "bgTokens": [
+   "ok-soft"
+  ],
+  "ratio": 7.88,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.tag.ok «수집 완료»"
+ },
+ {
+  "theme": "light",
+  "fg": "#3a4256",
+  "bg": "#e9ebf1",
+  "fgTokens": [
+   "run"
+  ],
+  "bgTokens": [
+   "run-soft"
+  ],
+  "ratio": 8.42,
+  "min": 4.5,
+  "seen": "today/loading/1440 span.tag.run «확인 중»"
+ },
+ {
+  "theme": "light",
+  "fg": "#a8adc2",
+  "bg": "#0a0c12",
+  "fgTokens": [],
+  "bgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "ratio": 8.75,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-think-lbl «초안 보기»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#c3c8d4",
+  "bg": "#222632",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "field-2"
+  ],
+  "ratio": 9.01,
+  "min": 4.5,
+  "seen": "today/connected/1440 button «영상»"
+ },
+ {
+  "theme": "light",
+  "fg": "#383c47",
+  "bg": "#e8eaee",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 9.15,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-daysum «수집이 완료됐어요 · 시간표 3과목 · 저장된 공지·과제를 보여 줘요 ·»"
+ },
+ {
+  "theme": "light",
+  "fg": "#383c47",
+  "bg": "#eceef1",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [],
+  "ratio": 9.48,
+  "min": 4.5,
+  "seen": "notes/connected/1440 a «복습 노트 보기»"
+ },
+ {
+  "theme": "light",
+  "fg": "#383c47",
+  "bg": "#eceef2",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "field-2"
+  ],
+  "ratio": 9.49,
+  "min": 4.5,
+  "seen": "today/connected/1440 button «영상»"
+ },
+ {
+  "theme": "light",
+  "fg": "#383c47",
+  "bg": "#eef0f3",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 9.65,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lbl «보드»"
+ },
+ {
+  "theme": "light",
+  "fg": "#b6b6b8",
+  "bg": "#0a0c12",
+  "fgTokens": [],
+  "bgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "ratio": 9.65,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lms-switcher__kicker «옵션»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#c3c8d4",
+  "bg": "#1b1f28",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "field"
+  ],
+  "ratio": 9.84,
+  "min": 4.5,
+  "seen": "today/connected/1440 p «2026-09-17 · 02:00–02:08 · 전사 구간»"
+ },
+ {
+  "theme": "light",
+  "fg": "#383c47",
+  "bg": "#f3f4f7",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "field"
+  ],
+  "ratio": 10.02,
+  "min": 4.5,
+  "seen": "today/connected/1440 p «2026-09-17 · 02:00–02:08 · 전사 구간»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#c3c8d4",
+  "bg": "#151820",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 10.59,
+  "min": 4.5,
+  "seen": "today/connected/1440 kbd «⌘K»"
+ },
+ {
+  "theme": "light",
+  "fg": "#383c47",
+  "bg": "#ffffff",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 11.02,
+  "min": 4.5,
+  "seen": "today/connected/1440 kbd «⌘K»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#c3c8d4",
+  "bg": "#10131a",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 11.09,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lbl «보드»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#c3c8d4",
+  "bg": "#0e1117",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [],
+  "ratio": 11.28,
+  "min": 4.5,
+  "seen": "notes/connected/1440 a «복습 노트 보기»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#c3c8d4",
+  "bg": "#0c0e13",
+  "fgTokens": [
+   "ink-soft"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 11.52,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-daysum «수집이 완료됐어요 · 시간표 3과목 · 저장된 공지·과제를 보여 줘요 ·»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#dfe6ff",
+  "bg": "#1e2330",
+  "fgTokens": [
+   "lcd-ink"
+  ],
+  "bgTokens": [
+   "run-soft"
+  ],
+  "ratio": 12.63,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-think-w «수집 완료»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#222632",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "field-2"
+  ],
+  "ratio": 13.34,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 #c-cal-tab-week «주»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#1e2330",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "run-soft"
+  ],
+  "ratio": 13.87,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lms-switcher__id «C»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#1b1f28",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "field"
+  ],
+  "ratio": 14.58,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-n-later «나중에»"
+ },
+ {
+  "theme": "light",
+  "fg": "#dfe6ff",
+  "bg": "#0b0e1a",
+  "fgTokens": [
+   "lcd-ink"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 15.48,
+  "min": 3,
+  "seen": "today/connected/1440 span.lcd-num «3»"
+ },
+ {
+  "theme": "light",
+  "fg": "#dfe6ff",
+  "bg": "#0b0e1a",
+  "fgTokens": [
+   "lcd-ink"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 15.48,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.num «3/3»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#151820",
+  "bg": "#eef1f7",
+  "fgTokens": [
+   "pane"
+  ],
+  "bgTokens": [
+   "ink"
+  ],
+  "ratio": 15.68,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-nav-count «3»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#151820",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 15.68,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lbl «필요해요»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#151820",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 15.68,
+  "min": 3,
+  "seen": "today/connected/1440 h2 «테스트 과목 A 3주차 복습 초안»"
+ },
+ {
+  "theme": "light",
+  "fg": "#dfe6ff",
+  "bg": "#0a0c12",
+  "fgTokens": [
+   "lcd-ink"
+  ],
+  "bgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "ratio": 15.73,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-think-w «수집 완료»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#dfe6ff",
+  "bg": "#05070d",
+  "fgTokens": [
+   "lcd-ink"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 16.21,
+  "min": 3,
+  "seen": "today/connected/1440 span.lcd-num «3»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#dfe6ff",
+  "bg": "#05070d",
+  "fgTokens": [
+   "lcd-ink"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 16.21,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.num «3/3»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#e8eaee",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 16.23,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-crumb «오늘»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#e8eaee",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 16.23,
+  "min": 3,
+  "seen": "today/connected/1440 #c-hero «시간표 3과목 · 새 소식 3건»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#10131a",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 16.42,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.logo-word «LMS-BOT»"
+ },
+ {
+  "theme": "light",
+  "fg": "#d4ff3f",
+  "bg": "#0b0e1a",
+  "fgTokens": [
+   "acc"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 16.64,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.wk.td «15»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#ebedf1",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [],
+  "ratio": 16.68,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 button.lms-cd-open «◇ 후보 · 확인 전 · 테스트 과목 B · 테스트 공지: 휴강? 본문을»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#0e1117",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [],
+  "ratio": 16.7,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 button.lms-cd-open «◇ 후보 · 확인 전 · 테스트 과목 B · 테스트 공지: 휴강? 본문을»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#eceef2",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "field-2"
+  ],
+  "ratio": 16.83,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 #c-cal-tab-week «주»"
+ },
+ {
+  "theme": "light",
+  "fg": "#d4ff3f",
+  "bg": "#0a0c12",
+  "fgTokens": [
+   "acc"
+  ],
+  "bgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "ratio": 16.92,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.dn «15»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#d4ff3f",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "acc"
+  ],
+  "ratio": 16.92,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.tag.acc.today-tag «오늘»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#0a0c12",
+  "bg": "#d4ff3f",
+  "fgTokens": [
+   "acc-ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "acc"
+  ],
+  "ratio": 16.92,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.dn «15»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#0c0e13",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 17.06,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-crumb «오늘»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#eef1f7",
+  "bg": "#0c0e13",
+  "fgTokens": [
+   "ink"
+  ],
+  "bgTokens": [
+   "canvas"
+  ],
+  "ratio": 17.06,
+  "min": 3,
+  "seen": "today/connected/1440 #c-hero «시간표 3과목 · 새 소식 3건»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#eef0f3",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "side"
+  ],
+  "ratio": 17.12,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.logo-word «LMS-BOT»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#d4ff3f",
+  "bg": "#05070d",
+  "fgTokens": [
+   "acc"
+  ],
+  "bgTokens": [
+   "lcd"
+  ],
+  "ratio": 17.43,
+  "min": 4.5,
+  "seen": "calendar/connected/1440 span.wk.td «15»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#f3f4f7",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "field"
+  ],
+  "ratio": 17.77,
+  "min": 4.5,
+  "seen": "today/connected/1440 h3.t-title «테스트 과목 A 3주차 강의»"
+ },
+ {
+  "theme": "dark",
+  "fg": "#0a0c12",
+  "bg": "#f3f5fa",
+  "fgTokens": [
+   "acc-ink",
+   "need-ink"
+  ],
+  "bgTokens": [],
+  "ratio": 17.92,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-n-go «초안 보기»"
+ },
+ {
+  "theme": "light",
+  "fg": "#ffffff",
+  "bg": "#0a0c12",
+  "fgTokens": [
+   "pane"
+  ],
+  "bgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "ratio": 19.55,
+  "min": 4.5,
+  "seen": "today/connected/1440 #c-nav-count «3»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#ffffff",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 19.55,
+  "min": 4.5,
+  "seen": "today/connected/1440 span.lbl «필요해요»"
+ },
+ {
+  "theme": "light",
+  "fg": "#0a0c12",
+  "bg": "#ffffff",
+  "fgTokens": [
+   "acc-ink",
+   "ink",
+   "need-ink"
+  ],
+  "bgTokens": [
+   "pane"
+  ],
+  "ratio": 19.55,
+  "min": 3,
+  "seen": "today/connected/1440 h2 «테스트 과목 A 3주차 복습 초안»"
+ }
+]
