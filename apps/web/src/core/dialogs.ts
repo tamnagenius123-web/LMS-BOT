@@ -224,7 +224,7 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   function openAdd() { show(add); form.querySelector<HTMLInputElement>("input")?.focus(); }
   // DP04.39: a successful sign-in is an account change (lms-account-changed, live/account-signal.ts): the original of
   // the earlier account does not stay on screen, even when the sign-in started from inside this dialog.
-  doc.addEventListener("lms-account-changed", () => {
+  doc.addEventListener?.("lms-account-changed", () => {
     if (!source.open) return;
     cancelBody();
     for (const field of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) need<HTMLElement>(source, field).textContent = "";
