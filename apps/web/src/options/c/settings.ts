@@ -11,6 +11,7 @@ import { closest, esc, I, keepFocus, must, statusTag } from "./kit.js";
 import { disconnectAiKey, readAiKey, sendAiKey } from "../../live/ai-key.js";
 import { mountAiKey, type AiKeyState } from "./ai-key.js";
 import { accountState, agentState, lmsSession, measuredRatio, schoolSilent, usageHTML } from "./shell.js";
+import { mountWorkspace } from "./workspace.js";
 
 const THEMES = [["system", "시스템"], ["light", "라이트"], ["dark", "다크"]] as const;
 
@@ -19,6 +20,7 @@ export function initSettings(app: AppC): ViewMod {
   const m = () => app.m();
   const sec = must("#v-settings");
   let built = false, ai: ReturnType<typeof mountAiKey> | null = null, refreshAi = () => { /* set on build */ };
+  let workspace: ReturnType<typeof mountWorkspace> | null = null;
 
   function build() {
     const live = app.live();
@@ -30,7 +32,7 @@ export function initSettings(app: AppC): ViewMod {
           ${live ? '<p class="t-cap muted set-note">연결 · 시간표 · 강의 노트 · 기억 · 녹음 — 실제 학생 계정 화면을 그대로 보여 줘요</p>' : ""}
           <div class="acct-slot" id="c-set-slot"></div>
         </section>
-        <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-side"></div></aside>
+        <aside class="set-side" aria-label="연결 · AI · 화면"><div id="c-set-conn"></div><div id="c-set-ai"></div><div id="c-set-ws"></div><div id="c-set-side"></div></aside>
       </div></div>`;
     built = true;
     // its own host, mounted once: a repaint never wipes a key the student is typing. Live state is pane-local: read on
@@ -38,6 +40,8 @@ export function initSettings(app: AppC): ViewMod {
     const run = (p: Promise<AiKeyState>) => { ai?.set({ status: "checking" }); void p.then(s => { if (built) ai?.set(s); }); };
     ai = mountAiKey(must("#c-set-ai"), live ? { preview: false, send: key => run(sendAiKey(key)), act: () => run(disconnectAiKey()) } : { preview: true });
     refreshAi = live ? () => run(readAiKey()) : () => undefined;
+    // GW06.2: the Google Workspace pane, after the AI key, in its own persistent host (state is pane-local).
+    workspace = mountWorkspace(must("#c-set-ws"), { live });
   }
 
   /** A state word in c's tags (glyph + word): ok · run (checking) · line for anything not known. */
@@ -138,6 +142,7 @@ export function initSettings(app: AppC): ViewMod {
       if (!built) build();
       paint();
       refreshAi();
+      void workspace?.refresh();
       app.account.show(must("#c-set-slot"));
     },
     hide() { if (built) app.account.hide(must("#c-set-slot")); },

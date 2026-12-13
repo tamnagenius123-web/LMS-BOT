@@ -39,8 +39,6 @@ export interface LiveController extends LiveSource {
   /** The network is back (bindLiveConnectivity calls it once the events settle): reads the connection, the section and
    *  the timetable once, keeping what is on screen until they answer. Nothing when it was not offline. */
   online(): Promise<void>;
-  /** core reads `offline` through the spread snapshot (core/live-model.ts LiveModelInput.offline). */
-  snapshot(): LiveSnapshot & { offline?: true };
 }
 
 /** How long the network must stay up before the reconnect read (a flapping connection sends no request storm). */
@@ -70,7 +68,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
   const comparisonCursors = new Set<string>();
   let comparisonPages = 0;
   const listeners = new Set<() => void>();
-  let proposalProgress: ProposalProgress | undefined, proposalRead = 0;
+  let proposalProgress: ProposalProgress | "unavailable" | undefined, proposalRead = 0;
   const emit = () => { for (const l of [...listeners]) { try { l(); } catch (e) { console.error(e); } } };
   const resetInbox = () => { inboxRequest++; pendingInbox?.abort(); pendingInbox = null; inbox = null; pages = 0; cursors.clear();
     comparisonPages = 0; comparisonCursors.clear(); };
@@ -252,7 +250,8 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       if (changing || suspended || connection === null || connection === "unavailable" || connection.verification.status !== "verified"
         || overview?.status === "sign_in_required" || overview?.status === "forbidden") { proposalProgress = undefined; return; }
       const result = await readProposalProgress();
-      if (mine === proposalRead && !changing && !suspended) { proposalProgress = result; emit(); }
+      // DP04.5: a read that failed is recorded as such, so the screen can tell it from one not made yet.
+      if (mine === proposalRead && !changing && !suspended) { proposalProgress = result ?? "unavailable"; emit(); }
     },
     offline() {
       if (offline) return;

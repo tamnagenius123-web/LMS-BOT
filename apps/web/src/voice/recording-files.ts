@@ -1,6 +1,8 @@
 import { sameTenantRef } from "../../../../packages/contracts/src/artifacts.js";
 import { mountRecordingAttribution } from "./recording-attribution.js";
 import { transcriptTexts, type CommittedRecording } from "./recording-coordinator.js";
+import { browserMicrophone, type Microphone } from "./microphone.js";
+import { mountLiveRecording } from "./recording-live.js";
 
 const path = "/api/student/recordings";
 const noConnection = "녹음 및 전사 연결을 사용할 수 없습니다.";
@@ -10,7 +12,7 @@ const idle = "PCM16 WAV 파일을 선택해 주세요. 최대 120초, 8MiB예요
 type Phase = "closed" | "checking" | "unavailable" | "select" | "uploading" | "committed" | "transcribing" | "done";
 
 /** Uploading an existing recording and authorizing its paid transcription are separate student actions. */
-export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetch) {
+export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetch, microphone?: Microphone) {
   const doc = root.ownerDocument;
   const title = doc.createElement("h2"); title.textContent = "녹음 및 전사";
   const status = doc.createElement("p"); status.setAttribute("role", "status");
@@ -35,6 +37,9 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
   // A saved upload can be assigned to one course meeting (U40); transcription consent stays separate.
   const attribution = mountRecordingAttribution(root, send);
   root.append(transcript);
+  const win = doc.defaultView as (Window & typeof globalThis) | null;
+  const mic = microphone ?? (win?.AudioContext && win.navigator?.mediaDevices ? browserMicrophone(win) : undefined);
+  const live = mic ? mountLiveRecording(root, mic, send) : undefined;
 
   let phase: Phase = "closed", tenant: string | undefined, selected: File | undefined, saved: CommittedRecording | undefined;
   let operation: AbortController | undefined, blocked = false, disposed = false;
@@ -48,6 +53,9 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     transcribe.hidden = next !== "committed";
     cancel.hidden = next === "closed" || next === "unavailable" || next === "done";
     close.hidden = next === "closed";
+    // A hidden control is never actionable, even by script or assistive technology.
+    open.disabled ||= open.hidden; upload.disabled ||= upload.hidden;
+    transcribe.disabled = transcribe.hidden; cancel.disabled = cancel.hidden; close.disabled = close.hidden;
   }
   function discard() {
     operation?.abort(); operation = undefined; saved = undefined; transcript.textContent = ""; attribution.hide();
@@ -124,21 +132,22 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
   const hide = () => reset();
   const visibility = () => { if (doc.hidden) hide(); };
   const account = root.closest?.<HTMLElement>("#lms-account");
-  const observer = account ? new MutationObserver(() => { if (account.hidden) hide(); }) : undefined;
+  const observer = account ? new MutationObserver(() => { if (account.hidden) { hide(); live?.close(); } }) : undefined;
   if (account) observer?.observe(account, { attributes: true, attributeFilter: ["hidden"] });
   doc.addEventListener?.("visibilitychange", visibility);
-  doc.defaultView?.addEventListener("pagehide", hide);
-  doc.defaultView?.addEventListener("hashchange", hide);
+  const leave = () => { hide(); live?.close(); };
+  doc.defaultView?.addEventListener("pagehide", leave);
+  doc.defaultView?.addEventListener("hashchange", leave);
   reset();
   return {
-    invalidate() { blocked = true; reset(); },
-    changed() { blocked = false; reset(); },
-    verified() { if (blocked) { blocked = false; reset(); } },
+    invalidate() { blocked = true; reset(); live?.block(true); },
+    changed() { blocked = false; reset(); live?.block(false); },
+    verified() { if (blocked) { blocked = false; reset(); live?.block(false); } },
     dispose() {
-      disposed = true; observer?.disconnect(); reset();
+      disposed = true; observer?.disconnect(); reset(); live?.dispose();
       doc.removeEventListener?.("visibilitychange", visibility);
-      doc.defaultView?.removeEventListener("pagehide", hide);
-      doc.defaultView?.removeEventListener("hashchange", hide);
+      doc.defaultView?.removeEventListener("pagehide", leave);
+      doc.defaultView?.removeEventListener("hashchange", leave);
       root.replaceChildren();
     },
   };

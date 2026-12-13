@@ -61,7 +61,7 @@ Deploy the gateway the usual owner way, once the hand-off PR is merged and the s
 
 Sign in to the app with your own account first. Then do these steps in order and note the result of each.
 
-1. **설정 → Google Workspace → 연결**. Google's consent screen lists the four scopes. Grant all of them. You return to the app at `#workspace-connected`, and the panel shows each operation as 미확인 (connected, nothing run yet). It must not show 검증된 결과 yet.
+1. **설정 → Google Workspace → 연결**. Google's consent screen lists the four scopes. Grant all of them. You return to the app at `#settings/workspace-connected`, and the panel shows each operation as 미확인 (connected, nothing run yet). It must not show 검증된 결과 yet.
 2. **Drive upload**: pick a folder and upload one recording. The file appears in that Drive folder, and the panel shows Drive 업로드 as 검증된 결과.
 3. **Pick a thread**: choose one professor email thread. Only that thread is read, and the panel shows Gmail 스레드 읽기 as 검증된 결과.
 4. **Professor draft**: create the draft. It appears in Gmail **Drafts** and is **not sent**. The panel shows 교수님 메일 초안 생성 as 검증된 결과.

@@ -336,7 +336,7 @@ function buildModel({ fixtures: f, state: s, analyses, readback }: ModelInput): 
         ...r, start: s.plan[r.id]?.start ?? r.start, who: s.plan[r.id]?.who ?? r.who, deps: [...r.deps],
         // V-13: no draft this run, so no reading progress on it and a name that says so.
         ...(r.study && studyState === "none" ? { name: r.name + " · 초안 아직 없음", progress: 0 } : {}) }),
-      agentCount: f.plan.rows.filter(r => r.kind === "task" && (s.plan[r.id]?.who ?? r.who) === "agent").length,
+      agentCount: f.plan.rows.filter(r => r.kind === "task" && (s.plan[r.id]?.who ?? r.who) === "agent").length, agentRead: "read",
     },
     week: {
       label: f.week.label, days: f.week.days.map((d, i) => ({ ...d, today: i === day })),
