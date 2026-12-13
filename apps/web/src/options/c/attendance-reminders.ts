@@ -10,6 +10,9 @@ import { esc, statusTag } from "./kit.js";
 
 const STYLE = `
 .rm-pane{margin:0 0 16px;padding:12px 16px;overflow-wrap:anywhere;word-break:keep-all}
+.rm-pane .rm-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.rm-pane .rm-head h2{margin:0;flex:0 0 auto;max-width:100%}
+.rm-pane .rm-head span{flex:1 1 12em;min-width:0}
 .rm-pane ul{list-style:none;margin:8px 0 0;padding:0}
 .rm-pane .rm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line,#d9dce3)}
 .rm-pane .rm-row .grow{flex:1 1 240px;min-width:0}
@@ -41,7 +44,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
   }
   const fetcher = o.fetcher ?? fetch;
   let draft: ReminderWindow[] | null = null, read: ReminderRead | "checking" = "checking", expired = false;
-  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="sess-row"><h2 class="t-ui grow" id="c-rm-h">출석·마감 알림</h2>
+  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="rm-head"><h2 class="t-ui" id="c-rm-h">출석·마감 알림</h2>
     <span class="t-cap muted">알림만 보여 줘요 · 출석 처리는 하지 않아요</span></div><div data-rm-body></div><div data-rm-expired></div>
     <div data-rm-windows></div></section>`;
   const body = host.querySelector<HTMLElement>("[data-rm-body]")!, windowsHost = host.querySelector<HTMLElement>("[data-rm-windows]")!;
