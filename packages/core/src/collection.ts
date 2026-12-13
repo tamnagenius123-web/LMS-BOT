@@ -55,7 +55,10 @@ export function diffRounds(previous: CollectionSnapshot | null, current: Collect
     const prior = previous?.results.find(r => r.target.courseKey === result.target.courseKey);
     // U53: a course the baseline round did not collect has no baseline. Its stored ledger (if it was enrolled
     // before) or its whole first scan would otherwise all count as added.
-    if (previous && !prior)
+    // U129: a prior result is a baseline only for the same LMS source. A course re-linked to another source since
+    // (its sourceId or service changed) starts a new ledger: its whole history is not "added", and nothing of the old
+    // source is "removed".
+    if (previous && (!prior || prior.target.sourceId !== result.target.sourceId || prior.target.service !== result.target.service))
       return { courseKey: result.target.courseKey, added: [], changed: [], removed: null, notDiffable: "no-baseline" };
     // U94: a course this round carried over without reading has no news to report: 모름, not 0.
     if (result.snapshot.carriedOver)
