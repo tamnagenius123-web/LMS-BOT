@@ -22,7 +22,7 @@ test("usage.held is the reserved amount as a field, with its share of the cap; u
   assert.equal(usage.held, "US$0.25");
   assert.equal(usage.heldFraction, 0.25);
   assert.equal(usageView({ status: "unavailable" }).usage.held, undefined, "no reading, no held amount (never US$0)");
-  const unmetered = usageView({ status: "ready", value: { day: "2026-12-13", metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} } as never });
+  const unmetered = usageView({ status: "ready", value: { day: "2026-12-13", metered: false, spentUSD: 0, heldUSD: 0, capUSD: 5, capSource: "default", capReached: false, byRoute: {} } as never });
   assert.equal(unmetered.usage.held, undefined);
 });
 

@@ -161,6 +161,7 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
         { action: "read", requestId: intent.requestId, courseKey, artifactId: ref.artifactId, revisionId: ref.revisionId }, authorize,
         undefined, async source => source.data.kind === "notice" || source.data.kind === "assignment"
           ? { kind: source.data.kind, title: source.data.title, modifiedAt: source.data.modifiedAt,
+            ...(source.data.kind === "assignment" && typeof source.data.dueAt === "string" ? { dueAt: source.data.dueAt } : {}),
             artifactId: source.artifactId, revisionId: source.revisionId,
             classification: await readStoredNoticeClassification(vault, owner, source, source.data.body) } : { skipped: true });
       if (response.status !== 200) throw new Unavailable(response.status);

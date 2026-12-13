@@ -51,8 +51,10 @@ export interface MappingResult {
 
 // U48.2: whether the typo stage ran for this run. not-enabled: no stage is bound (production until a task type for it is
 // admitted, ROUND5_DELTA section 1.3); no-student-key: the stage runs only on the student's own key and they have none;
-// failed: the stage was asked and did not answer. Runs stored before U48.2 carry no field and read as not-enabled.
-export type TypoReviewState = "checked" | "no-student-key" | "not-enabled" | "failed";
+// failed: the stage was asked and did not answer, or may have been sent without an outcome; budget-wait (U48.4): the
+// paid counter refused before anything was sent (the daily cap or another paid call in flight), so a later run retries.
+// Runs stored before U48.2 carry no field and read as not-enabled.
+export type TypoReviewState = "checked" | "no-student-key" | "not-enabled" | "budget-wait" | "failed";
 export interface TextbookTypoRequest {
   tenantId: string; userId: string; runId: string;
   spans: readonly { segmentIndex: number; lecturerSpeech: string; anchorId: string; materialText: string; page: number | null }[];

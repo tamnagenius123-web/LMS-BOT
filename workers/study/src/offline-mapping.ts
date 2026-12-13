@@ -1,5 +1,6 @@
 import { refKey, sameTenantRef, type ArtifactRef, type EvidenceRef } from "../../../packages/contracts/src/artifacts.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
+import { ModelFault, PaidOutcomeUnknown } from "../../../packages/contracts/src/model.js";
 import {
   MAPPING_ALGORITHM, acceptTextbookTypos, mapTranscriptToAnchors, type AttributedRecording, type MappingAttemptData,
   type MappingAttemptStatus, type MappingRunData, type MappingTranscript, type TextbookTypoPort,
@@ -127,10 +128,14 @@ export class OfflineMappingStore {
     let run: MappingRunData;
     try { run = mapTranscriptToAnchors(input.transcript, data, input.recording, anchors); }
     catch (error) { return { status: "refused", reason: (error as Error).message }; }
-    run = await this.reviewTypos(input, run, anchors);
-
     const materialKeys = input.materials.map(refKey).sort();
     const artifactId = "offline-mapping:" + await hashValue([input.transcript.artifactId, input.transcript.revisionId, materialKeys]);
+    // U48.4 read-before-ask: when the stored head already holds this same deterministic mapping with a typo answer,
+    // reuse it, so one mapping revision never pays for the typo stage twice. Only a run without an answer asks again.
+    const head = await this.deps.vault.readHead(input.tenantId, artifactId);
+    const prior = head?.kind === "MappingResult" ? head.data as MappingRunData : null;
+    run = prior?.typoReview === "checked" && deterministic(prior) === deterministic(run)
+      ? { ...run, results: prior.results, typoReview: "checked" } : await this.reviewTypos(input, run, anchors);
     const evidenceRefs: EvidenceRef[] = run.results.flatMap(result => result.primary ? [
       { ...input.transcript, anchor: { kind: "time", startSeconds: result.span.startSeconds, endSeconds: result.span.endSeconds } },
       { ...result.primary.material, anchor: result.primary.page === null ? { kind: "body" } : { kind: "page", page: result.primary.page } },
@@ -146,6 +151,10 @@ export class OfflineMappingStore {
   }
 }
 
+// The mapping without its typo stage's answer, for comparing a stored run with a fresh one.
+const deterministic = (run: MappingRunData): string => JSON.stringify({ ...run, typoReview: null,
+  results: run.results.map(r => ({ ...r, textbookTypos: [] })) });
+
 // U48.2: ask the typo stage about each mapped span (its verbatim speech and its anchored block) and keep only proposals
 // that quote that block verbatim. The mapping itself never depends on the stage: a failure publishes it without typos.
 async function reviewTyposFor(port: TextbookTypoPort | undefined, input: OfflineMapInput, run: MappingRunData,
@@ -160,7 +169,12 @@ async function reviewTyposFor(port: TextbookTypoPort | undefined, input: Offline
     const reply = await port.propose({ tenantId: input.tenantId, userId: input.userId, runId: input.runId, spans });
     if (reply.status === "no-student-key") return { ...run, typoReview: "no-student-key" };
     return { ...run, results: acceptTextbookTypos(run.results, reply, blocks), typoReview: "checked" };
-  } catch { return { ...run, typoReview: "failed" }; }
+  } catch (error) {
+    // A refusal before dispatch sent nothing: a later run asks again. An outcome that may have reached the provider
+    // (PaidOutcomeUnknown) is not a wait.
+    const waited = error instanceof ModelFault && error.code === "budget_wait" && !(error instanceof PaidOutcomeUnknown);
+    return { ...run, typoReview: waited ? "budget-wait" : "failed" };
+  }
 }
 
 export function offlineMappingAction(store: OfflineMappingStore): ActionRegistration<OfflineMapInput, OfflineMapOutput> {

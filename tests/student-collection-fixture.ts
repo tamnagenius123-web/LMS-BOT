@@ -27,7 +27,8 @@ export const COLLECTION_NOTICE = "합성 학교 공지: 다음 수업은 실습�
 export function studentCollectionFixture(options: { courses?: number; bodies?: Record<string, string> } = {}) {
   const count = options.courses ?? 2;
   if (!Number.isSafeInteger(count) || count < 1 || count > 9) throw new Error("fixture course count must be 1-9");
-  const codes = Array.from({ length: count }, (_, i) => String(101 + i));
+  // U53: the enrolled courses can change between rounds (수강정정, a new term); see enroll() below.
+  let codes = Array.from({ length: count }, (_, i) => String(101 + i));
   const titles = ["합성 자료구조", "합성 운영체제", "합성 알고리즘", "합성 데이터베이스", "합성 네트워크",
     "합성 컴파일러", "합성 보안", "합성 그래픽스", "합성 인공지능"];
   const days = ["mon", "tue", "wed", "thu", "fri"] as const;
@@ -40,8 +41,8 @@ export function studentCollectionFixture(options: { courses?: number; bodies?: R
   const scope = (tenant: string, user: string) => JSON.stringify([tenant, user]);
   const capture = (tenantId: string, userId: string): TimetableSyncInput => ({ tenantId, userId,
     syncId: crypto.randomUUID(), term: COLLECTION_TERM,
-    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: codes.map((code, i) => (
-      { courseCode: "SYN-" + code, title: titles[i]!, section: "01",
+    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: codes.map(code => Number(code) - 101).map(i => (
+      { courseCode: "SYN-" + (101 + i), title: titles[i]!, section: "01",
         meetings: [{ dayOfWeek: days[i % days.length]!, periodText: (i % 2) + 1 + "교시", room: i === 0 ? "합성 실습실" : "합성 강의실" }] })) },
     mappings: codes.map(code => (
       { term: COLLECTION_TERM, courseCode: "SYN-" + code, section: "01", service: "canvas" as const, sourceId: "synthetic-source-" + code })) });
@@ -101,6 +102,11 @@ export function studentCollectionFixture(options: { courses?: number; bodies?: R
     originals: new ObservedNotebookOriginals(objects, vault),
     blockBody: (callback: (() => Promise<void>) | undefined) => { gate = callback; },
     reopen() { storage.reopen(); authorities.restart(); },
+    // The school timetable now lists these course numbers (101-109); the next capture reads it.
+    enroll(next: readonly number[]) {
+      if (!next.length || next.some(n => !Number.isSafeInteger(n) || n < 101 || n > 109)) throw new Error("fixture courses are 101-109");
+      codes = [...new Set(next)].sort().map(String);
+    },
     close() { storage.close(); authorities.close(); },
   };
 }

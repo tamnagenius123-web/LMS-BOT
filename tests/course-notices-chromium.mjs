@@ -16,7 +16,12 @@ const app = withStudentWeb(gateway, () => html);
 const courseCode = "자료   구조(기초)/실습%", section = "01";
 const courseName = "합성 자료 읽기", courseKey = courseKeyOf(term, courseCode, section), sourceId = "canvas-fixture-01";
 const title = "기말 자료 배부 안내", ending = "마지막 확인 문장입니다. 장소는 목요일에 안내합니다.";
-const body = "첫 문단입니다.\n\n" + "원문 확인용 중간 문장입니다. ".repeat(100) + "\n" + ending;
+const middle = "원문 확인용 중간 문장입니다. ".repeat(100);
+// U59: Canvas sends a notice body as HTML. It is stored verbatim; the student reads its text projection, without the
+// script, the event attributes or the tags, and with the link kept as a safe link.
+const body = `<p>첫 문단입니다.</p><p onclick="steal()">${middle}<br><script>alert("hidden")</script>마지막 확인 문장입니다. ` +
+  `<a href="https://school.synthetic.invalid/room" onclick="steal()">장소</a>는 목요일에 안내합니다.</p>`;
+const shown = "첫 문단입니다.\n\n" + middle.trimEnd() + "\n" + ending;
 const fixture = studentCollectionFixture(), originalFetch = globalThis.fetch;
 // This scenario serves /api/student/calendar from its own synthetic events, so it runs without the fixture's
 // real digest binding (otherwise a collection also commits real calendar evidence the scenario does not expect).
@@ -145,11 +150,22 @@ try {
   await notice.waitFor();
   await notice.click();
   await page.getByText(ending, { exact: false }).waitFor();
-  assert.equal(await page.getByText(ending, { exact: false }).textContent(), body);
+  assert.equal(await page.getByText(ending, { exact: false }).textContent(), shown);
+  const place = page.getByRole("link", { name: "장소", exact: true });
+  assert.deepEqual(await place.evaluate(a => [a.getAttribute("href"), a.target, a.rel, a.getAttribute("onclick")]),
+    ["https://school.synthetic.invalid/room", "_blank", "noopener noreferrer", null]);
+  assert.equal(await page.getByText(/alert|steal|<p|<\/p>|<br|onclick/).count(), 0, "no markup, script or handler reaches the page");
+  assert.equal(await page.locator("section script, section [onclick]").count(), 0);
+  await page.screenshot({ path: (process.env.U59_SHOTS ?? "/tmp") + "/course-notice-html-390.png" });
   assert.deepEqual(actions.map(r => [r.input.action, r.input.courseKey, r.status]), [["list", courseKey, 200], ["list", courseKey, 200], ["read", courseKey, 200]]);
   assert.equal(actions[2].input.artifactId, selected.artifactId);
   assert.equal(actions[2].input.revisionId, selected.revisionId);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the full original fits 390px");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  assert.equal(await page.getByText(ending, { exact: false }).textContent(), shown);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, "the full original fits 1440px");
+  await page.screenshot({ path: (process.env.U59_SHOTS ?? "/tmp") + "/course-notice-html-1440.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "목록으로", exact: true }).click();
   await notice.waitFor(); assert.equal(actions.at(-1).input.cursor, firstPage.cursor);
   await page.getByRole("button", { name: "이전 페이지", exact: true }).click();
@@ -241,5 +257,5 @@ try {
   }
   assert.deepEqual(external, []);
   assert.equal(outbound, 0);
-  console.log("PASS 390px production student collection namespace: 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved; four live calendars opened exact spans, paged and refreshed only on click, and cleared on pagehide.");
+  console.log("PASS 390px and 1440px production student collection namespace (HTML notice body read as text: no tags, script or handler; safe link): 64 foreign-course originals, old revision and assignment noise → first page → next → full original → list → previous; external requests 0; Korean course note save/reopen preserved; four live calendars opened exact spans, paged and refreshed only on click, and cleared on pagehide.");
 } finally { releaseDates(); globalThis.fetch = originalFetch; await browser.close(); fixture.close(); }

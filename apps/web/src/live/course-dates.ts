@@ -4,7 +4,9 @@ import type { DateCandidate } from "../../../../packages/contracts/src/digest.js
 
 const detail = z.strictObject({ title: z.string(), body: z.string() });
 const source = z.strictObject({ artifactId: z.string(), revisionId: z.string(), title: z.string(),
-  kind: z.enum(["notice", "assignment"]), dates: z.array(dateCandidateSchema) });
+  kind: z.enum(["notice", "assignment"]), dates: z.array(dateCandidateSchema),
+  // U54: accepted so the page still parses; the calendar list does not draw the 'LMS 마감' candidate yet.
+  lmsDeadline: z.strictObject({ label: z.literal("LMS 마감"), dueAt: z.string(), date: z.string(), time: z.string() }).optional() });
 const page = z.strictObject({ sources: z.array(source), cursor: z.string().min(1).nullable() });
 export interface CourseDate extends Omit<z.infer<typeof source>, "dates"> { courseKey: string; candidate: DateCandidate }
 interface CourseDateResult { rows: CourseDate[]; unreadCourses: number }
@@ -19,10 +21,12 @@ export function courseDateDays(dates: CourseDates | undefined, clock: string): S
 }
 class CourseReadError extends Error { constructor(readonly status: number) { super("Course source unavailable"); } }
 
+/** DP04.46: no course-notice read waits longer than this; a stalled one fails the scan, which then reads as unavailable. */
+export const COURSE_READ_TIMEOUT_MS = 10_000;
 async function read(command: object, signal: AbortSignal, send: typeof fetch): Promise<unknown> {
   signal.throwIfAborted();
   const response = await send("/api/student/course-notices", { method: "POST", credentials: "same-origin", cache: "no-store",
-    headers: { "content-type": "application/json" }, signal, body: JSON.stringify({ ...command, requestId: crypto.randomUUID() }) });
+    headers: { "content-type": "application/json" }, signal: AbortSignal.any([signal, AbortSignal.timeout(COURSE_READ_TIMEOUT_MS)]), body: JSON.stringify({ ...command, requestId: crypto.randomUUID() }) });
   if (!response.ok) throw new CourseReadError(response.status);
   return response.json();
 }
@@ -36,7 +40,7 @@ async function readCourse(courseKey: string, signal: AbortSignal, send: typeof f
     if (seen.size >= MAX_COURSE_PAGES || budget.remaining === 0) return { rows, complete: false };
     budget.remaining--;
     const result = page.parse(await read({ action: "dates", courseKey, cursor }, signal, send));
-    for (const { dates, ...original } of result.sources) {
+    for (const { dates, lmsDeadline: _deadline, ...original } of result.sources) {
       for (const candidate of dates) rows.push({ ...original, courseKey, candidate });
     }
     cursor = result.cursor ?? undefined;

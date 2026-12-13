@@ -197,6 +197,18 @@ test("U31.1: a title-only edit is a new revision and counts as changed; the stor
   assert.equal([...ports.store.raw.values()].at(-1)!.data.title, "Fixture (renamed by the school)");
 });
 
+test("U53: a course the baseline round did not collect is not diffable (no-baseline); a first round still counts", async () => {
+  const ports = fixture();
+  const r1 = (await collectRound(round("r1"), ports)).data;
+  const before = { ...r1, roundId: "r0", targetCourses: [], results: [] } as CollectionSnapshot;
+  const course = diffRounds(before, r1).courses[0]!;
+  assert.equal(course.notDiffable, "no-baseline");
+  assert.deepEqual([course.added, course.changed, course.removed], [[], [], null]);
+  assert.equal(diffRounds(before, r1).totals.removed, null);
+  assert.ok(diffRounds(null, r1).courses[0]!.added.length > 0, "a first round has no baseline at all and still counts");
+  assert.equal(diffRounds(null, r1).courses[0]!.notDiffable, undefined);
+});
+
 test("a body reverting A → B → A is a change, and the next change is reported from the reverted revision", async () => {
   const ports = fixture(); let text = "A", at = Date.now();
   ports.now = () => new Date(at += 1000).toISOString();
