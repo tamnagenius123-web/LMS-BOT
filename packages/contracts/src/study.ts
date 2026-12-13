@@ -76,7 +76,7 @@ export interface StudyIntegrity {
 // which routed effort, and what the broker settled for each (F5-R12).
 export interface StudyGenerationRecord {
   model: string;
-  calls: readonly { task: TaskKind; effort: string; accountedUSD: number }[];
+  calls: readonly { task: TaskKind; effort: string; accountedUSD: number; settled?: import("./model.js").SettledCallCost }[];
   accountedUSD: number;
 }
 
