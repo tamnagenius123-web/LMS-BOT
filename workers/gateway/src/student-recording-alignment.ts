@@ -80,7 +80,8 @@ export async function handleStudentRecordingAlignment(
       if (head?.kind !== "MappingResult" || head.tenantId !== auth.tenantId) continue;
       const parsed = mappingRunSchema.safeParse(head.data);
       if (!parsed.success) continue;
-      const run = parsed.data, of = run.recording.recording;
+      // U48.2: a run stored before the typo stage existed never ran it, so it reads as not enabled.
+      const run = { ...parsed.data, typoReview: parsed.data.typoReview ?? "not-enabled" as const }, of = run.recording.recording;
       // Only the caller's own uploads: recordings/<owner>/<sha256>, whose revision is that hash.
       const hash = of.artifactId.startsWith(mine) ? of.artifactId.slice(mine.length) : "";
       if (of.tenantId !== auth.tenantId || !/^[a-f0-9]{64}$/.test(hash) || of.revisionId !== hash
