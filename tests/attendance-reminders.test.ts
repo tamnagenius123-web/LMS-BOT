@@ -37,6 +37,25 @@ test("red: a replayed schedule emits exactly one reminder per window", () => {
   assert.deepEqual(scheduleReminders({ now: "2026-12-14T17:00:00+09:00", setting, subjects: [DEADLINE], emitted: new Set(first.map(r => r.key)) }), []);
 });
 
+test("red: a moved deadline gets a fresh reminder at its new time; re-running either round stays idempotent", () => {
+  const setting = windows({ kind: "deadline", leadMinutes: 1440 });
+  const [before] = scheduleReminders({ now: NOW, setting, subjects: [DEADLINE], emitted: new Set() });
+  assert.equal(before?.key, "deadline:hw-1:1440@2026-12-14T18:00:00+09:00");
+  // The calendar keeps the eventKey across an edit; only the date and time move.
+  const moved: ReminderSubject = { kind: "deadline", event: event("hw-1", "2026-12-15", "09:00") };
+  const emitted = new Set([before!.key]);
+  const after = scheduleReminders({ now: NOW, setting, subjects: [moved], emitted });
+  assert.deepEqual(after.map(r => [r.key, r.dueAt, r.opensAt]),
+    [["deadline:hw-1:1440@2026-12-15T09:00:00+09:00", "2026-12-15T09:00:00+09:00", "2026-12-14T09:00:00+09:00"]]);
+  emitted.add(after[0]!.key);
+  assert.deepEqual(scheduleReminders({ now: NOW, setting, subjects: [moved], emitted }), []);
+  // Moved back to the first time: that reminder was already emitted, so nothing new.
+  assert.deepEqual(scheduleReminders({ now: NOW, setting, subjects: [DEADLINE], emitted }), []);
+  // A moved deadline whose window has not opened yet waits for it.
+  const far: ReminderSubject = { kind: "deadline", event: event("hw-1", "2026-12-20", "18:00") };
+  assert.deepEqual(scheduleReminders({ now: NOW, setting, subjects: [far], emitted }), []);
+});
+
 test("no window set means no reminder: there is no default", () => {
   assert.deepEqual(scheduleReminders({ now: NOW, setting: windows(), subjects: [DEADLINE, ATTEND("unconfirmed")], emitted: new Set() }), []);
 });
@@ -46,7 +65,7 @@ test("a reminder is due from opensAt until the deadline, and carries its provena
   assert.deepEqual(scheduleReminders({ now: "2026-12-14T15:59:00+09:00", setting, subjects: [DEADLINE], emitted: new Set() }), []);
   assert.deepEqual(scheduleReminders({ now: "2026-12-14T18:00:00+09:00", setting, subjects: [DEADLINE], emitted: new Set() }), []);
   const [reminder] = scheduleReminders({ now: "2026-12-14T16:00:00+09:00", setting, subjects: [DEADLINE], emitted: new Set() });
-  assert.deepEqual(reminder, { key: "deadline:hw-1:120", kind: "deadline", eventKey: "hw-1", courseKey: "course-a", itemId: "item-hw-1",
+  assert.deepEqual(reminder, { key: "deadline:hw-1:120@2026-12-14T18:00:00+09:00", kind: "deadline", eventKey: "hw-1", courseKey: "course-a", itemId: "item-hw-1",
     leadMinutes: 120, dueAt: "2026-12-14T18:00:00+09:00", dueTimeStated: true, opensAt: "2026-12-14T16:00:00+09:00",
     attendanceState: null, source: ref("notice-hw-1"), attendanceEvidence: null });
 });
@@ -54,7 +73,7 @@ test("a reminder is due from opensAt until the deadline, and carries its provena
 test("each configured window is its own reminder, and windows apply only to their kind", () => {
   const setting = windows({ kind: "deadline", leadMinutes: 1440 }, { kind: "deadline", leadMinutes: 360 }, { kind: "attendance", leadMinutes: 1440 });
   const keys = scheduleReminders({ now: NOW, setting, subjects: [DEADLINE], emitted: new Set() }).map(r => r.key).sort();
-  assert.deepEqual(keys, ["deadline:hw-1:1440", "deadline:hw-1:360"]);
+  assert.deepEqual(keys, ["deadline:hw-1:1440@2026-12-14T18:00:00+09:00", "deadline:hw-1:360@2026-12-14T18:00:00+09:00"]);
 });
 
 test("attended stops the attendance reminder; unconfirmed and not-attended still remind with their state", () => {
@@ -63,7 +82,7 @@ test("attended stops the attendance reminder; unconfirmed and not-attended still
   for (const state of ["unconfirmed", "not-attended"] as const) {
     const [reminder] = scheduleReminders({ now: NOW, setting, subjects: [ATTEND(state)], emitted: new Set() });
     assert.equal(reminder?.attendanceState, state);
-    assert.equal(reminder?.key, "attendance:lec-1:1440");
+    assert.equal(reminder?.key, "attendance:lec-1:1440@2026-12-14T23:59:00+09:00");
     assert.deepEqual(reminder?.attendanceEvidence, evidence);
   }
 });

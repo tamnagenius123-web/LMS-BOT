@@ -131,7 +131,28 @@ export class WorkspaceConnectionService {
     };
   }
 
+  // The credential version of the last token this service leased (U65: a Google 401 names that grant).
+  private leasedVersion: number | null = null;
+
+  /** U65: Google answered 401 to a call made with this service's last lease, so the grant is gone (revoked in Google).
+   *  Marks the connection reauth_required, unless it changed since that lease (reconnected, rotated or revoked). */
+  grantRejected(): void {
+    const leased = this.leasedVersion;
+    if (leased === null) return;
+    this.sql.transaction(() => {
+      const record = this.loadRecord();
+      if (record?.status === "active" && record.credentialVersion === leased)
+        this.saveRecord({ ...record, status: "reauth_required", updatedAt: this.now() });
+    });
+  }
+
   async leaseAccessToken(scope: WorkspaceScope): Promise<AccessTokenLease> {
+    const lease = await this.lease(scope);
+    this.leasedVersion = lease.credentialVersion;
+    return lease;
+  }
+
+  private async lease(scope: WorkspaceScope): Promise<AccessTokenLease> {
     const epoch = this.authorityEpoch();
     const record = this.mustLoad();
     if (record.status === "disabled")

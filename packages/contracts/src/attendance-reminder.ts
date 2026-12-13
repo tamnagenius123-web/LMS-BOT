@@ -20,7 +20,7 @@ export type ReminderSubject =
   | { kind: "attendance"; event: CalendarEventData; status: AttendanceStatus };
 
 export interface Reminder {
-  // Dedup identity: one reminder per (kind, event, window) for a user, ever.
+  // Dedup identity: one reminder per (kind, event, window, due time) for a user, ever (U64: a moved deadline is a new reminder).
   key: string;
   kind: ReminderKind;
   eventKey: string;

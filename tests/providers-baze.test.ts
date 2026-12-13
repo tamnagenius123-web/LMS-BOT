@@ -189,7 +189,8 @@ test("the rate limiter admits 120 dispatches per 60 s per member and no more, by
       userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1, now: () => new Date(t0 + 120),
     });
     // The limiter is still full at the adapter's clock: refused pre-dispatch.
-    await assert.rejects(adapter.generate(request()), isFault("budget_wait"));
+    await assert.rejects(adapter.generate(request()), (e: unknown) => isFault("budget_wait")(e)
+      && (e as { limit?: unknown }).limit === "rate_limited"); // BK11.1: the student waits, the same as the gateway's 429
     assert.equal(fake.calls.length, 0);
     assert.equal(meter.receipts(DAY).length, 0);
   } finally { close(); }

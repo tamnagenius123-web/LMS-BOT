@@ -99,3 +99,35 @@ test("operations refuse without a client, a session, a grant, the same origin or
     assert.equal(calls.length, 0);
   } finally { s.close(); }
 });
+
+// U65: a grant the student revoked in Google answers 401 on a call. That marks the connection reauth_required and the
+// action says reconnect (409 reauth_required), instead of a bare Google HTTP status; later actions refuse without a call.
+// Any other Google failure keeps its worded failure (502 with the status) and leaves the connection active.
+test("a Google 401 on a call marks the connection reauth_required; other Google failures do not", async () => {
+  const calls: { method: string; path: string }[] = [];
+  let revoked = false;
+  const s = await setup({ api: (url: URL, init: RequestInit) => {
+    if (revoked) { calls.push({ method: init.method ?? "GET", path: url.pathname }); return Response.json({ error: { status: "UNAUTHENTICATED" } }, { status: 401 }); }
+    if (url.pathname === "/gmail/v1/users/me/threads/t-busy") { calls.push({ method: "GET", path: url.pathname }); return Response.json({ error: { status: "UNAVAILABLE" } }, { status: 503 }); }
+    return gmailApi(calls)(url, init);
+  } });
+  try {
+    await s.connected(); await s.connected(tokenB);
+    const busy = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t-busy" }));
+    assert.equal(busy.status, 502, "another Google failure stays a worded failure");
+    assert.equal((await busy.json()).googleStatus, 503);
+    assert.equal((await s.statuses()).gmailRead, "missing/no_receipt", "and the connection stays active");
+
+    revoked = true;
+    const read = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }));
+    assert.equal(read.status, 409);
+    assert.deepEqual(await read.json(), { status: "refused", code: "reauth_required" });
+    assert.equal((await s.statuses()).gmailRead, "missing/reauth_required", "the connection now says reconnect");
+    const before = calls.length;
+    const again = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }));
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).code, "reauth_required");
+    assert.equal(calls.length, before, "no Google call after the connection is marked");
+    assert.equal((await s.statuses(tokenB)).gmailRead, "missing/no_receipt", "another owner's connection is untouched");
+  } finally { s.close(); }
+});
