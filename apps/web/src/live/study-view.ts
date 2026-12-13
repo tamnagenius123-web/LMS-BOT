@@ -1,4 +1,6 @@
 import { expiredBlock, SESSION_EXPIRED } from "./session-expired.js";
+import { loadMappingSummary, type MappingSummaryLoad } from "./alignment-client.js";
+import type { RecordingMappingSummary } from "../../../../packages/contracts/src/offline-mapping-wire.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
 
 export function studyPageLink(vm: ViewModel): string {
@@ -15,6 +17,7 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
   const box = el("article", ""); box.className = "lms-study-drafts";
   box.append(el("h1", "복습 노트"));
   host.replaceChildren(box);
+  box.append(offlineMappingBlock(doc, source));
   if (!page) {
     box.append(el("p", "지금은 복습 노트 초안을 확인할 수 없어요."));
   } else if (!page.drafts.length) {
@@ -68,4 +71,53 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
     const more = el("button", "다음 초안 보기"); more.type = "button";
     more.onclick = () => { void source.pageStudy?.(page.cursor!); }; box.append(more);
   }
+}
+
+// U48.1: 교재 위치 · 오프라인 매핑, one line per attributed recording. The review
+// button carries data-align-review, which the option C notes view opens as the
+// existing alignment review dialog. Read only.
+const loads = new WeakMap<LiveSource, AbortController>();
+const loadWords: Record<Exclude<MappingSummaryLoad["state"], "ready">, string> = {
+  offline: "오프라인이에요. 연결되면 교재 위치를 다시 불러와요.",
+  reauth_required: "다시 로그인해야 교재 위치를 볼 수 있어요.",
+  unavailable: "교재 위치를 불러오지 못했어요. 잠시 후 다시 확인해 주세요.",
+};
+const stateWords: Record<Exclude<RecordingMappingSummary["state"], "mapped">, string> = {
+  "awaiting-transcript": "전사가 끝나면 교재 위치를 찾아요.",
+  pending: "교재 위치를 찾고 있어요.",
+  "no-material": "이 과목에서 수집한 교재 자료가 아직 없어 위치를 찾지 못했어요.",
+  failed: "교재 위치를 찾지 못했어요. 녹음의 과목·수업 지정을 확인해 주세요.",
+};
+
+function offlineMappingBlock(doc: Document, source: LiveSource): HTMLElement {
+  const block = doc.createElement("section"), title = doc.createElement("h2"), status = doc.createElement("p"), list = doc.createElement("ul");
+  block.className = "lms-offline-map"; title.id = "lms-offline-map-title"; title.textContent = "교재 위치 · 오프라인 매핑";
+  block.setAttribute("aria-labelledby", title.id);
+  status.setAttribute("role", "status"); status.textContent = "교재 위치를 불러오고 있어요.";
+  block.append(title, status, list);
+  loads.get(source)?.abort();
+  const read = new AbortController(); loads.set(source, read);
+  const overview = source.snapshot().overview;
+  const names = new Map(overview?.status === "ready" ? overview.courses.map(c => [c.id, c.name]) : []);
+  void loadMappingSummary(fetch.bind(globalThis), read.signal).then(result => {
+    if (read.signal.aborted) return;
+    if (result.state !== "ready") { status.textContent = loadWords[result.state]; return; }
+    if (!result.recordings.length) { status.textContent = "과목·수업을 지정한 녹음이 아직 없어요."; return; }
+    status.textContent = `과목·수업을 지정한 녹음 ${result.recordings.length}개`;
+    list.replaceChildren(...result.recordings.map(r => {
+      const item = doc.createElement("li"), label = doc.createElement("b"), line = doc.createElement("div");
+      label.textContent = `${names.get(r.courseKey) ?? r.courseKey} · ${r.date}`;
+      line.textContent = r.state === "mapped"
+        ? `${r.page === null ? "교재 위치 (쪽 정보 없음)" : "교재 p." + r.page} · 미해결 ${r.unresolved}` : stateWords[r.state];
+      item.append(label, line);
+      if (r.state === "mapped") {
+        const review = doc.createElement("button");
+        review.type = "button"; review.className = "tag line"; review.textContent = "매핑 검토";
+        review.setAttribute("data-align-review", "");
+        item.append(review);
+      }
+      return item;
+    }));
+  }, () => { if (!read.signal.aborted) status.textContent = loadWords.unavailable; });
+  return block;
 }
