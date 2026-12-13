@@ -452,10 +452,10 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       await region.getByRole("button", { name: "원문 닫기" }).click();
       assert.ok(await open.evaluate(el => el === document.activeElement), "closing returns focus to the block's 원문 보기");
     });
-    // DP04.55: the transcript-time 원문 stays pending on a product gap, not on this journey. The round's study pack
+    // DP04.55: the transcript-time 원문 stays pending on U78, a product unit, not on this journey. The round's study pack
     // (workers/study/src/round-evidence.ts roundStudyPacks) admits only notice, assignment and material items, so no
     // Transcript ever reaches a study build, while 005 F5-R1 says transcribed content is refined into study pages.
-    await target("product gap: round study packs carry no transcript (005 F5-R1)", "study draft: a 교수 해석 block citing a transcript opens its 원문 at the cited time", async () => {
+    await target("U78 (round study packs include finished lecture transcripts)", "study draft: a 교수 해석 block citing a transcript opens its 원문 at the cited time", async () => {
       assert.ok(built?.sourceMap?.some(ref => /transcript/i.test(ref.artifactId)), "the round's draft cites no transcript");
     });
     // DP04.55 (005 F5-R1, F5-R7): only evidence-backed blocks exist. The study Worker refuses a unit whose block has no
