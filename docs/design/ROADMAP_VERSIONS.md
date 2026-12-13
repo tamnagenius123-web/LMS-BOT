@@ -28,28 +28,28 @@ greater than or equal to the version of each of its predecessors. The ladder tab
 | v0.3.0 | Media pipeline | 8 | merged 8 — complete |
 | v0.4.0 | Digest & study | 15 | merged 14 · claimed 1 |
 | **v0.5.0** | **MVP — the demo runs live** | 0 units · 4 work items | **open — the current frontier** |
-| v0.6.0 | Browser runtime core | 18 | merged 11 · unclaimed 6 · blocked 1 |
+| v0.6.0 | Browser runtime core | 18 | merged 11 · claimed 1 · unclaimed 5 · blocked 1 |
 | v0.7.0 | BYOK & Decider routes | 14 | merged 10 · blocked 4 |
 | v0.8.0 | Browser agent completion | 7 | unclaimed 4 · blocked 3 |
 | v0.9.0 | Learner memory & RSI | 19 | merged 11 · unclaimed 8 |
 | v0.10.0 | Retrieval (hybrid + sparse) | 14 | merged 8 · claimed 1 · unclaimed 5 |
 | v0.11.0 | Python kernel & refinable tools | 11 | merged 9 · unclaimed 2 |
-| v0.12.0 | Ontology, feedback, experiments, automation | 48 | merged 33 · claimed 4 · unclaimed 11 |
-| v0.13.0 | Voice & INORI grades | 21 | merged 12 · claimed 1 · unclaimed 7 · blocked 1 |
+| v0.12.0 | Ontology, feedback, experiments, automation | 48 | merged 34 · claimed 3 · unclaimed 11 |
+| v0.13.0 | Voice & INORI grades | 21 | merged 13 · unclaimed 7 · blocked 1 |
 | v1.0.0 | Completion — formal verification & release | 12 | merged 7 · unclaimed 5 |
 | v1.1.0 | Task orchestration and durable execution | 6 | merged 6 — complete |
 | v1.2.0 | Thinking policy and effort-aware model routing | 7 | merged 7 — complete |
 | v1.3.0 | Executor routing and parallel orchestration | 8 | merged 4 · unclaimed 4 |
 | v1.4.0 | Artifact productivity, skills, progressive delivery and caching | 6 | merged 4 · unclaimed 2 |
-| v1.5.0 | Backend binding and scenario integration | 22 | merged 17 · claimed 4 |
-| **Total** | | **247** | merged 172 · claimed 11 · unclaimed 54 · blocked 9 |
+| v1.5.0 | Backend binding and scenario integration | 31 | merged 17 · claimed 8 · unclaimed 5 |
+| **Total** | | **256** | merged 174 · claimed 14 · unclaimed 58 · blocked 9 |
 <!-- roadmap-ladder:end -->
 
 
 ## The ladder as a graph
 
 <!-- roadmap-graph:start -->
-Generated from the same units.json assignments (version fields, revision 246) — units.json is the source of truth and this graph is a generated view, per the repo's standing roadmap rule. Solid arrows are the ladder order; dotted arrows are the main cross-version dependency flows, derived mechanically from unit predecessors (flows of 3+ unit edges; smaller flows exist and are counted in the full graph check — 532 edges, 15 ordering violations).
+Generated from the same units.json assignments (version fields, revision 248) — units.json is the source of truth and this graph is a generated view, per the repo's standing roadmap rule. Solid arrows are the ladder order; dotted arrows are the main cross-version dependency flows, derived mechanically from unit predecessors (flows of 3+ unit edges; smaller flows exist and are counted in the full graph check — 559 edges, 15 ordering violations).
 
 ```mermaid
 flowchart TB
@@ -64,14 +64,14 @@ flowchart TB
     V0_9_0["v0.9.0 · Learner memory & RSI<br/>19 units · merged 11/19"]
     V0_10_0["v0.10.0 · Retrieval<br/>14 units · merged 8/14"]
     V0_11_0["v0.11.0 · Python kernel & refinable tools<br/>11 units · merged 9/11"]
-    V0_12_0["v0.12.0 · Ontology, feedback, experiments, automation<br/>48 units · merged 33/48"]
-    V0_13_0["v0.13.0 · Voice & INORI grades<br/>21 units · merged 12/21"]
+    V0_12_0["v0.12.0 · Ontology, feedback, experiments, automation<br/>48 units · merged 34/48"]
+    V0_13_0["v0.13.0 · Voice & INORI grades<br/>21 units · merged 13/21"]
     V1_0_0["v1.0.0 · Completion — formal verification<br/>12 units · merged 7/12"]
     V1_1_0["v1.1.0 · Orchestration<br/>6 units · merged 6/6"]
     V1_2_0["v1.2.0 · Effort and model routing<br/>7 units · merged 7/7"]
     V1_3_0["v1.3.0 · Executors and parallel orchestration<br/>8 units · merged 4/8"]
     V1_4_0["v1.4.0 · Productivity and quality<br/>6 units · merged 4/6"]
-    V1_5_0["v1.5.0 · Backend and scenarios<br/>22 units · merged 17/22"]
+    V1_5_0["v1.5.0 · Backend and scenarios<br/>31 units · merged 17/31"]
     V0_1_0 --> V0_2_0
     V0_2_0 --> V0_3_0
     V0_3_0 --> V0_4_0
@@ -95,6 +95,7 @@ flowchart TB
     V0_2_0 -.->|"6 deps"| V0_6_0
     V0_2_0 -.->|"3 deps"| V0_7_0
     V0_3_0 -.->|"4 deps"| V0_4_0
+    V0_3_0 -.->|"10 deps"| V1_5_0
     V0_4_0 -.->|"3 deps"| V0_7_0
     V0_4_0 -.->|"6 deps"| V0_12_0
     V0_4_0 -.->|"3 deps"| V1_0_0
@@ -102,7 +103,7 @@ flowchart TB
     V0_6_0 -.->|"3 deps"| V0_11_0
     V0_6_0 -.->|"5 deps"| V0_13_0
     V0_6_0 -.->|"3 deps"| V1_1_0
-    V0_6_0 -.->|"8 deps"| V1_5_0
+    V0_6_0 -.->|"9 deps"| V1_5_0
     V0_7_0 -.->|"8 deps"| V1_2_0
     V0_7_0 -.->|"5 deps"| V1_4_0
     V0_7_0 -.->|"6 deps"| V1_5_0
@@ -116,8 +117,9 @@ flowchart TB
     V0_11_0 -.->|"4 deps"| V0_13_0
     V0_11_0 -.->|"3 deps"| V1_4_0
     V1_1_0 -.->|"9 deps"| V1_3_0
-    V1_1_0 -.->|"3 deps"| V1_5_0
+    V1_1_0 -.->|"5 deps"| V1_5_0
     V1_2_0 -.->|"4 deps"| V1_1_0
+    V1_2_0 -.->|"3 deps"| V1_5_0
     V1_4_0 -.->|"3 deps"| V1_5_0
     V1_5_0 -.->|"4 deps"| V0_4_0
     classDef done fill:#dafbe1,stroke:#2da44e,color:#24292f;
@@ -138,13 +140,13 @@ Generated by `scripts/roadmap-progress.py` from real records only — units.json
 
 ![PR merges per hour](roadmap-progress/activity.svg)
 
-**The numbers.** 247 units: merged 172 · claimed 11 · unclaimed 54 · blocked_source 9. 172 merged units carry a PR timestamp, so 172 are on the curve (0 excluded). Unit completions run 16:42 → 23:39 KST; across all work, 868 PRs merged between 15:16 and 23:49 KST, peaking at 91 merges in the 11-30 03:00 hour.
+**The numbers.** 256 units: merged 174 · claimed 14 · unclaimed 58 · blocked_source 9. 174 merged units carry a PR timestamp, so 174 are on the curve (0 excluded). Unit completions run 16:42 → 23:52 KST; across all work, 886 PRs merged between 15:16 and 23:58 KST, peaking at 94 merges in the 12-13 23:00 hour.
 
 **Bottlenecks, measured — not vibes.**
 - **Longest flat stretch: 16158.9 minutes (17:23 → 22:41 KST)**, between U45.1 and U43.2. The burn-up flattens whenever the work shifts from building units to deciding what the units are.
-- **The BA02 trunk.** BA02 (browser-task identity) has merged; **102 of its 160 descendants have merged**, 58 remain.
-- **The MY01 trunk.** MY01 (learner-memory contracts) has merged; **82 of its 132 descendants have merged**, 50 remain.
-- **Ready now, mechanically:** BA06 — the 1 unclaimed units whose predecessors are all merged.
+- **The BA02 trunk.** BA02 (browser-task identity) has merged; **104 of its 168 descendants have merged**, 64 remain.
+- **The MY01 trunk.** MY01 (learner-memory contracts) has merged; **83 of its 139 descendants have merged**, 56 remain.
+- **Ready now, mechanically:** none — the 0 unclaimed units whose predecessors are all merged.
 - **Blocked clusters (9), grouped by the blank each unit's record names:** Live SSU observation blanks **3** (BA11, BA12.1, BA15) · Decider exact-route conformance **2** (BA07.1, BA07.2) · 'Sign in with ChatGPT' capabilities **2** (BK07.1, BK07.2) · Cloudflare facets GA **1** (FC01) · Live-caption requirement unestablished **1** (VX08).
 <!-- roadmap-telemetry:end -->
 ---
@@ -264,7 +266,7 @@ Competition-submittable at this line; everything above it is depth, not demo.
 **Goal.** Give the browser agent an identity, an admission gate, and a computer it may use.
 
 **Units.** BA02 · BA03.1 · BA03.2 · BA04.1 · BA04.2 · BA05 · BA06 · BA09 · BA10 · BA11 ⚠ · BA16 ·
-BA17 · DP01 · DP02 · DP03 · U33 · U33a · U34 — merged 11 · unclaimed 6 · blocked 1.
+BA17 · DP01 · DP02 · DP03 · U33 · U33a · U34 — merged 11 · claimed 1 · unclaimed 5 · blocked 1.
 
 **Entry criteria.** v0.5.0 gate passed; BA02 is already issued to the Codex lane (2026-11-29).
 
@@ -400,7 +402,7 @@ offers to automate the repeated parts.
 GW05 · GW06 · GW06.1 · GW06.2 · SK08.1 · SK08.2 · SK08.3 · SK14 · SK01 · SK02 · SK03 · SK03.1 ·
 SK03.2 · SK04 · SK05 · SK06 · SK07 · SK09 · SK10 · SK11 · SK12 · TF01 · TF02 · U41 · U45 · SK03.3 ·
 SK03.4 · SK03.5 · SK03.6 · SK03.7 · SK03.8 · SK03.9 · SK03.10 · SK03.11 · SK03.12 ·
-SK03.13 — merged 33 · claimed 4 · unclaimed 11.
+SK03.13 — merged 34 · claimed 3 · unclaimed 11.
 
 **Completion criteria.** Source-scoped ontology drafts with provenance and frozen context views;
 implicit-feedback ingestion that is consented, minimized, and initially off; an experiment
@@ -419,8 +421,7 @@ scheduler bindings only on approval, revocable at any time.
 **Goal.** Talk to the service, and let proven skill grades narrow — never widen — what it may do.
 
 **Units.** VX01 · VX02 · VX02.1 · VX02.2 · VX03 · VX04 · VX05 · VX06 · VX07 · VX08 ⚠ · TR03 · IG00 ·
-IG01 · IG02 · IG03 · IG04 · HZ01 · HZ02 · HZ03 · VS01 · VS02 — merged 12 · claimed 1 · unclaimed 7 ·
-blocked 1.
+IG01 · IG02 · IG03 · IG04 · HZ01 · HZ02 · HZ03 · VS01 · VS02 — merged 13 · unclaimed 7 · blocked 1.
 
 **Completion criteria.** Voice contracts and the web surface (mic consent, duplex playback)
 work over the free paths; skill grades display from the canonical INORI catalog with lifecycle,
@@ -539,8 +540,8 @@ with per-user connection registration — then prove the canonical scenarios end
 to end.
 
 **Units.** BE01 · BE01.1 · BE01.2 · BE02 · BE03 · BE03.1 · BE04 · BE05 · BE06 · BE07 · DP03.1 ·
-DP03.2 · DP03.3 · BE08 · DP04.1 · DP04.2 · DP04.3 · DP04.4 · DP04.5 · DP04.6 · DP04.7 ·
-BK11 — merged 17 · claimed 4.
+DP03.2 · DP03.3 · BE08 · DP04.1 · DP04.2 · DP04.3 · DP04.4 · DP04.5 · DP04.6 · DP04.7 · BK11 ·
+LV01 · LV02 · LV03 · LV04 · LV05 · LV06 · LV07 · LV08 · LV09 — merged 17 · claimed 8 · unclaimed 5.
 
 **Upgrade notes.**
 - *What's new:* the gap between the fixture demo and the deployed service closes;
