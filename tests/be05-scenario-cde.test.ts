@@ -160,7 +160,7 @@ test("BE05 Scenario D: a first usable assignment draft is delivered from the bod
 });
 
 test("BE05 Scenario D: the assignment route serves an asynchronous refinement beside the first draft",
-  { todo: "red: PD01 progressive delivery has no product consumer; no route exposes a refinement revision (issue #ISSUE_D)" },
+  { todo: "red: PD01 progressive delivery has no product consumer; no route exposes a refinement revision (issue #969)" },
   async t => {
     const f = await assignmentFixture(); t.after(f.close);
     t.mock.method(f.secret, "assignmentDraftReady", async () => true);
