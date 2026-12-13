@@ -27,9 +27,9 @@ export function shellHTML(live = false): string {
   <div class="app" id="c-app">
     <aside class="side" aria-label="사이드바">
       <div class="logo"><span class="logo-mark" aria-hidden="true"></span><span class="logo-word">LMS-BOT</span></div>
-      <button class="side-search" id="c-side-search" type="button">${I.search}<span>찾기 · 실행 · 묻기</span><kbd>⌘K</kbd></button>
+      <button class="side-search" id="c-side-search" type="button" aria-label="찾기 · 실행 · 묻기 (⌘K)">${I.search}<span>찾기 · 실행 · 묻기</span><kbd>⌘K</kbd></button>
       <nav class="nav" aria-label="주 메뉴" data-lms-region="nav"><span class="nav-ind" aria-hidden="true"></span>
-        ${VIEWS.map(v => `<a href="#${v}" data-view="${v}"><svg viewBox="0 0 16 16">${NAV_ICON[v]}</svg><span class="lbl">${TITLES[v]}</span>${v === "today" ? '<span class="count" id="c-nav-count"></span>' : `<kbd class="k">${KEY[v]}</kbd>`}</a>`).join("")}
+        ${VIEWS.map(v => `<a href="#${v}" data-view="${v}" aria-labelledby="c-nav-${v}${v === "today" ? " c-nav-count" : ""}"><svg viewBox="0 0 16 16">${NAV_ICON[v]}</svg><span class="lbl" id="c-nav-${v}">${TITLES[v]}</span>${v === "today" ? '<span class="count" id="c-nav-count"></span>' : `<kbd class="k">${KEY[v]}</kbd>`}</a>`).join("")}
       </nav>
       <div><div class="side-h">고정</div><div class="side-list">
         <a href="#board"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="1.5" width="9" height="9" rx="2"/></svg><span class="grow" id="c-pin-board"></span></a>
@@ -48,7 +48,7 @@ export function shellHTML(live = false): string {
         </div>
       </div>
     </aside>
-    <main class="main">
+    <main class="main" id="c-main" aria-label="본문">
       <header class="topbar">
         <div class="crumb"><b id="c-crumb"></b><span class="t-mono ks" id="c-stamp"></span><span class="demo-chip" id="c-demo"></span></div>
         <div class="top-r">
@@ -224,6 +224,7 @@ export function initShell(app: AppC) {
     document.title = `${TITLES[view]} · LMS-BOT`;
     if (app.view !== view) { try { app.views[app.view]?.hide?.(); } catch (e) { console.error(e); } }
     app.view = view;
+    must("#c-main").setAttribute("aria-label", `본문 · ${TITLES[view]}`);
     moveInd();
     const first = !shown.has(view); shown.add(view);
     try { app.views[view]?.show(sub, first); } catch (e) { console.error(e); }
@@ -236,22 +237,25 @@ export function initShell(app: AppC) {
 
   function paint() {
     const m = app.m();
-    must("#c-stamp").textContent = m.clock.stamp;
+    const stamp = must("#c-stamp"); stamp.textContent = m.clock.stamp; stamp.title = m.clock.stamp;
     must("#c-demo").textContent = m.demoLabel;
-    must("#c-pin-board").textContent = `${m.board.title} · ${m.board.subtitle.replace(/^보드 · /, "")}`;
+    // sidebar names can be cut by the rail's width: full text stays in the link's name and a title for pointer users
+    const board = `${m.board.title} · ${m.board.subtitle.replace(/^보드 · /, "")}`;
+    must("#c-pin-board").textContent = board; must("#c-pin-board").parentElement!.title = board;
     if (m.source === "live") {
       // live: the pin follows the student's own first note; none yet, so no pin
       const pin = must<HTMLAnchorElement>("#c-pin-note-a"), first = m.notes.pages[m.notes.defaultId];
       pin.hidden = !first; pin.href = first ? `#notes/${encodeURIComponent(first.id)}` : "#notes";
       must("#c-pin-note").textContent = first?.title ?? "";
     } else must("#c-pin-note").textContent = m.notes.pages["lec13"]?.title ?? "강의 노트";
+    must("#c-pin-note-a").title = must("#c-pin-note").textContent ?? "";
     const mat = must("#c-mat-n"); mat.textContent = m.materials.length ? String(m.materials.length) : "";
     must("#c-side-h").textContent = `과목 · ${m.run.label}`;
     const list = [...m.courses].sort((a, b) => ORDER[cState(a)] - ORDER[cState(b)]);
     must("#c-side-sum").textContent = `${m.source === "live" ? courseCount(m) : `${m.courses.length}과목`} · 과목 보기`;
-    must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(courseWord(m, c))}">${glyph(cState(c))}</span></a>`).join("")
+    must("#c-side-courses").innerHTML = list.map(c => `<a href="#courses" class="c-${c.swatch}" title="${esc(c.name)}" aria-label="${esc(`${c.name} · ${courseWord(m, c)}`)}"><span class="sw"></span><span class="grow">${esc(c.name)}</span><span class="st-glyph ${cState(c)}" title="${esc(courseWord(m, c))}">${glyph(cState(c))}</span></a>`).join("")
       // live: no course list yet says why in one word (the 오늘 sidebar shows the count line instead)
-      || (m.source === "live" ? `<a href="#settings" class="side-none"><span class="grow">${esc(m.availability.courses.state === "unavailable" ? headOf(m.availability.courses.reason) : timetableWord(m))}</span></a>` : "");
+      || (m.source === "live" ? ((w: string) => `<a href="#settings" class="side-none" title="${esc(w)}"><span class="grow">${esc(w)}</span></a>`)(m.availability.courses.state === "unavailable" ? headOf(m.availability.courses.reason) : timetableWord(m)) : "");
     // core's NeedsCount, never needs.length: 확인 중 while the queue is read, — for a live 0 (account actions only, the
     // rest is 모름), digits when counted; the pill turns green and the tab badge hides only when core says clear
     const nc = m.needsCount, word = !/^\d+$/.test(nc.badge);
@@ -321,7 +325,13 @@ export function initShell(app: AppC) {
   });
   must("#c-need-pill").addEventListener("click", () => {
     if (app.view !== "today") ctx.go("today");
-    life.timeout(() => { const n = $("#c-needs"); if (n) n.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); else app.overlays.panel.toggle(true); }, 80);
+    life.timeout(() => { const n = $("#c-needs");
+      if (!n) { app.overlays.panel.toggle(true); return; }
+      n.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" });
+      // focus follows the scroll so keyboard and screen-reader users land on the band they asked for
+      if (!n.hasAttribute("tabindex")) n.tabIndex = -1;
+      n.focus({ preventScroll: true });
+    }, 80);
   });
   must("#c-think").addEventListener("click", () => app.overlays.panel.toggle());
   must("#c-side-search").addEventListener("click", e => app.overlays.cmdk.open({ from: e.currentTarget as HTMLElement }));
