@@ -1,5 +1,6 @@
+import type { BrowserSessionProof } from "../../contracts/src/browser-takeover.js";
 import {
-  HANDOFF_LEASE_MS, type HandoffOwner, type HandoffReason, type HandoffState, type LoginHandoff,
+  HANDOFF_LEASE_MS, type HandoffAttachment, type HandoffOwner, type HandoffReason, type HandoffState, type LoginHandoff,
 } from "../../contracts/src/login-handoff.js";
 
 // Handoff lease rules (issue #833). Pure functions over an explicit
@@ -46,4 +47,32 @@ export function cancelHandoff(handoff: LoginHandoff, nowMs: number): HandoffResu
   const refusal = closeable(handoff, nowMs);
   if (refusal) return { ok: false, reason: refusal };
   return { ok: true, handoff: { ...handoff, state: "cancelled", closedAt: iso(nowMs) } };
+}
+
+// BA09: attach the headed browser granted to the student. Only an open,
+// unexpired lease takes one; another browser is refused; the same browser
+// at the same or a higher control epoch is an idempotent retry of the grant.
+export type AttachResult = { readonly ok: true; readonly handoff: LoginHandoff }
+  | { readonly ok: false; readonly reason: HandoffRefusal | "other_browser" | "stale_epoch" };
+
+export function attachBrowser(handoff: LoginHandoff, attachment: HandoffAttachment, nowMs: number): AttachResult {
+  const refusal = closeable(handoff, nowMs);
+  if (refusal) return { ok: false, reason: refusal };
+  const current = handoff.attachment;
+  if (current && current.browserInstanceId !== attachment.browserInstanceId) return { ok: false, reason: "other_browser" };
+  if (current && attachment.controlEpoch < current.controlEpoch) return { ok: false, reason: "stale_epoch" };
+  if (current && attachment.controlEpoch === current.controlEpoch) return { ok: true, handoff };
+  return { ok: true, handoff: { ...handoff, attachment: { ...attachment } } };
+}
+
+// BA09: a returned takeover closes the lease only when the gateway-built
+// proof names the attached browser at the attached control epoch.
+export function resumeWithBrowserProof(handoff: LoginHandoff, proof: BrowserSessionProof, nowMs: number):
+  { readonly ok: true; readonly handoff: LoginHandoff } | { readonly ok: false; readonly reason: HandoffRefusal | "proof_mismatch" } {
+  const refusal = closeable(handoff, nowMs);
+  if (refusal) return { ok: false, reason: refusal };
+  const a = handoff.attachment;
+  if (!a || proof.probe !== "passed" || a.browserInstanceId !== proof.browserInstanceId || a.controlEpoch !== proof.controlEpoch)
+    return { ok: false, reason: "proof_mismatch" };
+  return resumeHandoff(handoff, { verified: true }, nowMs);
 }

@@ -3,7 +3,8 @@ import test from "node:test";
 import { HANDOFF_LEASE_MS, type LoginHandoff } from "../packages/contracts/src/login-handoff.js";
 import { authorityBrowserEnv, authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
 import {
-  handleLoginHandoffCancel, handleLoginHandoffResume, handleLoginHandoffStatus, withLoginHandoff, type LoginHandoffEnv,
+  handleLoginHandoffCancel, handleLoginHandoffOpen, handleLoginHandoffResume, handleLoginHandoffStatus, withLoginHandoff,
+  type LoginHandoffEnv,
 } from "../workers/gateway/src/login-handoff.js";
 import {
   handleStudentCollect, handleStudentConnect, LMS_VERIFICATION_BLOCKED_REASON, type LmsVerificationPort,
@@ -33,18 +34,24 @@ const post = (path: string, body: unknown, cookie = "", from = origin) => new Re
 });
 const get = (cookie: string) => new Request(origin + "/api/student/login-handoff", { headers: { cookie } });
 const cookies = (r: Response) => r.headers.getSetCookie().map(c => c.split(";")[0]!);
-const connect = withLoginHandoff(handleStudentConnect);
+// The student is told to finish the school login, then opens the lease explicitly.
+async function openAfterNeedsAction(env: LoginHandoffEnv): Promise<string> {
+  const told = await handleStudentConnect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }), env);
+  assert.equal(((await told.json()) as { state: string }).state, "needs_user_action");
+  return cookies(await handleLoginHandoffOpen(post("/api/student/login-handoff", {}), env))[0]!;
+}
 
-test("needs_user_action opens one lease behind a handoff cookie that cannot read anything", async t => {
+test("a needs_user_action connect writes nothing; the explicit open makes one read-less lease", async t => {
   const { env, leases } = setup(t, needsAction);
-  const first = await connect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }), env);
-  assert.equal(((await first.json()) as { state: string }).state, "needs_user_action");
-  const [handoff] = cookies(first);
+  const told = await handleStudentConnect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }), env);
+  assert.deepEqual([((await told.json()) as { state: string }).state, cookies(told), leases.size], ["needs_user_action", [], 0]);
+  const opened = await handleLoginHandoffOpen(post("/api/student/login-handoff", {}), env);
+  const [handoff] = cookies(opened);
   assert.match(handoff!, /^__Host-lms-handoff=[a-f0-9]{64}$/);
   assert.equal(leases.size, 1);
-  const status = await (await handleLoginHandoffStatus(get(handoff!), env)).json() as { state: string; reason: string; detail: string };
-  assert.deepEqual([status.state, status.reason, status.detail], ["open", "needs_user_action", "school asks for MFA"]);
-  const again = await connect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }, handoff), env);
+  const status = await (await handleLoginHandoffStatus(get(handoff!), env)).json() as { state: string; reason: string };
+  assert.deepEqual([status.state, status.reason], ["open", "needs_user_action"]);
+  const again = await handleLoginHandoffOpen(post("/api/student/login-handoff", {}, handoff), env);
   assert.deepEqual(cookies(again), []);
   assert.equal(leases.size, 1);
   const collect = await handleStudentCollect(post("/api/student/collect", {}, handoff), env);
@@ -54,7 +61,7 @@ test("needs_user_action opens one lease behind a handoff cookie that cannot read
 
 test("resume while live verification is unbound reports it honestly and keeps the lease open", async t => {
   const { env } = setup(t, needsAction);
-  const [handoff] = cookies(await connect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }), env));
+  const handoff = await openAfterNeedsAction(env);
   const blocked = { ...env, LMS_VERIFY: undefined };
   const r = await handleLoginHandoffResume(post("/api/student/login-handoff/resume", proof, handoff), blocked);
   const body = await r.json() as { status: string; handoff: { state: string }; connection: { verification: { status: string; reason: string } } };
@@ -66,7 +73,7 @@ test("resume while live verification is unbound reports it honestly and keeps th
 
 test("a verified resume closes the lease, issues the session and clears the handoff cookie", async t => {
   const { env, leases } = setup(t, needsAction);
-  const [handoff] = cookies(await connect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }), env));
+  const handoff = await openAfterNeedsAction(env);
   const r = await handleLoginHandoffResume(post("/api/student/login-handoff/resume", proof, handoff), { ...env, LMS_VERIFY: verified });
   const body = await r.json() as { status: string; handoff: { state: string }; connection: { state: string } };
   assert.deepEqual([r.status, body.status, body.handoff.state, body.connection.state], [200, "resumed", "resumed", "connected"]);
@@ -80,7 +87,7 @@ test("a verified resume closes the lease, issues the session and clears the hand
 
 test("an expired or cancelled lease cannot be resumed and issues no session", async t => {
   const { env } = setup(t, needsAction);
-  const [handoff] = cookies(await connect(post("/api/student/connect", { loginId: proof.loginId, password: proof.password }), env));
+  const handoff = await openAfterNeedsAction(env);
   const late = () => Date.now() + HANDOFF_LEASE_MS + 1;
   const expired = await handleLoginHandoffResume(post("/api/student/login-handoff/resume", proof, handoff), { ...env, LMS_VERIFY: verified }, late);
   assert.deepEqual([expired.status, ((await expired.json()) as { status: string }).status], [409, "expired"]);
@@ -107,6 +114,7 @@ test("a reauth_required collection fault opens a lease keyed to the connected st
 
 test("cross-origin writes are refused and a student with no lease gets none", async t => {
   const { env } = setup(t, needsAction);
+  assert.equal((await handleLoginHandoffOpen(post("/api/student/login-handoff", {}, "", "https://evil.example"), env)).status, 403);
   assert.equal((await handleLoginHandoffResume(post("/api/student/login-handoff/resume", proof, "", "https://evil.example"), env)).status, 403);
   assert.equal((await handleLoginHandoffCancel(post("/api/student/login-handoff/cancel", {}, "", "https://evil.example"), env)).status, 403);
   assert.equal(((await (await handleLoginHandoffStatus(get(""), env)).json()) as { state: string }).state, "none");
