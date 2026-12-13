@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 317 + GitHub PR merged_at timeline",
-  "units_revision": 317,
-  "total_units": 412,
+  "generated_from": "units.json revision 318 + GitHub PR merged_at timeline",
+  "units_revision": 318,
+  "total_units": 414,
   "states": {
-    "merged": 329,
+    "merged": 333,
     "blocked_source": 9,
     "unclaimed": 47,
-    "claimed": 26,
+    "claimed": 24,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 329,
+  "merged_units_on_curve": 333,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T07:13:29+09:00",
-  "merged_prs_total": 1410,
+  "last_unit_merge_kst": "2026-12-14T07:18:24+09:00",
+  "merged_prs_total": 1420,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T07:24:15+09:00",
+  "last_pr_merge_kst": "2026-12-14T07:29:02+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -70,7 +70,7 @@
     "12-14 04:00": 27,
     "12-14 05:00": 57,
     "12-14 06:00": 76,
-    "12-14 07:00": 30
+    "12-14 07:00": 40
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -84,13 +84,13 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 300,
-      "descendants_not_merged": 76
+      "descendants_total": 302,
+      "descendants_not_merged": 75
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 278,
-      "descendants_not_merged": 61
+      "descendants_total": 280,
+      "descendants_not_merged": 60
     }
   },
   "ready_to_start": [],
@@ -243,12 +243,12 @@
       }
     },
     "1.5.0": {
-      "total": 183,
+      "total": 185,
       "states": {
         "blocked_authorization": 1,
-        "merged": 147,
+        "merged": 151,
         "unclaimed": 8,
-        "claimed": 25,
+        "claimed": 23,
         "blocked_source": 2
       }
     }
@@ -274,7 +274,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 878,
+  "version_edges": 880,
   "version_order_violations": 18,
   "cross_version_flows": [
     {
