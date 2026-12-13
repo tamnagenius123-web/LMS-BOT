@@ -172,6 +172,14 @@ export class ProfessorDraftService {
     return { draft, revisions: this.loadRevisions(draftKey) };
   }
 
+  /** U80: the active draft this request key created, or null (never created, still in flight, or discarded). Read-only. */
+  requestedDraft(requestKey: string): ProfessorDraft | null {
+    const row = this.sql.rows(`SELECT draft_key FROM gmail_draft_requests WHERE tenant_id = ? AND user_id = ? AND request_key = ?`,
+      this.tenantId, this.userId, requestKey)[0];
+    const draft = row?.draft_key == null ? null : this.loadHead(String(row.draft_key));
+    return draft?.status === "active" ? draft : null;
+  }
+
   listDrafts(): readonly ProfessorDraft[] {
     const drafts = this.sql.rows(
       "SELECT metadata FROM gmail_drafts WHERE tenant_id = ? AND user_id = ?",
