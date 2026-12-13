@@ -37,6 +37,7 @@ const lecture: z.ZodType<StudentLecture> = z.strictObject({ title: z.string(), s
   highlights: z.array(highlight), highlightStatus: z.enum(["unavailable", "ready"]), noticeComparison: comparison.optional(),
   waiting: z.enum(["speech_route_required", "speech_key_rejected"]).optional(),
   stoppedAt: z.enum(LECTURE_STEPS).optional(),
+  removed: z.literal(true).optional(),
 }).refine(value => {
   const tenant = value.sourceRef.tenantId;
   return value.bundleRef.tenantId === tenant && (!value.transcriptRef || value.transcriptRef.tenantId === tenant)
@@ -176,6 +177,8 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
       for (const lecture of found.lectures) {
         const article = el("article"); article.style.marginBlock = "1rem";
         article.append(el("h3", lecture.title || "제목 없는 강의"), el("p", states[lecture.status]));
+        // U100: the school no longer lists it; what was stored stays readable.
+        if (lecture.removed) article.append(el("p", "학교에서 내려간 강의예요 · 저장된 원문과 전사는 그대로 볼 수 있어요."));
         // LV02.1: transcription runs on the student's own key; tell them what to add.
         if (lecture.waiting === "speech_route_required" && lecture.status === "processing")
           article.append(el("p", "강의 전사를 하려면 연결 설정에서 내 OpenRouter 키를 '강의 전사'에 연결해 주세요."));
