@@ -17,7 +17,7 @@ test("the handoff maps to typed browser states; waiting and resumed are never co
   assert.equal(open.deadline, view().deadline);
   assert.equal(handoffStatus(view({ state: "resumed" }))!.state.kind, "running", "resumed continues the work; completion needs a task receipt");
   assert.deepEqual(handoffStatus(view({ state: "expired" }))!.state, { kind: "failed", taskId: "h-1", label: "학교 로그인 마치기",
-    reason: "로그인 시간이 지났어요 · 다시 시작해 주세요" });
+    reason: "인계 시간이 지났어요 · 다시 시작해 주세요" });
   assert.equal(handoffStatus(view({ state: "cancelled" }))!.state.kind, "failed");
   for (const state of ["open", "resumed", "expired", "cancelled"] as const)
     assert.notEqual(handoffStatus(view({ state }))!.state.kind, "completed");
@@ -40,6 +40,7 @@ test("takeover is an honest disabled affordance, never a working-looking button"
   assert.match(html, /<button[^>]*disabled[^>]*>/);
   assert.match(html, /아직 앱에서 브라우저를 넘겨받을 수 없어요/);
   assert.match(html, /10분 남음/);
+  assert.match(html, /12\/14\(월\) 00:10까지/, "the same absolute KST deadline the connection panel shows");
   assert.doesNotMatch(html, /<a [^>]*href/, "no link to a VNC or browser endpoint");
 });
 
@@ -56,5 +57,5 @@ test("the timeline renders in stable chronological order", () => {
     { eventId: "a", taskId: "t", at: "2026-12-13T15:00:00.000Z", state: "waiting_auth", summary: "학교 로그인 필요" },
   ]);
   assert.ok(html.indexOf("학교 로그인 필요") < html.indexOf("이어서 진행"));
-  assert.match(html, /<time datetime="2026-12-13T15:00:00.000Z">00:00<\/time>/, "times are shown in Seoul time (UTC+9)");
+  assert.match(html, /<time datetime="2026-12-13T15:00:00.000Z">12\/14\(월\) 00:00<\/time>/, "times are shown in Seoul time (UTC+9)");
 });

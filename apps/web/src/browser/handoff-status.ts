@@ -21,7 +21,8 @@ export interface BrowserStatusFeed {
 
 const LABEL = "학교 로그인 마치기";
 const FAILED: Record<"expired" | "cancelled", string> = {
-  expired: "로그인 시간이 지났어요 · 다시 시작해 주세요", cancelled: "로그인 이어받기를 취소했어요",
+  // Same words as the connection panel's handoff box (student-connect.ts, DP04.5) for the same lease.
+  expired: "인계 시간이 지났어요 · 다시 시작해 주세요", cancelled: "인계를 취소했어요",
 };
 
 export function handoffStatus(view: HandoffView): BrowserStatusFeed | null {

@@ -8,6 +8,7 @@ import type { BrowserTimelineEvent, BrowserUiState } from "../../browser/status-
 import { sortBrowserTimeline } from "../../browser/status-model.js";
 import { handoffStatus, type BrowserStatusFeed } from "../../browser/handoff-status.js";
 import { loadLoginHandoff, type HandoffRead } from "../../live/login-handoff.js";
+import { kstStamp } from "../../core/kst.js";
 import { esc, statusTag } from "./kit.js";
 
 const TAG: Record<BrowserUiState["kind"], string> = {
@@ -19,6 +20,7 @@ const WORD: Record<BrowserUiState["kind"], string> = {
 };
 
 const STYLE = `
+#c-set-browser{display:contents}
 .bs-pane .bs-row{display:flex;gap:8px;align-items:center;justify-content:space-between}
 .bs-pane .bs-why{margin:6px 0 0}
 .bs-pane .bs-take{margin-top:8px}
@@ -38,7 +40,8 @@ const remaining = (deadline: string, nowMs: number): string => {
 function body(s: BrowserUiState, deadline: string | null, nowMs: number): string {
   switch (s.kind) {
     case "running": return `<p class="t-cap muted bs-why">학교 사이트에서 이어서 진행하고 있어요.</p>`;
-    case "waiting_auth": return `<p class="t-cap muted bs-why">학교 사이트에서 로그인을 마쳐 주세요. 마치면 이어서 진행해요.${deadline ? ` <span class="bs-mono">${esc(remaining(deadline, nowMs))}</span>` : ""}</p>
+    case "waiting_auth": return `<p class="t-cap muted bs-why">학교 사이트에서 로그인을 마쳐 주세요. 마치면 이어서 진행해요.</p>
+      ${deadline ? `<p class="t-cap muted bs-why bs-deadline">${esc(kstStamp(deadline))}까지 · <span class="bs-mono">${esc(remaining(deadline, nowMs))}</span></p>` : ""}
       <button class="btn btn-ghost btn-xs bs-take" type="button" disabled aria-describedby="c-bs-take-why">브라우저 넘겨받기</button>
       <p class="t-cap muted bs-why" id="c-bs-take-why">아직 앱에서 브라우저를 넘겨받을 수 없어요 · 학교 사이트에서 직접 로그인해 주세요.</p>`;
     case "waiting_budget": return `<p class="t-cap muted bs-why">오늘 사용 예산에 닿아 잠시 멈췄어요. 예산이 풀리면 이어서 진행해요.</p>`;
@@ -50,8 +53,7 @@ function body(s: BrowserUiState, deadline: string | null, nowMs: number): string
 
 export function renderBrowserTimeline(events: readonly BrowserTimelineEvent[]): string {
   if (!events.length) return "";
-  const fmt = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", hour12: false });
-  const time = (at: string) => { const d = new Date(at); return Number.isNaN(d.getTime()) ? "" : fmt.format(d); };
+  const time = (at: string) => Number.isNaN(Date.parse(at)) ? "" : kstStamp(at);
   return `<ol class="bs-tl" aria-label="브라우저 기록">${sortBrowserTimeline(events).map(e =>
     `<li data-state="${esc(e.state)}"><time datetime="${esc(e.at)}">${esc(time(e.at))}</time><span>${esc(e.summary)}</span><span class="t-cap muted">${esc(WORD[e.state])}</span></li>`).join("")}</ol>`;
 }
@@ -86,7 +88,14 @@ export function mountBrowserStatus(host: HTMLElement, o: { live: boolean; fetche
     const feed = handoffStatus(read.handoff);
     host.innerHTML = feed ? renderBrowserCard(feed, now()) : "";
   };
-  const refresh = () => { if (!o.live) return paint("checking"); paint("checking"); void loadLoginHandoff(o.fetcher).then(paint); };
+  let shown = false;
+  const refresh = () => {
+    if (!o.live) return paint("checking");
+    if (!shown) paint("checking"); // later reads replace the card in place, without a checking flash
+    void loadLoginHandoff(o.fetcher).then(read => { shown = true; paint(read); });
+  };
   refresh();
-  return { refresh };
+  // The lease changes from the connection panel (open, resume, cancel); re-read while this pane is on the page.
+  const timer = o.live ? setInterval(() => { if (host.isConnected) refresh(); else clearInterval(timer); }, 30_000) : undefined;
+  return { refresh, stop: () => { if (timer) clearInterval(timer); } };
 }
