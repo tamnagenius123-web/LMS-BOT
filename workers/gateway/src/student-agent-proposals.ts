@@ -13,7 +13,7 @@ import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { readBoundCourseSources } from "./course-notices.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
-import { capturing, recordGeneration } from "./task-run-recorder.js";
+import { capturing, failureCause, recordGeneration, type CapturedRun } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { readbackSchema } from "./student-overview.js";
 import { proposalTaskPort, trackStudentProposal } from "./student-tasks.js";
@@ -98,6 +98,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
       inputTenant: () => tenantId, validateInput: (v): v is string => v === digest, nonReplayable: true,
       execute: async () => {
         if (admittedBefore) return 409;
+        let run: CapturedRun | undefined;
         try {
           const source = await readSource();
           if (!source.body.trim() || source.body.length > 32_000 || source.title.length > 300) return 422;
@@ -111,7 +112,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
             return 503;
           }
           // TF02: the proposal generation is one TF01 run, rated by its runId (the admitted request id).
-          const run = capturing({ generate: async modelRequest => {
+          run = capturing({ generate: async modelRequest => {
             await readSource();
             return stub.generateStudentProposal(tenantId, userId, modelRequest);
           } });
@@ -124,9 +125,14 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
               await readSource();
               return generated;
             });
-          await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run.calls, run.started);
+          await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run);
           return 200;
-        } catch (error) { return error instanceof Refused ? error.status : 503; }
+        } catch (error) {
+          // A failure after the model was reached is one failed run under the admitted request id.
+          const cause = !run ? null : error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
+          if (run && cause) await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run, cause);
+          return error instanceof Refused ? error.status : 503;
+        }
       },
     }, once, () => new Date().toISOString());
     if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
