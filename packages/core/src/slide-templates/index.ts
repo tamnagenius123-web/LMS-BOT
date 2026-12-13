@@ -1,0 +1,11 @@
+import type { SlideTemplate } from "../slide-template.js";
+import { boldTitle } from "./bold-title.js";
+import { dataFocus } from "./data-focus.js";
+import { minimalReport } from "./minimal-report.js";
+
+// One line per template. SK03.9–SK03.13 each add exactly one line here.
+export const SLIDE_TEMPLATES: Readonly<Record<string, SlideTemplate>> = {
+  [minimalReport.id]: minimalReport,
+  [boldTitle.id]: boldTitle,
+  [dataFocus.id]: dataFocus,
+};

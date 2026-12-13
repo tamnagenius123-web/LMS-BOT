@@ -19,6 +19,16 @@ export function lastReceiptRow(sql: SqlPort, owner: string): number {
   return Number(sql.rows("SELECT MAX(rowid) AS n FROM paid_receipts WHERE tenant=?", owner)[0]?.n ?? 0);
 }
 
+/** True once a paid reservation opened after `before` may have reached the provider: any receipt
+ * except an attempt the counter proved unsent (released before its transport was invoked). */
+export function paidAttemptSince(sql: SqlPort, owner: string, before: number): boolean {
+  const tables = new Set(sql.rows("SELECT name FROM sqlite_schema WHERE type='table'").map(row => String(row.name)));
+  if (!tables.has("paid_receipts")) return false;
+  if (!tables.has("paid_attempts")) return sql.rows("SELECT 1 FROM paid_receipts WHERE tenant=? AND rowid>? LIMIT 1", owner, before).length > 0;
+  return sql.rows(`SELECT 1 FROM paid_receipts r WHERE r.tenant=? AND r.rowid>? AND NOT EXISTS
+    (SELECT 1 FROM paid_attempts a WHERE a.tenant=r.tenant AND a.reservation=r.reservation AND a.unsent=1) LIMIT 1`, owner, before).length > 0;
+}
+
 export function withSettledCost(sql: SqlPort, owner: string, before: number, result: ModelResult,
   taskType: RegisteredTaskType, priceRevision: string, requestId: string): ModelResult {
   const { settled: _, ...plain } = result;

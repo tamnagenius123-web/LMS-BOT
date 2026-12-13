@@ -8,6 +8,10 @@ import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { WorkspaceDraftRequest } from "./durable/workspace-authority.js";
 import type { CalendarEventData } from "../../../packages/contracts/src/digest.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
+import type { ReportDeckSpec } from "../../../packages/core/src/slide-deck.js";
+import type { CompiledTokens } from "../../../packages/core/src/slide-design.js";
+import { assertNoSilentDrop, planSlidesExport, type SlidesExportPlan } from "../../../packages/core/src/slides-export-plan.js";
+import filedTokens from "../../../docs/design/sk03-design/tokens.json" with { type: "json" };
 
 // The owner's collected calendar (student-calendar.ts StudentCalendar.page).
 export interface WorkspaceCalendarSource {
@@ -232,19 +236,25 @@ function draftRequest(body: unknown): WorkspaceDraftRequest | null {
     citedSources: (citedSources as { messageId: string; sourceHash: string }[]).map(c => ({ messageId: c.messageId, sourceHash: c.sourceHash })) };
 }
 
-type ProofKind = "gmail-read" | "professor-draft" | "drive-upload" | "calendar-event";
-async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL, kind: ProofKind,
-  calendar?: () => WorkspaceCalendarSource | undefined): Promise<Response> {
+// Same-origin JSON POST, at most 64 KiB; anything else is answered before the owner is even looked up.
+async function jsonPost(request: Request, url: URL): Promise<Response | { body: unknown }> {
   if (request.method !== "POST") return reply(request, { status: "method_not_allowed" }, 405, { allow: "POST" });
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin || url.search) return reply(request, { status: "forbidden" }, 403);
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json")
     return reply(request, { status: "bad_request" }, 415);
-  let body: unknown;
   try {
     const text = await request.text();
     if (text.length > 64 * 1024) return reply(request, { status: "bad_request" }, 413);
-    body = JSON.parse(text);
+    return { body: JSON.parse(text) };
   } catch { return reply(request, { status: "bad_request" }, 400); }
+}
+
+type ProofKind = "gmail-read" | "professor-draft" | "drive-upload" | "calendar-event";
+async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL, kind: ProofKind,
+  calendar?: () => WorkspaceCalendarSource | undefined): Promise<Response> {
+  const read = await jsonPost(request, url);
+  if (read instanceof Response) return read;
+  const body = read.body;
   const thread = kind === "gmail-read" ? threadRequest(body) : null, draft = kind === "professor-draft" ? draftRequest(body) : null;
   const drive = kind === "drive-upload" ? driveRequest(body) : null, eventKey = kind === "calendar-event" ? eventRequest(body) : null;
   if (!thread && !draft && !drive && !eventKey) return reply(request, { status: "bad_request" }, 400);
@@ -269,6 +279,40 @@ async function handleProof(request: Request, env: StudentWorkspaceEnv, url: URL,
       if (!event) return reply(request, { status: "not_found" }, 404);
       result = await authority.workspaceCreateEvent(who.tenantId, who.userId, redirectUri, event);
     }
+    switch (result.status) {
+      case "ok": return reply(request, { status: "ok", ...result.value });
+      case "refused": return reply(request, result, 409);
+      case "failed": return reply(request, result, 502);
+      default: return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
+    }
+  } catch { return reply(request, { status: "unavailable" }, 503); }
+}
+
+// ---------- SK03.7 Google Slides export of an SK03 deck ----------
+// The deck is planned here against the filed, hash-pinned tokens (tokens.json is DESIGN.md's compiled output). A deck
+// that does not validate, does not match the profile, or would drop an element without a recorded loss is refused
+// before any Google call; the owner's authority then leases Drive first, so no Drive grant means no Slides call.
+const SLIDES_TOKENS: CompiledTokens = filedTokens;
+function slidesPlan(body: unknown): SlidesExportPlan | null {
+  if (!isRecord(body) || !exactKeys(body, ["deck"]) || !isRecord(body.deck)) return null;
+  try {
+    const deck = body.deck as unknown as ReportDeckSpec, plan = planSlidesExport(deck, SLIDES_TOKENS);
+    assertNoSilentDrop(deck, plan);
+    return plan;
+  } catch { return null; }
+}
+
+async function handleSlidesExport(request: Request, env: StudentWorkspaceEnv, url: URL): Promise<Response> {
+  const read = await jsonPost(request, url);
+  if (read instanceof Response) return read;
+  const plan = slidesPlan(read.body);
+  if (!plan) return reply(request, { status: "bad_request", reason: "deck_invalid" }, 400);
+  try {
+    const who = await owner(request, env);
+    if (!who) return reply(request, { status: "sign_in_required" }, 401);
+    const authority = configured(env) ? await ownerAuthority(env, who.tenantId) : null;
+    if (!authority) return reply(request, { status: "unavailable", reason: "oauth_app_not_configured" }, 503);
+    const result = await authority.workspaceExportSlides(who.tenantId, who.userId, url.origin + WORKSPACE_CALLBACK_PATH, plan);
     switch (result.status) {
       case "ok": return reply(request, { status: "ok", ...result.value });
       case "refused": return reply(request, result, 409);
@@ -319,6 +363,7 @@ export async function handleStudentWorkspace(request: Request, env: StudentWorks
     case "/api/student/workspace/pick/threads": return handlePick(request, env, url, "threads");
     case "/api/student/workspace/pick/folders": return handlePick(request, env, url, "folders");
     case "/api/student/workspace/pick/recordings": return handlePick(request, env, url, "recordings");
+    case "/api/student/workspace/slides-export": return handleSlidesExport(request, env, url);
     default: return reply(request, { worker: "gateway", status: "not_found" }, 404);
   }
 }
