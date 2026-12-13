@@ -63,6 +63,7 @@
 /* The panel itself takes focus only from a click on its own text (tabindex -1), so focus stays in the dialog: no ring. */
 .lms-gate:focus, .lms-gate:focus-visible { outline: none; }
 .lms-gate__lines p { margin: 2px 0; color: var(--lms-ui-ink-2); font-size: 14px; line-height: 1.55; }
+.lms-gate__notice { margin: 6px 0 2px; color: var(--lms-ui-ink); font-size: 14px; line-height: 1.55; font-weight: 600; }
 /* The server's own words, verbatim, behind 자세히. */
 .lms-gate__why { margin: 6px 0 0; color: var(--lms-ui-ink-2); font-size: 13px; }
 .lms-gate__why[hidden] { display: none; }

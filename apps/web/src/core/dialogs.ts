@@ -224,10 +224,21 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   }
   function openMaterial(id: string | null) { openId = id; page = 1; render(); show(material); }
   function openAdd() { show(add); form.querySelector<HTMLInputElement>("input")?.focus(); }
+  // DP04.39: a successful sign-in is an account change (lms-account-changed, live/account-signal.ts): the original of
+  // the earlier account does not stay on screen, even when the sign-in started from inside this dialog.
+  doc.addEventListener?.("lms-account-changed", () => {
+    if (!source.open) return;
+    cancelBody();
+    for (const field of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) need<HTMLElement>(source, field).textContent = "";
+    source.close();
+  });
   return {
     openAdd, openMaterial, openSource,
     refresh() {
-      if (bodyRead && !currentBody()) {
+      // DP04.39: while the student signs in from this dialog (the connect gate is mounted inside it), a read that finds
+      // the session ended does not close it: a cancelled or refused sign-in leaves the dialog and their work as they were.
+      const signingIn = source.open && !!source.querySelector("#lms-onboarding:not([hidden])");
+      if (bodyRead && !currentBody() && !signingIn) {
         cancelBody();
         for (const field of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) need<HTMLElement>(source, field).textContent = "";
         if (source.open) source.close();

@@ -165,6 +165,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       const parsed = checkedDraft(data);
       draft = parsed;
       preview.replaceChildren(...draftNodes(parsed)); save.hidden = false; refine.hidden = false;
+      preview.setAttribute("data-lms-kept", ""); // DP04.39: the student's draft, named by the connect gate before a sign-in closes it
       mountRating(firstRating, parsed.runId);
       status.textContent = "초안과 원문 근거를 검토한 뒤 노트로 저장할 수 있어요.";
     } catch (error) {

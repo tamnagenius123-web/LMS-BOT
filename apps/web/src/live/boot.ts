@@ -38,12 +38,26 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const invalidateLectures = () => doc.dispatchEvent(new Event(LECTURES_INVALIDATED_EVENT));
   // DP04.5 (#861): the connection section names a round's courses by the timetable's names, never by their keys. An
   // overview can answer before mountStudentLive returns, so the latest names wait here for the handle.
-  let names: ReadonlyMap<string, string> = new Map(), handle: ConnectionHandle | null = null;
+  let names: ReadonlyMap<string, string> = new Map(), handle: ConnectionHandle | null = null, held = false;
   const nameCourses = (next: ReadonlyMap<string, string>) => { names = next; handle?.setCourseNames?.(names); };
   const { connection, refresh } = mountStudentLive(doc, { root: host,
     onOverview: o => { invalidateLectures(); source.overview(o);
       if (o.status === "ready") nameCourses(new Map(o.courses.map(course => [course.id, course.name]))); },
-    onAccount: phase => { invalidateLectures(); source.account(phase); if (phase === "changing") { nameCourses(new Map()); accountChanged(); } },
+    onAccount: phase => {
+      // DP04.39: a connect submit says 'changing' when it is sent and 'changed' when it is answered. Only an answer that
+      // can have changed the session (a verified connection; an unreadable answer may carry a new cookie) is an account
+      // change; a refused or unverified attempt writes no session (handleStudentConnect), so the screen, an open dialog
+      // and the student's work in it stay. Every other 'changing' (연결 해제, …) is an account change as before.
+      if (phase === "changing") { held = true; return; }
+      if (held) {
+        held = false;
+        const answer = handle?.submission()?.answer;
+        // The section already shows the refusal; nothing else re-reads (the source's read resets the inbox, closing 원문 보기).
+        if (answer && !(answer.state === "connected" && answer.verification.status === "verified")) return;
+        invalidateLectures(); source.account("changing"); nameCourses(new Map()); accountChanged();
+      }
+      invalidateLectures(); source.account(phase);
+    },
     // DP04.17: the panel's [다시 확인] reads every other source read again too, so a read that failed heals in one press
     onRetry: () => { void source.load(); void source.loadProposalProgress(); } });
   handle = connection;
@@ -63,6 +77,11 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   doc.addEventListener(SIGN_IN_EVENT, event => {
     const from = (event as CustomEvent<{ from?: HTMLElement }>).detail?.from;
     ctx.ui.openConnect(from instanceof HTMLElement ? from : undefined);
+    // DP04.39: the 401 said the session ended, so what the section shows (완료) is stale: read it again and offer the
+    // password form at once. Only the section re-reads here: the source's own re-read resets the inbox, which closes an
+    // open 원문 보기 (core/dialogs.ts refresh) and its kept draft with it.
+    source.connection?.reload();
+    source.connection?.openForm();
   });
   return ctx;
 }
