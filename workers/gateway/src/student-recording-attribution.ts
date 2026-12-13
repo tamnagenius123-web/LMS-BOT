@@ -7,6 +7,7 @@ import { hashValue } from "../../../packages/core/src/collection.js";
 import { r2ObjectStore, type R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { OfflineUploadStore } from "../../media/src/offline-upload.js";
+import { mapAttributedRecording, type StudyBinding } from "./recording-offline-mapping.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
@@ -27,7 +28,7 @@ const refusalStatus: Record<OfflineAttributionRefusal, number> = {
 };
 
 export async function handleStudentRecordingAttribution(
-  request: Request, sessions?: BrowserAuthEnv["APP_SESSIONS"], bucket?: R2BucketLike, audit?: AuditPort,
+  request: Request, sessions?: BrowserAuthEnv["APP_SESSIONS"], bucket?: R2BucketLike, audit?: AuditPort, study?: StudyBinding,
 ): Promise<Response> {
   const url = new URL(request.url);
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin) return reply(403);
@@ -73,6 +74,9 @@ export async function handleStudentRecordingAttribution(
     if (!result.ok || !outcome) return reply(!result.ok && result.code === "permission_denied" ? 403 : 503);
     await authorize();
     if (outcome.status === "refused") return reply(refusalStatus[outcome.reason], { reason: outcome.reason });
+    // U48.1: a recording transcribed before it was attributed is mapped now; one transcribed later maps on transcription.
+    await mapAttributedRecording({ vault: new VaultStore(objects), study, owner: { tenantId: auth.tenantId, userId: auth.userId },
+      recording, now: () => new Date().toISOString() }).catch(() => null);
     return reply(200, { attributed: outcome.attributed, replayed: outcome.replayed,
       recording: outcome.detail.recording, occurrence: outcome.detail.occurrence });
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
