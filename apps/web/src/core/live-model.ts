@@ -548,7 +548,8 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
 
   const turns = [...s.turns].reverse();
   const dailyUsage = usageView(o?.status === "sign_in_required" ? { status: "signed-out" } : input.usage);
-  const progress = phase === "verified" ? input.proposalProgress : undefined;
+  const progressRead = phase === "verified" ? input.proposalProgress : undefined;
+  const progress = progressRead === "unavailable" ? undefined : progressRead;
   const availability: Record<Area, Availability> = {
     inbox: inbox?.availability ?? ((input.inbox !== undefined ? untilVerified(phase, "저장된 공지·과제를", "새 항목은 0이 아니라 모름") : null)
       ?? A("unavailable", MISSING.inbox)),
@@ -576,6 +577,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     agent: progress?.generationReady ? A("ok", progress.count
       ? `최근 제안 ${progress.count}건 · ${progress.total}단계 중 ${progress.completed}단계 처리` : "저장한 원문으로 제안을 요청할 수 있어요.")
       : progress ? A("unavailable", "에이전트 제안 생성은 아직 준비 전이에요")
+      : progressRead === "unavailable" ? A("unavailable", "에이전트 제안 기록을 읽지 못했어요 · 다시 확인하면 새로 읽어요")
       : untilVerified(phase, "에이전트 제안 기록을") ?? A("unavailable", "에이전트 제안 기록을 지금 확인할 수 없어요"),
   };
   const mascot = mascotFor(phase, o, c, words.phase, counts.collected);
@@ -600,7 +602,8 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
     run, courses, needs, needsCount: needsCount("live", needs, availability.needs), inbox: inbox?.items ?? [], inboxTotal: inbox?.items.length ?? 0,
     ...(inbox ? { inboxRead: inbox.read } : {}), classes: [], deadlines: [], todos: [],
     plan: { days: plan.map(d => String(d.d)), dows: plan.map(d => WEEK[d.day]!), todayIndex: t.day,
-      range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: progress?.count ?? 0 },
+      range: `${plan[0]!.m}/${plan[0]!.d} – ${plan[11]!.m}/${plan[11]!.d}`, rows: [], agentCount: progress?.count ?? 0,
+      agentRead: progress ? "read" : progressRead === "unavailable" ? "failed" : "unread" },
     week: { label: `${week[0]!.m}월 ${week[0]!.d}일 – ${week[6]!.m}월 ${week[6]!.d}일`,
       days: week.map((d, i) => ({ dow: WEEK[i]!, date: d.d, today: i === t.day })), events: [], allDay },
     candidates: [], fleet: { subWorkers: [] }, tools: [],
