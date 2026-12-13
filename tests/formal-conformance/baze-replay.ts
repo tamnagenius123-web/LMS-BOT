@@ -48,7 +48,7 @@ async function observe(dbFile: string, phase: string) {
           return Response.json({ id: "fixture-response", model: modelId,
             choices: [{ message: { content: "fixture output" } }], usage: { prompt_tokens: 1, completion_tokens: 1 },
             billing: { cost_usd: usd, deducted_credit: usd, exchange_rate: 1, credit_conversion_rate: 1, payment_fee_rate: 0 } });
-        }, { modelId, profiles: { profileFor: () => profile }, rateLimiter: new BazeRateLimiter(),
+        }, { models: { low: modelId, medium: modelId, high: modelId }, profiles: { profileFor: () => profile }, rateLimiter: new BazeRateLimiter(),
           userId: String(trace.initial.user), connectionId: "fixture", credentialVersion: 1 });
       let outcome = "settled";
       try {
