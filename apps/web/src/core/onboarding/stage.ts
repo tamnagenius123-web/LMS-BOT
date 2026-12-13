@@ -56,6 +56,11 @@ const NARROW = "(max-width: 640px)";
 const TOAST_IN_DOCK = "(min-width: 641px)";
 /** Landing A starts by itself this long after the gate says 내 시간표를 찾았어요 (a cut, or the dock's button, hurries it). */
 const AUTO_LAND_MS = 1400;
+/** Under reduced motion 04 that arrives on a passing 'wait' view (the connection read again, 연결 상태를 확인하고
+ *  있어요) waits this long for the view that follows (the form) before it places itself, so the gate is placed once and
+ *  the stage never jumps one way and then back (#857: 1366 768 218 → 166 → 174, 1280 720 289 → 166 → 244). An answer
+ *  slower than this places the wait view first, as before. */
+const REDUCED_PLACE_WAIT_MS = 600;
 
 export function createStageMotion(clock: MotionClock = {
   setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: id => clearTimeout(id as ReturnType<typeof setTimeout>), reduced: isReduced,
@@ -239,6 +244,8 @@ export function createStage(d: StageDeps): Stage {
   let keepOff: (() => void) | null = null, smoothUntil = 0, engaged = false;
   /** Where a smooth placement is taking the stage's scroll while it runs (until smoothUntil; placeGate). */
   let placeTo: number | null = null;
+  /** A reduced-motion arrival's placement held for the view that follows (REDUCED_PLACE_WAIT_MS). */
+  let placeWait: ReturnType<typeof setTimeout> | undefined;
   /** The dock at 04 knows whether the gate's title is on screen (repair r5 M2); a scroll re-checks it once a frame. */
   let dockSeen = false, seenFrame = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -478,6 +485,7 @@ export function createStage(d: StageDeps): Stage {
    *  its title and first line, with the id field when both fit). The gate's own focus on the id field does not scroll
    *  (preventScroll), and keepForm stays out until the student touches the form. */
   function placeGate(g: StageGate, still: boolean): void {
+    clearTimeout(placeWait); placeWait = undefined;
     if (!root) return;
     engaged = false;
     const p = gateParts(g);
@@ -659,7 +667,9 @@ export function createStage(d: StageDeps): Stage {
         // (1440), else its title and trust block first (390; the dock folds to its button row while a field has focus,
         // and the form's buttons come up once the student touches the form).
         const into = g.enter();
-        if (still) requestAnimationFrame(() => placeGate(g, true)); else placeGate(g, false);
+        if (still) requestAnimationFrame(() => placeGate(g, true));
+        else if (motion.reduced && g.view?.next === "wait") placeWait = setTimeout(() => { if (open && gate === g && root?.dataset.step === "gate") placeGate(g, false); }, REDUCED_PLACE_WAIT_MS);
+        else placeGate(g, false);
         if (into === "form" && moving) { d.announce(view.title); return; }
       }
     }
@@ -705,6 +715,7 @@ export function createStage(d: StageDeps): Stage {
     for (const off of unbind.splice(0)) off();
     resize?.disconnect(); resize = null;
     keepOff?.(); keepOff = null;
+    clearTimeout(placeWait); placeWait = undefined;
     cancelAnimationFrame(seenFrame); seenFrame = 0;
     root = null; scene = null; view = null; beats = null; dock = null; dockWrap = null; toastEl = null; gate = null;
     return { el, gate: g };
