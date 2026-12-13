@@ -204,7 +204,10 @@ export const pickRecordings = (fetcher: typeof fetch = fetch) => pick<RecordingC
 export interface SlidesLossView { code: string; element: string; detail: string }
 export type SlidesExportResult =
   | { status: "created"; url: string; losses: SlidesLossView[]; readback: { result: "PASSED" | "FAILED"; mismatches: string[] } }
-  | { status: "failed"; reason: string };
+  | { status: "failed"; reason: string }
+  /** U102: the answer was lost (a thrown fetch, its own timeout included) or an earlier try of this attempt never
+   *  recorded its outcome. `url` is the presentation the attempt made, when Google had already named one. */
+  | { status: "unknown"; url: string | null };
 
 const SLIDES_URL = /^https:\/\/docs\.google\.com\/presentation\/d\/[A-Za-z0-9_-]{1,200}\/edit$/;
 export function parseSlidesExport(raw: unknown): Extract<SlidesExportResult, { status: "created" }> | null {
@@ -220,17 +223,25 @@ export function parseSlidesExport(raw: unknown): Extract<SlidesExportResult, { s
     readback: { result: rb.result, mismatches: rb.mismatches as string[] } };
 }
 
-export async function exportSlides(deck: unknown, fetcher: typeof fetch = fetch): Promise<SlidesExportResult> {
+/** U102: `attemptKey` names one export intent; sending it again returns what that attempt made, never a second copy. */
+export async function exportSlides(deck: unknown, attemptKey: string, fetcher: typeof fetch = fetch): Promise<SlidesExportResult> {
+  let response: Response;
   try {
-    const response = await fetcher("/api/student/workspace/slides-export", { ...base, method: "POST",
-      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ deck }),
+    response = await fetcher("/api/student/workspace/slides-export", { ...base, method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify({ deck, attemptKey }),
       signal: AbortSignal.timeout(60_000) });
+  } catch { return { status: "unknown", url: null }; }
+  try {
     const data = await response.json().catch(() => null) as Record<string, unknown> | null;
     if (response.ok) return parseSlidesExport(data) ?? { status: "failed", reason: "Slides 결과를 읽지 못했어요. Drive에서 직접 확인해 주세요." };
     if (response.status === 401) return { status: "failed", reason: "먼저 학생 계정으로 로그인해 주세요." };
     if (response.status === 403) return { status: "failed", reason: FORBIDDEN_RUN };
     if (response.status === 400) return { status: "failed", reason: "이 발표 자료는 Slides로 옮길 수 없는 형식이에요." };
     if (response.status === 413) return { status: "failed", reason: "발표 자료가 너무 커서 Slides로 옮기지 않았어요. 복습 노트를 나눠서 만들어 주세요." };
+    if (response.status === 409 && data?.code === "attempt_unknown")
+      return { status: "unknown", url: typeof data.url === "string" && SLIDES_URL.test(data.url) ? data.url : null };
+    if (response.status === 409 && data?.code === "attempt_conflict")
+      return { status: "failed", reason: "이 내보내기는 다른 발표 자료로 이미 시작됐어요. 새로 내보내기를 눌러 주세요." };
     if (response.status === 409) return { status: "failed", reason: data?.code === "scope_not_granted"
       ? "Drive 권한을 허용하지 않아 Slides를 만들지 않았어요. 설정 · Google Workspace에서 다시 연결해 주세요."
       : REFUSALS[String(data?.code)] ?? "요청을 처리하지 않았어요." };
@@ -238,5 +249,5 @@ export async function exportSlides(deck: unknown, fetcher: typeof fetch = fetch)
     if (response.status === 503) return { status: "failed", reason: data?.reason === "oauth_app_not_configured"
       ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
     return { status: "failed", reason: "지금은 처리할 수 없어요." };
-  } catch { return { status: "failed", reason: "네트워크에 연결하지 못했어요." }; }
+  } catch { return { status: "unknown", url: null }; }
 }
