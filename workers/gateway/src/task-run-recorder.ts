@@ -7,21 +7,24 @@ import type { UserRuntimeNamespaceLike } from "./durable/user-runtime-do.js";
 // TF01 run for a generating route (assignment drafts, agent proposals): the calls made in this request
 // give the route, model and settled cost (MR05; unknown stays null), filed under the owner in the runtime DO.
 // Recording never changes the route's answer, and no prompt, output or error text is stored.
-export interface CapturedRun { port: ModelPort; calls: ModelResult[]; attempted: number; dispatched: boolean; started: number }
+export interface CapturedRun { port: ModelPort; calls: ModelResult[]; attempted: number; dispatched: boolean; started: number;
+  requests: string[] } // TF01.2: the request ids of calls that may have reached the provider, each joining one ledger record
 
 // A model fault that stops the call before the provider is reached (budget or concurrency refusal,
 // a request outside its bounds) is a refusal, not a failed run.
 const BEFORE_DISPATCH = new Set<ModelFault["code"]>(["budget_wait", "invalid_input"]);
 
 export function capturing(model: ModelPort): CapturedRun {
-  const run: CapturedRun = { calls: [], attempted: 0, dispatched: false, started: Date.now(), port: { async generate(request) {
+  const run: CapturedRun = { calls: [], attempted: 0, dispatched: false, started: Date.now(), requests: [], port: { async generate(request) {
     run.attempted += 1;
     try {
       const result = await model.generate(request);
-      run.calls.push(result); run.dispatched = true;
+      run.calls.push(result); run.dispatched = true; run.requests.push(request.requestId);
       return result;
     } catch (error) {
-      if (error instanceof PaidOutcomeUnknown || !(error instanceof ModelFault) || !BEFORE_DISPATCH.has(error.code)) run.dispatched = true;
+      if (error instanceof PaidOutcomeUnknown || !(error instanceof ModelFault) || !BEFORE_DISPATCH.has(error.code)) {
+        run.dispatched = true; run.requests.push(request.requestId);
+      }
       throw error;
     }
   } } };
@@ -45,7 +48,7 @@ export function failureCause(error: unknown, run: CapturedRun): FailureCause | n
 }
 
 export async function recordGeneration(env: { USER_RUNTIME?: UserRuntimeNamespaceLike }, owner: { tenantId: string; userId: string },
-  attemptId: TaskRunId, taskType: string, run: CapturedRun, failure: FailureCause | null = null): Promise<void> {
+  attemptId: TaskRunId, taskType: string, run: CapturedRun, failure: FailureCause | null = null, logicalRun?: string): Promise<void> {
   if (!run.dispatched) return; // a replay or a refusal that never reached the model is not a run
   // A call that failed after dispatch has no settled receipt here, so its cost is unknown.
   const calls = [...run.calls.map(c => ({ task: "form-draft" as const, effort: c.effort, accountedUSD: 0, ...(c.settled ? { settled: c.settled } : {}) })),
@@ -54,6 +57,7 @@ export async function recordGeneration(env: { USER_RUNTIME?: UserRuntimeNamespac
   try {
     await env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway")).recordTaskRun?.(owner, { attemptId, taskType,
       outcome: failure ? "failure" : "success", failureCause: failure, route: cost.route, model: cost.model, settledUSD: cost.accountedUSD,
-      durationMs: Math.max(0, Date.now() - run.started), day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date()) });
+      durationMs: Math.max(0, Date.now() - run.started), day: new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date()),
+      paidRequests: [...new Set(run.requests)], ...logicalRun ? { logicalRun } : {} });
   } catch {}
 }
