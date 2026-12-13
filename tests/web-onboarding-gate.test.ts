@@ -203,7 +203,7 @@ test("code-1: what the sheet shows after a verified submit — a later re-read t
     p.at(CHECKING),                                     // a later re-read (after a collect, a resume)
     p.at(DOWN),                                         // and it fails
   ].map(v => v.title);
-  assert.deepEqual(titles, ["학교 로그인을 확인하고 있어요", "학교 로그인을 확인했어요", "학교 로그인을 확인했어요", "연결 상태를 확인하고 있어요", "연결 상태를 확인하지 못했어요"]);
+  assert.deepEqual(titles, ["학교 로그인을 확인하고 있어요", "학교 로그인을 확인했어요", "학교 로그인을 확인했어요", "연결 상태를 확인하고 있어요", "서버가 지금 답하지 않아요"]);
   // The refused attempt keeps its words through the transient server-unavailable and signed-out that follow it.
   const q = gatePage();
   q.memory.opened();

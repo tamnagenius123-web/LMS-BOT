@@ -78,7 +78,7 @@ test("gate-1: a new submit ends it as well, whatever answers after it", () => {
 test("gate-1 bounds: the same connection keeps 'missed' through re-reads and a transient server-unavailable", () => {
   const p = missedPage();
   p.at(CHECKING);
-  assert.equal(p.at(DOWN).title, "연결 상태를 확인하지 못했어요");
+  assert.equal(p.at(DOWN).title, "서버가 지금 답하지 않아요");
   p.at(CHECKING);
   const back = p.at(NOT_STARTED);
   assert.equal(back.title, MISSED, "no account change: the request it made still did not go through");
