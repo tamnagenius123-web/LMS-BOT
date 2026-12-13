@@ -252,6 +252,10 @@ export function createStage(d: StageDeps): Stage {
   let placeWait: ReturnType<typeof setTimeout> | undefined;
   /** The last placement: when it ran and the gate cell's height it measured (FOLLOW_MS). */
   let placedAt = 0, placedH = 0;
+  /** The student submitted the form and has not touched it since: the answers that follow are placed even though the
+   *  section keeps focus in the form (#861: a refusal keeps the form open and focuses the emptied password field, which
+   *  is not the student typing). */
+  let answering = false;
   /** The dock at 04 knows whether the gate's title is on screen (repair r5 M2); a scroll re-checks it once a frame. */
   let dockSeen = false, seenFrame = 0;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, css: string, text = ""): HTMLElementTagNameMap[K] => {
@@ -447,7 +451,7 @@ export function createStage(d: StageDeps): Stage {
         const typing = a instanceof HTMLElement && a.matches("input, textarea, select") && !!gate?.el.contains(a) && !a.closest("[hidden]") && a.getClientRects().length > 0;
         // After this paint: the gate opens the form (its id field takes focus, without a scroll) right after telling the
         // stage; then the stage places the gate with the form it opened (placeGate).
-        if (prev && prev.title !== v.title && gate && !typing) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
+        if (prev && prev.title !== v.title && gate && (!typing || answering)) queueMicrotask(() => { if (open && gate && root?.dataset.step === "gate") placeGate(gate, false); });
       },
     });
     keepOff = watchForm(gate.el);
@@ -554,8 +558,9 @@ export function createStage(d: StageDeps): Stage {
   function watchForm(el: HTMLElement): () => void {
     let frame = 0, viewport = false;
     const soon = (vp = false) => { viewport ||= vp; if (!frame) frame = requestAnimationFrame(() => { frame = 0; const v = viewport; viewport = false; keepForm(v); }); };
-    const touched = (e: Event) => { if (e.target instanceof Element && e.target.closest("form, button")) { engaged = true; soon(); } };
-    const typed = () => soon();
+    const touched = (e: Event) => { answering = false; if (e.target instanceof Element && e.target.closest("form, button")) { engaged = true; soon(); } };
+    const typed = () => { answering = false; soon(); };
+    const submitted = () => { answering = true; };
     const focused = (e: Event) => { if (e.target instanceof Node && el.contains(e.target)) soon(); };
     const resized = () => soon(true);
     const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { soon(); follow(); }) : null;
@@ -564,12 +569,13 @@ export function createStage(d: StageDeps): Stage {
     const vv = globalThis.visualViewport;
     el.addEventListener("pointerdown", touched, true);
     el.addEventListener("input", typed, true);
+    el.addEventListener("submit", submitted, true);
     doc.addEventListener("focusin", focused);
     addEventListener("resize", resized);
     vv?.addEventListener("resize", resized);
     return () => {
       ro?.disconnect(); cancelAnimationFrame(frame);
-      el.removeEventListener("pointerdown", touched, true); el.removeEventListener("input", typed, true);
+      el.removeEventListener("pointerdown", touched, true); el.removeEventListener("input", typed, true); el.removeEventListener("submit", submitted, true);
       doc.removeEventListener("focusin", focused); removeEventListener("resize", resized); vv?.removeEventListener("resize", resized);
     };
   }
