@@ -31,6 +31,7 @@ import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./
 import { handleCourseNotes } from "./student-course-notes.js";
 import { handleStudentAiKey } from "./student-ai-key.js";
 import { handleStudentUsage } from "./student-usage.js";
+import { handleStudentRunHistory } from "./student-run-history.js";
 import { handleStudentWorkspace } from "./student-workspace.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
 import { handleStudentRecordingAttribution } from "./student-recording-attribution.js";
@@ -369,6 +370,8 @@ export default {
     if (url.pathname.startsWith("/api/student/ai-key")) return handleStudentAiKey(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/usage")
       return handleStudentUsage(request, env);
+    if (request.method === "GET" && url.pathname === "/api/student/runs")
+      return handleStudentRunHistory(request, env);
     if (request.method === "GET" && url.pathname === "/api/student/connection")
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/calendar") {

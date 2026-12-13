@@ -8,7 +8,7 @@ import {
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
 import { ExplicitFeedback } from "../../../../packages/vault/src/explicit-feedback.js";
-import { TaskTelemetry, taskRunTenant, type TaskRunInput } from "../../../../packages/vault/src/task-telemetry.js";
+import { TaskTelemetry, taskRunTenant, type TaskRollup, type TaskRunInput, type TaskRunView } from "../../../../packages/vault/src/task-telemetry.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { browserTaskActionId, currentAppSession, type BrowserAuthEnv, type QueueAuthority } from "../browser-auth.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
@@ -176,6 +176,13 @@ export class UserRuntimeDO {
   // TF01 run record for one student task, filed under that student; idempotent by attemptId.
   async recordTaskRun(owner: {tenantId: string; userId: string}, run: TaskRunInput): Promise<"recorded" | "already-recorded"> {
     return this.runs.record(taskRunTenant(owner), run);
+  }
+
+  // TF01.1: the owner's own recent attempts and today's rollup, read under that owner's key only.
+  async taskRunHistory(owner: {tenantId: string; userId: string}, today: string, sinceDay: string, limit: number):
+    Promise<{ attempts: TaskRunView[]; rollup: TaskRollup }> {
+    const tenant = taskRunTenant(owner);
+    return { attempts: this.runs.recent(tenant, sinceDay, limit), rollup: this.runs.dailyRollup(tenant, today) };
   }
 
   async studentFeedback(owner: {tenantId: string; userId: string}, command: FeedbackCommand): Promise<FeedbackReply> {
@@ -378,6 +385,7 @@ export interface UserRuntimeStubLike {
   semanticNotebook?: UserRuntimeDO["semanticNotebook"];
   studentFeedback: UserRuntimeDO["studentFeedback"];
   recordTaskRun?: UserRuntimeDO["recordTaskRun"];
+  taskRunHistory?: UserRuntimeDO["taskRunHistory"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
   revokeSessionFence(digest: string): Promise<void>;
