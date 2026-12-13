@@ -13,6 +13,7 @@ import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { readBoundCourseSources } from "./course-notices.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
+import { capturing, failureCause, recordGeneration, type CapturedRun } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 import { readbackSchema } from "./student-overview.js";
 import { proposalTaskPort, trackStudentProposal } from "./student-tasks.js";
@@ -97,6 +98,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
       inputTenant: () => tenantId, validateInput: (v): v is string => v === digest, nonReplayable: true,
       execute: async () => {
         if (admittedBefore) return 409;
+        let run: CapturedRun | undefined;
         try {
           const source = await readSource();
           if (!source.body.trim() || source.body.length > 32_000 || source.title.length > 300) return 422;
@@ -109,10 +111,12 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
             refusedBeforeGeneration = true;
             return 503;
           }
-          const model: ModelPort = { generate: async modelRequest => {
+          // TF02: the proposal generation is one TF01 run, rated by its runId (the admitted request id).
+          run = capturing({ generate: async modelRequest => {
             await readSource();
             return stub.generateStudentProposal(tenantId, userId, modelRequest);
-          } };
+          } });
+          const model: ModelPort = run.port;
           const tasks = proposalTaskPort(env.USER_RUNTIME, tenantId);
           proposal = await trackStudentProposal(tasks, { tenantId, userId }, requestId.slice("proposal:".length), intent.kind,
             model, async tracked => {
@@ -121,14 +125,20 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
               await readSource();
               return generated;
             });
+          await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run);
           return 200;
-        } catch (error) { return error instanceof Refused ? error.status : 503; }
+        } catch (error) {
+          // A failure after the model was reached is one failed run under the admitted request id.
+          const cause = !run ? null : error instanceof Refused ? (run.dispatched ? "policy_refusal" : null) : failureCause(error, run);
+          if (run && cause) await recordGeneration(env, { tenantId, userId }, requestId, "agent-proposal", run, cause);
+          return error instanceof Refused ? error.status : 503;
+        }
       },
     }, once, () => new Date().toISOString());
     if (!result.ok) return reply(result.code === "request_conflict" ? 409 : result.code === "permission_denied" ? 403 : 503);
     if (result.value === 503 && refusedBeforeGeneration) return reply(503, { code: "agent_unavailable", retryable: true });
     if (result.value !== 200 || !proposal) return reply(result.value);
     await readSource();
-    return reply(200, { proposal });
+    return reply(200, { proposal, runId: requestId });
   } catch (error) { return reply(error instanceof Refused ? error.status : 503); }
 }

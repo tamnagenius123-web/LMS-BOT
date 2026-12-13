@@ -69,7 +69,7 @@ test("latest reauth failure keeps the stored timetable and historical receipt wh
     assert.equal(vm.mascot.pose, "waiting-you");
     assert.match(panel.headline, /학교 로그인 확인/);
     assert.ok(vm.run.summary.startsWith(panel.headline.replace(/\.$/, "")));
-    assert.deepEqual(panel.actions.map(action => action.id), ["retry", "reload", "disconnect"]);
+    assert.deepEqual(panel.actions.map(action => action.id), ["retry", "handoff", "reload", "disconnect"]);
     assert.doesNotMatch(JSON.stringify(panel), /reauth_required/);
     if (result) {
       assert.equal(vm.run.ratio, "이전 1/1");

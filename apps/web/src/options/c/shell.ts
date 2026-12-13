@@ -167,10 +167,14 @@ export function usageHTML(m: ViewModel): string {
   if (a.state !== "ok") return `<div class="use use-none"><span class="tag line">모름</span></div>${why(a.reason)}`;
   if (!/\d/.test(u.spent)) return `<div class="use use-none"><span class="tag line">${esc(u.spent)}</span></div>${why(a.reason)}`;
   const capped = /\d/.test(u.limit), pct = Math.round(Math.min(1, Math.max(0, u.fraction)) * 100);
+  // the reserved (not yet settled) amount, only when core reports it (DP04.5 usage.held / heldFraction): its own segment
+  // after the settled ones, and in the label; never a zero or a guess when the fields are absent
+  const held = u.held && /\d/.test(u.held) ? u.held : null;
+  const heldPct = held && capped && u.heldFraction !== undefined ? Math.round(Math.min(1, Math.max(0, u.heldFraction)) * 1000) / 10 : null;
   const head = `<div class="use-fig"><span class="lcd-num use-spent">${esc(u.spent)}</span><span class="use-cap">${capped ? `/ <span class="num">${esc(u.limit)}</span>` : "한도 정보 없음"}</span></div>`;
-  const bar = capped ? `<div class="use-meter" role="meter" aria-label="오늘 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="정산 ${esc(u.spent)} · 일일 한도 ${esc(u.limit)}">${u.parts.map(p => `<span style="width:${Math.round(Math.min(1, p.fraction) * 1000) / 10}%"></span>`).join("")}</div>` : "";
-  const left = capped ? Math.max(0, amount(u.limit) - amount(u.spent)) : null;
-  const legend = `<div class="use-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">${esc(usd(p.amount))}</span></span>`).join("")}${left !== null ? `<span>남음 <span class="num">US$${left.toFixed(2)}</span></span>` : ""}</div>`;
+  const bar = capped ? `<div class="use-meter" role="meter" aria-label="오늘 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="정산 ${esc(u.spent)}${held ? ` · 예약 ${esc(held)}` : ""} · 일일 한도 ${esc(u.limit)}">${u.parts.map(p => `<span style="width:${Math.round(Math.min(1, p.fraction) * 1000) / 10}%"></span>`).join("")}${heldPct ? `<span class="held" style="width:${heldPct}%"></span>` : ""}</div>` : "";
+  const left = capped ? Math.max(0, amount(u.limit) - amount(u.spent) - (held ? amount(held) : 0)) : null;
+  const legend = `<div class="use-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">${esc(usd(p.amount))}</span></span>`).join("")}${held ? `<span class="use-held">예약 <span class="num">${esc(held)}</span></span>` : ""}${left !== null ? `<span>남음 <span class="num">US$${left.toFixed(2)}</span></span>` : ""}</div>`;
   return `<div class="use lcd">${head}${bar}</div>${legend}${m.source === "live" ? why(a.reason) : '<p class="t-cap muted use-why">미리보기 · 합성 사용량</p>'}`;
 }
 

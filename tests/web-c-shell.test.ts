@@ -70,8 +70,8 @@ test("the usage meter draws only figures core has: spent against a configured ca
   const html = usageHTML(ready(usage({})));
   assert.match(html, /role="meter"/);
   assert.match(html, /aria-valuenow="0"/); // 0.01025 of 3.00 rounds to 0 %
-  assert.match(html, /aria-valuetext="정산 US\$0\.01025 · 일일 한도 US\$3\.00"/);
-  assert.match(text(html), /남음 US\$2\.99/);
+  assert.match(html, /aria-valuetext="정산 US\$0\.01025 · 예약 US\$0\.20 · 일일 한도 US\$3\.00"/);
+  assert.match(text(html), /남음 US\$2\.79/); // the cap minus settled and reserved
   assert.match(text(html), /텍스트 생성 US\$0\.01025/);
   assert.match(text(html), /예약 US\$0\.20/); // core's reason line keeps the reserved amount beside the meter
 
@@ -126,4 +126,20 @@ test("the account state names every connection outcome and offers a button only 
 
   assert.equal(accountState(live(null, null)).tone, "checking");
   assert.equal(accountState(live(null, "unavailable")).tone, "unknown");
+});
+
+test("the reserved (not yet settled) amount is its own meter segment and label, only when core reports it", () => {
+  // spent 1.50 + reserved 0.30 of a 3.00 cap: settled 50 %, reserved 10 %, 남음 counts both
+  const html = usageHTML(ready(usage({ spentUSD: 1.5, heldUSD: 0.3, byRoute: { generation: 1.5 } })));
+  assert.match(html, /<span class="held" style="width:10%"><\/span>/);
+  assert.match(text(html), /예약 US\$0\.30/);
+  assert.match(text(html), /남음 US\$1\.20/);
+  assert.match(html, /aria-valuetext="정산 US\$1\.50 · 예약 US\$0\.30 · 일일 한도 US\$3\.00"/);
+  // no cap: the reserved amount is still a label, but no segment (its share of an unknown cap is not drawn)
+  const noCap = usageHTML(ready(usage({ capUSD: null, heldUSD: 0.3 })));
+  assert.doesNotMatch(noCap, /class="held"/);
+  assert.match(text(noCap), /예약 US\$0\.30/);
+  // absent fields (the preview story, or a model without them): nothing for it — no zero, no guess
+  const vm = { source: "preview", usage: demoFixtures.usage, availability: { usage: { state: "ok", reason: "" } } } as unknown as ViewModel;
+  assert.doesNotMatch(usageHTML(vm), /class="held"|예약/);
 });

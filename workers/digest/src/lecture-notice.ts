@@ -4,7 +4,7 @@ import type { CollectionSnapshot, CourseResult, CourseTarget, RawItem } from "..
 import type { DateCandidate, NoticeDateDigestData } from "../../../packages/contracts/src/digest.js";
 import type { ActionRegistration } from "../../../packages/contracts/src/gateway.js";
 import type { CompareLectureNoticesInput, CompareLectureNoticesOutput, LectureComparisonData,
-  LectureComparisonEntry, LectureComparisonPendingReason } from "../../../packages/contracts/src/lecture-notice-action.js";
+  LectureComparisonEntry, LectureComparisonPendingReason, UnresolvedNoticeDate } from "../../../packages/contracts/src/lecture-notice-action.js";
 import { compareLectureNotices, type NoticeDateCandidate } from "../../../packages/contracts/src/lecture-notice-comparison.js";
 import type { TranscriptData } from "../../../packages/contracts/src/speech.js";
 import { timetableCourseKeySchema } from "../../../packages/contracts/src/timetable.js";
@@ -254,6 +254,7 @@ async function prepare(deps: Deps, input: CompareLectureNoticesInput, extract: b
   const origin = pending ? null : await scanOrigin(scope, receipt.snapshot, target);
   if (!pending && !origin) pending = "scan_unverifiable";
   const noticeSources: ArtifactRef[] = [], noticeDigests: ArtifactRef[] = [], dates: NoticeDateCandidate[] = [];
+  const unresolvedNotices: UnresolvedNoticeDate[] = [];
   if (origin) {
     const scanned = result.snapshot.completeScanIds!;
     if (scanned.length > 256 || new Set(scanned).size !== scanned.length || result.snapshot.seenIds.length > 10000
@@ -272,7 +273,7 @@ async function prepare(deps: Deps, input: CompareLectureNoticesInput, extract: b
         const noticeDigest = await dateDigest(scope, source, deps, input.runId, extract);
         noticeSources.push(sourceRef); noticeDigests.push(artifactRef(noticeDigest));
         for (const candidate of noticeDigest.data.candidates) {
-          if (!clearDate(candidate)) pending = "notice_dates_unresolved";
+          if (!clearDate(candidate)) unresolvedNotices.push({ quote: candidate.text, noticeSpan: { ...sourceRef, anchor: { kind: "span", ...candidate.span } } });
           else dates.push({ date: candidate.date, sourceRef: refKey(sourceRef) });
         }
       }
@@ -287,8 +288,10 @@ async function prepare(deps: Deps, input: CompareLectureNoticesInput, extract: b
         playback = { ...input.transcript, anchor: { kind: "time", startSeconds: segment.startSeconds, endSeconds: segment.endSeconds } };
       offset = end + 2;
     }
+    // #1060: a resolved same-date match stands; only an absence claim waits while an undated notice phrase could cover it.
     const pendingReason = transcript.state !== "complete" ? "transcript_incomplete" : pending
-      ?? (!clearDate(candidate) || !playback ? "transcript_date_unresolved" : null);
+      ?? (!clearDate(candidate) || !playback ? "transcript_date_unresolved" : null)
+      ?? (unresolvedNotices.length && !dates.some(notice => notice.date === candidate.date) ? "notice_dates_unresolved" : null);
     const comparison = compareLectureNotices({ snapshotId: refKey(input.snapshot), complete: pendingReason === null,
       observedAt: origin?.observedAt ?? receipt.snapshot.observedAt, noticeDates: dates }, {
       transcriptRef: refKey(input.transcript), dates: clearDate(candidate) ? [{ date: candidate.date, sourceRef: refKey(input.transcript) }] : [],
@@ -300,7 +303,7 @@ async function prepare(deps: Deps, input: CompareLectureNoticesInput, extract: b
   const detail: LectureComparisonData = { userId: input.userId, courseKey: input.courseKey, snapshot: artifactRef(input.snapshot),
     originSnapshot: origin ? artifactRef(origin) : null, transcript: artifactRef(input.transcript), transcriptDigest: artifactRef(digest),
     collectionSequence: receipt.sequence, generation: receipt.generation, receiptVersion: receipt.version,
-    asOf: origin?.observedAt ?? null, noticeSources, noticeDigests, entries,
+    asOf: origin?.observedAt ?? null, noticeSources, noticeDigests, unresolvedNotices, entries,
     pendingReason: transcript.state !== "complete" ? "transcript_incomplete" : pending
       ?? (entries.length === 0 ? "no_transcript_dates" : entries.find(entry => entry.pendingReason)?.pendingReason ?? null),
     evaluationKey: await hashValue([owner, input.snapshot, input.transcript]) };
@@ -331,7 +334,8 @@ export class LectureNoticeStore {
           observedAt: this.deps.now(), contentHash: hash, provenance: { state: "derived", method: "source-backed date-only lecture notice comparison" },
           state: detail.pendingReason ? "partial" : "complete", producer: { pluginId: manifest.id, version: manifest.version, runId: input.runId, release: this.deps.release },
           inputRefs: unique([...scope.inputs.values(), input.snapshot, input.transcript]),
-          evidenceRefs: detail.entries.flatMap(entry => [entry.transcriptSpan, ...(entry.playback ? [entry.playback] : [])]), data: detail };
+          evidenceRefs: [...detail.entries.flatMap(entry => [entry.transcriptSpan, ...(entry.playback ? [entry.playback] : [])]),
+            ...detail.unresolvedNotices.map(item => item.noticeSpan)], data: detail };
         try { await this.deps.vault.putArtifact(artifact); }
         catch (error) { if (!(error instanceof RevisionStoredError) || error.storedContentHash !== hash) throw error; }
         if ((await this.deps.vault.commitHead(ref, null)).status === "conflict") throw new Refused();

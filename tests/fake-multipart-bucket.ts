@@ -10,9 +10,14 @@ export class FakeMultipartBucket implements R2MultipartBucketLike, R2BucketLike 
   uploads = new Map<string, { key: string; parts: Map<number, Uint8Array>; aborted: boolean }>();
   largestPart = 0;
   async head(key: string) { const o = this.objects.get(key); return o ? { size: o.length, etag: String(o.length) } : null; }
-  async get(key: string) {
+  reads: { offset: number; length: number }[] = [];
+  async get(key: string, options?: { range?: { offset: number; length: number } }) {
     const o = this.objects.get(key);
-    return o ? { etag: String(o.length), arrayBuffer: async () => o.slice().buffer } : null;
+    if (!o) return null;
+    const range = options?.range;
+    if (range) this.reads.push(range);
+    const body = new Uint8Array(range ? o.subarray(range.offset, range.offset + range.length) : o); // a copy: Buffer.slice is a view
+    return { etag: String(o.length), arrayBuffer: async () => body.buffer };
   }
   async put(key: string, body: Uint8Array) { this.objects.set(key, body.slice()); return { etag: String(body.length) }; }
   async list() { return { objects: [...this.objects.keys()].map(key => ({ key })), truncated: false }; }
