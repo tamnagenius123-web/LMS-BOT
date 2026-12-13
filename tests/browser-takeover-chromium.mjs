@@ -15,6 +15,7 @@ import { RuntimeTakeoverControl } from "../packages/runtime/src/browser-takeover
 import { BrowserAuthStateStore } from "../packages/vault/src/browser-auth-state.ts";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
 import { beginTakeover, returnControl } from "../workers/gateway/src/browser-takeover.ts";
+import { chromiumPath } from "./chromium-path.mjs";
 
 const COOKIE = "SYNTHETIC-NOT-A-REAL-COOKIE";
 const server = createServer((req, res) => {
@@ -29,7 +30,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const home = mkdtempSync(join(tmpdir(), "ba09-e2e-"));
 const binary = pinnedAgentBrowserBinary();
 assert.ok(binary && existsSync(binary));
-const run = agentBrowserRunner({ binary, session: `ba09${process.pid}`, home, executablePath: process.env.LMS_CHROMIUM_BIN ?? "/opt/pw-browsers/chromium", timeoutMs: 60_000 });
+const run = agentBrowserRunner({ binary, session: `ba09${process.pid}`, home, executablePath: chromiumPath(), timeoutMs: 60_000 });
 const driver = new BrowserDriver(run, [origin], home);
 const driverRevision = `${AGENT_BROWSER_PIN.package}@${AGENT_BROWSER_PIN.version}`;
 const slot = { tenantId: "tenant-e2e", userId: "student-e2e", service: "canvas", credentialId: "cred-e2e" };

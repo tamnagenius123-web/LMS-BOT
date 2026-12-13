@@ -13,6 +13,7 @@ import { exportAuthState, importAuthState } from "../packages/runtime/src/browse
 import { AGENT_BROWSER_PIN, BrowserDriver, agentBrowserRunner, pinnedAgentBrowserBinary } from "../packages/runtime/src/browser-driver.ts";
 import { BrowserAuthStateStore } from "../packages/vault/src/browser-auth-state.ts";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
+import { chromiumPath } from "./chromium-path.mjs";
 
 const COOKIE = "SYNTHETIC-NOT-A-REAL-COOKIE";
 const server = createServer((req, res) => {
@@ -28,7 +29,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const home = mkdtempSync(join(tmpdir(), "ba06-e2e-"));
 const binary = pinnedAgentBrowserBinary();
 assert.ok(binary && existsSync(binary));
-const executablePath = process.env.LMS_CHROMIUM_BIN ?? "/opt/pw-browsers/chromium";
+const executablePath = chromiumPath();
 const browser = name => new BrowserDriver(agentBrowserRunner({ binary, session: `${name}${process.pid}`, home: join(home, name),
   executablePath, timeoutMs: 60_000 }), [origin], home);
 const a = browser("ba06a"), b = browser("ba06b");

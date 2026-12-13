@@ -13,7 +13,8 @@ concurrency:
 jobs:
   ci:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # DP04.40: a push to main also runs every enforced Chromium script (measured in the PR); a pull request only the selected ones
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -105,6 +106,32 @@ jobs:
           else
             test -n "$PR_BASE"
             pnpm test:affected --base "$PR_BASE"
+          fi
+      - name: Test the Chromium script selector
+        run: node --test ci/affected/chromium.test.mjs
+      # DP04.40: the Chromium scripts run inside this check, only when the diff selects one (every enforced script on
+      # main). The browser is the one the lockfile's Playwright pins, installed by Playwright itself, never a loose download.
+      - name: Cache the pinned Playwright Chromium
+        if: steps.heavy.outputs.chromium == 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ steps.heavy.outputs.playwright }}
+      - name: Install the pinned Playwright Chromium
+        if: steps.heavy.outputs.chromium == 'true'
+        timeout-minutes: 4
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run the affected Chromium checks (ALL on main)
+        if: steps.heavy.outputs.chromium == 'true'
+        timeout-minutes: 20
+        env:
+          PR_BASE: ${{ steps.heavy.outputs.base }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            node ci/affected/chromium-run.mjs --all --jobs 4
+          else
+            test -n "$PR_BASE"
+            node ci/affected/chromium-run.mjs --base "$PR_BASE" --jobs 4
           fi
       - name: Attach the tested student app
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
