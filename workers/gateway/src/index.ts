@@ -12,7 +12,7 @@ import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
 import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
 import { domainPaidReady } from "./domain-paid.js";
-import { handleStudentNotebooks } from "./student-notebooks.js";
+import { handleStudentNotebooks, notebookAnswerModel } from "./student-notebooks.js";
 import { handleCourseNotices } from "./course-notices.js";
 import { handleStudentInbox } from "./student-inbox.js";
 import { handleStudentSourceDetail } from "./student-source-detail.js";
@@ -306,7 +306,8 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/notebooks") {
       const ports = resolveBrowserEnv(env);
-      return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
+      return handleStudentNotebooks(request, env.VAULT, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
+        notebookAnswerModel(env.USER_SECRET));
     }
     if (request.method === "POST" && url.pathname === "/api/student/source-detail") {
       const ports = resolveBrowserEnv(env);
