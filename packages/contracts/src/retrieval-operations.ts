@@ -7,10 +7,12 @@
 // they do not multiply it. The matched-input evaluation runner,
 // telemetry and rollback execution are separate work in RAG-08's
 // scope; no preset is activated by this policy surface alone.
-// SPEC-UNDECIDED: stage-name registry; exact mutable stage-limit
-// fields; the immutable-dimension comparator the policy adapter must
-// apply before activation; activation/rollback protocol; evaluation
-// sample sufficiency.
+// The stage-limit registry, its bounds and the immutable-dimension
+// comparator live in packages/core/src/retrieval-operations.ts (RAG-08
+// slice 1): a limit outside the registry or its bounds is refused.
+// Activation and rollback are the append-only preset log in
+// packages/core/src/retrieval/preset-log.ts (RAG-08 slice 3).
+// SPEC-UNDECIDED: evaluation sample sufficiency.
 
 export interface RetrievalPreset {
   readonly id: string; readonly revision: number;
@@ -29,4 +31,4 @@ export interface RetrievalTuningProposal {
 }
 export type TuningDecision =
   | { readonly status: "accepted_for_trial"; readonly preset: RetrievalPreset }
-  | { readonly status: "refused"; readonly reason: "profile_change" | "authority_change" | "budget_change" | "grounding_change" | "invalid_revision" };
+  | { readonly status: "refused"; readonly reason: "profile_change" | "authority_change" | "budget_change" | "grounding_change" | "invalid_revision" | "out_of_bounds" };

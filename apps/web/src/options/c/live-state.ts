@@ -15,6 +15,10 @@ export function boardAgent(vm: ViewModel): { quiz: boolean; reason: string; tidy
 /** The 수집함's caption: core's inbox label (첫 수집 · 새 소식 n건 · 전체 모름), never the preview's 오늘. */
 export const trayCaption = (vm: ViewModel): string => studentInboxLabel(vm);
 
+/** DP04.8: the 수집함 subtitle in live. It asks the student to open bodies only when the read shows items; with none
+ *  (empty, failed, loading) it is dropped, because the list itself states core's reason. */
+export const traySubtitle = (vm: ViewModel): string => vm.inbox.length ? "최근 수집한 원문이에요 · 본문을 열어 확인해 주세요" : "";
+
 /** The 수집함 list in live: core's read when there is one, else one line naming the state with core's reason. */
 export function trayHtml(vm: ViewModel): string {
   const av = vm.availability.inbox;

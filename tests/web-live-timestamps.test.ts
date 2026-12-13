@@ -41,3 +41,15 @@ test("lecture-comparison labels say their 기준 time in KST", () => {
   assert.doesNotMatch(lectureNoticeLabel({ ...row, status: "matched" } as StudentLectureNoticeRow), ISO);
   assert.doesNotMatch(lectureNoticeLabel({ ...row, status: "pending" } as unknown as StudentLectureNoticeRow), ISO);
 });
+
+// DP04.8: an empty-but-valid inbox (every course read, nothing new) says there is nothing, and never asks to open bodies.
+test("an empty inbox read to the end says nothing came in, without telling the student to open bodies", () => {
+  for (const baseline of [false, true]) {
+    const value: StudentInbox = { roundId: "r1", sequence: 2, baseline, cursor: null, courses: [{ courseKey: COURSE, state: "known", items: [] }] };
+    const { availability, read } = projectStudentInbox({ kind: "ready", value }, 0);
+    assert.equal(availability.state, "empty");
+    assert.equal(read.count, 0, "a measured zero: every course read, list complete");
+    assert.match(availability.reason, baseline ? /첫 수집에 저장된 공지·과제가 없어요/ : /추가되거나 바뀐 공지·과제가 없어요/);
+    assert.doesNotMatch(availability.reason, /본문을 열어/);
+  }
+});
