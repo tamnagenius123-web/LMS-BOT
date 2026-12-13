@@ -68,6 +68,7 @@ test("a deleted notice and a deleted assignment offer neither body dates nor an 
     assert.equal(source.removed, true, title + " is marked removed");
     assert.deepEqual(source.dates, [], title + " offers no body dates");
     assert.equal("lmsDeadline" in source, false, title + " offers no LMS 마감 row");
+    assert.equal("cancellation" in source, false, title + " offers no stored 휴강 evidence");
     assert.equal(source.revisionId, before.get(title)!.revisionId, "the stored revision is kept and cited");
   }
   assert.deepEqual(after.get("합성 강의실"), before.get("합성 강의실"));
