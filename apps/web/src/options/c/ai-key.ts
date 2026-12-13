@@ -67,8 +67,11 @@ export function mountAiKey(host: HTMLElement, o: { preview: boolean; send?: (key
     e.preventDefault();
     const f = host.querySelector<HTMLInputElement>("#c-ai-key"), key = f?.value.trim() ?? "";
     if (f) f.value = "";
-    if (!key || o.preview || !o.send) { const w = host.querySelector("#c-ai-why"); if (w) w.textContent = o.preview ? "미리보기에서는 키를 보내지 않아요" : "게이트웨이 키 연결 기능은 아직 준비 중이에요"; return; }
-    rotating = false; unsent = key; o.send(key);
+    // DP04.36: an empty field names the empty field (and takes focus); "not ready" is only for a pane that cannot send
+    const send = o.preview ? undefined : o.send;
+    const why = o.preview ? "미리보기에서는 키를 보내지 않아요" : !send ? "게이트웨이 키 연결 기능은 아직 준비 중이에요" : !key ? "게이트웨이 API 키를 붙여넣어 주세요." : null;
+    if (why !== null || !send) { const w = host.querySelector("#c-ai-why"); if (w) w.textContent = why; if (send) f?.focus(); return; }
+    rotating = false; unsent = key; send(key);
   });
   host.addEventListener("click", e => {
     const b = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-ai]") : null; if (!b) return;

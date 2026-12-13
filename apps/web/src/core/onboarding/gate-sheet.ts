@@ -259,12 +259,23 @@ const NARROW = "(max-width: 640px)";
 const SCRIM_QUIET_MS = 600;
 const FOCUSABLE = "button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex='-1'])";
 
+/** DP04.39: the one line the gate says when it is opened from a dialog that holds the student's work. */
+export const KEPT_WORK_NOTICE = "로그인하면 새 세션이 시작되고 지금 열린 창과 그 안의 내용이 닫혀요. 필요한 내용은 먼저 복사해 두세요.";
+/** Typed text in a field, or a draft the surface marked as the student's work ([data-lms-kept]). */
+function holdsWork(dialog: HTMLElement): boolean {
+  if (dialog.querySelector("[data-lms-kept]")) return true;
+  return [...dialog.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input:not([type]), input[type=text], input[type=search]")]
+    .some(field => field.value.trim() !== "");
+}
+
 export function createGateSheet(d: GateSheetDeps): GateSheet {
   const { doc, live, memory } = d;
   const win = doc.defaultView;
   let opened = false, scheduled = false, shown: GateView | null = null, quietUntil = 0;
   let restore: (() => void) | null = null, undescribe: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
+  // DP04.39: where the sheet's host lives while it is mounted inside a modal <dialog> (put back on close).
+  let home: { parent: Node; next: Node | null } | null = null;
   // DP04.17: the sheet's history entry while an option takes part (core/back.ts); Back closes the sheet
   let entry = 0, byBack = false;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
@@ -424,7 +435,23 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     if (live && !handle) { console.error("openConnect: the connection section is not mounted"); d.go("settings"); return; }
     const active = doc.activeElement;
     opener = returnFocus ?? (active instanceof HTMLElement && active !== doc.body ? active : null);
+    // DP04.39: opened from inside a modal <dialog> (다시 로그인 in 원문 보기 or 강의 노트), the sheet mounts inside that
+    // dialog for as long as it is open: everything outside the topmost modal dialog is inert and under it, so the sheet
+    // there would be neither visible nor reachable. The dialog itself stays open, with the student's kept input.
+    const modal = opener?.closest<HTMLDialogElement>("dialog[open]") ?? null;
+    if (modal && el.parentNode) {
+      home = { parent: el.parentNode, next: el.nextSibling }; modal.append(el);
+      // The dialog can close under the open sheet (a successful sign-in is an account change, which closes it): the sheet
+      // then goes back to its own place, still open, visible and reachable.
+      modal.addEventListener("close", () => { if (root === el && home) { home.parent.insertBefore(el, home.next); home = null; part.title.focus({ preventScroll: true }); } }, { once: true });
+    }
     root = el; panel = build(el); opened = true; shown = null; quietUntil = 0;
+    // DP04.39: a sign-in starts a new session, which is an account change (DP04.19 isolation): the dialog and what the
+    // student has in it close. Said before they submit, only when the dialog holds their work, so they can copy it first.
+    if (modal && holdsWork(modal)) {
+      const notice = make("p", "lms-gate__notice", KEPT_WORK_NOTICE); notice.setAttribute("role", "note");
+      part.title.after(notice);
+    }
     // code-2: an answer given before this opening is not replayed as if it were current (the form comes back).
     memory.opened();
     if (handle) { restore = d.slot(part.slot); undescribe = describeIdField(handle.section, TRUST_LINE_ID.sheet); }
@@ -452,6 +479,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     for (const off of unbind.splice(0)) off();
     for (const x of inerted.splice(0)) x.inert = false;
     if (root) { root.hidden = true; root.replaceChildren(); delete root.dataset.mode; delete root.dataset.step; }
+    if (root && home) { home.parent.insertBefore(root, home.next); }
+    home = null;
     root = null; panel = null;
     const back = opener; opener = null;
     back?.focus({ preventScroll: true });
