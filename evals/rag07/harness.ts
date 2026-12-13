@@ -6,6 +6,7 @@ import { packEvidence } from "../../packages/core/src/retrieval/token-packer.js"
 import { CORPUS_FAMILIES, validateEvalCorpus, type CheckedQuery, type EvalCorpus, type EvalSource } from "./corpus.js";
 import type { DenseRun } from "./dense.js";
 import { defaultStageLimits } from "../../packages/core/src/retrieval-operations.js";
+import { admitForPack } from "../../packages/core/src/retrieval/pack-admission.js";
 
 // RAG-07 harness (memo §5.3–5.4): runs the deterministic retrieval arms over the frozen corpus and reports
 // per-stage support survival, ranking quality, distractor hits and abstention both ways, macro-averaged by family.
@@ -80,12 +81,15 @@ function macro(slices: Metrics[]): Metrics {
 
 type RunKind = "surface" | "sidecar" | "plan" | "rerank" | "pack" | "dense" | "hybrid-dense";
 /** RAG-08 stage limits as the harness applies them; the defaults reproduce the shipped RAG-05/06 constants. */
-interface Limits { threshold: number; weights: { lexical: number; dense: number }; buffer: number; shortlist: number; links: number; pack: number }
+interface Limits { threshold: number; weights: { lexical: number; dense: number }; buffer: number; shortlist: number; links: number; pack: number;
+  admission: { thresholdPermille: number; relativeAdmitPermille: number } }
 function limitsFrom(stage: Readonly<Record<string, number>> = defaultStageLimits()): Limits {
   const v = (k: string) => { const x = stage[k]; if (typeof x !== "number") throw new RangeError("missing stage limit " + k); return x; };
   return { threshold: v("rerank.relevanceThresholdPermille") / 1000, buffer: v("plan.candidateBuffer"), shortlist: v("plan.shortlist"),
     weights: { lexical: v("fusion.lexicalWeightPermille") / 1000, dense: v("fusion.denseWeightPermille") / 1000 },
-    links: v("expand.maxLinkAdditions"), pack: v("pack.courseTokens") };
+    links: v("expand.maxLinkAdditions"), pack: v("pack.courseTokens"),
+    // A limit set without the RAG-09 knob is a pre-RAG-09 preset: the relative rule is off for it.
+    admission: { thresholdPermille: v("rerank.relevanceThresholdPermille"), relativeAdmitPermille: stage["pack.relativeAdmitPermille"] ?? 0 } };
 }
 async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], dense: DenseRun | undefined, L: Limits): Promise<{ ranking: string[];
   shortlist: string[] | null; pack: string[] | null; abstained: boolean | null; packChars: number | null }> {
@@ -114,7 +118,7 @@ async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], de
   const ranking = reranked.order.map(s => s.id);
   const relevant = reranked.order.some(s => s.score >= L.threshold);
   if (kind === "rerank" || kind === "hybrid-dense") return { ranking, shortlist, pack: null, abstained: !relevant, packChars: null };
-  const kept = relevant ? reranked.order.filter(s => s.score >= L.threshold || s.protected) : [];
+  const kept = admitForPack(reranked.order, L.admission).kept;
   const packed = packEvidence(kept.map((s, i) => ({ corpus: s.corpus, id: s.id, label: "E" + (i + 1), text: byId.get(s.id)!.text })),
     { tokenizerRevision: "code-points", maxTokens: L.pack, countInput: t => [...t].length });
   const pack = packed.status === "packed" ? packed.units.map(u => u.id) : packed.sections!.flatMap(s => s.units.map(u => u.id));
@@ -125,7 +129,7 @@ async function runArm(kind: RunKind, q: CheckedQuery, eligible: EvalSource[], de
 /** RAG-08: `limits` applies a preset's stage limits; `split: "development"` scores only development queries, so a tuning
  * run never reads protected labels. Without them the run is the committed RAG-07 baseline. */
 export async function runEvaluation(corpus: EvalCorpus, options: { dense?: DenseRun; limits?: Readonly<Record<string, number>>;
-  split?: "development" } = {}): Promise<EvalReport> {
+  split?: "development" | "protected" } = {}): Promise<EvalReport> {
   const validated = validateEvalCorpus(corpus);
   const sources = validated.sources;
   const queries = options.split ? validated.queries.filter(q => q.split === options.split) : validated.queries;
