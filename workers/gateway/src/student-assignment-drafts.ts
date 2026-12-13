@@ -18,11 +18,16 @@ import { OWN_KEY_REFUSED_STATUS, ownKeyRefusal, ownKeyRefusedBody, type OwnKeyRe
 import { capturing, failureCause, recordGeneration } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
-const create = z.strictObject({ requestId: browserRefSchema, courseId: timetableCourseKeySchema, assignment: studentNotebookPinSchema });
+// TF01.3: `retryOf` names the first request of this logical run when the student retries after that request was spent
+// (it failed after admission and is refused from then on, so it is never sent to the model twice).
+const intentBase = z.strictObject({ requestId: browserRefSchema, courseId: timetableCourseKeySchema, assignment: studentNotebookPinSchema,
+  retryOf: browserRefSchema.optional() });
+const distinct = (v: { requestId: string; retryOf?: string }) => v.retryOf !== v.requestId;
+const create = intentBase.refine(distinct);
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 // `refines` names the first draft a refinement belongs to (PD01, issue #969); read/confirm of a refinement carry it.
-const exact = create.extend({ draftHash: hash, draft: studentNotebookPinSchema.optional(), refines: hash.optional() });
-const refine = create.extend({ draftHash: hash });
+const exact = intentBase.omit({ retryOf: true }).extend({ draftHash: hash, draft: studentNotebookPinSchema.optional(), refines: hash.optional() });
+const refine = intentBase.extend({ draftHash: hash }).refine(distinct);
 const projection = z.strictObject({ artifactId: z.string(), revisionId: z.string(), title: z.string().max(300), body: z.string().min(1).max(32_000) });
 const base = "/api/student/assignment-drafts";
 export function assignmentDraftOperation(path: string) {
@@ -114,7 +119,8 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
             let draft: Awaited<ReturnType<typeof drafts.generate>>;
             // TF01.2: every attempt for this student request (and refined draft) is one logical run.
             const request = await hashValue([owner.userId, intent.requestId, first?.draftHash ?? null]);
-            const logicalRun = "assignment-draft-request:" + request;
+            const logicalRun = "assignment-draft-request:" + (intent.retryOf === undefined ? request
+              : await hashValue([owner.userId, intent.retryOf, first?.draftHash ?? null]));
             try {
               draft = await drafts.generate(intent.courseId, source, intent.requestId, run.port, authorize,
                 async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
