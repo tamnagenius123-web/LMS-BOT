@@ -31,8 +31,8 @@ import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM 
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
-  classTimesHonestStep, classTimesSteps, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE,
-  laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
+  classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, kstDate, quizDiagnosisStep,
+  remindersStep, runHistoryStep, TIMED_COURSE, laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
 import { ModelFault } from "../packages/contracts/src/model.ts";
 import { domainPaidGateway } from "../workers/gateway/src/domain-paid.ts";
 import { domainSessionCurrent } from "../workers/gateway/src/durable/domain-session.ts";
@@ -101,14 +101,15 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
   const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0, due: null, timed: false,
-    round2: false };
+    round2: false, cancel: false };
   fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
     const opened = await school.open(owner); if (!opened) return null;
     // U31.1: the second round edits one notice's body and renames the assignment, nothing else.
     const items = target => [...(state.round2 ? laterRoundItems(ITEMS[target.sourceId] ?? []) : ITEMS[target.sourceId] ?? []),
       ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
       ...(state.video && target.sourceId === "synthetic-source-101" ? [LECTURE_VIDEO] : []),
-      ...(state.due && target.sourceId === "synthetic-source-101" ? [state.due] : [])];
+      ...(state.due && target.sourceId === "synthetic-source-101" ? [state.due] : []),
+      ...(state.cancel && target.sourceId === TIMED_COURSE.sourceId ? [CANCEL_NOTICE] : [])];
     return { ...opened,
       async timetable() {
         if (state.expired) throw new CollectionError("reauth_required");
@@ -168,6 +169,20 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
   /** DP04.43: the student's own gateway key pays for the round's study build. The key is connected through the real
    *  /api/student/ai-key route; the SSU gateway itself (credits and chat completions) is the only fake, answering each
    *  study stage from the evidence it was sent. Returns the chat calls it served. */
+  /** DP04.45: one block of each F5-R6 kind per source, as a unit writer that follows HOUSE_FORMAT would answer: a quote
+   *  of the source's first line at its exact span, the second line as the professor's words (verbatim, in the body), a
+   *  generated explanation and a body summary. The study Worker checks the two verbatim kinds against the source. */
+  const studyBlocks = src => {
+    const cite = anchor => ({ artifactId: src.artifactId, revisionId: src.revisionId, anchor });
+    const [first = "", second = first] = src.text.split("\n").filter(Boolean);
+    const start = src.text.indexOf(first);
+    return [
+      { kind: "quote", text: first, locator: src.locator, evidence: cite({ kind: "span", start, end: start + first.length }) },
+      { kind: "professor-interpretation", text: second, locator: src.locator, evidence: cite({ kind: "body" }) },
+      { kind: "generated-interpretation", text: "합성 해설: 이번 주 공지의 요점을 정리했어요.", locator: src.locator, evidence: cite({ kind: "body" }) },
+      { kind: "body", text: "합성 복습 본문", locator: src.locator, evidence: cite({ kind: "body" }) },
+    ];
+  };
   const armStudy = async owner => {
     const secret = fixture.env.USER_SECRET.get(fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
     const chats = [];
@@ -181,8 +196,7 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
       chats.push(payload.stage);
       const value = payload.stage === "outline" ? { units: [{ unitId: "u1", header: "합성 단원",
           memberArtifactIds: payload.members.map(m => m.artifactId), expectedSelfTest: 0, expectedCheckpoints: 0 }] }
-        : payload.stage === "unit" ? { cue: "합성 단서", blocks: payload.sources.map(src => ({ kind: "body", text: "합성 복습 본문", locator: src.locator,
-            evidence: { artifactId: src.artifactId, revisionId: src.revisionId, anchor: { kind: "body" } } })),
+        : payload.stage === "unit" ? { cue: "합성 단서", blocks: payload.sources.flatMap(studyBlocks),
           summary: "합성 복습할 내용", readCheck: "확인", selfTest: [], checkpoints: [], markers: [] }
         : { title: payload.courseKey === COURSE_101 ? STUDY_TITLE : OTHER_STUDY_TITLE, overview: "합성 개요" };
       return Response.json({ id: "synthetic-study-" + chats.length, object: "chat.completion", model: body.model,
@@ -395,6 +409,47 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await rateStudyDraft({ s, page, must, reply, snap, owner, runtime, title: STUDY_TITLE, runId: built?.runId ?? "missing" });
     // DP04.43: each course's draft the round built is reviewed (its generated unit is on the card) and confirmed on a held key
     const draftCard = title => study.locator("section").filter({ has: page.locator(":scope > h2", { hasText: title }) });
+    // DP04.45 (U51.1 on the journey's own draft): the unit as the round built it, each block labelled by who said it, and a
+    // quote opening its 원문 through the study-drafts 'source' action, read back against the collected original.
+    const NOTICE_BODY = ITEMS["synthetic-source-101"][0].body;
+    await must("study draft (DP04.45): the opened draft shows its cue, blocks labelled 인용 / 교수 해석 / 생성된 해설 / 본문 정리, and the read check", async () => {
+      const mine = draftCard(STUDY_TITLE);
+      await mine.getByRole("heading", { name: "합성 단원" }).waitFor();
+      assert.equal(await mine.locator(".lms-study-cue").first().textContent(), "합성 단서");
+      const labels = await mine.locator("[data-study-block] > small").allTextContents();
+      for (const label of ["인용 · 교수 발언 그대로", "교수 해석 · 원문 그대로", "생성된 해설", "본문 정리"])
+        assert.ok(labels.includes(label), `a block labelled ${label}: ${JSON.stringify(labels)}`);
+      assert.equal(await mine.locator(".lms-study-readcheck").first().textContent(), "읽기 확인 · 확인");
+    });
+    await must("study draft (DP04.45): a quote opens its 원문 through the 'source' action, the cited span marked, the 원문 equal to the stored revision", async () => {
+      const mine = draftCard(STUDY_TITLE);
+      const open = mine.getByRole("button", { name: "인용 · 교수 발언 그대로 원문 보기" }).first();
+      const [r] = await Promise.all([reply(page, "/api/student/study-drafts", x => x.request().postDataJSON()?.action === "source"), open.click()]);
+      assert.equal(r.status(), 200);
+      const sent = r.request().postDataJSON(), source = await r.json();
+      assert.deepEqual(sent.draft, built ? { artifactId: built.draft.artifactId, revisionId: built.draft.revisionId } : sent.draft, "read through the draft that cites it");
+      assert.equal(source.text, NOTICE_BODY, "the 원문 is the stored revision of the collected notice");
+      const region = mine.getByRole("region", { name: "선택한 블록의 원문" });
+      await region.locator("mark").waitFor();
+      const quote = await mine.locator("[data-study-kind=quote] blockquote").first().textContent();
+      assert.equal(await region.locator("mark").textContent(), quote, "the cited span is the marked text");
+      assert.ok(NOTICE_BODY.includes((await region.locator("p").first().textContent()).replace(/…/g, "")), "the shown 원문 is the stored text");
+      await region.getByRole("button", { name: "원문 닫기" }).click();
+      assert.ok(await open.evaluate(el => el === document.activeElement), "closing returns focus to the block's 원문 보기");
+    });
+    await target("U31.1 (no transcript in this round)", "study draft: a 교수 해석 block citing a transcript opens its 원문 at the cited time", async () => {
+      // The first round's members are notices and assignments: recordings are transcribed later in this journey, so the
+      // built draft has no transcript source. The time-anchored 원문 is proven over a fixture draft in c-study-unit-chromium.
+      assert.ok(built?.sourceMap?.some(ref => /transcript/i.test(ref.artifactId)), "the round's draft cites no transcript");
+    });
+    await target("n/a: the study Worker refuses evidence-less blocks", "study draft: a block without evidence is labelled 생성된 해설 · 근거 없음", async () => {
+      // workers/study/src/build-page.ts parseUnit fails a unit whose block has no evidence, so a built draft never carries
+      // one; the label is proven over a fixture draft in c-study-unit-chromium.
+      assert.ok(await draftCard(STUDY_TITLE).getByText("생성된 해설 · 근거 없음").count() > 0, "no evidence-less block in a built draft");
+    });
+    await target("U51.2 (F5-R4 markers)", "study draft: the unit's markers are rendered (F5-R4)", async () => {
+      assert.ok(await draftCard(STUDY_TITLE).locator("[data-study-marker]").count() > 0, "U51.2 renders the markers");
+    });
     await must("study draft: the round's draft shows its generated unit and confirms only on a held key", async () => {
       const mine = draftCard(STUDY_TITLE);
       await mine.getByRole("heading", { name: STUDY_TITLE }).waitFor();
@@ -629,10 +684,16 @@ async function runs(browser) {
 
 /** U29.2 (#1441): the timetable with one more course whose period label carries u-Saint's clock time. */
 async function times(browser) {
-  const s = await collected(browser, 1440, x => { x.state.timed = true; });
+  // U52: the timed course also carries a notice whose body cancels today's class. Its classification is armed only after
+  // the U29.2 musts, so those read the class as scheduled; then the inbox read classifies the body and the class is 휴강.
+  const s = await collected(browser, 1440, x => { x.state.timed = true; x.state.cancel = true; x.fixture.env.DIGEST = classifyingDigest(x.fixture.objects); });
   try {
     await classTimesSteps({ page: s.page, must, go });
     await snap(s.page, "times");
+    const cookie = (await s.context.cookies(origin)).find(c => c.name === "__Host-lms-session");
+    await armNoticeClassification(s.fixture, cookie.value);
+    await classCancelStep({ page: s.page, must, go });
+    await snap(s.page, "times-cancel");
     await must("times: no page errors", async () => { assert.deepEqual([...s.errors], []); });
   } finally { await s.close(); }
 }
