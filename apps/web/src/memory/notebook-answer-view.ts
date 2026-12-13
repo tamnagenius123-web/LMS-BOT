@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ownKeyRefusedNodes, type OwnKeyStop } from "../live/session-expired.js";
 
 // MY07.3: the generated notebook answer. It is labelled as generated and kept apart from the source quotes; every
 // sentence carries chips that open the exact cited span of the pinned original (the MY07.2 span landing).
@@ -9,25 +10,38 @@ const citation = z.object({
 }).refine(c => c.quote.length === c.evidence.anchor.end - c.evidence.anchor.start);
 export type AnswerCitation = z.infer<typeof citation>;
 const sentences = z.array(z.object({ text: z.string().min(1).max(600), citations: z.array(citation).min(1).max(3) })).min(1).max(12);
-const reasons = ["no_route", "budget_wait", "reauth_required", "provider_failed", "invalid_output", "no_verified_sentence"] as const;
+// U88: the student's own key stopped the answer (BK11.1): credits used up, rate-limited, or another tab generating.
+const OWN_KEY = ["reauth_required", "credits_exhausted", "rate_limited", "busy_elsewhere"] as const;
+const reasons = ["no_route", "budget_wait", "provider_failed", "invalid_output", "no_verified_sentence", ...OWN_KEY] as const;
+export type AnswerFallbackReason = (typeof reasons)[number];
 export const askResponseSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("generated"), passages: z.array(citation).min(1).max(10),
     answer: z.object({ sentences, dropped: z.int().nonnegative(), model: z.string().min(1).max(200) }) }),
-  z.object({ status: z.literal("passages_only"), reason: z.enum(reasons), passages: z.array(citation).min(1).max(10) }),
+  z.object({ status: z.literal("passages_only"), reason: z.enum(reasons), retryAfterSeconds: z.int().min(1).max(300).optional(),
+    passages: z.array(citation).min(1).max(10) }),
 ]);
 export const savedAnswerSchema = z.object({ model: z.string().min(1).max(200), sentences });
 export type GeneratedSentences = z.infer<typeof sentences>;
 
-const FALLBACK: Record<(typeof reasons)[number], string> = {
+const FALLBACK: Record<Exclude<AnswerFallbackReason, (typeof OWN_KEY)[number]>, string> = {
   no_route: "답변을 생성할 모델 연결이 없어요.",
   budget_wait: "오늘 쓸 수 있는 사용 한도에 닿아 답변을 생성하지 않았어요.",
-  reauth_required: "내 게이트웨이 키가 거부되었거나 취소돼 답변을 생성하지 않았어요.",
   provider_failed: "모델이 응답하지 않아 답변을 생성하지 못했어요.",
   invalid_output: "모델 답변의 형식이 맞지 않아 표시하지 않았어요.",
   no_verified_sentence: "원문으로 확인되는 문장이 없어 생성된 답변을 표시하지 않았어요.",
 };
-export function fallbackMessage(reason: (typeof reasons)[number]): string {
-  return FALLBACK[reason] + " 확인된 원문 인용만 보여 드려요.";
+const PASSAGES_ONLY = " 확인된 원문 인용만 보여 드려요.";
+
+/** The passages-only line. An own-key stop is BK11.1's line with its action (키 설정 열기, or `retry` held for the wait);
+ *  every other reason is its own sentence, and the daily cap's stays distinct from the own-key ones. */
+export function fallbackNodes(doc: Document, reason: AnswerFallbackReason, retryAfterSeconds?: number,
+  retry?: HTMLButtonElement): (string | HTMLElement)[] {
+  if (reason === "rate_limited" || reason === "busy_elsewhere")
+    // The gateway always sends the wait; a reply without one falls back to the BAZE rate-limit window (60 s).
+    return [...ownKeyRefusedNodes(doc, { reason, retryAfterSeconds: retryAfterSeconds ?? 60 }, retry), PASSAGES_ONLY];
+  if (reason === "reauth_required" || reason === "credits_exhausted")
+    return [...ownKeyRefusedNodes(doc, { reason } satisfies OwnKeyStop, retry), PASSAGES_ONLY];
+  return [FALLBACK[reason] + PASSAGES_ONLY];
 }
 
 /** Renders the generated sentences with chips; `open` lands on the cited span. */

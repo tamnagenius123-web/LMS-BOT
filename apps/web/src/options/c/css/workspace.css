@@ -1,5 +1,6 @@
 /* GW06.2 · 설정 Google Workspace pane (options/c/workspace.ts). Its host passes the pane to .set-side's column. */
 #c-set-conn, #c-set-ws, #c-set-side { display: contents; }
+.set-ws .ws-view { display: contents; }
 .set-ws .ws-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .set-ws .ws-op { border: 0; border-top: 1px solid var(--line); margin: 10px 0 0; padding: 8px 0 0; min-width: 0; }
 .set-ws .ws-op legend { padding: 0; font-size: 13px; font-weight: 650; }

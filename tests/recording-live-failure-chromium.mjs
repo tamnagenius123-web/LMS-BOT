@@ -18,6 +18,14 @@ const browser = await chromium.launch({ headless: true, args: ["--use-fake-devic
 async function open(width, plan) {
   const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", locale: "ko-KR" });
   await mountLiveApp(context, { html, origin, answer: (m, p) => p === "/api/student/recordings/status" ? [200, { available: true, tenantId: TENANT }] : null });
+  // U107: every AudioContext and captured track, so a check can stand in for what the OS does to the input.
+  await context.addInitScript(() => {
+    window.__ctx = []; window.__tracks = [];
+    const AC = window.AudioContext;
+    window.AudioContext = class extends AC { constructor(...a) { super(...a); window.__ctx.push(this); } };
+    const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async c => { const s = await gum(c); window.__tracks.push(...s.getAudioTracks()); return s; };
+  });
   const uploads = [], transcribes = [];
   let n = 0;
   await context.route(origin + "/api/student/recordings", async route => {
@@ -189,6 +197,75 @@ try {
       assert.deepEqual(dialogs, ["beforeunload"], `${width}: nothing unsaved, nothing asked`);
       await t.context.close();
     }
+    // U107. The fake device cannot take a phone call or be unplugged, so these checks drive the signals such events
+    //    produce: AudioContext.suspend() (an OS audio interruption), a track's mute/unmute with the track disabled (the
+    //    source delivering silence), and a track's "ended" event (an unplugged device or a revoked permission).
+    // 9) the input is interrupted and comes back: the panel tries one resume and the recording carries on.
+    {
+      const t = await open(width, { upload: () => "ok" });
+      const timer = t.live.locator("[data-live-timer]");
+      await t.page.waitForTimeout(1_500);
+      await t.page.evaluate(() => window.__ctx.at(-1).suspend());
+      await t.page.waitForTimeout(2_500);
+      assert.equal(await t.page.evaluate(() => window.__ctx.at(-1).state), "running", `${width}: one resume brings the input back`);
+      await t.status.filter({ hasText: "녹음 중이에요" }).waitFor();
+      assert.match(await timer.innerText(), /녹음 중 0:0[2-9]/, `${width}: the timer moves on after the interruption`);
+      await noLeak(t.page, `${width} interrupted and resumed`);
+      await t.context.close();
+    }
+    // 10) the input is interrupted and the resume is refused: the panel leaves 녹음 중 and says no sound is coming in,
+    //     then, bounded, stops like 녹음 마치기 and saves what was recorded.
+    {
+      const t = await open(width, { upload: () => "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.page.clock.install();
+      await t.page.evaluate(() => { const c = window.__ctx.at(-1); c.resume = () => Promise.reject(new DOMException("interrupted", "InvalidStateError")); return c.suspend(); });
+      await t.status.filter({ hasText: "소리가 들어오지 않아요" }).waitFor();
+      assert.equal(await t.live.locator("[data-live-dot]:visible").count(), 0, `${width}: no recording dot while nothing is captured`);
+      assert.doesNotMatch(await t.live.locator("[data-live-timer]").innerText(), /녹음 중/, `${width}: the timer does not claim recording`);
+      await t.page.clock.fastForward(11_000);
+      await t.status.filter({ hasText: "소리가 계속 들어오지 않아 녹음을 마쳤어요" }).waitFor();
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사" }).waitFor();
+      assert.equal(t.uploads.length, 1, `${width}: what was recorded is saved once`);
+      assert.ok(t.uploads[0] >= 2, `${width}: the part before the interruption`);
+      await noLeak(t.page, `${width} interrupted for good`);
+      await t.context.close();
+    }
+    // 11) the input is muted for a while: the panel says so and the silent stretch is not saved as lecture audio.
+    {
+      const t = await open(width, { upload: () => "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.page.evaluate(() => { const k = window.__tracks.at(-1); k.enabled = false; k.dispatchEvent(new Event("mute")); });
+      await t.status.filter({ hasText: "소리가 들어오지 않아요" }).waitFor();
+      await t.page.waitForTimeout(3_000);
+      await t.page.evaluate(() => { const k = window.__tracks.at(-1); k.enabled = true; k.dispatchEvent(new Event("unmute")); });
+      await t.status.filter({ hasText: "녹음 중이에요" }).waitFor();
+      await t.page.waitForTimeout(1_000);
+      await t.live.getByRole("button", { name: "녹음 마치기" }).click();
+      await t.status.filter({ hasText: "녹음을 마쳤어요. 마이크를 껐어요." }).waitFor();
+      assert.equal(t.uploads.length, 1, `${width}: one saved part`);
+      assert.ok(t.uploads[0] <= 4.5, `${width}: the 3-second muted stretch is not in it (saved ${t.uploads[0]} s of about 6 s)`);
+      await noLeak(t.page, `${width} muted`);
+      await t.context.close();
+    }
+    // 12) the microphone ends mid-recording (unplugged): its own message, not "cannot open"; what was recorded is saved.
+    //     With the permission withdrawn (permissions.query says denied), the denied guidance instead.
+    for (const permission of ["granted", "denied"]) {
+      const t = await open(width, { upload: () => "ok" });
+      await t.page.waitForTimeout(2_000);
+      await t.page.evaluate(state => {
+        const query = navigator.permissions.query.bind(navigator.permissions);
+        navigator.permissions.query = d => d?.name === "microphone" ? Promise.resolve({ state }) : query(d);
+        window.__tracks.at(-1).dispatchEvent(new Event("ended"));
+      }, permission);
+      const said = permission === "denied" ? "마이크 권한이 거부됐어요" : "마이크 연결이 끊겨 녹음을 멈췄어요";
+      await t.status.filter({ hasText: said }).waitFor();
+      assert.doesNotMatch(await t.status.innerText(), /열 수 없어요/, `${width} ${permission}: not called a failure to open`);
+      await t.live.locator("[data-live-transcript] li", { hasText: "합성 전사" }).waitFor();
+      assert.equal(t.uploads.length, 1, `${width} ${permission}: what was recorded is saved`);
+      await noLeak(t.page, `${width} ended ${permission}`);
+      await t.context.close();
+    }
   }
   // 4) parts already saved stay attributable when a later part keeps failing (one 30-second segment, then 503s).
   if (!SHORT) {
@@ -202,5 +279,5 @@ try {
     await noLeak(t.page, "390 saved parts kept");
     await t.context.close();
   }
-  console.log(`PASS DP04.10 live recording at 1440 and 390: interrupted upload retried once and landed, hung transcription named unknown, hung upload bounded, leaving mid-recording keeps the tail and held parts, closing with unsaved audio asks first${SHORT ? "" : ", saved parts kept attributable after later failures"}; no leak`);
+  console.log(`PASS DP04.10 live recording at 1440 and 390: interrupted upload retried once and landed, hung transcription named unknown, hung upload bounded, leaving mid-recording keeps the tail and held parts, closing with unsaved audio asks first, an interrupted, muted or ended input is said and its recording kept${SHORT ? "" : ", saved parts kept attributable after later failures"}; no leak`);
 } finally { await browser.close(); }
