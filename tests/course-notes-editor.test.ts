@@ -240,3 +240,69 @@ test("save uses the committed course even if a select value changes before its c
   await f.reply({ note: { ...note, title: "Late old note" } });
   assert.equal(f.title.value, ""); assert.equal(f.body.value, "");
 });
+
+// U72: the save 401s (DP04.27 keeps the text), the student signs in again. The sign-in reads the account again
+// ("signed-out" holds the note); only a verified sign-in by the same account ("same-account") brings it back.
+const NEW_CONTEXT = "d".repeat(64);
+async function expireDuringSave(f: ReturnType<typeof fixture>) {
+  await f.choose(); f.get("[data-new]").click(); f.edit(); f.submit();
+  const saved = f.calls.at(-1)!;
+  await f.reply({ status: "sign_in_required" }, 401);
+  assert.equal(f.title.value, "Draft title");
+  return saved;
+}
+
+test("red: a note typed when the login expires comes back after the same student signs in again, and saves once", async t => {
+  const f = fixture(t);
+  const saved = await expireDuringSave(f);
+  f.setCourses([], "signed-out"); f.setCourses([], "same-account"); f.setCourses([], "loading");
+  assert.equal(f.title.value, "");
+  let guarded = false;
+  const unload = new Event("beforeunload", { cancelable: true });
+  f.doc.defaultView.dispatchEvent(unload); guarded = unload.defaultPrevented;
+  assert.ok(guarded, "the unsaved-changes guard stays while the note waits for the sign-in");
+  f.setCourses(rows, "ready");
+  // The new session has a new course context; the old one would be refused, so the list asks without it.
+  assert.equal(f.calls.at(-1)!.action, "list"); assert.equal(f.calls.at(-1)!.context, undefined);
+  await f.reply({ ...f.page(), context: NEW_CONTEXT });
+  assert.equal(f.title.value, "Draft title"); assert.equal(f.body.value, "Draft body\n  preserve spaces");
+  assert.equal(f.form.hidden, false);
+  f.submit();
+  assert.deepEqual([f.calls.at(-1)!.action, f.calls.at(-1)!.context, f.calls.at(-1)!.requestId], [saved.action, NEW_CONTEXT, saved.requestId]);
+});
+
+test("a note held across the sign-in is discarded when another account signs in", async t => {
+  const f = fixture(t);
+  await expireDuringSave(f);
+  f.setCourses([], "signed-out"); f.setCourses([], "account"); f.setCourses([], "loading"); f.setCourses(rows, "ready");
+  assert.equal(f.calls.length, 2, "nothing is loaded for the other account");
+  f.course.value = "course-a"; f.course.dispatchEvent(new Event("change"));
+  await f.reply({ ...f.page(), context: NEW_CONTEXT });
+  assert.equal(f.title.value, ""); assert.equal(f.body.value, ""); assert.equal(f.form.hidden, true);
+  const unload = new Event("beforeunload", { cancelable: true });
+  f.doc.defaultView.dispatchEvent(unload);
+  assert.equal(unload.defaultPrevented, false);
+});
+
+test("a held note is never restored by a list that no same-account sign-in confirmed", async t => {
+  const f = fixture(t);
+  await expireDuringSave(f);
+  // e.g. another tab signed in: this page reads a ready timetable without having verified who signed in.
+  f.setCourses([], "signed-out"); f.setCourses([], "loading"); f.setCourses(rows, "ready");
+  assert.equal(f.calls.length, 2, "nothing is loaded for a held note on an unconfirmed list");
+  f.course.value = "course-a"; f.course.dispatchEvent(new Event("change"));
+  await f.reply({ ...f.page(), context: NEW_CONTEXT });
+  assert.equal(f.title.value, ""); assert.equal(f.body.value, "");
+  const unload = new Event("beforeunload", { cancelable: true });
+  f.doc.defaultView.dispatchEvent(unload);
+  assert.equal(unload.defaultPrevented, false);
+});
+
+test("a hidden-then-shown page still restores its parked note in the same session, as before", async t => {
+  const f = fixture(t);
+  await expireDuringSave(f);
+  f.setCourses([], "hidden"); f.setCourses(rows, "ready");
+  assert.equal(f.calls.at(-1)!.context, context);
+  await f.reply(f.page());
+  assert.equal(f.title.value, "Draft title");
+});

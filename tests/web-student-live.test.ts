@@ -107,9 +107,10 @@ test("an unavailable timetable leaves the editor parked until a definitive accou
   await refreshWith({ status: "unavailable" });
   assert.deepEqual(f.noteStates, ["loading", "ready", "loading", "loading"]);
   assert.deepEqual(f.noteCourses(), []);
+  // U72: an expired session holds a typed note until a sign-in says whose it is; every other definitive answer drops it.
   for (const status of ["sign_in_required", "forbidden", "disconnected", "reauth_required"] as const) {
     await refreshWith({ status });
-    assert.equal(f.noteStates.at(-1), "account");
+    assert.equal(f.noteStates.at(-1), status === "sign_in_required" ? "signed-out" : "account", status);
   }
   await refreshWith({ status: "ready", courses: [], updatedAt: null });
   assert.equal(f.noteStates.at(-1), "ready");
