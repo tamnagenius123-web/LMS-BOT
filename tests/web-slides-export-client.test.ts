@@ -24,6 +24,7 @@ test("SK03.7 client: refusals and failures become honest Korean reasons, never a
   assert.match(await reason(answer(503, { status: "unavailable", reason: "oauth_app_not_configured" })), /설정되지 않았어요/);
   assert.match(await reason(answer(401, { status: "sign_in_required" })), /로그인/);
   assert.match(await reason(answer(400, { status: "bad_request", reason: "deck_invalid" })), /형식/);
+  assert.match(await reason(answer(413, { status: "bad_request", reason: "deck_too_large" })), /너무 커서 Slides로 옮기지 않았어요/);
   assert.match(await reason(answer(502, { status: "failed", googleStatus: 403 })), /HTTP 403/);
   assert.match(await reason(answer(200, { status: "ok", url: "https://evil.example/" })), /결과를 읽지 못했어요/);
   assert.match(await reason(async () => { throw new TypeError("offline"); }), /네트워크/);
