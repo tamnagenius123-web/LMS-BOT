@@ -46,6 +46,7 @@ export class UserSecretDORuntime extends DurableObject {
   workspaceUploadRecording(...args: Parameters<UserSecretAuthority["workspaceUploadRecording"]>) { return this.impl.workspaceUploadRecording(...args); }
   workspaceCreateEvent(...args: Parameters<UserSecretAuthority["workspaceCreateEvent"]>) { return this.impl.workspaceCreateEvent(...args); }
   workspacePick(...args: Parameters<UserSecretAuthority["workspacePick"]>) { return this.impl.workspacePick(...args); }
+  workspaceExportSlides(...args: Parameters<UserSecretAuthority["workspaceExportSlides"]>) { return this.impl.workspaceExportSlides(...args); }
   providerPresence() { return this.impl.providerPresence(); }
   domainPaidReady(...args: Parameters<UserSecretAuthority["domainPaidReady"]>) { return this.impl.domainPaidReady(...args); }
   domainGenerate(...args: Parameters<UserSecretAuthority["domainGenerate"]>) { return this.impl.domainGenerate(...args); }
