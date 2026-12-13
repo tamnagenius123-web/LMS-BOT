@@ -201,7 +201,7 @@ a.verb { text-decoration: none; }
 .rb-wrap summary { list-style: none; display: inline-flex; cursor: pointer; }
 .rb-wrap summary::-webkit-details-marker { display: none; }
 .rb-host { margin-top: 10px; font-size: 13px; }
-.sess-row select { height: 28px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); padding: 0 6px; }
+.sess-row select { height: 28px; border-radius: 8px; border: 1px solid var(--field-edge); background: var(--field); padding: 0 6px; }
 .steps .step .t-mono { margin-left: auto; color: var(--muted); }
 
 /* ---------- the agent pill (top bar, every view): the one mascot per screen rides on its left end like a sticker on
@@ -244,7 +244,7 @@ a.verb { text-decoration: none; }
 .lms-dialog__title { font-family: var(--f-px); font-weight: 800; font-size: 22px; letter-spacing: -.01em; }
 .lms-dialog__close { background: var(--field); border: 1px solid var(--line); box-shadow: var(--bevel); }
 .lms-field { font-family: var(--f-tag); font-weight: 700; font-size: 12px; color: var(--ink-soft); }
-.lms-field input, .lms-field select, .lms-field textarea { border-radius: var(--r-md); background: var(--field); border-color: var(--line); box-shadow: var(--bevel); font-family: var(--f-ui); }
+.lms-field input, .lms-field select, .lms-field textarea { border-radius: var(--r-md); background: var(--field); border-color: var(--field-edge); box-shadow: var(--bevel); font-family: var(--f-ui); }
 .lms-field input:focus-visible, .lms-field textarea:focus-visible, .lms-field select:focus-visible { outline: 2px solid var(--ink); box-shadow: 0 0 0 5px var(--acc); }
 .lms-btn { border-radius: var(--r-md); font-family: var(--f-ui); background: var(--ink); color: var(--pane); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(10,12,18,.3); }
 .lms-btn--primary { background: var(--acc); color: var(--acc-ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.6), inset 0 0 0 1px rgba(10,12,18,.14); }
@@ -274,7 +274,7 @@ mark.lms-mark { background: var(--acc); color: var(--acc-ink); box-shadow: none;
 .set-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .set-pane { padding: 14px 16px 16px; }
 .set-pane h3 { margin: 0 0 8px; }
-.set-pane select { height: 30px; border-radius: var(--r-sm, 8px); border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; padding: 0 8px; }
+.set-pane select { height: 30px; border-radius: var(--r-sm, 8px); border: 1px solid var(--field-edge); background: var(--field); color: var(--ink); font: inherit; padding: 0 8px; }
 .set-why { margin: 0 0 8px; overflow-wrap: anywhere; }
 .set-verbatim { color: var(--ink-soft); }
 .set-pane .tool-map { margin-top: 2px; }
