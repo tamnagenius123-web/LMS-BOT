@@ -158,6 +158,7 @@ export async function exportSlides(deck: unknown, fetcher: typeof fetch = fetch)
     if (response.ok) return parseSlidesExport(data) ?? { status: "failed", reason: "Slides 결과를 읽지 못했어요. Drive에서 직접 확인해 주세요." };
     if (response.status === 401) return { status: "failed", reason: "먼저 학생 계정으로 로그인해 주세요." };
     if (response.status === 400) return { status: "failed", reason: "이 발표 자료는 Slides로 옮길 수 없는 형식이에요." };
+    if (response.status === 413) return { status: "failed", reason: "발표 자료가 너무 커서 Slides로 옮기지 않았어요. 복습 노트를 나눠서 만들어 주세요." };
     if (response.status === 409) return { status: "failed", reason: data?.code === "scope_not_granted"
       ? "Drive 권한을 허용하지 않아 Slides를 만들지 않았어요. 설정 · Google Workspace에서 다시 연결해 주세요."
       : REFUSALS[String(data?.code)] ?? "요청을 처리하지 않았어요." };
