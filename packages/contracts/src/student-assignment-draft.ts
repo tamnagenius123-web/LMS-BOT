@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { studentNotebookPinSchema } from "./student-notebooks.js";
+import { taskRunIdSchema } from "./task-run.js";
 
 const hash = z.string().regex(/^[a-f0-9]{64}$/);
 export const assignmentSpanSchema = z.strictObject({
@@ -11,6 +12,8 @@ export const assignmentModelDraftSchema = z.strictObject({
 export const assignmentDraftSchema = z.strictObject({
   draft: studentNotebookPinSchema, draftHash: hash, title: z.string().min(1).max(160), body: z.string().min(1).max(32_000),
   evidence: z.array(assignmentSpanSchema.extend({sourceRef: studentNotebookPinSchema})).min(1).max(24),
+  // TF02: the ratable run of this generation, present in route responses only.
+  runId: taskRunIdSchema.optional(),
 });
 export type AssignmentDraft = z.infer<typeof assignmentDraftSchema>;
 

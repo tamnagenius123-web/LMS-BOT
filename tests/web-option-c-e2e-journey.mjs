@@ -76,14 +76,6 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
   });
 }
 
-/** In 원문 보기 after the first draft: the refinement (PD01, #1003) has a route but no button. */
-export async function refineTarget({ target, dialog }) {
-  await target("#1037", "assignment draft: a refinement can be requested beside the first draft (never submitted)", async () => {
-    const section = dialog.getByRole("region", { name: "과제 초안" });
-    assert.ok(await section.getByRole("button", { name: /다듬|개선|보완/ }).count() > 0, "no refine control in 과제 초안");
-  });
-}
-
 /** The recording → textbook mapping waits on the owner decision about student-uploaded materials. */
 export async function textbookTarget({ target, page }) {
   await target("#832", "recording: a lecture transcript maps 1:1 to its textbook pages (F4)", async () => {

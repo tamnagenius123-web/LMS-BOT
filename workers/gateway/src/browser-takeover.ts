@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { takeoverLeaseSchema, type browserScopeSchema, type TakeoverLease } from "../../../packages/contracts/src/browser.js";
 import type { AuthStateSlot, PortableAuthState } from "../../../packages/contracts/src/browser-auth-state.js";
-import { TAKEOVER_LEASE_MS, type BrowserSessionProof } from "../../../packages/contracts/src/browser-takeover.js";
+import { TAKEOVER_LEASE_MS, type BrowserSessionProof, type TakeoverControlPort } from "../../../packages/contracts/src/browser-takeover.js";
 import type { LoginHandoff } from "../../../packages/contracts/src/login-handoff.js";
 import { attachBrowser, handoffState, resumeWithBrowserProof } from "../../../packages/core/src/login-handoff.js";
 import type { BrowserAuthStateStore } from "../../../packages/vault/src/browser-auth-state.js";
@@ -27,15 +27,7 @@ type BrowserScope = z.infer<typeof browserScopeSchema>;
 // Expiry, browser loss, failed probe or another student never resume work.
 // Live headed-browser proof against SSU stays open until BA11 evidence.
 
-export interface TakeoverControlPort {
-  closeAdmission(newEpoch: number): Promise<void>;
-  drainDriver(): Promise<"quiescent" | "unknown">;
-  grantHumanInput(lease: TakeoverLease): Promise<void>;
-  revokeHumanInput(): Promise<"drained" | "unknown">;
-  observe(): Promise<{ observationId: string } | null>;
-  probeService(): Promise<"passed" | "failed">;
-  captureAuthState(): Promise<"committed" | "unsupported" | "failed">;
-}
+export type { TakeoverControlPort };
 
 export interface Principal { tenantId: string; userId: string }
 
