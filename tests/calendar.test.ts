@@ -17,6 +17,7 @@ import {
   CalendarStore, calendarApplyAction, calendarReadAction, isApplyCalendarInput,
 } from "../workers/digest/src/calendar.js";
 import { NoticeDigestStore, noticeDigestAction } from "../workers/digest/src/notice-digest.js";
+import { CalendarDecisionStore } from "../workers/digest/src/calendar-decision.js";
 
 // Synthetic fixtures only — no real course identifiers or notice text.
 // Weekday expectations were checked against the calendar: 2026-12-07 is
@@ -325,6 +326,97 @@ test("U98: re-applying the holder's digest keeps it confirmed and the cross-post
     byCourse.set(data.courseKey, data.status);
   }
   assert.deepEqual(Object.fromEntries(byCourse), { [COURSE]: "confirmed", [OTHER_COURSE]: "proposed" });
+});
+
+// (a)–(c): the slot rule and the student's own decisions (U82's decidedEvent). A conflict proposal names its date and
+// time, so the student can confirm it (내가 확정) or dismiss it.
+const THIRD_COURSE = "2099-1/SYN-303/03";
+const NO_DATE_BODY = "공지 내용을 정정합니다.";
+async function decidedSetup() {
+  const h = setup();
+  const decisions = new CalendarDecisionStore({ vault: h.vault, now: () => NOW, release: "test" });
+  const applyItem = async (itemId: string, body: string, course = COURSE, requestId = "req-" + itemId) => {
+    const digest = await h.extract(await h.publishNotice(itemId, body, course));
+    const out = await h.apply(applyInput(digest), requestId);
+    expectOk(out); expectNotStatus(out.value, "refused");
+    return { digest, change: out.value.changes[0] };
+  };
+  const decide = async (event: ArtifactRef, decision: "confirm" | "dismiss") => {
+    const out = await decisions.decide({ tenantId: "tenant-a", userId: "user-a", runId: "run-1", event, decision });
+    assert.equal(out.status, "decided", JSON.stringify(out));
+  };
+  const head = async (eventKey: string) => {
+    for (const ref of await h.eventHeads()) {
+      const data = (await h.vault.readRevision(ref))?.data as CalendarEventData;
+      if (data.eventKey === eventKey) return { ref, data, decision: (await decisions.heads("tenant-a", [ref]))[0]! };
+    }
+    throw new Error("no event " + eventKey);
+  };
+  return { ...h, applyItem, decide, head };
+}
+
+test("U98 (a): a date the student confirmed holds its slot, is never demoted, and a newcomer from another course stays proposed", async () => {
+  const h = await decidedSetup();
+  const holder = await h.applyItem("exam-x", DEADLINE_BODY);
+  const mine = await h.applyItem("exam-a", DEADLINE_BODY, OTHER_COURSE);
+  assert.equal(mine.change!.change, "proposed");
+  await h.decide(mine.change!.event, "confirm"); // 내가 확정
+  // The school withdraws the original holder: only the student's own decision now holds the slot.
+  await h.applyItem("exam-x", NO_DATE_BODY, COURSE, "req-exam-x-edit");
+  assert.notEqual((await h.head(holder.change!.eventKey)).data.status, "confirmed");
+  const newcomer = await h.applyItem("exam-n", DEADLINE_BODY, THIRD_COURSE);
+  assert.equal(newcomer.change!.change, "proposed");
+  const proposed = (await h.vault.readRevision(newcomer.change!.event))?.data as CalendarEventData;
+  assert.ok(proposed.reason?.startsWith("conflicts with confirmed event " + mine.change!.eventKey + " "), proposed.reason ?? "");
+  // Re-applying the student's digest would now compute another slot reason; the decided event keeps its revision.
+  const again = await h.apply(applyInput(mine.digest), "req-exam-a-again");
+  expectOk(again); expectNotStatus(again.value, "refused");
+  assert.equal(again.value.changes[0]!.change, "unchanged");
+  const after = await h.head(mine.change!.eventKey);
+  assert.deepEqual([after.ref.revisionId, after.decision.decision?.decision, after.decision.decisionStale],
+    [mine.change!.event.revisionId, "confirmed", false], "not republished, so the decision is not left stale");
+});
+
+test("U98 (b): two dates the student confirmed in one slot both stay confirmed — the student's explicit choice", async () => {
+  const h = await decidedSetup();
+  await h.applyItem("exam-x", DEADLINE_BODY);
+  const a = await h.applyItem("exam-a", DEADLINE_BODY, OTHER_COURSE);
+  const b = await h.applyItem("exam-b", DEADLINE_BODY, THIRD_COURSE);
+  await h.decide(a.change!.event, "confirm");
+  await h.decide(b.change!.event, "confirm");
+  await h.applyItem("exam-x", NO_DATE_BODY, COURSE, "req-exam-x-edit");
+  for (const [item, requestId] of [[a, "req-a-again"], [b, "req-b-again"]] as const) {
+    const again = await h.apply(applyInput(item.digest), requestId);
+    expectOk(again); expectNotStatus(again.value, "refused");
+    assert.equal(again.value.changes[0]!.change, "unchanged");
+    const now = await h.head(item.change!.eventKey);
+    assert.deepEqual([now.ref.revisionId, now.decision.decision?.decision, now.decision.decisionStale],
+      [item.change!.event.revisionId, "confirmed", false]);
+  }
+});
+
+test("U98 (c): when the holder is withdrawn, the next apply of the proposed cross-post promotes it to confirmed", async () => {
+  const h = await decidedSetup();
+  const holder = await h.applyItem("exam-x", DEADLINE_BODY);
+  const crossPost = await h.applyItem("exam-b", DEADLINE_BODY, OTHER_COURSE);
+  assert.equal(crossPost.change!.change, "proposed");
+  await h.applyItem("exam-x", NO_DATE_BODY, COURSE, "req-exam-x-edit");
+  assert.notEqual((await h.head(holder.change!.eventKey)).data.status, "confirmed");
+  const promoted = await h.apply(applyInput(crossPost.digest), "req-exam-b-again");
+  expectOk(promoted); expectNotStatus(promoted.value, "refused");
+  assert.equal(promoted.value.changes[0]!.change, "updated");
+  const data = (await h.vault.readRevision(promoted.value.changes[0]!.event))?.data as CalendarEventData;
+  assert.deepEqual([data.status, data.reason], ["confirmed", null]);
+});
+
+test("U98 (c): a dismissed proposal holds no slot, so once the holder is withdrawn a newcomer confirms", async () => {
+  const h = await decidedSetup();
+  await h.applyItem("exam-x", DEADLINE_BODY);
+  const set = await h.applyItem("exam-a", DEADLINE_BODY, OTHER_COURSE);
+  await h.decide(set.change!.event, "dismiss");
+  await h.applyItem("exam-x", NO_DATE_BODY, COURSE, "req-exam-x-edit");
+  const newcomer = await h.applyItem("exam-n", DEADLINE_BODY, THIRD_COURSE);
+  assert.equal(newcomer.change!.change, "created");
 });
 
 test("cross-tenant dispatch is denied and malformed inputs fail exact-shape validation", async () => {
