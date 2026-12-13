@@ -44,3 +44,53 @@ test("forbidden overview clears visible drafts and disables manual reload", asyn
   assert.equal(await source.confirmStudy!(pin), false);
   assert.equal(calls, 1);
 });
+
+// U51.1: the whole study unit, each block traced to its 원문.
+import { readDraftPage, readStudySource, studyBlockLabel, studyExcerpt, type StudyAnchor } from "../apps/web/src/live/study-drafts.js";
+
+const ev = (anchor: StudyAnchor) => ({ artifactId: "raw/notice-1", revisionId: "n1", anchor });
+const unitRow = { ...row, units: [{ unitId: "u1", header: "1단원", cue: "오늘 볼 것", summary: "요약", readCheck: "읽었나요?",
+  body: [{ kind: "quote", text: "기말은 12월", evidence: ev({ kind: "span", start: 3, end: 10 }) },
+    { kind: "generated-interpretation", text: "해설", evidence: ev({ kind: "body" }) }],
+  selfTest: [{ question: "언제?", answer: "12월", evidence: ev({ kind: "body" }) }],
+  checkpoints: [{ text: "날짜 확인", evidence: ev({ kind: "page", page: 4 }) }] }] };
+
+test("the draft page keeps the whole unit and every block's evidence", async () => {
+  const page = await readDraftPage(async () => Response.json({ drafts: [unitRow], cursor: null }));
+  const unit = page!.drafts[0]!.units[0]!;
+  assert.equal(unit.cue, "오늘 볼 것");
+  assert.equal(unit.readCheck, "읽었나요?");
+  assert.deepEqual(unit.body[0]!.evidence, ev({ kind: "span", start: 3, end: 10 }));
+  assert.deepEqual(unit.checkpoints[0]!.evidence?.anchor, { kind: "page", page: 4 });
+});
+
+test("a block's 원문 is read by its draft and evidence pins only, and an unreadable one is said", async () => {
+  let sent: Record<string, unknown> = {};
+  const source = { kind: "notice", title: "기말 공지", text: "공지: 기말은 12월 셋째 주", observedAt: "2026-09-01T00:00:00Z", segments: [] };
+  const shown = await readStudySource(async (_u, init) => { sent = JSON.parse(String(init!.body)); return Response.json(source); },
+    pin, ev({ kind: "span", start: 3, end: 10 }));
+  assert.deepEqual(shown, source);
+  assert.equal(sent.action, "source");
+  assert.deepEqual(sent.draft, pin);
+  assert.deepEqual(sent.evidence, { artifactId: "raw/notice-1", revisionId: "n1" }, "the anchor stays in the page");
+  assert.equal(await readStudySource(async () => new Response(null, { status: 404 }), pin, ev({ kind: "body" })), null);
+  assert.equal(await readStudySource(async () => new Response(null, { status: 401 }), pin, ev({ kind: "body" })), "session_expired");
+});
+
+test("labels say who said it; a block without evidence is generated and never a quote", () => {
+  assert.equal(studyBlockLabel({ kind: "quote", evidence: ev({ kind: "body" }) }), "인용 · 교수 발언 그대로");
+  assert.equal(studyBlockLabel({ kind: "professor-interpretation", evidence: ev({ kind: "body" }) }), "교수 해석 · 원문 그대로");
+  assert.equal(studyBlockLabel({ kind: "generated-interpretation", evidence: ev({ kind: "body" }) }), "생성된 해설");
+  assert.equal(studyBlockLabel({ kind: "body", evidence: ev({ kind: "body" }) }), "본문 정리");
+  assert.equal(studyBlockLabel({ kind: "quote", evidence: null }), "생성된 해설 · 근거 없음");
+});
+
+test("the excerpt marks the cited span, lists the cited transcript time, and names a page", () => {
+  const source = { kind: "notice", title: "t", text: "공지: 기말은 12월 셋째 주", observedAt: "2026-09-01T00:00:00Z", segments: [] };
+  assert.deepEqual(studyExcerpt(source, { kind: "span", start: 4, end: 11 }), { before: "공지: ", mark: "기말은 12월", after: " 셋째 주" });
+  const talk = { ...source, kind: "transcript", segments: [{ startSeconds: 0, endSeconds: 5, text: "안녕" },
+    { startSeconds: 60, endSeconds: 75, text: "시험 범위는 3장" }] };
+  assert.deepEqual(studyExcerpt(talk, { kind: "time", startSeconds: 62, endSeconds: 70 }), { before: "01:00–01:15 ", mark: "시험 범위는 3장", after: "" });
+  assert.deepEqual(studyExcerpt(source, { kind: "body" }), { before: "", mark: "", after: "공지: 기말은 12월 셋째 주" });
+  assert.equal(studyExcerpt(null, { kind: "page", page: 4 }), null);
+});

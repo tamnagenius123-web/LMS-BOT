@@ -2,6 +2,7 @@ import { expiredBlock, SESSION_EXPIRED } from "./session-expired.js";
 import { loadMappingSummary, type MappingSummaryLoad } from "./alignment-client.js";
 import type { RecordingMappingSummary } from "../../../../packages/contracts/src/offline-mapping-wire.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
+import { readStudySource, studyBlockLabel, studyExcerpt, type DraftPin, type StudyEvidence } from "./study-drafts.js";
 
 export function studyPageLink(vm: ViewModel): string {
   return vm.source === "live" && vm.availability.study.state !== "unavailable"
@@ -27,12 +28,28 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
     const card = el("section", "");
     card.append(el("h2", row.title), el("p", row.courseKey + " · " + row.weekKey),
       el("p", row.overview), el("small", "초안 " + row.draft.revisionId));
+    const trace = traceTo(doc, card, row.draft, announce);
     for (const unit of row.units) {
+      // U51.1: the whole unit in F5-R2 order, every block labelled by who said it and linked to its 원문
       const section = el("section", "");
-      section.append(el("h3", unit.header), el("p", unit.summary));
-      for (const point of unit.checkpoints) section.append(el("p", point.text));
+      section.append(el("h3", unit.header));
+      if (unit.cue) { const cue = el("p", unit.cue); cue.className = "lms-study-cue"; section.append(cue); }
+      for (const block of unit.body) {
+        const item = el("div", ""), kind = block.evidence ? block.kind : "generated-interpretation";
+        item.dataset.studyBlock = ""; item.dataset.studyKind = kind;
+        const label = el("small", studyBlockLabel(block));
+        item.append(label, kind === "quote" ? el("blockquote", block.text) : el("p", block.text), ...trace(block.evidence, studyBlockLabel(block)));
+        section.append(item);
+      }
+      section.append(el("p", unit.summary));
+      if (unit.readCheck) { const check = el("p", "읽기 확인 · " + unit.readCheck); check.className = "lms-study-readcheck"; section.append(check); }
+      for (const point of unit.checkpoints) {
+        const item = el("div", ""); item.dataset.studyCheck = "";
+        item.append(el("p", point.text), ...trace(point.evidence, "체크포인트")); section.append(item);
+      }
       for (const quiz of unit.selfTest) {
-        const detail = el("details", ""); detail.append(el("summary", quiz.question), el("p", quiz.answer)); section.append(detail);
+        const detail = el("details", ""); detail.dataset.studyQuiz = "";
+        detail.append(el("summary", quiz.question), el("p", quiz.answer), ...trace(quiz.evidence, "자기 점검")); section.append(detail);
       }
       card.append(section);
     }
@@ -71,6 +88,42 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
     const more = el("button", "다음 초안 보기"); more.type = "button";
     more.onclick = () => { void source.pageStudy?.(page.cursor!); }; box.append(more);
   }
+}
+
+/** U51.1: the 원문 link of one block. A page anchor is named (교재 p.N) without a read; any other evidence opens one
+ *  source region per draft card, read through the draft that cites it, with the cited span marked. Closing it returns
+ *  focus to the block's button. A block without evidence gets no link. */
+function traceTo(doc: Document, card: HTMLElement, draft: DraftPin, announce: (value: string) => void) {
+  let region: HTMLElement | null = null, pending = 0;
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "") => { const n = doc.createElement(tag); n.textContent = text; return n; };
+  return (evidence: StudyEvidence, what: string): HTMLElement[] => {
+    if (!evidence) return [];
+    if (evidence.anchor.kind === "page") return [el("span", `교재 p.${evidence.anchor.page}`)];
+    const open = el("button", "원문 보기"); open.type = "button";
+    open.setAttribute("aria-label", `${what} 원문 보기`);
+    open.addEventListener("click", async () => {
+      const ticket = ++pending;
+      region?.remove();
+      const box = el("section"), heading = el("h4", "원문"), status = el("p", "원문을 불러오고 있어요…"), close = el("button", "원문 닫기");
+      box.dataset.studySource = ""; box.setAttribute("role", "region"); box.setAttribute("aria-label", "선택한 블록의 원문");
+      heading.tabIndex = -1; status.setAttribute("role", "status"); close.type = "button";
+      close.addEventListener("click", () => { box.remove(); if (region === box) region = null; if (open.isConnected) open.focus(); });
+      box.append(heading, status, close);
+      (open.closest("[data-study-block], [data-study-check], [data-study-quiz]") ?? card).after(box);
+      region = box; heading.focus();
+      const source = await readStudySource(fetch, draft, evidence);
+      if (ticket !== pending || !box.isConnected) return;
+      if (source === "session_expired") { status.replaceWith(expiredBlock(doc)); announce(SESSION_EXPIRED.headline); return; }
+      if (!source) { status.textContent = "이 원문을 지금 열 수 없어요. 저장된 원문이 바뀌었거나 지워졌을 수 있어요."; return; }
+      const part = studyExcerpt(source, evidence.anchor)!;
+      heading.textContent = `원문 · ${source.title}`;
+      const quote = el("p"); quote.append(part.before);
+      if (part.mark) quote.append(el("mark", part.mark));
+      quote.append(part.after);
+      status.replaceWith(quote);
+    });
+    return [open];
+  };
 }
 
 // U48.1: 교재 위치 · 오프라인 매핑, one line per attributed recording. The review
