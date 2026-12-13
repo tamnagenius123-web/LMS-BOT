@@ -1,4 +1,4 @@
-import type { ResponseLogEntry } from "../../contracts/src/exam-prep.js";
+import { scorableResponses, type ExamItem, type ResponseLogEntry } from "../../contracts/src/exam-prep.js";
 import {
   assertLearnerEntry,
   type LearnerEntry, type MemoryProposal,
@@ -21,10 +21,11 @@ export async function diagnoseWeakness(input: {
   tenantId: string;
   courseKey: string;
   responses: readonly ResponseLogEntry[];
+  items: readonly ExamItem[]; // SK05.1: only responses to a validated item, at the revision answered, are evidence
   createdAt: string;
 }): Promise<readonly WeaknessDiagnosis[]> {
   const byTopic = new Map<string, ResponseLogEntry[]>();
-  for (const response of input.responses) {
+  for (const response of scorableResponses(input.responses, input.items)) {
     const rows = byTopic.get(response.topic) ?? [];
     rows.push(response);
     byTopic.set(response.topic, rows);
