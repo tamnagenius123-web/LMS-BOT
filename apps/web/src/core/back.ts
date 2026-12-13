@@ -13,7 +13,7 @@
 const KEY = "cOverlay";
 interface Entry { id: number; close: () => void }
 const stack: Entry[] = [];
-let seq = 0, pops = 0;
+let seq = 0, pops = 0, installed = 0;
 const after: (() => void)[] = [];
 const stateId = (s: unknown): number => {
   const v = typeof s === "object" && s !== null ? (s as Record<string, unknown>)[KEY] : undefined;
@@ -32,13 +32,16 @@ function onPop(e: PopStateEvent) {
 /** Starts listening; returns the remover. Called once when option C mounts. */
 export function installOverlayHistory(target: Window): () => void {
   target.addEventListener("popstate", onPop);
+  installed++;
   // a reload keeps history.state but not the overlay: leave the leftover entry
   if (stateId(history.state)) { pops++; history.back(); }
-  return () => { target.removeEventListener("popstate", onPop); stack.length = 0; pops = 0; after.length = 0; };
+  return () => { target.removeEventListener("popstate", onPop); installed = Math.max(0, installed - 1); stack.length = 0; pops = 0; after.length = 0; };
 }
 
-/** An overlay opened: takes a history entry. `close` closes it without touching history (Back already did). */
+/** An overlay opened: takes a history entry. `close` closes it without touching history (Back already did). Without
+ *  installOverlayHistory (an option that does not take part) nothing is pushed and the id is 0. */
 export function overlayOpened(close: () => void): number {
+  if (!installed) return 0;
   const id = ++seq;
   history.pushState({ ...(typeof history.state === "object" && history.state ? history.state : {}), [KEY]: id }, "");
   stack.push({ id, close });
@@ -57,3 +60,25 @@ export function overlayClosed(id: number, then?: () => void): void {
 
 /** Runs `fn` once every pending pop has landed (at once when none is pending). */
 export function afterOverlayPops(fn: () => void): void { if (pops) after.push(fn); else fn(); }
+
+/** DP04.17: a core <dialog> takes part. `opened()` right after showModal(): the entry is pushed once any pending pop
+ *  has landed (a dialog opened by closing another). Esc, the scrim or a close button pop it again through the
+ *  dialog's close event; `close(then)` closes from code and runs `then` (a navigation) after the pop has landed. */
+export function dialogHistory(d: HTMLDialogElement): { opened(): void; close(then?: () => void): void } {
+  let id = 0, quiet = false;
+  d.addEventListener("close", () => {
+    const was = id; id = 0;
+    if (quiet) { quiet = false; return; }
+    if (was) overlayClosed(was);
+  });
+  return {
+    opened: () => afterOverlayPops(() => {
+      if (d.open && !id) id = overlayOpened(() => { quiet = true; id = 0; d.close(); });
+    }),
+    close(then) {
+      const was = id; id = 0;
+      if (d.open) { quiet = true; d.close(); }
+      if (was) overlayClosed(was, then); else then?.();
+    },
+  };
+}
