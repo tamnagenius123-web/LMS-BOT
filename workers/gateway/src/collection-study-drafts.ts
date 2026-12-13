@@ -3,6 +3,7 @@ import type { StudentCollectionAuthority, StudentCollectionResult } from "../../
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { collectionNamespace } from "../../../packages/vault/src/collection-store.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
+import type { TaskRunInput } from "../../../packages/vault/src/task-telemetry.js";
 import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-store.js";
 import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "../../study/src/round-evidence.js";
 import { isAppTenant } from "./durable/authority-scope.js";
@@ -18,6 +19,14 @@ interface StudyCollectionContext {
   authorize(): Promise<void>;
   authority: StudentCollectionAuthority;
   ready(): Promise<boolean>;
+  // TF01: one run record per study build attempt, under the build run id the draft carries.
+  recordRun?(run: TaskRunInput): Promise<unknown>;
+}
+
+const korean = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" });
+async function record(context: StudyCollectionContext, run: Omit<TaskRunInput, "taskType" | "day">): Promise<void> {
+  // A telemetry fault never changes the study round.
+  try { await context.recordRun?.({ ...run, taskType: "study-page", day: korean.format(new Date()) }); } catch {}
 }
 
 export async function runStudyDraftsAfterCollection(context: StudyCollectionContext): Promise<void> {
@@ -68,14 +77,28 @@ async function buildSnapshot(context: StudyCollectionContext, objects: ObjectSto
     if (wait && new TextDecoder().decode(wait.body) === day) { complete = false; continue; }
     const requestId = wait ? runId + "/" + day : runId;
     await authorize();
+    const started = Date.now();
     const response = await study.fetch(new Request("https://study.internal/actions", {
       method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ ...owner, authority, requestId, actionId: "study-page-builder.build", pluginId: "study-page-builder",
         input: { ...owner, ...pack, runId, collectionSnapshot: ref }, resourceRefs: pack.members }),
     }));
     // The action audit reserves the stable key before any model use, including across concurrent deliveries.
-    if (!response.ok) { complete = false; continue; }
-    const result = await response.json() as { ok?: boolean; value?: { status?: string; draft?: { tenantId?: string; artifactId?: string } } };
+    const durationMs = Math.max(0, Date.now() - started);
+    const failure = (attemptId: string, failureCause: TaskRunInput["failureCause"]) =>
+      record(context, { attemptId, outcome: "failure", failureCause, route: null, model: null, settledUSD: 0, durationMs });
+    if (!response.ok) { await failure(`${runId}#unknown/${day}`, "unknown_outcome"); complete = false; continue; }
+    const result = await response.json() as { ok?: boolean; value?: { status?: string; draft?: { tenantId?: string; artifactId?: string };
+      cost?: { route?: unknown; model?: unknown; accountedUSD?: unknown } } };
+    const status = result.ok ? result.value?.status : undefined, cost = result.value?.cost;
+    if (status === "draft" || status === "failed") {
+      const settledUSD = typeof cost?.accountedUSD === "number" && Number.isFinite(cost.accountedUSD) && cost.accountedUSD >= 0 ? cost.accountedUSD : 0;
+      await record(context, { attemptId: runId, outcome: status === "draft" ? "success" : "failure",
+        failureCause: status === "draft" ? null : "parse_error", route: typeof cost?.route === "string" ? cost.route : null,
+        model: typeof cost?.model === "string" ? cost.model : null, settledUSD, durationMs });
+    } else if (status === "waiting_budget") await failure(`${runId}#wait/${day}`, "policy_refusal");
+    else if (status === "refused") await failure(runId, "policy_refusal");
+    else await failure(`${runId}#unknown/${day}`, "unknown_outcome");
     if (result.ok && result.value?.status === "waiting_budget") {
       await objects.putIfMatch(budgetKey, new TextEncoder().encode(day), wait?.etag ?? null);
       complete = false; continue;
