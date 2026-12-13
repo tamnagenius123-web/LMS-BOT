@@ -96,7 +96,7 @@ export function cssTokens(): string {
   return `:root{--lms-ease-out:${EASE.out};--lms-ease-in-out:${EASE.inOut};--lms-ease-sheet:${EASE.sheet};`
     + `--lms-dur-hover:${DUR.hover}ms;--lms-dur-press:${DUR.press}ms;--lms-dur-quick:${DUR.quick}ms;--lms-dur-popover:${DUR.popover}ms;`
     + `--lms-dur-card:${DUR.card}ms;--lms-dur-panel:${DUR.panel}ms;--lms-dur-page:${DUR.page}ms;--lms-dur-sheet:${DUR.sheet}ms;`
-    + `--lms-dur-reveal:${DUR.reveal}ms;--lms-dur-agent:${DUR.agent}ms;--lms-dur-hold:${DUR.hold}ms;--lms-press-scale:${PRESS_SCALE};`
+    + `--lms-dur-reveal:${DUR.reveal}ms;--lms-dur-agent:${DUR.agent}ms;--lms-dur-hold:${DUR.hold}ms;--lms-dur-reduced-fade:${DUR.reducedFade}ms;--lms-press-scale:${PRESS_SCALE};`
     + `--lms-spring-settle:${SPRING.settle.easing};--lms-spring-settle-dur:${SPRING.settle.duration}ms;`
     + `--lms-spring-snap:${SPRING.snap.easing};--lms-spring-snap-dur:${SPRING.snap.duration}ms;`
     + `--lms-stagger:${STAGGER.step}ms;--lms-stagger-cap:${STAGGER.cap}ms}`;

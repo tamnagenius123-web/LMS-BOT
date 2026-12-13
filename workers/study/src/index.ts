@@ -1,11 +1,12 @@
-// Study worker (README: 스터디 페이지 생성). Live entrypoint: /health
-// plus POST /actions through the shared worker entrypoint, dispatching
-// the composition's registrations (publish/read/mark progress, and page
-// building when the model port is bound) through the action gateway.
-// Answers 503 worker_unavailable until the composition ports are bound.
-import { createWorkerFetch } from "../../../packages/core/src/worker-entrypoint.js";
+import { createWorkerFetch, healthOnlyHttp, resolveDomainPorts } from "../../../packages/core/src/worker-entrypoint.js";
 import { composeStudyActions, type StudyPorts } from "./composition.js";
 
-export default {
-  fetch: createWorkerFetch<StudyPorts>({ worker: "study", compose: composeStudyActions }),
+const actionsFetch = createWorkerFetch<StudyPorts>({ worker: "study", compose: composeStudyActions });
+
+export const studyService = {
+  fetch(request: Request, env: StudyPorts = {}): Promise<Response> {
+    return actionsFetch(request, resolveDomainPorts(env));
+  },
 };
+
+export default healthOnlyHttp("study");

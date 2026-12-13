@@ -1,0 +1,1 @@
+2026-11-30 01:18 KST	Reserve BA03.2 on the LMS-BOT roadmap	BA03.1 and B02 are merged; serialize writes to the existing paid counter and use synthetic tests only	dots / Codex W2	COLLABORATION.md; BROWSER_AGENT_ROADMAP_ADDENDUM.md BA03.2; packages/vault/src/paid-counter.ts

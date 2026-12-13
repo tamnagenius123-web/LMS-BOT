@@ -1,0 +1,169 @@
+/* LMS-BOT v3 · trial B 「스튜디오」 — tokens.
+   Load order: vendor/ui-library/css/tokens.css (library, byte-identical, sha1 6ef2d1e1)
+             → vendor/ui-library/css/components.css (library, byte-identical, sha1 7946e308)
+             → this file (re-points the LIBRARY's own variable names to the graphite studio ladder,
+               so every library component — .think/.orb, .agent-card/.status, .gantt/.bar, .event/.now-line,
+               .hold-btn, .ci-chip, .composer, .tree, .tool-map, .rule/.token, .belt — renders in the studio look)
+             → app.css.
+   Faces are binding (type system B). Accent is the owner's lime decision (builder_brief.txt:18):
+   one lime, fill with black text or on dark only. */
+
+/* ---------- faces (noonnu rules, copied from type/css/fonts-b.css) ---------- */
+@font-face { font-family: 'Yidstreet'; src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2110@1.0/YdestreetL.woff2') format('woff2'); font-weight: 300; font-display: swap; }
+@font-face { font-family: 'Yidstreet'; src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2110@1.0/YdestreetB.woff2') format('woff2'); font-weight: 700; font-display: swap; }
+@font-face { font-family: 'AstaSansVariable'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611030109@font-variable-1595/variable-1595/AstaSans-Variable.woff2') format('woff2'); font-weight: 300 800; font-display: swap; }
+@font-face { font-family: 'MonoplexKr'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611111742@monoplex-kr/monoplex-kr/MonoplexKR-ExtraLight.woff2') format('woff2'); font-weight: 200; font-display: swap; }
+@font-face { font-family: 'MonoplexKr'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611111742@monoplex-kr/monoplex-kr/MonoplexKR-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'MonoplexKr'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611111742@monoplex-kr/monoplex-kr/MonoplexKR-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+/* derived (type system B): Latin/digits only, so Hangul, spaces and · stay in Asta */
+@font-face { font-family: 'StudioMono'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611111742@monoplex-kr/monoplex-kr/MonoplexKR-Regular.woff2') format('woff2'); font-weight: 400; font-display: swap; unicode-range: U+0021-007E, U+2013, U+2014, U+2192; }
+@font-face { font-family: 'StudioMono'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611111742@monoplex-kr/monoplex-kr/MonoplexKR-Medium.woff2') format('woff2'); font-weight: 500; font-display: swap; unicode-range: U+0021-007E, U+2013, U+2014, U+2192; }
+@font-face { font-family: 'KcalliAutumnGothic'; src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2610102356@kcalli/kcalli/KcalliAutumnGothic.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  /* type */
+  --f-display: 'Yidstreet', 'AstaSansVariable', sans-serif;
+  --f-ui: 'AstaSansVariable', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  --f-num: 'MonoplexKr', 'AstaSansVariable', monospace;
+  --f-mono: 'StudioMono', 'AstaSansVariable', monospace;
+  --f-sticky: 'KcalliAutumnGothic', 'AstaSansVariable', sans-serif;
+
+  /* graphite ladder (raycast/DESIGN.md:4 "faint surface ladder … hairline 1px borders") */
+  --canvas: #08090b;     /* outside the panel */
+  --side: #0a0b0d;       /* sidebar sits on the canvas */
+  --panel: #0e0f12;      /* the inset main panel */
+  --field: #111216;
+  --card: #15161a;
+  --card-2: #191a1f;     /* hover / raised */
+  --card-3: #1f2026;
+  --hl: rgba(255,255,255,.045); /* inner top highlight instead of shadow theatre */
+  --line: #23252b;
+  --line-soft: #1b1c21;
+  --line-strong: #34363e;
+  --ink: #ededea;
+  --ink-hi: #fbfbf8;
+  --ink-soft: #b5b7be;
+  --muted: #80828b;
+  --faint: #5b5d66;
+
+  /* the one accent — owner decision: lime family. Worn by the agent (cursor, tag, orb, ghost wires,
+     파생 chip) and the single lit object. Never text/thin lines on light surfaces. */
+  --lime: #d4ff3f;
+  --lime-ink: #0a0b0d;
+  --lime-soft: rgba(212,255,63,.10);
+  --lime-line: rgba(212,255,63,.55);
+  --lime-text: #e4ff8a;      /* lime used as text, dark theme only */
+  --wire-agent: #d4ff3f;     /* agent ghost wires */
+  --lit: #d4ff3f;            /* the single lit object */
+
+  /* needs-you: rule, chip and the 인증 대기 outline only */
+  --need: #ff6a3d;
+  --need-ink: #0a0b0d;
+  --need-text: #ff9470;
+  --need-soft: rgba(255,106,61,.12);
+
+  /* states (glyph + word carry meaning, colour only supports) */
+  --ok-c: #5fd99a; --ok-bg: rgba(95,217,154,.11);
+  --run-c: #9db8ff; --run-bg: rgba(157,184,255,.12);
+  --fail-c: #ff8a8f; --fail-bg: rgba(255,138,143,.11);
+  --wait-c: #a9abb3; --wait-bg: rgba(255,255,255,.05);
+
+  /* course pastels lifted for dark */
+  --c-sky: #9db8ff; --c-lilac: #b9a8ff; --c-peach: #ffb98f; --c-mint: #8fe0b5; --c-lemon: #e9df8a; --c-rose: #ff9fc0;
+  --tint: 13%;
+
+  /* stickies: pale paper that sits ON the dark surface */
+  --st-mint: #cdebd9; --st-peach: #f6d9c6; --st-lilac: #ddd5f6; --st-sky: #d3def8; --st-lemon: #efe9b9; --st-rose: #f5d3df;
+  --st-ink: #15191a;
+
+  --board-bg: #0c0d10;
+  --board-dot: #24262d;
+  --wire: #8d9099;
+
+  --shadow-card: inset 0 1px 0 var(--hl), 0 12px 30px -16px rgba(0,0,0,.8);
+  --shadow-pop: inset 0 1px 0 rgba(255,255,255,.06), 0 24px 60px -18px rgba(0,0,0,.85), 0 0 0 1px rgba(255,255,255,.04);
+  --shadow-lift: 0 30px 50px -18px rgba(0,0,0,.9), 0 6px 14px -6px rgba(0,0,0,.6);
+
+  --r-xs: 5px; --r-sm: 7px; --r-md: 10px; --r-lg: 14px; --r-xl: 18px;
+
+  /* ---- library variable names re-pointed (ui-library/css/tokens.css:5-50) ---- */
+  --bg: var(--panel);
+  --bg-warm: var(--field);
+  --surface: var(--card);
+  --surface-2: var(--card-2);
+  --sidebar: var(--side);
+  --accent: var(--lime);
+  --accent-hover: #e2ff74;
+  --accent-soft: var(--lime-soft);
+  --accent-text: var(--lime-text);
+  --cta: #ededea;                 /* white plate (raycast/DESIGN.md:4 "a single white CTA pill") */
+  --ok: var(--ok-c); --ok-soft: var(--ok-bg);
+  --warn: var(--wait-c); --warn-soft: var(--wait-bg);
+  --danger: var(--fail-c); --danger-soft: var(--fail-bg);
+  --info: var(--run-c); --info-soft: var(--run-bg);
+  --lilac: color-mix(in srgb, var(--c-lilac) var(--tint), var(--card));
+  --mint: color-mix(in srgb, var(--c-mint) var(--tint), var(--card));
+  --peach: color-mix(in srgb, var(--c-peach) var(--tint), var(--card));
+  --lemon: color-mix(in srgb, var(--c-lemon) var(--tint), var(--card));
+  --sky: color-mix(in srgb, var(--c-sky) var(--tint), var(--card));
+  --rose: color-mix(in srgb, var(--c-rose) var(--tint), var(--card));
+  --shadow: var(--shadow-pop);
+  --shadow-sm: var(--shadow-card);
+  --radius: var(--r-lg);
+  --radius-sm: var(--r-sm);
+  --font: var(--f-ui);
+  --serif: var(--f-display);
+  --mono: var(--f-mono);
+
+  /* ---- motion (MOTION.md §2; library durations kept, v3 names alias them) ---- */
+  --m-micro: var(--dur-micro);   /* 100 */
+  --m-press: 120ms;
+  --m-quick: 180ms;
+  --m-card: var(--dur-card);     /* 280 */
+  --m-panel: var(--dur-modal);   /* 350 */
+  --m-page: 480ms;
+  --m-reveal: 720ms;
+  --m-hold: 900ms;
+  --m-ambient: 2400ms;
+  --ease-out: var(--ease-enter);
+  --ease-in: var(--ease-exit);
+  --ease-io: var(--ease-move);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-reveal: cubic-bezier(0.76, 0, 0.24, 1);
+  --ease-sine: cubic-bezier(0.37, 0, 0.63, 1);
+  --spring-settle: linear(0, 0.0144, 0.0523, 0.1068, 0.1722, 0.2441, 0.3188, 0.3935, 0.4663, 0.5356, 0.6004, 0.6599, 0.714, 0.7624, 0.8053, 0.8428, 0.8753, 0.9031, 0.9266, 0.9463, 0.9625, 0.9758, 0.9865, 0.995, 1.0015, 1.0064, 1.01, 1.0124, 1.0138, 1.0144, 1.0145, 1.0141, 1.0133, 1.0122, 1.011, 1.0097, 1.0084, 1.007, 1.0058, 1.0046, 1.0036, 1.0026, 1.0018, 1.0012, 1.0006, 1.0002, 0.9999, 0.9996, 1);
+  --spring-snap: linear(0, 0.0197, 0.0711, 0.1438, 0.2295, 0.3215, 0.4147, 0.5054, 0.5907, 0.6688, 0.7388, 0.8002, 0.8528, 0.8971, 0.9336, 0.963, 0.986, 1.0034, 1.0161, 1.0249, 1.0304, 1.0333, 1.0342, 1.0337, 1.0321, 1.0298, 1.0272, 1.0243, 1.0214, 1.0186, 1.0159, 1.0134, 1.0112, 1.0092, 1.0074, 1.0059, 1.0046, 1.0035, 1.0026, 1.0018, 1.0012, 1.0008, 1.0004, 1.0001, 0.9999, 0.9998, 0.9997, 0.9996, 1);
+  --spring-success: linear(0, 0.0207, 0.0756, 0.1549, 0.2499, 0.3533, 0.4591, 0.5625, 0.6601, 0.7492, 0.8282, 0.8962, 0.9531, 0.999, 1.0346, 1.0608, 1.0787, 1.0895, 1.0943, 1.0942, 1.0905, 1.0839, 1.0755, 1.0659, 1.0558, 1.0457, 1.036, 1.027, 1.0189, 1.0118, 1.0058, 1.001, 0.9972, 0.9944, 0.9924, 0.9912, 0.9906, 0.9905, 0.9908, 0.9914, 0.9921, 0.993, 0.9939, 0.9948, 0.9957, 0.9965, 0.9972, 0.9978, 1);
+  --stagger-micro: 28ms;
+  --stagger-cap: 400ms;
+  --agent-move: 300ms;
+  --agent-beat: 90ms;
+}
+
+/* ---------- light theme (daytime / print). Lime becomes a FILL only. ---------- */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #e9e9e5; --side: #ececE8; --panel: #f8f8f6; --field: #f1f1ee;
+  --card: #ffffff; --card-2: #f5f5f2; --card-3: #ececE8;
+  --hl: rgba(255,255,255,.9);
+  --line: #e2e2dd; --line-soft: #ececE8; --line-strong: #cfcfc9;
+  --ink: #0d0e10; --ink-hi: #000; --ink-soft: #3b3d43; --muted: #6c6e76; --faint: #9c9ea5;
+  --lime-soft: rgba(160,205,0,.14); --lime-line: #0d0e10; --lime-text: #0d0e10;
+  --wire-agent: #0d0e10; --lit: #0d0e10;
+  --need-text: #c2410c; --need-soft: rgba(255,106,61,.10);
+  --ok-c: #12844a; --ok-bg: #e3f4ea; --run-c: #2f5bd8; --run-bg: #e7edfd; --fail-c: #c8323a; --fail-bg: #fbe8e9; --wait-c: #5b5d66; --wait-bg: #efefec;
+  --c-sky: #6f8fe8; --c-lilac: #8f7ae6; --c-peach: #ea8f5a; --c-mint: #3fb67a; --c-lemon: #b9a52a; --c-rose: #e06f97;
+  --tint: 16%;
+  --board-bg: #f4f4f1; --board-dot: #d6d6d0; --wire: #6c6e76;
+  --shadow-card: 0 1px 2px rgba(13,14,16,.05), 0 0 0 1px rgba(13,14,16,.03);
+  --shadow-pop: 0 24px 60px -24px rgba(13,14,16,.35), 0 0 0 1px rgba(13,14,16,.06);
+  --shadow-lift: 0 26px 48px -20px rgba(13,14,16,.38), 0 6px 14px -6px rgba(13,14,16,.14);
+  --cta: #0d0e10;
+}
+
+/* reduced motion: the library zeroes durations (tokens.css:102-113); v3 keeps 120ms fades */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) { --m-card: 120ms; --m-panel: 120ms; --m-page: 120ms; --m-reveal: 120ms; --m-quick: 120ms; }
+}
+:root[data-motion="reduced"] { --m-card: 120ms; --m-panel: 120ms; --m-page: 120ms; --m-reveal: 120ms; --m-quick: 120ms; }

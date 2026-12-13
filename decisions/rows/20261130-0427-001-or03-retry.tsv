@@ -1,0 +1,1 @@
+2026-11-30 04:27 KST	OR03: an uncertain external effect is reconciled before retry	Transport failures may run again; the same idempotency key cannot name different work	cursor grok builder (b60b)	docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 OR03; packages/core/src/effect-retry.ts; tests/effect-retry.test.ts

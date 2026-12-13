@@ -1,0 +1,69 @@
+[
+ {
+  "name": "m2-drag",
+  "title": "M2 drag a collected item from 수집함 onto the board: lift + tilt, magnetic slot, spring snap",
+  "url": "index.html?drop=0&reset=1#board",
+  "pre": 1500,
+  "mouseEval": "(() => { const it = document.querySelector('.tray-item').getBoundingClientRect(); const m = new DOMMatrix(getComputedStyle(document.querySelector('#wbWorld')).transform); const vr = document.querySelector('#wbVp').getBoundingClientRect(); const sx = vr.left + m.e + 308*m.a, sy = vr.top + m.f + 246*m.a; const x0 = it.left+24, y0 = it.top+24; const out=[{prep:true, move:[x0,y0]},{down:true, wait:60}]; const N=26; for(let i=1;i<=N;i++){ const t=i/N, e=t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2; out.push({move:[x0+(sx+40-x0)*e, y0+(sy+30-y0)*e - Math.sin(Math.PI*t)*60], wait:28}); } out.push({wait:160},{up:true}); return out; })()",
+  "frames": 14,
+  "every": 110
+ },
+ {
+  "name": "v2-gantt",
+  "title": "V2 plan Gantt drag: predecessors (blue) / successors (violet) light up, past the deadline the connector breaks",
+  "url": "index.html?drop=0&reset=1#calendar/plan",
+  "pre": 1400,
+  "mouseEval": "(() => { const b = document.querySelector('.plan-bar[data-id=p3]').getBoundingClientRect(); const x0=b.left+40, y0=b.top+12; const out=[{prep:true,move:[x0,y0]},{down:true,wait:80}]; for(let i=1;i<=24;i++){ out.push({move:[x0+i*12, y0], wait:30}); } out.push({wait:200},{up:true}); return out; })()",
+  "frames": 12,
+  "every": 120,
+  "clip": [
+   488,
+   150,
+   940,
+   440
+  ]
+ },
+ {
+  "name": "m8-hold",
+  "title": "Hold-to-confirm on the 복습 노트 draft (bound to hash a3f9): fill sweeps 900ms, then 확정됨",
+  "url": "index.html?drop=0&reset=1#notes/study",
+  "pre": 1400,
+  "mouseEval": "(() => { const b = document.querySelector('#holdBtn').getBoundingClientRect(); return [{prep:true, move:[b.left+b.width/2, b.top+b.height/2]},{down:true, wait:1100},{up:true}]; })()",
+  "frames": 12,
+  "every": 130,
+  "clip": [
+   488,
+   700,
+   950,
+   200
+  ]
+ },
+ {
+  "name": "m10-theme",
+  "title": "M10 theme switch: circle reveal from the pressed button (View Transition)",
+  "url": "index.html?drop=0&reset=1",
+  "pre": 1200,
+  "trigger": "LMSB.play.theme()",
+  "frames": 8,
+  "every": 90
+ },
+ {
+  "name": "fleet",
+  "title": "Status strip morphs into the Agent Fleet tree (FLIP) and wires draw",
+  "url": "index.html?drop=0&reset=1",
+  "pre": 1200,
+  "setup": "window.scrollTo(0,260)",
+  "trigger": "LMSB.play.fleet()",
+  "frames": 8,
+  "every": 90
+ },
+ {
+  "name": "cand",
+  "title": "Date candidate dragged onto Thu 12/4: drop column lights, release, spring snap, becomes 'mine/confirmed'",
+  "url": "index.html?drop=0&reset=1#calendar",
+  "pre": 1400,
+  "mouseEval": "(() => { const c = document.querySelector('#cand').getBoundingClientRect(); const col = document.querySelector('.col.day[data-day=\"4\"]').getBoundingClientRect(); const x0=c.left+60, y0=c.top+30, x1=col.left+col.width/2, y1=col.top+280; const out=[{prep:true,move:[x0,y0]},{down:true,wait:60}]; for(let i=1;i<=22;i++){ const t=i/22; out.push({move:[x0+(x1-x0)*t, y0+(y1-y0)*t - Math.sin(Math.PI*t)*80], wait:26}); } out.push({wait:150},{up:true}); return out; })()",
+  "frames": 18,
+  "every": 110
+ }
+]

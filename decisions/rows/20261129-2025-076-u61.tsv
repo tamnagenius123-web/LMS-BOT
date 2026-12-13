@@ -1,0 +1,1 @@
+2026-11-29 20:25 KST	U61 합성 실행의 실제 처리 결과에서 공개할 시연 데이터만 추출한다	학생 화면과 CLI가 동일한 원문·시간표·전사·확정 일정·게시 진도를 재현하고 내부 계정 식별자를 노출하지 않도록 한다	데이터·독립 검토 팀	U61, docs/design/PRODUCTION_PLAN.md §1.2, tests/demo-readback.test.ts

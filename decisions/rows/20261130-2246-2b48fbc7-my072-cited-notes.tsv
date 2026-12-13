@@ -1,0 +1,1 @@
+2026-11-30T22:46:00+09:00	Save notebook notes as owner-scoped exact source spans, not copied source bodies or confirmed memories.	Recheck access before showing an excerpt and make repeated saves idempotent.	dots-direct (MY07.2)	tests/notebook-chat.test.ts

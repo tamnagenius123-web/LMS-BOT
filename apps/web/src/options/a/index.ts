@@ -9,12 +9,16 @@ import { initCalendar } from "./calendar.js";
 import { initGantt } from "./gantt.js";
 import { setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
+import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
 
 let current: { app: AppA; off: () => void } | null = null;
 
 function shouldDrop(): boolean {
+  // DP03.3: no curtain while core's first-run stage is up (core sets this before the option mounts); checked before
+  // drop=1 and before the day's key is spent, so the drop still plays once the stage has closed
+  if (document.documentElement.dataset.lmsOnb) return false;
   const q = new URLSearchParams(location.search);
   if (q.get("drop") === "1") return true;
   if (q.get("drop") === "0" || q.has("state")) return false;
@@ -29,6 +33,8 @@ function shouldDrop(): boolean {
 
 export const optionA: OptionUI = {
   id: "a", name: "드롭", css,
+  // 연결 lives in this option's own chrome (sidebar account, agent panel, 과목 header, ⌘K), so core hides its floating button.
+  connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
     const app = createApp(ctx);
     const wrap = document.createElement("div"); wrap.id = "app-a";
@@ -36,11 +42,11 @@ export const optionA: OptionUI = {
     wrap.innerHTML = shellHTML(app);
     initGantt(app);
     const shell = initShell(app);
-    initToday(app); initBoard(app); initNotes(app); initCalendar(app);
+    initToday(app); initBoard(app); initNotes(app); initCalendar(app); initSettings(app);
     const offModel = ctx.subscribe((m, c) => {
       shell.onChange();
       if (c.scopes.includes("plan") && app.origin !== "gantt") app.gantt.sync(true);
-      for (const mod of [app.today, app.board, app.notes, app.calendar, app.courses]) {
+      for (const mod of [app.today, app.board, app.notes, app.calendar, app.courses, app.settings]) {
         try { mod.onChange(m, c); } catch (e) { console.error(e); }
       }
     });
@@ -54,6 +60,7 @@ export const optionA: OptionUI = {
     if (!current) return;
     const { app, off } = current;
     off();
+    app.account.release();
     app.today.dispose?.();
     app.life.dispose();
     document.getAnimations().forEach(a => { try { a.cancel(); } catch { /* gone */ } });

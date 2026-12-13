@@ -1,0 +1,1 @@
+2026-11-30 02:28 KST	LIVE-01C: prove the student timetable in real Chromium over loopback	Keep HTTPS and SQLite reopen real while using only artificial accounts and time tables	dots	tests/student-overview-chromium.ts; tests/student-overview-timetable.test.ts

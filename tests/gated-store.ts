@@ -18,6 +18,7 @@ export function gatedStore(
     put: async (key, body) => { await gate("write", key); return inner.put(key, body); },
     putIfMatch: async (key, body, expected) => { await gate("write", key); return inner.putIfMatch(key, body, expected); },
     list: prefix => inner.list(prefix),
+    delete: key => inner.delete(key),
   };
   return { port, reached, release };
 }

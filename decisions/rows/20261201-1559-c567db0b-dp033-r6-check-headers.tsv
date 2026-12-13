@@ -1,0 +1,1 @@
+2026-12-01 15:59 KST	check-onboarding.mjs·check.mjs 머리말을 고친다. O1–O18, K1–K2, R3C1–R3C6과 보수 묶음(gate2 O8 d–f, gate3, gate4 O8 g1–g6, keys, connected, r3c)을 적고, K1·K2·R3C 항목을 더한다. 주석과 문서만 바뀐다.	두 머리말이 'O1–O18'만 말해서, 쓰이는 규칙 K1·K2·R3C가 목록에 없었다(audit-r2 checks-5).	claude (UI lane)	547805c0. grep 'O1–O18'으로 두 머리말 모두 새 목록을 확인했다

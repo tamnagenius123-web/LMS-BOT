@@ -202,17 +202,139 @@ test("transcript candidates anchor to their segment's span and playback range", 
   ]);
 });
 
-test("re-running extraction over the same source revision is a no-op returning the same digest revision", async () => {
+test("a repeated extraction reuses the digest before parsing its source body", async t => {
   const h = setup();
   const notice = await h.publishNotice(NOTICE_BODY);
   const first = await h.run(input(notice), "req-n1");
   expectOk(first); expectNotStatus(first.value, "refused");
+  const read = h.vault.readRevision.bind(h.vault);
+  t.mock.method(h.vault, "readRevision", async (ref: ArtifactRef) => {
+    const stored = await read(ref);
+    if (stored?.kind === "RawItem") Object.defineProperty(stored, "data", {
+      get() { throw new Error("warm extraction read the source body"); },
+    });
+    return stored;
+  });
   const second = await h.run(input(notice), "req-n2");
   expectOk(second); expectNotStatus(second.value, "refused");
   assert.deepEqual(second.value.digest, first.value.digest);
   const head = await h.vault.readHeadEntry("tenant-a", first.value.digest.artifactId);
   assert.equal(head?.sequence, 0);
+  await h.vault.deleteHead(notice.tenantId, notice.artifactId);
+  const withdrawn = await h.run(input(notice), "req-withdrawn");
+  assert.equal(withdrawn.ok, false);
 });
+
+test("a late extraction can read its old digest without replacing the new digest head", async () => {
+  const h = setup();
+  const old = await h.publishNotice(NOTICE_BODY);
+  const first = await h.run(input(old), "old");
+  expectOk(first); expectNotStatus(first.value, "refused");
+  const source = await h.vault.readRevision(old) as Artifact<RawItem>;
+  const data = { ...source.data, body: "새 일정은 12월 15일입니다." };
+  const revisionId = await hashValue(data);
+  const current = await h.vault.putArtifact({ ...source, revisionId, contentHash: revisionId, data });
+  await h.vault.commitHead(current, old.revisionId);
+  const second = await h.run(input(current), "current");
+  expectOk(second); expectNotStatus(second.value, "refused");
+  assert.equal(second.value.detail.candidates[0]?.date, "2026-12-15");
+  const late = await h.run(input(old), "late");
+  expectOk(late); expectNotStatus(late.value, "refused");
+  assert.deepEqual(late.value, first.value);
+  const head = await h.vault.readHead(current.tenantId, second.value.digest.artifactId);
+  assert.equal(head?.revisionId, second.value.digest.revisionId);
+});
+
+for (const oldKey of [undefined, "previous-extraction-profile"]) {
+  test(`a digest with ${oldKey ?? "no cache key"} is refreshed before reuse`, async () => {
+    const h = setup();
+    const notice = await h.publishNotice("과제 제출은 12월 7일까지입니다.");
+    const data: NoticeDateDigestData = {
+      source: notice, sourceKind: "notice", sourceStatus: "complete", itemId: "item-1", courseKey: COURSE,
+      referenceInstant: "2026-11-25T09:00:00+09:00", referenceBasis: "item-modified-at", candidates: [],
+      ...(oldKey ? { cacheKey: oldKey } : {}),
+    };
+    const hash = await hashValue(data);
+    const previous = await h.publish({ schemaVersion: "1", tenantId: notice.tenantId,
+      artifactId: `date-candidates/${notice.artifactId}`, revisionId: hash, kind: "NoticeDigest",
+      courseKey: COURSE, observedAt: NOW, contentHash: hash, provenance: { state: "derived", method: "fixture" },
+      state: "complete", producer: { pluginId: "notice-digest", version: "0.1.0", runId: "older", release: "test" },
+      inputRefs: [notice], evidenceRefs: [], data });
+    const refreshed = await h.run(input(notice), "refresh");
+    expectOk(refreshed); expectNotStatus(refreshed.value, "refused");
+    assert.equal(refreshed.value.detail.candidates[0]?.date, "2026-12-07");
+    assert.ok(refreshed.value.detail.cacheKey);
+    assert.notEqual(refreshed.value.detail.cacheKey, oldKey);
+    assert.deepEqual((await h.vault.readRevision(previous))?.data, data);
+  });
+}
+
+test("returning to an earlier extractor profile publishes on the latest digest parent", async () => {
+  const h = setup();
+  const notice = await h.publishNotice(NOTICE_BODY);
+  const first = await h.run(input(notice), "first-profile");
+  expectOk(first); expectNotStatus(first.value, "refused");
+  const stored = await h.vault.readRevision(first.value.digest) as Artifact<NoticeDateDigestData>;
+  const data = { ...stored.data, cacheKey: "another-profile" };
+  const hash = await hashValue(data);
+  const alternate = await h.vault.putArtifact({ ...stored, contentHash: hash, revisionId: hash, data });
+  await h.vault.commitHead(alternate, stored.revisionId);
+  const restored = await h.run(input(notice), "restored-profile");
+  expectOk(restored); expectNotStatus(restored.value, "refused");
+  assert.deepEqual(restored.value.detail, first.value.detail);
+  assert.notEqual(restored.value.digest.revisionId, stored.revisionId);
+  assert.equal((await h.vault.readHeadEntry(stored.tenantId, stored.artifactId))?.sequence, 2);
+});
+
+test("a delayed cold extraction cannot advance the digest after another source revision wins", async t => {
+  const h = setup();
+  const old = await h.publishNotice(NOTICE_BODY);
+  const source = await h.vault.readRevision(old) as Artifact<RawItem>;
+  const put = h.vault.putArtifact.bind(h.vault);
+  let newerDigest: ArtifactRef | undefined;
+  t.mock.method(h.vault, "putArtifact", async (artifact: Artifact<unknown>) => {
+    if (artifact.kind === "NoticeDigest" && artifact.inputRefs[0]?.revisionId === old.revisionId) {
+      const data = { ...source.data, body: "새 공지입니다." };
+      const revisionId = await hashValue(data);
+      const updated = await put({ ...source, revisionId, contentHash: revisionId, data });
+      await h.vault.commitHead(updated, old.revisionId);
+      const next = await h.run(input(updated), "newer");
+      expectOk(next); expectNotStatus(next.value, "refused");
+      newerDigest = next.value.digest;
+    }
+    return put(artifact);
+  });
+  const delayed = await h.run(input(old), "delayed");
+  expectOk(delayed);
+  assert.equal(delayed.value.status, "refused");
+  assert.ok(newerDigest);
+  const head = await h.vault.readHead(old.tenantId, newerDigest.artifactId);
+  assert.equal(head?.revisionId, newerDigest.revisionId);
+});
+
+for (const change of ["advance", "withdraw"]) {
+  test(`extraction refuses source ${change} during digest commit`, async t => {
+    const h = setup();
+    const old = await h.publishNotice(NOTICE_BODY);
+    const source = await h.vault.readRevision(old) as Artifact<RawItem>;
+    const commit = h.vault.commitHead.bind(h.vault);
+    t.mock.method(h.vault, "commitHead", async (ref: ArtifactRef, parent: string | null) => {
+      if (ref.artifactId.startsWith("date-candidates/")) {
+        if (change === "withdraw") await h.vault.deleteHead(old.tenantId, old.artifactId);
+        else {
+          const data = { ...source.data, body: "새 공지입니다." };
+          const revisionId = await hashValue(data);
+          const next = await h.vault.putArtifact({ ...source, data, contentHash: revisionId, revisionId });
+          await commit(next, old.revisionId);
+        }
+      }
+      return commit(ref, parent);
+    });
+    const delayed = await h.run(input(old), "delayed");
+    expectOk(delayed);
+    assert.equal(delayed.value.status, "refused");
+  });
+}
 
 test("an unsupported source kind is refused", async () => {
   const h = setup();

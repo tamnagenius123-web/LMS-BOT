@@ -12,4 +12,8 @@ export interface ObjectStorePort {
   get(key: string): Promise<StoredObject | null>;
   putIfMatch(key: string, body: Uint8Array, expectedEtag: string | null): Promise<{ etag: string } | null>;
   list(prefix: string): Promise<string[]>;
+  listPage?(prefix: string, cursor: string | undefined, limit: number): Promise<{ keys: string[]; cursor: string | null }>;
+  // Removes one key. Object bytes the vault published stay until this is
+  // called for that key; a missing key deletes nothing.
+  delete(key: string): Promise<boolean>;
 }

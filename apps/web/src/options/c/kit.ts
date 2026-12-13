@@ -61,15 +61,34 @@ export function exitAnim(el: Element | null | undefined, kf: Keyframe[], enterMs
   return anim(el, kf, { dur: Math.round(enterMs * 0.7), ease: E.out, fill });
 }
 export const done = (a: Animation | null | undefined): Promise<void> => a ? a.finished.then(() => undefined, () => undefined) : Promise.resolve();
+/** Runs fn inside a View Transition when the browser has one and motion is allowed. A transition that a newer one
+ *  interrupts rejects `ready` (AbortError); that is expected, so it is swallowed here instead of surfacing as an error. */
+export function viewTransition(fn: () => void): { ready: Promise<void> } | null {
+  const d = document as Document & { startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void> } };
+  if (!d.startViewTransition || reduced()) { fn(); return null; }
+  const t = d.startViewTransition.call(document, fn);
+  t.ready.catch(() => undefined); t.finished.catch(() => undefined);
+  return t;
+}
 export const wait = (ms: number) => new Promise<void>(r => setTimeout(r, reduced() ? Math.min(ms, 60) : ms));
 export const flip = (els: HTMLElement[], mutate: () => void, o: { dur?: number; ease?: string; stagger?: number } = {}) =>
   coreFlip(els, mutate, { duration: o.dur ?? M.card, easing: o.ease ?? E.io, step: o.stagger ?? 0 });
 
-/** Splits text into glyph spans for the YEAR "receive". */
+/** Splits text into glyph spans for the YEAR "receive". Glyphs are grouped into unbreakable word spans and the
+ *  spaces stay plain text, so a long line wraps between words ("오늘은 모름" never breaks inside a word); a lone
+ *  "·" is glued to the word before it so a line never starts with it. */
 function split(el: HTMLElement): HTMLElement[] {
   const text = el.textContent ?? "";
   el.textContent = ""; el.setAttribute("aria-label", text);
-  return [...text].map(ch => { const g = h("span", { class: "g", "aria-hidden": "true" }, ch); el.append(g); return g; });
+  const out: HTMLElement[] = [];
+  for (const part of text.replace(/ ·(?= |$)/g, "\u00a0·").split(/( +)/)) {
+    if (!part) continue;
+    if (part.trim() === "") { el.append(part); continue; }
+    const w = h("span", { class: "w", "aria-hidden": "true" });
+    for (const ch of part) { const g = h("span", { class: "g" }, ch); w.append(g); out.push(g); }
+    el.append(w);
+  }
+  return out;
 }
 /** The display face is "received": YEAR 2050 (hairline) → 2030 (fragments) → 1979 (solid). Real state changes only. */
 export function receive(el: HTMLElement | null, o: { delay?: number; stagger?: number } = {}): void {
@@ -150,9 +169,13 @@ export const PIPE: Record<StageMark, string> = { done: "ok", wait: "need", fail:
 export const ORDER: Record<CState, number> = { need: 0, fail: 1, run: 2, wait: 3, ok: 4 };
 
 /** The 원문 line: label parts in mono, then 본문 확인 opening the shared 원문 보기 dialog at the evidence span. */
+/** A 원문 label ("LMS 공지 · 12/01 09:10 · rev 2") as spans: Hangul parts in the UI face, dates, times and ids in
+ *  the mono face. Pixel and mono faces stay off Hangul reading text. */
+export function srcParts(label: string): string {
+  return label.split(" · ").map(p => `<span${/[가-힣]/.test(p) ? "" : ' class="num"'}>${esc(p)}</span>`).join('<span class="sep">·</span>');
+}
 export function srcLine(s: Source, extra = ""): string {
-  const parts = s.label.split(" · ").map(p => `<span>${esc(p)}</span>`).join('<span class="sep">·</span>');
-  return `<div class="src"><b>원문</b>${parts}<span class="sep">·</span><button type="button" data-src="${esc(s.id)}">본문 확인</button>${extra}</div>`;
+  return `<div class="src"><b>원문</b>${srcParts(s.label)}<span class="sep">·</span><button type="button" data-src="${esc(s.id)}">본문 확인</button>${extra}</div>`;
 }
 /** The highlighted line of a source as HTML (the timecode prefix of a transcript line dropped). */
 export function quoteHTML(s: Source): string {

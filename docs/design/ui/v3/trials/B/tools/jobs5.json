@@ -1,0 +1,5 @@
+[
+ {"name":"plan-1440","url":"index.html?drop=0&reset=1#calendar/plan","w":1440,"h":900,"wait":1200},
+ {"name":"study-1440","url":"index.html?drop=0&reset=1#notes/study","w":1440,"h":900,"wait":1200},
+ {"name":"today-panel","url":"index.html?drop=0&reset=1","w":1440,"h":900,"wait":900,"eval":"document.querySelector('[data-act=panel]').click()"}
+]

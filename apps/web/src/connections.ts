@@ -1,5 +1,5 @@
 import {
-  CONNECTION_CAPABILITIES, connectionKindOf, resolveRoute,
+  CONNECTION_CAPABILITIES, ROUTE_CAPABILITIES, connectionKindOf, resolveRoute,
   type CapabilityObservation, type ConnectionStatus, type ProviderConnection,
   type RouteCapability, type RouteRefusalCode,
 } from "../../../packages/contracts/src/provider-connection.js";
@@ -20,8 +20,8 @@ import type {
 // (ProviderConnection is nonsecret metadata by contract; the API key
 // itself never leaves the BK02 vault, so nothing here can render it).
 //
-// Route mapping: the registry knows four capabilities (BK01, split
-// 2026-11-30). The surface shows the memo's four routes. lecture-stt is
+// The embedding connection is selected separately from generation.
+// The lecture-stt capability is
 // not one of them: it is the pinned lecture profile (selected model,
 // OpenRouter connection only), so there is no connection choice to
 // offer for it. The 전사 route is the general transcription capability
@@ -31,7 +31,7 @@ import type {
 // transcription, GPT-Live admission rejected, VX08 closed) and is not
 // an independent switch — one shared selection, shown in both rows.
 
-export type UiRouteId = "generation" | "decision" | "transcription" | "voice";
+export type UiRouteId = "generation" | "decision" | "transcription" | "voice" | "embedding";
 
 export interface UiRouteDef {
   id: UiRouteId;
@@ -48,10 +48,12 @@ export const UI_ROUTES: readonly UiRouteDef[] = [
   { id: "decision", label: "결정", capability: "decider", sharedWith: null, switchable: true },
   { id: "transcription", label: "전사", capability: "transcription", sharedWith: null, switchable: true },
   { id: "voice", label: "음성", capability: "transcription", sharedWith: "transcription", switchable: false },
+  { id: "embedding", label: "강의 자료 검색용 임베딩", capability: "embedding", sharedWith: null, switchable: true },
 ];
 
 const CAPABILITY_LABELS: Record<RouteCapability, string> = {
   generation: "생성", decider: "결정", "lecture-stt": "강의 전사", transcription: "전사", image: "이미지",
+  embedding: "검색용 임베딩",
 };
 const PROVIDER_LABELS: Record<ProviderId, string> = {
   openai: "OpenAI", anthropic: "Anthropic", openrouter: "OpenRouter", "ssu-baze": "SSU BAZE",
@@ -190,8 +192,6 @@ export type LocalSwitchResult =
   | { status: "switched"; readback: ConnectionStatusReadback }
   | { status: "refused"; code: RouteRefusalCode | "unknown_connection"; reason: string };
 
-const CAPABILITIES: readonly RouteCapability[] = ["generation", "decider", "lecture-stt", "transcription", "image"];
-
 function supportRank(connection: ProviderConnection, capability: RouteCapability): number {
   const kind = connectionKindOf(connection.provider, connection.credentialKind);
   if (kind === null) return 2;
@@ -203,7 +203,7 @@ function supportRank(connection: ProviderConnection, capability: RouteCapability
 // unit tests hold the two to exact equality after the same switch.
 function computeGaps(connections: ProviderConnection[]): ConnectionStatusReadback["gaps"] {
   const gaps: ConnectionStatusReadback["gaps"] = [];
-  for (const capability of CAPABILITIES) {
+  for (const capability of ROUTE_CAPABILITIES) {
     if (connections.some(c => resolveRoute(c, capability).status === "resolved")) continue;
     if (!connections.length) {
       gaps.push({ capability, code: "no_connection", reason: `no connection registered that could serve ${capability}` });
@@ -238,9 +238,12 @@ export function applyLocalSwitch(
   const bumped: ProviderConnection = { ...target, routeRevision: target.routeRevision + 1 };
   const connections = readback.connections.map(read =>
     read.connection.connectionId === connectionId ? { ...read, connection: bumped } : read);
-  const routes = readback.routes.map(entry => entry.capability === capability
-    ? { capability, selectedConnectionId: connectionId, resolution: { ...route, routeRevision: bumped.routeRevision } }
-    : entry);
+  const routes = ROUTE_CAPABILITIES.map(id => {
+    const entry = readback.routes.find(r => r.capability === id);
+    if (id === capability || entry?.selectedConnectionId === connectionId)
+      return { capability: id, selectedConnectionId: connectionId, resolution: resolveRoute(bumped, id) };
+    return entry ?? { capability: id, selectedConnectionId: null, resolution: null };
+  });
   return {
     status: "switched",
     readback: { connections, routes, gaps: computeGaps(connections.map(c => c.connection)) },
@@ -288,12 +291,12 @@ export function demoConnectionReadback(): ConnectionStatusReadback {
     },
   ];
   const readbacks = connections.map(connection => ({
-    connection, capabilities: CAPABILITIES.map(cap => capabilityReadback(connection, cap)),
+    connection, capabilities: ROUTE_CAPABILITIES.map(cap => capabilityReadback(connection, cap)),
   }));
   const selected = connections[0]!;
   return {
     connections: readbacks,
-    routes: CAPABILITIES.map(capability => ({
+    routes: ROUTE_CAPABILITIES.map(capability => ({
       capability, selectedConnectionId: selected.connectionId,
       resolution: resolveRoute(selected, capability),
     })),
@@ -302,6 +305,15 @@ export function demoConnectionReadback(): ConnectionStatusReadback {
 }
 
 // --- Rendering ---------------------------------------------------------
+
+/** `word` + 로/으로 by its last syllable (DP03.3 repair r5): 로 after a vowel or a final ㄹ ('API 키로', '연결로'), 으로
+ *  after any other final consonant ('계정으로'); a word that does not end in a Hangul syllable keeps the safe '(으)로'. */
+export function withRo(word: string): string {
+  const code = word.trimEnd().codePointAt(word.trimEnd().length - 1) ?? 0;
+  if (code < 0xac00 || code > 0xd7a3) return `${word}(으)로`;
+  const final = (code - 0xac00) % 28;
+  return `${word}${final === 0 || final === 8 ? "로" : "으로"}`;
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text: string, css = "") {
   const node = document.createElement(tag);
@@ -314,40 +326,40 @@ export function renderConnections(
   root: HTMLElement, view: ConnectionsView,
   onSwitch: (route: UiRouteId, connectionId: string) => void,
 ): void {
-  const routesPanel = el("section", "", "panel");
-  const routesHead = el("div", "", "panel-head");
+  const routesPanel = el("section", "", "lms-conn__panel");
+  const routesHead = el("div", "", "lms-conn__head");
   routesHead.append(el("h3", "경로 선택"));
   routesPanel.append(routesHead);
   for (const route of view.routes) {
-    const row = el("article", "", "event");
-    const top = el("div", "", "event-top");
+    const row = el("article", "", "lms-conn__row");
+    const top = el("div", "", "lms-conn__top");
     top.append(el("strong", route.label),
       route.state === "ready"
-        ? el("span", "준비됨", "source-type")
-        : el("span", "연결 필요", "needs-review"));
+        ? el("span", "준비됨", "lms-conn__badge")
+        : el("span", "연결 필요", "lms-conn__badge lms-conn__badge--need"));
     row.append(top);
     if (route.state === "ready") {
       row.append(el("p", route.selectedLabel
         ? `현재 경로: ${route.selectedLabel} · 다음 호출 개정 ${route.routeRevision ?? ""}`
-        : "선택할 수 있는 연결이 있습니다. 아래에서 이 경로에 쓸 연결을 고르세요.", "event-snippet"));
+        : "선택할 수 있는 연결이 있습니다. 아래에서 이 경로에 쓸 연결을 고르세요.", "lms-conn__text"));
     } else {
-      row.append(el("p", route.gap?.reason ?? "선택된 연결이 없습니다.", "event-snippet"));
+      row.append(el("p", route.gap?.reason ?? "선택된 연결이 없습니다.", "lms-conn__text"));
     }
     if (route.sharedWith) {
-      row.append(el("p", "음성 입력은 전사 경로를 함께 씁니다. 별도 음성 경로는 없습니다.", "subtle"));
+      row.append(el("p", "음성 입력은 전사 경로를 함께 씁니다. 별도 음성 경로는 없습니다.", "lms-conn__meta"));
     }
     if (route.switchable) {
-      const actions = el("div", "", "card-actions");
+      const actions = el("div", "", "lms-conn__actions");
       for (const candidate of route.candidates) {
         if (candidate.selected) {
-          actions.append(el("span", `${candidate.label} 선택됨`, "subtle"));
+          actions.append(el("span", `${candidate.label} 선택됨`, "lms-conn__meta"));
         } else if (candidate.selectable) {
-          const pick = el("button", `${candidate.label}으로 전환`, "link");
+          const pick = el("button", `${withRo(candidate.label)} 전환`, "lms-link lms-conn__switch");
           pick.type = "button";
           pick.addEventListener("click", () => onSwitch(route.id, candidate.connectionId));
           actions.append(pick);
         } else {
-          actions.append(el("span", `${candidate.label} — ${candidate.effectiveLabel}`, "subtle"));
+          actions.append(el("span", `${candidate.label} — ${candidate.effectiveLabel}`, "lms-conn__meta"));
         }
       }
       row.append(actions);
@@ -355,33 +367,33 @@ export function renderConnections(
     routesPanel.append(row);
   }
 
-  const connectionsPanel = el("section", "", "panel");
-  const connectionsHead = el("div", "", "panel-head");
+  const connectionsPanel = el("section", "", "lms-conn__panel");
+  const connectionsHead = el("div", "", "lms-conn__head");
   connectionsHead.append(el("h3", "연결"));
   connectionsPanel.append(connectionsHead);
   if (!view.connections.length) {
-    connectionsPanel.append(el("p", "등록된 연결이 없습니다. 연결을 추가하면 경로를 선택할 수 있습니다.", "empty"));
+    connectionsPanel.append(el("p", "등록된 연결이 없습니다. 연결을 추가하면 경로를 선택할 수 있습니다.", "lms-empty"));
   }
   for (const card of view.connections) {
-    const row = el("article", "", "event");
-    const top = el("div", "", "event-top");
-    top.append(el("strong", card.label), el("span", card.statusLabel, card.status === "active" ? "source-type" : "needs-review"));
+    const row = el("article", "", "lms-conn__row");
+    const top = el("div", "", "lms-conn__top");
+    top.append(el("strong", card.label), el("span", card.statusLabel, card.status === "active" ? "lms-conn__badge" : "lms-conn__badge lms-conn__badge--need"));
     row.append(top,
-      el("p", `자격증명 v${card.credentialVersion} · 경로 개정 ${card.routeRevision}`, "subtle"),
-      el("p", card.capabilities.map(c => `${c.label} ${c.effectiveLabel}`).join(" · "), "event-snippet"));
+      el("p", `자격증명 v${card.credentialVersion} · 경로 개정 ${card.routeRevision}`, "lms-conn__meta"),
+      el("p", card.capabilities.map(c => `${c.label} ${c.effectiveLabel}`).join(" · "), "lms-conn__text"));
     connectionsPanel.append(row);
   }
 
   root.append(routesPanel, connectionsPanel);
   if (view.gaps.length) {
-    const gapsPanel = el("section", "", "panel");
-    const gapsHead = el("div", "", "panel-head");
+    const gapsPanel = el("section", "", "lms-conn__panel");
+    const gapsHead = el("div", "", "lms-conn__head");
     gapsHead.append(el("h3", "시작 전에 확인할 연결"));
     gapsPanel.append(gapsHead);
     for (const gap of view.gaps) {
       const route = view.routes.find(r => r.id === gap.route);
-      const row = el("article", "", "event");
-      row.append(el("strong", route?.label ?? gap.route), el("p", gap.reason, "event-snippet"));
+      const row = el("article", "", "lms-conn__row");
+      row.append(el("strong", route?.label ?? gap.route), el("p", gap.reason, "lms-conn__text"));
       gapsPanel.append(row);
     }
     root.append(gapsPanel);

@@ -1,0 +1,426 @@
+/* ---------- Buttons / CTAs (inspired by cta.gallery + landing screenshots; original) ---------- */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  border-radius: var(--radius-pill); border: 1px solid transparent;
+  padding: 10px 16px; font-weight: 600; font-size: 14px;
+  text-decoration: none; color: var(--surface); background: var(--cta);
+  transition: transform var(--dur-button) var(--ease-move), background var(--dur-button) var(--ease-move), box-shadow var(--dur-button) var(--ease-move);
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(0); }
+.btn-accent { background: var(--accent); color: #fff; }
+.btn-ghost { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+.btn-ghost:hover { background: var(--surface-2); }
+.btn-sm { padding: 6px 12px; font-size: 13px; }
+.btn[disabled] { opacity: 0.5; pointer-events: none; }
+
+/* Hold-to-confirm — original micro-interaction inspired by Bencho "Hold to delete" / "Confirm send" category, not their source. */
+.hold-btn {
+  position: relative; overflow: hidden; background: var(--danger); color: #fff;
+}
+.hold-btn .fill {
+  position: absolute; inset: 0 auto 0 0; width: 0; background: rgba(0,0,0,0.22);
+  transition: width 80ms linear;
+}
+.hold-btn.holding .fill { width: 100%; transition: width 800ms linear; }
+.hold-btn span { position: relative; }
+
+/* ---------- Top nav (inspired by navbar.gallery + landing navs; original) ---------- */
+.topnav {
+  display: flex; align-items: center; gap: 20px;
+  padding: 12px 18px; border-bottom: 1px solid var(--line);
+}
+.topnav .logo { font-weight: 700; letter-spacing: -0.04em; display: flex; gap: 8px; align-items: center; }
+.topnav nav { display: flex; gap: 4px; flex: 1; }
+.topnav nav a {
+  text-decoration: none; color: var(--ink-soft); font-size: 13px; padding: 6px 10px; border-radius: 8px;
+}
+.topnav nav a:hover { background: var(--surface-2); color: var(--ink); }
+.topnav .actions { display: flex; gap: 8px; margin-left: auto; }
+
+/* ---------- Hero (inspired by @uisabor "Lonser" layout: editorial type, dual CTA, logo row, floating chat; original LMS content, no copied art) ---------- */
+.hero {
+  position: relative; overflow: hidden;
+  background: linear-gradient(180deg, #123a6b 0%, #1a4f8c 42%, #d9c9a5 42.1%, #efe4c8 100%);
+  color: #fff; border-radius: 24px; padding: 36px 28px 0;
+  min-height: 640px;
+}
+.hero .hero-inner { text-align: center; max-width: 720px; margin: 0 auto; padding-top: 20px; }
+.hero h2 { font-family: var(--serif); font-weight: 500; font-size: clamp(32px, 5vw, 52px); letter-spacing: -0.04em; line-height: 1.1; margin: 0 0 12px; color: #fff; }
+.hero p { margin: 0 auto 22px; max-width: 46ch; color: rgba(255,255,255,0.86); }
+.hero .cta-row { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; }
+.hero .spiral {
+  width: min(560px, 100%); height: 230px; margin: 28px auto 0;
+  background:
+    radial-gradient(circle at 50% 40%, transparent 0 8px, rgba(26,79,140,0.55) 9px 10px, transparent 11px),
+    repeating-radial-gradient(circle at 50% 40%, #1a4f8c 0 2px, transparent 2px 10px);
+  mask-image: radial-gradient(circle at 50% 40%, #000 0 55%, transparent 78%);
+  opacity: 0.85;
+}
+.hero .figure {
+  width: 10px; height: 28px; background: #111; border-radius: 6px 6px 2px 2px;
+  margin: -150px auto 0; position: relative; z-index: 1;
+}
+.logo-row {
+  display: flex; justify-content: center; gap: 28px; flex-wrap: wrap;
+  padding: 18px 0; color: #1b3a6a; font-weight: 600; font-size: 12px; letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.float-chat {
+  width: min(320px, 90%); margin: 0 auto 32px; background: #163e86; color: #fff;
+  border-radius: 18px; padding: 14px; text-align: left; box-shadow: var(--shadow);
+  animation: rise var(--dur-card) var(--ease-enter) both;
+}
+.float-chat .meta { font-size: 12px; opacity: 0.8; }
+.float-chat .bubble { background: rgba(255,255,255,0.12); border-radius: 12px; padding: 10px; margin: 10px 0; font-size: 13px; }
+.float-chat input {
+  width: 100%; border: 0; border-radius: 10px; padding: 10px 12px; background: rgba(255,255,255,0.95); color: #111;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
+}
+
+.reveal-wrap { overflow: hidden; border-radius: 24px; }
+.reveal-wrap.play .hero {
+  animation: clip-reveal var(--dur-reveal) var(--ease-enter) both;
+}
+@keyframes clip-reveal {
+  from { clip-path: inset(50% 50% 50% 50% round 24px); filter: blur(8px); }
+  to { clip-path: inset(0 0 0 0 round 24px); filter: blur(0); }
+}
+
+/* ---------- Footer (inspired by @yasirahmadnoori editorial footers; original, no photographs) ---------- */
+.footer-editorial {
+  background: #1d4f8c;
+  color: #e8eef7;
+  border-radius: 20px;
+  overflow: hidden;
+  position: relative;
+}
+.footer-editorial .top {
+  display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+  padding: 28px 28px 8px; align-items: flex-start;
+}
+.footer-editorial h3 { font-family: var(--serif); font-weight: 500; font-size: 26px; margin: 0; letter-spacing: -0.03em; color: #fff; }
+.footer-cols {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;
+  padding: 16px 28px 20px; font-size: 13px;
+}
+.footer-cols h4 { margin: 0 0 8px; color: #fff; font-size: 13px; }
+.footer-cols a { display: block; color: #d5e0f0; text-decoration: none; padding: 3px 0; }
+.footer-cols a:hover { color: #fff; }
+.footer-dune {
+  height: 88px;
+  background:
+    radial-gradient(120% 80% at 10% 120%, #c9b48a 0 40%, transparent 41%),
+    radial-gradient(80% 90% at 50% 130%, #d8c49a 0 44%, transparent 45%),
+    radial-gradient(100% 80% at 90% 120%, #bea678 0 40%, transparent 41%),
+    linear-gradient(#1d4f8c, #1d4f8c);
+}
+.footer-meta { display: flex; justify-content: space-between; padding: 10px 28px 16px; font-size: 12px; color: #c9d6ea; }
+@media (max-width: 700px) { .footer-cols { grid-template-columns: 1fr 1fr; } }
+
+.footer-airy {
+  background: linear-gradient(#f3f6f8, #e8eef2);
+  color: var(--ink); border-radius: 20px; padding: 28px 28px 0; overflow: hidden;
+}
+.footer-airy .row { display: grid; grid-template-columns: 1.2fr 2fr; gap: 24px; padding-bottom: 20px; }
+.footer-airy p { color: var(--muted); margin: 8px 0 16px; max-width: 36ch; }
+.footer-airy .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; font-size: 13px; }
+.footer-airy a { color: var(--ink-soft); text-decoration: none; display: block; padding: 3px 0; }
+.horizon {
+  height: 110px; margin: 0 -28px;
+  background:
+    linear-gradient(180deg, transparent, #d7c39a 55%, #c4a56e),
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(90,60,20,0.06) 18px 19px);
+}
+
+/* ---------- Sidebar + schedule (inspired by @uiuxjosh school planner; original LMS content) ---------- */
+.dash {
+  display: grid; grid-template-columns: 230px 1fr; min-height: 520px;
+  background: #eef2f0;
+}
+[data-theme="dark"] .dash { background: var(--bg); }
+.dash-side {
+  padding: 18px 12px; background: linear-gradient(180deg, #e7efea, #eef3f0);
+}
+[data-theme="dark"] .dash-side { background: var(--sidebar); }
+.dash-side .who { display: flex; gap: 8px; align-items: center; padding: 12px 8px 4px; font-size: 13px; }
+.avatar {
+  width: 28px; height: 28px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  background: var(--accent); color: #fff;
+}
+.nav-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 10px; color: var(--ink-soft);
+  text-decoration: none; font-size: 13px; border: 0; background: transparent; width: 100%; text-align: left;
+}
+.nav-item.active, .nav-item:hover { background: var(--surface); color: var(--ink); }
+.nav-item .badge {
+  margin-left: auto; background: var(--danger); color: #fff;
+  border-radius: 999px; font-size: 10px; min-width: 16px; height: 16px; display: grid; place-items: center;
+}
+.dash-main { background: var(--surface); padding: 18px; }
+.cal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip {
+  border: 1px solid var(--line); background: var(--surface-2); border-radius: 999px;
+  padding: 4px 10px; font-size: 12px;
+}
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.week {
+  display: grid; grid-template-columns: 56px repeat(4, 1fr);
+  font-size: 12px; min-height: 420px;
+}
+.week .hd, .week .time { color: var(--muted); padding: 6px; }
+.week .col { border-left: 1px solid var(--line); position: relative; min-height: 400px; }
+.event {
+  position: absolute; left: 6px; right: 6px; border-radius: 10px; padding: 6px 8px;
+  font-size: 12px; font-weight: 600; overflow: hidden;
+}
+.event small { display: block; font-weight: 400; color: var(--ink-soft); }
+.ev-lilac { background: var(--lilac); }
+.ev-sky { background: var(--sky); }
+.ev-peach { background: var(--peach); }
+.ev-mint { background: var(--mint); }
+.ev-lemon { background: var(--lemon); }
+.now-line { position: absolute; left: 0; right: 0; height: 2px; background: var(--ink); z-index: 2; }
+.now-line span {
+  position: absolute; left: -4px; top: -6px; width: 12px; height: 12px; border-radius: 50%; background: var(--ink);
+}
+@media (max-width: 800px) { .dash { grid-template-columns: 1fr; } }
+
+/* Course cards + progress */
+.course-card { padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 180px; }
+.course-card h3 { margin: 0; font-size: 16px; letter-spacing: -0.02em; }
+.progress {
+  height: 8px; background: var(--line); border-radius: 99px; overflow: hidden;
+}
+.progress > span { display: block; height: 100%; background: var(--accent); border-radius: 99px; width: 0; transition: width var(--dur-page) var(--ease-enter); }
+.metric { padding: 16px; }
+.metric .val { font-family: var(--serif); font-size: 28px; letter-spacing: -0.03em; margin: 4px 0; }
+.metric .delta { font-size: 12px; color: var(--ok); }
+.metric .delta.down { color: var(--danger); }
+
+/* ---------- Dark file library (inspired by @seanaiux "clean dashboard"; original) ---------- */
+.library {
+  background: #101318; color: #eeeae3; border-radius: 0;
+  display: grid; grid-template-columns: 64px 240px 1fr; min-height: 480px;
+}
+.rail { padding: 14px 8px; display: flex; flex-direction: column; align-items: center; gap: 10px; border-right: 1px solid #232830; }
+.rail button, .rail .dot {
+  width: 36px; height: 36px; border-radius: 10px; border: 0; background: transparent; color: #c9c4ba;
+  display: grid; place-items: center;
+}
+.rail button:hover, .rail button.active { background: #1d222b; color: #fff; }
+.rail .plus { background: #f2efe8; color: #111; border-radius: 50%; width: 38px; height: 38px; font-size: 20px; }
+.tree { padding: 16px 14px; border-right: 1px solid #232830; font-size: 13px; }
+.tree input {
+  width: 100%; background: #1a1e26; border: 1px solid #2a303a; border-radius: 8px; padding: 8px 10px; color: #eee; margin-bottom: 10px;
+}
+.tree button { display: flex; width: 100%; justify-content: space-between; background: transparent; border: 0; color: #d6d1c8; padding: 6px 8px; border-radius: 8px; }
+.tree button:hover, .tree button.active { background: #1d222b; }
+.files { padding: 18px; }
+.folder-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 16px; }
+.folder {
+  background: #1a1e26; border: 1px solid #2a303a; border-radius: 14px; padding: 14px;
+  min-height: 90px;
+}
+.folder h4 { margin: 28px 0 0; font-size: 13px; }
+.folder p { margin: 2px 0 0; color: #9a958b; font-size: 12px; }
+.file-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.file-table th { text-align: left; color: #9a958b; font-weight: 500; padding: 8px; border-bottom: 1px solid #2a303a; }
+.file-table td { padding: 8px; border-bottom: 1px solid #232830; }
+@media (max-width: 800px) { .library { grid-template-columns: 1fr; } .rail, .tree { display: none; } }
+
+/* ---------- Chat (LMS-BOT) + composer inspired by @pitus_ CI chip composer; original ---------- */
+.chat {
+  display: flex; flex-direction: column; gap: 10px; min-height: 280px;
+}
+.msg { display: flex; gap: 8px; max-width: 80%; }
+.msg.me { margin-left: auto; flex-direction: row-reverse; }
+.bubble {
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 16px 16px 16px 6px;
+  padding: 10px 12px; font-size: 14px;
+}
+.msg.me .bubble { background: var(--accent); color: #fff; border-color: transparent; border-radius: 16px 16px 6px 16px; }
+.typing { display: flex; gap: 4px; padding: 12px; }
+.typing i {
+  width: 6px; height: 6px; border-radius: 50%; background: var(--muted);
+  animation: bounce 1s var(--ease-float) infinite;
+}
+.typing i:nth-child(2) { animation-delay: 120ms; }
+.typing i:nth-child(3) { animation-delay: 240ms; }
+@keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+
+.composer-wrap { display: flex; flex-direction: column; gap: 8px; }
+.ci-chip {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); background: var(--surface); border-radius: 999px;
+  padding: 4px 8px 4px 10px; font-size: 12px;
+}
+.ci-chip .plus { color: var(--ok); font-weight: 600; }
+.ci-chip .minus { color: var(--danger); font-weight: 600; }
+.ci-dots { display: flex; gap: 2px; }
+.ci-dots b { width: 7px; height: 7px; border-radius: 2px; background: var(--ok); display: block; }
+.ci-dots b.fail { background: var(--danger); }
+.composer {
+  display: flex; flex-direction: column; gap: 8px;
+  border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 10px;
+}
+.composer textarea {
+  border: 0; resize: none; min-height: 44px; background: transparent; outline: none;
+}
+.composer .bar { display: flex; align-items: center; gap: 6px; }
+.composer .grow { flex: 1; }
+.send {
+  width: 34px; height: 34px; border-radius: 50%; border: 0; background: var(--info); color: #fff;
+  display: grid; place-items: center;
+}
+
+/* Thinking loader — original, Bencho "Thinking loader" category inspiration */
+.think {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 13px; background: var(--surface);
+}
+.orb {
+  width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #fff, var(--accent));
+  animation: pulse 1.6s var(--ease-float) infinite;
+}
+@keyframes pulse { 50% { transform: scale(1.15); filter: blur(0.3px); } }
+
+/* ---------- Gantt (inspired by public Arc UI Gantt visuals + docs; original implementation, not Arc Pro source) ---------- */
+.gantt { font-size: 12px; overflow: auto; background: #16181d; color: #eceae4; }
+.gantt-head { display: flex; justify-content: space-between; padding: 12px 14px; align-items: center; }
+.gantt-grid { display: grid; grid-template-columns: 200px 1fr; min-width: 820px; }
+.gantt-lanes { border-right: 1px solid #2a2e36; }
+.gantt-lanes .lane, .gantt-lanes .group { padding: 8px 12px; border-bottom: 1px solid #23262d; }
+.gantt-lanes .group { color: #9a958b; font-weight: 600; }
+.gantt-chart { position: relative; background-image: repeating-linear-gradient(90deg, #1c1f26 0 1px, transparent 1px 64px); }
+.gantt-days { display: grid; grid-template-columns: repeat(12, 64px); color: #9a958b; padding: 6px 0; text-align: center; border-bottom: 1px solid #23262d; }
+.bar {
+  position: absolute; height: 26px; border-radius: 8px; background: #2a3344; border: 1px solid #3a4660;
+  display: flex; align-items: center; padding: 0 8px; font-weight: 600; cursor: grab; user-select: none;
+  white-space: nowrap;
+}
+.bar .pct { margin-left: 6px; color: #9ad0ff; font-weight: 500; }
+.today { position: absolute; top: 0; bottom: 0; width: 2px; background: #6ea8ff; z-index: 2; }
+.today b { position: absolute; top: 2px; left: 50%; transform: translateX(-50%); background: #6ea8ff; color: #0b1220; font-size: 10px; padding: 1px 6px; border-radius: 99px; }
+
+/* ---------- Agent fleet & tool map (inspired by affectUI public docs/screens; original, not Pro source) ---------- */
+.fleet-bar, .map-bar { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; font-size: 13px; color: var(--muted); flex-wrap: wrap; gap: 8px; }
+.fleet { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.agent-card {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 12px 14px;
+}
+.agent-card h4 { margin: 0 0 2px; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+.agent-card .model { color: var(--muted); font-size: 12px; margin: 0 0 8px; }
+.status {
+  font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: var(--info-soft); color: var(--info);
+}
+.status.done { background: var(--ok-soft); color: var(--ok); }
+.status.wait { background: var(--warn-soft); color: var(--warn); }
+.status.fail { background: var(--danger-soft); color: var(--danger); }
+.sub-col { display: flex; flex-direction: column; gap: 10px; border-left: 2px solid var(--info-soft); padding-left: 12px; }
+@media (max-width: 800px) { .fleet { grid-template-columns: 1fr; } }
+
+.tool-map {
+  display: grid; grid-template-columns: 1fr 220px 1fr; gap: 12px; align-items: center;
+}
+.tool-col { display: flex; flex-direction: column; gap: 8px; }
+.tool {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 12px; padding: 10px 12px; font-size: 13px;
+}
+.tool.none { opacity: 0.5; border-style: dashed; }
+.tool .sub { color: var(--muted); font-size: 12px; }
+.center-agent {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 16px; padding: 16px; text-align: left;
+  box-shadow: var(--shadow-sm);
+}
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.tabs button { border: 1px solid var(--line); background: var(--surface-2); border-radius: 99px; padding: 5px 10px; font-size: 12px; }
+.tabs button[aria-selected="true"] { background: var(--ink); color: var(--surface); }
+@media (max-width: 800px) { .tool-map { grid-template-columns: 1fr; } }
+
+/* ---------- Rule builder (inspired by @HeyAnantJ visual; original) ---------- */
+.rules { display: flex; flex-direction: column; gap: 10px; }
+.rule {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+}
+.rule select, .rule input {
+  border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 4px 8px;
+}
+.token { background: var(--mint); border-radius: 6px; padding: 2px 6px; font-family: var(--mono); font-size: 12px; }
+.andor { font-size: 11px; font-weight: 700; color: var(--info); width: 28px; }
+
+/* ---------- Flow (inspired by @jubayer6910 automation canvas; original LMS path) ---------- */
+.flow {
+  background:
+    radial-gradient(circle, var(--line) 1px, transparent 1.5px) 0 0 / 18px 18px,
+    var(--surface-2);
+  min-height: 360px; position: relative; padding: 24px;
+  display: flex; flex-direction: column; align-items: center; gap: 0;
+}
+.node {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  padding: 10px 14px; min-width: 200px; text-align: left; box-shadow: var(--shadow-sm);
+}
+.node h4 { margin: 0 0 2px; font-size: 13px; }
+.node p { margin: 0; color: var(--muted); font-size: 12px; }
+.node.active { border-color: #d97848; box-shadow: 0 0 0 3px rgba(217,120,72,0.15); }
+.vbar { width: 2px; height: 22px; background: var(--line-strong); }
+
+/* ---------- Belt / pipeline (inspired by @elianiva_ "belt-like" connectors; original, simplified) ---------- */
+.pipeline { display: flex; align-items: center; gap: 0; overflow: auto; padding: 12px 0; }
+.pipe-card {
+  min-width: 180px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 12px;
+}
+.belt {
+  width: 56px; height: 10px; background:
+    repeating-linear-gradient(90deg, #7aa7e0 0 8px, #c5d7f3 8px 14px);
+  border-radius: 6px; animation: belt 1s linear infinite;
+  box-shadow: 0 0 0 3px var(--info-soft);
+}
+@keyframes belt { to { background-position: 14px 0; } }
+@media (prefers-reduced-motion: reduce) { .belt { animation: none; } }
+
+/* ---------- Forms (follows Modern Web Guidance ideas: :user-invalid, popover; original code) ---------- */
+.field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+.field label { font-weight: 600; font-size: 13px; }
+.field input, .field textarea, .field select {
+  border: 1px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; background: var(--surface);
+}
+.field input:user-invalid, .field textarea:user-invalid {
+  border-color: var(--danger); outline: 2px solid color-mix(in srgb, var(--danger) 25%, transparent);
+}
+.hint { font-size: 12px; color: var(--muted); }
+.error { font-size: 12px; color: var(--danger); display: none; }
+.field input:user-invalid + .error, .field textarea:user-invalid + .error { display: block; }
+.help-btn { border: 0; background: var(--surface-2); border-radius: 99px; padding: 2px 8px; font-size: 12px; }
+[popover] {
+  border: 1px solid var(--line); border-radius: 12px; padding: 12px; background: var(--surface);
+  box-shadow: var(--shadow); max-width: 260px;
+}
+
+/* typography sample inspired by sparse personal-site typography (iansilber.com as a reference, not a copy) */
+.typo {
+  padding: 32px 8px; max-width: 28rem;
+}
+.typo h3 { font-family: var(--serif); font-weight: 400; font-size: 34px; letter-spacing: -0.04em; margin: 0 0 16px; }
+.typo p { color: var(--ink-soft); margin: 0 0 12px; }
+
+/* Website-style metric board (inspired by @uisabor finance/cloud dashboards; original LMS metrics) */
+.board { background: #0f1115; color: #eee; padding: 16px; }
+.board .tabs-line { display: flex; gap: 8px; font-size: 12px; color: #9aa; margin-bottom: 12px; overflow: auto; }
+.board .tabs-line span { padding: 6px 10px; border-radius: 99px; }
+.board .tabs-line span.on { background: #1b1f27; color: #fff; }
+.kpi { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.kpi div { background: #171b22; border-radius: 12px; padding: 12px; }
+.bars { display: flex; gap: 3px; align-items: flex-end; height: 64px; margin-top: 10px; }
+.bars i { flex: 1; background: #3dd68c; border-radius: 2px 2px 0 0; opacity: 0.85; }
+@media (max-width: 700px) { .kpi { grid-template-columns: 1fr; } }

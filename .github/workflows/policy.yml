@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: policy-${{ github.event.pull_request.number }}
+  group: policy-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 jobs:
   policy:

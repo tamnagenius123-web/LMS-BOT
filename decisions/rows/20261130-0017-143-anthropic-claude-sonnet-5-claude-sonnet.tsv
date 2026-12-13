@@ -1,0 +1,1 @@
+2026-11-30 00:17 KST	Anthropic 채팅 기본값 핀을 claude-sonnet-5에서 claude-sonnet-5-5로 변경 (BK10 정정, effort medium 유지)	소유자 명확화: 지시의 "Sonnet"은 5.5를 뜻함(소유자 진술: 더 싸다), "Opus"도 claude-opus-5-5를 뜻함 — 단 레지스트리 기록 가격으로는 sonnet-5와 5.5 모두 $2/$10로 동일하게 기록돼 있어 핀 변경은 가격 검증이 아닌 소유자 지시로 수행	소유자 지시	소유자 채팅 2026-11-30 00:15 KST

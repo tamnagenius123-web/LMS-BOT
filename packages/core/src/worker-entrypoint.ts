@@ -1,6 +1,10 @@
 import type { ArtifactRef } from "../../contracts/src/artifacts.js";
 import type { ActionRegistration, ActionRequest, AuditPort, AuthContext } from "../../contracts/src/gateway.js";
 import type { Capability } from "../../contracts/src/plugin.js";
+import { ObjectAudit } from "../../vault/src/object-audit.js";
+import type { ObjectStorePort } from "../../vault/src/object-store.js";
+import { r2ObjectStore, type R2BucketLike } from "../../vault/src/r2-object-store.js";
+import { domainD1Audit, type DomainD1 } from "../../vault/src/domain-d1.js";
 import { SqliteAudit } from "../../vault/src/sql-audit.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 import { dispatchAction } from "./action-gateway.js";
@@ -14,11 +18,37 @@ export interface WorkerEnvPorts {
   SQL?: SqlPort;
 }
 
+export interface DomainWorkerPorts extends WorkerEnvPorts {
+  OBJECTS?: ObjectStorePort;
+  VAULT?: R2BucketLike;
+  DOMAIN_DB?: DomainD1;
+}
+
+// This resolver is called only by the named domain service entrypoints.
+export function resolveDomainPorts<T extends DomainWorkerPorts>(env: T): T {
+  const objects = env.OBJECTS ?? (env.VAULT && r2ObjectStore(env.VAULT));
+  if (env.AUDIT || env.SQL) return { ...env, OBJECTS: objects };
+  const audit = env.DOMAIN_DB ? domainD1Audit(env.DOMAIN_DB)
+    : env.VAULT && objects ? new ObjectAudit(objects) : undefined;
+  return { ...env, OBJECTS: objects, AUDIT: audit };
+}
+
+export function healthOnlyHttp(worker: string) {
+  return {
+    async fetch(request: Request, _env?: unknown): Promise<Response> {
+      const healthy = request.method === "GET" && new URL(request.url).pathname === "/health";
+      return Response.json({ worker, status: healthy ? "ok" : "not_found" }, {
+        status: healthy ? 200 : 404, headers: { "cache-control": "private, no-store" },
+      });
+    },
+  };
+}
+
 export interface WorkerEntrypointConfig<Env extends WorkerEnvPorts> {
   worker: string;
   // Builds the worker's action registry from the bound ports, or null
   // when the ports the composition needs are not bound.
-  compose: (env: Env) => ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null;
+  compose: (env: Env, envelope: ActionEnvelope) => ReadonlyMap<string, ActionRegistration<unknown, unknown>> | null;
 }
 
 interface ActionEnvelope {
@@ -29,6 +59,7 @@ interface ActionEnvelope {
   pluginId?: string;
   resourceRefs?: readonly ArtifactRef[];
   input: unknown;
+  authority?: unknown;
 }
 
 function isEnvelope(body: unknown): body is ActionEnvelope {
@@ -66,7 +97,7 @@ export function createWorkerFetch<Env extends WorkerEnvPorts>(
     catch { return json({ ok: false, code: "bad_request", reason: "body must be JSON" }, 400); }
     if (!isEnvelope(body))
       return json({ ok: false, code: "bad_request", reason: "envelope requires requestId, tenantId, userId, actionId, input" }, 400);
-    const actions = config.compose(env);
+    const actions = config.compose(env, body);
     const audit = env.AUDIT ?? (env.SQL ? new SqliteAudit(env.SQL) : undefined);
     if (!actions || !audit)
       return json({ ok: false, code: "worker_unavailable", reason: `${config.worker} composition ports are not bound` }, 503);

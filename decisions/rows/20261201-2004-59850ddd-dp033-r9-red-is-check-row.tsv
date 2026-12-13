@@ -1,0 +1,1 @@
+2026-12-01 20:04 KST	r9에는 단위 red 테스트를 두지 않는다. red 증거는 R7B 검사 줄과 그 로그(r9/red.log, r9/red2.log)다.	덮개 판정은 레이아웃(상자, 계산된 position)에 달려 있는데 tests/web-onboarding-landing.test.ts는 DOM이 없고 레포에 DOM 환경(jsdom·happy-dom)이 없다. 순수 술어로 떼어 내면 구현을 그대로 되풀이하는 테스트가 된다.	claude (UI lane)	tests/web-onboarding-landing.test.ts(DOM 없음), package.json devDependencies, r9/red.log, r9/red2.log. 커밋 ec72a487.

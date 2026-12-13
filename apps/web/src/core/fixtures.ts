@@ -147,6 +147,9 @@ export const demoFixtures: DemoFixtures = {
     { id: "need-candidate", key: "candidate", chip: "날짜 확인", title: "쪽지시험 날짜 — 후보 2개", meta: "현대시 읽기 · 강의 영상에서만 나온 일정",
       why: "‘다음 주 금요일’이 12/4인지 12/11인지 골라 주세요", consequence: "고르기 전에는 캘린더에 후보로만 있어요",
       primary: "날짜 고르기", target: { kind: "view", view: "calendar" }, courseIds: ["po"] },
+    { id: "need-retry", key: "retry", chip: "수집 멈춤", title: "07:30 수집 — 6과목 모두 못 읽었어요", meta: "학교 서버 응답 없음 · 10:00에 자동으로 다시 시도",
+      why: "과목마다 다시 시도할 수 있어요", consequence: "아래 목록은 12/02 21:40 수집 기준이에요 · 오늘 새로 온 것은 모름",
+      primary: "과목별로 다시 시도", target: { kind: "view", view: "courses" }, courseIds: ["da", "ta", "fm", "ec", "po", "wr"] },
   ],
   classes: [
     { courseId: "da", title: "데이터 분석 입문", start: 10.5, end: 11.75, note: "10:30–11:45 · 학회 참석 휴강", resumedNote: null, cancelled: true, sourceId: "n-da-cancel" },
@@ -168,7 +171,7 @@ export const demoFixtures: DemoFixtures = {
     dows: ["월", "화", "수", "목", "금", "토", "일", "월", "화", "수", "목", "금"], todayIndex: 3, range: "11/30 – 12/11",
     rows: [
       { kind: "group", label: "경제학 기초 · 퀴즈 3" },
-      { kind: "task", id: "p1", name: "13주차 복습 노트 읽기", courseId: "ec", start: 1, span: 2, progress: 0.43, who: "me", deps: [] },
+      { kind: "task", id: "p1", name: "13주차 복습 노트 읽기", courseId: "ec", start: 1, span: 2, progress: 0.43, who: "me", deps: [], study: true },
       { kind: "task", id: "p2", name: "연습문제 3개", courseId: "ec", start: 3, span: 1, progress: 0, who: "agent", deps: ["p1"] },
       { kind: "milestone", id: "m1", name: "퀴즈 3 · LMS 마감", courseId: "ec", at: 4.75, deps: ["p2"], lock: "18:00" },
       { kind: "group", label: "텍스트 분석 · 실습 2" },
@@ -214,7 +217,7 @@ export const demoFixtures: DemoFixtures = {
     { id: "s-ta", parent: "ta", name: "로그인 이어받기", detail: "smartID · 서버 브라우저", status: "wait", word: "필요해요", time: "2:11 대기", action: "이어받기" },
     { id: "s-fm", parent: "fm", name: "본문 다시 읽기", detail: "10:00 자동 재시도 예약", status: "scheduled", word: "예약됨", time: "본문 단계 실패", action: null },
     { id: "s-ec1", parent: "ec", name: "전사 · 13주차 영상", detail: "52:10 · 핵심 구간 6", status: "done", word: "완료", time: "2분 11초 · $0.05", action: null },
-    { id: "s-ec2", parent: "ec", name: "복습 노트 초안", detail: "근거 6 · 확인 필요", status: "review", word: "확인 필요", time: "07:32 · $0.03", action: null },
+    { id: "s-ec2", parent: "ec", name: "복습 노트 초안", detail: "근거 6 · 확인 필요", status: "review", word: "확인 필요", time: "07:32 · $0.03", action: null, study: true },
   ],
   tools: [
     { name: "LMS 읽기", allowed: true, detail: "6회" }, { name: "영상 전사", allowed: true, detail: "1회" },
@@ -279,7 +282,7 @@ export const demoFixtures: DemoFixtures = {
         { id: "ag1", from: "b1", to: "b2", label: "퀴즈 3 범위 ↔ 31:05 ‘기말 계산’", sourceId: "n-ec-quiz", by: "agent" },
         { id: "ag2", from: "b2", to: "n1", label: "근거 · 전사 31:05", sourceId: "v-ec-13", by: "agent" },
       ],
-      sticky: { id: "g-st", type: "sticky", x: 684, y: 338, color: "lemon", rot: -1.5, text: "탄력성 계산 연습 2문제 만들까요?", by: "agent" },
+      sticky: { id: "g-st", type: "sticky", x: 684, y: 384, color: "lemon", rot: -1.5, text: "탄력성 계산 연습 2문제 만들까요?", by: "agent" },
     },
     quiz: {
       cards: [

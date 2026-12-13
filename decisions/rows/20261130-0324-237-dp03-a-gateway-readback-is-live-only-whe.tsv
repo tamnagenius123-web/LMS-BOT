@@ -1,0 +1,1 @@
+2026-11-30 03:24 KST	DP03: a gateway readback is live only when it says so	The U61 fixture stays an offline demo and is never relabeled as live output	cursor grok builder (b60b)	docs/design/ROADMAP_VERSIONS.md v0.5.0 work item 4; apps/web/src/live-readback.ts; tests/live-readback.test.ts

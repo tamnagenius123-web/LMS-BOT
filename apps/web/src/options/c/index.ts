@@ -10,24 +10,36 @@ import { initCourses } from "./courses.js";
 import { closest, must, setRoot } from "./kit.js";
 import { initNotes } from "./notes.js";
 import { initOverlays } from "./overlays.js";
+import { initSettings } from "./settings.js";
 import { initShell, shellHTML } from "./shell.js";
 import { initToday } from "./today.js";
+import { initTodayLive } from "./today-live.js";
 
 let current: { app: AppC; off: () => void; root: HTMLElement } | null = null;
 
 export const optionC: OptionUI = {
   id: "c", name: "크롬", css,
+  // 연결 lives in c's own chrome (sidebar account row, ⌘J panel header, ⌘K), so core docks main's floating button away.
+  connectionsEntry: true,
   mount(root: HTMLElement, ctx: AppContext) {
-    root.innerHTML = shellHTML();
+    const live = ctx.model.source === "live";
+    root.innerHTML = shellHTML(live);
     setRoot(root);
     if (new URLSearchParams(location.search).get("full") === "1") document.documentElement.classList.add("full"); // full-page capture mode (trial ?full=1)
     const app = createApp(ctx, must("#c-toasts"));
     const overlays = initOverlays(app);
     const shell = initShell(app);
-    app.views = { today: initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app) };
+    // live 오늘 is its own module (the summary the real sources support, plus the account panel); preview keeps the story
+    app.views = { today: live ? initTodayLive(app) : initToday(app), board: initBoard(app), notes: initNotes(app), calendar: initCalendar(app), courses: initCourses(app), settings: initSettings(app) };
 
-    // shared evidence and material hooks: every 원문 line opens core's 원문 보기 with the span marked
+    // shared hooks: 연결 entries open main's Connections dialog (live: core goes to 설정, where the real account panel
+    // is, so an open ⌘J panel steps aside); every 원문 line opens core's 원문 보기 with the span marked
     root.addEventListener("click", e => {
+      if (closest(e, "[data-c-conn]")) {
+        e.preventDefault();
+        if (live && app.overlays.panel.isOpen()) app.overlays.panel.toggle(false);
+        ctx.ui.openConnections(); return;
+      }
       const src = closest(e, "[data-src]");
       if (src) { e.preventDefault(); ctx.actions.openSource({ sourceId: src.dataset.src ?? "" }); return; }
       const ms = closest(e, "[data-mat-src]");
@@ -57,7 +69,7 @@ export const optionC: OptionUI = {
     const { app, off, root } = current;
     off();
     for (const v of Object.values(app.views)) { try { v.dispose?.(); } catch (err) { console.error(err); } }
-    app.life.dispose();
+    app.life.dispose(); // parks the account panel before the option's nodes go (core parked it already on a switch)
     root.getAnimations({ subtree: true }).forEach(a => { try { a.cancel(); } catch { /* gone */ } });
     document.documentElement.classList.remove("full", "c-vt-theme");
     document.title = "LMS-BOT";

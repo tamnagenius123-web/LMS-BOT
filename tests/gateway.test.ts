@@ -5,6 +5,7 @@ import type { ActionRegistration, ActionRequest, AuditPort, AuthContext } from "
 import type { PluginManifest } from "../packages/contracts/src/plugin.js";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
+import { ModelFault, PaidCallActive } from "../packages/contracts/src/model.js";
 
 // Synthetic fixtures only — no real tenant, course, or account identifiers.
 const NOW = "2026-11-29T00:00:00Z";
@@ -190,15 +191,50 @@ test("a thrown action is recorded as a failed execution and replays as that fail
     const auth = authFor("tenant-a", "user-a", ["read-source"]);
     const result = await dispatchAction(auth, requestFor("tenant-a", "req-12"), action, audit, now);
     assert.equal(result.ok, false);
-    if (!result.ok) { assert.equal(result.code, "execution_failed"); assert.match(result.reason, /FixtureFault\/source_unavailable/); }
+    if (!result.ok) { assert.equal(result.code, "execution_failed"); assert.match(result.reason, /^execution_failed:/); }
     const row = sql.rows("SELECT outcome, execution, result_json, completed_at FROM action_audit")[0]!;
     assert.equal(row.outcome, "allowed");
     assert.equal(row.execution, "failed");
     assert.equal(row.completed_at, NOW);
-    assert.match(String(row.result_json), /FixtureFault/);
+    assert.doesNotMatch(String(row.result_json), /FixtureFault|source_unavailable/);
     assert.doesNotMatch(String(row.result_json), /sensitive detail/);
     assert.deepEqual(await dispatchAction(auth, requestFor("tenant-a", "req-12"), action, audit, now), result);
     assert.equal(executions, 1);
+  } finally { close(); }
+});
+
+test("failure responses and audit replays retain known classifications without arbitrary diagnostic fields", async () => {
+  const canary = "SYNTHETIC_DIAGNOSTIC_CANARY";
+  const { sql, close } = nodeSqlitePort();
+  try {
+    const codes = ["invalid_input", "reauth_required", "provider_failed", "invalid_output", "budget_wait", "speech_provider_required"] as const;
+    const cases: Array<{ fault: unknown; code: string }> = [
+      ...codes.map(code => ({ fault: Object.assign(new ModelFault(code, canary), { name: canary }), code })),
+      { fault: Object.assign(new PaidCallActive(), { message: canary, name: canary }), code: "paid_call_active" },
+      { fault: Object.assign(new Error(canary), { name: canary, code: canary }), code: "execution_failed" },
+      { fault: canary, code: "execution_failed" },
+      { fault: { code: "provider_failed", toString() { throw new Error(canary); } }, code: "execution_failed" },
+      { fault: Object.assign(new ModelFault("provider_failed", canary), { code: "constructor" }), code: "execution_failed" },
+    ];
+    const unreadable = new ModelFault("provider_failed", canary);
+    Object.defineProperty(unreadable, "code", { get() { throw new Error(canary); } });
+    cases.push({ fault: unreadable, code: "execution_failed" });
+    for (const [index, { fault, code }] of cases.entries()) {
+      let executions = 0;
+      const action = { ...echoAction(), execute: async (): Promise<EchoOutput> => { executions++; throw fault; } };
+      const auth = authFor("tenant-a", "user-a", ["read-source"]), request = requestFor("tenant-a", `safe-failure-${index}`);
+      const audit = new SqliteAudit(sql);
+      const result = await dispatchAction(auth, request, action, audit, now);
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.equal(result.code, "execution_failed");
+        assert.ok(result.reason.startsWith(code + ":"));
+      }
+      assert.equal(JSON.stringify(result).includes(canary), false);
+      assert.deepEqual(await dispatchAction(auth, request, action, audit, now), result);
+      assert.equal(executions, 1);
+    }
+    assert.equal(JSON.stringify(sql.rows("SELECT * FROM action_audit")).includes(canary), false);
   } finally { close(); }
 });
 

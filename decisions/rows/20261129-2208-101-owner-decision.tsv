@@ -1,0 +1,1 @@
+2026-11-29 22:08 KST	owner-decision	확장 방향 4건을 설계 입력으로 기록한다: (1) Google Workspace MCP 연동 — Drive 음성녹음 업로드, Gmail 교수 연락 수신, 교수에게 보낼 이메일 초안, Google Calendar 일정 등록→핸드폰 연동 (2) 휴머나이저 계열 별도 라인 (3) 유저 말투 분석·적용 (4) 서버 저장소 + 사이트 내 직접 녹음·실시간 전사. 단위화는 설계층 회부 후로 미룬다	소유자 지시 (2026-11-29 22:08 KST 메인 채팅)	docs/design/EXPANSION_DIRECTIONS_2026-11-29.md

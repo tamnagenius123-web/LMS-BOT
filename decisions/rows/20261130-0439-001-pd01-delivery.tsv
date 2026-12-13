@@ -1,0 +1,1 @@
+2026-11-30 04:39 KST	PD01: a failed mandatory gate blocks acceptance and keeps the first draft	Refinements append. Acceptance needs every mandatory gate, and a failure does not drop the usable draft	cursor grok builder (b60b)	docs/design/astra-round4-original/ROUND4_DELTA.md section 4.1; packages/core/src/progressive-delivery.ts; tests/progressive-delivery.test.ts

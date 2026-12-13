@@ -1,0 +1,221 @@
+[
+ {
+  "page": "today@1440",
+  "fail": [],
+  "info": {
+   "needsH": 102,
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 189,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "today-auth@1440",
+  "fail": [],
+  "info": {
+   "needsH": 102,
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 198,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "today-fleet@1440",
+  "fail": [],
+  "info": {
+   "needsH": 102,
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 255,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "board@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 44,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "notes@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 98,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "notes-study@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 113,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "calendar@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 83,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "calendar-plan@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 64,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "courses@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 56,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "course-hub@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 74,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "settings@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 90,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "intro@1440",
+  "fail": [],
+  "info": {
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 56,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "today-dark@1440",
+  "fail": [],
+  "info": {
+   "needsH": 102,
+   "need": "rgb(255, 106, 58)",
+   "smallKo": 0,
+   "koNodes": 189,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "today@390",
+  "fail": [],
+  "info": {
+   "appBg": "rgba(0, 0, 0, 0)",
+   "needsH": 84,
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 165,
+   "minKoPx": 12,
+   "strip": "auto 972/390",
+   "submitActions": []
+  }
+ },
+ {
+  "page": "board@390",
+  "fail": [],
+  "info": {
+   "appBg": "rgba(0, 0, 0, 0)",
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 40,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "notes@390",
+  "fail": [],
+  "info": {
+   "appBg": "rgba(0, 0, 0, 0)",
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 68,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "calendar@390",
+  "fail": [],
+  "info": {
+   "appBg": "rgba(0, 0, 0, 0)",
+   "need": "rgb(245, 80, 30)",
+   "smallKo": 0,
+   "koNodes": 42,
+   "minKoPx": 12,
+   "submitActions": []
+  }
+ },
+ {
+  "page": "selftest-unstyled",
+  "caught": true,
+  "fail": [
+   "stylesheet missing: lib/tokens.css,lib/components.css,css/fonts.css,css/d.css,css/views.css,css/board.css,css/notes.css,css/calendar.css,css/more.css",
+   "token --canvas absent",
+   "body font is UA default: \"Times New Roman\"",
+   ".app is not a grid (shell unstyled)",
+   "needs-you band 5909px > 160",
+   "need colour outside allowed parts: div.app aside.side div. a.brand span.mark span.orb-s",
+   "Korean text < 12px ×4 e.g. 10.72px:고정 | 11.1111px:연결 · LMS 세션 만료 | 11.1111px:강의일 기준"
+  ],
+  "info": {
+   "appBg": "rgba(0, 0, 0, 0)",
+   "needsH": 5909,
+   "need": "rgb(0, 0, 0)",
+   "smallKo": 4,
+   "koNodes": 195,
+   "minKoPx": 10.72,
+   "submitActions": []
+  }
+ }
+]

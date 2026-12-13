@@ -1,0 +1,88 @@
+import {
+  expectedCostUsd, qualifiesFor, type BenchmarkEvidence, type TaskModelProfile,
+} from "../../contracts/src/model-profile.js";
+import { ROUTE_PREFERENCE, type RoutingRoute } from "../../contracts/src/model-routing.js";
+import { connectionKindOf, resolveRoute, type ConnectionKind, type ProviderConnection } from "../../contracts/src/provider-connection.js";
+import { resolveEffort, type EffortResolution } from "../../contracts/src/thinking-budget.js";
+import { admitEffort, type EffortPlan } from "../../core/src/effort-policy.js";
+import type { MeteredNative, SqlitePaidCounter } from "../../vault/src/paid-counter.js";
+
+// Unit MR02, model assignment and budget admission (Round 4 delta §7.2).
+// Over MR01 profiles and the user's own connections:
+// - route availability: a route is offered only through a connection that
+//   resolves the "generation" capability (BK01 resolveRoute; never a fallback);
+// - qualification: the ER01 resolution of the ER02 plan must be admitted
+//   (flash-tier Max rule, no under-delivery), and the task's benchmark
+//   requirement must be met by evidence at the effort actually delivered;
+// - conservative estimate: reasoning tokens bill as output, so the bound is
+//   input + (max output + the full thinking budget) at the card prices;
+// - cheapest-qualified selection, ties by BK10 ROUTE_PREFERENCE then model id;
+// - reservation and settlement through the BK04 paid counter on the
+//   assigned connection: a refused reservation dispatches nothing, and an
+//   uncertain outcome stays accounted at its bound (the counter's rule).
+// Assignment proposes; it holds no credential and makes no call itself.
+
+const ROUTE_OF_KIND: Partial<Record<ConnectionKind, RoutingRoute>> = {
+  "ssu-baze-api-key": "ssu-baze", "openai-api-key": "openai-api-key",
+  "anthropic-api-key": "anthropic-api-key", "openrouter-api-key": "openrouter",
+};
+
+export interface AvailableRoute { route: RoutingRoute; connectionId: string; credentialVersion: number }
+
+export function availableGenerationRoutes(connections: readonly ProviderConnection[]): AvailableRoute[] {
+  const out: AvailableRoute[] = [];
+  for (const c of connections) {
+    const kind = connectionKindOf(c.provider, c.credentialKind);
+    const route = kind ? ROUTE_OF_KIND[kind] : undefined;
+    if (route && resolveRoute(c, "generation").status === "resolved" && !out.some(r => r.route === route))
+      out.push({ route, connectionId: c.connectionId, credentialVersion: c.credentialVersion });
+  }
+  return out;
+}
+
+export interface AssignmentRequest {
+  plan: EffortPlan;
+  requirement: { suite: string; minScore: number }; // evaluated at the delivered effort level
+  shape: { inputTokens: number; maxOutputTokens: number };
+}
+export interface Rejection { route: RoutingRoute; modelId: string; reason: string }
+export type ModelAssignment =
+  | { status: "assigned"; route: RoutingRoute; modelId: string; connectionId: string; credentialVersion: number;
+      resolution: Extract<EffortResolution, { status: "resolved" }>; evidence: BenchmarkEvidence; estimateUSD: number;
+      rejections: readonly Rejection[] }
+  | { status: "unassigned"; rejections: readonly Rejection[] };
+
+export function assignModel(req: AssignmentRequest, profiles: readonly TaskModelProfile[], routes: readonly AvailableRoute[]): ModelAssignment {
+  if (req.plan.level === "none") return { status: "unassigned", rejections: [] }; // a no-reasoning stage is not generation routing
+  const rejections: Rejection[] = [];
+  const qualified: (Extract<ModelAssignment, { status: "assigned" }>)[] = [];
+  for (const p of profiles.filter(x => x.routable)) {
+    const reject = (reason: string) => { rejections.push({ route: p.route, modelId: p.modelId, reason }); };
+    const route = routes.find(r => r.route === p.route);
+    if (!route || !p.reasoningControl) { reject("route not available: no resolved connection or no landed adapter"); continue; }
+    const resolution = resolveEffort(req.plan.level, p.reasoningControl);
+    const admission = admitEffort(req.plan, { modelTier: p.tier, resolution });
+    if (!admission.admitted) { reject(admission.reason); continue; }
+    if (resolution.status !== "resolved" || resolution.effective === "none") { reject("no reasoning level delivered"); continue; }
+    const q = qualifiesFor(p, { suite: req.requirement.suite, level: resolution.effective, minScore: req.requirement.minScore });
+    if (!q.qualified) { reject(q.reason); continue; }
+    const estimateUSD = expectedCostUsd(p, { inputTokens: req.shape.inputTokens,
+      outputTokens: req.shape.maxOutputTokens + (resolution.budgetTokens ?? 0) });
+    if (estimateUSD === null) { reject("unpriced"); continue; }
+    qualified.push({ status: "assigned", route: p.route, modelId: p.modelId, connectionId: route.connectionId,
+      credentialVersion: route.credentialVersion, resolution, evidence: q.evidence, estimateUSD, rejections });
+  }
+  qualified.sort((a, b) => a.estimateUSD - b.estimateUSD
+    || ROUTE_PREFERENCE.indexOf(a.route) - ROUTE_PREFERENCE.indexOf(b.route) || a.modelId.localeCompare(b.modelId));
+  return qualified[0] ?? { status: "unassigned", rejections };
+}
+
+// Reserve the assignment's conservative bound on its own connection, then
+// run the call; the counter settles the reported charge or keeps the bound
+// when the outcome is unknown. Throws ModelFault("budget_wait") when the
+// reservation is refused, before the call is made.
+export function dispatchAssigned<T>(meter: Pick<SqlitePaidCounter, "runRouted">,
+  assignment: Extract<ModelAssignment, { status: "assigned" }>, call: () => Promise<MeteredNative<T>>): Promise<T> {
+  return meter.runRouted({ route: "generation", connectionId: assignment.connectionId, credentialVersion: assignment.credentialVersion },
+    assignment.estimateUSD, call);
+}

@@ -1,0 +1,4 @@
+# Generated document fixtures must retain byte-for-byte provenance.
+fixtures/*.pdf binary
+fixtures/*.hwpx binary
+fixtures/*.hwp binary

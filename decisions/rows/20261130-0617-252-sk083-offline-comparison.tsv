@@ -1,0 +1,1 @@
+2026-11-30 06:17 KST	SK08.3 오프라인 비교에서 현재 kordoc 경로를 유지하고 대체 파서 채택은 보류	합성 네 양식에서 저장 Markdown의 중첩 구조와 읽기 순서가 보존됐고 Worker 및 독립 레거시 근거는 부족함	dots	evals/sk083/CLOSEOUT.md; evals/sk083/verify-extra.py; PR #448

@@ -1,0 +1,1 @@
+2026-11-30 12:21 KST	Bind the served student HTML response revision to the exact build receipt	Compare the deployed shell identity independently of its routing, authentication and cache behavior without opening new paths	dots-direct	tests/gateway-web-serving.test.ts

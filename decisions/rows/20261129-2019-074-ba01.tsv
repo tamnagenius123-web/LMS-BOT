@@ -1,0 +1,1 @@
+2026-11-29 20:19 KST	BA01 브라우저 작업과 근거 영수증의 계약을 추가한다	테넌트·학생·작업·서비스가 다른 완료 보고가 수집 흐름에 연결되는 것을 차단한다	구현·독립 검토 팀	docs/design/BROWSER_AGENT_ROADMAP_ADDENDUM.md BA01, tests/browser-contracts.test.ts

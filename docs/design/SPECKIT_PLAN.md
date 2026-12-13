@@ -1,3 +1,12 @@
+---
+type: Plan
+title: "SPECKIT_PLAN — LMS-BOT specification foundation"
+description: "Specification foundation for adopting Spec Kit without replacing the work manual: the constitution derived from AGENTS.md and the Said/Implied/Inferred labelling discipline."
+tags: [speckit, plan]
+x-lms-profile: "1"
+x-lms-id: lms.design.speckit-plan
+x-lms-status: draft
+---
 # SPECKIT_PLAN.md — LMS-BOT specification foundation
 
 > **Revision:** revised 2026-11-29 (Muse audit revision; original preserved in docs/design/original/).

@@ -1,0 +1,4 @@
+[
+ {"name":"m3-agent-reduced","title":"Reduced motion: agent result appears without cursor travel (fades only), same ghost batch + review bar","url":"index.html?drop=0&reset=1#board","reduced":true,"pre":1400,"trigger":"LMSB.board.tidy()","frames":6,"every":250},
+ {"name":"m6-auth-entrance","title":"?state=auth: chip swaps 수집 중 -> 인증 대기, ticket enters, rule draws, chip pulses once, connector rests at 35%","url":"index.html?state=auth&reset=1","pre":10,"trigger":"0","frames":12,"every":110}
+]

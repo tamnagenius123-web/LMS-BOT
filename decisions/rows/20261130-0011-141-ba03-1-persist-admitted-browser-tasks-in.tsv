@@ -1,0 +1,1 @@
+2026-11-30 00:11 KST	BA03.1: persist admitted browser tasks in the per-user runtime store	Commit pending work before admission acknowledgement, preserve same-intent identity and retain durable readback without changing the BA02 gate	dots / Codex W2	BROWSER_AGENT_ROADMAP_ADDENDUM BA03.1; tests/user-runtime.test.ts

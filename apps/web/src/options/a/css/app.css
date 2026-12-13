@@ -34,7 +34,7 @@
   /* type — A scale (read back on v3/type/a.html) */
   --f-display: 'DropPunct', 'PartialSans', 'WantedSansVariable', sans-serif;
   --f-ui: 'WantedSansVariable', 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
-  --f-tag: 'LevelUpTag', 'LevelUp-BoldItalic', 'WantedSansVariable', sans-serif;
+  --f-tag: 'LevelUp-BoldItalic', 'WantedSansVariable', sans-serif;
   --f-sticky: 'Nelna_Yesam-Rg', 'WantedSansVariable', sans-serif;
 
   /* motion — v3/motion/motion.css tokens; durations alias the library (tokens.css:53-66) */

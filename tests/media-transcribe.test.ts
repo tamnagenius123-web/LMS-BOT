@@ -245,7 +245,8 @@ test("a failed chunk is recorded and retried alone on re-run; completed chunks a
   const partial = await first.run(input(bundleRef), "req-t1");
   expectOk(partial); expectStatus(partial.value, "partial");
   assert.deepEqual(partial.value.chunks.map(c => c.status), ["completed", "failed", "completed"]);
-  assert.match(partial.value.chunks[1]!.reason ?? "", /fixture transport failure/);
+  assert.match(partial.value.chunks[1]!.reason ?? "", /^provider_failed:/);
+  assert.doesNotMatch(JSON.stringify(partial), /fixture transport failure/);
   assert.equal(await h.vault.readHead("tenant-a", `chunk-transcript/${COURSE}/item-1/1`), null);
   const fixed = fixtureSpeech();
   const second = h.makeRun(fixed.port, VERIFIED);
@@ -291,7 +292,7 @@ test("a re-run over a completed bundle skips every chunk and bills nothing", asy
 test("a bundle without stored chunks is refused and nothing is dispatched", async () => {
   const h = setup();
   const data: MediaBundleData = { itemId: "item-9", courseKey: COURSE, contentId: "SYNVID001",
-    original: null, audio: null, failure: "staged bytes hash mismatch" };
+    original: null, audio: null, failure: "SYNTHETIC_STORED_FAILURE_CANARY" };
   const contentHash = await hashValue(data);
   const ref: ArtifactRef = { tenantId: "tenant-a",
     artifactId: `media-bundle/${COURSE}/item-9`, revisionId: contentHash };
@@ -306,7 +307,34 @@ test("a bundle without stored chunks is refused and nothing is dispatched", asyn
   const result = await run(input(ref), "req-t1");
   expectOk(result);
   assert.equal(result.value.status, "refused");
+  assert.doesNotMatch(JSON.stringify(result), /SYNTHETIC_STORED_FAILURE_CANARY/);
   assert.deepEqual(inner.calls, []);
+});
+
+test("provider faults expose static reasons while keeping dispatch and paid-state classification", async () => {
+  const canary = "SYNTHETIC_PROVIDER_DIAGNOSTIC_CANARY";
+  const cases: Array<{ fault: unknown; status: string; code: string; calls: number }> = [
+    { fault: new ModelFault("speech_provider_required", canary), status: "speech_provider_required", code: "speech_provider_required", calls: 1 },
+    { fault: new ModelFault("budget_wait", canary), status: "waiting_budget", code: "budget_wait", calls: 1 },
+    { fault: new SpeechNotCharged("reauth_required", canary), status: "partial", code: "reauth_required", calls: 1 },
+    { fault: new ModelFault("invalid_output", canary), status: "partial", code: "invalid_output", calls: 2 },
+    { fault: new ModelFault("provider_failed", canary), status: "partial", code: "provider_failed", calls: 2 },
+    { fault: new Error(canary), status: "partial", code: "execution_failed", calls: 2 },
+    { fault: canary, status: "partial", code: "execution_failed", calls: 2 },
+  ];
+  for (const item of cases) {
+    const h = setup(), bundle = await h.chunkedBundle();
+    let calls = 0;
+    const inner: SpeechPort = { async transcribe() { calls++; throw item.fault; } };
+    const result = await h.makeRun(inner, VERIFIED).run(input(bundle), "safe-provider-failure");
+    expectOk(result);
+    assert.equal(result.value.status, item.status);
+    assert.equal(calls, item.calls);
+    assert.equal(JSON.stringify(result).includes(canary), false);
+    const reason = "reason" in result.value ? result.value.reason : "chunks" in result.value ? result.value.chunks[0]!.reason : null;
+    assert.ok(reason?.includes(item.code + ":"));
+    assert.equal(Number(h.counterRow()!.used), item.fault instanceof SpeechNotCharged ? 0 : 0.3 * item.calls);
+  }
 });
 
 test("cross-tenant dispatch is denied; foreign refs and malformed profiles fail exact-shape validation", async () => {

@@ -1,0 +1,1 @@
+2026-11-30 05:03 KST	BE02: deleting a vault head removes the published pointer and leaves the committed object	The R2 bucket binding and immutable commit/readback already exist; deletion is the missing head unpublish, and object bytes stay readable by revision	cursor grok builder (b60b)	units.json BE02; packages/vault/src/vault-store.ts; tests/vault-delete.test.ts

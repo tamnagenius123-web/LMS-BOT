@@ -1,3 +1,14 @@
+---
+type: Memo
+title: "Delta, BYOK and Decider disposition memo"
+description: "Round 2 memo recording the four explicit dispositions, the first-class BYOK architecture, the corrected Perplexity Decider pin, and credential handling and metering."
+tags: [byok, decider, memo]
+x-lms-profile: "1"
+x-lms-id: lms.design.byok-decider-memo
+x-lms-status: draft
+x-lms-relations:
+  - {kind: cites, target: lms.design.addenda-supplement}
+---
 # LMS-BOT — Delta, BYOK and Decider disposition memo
 
 **Date:** 2026-11-29 (Asia/Seoul). **Status:** proposed amendments, not repository edits or deployed behavior. This memo incorporates follow-ups 1–4; the two research memos are separate branches.

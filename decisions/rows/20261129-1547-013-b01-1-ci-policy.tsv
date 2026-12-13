@@ -1,0 +1,1 @@
+2026-11-29T15:47:00+09:00	B01.1 초기 CI와 policy를 별도 실행하고 최초 설치 예외를 명시	후보 실행과 보호된 base 검사를 분리하고 설치 전후 증거를 혼동하지 않기 위해	dots	ci/policy/test_bootstrap.py

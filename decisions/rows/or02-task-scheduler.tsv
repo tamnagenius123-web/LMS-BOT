@@ -1,0 +1,1 @@
+2026-11-30 04:08 KST	OR02: a failed stage stays failed and its siblings stay schedulable	Ready selection, dependency order, checkpoint resume and failure isolation live on the user runtime	cursor grok builder (b60b)	docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 OR02; packages/core/src/task-scheduler.ts; tests/task-scheduler.test.ts

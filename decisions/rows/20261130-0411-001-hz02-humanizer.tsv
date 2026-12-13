@@ -1,0 +1,1 @@
+2026-11-30 04:11 KST	HZ02: a humanized revision is a new draft hash under an approved style revision	The source draft stays in place, a proposed profile is refused, and acceptance or rejection names the new revision once	cursor grok builder (b60b)	units.json HZ02 title; packages/core/src/humanizer.ts; tests/humanizer.test.ts

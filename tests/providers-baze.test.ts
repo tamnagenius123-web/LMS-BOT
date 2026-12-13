@@ -185,7 +185,7 @@ test("the rate limiter admits 120 dispatches per 60 s per member and no more, by
     const vault: KeyVaultPort = { resolve: async () => BAZE_KEY };
     const adapter = new BazeGatewayAdapter("tenant-a", "vault-ref:ssu-baze", vault, meter, fake.http, {
       modelId: CHAT_MODEL, profiles: profilesFixture(), rateLimiter: full,
-      connectionId: "c-ssu-baze", credentialVersion: 1, now: () => new Date(t0 + 120),
+      userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1, now: () => new Date(t0 + 120),
     });
     // The limiter is still full at the adapter's clock: refused pre-dispatch.
     await assert.rejects(adapter.generate(request()), isFault("budget_wait"));
@@ -217,7 +217,7 @@ test("FX drift against the profile settles on gateway numbers and reports the dr
     const vault: KeyVaultPort = { resolve: async () => BAZE_KEY };
     const adapter = new BazeGatewayAdapter("tenant-a", "vault-ref:ssu-baze", vault, meter, fake.http, {
       modelId: CHAT_MODEL, profiles: profilesFixture(), rateLimiter: new BazeRateLimiter(),
-      connectionId: "c-ssu-baze", credentialVersion: 1,
+      userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1,
       onBillingDrift: v => { seen.push(v); },
     });
     const result = await adapter.generate(request());
@@ -238,7 +238,7 @@ test("a free model charged credits is an impossible billing block: refused as in
     const vault: KeyVaultPort = { resolve: async () => BAZE_KEY };
     const adapter = new BazeGatewayAdapter("tenant-a", "vault-ref:ssu-baze", vault, meter, fake.http, {
       modelId: FREE_MODEL, profiles: profilesFixture(), rateLimiter: new BazeRateLimiter(),
-      connectionId: "c-ssu-baze", credentialVersion: 1,
+      userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1,
     });
     await assert.rejects(adapter.generate(request()), isFault("invalid_output"));
     assert.equal(meter.receipts(DAY)[0]!.status, "unknown");
@@ -278,5 +278,43 @@ test("the factory stays tenant-bound for BAZE connections", () => {
   try {
     assert.throws(() => s.factory.modelPort(bazeConn({ tenantId: "tenant-b" })),
       (e: unknown) => e instanceof ProviderFactoryRefusal && e.code === "tenant_mismatch");
+  } finally { s.close(); }
+});
+
+test("a BAZE request ID binds one member's generation including its original payload", async () => {
+  const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
+  const baze = { modelId: CHAT_MODEL, profiles: profilesFixture() };
+  const s = setup(fake.http, baze);
+  try {
+    const port = s.factory.modelPort(s.conn);
+    await port.generate(request());
+    await assert.rejects(port.generate(request()), isFault("provider_failed"));
+    await assert.rejects(port.generate(request({ input: "other" })), isFault("budget_wait"));
+    assert.equal(fake.calls.length, 1);
+    assert.equal(s.meter.receipts(DAY).length, 1);
+
+    const other = bazeConn({ userId: "user-b" });
+    s.credentials.store(other, { kind: "ssu-baze-api-key", apiKey: BAZE_KEY });
+    const factory = new TenantProviderFactory(other.tenantId, other.userId, {
+      credentials: s.credentials, meter: s.meter, audio: fixtureAudio, http: fake.http, baze,
+    });
+    await factory.modelPort(other).generate(request());
+    assert.equal(fake.calls.length, 2);
+    assert.equal(s.meter.receipts(DAY).length, 2);
+  } finally { s.close(); }
+});
+
+test("BAZE binding refuses a meter that records charges without request IDs", () => {
+  const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
+  const baze = { modelId: CHAT_MODEL, profiles: profilesFixture() };
+  const s = setup(fake.http, baze);
+  try {
+    const meter = { run: s.meter.run.bind(s.meter), runRouted: s.meter.runRouted.bind(s.meter) };
+    const factory = new TenantProviderFactory(s.conn.tenantId, s.conn.userId, {
+      meter, credentials: s.credentials, audio: fixtureAudio, http: fake.http, baze,
+    });
+    assert.throws(() => factory.modelPort(s.conn),
+      (e: unknown) => e instanceof ProviderFactoryRefusal && e.code === "adapter_unavailable");
+    assert.equal(fake.calls.length, 0);
   } finally { s.close(); }
 });

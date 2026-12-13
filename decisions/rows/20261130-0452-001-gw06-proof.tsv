@@ -1,0 +1,1 @@
+2026-11-30 04:52 KST	GW06.1: a revoked workspace grant performs no Drive, Gmail, draft, or calendar call	The four package-side operations run only for the granted tenant; the page stays in GW06.2 while PR #65 changes apps/web	cursor grok builder (b60b)	units.json GW06; packages/core/src/workspace-proof.ts; tests/workspace-proof.test.ts

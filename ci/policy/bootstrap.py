@@ -16,8 +16,18 @@ transition-aware so both ledger eras validate:
   * once the index is in generated form, a newly added row file must use
     the YYYYMMDD-HHMM-NNN-slug.tsv naming scheme;
   * a code change must record at least one new decision row.
+
+Board rule (issue #755): a change to the roadmap board
+(docs/design/demo-snippets/roadmap/units.json) must leave every version
+registered on the board with a matching `## v<version> — ` section in
+docs/design/ROADMAP_VERSIONS.md. The roadmap telemetry generator
+(scripts/roadmap-progress.py) fails closed on the first such version;
+this gate reports all of them at registration time instead. Adding the
+section in the same change satisfies the rule, because both files are
+read at the head commit.
 """
 import csv
+import hashlib
 import io
 import json
 import os
@@ -37,12 +47,20 @@ GENERATED_LINES = [
 CODE_SUFFIX = re.compile(r"\.(?:[cm]?[jt]sx?|py|sh|bash|sql|css|html|wasm)$", re.I)
 CODE_ROOTS = ("src/", "apps/", "workers/", "packages/", "plugins/", "migrations/")
 ROW_FILE = re.compile(r"decisions/rows/[A-Za-z0-9][A-Za-z0-9._-]{0,80}\.tsv$")
-NEW_ROW_FILE = re.compile(r"decisions/rows/\d{8}-\d{4}-\d{3}-[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.tsv$")
+# New row files are content-addressed: YYYYMMDD-HHMM-<first 8 hex of the
+# file's SHA-256>-slug.tsv. Concurrent lanes can never pick the same name,
+# so no serial has to be allocated or renumbered (the former NNN = max + 1
+# scheme collided whenever two PRs filed between merges). Landed legacy
+# files keep their NNN names.
+NEW_ROW_FILE = re.compile(r"decisions/rows/(\d{8}-\d{4})-([0-9a-f]{8})-[A-Za-z0-9][A-Za-z0-9._-]{0,60}\.tsv$")
+ROW_NAME_PARTS = re.compile(r"^(?:\d{8}-\d{4}-)?(?:\d{3}-|[0-9a-f]{8}-)?(.*?)(?:\.tsv)?$")
 # ISO 8601 with an explicit offset, or the ledger's existing "YYYY-MM-DD HH:MM KST" form.
 STAMP = re.compile(r"\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)| \d\d:\d\d KST)")
 KST_STAMP = re.compile(r"(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2}) KST")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$")
+BOARD_PATH = "docs/design/demo-snippets/roadmap/units.json"
+VERSIONS_DOC_PATH = "docs/design/ROADMAP_VERSIONS.md"
 
 def blast_radius(body):
     fence = None
@@ -113,6 +131,19 @@ def sequence_of(name):
     m = re.search(r"-(\d{3})-", name)
     return int(m.group(1)) if m else 0
 
+def row_digest8(text):
+    """First 8 hex digits of the SHA-256 of a row file's exact bytes."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+
+def expected_row_name(name, text):
+    """The content-addressed name a new row file must carry: the row's own
+    timestamp (KST), the content digest, and the slug from `name`."""
+    y, mo, d, h, mi = stamp_key(text.split("\t", 1)[0])
+    slug = ROW_NAME_PARTS.match(name).group(1) or "decision"
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,60}", slug):
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", slug).strip("-._")[:60] or "decision"
+    return "%04d%02d%02d-%02d%02d-%s-%s.tsv" % (y, mo, d, h, mi, row_digest8(text), slug)
+
 def generate_index(row_lines):
     """row_lines: {basename: row line} -> canonical decisions.tsv text."""
     def key(item):
@@ -158,10 +189,44 @@ def parse_row_files(files, strict):
             invalid.append(name)
     return rows, invalid
 
-def check(body, paths, before, after, base_row_files=None, head_row_files=None):
+def board_versions(board_text):
+    """Distinct unit versions registered on the board, or None if unparsable."""
+    try:
+        data = json.loads(board_text)
+    except ValueError:
+        return None
+    units = data.get("units") if isinstance(data, dict) else None
+    if not isinstance(units, list):
+        return None
+    return sorted({u["version"] for u in units
+                   if isinstance(u, dict) and isinstance(u.get("version"), str)})
+
+def missing_version_sections(board_text, versions_text):
+    """Board versions with no `## v<version> — ` section in the versions doc.
+
+    Mirrors the heading rule of scripts/roadmap-progress.py, which raises
+    on the first such version; returns None when the board is unparsable.
+    """
+    versions = board_versions(board_text)
+    if versions is None:
+        return None
+    return [v for v in versions
+            if not re.search(r"^## v" + re.escape(v) + r" — ", versions_text, re.M)]
+
+def check(body, paths, before, after, base_row_files=None, head_row_files=None,
+          head_board=None, head_versions=None):
     errors = []
     if not blast_radius(body):
         errors.append("missing nonempty ## Blast radius")
+    if BOARD_PATH in paths and head_board is not None and head_versions is not None:
+        missing = missing_version_sections(head_board, head_versions)
+        if missing is None:
+            errors.append("board change must keep " + BOARD_PATH + " parseable")
+        for version in missing or []:
+            errors.append(
+                'board registers units for v%s but %s has no "## v%s — " section '
+                "— add the section in this PR (roadmap telemetry fails closed "
+                "without it)" % (version, VERSIONS_DOC_PATH, version))
     base_row_files = dict(base_row_files or {})
     head_row_files = dict(head_row_files or {})
     has_code = any(map(code_path, paths))
@@ -177,10 +242,15 @@ def check(body, paths, before, after, base_row_files=None, head_row_files=None):
             errors.append("invalid decisions/rows file name: decisions/rows/" + name)
     base_rows, _ = parse_row_files(base_row_files, strict=False)
     if is_generated(after):
-        for name in head_row_files:
-            if name not in base_row_files and not NEW_ROW_FILE.fullmatch("decisions/rows/" + name):
-                errors.append("new decisions/rows file must be named "
-                              "YYYYMMDD-HHMM-NNN-slug.tsv: decisions/rows/" + name)
+        for name, text in head_row_files.items():
+            if name in base_row_files or name in invalid:
+                continue
+            m = NEW_ROW_FILE.fullmatch("decisions/rows/" + name)
+            want = expected_row_name(name, text)
+            if not m or m.group(2) != row_digest8(text) or m.group(1) != want[:13]:
+                errors.append("new decisions/rows file must be content-addressed "
+                              "(YYYYMMDD-HHMM-<sha256[:8]>-slug.tsv, see decisions/README.md): "
+                              "decisions/rows/%s -> rename to decisions/rows/%s" % (name, want))
     base_dec = decisions_of(before, base_rows)
     head_dec = decisions_of(after, head_rows)
     if base_dec is None or head_dec is None:
@@ -243,7 +313,12 @@ def main():
         after = git("show", head + ":decisions.tsv").decode()
         base_row_files = row_files_at(base)
         head_row_files = row_files_at(head)
-    errs = check(pr.get("body") or "", paths, before, after, base_row_files, head_row_files)
+    head_board = head_versions = None
+    if BOARD_PATH in paths:
+        head_board = git("show", head + ":" + BOARD_PATH).decode()
+        head_versions = git("show", head + ":" + VERSIONS_DOC_PATH).decode()
+    errs = check(pr.get("body") or "", paths, before, after, base_row_files, head_row_files,
+                 head_board=head_board, head_versions=head_versions)
     print(json.dumps(dict(checkerSource="base", checkerSha=base,
                           base=base, head=head, pr=event["number"], findings=errs)))
     return int(bool(errs))

@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>LMS-BOT 스튜디오</title>
+<meta name="description" content="LMS-BOT v3 trial B 「스튜디오」 — 다크 스튜디오 작업 공간: 오늘 · 보드 · 노트 · 캘린더 · 과목. 합성 데이터.">
+<script>
+  // theme + motion before paint (per-viewer, try/catch: storage can be blocked)
+  (function () {
+    var r = document.documentElement, q = new URLSearchParams(location.search), t = q.get("theme"), m = q.get("motion");
+    try { t = t || localStorage.getItem("lmsb:theme"); } catch (e) {}
+    try { m = m || localStorage.getItem("lmsb:motion"); } catch (e) {}
+    if (t === "light" || t === "dark") r.dataset.theme = t;
+    if (m === "reduced" || m === "full") r.dataset.motion = m;
+    r.dataset.view = (q.get("view") || location.hash.replace("#", "") || "today").split("/")[0];
+  })();
+</script>
+<!-- UI library (owner's liked UIs), loaded byte-identical, then re-pointed by css/tokens.css -->
+<link rel="stylesheet" href="vendor/ui-library/css/tokens.css">
+<link rel="stylesheet" href="vendor/ui-library/css/components.css">
+<link rel="stylesheet" href="css/tokens.css">
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/views.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-today" viewBox="0 0 20 20"><path d="M3.5 6.5h13M3.5 10h13M3.5 13.5h8" /><rect x="2.5" y="3" width="15" height="14" rx="3"/></symbol>
+    <symbol id="i-board" viewBox="0 0 20 20"><rect x="2.5" y="3" width="6.5" height="6" rx="1.6"/><rect x="11" y="11" width="6.5" height="6" rx="1.6"/><path d="M9 6h2.6a2 2 0 0 1 2 2v3"/><circle cx="5.8" cy="14" r="2.4"/></symbol>
+    <symbol id="i-notes" viewBox="0 0 20 20"><path d="M5 2.8h7l3.5 3.5V16a1.6 1.6 0 0 1-1.6 1.6H5A1.6 1.6 0 0 1 3.4 16V4.4A1.6 1.6 0 0 1 5 2.8z"/><path d="M11.8 2.8v3.6h3.6M6.5 10h7M6.5 13h4.5"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 20 20"><rect x="2.8" y="4" width="14.4" height="13" rx="2.6"/><path d="M2.8 8h14.4M6.8 2.4v3M13.2 2.4v3"/><path d="M6.5 11.5h2M11.5 11.5h2M6.5 14.2h2"/></symbol>
+    <symbol id="i-course" viewBox="0 0 20 20"><path d="M3 4.6c2.4-1 4.6-1 7 .4 2.4-1.4 4.6-1.4 7-.4v11c-2.4-1-4.6-1-7 .4-2.4-1.4-4.6-1.4-7-.4z"/><path d="M10 5v11"/></symbol>
+    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.8" cy="8.8" r="5.3"/><path d="M12.8 12.8l4 4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 20 20"><rect x="4" y="8.6" width="12" height="8.6" rx="2.2"/><path d="M6.8 8.6V6.4a3.2 3.2 0 0 1 6.4 0v2.2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="M4.2 10.4l3.6 3.6 8-8.2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 20 20"><path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 20 20"><path d="M7.4 5v10M12.6 5v10"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 20 20"><path d="M4 10h11.5M11 5.5l4.5 4.5-4.5 4.5"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 20 20"><path d="M7 4.5h8.5V13M15.2 4.8L5 15"/></symbol>
+    <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.5 4.6v10.8L15.4 10z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-pause-f" viewBox="0 0 20 20"><rect x="5.4" y="4.5" width="3.2" height="11" rx=".8" fill="currentColor" stroke="none"/><rect x="11.4" y="4.5" width="3.2" height="11" rx=".8" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4 10h12"/></symbol>
+    <symbol id="i-sticky" viewBox="0 0 20 20"><path d="M4 3.5h12v8.2L11.7 16H4z"/><path d="M11.7 16v-4.3H16"/></symbol>
+    <symbol id="i-text" viewBox="0 0 20 20"><path d="M4.5 5V3.8h11V5M10 3.8v12.4M7.6 16.2h4.8"/></symbol>
+    <symbol id="i-wire" viewBox="0 0 20 20"><path d="M3.5 15.5C7 15.5 6 5 15.5 5"/><path d="M12 3.6l3.6 1.4-1.5 3.5"/></symbol>
+    <symbol id="i-frame" viewBox="0 0 20 20"><path d="M6 2.5v15M14 2.5v15M2.5 6h15M2.5 14h15"/></symbol>
+    <symbol id="i-hand" viewBox="0 0 20 20"><path d="M6.2 10.6V5.4a1.3 1.3 0 0 1 2.6 0v4M8.8 9.2V3.9a1.3 1.3 0 0 1 2.6 0v5.3M11.4 9.2V4.8a1.3 1.3 0 0 1 2.6 0v6.6c0 3.4-2 5.6-5.2 5.6-2.4 0-3.6-1.1-5-3.4l-1.3-2.2a1.2 1.2 0 0 1 2-1.3l1.7 1.9"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 20 20"><path d="M4.5 3.5l11 5.2-4.8 1.6-1.7 4.9z"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 20 20"><path d="M7.5 5l5 5-5 5"/></symbol>
+    <symbol id="i-chevd" viewBox="0 0 20 20"><path d="M5 7.5l5 5 5-5"/></symbol>
+    <symbol id="i-chevu" viewBox="0 0 20 20"><path d="M5 12.5l5-5 5 5"/></symbol>
+    <symbol id="i-panel" viewBox="0 0 20 20"><rect x="2.8" y="3.5" width="14.4" height="13" rx="2.6"/><path d="M12.4 3.5v13"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 20 20"><circle cx="10" cy="10" r="3.4"/><path class="rays" d="M10 2.2v1.9M10 15.9v1.9M2.2 10h1.9M15.9 10h1.9M4.5 4.5l1.3 1.3M14.2 14.2l1.3 1.3M4.5 15.5l1.3-1.3M14.2 5.8l1.3-1.3"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 20 20"><path d="M15.8 12.4A6.3 6.3 0 0 1 7.6 4.2a6.3 6.3 0 1 0 8.2 8.2z"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7 5.5L3.5 9 7 12.5"/><path d="M3.8 9H12a4.2 4.2 0 0 1 0 8.4H9.5"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 20 20"><circle cx="7.5" cy="5" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="5" r="1.1" fill="currentColor" stroke="none"/><circle cx="7.5" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="10" r="1.1" fill="currentColor" stroke="none"/><circle cx="7.5" cy="15" r="1.1" fill="currentColor" stroke="none"/><circle cx="12.5" cy="15" r="1.1" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-link" viewBox="0 0 20 20"><path d="M8.6 11.4a3.2 3.2 0 0 0 4.5 0l2.6-2.6a3.2 3.2 0 0 0-4.5-4.5l-.9.9M11.4 8.6a3.2 3.2 0 0 0-4.5 0l-2.6 2.6a3.2 3.2 0 0 0 4.5 4.5l.9-.9"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 20 20"><path d="M3.5 8V3.5H8M16.5 12v4.5H12M3.5 3.5l5 5M16.5 16.5l-5-5"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 20 20"><circle cx="5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15" cy="10" r="1.2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-flag" viewBox="0 0 20 20"><path d="M5 17V3.5M5 4h9.5l-2 3.5 2 3.5H5"/></symbol>
+    <symbol id="i-retry" viewBox="0 0 20 20"><path d="M15.5 9.5a5.5 5.5 0 1 1-1.8-4.1M15.6 3.6v3.6H12"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 20 20"><path d="M2.5 10s2.8-5.2 7.5-5.2 7.5 5.2 7.5 5.2-2.8 5.2-7.5 5.2S2.5 10 2.5 10z"/><circle cx="10" cy="10" r="2.2"/></symbol>
+    <!-- original hand-drawn agent mark: a slightly irregular ring with an inner spark -->
+    <symbol id="i-agent" viewBox="0 0 20 20"><path d="M10.2 2.6c4.3-.1 7.4 3.2 7.2 7.6-.2 4.1-3.4 7.2-7.6 7.1-4.1-.1-7.2-3.3-7.1-7.5.1-4 3.3-7.1 7.5-7.2z" fill="currentColor" stroke="none"/><path d="M10 6.2l.9 2.9 2.9.9-2.9.9-.9 2.9-.9-2.9-2.9-.9 2.9-.9z" fill="#0a0b0d" stroke="none"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip" href="#views">본문으로 건너뛰기</a>
+
+<!-- M1 dark curtain (morning drop) -->
+<div class="curtain" id="curtain" aria-hidden="true"></div>
+
+<div class="app" id="app">
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="side" aria-label="사이드바">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><i></i></span>
+      <span class="wordmark">LMS-BOT</span>
+      <button class="icon-btn side-collapse" data-act="rail" aria-label="사이드바 접기 ([)"><svg><use href="#i-panel"/></svg></button>
+    </div>
+    <button class="search-btn" data-act="cmdk" aria-label="찾기·실행 (⌘K)">
+      <svg><use href="#i-search"/></svg><span>찾기·실행</span><kbd>⌘K</kbd>
+    </button>
+    <nav class="nav" aria-label="목적지">
+      <span class="nav-ind" aria-hidden="true"></span>
+      <a class="nav-item" href="#today" data-nav="today"><svg><use href="#i-today"/></svg><span class="nl" data-t="오늘">오늘</span><span class="count" id="navTodayCount">5</span><kbd>G T</kbd></a>
+      <a class="nav-item" href="#board" data-nav="board"><svg><use href="#i-board"/></svg><span class="nl" data-t="보드">보드</span><span class="count fly-target" id="navBoardCount"></span><kbd>G B</kbd></a>
+      <a class="nav-item" href="#notes" data-nav="notes"><svg><use href="#i-notes"/></svg><span class="nl" data-t="노트">노트</span><span class="count fly-target" id="navNotesCount"></span><kbd>G N</kbd></a>
+      <a class="nav-item" href="#calendar" data-nav="calendar"><svg><use href="#i-cal"/></svg><span class="nl" data-t="캘린더">캘린더</span><span class="count fly-target" id="navCalCount"></span><kbd>G C</kbd></a>
+      <a class="nav-item" href="#courses" data-nav="courses"><svg><use href="#i-course"/></svg><span class="nl" data-t="과목">과목</span><span class="count"></span><kbd>G K</kbd></a>
+    </nav>
+    <div class="side-sec">
+      <div class="side-h">고정</div>
+      <a class="pin" href="#board"><i class="sw" style="--c:var(--c-mint)"></i>기말 지도<span class="pin-k">보드</span></a>
+      <a class="pin" href="#notes/quiz"><i class="sw" style="--c:var(--c-mint)"></i>퀴즈 3 대비<span class="pin-k">노트</span></a>
+      <a class="pin" href="#notes/study"><i class="sw" style="--c:var(--c-mint)"></i>8주차 · 탄력성<span class="pin-k">복습</span></a>
+    </div>
+    <div class="side-foot">
+      <button class="needs-pill" data-act="needs-queue" aria-label="필요해요 대기열">
+        <i class="np-dot" aria-hidden="true"></i><span>필요해요</span><b class="np-count num" id="needsCount">3</b>
+        <span class="np-top" id="needsTop">로그인 이어받기</span>
+      </button>
+      <button class="account" data-act="settings" aria-label="계정 · 연결">
+        <span class="av" aria-hidden="true">하</span>
+        <span class="acc-t"><b>하린</b><small id="sessLine">세션 1개 확인 필요</small></span>
+        <i class="sess" id="sessDot" aria-hidden="true"></i>
+      </button>
+    </div>
+  </aside>
+
+  <!-- ============ MAIN PANEL ============ -->
+  <main class="panel" id="panel">
+    <header class="topbar">
+      <div class="crumb"><span class="crumb-v" id="crumb">오늘</span><span class="crumb-d"><span class="mono">2학기 14주차 · 12/3(목)</span> <span class="mono now" id="nowStamp">09:41</span></span></div>
+      <div class="top-r">
+        <button class="next-chip" data-go="calendar" title="다음 수업"><i class="sw" style="--c:var(--c-lilac)"></i><span class="lbl">다음 수업</span><b class="mono">13:30</b><span>현대시 읽기</span></button>
+        <div class="agent-slot" id="agentSlot"><button class="agent-pill" data-act="panel"><span class="orb" aria-hidden="true"></span><span>에이전트</span><span class="ap-state">대기</span></button></div>
+        <button class="icon-btn" data-act="panel" aria-label="에이전트 패널 (⌘J)" title="에이전트 패널 ⌘J"><svg><use href="#i-panel"/></svg></button>
+        <button class="icon-btn theme-btn" data-act="theme" aria-label="테마 전환" title="테마 전환"><svg class="sun"><use href="#i-sun"/></svg><svg class="moon"><use href="#i-moon"/></svg></button>
+        <button class="icon-btn m-only" data-act="cmdk" aria-label="찾기"><svg><use href="#i-search"/></svg></button>
+      </div>
+    </header>
+
+    <div class="views" id="views" tabindex="-1">
+      <!-- ================= 오늘 ================= -->
+      <section class="view" id="v-today" data-view="today" aria-label="오늘">
+        <div class="today-top">
+          <div class="ident" id="ident">
+            <div class="ident-l">
+              <p class="kicker"><span>오늘의 드롭</span><span class="mono">07:30 수집 · run <b class="runid" id="runId">7f3a</b></span></p>
+              <h1 class="t-hero" id="hero"><span class="hw">새로 온</span> <span class="ticker big" id="newTicker" aria-label="5">5</span><span class="hw">건,</span> <span class="hw">휴강</span> <span class="ticker big" id="offTicker">1</span></h1>
+              <p class="ident-sub">에이전트가 본문을 읽고 판정했어요. <span class="miss" id="missLine">텍스트 분석은 인증 대기, 금융시장론은 본문을 못 읽어 <b>모름</b>으로 남겼어요.</span></p>
+            </div>
+            <div class="ident-r" aria-label="수집 결과">
+              <div class="frac"><span class="ticker xl" id="okTicker">4</span><span class="fr-sl">/</span><span class="xl-d">6</span></div>
+              <div class="frac-cap"><b id="verdict">부분 성공</b><span>과목 수집 · 1m 48s · US$0.42</span></div>
+            </div>
+          </div>
+
+          <article class="needs" id="needs" data-kind="login" aria-live="polite">
+            <span class="needs-rule" aria-hidden="true"></span>
+            <div class="needs-main">
+              <div class="needs-top">
+                <span class="needs-chip" id="needsChip">지금 필요해요</span>
+                <span class="needs-course"><i class="sw" style="--c:var(--c-rose)"></i><span id="needsCourse">텍스트 분석</span></span>
+                <span class="needs-trail mono" id="needsTrail">07:30:41 세션 만료 → 자동 로그인 1회 → 응답 없음 · 반복 안 함</span>
+              </div>
+              <h2 class="needs-title" id="needsTitle">학교 로그인을 이어받아 주세요</h2>
+              <p class="needs-why" id="needsWhy">이어받아야 15:00 수업 공지를 확인할 수 있어요. 다른 5과목은 그대로 진행했어요.</p>
+            </div>
+            <div class="needs-wait" id="needsWait">
+              <span class="ticker wait-t" id="waitTicker">2:11</span>
+              <small>07:30부터 대기</small>
+            </div>
+            <div class="needs-act">
+              <button class="btn plate go" data-act="takeover" id="needsBtn">로그인 이어받기 <svg><use href="#i-arrow"/></svg></button>
+              <button class="btn quiet" data-act="needs-queue" id="needsMore">+2 확인할 것</button>
+            </div>
+            <button class="icon-btn needs-collapse" data-act="needs-collapse" aria-label="접기" aria-expanded="true"><svg><use href="#i-chevu"/></svg></button>
+          </article>
+
+          <div class="strip-wrap" id="stripWrap">
+            <div class="strip-head">
+              <span class="sec">과목별 수집</span>
+              <span class="mono dim">6과목 · 필요해요 먼저</span>
+              <span class="grow"></span>
+              <span class="mono dim" id="stripVerdict">07:30 수집 · 부분 성공 4/6</span>
+              <button class="btn quiet sm" data-act="fleet" id="fleetBtn" aria-expanded="false"><svg><use href="#i-expand"/></svg>펼치기 <kbd>F</kbd></button>
+            </div>
+            <div class="strip" id="strip" role="list"></div>
+          </div>
+        </div>
+
+        <!-- Fleet (expanded strip) -->
+        <div class="fleet-room" id="fleetRoom" hidden></div>
+
+        <div class="today-body">
+          <section class="inbox" aria-label="새로 온 것">
+            <header class="sec-head">
+              <h2 class="sec">새로 온 것</h2>
+              <span class="mono dim" id="inboxCount">5건 · 어제 21:40 이후</span>
+              <span class="grow"></span>
+              <span class="keys dim"><kbd>J</kbd><kbd>K</kbd> 이동 <kbd>X</kbd> 선택 <kbd>B</kbd> 보드 <kbd>N</kbd> 노트 <kbd>E</kbd> 원문 <kbd>⌫</kbd> 봤어요</span>
+            </header>
+            <div class="rows" id="rows" role="listbox" aria-label="새로 온 것" tabindex="0"></div>
+            <div class="unknown" id="unknown">
+              <div class="unk-row" data-course="text"><i class="sw" style="--c:var(--c-rose)"></i><b>텍스트 분석</b><span>인증 대기라 오늘 것은 아직 몰라요 — 0건이 아니라 <em>모름</em></span></div>
+              <div class="unk-row" data-course="fin"><i class="sw" style="--c:var(--c-peach)"></i><b>금융시장론</b><span>목록까지 읽고 본문에서 멈췄어요 — <em>모름</em></span><button class="btn quiet sm" data-act="retry-fin"><svg><use href="#i-retry"/></svg>이 과목만 다시</button></div>
+              <div class="unk-row" data-course="write"><i class="sw" style="--c:var(--c-lemon)"></i><b>전공 글쓰기</b><span>본문까지 확인했고 바뀐 것 없음 — 0건</span></div>
+            </div>
+            <div class="done-state" id="doneState" hidden>
+              <p class="done-k mono">09:41 · 오늘 분류 끝</p>
+              <h2 class="done-h">오늘 끝.</h2>
+              <p class="done-p">새로 온 건 다 봤어요. 다음은 <b>13:30 현대시 읽기</b>예요.</p>
+              <div class="done-act"><a class="btn plate" href="#board">기말 지도 보드 이어서 <svg><use href="#i-arrow"/></svg></a><button class="btn quiet" data-act="restore-inbox">처리한 것 되돌리기</button></div>
+            </div>
+          </section>
+
+          <aside class="t-rail" aria-label="오늘 수업과 마감">
+            <section class="card r-classes">
+              <header class="card-h"><h3 class="sec">오늘 수업</h3><span class="mono dim">09–17</span></header>
+              <div class="dayline" id="dayline"></div>
+            </section>
+            <section class="card r-due">
+              <header class="card-h"><h3 class="sec">마감</h3><span class="mono dim">12/03 09:41 기준</span></header>
+              <div class="due-lit">
+                <span class="lit-num">D-1</span>
+                <div class="due-lit-t"><b>퀴즈 3</b><span>경제학 기초 · <span class="mono">12/4(금) 18:00 KST</span></span><span class="sub">제출은 LMS에서 직접 해요</span></div>
+              </div>
+              <ul class="due-list" id="dueList">
+                <li><span class="d mono">D-4</span><span class="t">실습 2 <small>텍스트 분석 · 12/02 수집 기준 · 갱신 못 함</small></span></li>
+                <li><span class="d mono">D-7</span><span class="t">기말 조 명단 <small>데이터 분석 입문 · 12/10(목)</small></span></li>
+              </ul>
+              <div class="mine" id="mine">
+                <div class="mine-h"><span class="sec-s">내가 정한 것</span><span class="mono dim" id="mineCount">2</span></div>
+                <label class="todo"><input type="checkbox" data-todo="t1"><span class="box" aria-hidden="true"><svg><use href="#i-check"/></svg></span><span class="tt">퀴즈 3 연습문제 3개 풀기</span><span class="mono dim">오늘</span></label>
+                <label class="todo"><input type="checkbox" data-todo="t2"><span class="box" aria-hidden="true"><svg><use href="#i-check"/></svg></span><span class="tt">조원 2명 정하기</span><span class="mono dim">12/8</span></label>
+              </div>
+            </section>
+            <a class="card r-cont" href="#board">
+              <div class="mini-board" aria-hidden="true"><i></i><i></i><i></i><b></b><span></span></div>
+              <div class="cont-t"><span class="sec-s">이어서 하기</span><b>기말 지도</b><small>보드 · 카드 9 · 어제 23:12 편집</small></div>
+              <svg class="go-ico"><use href="#i-arrow"/></svg>
+            </a>
+            <section class="card r-receipt">
+              <header class="card-h"><h3 class="sec">수집 영수증</h3><span class="mono dim">run 7f3a</span></header>
+              <div class="ci-chip receipt-chip"><span class="ci-dots" id="ciDots"></span><span class="plus">+5</span><span class="minus">모름 2</span><span class="mono">US$0.42</span></div>
+              <dl class="rc"><dt>전사</dt><dd class="mono">US$0.31</dd><dt>요약·판정</dt><dd class="mono">US$0.11</dd><dt>다음 수집</dt><dd class="mono">내일 07:30</dd></dl>
+            </section>
+          </aside>
+        </div>
+        <svg class="conn-layer" id="connLayer" aria-hidden="true"></svg>
+        <button class="conn-pill" id="connPill" hidden></button>
+      </section>
+
+      <!-- ================= 보드 ================= -->
+      <section class="view" id="v-board" data-view="board" aria-label="보드" hidden>
+        <div class="wb" id="wb">
+          <div class="wb-tray" id="wbTray" aria-label="수집함">
+            <header><span class="sec">수집함</span><span class="mono dim">오늘 5</span><button class="icon-btn sm" data-act="tray" aria-label="수집함 접기"><svg><use href="#i-chev"/></svg></button></header>
+            <p class="tray-hint">끌어서 보드에 놓으면 원문 줄이 따라와요</p>
+            <div class="tray-list" id="trayList"></div>
+          </div>
+          <div class="wb-vp" id="wbVp" tabindex="0" aria-label="보드 캔버스">
+            <div class="wb-world" id="wbWorld">
+              <svg class="wb-wires" id="wbWires"></svg>
+            </div>
+          </div>
+          <div class="wb-top-l"><span class="board-name">기말 지도</span><span class="mono dim">경제학 기초 · 카드 <span id="wbCount">9</span></span><span class="save-ind mono" id="wbSaved">저장됨</span></div>
+          <div class="wb-top-r">
+            <div class="agent-room-slot" id="wbThink"></div>
+            <div class="zoom"><button class="icon-btn sm" data-z="-" aria-label="축소"><svg><use href="#i-minus"/></svg></button><button class="zoom-v mono" data-z="fit" id="zoomV">100%</button><button class="icon-btn sm" data-z="+" aria-label="확대"><svg><use href="#i-plus"/></svg></button></div>
+            <button class="btn quiet sm" data-act="board-reset">초기화</button>
+            <button class="btn quiet sm">내보내기</button>
+          </div>
+          <div class="sel-bar" id="selBar" hidden>
+            <button class="sb-agent" data-sel="ask"><svg><use href="#i-agent"/></svg>에이전트에게 묻기</button>
+            <button data-sel="sum">요약</button><button data-sel="link">연결 찾기</button><button data-sel="group">주제별 묶기</button><button data-sel="note">노트로 만들기</button><button data-sel="quiz">퀴즈</button>
+          </div>
+          <div class="review-bar" id="reviewBar" hidden>
+            <span class="rv-orb"><svg><use href="#i-agent"/></svg></span>
+            <span class="rv-t" id="reviewText">카드 3개 이동 · 연결 2개 · 스티키 1개 제안</span>
+            <button class="btn lime sm" data-rv="accept">모두 수락 <kbd>↵</kbd></button>
+            <button class="btn quiet sm" data-rv="one">하나씩</button>
+            <button class="btn quiet sm" data-rv="reject">거절 <kbd>Esc</kbd></button>
+          </div>
+          <div class="toolbar" id="toolbar" role="toolbar" aria-label="보드 도구">
+            <button data-tool="select" class="on" aria-label="선택 V"><svg><use href="#i-cursor"/></svg><kbd>V</kbd></button>
+            <button data-tool="hand" aria-label="손 H"><svg><use href="#i-hand"/></svg><kbd>H</kbd></button>
+            <span class="tb-sep"></span>
+            <button data-tool="sticky" aria-label="스티키 S"><svg><use href="#i-sticky"/></svg><kbd>S</kbd></button>
+            <button data-tool="text" aria-label="텍스트 T"><svg><use href="#i-text"/></svg><kbd>T</kbd></button>
+            <button data-tool="wire" aria-label="화살표 A"><svg><use href="#i-wire"/></svg><kbd>A</kbd></button>
+            <button data-tool="frame" aria-label="프레임 F"><svg><use href="#i-frame"/></svg><kbd>F</kbd></button>
+            <span class="tb-sep"></span>
+            <button class="tb-agent" data-act="agent-tidy"><svg><use href="#i-agent"/></svg><span>정리 맡기기</span><kbd>⌘↵</kbd></button>
+          </div>
+          <div class="wb-empty" id="wbEmpty" hidden>
+            <p>오늘 모은 5건을 여기로 끌어와 보세요.</p>
+            <button class="btn lime" data-act="agent-tidy"><svg><use href="#i-agent"/></svg>에이전트가 배치해 보기</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= 노트 ================= -->
+      <section class="view" id="v-notes" data-view="notes" aria-label="노트" hidden>
+        <div class="notes">
+          <aside class="tree notes-tree" aria-label="노트 목록">
+            <input type="search" placeholder="노트 찾기" aria-label="노트 찾기">
+            <div class="tree-h">고정</div>
+            <button data-note="quiz" class="active"><span><i class="sw" style="--c:var(--c-mint)"></i>퀴즈 3 대비</span><small>메모</small></button>
+            <button data-note="study"><span><i class="sw" style="--c:var(--c-mint)"></i>8주차 · 탄력성</span><small class="need-s">확인</small></button>
+            <div class="tree-h">과목</div>
+            <button class="fold"><span><svg><use href="#i-chevd"/></svg>경제학 기초</span><small>5</small></button>
+            <div class="sub"><button data-note="study"><span>복습 · 8주차</span><small></small></button><button><span>강의 노트 · 7주차</span><small></small></button><button data-note="quiz"><span>메모 · 퀴즈 3 대비</span><small></small></button></div>
+            <button class="fold"><span><svg><use href="#i-chev"/></svg>데이터 분석 입문</span><small>3</small></button>
+            <button class="fold"><span><svg><use href="#i-chev"/></svg>현대시 읽기</span><small>2</small></button>
+            <button class="fold"><span><svg><use href="#i-chev"/></svg>텍스트 분석</span><small>1</small></button>
+            <div class="tree-h">필터</div>
+            <button><span><svg><use href="#i-flag"/></svg>복습 노트</span><small>3</small></button>
+            <button><span><svg><use href="#i-today"/></svg>내 노트</span><small>4</small></button>
+          </aside>
+          <div class="note-scroll" id="noteScroll"></div>
+        </div>
+      </section>
+
+      <!-- ================= 캘린더 ================= -->
+      <section class="view" id="v-calendar" data-view="calendar" aria-label="캘린더" hidden>
+        <div class="cal" id="cal"></div>
+      </section>
+
+      <!-- ================= 과목 ================= -->
+      <section class="view" id="v-courses" data-view="courses" aria-label="과목" hidden>
+        <div class="courses" id="crsRoot"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ============ AGENT PANEL (⌘J) ============ -->
+  <aside class="agent-panel" id="agentPanel" aria-label="에이전트 패널" hidden>
+    <header class="ap-h"><span class="ap-mark"><svg><use href="#i-agent"/></svg></span><b>에이전트</b><span class="mono dim">⌘J</span><span class="grow"></span><button class="icon-btn sm" data-act="panel" aria-label="닫기"><svg><use href="#i-x"/></svg></button></header>
+    <div class="ap-body" id="apBody"></div>
+    <form class="composer ap-composer" id="apComposer" autocomplete="off">
+      <div class="ci-chip run-prev" id="runPrev" hidden></div>
+      <textarea rows="2" placeholder="무엇이든 물어보세요, / 로 기능" aria-label="에이전트에게 묻기"></textarea>
+      <div class="bar"><span class="mono dim">근거 범위: 오늘 수집분</span><span class="grow"></span><button class="send" aria-label="보내기"><svg><use href="#i-arrow"/></svg></button></div>
+    </form>
+  </aside>
+</div>
+
+<!-- mobile tab bar -->
+<nav class="tabbar" aria-label="탭">
+  <a href="#today" data-nav="today"><svg><use href="#i-today"/></svg><span>오늘</span></a>
+  <a href="#board" data-nav="board"><svg><use href="#i-board"/></svg><span>보드</span></a>
+  <a href="#notes" data-nav="notes"><svg><use href="#i-notes"/></svg><span>노트</span></a>
+  <a href="#calendar" data-nav="calendar"><svg><use href="#i-cal"/></svg><span>캘린더</span></a>
+  <a href="#courses" data-nav="courses"><svg><use href="#i-course"/></svg><span>과목</span></a>
+</nav>
+
+<!-- ============ ⌘K ============ -->
+<div class="cmdk" id="cmdk" hidden>
+  <div class="cmdk-scrim" data-act="cmdk-close"></div>
+  <div class="cmdk-box" role="dialog" aria-modal="true" aria-label="찾기·명령">
+    <div class="cmdk-in"><svg><use href="#i-search"/></svg><input id="cmdkInput" placeholder="무엇이든 물어보세요, / 로 기능" aria-label="명령" autocomplete="off"><kbd>Esc</kbd></div>
+    <div class="cmdk-prev" id="cmdkPrev" hidden></div>
+    <div class="cmdk-list" id="cmdkList" role="listbox"></div>
+    <div class="cmdk-foot mono"><span><kbd>↑</kbd><kbd>↓</kbd> 이동</span><span><kbd>↵</kbd> 실행</span><span class="grow"></span><span>에이전트는 제안만 해요 · 제출은 하지 않아요</span></div>
+  </div>
+</div>
+
+<!-- ============ 이어받기 sheet ============ -->
+<div class="sheet" id="takeover" hidden>
+  <div class="sheet-scrim" data-act="takeover-close"></div>
+  <div class="sheet-box" role="dialog" aria-modal="true" aria-labelledby="toTitle">
+    <span class="sheet-handle" aria-hidden="true"></span>
+    <header class="to-h">
+      <div><p class="kicker"><span class="needs-chip">이어받기</span><span class="mono">텍스트 분석 · run 7f3a</span></p><h2 id="toTitle">학교 로그인을 직접 해 주세요</h2></div>
+      <div class="to-exp"><span class="mono dim">남은 시간</span><span class="ticker to-t" id="expTicker">4:52</span></div>
+    </header>
+    <div class="to-browser" id="toBrowser">
+      <div class="tb-chrome"><i></i><i></i><i></i><span class="mono">서버 브라우저 · 학교 통합 로그인</span><svg><use href="#i-lock"/></svg></div>
+      <div class="tb-page">
+        <div class="tb-form" aria-label="학교 로그인 화면 (예시)">
+          <span class="tb-logo" aria-hidden="true"></span>
+          <span class="tb-field"><small>학번</small></span>
+          <span class="tb-field"><small>비밀번호</small></span>
+          <span class="tb-go">로그인</span>
+        </div>
+        <div class="tb-state" id="toState" hidden></div>
+      </div>
+    </div>
+    <p class="to-note"><svg><use href="#i-lock"/></svg>입력은 학교 사이트로만 가요 · LMS-BOT은 입력값을 기록하지 않아요</p>
+    <footer class="to-f">
+      <button class="btn quiet" data-act="takeover-close">나중에 (멈춘 채로 둬요)</button>
+      <span class="grow"></span>
+      <button class="btn plate" data-act="takeover-done" id="toDone">로그인 끝났어요</button>
+    </footer>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="js/data.js"></script>
+<script src="js/motion.js"></script>
+<script src="js/app.js"></script>
+<script src="js/board.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/calendar.js"></script>
+<script src="js/courses.js"></script>
+</body>
+</html>

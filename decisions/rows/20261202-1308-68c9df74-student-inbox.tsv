@@ -1,0 +1,1 @@
+2026-12-02 13:08 KST	#821 BE08 학생의 저장 회차에서 신규 공지·과제를 읽고 v3 inbox와 원문 열기에 연결	기존 수집과 비교 근거를 재사용하며 첫 수집·모름·남은 페이지를 구분; 실학교 인수는 #814/#816 이후 별도	dhkim0066	Issue #821; tests/student-inbox.test.ts; tests/student-inbox-snapshot.test.ts; tests/student-inbox-final-fencing.test.ts; tests/web-student-inbox.test.ts; tests/student-inbox-chromium.mjs

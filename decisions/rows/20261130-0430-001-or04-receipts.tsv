@@ -1,0 +1,1 @@
+2026-11-30 04:30 KST	OR04: a finished stage leaves a receipt and progress is the count so far	The final receipt sums cost and stays incomplete until every stage is recorded	cursor grok builder (b60b)	docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 OR04; packages/core/src/task-receipts.ts; tests/task-receipts.test.ts

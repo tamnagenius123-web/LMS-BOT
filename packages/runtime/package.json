@@ -1,1 +1,1 @@
-{"name":"@lms-bot/runtime","private":true,"type":"module","version":"0.1.0"}
+{"name":"@lms-bot/runtime","private":true,"type":"module","version":"0.1.0","dependencies":{"@huggingface/tokenizers":"0.2.0","js-tiktoken":"1.0.21"}}

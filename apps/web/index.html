@@ -3,11 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="LMS-BOT — 숭실대 LMS 대리 에이전트 학생 워크스페이스 (데모 데이터 · 합성)">
+  <meta name="description" content="LMS-BOT — 숭실대 LMS 대리 에이전트 학생 워크스페이스">
   <title>LMS-BOT</title>
 </head>
 <body>
   <div id="app" class="lms-app"><noscript>LMS-BOT을 쓰려면 브라우저의 JavaScript를 켜 주세요.</noscript></div>
+  <!-- The first-run stage and the connection gate (core/onboarding): core draws it; options never style or query inside it. -->
+  <div id="lms-onboarding" hidden></div>
+  <!-- The one account panel (ctx.ui.accountSlot): live mounts the student surfaces here once; options move it into their settings view. -->
+  <div id="lms-account-park" hidden><div id="lms-account" class="lms-account"></div></div>
 
   <nav aria-label="워크스페이스 설정"><button type="button" id="lms-open-connections" class="lms-btn lms-btn--ghost" aria-haspopup="dialog" aria-controls="lms-connections-dialog" hidden>연결</button></nav>
   <dialog id="lms-connections-dialog" class="lms-dialog" aria-labelledby="lms-connections-heading">
@@ -48,7 +52,7 @@
   </dialog>
 
   <p class="lms-sr" id="lms-announce" role="status" aria-live="polite"></p>
-  <p class="lms-warning" id="lms-storage-warning" role="alert" hidden></p>
+  <div class="lms-warning" id="lms-storage-warning" hidden><p class="lms-warning__text" role="alert"></p><button type="button" class="lms-warning__close" aria-label="저장 경고 닫기">×</button></div>
   <script type="application/json" id="demo-readback">null</script>
   <script type="module" src="./src/main.ts"></script>
 </body>

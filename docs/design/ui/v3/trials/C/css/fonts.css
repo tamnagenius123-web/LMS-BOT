@@ -1,0 +1,36 @@
+/* Type system C · 크롬 (Y2K digital). @font-face rules copied verbatim from noonnu.
+   Display  #1066 기후위기-한글 VF (YEAR axis)  https://noonnu.cc/font_page/1066
+   UI       #845  수트 Variable                 https://noonnu.cc/font_page/845
+   Numeric  #1487 DEPARTURE_MONO               https://noonnu.cc/font_page/1487
+   Sticky   #1538 pixel accent (board names, stickies) https://noonnu.cc/font_page/1538
+   Tag      #801  갈무리11 Bold                 https://noonnu.cc/font_page/801 */
+@font-face {
+    font-family: 'ClimateCrisisKRVF';
+    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/noonfonts_2212@1.0/ClimateCrisisKRVF.woff2') format('woff2');
+    font-weight: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'SuitVariable';
+    src: url('https://cdn.jsdelivr.net/gh/Project-Noonnu/2611030106@font-variable-845/variable-845/SUIT-Variable.woff2') format('woff2');
+    font-weight: 100 900;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'DepartureMono';
+    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/2409-1@1.0/DepartureMono-Regular.woff2') format('woff2');
+    font-weight: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Moneygraphy-Pixel';
+    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/2411-2@1.0/Moneygraphy-Pixel.woff2') format('woff2');
+    font-weight: normal;
+    font-display: swap;
+}
+@font-face {
+    font-family: 'Galmuri11';
+    src: url('https://cdn.jsdelivr.net/gh/projectnoonnu/2506-1@1.0/Galmuri11-Bold.woff2') format('woff2');
+    font-weight: 700;
+    font-display: swap;
+}

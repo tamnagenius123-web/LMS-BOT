@@ -1,0 +1,1 @@
+2026-11-30 05:27 KST	SK08.3 평가 스크립트와 합성 문서를 오프라인 재현 근거로 보존	동일 입력을 세 파서로 비교하되 Worker 실행·OCR 수행·대체 엔진 채택으로 해석하지 않음	dots	evals/sk083/README.md; evals/sk083/normalize-grid.test.mts; PR #448

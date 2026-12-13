@@ -1,0 +1,1 @@
+2026-11-30 03:19 KST	decisions/rows/ 이관을 완료했다: 기존 원장 행 전수를 행 파일로 옮기고 decisions.tsv는 생성 인덱스로 전환했다	C-1 비준(PR #311)의 실행 — 단일 기록 원본 + 생성 인덱스로 병렬 append 충돌과 침묵 손실을 막는다	muse (c1-migration lane)	scripts/decisions-index.py --check 통과; RULES_WHY_REVIEW.md C-1

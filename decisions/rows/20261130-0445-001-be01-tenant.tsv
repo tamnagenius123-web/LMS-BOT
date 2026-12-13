@@ -1,0 +1,1 @@
+2026-11-30 04:45 KST	BE01.1: a durable record is readable only by its tenant and hidden after revocation	Identity, secret, knowledge and runtime share one binding store; the class shells are BE01.2	cursor grok builder (b60b)	docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 BE01; packages/vault/src/tenant-durable.ts; tests/tenant-durable.test.ts

@@ -13,7 +13,8 @@ from the trusted base side; decisions/README.md states them for humans):
   * then the column header line (시각/결정/이유/주체/근거);
   * then every row, sorted by (timestamp, sequence, filename), where the
     timestamp is the row's first field normalized to KST wall time and
-    the sequence is the NNN embedded in the row file's name;
+    the sequence is the NNN embedded in a legacy row file's name (new,
+    content-addressed names carry none and sort as 0);
   * LF line endings, exactly one trailing newline. Byte-stable: the same
     rows/ directory always produces the same decisions.tsv.
 

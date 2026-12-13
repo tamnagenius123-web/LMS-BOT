@@ -1,4 +1,5 @@
 import { ModelFault } from "../../contracts/src/model.js";
+import { paidOwner, unwrapDomainReply, type DomainSpeechBinding, type PaidEnvelope } from "../../contracts/src/domain-paid.js";
 import type { PaidMeter } from "../../contracts/src/model.js";
 import type {
   MeteredSpeechPort, MeteredSpeechResult, SpeechChunk, SpeechPort, SpeechProfile, SpeechResult, VerifiedSpeechProfile,
@@ -11,6 +12,17 @@ const FIELDS = ["id", "provider", "model", "evaluated", "diarization", "wordTime
 const GUARDED = new WeakSet<object>();
 export const isGuardedSpeechPort = (port: unknown): port is MeteredSpeechPort =>
   typeof port === "object" && port !== null && GUARDED.has(port);
+
+/** The named gateway meters the call; the forwarding worker keeps no second counter. */
+export function boundDomainSpeech(binding: DomainSpeechBinding | undefined, envelope?: PaidEnvelope): MeteredSpeechPort | undefined {
+  const owner = paidOwner(envelope);
+  if (!binding || !owner || envelope?.actionId !== "media-transcribe.transcribe") return undefined;
+  const port = { async transcribe(chunk: SpeechChunk, profile: SpeechProfile, attempt = 1) {
+    return unwrapDomainReply(await binding.transcribe(owner, chunk, profile, attempt));
+  } } as MeteredSpeechPort;
+  GUARDED.add(port);
+  return port;
+}
 
 // The caller's profile is a request, not evidence: it must equal a profile in the
 // server-held `verified` list, field for field, and that list entry must be usable

@@ -1,0 +1,1 @@
+2026-12-01 13:45 KST	독 진행 막대를 예시 세 칸 + 넷째 칸 낱말 '연결'로 그린다(STAGE_WORDS.barLast). live·미리보기 같음. flow.ts의 칩 'n/3' 문구는 그대로 둔다	카운터는 1/3…3/3인데 막대는 네 칸이라 서로 어긋났다(심사 3명 partly). 넷째 칸의 이름을 보이면 둘이 같은 수를 센다	claude (UI lane)	47d38718; R3C2 base FAIL ×8 → ok; tests/web-onboarding-repair-r3c.test.ts C2

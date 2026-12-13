@@ -71,10 +71,20 @@ LADDER_THEMES = {
     "0.12.0": "Ontology, feedback, experiments, automation",
     "0.13.0": "Voice & INORI grades",
     "1.0.0": "Completion — formal verification & release",
+    "1.1.0": "Task orchestration and durable execution",
+    "1.2.0": "Thinking policy and effort-aware model routing",
+    "1.3.0": "Executor routing and parallel orchestration",
+    "1.4.0": "Artifact productivity, skills, progressive delivery and caching",
+    "1.5.0": "Backend binding and scenario integration",
 }
 GRAPH_THEMES = dict(LADDER_THEMES, **{
     "0.10.0": "Retrieval",
     "1.0.0": "Completion — formal verification",
+    "1.1.0": "Orchestration",
+    "1.2.0": "Effort and model routing",
+    "1.3.0": "Executors and parallel orchestration",
+    "1.4.0": "Productivity and quality",
+    "1.5.0": "Backend and scenarios",
 })
 MVP_VERSION = "0.5.0"
 MVP_THEME = "MVP — the demo runs live"
@@ -392,7 +402,9 @@ def main():
         if u["state"] != "merged":
             continue
         prn = (u.get("observation") or {}).get("pr")
-        if prn and merged_prs.get(prn):
+        if isinstance(prn, dict):
+            prn = prn.get("number") if prn.get("unit_id") == uid and prn.get("status") == "merged" else None
+        if type(prn) is int and prn > 0 and merged_prs.get(prn):
             events.append((merged_prs[prn], uid))
         else:
             excluded.append(uid)
