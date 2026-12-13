@@ -1,0 +1,78 @@
+# DP04.37 — Two-student tenant sweep over every /api/student route
+
+- Unit: DP04.37 (board revision 275). Scope source of truth: the card in `docs/design/demo-snippets/roadmap/units.json`.
+- Base: main 98789c57. Every claim below is proven by the test named in its row, run through the real gateway handler
+  (`workers/gateway/src/index.ts`) over the student collection fixture (`tests/student-collection-fixture.ts`):
+  synthetic school, in-memory stores, no live school, Google or model calls.
+- Checks:
+  1. **Cross-student ids.** Student B, signed in, sends each of A's ids (taken from A's own responses) to every read and
+     write that takes one, and gets the same answer as for an id that does not exist; A's data is unchanged.
+  2. **No session.** 401 (or the documented pre-login answer) and no store change.
+  3. **Cross-origin.** A signed-in student's state-changing request with a foreign `Origin`, or with no `Origin`, is
+     refused (403) and changes no store. A browser sets `Origin` itself, so a same-origin `Origin` on a cross-site fetch
+     is not a request a page can make and is not tested.
+  4. **No-store.** Every answer of a personal route carries `Cache-Control: no-store`: signed in, without a session and
+     from a foreign origin, refusals and failures included.
+- "No store change" is a snapshot of every object (key and etag) in the fixture bucket and every row of every authority
+  database (runtime, identity and secret), taken before and after the request.
+- Tests: `G` = `tests/dp04-37-tenant-sweep-gates.test.ts` (checks 2–4, slice 1). Check 1 is slice 2 onward and is marked
+  *pending* below until its test lands.
+
+## Inventory
+
+Legend: ✅ proven by the test; *pending* not yet tested; — not applicable (the route takes no id, or is a read).
+"Ids" are parameters that name a student's stored data.
+
+| Route | Method · operation | Ids | 1 ids | 2 no session | 3 cross-origin | 4 no-store |
+|---|---|---|---|---|---|---|
+| ai-key | GET status | — | — | ✅ 401 G | — (read) | ✅ G |
+| ai-key | POST connect | — | — | ✅ 401 G | ✅ G | ✅ G |
+| ai-key/disconnect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
+| usage | GET | — | — | ✅ 401 G | — | ✅ G |
+| runs | GET | — | — | ✅ 401 G | — | ✅ G |
+| tasks | GET | — | — | ✅ 401 G | — | ✅ G |
+| overview | GET | — | — | ✅ 401 G | — | ✅ G |
+| connection | GET | — | — | ✅ 200 unconnected (pre-login) G | — | ✅ G |
+| connect | POST | — | — | ✅ 200 (login form, pre-login) G | ✅ G | ✅ G |
+| disconnect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
+| collect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
+| login-handoff | POST open · GET status | handoff cookie | *pending* | ✅ 200 (pre-login) G | ✅ G | ✅ G |
+| login-handoff/resume · /cancel | POST | handoff cookie | *pending* | ✅ 404 no handoff G | ✅ G | ✅ G |
+| sign-out | POST | — | — | ✅ 200 signed out (idempotent) G | ✅ G | ✅ G |
+| feedback | POST status · list · preference · exposure · reset · delete · rate | eventId, runId | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| recordings | POST upload | — | — | ✅ 401 G | ✅ G | ✅ G |
+| recordings/status | GET | — | — | ✅ 401 G | — | ✅ G |
+| recordings/transcribe | POST | recording pin | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| recordings/alignment | GET | recording, cursor | *pending* | ✅ 401 G | — | ✅ G |
+| recordings/attribute | POST | recording pin | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| lecture-notice-comparison | POST | transcript pin, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| lectures | GET list · frame | courseId, cursor, frame/transcript | *pending* | ✅ 401 G | — | ✅ G |
+| assignment-drafts | POST generate · /read · /confirm · /refine | assignment pin, draftHash, draft pin | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| agent/proposals | POST | sourceId (note or notice pin) | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| course-notes | POST list · read · create · save | noteId, context, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| research-sources | POST | notebookId | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| course-search | POST search · prepare | notebookId, sourceSetRevisionId | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| notebooks | POST list-notebooks · list-sources · read · select | notebookId, sources, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| source-detail | POST | notebookId, source pin | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| study-drafts | POST list · confirm | draft pin, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| study-deck | POST | draft pin | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| course-notices | POST list · read | courseKey, notice pin, cursor | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| inbox | POST | cursors | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| calendar | POST list | cursors | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| memory/decisions | POST keep · not-now · dont-remember · edit-and-keep · delete | operationId, artifact pin | *pending* | ✅ 401 G | ✅ G | ✅ G (fixed in slice 1) |
+| workspace-proof | GET | — | — | ✅ 401 G | — | ✅ G |
+| workspace/connect | GET (navigation) | — | — | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
+| workspace/oauth/callback | GET (navigation from Google) | state, code | *pending* | ✅ 303 sign_in_required G | ✅ 403/303, no store change G | ✅ G |
+| workspace/disconnect | POST | — | — | ✅ 401 G | ✅ G | ✅ G |
+| workspace/proof/gmail-read · professor-draft · drive-upload · calendar-event | POST | threadId, revisionId, eventKey | *pending* | ✅ 401 G | ✅ G | ✅ G |
+| workspace/pick/threads · folders · recordings | GET; POST folders | — | — | ✅ 401 G | ✅ G (POST) | ✅ G |
+
+## Findings
+
+| # | Route | Finding | Check | Status |
+|---|---|---|---|---|
+| T1 | memory/decisions (`handleMemoryProposal`, memory-broker.ts) | Every refusal and failure (400, 401, 403, 409, 503) carried no `Cache-Control`; only the success set `private, no-store`. Red: 15 cases in G. | 4 | Fixed in slice 1: one private-response helper for every answer of the handler |
+| T2 | gateway fallthrough (index.ts `not_found`) | A wrong method on a student path (e.g. GET `/api/student/feedback`) gets a 404 without `Cache-Control`. It carries no student data. | 4 | Recorded; index.ts is a hot file |
+| T3 | study-drafts list · confirm, study-deck | Lookups are keyed by tenant only (`listHeadRefsPage(tenantId, "study-page/")`, `readHead(tenantId, …)`); safe while an app tenant holds one user (`userId = tenantId` at connect), which the routes do not assert. | 1 | To be exercised in slice 2 |
+| T4 | recordings/alignment, study-drafts, calendar, notebooks | Cursors are raw store cursors (bounded by an owner or tenant prefix), not sealed like the lectures cursor. | 1 | To be exercised in slice 2 |
+| T5 | ai-key connect, sign-out, lecture-notice-comparison, lectures, recordings/alignment, workspace proofs, slides-export | A malformed body or query is answered 400 before the session is read; a well-formed one without a session is 401. Nothing is read or stored either way. | 2 | Recorded (ordering only) |
