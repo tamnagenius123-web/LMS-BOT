@@ -107,6 +107,46 @@ try {
   assert.equal(inboxRequests.filter(request => request.cursor).length, 1, "reload must not silently read later pages");
   console.log("PASS persisted inbox: the same round and first inventory survived restart and browser reload");
 
+  // U57: the school deletes a notice. The next round lists it as 학교에서 삭제됨, and its stored body still opens.
+  const deleted = items.get("synthetic-source-101").shift();
+  await page.getByRole("navigation", { name: "주 메뉴", exact: true }).locator('a[href="#settings"]').click();
+  const [third, removedPage] = await Promise.all([
+    reply("/api/student/collect"), reply("/api/student/inbox"),
+    connection.getByRole("button", { name: "다시 수집", exact: true }).click(),
+  ]);
+  assert.equal((await third.json()).collection.result.status, "collected");
+  const removedView = await removedPage.json();
+  const gone = removedView.courses.flatMap(course => course.items).filter(item => item.removed);
+  assert.deepEqual(gone.map(item => item.title), [deleted.title]);
+  await page.getByRole("navigation", { name: "주 메뉴", exact: true }).locator('a[href="#today"]').click();
+  const removedRow = inbox.locator("article.lms-inbox-removed");
+  await removedRow.getByRole("heading", { name: deleted.title, exact: true }).waitFor();
+  assert.match(await removedRow.textContent(), /합성 자료구조 · 공지 · 학교에서 삭제됨.*저장된 마지막 원문은 지우지 않고 남겨 두었어요/s);
+  assert.doesNotMatch(await removedRow.textContent(), /분류 모름/);
+  await page.locator("#c-inbox-count").getByText("새 소식 0건 · 학교에서 삭제됨 1건", { exact: true }).waitFor();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await removedRow.scrollIntoViewIfNeeded();
+    const box = await removedRow.boundingBox(), chip = await removedRow.locator("b").boundingBox();
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    assert.ok(box && chip && box.width > 0, `the removed row is laid out at ${width}`);
+    assert.ok(box.x >= 0 && box.x + box.width <= width + 0.5, `the removed row fits ${width}px: ${JSON.stringify(box)}`);
+    assert.ok(chip.x + chip.width <= width + 0.5, `the 학교에서 삭제됨 mark is not clipped at ${width}px`);
+    assert.ok(overflow <= 0, `no horizontal page scroll at ${width}px (${overflow})`);
+    if (process.env.LMS_SCREENSHOT_DIR) await page.screenshot({ path: `${process.env.LMS_SCREENSHOT_DIR}/u57-removed-${width}.png` });
+    const [storedBody] = await Promise.all([
+      reply("/api/student/course-notices", response => response.request().postDataJSON().action === "read"),
+      removedRow.getByRole("button", { name: "본문 열기", exact: true }).click(),
+    ]);
+    assert.equal((await storedBody.json()).body, deleted.body);
+    const dialog = page.getByRole("dialog", { name: "원문 보기", exact: true });
+    await dialog.getByText(deleted.body, { exact: true }).waitFor();
+    await dialog.getByRole("button", { name: "닫기", exact: true }).click();
+  }
+  await page.setViewportSize({ width: 1365, height: 950 });
+  assert.equal(collectRequests, 2); assert.equal(outbound, 0); assert.deepEqual(errors, []);
+  console.log("PASS deleted notice: 학교에서 삭제됨 row at 1440 and 390, stored body still opens, no horizontal scroll");
+
   awaitingAuth = true;
   await page.getByRole("navigation", { name: "주 메뉴", exact: true }).locator('a[href="#settings"]').click();
   const [partial, unknownPage] = await Promise.all([
@@ -123,8 +163,9 @@ try {
   assert.equal(await inbox.locator("article").count(), 0);
   assert.doesNotMatch(await inbox.textContent(), /새 소식 0건/);
   assert.match(await inbox.textContent(), /1개 과목의 새 항목은 아직 모름/);
-  assert.equal(collectRequests, 2); assert.equal(outbound, 0); assert.deepEqual(errors, []);
+  assert.equal(collectRequests, 3); assert.equal(outbound, 0); assert.deepEqual(errors, []);
   console.log("PASS unknown course: an expired school source stayed unknown instead of displaying zero new items");
+
 } finally {
   await browser?.close(); fixture.close(); globalThis.fetch = originalFetch;
 }

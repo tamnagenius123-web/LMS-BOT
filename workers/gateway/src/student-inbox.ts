@@ -125,22 +125,34 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
     const scope = await readScope();
     const cursorScope = await hashValue(["student-inbox-v1", owner, connection.generation, receipt,
       baselineHead && refKey(baselineHead), scope.fingerprint]);
-    const courses: StudentInbox["courses"] = scope.ids.map(courseKey => ({ courseKey, state: "unknown", items: [] }));
-    const candidates: { courseKey: string; ref: ArtifactRef }[] = [];
+    const courses: StudentInbox["courses"] = scope.ids.map(courseKey => ({ courseKey, state: "unknown", items: [], removals: "unknown" }));
+    const candidates: { courseKey: string; ref: ArtifactRef; removed: boolean }[] = [];
     for (const [index, result] of snapshot.data.results.entries()) {
       const change = diff.courses[index]!, counted = receipt.courses[index]!;
       const unknown = !!change.notDiffable;
       if (counted.added !== (unknown ? null : change.added.length) || counted.changed !== (unknown ? null : change.changed.length))
         throw new Unavailable(409);
       if (result.status !== "collected" || unknown) continue;
-      courses.find(c => c.courseKey === result.target.courseKey)!.state = "known";
+      const course = courses.find(c => c.courseKey === result.target.courseKey)!;
+      course.state = "known";
+      if (change.removed !== null) course.removals = "known";
       const ids = new Set([...change.added, ...change.changed.map(c => c.itemId)]);
       // A school page may repeat an item after its body changed during this round.
       // Match diffRounds' last recorded revision instead of attempting to open superseded heads.
       const latestRevisions = new Map(result.snapshot.seenIds.map(s => [s.itemId, s.revisionId]));
       const fresh = new Set([...latestRevisions].filter(([itemId]) => ids.has(itemId)).map(([itemId, revisionId]) => refKey({ tenantId: owner.tenantId,
         artifactId: `${namespace}/raw/${encodeURIComponent(result.target.sourceId)}/${encodeURIComponent(itemId)}`, revisionId })));
-      for (const ref of result.snapshot.newRevisionRefs) if (fresh.has(refKey(ref))) candidates.push({ courseKey: result.target.courseKey, ref });
+      for (const ref of result.snapshot.newRevisionRefs) if (fresh.has(refKey(ref))) candidates.push({ courseKey: result.target.courseKey, ref, removed: false });
+      // U57: a removal is the last revision the ledger recorded for an item a complete scan no longer lists.
+      // That stored revision stays the evidence; nothing is deleted.
+      const prior = new Map((baseline?.data.results.find(r => r.target.courseKey === result.target.courseKey)?.snapshot.seenIds ?? [])
+        .map(s => [s.itemId, s.revisionId]));
+      for (const itemId of change.removed ?? []) {
+        const revisionId = latestRevisions.get(itemId) ?? prior.get(itemId);
+        if (revisionId === undefined) throw new Unavailable(409);
+        candidates.push({ courseKey: result.target.courseKey, removed: true, ref: { tenantId: owner.tenantId, revisionId,
+          artifactId: `${namespace}/raw/${encodeURIComponent(result.target.sourceId)}/${encodeURIComponent(itemId)}` } });
+      }
     }
     const start = decodeCursor(intent.cursor, cursorScope, candidates.length), end = Math.min(start + 16, candidates.length);
     const authorizeRound = async () => {
@@ -156,13 +168,14 @@ export async function handleStudentInbox(request: Request, bucket: R2BucketLike 
       try { await resume(owner, authorizeRound); } catch { /* Stored inbox items remain readable when classification is unavailable. */ }
     }
     // Fixed-size work over exact new revisions, never a tenant-wide head listing.
-    for (const { courseKey, ref } of candidates.slice(start, end)) {
+    for (const { courseKey, ref, removed } of candidates.slice(start, end)) {
       const response = await readBoundCourseSources(owner, bucket, overview,
         { action: "read", requestId: intent.requestId, courseKey, artifactId: ref.artifactId, revisionId: ref.revisionId }, authorize,
         undefined, async source => source.data.kind === "notice" || source.data.kind === "assignment"
           ? { kind: source.data.kind, title: source.data.title, modifiedAt: source.data.modifiedAt,
             artifactId: source.artifactId, revisionId: source.revisionId,
-            classification: await readStoredNoticeClassification(vault, owner, source, source.data.body) } : { skipped: true });
+            ...removed ? { classification: null, removed: true }
+              : { classification: await readStoredNoticeClassification(vault, owner, source, source.data.body) } } : { skipped: true });
       if (response.status !== 200) throw new Unavailable(response.status);
       const item = await response.json();
       if (!item.skipped) courses.find(c => c.courseKey === courseKey)!.items.push(item);

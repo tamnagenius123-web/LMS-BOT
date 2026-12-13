@@ -248,3 +248,27 @@ test("the existing original dialog reads on explicit open and clears held and di
     assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
   } finally { Object.assign(globalThis, { HTMLElement: priorElement }); }
 });
+
+test("an item the school deleted is a 학교에서 삭제됨 row with its stored body, never counted as news", async () => {
+  const base = page().courses[0]!.items[0]!;
+  const value = page({ baseline: false, courses: [
+    { courseKey: COURSE, state: "known", removals: "known", items: [
+      { ...base, title: "합성 시험 공지", artifactId: "student/synthetic/raw/gone", revisionId: "rev9", removed: true }] },
+    { courseKey: OTHER, state: "known", removals: "unknown", items: [] },
+  ] });
+  const read = await loadStudentInbox(undefined, undefined, async () => Response.json(value));
+  assert.equal(read.kind, "ready");
+  const vm = model(value);
+  assert.equal(vm.inboxRead?.label, "새 소식 0건 · 학교에서 삭제됨 1건");
+  assert.equal(vm.inboxRead?.count, 0, "a deletion is not a new item");
+  const row = vm.inbox.find(entry => entry.removed)!;
+  assert.equal(row.source.chip, "학교에서 삭제됨");
+  assert.deepEqual(row.source.readRef, { courseKey: COURSE, artifactId: "student/synthetic/raw/gone", revisionId: "rev9", epoch: 0 });
+  assert.match(vm.availability.inbox.reason, /마지막 수집에서 추가되거나 바뀐 원문과 학교 목록에서 사라진 원문이에요\./);
+  assert.match(vm.availability.inbox.reason, /1개 과목은 삭제 여부를 아직 몰라요/);
+  const html = studentInboxHtml(vm);
+  assert.match(html, /<article class="lms-inbox-entry lms-inbox-removed"><p class="t-cap">과목 A · 공지 · <b>학교에서 삭제됨<\/b><\/p><h3 class="t-title">합성 시험 공지<\/h3>/);
+  assert.match(html, /저장된 마지막 원문은 지우지 않고 남겨 두었어요/);
+  assert.match(html, /data-student-inbox-source="[^"]*gone[^"]*">본문 열기</);
+  assert.doesNotMatch(html.slice(html.indexOf("lms-inbox-removed")), /분류 모름|data-inbox-evidence/);
+});
