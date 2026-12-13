@@ -25,9 +25,9 @@ const text = (max: number) => z.string().trim().min(1).max(max);
 const base = { requestId: z.uuid(), runId: text(128), inputFormat: z.enum(FEEDBACK_INPUT_FORMATS) };
 export const ratingSubmissionSchema = z.strictObject({
   ...base, rating: z.enum(FEEDBACK_RATINGS), reasons: z.array(z.enum(FEEDBACK_REASONS)).max(FEEDBACK_REASONS.length),
-  freeText: text(2000).nullable(), purposeContext: z.enum(FEEDBACK_PURPOSES).nullable(),
+  freeText: text(500).nullable(), purposeContext: z.enum(FEEDBACK_PURPOSES).nullable(),
 });
-export const bugSubmissionSchema = z.strictObject({ ...base, description: text(2000) });
+export const bugSubmissionSchema = z.strictObject({ ...base, description: text(500) });
 
 export interface OperatorFeedbackReport {
   day: string; rated: number; negative: number; bugs: number;
