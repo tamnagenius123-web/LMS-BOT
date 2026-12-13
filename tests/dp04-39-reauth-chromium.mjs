@@ -152,6 +152,11 @@ async function withoutDraft(width) {
     await t.section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" }).click();
     const s = await signInAgain(t, width, "empty");
     record(`${width} empty: no close-warning when the dialog holds no work`, await s.g.getByText("로그인하면 새 세션이 시작되고").count() === 0);
+    // DP04.17 #1396: Back closes the gate first (its entry was pushed last), then the dialog on the next press.
+    await t.page.goBack(); await t.page.waitForTimeout(500);
+    record(`${width} back: the first Back closes the gate and keeps the dialog`, !await gate(t.page).isVisible().catch(() => false) && await t.modal.isVisible());
+    await t.page.goBack(); await t.page.waitForTimeout(500);
+    record(`${width} back: the second Back closes the dialog`, !await t.modal.isVisible());
   } finally { await t.close(); }
 }
 
