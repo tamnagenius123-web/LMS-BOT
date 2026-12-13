@@ -14,11 +14,10 @@
 import type { Change, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
-import { $, anim, cState, closest, E, esc, frag, h, I, must, receive, statusTag } from "./kit.js";
+import { $, anim, cState, closest, E, esc, frag, h, I, keepFocus, must, receive, statusTag } from "./kit.js";
 import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
 import { matsHTML } from "./today.js";
 import { dateWords, inboxCell, studyWords } from "./today-words.js";
-import { keepFocus } from "./focus-keep.js";
 
 /** Server reasons arrive verbatim and may already end a sentence. */
 const sentence = (s: string) => /[.!?。…]$/.test(s.trim()) ? s.trim() : s.trim() + ".";

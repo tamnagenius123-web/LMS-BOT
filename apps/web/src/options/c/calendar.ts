@@ -6,9 +6,8 @@
 import { courseDateDays } from "../../live/course-dates.js";
 import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekEventView } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
-import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
+import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, keepFocus, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { toMin } from "./shell.js";
-import { keepFocus } from "./focus-keep.js";
 import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
 
 const H0 = 9, H1 = 19, PX = 56, CW = 64;
@@ -67,7 +66,8 @@ export function initCalendar(app: AppC): ViewMod {
 
   function render() {
     // the tablist is rebuilt with the page: a tab that had focus hands it to the selected tab of the new one
-    const tabFocus = !!document.activeElement?.closest?.("#c-cal-seg");
+    // the tab that had focus keeps it (the tablist is rebuilt with the page)
+    const tabFocus = (document.activeElement as HTMLElement | null)?.closest?.<HTMLElement>("#c-cal-seg [role=tab]")?.dataset.mode;
     const vm = m(), mobile = innerWidth <= 760;
     if (!filters.size) vm.courses.forEach(c => filters.add(c.id));
     const d0 = Math.min(vm.clock.dayIndex, 5), days = mode === "day" ? [dayIdx(vm)] : mobile ? [d0, d0 + 1] : [0, 1, 2, 3, 4];
@@ -102,7 +102,7 @@ export function initCalendar(app: AppC): ViewMod {
     if (html === lastHTML && host.querySelector(".cal")) { dirty = false; return; }
     host.innerHTML = html; lastHTML = html;
     bindBody();
-    if (tabFocus) focusTab();
+    if (tabFocus) $<HTMLElement>(`#c-cal-tab-${tabFocus}`)?.focus();
     requestAnimationFrame(() => moveSeg(true));
     dirty = false;
   }
@@ -473,12 +473,8 @@ export function initCalendar(app: AppC): ViewMod {
       if (!c.scopes.some(s => ["calendar", "plan", "run", "review", "materials", "inbox", "board"].includes(s))) return;
       if (app.view !== "calendar") { dirty = true; return; }
       if (drag) return;
-      const a = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const focused = a?.dataset.bar, iso = a?.matches("#c-mo .mo-c") ? a.dataset.iso : undefined, tab = a?.closest("#c-cal-seg");
+      // the focused control (a plan bar, a month day, a view tab, any button) comes back by its id or data-* hook
       keepFocus(must("#v-calendar"), render);
-      if (focused) $<HTMLElement>(`[data-bar="${CSS.escape(focused)}"]`)?.focus();
-      if (iso) $<HTMLElement>(`#c-mo .mo-c[data-iso="${iso}"]`)?.focus();
-      if (tab) focusTab();
     },
   };
 }
