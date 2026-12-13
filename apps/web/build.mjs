@@ -38,13 +38,55 @@ const zodEnglishOnly = {
   },
 };
 
+// DP04.18: options the student is not using are carried inert (<script type="text/plain" data-lms-option>) and evaluated
+// only when chosen (src/options/lazy.ts). Each is its own IIFE; every module it imports from outside its folder is taken
+// from the main bundle's registry (globalThis.__lmsShared), so nothing is duplicated and shared module state stays single.
+const LAZY = ["a", "b", "d"], NAMES = { a: "optionA", b: "optionB", d: "optionD" };
+const shared = new Set();
+const sharedFromMain = dir => ({
+  name: "shared-from-main",
+  setup(b) {
+    b.onResolve({ filter: /.*/ }, async args => {
+      if (args.pluginData?.inner || args.namespace === "lazy-entry" || args.kind === "entry-point") return undefined;
+      const found = await b.resolve(args.path, { resolveDir: args.resolveDir, kind: args.kind, importer: args.importer, pluginData: { inner: true } });
+      if (found.errors.length || found.path.startsWith(dir) || /\.(css|woff2?|png|svg|webp)$/.test(found.path)) return undefined;
+      const key = found.path.slice(repo.length);
+      shared.add(key);
+      return { path: key, namespace: "lms-shared" };
+    });
+    b.onLoad({ filter: /.*/, namespace: "lms-shared" }, args => ({ contents: `module.exports = globalThis.__lmsShared[${JSON.stringify(args.path)}];`, loader: "js" }));
+  },
+});
+const lazyBundles = await Promise.all(LAZY.map(async id => {
+  const dir = fileURLToPath(new URL(`src/options/${id}/`, root));
+  const out = await build({
+    stdin: { contents: `import { ${NAMES[id]} } from ${JSON.stringify(dir + "index.ts")};\n(globalThis.__lmsOptionLoaded ??= {})[${JSON.stringify(id)}] = ${NAMES[id]};`,
+      resolveDir: dir, loader: "ts", sourcefile: `lazy-option-${id}.ts` },
+    bundle: true, platform: "browser", target: "es2022", format: "iife",
+    write: false, minify: true, legalComments: "inline", plugins: [sharedFromMain(dir), cssText, zodEnglishOnly], loader: { ".webp": "dataurl" },
+  });
+  return [id, out.outputFiles[0].text];
+}));
+// Registered before main.ts runs (an imported module evaluates first), since boot may mount a lazy option at once.
+const registry = [...shared].sort();
+const registryEntry = registry.map((key, i) => `import * as m${i} from ${JSON.stringify(repo + key)};`).join("\n")
+  + `\nglobalThis.__lmsShared = {${registry.map((key, i) => `${JSON.stringify(key)}: m${i}`).join(",")}};`;
+const withRegistry = {
+  name: "lazy-option-registry",
+  setup(b) {
+    b.onResolve({ filter: /^lms:registry$/ }, () => ({ path: "registry", namespace: "lms-registry" }));
+    b.onLoad({ filter: /.*/, namespace: "lms-registry" }, () => ({ contents: registryEntry, loader: "ts", resolveDir: repo }));
+  },
+};
+
 const [html, demo, bundle] = await Promise.all([
   readFile(new URL("index.html", root), "utf8"),
   promisify(execFile)(process.execPath, ["--import", "tsx", "scripts/export-demo-readback.ts"], { cwd: repo, encoding: "utf8" }),
   build({
-    entryPoints: [fileURLToPath(new URL("src/main.ts", root))],
+    stdin: { contents: `import "lms:registry";\nimport ${JSON.stringify(fileURLToPath(new URL("src/main.ts", root)))};`,
+      resolveDir: fileURLToPath(root), loader: "ts", sourcefile: "entry.ts" },
     bundle: true, platform: "browser", target: "es2022", format: "iife",
-    write: false, minify: true, legalComments: "inline", plugins: [cssText, zodEnglishOnly],
+    write: false, minify: true, legalComments: "inline", plugins: [withRegistry, cssText, zodEnglishOnly],
     // The mascot art (src/core/mascot/*.webp) rides in the one document as data URLs.
     loader: { ".webp": "dataurl" },
   }),
@@ -56,7 +98,8 @@ function inline(document, marker, replacement) {
 const demoSlot = '<script type="application/json" id="demo-readback">';
 const publicTrace = JSON.stringify(JSON.parse(demo.stdout)).replace(/</g, "\\u003c");
 let result = inline(html, demoSlot + "null</script>", demoSlot + publicTrace + "</script>");
-result = inline(result, '<script type="module" src="./src/main.ts"></script>',
-  '<script>' + bundle.outputFiles[0].text.replace(/<\/script/gi, "<\\/script") + '</script>');
+const scriptText = text => text.replace(/<\/script/gi, "<\\/script");
+result = inline(result, '<script type="module" src="./src/main.ts"></script>', '<script>' + scriptText(bundle.outputFiles[0].text) + '</script>'
+  + lazyBundles.map(([id, text]) => `<script type="text/plain" data-lms-option="${id}">${scriptText(text)}</script>`).join(""));
 await mkdir(new URL("dist/", root), { recursive: true });
 await writeFile(new URL("dist/index.html", root), result);

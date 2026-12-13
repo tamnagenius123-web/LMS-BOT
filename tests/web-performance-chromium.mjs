@@ -32,8 +32,11 @@ const ITEMS = [{ itemId: "notice-1", kind: "notice", title: "합성 공지", bod
 export const SLOW_4G = { rttMs: 150, downKbps: 1600 };
 
 // ---------- document composition (exact, from the built file) ----------
-const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
-export const documentBytes = { html: Buffer.byteLength(html), htmlGzip: gzipSync(html).length, inlineScript: Buffer.byteLength(script) };
+// The executable script runs on load; options carried inert (text/plain) are parsed only when a student chooses one.
+const executable = html.match(/<script>([\s\S]*?)<\/script>/)?.[1] ?? "";
+const inert = [...html.matchAll(/<script type="text\/plain" data-lms-option="[a-z]">([\s\S]*?)<\/script>/g)].reduce((n, m) => n + Buffer.byteLength(m[1]), 0);
+export const documentBytes = { html: Buffer.byteLength(html), htmlGzip: gzipSync(html).length,
+  executableScript: Buffer.byteLength(executable), inertOptions: inert };
 
 /** Observers installed before any app code: long tasks, event timing and the first-content mark. */
 function instrument() {
@@ -163,10 +166,30 @@ export async function runPerformance(runs = RUNS) {
   } finally { await browser.close(); }
 }
 
+/** Budget check (`--check`): byte budgets always apply (the build is deterministic); timing budgets only in the named
+ *  environment they were measured in, since numbers are not comparable across machines. Returns the exceeded budgets. */
+export function overBudget(report, budgets) {
+  const over = [];
+  for (const [key, max] of Object.entries(budgets.document))
+    if (!(report.document[key] <= max)) over.push(`document.${key} ${report.document[key]} > ${max}`);
+  if (report.environment.name !== budgets.environment) return over;
+  for (const profile of ["phone", "desktop"]) for (const [key, max] of Object.entries(budgets[profile]))
+    if (!(report.results[profile][key] <= max)) over.push(`${profile}.${key} ${Math.round(report.results[profile][key])} > ${max}`);
+  return over;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const report = await runPerformance();
   console.log(JSON.stringify(report, null, 2));
   const out = flag("out", null);
   if (out) await writeFile(out, JSON.stringify(report, null, 2) + "\n");
   assert.ok(report.results.phone.firstContentMs > 0);
+  if (args.includes("--check")) {
+    const budgets = JSON.parse(await readFile(new URL("./web-performance-budgets.json", import.meta.url), "utf8"));
+    const over = overBudget(report, budgets);
+    if (report.environment.name !== budgets.environment)
+      console.log(`timing budgets skipped: measured in "${report.environment.name}", budgets belong to "${budgets.environment}" (set LMS_PERF_ENV)`);
+    if (over.length) { console.error("OVER BUDGET\n  " + over.join("\n  ")); process.exitCode = 1; }
+    else console.log("PASS performance budgets (" + (report.environment.name === budgets.environment ? "bytes and timings" : "bytes only") + ")");
+  }
 }
