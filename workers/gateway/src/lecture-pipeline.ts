@@ -49,9 +49,14 @@ export const OFF_TIMETABLE = "course not on the timetable";
 /** LV02.1: the transcribe step waits for the student's own speech route (their OpenRouter key on 강의 전사). Parked, and
  *  re-checked on every run, so adding the key resumes the lecture without another collection. */
 export const SPEECH_ROUTE_REQUIRED = "student speech route not ready";
-const PARKED = new Set([OFF_TIMETABLE, SPEECH_ROUTE_REQUIRED]);
+/** LV02.2: a host step with no runtime host bound. Parked too, so binding a host later resumes the lecture. */
+export const HOST_NOT_BOUND = "runtime host not bound";
+const PARKED = new Set([OFF_TIMETABLE, SPEECH_ROUTE_REQUIRED, HOST_NOT_BOUND]);
 const parked = (cursor: LecturePipelineCursor) => cursor.state === "blocked_source" && PARKED.has(cursor.reason ?? "");
 const MAX_STEPS_PER_VISIT = LECTURE_STEPS.length;
+/** LV02.2: what one run may spend resuming: cursor pages listed, and cursors advanced (each up to MAX_STEPS_PER_VISIT). */
+export const RESUME_BUDGET = { pages: 4, cursors: 4 } as const;
+const RESUME_PAGE = 4;
 const bytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 
 /** Where one item's cursor is stored; the lecture view reads it to say why a lecture is waiting. */
@@ -86,27 +91,49 @@ export class LectureMediaPipeline {
     await this.queue.drain(owner, authorize, async (_courseKey, source) => {
       const item = await this.vault.readRevision(source);
       if (item?.kind !== "RawItem" || (item.data as RawItem).kind !== "video") return;
-      let cursor = await this.read(owner, source) ?? await this.start(owner, source);
-      for (let i = 0; i < MAX_STEPS_PER_VISIT && RESUMABLE.includes(cursor.state); i++) {
-        await authorize();
-        const next = await this.advance(authority, cursor);
-        if (next.step === cursor.step && next.state === cursor.state) break; // a partial pass retries on the next run
-        cursor = next;
-      }
+      await this.visit(authority, authorize, await this.read(owner, source) ?? await this.start(owner, source));
     });
     await this.resume(authority, authorize);
   }
 
-  /** Re-advance a bounded page of cursors left running (a partial pass) or waiting for budget. */
-  private async resume(authority: StudentCollectionAuthority, authorize: Authorize): Promise<void> {
-    const owner = { tenantId: authority.tenantId, userId: authority.userId };
-    const page = await this.objects.listPage!(`student-lecture-media/cursor/${await collectionNamespace(owner)}/`, undefined, 4);
-    for (const key of page.keys) {
-      const row = await this.objects.get(key);
-      const cursor = row ? JSON.parse(new TextDecoder().decode(row.body)) as LecturePipelineCursor : null;
-      if (!cursor || cursor.tenantId !== owner.tenantId || !(RESUMABLE.includes(cursor.state) || parked(cursor))) continue;
+  /** Advance one cursor as far as it can go in this visit (a parked one is re-checked first). */
+  private async visit(authority: StudentCollectionAuthority, authorize: Authorize, cursor: LecturePipelineCursor): Promise<void> {
+    for (let i = 0; i < MAX_STEPS_PER_VISIT && (RESUMABLE.includes(cursor.state) || parked(cursor)); i++) {
       await authorize();
-      await this.advance(authority, cursor);
+      const next = await this.advance(authority, cursor);
+      // Only a step that moved on to the next running step continues; a partial pass, a wait, a park or a failure is
+      // left for a later run, so the same (possibly paid) step is never sent twice in one visit.
+      if (next.state !== "running" || next.step === cursor.step) break;
+      cursor = next;
+    }
+  }
+
+  /** LV02.2: revisit the cursors left running, waiting for budget or parked, a few pages per run. A persisted
+   *  continuation carries the walk across runs and wraps at the end, so every cursor is reached however many the
+   *  student has, while finished ones only cost a read. A run stops at RESUME_BUDGET; a page cut short is re-read. */
+  private async resume(authority: StudentCollectionAuthority, authorize: Authorize): Promise<void> {
+    const owner = { tenantId: authority.tenantId, userId: authority.userId }, namespace = await collectionNamespace(owner);
+    const prefix = `student-lecture-media/cursor/${namespace}/`, markKey = `student-lecture-media/resume/${namespace}`;
+    const mark = await this.objects.get(markKey);
+    let etag = mark?.etag ?? null, visited = 0;
+    let at = mark ? (JSON.parse(new TextDecoder().decode(mark.body)) as { after: string | null }).after : null;
+    for (let pages = 0; pages < RESUME_BUDGET.pages; pages++) {
+      const page = await this.objects.listPage!(prefix, at ?? undefined, RESUME_PAGE);
+      let cut = false;
+      for (const key of page.keys) {
+        const row = await this.objects.get(key);
+        const cursor = row ? JSON.parse(new TextDecoder().decode(row.body)) as LecturePipelineCursor : null;
+        if (!cursor || cursor.tenantId !== owner.tenantId || !(RESUMABLE.includes(cursor.state) || parked(cursor))) continue;
+        if (visited === RESUME_BUDGET.cursors) { cut = true; break; }
+        visited++;
+        await this.visit(authority, authorize, cursor);
+      }
+      if (cut) break;
+      at = page.cursor;
+      const saved = await this.objects.putIfMatch(markKey, bytes({ after: at }), etag);
+      if (!saved) return; // another run moved the walk on; leave it to that run
+      etag = saved.etag;
+      if (at === null) break; // wrapped: the next run starts again from the first cursor
     }
   }
 
@@ -130,7 +157,7 @@ export class LectureMediaPipeline {
     const target = LECTURE_STEP_HOST[live.step] === "media-worker" ? this.media : this.options.host;
     let next: LecturePipelineCursor;
     if (!listed) next = { ...cursor, state: "blocked_source", reason: OFF_TIMETABLE };
-    else if (!target) next = { ...live, state: "blocked_source", reason: "runtime host not bound" };
+    else if (!target) next = { ...live, state: "blocked_source", reason: HOST_NOT_BOUND };
     else {
       const profile = live.step === "transcribe" ? await this.options.speechProfile?.(authority) ?? null : undefined;
       next = profile === null ? { ...live, state: "blocked_source", reason: SPEECH_ROUTE_REQUIRED }

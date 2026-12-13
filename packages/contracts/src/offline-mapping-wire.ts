@@ -11,17 +11,21 @@ const candidate = z.strictObject({ anchorId: z.string().min(1), material: ref, e
   section: z.strictObject({ heading: z.string().trim().min(1), page: z.number().int().positive().nullable(), anchorId: z.string().min(1) })
     .nullable().optional() });
 const correction = z.strictObject({ heard: z.string(), suggested: z.string(), anchorId: z.string().min(1) });
+// U48.2: a suspected typo quotes its material block verbatim and cites the block and page.
+const typo = z.strictObject({ quote: z.string().min(1), suggested: z.string().min(1), anchorId: z.string().min(1),
+  blockIndex: z.number().int().nonnegative(), page: z.number().int().positive().nullable() });
 const result = z.strictObject({
   span: z.strictObject({ segmentIndex: z.number().int().nonnegative(), startSeconds: z.number().nonnegative(), endSeconds: z.number().nonnegative() }),
   state: z.enum(["mapped", "unresolved"]), primary: candidate.nullable(), candidates: z.array(candidate),
   unresolvedReason: z.enum(["no-defensible-anchor", "ambiguous"]).nullable(), repeatOfSegment: z.number().int().nonnegative().nullable(),
   lecturerSpeech: z.string(), materialText: z.string().nullable(),
-  sttCorrections: z.array(correction), textbookTypos: z.array(correction),
+  sttCorrections: z.array(correction), textbookTypos: z.array(typo),
 }).refine(r => (r.state === "mapped") === (r.primary !== null && r.materialText !== null && r.unresolvedReason === null));
 export const mappingRunSchema: z.ZodType<MappingRunData> = z.strictObject({
   algorithm: z.literal(MAPPING_ALGORITHM), transcript: ref,
   recording: z.strictObject({ recording: ref, courseKey: z.string().min(1), meetingId: z.string().min(1) }),
   materials: z.array(ref), results: z.array(result),
+  typoReview: z.enum(["checked", "no-student-key", "not-enabled", "failed"]).optional(),
 });
 
 // U48.1: the live 복습 노트 block's per-recording summary, served beside the

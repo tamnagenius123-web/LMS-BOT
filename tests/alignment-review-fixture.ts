@@ -40,7 +40,7 @@ export function alignmentFixtureParts(tenantId: string) {
 // U46.2: with sections, the book carries its own chapter headings (3장 스택 on p.140, 4장 큐 on p.143); the handout
 // never has one, so its anchors stay page-only.
 export async function alignmentFixture(tenantId: string, recording: ArtifactRef, transcriptRef: ArtifactRef,
-  options: { sections?: boolean } = {}): Promise<MappingRunData> {
+  options: { sections?: boolean; typoReview?: MappingRunData["typoReview"] } = {}): Promise<MappingRunData> {
   const { book, handout, parsed, transcript } = alignmentFixtureParts(tenantId);
   const anchors = [
     ...await cutMaterialAnchors({ edition: "3판", parse: parsed(book, [
@@ -52,9 +52,11 @@ export async function alignmentFixture(tenantId: string, recording: ArtifactRef,
   ];
   const run = mapTranscriptToAnchors(transcriptRef, transcript,
     { recording, courseKey: transcript.courseKey, meetingId: "2026-12-14" }, anchors);
-  // U47 leaves suspected typos to a later reasoning stage; one is added here
+  // U47 leaves suspected typos to the U48.2 reasoning stage; one verbatim-quoted proposal stands in for its output here,
   // so the review can show that a typo proposal never edits the material.
-  const results = run.results.map(r => r.span.segmentIndex === 0 && r.primary
-    ? { ...r, textbookTypos: [{ heard: "후입선출", suggested: "후입 선출", anchorId: r.primary.anchorId }] } : r);
-  return { ...run, results };
+  const typoReview = options.typoReview ?? "checked";
+  const results = run.results.map(r => typoReview === "checked" && r.span.segmentIndex === 0 && r.primary
+    ? { ...r, textbookTypos: [{ quote: "후입선출", suggested: "후입 선출", anchorId: r.primary.anchorId, blockIndex: r.primary.blockIndex,
+      page: r.primary.page }] } : r);
+  return { ...run, results, typoReview };
 }

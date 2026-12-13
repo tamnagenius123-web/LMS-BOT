@@ -14,6 +14,7 @@ import { r2ObjectStore } from "../../collector/src/r2-object-store.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { readBoundCourseSources } from "./course-notices.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
+import { ownerRuntime } from "./durable/runtime-scope.js";
 import type { GatewayEnv } from "./index.js";
 import { capturing, failureCause, recordGeneration, type CapturedRun } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
@@ -123,7 +124,7 @@ export async function handleStudentProposal(request: Request, env: GatewayEnv, a
           proposal = await trackStudentProposal(tasks, { tenantId, userId }, requestId.slice("proposal:".length), intent.kind,
             model, async tracked => {
               // SK05.3: the quiz's validated items (with answers) stay in the student's own store for the attempt route
-              const runtime = env.USER_RUNTIME!.get(env.USER_RUNTIME!.idFromName("gateway"));
+              const runtime = await ownerRuntime(env.USER_RUNTIME!, { tenantId, userId });
               const generated = await generateStudentProposal({ tenantId, requestId, kind: intent.kind, sourceId: intent.sourceId,
                 revisionId: pin.revisionId, ...source }, tracked,
                 runtime.quizSave && (async (quizId, items) => { await runtime.quizSave!({ tenantId, userId }, quizId, items); }));
