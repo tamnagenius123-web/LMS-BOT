@@ -8,6 +8,8 @@ import {
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
 import { ExplicitFeedback } from "../../../../packages/vault/src/explicit-feedback.js";
+import { QuizAttempts } from "../../../../packages/vault/src/quiz-attempts.js";
+import type { ExamItem, QuizAttemptInput } from "../../../../packages/contracts/src/exam-prep.js";
 import { TaskTelemetry, taskRunTenant, type TaskRollup, type TaskRunInput, type TaskRunView } from "../../../../packages/vault/src/task-telemetry.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { browserTaskActionId, currentAppSession, type BrowserAuthEnv, type QueueAuthority } from "../browser-auth.js";
@@ -143,6 +145,7 @@ export class UserRuntimeDO {
   private readonly schedules: TaskScheduleStore;
   private readonly studentConnections: StudentConnectionStore;
   private readonly loginHandoffs: LoginHandoffStore;
+  private readonly quizzes: QuizAttempts;
 
   constructor(
     state: UserRuntimeStateLike,
@@ -160,6 +163,7 @@ export class UserRuntimeDO {
     this.schedules = new TaskScheduleStore(this.sql);
     this.studentConnections = new StudentConnectionStore(this.sql, this.env);
     this.loginHandoffs = new LoginHandoffStore(this.sql);
+    this.quizzes = new QuizAttempts(this.sql);
     this.sql.run(`CREATE TABLE IF NOT EXISTS legacy_connection_epochs (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, epoch INTEGER NOT NULL,
       PRIMARY KEY (tenant_id, user_id)) STRICT`);
@@ -184,6 +188,12 @@ export class UserRuntimeDO {
     const tenant = taskRunTenant(owner);
     return { attempts: this.runs.recent(tenant, sinceDay, limit), rollup: this.runs.dailyRollup(tenant, today) };
   }
+
+  // SK05.3: a board quiz's validated items, its attempts and reveals, under that student's own key only.
+  async quizSave(owner: {tenantId: string; userId: string}, quizId: string, items: readonly ExamItem[]): Promise<void> {
+    this.quizzes.save(owner, quizId, items);
+  }
+  async quizAnswer(owner: {tenantId: string; userId: string}, input: QuizAttemptInput) { return this.quizzes.answer(owner, input); }
 
   async studentFeedback(owner: {tenantId: string; userId: string}, command: FeedbackCommand): Promise<FeedbackReply> {
     return this.feedback.execute(owner, command);
@@ -386,6 +396,8 @@ export interface UserRuntimeStubLike {
   studentFeedback: UserRuntimeDO["studentFeedback"];
   recordTaskRun?: UserRuntimeDO["recordTaskRun"];
   taskRunHistory?: UserRuntimeDO["taskRunHistory"];
+  quizSave?: UserRuntimeDO["quizSave"];
+  quizAnswer?: UserRuntimeDO["quizAnswer"];
   setSessionFence(digest: string, session: unknown): Promise<void>;
   revokeSessionFences(tenantId: string, userId: string): Promise<void>;
   revokeSessionFence(digest: string): Promise<void>;
