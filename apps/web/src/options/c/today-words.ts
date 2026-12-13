@@ -20,11 +20,14 @@ export function dayLabel(date: string): string {
 }
 
 export function dateWords(vm: ViewModel, courseId?: string): DateWords {
-  const today = vm.clock.iso.slice(0, 10);
+  const today = vm.clock.iso.slice(0, 10), now = vm.clock.time;
   const mine = (key: string) => !courseId || key === courseId;
+  // U74: a timed event today whose KST time has passed is over (a 10:00 quiz at 15:00 is not D-0); an untimed one
+  // stays today's date all day
+  const ahead = (date: string, time: string | null) => date > today || (date === today && (!time || time >= now));
   const cal = vm.appliedCalendar, cd = vm.courseDates;
   const next = cal && cal.state !== "unavailable" ? cal.events
-    .filter(e => e.status === "confirmed" && e.date && e.date >= today && mine(e.courseKey))
+    .filter(e => e.status === "confirmed" && e.date && ahead(e.date, e.time) && mine(e.courseKey))
     .sort((a, b) => a.date!.localeCompare(b.date!) || (a.time ?? "").localeCompare(b.time ?? ""))[0] : undefined;
   if (next?.date) {
     const days = Math.round((Date.parse(next.date) - Date.parse(today)) / DAY_MS), day = dayLabel(next.date);
