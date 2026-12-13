@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { disconnectWorkspace, listCollectedEvents, parseWorkspaceProof, readWorkspace, runProof, workspaceNotice } from "../apps/web/src/live/workspace.js";
+import { disconnectWorkspace, exportableCalendarEvent, listCollectedEvents, parseWorkspaceProof, readWorkspace, runProof, workspaceNotice } from "../apps/web/src/live/workspace.js";
 
 const OPS = ["driveUpload", "gmailRead", "professorDraft", "calendarCreate"];
 const row = (status: string, reason: string) => ({ status, reason, recordedAt: null, remoteId: null });
@@ -46,9 +46,18 @@ test("disconnect posts once; the callback notice and the collected-event list ar
   assert.equal(workspaceNotice("#settings/workspace-connected"), "Google 계정을 연결했어요.");
   assert.equal(workspaceNotice("#settings/workspace-<script>"), "");
   assert.equal(workspaceNotice("#today"), "");
-  assert.deepEqual(await listCollectedEvents(answer(200, { events: [{ eventKey: "k1", date: "2026-12-17", time: "10:00", courseKey: "c", candidate: { text: "시험" } }, { eventKey: "k2", date: null }] })),
+  assert.deepEqual(await listCollectedEvents(answer(200, { events: [{ eventKey: "k1", status: "confirmed", date: "2026-12-17", time: "10:00", courseKey: "c", candidate: { text: "시험" } }, { eventKey: "k2", status: "confirmed", date: null }] })),
     [{ eventKey: "k1", label: "2026-12-17 10:00 · c · 시험" }]);
   assert.equal(await listCollectedEvents(answer(503, {})), null);
+});
+
+test("U86: the export picker offers only events the export writes — not 내가 뺌, 취소, 제안 or undated ones", async () => {
+  const row = (eventKey: string, over: Record<string, unknown>) => ({ eventKey, status: "confirmed", date: "2026-12-17", time: null,
+    courseKey: "c", candidate: { text: eventKey }, decision: null, ...over });
+  const page = { events: [row("auto", {}), row("dismissed", { decision: { decision: "dismissed" } }), row("cancelled", { status: "cancelled" }),
+    row("proposed", { status: "proposed" }), row("mine", { status: "proposed", decision: { decision: "confirmed" } }), row("undated", { date: null })] };
+  assert.deepEqual((await listCollectedEvents(answer(200, page)))?.map(e => e.eventKey), ["auto"]);
+  assert.deepEqual(page.events.filter(exportableCalendarEvent).map(e => e.eventKey), ["auto"]);
 });
 
 test("pickers return their items or a Korean reason; creating a folder is a POST", async () => {

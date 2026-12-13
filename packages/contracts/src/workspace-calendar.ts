@@ -2,6 +2,12 @@
 
 import type { CalendarEventData } from "./digest.js";
 
+// U86: what the student reads in Google Calendar for an exported event — the course's display name and the item's
+// title from its stored source, resolved at export time. Null when the name or title is not available.
+export interface CalendarEventDisplay { courseName: string | null; itemTitle: string | null }
+// An event as the export maps it: the internal event, with its display when the gateway could resolve one.
+export type CalendarExportEvent = CalendarEventData & { display?: CalendarEventDisplay };
+
 // The subset of the Google Calendar event resource this unit writes.
 // `status` follows Google's vocabulary: "confirmed" or "cancelled"
 // (a cancellation is a state on the event, never a removal).

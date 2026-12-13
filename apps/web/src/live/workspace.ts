@@ -130,6 +130,12 @@ export async function readAttempt(identity: AttemptIdentity, fetcher: typeof fet
 }
 
 export interface CollectedEvent { eventKey: string; label: string }
+/** U86: an event the Google Calendar export writes — the one rule the picker offers by. A dated, confirmed event the student
+ *  has not set aside (내가 뺌). A 취소 date, a 제안 and an undated event are never written, so they are not offered. */
+export function exportableCalendarEvent(e: Record<string, unknown>): boolean {
+  const decision = (e.decision as { decision?: unknown } | null | undefined)?.decision;
+  return !!e.date && e.status === "confirmed" && decision !== "dismissed";
+}
 /** The first page of the student's collected calendar (the same read the calendar view uses). */
 export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promise<CollectedEvent[] | null> {
   try {
@@ -139,7 +145,7 @@ export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promis
     if (!response.ok) return null;
     const data = await response.json() as { events?: unknown };
     if (!Array.isArray(data.events)) return null;
-    return data.events.flatMap((e: Record<string, unknown>) => typeof e?.eventKey === "string" && e.date
+    return data.events.flatMap((e: Record<string, unknown>) => typeof e?.eventKey === "string" && exportableCalendarEvent(e)
       ? [{ eventKey: e.eventKey, label: `${String(e.date)}${e.time ? " " + String(e.time) : ""} · ${String(e.courseKey ?? "")} · ${String((e.candidate as { text?: unknown } | undefined)?.text ?? "")}` }]
       : []);
   } catch { return null; }

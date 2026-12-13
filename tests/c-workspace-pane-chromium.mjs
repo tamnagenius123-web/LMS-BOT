@@ -49,7 +49,7 @@ function fakeGateway(start, { threadsRefused = false } = {}) {
       s.receipts.driveUpload = "drive-file-1";
       return [200, { status: "ok", driveFileId: "drive-file-1", folderId: "f1", sha256: "a".repeat(64) }];
     }
-    if (path === "/api/student/calendar") return [200, { events: [{ eventKey: "course-a#exam", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
+    if (path === "/api/student/calendar") return [200, { events: [{ eventKey: "course-a#exam", status: "confirmed", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
     if (path === "/api/student/workspace/proof/gmail-read") {
       s.receipts.gmailRead = body.threadId;
       return [200, { status: "ok", threadId: body.threadId, dateCandidates: 1, messages: [{ messageId: "m1", threadId: body.threadId,
