@@ -124,6 +124,16 @@ for (const r of report.filter(x => !x.pending)) for (const row of r.rows) {
 const all = [...pairs.values()].sort((a, b) => a.ratio - b.ratio);
 const failing = all.filter(p => !p.painted && p.ratio < p.min), unmeasured = all.filter(p => p.painted && p.ratio < p.min);
 const wrongTheme = report.filter(r => !r.pending && r.theming !== r.theme), crashed = report.filter(r => r.errors.length);
+// --fixture: the measured pairs, each named by the palette tokens it resolves to, for tests/c-contrast-tokens.test.ts.
+if (flag("fixture", null)) {
+  const css = await readFile(new URL("../apps/web/src/options/c/css/app.css", import.meta.url), "utf8");
+  const tokens = sel => { const at = css.indexOf(`${sel} {`), body = css.slice(at, css.indexOf("\n}", at));
+    return Object.fromEntries([...body.matchAll(/--([a-z0-9-]+):\s*(#[0-9a-fA-F]{6})\b/g)].map(m => [m[1], m[2].toLowerCase()])); };
+  const light = tokens(":root"), palette = { light, dark: { ...light, ...tokens('[data-theme="dark"]') } };
+  const names = (theme, hex) => Object.entries(palette[theme]).filter(([, v]) => v === hex).map(([k]) => k).sort();
+  await writeFile(flag("fixture"), JSON.stringify(all.filter(p => !p.painted && p.min > 0).map(p => ({ theme: p.theme, fg: p.fg, bg: p.bg,
+    fgTokens: names(p.theme, p.fg), bgTokens: names(p.theme, p.bg), ratio: p.ratio, min: p.min, seen: p.seen[0] })), null, 1) + "\n");
+}
 if (flag("out", null)) await writeFile(flag("out"), JSON.stringify({ pages: report.length, pairs: all }, null, 1) + "\n");
 for (const p of failing) console.log(`FAIL ${p.theme} ${p.fg} on ${p.bg} = ${p.ratio}:1 < ${p.min}:1  ${p.seen.slice(0, 2).join(" | ")}`);
 for (const p of unmeasured) console.log(`UNMEASURED ${p.theme} ${p.fg} over ${p.painted} (solid-colour estimate ${p.ratio}:1)  ${p.seen[0]}`);

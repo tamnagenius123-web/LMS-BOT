@@ -38,3 +38,24 @@ for (const [theme, palette] of [["light", light], ["dark", dark]] as const) {
     assert.deepEqual([...steps].sort((a, b) => b - a), steps, steps.map(s => s.toFixed(2)).join(" > "));
   });
 }
+
+// Every text pair the Chromium audit measured (tests/fixtures/dp04-15/text-pairs.json, regenerate with
+// `node --import tsx tests/c-contrast-chromium.mjs --fixture tests/fixtures/dp04-15/text-pairs.json`) whose colours are
+// palette tokens is recomputed from today's palette: a token edit that breaks an observed pair fails here, in CI.
+interface Pair { theme: "light" | "dark"; fg: string; bg: string; fgTokens: string[]; bgTokens: string[]; ratio: number; min: number; seen: string }
+const pairs = JSON.parse(readFileSync("tests/fixtures/dp04-15/text-pairs.json", "utf8")) as Pair[];
+test("every measured token pair still clears its WCAG minimum with the current palette (all same-valued token candidates)", () => {
+  assert.ok(pairs.length > 50, `${pairs.length} measured pairs`);
+  const low: string[] = [];
+  for (const p of pairs) {
+    const palette = p.theme === "light" ? light : dark;
+    for (const f of p.fgTokens) for (const b of p.bgTokens) {
+      const r = ratio(palette[f]!, palette[b]!);
+      if (r < p.min) low.push(`${p.theme} --${f} on --${b} = ${r.toFixed(2)}:1 < ${p.min}:1 (seen at ${p.seen})`);
+    }
+  }
+  assert.deepEqual(low, []);
+});
+test("the measured pairs were all at or above their minimum when recorded", () => {
+  assert.deepEqual(pairs.filter(p => p.ratio < p.min).map(p => `${p.theme} ${p.fg} on ${p.bg} = ${p.ratio}`), []);
+});
