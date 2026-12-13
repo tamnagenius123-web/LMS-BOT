@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Artifact } from "../packages/contracts/src/artifacts.js";
 import type { CollectionSnapshot, RawItem } from "../packages/contracts/src/collection.js";
-import { hashValue, revisionIdOf } from "../packages/core/src/collection.js";
+import { rawContentHash, revisionIdOf } from "../packages/core/src/collection.js";
 import { authorityStudentConnectionEnv } from "../workers/gateway/src/durable/authority-env.js";
 import { studentCollectionFixture } from "./student-collection-fixture.js";
 
@@ -39,8 +39,7 @@ for (const withdrawal of ["grant", "head"] as const) {
         if (withdrawal === "grant") assert.equal(await f.objects.delete(grantKey!), true);
         else {
           const data = { ...original.data, body: "A replacement synthetic original." };
-          const contentHash = await hashValue([data.itemId, data.modifiedAt, data.kind, data.title, data.body,
-            data.sourceLocator, data.weekKey ?? null, data.attachments.map(a => [a.name, a.sourceLocator])]);
+          const contentHash = await rawContentHash(data);
           const replacement = { ...original, data, contentHash, revisionId: await revisionIdOf(original.revisionId, contentHash) };
           await f.vault.putArtifact(replacement);
           assert.equal((await f.vault.commitHead(replacement, original.revisionId)).status, "committed");

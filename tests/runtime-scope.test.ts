@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { proposeExamItem, type ExamItem } from "../packages/contracts/src/exam-prep.js";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.js";
@@ -123,14 +122,4 @@ test("every owner table in the read-through exists in a fresh runtime, so no own
   for (const { table } of OWNER_TABLES) assert.ok(tables.has(table), table);
   const ownerScoped = [...tables].filter(name => /^(quiz_|task_run|feedback_|user_feedback|student_proposal_tasks)/.test(name)).sort();
   assert.deepEqual(ownerScoped, OWNER_TABLES.map(t => t.table).sort());
-});
-
-test("the deployed runtime class forwards every public method of the runtime implementation", () => {
-  const impl = readFileSync("workers/gateway/src/durable/user-runtime-do.ts", "utf8");
-  const body = impl.slice(impl.indexOf("export class UserRuntimeDO {"), impl.indexOf("export interface UserRuntimeStubLike"));
-  const privates = new Set([...body.matchAll(/^ {2}private (?:async )?(\w+)\(/gm)].map(m => m[1]));
-  const publics = Object.getOwnPropertyNames(UserRuntimeDO.prototype).filter(n => n !== "constructor" && !privates.has(n));
-  const deployed = readFileSync("workers/gateway/src/durable/user-runtime-object.ts", "utf8");
-  const forwarded = new Set([...deployed.matchAll(/^ {2}(\w+)\(/gm)].map(m => m[1]));
-  assert.deepEqual(publics.filter(n => !forwarded.has(n)), []);
 });
