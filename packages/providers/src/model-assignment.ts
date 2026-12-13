@@ -4,6 +4,7 @@ import {
 import {
   taskCapabilityEligibility, type EffortCompatibility, type TaskCapabilityEvidence, type TaskCapabilityRequirement,
 } from "../../contracts/src/task-capability.js";
+import { estimateTaskCost, type CostPrediction, type TaskCostEstimate, type TaskCostObservation } from "../../contracts/src/task-cost.js";
 import { ROUTE_PREFERENCE, type RoutingRoute } from "../../contracts/src/model-routing.js";
 import { connectionKindOf, resolveRoute, type ConnectionKind, type ProviderConnection } from "../../contracts/src/provider-connection.js";
 import { resolveEffort, type EffortResolution } from "../../contracts/src/thinking-budget.js";
@@ -28,6 +29,13 @@ import type { MeteredNative, SqlitePaidCounter } from "../../vault/src/paid-coun
 //   generic aggregate score clears its bar; a model with evidence only at
 //   another level is excluded and the search moves on, never substituting a
 //   lower effort (the ER02 flash-Max rule is applied before this check);
+// - expected cost per accepted completion (MR05): with enough settled BK04
+//   receipt history for the exact class, model, route and delivered effort,
+//   the decision key is the receipt-fed mean cost per accepted completion and
+//   the reservation is the larger of its conservative upper bound and the
+//   card-price call bound. Without enough history the card-price call bound
+//   is both the key and the reservation (a conservative sourced estimate). A
+//   stale estimate (underestimation beyond tolerance) excludes the model;
 // - conservative estimate: reasoning tokens bill as output, so the bound is
 //   input + (max output + the full thinking budget) at the card prices;
 // - cheapest-qualified selection, ties by BK10 ROUTE_PREFERENCE then model id;
@@ -60,6 +68,8 @@ export interface AssignmentRequest {
   capability: TaskCapabilityRequirement; // the task class; evaluated at the delivered effort level
   calibrationRevision?: string; // the pinned paired-calibration revision; absent = same-variant evidence only
   shape: { inputTokens: number; maxOutputTokens: number };
+  // MR05: settled receipt observations and earlier predictions for this tenant; absent = no history.
+  costHistory?: { observations: readonly TaskCostObservation[]; predictions?: readonly CostPrediction[] };
 }
 // The delta's EffortCompatibilityRecord for one assignment: what evidence
 // variant was used for which delivered level, through which calibration, and
@@ -76,7 +86,9 @@ export interface EffortCompatibilityRecord {
 export interface Rejection { route: RoutingRoute; modelId: string; reason: string }
 export type ModelAssignment =
   | { status: "assigned"; route: RoutingRoute; modelId: string; connectionId: string; credentialVersion: number;
-      resolution: Extract<EffortResolution, { status: "resolved" }>; evidence: BenchmarkEvidence; capabilityEvidence: TaskCapabilityEvidence; effortCompatibility: EffortCompatibilityRecord; estimateUSD: number;
+      resolution: Extract<EffortResolution, { status: "resolved" }>; evidence: BenchmarkEvidence; capabilityEvidence: TaskCapabilityEvidence; effortCompatibility: EffortCompatibilityRecord;
+      // the BK04 reservation bound, and the cost the choice was ranked on
+      estimateUSD: number; expectedCostUSD: number; costBasis: "receipts" | "card-bound"; costEstimate: TaskCostEstimate;
       rejections: readonly Rejection[] }
   | { status: "unassigned"; rejections: readonly Rejection[] };
 
@@ -103,13 +115,23 @@ export function assignModel(req: AssignmentRequest, profiles: readonly TaskModel
       requestedLevel: capable.compatibility.requestedLevel, providerEffortMapping: resolution.native,
       calibrationId: cal?.calibrationId ?? null, calibrationHash: cal?.calibrationHash ?? null,
       observedDelta: cal?.observedDelta ?? null, uncertainty: cal?.uncertainty ?? null, status: capable.compatibility.basis };
-    const estimateUSD = expectedCostUsd(p, { inputTokens: req.shape.inputTokens,
+    const cardBound = expectedCostUsd(p, { inputTokens: req.shape.inputTokens,
       outputTokens: req.shape.maxOutputTokens + (resolution.budgetTokens ?? 0) });
-    if (estimateUSD === null) { reject("unpriced"); continue; }
+    if (cardBound === null) { reject("unpriced"); continue; }
+    const costEstimate = estimateTaskCost(req.costHistory?.observations ?? [], { taskType: req.capability.taskType,
+      subShape: req.capability.subShape, modelId: p.modelId, route: p.route, effort: resolution.effective }, req.costHistory?.predictions);
+    if (costEstimate.status === "stale") {
+      reject(`cost estimate is stale: ${costEstimate.errors.underestimated} of ${costEstimate.errors.compared} completions settled above prediction`);
+      continue;
+    }
+    const fromReceipts = costEstimate.status === "estimated";
     qualified.push({ status: "assigned", route: p.route, modelId: p.modelId, connectionId: route.connectionId,
-      credentialVersion: route.credentialVersion, resolution, evidence: q.evidence, capabilityEvidence: capable.evidence, effortCompatibility, estimateUSD, rejections });
+      credentialVersion: route.credentialVersion, resolution, evidence: q.evidence, capabilityEvidence: capable.evidence, effortCompatibility,
+      estimateUSD: fromReceipts ? Math.max(cardBound, costEstimate.upperBoundUSD) : cardBound,
+      expectedCostUSD: fromReceipts ? costEstimate.meanUSD : cardBound, costBasis: fromReceipts ? "receipts" : "card-bound",
+      costEstimate, rejections });
   }
-  qualified.sort((a, b) => a.estimateUSD - b.estimateUSD
+  qualified.sort((a, b) => a.expectedCostUSD - b.expectedCostUSD
     || ROUTE_PREFERENCE.indexOf(a.route) - ROUTE_PREFERENCE.indexOf(b.route) || a.modelId.localeCompare(b.modelId));
   return qualified[0] ?? { status: "unassigned", rejections };
 }

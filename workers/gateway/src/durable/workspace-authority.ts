@@ -5,7 +5,12 @@
 import { WORKSPACE_SCOPES, type GoogleOAuthPort, type WorkspaceScope } from "../../../../packages/contracts/src/workspace-connection.js";
 import { OPERATIONS, type WorkspaceProofReceipt, type WorkspaceProofRecord } from "../../../../packages/contracts/src/workspace-proof-status.js";
 import { DEPLOYMENT_MASTER_KEY_ENV, DEPLOYMENT_MASTER_KEY_VERSION } from "../../../../packages/providers/src/env-provider.js";
-import type { GoogleFetch } from "../../../../packages/providers/src/google-http.js";
+import type { GmailMessageSource } from "../../../../packages/contracts/src/gmail-context.js";
+import type { DraftSourceCitation } from "../../../../packages/contracts/src/gmail-drafts.js";
+import { GmailProfessorContextReader } from "../../../../packages/providers/src/gmail-context.js";
+import { GmailDraftRefusal, ProfessorDraftService } from "../../../../packages/providers/src/gmail-drafts.js";
+import { GoogleApiError, type GoogleFetch } from "../../../../packages/providers/src/google-http.js";
+import { GmailHttp } from "../../../../packages/providers/src/google-workspace-http.js";
 import { GoogleOAuthHttp, googleAuthorizationUrl } from "../../../../packages/providers/src/google-oauth.js";
 import { WorkspaceConnectionRefusal, WorkspaceConnectionService, type WorkspaceRefusalCode } from "../../../../packages/providers/src/workspace-connection.js";
 import { masterKeyFromEnv } from "../../../../packages/vault/src/credentials.js";
@@ -21,6 +26,22 @@ export type WorkspaceCompleteResult =
   | { status: "refused"; code: WorkspaceRefusalCode }
   | { status: "failed" } // Google refused or failed the exchange
   | { status: "unavailable" };
+
+// A proof operation's answer. "refused" names a service refusal code
+// (consent, scope, recipients, citation); "failed" is Google's status.
+export type WorkspaceOperationResult<T> =
+  | { status: "ok"; value: T }
+  | { status: "refused"; code: string }
+  | { status: "failed"; googleStatus: number }
+  | { status: "unavailable" };
+
+export interface WorkspaceDraftRequest {
+  to: string[];
+  subject: string;
+  body: string;
+  threadId: string;
+  citedSources: DraftSourceCitation[];
+}
 
 // Google's `state` carries the consent id and its nonce; the consent is
 // looked up only in the signed-in owner's own store.
@@ -44,7 +65,13 @@ export class WorkspaceAuthority {
   ) {
     sql.run(`CREATE TABLE IF NOT EXISTS workspace_proof_receipts (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, operation TEXT NOT NULL,
-      kind TEXT NOT NULL CHECK (kind IN ('real', 'synthetic')), recorded_at INTEGER NOT NULL)`);
+      kind TEXT NOT NULL CHECK (kind IN ('real', 'synthetic')), recorded_at INTEGER NOT NULL,
+      remote_id TEXT NOT NULL)`);
+    // GW03 source records of the threads the owner chose to read; a draft
+    // may cite only these, so every citation traces to a read message.
+    sql.run(`CREATE TABLE IF NOT EXISTS workspace_gmail_sources (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, message_id TEXT NOT NULL, source_hash TEXT NOT NULL,
+      PRIMARY KEY (tenant_id, user_id, message_id, source_hash))`);
   }
 
   private client(redirectUri: string) {
@@ -93,11 +120,62 @@ export class WorkspaceAuthority {
 
   async workspaceRecord(tenantId: string, userId: string): Promise<WorkspaceProofRecord> {
     await this.authorize(tenantId, userId);
-    const receipts = this.sql.rows(`SELECT operation, kind, recorded_at FROM workspace_proof_receipts
+    const receipts = this.sql.rows(`SELECT operation, kind, recorded_at, remote_id FROM workspace_proof_receipts
       WHERE tenant_id = ? AND user_id = ?`, tenantId, userId)
       .filter(row => (OPERATIONS as readonly unknown[]).includes(row.operation))
       .map((row): WorkspaceProofReceipt => ({ tenantId, userId, operation: row.operation as WorkspaceProofReceipt["operation"],
-        kind: row.kind === "real" ? "real" : "synthetic", recordedAt: Number(row.recorded_at) }));
+        kind: row.kind === "real" ? "real" : "synthetic", recordedAt: Number(row.recorded_at), remoteId: String(row.remote_id) }));
     return { readback: this.service(tenantId, userId, offline).readback(), receipts };
   }
+
+  // Runs one proof operation with a live connection and, only when the
+  // service returned a Google resource id, records a real receipt for it.
+  private async operate<T>(tenantId: string, userId: string, redirectUri: string,
+    run: (service: WorkspaceConnectionService) => Promise<{ value: T; receipt?: { operation: WorkspaceProofReceipt["operation"]; remoteId: string } }>,
+  ): Promise<WorkspaceOperationResult<T>> {
+    await this.authorize(tenantId, userId);
+    const client = this.client(redirectUri);
+    if (!client) return { status: "unavailable" };
+    try {
+      const { value, receipt } = await run(this.service(tenantId, userId, new GoogleOAuthHttp(client, this.fetch)));
+      if (receipt?.remoteId) this.sql.run(`INSERT INTO workspace_proof_receipts
+        (tenant_id, user_id, operation, kind, recorded_at, remote_id) VALUES (?, ?, ?, 'real', ?, ?)`,
+        tenantId, userId, receipt.operation, Date.now(), receipt.remoteId);
+      return { status: "ok", value };
+    } catch (fault) {
+      if (fault instanceof WorkspaceConnectionRefusal || fault instanceof GmailDraftRefusal) return { status: "refused", code: fault.code };
+      if (fault instanceof CitationRefusal) return { status: "refused", code: "citation_not_read" };
+      if (fault instanceof GoogleApiError) return { status: "failed", googleStatus: fault.status };
+      throw fault;
+    }
+  }
+
+  // GW03 read of exactly one thread the owner selected. The answer is the
+  // source records (no bodies); they become citable by a later draft.
+  workspaceReadThread(tenantId: string, userId: string, redirectUri: string, threadId: string) {
+    return this.operate(tenantId, userId, redirectUri, async workspace => {
+      const context = await new GmailProfessorContextReader({ workspace, gmail: new GmailHttp(this.fetch) })
+        .read({ kind: "threads", threadIds: [threadId] });
+      for (const message of context.messages) this.sql.run(`INSERT OR IGNORE INTO workspace_gmail_sources
+        (tenant_id, user_id, message_id, source_hash) VALUES (?, ?, ?, ?)`, tenantId, userId, message.messageId, message.sourceHash);
+      return { value: { threadId, messages: context.messages as readonly GmailMessageSource[], dateCandidates: context.dateCandidates.length },
+        receipt: context.messages.length ? { operation: "gmailRead", remoteId: threadId } : undefined };
+    });
+  }
+
+  // GW04 professor draft: created in Gmail Drafts and never sent (the
+  // adapter has no send path). Every citation must be a read source.
+  workspaceCreateDraft(tenantId: string, userId: string, redirectUri: string, request: WorkspaceDraftRequest) {
+    return this.operate(tenantId, userId, redirectUri, async workspace => {
+      for (const cite of request.citedSources) if (!this.sql.rows(`SELECT 1 FROM workspace_gmail_sources
+        WHERE tenant_id = ? AND user_id = ? AND message_id = ? AND source_hash = ?`, tenantId, userId, cite.messageId, cite.sourceHash).length)
+        throw new CitationRefusal();
+      const draft = await new ProfessorDraftService(tenantId, userId, this.sql, { workspace, gmail: new GmailHttp(this.fetch) })
+        .createDraft(request);
+      return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, status: draft.status },
+        receipt: { operation: "professorDraft", remoteId: draft.remoteDraftId } };
+    });
+  }
 }
+
+class CitationRefusal extends Error {}
