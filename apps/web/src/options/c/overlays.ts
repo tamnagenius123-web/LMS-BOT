@@ -402,6 +402,8 @@ export function initOverlays(app: AppC) {
 
   // ---------------- login hand-off sheet (M6) ----------------
   let sheet: HTMLElement | null = null, expT = 0, phaseSeen = "";
+  /** The control that opened the takeover sheet: focus goes back to it (or to its re-rendered twin by id) on close. */
+  let tkOpener: HTMLElement | null = null;
   const mobile = () => innerWidth <= 760;
   function scopeLabel(vm: ViewModel) {
     const ids = vm.run.handoff.courseIds;
@@ -411,6 +413,8 @@ export function initOverlays(app: AppC) {
     const vm = m();
     if (sheet || vm.run.handoff.phase === "resumed" || vm.run.handoff.phase === "none") return;
     const scrim = must("#c-takeover"); scrim.hidden = false;
+    const act = document.activeElement;
+    tkOpener = act instanceof HTMLElement && act !== document.body ? act : null;
     scrim.innerHTML = `<div class="sheet" role="dialog" aria-modal="true" aria-labelledby="c-tk-h">
       <div class="sheet-h"><span class="needs-chip">${I.lock}지금 필요해요</span><h2 id="c-tk-h">로그인 이어받기 · ${esc(scopeLabel(vm))}</h2><div class="r"><button class="icon-btn" data-tk-close aria-label="닫기 (멈춘 채로 두기)" type="button">${I.x}</button></div></div>
       <div class="sheet-b">
@@ -427,6 +431,14 @@ export function initOverlays(app: AppC) {
     anim(sheet, [{ transform: mobile() ? "translateY(100%)" : "translateX(calc(100% + 24px))" }, { transform: "none" }], { dur: mobile() ? 500 : 350, ease: mobile() ? E.settle : E.sheet });
     $$("[data-tk-close]", scrim).forEach(b => b.addEventListener("click", () => closeTk(true)));
     scrim.onpointerdown = e => { if (e.target === scrim) closeTk(true); };
+    // aria-modal: Tab and Shift+Tab wrap inside the sheet instead of walking into the page behind it
+    scrim.onkeydown = e => {
+      if (e.key !== "Tab" || !sheet) return;
+      const f = focusable(sheet); if (!f.length) return;
+      const first = f[0]!, last = f[f.length - 1]!, at = document.activeElement;
+      if (e.shiftKey && (at === first || !sheet.contains(at))) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && (at === last || !sheet.contains(at))) { e.preventDefault(); first.focus(); }
+    };
     must("#c-tk-done").addEventListener("click", () => ctx.actions.run.confirmLogin());
     const [mm, ss] = vm.run.handoff.expires.split(":").map(Number);
     let s = (mm ?? 4) * 60 + (ss ?? 59);
@@ -469,6 +481,10 @@ export function initOverlays(app: AppC) {
     const a = exitAnim(sh, [{ transform: "none" }, { transform: mobile() ? "translateY(100%)" : "translateX(calc(100% + 24px))" }], 350);
     exitAnim(scrim, [{ opacity: 1 }, { opacity: 0 }], 350);
     void done(a).then(() => { scrim.hidden = true; scrim.innerHTML = ""; });
+    // the sheet's focused control is gone: hand focus back to the opener, which the needs band may have re-rendered
+    const from = tkOpener; tkOpener = null;
+    const back = from?.isConnected ? from : from?.id ? document.getElementById(from.id) : null;
+    (back && !back.closest("[inert], [hidden]") ? back : $<HTMLElement>("#c-think"))?.focus({ preventScroll: true });
     if (paused) app.toast(expired ? "시간이 지나 브라우저를 닫았어요 · 수집은 멈춘 채로 둬요" : "멈춘 채로 뒀어요 · 언제든 이어받을 수 있어요");
   }
   app.overlays.takeover = { open: openTk, close: closeTk, isOpen: () => !!sheet, sync };
