@@ -7,6 +7,8 @@ import {
 } from "../../../../packages/providers/src/env-provider.js";
 import { SqliteAudit } from "../../../../packages/vault/src/sql-audit.js";
 import { FeedbackInbox, type FeedbackCommand, type FeedbackReply } from "../../../../packages/vault/src/feedback-inbox.js";
+import { ExplicitFeedback } from "../../../../packages/vault/src/explicit-feedback.js";
+import { TaskTelemetry, taskRunTenant } from "../../../../packages/vault/src/task-telemetry.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { browserTaskActionId, currentAppSession, type BrowserAuthEnv, type QueueAuthority } from "../browser-auth.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
@@ -143,7 +145,9 @@ export class UserRuntimeDO {
     private readonly embedding?: Pick<CourseEmbeddingBindings, "assets" | "http"> & { knowledge: NotebookDensePort },
   ) {
     this.sql = doSqlPort(state.storage);
-    this.feedback = new FeedbackInbox(this.sql);
+    const runs = new TaskTelemetry(this.sql);
+    this.feedback = new FeedbackInbox(this.sql, Date.now,
+      new ExplicitFeedback(this.sql, (owner, runId) => runs.run(taskRunTenant(owner), runId)));
     this.sessions = new AppSessionStore(this.sql);
     this.sessionFences = new SessionFences(this.sql);
     this.tasks = new BrowserTaskStore(this.sql);

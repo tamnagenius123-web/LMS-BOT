@@ -6,6 +6,7 @@ import {
 import type { FeedbackEligibility, FeedbackEventRef } from "../../contracts/src/feedback-consent.js";
 import type { AuthContext } from "../../contracts/src/gateway.js";
 import { feedbackEligibility } from "../../core/src/feedback-consent.js";
+import type { ExplicitFeedback } from "./explicit-feedback.js";
 import type { SqlPort } from "./sql.js";
 
 type Principal = Pick<AuthContext, "tenantId" | "userId">;
@@ -25,7 +26,11 @@ export type FeedbackCommand =
   | { kind: "exposure"; binding: string; generation: number; surface: FeedbackSurface }
   | { kind: "summary"; summary: z.infer<typeof feedbackSummarySchema> }
   | { kind: "reset"; binding: string; generation: number }
-  | { kind: "delete"; binding: string; eventId: string };
+  | { kind: "delete"; binding: string; eventId: string }
+  // TF02 explicit feedback; submissions are validated by ExplicitFeedback's strict schemas.
+  | { kind: "rate"; submission: unknown }
+  | { kind: "bug"; submission: unknown }
+  | { kind: "list" };
 
 // FB02: one stored summary as learning input. Summaries are write-once, so
 // the only revision of an event is "1".
@@ -37,7 +42,8 @@ const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 export interface FeedbackReply { status: number; value: unknown }
 
 export class FeedbackInbox {
-  constructor(private readonly sql: SqlPort, private readonly now: () => number = Date.now) {
+  constructor(private readonly sql: SqlPort, private readonly now: () => number = Date.now,
+    private readonly explicit?: ExplicitFeedback) {
     sql.run(`CREATE TABLE IF NOT EXISTS feedback_opt_in (
       tenant TEXT NOT NULL, actor TEXT NOT NULL, PRIMARY KEY (tenant, actor))`);
     sql.run(`CREATE TABLE IF NOT EXISTS feedback_withdrawal (
@@ -97,6 +103,13 @@ export class FeedbackInbox {
         if (!this.setEnabled(owner, command.enabled, command.generation)) return { status: 409, value: null };
         return { status: 200, value: { enabled: this.enabled(owner), ...this.setting(owner) } };
       case "exposure": return { status: 200, value: this.issue(owner, command.surface) };
+      case "rate": case "bug": {
+        if (!this.explicit) return { status: 503, value: null };
+        const result = command.kind === "rate" ? this.explicit.submitRating(owner, command.submission)
+          : this.explicit.submitBug(owner, command.submission);
+        return { status: { invalid: 400, refused: 403, conflict: 409, stored: 200, duplicate: 200 }[result], value: { result } };
+      }
+      case "list": return this.explicit ? { status: 200, value: { records: this.explicit.list(owner) } } : { status: 503, value: null };
       case "delete": return { status: 200, value: { deleted: this.deleteEvent(owner, command.eventId) } };
       case "reset": return { status: 200, value: { deleted: this.reset(owner), enabled: this.enabled(owner), ...this.setting(owner) } };
       case "summary": {
