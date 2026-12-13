@@ -54,6 +54,12 @@ const round = { roundId: "test-round-9", sequence: 9, snapshotRef: ref("test/col
 const VERIFIED = { state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null },
   collection: { status: "committed", reason: null, result: round }, updatedAt: "2026-09-30T15:20:00.000Z" };
 
+const STUDY_DRAFT = { draft: { artifactId: "test-study/heavy-draft-1", revisionId: "1" }, title: "테스트 과목 복습 초안",
+  overview: "테스트용 합성 복습 초안입니다.", courseKey: COURSES[0].id, weekKey: "2026-W40", state: "draft",
+  observedAt: "2026-09-30T15:00:00.000Z", publication: null,
+  units: [{ unitId: "test-heavy-unit-1", header: "테스트 단원", summary: "테스트용 요약이에요.",
+    selfTest: [{ question: "테스트 질문?", answer: "테스트 답" }], checkpoints: [{ text: "테스트 확인" }] }], violations: [] };
+
 /** answer(method, path, body) for mountLiveApp: the heavy term. */
 export function heavyData() {
   return (method, path, body) => {
@@ -61,6 +67,8 @@ export function heavyData() {
     if (path === "/api/student/overview") return [200, { status: "ready", courses: COURSES, updatedAt: "2026-09-30T15:20:00.000Z" }];
     if (path === "/api/student/inbox") return [200, inbox()];
     if (path === "/api/student/calendar") return [200, CALENDAR];
+    // one review draft for a course on this timetable (DP04.29: drafts of courses the timetable does not list are not shown)
+    if (path === "/api/student/study-drafts") return [200, { cursor: null, drafts: [STUDY_DRAFT] }];
     if (path === "/api/student/course-notices") {
       if (body?.action === "dates") return [200, { cursor: null, sources: INBOX_IDS.filter(id => ORIGINALS[id].courseKey === body.courseKey)
         .map(id => ({ artifactId: id, revisionId: "1", title: ORIGINALS[id].title, kind: ORIGINALS[id].kind, dates: DATES[id] })) }];

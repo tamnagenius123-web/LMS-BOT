@@ -79,7 +79,7 @@ export function initCourses(app: AppC): ViewMod {
     const body = av.state === "ok" ? `<div class="cgrid">${vm.courses.map(c => liveCard(c, vm)).join("")}</div>`
       : `<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">시간표</span><span class="tag line">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span></div><h3>${esc(av.reason)}</h3></div>${av.state === "loading" ? "" : `${av.state === "unavailable" && ctx.ui.retryReads ? '<button class="btn btn-ghost btn-sm" type="button" data-c-retry>다시 확인</button>' : ""}<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>`}</div>`;
     must("#v-courses").innerHTML = `<div class="view-inner">
-      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${esc([courseCount(vm), vm.run.label, measuredRatio(vm)].filter(Boolean).join(" · "))}</span></div>
+      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${esc([vm.term?.label, courseCount(vm), vm.run.label, measuredRatio(vm)].filter(Boolean).join(" · "))}</span></div>
       ${body}
       ${av.state === "ok" ? `<p class="t-cap muted live-why">${esc(vm.availability.run.reason)}</p>` : ""}
       ${matSection(vm)}
