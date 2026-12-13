@@ -8,16 +8,28 @@ import type { CandidateView, Change, MaterialView, PlanRowView, ViewModel, WeekE
 import type { AppC, ViewMod } from "./app.js";
 import { $, $$, anim, closest, done, E, esc, exitAnim, h, I, must, quoteHTML, reduced, root, srcLine } from "./kit.js";
 import { toMin } from "./shell.js";
+import { addDays, calendarState, monthGrid, monthItems, nextTab, proposalWord, stepCell, type CalState, type MonthItem } from "./calendar-month.js";
 
 const H0 = 9, H1 = 19, PX = 56, CW = 64;
 const WEEK0 = "2026-11-30";
-type Mode = "week" | "plan";
+type Mode = "day" | "week" | "month" | "plan";
+const MODES: readonly (readonly [Mode, string])[] = [["day", "일"], ["week", "주"], ["month", "월"], ["plan", "플랜"]];
+const MODE_KEY = "lms.c.calendar.mode";
+const isMode = (x: unknown): x is Mode => MODES.some(([k]) => k === x);
+/** The student's last calendar view this tab session (a blocked sessionStorage just forgets it). */
+function savedMode(): Mode | null { try { const v = sessionStorage.getItem(MODE_KEY); return isMode(v) ? v : null; } catch { return null; } }
+function saveMode(m: Mode) { try { sessionStorage.setItem(MODE_KEY, m); } catch { /* per-tab convenience only */ } }
+const DOW = ["월", "화", "수", "목", "금", "토", "일"];
 type MatDate = { m: MaterialView; d: MaterialView["analysis"]["dates"][number]; day: number | null };
 
 export function initCalendar(app: AppC): ViewMod {
   const { ctx, life } = app;
   const m = () => app.m();
-  let mode: Mode = "week", dirty = true, drag = false;
+  let mode: Mode = savedMode() ?? "week", dirty = true, drag = false;
+  /** The day view's week day index (null = today) and the month's selected ISO date (null = today). */
+  let dayPick: number | null = null, monthPick: string | null = null;
+  const dayIdx = (vm: ViewModel) => Math.max(0, Math.min(6, dayPick ?? vm.clock.dayIndex));
+  const todayIso = (vm: ViewModel) => vm.source === "live" ? vm.clock.iso.slice(0, 10) : addDays(WEEK0, vm.clock.dayIndex);
   const filters = new Set<string>();
   const Y = (x: number) => (x - H0) * PX;
 
@@ -54,31 +66,106 @@ export function initCalendar(app: AppC): ViewMod {
   function render() {
     const vm = m(), mobile = innerWidth <= 760;
     if (!filters.size) vm.courses.forEach(c => filters.add(c.id));
-    const d0 = Math.min(vm.clock.dayIndex, 5), days = mobile ? [d0, d0 + 1] : [0, 1, 2, 3, 4];
-    const live = vm.source === "live", av = vm.availability;
+    const d0 = Math.min(vm.clock.dayIndex, 5), days = mode === "day" ? [dayIdx(vm)] : mobile ? [d0, d0 + 1] : [0, 1, 2, 3, 4];
+    const live = vm.source === "live", av = vm.availability, st = calendarState(vm);
     const open = vm.candidates.filter(c => !c.confirmed);
     const md = matDates(vm), farMats = md.filter(x => x.day === null);
     const dl = new Set(vm.week.allDay.filter(a => a.kind === "milestone" || a.kind === "deadline").map(a => vm.week.days[a.day]?.date ?? -1));
     for (const d of vm.deadlines) { const n = /\/(\d+)/.exec(d.when)?.[1]; if (n) dl.add(Number(n)); }
     const today = vm.week.days[vm.clock.dayIndex]?.date ?? 3;
+    // loading, empty and unavailable replace the grid: an empty week would read as a week without classes
+    const blocked = live && mode !== "plan" && (st.kind === "loading" || st.kind === "empty" || st.kind === "unavailable");
+    const body = mode === "plan" ? planHTML(vm) : blocked ? stateHTML(st) : mode === "month" ? monthHTML(vm) : weekHTML(vm, days, md);
+    const sel = MODES.find(([k]) => k === mode)!;
     must("#v-calendar").innerHTML = `<div class="cal">
       <aside class="cal-side">
         ${miniHTML(vm, today, dl)}
         <div class="fl"><h4>과목</h4><div class="chips" role="group" aria-label="과목 필터">${vm.courses.map(c => `<button class="chip c-${c.swatch}" type="button" aria-pressed="${filters.has(c.id)}" data-f="${esc(c.id)}"><span class="sw"></span>${esc(c.name)}</button>`).join("")}</div>${live && av.courses.state !== "ok" ? `<p class="t-cap muted cand-none">${esc(av.courses.reason)}</p>` : ""}</div>
-        <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : live ? `<lms-course-dates calendar></lms-course-dates>` : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
+        <div><h4>날짜 후보 <span class="t-mono">${live ? "" : open.length}</span></h4><div class="cands">${open.length ? open.map(c => candHTML(c, vm)).join("") : live ? (blocked ? `<p class="t-cap muted cand-none">${esc(st.title)}</p>` : `<lms-course-dates calendar></lms-course-dates>`) : '<p class="t-cap muted cand-none">고를 후보가 없어요.</p>'}
           ${vm.candidates.filter(c => c.confirmed).map(c => `<div class="cand-done"><span class="tag ink">${I.ok}확정 · 내가</span><span>${esc(c.title)} · ${esc(c.confirmed?.label ?? "")}</span><button class="btn-link" type="button" data-unconfirm="${esc(c.id)}">되돌리기</button></div>`).join("")}</div></div>
         ${vm.materials.length ? `<div><h4>내 자료 일정 <span class="t-mono">${md.length}</span></h4><div class="mat-list">${farMats.length ? farMats.slice(0, 6).map(x => `<button type="button" class="mat-row" data-mat-src="${esc(x.m.id)}" data-s="${x.d.start}" data-e="${x.d.end}"><span class="t-mono">${esc(x.d.date ?? "날짜 미정")}</span><span class="grow-1">${esc(x.m.material.title)}</span>${x.d.needsReview ? '<span class="tag need-line">확인 필요</span>' : ""}</button>`).join("") : '<p class="t-cap muted">이번 주에 모두 올렸어요.</p>'}</div></div>` : ""}
         <div class="t-cap muted side-note">학교 시간표 수업은 옮길 수 없어요. 후보와 내 블록만 움직여요.</div>
       </aside>
       <section class="cal-main">
-        <div class="cal-h"><h2>${esc(mode === "plan" ? vm.plan.range : vm.week.label)}</h2><span class="t-mono ks">${esc(vm.clock.weekLabel)}</span>
-          <div class="r"><button class="btn btn-ghost btn-sm" type="button" data-wk>오늘</button><div class="segm" role="tablist" id="c-cal-seg"><span class="ind"></span>${([["week", "주"], ["month", "월"], ["plan", "플랜"]] as const).map(([k, l]) => `<button role="tab" type="button" aria-selected="${mode === k}" data-mode="${k}">${l}</button>`).join("")}</div></div></div>
-        ${live ? `<div class="cal-why ${av.calendar.state === "ok" ? "" : "gap"}"><p class="t-cap">${esc(av.calendar.reason)}</p>${av.calendar.state === "ok" || av.calendar.state === "loading" ? "" : '<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>'}</div>` : ""}
-        ${live ? "<lms-applied-calendar></lms-applied-calendar>" : ""}<div id="c-cal-body">${mode === "plan" ? planHTML(vm) : weekHTML(vm, days, md)}</div>
+        <div class="cal-h"><h2 id="c-cal-title">${esc(titleOf(vm))}</h2><span class="t-mono ks">${esc(vm.clock.weekLabel)}</span>
+          <div class="r">${mode === "day" ? `<button class="btn btn-ghost btn-sm" type="button" data-day-step="-1" aria-label="이전 날" ${dayIdx(vm) === 0 ? "disabled" : ""}>‹</button><button class="btn btn-ghost btn-sm" type="button" data-day-step="1" aria-label="다음 날" ${dayIdx(vm) === 6 ? "disabled" : ""}>›</button>` : ""}<button class="btn btn-ghost btn-sm" type="button" data-wk>오늘</button><div class="segm" role="tablist" aria-label="캘린더 보기" id="c-cal-seg"><span class="ind"></span>${MODES.map(([k, l]) => `<button role="tab" type="button" id="c-cal-tab-${k}" aria-controls="c-cal-body" aria-selected="${mode === k}" tabindex="${mode === k ? 0 : -1}" data-mode="${k}">${l}</button>`).join("")}</div></div></div>
+        ${live && !blocked && mode !== "plan" ? (st.kind === "partial" ? stateHTML(st) : `<div class="cal-why"><p class="t-cap">${esc(av.calendar.reason)}</p></div>`) : ""}
+        ${live && !blocked && mode !== "plan" ? '<div class="cal-applied" role="region" aria-label="학교 일정 · 영상 날짜 후보"><lms-applied-calendar></lms-applied-calendar></div>' : ""}<div id="c-cal-body" role="tabpanel" aria-labelledby="c-cal-tab-${sel[0]}" data-mode="${mode}">${body}</div>
       </section></div>`;
     bindBody();
     requestAnimationFrame(() => moveSeg(true));
     dirty = false;
+  }
+  function titleOf(vm: ViewModel): string {
+    if (mode === "plan") return vm.plan.range;
+    if (mode === "month") return monthGrid(todayIso(vm)).title;
+    if (mode === "day") { const i = dayIdx(vm), iso = addDays(live() ? week0(vm) : WEEK0, i); return `${Number(iso.slice(5, 7))}월 ${Number(iso.slice(8, 10))}일 (${DOW[i]})`; }
+    return vm.week.label;
+  }
+  const live = () => m().source === "live";
+  /** loading · empty · unavailable · partial, each with its own tag, words and next step (calendar-month.ts calendarState). */
+  function stateHTML(st: CalState): string {
+    return `<div class="cal-state" data-state="${st.kind}" role="status"><span class="tag cs-tag">${st.kind === "loading" ? '<span class="cs-dots" aria-hidden="true"></span>' : st.kind === "partial" ? I.lock : st.kind === "unavailable" ? I.x : I.wait}${esc(st.tag)}</span>
+      <div class="cs-text"><b>${esc(st.title)}</b>${st.body ? `<p>${esc(st.body)}</p>` : ""}</div>${st.action ? `<a class="btn btn-sm ${st.kind === "partial" ? "btn-ghost" : ""}" href="${esc(st.action.href)}">${esc(st.action.label)}</a>` : ""}</div>`;
+  }
+
+  // ---------- month ----------
+  const KIND_CLS: Record<MonthItem["kind"], string> = { deadline: "k-dl", changed: "k-chg", video: "k-vid", candidate: "k-cand", confirmed: "k-mine", note: "k-note", material: "k-mat" };
+  function monthHTML(vm: ViewModel): string {
+    const lv = vm.source === "live", g = monthGrid(todayIso(vm)), sel = monthPick && g.cells.some(c => c.iso === monthPick) ? monthPick : todayIso(vm);
+    const items = lv ? [] : monthItems(vm, WEEK0).filter(i => !i.courseId || filters.has(i.courseId));
+    const on = (iso: string) => items.filter(i => i.iso === iso);
+    const rows = Array.from({ length: g.cells.length / 7 }, (_, r) => g.cells.slice(r * 7, r * 7 + 7));
+    const cell = (c: (typeof g.cells)[number]) => {
+      const its = on(c.iso), label = `${Number(c.iso.slice(5, 7))}월 ${c.n}일 ${DOW[(g.cells.indexOf(c)) % 7]}요일${c.today ? " · 오늘" : ""}${lv ? "" : its.length ? " · " + countWords(its) : " · 일정 없음"}`;
+      const inner = lv ? (c.out ? "" : `<div class="mo-items" inert><lms-applied-calendar month-day="${c.n}"></lms-applied-calendar><lms-course-dates month-day="${c.n}"></lms-course-dates></div>`)
+        : `<div class="mo-items">${its.slice(0, 3).map(i => `<span class="mo-i ${KIND_CLS[i.kind]}">${i.kind === "deadline" ? "◆ " : i.kind === "candidate" ? "◇ " : i.kind === "video" ? "▶ " : i.kind === "confirmed" ? "✓ " : ""}${esc(i.text)}</span>`).join("")}${its.length > 3 ? `<span class="mo-more">+${its.length - 3}</span>` : ""}</div>`;
+      return `<div class="mo-c ${c.out ? "out" : ""} ${c.today ? "td" : ""} ${c.week ? "cw" : ""} ${c.weekend ? "we" : ""}" role="gridcell" tabindex="${c.iso === sel ? 0 : -1}" aria-selected="${c.iso === sel}" data-iso="${c.iso}" aria-label="${esc(label)}"><span class="mo-n">${c.n}</span>${inner}</div>`;
+    };
+    const legend = lv ? '<div class="legend mo-legend"><span><i class="lg-applied"></i>학교 원문에 적힌 일정 (확정·제안·취소)</span><span><i class="lg-cand"></i>◇ 후보 · 확인 전</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span><span class="muted">이번 달만 읽어요</span></div>'
+      : '<div class="legend mo-legend"><span><i class="lg-dl"></i>◆ 마감 (LMS)</span><span><i class="lg-cand"></i>◇ 후보 · 확인 전</span><span><span class="vid t-mono">▶</span>영상에서만</span><span><i class="lg-mine"></i>✓ 내가 확정</span></div>';
+    return `${legend}<div class="mo" role="grid" aria-labelledby="c-cal-title" id="c-mo"><div class="mo-hr" role="row">${DOW.map((d, i) => `<span role="columnheader" class="${i >= 5 ? "we" : ""}">${d}</span>`).join("")}</div>
+      ${rows.map(r => `<div class="mo-r" role="row">${r.map(cell).join("")}</div>`).join("")}</div>
+      <section class="mo-agenda" id="c-mo-agenda" aria-live="polite">${agendaHTML(vm, sel, items)}</section>`;
+  }
+  function countWords(its: MonthItem[]): string {
+    const n = (k: MonthItem["kind"]) => its.filter(i => i.kind === k).length;
+    return ([["deadline", "마감"], ["candidate", "후보"], ["video", "영상에서만"], ["confirmed", "내가 확정"], ["changed", "변경"], ["note", "공지"], ["material", "내 자료"]] as const)
+      .filter(([k]) => n(k)).map(([k, w]) => `${w} ${n(k)}`).join(", ");
+  }
+  function agendaHTML(vm: ViewModel, iso: string, items: MonthItem[]): string {
+    const lv = vm.source === "live", g = monthGrid(todayIso(vm)), c = g.cells.find(x => x.iso === iso);
+    const i = g.cells.findIndex(x => x.iso === iso), w0 = lv ? week0(vm) : WEEK0, inWeek = Math.round((Date.parse(iso) - Date.parse(w0)) / 86400000);
+    const head = `<div class="ag-h"><h3>${Number(iso.slice(5, 7))}월 ${Number(iso.slice(8, 10))}일 (${DOW[i % 7]})</h3>${inWeek >= 0 && inWeek < 7 ? `<button class="btn btn-ghost btn-xs" type="button" data-day-open="${inWeek}">하루 보기</button>` : ""}</div>`;
+    if (lv) {
+      if (!c || c.out) return head + '<p class="t-cap muted">이 달 밖의 날짜는 이번 달 보기에서 읽지 않아요.</p>';
+      const known = vm.appliedCalendar?.state === "ready" && vm.courseDates?.state === "ready";
+      return head + `<div class="ag-live"><lms-applied-calendar month-day="${c.n}"></lms-applied-calendar><lms-course-dates month-day="${c.n}"></lms-course-dates></div>
+        <p class="t-cap muted ag-none" data-ag-none>${known ? "이 날 원문에 적힌 일정이 없어요." : `이 날 일정은 아직 다 읽지 못했어요 · ${esc(vm.availability.deadlines.reason)}`}</p>`;
+    }
+    const its = items.filter(x => x.iso === iso);
+    if (!its.length) return head + '<p class="t-cap muted">이 날 적힌 일정이 없어요.</p>';
+    return head + `<ul class="ag-list">${its.map(x => `<li class="ag-i ${KIND_CLS[x.kind]}"><span class="tag ${x.kind === "deadline" ? "ink" : x.kind === "confirmed" ? "line" : "dashed"}">${esc(x.word)}</span><span class="ag-t">${esc(x.text)}</span>${x.sourceId ? `<button class="btn-link" type="button" data-src="${esc(x.sourceId)}">원문</button>` : x.mat ? `<button class="btn-link" type="button" data-mat-src="${esc(x.mat.id)}" data-s="${x.mat.start}" data-e="${x.mat.end}">날짜 근거</button>` : ""}</li>`).join("")}</ul>`;
+  }
+  /** Live agenda: '없어요' only when both elements rendered nothing (they decide what belongs to the day). */
+  function syncAgenda() {
+    const ag = $("#c-mo-agenda .ag-live"), none = $("[data-ag-none]");
+    if (ag && none) none.hidden = !!ag.querySelector("button, .lms-lecture-candidate");
+    $$("#c-mo .mo-c").forEach(cell => {
+      const n = cell.querySelectorAll(".mo-items button, .mo-items .lms-lecture-candidate").length;
+      if (!cell.querySelector(".mo-items[inert]")) return;
+      cell.querySelector(".mo-cnt")?.remove();
+      if (n) cell.querySelector(".mo-n")?.insertAdjacentHTML("afterend", `<span class="mo-cnt" aria-hidden="true">${n}</span>`);
+      cell.setAttribute("aria-label", (cell.getAttribute("aria-label") ?? "").replace(/ · 원문 일정 \d+$/, "") + (n ? ` · 원문 일정 ${n}` : ""));
+    });
+  }
+  function pickMonth(iso: string, focus: boolean) {
+    monthPick = iso;
+    $$("#c-mo .mo-c").forEach(c => { const on = c.dataset.iso === iso; c.setAttribute("aria-selected", String(on)); c.tabIndex = on ? 0 : -1; });
+    const vm = m(), ag = $("#c-mo-agenda");
+    if (ag) ag.innerHTML = agendaHTML(vm, iso, vm.source === "live" ? [] : monthItems(vm, WEEK0).filter(i => !i.courseId || filters.has(i.courseId)));
+    syncAgenda();
+    if (focus) $<HTMLElement>(`#c-mo .mo-c[data-iso="${iso}"]`)?.focus();
   }
   function candHTML(c: CandidateView, vm: ViewModel): string {
     const s = vm.sources[c.sourceId], course = vm.courses.find(x => x.id === c.courseId);
@@ -114,18 +201,18 @@ export function initCalendar(app: AppC): ViewMod {
     };
     const lines = (d: number) => vm.week.allDay.filter(a => a.day === d && a.kind === "milestone").map(a => { const t = /(\d{2}):(\d{2})/.exec(a.text); return t ? `<div class="dlmark" style="top:${Y(Number(t[1]) + Number(t[2]) / 60)}px"><b>◆ ${esc(a.text.replace(/^\d{2}:\d{2}\s*/, ""))} 마감 ${t[1]}:${t[2]}</b></div>` : ""; }).join("");
     const weTotal = vm.week.allDay.filter(a => a.day >= 5).length + md.filter(x => (x.day ?? 0) >= 5).length;
-    const live = vm.source === "live";
+    const live = vm.source === "live", one = days.length === 1 && mode === "day";
     // live: the week knows the timetable's weekdays and periods only (종일 줄의 과목 칩); no times, no 휴강 judgement yet
     const weWord = !live ? (weTotal ? `일정 ${weTotal}` : "일정 없음") : vm.availability.courses.state !== "ok" ? "모름" : weTotal ? `수업 ${weTotal}` : "수업 없음";
-    return `<div class="legend">${live ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
-      <div class="wk" style="--days:${days.length}">
-        <div class="wk-h"><div></div>${days.map(i => { const d = vm.week.days[i]; return `<div class="${d?.today ? "today-h" : ""}">${esc(d?.dow ?? "")} <span class="dn">${d?.date ?? ""}</span>${d?.today ? '<span class="tag acc today-tag">오늘</span>' : ""}</div>`; }).join("")}<div class="we we-h">토·일</div></div>
-        <div class="wk-ad"><div>종일</div>${days.map(i => `<div data-ad="${i}">${pins(i)}</div>`).join("")}<div class="we-a"></div></div>
+    return `<div class="legend">${live ? '<span><i class="lg-class"></i>수업 · 요일과 교시만 (종일 줄)</span><span><i class="lg-applied"></i>학교 원문에 적힌 일정</span><span><i class="lg-cand"></i>◇ 후보 · 확인 전</span><span><span class="vid t-mono">▶</span>영상에서만 · 확인 전</span>' : '<span><i class="lg-class"></i>수업 (과목 색)</span><span><i class="lg-cancel"></i>휴강 · 공지 본문 판정</span><span><i class="lg-cand"></i>확정 전 (후보·제안)</span><span><i class="lg-mine"></i>내 블록</span><span><span class="vid t-mono">▶</span>영상에서만</span>'}</div>
+      <div class="wk ${one ? "one" : ""}" style="--days:${days.length}">
+        <div class="wk-h"><div></div>${days.map(i => { const d = vm.week.days[i]; const inner = `${esc(d?.dow ?? "")} <span class="dn">${d?.date ?? ""}</span>${d?.today ? '<span class="tag acc today-tag">오늘</span>' : ""}`; return `<div class="${d?.today ? "today-h" : ""}">${one ? inner : `<button type="button" class="wk-day" data-day-open="${i}" aria-label="${esc(d?.dow ?? "")}요일 ${d?.date ?? ""}일 하루 보기">${inner}</button>`}</div>`; }).join("")}${one ? "" : '<div class="we we-h">토·일</div>'}</div>
+        <div class="wk-ad"><div>종일</div>${days.map(i => `<div data-ad="${i}">${pins(i)}</div>`).join("")}${one ? "" : '<div class="we-a"></div>'}</div>
         <div class="week" style="height:${(H1 - H0) * PX}px">
           <div class="time">${hours.map(hh => `<span style="top:${(hh - H0) * PX}px">${String(hh).padStart(2, "0")}</span>`).join("")}</div>
           ${days.map(i => `<div class="col ${vm.week.days[i]?.today ? "td" : ""}" data-day="${i}">${vm.week.events.filter(e => e.day === i && filters.has(e.courseId)).map(e => evHTML(e, vm)).join("")}${lines(i)}
             ${vm.week.days[i]?.today ? `<div class="now-line" style="top:${Y(now)}px"><span></span><b>${esc(vm.clock.time)}</b></div>` : ""}</div>`).join("")}
-          <div class="col we"><span>${esc(weWord)}</span></div>
+          ${one ? "" : `<div class="col we"><span>${esc(weWord)}</span></div>`}
         </div></div>`;
   }
 
@@ -134,7 +221,7 @@ export function initCalendar(app: AppC): ViewMod {
     const rows = vm.plan.rows;
     if (vm.source === "live" && !rows.length) {
       return `<div class="gantt" id="c-gantt"><div class="gantt-head"><b>플랜</b> <span class="t-mono g-sub">${esc(vm.plan.range)}</span></div>
-        ${vm.plan.agentCount > 0 ? `<p data-proposal-task-count>최근 제안 작업 ${vm.plan.agentCount}건</p>` : ""}<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">플랜</span><span class="tag line">연결 전</span></div><h3>${esc(vm.availability.deadlines.reason)}</h3><p class="t-cap muted">플랜은 LMS 마감과 내가 넣은 공부 블록으로 채워져요.</p></div></div></div>`;
+        ${vm.plan.agentCount > 0 ? `<p data-proposal-task-count>${esc(proposalWord(vm.plan.agentCount, true))}</p>` : `<p class="t-cap muted" data-proposal-none>${esc(proposalWord(0, vm.availability.agent.state === "ok"))}</p>`}<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">플랜</span><span class="tag line">연결 전</span></div><h3>${esc(vm.availability.deadlines.reason)}</h3><p class="t-cap muted">플랜은 LMS 마감과 내가 넣은 공부 블록으로 채워져요.</p></div></div></div>`;
     }
     let yy = 0;
     const ys = rows.map(r => { const y = yy; yy += r.kind === "group" ? 32 : 40; return y; });
@@ -224,18 +311,24 @@ export function initCalendar(app: AppC): ViewMod {
     ind.style.width = on.offsetWidth + "px"; ind.style.transform = `translateX(${on.offsetLeft - 3}px)`;
     if (instant) { void ind.offsetWidth; ind.style.transition = ""; }
   }
+  /** After a re-render the tab that had focus gets it back (the tablist is rebuilt with the page). */
+  function focusTab() { $<HTMLElement>(`#c-cal-tab-${mode}`)?.focus(); }
   function setMode(next: Mode, viaRoute = false) {
     if (next === mode && !viaRoute) return;
-    mode = next;
+    const had = !!document.activeElement?.closest?.("#c-cal-seg");
+    mode = next; saveMode(mode);
     const body = $("#c-cal-body");
-    if (!body || reduced()) { render(); return; }
-    $$("[data-mode]").forEach(x => x.setAttribute("aria-selected", String(x.dataset.mode === mode))); moveSeg();
+    if (!body || reduced()) { render(); if (had) focusTab(); return; }
+    $$("[data-mode]").forEach(x => { const on = x.dataset.mode === mode; x.setAttribute("aria-selected", String(on)); x.tabIndex = on ? 0 : -1; }); moveSeg();
     void done(exitAnim(body, [{ opacity: 1 }, { opacity: 0, transform: "translateY(-4px)" }], 160)).then(() => {
+      const still = had || !!document.activeElement?.closest?.("#c-cal-seg");
       render();
+      if (still) focusTab();
       anim($("#c-cal-body"), [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { dur: 280 });
     });
   }
-  function bindBody() { if (mode === "plan") bindPlan(); }
+  function goMode(k: Mode) { saveMode(k); ctx.go("calendar", k); }
+  function bindBody() { if (mode === "plan") bindPlan(); if (mode === "month") syncAgenda(); }
   function pop(ev: HTMLElement) {
     $$(".ev-pop").forEach(p => p.remove());
     const vm = m(), e = vm.week.events.find(x => x.id === ev.dataset.ev); if (!e) return;
@@ -263,7 +356,10 @@ export function initCalendar(app: AppC): ViewMod {
   const sec = must("#v-calendar");
   sec.addEventListener("click", e => {
     const md = closest(e, "[data-mode]");
-    if (md) { if (md.dataset.mode === "month") { app.toast(app.live() ? "월 보기는 아직 없어요 · 주·플랜만 열려요" : "월 보기는 데모에서 주·플랜만 열려요"); return; } ctx.go("calendar", md.dataset.mode ?? "week"); return; }
+    if (md && md.closest("#c-cal-seg")) { const k = md.dataset.mode; if (isMode(k)) goMode(k); return; }
+    const dop = closest(e, "[data-day-open]"); if (dop) { dayPick = Number(dop.dataset.dayOpen); if (mode === "day") render(); else goMode("day"); return; }
+    const dst = closest(e, "[data-day-step]"); if (dst) { dayPick = Math.max(0, Math.min(6, dayIdx(m()) + Number(dst.dataset.dayStep))); render(); ($<HTMLElement>(`[data-day-step="${dst.dataset.dayStep}"]:not([disabled])`) ?? $<HTMLElement>("[data-day-step]:not([disabled])"))?.focus(); return; }
+    const mc = closest(e, "#c-mo .mo-c"); if (mc) { pickMonth(mc.dataset.iso ?? "", true); return; }
     const mg = closest(e, "[data-mode-go]"); if (mg) { ctx.go("calendar", "plan"); return; }
     const f = closest(e, "[data-f]");
     if (f) { const id = f.dataset.f ?? ""; if (filters.has(id)) filters.delete(id); else filters.add(id); if (!filters.size) filters.add(id); render(); return; }
@@ -271,7 +367,11 @@ export function initCalendar(app: AppC): ViewMod {
     const un = closest(e, "[data-unconfirm]"); if (un) { ctx.actions.calendar.unconfirm(un.dataset.unconfirm ?? ""); app.toast("확정을 되돌렸어요 · 다시 후보로"); return; }
     if (closest(e, "[data-plan-accept]")) { const ids = ctx.actions.plan.acceptAgent(); app.log(`플랜 · 에이전트 제안 ${ids.length}개를 내 블록으로`); app.toast("플랜에 넣었어요 · 내 블록", { undo: () => ctx.actions.plan.restoreAgent(ids) }); return; }
     if (closest(e, "[data-plan-reset]")) { ctx.actions.plan.reset(); return; }
-    if (closest(e, "[data-wk]")) { $(".now-line, .gantt .today")?.scrollIntoView({ block: "center", inline: "center", behavior: reduced() ? "auto" : "smooth" }); return; }
+    if (closest(e, "[data-wk]")) {
+      if (mode === "day" && dayPick !== null && dayPick !== m().clock.dayIndex) { dayPick = null; render(); }
+      if (mode === "month") { pickMonth(todayIso(m()), true); return; }
+      $(".now-line, .gantt .today")?.scrollIntoView({ block: "center", inline: "center", behavior: reduced() ? "auto" : "smooth" }); return;
+    }
     if (closest(e, "[data-tk]")) { app.overlays.takeover.open(); return; }
     const tb = closest(e, "[data-toboard]");
     if (tb) {
@@ -284,7 +384,28 @@ export function initCalendar(app: AppC): ViewMod {
     const ev = closest(e, ".event[data-ev]"); if (ev) { pop(ev); return; }
     if (!closest(e, ".ev-pop")) $$(".ev-pop").forEach(p => p.remove());
   });
-  sec.addEventListener("keydown", e => { const ev = closest(e, ".event[data-ev]"); if (ev && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pop(ev); } if (e.key === "Escape") $$(".ev-pop").forEach(p => p.remove()); });
+  sec.addEventListener("keydown", e => {
+    const tab = closest(e, '#c-cal-seg [role="tab"]');
+    if (tab) {
+      const i = MODES.findIndex(([k]) => k === tab.dataset.mode), to = nextTab(e.key, i, MODES.length);
+      if (to === null) return;
+      e.preventDefault();
+      const k = MODES[to]![0]; $<HTMLElement>(`#c-cal-tab-${k}`)?.focus(); goMode(k); return;
+    }
+    const cell = closest(e, "#c-mo .mo-c");
+    if (cell && e.target === cell) {
+      const cells = $$("#c-mo .mo-c"), i = cells.indexOf(cell);
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        const vm = m(), d = Math.round((Date.parse(cell.dataset.iso ?? "") - Date.parse(vm.source === "live" ? week0(vm) : WEEK0)) / 86400000);
+        if (e.key === "Enter" && cell.getAttribute("aria-selected") === "true" && d >= 0 && d < 7) { dayPick = d; goMode("day"); return; }
+        pickMonth(cell.dataset.iso ?? "", true); return;
+      }
+      const to = stepCell(e.key, i, cells.length);
+      if (to === null) return;
+      e.preventDefault(); pickMonth(cells[to]!.dataset.iso ?? "", true); return;
+    }
+    const ev = closest(e, ".event[data-ev]"); if (ev && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pop(ev); } if (e.key === "Escape") $$(".ev-pop").forEach(p => p.remove()); });
   // drag a candidate onto its day (only the matching day lights up; others explain)
   sec.addEventListener("pointerdown", e => {
     const cand = closest(e, ".cand[data-cand]"); if (!cand || closest(e, "button") || e.button !== 0 || mode !== "week") return;
@@ -323,17 +444,23 @@ export function initCalendar(app: AppC): ViewMod {
 
   return {
     show(sub) {
-      const want: Mode = sub === "plan" ? "plan" : "week";
+      // '#calendar' with no sub opens the view the student last chose this session
+      const want: Mode = isMode(sub) ? sub : savedMode() ?? "week";
+      saveMode(want);
       if (dirty || !$("#v-calendar .cal")) { mode = want; render(); }
       else if (want !== mode) setMode(want, true);
+      else if (mode === "day") render();
     },
     onChange(_vm: ViewModel, c: Change) {
       if (!c.scopes.some(s => ["calendar", "plan", "run", "review", "materials", "inbox", "board"].includes(s))) return;
       if (app.view !== "calendar") { dirty = true; return; }
       if (drag) return;
-      const focused = document.activeElement instanceof HTMLElement ? document.activeElement.dataset.bar : undefined;
+      const a = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const focused = a?.dataset.bar, iso = a?.matches("#c-mo .mo-c") ? a.dataset.iso : undefined, tab = a?.closest("#c-cal-seg");
       render();
       if (focused) $<HTMLElement>(`[data-bar="${CSS.escape(focused)}"]`)?.focus();
+      if (iso) $<HTMLElement>(`#c-mo .mo-c[data-iso="${iso}"]`)?.focus();
+      if (tab) focusTab();
     },
   };
 }
