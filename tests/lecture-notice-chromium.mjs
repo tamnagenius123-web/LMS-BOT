@@ -60,6 +60,14 @@ try {
     await calendar.getByText(DATE, { exact: true }).waitFor();
     assert.equal(await calendar.locator(".lms-lecture-candidate").evaluateAll(nodes =>
       nodes.every(node => getComputedStyle(node).borderTopStyle === "dashed")), true);
+    // DP04.5: the element writes no inline style, so an option's own rule restyles it (class hooks, not overrides).
+    assert.equal(await page.locator("lms-applied-calendar [style], lms-course-dates [style]").count(), 0);
+    assert.equal(await calendar.getAttribute("data-state"), "ready");
+    await page.addStyleTag({ content: ".lms-lecture-candidate { border-style: solid; } .lms-lecture-candidate__line { white-space: normal; }" });
+    assert.deepEqual(await calendar.locator(".lms-lecture-candidate").first().evaluate(node => [getComputedStyle(node).borderTopStyle,
+      getComputedStyle(node.querySelector(".lms-lecture-candidate__line")).whiteSpace]), ["solid", "normal"]);
+    await page.evaluate(() => document.querySelectorAll("style:not([id])").forEach(style => {
+      if (style.textContent.includes(".lms-lecture-candidate { border-style: solid")) style.remove(); }));
     await f.collect(true);
     await go("courses"); await compare();
     await panel.getByText("서면 공지에 같은 날짜 있음", { exact: true }).waitFor();

@@ -183,6 +183,9 @@ try {
     await box.locator("mark").waitFor();
     assert.match(await pin.innerText(), /후보 · 확인 전.*D-1/);
     assert.equal(await box.locator("mark").textContent(), "2026년 12월 3일 자정");
+    // DP04.5 class hooks: an option styles the candidate by class, never by overriding inline styles.
+    assert.deepEqual(await box.evaluate(node => [node.className, node.querySelector("button")?.className,
+      node.querySelector("mark")?.parentElement?.className]), ["lms-cd-item", "lms-cd-open", "lms-cd-excerpt"]);
   }
   assert.ok(dateOriginal?.dates.length);
   const candidate = dateOriginal.dates[0], source = { artifactId: dateOriginal.artifactId, revisionId: dateOriginal.revisionId };
@@ -198,6 +201,8 @@ try {
     await page.goto(origin + "/?onboarding=0&ui=" + theme + "#calendar");
     const pin = page.locator('lms-applied-calendar[day="3"]:visible button').filter({ hasText: "확정" }).first();
     await pin.click();
+    assert.deepEqual(await pin.evaluate(node => [node.className, node.parentElement?.className, node.parentElement?.dataset.status]),
+      ["lms-ac-open", "lms-ac-event", "confirmed"]);
     await pin.locator("..").locator("mark").waitFor();
     assert.equal(await pin.locator("..").locator("mark").textContent(), candidate.text);
     assert.equal(await page.locator('lms-course-dates[day="3"]:visible button').filter({ hasText: dateOriginal.title }).count(), 0);
