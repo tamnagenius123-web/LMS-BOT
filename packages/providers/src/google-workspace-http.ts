@@ -8,6 +8,7 @@ import type { GmailMessage, GmailReadPort } from "../../contracts/src/gmail-cont
 import type { GmailDraftMessage, GmailDraftPort, GmailRemoteDraft } from "../../contracts/src/gmail-drafts.js";
 import type { GoogleCalendarEvent, GoogleCalendarEventBody, GoogleCalendarPort } from "../../contracts/src/workspace-calendar.js";
 import type { DriveFileMetadata, GoogleDriveFile, GoogleDrivePort } from "../../contracts/src/workspace-drive.js";
+import type { DriveFolderChoice, DriveFolderPort, GmailThreadListPort, GmailThreadSummary } from "../../contracts/src/workspace-pickers.js";
 import { bearer, GoogleApiError, googleCall, googleResponse, isObject, orNull, type GoogleFetch } from "./google-http.js";
 
 const malformed = (what: string) => new GoogleApiError(502, `malformed_${what}`);
@@ -33,8 +34,26 @@ function driveFile(raw: unknown): GoogleDriveFile {
     sha256Checksum: str(raw.sha256Checksum), appProperties: isObject(raw.appProperties) ? raw.appProperties : {} };
 }
 
-export class GoogleDriveHttp implements GoogleDrivePort {
+const FOLDER = "application/vnd.google-apps.folder";
+const folderChoice = (raw: unknown): DriveFolderChoice => {
+  if (!isObject(raw) || !str(raw.id) || typeof raw.name !== "string") throw malformed("drive_folder");
+  return { folderId: raw.id as string, name: raw.name };
+};
+
+export class GoogleDriveHttp implements GoogleDrivePort, DriveFolderPort {
   constructor(private readonly fetch: GoogleFetch) {}
+
+  // Folders only, and with drive.file only the ones this app created: the student's Drive is never browsed.
+  async listAppFolders(accessToken: string) {
+    const body = await googleCall(this.fetch, `${DRIVE}?${new URLSearchParams({ q: `mimeType = '${FOLDER}' and trashed = false`,
+      fields: "files(id,name)", pageSize: "20", spaces: "drive", orderBy: "createdTime desc" })}`, json(accessToken, "GET"));
+    if (!isObject(body) || !Array.isArray(body.files)) throw malformed("drive_list");
+    return body.files.map(folderChoice);
+  }
+
+  async createAppFolder(accessToken: string, name: string) {
+    return folderChoice(await googleCall(this.fetch, `${DRIVE}?fields=id,name`, json(accessToken, "POST", { name, mimeType: FOLDER })));
+  }
 
   async findByRecordingKey(accessToken: string, folderId: string, recordingKey: string) {
     const q = `${driveLiteral(folderId)} in parents and appProperties has { key='lmsBotRecordingKey' and value=${driveLiteral(recordingKey)} } and trashed = false`;
@@ -119,8 +138,36 @@ function remoteDraft(raw: unknown): GmailRemoteDraft {
     threadId: str(message.threadId) };
 }
 
-export class GmailHttp implements GmailReadPort, GmailDraftPort {
+// The picker's view of a sender: the display name, or only the domain. Never the full address.
+function senderLabel(from: string): string {
+  const { senderAddress, senderName } = sender(from);
+  return senderName ?? (senderAddress.includes("@") ? "@" + senderAddress.split("@").pop() : "");
+}
+
+export class GmailHttp implements GmailReadPort, GmailDraftPort, GmailThreadListPort {
   constructor(private readonly fetch: GoogleFetch) {}
+
+  // Recent inbox threads with metadata headers only (Subject, From, Date); no body is requested.
+  async listRecentThreads(accessToken: string, max: number) {
+    const list = await googleCall(this.fetch, `${GMAIL}/threads?${new URLSearchParams({ maxResults: String(Math.min(Math.max(1, max), 20)),
+      labelIds: "INBOX", fields: "threads(id)" })}`, json(accessToken, "GET"));
+    if (!isObject(list)) throw malformed("gmail_list");
+    const ids = (Array.isArray(list.threads) ? list.threads : []).map(t => isObject(t) ? str(t.id) : null);
+    if (ids.some(v => v === null)) throw malformed("gmail_list");
+    const summaries: GmailThreadSummary[] = [];
+    for (const threadId of ids as string[]) {
+      const thread = await googleCall(this.fetch, `${GMAIL}/threads/${id(threadId)}?${new URLSearchParams([["format", "metadata"],
+        ["metadataHeaders", "Subject"], ["metadataHeaders", "From"], ["metadataHeaders", "Date"],
+        ["fields", "id,messages(internalDate,payload/headers)"]])}`, json(accessToken, "GET"));
+      const messages = isObject(thread) && Array.isArray(thread.messages) ? thread.messages.filter(isObject) : [];
+      const first = messages[0], last = messages.at(-1);
+      if (!first || !last || !isObject(first.payload) || !isObject(last.payload)) continue;
+      const at = Number(last.internalDate);
+      summaries.push({ threadId, subject: header(first.payload as GmailPart, "Subject"),
+        date: Number.isFinite(at) && at > 0 ? new Date(at).toISOString() : null, sender: senderLabel(header(first.payload as GmailPart, "From")) });
+    }
+    return summaries;
+  }
 
   async readThread(accessToken: string, threadId: string) {
     const body = await googleCall(this.fetch, `${GMAIL}/threads/${id(threadId)}?format=full`, json(accessToken, "GET"));

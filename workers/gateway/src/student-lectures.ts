@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { artifactRef, refKey, sameTenantRef, type Artifact, type ArtifactRef } from "../../../packages/contracts/src/artifacts.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
-import type { StudentLecture, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
+import type { StudentLecture, StudentLectureHighlight, StudentLecturesPage } from "../../../packages/contracts/src/student-lectures.js";
 import { timetableCourseKeySchema, timetableTermFromKey } from "../../../packages/contracts/src/timetable.js";
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
@@ -28,6 +28,14 @@ const segment = chunk.extend({ result: ref, text: z.string().min(1).max(200_000)
 const transcriptData = identity.extend({ status: z.enum(["complete", "partial"]), segments: z.array(segment).max(128),
   gaps: z.array(chunk).max(128), completeness: z.object({ expected: z.number().int().min(0).max(128),
     present: z.array(z.number().int().min(0)).max(128), missing: z.array(z.number().int().min(0)).max(128) }) });
+// U42 HighlightSet detail; image keys and hashes are checked for shape only and never returned.
+const timeAnchor = z.strictObject({ kind: z.literal("time"), startSeconds: z.number().finite().min(0), endSeconds: z.number().finite().positive() })
+  .refine(value => value.endSeconds > value.startSeconds);
+const highlightFrame = z.object({ candidateId: z.string().min(1).max(256), playbackSeconds: z.number().finite().min(0),
+  selectionReason: z.string().max(1024), transcriptRef: z.object({ tenantId: z.string(), artifactId: z.string(), revisionId: z.string(), anchor: z.unknown() }) });
+const highlightSet = identity.extend({ bundle: ref, transcript: ref, selectionKey: z.string().regex(/^[a-f0-9]{64}$/),
+  frames: z.array(z.unknown()).min(1).max(24) });
+const MAX_HIGHLIGHT_SETS = 8, MAX_HIGHLIGHT_PAGES = 3;
 const reply = (body: unknown, status = 200) => Response.json(body, { status, headers: {
   "cache-control": "private, no-store", vary: "Cookie", "x-content-type-options": "nosniff",
 } });
@@ -147,6 +155,43 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
       }
       return null;
     };
+    // Frames are shown only from a committed set bound to this exact bundle and transcript revision.
+    // Each frame must cite a time span of that revision which the transcript text covers and which contains its playback point.
+    const committedHighlights = async (transcript: ArtifactRef, bundle: ArtifactRef, itemId: string, contentId: string,
+      spoken: (start: number, end: number) => boolean): Promise<StudentLectureHighlight[]> => {
+      const refs: ArtifactRef[] = []; let next: string | undefined;
+      for (let pages = 0; pages < MAX_HIGHLIGHT_PAGES; pages++) {
+        const listed = await vault.listHeadRefsPage(owner.tenantId, `highlight-set/${courseId}/${itemId}/`, next, MAX_HIGHLIGHT_SETS);
+        refs.push(...listed.refs); next = listed.cursor ?? undefined;
+        if (!next) break;
+      }
+      // More sets than this bounded read can see: the newest one cannot be known, so none is shown.
+      if (next) return [];
+      const sets: { observedAt: string; artifactId: string; frames: StudentLectureHighlight[] }[] = [];
+      for (const candidate of refs) {
+        const stored = await vault.readRevision(candidate);
+        if (!valid(stored, candidate, "HighlightSet") || !stored || stored.state !== "complete" || stored.producer.pluginId !== "media-highlights"
+          || stored.provenance.state !== "derived") continue;
+        const set = highlightSet.safeParse(stored.data);
+        if (!set.success || set.data.itemId !== itemId || set.data.courseKey !== courseId || set.data.contentId !== contentId
+          || candidate.artifactId !== `highlight-set/${courseId}/${itemId}/${set.data.selectionKey}`
+          || !same(set.data.transcript, transcript) || !same(set.data.bundle, bundle)
+          || !stored.inputRefs.some(value => same(value, transcript)) || !stored.inputRefs.some(value => same(value, bundle))) continue;
+        const frames: StudentLectureHighlight[] = [];
+        for (const raw of set.data.frames) {
+          const frame = highlightFrame.safeParse(raw), anchor = timeAnchor.safeParse(frame.data?.transcriptRef.anchor);
+          if (!frame.success || !anchor.success || !same(frame.data.transcriptRef, transcript) || !frame.data.selectionReason.trim()
+            || !spoken(anchor.data.startSeconds, anchor.data.endSeconds) || frame.data.playbackSeconds < anchor.data.startSeconds
+            || frame.data.playbackSeconds >= anchor.data.endSeconds) continue;
+          frames.push({ candidateId: frame.data.candidateId, playbackSeconds: frame.data.playbackSeconds,
+            selectionReason: frame.data.selectionReason, transcriptRef: { ...artifactRef(transcript), anchor: anchor.data } });
+        }
+        if (frames.length && await fence(stored)) sets.push({ observedAt: stored.observedAt, artifactId: stored.artifactId, frames });
+      }
+      // Several selections may exist for one revision; the most recently committed one is shown.
+      sets.sort((a, b) => a.observedAt === b.observedAt ? (a.artifactId < b.artifactId ? 1 : -1) : a.observedAt < b.observedAt ? 1 : -1);
+      return sets[0]?.frames ?? [];
+    };
     // A saved comparison may validate many written notices; carry one lecture per bounded request.
     const page = await vault.listHeadRefsPage(owner.tenantId, `media-bundle/${courseId}/`, await openCursor(parsed.data.cursor, token, binding.key), 1);
     const lectures: StudentLecture[] = [], sources: ArtifactRef[] = [], comparisonFences: (() => Promise<boolean>)[] = [];
@@ -212,6 +257,9 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
                 }),
               };
             }
+            const highlights = await committedHighlights(transcript, bundle, detail.itemId, detail.contentId,
+              (start, end) => end <= covered && data.gaps.every(gap => gap.endSeconds <= start || gap.startSeconds >= end));
+            if (highlights.length) { result.highlights = highlights; result.highlightStatus = "ready"; }
           }
         }
       }

@@ -28,6 +28,9 @@ import {
 } from "./student-connection.js";
 import { UserRuntimeAdmission } from "./user-runtime.js";
 import { SessionFences } from "./session-fences.js";
+import { LoginHandoffStore } from "./login-handoff-store.js";
+import type { LoginHandoff } from "../../../../packages/contracts/src/login-handoff.js";
+import type { HandoffStorePort } from "../login-handoff.js";
 import type { TaskEnvelope } from "../../../../packages/contracts/src/task-envelope.js";
 import type { ScheduleView } from "../../../../packages/core/src/task-scheduler.js";
 
@@ -139,6 +142,7 @@ export class UserRuntimeDO {
   private readonly admissions = new Map<string, UserRuntimeAdmission>();
   private readonly schedules: TaskScheduleStore;
   private readonly studentConnections: StudentConnectionStore;
+  private readonly loginHandoffs: LoginHandoffStore;
 
   constructor(
     state: UserRuntimeStateLike,
@@ -155,10 +159,15 @@ export class UserRuntimeDO {
     this.audit = new SqliteAudit(this.sql);
     this.schedules = new TaskScheduleStore(this.sql);
     this.studentConnections = new StudentConnectionStore(this.sql, this.env);
+    this.loginHandoffs = new LoginHandoffStore(this.sql);
     this.sql.run(`CREATE TABLE IF NOT EXISTS legacy_connection_epochs (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, epoch INTEGER NOT NULL,
       PRIMARY KEY (tenant_id, user_id)) STRICT`);
   }
+
+  // Issue #833 handoff leases, one per owner key.
+  async loginHandoffRead(key: string): Promise<LoginHandoff | null> { return this.loginHandoffs.read(key); }
+  async loginHandoffWrite(key: string, handoff: LoginHandoff): Promise<void> { this.loginHandoffs.write(key, handoff); }
 
   async fetch(): Promise<Response> {
     return Response.json({ ok: false, error: { code: "rpc_only" } }, { status: 404 });
@@ -387,6 +396,8 @@ export interface UserRuntimeStubLike {
   studentRecordCollection(tenantId: string, userId: string, status: CollectionStatus, reason: string | null, expectedEpoch?: number, result?: StudentCollectionResult, fault?: CollectionFault, expectedResultSequence?: number | null): Promise<void>;
   studentRevokeCredential(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean>;
   studentDisconnect(tenantId: string, userId: string, expectedEpoch?: number): Promise<boolean>;
+  loginHandoffRead?(key: string): Promise<LoginHandoff | null>;
+  loginHandoffWrite?(key: string, handoff: LoginHandoff): Promise<void>;
 }
 
 export interface UserRuntimeNamespaceLike {
@@ -411,6 +422,22 @@ export function runtimeBrowserEnv(
     BROWSER_AUDIT: {
       record: (record) => stub.recordAudit(record),
       complete: (tenantId, requestId, completion) => stub.completeAudit(tenantId, requestId, completion),
+    },
+  };
+}
+
+// The handoff lease store (issue #833) on the shared runtime object:
+// pending owners have no tenant authority yet, so leases live here.
+export function runtimeLoginHandoffs(namespace: UserRuntimeNamespaceLike, instanceName = "gateway"): HandoffStorePort {
+  const stub = namespace.get(namespace.idFromName(instanceName));
+  return {
+    read: async key => {
+      if (!stub.loginHandoffRead) throw new Error("handoff store unavailable");
+      return stub.loginHandoffRead(key);
+    },
+    write: async (key, handoff) => {
+      if (!stub.loginHandoffWrite) throw new Error("handoff store unavailable");
+      await stub.loginHandoffWrite(key, handoff);
     },
   };
 }
