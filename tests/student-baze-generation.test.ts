@@ -57,8 +57,9 @@ test("a student proposal is generated on the student's own key with no operator 
   const receipts = f.db.sql.rows("SELECT route,status,connection_id,native_amount FROM paid_receipts");
   assert.deepEqual(receipts.map(r => ({ ...r })),
     [{ route: "generation", status: "settled", connection_id: "student-ssu-baze", native_amount: 5.7041 }]);
-  // The BK04 per-user daily ceiling is the counter's unchanged default (no explicit cap written).
-  assert.equal(readPaidUsage(f.db.sql, owner, billingDay.format(Date.now())).capUSD, null);
+  // The BK04 per-user daily ceiling is the counter's unchanged default (no explicit cap written), reported as such (BK04.1).
+  const usage = readPaidUsage(f.db.sql, owner, billingDay.format(Date.now()));
+  assert.deepEqual([usage.capUSD, usage.capSource, usage.capReached], [5, "default", false]);
 });
 
 test("domain model actions run on the student's own key; disconnecting it stops them", async t => {
