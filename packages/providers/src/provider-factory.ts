@@ -12,7 +12,8 @@ import { TerraTestAdapter, type TerraAttemptMeter } from "./terra.js";
 import {
   BazeGatewayAdapter, BazeRateLimiter, type BazeProfilePort, type BazeRoutedMeter,
 } from "./baze.js";
-import type { BazeReceiptValidation } from "../../contracts/src/baze-pricing.js";
+import type { BazeReceiptValidation, BazeUnbilledSettlementRule } from "../../contracts/src/baze-pricing.js";
+import type { ReasoningEffort } from "../../contracts/src/model.js";
 import {
   OpenRouterSpeechAdapter, VERIFIED_SPEECH_PROFILES,
   type OpenRouterSpeechOptions, type SpeechAudioPort,
@@ -43,13 +44,16 @@ export interface TenantProviderFactoryDeps {
   generationSessionCurrent?: () => Promise<boolean>;
   speechOptions?: OpenRouterSpeechOptions;
   embedding?: EmbeddingOptions;
-  // BK06 composition binding for the BAZE route: the one catalog model
-  // the route serves and the profile source for the bound connection's
+  // BK06/BK11 composition binding for the BAZE route: the catalog model
+  // per request effort and the profile source for the bound connection's
   // own account. Absent, the BAZE route refuses adapter_unavailable —
   // the adapter never guesses a model or a price profile.
   baze?: {
-    modelId: string;
+    models: Readonly<Record<ReasoningEffort, string>>;
     profiles: BazeProfilePort;
+    settlement?: BazeUnbilledSettlementRule;
+    uncappedOutputTokens?: Readonly<Record<string, number>>;
+    reasoningHeadroomTokens?: number;
     onBillingDrift?: (validation: BazeReceiptValidation) => void;
   };
 }
@@ -99,7 +103,9 @@ export class TenantProviderFactory {
       }
       return new BazeGatewayAdapter(this.tenantId, connection.secretRef,
         this.keyVaultFor(connection), routed, this.deps.http, {
-          modelId: this.deps.baze.modelId, profiles: this.deps.baze.profiles,
+          models: this.deps.baze.models, profiles: this.deps.baze.profiles,
+          settlement: this.deps.baze.settlement, uncappedOutputTokens: this.deps.baze.uncappedOutputTokens,
+          reasoningHeadroomTokens: this.deps.baze.reasoningHeadroomTokens,
           rateLimiter: limiter, connectionId: connection.connectionId, userId: this.userId,
           credentialVersion: connection.credentialVersion,
           onBillingDrift: this.deps.baze.onBillingDrift,
