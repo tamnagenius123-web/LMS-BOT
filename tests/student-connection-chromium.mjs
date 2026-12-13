@@ -98,7 +98,7 @@ try {
   verification = "needs_user_action";
   await submit(loginId);
   await panel.getByText("학교 승인 단계를 마쳐 주세요.", { exact: true }).waitFor();
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 연결하기"]);
+  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
   assert.equal(await cookie(), undefined);
   assert.equal(await passwordInput.inputValue(), "");
   assert.equal(collections, 0);

@@ -109,7 +109,7 @@ test("needs-user-action is its own state with the verbatim reason and a way out"
   }));
   assert.equal(presentation.lines[0], reason);
   assert.match(presentation.lines.slice(1).join(" "), /학교 LMS 사이트에 직접 로그인.*마친 뒤/);
-  assert.deepEqual(presentation.actions.map((a) => a.id), ["retry", "disconnect"]);
+  assert.deepEqual(presentation.actions.map((a) => a.id), ["retry", "handoff", "disconnect"], "#833: the handoff is offered");
 });
 
 test("a verified connection says the login was verified and offers collection", () => {
@@ -174,7 +174,7 @@ test("stored round status and each course outcome are shown separately with appr
   for (const [status, courses, headline, actionIds] of [
     ["collected", [{ courseKey: "수학", status: "collected" }], /수집이 완료/, ["collect", "disconnect"]],
     ["partial", [{ courseKey: "수학", status: "collected" }, { courseKey: "미술", status: "failed", fault: "source_unavailable" }], /일부 과목.*수집/, ["collect", "disconnect"]],
-    ["awaiting-auth", [{ courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" }], /로그인 확인.*필요/, ["retry", "reload", "disconnect"]],
+    ["awaiting-auth", [{ courseKey: "미술", status: "awaiting-auth", fault: "reauth_required" }], /로그인 확인.*필요/, ["retry", "handoff", "reload", "disconnect"]],
     ["failed", [{ courseKey: "미술", status: "failed", fault: "source_unavailable" }], /수집을 마치지 못/, ["collect", "disconnect"]],
   ] as const) {
     const presentation = describeConnection(collectedView(roundResult(status, courses)), "session", named);
@@ -428,8 +428,10 @@ for (const status of ["unavailable", "needs_user_action"] as const) {
     ui.click(new RegExp(retry));
     await submit("invalid fixture id");
     assert.equal(ui.form().hidden, false);
+    // #833: a needs_user_action answer also offers the school-login handoff.
+    const expected = status === "needs_user_action" ? [retry, "학교 사이트에서 로그인 마치기"] : [retry];
     assert.deepEqual({ first: firstActions, afterInvalid: ui.actions().map(button => button.textContent) },
-      { first: [retry], afterInvalid: [retry] });
+      { first: expected, afterInvalid: expected });
   });
 }
 
@@ -940,7 +942,7 @@ for (const reason of ["아이디 또는 비밀번호가 올바르지 않습니�
   });
 }
 
-test("needs_user_action says exactly what to do on the school site, offers no handoff button, and moves focus to it", async t => {
+test("needs_user_action says exactly what to do on the school site, offers the handoff, and moves focus to it", async t => {
   const reason = "학교 로그인 페이지에서 추가 인증이 필요합니다.";
   t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/connect"
     ? Response.json(view({ state: "needs_user_action", loginId: "fixture-student", verification: { status: "needs_user_action", reason } }))
@@ -958,7 +960,8 @@ test("needs_user_action says exactly what to do on the school site, offers no ha
   assert.match(text, /학교 LMS 사이트에 직접 로그인/);
   assert.match(text, /마친 뒤/);
   assert.match(text, /대신 마칠 수는 없어요/);
-  assert.deepEqual(ui.actions().map(button => button.textContent), ["다시 연결하기"], "no fake handoff or resume button");
+  // #833 (DP04.5 handoff): the way back is the real lease route, not a fake button.
+  assert.deepEqual(ui.actions().map(button => button.textContent), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
   assert.equal(UiElement.focused, ui.section.children[0]!.children[0], "focus lands on the guidance headline");
   assert.equal(UiElement.focused!.attributes.get("tabindex"), "-1");
 });
@@ -987,4 +990,95 @@ test("while the form is open the row's buttons that only open it are hidden, and
   ui.form().children.at(-1)!.children.find(child => child.textContent === "취소")!.dispatchEvent(new Event("click"));
   assert.equal(ui.form().hidden, true);
   assert.deepEqual(visible(), ["로그인 다시 확인", "상태 다시 확인", "연결 해제"]);
+});
+
+// ---------- DP04.5 (#833): the school-login handoff (lease) from the needs_user_action and reauth guidance ----------
+const HANDOFF = "학교 사이트에서 로그인 마치기", DONE = "로그인을 마쳤어요", CANCEL_HANDOFF = "인계 취소";
+const lease = (patch: Record<string, unknown> = {}) => ({ state: "open", handoffId: "synthetic-handoff", reason: "needs_user_action",
+  detail: "학교에서 추가 인증을 요구했어요.", openedAt: "2099-01-05T01:00:00Z", deadline: "2099-01-05T01:30:00Z", browserAttached: false, ...patch });
+const NEEDS = view({ state: "needs_user_action", loginId: "fixture-student", verification: { status: "needs_user_action", reason: null } });
+type Reply = (path: string, init?: RequestInit) => Response | undefined;
+function handoffUi(t: { mock: { method: typeof test.mock.method } }, connection: StudentConnectionView, replies: Reply) {
+  const calls: { path: string; method: string; body: unknown }[] = [], events: string[] = [];
+  t.mock.method(globalThis, "fetch", async (path: string, init?: RequestInit) => {
+    calls.push({ path, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    return replies(path, init) ?? Response.json(connection);
+  });
+  const ui = mountUi(events);
+  const box = () => ui.section.children[2]!;
+  const boxText = () => box().children.map(child => child.textContent).join(" ");
+  const boxClick = (label: string) => { const b = box().children.find(child => child.textContent === label); assert.ok(b && !b.hidden, label); b.dispatchEvent(new Event("click")); };
+  const submitLabel = () => ui.form().children.at(-1)!.children[0]!.textContent;
+  return { ui, calls, events, box, boxText, boxClick, submitLabel };
+}
+
+test("needs_user_action offers 학교 사이트에서 로그인 마치기: it reads the lease first and opens one only when none is open", async t => {
+  const h = handoffUi(t as never, NEEDS, (path, init) => path === "/api/student/login-handoff" && init?.method === "GET"
+    ? Response.json(lease({ state: "none", handoffId: null, reason: null, detail: null, openedAt: null, deadline: null }))
+    : path === "/api/student/login-handoff" ? Response.json({ status: "open", handoff: lease() }) : undefined);
+  await flushUi();
+  assert.deepEqual(h.ui.actions().map(b => b.textContent), ["다시 연결하기", HANDOFF, "연결 해제"]);
+  assert.equal(h.box().hidden, true);
+  h.ui.click(new RegExp(HANDOFF)); await flushUi();
+  assert.deepEqual(h.calls.map(c => `${c.method} ${c.path}`), ["GET /api/student/connection", "GET /api/student/login-handoff", "POST /api/student/login-handoff"]);
+  assert.equal(h.box().hidden, false);
+  assert.match(h.boxText(), /학교에서 추가 인증을 요구했어요\./, "the school's reason verbatim");
+  assert.match(h.boxText(), /1\/5\(월\) 10:30까지/, "the deadline in KST");
+  assert.equal(h.ui.form().hidden, false);
+  assert.equal(h.ui.input("loginId").value, "fixture-student");
+  assert.equal(h.ui.input("password").value, "");
+  assert.equal(UiElement.focused, h.ui.input("password"));
+  assert.equal(h.submitLabel(), DONE);
+  assert.ok(!h.calls.some(c => c.path === "/api/student/connect"), "connect is never sent by the handoff");
+});
+
+test("로그인을 마쳤어요 resumes with the typed credentials once; only 'resumed' reads the connection again", async t => {
+  const h = handoffUi(t as never, NEEDS, (path, init) => path === "/api/student/login-handoff" && init?.method === "GET" ? Response.json(lease())
+    : path === "/api/student/login-handoff/resume" ? Response.json({ status: "resumed", handoff: lease({ state: "resumed" }) }) : undefined);
+  await flushUi(); h.ui.click(new RegExp(HANDOFF)); await flushUi();
+  assert.ok(!h.calls.some(c => c.method === "POST" && c.path === "/api/student/login-handoff"), "an open lease is reused, not reopened");
+  h.ui.input("password").value = "fixture-password";
+  h.ui.form().dispatchEvent(new Event("submit"));
+  assert.equal(h.ui.input("password").value, "", "the password leaves the field at once");
+  await flushUi(); await flushUi();
+  const resume = h.calls.find(c => c.path === "/api/student/login-handoff/resume")!;
+  assert.deepEqual(resume.body, { kind: "credentials", loginId: "fixture-student", password: "fixture-password" });
+  assert.equal(h.calls.at(-1)!.path, "/api/student/connection", "the connection is read again");
+  assert.equal(h.box().hidden, true); assert.equal(h.ui.form().hidden, true);
+  assert.ok(h.events.includes("changed"));
+});
+
+test("not_verified keeps the lease and says so; cancel and expiry end it honestly", async t => {
+  let resume = "not_verified";
+  const h = handoffUi(t as never, NEEDS, (path, init) => path === "/api/student/login-handoff" && init?.method === "GET" ? Response.json(lease())
+    : path === "/api/student/login-handoff/resume" ? Response.json({ status: resume, handoff: lease({ state: resume === "expired" ? "expired" : "open" }) }, { status: 409 })
+    : path === "/api/student/login-handoff/cancel" ? Response.json({ status: "cancelled", handoff: lease({ state: "cancelled" }) }) : undefined);
+  await flushUi(); h.ui.click(new RegExp(HANDOFF)); await flushUi();
+  h.ui.input("password").value = "fixture-password"; h.ui.form().dispatchEvent(new Event("submit")); await flushUi();
+  assert.match(h.ui.formAlert().textContent, /학교 로그인이 아직 확인되지 않았어요/);
+  assert.equal(h.box().hidden, false); assert.equal(UiElement.focused, h.ui.input("password"));
+  assert.ok(!h.calls.slice(2).some(c => c.path === "/api/student/connection"), "not_verified does not pretend a connection changed");
+  resume = "expired";
+  h.ui.input("password").value = "fixture-password"; h.ui.form().dispatchEvent(new Event("submit")); await flushUi();
+  assert.match(h.boxText(), /인계 시간이 지났어요/); assert.equal(h.ui.form().hidden, true);
+  assert.equal(h.box().children.some(c => c.textContent === DONE), false, "a terminal lease offers no resume");
+  h.ui.click(new RegExp(HANDOFF)); await flushUi();
+  h.boxClick(CANCEL_HANDOFF); await flushUi();
+  assert.match(h.boxText(), /인계를 취소했어요/); assert.equal(h.ui.form().hidden, true);
+});
+
+test("a reauth round offers the handoff and shows the lease the collection already opened; an unavailable service says so", async t => {
+  const reauth = collectedView(roundResult("awaiting-auth", [{ courseKey: "수학", status: "awaiting-auth", fault: "reauth_required" }]));
+  let up = true;
+  const h = handoffUi(t as never, reauth, (path, init) => path === "/api/student/login-handoff" && init?.method === "GET"
+    ? (up ? Response.json(lease({ reason: "reauth_required", detail: "" })) : new Response(null, { status: 503 }))
+    : path === "/api/student/login-handoff" ? Response.json({ status: "unavailable" }, { status: 503 }) : undefined);
+  await flushUi();
+  assert.ok(h.ui.actions().some(b => b.textContent === HANDOFF));
+  h.ui.click(new RegExp(HANDOFF)); await flushUi();
+  assert.match(h.boxText(), /학교 로그인이 만료됐어요/);
+  h.boxClick(CANCEL_HANDOFF); await flushUi();
+  up = false; h.ui.click(new RegExp(HANDOFF)); await flushUi();
+  assert.match(h.boxText(), /지금은 학교 로그인 인계를 시작할 수 없어요/);
+  assert.equal(h.ui.form().hidden, true);
 });
