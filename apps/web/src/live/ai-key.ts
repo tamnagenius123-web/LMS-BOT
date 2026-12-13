@@ -2,21 +2,14 @@
 //   GET  /api/student/ai-key             → the key's state (a live credit read on the gateway)
 //   POST /api/student/ai-key {key}       → registers, or rotates when one exists; a rejected key stores nothing
 //   POST /api/student/ai-key/disconnect  → {status:"none"}
-// Settings is the only consumer, so the state stays pane-local (no ViewModel field until a second consumer appears).
+// The view mirrors packages/contracts/src/student-ai-key.ts. Settings is the only consumer, so the state stays pane-local (no ViewModel field until a second consumer appears).
 // The key is sent once in the POST body and is never returned, logged or kept here.
 import { z } from "zod";
+import type { StudentAiCredits, StudentAiKeyView } from "../../../../packages/contracts/src/student-ai-key.js";
 
-export interface AiCredits { remaining: number; quota: number | null; renews: string | null }
-/** The key's state. `not-ready` and `checking` are client-only; the rest mirror the server's StudentAiKeyView. */
-export type AiKeyState =
-  | { status: "not-ready"; reason: string }
-  | { status: "checking" }
-  | { status: "none" }
-  | { status: "invalid"; reason: string | null }
-  | { status: "connected"; models: string[]; credits: AiCredits | null }
-  | { status: "budget_wait"; models: string[]; credits: AiCredits }
-  | { status: "reauth_required" }
-  | { status: "unreachable" };
+export type AiCredits = StudentAiCredits;
+/** The key's state: the server's StudentAiKeyView plus the pane's client-only `not-ready` and `checking`. */
+export type AiKeyState = StudentAiKeyView | { status: "not-ready"; reason: string } | { status: "checking" };
 
 const credits = z.object({ remaining: z.number().nonnegative(), quota: z.number().positive().nullable(), renews: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable() });
 const models = z.array(z.string().min(1).max(80)).max(8);
@@ -27,7 +20,7 @@ const view = z.discriminatedUnion("status", [
   z.object({ status: z.literal("unreachable") }),
   z.object({ status: z.literal("connected"), models, credits: credits.nullable() }),
   z.object({ status: z.literal("budget_wait"), models, credits }),
-]);
+]) satisfies z.ZodType<StudentAiKeyView>; // the contract's view (BK11 #959); a drift fails the typecheck
 
 const SIGNED_OUT: AiKeyState = { status: "not-ready", reason: "학생 계정에 로그인하면 키를 등록할 수 있어요" };
 const FORBIDDEN: AiKeyState = { status: "not-ready", reason: "이 계정은 게이트웨이 키를 등록할 수 없어요" };
