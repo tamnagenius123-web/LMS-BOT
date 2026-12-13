@@ -17,6 +17,10 @@ export const WORKSPACE_SCOPE_URIS: Readonly<Record<WorkspaceScope, string>> = {
   calendar: "https://www.googleapis.com/auth/calendar.events",
 };
 
+// U133: the identity scope asked for beside the workspace scopes. It is not a WorkspaceScope (it grants no data): it makes
+// the code exchange return an ID token whose subject names the Google account, so a connection knows whose it is.
+export const WORKSPACE_IDENTITY_SCOPE_URI = "openid";
+
 export function workspaceScopeOfUri(uri: string): WorkspaceScope | null {
   for (const scope of WORKSPACE_SCOPES)
     if (WORKSPACE_SCOPE_URIS[scope] === uri) return scope;
@@ -38,6 +42,12 @@ export interface WorkspaceConnectionRecord {
   accessTokenExpiresAt: number | null; // epoch ms; null when no token is held
   consentedAt: number; // epoch ms of the latest completed consent
   updatedAt: number; // epoch ms
+  // U133: which Google account this is: sha256 over a domain tag, tenant, user and Google's subject (never the subject,
+  // the ID token or an email). null: the grant named no account (a connection from before U133), so the account is
+  // unknown and nothing is recorded or shown as its own until it reconnects. Absent in records written before U133.
+  accountKey?: string | null;
+  // U133: set when this consent connected a different account than the one before it (epoch ms); null otherwise.
+  accountChangedAt?: number | null;
 }
 
 // One in-flight consent attempt. `state` is the CSRF nonce the callback
@@ -64,6 +74,8 @@ export interface GoogleTokenGrant {
   refreshToken?: string;
   expiresInSec: number;
   grantedScopeUris: string[];
+  // U133: Google's stable subject for the account, from the code exchange's ID token (only there; never kept as is).
+  subject?: string;
 }
 
 // The Google-facing seam. exchangeCode and refresh return token grants;

@@ -88,6 +88,11 @@ export class WorkspaceAuthority {
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, operation TEXT NOT NULL,
       kind TEXT NOT NULL CHECK (kind IN ('real', 'synthetic')), recorded_at INTEGER NOT NULL,
       remote_id TEXT NOT NULL)`);
+    // U133: the Google account a receipt was recorded under (the connection's accountKey). Added in place to a table an
+    // earlier constructor made; its existing rows keep NULL, which belongs to no account and is never shown as any
+    // connection's own.
+    if (!sql.rows("PRAGMA table_info(workspace_proof_receipts)").some(column => column.name === "account_key"))
+      sql.run("ALTER TABLE workspace_proof_receipts ADD COLUMN account_key TEXT");
     // GW03 source records of the threads the owner chose to read; a draft
     // may cite only these, so every citation traces to a read message.
     sql.run(`CREATE TABLE IF NOT EXISTS workspace_gmail_sources (
@@ -148,12 +153,15 @@ export class WorkspaceAuthority {
 
   async workspaceRecord(tenantId: string, userId: string): Promise<WorkspaceProofRecord> {
     await this.authorize(tenantId, userId);
-    const receipts = this.sql.rows(`SELECT operation, kind, recorded_at, remote_id FROM workspace_proof_receipts
-      WHERE tenant_id = ? AND user_id = ?`, tenantId, userId)
+    const readback = this.service(tenantId, userId, offline).readback();
+    // U133: only the connected account's own receipts; an unknown account (accountKey null) has none.
+    const account = readback.connection?.accountKey ?? null;
+    const receipts = (account === null ? [] : this.sql.rows(`SELECT operation, kind, recorded_at, remote_id FROM workspace_proof_receipts
+      WHERE tenant_id = ? AND user_id = ? AND account_key = ?`, tenantId, userId, account))
       .filter(row => (OPERATIONS as readonly unknown[]).includes(row.operation))
       .map((row): WorkspaceProofReceipt => ({ tenantId, userId, operation: row.operation as WorkspaceProofReceipt["operation"],
         kind: row.kind === "real" ? "real" : "synthetic", recordedAt: Number(row.recorded_at), remoteId: String(row.remote_id) }));
-    return { readback: this.service(tenantId, userId, offline).readback(), receipts };
+    return { readback, receipts };
   }
 
   // Runs one proof operation with a live connection and, only when the
@@ -166,11 +174,15 @@ export class WorkspaceAuthority {
     const client = this.client(redirectUri);
     if (!client) return { status: "unavailable" };
     const service = this.service(tenantId, userId, new GoogleOAuthHttp(client, this.fetch));
+    // U133: a live connection that names no Google account (made before U133) runs nothing: whatever it made could not
+    // be told apart from another account's. One reconnect names the account.
+    const connection = service.readback().connection;
+    if (connection?.status === "active" && !connection.accountKey) return { status: "refused", code: "account_unknown" };
     try {
       const { value, receipt } = await run(service);
       if (receipt?.remoteId) this.sql.run(`INSERT INTO workspace_proof_receipts
-        (tenant_id, user_id, operation, kind, recorded_at, remote_id) VALUES (?, ?, ?, 'real', ?, ?)`,
-        tenantId, userId, receipt.operation, Date.now(), receipt.remoteId);
+        (tenant_id, user_id, operation, kind, recorded_at, remote_id, account_key) VALUES (?, ?, ?, 'real', ?, ?, ?)`,
+        tenantId, userId, receipt.operation, Date.now(), receipt.remoteId, connection?.accountKey ?? null);
       return { status: "ok", value };
     } catch (fault) {
       const own = refusal(fault);

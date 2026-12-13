@@ -17,7 +17,9 @@ export type ProofKind = "drive-upload" | "gmail-read" | "professor-draft" | "cal
 export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string; unknown?: true; reauth?: true };
 // The connection record changed, so the pane re-reads it: a revoked grant (U65) or a scope now not granted (U95).
 const reauthCode = (data: Record<string, unknown>) => data.code === "reauth_required" || data.code === "credential_missing"
-  || data.code === "scope_not_granted";
+  || data.code === "scope_not_granted" || data.code === "account_unknown";
+/** U133: the pane's words for a connection that names no Google account (made before accounts were recorded). */
+export const ACCOUNT_UNCONFIRMED = "연결된 Google 계정을 확인하려면 한 번 다시 연결해 주세요.";
 
 const STATUSES = ["verified", "synthetic", "missing", "revoked", "unavailable"];
 const REASONS = ["oauth_app_not_configured", "not_connected", "revoked", "reauth_required", "scope_not_granted",
@@ -30,7 +32,11 @@ export function parseWorkspaceProof(raw: unknown): WorkspaceProofStatusResponse 
   const ok = operations.every((o: Record<string, unknown> | null, i) => !!o && o.operation === OPERATIONS[i]
     && STATUSES.includes(o.status as string) && REASONS.includes(o.reason as string)
     && (o.recordedAt === null || typeof o.recordedAt === "number") && (o.remoteId === null || typeof o.remoteId === "string"));
-  return ok ? { status: "ok", operations: operations as WorkspaceOperationStatus[] } : null;
+  if (!ok) return null;
+  // U133: only the two states the gateway sends; anything else is read as nothing to say.
+  const account = (raw as { account?: unknown }).account;
+  return { status: "ok", operations: operations as WorkspaceOperationStatus[],
+    ...(account === "changed" || account === "unconfirmed" ? { account } : {}) };
 }
 
 const base: RequestInit = { credentials: "same-origin", cache: "no-store", redirect: "error" };
@@ -58,6 +64,7 @@ const REFUSALS: Record<string, string> = {
   no_connection: "Google 계정이 연결되지 않았어요.", connection_not_active: "Google 연결이 철회됐어요.",
   scope_not_granted: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.",
   reauth_required: "Google 연결을 다시 해야 해요.", credential_missing: "Google 연결을 다시 해야 해요.",
+  account_unknown: ACCOUNT_UNCONFIRMED,
   citation_not_read: "먼저 이 앱에서 읽은 메일만 근거로 쓸 수 있어요.", empty_recipients: "받는 사람을 입력해 주세요.",
   recording_missing: "그 녹음을 찾지 못했어요.", recording_mismatch: "저장된 녹음이 원본과 달라 올리지 않았어요.",
   upload_unverified: "Drive에 올라간 파일의 확인 값이 맞지 않아요.", folder_not_selected: "Drive 폴더를 입력해 주세요.",

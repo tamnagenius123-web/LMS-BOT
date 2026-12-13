@@ -399,8 +399,11 @@ export async function armGoogle(fixture, secret, context, origin, appFetch) {
   secret.workspace = new WorkspaceAuthority(secret.sql, { ...secret.vaultEnv, ...env }, (t, u) => secret.authorize(t, u), async (url, init) => {
     if (url.endsWith("/revoke")) { counts.revoke++; return new Response(null, { status: 200 }); }
     if (url.startsWith("https://oauth2.googleapis.com/token")) { counts.token++;
-      return Response.json({ access_token: "synthetic-access", refresh_token: "synthetic-refresh", expires_in: 3600,
-        scope: WORKSPACE_SCOPES.map(scope => WORKSPACE_SCOPE_URIS[scope]).join(" ") }); }
+      // U133: the code exchange names the Google account (an ID token for this client, synthetic subject).
+      const idToken = [{ alg: "RS256" }, { iss: "https://accounts.google.com", aud: env.GOOGLE_OAUTH_CLIENT_ID, sub: "test-google-subject-journey" }]
+        .map(part => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + ".synthetic-signature";
+      return Response.json({ access_token: "synthetic-access", refresh_token: "synthetic-refresh", expires_in: 3600, id_token: idToken,
+        scope: "openid " + WORKSPACE_SCOPES.map(scope => WORKSPACE_SCOPE_URIS[scope]).join(" ") }); }
     throw new Error("unexpected Google call " + url);
   }, fixture.objects);
   // The consent screen. The gateway's real connect answer names Google's consent URL (state + PKCE); the student approves

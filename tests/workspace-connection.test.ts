@@ -269,3 +269,41 @@ test("the BK02 vault accepts only the exact OAuth token shape for google-workspa
     { kind: "google-workspace", accessToken: "tok", password: "x" }), false);
   assert.equal(isProviderCredentialPayload({ kind: "google-workspace", accessToken: "" }), false);
 });
+
+// U133: the connection records which Google account it is, as a salted hash of Google's subject (never the subject
+// itself), and says when a different account was connected after a disconnect.
+test("red: a connection keeps a hash of its Google account, never the subject, and notes a different account", async () => {
+  const s = setup();
+  try {
+    s.oauth.grant = { ...s.oauth.grant, subject: "test-google-subject-A", grantedScopeUris: ["openid", WORKSPACE_SCOPE_URIS.drive] };
+    const a = await connect(s);
+    assert.match(a.accountKey ?? "", /^[0-9a-f]{64}$/);
+    assert.equal(a.accountChangedAt, null);
+    assert.doesNotMatch(JSON.stringify(s.sql.rows("SELECT metadata FROM workspace_connections")), /test-google-subject-A/);
+    await s.service.revoke();
+    s.setClock(1_700_000_100_000);
+    s.oauth.grant = { ...s.oauth.grant, subject: "test-google-subject-B" };
+    const b = await connect(s);
+    assert.notEqual(b.accountKey, a.accountKey);
+    assert.equal(b.accountChangedAt, 1_700_000_100_000, "a different account after a disconnect is noted");
+    await s.service.revoke();
+    s.oauth.grant = { ...s.oauth.grant, subject: "test-google-subject-B" };
+    const again = await connect(s);
+    assert.equal(again.accountKey, b.accountKey);
+    assert.equal(again.accountChangedAt, null, "the same account again is not a change");
+    s.oauth.grant = { ...s.oauth.grant, subject: undefined };
+    assert.equal((await connect(s)).accountKey, null, "no subject: the account is unknown");
+  } finally { s.close(); }
+});
+
+test("red: the account hash is per owner: the same Google account under another owner hashes differently", async () => {
+  const s = setup();
+  try {
+    s.oauth.grant = { ...s.oauth.grant, subject: "test-google-subject-A" };
+    const mine = await connect(s);
+    const other = new WorkspaceConnectionService(TENANT, "user-b", s.sql, { credentials: s.vault, oauth: s.oauth, now: s.now });
+    const { consent } = other.beginConnect(["drive"]);
+    const theirs = await other.completeConnect(consent.consentId, consent.state, "synthetic-auth-code");
+    assert.notEqual(theirs.accountKey, mine.accountKey);
+  } finally { s.close(); }
+});

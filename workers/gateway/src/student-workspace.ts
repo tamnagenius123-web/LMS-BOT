@@ -2,7 +2,7 @@ import { decidedEvent, type CalendarDecisionHead } from "../../../packages/core/
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import {
-  OPERATIONS, OPERATION_SCOPES, type WorkspaceOperationStatus, type WorkspaceProofReceipt, type WorkspaceProofRecord,
+  OPERATIONS, OPERATION_SCOPES, type WorkspaceOperationStatus, type WorkspaceProofReceipt, type WorkspaceProofRecord, workspaceAccountState,
   type WorkspaceProofRecordPort, type WorkspaceProofStatusResponse,
 } from "../../../packages/contracts/src/workspace-proof-status.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
@@ -119,13 +119,15 @@ async function handleStudentWorkspaceProof(request: Request, env: StudentWorkspa
     if (!session.enabledCapabilities.includes("read-source")) return reply(request, { status: "forbidden" }, 403);
     const owner = { tenantId: session.tenantId, userId: session.userId };
     const port = proofPort(env);
-    const operations = port ? deriveWorkspaceStatus(owner, await port.read(owner)) : unconfigured();
+    const record = port ? await port.read(owner) : null;
+    const operations = record ? deriveWorkspaceStatus(owner, record) : unconfigured();
+    const account = record ? workspaceAccountState(record) : undefined;
     // Recheck: a sign-out or owner change during the read discloses nothing.
     const current = await readAppSession(token, sessions);
     if (!current) return reply(request, { status: "sign_in_required" }, 401);
     if (current.tenantId !== owner.tenantId || current.userId !== owner.userId
       || !current.enabledCapabilities.includes("read-source")) return reply(request, { status: "forbidden" }, 403);
-    const body: WorkspaceProofStatusResponse = { status: "ok", operations };
+    const body: WorkspaceProofStatusResponse = { status: "ok", operations, ...(account ? { account } : {}) };
     return reply(request, body);
   } catch {
     // A foreign or malformed record is refused like an unreachable store.

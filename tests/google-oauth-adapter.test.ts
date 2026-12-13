@@ -44,7 +44,7 @@ test("the authorization URL asks for offline, incremental, granular consent with
     assert.equal(url.origin + url.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
     const p = Object.fromEntries(url.searchParams);
     assert.deepEqual(p, { client_id: config.clientId, redirect_uri: config.redirectUri, response_type: "code",
-      scope: uris(["drive", "gmail-read", "gmail-drafts", "calendar"]), state: begun.consent.state,
+      scope: "openid " + uris(["drive", "gmail-read", "gmail-drafts", "calendar"]), state: begun.consent.state,
       code_challenge: begun.codeChallenge, code_challenge_method: "S256",
       access_type: "offline", include_granted_scopes: "true", prompt: "consent" });
     assert.equal(url.toString().includes(config.clientSecret), false);
@@ -151,4 +151,35 @@ test("a refresh answered by Google after a local revoke cannot restore the grant
     await assert.rejects(leasing, (e: unknown) => e instanceof WorkspaceConnectionRefusal && e.code === "connection_not_active");
     assert.equal(s.service().readback().connection?.status, "disabled");
   } finally { s.db.close(); }
+});
+
+// U133: the connection learns which Google account it is from the ID token of the code exchange (the openid scope).
+// The token comes straight from Google's token endpoint over TLS, so iss and aud are checked and no signature is.
+const idToken = (claims: Record<string, unknown>) => [{ alg: "RS256", typ: "JWT" }, claims]
+  .map(part => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + ".synthetic-signature";
+const exchangeWith = async (body: Record<string, unknown>) => {
+  const s = setup();
+  try {
+    s.google.answer({ access_token: "synthetic-access", expires_in: 3600, ...body });
+    return await new GoogleOAuthHttp(config, s.google.fetch).exchangeCode("synthetic-code", "v".repeat(43));
+  } finally { s.db.close(); }
+};
+
+test("red: the code exchange reads the Google account's subject from the ID token and keeps no token", async () => {
+  const grant = await exchangeWith({ scope: "openid " + uris(["drive"]),
+    id_token: idToken({ iss: "https://accounts.google.com", aud: config.clientId, sub: "test-google-subject-1", email: "x@example.edu" }) });
+  assert.equal(grant.subject, "test-google-subject-1");
+  assert.deepEqual(grant.grantedScopeUris, ["openid", WORKSPACE_SCOPE_URIS.drive]);
+  assert.doesNotMatch(JSON.stringify(grant), /eyJ|example\.edu|synthetic-signature/, "neither the ID token nor the email is kept");
+  assert.equal((await exchangeWith({ scope: uris(["drive"]) })).subject, undefined, "no ID token: no subject");
+});
+
+test("red: an ID token for another client or issuer, or without a subject, is refused", async () => {
+  for (const claims of [{ iss: "https://accounts.google.com", aud: "other-client", sub: "s" },
+    { iss: "https://evil.example", aud: config.clientId, sub: "s" },
+    { iss: "accounts.google.com", aud: config.clientId, sub: "" }]) {
+    await assert.rejects(exchangeWith({ scope: "openid " + uris(["drive"]), id_token: idToken(claims) }),
+      (e: unknown) => e instanceof GoogleApiError && e.status === 502 && e.code === "malformed_id_token", JSON.stringify(claims));
+  }
+  await assert.rejects(exchangeWith({ scope: uris(["drive"]), id_token: "not-a-jwt" }), (e: unknown) => e instanceof GoogleApiError);
 });

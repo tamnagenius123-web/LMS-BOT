@@ -6,9 +6,11 @@
 import { kstDate } from "../../core/kst.js";
 import { OPERATIONS, type WorkspaceOperation, type WorkspaceOperationStatus } from "../../../../../packages/contracts/src/workspace-proof-status.js";
 import {
-  DraftRequestKeys, disconnectWorkspace, readAttempt, type AttemptIdentity, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
+  ACCOUNT_UNCONFIRMED, DraftRequestKeys, disconnectWorkspace, readAttempt, type AttemptIdentity, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
   type CollectedEvent, type DriveFolderChoice, type GmailThreadSummary, type Picked, type ProofKind, type RecordingChoice, type WorkspaceRead,
 } from "../../live/workspace.js";
+// U133: a different Google account was connected after a disconnect; its pane starts with its own runs only.
+const ACCOUNT_CHANGED = "다른 Google 계정이 연결됐어요. 이전 계정의 실행 기록은 이 연결에 표시하지 않아요.";
 import type { GmailMessageSource } from "../../../../../packages/contracts/src/gmail-context.js";
 import { esc, statusTag } from "./kit.js";
 
@@ -99,6 +101,9 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   const revoked = () => typeof read === "object" && read.status === "ready" && read.value.operations.every(s => s.status === "revoked");
   // Google no longer honours the grant (revoked on Google's side, or the refresh failed): reconnecting is the way back.
   const reauth = () => typeof read === "object" && read.status === "ready" && read.value.operations.some(s => s.reason === "reauth_required");
+  // U133: what the gateway says of the connected Google account: a different one than before, or none it can name.
+  const account = () => typeof read === "object" && read.status === "ready" ? read.value.account : undefined;
+  const unconfirmed = () => account() === "unconfirmed";
   // The control the student last used, so a repaint (or a control disabled while it runs) does not drop focus to <body>.
   // `parked`: focus sits on the heading only because that control was disabled or gone, so it is not a new choice.
   let focusKey: string | null = null, parked = false;
@@ -186,7 +191,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       : read.status === "forbidden" ? '<span class="tag line">권한 없음</span>'
       : read.status !== "ready" ? '<span class="tag line">확인 못 함</span>'
       : !configured() ? '<span class="tag line">사용 불가</span>' : revoked() ? statusTag("need", "권한 철회됨")
-      : reauth() ? statusTag("need", "다시 연결 필요")
+      : reauth() || unconfirmed() ? statusTag("need", "다시 연결 필요")
       : connected() ? statusTag("ok", "연결됨") : '<span class="tag line">연결 안 됨</span>';
     const why = read === "preview" ? "미리보기는 합성 데이터예요. 실제 Google 계정에 닿지 않아요."
       : read === "checking" ? "Google 연결 상태를 확인하고 있어요."
@@ -194,13 +199,14 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       : read.status === "forbidden" ? "이 계정으로는 Google 연결을 확인할 수 없어요. 학생 계정으로 다시 로그인해 주세요."
       : read.status === "unreadable" ? "지금은 Google 연결 상태를 확인할 수 없어요."
       : !configured() ? "Google 연동 앱이 아직 설정되지 않았어요. 설정되면 여기서 연결할 수 있어요."
+      : unconfirmed() ? ACCOUNT_UNCONFIRMED
       : reauth() ? "Google에서 연결 권한이 끊겼어요. 다시 연결하면 이어서 쓸 수 있어요."
       : connected() ? "Drive · Gmail 초안 · Calendar를 내 Google 계정으로 실행해요." : "연결하면 Google 동의 화면으로 이동했다가 돌아와요.";
     const disconnect = '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="disconnect">Google 연결 해제</button>';
     // retry only where it can work: an unreadable status can be read again; a forbidden or signed-out one cannot
     const act = typeof read === "object" && read.status === "unreadable" ? '<button class="btn btn-ghost btn-xs" type="button" data-ws-act="recheck">다시 확인</button>'
       : typeof read !== "object" || read.status !== "ready" || !configured() ? ""
-      : reauth() ? '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 다시 연결</a>' + disconnect
+      : reauth() || unconfirmed() ? '<a class="btn btn-xs" href="/api/student/workspace/connect">Google 다시 연결</a>' + disconnect
       // U95: an operation whose scope is not granted (declined at consent, or Google said the token lacks it) is fixed by
       // reconnecting with that permission
       : connected() ? (read.value.operations.some(s => s.reason === "scope_not_granted")
@@ -220,6 +226,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const restore = focusKey !== null && (host.contains(active) || !active || active === document.body);
     view.innerHTML = `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h" tabindex="-1">Google Workspace 연결</h3>${conn}</div>`
       + (notice ? `<p class="t-cap set-why ws-notice">${esc(notice)}</p>` : "")
+      + (account() === "changed" ? `<p class="t-cap set-why ws-notice">${esc(ACCOUNT_CHANGED)}</p>` : "")
       + `<p class="t-cap muted set-why">${esc(why)}</p>${act}${rows}`
       + `<p class="t-cap muted set-why">Gmail은 초안까지만 만들어요 · 이 앱은 메일을 보내지 않아요.</p>`;
     announce(read === "preview" ? "" : why);

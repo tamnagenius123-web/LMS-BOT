@@ -3,6 +3,9 @@
 // reauth_required and answers 409 {code: reauth_required}; any other Google failure stays 502 with its status and leaves
 // the connection active. At 1440 and 390: the pane moves from 연결됨 to 다시 연결 필요 with Google 다시 연결 (the reconnect
 // action), never shows "HTTP 401", keeps a worded failure for other Google statuses, and keeps focus on the control used.
+// U133: the gateway says which Google account is connected only as "changed" (a different account than before: it
+// starts with no receipts) or "unconfirmed" (a connection from before accounts were recorded: reconnect once, and every
+// action answers 409 account_unknown). The pane says each in plain words and never shows an email or an account id.
 // Build first (node apps/web/build.mjs), then: node --import tsx tests/c-workspace-reconnect-chromium.mjs
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -16,9 +19,9 @@ const OPS = ["driveUpload", "gmailRead", "professorDraft", "calendarCreate"];
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 
 /** The synthetic gateway. `google` is what Google answers to the next call: "ok", 401 (grant revoked) or 503. */
-function workspace({ google = "ok", listGoogle = "ok" } = {}) {
+function workspace({ google = "ok", listGoogle = "ok", account } = {}) {
   const s = { reauth: false, google, listGoogle, calls: [] };
-  const status = () => ({ status: "ok", operations: OPS.map(operation => s.reauth
+  const status = () => ({ status: "ok", ...(account ? { account } : {}), operations: OPS.map(operation => s.reauth
     ? { operation, status: "missing", reason: "reauth_required", recordedAt: null, remoteId: null }
     : { operation, status: "missing", reason: "no_receipt", recordedAt: null, remoteId: null }) });
   const google401 = () => { s.reauth = true; return [409, { status: "refused", code: "reauth_required" }]; };
@@ -34,6 +37,7 @@ function workspace({ google = "ok", listGoogle = "ok" } = {}) {
     if (path === "/api/student/workspace/pick/recordings") return [200, { status: "ok", recordings: [] }];
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-")) return [200, { events: [], cursor: null }];
     if (path === "/api/student/workspace/proof/gmail-read") {
+      if (account === "unconfirmed") return [409, { status: "refused", code: "account_unknown" }];
       if (s.reauth) return [409, { status: "refused", code: "reauth_required" }];
       if (s.google === 401) return google401();
       if (s.google === 503) return [502, { status: "failed", googleStatus: 503 }];
@@ -103,7 +107,28 @@ try {
       await reconnectOffered(t, at("list 401"));
       await t.settled(at("list 401"));
     } finally { await current.close(); }
+    // 4. U133: a different Google account was connected after a disconnect: the pane says so and stays 연결됨.
+    t = await open(width, height, { account: "changed" });
+    try {
+      await t.pane.getByText("연결됨").waitFor();
+      await t.pane.getByText("다른 Google 계정이 연결됐어요. 이전 계정의 실행 기록은 이 연결에 표시하지 않아요.").waitFor();
+      assert.doesNotMatch(await t.pane.innerText(), /@|subject|test-google/, at("no email or account id"));
+      await t.settled(at("account changed"));
+    } finally { await current.close(); }
+
+    // 5. U133: a connection that names no account: the pane asks for one reconnect, and an action says why it refused.
+    t = await open(width, height, { account: "unconfirmed" });
+    try {
+      await t.pane.getByText("연결된 Google 계정을 확인하려면 한 번 다시 연결해 주세요.").first().waitFor();
+      assert.equal(await t.pane.getByRole("link", { name: "Google 다시 연결" }).first().getAttribute("href"), "/api/student/workspace/connect", at("unconfirmed: the reconnect action"));
+      const run = t.gmail.getByRole("button", { name: "이 스레드 읽기" });
+      if (await run.count()) {
+        await run.click();
+        await t.gmail.getByText("연결된 Google 계정을 확인하려면 한 번 다시 연결해 주세요.").waitFor();
+      }
+      await t.settled(at("account unconfirmed"));
+    } finally { await current.close(); }
     passed.push(width);
   }
-  console.log(`c-workspace-reconnect-chromium: passed at ${passed.join(" and ")} (a Google 401 on an action or a list offers Google 다시 연결; a 503 keeps its worded failure and 연결됨).`);
+  console.log(`c-workspace-reconnect-chromium: passed at ${passed.join(" and ")} (a Google 401 on an action or a list offers Google 다시 연결; a 503 keeps its worded failure and 연결됨; a changed account is said; an unconfirmed account asks for one reconnect).`);
 } finally { await browser.close(); }

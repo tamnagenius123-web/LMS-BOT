@@ -66,4 +66,16 @@ export interface WorkspaceOperationStatus {
 export interface WorkspaceProofStatusResponse {
   status: "ok";
   operations: WorkspaceOperationStatus[];
+  // U133: "changed": the live connection is a different Google account than the one before it, so it starts with no
+  // receipts of its own; "unconfirmed": the live connection names no account (made before U133) and must reconnect once.
+  // Absent otherwise. Never an email or any account identifier.
+  account?: "changed" | "unconfirmed";
+}
+
+/** U133: what the pane is told about the connected Google account (see WorkspaceProofStatusResponse.account). */
+export function workspaceAccountState(record: WorkspaceProofRecord): WorkspaceProofStatusResponse["account"] {
+  const connection = record.readback.connection;
+  if (connection?.status !== "active") return undefined;
+  if (!connection.accountKey) return "unconfirmed";
+  return connection.accountChangedAt ? "changed" : undefined;
 }

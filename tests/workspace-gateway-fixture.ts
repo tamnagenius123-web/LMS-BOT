@@ -28,6 +28,10 @@ export async function setup(opts: { configured?: boolean; granted?: (requested: 
     Promise<{ events: readonly CalendarEventData[]; cursor: string | null }> } | undefined } = {}) {
   const configured = opts.configured ?? true;
   const google: { url: string; form: Record<string, string> }[] = [];
+  // U133: the Google account the next consent signs in as (its ID token's subject); null: the answer names no account.
+  let subject: string | null = "test-google-subject-A";
+  const idToken = (sub: string) => [{ alg: "RS256" }, { iss: "https://accounts.google.com", aud: "synthetic-client.apps.googleusercontent.com", sub }]
+    .map(part => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + ".synthetic-signature";
   const fetch: GoogleFetch = async (url, init) => {
     if (!url.startsWith("https://oauth2.googleapis.com/")) {
       if (!opts.api) throw new Error("unexpected Google call " + url);
@@ -37,8 +41,10 @@ export async function setup(opts: { configured?: boolean; granted?: (requested: 
     const form = Object.fromEntries(new URLSearchParams(String(init.body)));
     google.push({ url, form });
     if (url.endsWith("/revoke")) return new Response(null, { status: 200 });
+    const scope = (opts.granted ?? (all => all))(WORKSPACE_SCOPES.map(s => WORKSPACE_SCOPE_URIS[s]).join(" "));
+    if (form.grant_type !== "authorization_code") return Response.json({ access_token: "synthetic-access", expires_in: 3600, scope });
     return Response.json({ access_token: "synthetic-access", refresh_token: "synthetic-refresh", expires_in: 3600,
-      scope: (opts.granted ?? (all => all))(WORKSPACE_SCOPES.map(s => WORKSPACE_SCOPE_URIS[s]).join(" ")) });
+      scope: "openid " + scope, ...(subject !== null ? { id_token: idToken(subject) } : {}) });
   };
   const secretEnv = { LMS_BOT_MASTER_KEY: Buffer.alloc(32, 3).toString("base64"),
     ...(configured ? { GOOGLE_OAUTH_CLIENT_ID: "synthetic-client.apps.googleusercontent.com", GOOGLE_OAUTH_CLIENT_SECRET: clientSecret } : {}) };
@@ -72,5 +78,6 @@ export async function setup(opts: { configured?: boolean; granted?: (requested: 
     const state = (await connect(token)).searchParams.get("state")!;
     await call(`/api/student/workspace/oauth/callback?state=${state}&code=synthetic-code`, token);
   };
-  return { google, call, connect, connected, statuses, close: () => dbs.forEach(db => db.close()) };
+  return { google, call, connect, connected, statuses, as: (next: string | null) => { subject = next; },
+    close: () => dbs.forEach(db => db.close()) };
 }

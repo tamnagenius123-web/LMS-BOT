@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import {
-  GOOGLE_WORKSPACE_CONNECTION_ID, WORKSPACE_SCOPES, WORKSPACE_SCOPE_URIS,
+  GOOGLE_WORKSPACE_CONNECTION_ID, WORKSPACE_IDENTITY_SCOPE_URI, WORKSPACE_SCOPES, WORKSPACE_SCOPE_URIS,
   workspaceScopeOfUri, type GoogleOAuthPort, type WorkspaceConnectionRecord,
   type WorkspaceConsent, type WorkspaceReadback, type WorkspaceScope,
 } from "../../contracts/src/workspace-connection.js";
@@ -17,7 +17,8 @@ export type WorkspaceRefusalCode =
   | "scope_not_granted" // the lease names a scope outside the granted consent
   | "connection_not_active" // the connection is disabled (revoked)
   | "credential_missing" // the envelope is absent or rotated past the pinned version
-  | "reauth_required"; // the credential can no longer produce a token; reconnect
+  | "reauth_required" // the credential can no longer produce a token; reconnect
+  | "account_unknown"; // U133: the connection names no Google account (made before U133); reconnect once
 
 export class WorkspaceConnectionRefusal extends Error {
   constructor(public readonly code: WorkspaceRefusalCode, message: string) {
@@ -95,6 +96,7 @@ export class WorkspaceConnectionService {
     const grant = await this.deps.oauth.exchangeCode(code, codeVerifier);
     const granted: WorkspaceScope[] = [];
     for (const uri of grant.grantedScopeUris) {
+      if (uri === WORKSPACE_IDENTITY_SCOPE_URI) continue; // U133: the identity scope grants no data
       const scope = workspaceScopeOfUri(uri);
       if (scope === null || !consent.requestedScopes.includes(scope))
         throw new WorkspaceConnectionRefusal("scope_grant_mismatch",
@@ -105,9 +107,12 @@ export class WorkspaceConnectionService {
       kind: "google-workspace", accessToken: grant.accessToken,
       ...(grant.refreshToken !== undefined ? { refreshToken: grant.refreshToken } : {}),
     };
+    const accountKey = grant.subject ? this.accountKeyOf(grant.subject) : null;
     return this.sql.transaction(() => {
       this.assertAuthority(epoch);
       this.advanceAuthority();
+      // U133: the account before this consent (a revoked record keeps it), so a different account is noted.
+      const before = this.loadRecord()?.accountKey ?? null;
       const credentialVersion = this.deps.credentials.store(this.ref(), payload);
       const now = this.now();
       return this.saveRecord({
@@ -115,8 +120,15 @@ export class WorkspaceConnectionService {
         status: "active", grantedScopes: WORKSPACE_SCOPES.filter(s => granted.includes(s)),
         credentialVersion, accessTokenExpiresAt: now + grant.expiresInSec * 1000,
         consentedAt: now, updatedAt: now,
+        accountKey, accountChangedAt: before !== null && accountKey !== null && before !== accountKey ? now : null,
       });
     });
+  }
+
+  // U133: the stored name of a Google account: a hash over a domain tag, this owner and Google's subject. It compares
+  // accounts for this owner only; the subject itself is never stored.
+  private accountKeyOf(subject: string): string {
+    return createHash("sha256").update(["lms-bot/google-account/v1", this.tenantId, this.userId, subject].join("\0")).digest("hex");
   }
 
   readback(): WorkspaceReadback {
