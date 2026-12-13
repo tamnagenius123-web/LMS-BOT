@@ -1,5 +1,6 @@
 import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
 import type { LectureComparisonData, LectureComparisonPendingReason } from "./lecture-notice-action.js";
+import type { LectureStep } from "./lecture-pipeline.js";
 
 /** Projection of stored comparisons bound to the enclosing lecture's exact transcript revision. */
 export interface StudentLectureNoticeComparison {
@@ -43,8 +44,11 @@ export interface StudentLecture {
   highlights: readonly StudentLectureHighlight[];
   highlightStatus: "unavailable" | "ready";
   noticeComparison?: StudentLectureNoticeComparison;
-  /** LV02.1: on a processing lecture whose transcription waits for the student's own speech route (강의 전사 key). */
-  waiting?: "speech_route_required";
+  /** LV02.1: on a processing lecture whose transcription waits for the student's own speech route (강의 전사 key).
+   *  U62: `speech_key_rejected` when the provider refused that key; it waits for a replaced key. */
+  waiting?: "speech_route_required" | "speech_key_rejected";
+  /** U62: on a failed lecture whose pipeline step failed: the step it stopped at. The internal failure detail stays private. */
+  stoppedAt?: LectureStep;
 }
 export interface StudentLecturesPage {
   status: "empty" | "ready" | "in_progress";

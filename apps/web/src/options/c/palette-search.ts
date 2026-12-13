@@ -17,9 +17,14 @@ const quoted = (q: string) => `‘${q.length > 24 ? q.slice(0, 24) + "…" : q}�
 const REFUSED: Record<401 | 403 | 404 | 409, string> = {
   401: "로그인이 필요해요. 설정에서 학생 계정을 다시 연결해 주세요.",
   403: "이 노트북의 자료를 볼 권한이 없어요. 설정에서 계정을 확인해 주세요.",
-  404: "노트북 선택이 바뀌었어요. 설정에서 노트북을 다시 골라 주세요.",
+  404: "선택한 노트북을 찾을 수 없어요. 설정에서 노트북을 다시 골라 주세요.",
   409: "노트북 선택이 바뀌었어요. 설정에서 노트북을 다시 골라 주세요.",
 };
+/** U70: the source-detail route answers 404 for one original it cannot read (not observed, not complete, no longer in
+ *  the selection), so only that source is named; the other hits stay. The notebook itself is not blamed: only a 409
+ *  says the selection changed. */
+export const originalRefusedLine = (title: string | null) =>
+  `${title ? `${quoted(title)} 원문을` : "이 자료의 원문을"} 지금 열 수 없어요. 다른 결과는 그대로 열 수 있어요.`;
 const FAILED: Record<"server" | "timeout" | "offline" | "invalid", string> = {
   server: "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.",
   invalid: "검색 결과를 가져오지 못했어요. 다시 시도해 주세요.",

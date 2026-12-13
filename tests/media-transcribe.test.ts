@@ -316,7 +316,7 @@ test("provider faults expose static reasons while keeping dispatch and paid-stat
   const cases: Array<{ fault: unknown; status: string; code: string; calls: number }> = [
     { fault: new ModelFault("speech_provider_required", canary), status: "speech_provider_required", code: "speech_provider_required", calls: 1 },
     { fault: new ModelFault("budget_wait", canary), status: "waiting_budget", code: "budget_wait", calls: 1 },
-    { fault: new SpeechNotCharged("reauth_required", canary), status: "partial", code: "reauth_required", calls: 1 },
+    { fault: new SpeechNotCharged("reauth_required", canary), status: "reauth_required", code: "reauth_required", calls: 1 },
     { fault: new ModelFault("invalid_output", canary), status: "partial", code: "invalid_output", calls: 2 },
     { fault: new ModelFault("provider_failed", canary), status: "partial", code: "provider_failed", calls: 2 },
     { fault: new Error(canary), status: "partial", code: "execution_failed", calls: 2 },
@@ -484,7 +484,8 @@ test("refused credentials stop the pass at once: no further chunk is dispatched 
   const bundleRef = await h.chunkedBundle();
   const denied = fixtureSpeech({ reauth: new Set([0, 1, 2]) });
   const stopped = await h.makeRun(denied.port, VERIFIED).run(input(bundleRef), "req-t1");
-  expectOk(stopped); expectStatus(stopped.value, "partial");
+  // U62: a refused key is its own outcome, so the driver parks the lecture instead of retrying the pass forever.
+  expectOk(stopped); expectStatus(stopped.value, "reauth_required");
   assert.deepEqual(stopped.value.chunks.map(c => c.status), ["failed", "pending", "pending"]);
   assert.match(stopped.value.chunks[1]!.reason ?? "", /credentials/);
   assert.deepEqual(denied.calls, [0]);

@@ -162,3 +162,15 @@ test("DP04.25: a fatal answer aborts every other in-flight read; an outside abor
   assert.ok(h.pending.every(p => p.signal.aborted));
   assert.equal(h.stats().inFlight, 0);
 });
+
+test("U57: a source the school deleted is read as cited but proposes no date and no LMS 마감 row", async () => {
+  const body = "중간고사는 2026년 12월 10일입니다.";
+  const send: typeof fetch = async () => Response.json({ sources: [
+    { kind: "notice", title: "남은 공지", artifactId: "kept", revisionId: "r1", dates: extractDateCandidates(body, null) },
+    { kind: "assignment", title: "삭제된 과제", artifactId: "gone", revisionId: "r2", dates: [], removed: true },
+  ], cursor: null });
+  const result = await loadCourseDates(["course-a"], new AbortController().signal, send);
+  assert.equal(result.unreadCourses, 0, "a removed source never makes the whole course unreadable");
+  assert.deepEqual(result.rows.map(row => row.artifactId), ["kept"]);
+  assert.deepEqual(result.deadlines ?? [], []);
+});
