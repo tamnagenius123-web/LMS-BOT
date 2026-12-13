@@ -273,7 +273,8 @@ function untilVerified(phase: LivePhase, what: string, tail = ""): Availability 
   return A("unavailable", tail ? `${text} · ${tail}` : text);
 }
 const MISSING = {
-  inbox: "공지·과제 본문을 읽어 오는 서버 기능이 아직 연결 전이에요 · 새 항목은 0이 아니라 모름",
+  // DP04.42: production always reads GET /api/student/inbox (live/boot.ts); this is a source with no inbox reader.
+  inbox: "공지·과제를 읽지 않았어요 · 새 항목은 0이 아니라 모름",
   deadlines: "시간표를 읽은 뒤 공지·과제 본문에서 날짜 후보를 찾아요",
   study: "복습 노트 초안을 지금 확인할 수 없어요",
   classes: "교시 시각이 아직 없어요 · 시간표의 요일과 교시만 알아요",
@@ -281,19 +282,25 @@ const MISSING = {
   notes: "새 노트 만들기는 아직 연결 전이에요 · 과목별 강의 노트는 설정에서 써요",
   board: "보드가 비어 있어요 · 직접 붙인 카드와 메모만 이 브라우저에 저장돼요",
   // collection.result is the per-course channel (main #789/#792): without a stored round only that round is missing.
-  run: "수집 시각·비용은 아직 연결 전이에요 · 저장된 수집 기록이 없어 과목별 결과는 모름",
-  runWithRound: "수집 시각·비용은 아직 연결 전이에요 · 과목별 결과는 마지막 수집 기록이에요 · 새 항목 수는 모름",
-  runUnscoped: "수집 시각·비용은 아직 연결 전이에요 · 저장된 수집 기록에 이 시간표의 과목이 없어 과목별 결과는 모름",
-  runReading: "수집 시각·비용은 아직 연결 전이에요 · 시간표를 확인하는 중이라 과목별 결과는 아직 모름",
-  runUnread: "수집 시각·비용은 아직 연결 전이에요 · 시간표를 읽지 못해 과목별 결과는 모름",
-  runNoTimetable: "수집 시각·비용은 아직 연결 전이에요 · 저장된 시간표가 없어 과목별 결과는 모름",
-  runNoCourse: "수집 시각·비용은 아직 연결 전이에요 · 시간표에 과목이 없어 과목별로 보여 줄 결과가 없어요",
-  needsEmpty: "학생 계정에서 할 일은 없어요 · 공지·마감에서 나올 일은 아직 연결 전이라 모름",
-  needsNoDrafts: "학생 계정에서 필요한 조치는 없어요 · 복습 노트 초안을 지금 확인할 수 없어요 · 공지·마감에서 나올 일은 아직 연결 전이라 모름",
+  // DP04.42: a round carries its own startedAt/finishedAt (roundTiming); paid runs are priced per run (GET /api/student/runs),
+  // and nothing sums them per collection round, so only that total is missing.
+  run: "저장된 수집 기록이 없어 수집 시각과 과목별 결과는 모름",
+  runTimed: "과목별 결과는 마지막 수집 기록이에요 · 수집 한 번의 비용 합계는 아직 없어요",
+  runWithRound: "이 수집 기록에는 시각이 없어요 · 과목별 결과는 마지막 수집 기록이에요 · 새 항목 수는 모름",
+  runUnscoped: "저장된 수집 기록에 이 시간표의 과목이 없어 과목별 결과는 모름",
+  runReading: "시간표를 확인하는 중이라 과목별 결과는 아직 모름",
+  runUnread: "시간표를 읽지 못해 과목별 결과는 모름",
+  runNoTimetable: "저장된 시간표가 없어 과목별 결과는 모름",
+  runNoCourse: "시간표에 과목이 없어 과목별로 보여 줄 결과가 없어요",
+  // DP04.42: notices (inbox) and date candidates (deadlines) are served and shown in their own areas; this queue holds
+  // account actions and study drafts only, so it says what it does not gather instead of calling them 연결 전.
+  needsEmpty: "학생 계정에서 할 일은 없어요 · 공지·과제와 마감 날짜 후보는 이 목록에 모으지 않아요",
+  needsNoDrafts: "학생 계정에서 필요한 조치는 없어요 · 복습 노트 초안을 지금 확인할 수 없어요 · 공지·과제와 마감 날짜 후보는 이 목록에 모으지 않아요",
 } as const;
-/** What a verified connection can read (DP03.3): the stored timetable and original notices; deadlines still lack a source. The gate's
+/** What a verified connection can read (DP03.3): the stored timetable, original notices and (DP04.42) the deadline candidates that
+ *  POST /api/student/course-notices {action:"dates"} composes from bodies — candidates, never confirmed deadlines. The gate's
  *  and the landing's '지금 바로 보이는 것' and '준비 중' come from this one value; flip it when a server capability lands. */
-export const LIVE_CAPABILITIES: Readonly<LiveCapabilities> = Object.freeze({ timetable: true, notices: true, deadlines: false });
+export const LIVE_CAPABILITIES: Readonly<LiveCapabilities> = Object.freeze({ timetable: true, notices: true, deadlines: true });
 
 function roundTiming(result?: Round) {
   if (!result?.startedAt || !result.finishedAt) return null;
@@ -312,7 +319,7 @@ function roundTiming(result?: Round) {
  *  which courses the timetable has is not known here, and the panel beside it may well be reporting them collected. */
 function runReason(o: Timetable, stored: RoundRead | null, measured: boolean): string {
   if (!stored) return MISSING.run;
-  if (measured && stored.result.startedAt && stored.result.finishedAt) return "비용은 아직 연결 전이에요 · 과목별 결과는 마지막 수집 기록이에요";
+  if (measured && stored.result.startedAt && stored.result.finishedAt) return MISSING.runTimed;
   if (measured) return MISSING.runWithRound;
   if (o === null) return MISSING.runReading;
   switch (o.status) {

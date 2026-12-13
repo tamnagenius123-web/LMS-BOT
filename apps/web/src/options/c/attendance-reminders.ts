@@ -10,6 +10,9 @@ import { esc, statusTag } from "./kit.js";
 
 const STYLE = `
 .rm-pane{margin:0 0 16px;padding:12px 16px;overflow-wrap:anywhere;word-break:keep-all}
+.rm-pane .rm-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+.rm-pane .rm-head h2{margin:0;flex:0 0 auto;max-width:100%}
+.rm-pane .rm-head span{flex:1 1 12em;min-width:0}
 .rm-pane ul{list-style:none;margin:8px 0 0;padding:0}
 .rm-pane .rm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0;border-bottom:1px dashed var(--line,#d9dce3)}
 .rm-pane .rm-row .grow{flex:1 1 240px;min-width:0}
@@ -41,7 +44,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
   }
   const fetcher = o.fetcher ?? fetch;
   let draft: ReminderWindow[] | null = null, read: ReminderRead | "checking" = "checking", expired = false;
-  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="sess-row"><h2 class="t-ui grow" id="c-rm-h">출석·마감 알림</h2>
+  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="rm-head"><h2 class="t-ui" id="c-rm-h">출석·마감 알림</h2>
     <span class="t-cap muted">알림만 보여 줘요 · 출석 처리는 하지 않아요</span></div><div data-rm-body></div><div data-rm-expired></div>
     <div data-rm-windows></div></section>`;
   const body = host.querySelector<HTMLElement>("[data-rm-body]")!, windowsHost = host.querySelector<HTMLElement>("[data-rm-windows]")!;
@@ -58,6 +61,15 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
       <span class="grow">${esc(reminderWords(r.reminder, o.courseName))}</span>${r.acknowledgedAt
         ? statusTag("ok", "확인함") : `<button type="button" class="btn btn-sm" data-rm-ack="${esc(r.reminder.key)}">확인했어요</button>`}</li>`).join("")}</ul>`;
   }
+  // DP04.38: an attendance window is stored, but the service has no attendance-mark read yet (U33's live read), so no
+  // attendance reminder can be scheduled. Say so instead of leaving the window looking like it works; never infer
+  // attendance from anything else (progress, a submitted item).
+  function paintAttendanceNote() {
+    if (read === "checking" || read.status !== "ready") return;
+    const ready = read;
+    if (!ready.setting.windows.some(w => w.kind === "attendance") || ready.receipts.some(r => r.reminder.kind === "attendance")) return;
+    body.insertAdjacentHTML("beforeend", `<p class="t-cap muted" data-rm-attendance>출석 알림은 아직 확인할 수 없어요. 출석 표시를 읽어 오는 기능이 아직 없어서 출석 알림 시간은 저장만 돼요.</p>`);
+  }
   function paintWindows() {
     const ready = read !== "checking" && read.status === "ready";
     if (!ready && !draft) { windowsHost.innerHTML = ""; return; }
@@ -71,7 +83,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
       <button type="button" class="btn btn-ghost" data-rm-add>추가</button><button type="button" class="btn" data-rm-save>저장</button></div>
       <p class="t-cap muted" role="status" data-rm-note></p>`;
   }
-  const paint = () => { paintBody(); paintExpired(); paintWindows(); };
+  const paint = () => { paintBody(); paintAttendanceNote(); paintExpired(); paintWindows(); };
   const note = (text: string) => { const n = windowsHost.querySelector<HTMLElement>("[data-rm-note]"); if (n) n.textContent = text; };
 
   async function load(command: Parameters<typeof readReminders>[0]) {
@@ -96,7 +108,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
         if (typeof result === "object" && read !== "checking" && read.status === "ready") {
           read = { ...read, receipts: read.receipts.map(r => r.reminder.key === key ? result : r) };
         }
-        paintBody(); paintExpired();
+        paintBody(); paintAttendanceNote(); paintExpired();
         if (result === "unavailable") body.insertAdjacentHTML("beforeend", `<p class="t-cap muted" role="status">확인을 저장하지 못했어요. 다시 눌러 주세요.</p>`);
         host.querySelector<HTMLElement>(`[data-rm-key="${CSS.escape(key)}"] [data-rm-ack], [data-rm-key="${CSS.escape(key)}"] .tag`)?.focus?.();
       });

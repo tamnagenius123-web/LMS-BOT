@@ -58,6 +58,8 @@
 //   O15 while the first-visit stage is up, no option's morning-drop curtain plays (?drop=1) and the day key is unspent;
 //       the control (?drop=1&onboarding=0, preview) must see the curtain, or the rule cannot be trusted
 //   O16 stage text under 18px has 4.5:1 against its nearest opaque background
+//   W42 (DP04.42, main) what the stage says a connection reads is what the gateway composes: 00 names 마감 날짜 후보 as
+//       readable now; the live gate's first-read line lists 마감 날짜 후보(확인 전); no line names a bare 마감 or 준비 중 · 마감
 //   O17 live signed-out and unverified with ?onboarding=0: a real mouse click on today's needs button opens
 //       #lms-onboarding[data-mode="gate"] holding #live-connection, and the hash never becomes #settings
 //   K1  (group keys, repair r2, r6) while the stage is up, at 00 and at its gate with focus on <body>, Ctrl+K, '/',
@@ -517,6 +519,12 @@ export async function runOnboarding(env) {
     judge("O2", f0.textElements <= maxText && f0.targets <= 6 && f0.large.includes("숭실") && f0.large.includes("LMS") && turnAt !== null && turnAt <= 3000,
       `00: text elements=${f0.textElements}/${maxText} targets=${f0.targets}/6 ≥16px has 숭실=${f0.large.includes("숭실")} LMS=${f0.large.includes("LMS")} card turned at=${turnAt === null ? "never" : Math.round(turnAt) + "ms"}`);
     judge("O15", !drop.curtain && !drop.key, `00: curtain=${drop.curtain} day key=${drop.key}`);
+    // capability lines only: the example screens' own 마감 labels are the example's, not a claim about the server
+    const claims = t => t.split("\n").filter(l => /읽을 수 있는|첫 읽기로 보이는|준비 중/.test(l));
+    const bareDeadline = t => claims(t).filter(l => l.includes("마감") && !l.includes("마감 날짜 후보"));
+    const arrival = f0.text.split("\n").find(l => l.includes("읽을 수 있는")) ?? null;
+    judge("W42", arrival === "지금 읽을 수 있는 것은 내 시간표·공지 본문·마감 날짜 후보예요 · 강의 영상은 준비 중이에요" && !bareDeadline(f0.text).length,
+      `00: arrival line=${JSON.stringify(arrival)} bare 마감=${JSON.stringify(bareDeadline(f0.text))}`);
     let clicks = 0;
     const go = async (loc, label, expect) => { clicks++; await c.click(loc); return frame(label, { moved: true, ...expect }); };
     const f1 = await go(page.locator("#lms-onboarding [data-command='advance']").first(), "01");
@@ -531,6 +539,9 @@ export async function runOnboarding(env) {
     judge("O6", fg.stageUp && fg.step === "gate" && clicks <= 6, `gate: reached=${fg.stageUp && fg.step === "gate"} in ${clicks} clicks`);
     // 04 is the stage's own gate (§10: the '필요해요' cell under the summary band), not the needs band's standalone sheet
     judge("O3", fg.mode === "stage", `gate: drawn as data-mode=${fg.mode}, not in the stage`);
+    const firstRead = fg.text.split("\n").find(l => l.startsWith("첫 읽기로 보이는 것")) ?? null;
+    judge("W42", (mode !== "live" || firstRead === "첫 읽기로 보이는 것 · 내 시간표(과목·요일·교시) · 공지 본문 · 마감 날짜 후보(확인 전)")
+      && !bareDeadline(fg.text).length && !/준비 중 · 마감/.test(fg.text), `gate: first-read line=${JSON.stringify(firstRead)} bare 마감=${JSON.stringify(bareDeadline(fg.text))}`);
     judge("O13", mode === "live" ? fg.activeIn.loginId : fg.activeIn.stage && fg.activeIn.heading, `gate: focus=${fg.active}`);
     const moves = await page.evaluate(() => window.__onbMoves.slice());
     if (opts.reduced) {

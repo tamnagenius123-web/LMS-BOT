@@ -2,7 +2,8 @@
 // course strip, rail) over only what the student's real sources say. Courses and today's meetings come from the
 // timetable (weekday + period wording, never a clock time); the connection and collection words come from core.
 // Everything without a source says so in its place with core's availability reason: new items are 모름 (never 0),
-// deadlines, the review-note draft and the agent are 연결 전. Below the summary sits the student's account panel
+// deadlines are body date candidates (확인 전) once that read answers, and the review-note draft and the agent say what
+// their own read returned (DP04.42). Below the summary sits the student's account panel
 // (ctx.ui.accountSlot) so the real surfaces are on the default route. Its holder is built once and never repainted.
 // DP03.3: the 오늘 regions carry core's data-lms-region names (the rail's panes inside their template, the course chips
 // data-lms-item), and the new-items section holds core's example slot between its head and #c-rows: built once, never

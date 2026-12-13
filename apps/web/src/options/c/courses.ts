@@ -31,7 +31,8 @@ export function initCourses(app: AppC): ViewMod {
     return s.body.split("\n").map(l => /^\[(\d+:\d+)\]\s*(.*)$/.exec(l)).filter((x): x is RegExpExecArray => !!x).map(x => ({ t: x[1] ?? "", text: x[2] ?? "" }));
   }
   /** Live: each card is what the timetable said (name, weekday + period, room) and core's collection words; new items
-   *  and deadlines are 모름 / 연결 전 until a source exists. No lecture hub: there is no video or transcript source. */
+   *  are 모름 until a stored round measures them; deadlines are body date candidates (확인 전) once that read answers
+   *  (DP04.42). No lecture hub: there is no video or transcript source. */
   /** A first collection read the course's first inventory: nothing is 'new' yet, which is a known answer, not 모름. */
   const newsRow = (c: CourseView) => c.firstCollection
     ? `<div class="row2"><span class="tag line">첫 수집</span><span class="t-cap muted cc-lh">새 항목은 다음 수집부터 세요</span></div>`
