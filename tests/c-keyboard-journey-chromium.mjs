@@ -33,12 +33,10 @@ const CONFIGS = [
   { mode: "live", width: 1440 }, { mode: "live", width: 390 },
   { mode: "live", width: 1440, theme: "dark" }, { mode: "live", width: 1440, reduced: true },
 ];
-/** Findings another lane owns: [lane, test]. */
-const PENDING = [
-  // options/c/shell.ts (single writer: DP04.17): the <main> name and the collapsed #board sidebar's brand and nav links
-  ["shell.ts owner (DP04.17)", f => /UNNAMED main/.test(f) || /^board .*UNNAMED (link|button)/.test(f)],
-  ["DP04.17 board", f => /^board refresh/.test(f)],
-];
+/** Findings another lane owns, as [lane, test]: a row here prints PENDING instead of failing until that lane lands its
+ *  fix. Empty since #1226 (DP04.17: the <main> name and the collapsed #board sidebar names) and #1231 (DP04.14: the
+ *  Workspace pane's region name); add a row only with the owning unit named. */
+const PENDING = [];
 const owner = f => PENDING.find(([, t]) => t(f))?.[0];
 
 async function open(browser, cfg, hash, scenario = "full", extra = "") {
