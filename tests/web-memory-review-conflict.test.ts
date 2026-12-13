@@ -16,12 +16,12 @@ class El extends EventTarget {
   prepend(...c: El[]) { this.children.unshift(...c); }
   replaceChildren(...c: El[]) { this.text = ""; this.children = c; }
   setAttribute() {}
-  focus() {}
+  focus() { this.ownerDocument.focused = this; }
   all(): El[] { return this.children.flatMap(c => [c, ...c.all()]); }
   button(label: string) { return this.all().find(e => e.tag === "button" && e.text === label); }
   click(label: string) { const b = this.button(label); assert.ok(b, "button " + label); b.dispatchEvent(new Event("click")); }
 }
-class Doc extends EventTarget { hidden = false; defaultView = new EventTarget(); createElement(tag: string) { return new El(this, tag); } }
+class Doc extends EventTarget { hidden = false; focused?: El; defaultView = new EventTarget(); createElement(tag: string) { return new El(this, tag); } }
 const tick = async () => { for (let i = 0; i < 5; i++) await new Promise<void>(r => setImmediate(r)); };
 
 const base = { operationId: "op-1", artifactId: "memory/1", contentHash: "h1", scope: { kind: "user" }, reason: null,
@@ -104,4 +104,28 @@ test("a proposal kept after the session ended keeps the card and offers sign-in"
   assert.match(section.textContent, /로그인이 만료되었어요/);
   assert.ok(section.button("이 문구 저장"), "the proposal's buttons stay");
   assert.equal(sent.length, 1);
+});
+
+// U106: a statement of only spaces is never sent; the pane names it and focuses the field instead of doing nothing.
+test("red: saving an edited statement of only spaces names it, focuses the field and sends nothing", async () => {
+  const { section, sent, open } = mount([page(v1)], []);
+  await open();
+  const area = section.all().find(e => e.tag === "textarea")!;
+  area.value = "   ";
+  section.click("수정한 문구 저장"); await tick();
+  assert.equal(sent.length, 0);
+  assert.match(section.textContent, /저장할 문구를 입력해 주세요\./);
+  assert.equal(section.ownerDocument.focused, area);
+});
+
+test("red: replacing the current memory with kept text of only spaces names it and sends nothing", async () => {
+  const { section, sent, open } = mount([page(v1), page(v2)], [Response.json({ ok: false }, { status: 409 })]);
+  await open();
+  await editTo(section, "내가 고친 문구");
+  const kept = typedArea(section)!;
+  kept.value = "   ";
+  section.click("내 문구로 현재 기억 바꾸기"); await tick();
+  assert.equal(sent.length, 1, "only the refused edit was sent");
+  assert.match(section.textContent, /저장할 문구를 입력해 주세요\./);
+  assert.equal(section.ownerDocument.focused, kept);
 });
