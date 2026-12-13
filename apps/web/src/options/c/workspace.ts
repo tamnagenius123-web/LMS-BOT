@@ -8,11 +8,25 @@ import {
   DraftRequestKeys, disconnectWorkspace, readAttempt, type AttemptIdentity, listCollectedEvents, pickFolders, pickRecordings, pickThreads, readWorkspace, runProof, workspaceNotice,
   type CollectedEvent, type DriveFolderChoice, type GmailThreadSummary, type Picked, type ProofKind, type RecordingChoice, type WorkspaceRead,
 } from "../../live/workspace.js";
+import type { GmailMessageSource } from "../../../../../packages/contracts/src/gmail-context.js";
 import { esc, statusTag } from "./kit.js";
 
 type Phase = "blocked" | "ready" | "running" | "done" | "failed";
 interface Op { phase: Phase; text: string; remoteId: string | null }
-interface Source { messageId: string; sourceHash: string; senderAddress: string; subject: string }
+type Source = Pick<GmailMessageSource, "messageId" | "sourceHash" | "senderAddress" | "subject" | "fromSelf">;
+/** The gateway's bound on a draft's cited sources (student-workspace.ts draftRequest). */
+const MAX_CITED = 20;
+
+/** U85: who a professor draft from this thread answers, and which mails it cites. The newest mail Gmail did not label
+ *  SENT is the one replied to; an unknown sender (no label data) is never taken for the professor. The citations are
+ *  the newest MAX_CITED mails, with the replied-to mail swapped in for the oldest of them when it is older. */
+export function draftAddressing(messages: readonly Source[]): { replyTo: Source | null; cited: { messageId: string; sourceHash: string }[] } {
+  let replyTo: Source | null = null;
+  for (const m of messages) if (m.fromSelf === false) replyTo = m;
+  let recent = messages.slice(-MAX_CITED);
+  if (replyTo && !recent.includes(replyTo)) recent = [replyTo, ...recent.slice(1)];
+  return { replyTo, cited: recent.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) };
+}
 
 const LABEL: Record<WorkspaceOperation, string> = {
   driveUpload: "Drive 업로드", gmailRead: "Gmail 스레드 읽기", professorDraft: "교수님 메일 초안", calendarCreate: "Calendar 일정",
@@ -56,7 +70,7 @@ const FOUND = "응답은 못 받았지만, 이번 요청이 Google에 반영된 
 
 export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: typeof fetch }) {
   let read: WorkspaceRead | "checking" | "preview" = o.live ? "checking" : "preview";
-  let ops = blank(), thread: { threadId: string; messages: Source[] } | null = null;
+  let ops = blank(), thread: { threadId: string; messages: Source[]; draft: ReturnType<typeof draftAddressing> } | null = null;
   let events: CollectedEvent[] | null | undefined, notice = o.live ? workspaceNotice(location.hash) : "";
   const values: Record<string, string> = {};
   const draftKeys = new DraftRequestKeys(); // U67: a retried draft keeps its request key, so Gmail holds one draft
@@ -124,7 +138,9 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
         if (!thread) return '<p class="t-cap muted set-why">먼저 스레드를 읽으면 그 메일을 근거로 초안을 만들 수 있어요.</p>';
         return form(field("to", "받는 사람", 'type="email" required') + field("subject", "제목", 'required maxlength="200"')
           + `<div class="ws-f"><label for="ws-body">본문</label><textarea id="ws-body" name="body" rows="4" required maxlength="20000">${esc(values.body ?? "")}</textarea></div>`
-          + `<p class="t-cap muted set-why">근거: 읽은 메일 ${thread.messages.length}통 · 초안만 만들고 보내지 않아요.</p>` + run("초안 만들기"));
+          + (thread.draft.replyTo ? "" : '<p class="t-cap muted set-why">이 스레드에는 교수님이 보낸 메일이 없어요 · 받는 사람을 직접 입력해 주세요.</p>')
+          + `<p class="t-cap muted set-why">근거: ${thread.messages.length > thread.draft.cited.length
+            ? `읽은 메일 ${thread.messages.length}통 중 최근 ${thread.draft.cited.length}통` : `읽은 메일 ${thread.messages.length}통`} · 초안만 만들고 보내지 않아요.</p>` + run("초안 만들기"));
       case "calendarCreate": {
         if (events === undefined) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오는 중이에요.</p>';
         if (events === null) return '<p class="t-cap muted set-why">내 캘린더 일정을 불러오지 못했어요.</p>'
@@ -208,7 +224,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
     Object.assign(values, data);
     const draft = op === "professorDraft" ? { to: [data.to], subject: data.subject, body: data.body, threadId: thread!.threadId,
-      citedSources: thread!.messages.map(m => ({ messageId: m.messageId, sourceHash: m.sourceHash })) } : null;
+      citedSources: thread!.draft.cited } : null;
     const requestKey = draft ? draftKeys.keyFor(draft) : null;
     const body = op === "driveUpload" ? { revisionId: data.revisionId, folderId: data.folderId }
       : op === "gmailRead" ? { threadId: data.threadId }
@@ -238,9 +254,11 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       if (op === "calendarCreate") held[op] = exported(result.value);
       if (op === "gmailRead") {
         const messages = (result.value.messages as Source[] | undefined) ?? [];
-        thread = { threadId: String(result.value.threadId), messages };
-        const last = messages.at(-1);
-        if (last) { values.to = last.senderAddress; values.subject = /^re:/i.test(last.subject) ? last.subject : "Re: " + last.subject; }
+        thread = { threadId: String(result.value.threadId), messages, draft: draftAddressing(messages) };
+        // U85: answer the professor's newest mail; with no such mail 받는 사람 stays empty and the form says why
+        const reply = thread.draft.replyTo, subject = (reply ?? messages.at(-1))?.subject;
+        values.to = reply?.senderAddress ?? "";
+        if (subject !== undefined) values.subject = /^re:/i.test(subject) ? subject : "Re: " + subject;
       }
       void refresh();
     });

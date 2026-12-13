@@ -118,7 +118,9 @@ function gmailMessage(raw: unknown): GmailMessage {
     throw malformed("gmail_message");
   const payload = raw.payload as GmailPart;
   return { messageId: raw.id as string, threadId: raw.threadId as string, ...sender(header(payload, "From")),
-    subject: header(payload, "Subject"), body: plainText(payload) ?? "", sentAt: new Date(Number(raw.internalDate)).toISOString() };
+    subject: header(payload, "Subject"), body: plainText(payload) ?? "", sentAt: new Date(Number(raw.internalDate)).toISOString(),
+    // U85: Gmail's own SENT label says the account sent it; without label data the sender stays unknown.
+    ...(Array.isArray(raw.labelIds) ? { fromSelf: raw.labelIds.includes("SENT") } : {}) };
 }
 
 // RFC 2822 text for a draft. Recipients must be bare addresses and no

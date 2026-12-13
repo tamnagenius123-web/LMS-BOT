@@ -192,3 +192,15 @@ test("without a calendar, window edits and stored receipts still work and schedu
   assert.equal(await call(DAY), 200);
   assert.equal(await call({ action: "list" }), 503);
 });
+
+test("U83: the list answers when the next reminder opens, so the page can list again at that moment", async () => {
+  const { call, at } = harness();
+  assert.equal((await call({ action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 60 }] })).status, 200);
+  const early = await call({ action: "list" });
+  assert.deepEqual([early.value?.receipts, early.value?.nextOpensAt], [[], "2026-12-14T17:00:00+09:00"]);
+  at("2026-12-14T17:00:00+09:00");
+  const due = await call({ action: "list" });
+  assert.deepEqual([keys(due.value), due.value?.nextOpensAt], [[["deadline:hw-1:60@2026-12-14T18:00:00+09:00", "2026-12-14T18:00:00+09:00"]], null]);
+  assert.equal((await call({ action: "set-windows", windows: [] })).status, 200);
+  assert.equal((await call({ action: "list" })).value?.nextOpensAt, null, "no window, nothing to open");
+});

@@ -151,3 +151,16 @@ test("Calendar insert is idempotent on the service's event id and never adopts a
   await assert.rejects(calendar.insert(token, "primary", eventId, other), (e: unknown) => e instanceof GoogleApiError && e.status === 409);
   assert.equal(await calendar.get(token, "primary", "absent"), null);
 });
+
+// U85: Gmail's SENT label is the account's own record that the student sent a message. A thread read carries it as
+// fromSelf, so a draft can be addressed to the professor; with no label data the sender stays unknown (no field).
+test("a thread read marks the student's own mails from Gmail's SENT label, and leaves it unknown without labels", async () => {
+  const message = (id: string, from: string, labelIds?: string[]) => ({ id, threadId: "t-1", internalDate: "1765584000000",
+    ...(labelIds ? { labelIds } : {}), payload: { mimeType: "text/plain", headers: [{ name: "From", value: from },
+      { name: "Subject", value: "Re: 과제" }], body: { data: b64("본문") } } });
+  const google = fake(() => Response.json({ id: "t-1", messages: [message("m-1", "kim@example.edu", ["INBOX", "IMPORTANT"]),
+    message("m-2", "student@example.com", ["SENT"]), message("m-3", "kim@example.edu")] }));
+  const read = await new GmailHttp(google.fetch).readThread(token, "t-1");
+  assert.deepEqual(read.map(m => [m.messageId, m.fromSelf]), [["m-1", false], ["m-2", true], ["m-3", undefined]]);
+  assert.equal("fromSelf" in read[2]!, false);
+});

@@ -41,7 +41,7 @@ function workspace(mode = "connected", lists = {}) {
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-")) return [200, { events: s.events, cursor: null }];
     if (path === "/api/student/workspace/proof/drive-upload") { s.receipts.driveUpload = "drive-file-1"; return [200, { status: "ok", driveFileId: "drive-file-1" }]; }
     if (path === "/api/student/workspace/proof/gmail-read") return (s.receipts.gmailRead = body.threadId, [200, { status: "ok", threadId: body.threadId, messages: [{ messageId: "m1",
-      threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1" }] }]);
+      threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1", fromSelf: false }] }]);
     if (path === "/api/student/workspace/proof/professor-draft") { s.receipts.professorDraft = "r-draft-1"; return [200, { status: "ok", remoteDraftId: "r-draft-1" }]; }
     if (path === "/api/student/workspace/proof/calendar-event") { s.receipts.calendarCreate = "lmsbotexam"; return [200, { status: "ok", remoteEventId: "lmsbotexam" }]; }
     if (path.startsWith("/api/student/workspace")) return [404, { status: "not_found" }];
