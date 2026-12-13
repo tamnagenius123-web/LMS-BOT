@@ -147,11 +147,16 @@ export async function textbookStep({ page, must, snap, go, courseName }) {
     const open = item.getByRole("button", { name: "매핑 검토" });
     await open.click();
     const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
+    await page.evaluate(() => { const d = document.querySelector("dialog.ar-dlg"), op = document.querySelector("[data-align-review]");
+      d.addEventListener("close", () => { const st = getComputedStyle(op); window.__f4close = { active: document.activeElement?.tagName, vis: op.checkVisibility(), inert: !!op.closest("[inert]"), disp: st.display, vv: st.visibility, rect: JSON.stringify(op.getBoundingClientRect()), hidden: !!op.closest("[hidden]"), open: [...document.querySelectorAll("dialog[open]")].length }; }); });
     await dialog.getByText(/녹음 \d+개 · 구간 \d+개/).waitFor();
     await snap(page, "textbook-review");
+    await open.evaluate(el => { window.__f4 = { el, mut: [] }; new MutationObserver(m => { window.__f4.mut.push(m.map(r => (r.target.className || r.target.tagName) + "+" + r.addedNodes.length + "-" + r.removedNodes.length).join(",")); }).observe(document.body, { childList: true, subtree: true }); document.addEventListener("focusin", e => window.__f4.mut.push("focus:" + (e.target.textContent || e.target.tagName).slice(0, 20)), true); });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
-    assert.ok(await open.evaluate(el => el === document.activeElement), "focus returns to 매핑 검토");
+    const f4 = await page.evaluate(() => ({ same: window.__f4.el === document.querySelector("[data-align-review]"), connected: window.__f4.el.isConnected, active: document.activeElement?.outerHTML.slice(0, 100), mut: window.__f4.mut.slice(-12), close: window.__f4close }));
+    if (process.env.DEBUGF4) console.log("DEBUGF4", JSON.stringify(f4));
+    assert.ok(await open.evaluate(el => el === document.activeElement), "focus returns to 매핑 검토 " + JSON.stringify(f4));
   });
   await go(page, "settings");
 }
