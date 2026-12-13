@@ -58,6 +58,10 @@ export function overlayClosed(id: number, then?: () => void): void {
   pops++; history.back();
 }
 
+/** U117: how many overlays hold history entries now (open ones plus pops still landing). A view that must correct its
+ *  own address waits for 0: changing the URL under an open overlay would close it and rewrite the overlay's entry. */
+export const overlayDepth = (): number => stack.length + pops;
+
 /** Runs `fn` once every pending pop has landed (at once when none is pending). */
 export function afterOverlayPops(fn: () => void): void { if (pops) after.push(fn); else fn(); }
 

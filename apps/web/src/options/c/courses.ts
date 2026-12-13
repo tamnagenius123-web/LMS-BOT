@@ -11,7 +11,7 @@ import type { BoardItem, Change, CourseView, Source, ViewModel } from "../../cor
 import { mountCourseLectures } from "../../course-lectures.js";
 import { mountCourseAttendance } from "./attendance.js";
 import type { AppC, ViewMod } from "./app.js";
-import { $$, anim, cState, closest, E, esc, I, keepFocus, must, PIPE, statusTag } from "./kit.js";
+import { $$, anim, cState, closest, E, esc, I, keepFocus, must, PIPE, replaceAddress, statusTag } from "./kit.js";
 import { courseCount, courseWord, measuredRatio } from "./shell.js";
 import { courseStateWords, dateWords } from "./today-words.js";
 
@@ -24,6 +24,9 @@ export function initCourses(app: AppC): ViewMod {
   if (lectures) app.life.add(lectures.dispose);
   const m = () => app.m();
   let dirty = true, cur = "", sub: string | null = null, focusHead = false;
+  // U117: a course the ready timetable does not have. The line stays until the student navigates again; keepGone carries
+  // it across the hashchange that our own location.replace fires.
+  let gone = "", keepGone = false;
   /** Back from a course page to the grid: that course's card takes focus (else it would fall to <body>). */
   let focusCard: string | null = null;
 
@@ -81,17 +84,30 @@ export function initCourses(app: AppC): ViewMod {
     const vm = m(), av = vm.availability.courses;
     const one = sub && av.state === "ok" ? vm.courses.find(x => x.id === sub) : undefined;
     if (one) { renderCourse(one, vm); return; }
+    // U117: only a ready timetable without the id counts as gone (a loading one keeps the id waiting). Focus moves only
+    // when it was in this view or nowhere, never out of the palette or a dialog the student is using.
+    let moveFocus = false;
+    if (sub && av.state === "ok") {
+      const active = document.activeElement;
+      moveFocus = !active || active === document.body || !!active.closest("#v-courses");
+      sub = null; focusHead = false; focusCard = null;
+      gone = "이 과목은 지금 시간표에 없어요 · 과목 전체를 보여 드려요";
+      ctx.ui.announce(gone);
+      // replace, not push: Back goes to where the student was before the stale address; hashchange keeps the route in step
+      replaceAddress("#courses", () => app.view === "courses" && !!gone && (keepGone = true));
+    }
     const body = av.state === "ok" ? `<div class="cgrid">${vm.courses.map(c => liveCard(c, vm)).join("")}</div>`
       : `<div class="row unknown live-gap"><div><div class="row-meta"><span class="t-label">시간표</span><span class="tag line">${av.state === "loading" ? "확인 중" : av.state === "empty" ? "비어 있음" : "볼 수 없음"}</span></div><h3>${esc(av.reason)}</h3></div>${av.state === "loading" ? "" : `${av.state === "unavailable" && ctx.ui.retryReads ? '<button class="btn btn-ghost btn-sm" type="button" data-c-retry>다시 확인</button>' : ""}<a class="btn btn-ghost btn-sm" href="#settings">설정 열기</a>`}</div>`;
     must("#v-courses").innerHTML = `<div class="view-inner">
-      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${esc([vm.term?.label, courseCount(vm), vm.run.label, measuredRatio(vm)].filter(Boolean).join(" · "))}</span></div>
-      ${body}
+      <div class="sec-h"><h2 class="t-section" id="c-courses-h" tabindex="-1">과목</h2><span class="t-cap muted">${esc([vm.term?.label, courseCount(vm), vm.run.label, measuredRatio(vm)].filter(Boolean).join(" · "))}</span></div>
+      ${gone ? `<p class="t-cap live-gone">${esc(gone)}</p>` : ""}${body}
       ${av.state === "ok" ? `<p class="t-cap muted live-why">${esc(vm.availability.run.reason)}</p>` : ""}
       ${matSection(vm)}
     </div>`;
     if (lectures) { lectures.setCourses(vm.courses); must("#v-courses .view-inner").append(lectures.panel); }
     dirty = false;
     if (focusCard) { const id = focusCard; focusCard = null; document.querySelector<HTMLElement>(`#v-courses .ccard[data-c="${CSS.escape(id)}"]`)?.focus(); }
+    if (moveFocus) document.getElementById("c-courses-h")?.focus();
   }
   function matSection(vm: ViewModel): string {
     return `<div class="sec-h hub-h"><h2 class="t-section">내 자료</h2><span class="t-mono ks muted">${vm.materials.length} · 직접 붙여넣은 공지·강의노트 · 이 브라우저에만</span><span class="r"><button class="btn btn-ghost btn-sm" type="button" data-mat-lib>자료함</button><button class="btn btn-sm" type="button" data-mat-add>자료 추가</button></span></div>
@@ -105,7 +121,7 @@ export function initCourses(app: AppC): ViewMod {
     const pct = (t: string) => Math.min(99, toSec(t) / total * 100);
     cur = cur || seg0?.timecode || "";
     must("#v-courses").innerHTML = `<div class="view-inner">
-      <div class="sec-h"><h2 class="t-section">과목</h2><span class="t-cap muted">${vm.courses.length}과목 · ${esc(vm.run.label)}</span></div>
+      <div class="sec-h"><h2 class="t-section" id="c-courses-h" tabindex="-1">과목</h2><span class="t-cap muted">${vm.courses.length}과목 · ${esc(vm.run.label)}</span></div>
       <div class="cgrid">${vm.courses.map(c => `<button class="ccard c-${c.swatch}" type="button" data-c="${c.id}">
         <div class="row2">${statusTag(cState(c), c.statusWord)}<span class="t-mono muted">${esc(c.collectedAt)}</span></div>
         <h3>${esc(c.name)}</h3>
@@ -166,12 +182,13 @@ export function initCourses(app: AppC): ViewMod {
 
   return {
     show(next) {
+      if (keepGone && !next) keepGone = false; else gone = "";
       const moved = app.live() && next !== sub, prev = sub; sub = app.live() ? next : null;
       focusHead = moved && !!sub;
       focusCard = moved && !sub && prev ? prev : null;
       if (moved || dirty || !document.querySelector("#v-courses .cgrid, #v-courses .course-page")) render();
     },
-    hide() { lectures?.clear(); dirty = true; },
+    hide() { lectures?.clear(); dirty = true; gone = ""; keepGone = false; },
     onChange(_vm: ViewModel, c: Change) {
       if (!c.scopes.some(s => ["run", "review", "materials", "inbox", "prefs"].includes(s))) return;
       if (app.view === "courses") keepFocus(must("#v-courses"), render); else dirty = true;

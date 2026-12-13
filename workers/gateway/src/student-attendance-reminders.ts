@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Reminder, ReminderListAnswer, ReminderReceipt, ReminderSubject, ReminderWindowSetting } from "../../../packages/contracts/src/attendance-reminder.js";
+import type { Reminder, ReminderListAnswer, ReminderReceipt, ReminderSubject, ReminderWindowSetting, ReminderWindowsChanged } from "../../../packages/contracts/src/attendance-reminder.js";
 import { nextReminderOpening, reminderKey, reminderStands, scheduleReminders } from "../../../packages/core/src/plugins/attendance-reminders.js";
 import type { R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
@@ -11,6 +11,9 @@ import { mayManageOwnStudentMemory } from "./student-connection.js";
 // replayed or concurrent round stores one receipt per key, and returns only the receipts
 // whose event still stands (U64). shown and acknowledge set
 // their time once. There is no attendance action and no external delivery here.
+// U116: set-windows names the setting it was edited from (base: its updatedAt, null when none was saved). A stale base,
+// or a save that loses the conditional write to another one at the same instant, answers 409 with the current setting,
+// so two devices never silently overwrite each other's windows.
 
 type Owner = { tenantId: string; userId: string };
 // authorize re-reads the session and throws AuthorityChanged once the student may no longer read their sources.
@@ -20,7 +23,7 @@ export interface AttendanceReminderDeps { bucket?: R2BucketLike; subjects?: Remi
 const key = z.string().min(1).max(512);
 const commands = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("list") }),
-  z.strictObject({ action: z.literal("set-windows"), windows: z.array(z.strictObject({
+  z.strictObject({ action: z.literal("set-windows"), base: z.string().min(1).max(64).nullable(), windows: z.array(z.strictObject({
     kind: z.enum(["attendance", "deadline"]), leadMinutes: z.number().int().min(1).max(60 * 24 * 30) })).max(8) }),
   z.strictObject({ action: z.literal("shown"), key }),
   z.strictObject({ action: z.literal("acknowledge"), key }),
@@ -38,10 +41,14 @@ class ReceiptStore {
     return found ? { value: JSON.parse(new TextDecoder().decode(await found.arrayBuffer())) as T, etag: found.etag } : null;
   }
   async setting(owner: Owner): Promise<ReminderWindowSetting> {
-    return (await this.read<ReminderWindowSetting>(`${prefix(owner)}setting.json`))?.value ?? { windows: [], updatedAt: null };
+    return (await this.settingEntry(owner))?.value ?? { windows: [], updatedAt: null };
   }
-  async writeSetting(owner: Owner, setting: ReminderWindowSetting): Promise<void> {
-    await this.bucket.put(`${prefix(owner)}setting.json`, encoder.encode(JSON.stringify(setting)));
+  settingEntry(owner: Owner) { return this.read<ReminderWindowSetting>(`${prefix(owner)}setting.json`); }
+  /** U116: written only over the exact stored object it was checked against (or only if none exists); false otherwise. */
+  async writeSetting(owner: Owner, setting: ReminderWindowSetting, etag: string | null): Promise<boolean> {
+    const written = await this.bucket.put(`${prefix(owner)}setting.json`, encoder.encode(JSON.stringify(setting)),
+      { onlyIf: etag === null ? { etagDoesNotMatch: "*" } : { etagMatches: etag } });
+    return written !== null;
   }
   async receipts(owner: Owner): Promise<ReminderReceipt[]> {
     const paths: string[] = [];
@@ -95,9 +102,15 @@ export async function handleStudentAttendanceReminders(request: Request, session
     const store = new ReceiptStore(deps.bucket);
     const now = deps.now?.() ?? new Date().toISOString();
     if (command.action === "set-windows") {
+      const stored = await store.settingEntry(owner);
+      const changed = async () => reply(409, { status: "changed", setting: await store.setting(owner) } satisfies ReminderWindowsChanged);
+      if ((stored?.value.updatedAt ?? null) !== command.base) return changed();
       const unique = new Map(command.windows.map(window => [`${window.kind}:${window.leadMinutes}`, window]));
-      const setting = { windows: [...unique.values()], updatedAt: now };
-      await store.writeSetting(owner, setting);
+      // The version moves on with every save, even two within one clock instant.
+      const prior = stored?.value.updatedAt ? Date.parse(stored.value.updatedAt) : NaN;
+      const updatedAt = Number.isNaN(prior) || Date.parse(now) > prior ? now : new Date(prior + 1).toISOString();
+      const setting = { windows: [...unique.values()], updatedAt };
+      if (!await store.writeSetting(owner, setting, stored?.etag ?? null)) return changed();
       return reply(200, { setting });
     }
     if (command.action === "shown" || command.action === "acknowledge") {

@@ -8,6 +8,12 @@ import type { ReportDeckSpec } from "../../../packages/core/src/slide-deck.js";
 const style = document.createElement("style"); style.textContent = css; document.head.append(style);
 const deck = (window as unknown as { __DECK: ReportDeckSpec }).__DECK;
 const via = (scenario: string): typeof fetch => (input, init) => fetch(`/${scenario}${String(input)}`, init);
-for (const scenario of ["passed", "lossy", "nodrive", "unconfigured"])
-  mountSlidesExport(document.getElementById(scenario)!, { deck, fetcher: via(scenario) });
-mountSlidesExport(document.getElementById("nodeck")!, { deck: null, fetcher: via("nodeck") });
+// The U102 page (u102.html) holds only the lost-answer scenarios; each page mounts the scenarios it has.
+for (const scenario of ["passed", "lossy", "nodrive", "unconfigured", "lost", "stalled", "reload"]) {
+  const host = document.getElementById(scenario);
+  // a scenario may carry its own deck (window.__DECKS): the pending attempt is kept per deck identity
+  const own = (window as unknown as { __DECKS?: Record<string, ReportDeckSpec> }).__DECKS?.[scenario];
+  if (host) mountSlidesExport(host, { deck: own ?? deck, fetcher: via(scenario) });
+}
+const none = document.getElementById("nodeck");
+if (none) mountSlidesExport(none, { deck: null, fetcher: via("nodeck") });

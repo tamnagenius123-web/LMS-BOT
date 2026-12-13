@@ -73,7 +73,21 @@ async function open({ width, height, mode, lists, hash = "#settings", before } =
   };
   /** The focused element's accessible label (button text, link text or heading), for focus assertions. */
   const focused = () => page.evaluate(() => { const a = document.activeElement; return a ? (a.textContent ?? "").trim() : ""; });
-  return { context, page, pane, op, net, ws, text, settled, focused };
+  /** U104 (WCAG 4.1.3, ARIA22): the pane's one live region, taken as a handle BEFORE an action. After the action the same
+   *  element must still be in the page and hold the new sentence; no other status node may exist in the pane. */
+  const live = async () => {
+    const region = pane.locator('[role="status"]');
+    await region.first().waitFor({ state: "attached" });
+    assert.equal(await region.count(), 1, "one live region in the pane");
+    const handle = await region.first().elementHandle();
+    return async (sentence, label) => {
+      for (let i = 0; i < 40 && !(await handle.evaluate(n => n.textContent ?? "")).includes(sentence); i++) await page.waitForTimeout(100);
+      assert.equal(await handle.evaluate(n => n.isConnected), true, `${label}: the live region that existed before is still there`);
+      assert.match(await handle.evaluate(n => n.textContent ?? ""), new RegExp(sentence.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), `${label}: it announces the change`);
+      assert.equal(await pane.locator('[role="status"], [role="alert"], [aria-live]').count(), 1, `${label}: no status node was created with its text`);
+    };
+  };
+  return { context, page, pane, op, net, ws, text, settled, focused, live };
 }
 
 const results = [], failures = [];
@@ -90,7 +104,7 @@ try {
     // 1. The status read answers 403: the pane names a forbidden account, not a generic failure, and offers nothing to retry.
     await scenario(at("1"), async () => {
       let t = await open({ width, height, before: net => net.fail(["/api/student/workspace-proof"], "403") });
-      await t.pane.getByText("이 계정으로는 Google 연결을 확인할 수 없어요. 학생 계정으로 다시 로그인해 주세요.").waitFor();
+      await t.pane.getByText("이 계정으로는 Google 연결을 확인할 수 없어요. 학생 계정으로 다시 로그인해 주세요.").first().waitFor();
       await t.pane.getByText("권한 없음").waitFor();
       assert.equal(await t.pane.getByRole("button", { name: "다시 확인" }).count(), 0, at("no retry for a forbidden account"));
       await t.settled(at("status 403")); await t.context.close();
@@ -98,13 +112,15 @@ try {
     // 2. The status read times out: unreadable, with a retry that works once the network heals; focus follows the student.
     await scenario(at("2"), async () => {
       let t = await open({ width, height, before: net => net.fail(["/api/student/workspace-proof"], "timeout") });
-      await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").waitFor();
+      await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").first().waitFor();
       const retry = t.pane.getByRole("button", { name: "다시 확인" });
       await retry.waitFor(); await t.settled(at("status timeout"));
+      const said = await t.live();
       t.net.heal();
       await retry.focus(); await t.page.keyboard.press("Enter");
       await t.pane.getByText("연결됨").waitFor();
       assert.equal(await t.focused(), "Google Workspace 연결", at("focus moves to the pane heading once the retry button is gone"));
+      await said("Drive · Gmail 초안 · Calendar를 내 Google 계정으로 실행해요.", at("connection sentence"));
       await t.settled(at("status healed")); await t.context.close();
     });
     // 3. A run answers 403: the operation fails with a named reason, the typed draft is kept, focus stays on the button.
@@ -116,8 +132,10 @@ try {
       const draft = t.op("교수님 메일 초안");
       await draft.getByLabel("본문").fill("교수님, 제출 기한을 여쭙니다.");
       t.net.fail(["/api/student/workspace/proof/professor-draft"], "403");
+      const said = await t.live();
       await draft.getByRole("button", { name: "초안 만들기" }).focus(); await t.page.keyboard.press("Enter");
       await draft.getByText("이 계정으로는 이 작업을 할 수 없어요. 학생 계정으로 다시 로그인해 주세요.").waitFor();
+      await said("교수님 메일 초안 · 이 계정으로는 이 작업을 할 수 없어요. 학생 계정으로 다시 로그인해 주세요.", at("run result"));
       await draft.getByText("실패").waitFor();
       assert.equal(await draft.getByLabel("본문").inputValue(), "교수님, 제출 기한을 여쭙니다.", at("typed draft kept"));
       assert.equal(await t.focused(), "초안 만들기", at("focus stays on the run button"));
@@ -129,8 +147,15 @@ try {
       t.net.fail(["/api/student/workspace/proof/professor-draft"], "timeout");
       await draft.getByRole("button", { name: "초안 만들기" }).click();
       await draft.getByText("응답을 받지 못해 Gmail에 초안이 만들어졌는지 알 수 없어요. 기록된 상태를 다시 읽었어요. 같은 내용으로 다시 시도해도 초안은 하나만 남아요.").waitFor(); // U67
+      // U104: the re-read repaints the pane with the same answer; the live region must not be set again
+      const quiet = await t.pane.locator('[role="status"]').evaluate(n => {
+        const seen = { n: 0 }; new MutationObserver(r => { seen.n += r.length; }).observe(n, { childList: true, characterData: true, subtree: true });
+        return (window.__u104 = seen, true);
+      });
       for (let i = 0; i < 40 && reads() <= before; i++) await t.page.waitForTimeout(100); // let the re-read land
       assert.ok(reads() > before, at("the recorded status is re-read after an unknown outcome"));
+      await t.page.waitForTimeout(300);
+      assert.equal(quiet && await t.page.evaluate(() => window.__u104.n), 0, at("an identical repaint announces nothing"));
       // A read that gets no answer is safe to repeat and says so.
       t.net.fail(["/api/student/workspace/proof/gmail-read"], "offline");
       await gmail.getByRole("button", { name: "이 스레드 읽기" }).click();
@@ -199,7 +224,7 @@ try {
   // 10. The status read never answers: the client's own 10 s timeout ends "확인 중" (no unbounded spinner).
   await scenario("1440: 10", async () => {
     const t = await open({ width: 1440, height: 900, before: net => net.fail(["/api/student/workspace-proof"], "hang") });
-    await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").waitFor({ timeout: 14_000 });
+    await t.pane.getByText("지금은 Google 연결 상태를 확인할 수 없어요.").first().waitFor({ timeout: 14_000 });
     await t.settled("hang");
   });
   assert.deepEqual(failures, [], `failing scenarios:\n${failures.join("\n")}`);

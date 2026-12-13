@@ -131,8 +131,10 @@ export class WorkspaceConnectionService {
     };
   }
 
-  // The credential version of the last token this service leased (U65: a Google 401 names that grant).
+  // The credential version and scope of the last token this service leased (U65: a Google 401 names that grant; U95: a
+  // Google missing-scope 403 names that scope).
   private leasedVersion: number | null = null;
+  private leasedScope: WorkspaceScope | null = null;
 
   /** U65: Google answered 401 to a call made with this service's last lease, so the grant is gone (revoked in Google).
    *  Marks the connection reauth_required, unless it changed since that lease (reconnected, rotated or revoked). */
@@ -146,9 +148,22 @@ export class WorkspaceConnectionService {
     });
   }
 
+  /** U95: Google answered that the last lease's token lacks its scope, so that one scope is no longer granted (the other
+   *  operations keep working). Same guard as grantRejected: only when the connection is still that leased grant. */
+  scopeRejected(): void {
+    const leased = this.leasedVersion, scope = this.leasedScope;
+    if (leased === null || scope === null) return;
+    this.sql.transaction(() => {
+      const record = this.loadRecord();
+      if (record?.status === "active" && record.credentialVersion === leased && record.grantedScopes.includes(scope))
+        this.saveRecord({ ...record, grantedScopes: record.grantedScopes.filter(s => s !== scope), updatedAt: this.now() });
+    });
+  }
+
   async leaseAccessToken(scope: WorkspaceScope): Promise<AccessTokenLease> {
     const lease = await this.lease(scope);
     this.leasedVersion = lease.credentialVersion;
+    this.leasedScope = scope;
     return lease;
   }
 

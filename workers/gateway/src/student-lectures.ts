@@ -318,7 +318,11 @@ export async function handleStudentLectures(request: Request, env: StudentLectur
         const row = await objects.get(await lectureCursorKey(owner, chain.item));
         const parsed = row ? parkedCursor.safeParse(JSON.parse(new TextDecoder().decode(row.body))) : null;
         const cursor = parsed?.success && parsed.data.tenantId === owner.tenantId ? parsed.data : null;
-        if (cursor?.state === "failed" && cursor.step) { result.status = "failed"; result.stoppedAt = cursor.step; }
+        if (cursor?.state === "failed" && cursor.step) {
+          result.status = "failed"; result.stoppedAt = cursor.step;
+          if (cursor.reason?.startsWith("gave up after ")) result.gaveUp = true; // U99
+        }
+        else if (cursor?.state === "waiting_dependency") result.waiting = "media_retrying"; // U99
         else if (cursor?.state === "blocked_source" && cursor.reason === SPEECH_ROUTE_REQUIRED) result.waiting = "speech_route_required";
         else if (cursor?.state === "blocked_source" && cursor.reason === SPEECH_KEY_REJECTED) result.waiting = "speech_key_rejected";
       }

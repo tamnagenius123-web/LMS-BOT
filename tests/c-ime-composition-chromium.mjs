@@ -7,22 +7,26 @@
 // Covered:
 // - the ⌘K palette;
 // - the notes block editor, slash menu and AI prompt;
-// - the ⌘J agent composer.
+// - the ⌘J agent composer;
+// - U105: the sign-in sheet (core's gate sheet, live app), whose own key trap runs before option C's guard: Esc and
+//   Tab while composing in LMS 아이디 and 비밀번호 neither close the sheet nor move focus, and the text is exact.
 // Synthetic preview data only; nothing leaves the process.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { mountLiveApp } from "./live-failure-injection.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url));
 const origin = "https://fixture.invalid";
 const KEYS = { Enter: 13, Escape: 27, Tab: 9, ArrowDown: 40, ArrowUp: 38 };
 
-async function open(browser, width, hash) {
+async function open(browser, width, hash, live = false) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block" });
-  await ctx.route("**/*", r => new URL(r.request().url()).pathname === "/" ? r.fulfill({ contentType: "text/html;charset=utf-8", body: html }) : r.abort());
+  if (live) await mountLiveApp(ctx, { html: html.toString("utf8"), origin });
+  else await ctx.route("**/*", r => new URL(r.request().url()).pathname === "/" ? r.fulfill({ contentType: "text/html;charset=utf-8", body: html }) : r.abort());
   const page = await ctx.newPage(); page.setDefaultTimeout(6000);
-  await page.goto(`${origin}/?mode=preview&ui=c&onboarding=0${hash}`);
+  await page.goto(live ? `${origin}/?onboarding=0${hash}` : `${origin}/?mode=preview&ui=c&onboarding=0${hash}`);
   await page.waitForSelector("#c-app");
   const cdp = await ctx.newCDPSession(page);
   const ime = {
@@ -131,13 +135,41 @@ async function composer(browser, width) {
   await ctx.close();
 }
 
+/** U105: the sign-in sheet, opened as 다시 로그인 opens it (the lms-sign-in event on the live app). */
+async function sheet(browser, width) {
+  const { ctx, page, ime } = await open(browser, width, "#settings", true);
+  await page.evaluate(() => document.dispatchEvent(new CustomEvent("lms-sign-in", { detail: { from: document.body } })));
+  const gate = page.locator('#lms-onboarding[data-mode="gate"]'); await gate.waitFor();
+  const panel = page.locator("#live-connection");
+  const id = panel.getByLabel("LMS 아이디"), password = panel.getByLabel("비밀번호");
+  if (!await id.isVisible()) await panel.getByRole("button", { name: /계정 연결|다시 연결하기/ }).first().click();
+  for (const [name, field, typed, syllable] of [["LMS 아이디", id, "2026", "학"], ["비밀번호", password, "pw", "한"]]) {
+    await field.fill(typed); await field.focus(); await page.keyboard.press("End");
+    await ime.compose(syllable);
+    assert.equal(await ime.composing(), true, `${name}: composing`);
+    for (const key of ["Escape", "Tab"]) {
+      await ime.key(key);
+      assert.equal(await gate.count(), 1, `sheet: ${key} while composing in ${name} must not close the sign-in sheet`);
+      assert.equal(await field.evaluate(f => f === document.activeElement), true, `sheet: ${key} while composing in ${name} must not move focus`);
+    }
+    await ime.commit(syllable);
+    assert.equal(await field.inputValue(), typed + syllable, `sheet: the committed text in ${name} is exact`);
+  }
+  // After the syllable is committed, Esc closes the sheet as it does for Latin input (focus is on the password field,
+  // where the sheet's own Esc rule applies unchanged).
+  await ime.key("Escape");
+  await gate.waitFor({ state: "detached" }).catch(() => {});
+  assert.equal(await gate.count(), 0, "sheet: Esc after commit still closes the sheet");
+  await ctx.close();
+}
+
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 const failures = [];
 try {
-  for (const width of [1440, 390]) for (const [name, run] of Object.entries({ palette, notes, prompt, composer })) {
+  for (const width of [1440, 390]) for (const [name, run] of Object.entries({ palette, notes, prompt, composer, sheet })) {
     try { await run(browser, width); console.log(`ok   ${name} @${width}`); }
     catch (error) { failures.push(`${name} @${width}: ${error.message.split("\n")[0]}`); console.log(`FAIL ${name} @${width}: ${error.message.split("\n")[0]}`); }
   }
 } finally { await browser.close(); }
 assert.deepEqual(failures, [], "every option C text entry holds still while a Hangul syllable is composing");
-console.log("PASS DP04.22 option C under IME composition at 1440 and 390: palette, block editor, slash menu, AI prompt, agent composer");
+console.log("PASS DP04.22 option C under IME composition at 1440 and 390: palette, block editor, slash menu, AI prompt, agent composer, sign-in sheet");
