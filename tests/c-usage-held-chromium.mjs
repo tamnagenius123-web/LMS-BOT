@@ -24,7 +24,7 @@ async function open(browser, { width, dark, reduced, usage }) {
   await page.goto(`${origin}/?ui=c&onboarding=0${dark ? "&theme=dark" : ""}#settings`);
   return { ctx, page, errors };
 }
-const READING = { day: "2026-09-15", metered: true, spentUSD: 1.5, heldUSD: 0.3, capUSD: 3, byRoute: { generation: 1.5 } };
+const READING = { day: "2026-09-15", metered: true, spentUSD: 1.5, heldUSD: 0.3, capUSD: 3, capSource: "explicit", capReached: false, byRoute: { generation: 1.5 } };
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 let n = 0;
@@ -54,7 +54,7 @@ try {
     } finally { await ctx.close(); }
   }
   // no reserved figure from the server (unmetered day): nothing is drawn for it, no zero
-  const { ctx, page } = await open(browser, { width: 1440, usage: { day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} } });
+  const { ctx, page } = await open(browser, { width: 1440, usage: { day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: 5, capSource: "default", capReached: false, byRoute: {} } });
   try {
     await page.locator("#v-settings .use").first().waitFor();
     assert.equal(await page.locator("#v-settings span.held, #v-settings .use-held").count(), 0);

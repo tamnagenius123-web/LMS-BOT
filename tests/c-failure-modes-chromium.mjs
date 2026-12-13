@@ -35,7 +35,7 @@ const GROUPS = {
     // not course-notice dates, so only the rest of the page is held to "no D-n".
     never: /D-\d/, honest: /못했어요|없어요|모름|오프라인|로그인|권한|후보/, besides: "lms-applied-calendar" },
   usage: { paths: ["/api/student/usage"], views: ["settings"],
-    empty: () => ({ day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} }),
+    empty: () => ({ day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: 5, capSource: "default", capReached: false, byRoute: {} }),
     never: /US\$0\.00(?! ·)/, honest: /확인할 수 없어요|모름|로그인|조회할 수 없어요|유료 호출 없음|오프라인/ },
   tasks: { paths: ["/api/student/tasks"], views: ["today", "calendar", "board"], empty: () => ({ generationReady: true, tasks: [] }),
     never: /최근 제안 작업 0건/, honest: /./ },
