@@ -1,5 +1,5 @@
 // DP04.6: one option C journey over the built app and the real gateway/collector (not in CI: needs Playwright + Chromium).
-//   node apps/web/build.mjs && node --import tsx tests/web-option-c-e2e-chromium.mjs [--out <dir>] [--widths 1440,390,360] [--only flow,reduced,keys,offline,expiry]
+//   node apps/web/build.mjs && node --import tsx tests/web-option-c-e2e-chromium.mjs [--out <dir>] [--widths 1440,390,360] [--only flow,reduced,keys,offline,expiry,reminders,runs,times]
 //
 // Sign-in → connect the (synthetic) school account → verified → first collection → 오늘 (needs, LCD counts, course strip) →
 // 새로 온 것 → an assignment's exact original → its draft (a draft only: nothing is ever submitted) → 캘린더 week and month →
@@ -30,13 +30,15 @@ import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
-  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep } from "./web-option-c-e2e-journey.mjs";
+  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
+  classTimesHonestStep, classTimesTargets, dueNotice, kstDate, quizDiagnosisStep, remindersStep, runHistoryStep, TIMED_COURSE } from "./web-option-c-e2e-journey.mjs";
+import { ModelFault } from "../packages/contracts/src/model.ts";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
 const OUT = flag("out", "/tmp/web-option-c-e2e");
 const WIDTHS = flag("widths", "1440,390,360").split(",").map(Number);
-const ONLY = flag("only", "flow,reduced,keys,offline,expiry").split(",");
+const ONLY = flag("only", "flow,reduced,keys,offline,expiry,reminders,runs,times").split(",");
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({ chromium } = require("playwright")); } catch { ({ chromium } = require(join(process.env.NODE_PATH ?? "/opt/node22/lib/node_modules", "playwright"))); }
@@ -89,13 +91,22 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
     ? Promise.resolve({ status: "rejected", reason: "합성 거절: 비밀번호가 맞지 않아요" }) : verify.verify(tenant, user, material) };
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
-  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0 };
+  const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0, due: null, timed: false };
   fixture.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
     const opened = await school.open(owner); if (!opened) return null;
-    const items = target => [...ITEMS[target.sourceId], ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
-      ...(state.video && target.sourceId === "synthetic-source-101" ? [LECTURE_VIDEO] : [])];
+    const items = target => [...ITEMS[target.sourceId] ?? [], ...(state.later && target.sourceId === "synthetic-source-101" ? [LATER] : []),
+      ...(state.video && target.sourceId === "synthetic-source-101" ? [LECTURE_VIDEO] : []),
+      ...(state.due && target.sourceId === "synthetic-source-101" ? [state.due] : [])];
     return { ...opened,
-      async timetable() { if (state.expired) throw new CollectionError("reauth_required"); return opened.timetable(); },
+      async timetable() {
+        if (state.expired) throw new CollectionError("reauth_required");
+        const read = await opened.timetable();
+        if (!state.timed) return read;
+        // U29.2 (b): one more course whose period label carries u-Saint's own clock time, on Monday (the page's 오늘).
+        return { ...read, capture: { ...read.capture, records: [...read.capture.records, { courseCode: TIMED_COURSE.code, title: TIMED_COURSE.title,
+          section: "01", meetings: [{ dayOfWeek: "mon", periodText: TIMED_COURSE.period, room: "합성 실험실" }] }] },
+          mappings: [...read.mappings, { term: read.term, courseCode: TIMED_COURSE.code, section: "01", service: "canvas", sourceId: TIMED_COURSE.sourceId }] };
+      },
       source: {
         async list(t) { return { items: items(t).map(({ itemId, kind, modifiedAt }) => ({ itemId, kind, modifiedAt })), nextCursor: null }; },
         async body(t, header) {
@@ -334,6 +345,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await must("courses: both synthetic courses have a card", async () => {
       for (const name of ["합성 자료구조", "합성 운영체제"]) await page.locator("#v-courses").getByText(name, { exact: true }).first().waitFor();
     });
+    await classTimesHonestStep({ page, must, go, courseId: COURSE_101 });
     await must("course lectures: 강의 조회 asks the gateway once and says honestly what is stored", async () => {
       const panel = page.getByRole("region", { name: "저장된 강의 자료" });
       await panel.getByRole("combobox").selectOption({ label: "합성 자료구조" });
@@ -359,6 +371,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await settingsSteps({ s, page, must, target, reply, snap, courseId: COURSE_101, providers, google });
     await secondDeviceStep({ s, page, browser, must, target, reply, snap, origin, width, heading: LONG_TITLE, courseId: COURSE_101 });
     await boardQuizStep({ page, must, reply, go, courseId: COURSE_101, calls: armQuiz(ownSecret, asRpc) });
+    await quizDiagnosisStep({ page, must, reply, go });
     await go(page, "settings"); // the recording steps start on 설정
     await seedCourseMaterial(s.fixture, owner, COURSE_101, "합성 전사 1");
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
@@ -410,13 +423,14 @@ async function flow(browser, width, reducedMotion = "no-preference") {
 }
 
 /** A connected, collected session through the gateway's own requests (connect + collect), the cookie in the browser. */
-async function collected(browser, width) {
+async function collected(browser, width, prep) {
   const s = await session(browser, { width });
+  prep?.(s);
   const cookie = await s.fixture.connect();
   assert.equal((await s.fixture.request("/api/student/collect", cookie, {})).status, 200);
   await s.context.addCookies([{ name: "__Host-lms-session", value: cookie.slice(cookie.indexOf("=") + 1), url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
   await s.page.goto(origin + "/?onboarding=0#today");
-  await s.page.locator("#c-hero").filter({ hasText: "시간표 2과목" }).waitFor();
+  await s.page.locator("#c-hero").filter({ hasText: /시간표 [23]과목/ }).waitFor();
   await s.page.getByRole("region", { name: "새로 온 것", exact: true }).getByRole("heading", { name: LONG_TITLE }).waitFor();
   return s;
 }
@@ -492,6 +506,49 @@ async function expiry(browser) {
   } finally { await b.close(); }
 }
 
+/** U33a: the reminder pane over a notice whose explicit deadline the real digest confirms, two days from the server's clock. */
+async function reminders(browser) {
+  const due = dueNotice(), { date, ...item } = due;
+  const s = await collected(browser, 1440, x => { x.state.due = item; });
+  try {
+    await remindersStep({ page: s.page, must, reply, go, courseName: "합성 자료구조", due: date });
+    await snap(s.page, "reminders");
+    await must("reminders: no page errors", async () => { assert.deepEqual([...s.errors], []); });
+  } finally { await s.close(); }
+}
+
+/** TF01.1–TF01.3: a failed assignment draft and the student's retry, and a collection-started study run, in 실행 기록. */
+async function runs(browser) {
+  const s = await collected(browser, 1440);
+  try {
+    const owner = await s.armDrafts();
+    const secrets = s.fixture.env.USER_SECRET, secret = secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId)));
+    let calls = 0;
+    secret.generateAssignmentDraft = asRpc(async (_tenant, _user, request) => {
+      calls++;
+      if (calls === 1) throw new ModelFault("provider_failed", "synthetic upstream 500");
+      const start = ASSIGNMENT_BODY.indexOf(QUOTE);
+      return { provider: "openai", model: "synthetic", effort: request.effort,
+        text: JSON.stringify({ body: DRAFT_BODY, evidence: [{ start, end: start + QUOTE.length, text: QUOTE }] }),
+        receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0.5, accounting: "conservative-upper-bound" },
+        settled: { route: "openai-api-key", settledUSD: 0.004, native: null, inputTokens: 10, outputTokens: 4 } };
+    });
+    // a study draft a collection round built yesterday (KST), as the study builder records it
+    recordStudyRun(s.fixture, owner, "collection-study", kstDate(-1));
+    const opener = s.page.getByRole("region", { name: "새로 온 것", exact: true }).locator("article").filter({ hasText: LONG_TITLE }).getByRole("button", { name: "본문 열기", exact: true });
+    await runHistoryStep({ page: s.page, must, reply, go, opener, dialog: s.page.getByRole("dialog", { name: "원문 보기", exact: true }),
+      draftBody: DRAFT_BODY, calls: () => calls });
+    await snap(s.page, "runs");
+    await must("runs: no page errors", async () => { assert.deepEqual([...s.errors], []); });
+  } finally { await s.close(); }
+}
+
+/** U29.2: the timetable with one more course whose period label carries u-Saint's clock time. Pending until U29.2 lands. */
+async function times(browser) {
+  const s = await collected(browser, 1440, x => { x.state.timed = true; });
+  try { await classTimesTargets({ page: s.page, target, go }); } finally { await s.close(); }
+}
+
 /** Offline mid-session, then back online. */
 async function offline(browser) {
   const s = await collected(browser, 1440), { page } = s;
@@ -542,6 +599,9 @@ try {
   if (ONLY.includes("keys")) { current = "keys-1440"; shot = 0; await keys(browser); }
   if (ONLY.includes("offline")) { current = "offline-1440"; shot = 0; await offline(browser); }
   if (ONLY.includes("expiry")) { current = "expiry-1440"; shot = 0; await expiry(browser); }
+  if (ONLY.includes("reminders")) { current = "reminders-1440"; shot = 0; await reminders(browser); }
+  if (ONLY.includes("runs")) { current = "runs-1440"; shot = 0; await runs(browser); }
+  if (ONLY.includes("times")) { current = "times-1440"; shot = 0; await times(browser); }
 } finally { await browser.close(); globalThis.fetch = originalFetch; }
 current = "server"; record("must", "the server made no outbound request", outbound === 0, `outbound=${outbound}`);
 const failed = rows.filter(r => !r.ok && r.kind === "must"), pending = rows.filter(r => !r.ok && r.kind === "target");

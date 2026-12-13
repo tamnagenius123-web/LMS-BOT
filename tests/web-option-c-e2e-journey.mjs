@@ -8,10 +8,10 @@ import { CourseMaterialLedger } from "../packages/vault/src/course-materials.ts"
 import { MaterialAnchorStore } from "../packages/vault/src/material-anchors.ts";
 
 /** The study draft's build run, as the study builder records it, so the student can rate the result (TF02). */
-export function recordStudyRun(fixture, owner, runId) {
+export function recordStudyRun(fixture, owner, runId, day = "2099-01-04") {
   const runtime = fixture.env.USER_RUNTIME.get(fixture.env.USER_RUNTIME.idFromName("gateway"));
   new TaskTelemetry(runtime.sql).record(taskRunTenant(owner), { attemptId: runId, taskType: "study-page", outcome: "success",
-    failureCause: null, route: "ssu-baze", model: "synthetic", settledUSD: 0.02, durationMs: 1500, day: "2099-01-04" });
+    failureCause: null, route: "ssu-baze", model: "synthetic", settledUSD: 0.02, durationMs: 1500, day });
   return runtime;
 }
 
@@ -75,6 +75,18 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
   });
   await snap(page, "course-notes");
   const ai = page.locator(".set-ai"), typed = "baze-fixture-0000"; // a dummy: the BAZE HTTP is faked
+  await must("settings (DP04.36): 확인하고 연결 with an empty key field says 게이트웨이 API 키를 붙여넣어 주세요, keeps focus there and sends nothing", async () => {
+    const field = ai.getByLabel("게이트웨이 API 키");
+    await field.scrollIntoViewIfNeeded();
+    await field.fill("");
+    const before = s.count("POST /api/student/ai-key");
+    await ai.getByRole("button", { name: "확인하고 연결" }).click();
+    await ai.getByText("게이트웨이 API 키를 붙여넣어 주세요.").waitFor();
+    assert.doesNotMatch(await ai.innerText(), /준비 중이에요/, "an empty key is not reported as a feature that is not ready");
+    assert.equal(await page.evaluate(() => document.activeElement?.id), "c-ai-key", "focus goes to the empty key field");
+    await page.waitForTimeout(200);
+    assert.equal(s.count("POST /api/student/ai-key"), before, "an empty key sends nothing");
+  });
   await must("settings (#951): the student's own AI key is checked at the gateway (credits read only) and never stays in the page", async () => {
     const field = ai.getByLabel("게이트웨이 API 키");
     await field.scrollIntoViewIfNeeded();
@@ -145,19 +157,13 @@ export async function textbookStep({ page, must, snap, go, courseName }) {
     const item = block.getByRole("listitem").filter({ hasText: courseName }).filter({ hasText: `교재 p.${MATERIAL_PAGE}` }).first();
     await item.waitFor({ timeout: 15_000 });
     const open = item.getByRole("button", { name: "매핑 검토" });
-    await open.evaluate(op => { const orig = HTMLElement.prototype.focus; HTMLElement.prototype.focus = function (...a) {
-      const before = document.activeElement?.tagName; orig.apply(this, a);
-      if (this === op) { const st = getComputedStyle(op); window.__f4close = { before, after: document.activeElement?.tagName, vis: op.checkVisibility(), inert: !!op.closest("[inert]"), disp: st.display, vv: st.visibility, rect: JSON.stringify(op.getBoundingClientRect()), open: document.querySelectorAll("dialog[open]").length, modal: !!document.querySelector(":modal"), dlgConnected: !!document.querySelector("dialog.ar-dlg") }; } }; });
     await open.click();
     const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
     await dialog.getByText(/녹음 \d+개 · 구간 \d+개/).waitFor();
     await snap(page, "textbook-review");
-    await open.evaluate(el => { window.__f4 = { el, mut: [] }; new MutationObserver(m => { window.__f4.mut.push(m.map(r => (r.target.className || r.target.tagName) + "+" + r.addedNodes.length + "-" + r.removedNodes.length).join(",")); }).observe(document.body, { childList: true, subtree: true }); document.addEventListener("focusin", e => window.__f4.mut.push("focus:" + (e.target.textContent || e.target.tagName).slice(0, 20)), true); });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
-    const f4 = await page.evaluate(() => ({ same: window.__f4.el === document.querySelector("[data-align-review]"), connected: window.__f4.el.isConnected, active: document.activeElement?.tagName, mut: window.__f4.mut.slice(-12), close: window.__f4close }));
-    if (process.env.DEBUGF4) console.log("DEBUGF4", JSON.stringify(f4));
-    assert.ok(await open.evaluate(el => el === document.activeElement), "focus returns to 매핑 검토 " + JSON.stringify(f4));
+    assert.ok(await open.evaluate(el => el === document.activeElement), "focus returns to 매핑 검토");
   });
   await go(page, "settings");
 }
@@ -654,5 +660,173 @@ export async function boardQuizStep({ page, must, reply, go, courseId, calls }) 
     await card.getByText("정답 · 2. 본문").waitFor();
     await card.getByText(/근거 · /).waitFor();
     } finally { if (await dialog.isVisible()) { await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" }).catch(() => {}); } }
+  });
+}
+
+// ---------- DP04.38 slice 3: features merged since the journey last grew ----------
+const KST = 9 * 3600_000;
+/** A KST calendar date `days` from the server's real clock, as YYYY-MM-DD (the reminder scheduler runs on that clock). */
+export function kstDate(days) { return new Date(Date.now() + KST + days * 86_400_000).toISOString().slice(0, 10); }
+/** U33a: a collected notice whose body states an explicit deadline two days from now at 18:00, so the real digest
+ *  confirms it on the calendar (an explicit year, date and time leave nothing open). */
+export function dueNotice() {
+  const date = kstDate(2), [y, m, d] = date.split("-").map(Number);
+  return { itemId: "notice-due", kind: "notice", title: "합성 공지: 과제 제출 기한",
+    body: `합성 과제는 ${y}년 ${m}월 ${d}일 18:00까지 제출하세요.`, modifiedAt: new Date().toISOString(), date };
+}
+
+/** U33a (F3-R14): the 출석·마감 알림 pane on 오늘, through the real reminder route, receipt store and calendar. */
+export async function remindersStep({ page, must, reply, go, courseName, due }) {
+  const pane = page.getByRole("region", { name: "출석·마감 알림", exact: true });
+  const rows = () => pane.getByRole("list", { name: "알림", exact: true }).locator("li");
+  const reload = async () => { await Promise.all([reply(page, "/api/student/attendance-reminders", x => x.request().postDataJSON()?.action === "list"), page.reload()]); await pane.waitFor(); };
+  const addWindow = async (kind, hours) => {
+    await pane.getByLabel("종류").selectOption(kind);
+    await pane.getByLabel("몇 시간 전").fill(String(hours));
+    await pane.getByRole("button", { name: "추가", exact: true }).click();
+  };
+  const save = async () => {
+    const [r] = await Promise.all([reply(page, "/api/student/attendance-reminders", x => x.request().postDataJSON()?.action === "set-windows"),
+      pane.getByRole("button", { name: "저장", exact: true }).click()]);
+    assert.equal(r.status(), 200);
+    await pane.getByText("알림 시간을 저장했어요.").waitFor();
+  };
+  await go(page, "today");
+  await must("reminders (U33a): with no window set, the pane says nothing is scheduled and that it only reminds", async () => {
+    await pane.getByText("알림 시간을 정하지 않아 예약된 알림이 없어요.", { exact: false }).waitFor();
+    assert.match(await pane.innerText(), /알림만 보여 줘요 · 출석 처리는 하지 않아요/);
+  });
+  await must("reminders (U33a): two deadline windows saved through the gateway schedule one reminder per window for the confirmed deadline", async () => {
+    await addWindow("deadline", 96); await addWindow("deadline", 72); await save();
+    await reload();
+    const [, m, d] = due.split("-").map(Number);
+    await rows().first().waitFor();
+    const texts = await rows().allInnerTexts();
+    assert.equal(texts.length, 2, texts.join(" | "));
+    assert.match(texts.join("\n"), new RegExp(`마감 알림 · ${courseName} · ${m}/${d}\\([일월화수목금토]\\) 18:00 마감 · 4일 전 알림`));
+    assert.match(texts.join("\n"), new RegExp(`마감 알림 · ${courseName} · ${m}/${d}\\([일월화수목금토]\\) 18:00 마감 · 3일 전 알림`));
+    await reload();
+    assert.equal(await rows().count(), 2, "a second read schedules nothing twice");
+  });
+  await must("reminders (U33a): the window setting persists through the gateway (a reload reads it back)", async () => {
+    const set = pane.getByRole("list", { name: "알림 시간", exact: true });
+    assert.deepEqual((await set.locator("li").allInnerTexts()).map(t => t.replace(/\s+/g, " ").trim().replace(/ 빼기$/, "")).sort(), ["마감 3일 전", "마감 4일 전"]);
+  });
+  await must("reminders (U33a): 확인했어요 records a receipt that a reload reads back", async () => {
+    const [a] = await Promise.all([reply(page, "/api/student/attendance-reminders", x => x.request().postDataJSON()?.action === "acknowledge"),
+      pane.getByRole("button", { name: "확인했어요" }).first().click()]);
+    assert.equal(a.status(), 200);
+    assert.ok((await a.json()).acknowledgedAt, "the receipt holds the acknowledgment");
+    await reload();
+    assert.equal(await pane.getByText("확인함", { exact: true }).count(), 1);
+  });
+  await must("reminders (U33a): an attendance window says attendance cannot be checked yet, and nothing claims attendance from progress", async () => {
+    await addWindow("attendance", 24); await save();
+    await reload();
+    const text = await pane.innerText();
+    assert.match(text, /출석 알림은 아직 확인할 수 없어요/, text);
+    assert.doesNotMatch(text, /출석했|출석 완료|출석 처리했|출석으로 (?:처리|인정)|진도율|수강률/, text);
+    assert.equal(await rows().count(), 2, "no attendance row is made up");
+  });
+}
+
+/** TF01.1–TF01.3: the 설정 실행 기록 pane reads the student's own runs from the real ledger. */
+export async function runHistoryStep({ page, must, reply, go, opener, dialog, draftBody, calls }) {
+  const section = dialog.getByRole("region", { name: "과제 초안" });
+  const make = section.getByRole("button", { name: "과제 원문을 내 모델에 보내 초안 만들기" });
+  await must("runs (TF01.3): a failed draft is retried by the student as a new request; the closed request is never re-sent", async () => {
+    await opener.click(); await section.waitFor();
+    const [first] = await Promise.all([reply(page, "/api/student/assignment-drafts"), make.click()]);
+    assert.equal(first.status(), 503);
+    await section.getByText("같은 요청으로 다시 시도", { exact: false }).waitFor();
+    const [again] = await Promise.all([reply(page, "/api/student/assignment-drafts"), make.click()]);
+    assert.equal(again.status(), 409, "the spent request is refused, not re-sent");
+    await section.getByText("새 요청으로 초안을 만들어요 (새 유료 호출)", { exact: false }).waitFor();
+    const [retry] = await Promise.all([reply(page, "/api/student/assignment-drafts"), make.click()]);
+    assert.equal(retry.status(), 200);
+    await section.getByText(draftBody, { exact: true }).first().waitFor();
+    assert.equal(calls(), 2, "the model saw the first request and the retry only");
+    await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" });
+  });
+  const pane = page.getByRole("region", { name: "실행 기록", exact: true });
+  const run = name => pane.getByRole("list", { name: "최근 실행" }).locator(":scope > li").filter({ hasText: name });
+  await must("runs (TF01.1, TF01.2): the failed attempt and its retry are one logical run with one charge", async () => {
+    await Promise.all([reply(page, "/api/student/runs"), go(page, "settings")]);
+    await run("과제 초안").first().waitFor();
+    assert.equal(await run("과제 초안").count(), 1, "one logical run");
+    const text = (await run("과제 초안").innerText()).replace(/\s+/g, " ");
+    assert.match(text, /시도 2회/, text);
+    const attempts = await run("과제 초안").locator(".rh-att li").allInnerTexts();
+    assert.equal(attempts.length, 2, attempts.join(" | "));
+    assert.match(attempts[0], /실패/); assert.doesNotMatch(attempts[0], /US\$0\.004/, "the failed attempt is not charged the retry's cost");
+    assert.match(attempts[1], /완료 · US\$0\.004/);
+  });
+  await must("runs (TF01.3): a study draft a collection round started says so, with its charge", async () => {
+    const text = (await run("학습 페이지").first().innerText()).replace(/\s+/g, " ");
+    assert.match(text, /학습 페이지 수집 후 자동/, text);
+    assert.match(text, /US\$0\.02/, text);
+  });
+}
+
+/** SK07.1: the student's provisional quiz diagnosis after one wrong answer (boardQuizStep answered 제목, not 본문). */
+export async function quizDiagnosisStep({ page, must, reply, go }) {
+  await must("quiz diagnosis (SK07.1): one wrong answer gives a review prompt for that item only, and no topic verdict", async () => {
+    await go(page, "board");
+    const [r] = await Promise.all([reply(page, "/api/student/quiz-diagnosis"), page.getByRole("button", { name: "내 퀴즈 진단" }).click()]);
+    assert.equal(r.status(), 200);
+    const dialog = page.getByRole("dialog", { name: "내 퀴즈 진단" });
+    try {
+      await dialog.getByText("응답에서 나온 잠정 판단이에요. 내 학습 기억에는 저장하지 않아요.").waitFor();
+      const items = await dialog.getByRole("list", { name: "문제별로 다시 볼 곳" }).locator("li").allInnerTexts();
+      assert.deepEqual(items, ["다시 볼 문제 · 합성 노트"]);
+      assert.equal(await dialog.getByText(/^잠정 판단 · /).count(), 0, "one answer never makes a topic verdict");
+    } finally { if (await dialog.isVisible()) { await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" }).catch(() => {}); } }
+  });
+}
+
+/** U29.2 (DP04.30 lane): class clock times come only from u-Saint's own period label, matched exactly ('3 교시 (10:30-11:45)').
+ *  The fixture's '1교시'/'2교시' carry no clock time, so those courses must keep saying the time is unknown. */
+export async function classTimesHonestStep({ page, must, go, courseId }) {
+  await must("courses (U29.2 honesty): a course whose period wording has no clock time shows none and its page says the time is unknown", async () => {
+    await go(page, "courses");
+    const clock = /\d{1,2}:\d{2}\s*[–~-]\s*\d{1,2}:\d{2}/;
+    const grid = (await page.locator("#v-courses").innerText()).replace(/\s+/g, " ");
+    assert.doesNotMatch(grid, clock, "an invented clock time on the course list");
+    await page.evaluate(id => { location.hash = "#courses/" + id; }, courseId);
+    const where = page.locator("#v-courses .cp-where");
+    await where.waitFor();
+    const text = (await where.innerText()).replace(/\s+/g, " ");
+    assert.match(text, /교시 시각은 아직 몰라요/, text);
+    assert.doesNotMatch(text, clock, text);
+    await go(page, "courses");
+  });
+}
+/** U29.2 (b), pending until it lands: a course whose meeting is '3 교시 (10:30-11:45)' on Monday (the page's 오늘). */
+export const TIMED_COURSE = { code: "SYN-901", title: "합성 실험설계", sourceId: "synthetic-source-901", period: "3 교시 (10:30-11:45)" };
+export async function classTimesTargets({ page, target, go }) {
+  const U29 = "U29.2 not merged (DP04.30 lane)", name = TIMED_COURSE.title;
+  const near = view => page.locator(view).getByText(name, { exact: false }).first().locator("xpath=..");
+  await target(U29, "today (U29.2): the timeline shows the class at 10:30–11:45", async () => {
+    await go(page, "today");
+    assert.match((await near("#v-today").innerText()).replace(/\s+/g, " "), /10:30\s*[–~-]\s*11:45/);
+  });
+  await target(U29, "calendar (U29.2): the week grid places the class in the 10:30 slot, not as an all-day chip", async () => {
+    await go(page, "calendar");
+    const el = page.locator("#v-calendar").getByText(name, { exact: false }).first();
+    assert.equal(await el.evaluate(e => !!e.closest("[class*=allday],[class*=all-day],[data-allday]")), false, "an all-day chip");
+    assert.match((await el.locator("xpath=..").innerText()).replace(/\s+/g, " "), /10:30/);
+  });
+  await target(U29, "courses (U29.2): the course list names the next class with 10:30", async () => {
+    await go(page, "courses");
+    // u-Saint's own label ("3 교시 (10:30-11:45)") is shown verbatim today; the target is the derived clock time
+    const text = (await near("#v-courses").innerText()).replace(/\s+/g, " ").split(TIMED_COURSE.period).join("");
+    assert.match(text, /다음 수업[^·]*10:30/, text);
+    assert.doesNotMatch(text, /교시 시각은 아직 몰라요/, text);
+  });
+  await target(U29, "citation (U29.2): u-Saint 시간표 기준 and the retrieval date are visible where times are shown", async () => {
+    for (const view of ["today", "courses"]) {
+      await go(page, view);
+      assert.match(await page.locator("#v-" + view).innerText(), /u-Saint 시간표 기준[^\n]*\d/, view);
+    }
   });
 }
