@@ -24,11 +24,11 @@ const draftHash = "a".repeat(64), draft = { artifactId: "assignment-draft/" + dr
 const quote = { sourceRef: pin, start: 3, end: 7, text: body.slice(3, 7) };
 const answer = { draftHash, draft, title: "과제 초안", body: "<img>과제 본문", evidence: [quote] };
 const note = { courseId, noteId: "c".repeat(64), revisionId: "d".repeat(64), title: answer.title, body: answer.body };
-function fixture() {
+function fixture(original = body) {
   const doc = new Doc(), dialog = doc.createElement("dialog");
   const calls: { path: string; data: Record<string, unknown>; resolve: (r: Response) => void }[] = [];
   let opened: SavedAssignmentNote | null = null, current = true;
-  const mount = () => mountAssignmentDraft(dialog as unknown as HTMLElement, { courseKey: courseId, ...pin }, body, () => current,
+  const mount = () => mountAssignmentDraft(dialog as unknown as HTMLElement, { courseKey: courseId, ...pin }, original, () => current,
     ref => { opened = ref; }, (path, init) => new Promise(resolve => calls.push({ path: String(path), data: JSON.parse(String(init?.body)), resolve })));
   const dispose = mount();
   const click = (text: string) => { const button = dialog.find(text); assert.ok(button && !button.hidden && !button.disabled);
@@ -50,6 +50,15 @@ test("paid generation and saving need separate clicks; only an exact confirmed n
   assert.deepEqual(f.calls[2]!.data, confirm.data);
   f.calls[2]!.resolve(Response.json({ note })); await tick(); assert.equal(f.opened(), null);
   f.click(open); assert.deepEqual(f.opened(), { courseId, noteId: note.noteId, revisionId: note.revisionId });
+});
+
+test("U59: a span cited from an HTML assignment body is quoted as the words the student reads", async () => {
+  const html = "<p>📚 이 <b>자료를</b> 비교하세요.</p><script>steal()</script>", raw = "<b>자료를</b>";
+  const span = { sourceRef: pin, start: html.indexOf(raw), end: html.indexOf(raw) + raw.length, text: raw };
+  const f = fixture(html); f.click(generate);
+  f.calls[0]!.resolve(Response.json({ ...answer, evidence: [span] })); await tick();
+  assert.ok(f.dialog.find("자료를"), "the cited words, without markup");
+  assert.equal(f.dialog.find(raw), undefined);
 });
 
 test("foreign source, mismatched content, split surrogate and invalid draft pin never expose a preview or enable saving", async () => {
@@ -218,4 +227,14 @@ test("after a 409 the draft request is not re-sent; the next click opens a new r
   f.click(generate);
   assert.equal(f.calls[3]!.data.retryOf, first, "every retry names the run's first request");
   assert.notEqual(f.calls[3]!.data.requestId, f.calls[2]!.data.requestId);
+});
+
+// U56: the gateway answers 422 when the stored assignment has no body text. A model call cannot fix that, so the
+// student is told why and is not offered the same request again.
+test("an assignment with no body text says so on 422 and offers no retry", async () => {
+  const f = fixture(); f.click(generate);
+  f.calls[0]!.resolve(new Response(null, { status: 422 })); await tick();
+  assert.ok(f.dialog.find("이 과제는 본문이 비어 있어서 초안을 만들 수 없어요. LMS에서 과제 원문과 첨부파일을 확인해 주세요."));
+  assert.equal(f.dialog.find(generate)?.disabled, true);
+  assert.equal(f.calls.length, 1);
 });

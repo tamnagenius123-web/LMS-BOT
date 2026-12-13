@@ -8,6 +8,7 @@ import { mountAssignmentDraft, type SavedAssignmentNote } from "../live/assignme
 import { loadStudentInboxBody, type StudentInboxRef } from "../student-inbox.js";
 import { parseNoticeClassification } from "../../../../packages/contracts/src/notice-classification.js";
 import { classificationLabels } from "../live/classification-labels.js";
+import { displayRange, htmlText, renderHtmlText } from "./html-text.js";
 
 const PAGE = 20;
 export interface Dialogs { openAdd(): void; openMaterial(id: string | null): void; openSource(ref: SourceRef): void; refresh(): void }
@@ -37,8 +38,8 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
   const matTitle = need<HTMLElement>(material, ".lms-dialog__title");
   let openId: string | null = null, page = 1, returnFocus: HTMLElement | null = null;
   let bodyRead: { controller: AbortController; sourceId: string; ref: StudentInboxRef } | null = null;
-  let closeDraft: (() => void) | undefined;
-  const cancelBody = () => { closeDraft?.(); closeDraft = undefined; bodyRead?.controller.abort(); bodyRead = null; };
+  let closeDraft: (() => void) | undefined, origin: HTMLElement | null = null;
+  const cancelBody = () => { closeDraft?.(); closeDraft = undefined; origin?.remove(); origin = null; bodyRead?.controller.abort(); bodyRead = null; };
   const currentBody = () => {
     if (!bodyRead) return false;
     const current = getModel().sources[bodyRead.sourceId]?.readRef;
@@ -95,8 +96,24 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
           if (bodyRead !== request || request.controller.signal.aborted || !source.open || !currentBody()) return;
           if (read.kind === "ready") {
             meta.textContent = read.title + " · " + s.label;
-            text.textContent = read.body;
-            if (s.kind === "assignment" && openSavedNote) {
+            // U56: a notice of attachments only is not shown blank, and a body without text offers no draft.
+            // U59: the stored body may be HTML; the student reads its text projection. A body of markup alone is empty.
+            const view = htmlText(read.body), empty = !view.text.trim(), files = read.attachmentCount;
+            if (!empty) renderHtmlText(doc, text, view);
+            else text.textContent = files ? `본문 없이 첨부파일 ${files}개` : "본문이 비어 있어요";
+            const lines = [files && !empty ? `첨부파일 ${files}개` : "",
+              empty && s.kind === "assignment" ? "본문이 없는 과제라 초안을 만들 수 없어요 · LMS에서 과제 원문과 첨부파일을 확인해 주세요" : ""]
+              .filter(Boolean);
+            if (lines.length || read.sourceUrl) {
+              origin = el("p", "lms-source__origin", lines.join(" · "));
+              if (read.sourceUrl) {
+                const link = el("a", "lms-link", "LMS에서 원문 열기 ↗");
+                link.href = read.sourceUrl; link.target = "_blank"; link.rel = "noopener noreferrer";
+                origin.append(lines.length ? " · " : "", link);
+              }
+              text.after(origin);
+            }
+            if (s.kind === "assignment" && openSavedNote && !empty) {
               closeDraft = mountAssignmentDraft(source, request.ref, read.body,
                 () => bodyRead === request && source.open && currentBody(), pin => {
                   entries.get(source)?.close(() => openSavedNote(pin));
@@ -108,7 +125,9 @@ export function createDialogs(doc: Document, getModel: () => ViewModel, getActio
               const label = checked && classificationLabels(checked).find(item => item.key === ref.inboxEvidence);
               if (label) {
                 note.textContent = label.label + " · 강조한 구간이 원문 근거예요.";
-                highlight(read.body, label.evidence.start, label.evidence.end).scrollIntoView({ block: "nearest" });
+                // The span was judged on the stored body; it marks the same words in the projection.
+                renderHtmlText(doc, text, view, displayRange(view, label.evidence.start, label.evidence.end))
+                  ?.scrollIntoView({ block: "nearest" });
               } else {
                 note.textContent = "분류 근거가 현재 원문과 일치하지 않아요. 목록을 다시 확인해 주세요.";
               }

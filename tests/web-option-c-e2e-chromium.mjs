@@ -29,7 +29,7 @@ import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
 import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
 import { asRpc } from "./secret-rpc.ts";
-import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
+import { armGoogle, armProviders, capReachedStep, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
   recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep,
   classTimesHonestStep, classTimesSteps, dueNotice, CANCEL_NOTICE, classifyingDigest, armNoticeClassification, classCancelStep, kstDate, quizDiagnosisStep,
   remindersStep, runHistoryStep, TIMED_COURSE, laterRoundItems, laterRoundStep } from "./web-option-c-e2e-journey.mjs";
@@ -183,6 +183,19 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
       { kind: "body", text: "합성 복습 본문", locator: src.locator, evidence: cite({ kind: "body" }) },
     ];
   };
+  /** DP04.47: F5-R4 markers a unit writer may emit without a professor list (no core-sentence or emphasis): distinct
+   *  words of the source's first line, each verbatim in the source (the Worker checks) and in the quote block (where
+   *  placement finds them): the first word as evidence, the second as keyword, the last (without its period) as exam point. */
+  const studyMarkers = src => {
+    const [first = ""] = src.text.split("\n").filter(Boolean);
+    const words = first.split(/\s+/).map(w => w.replace(/[.,]$/, "")).filter(Boolean);
+    const cite = { artifactId: src.artifactId, revisionId: src.revisionId, anchor: { kind: "body" } };
+    return words.length < 3 ? [] : [
+      { kind: "evidence", text: words[0], evidence: cite },
+      { kind: "keyword", text: words[1], evidence: cite },
+      { kind: "exam-point", text: words.at(-1), evidence: cite },
+    ];
+  };
   const armStudy = async owner => {
     const secret = fixture.env.USER_SECRET.get(fixture.env.USER_SECRET.idFromName(await authorityName("secret", owner.tenantId)));
     const chats = [];
@@ -197,7 +210,7 @@ async function session(browser, { width, reducedMotion = "no-preference" }) {
       const value = payload.stage === "outline" ? { units: [{ unitId: "u1", header: "합성 단원",
           memberArtifactIds: payload.members.map(m => m.artifactId), expectedSelfTest: 0, expectedCheckpoints: 0 }] }
         : payload.stage === "unit" ? { cue: "합성 단서", blocks: payload.sources.flatMap(studyBlocks),
-          summary: "합성 복습할 내용", readCheck: "확인", selfTest: [], checkpoints: [], markers: [] }
+          summary: "합성 복습할 내용", readCheck: "확인", selfTest: [], checkpoints: [], markers: payload.sources.flatMap(studyMarkers) }
         : { title: payload.courseKey === COURSE_101 ? STUDY_TITLE : OTHER_STUDY_TITLE, overview: "합성 개요" };
       return Response.json({ id: "synthetic-study-" + chats.length, object: "chat.completion", model: body.model,
         choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(value) } }],
@@ -431,7 +444,9 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal(source.text, NOTICE_BODY, "the 원문 is the stored revision of the collected notice");
       const region = mine.getByRole("region", { name: "선택한 블록의 원문" });
       await region.locator("mark").waitFor();
-      const quote = await mine.locator("[data-study-kind=quote] blockquote").first().textContent();
+      // the block's own words: U51.2 follows each marked span with its spoken label, which is not part of the quote
+      const quote = await mine.locator("[data-study-kind=quote] blockquote").first()
+        .evaluate(el => { const copy = el.cloneNode(true); copy.querySelectorAll("[data-marker-label]").forEach(n => n.remove()); return copy.textContent; });
       assert.equal(await region.locator("mark").textContent(), quote, "the cited span is the marked text");
       assert.ok(NOTICE_BODY.includes((await region.locator("p").first().textContent()).replace(/…/g, "")), "the shown 원문 is the stored text");
       await region.getByRole("button", { name: "원문 닫기" }).click();
@@ -447,8 +462,30 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       // one; the label is proven over a fixture draft in c-study-unit-chromium.
       assert.ok(await draftCard(STUDY_TITLE).getByText("생성된 해설 · 근거 없음").count() > 0, "no evidence-less block in a built draft");
     });
-    await target("U51.2 (F5-R4 markers)", "study draft: the unit's markers are rendered (F5-R4)", async () => {
-      assert.ok(await draftCard(STUDY_TITLE).locator("[data-study-marker]").count() > 0, "U51.2 renders the markers");
+    // DP04.47 (U51.2 on the journey's own draft): the round's unit carries F5-R4 markers; each is placed in the body with its
+    // label in words, the exam point has its margin note, the legend names the kinds, and the list opens each one's 원문.
+    await must("study draft (DP04.47): the round's markers are placed with spoken labels, an exam-point note, a legend and 원문 from the list", async () => {
+      const mine = draftCard(STUDY_TITLE);
+      const placed = mine.locator("[data-study-block] [data-study-marker]");
+      await placed.first().waitFor({ timeout: 10_000 });
+      const kinds = await placed.evaluateAll(nodes => nodes.map(n => n.getAttribute("data-marker-kind")));
+      for (const kind of ["keyword", "evidence", "exam-point"]) assert.ok(kinds.includes(kind), `a placed ${kind} marker: ${JSON.stringify(kinds)}`);
+      const said = await placed.evaluateAll(nodes => nodes.map(n => [n.getAttribute("data-marker-kind"), n.nextElementSibling?.matches("span.lms-sr[data-marker-label]") ? n.nextElementSibling.textContent : null]));
+      assert.deepEqual(Object.fromEntries(said), { keyword: "(대표 키워드)", evidence: "(근거·예시)", "exam-point": "(시험 포인트)" }, "each marked span is followed by its label in words");
+      const exam = await mine.locator("[data-study-block] [data-study-marker][data-marker-kind=exam-point]").first().textContent();
+      assert.equal(await mine.locator(".lms-mk-margin[data-marker-kind=exam-point]").first().textContent(), "★ 시험 포인트 · " + exam);
+      assert.equal(await mine.locator("[data-study-legend]").count(), 1, "one legend per draft card");
+      const legend = await mine.locator("[data-study-legend]").textContent();
+      for (const word of ["근거·예시", "대표 키워드", "시험 포인트"]) assert.ok(legend.includes(word), `the legend names ${word}: ${legend}`);
+      assert.equal(await mine.locator("[data-study-marker-unplaced]").count(), 0, "every marker is found verbatim in the body");
+      const list = mine.locator("details[data-study-marker-list]").first();
+      await list.locator("summary").click();
+      const row = list.locator("li[data-study-marker-item]").filter({ hasText: "대표 키워드 · " }).first();
+      const [r] = await Promise.all([reply(page, "/api/student/study-drafts", x => x.request().postDataJSON()?.action === "source"),
+        row.getByRole("button", { name: "대표 키워드 원문 보기" }).click()]);
+      assert.equal(r.status(), 200);
+      assert.equal((await r.json()).text, NOTICE_BODY, "the marker's 원문 is the stored revision of the collected notice");
+      await mine.getByRole("region", { name: "선택한 블록의 원문" }).getByRole("button", { name: "원문 닫기" }).click();
     });
     await must("study draft: the round's draft shows its generated unit and confirms only on a held key", async () => {
       const mine = draftCard(STUDY_TITLE);
@@ -554,6 +591,8 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       assert.equal(s.count("POST /api/student/collect"), collectsBeforeReauth, "re-auth never starts a collection");
     });
     await snap(page, "reauth-done");
+    await capReachedStep({ page, must, reply, go, secret: ownSecret, owner });
+    await snap(page, "cap-reached");
     await signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading: LATER.title });
     await must("no page errors, nothing left the origin", async () => {
       assert.deepEqual(s.errors, []); assert.deepEqual(s.blocked, []);

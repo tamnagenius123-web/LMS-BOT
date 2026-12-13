@@ -209,6 +209,7 @@ class DialogNode extends EventTarget {
   nodes = new Map<string, DialogNode>();
   querySelector(selector: string) { return this.nodes.get(selector) ?? null; }
   showModal() { this.open = true; }
+  replaceChildren(...children: { textContent: string }[]) { this.textContent = children.map(child => child.textContent).join(""); }
   close() { this.open = false; this.dispatchEvent(new Event("close")); }
   focus() {}
 }
@@ -218,7 +219,8 @@ test("the existing original dialog reads on explicit open and clears held and di
   for (const key of [".lms-source__meta", ".lms-source__text", ".lms-source__note"]) source.nodes.set(key, new DialogNode());
   for (const key of [".lms-dialog__body", ".lms-dialog__title"]) material.nodes.set(key, new DialogNode());
   const nodes = new Map([["#lms-add-dialog", add], ["#lms-source-dialog", source], ["#lms-material-dialog", material]]);
-  const doc = { querySelector: (key: string) => nodes.get(key), querySelectorAll: () => [], activeElement: null } as unknown as Document;
+  const doc = { querySelector: (key: string) => nodes.get(key), querySelectorAll: () => [], activeElement: null,
+    createTextNode: (text: string) => ({ textContent: text }) } as unknown as Document;
   const priorElement = globalThis.HTMLElement;
   Object.assign(globalThis, { HTMLElement: DialogNode });
   let vm: ViewModel = model(page(), { inboxEpoch: 1 });
@@ -241,10 +243,39 @@ test("the existing original dialog reads on explicit open and clears held and di
     responses[0]!(Response.json({ title: "old", body: "prior-account-body" })); await tick();
     assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
     dialogs.openSource({ sourceId: vm.inbox[0]!.sourceId });
-    responses[1]!(Response.json({ title: "current", body: "<script>plain original</script>" })); await tick();
-    assert.equal(source.querySelector(".lms-source__text")!.textContent, "<script>plain original</script>");
+    // U59: the original reads as its text projection; a script never runs and never shows.
+    responses[1]!(Response.json({ title: "current", body: "<script>alert(1)</script><p>plain original</p>" })); await tick();
+    assert.equal(source.querySelector(".lms-source__text")!.textContent, "plain original");
     vm = model(null); dialogs.refresh();
     assert.equal(source.open, false);
     assert.equal(source.querySelector(".lms-source__text")!.textContent, "");
   } finally { Object.assign(globalThis, { HTMLElement: priorElement }); }
+});
+
+test("an item the school deleted is a 학교에서 삭제됨 row with its stored body, never counted as news", async () => {
+  const base = page().courses[0]!.items[0]!;
+  const value = page({ baseline: false, courses: [
+    { courseKey: COURSE, state: "known", removals: "known", items: [
+      { ...base, title: "합성 시험 공지", artifactId: "student/synthetic/raw/gone", revisionId: "rev9", removed: true }] },
+    { courseKey: OTHER, state: "known", removals: "unknown", items: [] },
+  ] });
+  const read = await loadStudentInbox(undefined, undefined, async () => Response.json(value));
+  assert.equal(read.kind, "ready");
+  const vm = model(value);
+  assert.equal(vm.inboxRead?.label, "새 소식 0건 · 학교에서 삭제됨 1건");
+  assert.equal(vm.inboxRead?.count, 0, "a deletion is not a new item");
+  const row = vm.inbox.find(entry => entry.removed)!;
+  assert.equal(row.source.chip, "학교에서 삭제됨");
+  assert.deepEqual(row.source.readRef, { courseKey: COURSE, artifactId: "student/synthetic/raw/gone", revisionId: "rev9", epoch: 0 });
+  assert.match(vm.availability.inbox.reason, /마지막 수집에서 추가되거나 바뀐 원문과 학교 목록에서 사라진 원문이에요\./);
+  assert.match(vm.availability.inbox.reason, /1개 과목은 삭제 여부를 아직 몰라요/);
+  const html = studentInboxHtml(vm);
+  assert.match(html, /<article class="lms-inbox-entry lms-inbox-removed"><p class="t-cap">과목 A · 공지 · <b>학교에서 삭제됨<\/b><\/p><h3 class="t-title">합성 시험 공지<\/h3>/);
+  assert.match(html, /저장된 마지막 원문은 지우지 않고 남겨 두었어요/);
+  assert.match(html, /data-student-inbox-source="[^"]*gone[^"]*">본문 열기</);
+  assert.doesNotMatch(html.slice(html.indexOf("lms-inbox-removed")), /분류 모름|data-inbox-evidence/);
+  const assignment = model(page({ baseline: false, courses: [{ courseKey: COURSE, state: "known", removals: "known", items: [
+    { ...base, kind: "assignment", dueAt: "2026-12-05T14:59:59Z", removed: true }] }, { courseKey: OTHER, state: "known", items: [] }] }));
+  assert.equal(assignment.inbox[0]!.dday, null, "a deleted assignment's deadline is never counted down");
+  assert.doesNotMatch(studentInboxHtml(assignment), /LMS 마감|D-/);
 });

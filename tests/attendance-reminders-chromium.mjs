@@ -1,7 +1,8 @@
 // U33a: option C's 출석·마감 알림 pane on the live 오늘, over the built live app (DP04.8's mountLiveApp, the `full`
 // scenario) with this test's own stateful reminder route. At 1440 and 390: no window set says no reminder is scheduled;
 // a window set by keyboard alone schedules rows; an unconfirmed attendance row names its status as not confirmed; rows
-// are recorded as shown; 확인했어요 by keyboard records the acknowledgment; the DP04.27 expired state keeps window edits.
+// are recorded as shown; 확인했어요 by keyboard records the acknowledgment; the DP04.27 expired state keeps window edits;
+// U64: after the deadline moves, the route lists only the new reminder, and the pane shows the new date, not the old one.
 //   node apps/web/build.mjs && node --import tsx tests/attendance-reminders-chromium.mjs
 // Synthetic data only; nothing leaves the page's origin.
 import assert from "node:assert/strict";
@@ -16,8 +17,8 @@ const origin = "https://attendance-reminders.invalid";
 const [A] = FULL_COURSES;
 const NOW = new Date("2026-09-15T00:40:00Z");
 const ref = id => ({ tenantId: "fixture", artifactId: id, revisionId: "1" });
-const reminder = (key, kind, attendanceState) => ({ key, kind, eventKey: key, courseKey: A.id, itemId: "item", leadMinutes: 1440,
-  dueAt: "2026-09-16T18:00:00+09:00", dueTimeStated: true, opensAt: "2026-09-15T18:00:00+09:00", attendanceState, source: ref("notice"),
+const reminder = (key, kind, attendanceState, dueAt = "2026-09-16T18:00:00+09:00", opensAt = "2026-09-15T18:00:00+09:00") => ({ key, kind,
+  eventKey: key, courseKey: A.id, itemId: "item", leadMinutes: 1440, dueAt, dueTimeStated: true, opensAt, attendanceState, source: ref("notice"),
   attendanceEvidence: null });
 
 async function open(browser, width) {
@@ -101,6 +102,22 @@ try {
     await s.pane.getByText("알림 시간을 저장했어요.").waitFor();
     assert.deepEqual(s.state.windows, [{ kind: "deadline", leadMinutes: 1440 }, { kind: "attendance", leadMinutes: 120 }]);
 
+    // U64: the professor moves the deadline. The route lists only the reminder for the new time (the acknowledged one
+    // for 9/16 is superseded); after a reload the pane shows 9/17 09:00 with its own 확인했어요, and nothing for 9/16.
+    const movedKey = "deadline:hw:1440@2026-09-17T09:00:00+09:00";
+    s.state.receipts = [{ reminder: reminder(movedKey, "deadline", null, "2026-09-17T09:00:00+09:00", "2026-09-16T09:00:00+09:00"),
+      emittedAt: "x", shownAt: null, acknowledgedAt: null }];
+    await s.page.reload();
+    await s.pane.waitFor();
+    await rows.first().waitFor();
+    const moved = await rows.allInnerTexts();
+    assert.equal(moved.length, 1, moved.join(" | "));
+    assert.match(moved[0], new RegExp(`마감 알림 · ${A.name} · 9/17\\(목\\) 09:00 마감 · 1일 전 알림`));
+    assert.doesNotMatch(await s.pane.innerText(), /9\/16|확인함/);
+    await s.pane.getByRole("button", { name: "확인했어요" }).waitFor();
+    await s.page.waitForTimeout(200);
+    assert.ok(s.state.commands.some(c => c.action === "shown" && c.key === movedKey), "the moved reminder is recorded as shown");
+
     assert.ok(s.state.commands.every(c => ["list", "set-windows", "shown", "acknowledge"].includes(c.action)), "no other action is ever sent");
     assert.deepEqual(s.errors, []);
     assert.ok(await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no horizontal scroll at ${width}`);
@@ -108,5 +125,5 @@ try {
     await s.context.close();
     console.log(`ok ${width}`);
   }
-  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, at 1440 and 390.");
+  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, at 1440 and 390.");
 } finally { await browser.close(); }

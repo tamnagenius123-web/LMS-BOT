@@ -78,7 +78,7 @@ test("U46.2: the review's span locator carries the section of a material with he
 });
 
 test("U48.2: the review explains in one line why it shows no suspected typos, and never says no-key to a student with a key", async () => {
-  const note = async (typoReview?: "checked" | "no-student-key" | "not-enabled" | "failed") =>
+  const note = async (typoReview?: "checked" | "no-student-key" | "not-enabled" | "budget-wait" | "failed") =>
     alignmentReview(await alignmentFixture(tenantId, recording, transcript, { typoReview })).typoNote;
   assert.equal(await note("checked"), null);
   assert.equal(await note("no-student-key"), TYPO_REVIEW_NOTES["no-student-key"]);
@@ -86,8 +86,12 @@ test("U48.2: the review explains in one line why it shows no suspected typos, an
   assert.equal(await note("not-enabled"), TYPO_REVIEW_NOTES["not-enabled"]);
   assert.doesNotMatch(TYPO_REVIEW_NOTES["not-enabled"], /키/, "the not-enabled line never asks a student to connect a key");
   assert.equal(await note("failed"), TYPO_REVIEW_NOTES.failed);
+  // U48.4: a cap refusal says it waits for a later day, and never asks for a key the student already has.
+  assert.equal(await note("budget-wait"), TYPO_REVIEW_NOTES["budget-wait"]);
+  assert.match(TYPO_REVIEW_NOTES["budget-wait"], /오늘|내일|다음/);
+  assert.doesNotMatch(TYPO_REVIEW_NOTES["budget-wait"], /키를 연결/);
   const legacy = await alignmentFixture(tenantId, recording, transcript, { typoReview: "not-enabled" });
   delete (legacy as { typoReview?: unknown }).typoReview;
   assert.equal(alignmentReview(legacy).typoNote, TYPO_REVIEW_NOTES["not-enabled"], "a run stored before U48.2 reads as not enabled");
-  assert.equal(new Set(Object.values(TYPO_REVIEW_NOTES)).size, 3);
+  assert.equal(new Set(Object.values(TYPO_REVIEW_NOTES)).size, 4);
 });

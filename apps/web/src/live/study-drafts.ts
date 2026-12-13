@@ -1,5 +1,6 @@
 import { isSessionExpired } from "./session-expired.js";
 import { z } from "zod";
+import { displayRange, htmlText } from "../core/html-text.js";
 
 const pin = z.object({ artifactId: z.string().min(1), revisionId: z.string().min(1) });
 const seconds = z.number().nonnegative(), offset = z.int().nonnegative();
@@ -8,6 +9,7 @@ const anchor = z.discriminatedUnion("kind", [z.object({ kind: z.literal("body") 
   z.object({ kind: z.literal("page"), page: z.int().positive() }), z.object({ kind: z.literal("span"), start: offset, end: offset })]);
 // U51.1: every block names the source it came from; a block without one is shown as generated, never as a quote.
 const evidence = pin.extend({ anchor }).nullable().default(null);
+const markerKind = z.enum(["core-sentence", "memorization", "evidence", "emphasis", "keyword", "exam-point"]);
 const blockKind = z.enum(["quote", "professor-interpretation", "generated-interpretation", "body"]);
 const row = z.object({ draft: pin, title: z.string(), overview: z.string(), courseKey: z.string(), weekKey: z.string(),
   state: z.enum(["draft", "failed"]), observedAt: z.iso.datetime({ offset: true }), publication: pin.nullable(),
@@ -15,7 +17,8 @@ const row = z.object({ draft: pin, title: z.string(), overview: z.string(), cour
     body: z.array(z.object({ kind: blockKind, text: z.string(), evidence })).default([]),
     summary: z.string(), readCheck: z.string().default(""),
     selfTest: z.array(z.object({ question: z.string(), answer: z.string(), evidence })),
-    checkpoints: z.array(z.object({ text: z.string(), evidence })) })), violations: z.array(z.string()) });
+    checkpoints: z.array(z.object({ text: z.string(), evidence })),
+    markers: z.array(z.object({ kind: markerKind, text: z.string(), evidence })).default([]) })), violations: z.array(z.string()) });
 const list = z.object({ drafts: z.array(row).max(20), cursor: z.string().min(1).nullable() });
 export type DraftPage = z.infer<typeof list>;
 export type DraftPin = z.infer<typeof pin>;
@@ -69,11 +72,13 @@ const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${St
  *  the body. A page anchor has no text here (교재 p.N is named by the caller). */
 export function studyExcerpt(source: StudySource | null, at: StudyAnchor): { before: string; mark: string; after: string } | null {
   if (!source || at.kind === "page") return null;
-  const text = source.text, CONTEXT = 80, LEAD = 600;
-  if (at.kind === "span" && at.start < at.end && at.end <= text.length) {
-    const from = Math.max(0, at.start - CONTEXT), to = Math.min(text.length, at.end + CONTEXT);
-    return { before: (from ? "…" : "") + text.slice(from, at.start), mark: text.slice(at.start, at.end),
-      after: text.slice(at.end, to) + (to < text.length ? "…" : "") };
+  // U59: an HTML original reads as its text projection; the span, judged on the stored text, maps onto it.
+  const view = htmlText(source.text), text = view.text, CONTEXT = 80, LEAD = 600;
+  const span = at.kind === "span" && at.start < at.end && at.end <= source.text.length ? displayRange(view, at.start, at.end) : null;
+  if (span) {
+    const from = Math.max(0, span.start - CONTEXT), to = Math.min(text.length, span.end + CONTEXT);
+    return { before: (from ? "…" : "") + text.slice(from, span.start), mark: text.slice(span.start, span.end),
+      after: text.slice(span.end, to) + (to < text.length ? "…" : "") };
   }
   if (at.kind === "time") {
     const hit = source.segments.filter(s => s.endSeconds > at.startSeconds && s.startSeconds < at.endSeconds);
@@ -82,3 +87,9 @@ export function studyExcerpt(source: StudySource | null, at: StudyAnchor): { bef
   }
   return { before: "", mark: "", after: text.slice(0, LEAD) + (text.length > LEAD ? "…" : "") };
 }
+
+const MARKER = { "core-sentence": "핵심 문장", memorization: "암기 어휘", evidence: "근거·예시", emphasis: "교수 강조",
+  keyword: "대표 키워드", "exam-point": "시험 포인트" } as const;
+export type StudyMarkerKind = keyof typeof MARKER;
+/** U51.2: F5-R4's one meaning per marker kind, said in words so colour is never the only signal. */
+export function studyMarkerLabel(kind: StudyMarkerKind): string { return MARKER[kind]; }

@@ -3,7 +3,8 @@ import { loadMappingSummary, type MappingSummaryLoad } from "./alignment-client.
 import { sectionWords } from "./alignment-review.js";
 import type { RecordingMappingSummary } from "../../../../packages/contracts/src/offline-mapping-wire.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
-import { readStudySource, studyBlockLabel, studyExcerpt, type DraftPin, type StudyEvidence } from "./study-drafts.js";
+import { readStudySource, studyBlockLabel, studyExcerpt, studyMarkerLabel, type DraftPin, type StudyEvidence, type StudyMarkerKind } from "./study-drafts.js";
+import { HIGHLIGHTER_KINDS, placeMarkers, type MarkerPlacement } from "../../../../packages/contracts/src/study-markers.js";
 
 export function studyPageLink(vm: ViewModel): string {
   return vm.source === "live" && vm.availability.study.state !== "unavailable"
@@ -30,7 +31,15 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
     card.append(el("h2", row.title), el("p", row.courseKey + " · " + row.weekKey),
       el("p", row.overview), el("small", "초안 " + row.draft.revisionId));
     const trace = traceTo(doc, card, row.draft, announce);
+    // U51.2: a visible legend for the marker kinds on this page (F5-R4: one kind, one meaning)
+    const kinds = MARKER_ORDER.filter(k => row.units.some(u => u.markers.some(m => m.kind === k)));
+    if (kinds.length) {
+      const legend = el("p", "표시: "); legend.dataset.studyLegend = "";
+      for (const kind of kinds) { const chip = markerElement(doc, kind, studyMarkerLabel(kind)); chip.removeAttribute("data-study-marker"); legend.append(chip, " "); }
+      card.append(legend);
+    }
     for (const unit of row.units) {
+      const where = placeMarkers(unit.body, unit.markers);
       // U51.1: the whole unit in F5-R2 order, every block labelled by who said it and linked to its 원문
       const section = el("section", "");
       section.append(el("h3", unit.header));
@@ -39,8 +48,29 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
         const item = el("div", ""), kind = block.evidence ? block.kind : "generated-interpretation";
         item.dataset.studyBlock = ""; item.dataset.studyKind = kind;
         const label = el("small", studyBlockLabel(block));
-        item.append(label, kind === "quote" ? el("blockquote", block.text) : el("p", block.text), ...trace(block.evidence, studyBlockLabel(block)));
+        const spans = where.placed.filter(p => p.block === unit.body.indexOf(block));
+        const text = markedText(doc, kind === "quote" ? "blockquote" : "p", block.text, spans, unit.markers);
+        item.append(label, text, ...trace(block.evidence, studyBlockLabel(block)));
+        for (const p of spans) if (unit.markers[p.marker]!.kind === "exam-point") {
+          const note = el("p", "★ 시험 포인트 · " + unit.markers[p.marker]!.text); note.className = "lms-mk-margin"; note.dataset.markerKind = "exam-point";
+          item.append(note);
+        }
         section.append(item);
+      }
+      // every marker opens its evidence; one not found verbatim in the body is listed, never placed at a guess
+      const markerItem = (i: number) => {
+        const m = unit.markers[i]!, li = el("li", `${studyMarkerLabel(m.kind)} · ${m.text}`); li.dataset.studyMarkerItem = "";
+        li.append(" ", ...trace(m.evidence, studyMarkerLabel(m.kind))); return li;
+      };
+      if (where.placed.length) {
+        const list = el("details", ""), items = el("ul", ""); list.dataset.studyMarkerList = "";
+        list.append(el("summary", `표시 ${where.placed.length}개의 원문`), items);
+        items.append(...where.placed.map(p => markerItem(p.marker))); section.append(list);
+      }
+      if (where.unplaced.length) {
+        const box = el("div", ""), items = el("ul", ""); box.dataset.studyMarkerUnplaced = "";
+        box.append(el("p", "본문에서 같은 문장을 찾지 못한 표시예요 · 위치를 짐작해 표시하지 않았어요"), items);
+        items.append(...where.unplaced.map(markerItem)); section.append(box);
       }
       section.append(el("p", unit.summary));
       if (unit.readCheck) { const check = el("p", "읽기 확인 · " + unit.readCheck); check.className = "lms-study-readcheck"; section.append(check); }
@@ -91,6 +121,29 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
   }
 }
 
+const MARKER_ORDER: readonly StudyMarkerKind[] = ["core-sentence", "memorization", "evidence", "emphasis", "keyword", "exam-point"];
+/** One marked span: a highlighter is a <mark>, the underline, circle and star are a <span>; the class carries the colour. */
+function markerElement(doc: Document, kind: StudyMarkerKind, text: string): HTMLElement {
+  const node = doc.createElement(HIGHLIGHTER_KINDS.has(kind) ? "mark" : "span");
+  node.className = `lms-mk lms-mk--${kind}`; node.dataset.studyMarker = ""; node.dataset.markerKind = kind; node.textContent = text;
+  return node;
+}
+/** A block's text with its placed markers. Each marked span is followed by its label in words for assistive technology
+ *  (colour is never the only signal; the legend shows the same words). */
+function markedText(doc: Document, tag: "p" | "blockquote", text: string, spans: readonly MarkerPlacement[],
+  markers: readonly { kind: StudyMarkerKind; text: string }[]): HTMLElement {
+  const out = doc.createElement(tag);
+  let at = 0;
+  for (const p of [...spans].sort((a, b) => a.start - b.start)) {
+    const kind = markers[p.marker]!.kind, said = doc.createElement("span");
+    said.className = "lms-sr"; said.dataset.markerLabel = ""; said.textContent = `(${studyMarkerLabel(kind)})`;
+    out.append(text.slice(at, p.start), markerElement(doc, kind, text.slice(p.start, p.end)), said);
+    at = p.end;
+  }
+  out.append(text.slice(at));
+  return out;
+}
+
 /** U51.1: the 원문 link of one block. A page anchor is named (교재 p.N) without a read; any other evidence opens one
  *  source region per draft card, read through the draft that cites it, with the cited span marked. Closing it returns
  *  focus to the block's button. A block without evidence gets no link. */
@@ -110,7 +163,7 @@ function traceTo(doc: Document, card: HTMLElement, draft: DraftPin, announce: (v
       heading.tabIndex = -1; status.setAttribute("role", "status"); close.type = "button";
       close.addEventListener("click", () => { box.remove(); if (region === box) region = null; if (open.isConnected) open.focus(); });
       box.append(heading, status, close);
-      (open.closest("[data-study-block], [data-study-check], [data-study-quiz]") ?? card).after(box);
+      (open.closest("[data-study-block], [data-study-check], [data-study-quiz], [data-study-marker-item]") ?? card).after(box);
       region = box; heading.focus();
       const source = await readStudySource(fetch, draft, evidence);
       if (ticket !== pending || !box.isConnected) return;

@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 302 + GitHub PR merged_at timeline",
-  "units_revision": 302,
-  "total_units": 336,
+  "generated_from": "units.json revision 306 + GitHub PR merged_at timeline",
+  "units_revision": 306,
+  "total_units": 351,
   "states": {
-    "merged": 271,
-    "blocked_source": 7,
-    "unclaimed": 43,
-    "claimed": 14,
+    "merged": 279,
+    "blocked_source": 8,
+    "unclaimed": 44,
+    "claimed": 19,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 271,
+  "merged_units_on_curve": 279,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T05:35:43+09:00",
-  "merged_prs_total": 1292,
+  "last_unit_merge_kst": "2026-12-14T06:04:31+09:00",
+  "merged_prs_total": 1317,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T05:48:49+09:00",
+  "last_pr_merge_kst": "2026-12-14T06:10:05+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -68,7 +68,8 @@
     "12-14 02:00": 85,
     "12-14 03:00": 67,
     "12-14 04:00": 27,
-    "12-14 05:00": 45
+    "12-14 05:00": 57,
+    "12-14 06:00": 13
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -82,24 +83,23 @@
   "trunks": {
     "BA02": {
       "state": "merged",
-      "descendants_total": 239,
-      "descendants_not_merged": 64
+      "descendants_total": 250,
+      "descendants_not_merged": 67
     },
     "MY01": {
       "state": "merged",
-      "descendants_total": 217,
-      "descendants_not_merged": 49
+      "descendants_total": 228,
+      "descendants_not_merged": 52
     }
   },
-  "ready_to_start": [
-    "U55"
-  ],
+  "ready_to_start": [],
   "blocked_clusters": {
     "Decider exact-route conformance": 2,
     "'Sign in with ChatGPT' capabilities": 2,
     "Live SSU observation blanks": 1,
     "Cloudflare facets GA": 1,
-    "Live-caption requirement unestablished": 1
+    "Live-caption requirement unestablished": 1,
+    "(ungrouped)": 1
   },
   "blocked_cluster_units": {
     "Decider exact-route conformance": [
@@ -118,6 +118,9 @@
     ],
     "Live-caption requirement unestablished": [
       "VX08"
+    ],
+    "(ungrouped)": [
+      "U48.4"
     ]
   },
   "versions": {
@@ -238,12 +241,13 @@
       }
     },
     "1.5.0": {
-      "total": 107,
+      "total": 122,
       "states": {
         "blocked_authorization": 1,
-        "merged": 89,
-        "unclaimed": 4,
-        "claimed": 13
+        "merged": 97,
+        "unclaimed": 5,
+        "claimed": 18,
+        "blocked_source": 1
       }
     }
   },
@@ -268,7 +272,7 @@
     "1.4.0",
     "1.5.0"
   ],
-  "version_edges": 742,
+  "version_edges": 777,
   "version_order_violations": 18,
   "cross_version_flows": [
     {
@@ -304,7 +308,7 @@
     {
       "from": "0.3.0",
       "to": "1.5.0",
-      "count": 10
+      "count": 13
     },
     {
       "from": "0.4.0",
@@ -324,7 +328,7 @@
     {
       "from": "0.4.0",
       "to": "1.5.0",
-      "count": 20
+      "count": 22
     },
     {
       "from": "0.6.0",
@@ -349,7 +353,7 @@
     {
       "from": "0.6.0",
       "to": "1.5.0",
-      "count": 11
+      "count": 12
     },
     {
       "from": "0.7.0",
@@ -424,7 +428,12 @@
     {
       "from": "0.12.0",
       "to": "1.5.0",
-      "count": 17
+      "count": 23
+    },
+    {
+      "from": "0.13.0",
+      "to": "1.5.0",
+      "count": 3
     },
     {
       "from": "1.1.0",

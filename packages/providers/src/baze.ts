@@ -1,4 +1,4 @@
-import { ModelFault, ROUTES } from "../../contracts/src/model.js";
+import { ModelFault, OwnKeyLimited, ROUTES } from "../../contracts/src/model.js";
 import type {
   KeyVaultPort, ModelPort, ModelRequest, ModelResult, ReasoningEffort,
 } from "../../contracts/src/model.js";
@@ -76,15 +76,15 @@ export class BazeRateLimiter {
 // success (5xx, transport failure) has an unknown billing outcome and
 // keeps its debit.
 const NOT_CHARGED: readonly number[] = [400, 401, 402, 403, 404, 422, 429];
-// A fault carried out of the metered call so it is rethrown only after
-// its known charge (zero for NOT_CHARGED, the settled amount for a
-// billed but unusable reply) has settled.
-class SettledFault extends ModelFault {}
-const refusalOf = (status: number): SettledFault =>
-  status === 401 ? new SettledFault("reauth_required", `BAZE HTTP 401: key revoked or invalid; reconnect required`)
-  : status === 402 || status === 429
-    ? new SettledFault("budget_wait", `BAZE HTTP ${status}: ${status === 429 ? "gateway rate limit" : "credits exhausted"}; nothing substituted`)
-    : new SettledFault("provider_failed", `BAZE HTTP ${status}`);
+// A fault is carried out of the metered call as its value, so it is
+// rethrown only after its known charge (zero for NOT_CHARGED, the
+// settled amount for a billed but unusable reply) has settled.
+// BK11.1: 402 and 429 keep their own typed reason (OwnKeyLimited).
+const refusalOf = (status: number): ModelFault =>
+  status === 401 ? new ModelFault("reauth_required", `BAZE HTTP 401: key revoked or invalid; reconnect required`)
+  : status === 402 ? new OwnKeyLimited("credits_exhausted")
+  : status === 429 ? new OwnKeyLimited("rate_limited")
+  : new ModelFault("provider_failed", `BAZE HTTP ${status}`);
 const CHAT_TEMPLATE_TOKENS = 64;
 const round4 = (v: number): number => Math.round(v * 10_000) / 10_000;
 
@@ -156,10 +156,9 @@ export class BazeGatewayAdapter implements ModelPort {
       hashValue([modelId, r.task, r.effort, r.instructions, r.input, r.maxOutputTokens]),
     ]);
     const key = await this.vault.resolve(this.tenantId, this.keyRef, "ssu-baze");
-    if (!this.options.rateLimiter.tryAcquire())
-      throw new ModelFault("budget_wait",
-        `BAZE gateway rate limit (${BAZE_MEASURED_RULE.rateLimitRequests} requests / ${BAZE_MEASURED_RULE.rateLimitWindowSeconds} s per member) reached; nothing dispatched`);
-    const attempt = await this.meter.runRoutedAttempt<ModelResult | SettledFault>({
+    // The member window (BAZE_MEASURED_RULE) is full: nothing dispatched; the student waits as on the gateway's 429.
+    if (!this.options.rateLimiter.tryAcquire()) throw new OwnKeyLimited("rate_limited");
+    const attempt = await this.meter.runRoutedAttempt<ModelResult | ModelFault>({
       route: "generation", connectionId: this.options.connectionId, credentialVersion: this.options.credentialVersion,
       attemptId: "baze-generation:" + memberRequest, requestDigest,
     }, boundUSD, async () => {
@@ -212,7 +211,7 @@ export class BazeGatewayAdapter implements ModelPort {
         const native = { amount: credits, unit: "credits" };
         // A reply whose budget went entirely to reasoning was still billed.
         if (!text.trim()) return { accountedUSD, native,
-          value: new SettledFault("invalid_output", "empty response (output budget spent on reasoning); charge settled") };
+          value: new ModelFault("invalid_output", "empty response (output budget spent on reasoning); charge settled") };
         return { accountedUSD, native, value: this.resultOf(modelId, r.effort, text, body.id, inputTokens, outputTokens, accountedUSD) };
       }
       if (!text.trim()) throw new ModelFault("invalid_output", "empty response");
@@ -232,7 +231,7 @@ export class BazeGatewayAdapter implements ModelPort {
     });
     if (attempt.kind === "replayed")
       throw new ModelFault("provider_failed", `BAZE generation already admitted (${attempt.receipt.status}); no saved output`);
-    if (attempt.value instanceof SettledFault) throw attempt.value;
+    if (attempt.value instanceof ModelFault) throw attempt.value;
     return attempt.value;
   }
 

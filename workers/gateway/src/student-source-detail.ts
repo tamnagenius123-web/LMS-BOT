@@ -14,13 +14,14 @@ import { mayManageOwnStudentMemory } from "./student-connection.js";
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 class Unavailable extends Error { constructor(readonly status: 404 | 409) { super("source unavailable"); } }
 
-function sourceLink(value: string): string | null {
+/** The collected original's LMS page as a browser link, or null when it could carry a credential. */
+export function sourceLink(value: string): string | null {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password || url.port || url.hash) return null;
     // The collected body stays intact; credential-bearing locators never become browser links.
     for (const key of url.searchParams.keys())
-      if (/token|secret|pass|auth|session|credential|signature|key|ticket|^code$|^sig$|^jwt$/i.test(key)) return null;
+      if (/token|secret|pass|auth|session|credential|signature|key|ticket|verifier|^code$|^sig$|^jwt$/i.test(key)) return null;
     return url.href;
   } catch { return null; }
 }

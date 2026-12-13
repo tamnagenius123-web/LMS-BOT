@@ -1,15 +1,33 @@
 // DP04.27: a generation refused because of the student's own AI key, the same way on every generating route
 // (assignment drafts, agent proposals). reauth_required names the key: BAZE answers a revoked or invalid key with 401,
-// and the provider factory finds the credential missing or rotated. budget_wait does not: paidReply also uses it for
-// every refusal before dispatch, so it stays the route's 503. PaidCallActive is another call holding the reservation.
-import { ModelFault, PaidCallActive } from "../../../packages/contracts/src/model.js";
+// and the provider factory finds the credential missing or rotated. A plain budget_wait does not: paidReply also uses
+// it for every refusal before dispatch (the daily cap included, BK04.1), so it stays the route's 503.
+// BK11.1: the outcomes the student can act on are typed apart. Used-up credits (OwnKeyLimited "credits_exhausted")
+// are the key's problem like a revoked key: 424, no retry. The gateway's rate limit (OwnKeyLimited "rate_limited")
+// and another generation holding the paid reservation (PaidCallActive, e.g. another tab) are a bounded wait: 429
+// with the seconds to wait. Only the typed reason leaves the gateway, never a provider message.
+import { ModelFault, OwnKeyLimited, PaidCallActive } from "../../../packages/contracts/src/model.js";
+import { BAZE_MEASURED_RULE } from "../../../packages/contracts/src/baze-pricing.js";
 
 export const OWN_KEY_REFUSED_STATUS = 424;
-export type OwnKeyRefusal = "reauth_required";
+export const OWN_KEY_WAIT_STATUS = 429;
+export type OwnKeyRefusal = "reauth_required" | "credits_exhausted";
+export type OwnKeyWait = "rate_limited" | "busy_elsewhere";
+export type OwnKeyOutcome = OwnKeyRefusal | OwnKeyWait;
+// The rate limit's own window (BAZE_MEASURED_RULE: 120 requests / 60 s per member) is the longest the limit can last.
+// Another generation is bounded by the client's own wait for it; 20 s is a re-check, not a promise it has finished.
+const WAIT_SECONDS: Readonly<Record<OwnKeyWait, number>> = {
+  rate_limited: BAZE_MEASURED_RULE.rateLimitWindowSeconds, busy_elsewhere: 20 };
 
-export function ownKeyRefusal(error: unknown): OwnKeyRefusal | null {
-  return error instanceof ModelFault && !(error instanceof PaidCallActive) && error.code === "reauth_required" ? error.code : null;
+export function ownKeyRefusal(error: unknown): OwnKeyOutcome | null {
+  if (error instanceof PaidCallActive) return "busy_elsewhere";
+  if (error instanceof OwnKeyLimited) return error.limit;
+  return error instanceof ModelFault && error.code === "reauth_required" ? error.code : null;
 }
 
-/** The body every generating route answers with OWN_KEY_REFUSED_STATUS. */
-export const ownKeyRefusedBody = (reason: OwnKeyRefusal) => ({ code: "ai_key_refused", reason });
+/** The status and body every generating route answers an own-key outcome with. */
+export function ownKeyReply(outcome: OwnKeyOutcome): { status: number; body: Record<string, unknown> } {
+  return outcome === "reauth_required" || outcome === "credits_exhausted"
+    ? { status: OWN_KEY_REFUSED_STATUS, body: { code: "ai_key_refused", reason: outcome } }
+    : { status: OWN_KEY_WAIT_STATUS, body: { code: "ai_generation_wait", reason: outcome, retryAfterSeconds: WAIT_SECONDS[outcome] } };
+}

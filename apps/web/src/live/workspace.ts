@@ -13,7 +13,9 @@ import type { DriveFolderChoice, GmailThreadSummary, RecordingChoice } from "../
 export type WorkspaceRead = { status: "ready"; value: WorkspaceProofStatusResponse } | { status: "signed-out" | "forbidden" | "unreadable" };
 export type ProofKind = "drive-upload" | "gmail-read" | "professor-draft" | "calendar-event";
 /** `unknown`: the request may have reached Google but no answer came back, so the recorded status must be re-read. */
-export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string; unknown?: true };
+/** `reauth`: Google no longer honours the grant (U65), so the connection itself now says reconnect; re-read it. */
+export type ProofResult = { status: "done"; value: Record<string, unknown> } | { status: "failed"; reason: string; unknown?: true; reauth?: true };
+const reauthCode = (data: Record<string, unknown>) => data.code === "reauth_required" || data.code === "credential_missing";
 
 const STATUSES = ["verified", "synthetic", "missing", "revoked", "unavailable"];
 const REASONS = ["oauth_app_not_configured", "not_connected", "revoked", "reauth_required", "scope_not_granted",
@@ -79,7 +81,7 @@ export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof f
     if (response.status === 403) return { status: "failed", reason: FORBIDDEN_RUN };
     if (response.status === 400) return { status: "failed", reason: "입력한 값을 확인해 주세요." };
     if (response.status === 404) return { status: "failed", reason: "그 일정을 내 캘린더에서 찾지 못했어요." };
-    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "요청을 처리하지 않았어요." };
+    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "요청을 처리하지 않았어요.", ...reauthCode(data) ? { reauth: true as const } : {} };
     if (response.status === 502) return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).` };
     if (response.status === 503) return { status: "failed", reason: data.reason === "oauth_app_not_configured"
       ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
@@ -118,7 +120,7 @@ export function workspaceNotice(hash: string): string {
 // ---------- pickers (GET/POST /api/student/workspace/pick/*): the inputs a student chooses, never typed ids ----------
 export type { DriveFolderChoice, GmailThreadSummary, RecordingChoice };
 /** `retry`: whether reading the list again can help (not after a refusal or a forbidden account). */
-export type Picked<T> = { status: "ok"; items: T[] } | { status: "failed"; reason: string; retry: boolean };
+export type Picked<T> = { status: "ok"; items: T[] } | { status: "failed"; reason: string; retry: boolean; reauth?: true };
 
 async function pick<T>(path: string, key: string, method: "GET" | "POST", fetcher: typeof fetch): Promise<Picked<T>> {
   try {
@@ -127,7 +129,7 @@ async function pick<T>(path: string, key: string, method: "GET" | "POST", fetche
     const data = await response.json().catch(() => ({})) as Record<string, unknown>;
     if (response.ok && data.status === "ok" && Array.isArray(data[key])) return { status: "ok", items: data[key] as T[] };
     if (response.status === 403) return { status: "failed", reason: "이 계정으로는 목록을 볼 수 없어요. 학생 계정으로 다시 로그인해 주세요.", retry: false };
-    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "목록을 불러오지 않았어요.", retry: false };
+    if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "목록을 불러오지 않았어요.", retry: false, ...reauthCode(data) ? { reauth: true as const } : {} };
     if (response.status === 502) return { status: "failed", reason: `Google이 목록 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).`, retry: true };
     return { status: "failed", reason: "지금은 목록을 불러올 수 없어요.", retry: true };
   } catch { return { status: "failed", reason: OFFLINE, retry: true }; }
