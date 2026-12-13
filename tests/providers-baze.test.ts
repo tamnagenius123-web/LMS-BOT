@@ -86,7 +86,7 @@ const bazeConn = (over: Partial<ProviderConnection> = {}): ProviderConnection =>
   credentialVersion: 1, status: "active", capabilityObservations: {},
   pricingRevision: null, routeRevision: 1, ...over,
 });
-function setup(http: typeof fetch, baze?: { modelId: string; profiles: BazeProfilePort }) {
+function setup(http: typeof fetch, baze?: { models: Readonly<Record<"low" | "medium" | "high", string>>; profiles: BazeProfilePort }) {
   const { sql, close } = nodeSqlitePort();
   const credentials = new ProviderCredentialVault(sql, masterKeyFromBase64(KEY, "test-v1"));
   const meter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, { subBudgetsUSD: { generation: 5 } });
@@ -104,12 +104,13 @@ const request = (over: Partial<ModelRequest> = {}): ModelRequest => ({
   tenantId: "tenant-a", requestId: "req-1", task: "daily-chat", effort: "low",
   instructions: "Answer briefly.", input: "hello", maxOutputTokens: 64, ...over,
 });
+const allEfforts = (model: string) => ({ low: model, medium: model, high: model });
 const isFault = (code: ModelFault["code"]) => (error: unknown) =>
   error instanceof ModelFault && error.code === code;
 
 test("generation dispatches through the user's own BAZE connection; settlement is the gateway-reported billing", async () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
-  const s = setup(fake.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s = setup(fake.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     const result = await s.factory.modelPort(s.conn).generate(request());
     assert.equal(result.provider, "ssu-baze"); // never reported as a direct OpenAI call
@@ -123,8 +124,8 @@ test("generation dispatches through the user's own BAZE connection; settlement i
     assert.equal(fake.calls[0]!.url, BAZE_CHAT_URL);
     assert.equal(fake.calls[0]!.authorization, `Bearer ${BAZE_KEY}`); // the user's own key only
     assert.equal(fake.calls[0]!.payload.model, CHAT_MODEL);
-    assert.equal("effort" in fake.calls[0]!.payload, false);
-    assert.deepEqual(Object.keys(fake.calls[0]!.payload).sort(), ["max_tokens", "messages", "model"]);
+    assert.equal(fake.calls[0]!.payload.reasoning_effort, "high"); // BK11: always high
+    assert.deepEqual(Object.keys(fake.calls[0]!.payload).sort(), ["max_tokens", "messages", "model", "reasoning_effort"]);
     const receipts = s.meter.receipts(DAY);
     assert.equal(receipts.length, 1);
     const r = receipts[0]!;
@@ -141,7 +142,7 @@ test("generation dispatches through the user's own BAZE connection; settlement i
 
 test("the BAZE port exposes no decision surface: Jev is not a fallback and the Decider is not here", async () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
-  const s = setup(fake.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s = setup(fake.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     const port = s.factory.modelPort(s.conn) as { choose?: unknown };
     assert.equal(port.choose, undefined);
@@ -160,7 +161,7 @@ test("the factory refuses BAZE binding when the composition root configured no c
 test("a model with no current pricing profile is off the allowlist: refused before any dispatch", async () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
   const empty: BazeProfilePort = { profileFor: () => null };
-  const s = setup(fake.http, { modelId: "fixture-unpriced-1", profiles: empty });
+  const s = setup(fake.http, { models: allEfforts("fixture-unpriced-1"), profiles: empty });
   try {
     await assert.rejects(s.factory.modelPort(s.conn).generate(request()), isFault("invalid_input"));
     assert.equal(fake.calls.length, 0);
@@ -184,7 +185,7 @@ test("the rate limiter admits 120 dispatches per 60 s per member and no more, by
     const meter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, { subBudgetsUSD: { generation: 5 } });
     const vault: KeyVaultPort = { resolve: async () => BAZE_KEY };
     const adapter = new BazeGatewayAdapter("tenant-a", "vault-ref:ssu-baze", vault, meter, fake.http, {
-      modelId: CHAT_MODEL, profiles: profilesFixture(), rateLimiter: full,
+      models: allEfforts(CHAT_MODEL), profiles: profilesFixture(), rateLimiter: full,
       userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1, now: () => new Date(t0 + 120),
     });
     // The limiter is still full at the adapter's clock: refused pre-dispatch.
@@ -197,7 +198,7 @@ test("the rate limiter admits 120 dispatches per 60 s per member and no more, by
 test("a response without a billing block leaves the charge unknown: bound retained, receipt unknown", async () => {
   const body = chatBody(); delete body.billing;
   const fake = fakeHttp(() => ({ status: 200, body }));
-  const s = setup(fake.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s = setup(fake.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     await assert.rejects(s.factory.modelPort(s.conn).generate(request()), isFault("provider_failed"));
     const receipts = s.meter.receipts(DAY);
@@ -216,7 +217,7 @@ test("FX drift against the profile settles on gateway numbers and reports the dr
     const meter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, { subBudgetsUSD: { generation: 5 } });
     const vault: KeyVaultPort = { resolve: async () => BAZE_KEY };
     const adapter = new BazeGatewayAdapter("tenant-a", "vault-ref:ssu-baze", vault, meter, fake.http, {
-      modelId: CHAT_MODEL, profiles: profilesFixture(), rateLimiter: new BazeRateLimiter(),
+      models: allEfforts(CHAT_MODEL), profiles: profilesFixture(), rateLimiter: new BazeRateLimiter(),
       userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1,
       onBillingDrift: v => { seen.push(v); },
     });
@@ -237,7 +238,7 @@ test("a free model charged credits is an impossible billing block: refused as in
     const meter = new SqlitePaidCounter(sql, "tenant-a", () => DAY, { subBudgetsUSD: { generation: 5 } });
     const vault: KeyVaultPort = { resolve: async () => BAZE_KEY };
     const adapter = new BazeGatewayAdapter("tenant-a", "vault-ref:ssu-baze", vault, meter, fake.http, {
-      modelId: FREE_MODEL, profiles: profilesFixture(), rateLimiter: new BazeRateLimiter(),
+      models: allEfforts(FREE_MODEL), profiles: profilesFixture(), rateLimiter: new BazeRateLimiter(),
       userId: "user-a", connectionId: "c-ssu-baze", credentialVersion: 1,
     });
     await assert.rejects(adapter.generate(request()), isFault("invalid_output"));
@@ -247,7 +248,7 @@ test("a free model charged credits is an impossible billing block: refused as in
 
 test("a response naming a different model is refused with no fallback and exactly one dispatch", async () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody({ model: "some-other-model" }) }));
-  const s = setup(fake.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s = setup(fake.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     await assert.rejects(s.factory.modelPort(s.conn).generate(request()), isFault("invalid_output"));
     assert.equal(fake.calls.length, 1);
@@ -256,7 +257,7 @@ test("a response naming a different model is refused with no fallback and exactl
 
 test("401 settles at zero as reauth_required; 500 keeps the outcome unknown", async () => {
   const fake401 = fakeHttp(() => ({ status: 401, body: { error: "unauthorized" } }));
-  const s1 = setup(fake401.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s1 = setup(fake401.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     await assert.rejects(s1.factory.modelPort(s1.conn).generate(request()), isFault("reauth_required"));
     const r = s1.meter.receipts(DAY)[0]!;
@@ -265,7 +266,7 @@ test("401 settles at zero as reauth_required; 500 keeps the outcome unknown", as
   } finally { s1.close(); }
 
   const fake500 = fakeHttp(() => ({ status: 500, body: { error: "boom" } }));
-  const s2 = setup(fake500.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s2 = setup(fake500.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     await assert.rejects(s2.factory.modelPort(s2.conn).generate(request()), isFault("provider_failed"));
     assert.equal(s2.meter.receipts(DAY)[0]!.status, "unknown");
@@ -274,7 +275,7 @@ test("401 settles at zero as reauth_required; 500 keeps the outcome unknown", as
 
 test("the factory stays tenant-bound for BAZE connections", () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
-  const s = setup(fake.http, { modelId: CHAT_MODEL, profiles: profilesFixture() });
+  const s = setup(fake.http, { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() });
   try {
     assert.throws(() => s.factory.modelPort(bazeConn({ tenantId: "tenant-b" })),
       (e: unknown) => e instanceof ProviderFactoryRefusal && e.code === "tenant_mismatch");
@@ -283,7 +284,7 @@ test("the factory stays tenant-bound for BAZE connections", () => {
 
 test("a BAZE request ID binds one member's generation including its original payload", async () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
-  const baze = { modelId: CHAT_MODEL, profiles: profilesFixture() };
+  const baze = { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() };
   const s = setup(fake.http, baze);
   try {
     const port = s.factory.modelPort(s.conn);
@@ -306,7 +307,7 @@ test("a BAZE request ID binds one member's generation including its original pay
 
 test("BAZE binding refuses a meter that records charges without request IDs", () => {
   const fake = fakeHttp(() => ({ status: 200, body: chatBody() }));
-  const baze = { modelId: CHAT_MODEL, profiles: profilesFixture() };
+  const baze = { models: allEfforts(CHAT_MODEL), profiles: profilesFixture() };
   const s = setup(fake.http, baze);
   try {
     const meter = { run: s.meter.run.bind(s.meter), runRouted: s.meter.runRouted.bind(s.meter) };

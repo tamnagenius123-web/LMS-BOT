@@ -139,6 +139,28 @@ export function validateManifestGraph(stages: readonly ManifestStage[]): string[
   return ready.length === byId.size ? [] : ["cyclic dependency in stage graph"];
 }
 
+// The descriptor fields every manifest must carry, shared by the registered
+// catalog and the future-type admission rule (ROUND5_DELTA section 1.3).
+export type ManifestFields = Omit<TaskTypeManifest, "schemaVersion" | "manifestVersion" | "taskType" | "subShapes">;
+
+export function validateManifestFields(manifest: ManifestFields): string[] {
+  const errors: string[] = [];
+  const mandatory = [
+    "inputs", "evidencePrerequisites", "pluginConnections", "permittedExecutors",
+    "humanGates", "outputContracts", "observableCompletion",
+  ] as const;
+  for (const key of mandatory) {
+    if (!nonemptyStrings(manifest[key])) errors.push(`${key} must contain unique nonempty entries`);
+  }
+  if (!EFFORTS.has(manifest.effortProfile)) errors.push("invalid effort profile");
+  if (!nonblank(manifest.retrySemantics?.retry)) errors.push("missing retry semantics");
+  if (!nonblank(manifest.retrySemantics?.idempotency)) errors.push("missing idempotency semantics");
+  if (!nonblank(manifest.actionGatewayInteraction)) errors.push("missing action gateway interaction");
+  if (!nonblank(manifest.bk04Interaction)) errors.push("missing BK04 interaction");
+  errors.push(...validateManifestGraph(manifest.stages));
+  return errors;
+}
+
 // Structural validation of statically typed registry entries only.
 // This is not an untrusted JSON parser or an execution/admission check.
 export function validateTaskTypeManifest(manifest: TaskTypeManifest): string[] {
@@ -157,18 +179,6 @@ export function validateTaskTypeManifest(manifest: TaskTypeManifest): string[] {
     errors.push("transcription shapes belong to transcription only");
   }
 
-  const mandatory = [
-    "inputs", "evidencePrerequisites", "pluginConnections", "permittedExecutors",
-    "humanGates", "outputContracts", "observableCompletion",
-  ] as const;
-  for (const key of mandatory) {
-    if (!nonemptyStrings(manifest[key])) errors.push(`${key} must contain unique nonempty entries`);
-  }
-  if (!EFFORTS.has(manifest.effortProfile)) errors.push("invalid effort profile");
-  if (!nonblank(manifest.retrySemantics?.retry)) errors.push("missing retry semantics");
-  if (!nonblank(manifest.retrySemantics?.idempotency)) errors.push("missing idempotency semantics");
-  if (!nonblank(manifest.actionGatewayInteraction)) errors.push("missing action gateway interaction");
-  if (!nonblank(manifest.bk04Interaction)) errors.push("missing BK04 interaction");
-  errors.push(...validateManifestGraph(manifest.stages));
+  errors.push(...validateManifestFields(manifest));
   return errors;
 }
