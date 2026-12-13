@@ -76,7 +76,20 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
 // U48.1: 교재 위치 · 오프라인 매핑, one line per attributed recording. The review
 // button carries data-align-review, which the option C notes view opens as the
 // existing alignment review dialog. Read only.
-const loads = new WeakMap<LiveSource, AbortController>();
+//
+// The notes page re-renders many times as live data arrives, and each render
+// rebuilds the drafts host. The block is therefore one element per live source,
+// moved into each new render rather than rebuilt, and its rows are updated in
+// place by recording: the 매핑 검토 button a student opened the review from
+// stays the same connected element, so focus can return to it on close. The
+// summary is read once and refreshed only when a render finds it older than
+// REFRESH_MS, not on every render.
+const REFRESH_MS = 30_000;
+interface MappingBlock {
+  block: HTMLElement; status: HTMLElement; list: HTMLElement; rows: Map<string, HTMLLIElement>;
+  fetchedAt: number; last: MappingSummaryLoad | null; names: ReadonlyMap<string, string>;
+}
+const blocks = new WeakMap<LiveSource, MappingBlock>();
 const loadWords: Record<Exclude<MappingSummaryLoad["state"], "ready">, string> = {
   offline: "오프라인이에요. 연결되면 교재 위치를 다시 불러와요.",
   reauth_required: "다시 로그인해야 교재 위치를 볼 수 있어요.",
@@ -89,35 +102,53 @@ const stateWords: Record<Exclude<RecordingMappingSummary["state"], "mapped">, st
   failed: "교재 위치를 찾지 못했어요. 녹음의 과목·수업 지정을 확인해 주세요.",
 };
 
+function show(b: MappingBlock, result: MappingSummaryLoad): void {
+  const doc = b.block.ownerDocument;
+  b.last = result;
+  if (result.state !== "ready") { b.status.textContent = loadWords[result.state]; b.list.replaceChildren(); b.rows.clear(); return; }
+  b.status.textContent = result.recordings.length ? `과목·수업을 지정한 녹음 ${result.recordings.length}개` : "과목·수업을 지정한 녹음이 아직 없어요.";
+  const keep = new Set(result.recordings.map(r => r.recording));
+  for (const [key, row] of b.rows) if (!keep.has(key)) { row.remove(); b.rows.delete(key); }
+  for (const r of result.recordings) {
+    let row = b.rows.get(r.recording);
+    if (!row) {
+      row = doc.createElement("li");
+      row.append(doc.createElement("b"), doc.createElement("div"));
+      b.rows.set(r.recording, row);
+    }
+    row.querySelector("b")!.textContent = `${b.names.get(r.courseKey) ?? r.courseKey} · ${r.date}`;
+    row.querySelector("div")!.textContent = r.state === "mapped"
+      ? `${r.page === null ? "교재 위치 (쪽 정보 없음)" : "교재 p." + r.page} · 미해결 ${r.unresolved}` : stateWords[r.state];
+    const review = row.querySelector<HTMLButtonElement>("button[data-align-review]");
+    if (r.state === "mapped" && !review) {
+      const button = doc.createElement("button");
+      button.type = "button"; button.className = "tag line"; button.textContent = "매핑 검토";
+      button.setAttribute("data-align-review", "");
+      row.append(button);
+    } else if (r.state !== "mapped") review?.remove();
+    b.list.append(row); // re-appending keeps the summary's order without replacing the row
+  }
+}
+
 function offlineMappingBlock(doc: Document, source: LiveSource): HTMLElement {
-  const block = doc.createElement("section"), title = doc.createElement("h2"), status = doc.createElement("p"), list = doc.createElement("ul");
-  block.className = "lms-offline-map"; title.id = "lms-offline-map-title"; title.textContent = "교재 위치 · 오프라인 매핑";
-  block.setAttribute("aria-labelledby", title.id);
-  status.setAttribute("role", "status"); status.textContent = "교재 위치를 불러오고 있어요.";
-  block.append(title, status, list);
-  loads.get(source)?.abort();
-  const read = new AbortController(); loads.set(source, read);
+  let b = blocks.get(source);
+  if (!b || b.block.ownerDocument !== doc) {
+    const block = doc.createElement("section"), title = doc.createElement("h2"), status = doc.createElement("p"), list = doc.createElement("ul");
+    block.className = "lms-offline-map"; title.id = "lms-offline-map-title"; title.textContent = "교재 위치 · 오프라인 매핑";
+    block.setAttribute("aria-labelledby", title.id);
+    status.setAttribute("role", "status"); status.textContent = "교재 위치를 불러오고 있어요.";
+    block.append(title, status, list);
+    b = { block, status, list, rows: new Map(), fetchedAt: 0, last: null, names: new Map() };
+    blocks.set(source, b);
+  }
   const overview = source.snapshot().overview;
-  const names = new Map(overview?.status === "ready" ? overview.courses.map(c => [c.id, c.name]) : []);
-  void loadMappingSummary(fetch.bind(globalThis), read.signal).then(result => {
-    if (read.signal.aborted) return;
-    if (result.state !== "ready") { status.textContent = loadWords[result.state]; return; }
-    if (!result.recordings.length) { status.textContent = "과목·수업을 지정한 녹음이 아직 없어요."; return; }
-    status.textContent = `과목·수업을 지정한 녹음 ${result.recordings.length}개`;
-    list.replaceChildren(...result.recordings.map(r => {
-      const item = doc.createElement("li"), label = doc.createElement("b"), line = doc.createElement("div");
-      label.textContent = `${names.get(r.courseKey) ?? r.courseKey} · ${r.date}`;
-      line.textContent = r.state === "mapped"
-        ? `${r.page === null ? "교재 위치 (쪽 정보 없음)" : "교재 p." + r.page} · 미해결 ${r.unresolved}` : stateWords[r.state];
-      item.append(label, line);
-      if (r.state === "mapped") {
-        const review = doc.createElement("button");
-        review.type = "button"; review.className = "tag line"; review.textContent = "매핑 검토";
-        review.setAttribute("data-align-review", "");
-        item.append(review);
-      }
-      return item;
-    }));
-  }, () => { if (!read.signal.aborted) status.textContent = loadWords.unavailable; });
-  return block;
+  b.names = new Map(overview?.status === "ready" ? overview.courses.map(c => [c.id, c.name]) : []);
+  if (b.last) show(b, b.last);
+  if (Date.now() - b.fetchedAt >= REFRESH_MS) {
+    const current = b;
+    current.fetchedAt = Date.now();
+    void loadMappingSummary(fetch.bind(globalThis)).then(result => show(current, result),
+      () => show(current, { state: "unavailable" }));
+  }
+  return b.block;
 }

@@ -46,7 +46,7 @@ async function seed(digit, courseKey, state) {
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
 try {
-  let seeded = false;
+  let seeded = false, hold = null;
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     const external = [];
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, serviceWorkers: "block" });
@@ -57,7 +57,10 @@ try {
       if (url.pathname === "/") return route.fulfill({ contentType: "text/html;charset=utf-8", body: html });
       if (url.pathname === "/api/student/connection") return route.fulfill({ json: { state: "connected", loginId: "synthetic-student",
         credential: "sealed", verification: { status: "verified", reason: null }, collection: { status: "not_started", reason: null }, updatedAt: null } });
-      if (url.pathname === "/api/student/overview") return route.fulfill({ json: { status: "ready", courses: [], updatedAt: null } });
+      if (url.pathname === "/api/student/overview") {
+        if (hold) await hold.promise; // lets a step land a live re-render while the review is open
+        return route.fulfill({ json: { status: "ready", courses: [], updatedAt: null } });
+      }
       const r = await gateway.fetch(new Request(req.url(), { method: req.method(), headers: await req.allHeaders(), body: req.postData() }), env);
       return route.fulfill({ status: r.status, headers: Object.fromEntries(r.headers), body: await r.text() });
     });
@@ -93,6 +96,20 @@ try {
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
     assert.equal(await page.evaluate(() => document.activeElement?.textContent), "매핑 검토");
+    // A live re-render while the review is open (data arriving after the reload) keeps the opener: focus returns to the
+    // very button that was pressed, not to <body> (the DP04.38 first-open-after-reload finding).
+    let release; hold = { promise: new Promise(resolve => { release = resolve; }) };
+    await page.reload();
+    const pressed = await page.getByRole("region", { name: "교재 위치 · 오프라인 매핑" }).getByRole("button", { name: "매핑 검토" }).elementHandle();
+    await pressed.click();
+    await dialog.getByText(/녹음 1개 · 구간 5개/).waitFor();
+    const before = await page.evaluateHandle(() => document.querySelector(".lms-study-drafts"));
+    hold = null; release();
+    await page.waitForFunction(old => document.querySelector(".lms-study-drafts") !== old, before);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.deepEqual(await pressed.evaluate(el => [el.isConnected, el === document.activeElement]), [true, true],
+      "a re-render during the review keeps the opener and focus returns to it");
     assert.deepEqual(external.filter(o => !/fonts|jsdelivr/.test(o)), [], "no request left the fixture origin");
     await ctx.close();
   }

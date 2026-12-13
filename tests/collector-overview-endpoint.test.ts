@@ -43,7 +43,7 @@ test("collector service binds VAULT and serves the connected student's committed
   assert.equal(ready.status, 200);
   const body = await ready.json() as { updatedAt: string };
   assert.ok(!Number.isNaN(Date.parse(body.updatedAt)));
-  assert.deepEqual(body, { tenantId, userId, status: "ready", updatedAt: body.updatedAt, term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "unspecified", version: "ssu-periods/unspecified-1", source: null },
+  assert.deepEqual(body, { tenantId, userId, status: "ready", updatedAt: body.updatedAt, term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "published", version: "ssu-periods/usaint-zcmw2102-2026-12-13", source: { url: "https://ecc.ssu.ac.kr:8443/sap/bc/webdynpro/SAP/ZCMW2102", retrievedOn: "2026-12-13" } },
     courses: [{ id: "2099-1/FIX-1/01", name: "합성 시간표 과목", schedule: "월 3-4", room: "FIXTURE-ROOM",
       meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM", start: null, end: null }] }] });
   const peer = await authority(f, await f.connect());

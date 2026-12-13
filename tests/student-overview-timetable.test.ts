@@ -20,7 +20,7 @@ test("student overview: actual gateway → owner-scoped committed timetable afte
   const ready = await get(f.ownerToken);
   assert.equal(ready.status, 200);
   assert.equal(ready.headers.get("cache-control"), "private, no-store");
-  assert.deepEqual(await ready.json(), { status: "ready", updatedAt, term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "unspecified", version: "ssu-periods/unspecified-1", source: null },
+  assert.deepEqual(await ready.json(), { status: "ready", updatedAt, term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "published", version: "ssu-periods/usaint-zcmw2102-2026-12-13", source: { url: "https://ecc.ssu.ac.kr:8443/sap/bc/webdynpro/SAP/ZCMW2102", retrievedOn: "2026-12-13" } },
     courses: [{ id: term + "/FIXTURE-001/01", name: f.names.owner, schedule: "월 3-4", room: "FIXTURE-ROOM",
       meetings: [{ dayOfWeek: "mon", periodText: "3-4", room: "FIXTURE-ROOM", start: null, end: null }] }] });
   assert.deepEqual(f.reads, [[tenantId, owner]]);

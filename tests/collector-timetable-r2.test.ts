@@ -41,7 +41,7 @@ test("timetable read model commits and projects through the R2 adapter", async (
 
   assert.deepEqual(await overview.readOverview(tenantId, userId), {
     tenantId, userId, status: "ready", updatedAt: "2026-11-30T00:00:00Z",
-    term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "unspecified", version: "ssu-periods/unspecified-1", source: null },
+    term: { id: "2099-1", label: "2099학년도 1학기" }, periodTable: { status: "published", version: "ssu-periods/usaint-zcmw2102-2026-12-13", source: { url: "https://ecc.ssu.ac.kr:8443/sap/bc/webdynpro/SAP/ZCMW2102", retrievedOn: "2026-12-13" } },
     courses: [{
       id: "2099-1/FIX-1/01", name: "합성 시간표 과목",
       schedule: "월 3-4 · 수 5-6", room: "FIXTURE-ROOM",
