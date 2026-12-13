@@ -56,15 +56,20 @@ test("each study build records exactly one run under its build run id, and a rep
   assert.equal(runs.length, 2, "a completed build is not recorded twice");
 });
 
-test("a budget wait or an unknown study outcome records a failure without cost", async t => {
+test("a budget wait records a failure without cost and an unknown study outcome records an unknown cost", async t => {
   const wait = await round(model(0.01, new ModelFault("budget_wait", "daily cap reached"))); t.after(wait.f.close);
   assert.ok(wait.runs.length > 0);
   for (const run of wait.runs) assert.deepEqual([run.outcome, run.failureCause, run.settledUSD, run.model, /#wait\//.test(run.attemptId)],
     ["failure", "policy_refusal", 0, null, true]);
   const unknown = await round(model(0.01), 503); t.after(unknown.f.close);
   assert.ok(unknown.runs.length > 0);
+  // TF01.3: an unknown outcome's cost is unknown (null, held by its day's claim on the run's receipts), never zero.
   for (const run of unknown.runs) assert.deepEqual([run.outcome, run.failureCause, run.settledUSD, /#unknown\//.test(run.attemptId)],
-    ["failure", "unknown_outcome", 0, true]);
+    ["failure", "unknown_outcome", null, true]);
+  // It claims its run's receipts for its own day, the wait in the same run claims none (it dispatched nothing).
+  for (const run of unknown.runs) assert.deepEqual([run.logicalRun, run.paidRequests],
+    [run.attemptId.split("#")[0], [run.attemptId.split("#")[0] + "/*@" + run.day]]);
+  for (const run of wait.runs) assert.equal(run.paidRequests, undefined);
 });
 
 test("end to end: a collection round records the run in the runtime and the student rates the draft with 200; others cannot", async t => {

@@ -31,11 +31,20 @@ export function linkPaidRequests(sql: SqlPort, owner: string, requestId: string,
 // Receipts carry sub-micro amounts (e.g. 0.0057041); keep them, only removing float noise from the sum.
 const exact = (usd: number) => Math.round(usd * 1e9) / 1e9;
 
+// TF01.3: "<prefix>/*@<YYYY-MM-DD>" names every receipt linked to a request under "<prefix>/" opened on that billing
+// day: a collection run reuses its model request ids across attempts, so its receipts are joined per day.
+const DAY_GROUP = /^(.+)\/\*@(\d{4}-\d{2}-\d{2})$/;
+const like = (prefix: string) => prefix.replace(/[\\%_]/g, c => "\\" + c) + "/%";
+
 export function paidRequestStates(sql: SqlPort, owner: string, requestIds: readonly string[]): PaidRequestState[] {
   if (!requestIds.length || !table(sql, "paid_request_links")) return [];
   const states: PaidRequestState[] = [];
   for (const requestId of new Set(requestIds)) {
-    const receipts = sql.rows(`SELECT r.status, r.bound_usd, r.accounted_usd FROM paid_request_links l
+    const group = DAY_GROUP.exec(requestId);
+    const receipts = group ? sql.rows(`SELECT r.status, r.bound_usd, r.accounted_usd FROM paid_request_links l
+      JOIN paid_receipts r ON r.tenant=l.tenant AND r.reservation=l.reservation
+      WHERE l.tenant=? AND l.request_id LIKE ? ESCAPE '\\' AND r.day=?`, owner, like(group[1]!), group[2]!)
+      : sql.rows(`SELECT r.status, r.bound_usd, r.accounted_usd FROM paid_request_links l
       JOIN paid_receipts r ON r.tenant=l.tenant AND r.reservation=l.reservation WHERE l.tenant=? AND l.request_id=?`, owner, requestId);
     if (!receipts.length) continue;
     const open = receipts.filter(r => r.status === "reserved" || r.status === "unknown");

@@ -280,7 +280,8 @@ export class StudyPageBuildStore {
     calls: StudyGenerationRecord["calls"][number][]): Promise<{ parsed: unknown; model: string }> {
     await this.checkCollection(input);
     const result: ModelResult = await this.deps.model.generate({ tenantId: input.tenantId,
-      requestId: await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
+      // TF01.3: prefixed by the run, so the ledger can join a collection run's receipts ("<runId>/*@<day>").
+      requestId: input.runId + "/" + await hashValue([input.runId, buildCacheKey, suffix, payload]), task, effort: ROUTES[task], instructions,
       input: JSON.stringify(payload), maxOutputTokens });
     await this.checkCollection(input);
     calls.push({ task, effort: result.effort, accountedUSD: result.receipt.accountedUSD, ...(result.settled ? { settled: result.settled } : {}) });
