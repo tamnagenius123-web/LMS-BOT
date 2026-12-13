@@ -53,6 +53,9 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     transcribe.hidden = next !== "committed";
     cancel.hidden = next === "closed" || next === "unavailable" || next === "done";
     close.hidden = next === "closed";
+    // A hidden control is never actionable, even by script or assistive technology.
+    open.disabled ||= open.hidden; upload.disabled ||= upload.hidden;
+    transcribe.disabled = transcribe.hidden; cancel.disabled = cancel.hidden; close.disabled = close.hidden;
   }
   function discard() {
     operation?.abort(); operation = undefined; saved = undefined; transcript.textContent = ""; attribution.hide();

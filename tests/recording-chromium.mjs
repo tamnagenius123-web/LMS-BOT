@@ -138,8 +138,23 @@ try {
   }
   await cdp("Page.navigate", { url: origin + "/app?onboarding=0" });
   await until(() => evaluate(`!!${panel}`), "Actual built main entry did not mount recording controls");
-  assert.equal(await evaluate(`Array.from(${panel}.querySelectorAll('button')).every(b => b.disabled)`), true);
-  assert.match(await evaluate(`${panel}.textContent`), /미연결/);
+  // Disconnected (no capture ports): only the entry controls are visible and actionable. They ask the server
+  // whether recording is available; every other control is hidden and disabled until that check passes.
+  const controls = () => evaluate(`Array.from(${panel}.querySelectorAll('button, input')).map(b =>
+    {
+      let shown = true;
+      for (let n = b; n && n !== ${panel}; n = n.parentElement) if (n.hidden) shown = false;
+      return { label: b.textContent || b.getAttribute('aria-label') || b.parentElement.textContent, shown, disabled: b.disabled };
+    })`);
+  const entry = ["녹음 파일 열기", "마이크 녹음 준비"];
+  const disconnected = await controls();
+  assert.deepEqual(disconnected.filter(c => c.shown).map(c => c.label).filter(l => !entry.includes(l)), []);
+  assert.ok(disconnected.some(c => c.shown && !c.disabled && c.label === "녹음 파일 열기"));
+  assert.deepEqual(disconnected.filter(c => !c.shown && !c.disabled), [], "hidden controls must be disabled");
+  await click("녹음 파일 열기");
+  await until(async () => (await evaluate(`${panel}.textContent`)).includes("녹음 및 전사 연결을 사용할 수 없습니다."),
+    "Unavailable recording service was not reported");
+  assert.deepEqual((await controls()).filter(c => !c.shown && !c.disabled), [], "hidden controls must stay disabled");
   assert.equal(await evaluate("typeof window.recordingFixture"), "undefined");
   assert.equal(requests.length, 0);
   await navigate();
