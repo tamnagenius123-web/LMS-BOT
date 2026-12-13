@@ -115,7 +115,7 @@
 .wb-tools .tb[aria-pressed="true"] { background: var(--ink); color: var(--pane); }
 .wb-tools .tb svg { width: 18px; height: 18px; }
 .wb-tools .tb kbd { position: absolute; right: 2px; bottom: 2px; height: 13px; min-width: 13px; padding: 0 2px; font-size: 9px; border: 0; box-shadow: none; background: transparent; color: var(--faint); }
-.wb-tools .tb[aria-pressed="true"] kbd { color: #8b92a6; }
+.wb-tools .tb[aria-pressed="true"] kbd { color: var(--on-ink-soft); } /* the pressed tool is an --ink slab in both themes */
 .wb-tools .sep { width: 1px; height: 24px; background: var(--line); margin: 0 6px; }
 .wb-tools .ag { height: 40px; padding: 0 12px 0 10px; border-radius: 10px; display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 650; }
 
