@@ -7,6 +7,7 @@ import {
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { TranscriptData } from "../../../packages/contracts/src/speech.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
+import { latestAnchoredMaterials } from "../../../packages/vault/src/course-materials.js";
 import { MaterialAnchorStore } from "../../../packages/vault/src/material-anchors.js";
 import type { ObjectStorePort } from "../../../packages/vault/src/object-store.js";
 import { publishRevision } from "../../../packages/vault/src/publish-revision.js";
@@ -67,17 +68,10 @@ function isRecordingInput(input: unknown): input is MapRecordingInput {
 export class OfflineMappingStore {
   constructor(private readonly deps: { objects: ObjectStorePort; vault: VaultStore; now: () => string; release: string }) {}
 
-  // The course's current collected materials that have anchors: each anchored
-  // revision whose material envelope names this course and is that material's head.
-  async currentMaterials(tenantId: string, courseKey: string): Promise<ArtifactRef[]> {
-    const current: ArtifactRef[] = [];
-    for (const ref of await new MaterialAnchorStore(this.deps.objects, tenantId).materials()) {
-      if (ref.tenantId !== tenantId) continue;
-      const material = await this.deps.vault.readRevision(ref);
-      if (material?.courseKey !== courseKey || material.tenantId !== tenantId) continue;
-      if (await this.deps.vault.headRevision(tenantId, ref.artifactId) === ref.revisionId) current.push(ref);
-    }
-    return current;
+  // The course's current collected materials that have anchors, for this student only: U46.1's
+  // owner-scoped read (each material at its head revision, and only while that head is anchored).
+  async currentMaterials(owner: { tenantId: string; userId: string }, courseKey: string): Promise<ArtifactRef[]> {
+    return (await latestAnchoredMaterials(this.deps.vault, owner, courseKey)).map(entry => entry.material);
   }
 
   async mapRecording(input: MapRecordingInput): Promise<MapRecordingOutput> {
@@ -89,7 +83,7 @@ export class OfflineMappingStore {
     // A student upload's stitch carries no course of its own: it is read under the attribution that cites it.
     const data: MappingTranscript = transcript.kind === "Transcript" ? transcript.data as TranscriptData
       : { courseKey: input.recording.courseKey, segments: (transcript.data as { segments: MappingTranscript["segments"] }).segments };
-    const materials = await this.currentMaterials(input.tenantId, input.recording.courseKey);
+    const materials = await this.currentMaterials({ tenantId: input.tenantId, userId: input.userId }, input.recording.courseKey);
     let attempt: Omit<MappingAttemptData, "recording" | "transcript" | "materials">;
     if (materials.length === 0) attempt = { status: "no-material", mapping: null, reason: null };
     else {
