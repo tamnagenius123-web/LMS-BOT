@@ -11,6 +11,9 @@ import { authorityName } from "../workers/gateway/src/durable/authority-scope.js
 import { registerDomainPaidPolicy } from "../workers/gateway/src/durable/domain-paid-funding.js";
 import { domainSpeechAudio } from "../workers/gateway/src/durable/domain-speech-audio.js";
 import { recordingTranscriptId } from "../workers/gateway/src/recording-offline-mapping.js";
+import { ObjectAudit } from "../packages/vault/src/object-audit.js";
+import { mappingAttemptArtifactId } from "../workers/study/src/offline-mapping.js";
+import { studyService } from "../workers/study/src/index.js";
 import { COLLECTION_ORIGIN, studentCollectionFixture } from "./student-collection-fixture.js";
 
 // U48.1 S2 (F2): the transcribe route commits its final stitch, and the
@@ -25,7 +28,7 @@ function wav(seconds: number) {
   return bytes;
 }
 
-test("the transcribe route commits the stitch it returns, once per recording revision", async t => {
+async function armed(t: { after(fn: () => void): void }) {
   const f = studentCollectionFixture(); t.after(f.close);
   const cookie = await f.connect(), owner = await f.owner(cookie);
   const secret = f.env.USER_SECRET!.get(f.env.USER_SECRET!.idFromName(await authorityName("secret", owner.tenantId))) as unknown as
@@ -53,6 +56,11 @@ test("the transcribe route commits the stitch it returns, once per recording rev
 
   const send = (path: string, init: { body: BodyInit; type: string }) => gateway.fetch(new Request(COLLECTION_ORIGIN + path, {
     method: "POST", headers: { origin: COLLECTION_ORIGIN, cookie, "content-type": init.type }, body: init.body }), f.env);
+  return { f, cookie, owner, calls, send };
+}
+
+test("the transcribe route commits the stitch it returns, once per recording revision", async t => {
+  const { f, owner, calls, send } = await armed(t);
   const upload = await send("/api/student/recordings", { body: wav(31), type: "audio/wav" });
   assert.equal(upload.status, 200);
   const pin = await upload.json() as { recording: { tenantId: string; artifactId: string; revisionId: string }; totalSeconds: number };
@@ -72,4 +80,21 @@ test("the transcribe route commits the stitch it returns, once per recording rev
   assert.equal(JSON.stringify((await second.json() as { transcript: unknown }).transcript), JSON.stringify(returned));
   assert.equal((await f.vault.readHead(owner.tenantId, recordingTranscriptId(pin.recording)))!.revisionId, head!.revisionId);
   assert.equal(calls.length, 2, "the repeat reads the committed fragments back; no new provider call");
+});
+
+test("through the gateway, transcribing then attributing a recording records its mapping attempt via the STUDY binding", async t => {
+  const { f, cookie, owner, send } = await armed(t);
+  f.env.STUDY = { fetch: request => studyService.fetch(request, { OBJECTS: f.objects, AUDIT: new ObjectAudit(f.objects) }) };
+  assert.equal((await (await f.request("/api/student/collect", cookie, {})).json()).collection.status, "committed");
+  const pin = await (await send("/api/student/recordings", { body: wav(31), type: "audio/wav" })).json() as
+    { recording: { tenantId: string; artifactId: string; revisionId: string }; totalSeconds: number };
+  assert.equal((await send("/api/student/recordings/transcribe",
+    { body: JSON.stringify({ recording: pin.recording, totalSeconds: pin.totalSeconds }), type: "application/json" })).status, 200);
+  const attempt = async () => f.vault.readHead(owner.tenantId, await mappingAttemptArtifactId(pin.recording));
+  assert.equal(await attempt(), null, "not attributed yet: no attempt");
+  const attributed = await send("/api/student/recordings/attribute", { type: "application/json",
+    body: JSON.stringify({ recording: pin.recording, selection: { courseKey: "2099-1/SYN-101/01", date: "2099-01-05" } }) });
+  assert.equal(attributed.status, 200);
+  // No collected material has anchors in this fixture: the attempt says so instead of an empty mapping.
+  assert.equal(((await attempt())?.data as { status: string }).status, "no-material");
 });
