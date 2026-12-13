@@ -13,6 +13,7 @@ import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.
 import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
 import { NoticeClassificationStore } from "../workers/digest/src/notice-classification.js";
 import gateway from "../workers/gateway/src/index.js";
+import type { StudentConnectionPorts } from "../workers/gateway/src/durable/user-runtime-do.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 
 async function fixture(t: TestContext) {
@@ -31,7 +32,9 @@ async function fixture(t: TestContext) {
   const state = { actor: owner, verified: true, canRead: true };
   const env = { AUDIT: audit as AuditPort, VAULT: bucket, STUDENT_OVERVIEW: timetableOverviewPort(timetable, term),
     APP_SESSIONS: { async readSession() { return { ...state.actor, ...(state.verified ? { studentMemoryVerified: true as const } : {}),
-      enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
+      enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } },
+    // U57: no collection receipt yet, so no stored item is known to be deleted.
+    STUDENT_CONNECTION: { async connectionStatus() { return { record: null, generation: 1 }; } } as unknown as StudentConnectionPorts };
   async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string;
     dueAt?: string; sourceLocator?: string; attachments?: RawItem["attachments"] } = {}) {
     const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
@@ -290,4 +293,14 @@ test("an attachment-only notice reads with its attachment count and the LMS link
   const signed = await f.seed("signed", { sourceLocator: lms + "?verifier=abc", attachments: files.slice(0, 1) });
   assert.deepEqual(await (await f.send({ action: "read", ...signed })).json(),
     { title: "공지 signed", body: "원문 signed", classification: null, sourceUrl: null, attachmentCount: 1 });
+});
+
+test("U57: without the student connection the dates route cannot know deletions, so it withholds dates", async t => {
+  const f = await fixture(t);
+  await f.seed("a", { body: "2026년 12월 10일 시험" });
+  const response = await gateway.fetch(new Request("https://fixture.invalid/api/student/course-notices", {
+    method: "POST", headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "q".repeat(43) },
+    body: JSON.stringify({ action: "dates", requestId: crypto.randomUUID(), courseKey: f.courseKey }) }), { ...f.env, STUDENT_CONNECTION: undefined });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {});
 });

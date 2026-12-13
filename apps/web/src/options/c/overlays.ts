@@ -10,7 +10,8 @@ import { agentNow, agentState, courseWord, headOf, lmsSession, measuredRatio, sc
 import { askNotebookQuestion, searchCourseMaterials, type SearchHit, type SearchOutcome } from "../../memory/course-search.js";
 import { fallbackMessage, renderGeneratedAnswer } from "../../memory/notebook-answer-view.js";
 import { mountSourceDetail } from "../../memory/source-detail.js";
-import { PALETTE_QUERY_MAX, paletteSearchView, trackNotebookSelection, type PaletteSearchState } from "./palette-search.js";
+import { expiredBlock } from "../../live/session-expired.js";
+import { originalRefusedLine, PALETTE_QUERY_MAX, paletteSearchView, trackNotebookSelection, type PaletteSearchState } from "./palette-search.js";
 
 interface Row { g: string; ic: string; lb: string; sub?: string; k: string; agent?: boolean; disabled?: boolean; run: (row: HTMLElement, label: string) => void;
   /** DP04.16 search rows: kept through the free-text filter (`keep`) and run without closing the palette (`stay`). */
@@ -52,21 +53,26 @@ export function initOverlays(app: AppC) {
   let search: { query: string; state: PaletteSearchState; hits: SearchHit[] } | null = null;
   let searchCtl: AbortController | null = null;
   let detail: ReturnType<typeof mountSourceDetail> | null = null;
+  // U70: originals the server would not open for this search (404), and the status line that names the last one.
+  let unopenable = new Set<string>(), notice: string | null = null;
+  const refKey = (r: { artifactId: string; revisionId: string }) => `${r.artifactId}\n${r.revisionId}`;
   const out = () => $("#c-cmdk-out");
   function searchState(q: string): PaletteSearchState {
     if (!notebook.current()) return { phase: "no-notebook", query: q };
     return search?.query === q ? search.state : { phase: "idle", query: q };
   }
   function searchRows(q: string): Row[] {
-    return paletteSearchView(searchState(q)).rows.map(r => ({ g: "내 공지·과제", ic: r.kind === "ask" ? ic.orb : I.search, lb: r.lb, sub: r.sub,
-      k: r.disabled ? "" : "↵", disabled: r.disabled, keep: true, stay: r.kind !== "pick-notebook", hit: r.kind === "hit", ask: r.kind === "ask",
+    return paletteSearchView(searchState(q)).rows.map(r => r.kind === "hit" && search?.hits[r.index ?? -1] &&
+      unopenable.has(refKey(search.hits[r.index ?? -1]!.ref)) ? { ...r, sub: "원문을 열 수 없어요", disabled: true } : r).map(r => ({
+      g: "내 공지·과제", ic: r.kind === "ask" ? ic.orb : I.search, lb: r.lb, sub: r.sub, k: r.disabled ? "" : "↵", disabled: r.disabled,
+      keep: true, stay: r.kind !== "pick-notebook", hit: r.kind === "hit", ask: r.kind === "ask",
       run: r.kind === "pick-notebook" ? () => { ctx.go("settings"); life.timeout(() => {
         const s = [...document.querySelectorAll<HTMLElement>("summary")].find(x => x.textContent === "노트북 자료 선택");
         s?.scrollIntoView({ block: "center", behavior: reduced() ? "auto" : "smooth" }); s?.focus({ preventScroll: true }); }, 360); }
         : r.kind === "search" ? () => void runSearch(q) : r.kind === "ask" ? () => void runAsk(q) : () => openHit(r.index ?? 0) }));
   }
   function resetSearch() {
-    searchCtl?.abort(); searchCtl = null; search = null; detail?.clear();
+    searchCtl?.abort(); searchCtl = null; search = null; detail?.clear(); unopenable = new Set(); notice = null;
     out()?.replaceChildren();
   }
   async function runSearch(q: string) {
@@ -84,10 +90,29 @@ export function initOverlays(app: AppC) {
   function openHit(index: number) {
     const pin = notebook.current(), hit = search?.hits[index], input = $<HTMLInputElement>("#c-cmdk-q");
     if (!pin || !hit || !detail || !input) return;
+    if (notice) { notice = null; renderRows(false); }
     void detail.open({ ...pin, source: { artifactId: hit.ref.artifactId, revisionId: hit.ref.revisionId } }, input);
   }
   function refused(outcome: Exclude<SearchOutcome, { kind: "results" }>, q: string) {
     if (searchCtl) { search = { query: q, state: { phase: "done", query: q, outcome }, hits: [] }; renderRows(false); }
+  }
+  /** U70: an original the server refused. Its pane has already closed. 404 is that one source (named, its row off, the
+   *  other hits kept); 401 is the shared expired block, hits and answer kept for after 다시 로그인; 403 and 409 are about
+   *  the account or the notebook selection, so the search itself ends in that sentence. */
+  function originalRefused(status: number, src: { artifactId: string; revisionId: string }) {
+    if (!searchCtl || !search) return;
+    if (status === 404) {
+      const hit = search.hits.find(h => refKey(h.ref) === refKey(src));
+      unopenable.add(refKey(src)); notice = originalRefusedLine(hit ? hit.title || "제목 없는 자료" : null);
+      renderRows(false); return;
+    }
+    const host = out();
+    if (status === 401) {
+      const block = expiredBlock(document); block.querySelector("button")?.classList.add("btn", "btn-xs"); // as 설정's AI key does
+      host?.querySelector(".lms-expired")?.remove(); host?.prepend(block); return;
+    }
+    host?.replaceChildren();
+    refused({ kind: "denied", status: status === 409 ? 409 : 403 }, search.query);
   }
   /** MY07.3 ask over the hits on screen: a generated answer shows its citations; a passages-only reply says it is one. */
   async function runAsk(q: string) {
@@ -105,9 +130,11 @@ export function initOverlays(app: AppC) {
     const outcome = await askNotebookQuestion(pin, q, hits.map(h => h.ref), fetch, ctl.signal).catch(() => null);
     asking(false);
     if (!outcome || ctl !== searchCtl || !cmd) return;
-    const openCited = (c: { evidence: { artifactId: string; revisionId: string; anchor: { start: number; end: number } }; quote: string }, chip: HTMLElement) =>
+    const openCited = (c: { evidence: { artifactId: string; revisionId: string; anchor: { start: number; end: number } }; quote: string }, chip: HTMLElement) => {
+      if (notice) { notice = null; renderRows(false); }
       void detail?.open({ ...pin, source: { artifactId: c.evidence.artifactId, revisionId: c.evidence.revisionId } }, chip,
         { start: c.evidence.anchor.start, end: c.evidence.anchor.end, quote: c.quote });
+    };
     if (outcome.kind === "generated") { note.textContent = "원문 인용으로 만든 답변이에요. 문장마다 근거 원문을 열 수 있어요. Tab으로 근거로 이동해요.";
       host.append(renderGeneratedAnswer(document, outcome.answer.answer, openCited)); return; }
     if (outcome.kind === "passages_only") {
@@ -178,7 +205,7 @@ export function initOverlays(app: AppC) {
       <div class="cmdk-foot"><span><kbd>↑</kbd><kbd>↓</kbd> 고르기</span><span><kbd>↵</kbd> 실행</span><span><kbd>⌘↵</kbd> 에이전트에게</span><span class="cmdk-note">에이전트는 제출하지 않아요</span></div></div>`;
     cmd = must(".cmdk", scrim);
     cmdEntry = overlayOpened(() => close(undefined, true)); // Back closes the palette and keeps the view
-    detail = mountSourceDetail(must("#c-cmdk-detail", cmd), fetch, status => refused({ kind: "denied", status: status as 401 | 403 | 404 | 409 }, search?.query ?? ""));
+    detail = mountSourceDetail(must("#c-cmdk-detail", cmd), fetch, originalRefused);
     cmd.addEventListener("keydown", e => {
       if (e.target === $("#c-cmdk-q")) return; // the input's own keys() handles it
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); }
@@ -213,7 +240,7 @@ export function initOverlays(app: AppC) {
       if (r.agent && k === filtered.findIndex(x => x.agent) && m().source !== "live") out += `<div class="cmdk-preview"><span class="ci-chip"><span class="ci-dots"><b></b><b></b><b class="off"></b></span>건드리는 것 <span class="num">보드 1</span> · 예상 <span class="num">US$0.02</span> · 근거 <span class="num">퀴즈 3 공지 + 전사 31:05</span></span></div>`;
     });
     // one persistent live region outside the listbox (a listbox owns options only); text set only when it changes
-    const said = live && q ? paletteSearchView(searchState(q)).status : "", line = $("#c-cmdk-status");
+    const said = live && q ? notice ?? paletteSearchView(searchState(q)).status : "", line = $("#c-cmdk-status");
     if (line && line.textContent !== said) line.textContent = said;
     list.innerHTML = `<div class="cmdk-hl" id="c-cmdk-hl"></div>` + out;
     $$(".cmdk-row", list).forEach(b => {
