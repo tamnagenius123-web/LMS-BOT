@@ -25,3 +25,5 @@ storage-state.json
 cookies.json
 student-data/
 private-exports/
+__pycache__/
+*.py[cod]

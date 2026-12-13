@@ -20,14 +20,28 @@ async function errorCode(response: Response): Promise<string> {
   } catch { return ""; }
 }
 
-// One Google call. 2xx answers parse as JSON (empty bodies as null);
-// anything else throws GoogleApiError.
-export async function googleCall(fetch: GoogleFetch, url: string, init: RequestInit): Promise<unknown> {
+// One Google call; anything but 2xx throws GoogleApiError.
+export async function googleResponse(fetch: GoogleFetch, url: string, init: RequestInit): Promise<Response> {
   const response = await fetch(url, init);
   if (!response.ok) throw new GoogleApiError(response.status, await errorCode(response));
-  const text = await response.text();
+  return response;
+}
+
+// A JSON call: 2xx answers parse as JSON (empty bodies as null).
+export async function googleCall(fetch: GoogleFetch, url: string, init: RequestInit): Promise<unknown> {
+  const text = await (await googleResponse(fetch, url, init)).text();
   return text ? JSON.parse(text) as unknown : null;
 }
 
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+// A read whose 404 means "absent" rather than a failure.
+export async function orNull<T>(read: Promise<T>): Promise<T | null> {
+  try { return await read; } catch (fault) {
+    if (fault instanceof GoogleApiError && fault.status === 404) return null;
+    throw fault;
+  }
+}
+
+export const bearer = (accessToken: string) => ({ authorization: `Bearer ${accessToken}` });
