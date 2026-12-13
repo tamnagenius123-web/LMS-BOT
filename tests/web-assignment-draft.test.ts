@@ -139,3 +139,46 @@ test("a refinement that cites outside the original, names another first draft or
     assert.ok(f.dialog.find(answer.body), "the first draft stays");
   }
 });
+
+// ---------- DP04.5 (TF02 hand-off): rating a draft's run; hidden without a runId ----------
+const UP = "도움이 됐어요", DOWN = "아쉬워요", SEND = "평가 보내기";
+const RUN_1 = "run-first-0001", RUN_2 = "run-refined-0002";
+const feedbackCalls = (f: ReturnType<typeof fixture>) => f.calls.filter(c => c.path === "/api/student/feedback");
+
+test("a draft without a runId offers no rating (it would be refused)", async () => {
+  const f = await withFirstDraft();
+  assert.equal(f.dialog.find(UP), undefined); assert.equal(f.dialog.find(DOWN), undefined);
+});
+
+test("도움이 됐어요 rates the first draft's run once, for an assignment; a retry reuses the request", async () => {
+  const f = fixture(); f.click(generate); f.calls[0]!.resolve(Response.json({ ...answer, runId: RUN_1 })); await tick();
+  f.click(UP);
+  const [call] = feedbackCalls(f);
+  assert.deepEqual(call!.data, { kind: "rate", submission: { requestId: (call!.data.submission as { requestId: string }).requestId, runId: RUN_1,
+    rating: "up", reasons: [], freeText: null, purposeContext: "assignment", inputFormat: "none" } });
+  call!.resolve(new Response(null, { status: 503 })); await tick();
+  assert.ok(f.dialog.find("지금은 보낼 수 없어요. 다시 눌러 주세요."));
+  f.click(UP);
+  const retry = feedbackCalls(f)[1]!;
+  assert.deepEqual(retry.data, call!.data, "same request id on retry");
+  retry.resolve(Response.json({ result: "stored" })); await tick();
+  assert.ok(f.dialog.find("보냈어요. 고마워요!"));
+  assert.equal(f.dialog.find(UP)?.disabled, true, "one rating per run");
+});
+
+test("아쉬워요 asks which reasons, then rates the refined draft's own run", async () => {
+  const f = fixture(); f.click(generate); f.calls[0]!.resolve(Response.json({ ...answer, runId: RUN_1 })); await tick();
+  f.click(refine);
+  f.calls[1]!.resolve(Response.json({ first: { ...answer, runId: RUN_1 }, refined: { ...refined, runId: RUN_2 }, delivery })); await tick();
+  const groups = () => f.dialog.children[0]!.children.filter(n => n.tag === "div" && n.children.some(c => c.textContent === DOWN));
+  assert.equal(groups().length, 2, "each draft with a run has its own rating");
+  groups()[1]!.find(DOWN)!.dispatchEvent(new Event("click"));
+  assert.equal(feedbackCalls(f).length, 0, "아쉬워요 waits for reasons");
+  groups()[1]!.find("부정확해요")!.dispatchEvent(new Event("click"));
+  groups()[1]!.find(SEND)!.dispatchEvent(new Event("click"));
+  const [call] = feedbackCalls(f);
+  assert.equal((call!.data.submission as { runId: string }).runId, RUN_2);
+  assert.deepEqual((call!.data.submission as { reasons: string[] }).reasons, ["inaccurate"]);
+  call!.resolve(Response.json({ result: "refused" }, { status: 403 })); await tick();
+  assert.ok(f.dialog.find("이 결과는 평가할 수 없어요."));
+});
