@@ -30,8 +30,9 @@ const EMPTY = {
 /** The live states: how the network answers while the views are read. `settle` is how long the page gets. */
 export const STATES = {
   connected: { settle: 1500 },
-  // live/boot.ts waits up to 800 ms for the first connection read before boot() mounts option C (and applies the theme).
-  booting: { settle: 300, apply: net => net.fail(STUDENT, "hang"), pending: "DP04.8" },
+  // live/boot.ts waits up to 800 ms for the first connection read before boot() mounts option C; the stored theme is
+  // applied before that wait (DP04.17, #1239), so the pre-boot page is measured like any other.
+  booting: { settle: 300, apply: net => net.fail(STUDENT, "hang") },
   loading: { settle: 1300, apply: net => net.fail(STUDENT, "hang") },
   empty: { settle: 1500, apply: net => net.fail(Object.keys(EMPTY), "empty", request => EMPTY[new URL(request.url()).pathname]?.() ?? {}) },
   refused: { settle: 1500, apply: net => net.fail(STUDENT, "403") },
