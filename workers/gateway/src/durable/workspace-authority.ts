@@ -51,6 +51,7 @@ export interface WorkspaceDraftRequest {
   body: string;
   threadId: string;
   citedSources: DraftSourceCitation[];
+  requestKey: string;
 }
 
 // Google's `state` carries the consent id and its nonce; the consent is

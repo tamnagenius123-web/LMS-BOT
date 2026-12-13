@@ -4,13 +4,16 @@ import type {
   ProfessorDraft, ProfessorDraftReadback, ProfessorDraftRevision,
 } from "../../contracts/src/gmail-drafts.js";
 import { hashValue } from "../../core/src/collection.js";
+import { GoogleApiError } from "./google-http.js";
 import type { SqlPort } from "../../vault/src/sql.js";
 import type { WorkspaceConnectionService } from "./workspace-connection.js";
 
 export type GmailDraftRefusalCode =
   | "empty_recipients"
   | "draft_not_found"
-  | "draft_discarded";
+  | "draft_discarded"
+  | "request_key_reused" // U67: the key already names a request for different content
+  | "draft_in_progress"; // U67: the key's first request has not answered yet (or its answer was lost)
 
 export class GmailDraftRefusal extends Error {
   constructor(public readonly code: GmailDraftRefusalCode, message: string) {
@@ -30,7 +33,13 @@ export interface CreateDraftInput {
   body: string;
   threadId?: string | null;
   citedSources?: readonly DraftSourceCitation[];
+  /** U67: one key per draft request. A retry with the same key returns the first draft and creates none. */
+  requestKey?: string;
 }
+
+// A held key whose first request never recorded an answer frees only after this long: far past any client
+// timeout, so a lost answer is retried as "in progress" (no second draft) rather than as a fresh create.
+const REQUEST_HOLD_MS = 5 * 60_000;
 
 export interface EditDraftInput {
   to: readonly string[];
@@ -60,6 +69,9 @@ export class ProfessorDraftService {
     sql.run(`CREATE TABLE IF NOT EXISTS gmail_drafts (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, draft_key TEXT NOT NULL,
       metadata TEXT NOT NULL, PRIMARY KEY (tenant_id, user_id, draft_key))`);
+    sql.run(`CREATE TABLE IF NOT EXISTS gmail_draft_requests (
+      tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, request_key TEXT NOT NULL, request_hash TEXT NOT NULL,
+      draft_key TEXT, held_at INTEGER NOT NULL, PRIMARY KEY (tenant_id, user_id, request_key))`);
     sql.run(`CREATE TABLE IF NOT EXISTS gmail_draft_revisions (
       tenant_id TEXT NOT NULL, user_id TEXT NOT NULL, draft_key TEXT NOT NULL,
       revision INTEGER NOT NULL, metadata TEXT NOT NULL,
@@ -72,7 +84,42 @@ export class ProfessorDraftService {
       to: [...input.to], subject: input.subject, body: input.body,
       threadId: input.threadId ?? null,
     };
-    return this.writeNewDraft(message, input.citedSources ?? [], null, "create");
+    const cited = input.citedSources ?? [];
+    if (input.requestKey === undefined) return this.writeNewDraft(message, cited, null, "create");
+    return this.createOnce(input.requestKey, message, cited);
+  }
+
+  // U67: the key is checked and held in one synchronous step (no await between), so two concurrent requests with
+  // one key cannot both reach Gmail. The hold is freed only when nothing can exist at Gmail: the failure came
+  // before the create call, or Google answered it with a 4xx. Any other fault may have created the draft.
+  private async createOnce(requestKey: string, message: GmailDraftMessage,
+    cited: readonly DraftSourceCitation[]): Promise<ProfessorDraft> {
+    const requestHash = await hashValue([message.to, message.subject, message.body, message.threadId, cited]);
+    const scope = [this.tenantId, this.userId, requestKey] as const;
+    const held = this.sql.rows(`SELECT request_hash, draft_key, held_at FROM gmail_draft_requests
+      WHERE tenant_id = ? AND user_id = ? AND request_key = ?`, ...scope)[0];
+    if (held) {
+      if (String(held.request_hash) !== requestHash)
+        throw new GmailDraftRefusal("request_key_reused", "this request key was used for a different draft");
+      const first = held.draft_key === null ? null : this.loadHead(String(held.draft_key));
+      if (first) return first;
+      if (this.now() - Number(held.held_at) < REQUEST_HOLD_MS)
+        throw new GmailDraftRefusal("draft_in_progress", "the first request with this key has not answered yet");
+    }
+    this.sql.run(`INSERT INTO gmail_draft_requests(tenant_id, user_id, request_key, request_hash, draft_key, held_at)
+      VALUES(?,?,?,?,NULL,?) ON CONFLICT(tenant_id, user_id, request_key)
+      DO UPDATE SET draft_key = NULL, held_at = excluded.held_at`, ...scope, requestHash, this.now());
+    const reached = { gmail: false };
+    try {
+      const draft = await this.writeNewDraft(message, cited, null, "create", reached);
+      this.sql.run(`UPDATE gmail_draft_requests SET draft_key = ? WHERE tenant_id = ? AND user_id = ? AND request_key = ?`,
+        draft.draftKey, ...scope);
+      return draft;
+    } catch (fault) {
+      if (!reached.gmail || (fault instanceof GoogleApiError && fault.status >= 400 && fault.status < 500))
+        this.sql.run("DELETE FROM gmail_draft_requests WHERE tenant_id = ? AND user_id = ? AND request_key = ?", ...scope);
+      throw fault;
+    }
   }
 
   async editDraft(draftKey: string, input: EditDraftInput): Promise<ProfessorDraft> {
@@ -148,8 +195,9 @@ export class ProfessorDraftService {
 
   private async writeNewDraft(message: GmailDraftMessage,
     citedSources: readonly DraftSourceCitation[], regeneratedFrom: string | null,
-    action: "create" | "regenerate"): Promise<ProfessorDraft> {
+    action: "create" | "regenerate", reached?: { gmail: boolean }): Promise<ProfessorDraft> {
     const lease = await this.deps.workspace.leaseAccessToken("gmail-drafts");
+    if (reached) reached.gmail = true;
     const remote = await this.deps.gmail.createDraft(lease.accessToken, message);
     const bodyHash = await contentHashOf(message);
     const draftKey = randomBytes(16).toString("hex");
