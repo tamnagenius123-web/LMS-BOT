@@ -11,6 +11,8 @@
 //   source    ↵ on a result opens its original (heading = the source title) inside the palette
 //   ask       the ask row returns a cited answer with its citations; a passages-only fallback says it is a fallback
 //   narrow    a page that needs the selection narrowed says so
+//   once      (U69) while an answer is pending the ask row reads 답변 만드는 중 and is disabled; repeated ↵ sends one ask
+//   long      (U69) the query is capped at the gateway's 512 characters and the palette says so; a search goes through
 //   failures  401 / 403 / 409 / 503 / timeout / offline each end in an honest Korean sentence, with no loading
 //             sentence left, no raw body, key or tenant id on the page
 //   refused   (U70) a refused original clears its pane: 404 names that one source and keeps the other hits (which
@@ -136,7 +138,34 @@ for (const width of [1440, 390]) {
       check(`ask-${kind}-source-${width}`, (await p.locator("#c-cmdk-detail").innerText()).includes(want));
       await p.keyboard.press("Escape"); await p.waitForTimeout(300);
     }
+    // U69: one ask per question. The answer hangs; ↵ three more times on the ask row sends nothing more.
     askReply = fallbackReply;
+    await p.keyboard.press("Escape"); await palette(p, "범위");
+    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+    const asks = () => net.calls.filter(c => c === "POST /api/student/notebooks").length, before = asks();
+    net.fail(["/api/student/notebooks"], "hang");
+    await p.getByRole("option", { name: /이 결과로 묻기/ }).click(); await p.waitForTimeout(200);
+    const pending = p.getByRole("option", { name: /답변 만드는 중/ });
+    check(`once-pending-row-${width}`, await pending.count() === 1 && await pending.getAttribute("aria-disabled") === "true", await listText(p));
+    for (let i = 0; i < 3; i++) { await p.keyboard.press("Enter"); await p.waitForTimeout(150); }
+    await pending.click().catch(() => {}); await p.waitForTimeout(150);
+    check(`once-one-request-${width}`, asks() - before === 1, `${asks() - before} asks`);
+    check(`once-one-answer-host-${width}`, await p.locator("#c-cmdk-out .cmdk-status").count() === 1);
+    net.heal();
+    await p.keyboard.press("Escape");
+
+    // U69: a pasted 600-character query is cut to 512 at the input, the palette names the cap, and the search succeeds.
+    let longQuery = -1;
+    searchReply = body => { longQuery = body?.query?.length ?? -1; return body?.query?.length > 512 ? [400, { status: "bad_request" }] : lexicalReply(); };
+    await p.keyboard.press("Control+k");
+    await p.locator("#c-cmdk-q").fill("범".repeat(600)); await p.waitForTimeout(150);
+    check(`long-capped-${width}`, (await p.locator("#c-cmdk-q").inputValue()).length === 512);
+    check(`long-named-${width}`, /검색어는 512자까지/.test(await listText(p)), await listText(p));
+    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+    check(`long-search-${width}`, longQuery === 512 && /단어 검색 결과 2건/.test(await listText(p)), `${longQuery} ${await listText(p)}`);
+    await p.keyboard.press("Escape");
+    searchReply = lexicalReply;
+
     searchReply = () => [200, { mode: "lexical", matches: [{ ref: ref("n1"), title: TITLES.n1, excerpt: BODIES.n1 }],
       pagination: { page: 0, pageCount: 3, requiresSelectionNarrowing: true } }];
     await p.keyboard.press("Escape"); await palette(p, "범위");

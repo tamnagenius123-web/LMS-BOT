@@ -313,3 +313,97 @@ test("drafts are invisible and uneditable across users on the same store", async
     assert.deepEqual(s.drafts.listDrafts().map(d => d.draftKey), [created.draftKey]);
   } finally { s.close(); }
 });
+
+// U67 — a request key makes draft creation idempotent. After an UNKNOWN answer the student retries
+// the same draft with the same key; Gmail must still hold exactly one draft.
+const KEYED = { ...INPUT1, requestKey: "req-0001-synthetic" };
+const gmailCreates = (s: ReturnType<typeof setup>) => s.gmail.calls.filter(c => c.method === "createDraft").length;
+
+test("U67: a retry with the same request key returns the first draft and creates no second one", async () => {
+  const s = setup();
+  try {
+    await connectDrafts(s);
+    const first = await s.drafts.createDraft(KEYED);
+    const retry = await s.drafts.createDraft(KEYED);
+    assert.equal(retry.draftKey, first.draftKey);
+    assert.equal(retry.remoteDraftId, first.remoteDraftId);
+    assert.equal(gmailCreates(s), 1);
+    assert.equal(s.gmail.store.size, 1);
+    assert.deepEqual(s.drafts.listDrafts().map(d => d.draftKey), [first.draftKey]);
+    // A deliberate new draft carries a new key and is a second draft.
+    const second = await s.drafts.createDraft({ ...KEYED, requestKey: "req-0002-synthetic" });
+    assert.notEqual(second.draftKey, first.draftKey);
+    assert.equal(s.gmail.store.size, 2);
+  } finally { s.close(); }
+});
+
+test("U67: a request key reused for different content is refused before Gmail is called", async () => {
+  const s = setup();
+  try {
+    await connectDrafts(s);
+    await s.drafts.createDraft(KEYED);
+    await assert.rejects(s.drafts.createDraft({ ...KEYED, body: BODY2 }),
+      (e: unknown) => e instanceof GmailDraftRefusal && e.code === "request_key_reused");
+    assert.equal(gmailCreates(s), 1);
+  } finally { s.close(); }
+});
+
+test("U67: a request key is scoped to its owner; another user's same key makes their own draft", async () => {
+  const s = setup();
+  try {
+    await connectDrafts(s);
+    const mine = await s.drafts.createDraft(KEYED);
+    const other = new ProfessorDraftService(TENANT, "user-b", s.sql, { workspace: s.workspace, gmail: s.gmail, now: () => NOW });
+    const theirs = await other.createDraft(KEYED);
+    assert.notEqual(theirs.draftKey, mine.draftKey);
+    assert.equal(gmailCreates(s), 2);
+  } finally { s.close(); }
+});
+
+test("U67: two concurrent requests with one key reach Gmail once; the other is refused draft_in_progress", async () => {
+  const s = setup();
+  try {
+    await connectDrafts(s);
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const create = s.gmail.createDraft.bind(s.gmail);
+    s.gmail.createDraft = async (token, message) => { await gate; return create(token, message); };
+    const both = Promise.allSettled([s.drafts.createDraft(KEYED), s.drafts.createDraft(KEYED)]);
+    await new Promise(r => setTimeout(r, 20));
+    release();
+    const settled = await both;
+    const made = settled.flatMap(r => r.status === "fulfilled" ? [r.value] : []);
+    const refused = settled.flatMap(r => r.status === "rejected" ? [r.reason] : []);
+    assert.equal(made.length, 1);
+    assert.ok(refused.length === 1 && refused[0] instanceof GmailDraftRefusal && refused[0].code === "draft_in_progress");
+    assert.equal((await s.drafts.createDraft(KEYED)).draftKey, made[0]!.draftKey);
+    assert.equal(gmailCreates(s), 1);
+  } finally { s.close(); }
+});
+
+test("U67: a key is freed when Google refused (4xx), kept when the answer is unknown", async () => {
+  const { GoogleApiError } = await import("../packages/providers/src/google-http.js");
+  let now = NOW;
+  const s = setup();
+  const drafts = new ProfessorDraftService(TENANT, USER, s.sql, { workspace: s.workspace, gmail: s.gmail, now: () => now });
+  try {
+    await connectDrafts(s);
+    const create = s.gmail.createDraft.bind(s.gmail);
+    s.gmail.createDraft = async () => { throw new GoogleApiError(400, "INVALID_ARGUMENT"); };
+    await assert.rejects(drafts.createDraft(KEYED), (e: unknown) => e instanceof GoogleApiError);
+    s.gmail.createDraft = create;
+    const made = await drafts.createDraft(KEYED); // Google said no, so nothing exists: the same key may create
+    assert.equal(s.gmail.store.size, 1);
+    // A lost answer (network fault after the request left) may have created a draft: the key stays held.
+    const lost = { ...KEYED, requestKey: "req-0003-synthetic" };
+    s.gmail.createDraft = async (token, message) => { await create(token, message); throw new TypeError("network connection lost"); };
+    await assert.rejects(drafts.createDraft(lost), (e: unknown) => e instanceof TypeError);
+    s.gmail.createDraft = create;
+    await assert.rejects(drafts.createDraft(lost),
+      (e: unknown) => e instanceof GmailDraftRefusal && e.code === "draft_in_progress");
+    assert.equal(s.gmail.store.size, 2);
+    // Only a hold that has gone stale (far past any client timeout) lets the key try again.
+    now += 10 * 60_000;
+    assert.notEqual((await drafts.createDraft(lost)).draftKey, made.draftKey);
+  } finally { s.close(); }
+});

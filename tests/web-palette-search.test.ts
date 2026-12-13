@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { askNotebookQuestion, searchCourseMaterials, type SearchOutcome } from "../apps/web/src/memory/course-search.js";
-import { originalRefusedLine, paletteSearchView } from "../apps/web/src/options/c/palette-search.js";
+import { originalRefusedLine, PALETTE_QUERY_MAX, paletteSearchView } from "../apps/web/src/options/c/palette-search.js";
 
 // DP04.16: option C's palette searches the student's own notices and assignments through the existing
 // /api/student/course-search route and asks cited questions through the existing notebook path. These tests pin the
@@ -95,4 +95,22 @@ test("U70: only a 409 says the notebook selection changed; one unreadable origin
   assert.doesNotMatch(named, /노트북 선택이 바뀌었어요/);
   assert.match(originalRefusedLine(null), /^이 자료의 원문을 지금 열 수 없어요/);
   assert.match(originalRefusedLine("가".repeat(60)), /…’ 원문/);
+});
+
+test("U69: the ask row is one request per question: while its answer is pending it reads 답변 만드는 중 and is disabled", () => {
+  const outcome: SearchOutcome = { kind: "results", mode: "lexical", matches: [hit("a1", "중간고사 안내")] };
+  const ask = (asking: boolean) => paletteSearchView({ phase: "done", query: "범위", outcome, asking }).rows.find(r => r.kind === "ask");
+  assert.deepEqual(ask(false), { kind: "ask", lb: "‘범위’ 이 결과로 묻기", sub: "인용 답변 · 원문 근거만", disabled: false });
+  assert.deepEqual(ask(true), { kind: "ask", lb: "답변 만드는 중", sub: "답변이 오면 다시 물을 수 있어요", disabled: true });
+});
+
+test("U69: the palette query is capped at the gateway's 512 characters and says so; an over-long query offers no search", () => {
+  assert.equal(PALETTE_QUERY_MAX, 512);
+  const at = paletteSearchView({ phase: "idle", query: "가".repeat(512) });
+  assert.match(at.status, /검색어는 512자까지/);
+  assert.deepEqual(at.rows.map(r => r.kind), ["search"]);
+  const over = paletteSearchView({ phase: "idle", query: "가".repeat(513) });
+  assert.match(over.status, /검색어가 너무 길어요 · 512자 이하로 줄여 주세요/);
+  assert.deepEqual(over.rows, [], "no search or retry row that the gateway would refuse");
+  assert.equal(paletteSearchView({ phase: "idle", query: "범위" }).status, "");
 });
