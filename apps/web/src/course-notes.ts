@@ -1,3 +1,4 @@
+import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./live/session-expired.js";
 import { z } from "zod";
 import { courseNotePageSchema, courseNoteSchema, type CourseNote } from "../../../packages/contracts/src/student-course-notes.js";
 import type { StudentCourse } from "./student-live.js";
@@ -120,7 +121,9 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
           return;
         }
       }
-      if ([401, 403, 404, 409].includes(result.status)) {
+      // DP04.27: an expired session keeps the course, the list and the typed note; the retry reuses the request.
+      if (isSessionExpired(result)) { status.replaceChildren(expiredBlock(doc)); return; }
+      if ([403, 404, 409].includes(result.status)) {
         setCourses([], "account");
         section.hidden = false;
         status.textContent = result.status === 404 && missingNoteMessage ? missingNoteMessage
@@ -288,6 +291,10 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ kind: "note-summary", courseKey: committedCourse, sourceId, requestId: proposalRequestId }) });
       if (!response.ok) {
+        // DP04.27: an expired session keeps the note and the request (the retry is the same request); a refused own
+        // key is the key's problem (no retry), with the key settings one step away.
+        if (mine === generation && !doc.hidden && isSessionExpired(response)) { review.replaceChildren(expiredBlock(doc)); return; }
+        if (mine === generation && !doc.hidden && await isOwnKeyRefused(response)) { review.replaceChildren(...ownKeyRefusedNodes(doc)); return; }
         const refusal = response.status === 503 ? await response.json().catch(() => null) : null;
         if (mine === generation && refusal?.retryable === true) proposalRequestId = "";
         throw new Error("proposal unavailable");

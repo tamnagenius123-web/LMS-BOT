@@ -192,6 +192,127 @@ const SCENARIOS = {
     record("draft-refine", `${width}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, ["합성 초안 1"]));
     await context.close();
   },
+  /** 강의 노트 in the account panel (#settings): a new note typed, then 노트 저장 after the session ended. */
+  async "course-note"(browser, width) {
+    const context = await browser.newContext();
+    let expired = false;
+    const saves = [];
+    const CTX = "c".repeat(64), TITLE = "합성 노트 제목", BODY = "합성 노트 본문: 실습은 102호";
+    await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
+      if (path !== "/api/student/course-notes") return undefined;
+      if (body?.action === "list") return [200, { context: CTX, cursor: null, notes: [] }];
+      if (body?.action === "create") {
+        saves.push(body.requestId);
+        return expired ? signInRequired : [200, { note: { courseId: body.courseId, noteId: "d".repeat(64), revisionId: "e".repeat(64), title: body.title, body: body.body } }];
+      }
+      return undefined;
+    } });
+    const { page, consoleLines } = await open(context, width, "settings");
+    const section = page.getByRole("region", { name: "강의 노트", exact: true });
+    await section.getByRole("combobox", { name: "과목" }).selectOption({ index: 1 }).catch(() => {});
+    await settle(page);
+    const fresh = section.getByRole("button", { name: "새 노트" });
+    if (!await fresh.isVisible().catch(() => false)) { record("course-note", `${width}: 새 노트 is on screen`, false); await context.close(); return; }
+    await fresh.click();
+    await section.getByLabel("노트 제목").fill(TITLE);
+    await section.getByLabel("노트 본문").fill(BODY);
+    expired = true;
+    await section.getByRole("button", { name: "노트 저장" }).click();
+    await settle(page);
+    await expiredState("course-note", width, section);
+    record("course-note", `${width}: the typed title and body are kept`, (await section.getByLabel("노트 제목").inputValue().catch(() => "")) === TITLE
+      && (await section.getByLabel("노트 본문").inputValue().catch(() => "")) === BODY);
+    expired = false;
+    await section.getByRole("button", { name: "노트 저장" }).click().catch(() => {});
+    await settle(page);
+    record("course-note", `${width}: the retry reuses the same request (one note, no duplicate)`, saves.length === 2 && saves[0] === saves[1], saves.join(","));
+    record("course-note", `${width}: nothing typed reaches storage, the URL or the console`, await nothingStored(page, consoleLines, [TITLE, BODY]));
+    await context.close();
+  },
+  /** 노트로 퀴즈 만들기 on 보드: the session expires, then the student's own key is refused, before 퀴즈 제안 받기. */
+  async "board-quiz"(browser, width) {
+    for (const refusal of ["expired", "own-key"]) {
+      const context = await browser.newContext();
+      const asks = [];
+      const NOTE = { noteId: "d".repeat(64), title: "합성 퀴즈 노트", revisionId: "e".repeat(64) };
+      await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
+        if (path === "/api/student/course-notes" && body?.action === "list") return [200, { context: "c".repeat(64), cursor: null, notes: [NOTE] }];
+        if (path === "/api/student/agent/proposals") {
+          asks.push(body?.requestId);
+          if (asks.length > 1 && refusal === "expired") return [200, { proposal: { kind: "board-quiz", title: "합성 퀴즈", steps: [
+            { kind: "add-card", sourceId: body.sourceId, title: "합성 카드", text: "실습 장소는?" }] } }];
+          return refusal === "expired" ? signInRequired : [424, { code: "ai_key_refused", reason: "reauth_required" }];
+        }
+        return undefined;
+      } });
+      const { page, consoleLines } = await open(context, width, "board");
+      const opener = page.getByRole("button", { name: "노트로 퀴즈 만들기" });
+      if (!await opener.count()) { record("board-quiz", `${width} ${refusal}: 노트로 퀴즈 만들기 is on screen`, false); await context.close(); continue; }
+      await opener.click();
+      const dialog = page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" });
+      await dialog.getByLabel("과목", { exact: true }).selectOption({ index: 1 });
+      await settle(page);
+      await dialog.getByLabel("저장된 노트").selectOption({ index: 1 });
+      await dialog.getByRole("button", { name: /퀴즈 제안 받기/ }).click();
+      await settle(page);
+      if (refusal === "expired") {
+        record("board-quiz", `${width} expired: the dialog stays open`, await dialog.isVisible());
+        if (await dialog.isVisible()) {
+          await expiredState("board-quiz", `${width} expired`, dialog);
+          record("board-quiz", `${width} expired: the course and note stay selected`, (await dialog.getByLabel("저장된 노트").inputValue().catch(() => "")) !== "");
+          await dialog.getByRole("button", { name: /퀴즈 제안 받기/ }).click().catch(() => {});
+          await settle(page);
+          record("board-quiz", `${width} expired: the retry reuses the same request (no second paid call)`, asks.length === 2 && asks[0] === asks[1], asks.join(","));
+        }
+      } else {
+        await page.waitForTimeout(3000);
+        const text = squash(await dialog.innerText().catch(() => ""));
+        record("board-quiz", `${width} own-key: the refusal names the student's AI key`, /게이트웨이 키|AI 키/.test(text), brief(text));
+        record("board-quiz", `${width} own-key: the key settings are one step away`, await dialog.getByRole("link", { name: /키 설정/ }).count() > 0);
+        record("board-quiz", `${width} own-key: no retry loop (one request)`, asks.length === 1, String(asks.length));
+      }
+      record("board-quiz", `${width} ${refusal}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, []));
+      await context.close();
+    }
+  },
+  /** 강의 노트: a saved note open, then 요약 제안 받기 after the session ended, then with the student's own key refused. */
+  async "note-summary"(browser, width) {
+    for (const refusal of ["expired", "own-key"]) {
+      const context = await browser.newContext();
+      const asks = [];
+      const CTX = "c".repeat(64), NOTE = { noteId: "d".repeat(64), revisionId: "e".repeat(64), title: "합성 요약 노트", body: "합성 본문: 실습은 102호" };
+      await mountLiveApp(context, { html, origin, answer: (method, path, body) => {
+        if (path === "/api/student/course-notes" && body?.action === "list") return [200, { context: CTX, cursor: null, notes: [NOTE] }];
+        if (path === "/api/student/course-notes" && body?.action === "read") return [200, { note: { courseId: body.courseId, ...NOTE } }];
+        if (path === "/api/student/agent/proposals") {
+          asks.push(body?.requestId);
+          return refusal === "expired" ? signInRequired : [424, { code: "ai_key_refused", reason: "reauth_required" }];
+        }
+        return undefined;
+      } });
+      const { page, consoleLines } = await open(context, width, "settings");
+      const section = page.getByRole("region", { name: "강의 노트", exact: true });
+      await section.getByRole("combobox", { name: "과목" }).selectOption({ index: 1 }).catch(() => {});
+      await settle(page);
+      await section.getByRole("button", { name: NOTE.title }).click().catch(() => {});
+      await settle(page);
+      const propose = section.getByRole("button", { name: "저장된 본문을 내 모델에 보내 요약 제안 받기" });
+      if (!await propose.isVisible().catch(() => false)) { record("note-summary", `${width} ${refusal}: 요약 제안 받기 is on screen`, false); await context.close(); continue; }
+      await propose.click();
+      await page.waitForTimeout(3000);
+      if (refusal === "expired") {
+        await expiredState("note-summary", `${width} expired`, section);
+        record("note-summary", `${width} expired: the note stays open`, (await section.getByLabel("노트 본문").inputValue().catch(() => "")) === NOTE.body);
+      } else {
+        const text = squash(await section.innerText());
+        record("note-summary", `${width} own-key: the refusal names the student's AI key`, /게이트웨이 키|AI 키/.test(text), brief(text));
+        record("note-summary", `${width} own-key: the key settings are one step away`, await section.getByRole("link", { name: /키 설정/ }).count() > 0);
+        record("note-summary", `${width} own-key: no retry loop (one request)`, asks.length === 1, String(asks.length));
+      }
+      record("note-summary", `${width} ${refusal}: nothing reaches storage, the URL or the console`, await nothingStored(page, consoleLines, [NOTE.body]));
+      await context.close();
+    }
+  },
 };
 
 /** A generated assignment draft for the full scenario's test-assignment-a2, citing one line of its original. */

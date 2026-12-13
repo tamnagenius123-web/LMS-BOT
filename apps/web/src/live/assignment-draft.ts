@@ -1,15 +1,11 @@
 import { ACCOUNT_CHANGED_EVENT } from "./account-signal.js";
-import { expiredBlock, isSessionExpired } from "./session-expired.js";
+import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./session-expired.js";
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
 
 /** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
 class DraftRequestError extends Error { constructor(readonly status: number) { super("draft unavailable"); } }
-
-/** DP04.27: the gateway's 424 ai_key_refused: the student's own AI key was rejected, revoked or is gone (the provider
- *  path's 401, or the gateway's own key check). It is the key's problem, never a retry. */
-const KEY_REFUSED = "내 게이트웨이 키가 거부되었거나 취소됐어요. 키 설정에서 새 키를 등록한 뒤 다시 만들어 주세요.";
 
 interface AssignmentPin { courseKey: string; artifactId: string; revisionId: string }
 export interface SavedAssignmentNote { courseId: string; noteId: string; revisionId: string }
@@ -63,13 +59,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   function stopped(error: unknown, control: HTMLButtonElement): boolean {
     if (!(error instanceof DraftRequestError)) return false;
     if (isSessionExpired(error)) { status.replaceChildren(expiredBlock(doc)); control.disabled = false; return true; }
-    if (error.status === 424) {
-      const settings = doc.createElement("a");
-      settings.href = "#settings"; settings.textContent = "키 설정 열기";
-      settings.addEventListener("click", () => dialog?.close());
-      status.replaceChildren(KEY_REFUSED, " ", settings);
-      return true;
-    }
+    if (error.status === 424) { status.replaceChildren(...ownKeyRefusedNodes(doc)); return true; }
     return false;
   }
   function visibility() { if (doc.hidden) dispose(); }
@@ -86,10 +76,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
       // draft, so only the refinement stops (DP04.9). A gone draft or a conflicting save still withdraws the dialog.
       // DP04.27: an expired session (401) withdraws nothing: the drafts stay, the step says so (see stopped()).
-      if (response.status === 424) {
-        const body = await response.json().catch(() => null) as { code?: unknown } | null;
-        if (body?.code === "ai_key_refused") throw new DraftRequestError(424);
-      }
+      if (await isOwnKeyRefused(response)) throw new DraftRequestError(424);
       if (response.status === 403) withdraw("이 과제로 초안을 만들 권한이 없어요. 학생 계정 연결을 확인해 주세요.");
       else if (response.status === 404 || (response.status === 409 && suffix !== "/refine")) dispose();
       throw new DraftRequestError(response.status);
