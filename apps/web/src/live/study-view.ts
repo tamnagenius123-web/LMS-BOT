@@ -1,3 +1,4 @@
+import { expiredBlock, SESSION_EXPIRED } from "./session-expired.js";
 import type { LiveSource, ViewModel } from "../core/types.js";
 
 export function studyPageLink(vm: ViewModel): string {
@@ -47,8 +48,10 @@ export function renderStudentDrafts(host: HTMLElement, source: LiveSource, annou
           if (!button.isConnected || doc.hidden || !source.confirmStudy) return;
           button.disabled = true;
           const ok = await source.confirmStudy(row.draft);
-          announce(ok ? "복습 노트를 확정했어요." : "확정 상태를 확인하지 못했어요. 현재 초안을 다시 확인해 주세요.");
           button.disabled = false;
+          card.querySelector(":scope > .lms-expired")?.remove();
+          if (ok === "session_expired") { card.append(expiredBlock(doc)); announce(SESSION_EXPIRED.headline); return; }
+          announce(ok ? "복습 노트를 확정했어요." : "확정 상태를 확인하지 못했어요. 현재 초안을 다시 확인해 주세요.");
         }, 900);
       };
       button.addEventListener("pointerdown", event => { if (event.button === 0) start(event); });

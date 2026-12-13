@@ -102,17 +102,14 @@ export class TaskTelemetry {
   }
 
   history(tenant: string): TaskRunView[] {
-    return this.sql.rows("SELECT * FROM task_runs WHERE tenant=? ORDER BY day, attempt_id", tenant).map(row => {
-      const cause = row.failure_cause === null ? null : String(row.failure_cause) as FailureCause;
-      return {
-        attemptId: String(row.attempt_id), taskType: String(row.task_type),
-        outcome: String(row.outcome) as TaskRunInput["outcome"], failureCause: cause,
-        route: row.route === null ? null : String(row.route),
-        model: row.model === null ? null : String(row.model),
-        settledUSD: Number(row.cost_unknown) ? null : Number(row.settled_usd), durationMs: Number(row.duration_ms), day: String(row.day),
-        reason: cause === null ? null : FAILURE_REASON_KO[cause],
-      };
-    });
+    return this.sql.rows("SELECT * FROM task_runs WHERE tenant=? ORDER BY day, attempt_id", tenant).map(view);
+  }
+
+  // TF01.1: one tenant's latest attempts since a day, oldest first in recording order (rowid).
+  recent(tenant: string, sinceDay: string, limit: number): TaskRunView[] {
+    if (!DAY.test(sinceDay) || !Number.isSafeInteger(limit) || limit < 1) throw new Error("history window is invalid");
+    return this.sql.rows("SELECT * FROM task_runs WHERE tenant=? AND day>=? ORDER BY rowid DESC LIMIT ?", tenant, sinceDay, limit)
+      .map(view).reverse();
   }
 
   dailyRollup(tenant: string, day: string): TaskRollup {
@@ -122,6 +119,18 @@ export class TaskTelemetry {
   operatorRollup(day: string): TaskRollup {
     return rollup(day, this.sql.rows("SELECT outcome, failure_cause, settled_usd, cost_unknown FROM task_runs WHERE day=?", day));
   }
+}
+
+function view(row: Record<string, unknown>): TaskRunView {
+  const cause = row.failure_cause === null ? null : String(row.failure_cause) as FailureCause;
+  return {
+    attemptId: String(row.attempt_id), taskType: String(row.task_type),
+    outcome: String(row.outcome) as TaskRunInput["outcome"], failureCause: cause,
+    route: row.route === null ? null : String(row.route),
+    model: row.model === null ? null : String(row.model),
+    settledUSD: Number(row.cost_unknown) ? null : Number(row.settled_usd), durationMs: Number(row.duration_ms), day: String(row.day),
+    reason: cause === null ? null : FAILURE_REASON_KO[cause],
+  };
 }
 
 function rollup(day: string, rows: Record<string, unknown>[]): TaskRollup {

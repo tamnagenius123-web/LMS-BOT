@@ -771,7 +771,9 @@ export function initBoard(app: AppC): ViewMod {
   function agentOff(): boolean {
     if (!app.live()) return false;
     const ag = boardAgent(m());
-    app.toast(ag.tidy, { mono: ag.quiz ? "보드 정리" : "연결 전" });
+    // the chip names the subject, not a state: core's reason already says why (DP04.5: a served route that is not
+    // ready, or could not be read, is never called 연결 전)
+    app.toast(ag.tidy, { mono: ag.quiz ? "보드 정리" : "에이전트" });
     return true;
   }
   async function tidy() {

@@ -8,19 +8,22 @@
 //    anything answered) does not flash.
 // 4. DP03.3: the connection section's handle (mountStudentLive's return) is attached to the source for the onboarding
 //    gate, which borrows #live-connection and gives it back.
-import { boot } from "../core/context.js";
+import { applyStoredTheme, boot } from "../core/context.js";
 import type { AppContext, ConnectionHandle, OptionUI } from "../core/types.js";
 import { mountStudentLive } from "../student-live.js";
 import { loadStudentInbox } from "../student-inbox.js";
 import { LECTURES_INVALIDATED_EVENT, LECTURE_COMPARISON_SAVED_EVENT } from "../course-lectures.js";
 import { loadStudentConnection } from "../student-connect.js";
 import { ACCOUNT_CHANGED_EVENT, bindAccountSignal } from "./account-signal.js";
+import { SIGN_IN_EVENT } from "./session-expired.js";
 import { bindLiveConnectivity, bindLiveVisibility, createLiveSource } from "./source.js";
 
 /** How long the first paint waits for the connection answer before booting anyway (then the default route follows). */
 const FIRST_READ_WAIT_MS = 800;
 
 export async function bootLive(doc: Document, input: { options: OptionUI[]; baseCss: string }): Promise<AppContext> {
+  // the first read below can take up to FIRST_READ_WAIT_MS; the page shows the student's theme from the first frame
+  applyStoredTheme(doc);
   const host = doc.querySelector<HTMLElement>("#lms-account");
   if (!host) throw new Error("Missing #lms-account");
   host.dataset.source = "live";
@@ -55,5 +58,11 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   const app = doc.querySelector<HTMLElement>("#app");
   if (app) app.textContent = "학생 계정 상태를 확인하고 있어요…";
   await Promise.race([source.load(), new Promise(resolve => setTimeout(resolve, FIRST_READ_WAIT_MS))]);
-  return boot({ mode: "live", source, options: input.options, baseCss: input.baseCss });
+  const ctx = await boot({ mode: "live", source, options: input.options, baseCss: input.baseCss });
+  // DP04.27: every action's 다시 로그인 (live/session-expired.ts) opens the one sign-in, from the button pressed.
+  doc.addEventListener(SIGN_IN_EVENT, event => {
+    const from = (event as CustomEvent<{ from?: HTMLElement }>).detail?.from;
+    ctx.ui.openConnect(from instanceof HTMLElement ? from : undefined);
+  });
+  return ctx;
 }

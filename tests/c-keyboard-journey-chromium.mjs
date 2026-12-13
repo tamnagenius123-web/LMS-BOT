@@ -11,7 +11,7 @@
 //   nav        Enter on each 주 메뉴/탭 link changes the view and focus stays on the page, never <body>
 //   dialogs    the agent panel, the palette and the account dialog give focus back to their opener on Esc
 //   popover    a calendar event opened with Enter takes focus; Esc gives it back to the event
-//   refresh    a live refresh keeps focus on the same control (오늘's course chip, 캘린더's view tab) and does not
+//   refresh    a live refresh keeps focus on the same control on every live view (3 controls each) and does not
 //              re-create the calendar's status lines (a screen reader would announce them again)
 // A miss owned by another lane prints `PENDING <lane>: …` and does not fail the run (scripts/check-scenarios.mjs).
 import assert from "node:assert/strict";
@@ -23,6 +23,8 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const html = await readFile(new URL("../apps/web/dist/index.html", import.meta.url), "utf8");
 const origin = "https://c-journey.invalid";
 const VIEWS = ["today", "board", "notes", "calendar", "courses", "settings"];
+/** Live pages whose focus a refresh must keep: every view, a course's own page and the study drafts. */
+const REFRESH = ["today", "board", "notes", "notes/study", "calendar", "courses", "courses/2026-2%2FTST1001%2F01", "settings"];
 const CONFIGS = [
   { mode: "preview", width: 1440 }, { mode: "preview", width: 390 },
   { mode: "live", width: 1440 }, { mode: "live", width: 390 },
@@ -30,8 +32,9 @@ const CONFIGS = [
 ];
 /** Findings another lane owns: [lane, test]. */
 const PENDING = [
-  ["shell (DP04.2/DP04.8)", f => /UNNAMED main/.test(f)],
-  ["DP04.8 board", f => /^board .*UNNAMED (link|button)/.test(f)],
+  // options/c/shell.ts (single writer: DP04.17): the <main> name and the collapsed #board sidebar's brand and nav links
+  ["shell.ts owner (DP04.17)", f => /UNNAMED main/.test(f) || /^board .*UNNAMED (link|button)/.test(f)],
+  ["DP04.17 board", f => /^board refresh/.test(f)],
 ];
 const owner = f => PENDING.find(([, t]) => t(f))?.[0];
 
@@ -141,13 +144,24 @@ try {
         if (!(await page.evaluate(() => document.activeElement?.matches(".event[data-ev]") && !document.querySelector(".ev-pop")))) findings.push(`calendar popover: Esc did not close it and return to the event (${await where(page)})`);
       }
       if (cfg.mode === "live") {
-        // live refresh: 오늘's course chip keeps focus
-        await page.evaluate(() => { location.hash = "#today"; }); await page.waitForTimeout(600);
-        const chip = page.locator("#c-strip .cchip").first();
-        if (await chip.count()) {
-          await chip.focus();
-          await page.evaluate(() => document.dispatchEvent(new Event("student-proposal-finished"))); await page.waitForTimeout(1200);
-          if (!(await page.evaluate(() => !!document.activeElement?.matches("#c-strip .cchip")))) findings.push(`today refresh: focus left the course chip (${await where(page)})`);
+        // live refresh: on every view, the focused control keeps focus (the account panel is core's: PENDING above)
+        for (const hash of REFRESH) {
+          await page.evaluate(h => { location.hash = h; }, "#" + hash); await page.waitForTimeout(900);
+          const view = hash.split("/")[0];
+          for (const n of [0, 3, 8]) {
+            const was = await page.evaluate(([v, n]) => {
+              const els = [...document.querySelectorAll(`#v-${v} :is(button, a[href], input, select, textarea, [tabindex="0"])`)]
+                .filter(e => e.getBoundingClientRect().width > 0 && !e.closest("[inert], #c-set-slot, .lms-account") && !e.disabled);
+              const e = els[n]; if (!e) return null;
+              e.focus(); window.__was = e.tagName + "|" + (e.id || "") + "|" + (e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 40);
+              return window.__was;
+            }, [view, n]);
+            if (!was) continue;
+            await page.evaluate(() => document.dispatchEvent(new Event("student-proposal-finished"))); await page.waitForTimeout(1000);
+            const now = await page.evaluate(() => { const e = document.activeElement; return !e || e === document.body ? "BODY"
+              : e.tagName + "|" + (e.id || "") + "|" + (e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 40); });
+            if (now !== was) findings.push(`${hash} refresh: focus moved ${was.split("|")[2].slice(0, 24)} → ${now === "BODY" ? "<body>" : now.split("|")[2].slice(0, 24)}`);
+          }
         }
         // live refresh: 캘린더's month tab keeps focus; the status lines are not re-created
         await page.evaluate(() => { location.hash = "#calendar/month"; }); await page.waitForTimeout(900);

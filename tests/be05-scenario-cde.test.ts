@@ -66,7 +66,7 @@ test("BE05 Scenario C: exam week fans out over courses, plans by body-extracted 
 
   // Prioritized plan. Without a Decider the plan falls closed to the student's choice (the human gate).
   const candidates: StudyCandidate[] = deadlines.map((d, i) => ({ id: d.courseKey, topic: "final " + i, courseKey: d.courseKey, syllabusOrder: 1 }));
-  const input = { tenantId: owner.tenantId, runId: "be05-c", today: "2099-06-01", candidates, logs: [], deadlines, memory: [] };
+  const input = { tenantId: owner.tenantId, runId: "be05-c", today: "2099-06-01", candidates, logs: [], items: [], deadlines, memory: [] };
   assert.equal((await planStudy(input, { port: null })).status, "user_choice_required");
   const decider: DecisionPort = { async choose(request: DecisionRequest): Promise<Decision> {
     const state = request.state as { candidates: { id: string; nextDeadline: { date: string } | null }[] };

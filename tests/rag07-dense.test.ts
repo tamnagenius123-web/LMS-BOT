@@ -34,7 +34,8 @@ test("the paid run embeds only eligible text, uses the RAG-05 query instruction 
   const all = route.sent.flat();
   // Queries may mention deleted topics; no document input may carry a deleted episode's text.
   const documents = all.filter(t => !t.startsWith("Instruct: "));
-  assert.equal(documents.length, 50);
+  // 50 non-deleted sources minus 5 learner entries production would not admit (RAG-10).
+  assert.equal(documents.length, 45);
   assert.ok(!documents.some(t => t.includes("통계 약점 메모를 남김") || t.includes("개인 일정 메모를 남김")), "deleted episodes are never sent");
   assert.ok(route.sent.every(batch => batch.length <= 6));
   assert.equal(all.filter(t => t.startsWith("Instruct: Given a Korean university course query")).length, 120);
@@ -44,7 +45,7 @@ test("the paid run embeds only eligible text, uses the RAG-05 query instruction 
   assert.ok(run.costUsd > 0 && run.costUsd <= 1);
   assert.ok(run.latencyMs.p50 >= 0 && run.latencyMs.p95 >= run.latencyMs.p50);
   assert.equal(Object.keys(run.rankings).length, 120);
-  assert.ok(Object.values(run.rankings).every(r => r.length === 50 && !r.some(([id]) => id === "e5" || id === "e10")));
+  assert.ok(Object.values(run.rankings).every(r => r.length === 45 && !r.some(([id]) => id === "e5" || id === "e10")));
   assert.match(run.label, /paid/);
 });
 
