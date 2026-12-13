@@ -1,4 +1,4 @@
-import { ModelFault, type ModelPort, type ModelResult } from "../../../packages/contracts/src/model.js";
+import { ModelFault, PaidOutcomeUnknown, type ModelPort, type ModelResult } from "../../../packages/contracts/src/model.js";
 import type { TaskRunId } from "../../../packages/contracts/src/task-run.js";
 import type { FailureCause } from "../../../packages/vault/src/task-telemetry.js";
 import { studyCostSummary } from "../../study/src/study-cost.js";
@@ -21,7 +21,7 @@ export function capturing(model: ModelPort): CapturedRun {
       run.calls.push(result); run.dispatched = true;
       return result;
     } catch (error) {
-      if (!(error instanceof ModelFault) || !BEFORE_DISPATCH.has(error.code)) run.dispatched = true;
+      if (error instanceof PaidOutcomeUnknown || !(error instanceof ModelFault) || !BEFORE_DISPATCH.has(error.code)) run.dispatched = true;
       throw error;
     }
   } } };
@@ -33,6 +33,7 @@ export function capturing(model: ModelPort): CapturedRun {
 // or authority changed after the model ran (policy_refusal). A refusal before any dispatch is not a run.
 export function failureCause(error: unknown, run: CapturedRun): FailureCause | null {
   if (!run.dispatched) return null;
+  if (error instanceof PaidOutcomeUnknown) return "unknown_outcome"; // a paid call may have been sent; its outcome is unknown
   if (error instanceof ModelFault) {
     if (error.code === "provider_failed") return "provider_error";
     if (error.code === "invalid_output") return "parse_error";
