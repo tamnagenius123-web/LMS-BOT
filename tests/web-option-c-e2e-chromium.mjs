@@ -233,7 +233,7 @@ async function flow(browser, width, reducedMotion = "no-preference") {
       const text = (await notice.innerText()).replace(/휴강\? 합성 공지 — 본문을 확인하세요/g, "");
       assert.doesNotMatch(text, /휴강/, text);
     });
-    await target("DP04.5", "inbox: no raw ISO timestamp is shown on an item", async () => {
+    await must("inbox: no raw ISO timestamp is shown on an item (DP04.5 #962)", async () => {
       assert.doesNotMatch(await inbox.innerText(), /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
     });
     const opener = card.getByRole("button", { name: "본문 열기", exact: true });
