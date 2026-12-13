@@ -347,7 +347,9 @@ export function mountCourseNotes(section: HTMLElement, fetcher: typeof fetch = f
   });
   form.addEventListener("submit", event => {
     event.preventDefault();
-    if (save.disabled || !context || !title.value.trim()) return;
+    if (save.disabled || !context) return;
+    // U106: a title of only spaces passes the browser's required check; name it instead of doing nothing.
+    if (!title.value.trim()) { status.textContent = "노트 제목을 입력해 주세요."; title.focus(); return; }
     const fields = { title: title.value.trim(), body: body.value };
     const intent = opened ? { action: "save", noteId: opened.noteId, expectedRevisionId: opened.revisionId } : { action: "create" };
     const content = JSON.stringify([intent, fields]);
