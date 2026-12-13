@@ -113,7 +113,7 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
 
 /** The recording → textbook mapping waits on the owner decision about student-uploaded materials. */
 export async function textbookTarget({ target, page }) {
-  await target("U46–U48", "recording: a lecture transcript maps 1:1 to its textbook pages (F4). Gaps: no student route supplies textbook material (mapping runs come from workers/study offline-mapping over vault material anchors); the live 복습 노트 has no 매핑 검토 entry (notes.ts renders it only on the preview study model)", async () => {
+  await target("U48.1", "recording: a lecture transcript maps 1:1 to its textbook pages (F4). Gaps: nothing invokes the study worker's offlineMappingAction when an attributed recording's transcript lands; the live 복습 노트 (live/study-view.ts) has no 교재 위치 · 오프라인 매핑 block, so 매핑 검토 is unreachable", async () => {
     assert.match(await page.locator("body").innerText(), /교재 (쪽|페이지)/, "no transcript ↔ textbook mapping is shown");
   });
 }
@@ -493,15 +493,68 @@ export async function signOutStep({ s, page, must, target, reply, snap, origin, 
   });
 }
 
-/** Targets for units not merged yet; each turns into a must when its unit merges. */
-export async function unitTargets({ target, page, go }) {
-  await closeGate(page);
-  await target("SK05.3", "board quiz (SK05.3): a quiz card takes an attempt and reveals the answer with its source", async () => {
-    await go(page, "board");
-    assert.ok(await page.getByRole("button", { name: /정답 (확인|보기)/ }).count() > 0, "no quiz attempt / reveal control on the board yet");
-  });
-  await target("DP04.34", "calendar decision (DP04.34): a date candidate is decided by the student in 캘린더", async () => {
+/** DP04.34: the student decides a proposed calendar row; the decision is stored on the student calendar route, survives
+ *  a reload, and 되돌리기 returns it to 제안. The journey's notice yields one undated 제안 row ("이번 주 · 날짜를 확인해
+ *  주세요"), which offers 빼기 only. */
+export async function calendarDecisionStep({ page, must, reply, go }) {
+  const row = () => page.locator("lms-applied-calendar .lms-ac-event").filter({ hasText: "날짜를 확인해 주세요" }).first();
+  await must("calendar decision (DP04.34): 빼기 on a 제안 row is stored and survives a reload; 되돌리기 returns it to 제안", async () => {
     await go(page, "calendar");
-    assert.ok(await page.locator("#v-calendar").getByRole("button", { name: /이 날짜로 확정|날짜 확정/ }).count() > 0, "no calendar decision control yet");
+    await row().waitFor();
+    const [r] = await Promise.all([reply(page, "/api/student/calendar", x => /dismiss/.test(x.request().postData() ?? "")),
+      row().getByRole("button", { name: "빼기", exact: true }).click()]);
+    assert.equal(r.status(), 200);
+    await row().getByText("목록에서 뺐어요", { exact: false }).waitFor();
+    await page.reload();
+    await row().getByText("목록에서 뺐어요", { exact: false }).waitFor();
+    const [u] = await Promise.all([reply(page, "/api/student/calendar", x => /undo/.test(x.request().postData() ?? "")),
+      row().getByRole("button", { name: "되돌리기", exact: true }).click()]);
+    assert.equal(u.status(), 200);
+    await row().getByRole("button", { name: "빼기", exact: true }).waitFor();
+  });
+}
+
+/** SK05.3: a board quiz from the student's own course note (their model, faked at the secret DO's generation port);
+ *  the answer is not on the page before the attempt, and the real attempt route scores it and only then reveals the
+ *  answer with its source. The quiz is answerable from the note's current text (the ItemValidityGate). */
+export function armQuiz(secret, asRpc) {
+  const calls = [];
+  secret.studentProposalReady = async () => true;
+  secret.generateStudentProposal = asRpc(async (_tenant, _user, request) => {
+    calls.push(request.task);
+    const text = request.task === "summary-notes" ? JSON.stringify([{ text: "합성 노트의 본문을 다른 창에서 먼저 고쳤어요.", sources: [0] }])
+      : JSON.stringify([{ kind: "quiz", prompt: "합성 노트에서 다른 창이 먼저 고친 것은?", answer: "본문", topic: "합성 노트",
+        choices: ["제목", "본문"], correctChoice: 1, sources: [0] }]);
+    return { provider: "openai", model: "synthetic", effort: request.effort, text,
+      receipt: { providerRequestId: "synthetic", inputTokens: 10, outputTokens: 4, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+  });
+  return calls;
+}
+export async function boardQuizStep({ page, must, reply, go, courseId, calls }) {
+  const prompt = "합성 노트에서 다른 창이 먼저 고친 것은?";
+  await must("board quiz (SK05.3): a quiz from my own note hides the answer until I answer, then the attempt route scores it and reveals it", async () => {
+    // the board's quiz key follows /api/student/tasks' generationReady, read at load: reload now that the model is armed
+    await go(page, "board");
+    await Promise.all([reply(page, "/api/student/tasks"), page.reload()]);
+    const dialog = page.getByRole("dialog", { name: "강의 노트로 보드 퀴즈 만들기" });
+    try {
+    await page.getByRole("button", { name: /노트로 퀴즈/ }).first().click();
+    await dialog.getByLabel("과목", { exact: true }).selectOption(courseId);
+    const notes = dialog.getByLabel("저장된 노트");
+    await notes.locator("option", { hasText: NOTE_TITLE }).first().waitFor({ state: "attached" });
+    await notes.selectOption({ label: await notes.locator("option", { hasText: NOTE_TITLE }).first().textContent() });
+    const [p] = await Promise.all([reply(page, "/api/student/agent/proposals"), dialog.getByRole("button", { name: /퀴즈 제안 받기/ }).click()]);
+    assert.equal(p.status(), 200);
+    assert.deepEqual(calls.slice(-2), ["summary-notes", "exam-prep"], "the student's own model wrote the summary, then the quiz");
+    const card = dialog.getByRole("group", { name: prompt });
+    await card.waitFor();
+    assert.doesNotMatch(await card.innerText(), /정답|맞았어요|틀렸어요/, "the answer is not on the page before the attempt");
+    await card.getByRole("radio", { name: "제목" }).check();
+    const [a] = await Promise.all([reply(page, "/api/student/quiz-attempts"), card.getByRole("button", { name: "답 제출" }).click()]);
+    assert.equal(a.status(), 200);
+    await card.getByText("틀렸어요").waitFor();
+    await card.getByText("정답 · 2. 본문").waitFor();
+    await card.getByText(/근거 · /).waitFor();
+    } finally { if (await dialog.isVisible()) { await page.keyboard.press("Escape"); await dialog.waitFor({ state: "hidden" }).catch(() => {}); } }
   });
 }
