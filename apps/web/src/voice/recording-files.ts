@@ -5,6 +5,7 @@ import { transcriptTexts, type CommittedRecording } from "./recording-coordinato
 import { browserMicrophone, type Microphone } from "./microphone.js";
 import { mountLiveRecording } from "./recording-live.js";
 import { bounded, RECORDING_LIMITS } from "./bounded-request.js";
+import { paidActionFinished } from "../live/usage.js";
 
 const path = "/api/student/recordings";
 const noConnection = "녹음 및 전사 연결을 사용할 수 없습니다.";
@@ -152,7 +153,8 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     const bound = bounded(op.signal, RECORDING_LIMITS.transcribeMs);
     try {
       const response = await send(path + "/transcribe", { method: "POST", credentials: "same-origin", cache: "no-store",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(input), signal: bound.signal });
+        headers: { "content-type": "application/json" }, body: JSON.stringify(input), signal: bound.signal })
+        .finally(() => paidActionFinished(doc)); // U81: transcription is paid (lecture-stt); today's usage is read again
       if (op.signal.aborted) return;
       if (!response.ok) { failed(response); return; }
       const result = await response.json();
@@ -167,7 +169,11 @@ export function mountRecordingFiles(root: HTMLElement, send: typeof fetch = fetc
     } finally { bound.done(); }
   }
   const hide = () => reset();
-  const visibility = () => { if (doc.hidden) hide(); };
+  // U84: switching tabs or apps (and, on Android, the file picker) only hides the document. A paid transcription in
+  // flight keeps running and keeps its saved recording, so on return the panel shows what it knows: the result, 전사 처리
+  // 중, or the pending state with 전사 다시 확인 and its possible cost. Nothing is discarded or re-sent here; leaving the
+  // page (pagehide, another route, the account panel hidden) still ends the run (U68).
+  const visibility = () => { if (!doc.hidden && phase === "pending") transcribe.focus?.(); };
   const account = root.closest?.<HTMLElement>("#lms-account");
   const observer = account ? new MutationObserver(() => { if (account.hidden) { hide(); live?.close(); } }) : undefined;
   if (account) observer?.observe(account, { attributes: true, attributeFilter: ["hidden"] });

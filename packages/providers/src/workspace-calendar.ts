@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { CalendarEventData } from "../../contracts/src/digest.js";
 import type {
-  CalendarEventLink, CalendarRemoteReadback, CalendarSyncOutput, CalendarSyncPlan,
+  CalendarEventLink, CalendarExportEvent, CalendarRemoteReadback, CalendarSyncOutput, CalendarSyncPlan,
   CalendarSyncPlanEntry, CalendarSyncReadback, CalendarSyncSettings,
   GoogleCalendarEventBody, GoogleCalendarPort,
 } from "../../contracts/src/workspace-calendar.js";
@@ -50,21 +50,27 @@ function nextDay(date: string): string {
 // candidate) — such an event is a proposal, never a guessed write.
 // A timed event lasts one hour (a stated class/exam slot carries no
 // duration in U44's record); an untimed one is all-day.
-export function mapCalendarEventBody(data: CalendarEventData): GoogleCalendarEventBody | null {
+// U86: with a display, the title is "<course name>: <item title>"; a missing course name falls back to the course key (said
+// so in the description) and a missing item title to the date phrase. Without a display the body is unchanged.
+export function mapCalendarEventBody(data: CalendarExportEvent): GoogleCalendarEventBody | null {
   if (data.date === null) return null;
+  const display = data.display;
   const timing = data.time !== null
     ? { start: { dateTime: `${data.date}T${data.time}:00+09:00`, timeZone: SEOUL },
         end: { dateTime: formatSeoul(Date.parse(`${data.date}T${data.time}:00+09:00`) + 3_600_000), timeZone: SEOUL } }
     : { start: { date: data.date }, end: { date: nextDay(data.date) } };
   return {
-    summary: `${data.courseKey}: ${data.candidate.text}`,
+    summary: `${display?.courseName ?? data.courseKey}: ${display?.itemTitle ?? data.candidate.text}`,
     description: [
       `LMS-BOT calendar event ${data.eventKey}`,
       `source: ${data.source.artifactId}@${data.source.revisionId}`,
       ...(data.periodStart !== null ? [`period start: ${data.periodStart} (this event is the period deadline)`] : []),
       ...(data.reason !== null ? [`note: ${data.reason}`] : []),
+      ...(display ? [`date phrase: ${data.candidate.text}`] : []),
+      ...(display && display.courseName === null ? ["course name unavailable: shown as its course key"] : []),
       // U82: a date the student confirmed says so, and keeps what the school's own text said and left open
-      ...(data.decidedBy ? [`date confirmed by the student (내가 확정); the school's text: ${data.candidate.text}`,
+      // (the school's text is named here only when U86's date phrase line does not already carry it)
+      ...(data.decidedBy ? [`date confirmed by the student (내가 확정)${display ? "" : `; the school's text: ${data.candidate.text}`}`,
         ...(data.decidedBy.open.length ? [`the school's text left open: ${data.decidedBy.open.join(", ")}`] : [])] : []),
     ].join("\n"),
     status: data.status === "cancelled" ? "cancelled" : "confirmed",
@@ -105,12 +111,12 @@ export class WorkspaceCalendarSyncService {
     return { settings: this.loadSettings(), links: this.loadLinks() };
   }
 
-  async preview(events: readonly CalendarEventData[]): Promise<CalendarSyncPlan> {
+  async preview(events: readonly CalendarExportEvent[]): Promise<CalendarSyncPlan> {
     this.assertTenant(events);
     return this.plan(events, new Map());
   }
 
-  async sync(events: readonly CalendarEventData[],
+  async sync(events: readonly CalendarExportEvent[],
     opts: { approveFirstSync?: boolean } = {}): Promise<CalendarSyncOutput> {
     this.assertTenant(events);
     const settings = this.loadSettings();
