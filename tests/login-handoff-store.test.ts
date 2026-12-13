@@ -47,6 +47,8 @@ test("the live client reads status and posts resume and cancel same-origin, with
   assert.equal(sent.init.credentials, "same-origin");
   assert.deepEqual(JSON.parse(String(sent.init.body)), { kind: "credentials", loginId: "s", password: "p" });
   assert.equal(JSON.stringify(resumed).includes("\"p\""), false);
+  assert.deepEqual(await requestLoginHandoff("open", fake({ status: "open", handoff: view })), { status: "open", handoff: view });
+  assert.equal(calls.at(-1)!.url, "/api/student/login-handoff");
   assert.deepEqual(await requestLoginHandoff("cancel", fake({ status: "expired", handoff: view }, 409)), { status: "expired", handoff: view });
   assert.equal(calls.at(-1)!.url, "/api/student/login-handoff/cancel");
   assert.deepEqual(await requestLoginHandoff("cancel", (async () => { throw new Error("offline"); }) as typeof fetch), { status: "unavailable" });

@@ -64,7 +64,8 @@ test("selected course reads exact transcript text, offsets and gaps without a co
   assert.ok(f.panel.textContent.includes(lecture().title));
   assert.match(f.panel.textContent, /00:00.*00:30/); assert.match(f.panel.textContent, /00:30.*01:05/);
   assert.match(f.panel.textContent, /일부 전사/); assert.match(f.panel.textContent, /전사가 없는 구간/);
-  assert.match(f.panel.textContent, /영상 재생.*연결되지/); assert.match(f.panel.textContent, /하이라이트.*연결되지/);
+  assert.match(f.panel.textContent, /영상 재생.*연결되지/); assert.match(f.panel.textContent, /이 전사에 저장된 하이라이트가 없어요/);
+  assert.doesNotMatch(f.panel.textContent, /하이라이트는 아직 연결되지/);
   assert.equal(f.panel.all(e => e.tagName === "video" || e.tagName === "iframe").length, 0);
   f.view.dispose();
 });
@@ -114,8 +115,20 @@ const frame = (overrides: Record<string, unknown> = {}) => ({ candidateId: "c1",
 
 test("ready highlight frames bound to the lecture transcript are accepted; unbound or spanless frames refuse the page", async () => {
   const ok = fixture(); ok.choose("course-b"); ok.find("button", "강의 조회").click();
-  await ok.respond(0, page({ lectures: [lecture({ highlights: [frame()] as never, highlightStatus: "ready" })] }));
-  assert.ok(ok.panel.textContent.includes(lecture().title)); ok.view.dispose();
+  await ok.respond(0, page({ lectures: [lecture({ highlights: [frame({ selectionReason: "<b>시험 날짜</b> 언급" })] as never, highlightStatus: "ready" })] }));
+  assert.ok(ok.panel.textContent.includes(lecture().title));
+  const [img] = ok.panel.all(e => e.tagName === "img");
+  const src = new URL(img!.attributes.get("src")!, "https://fixture.invalid");
+  assert.equal(src.pathname, "/api/student/lectures");
+  assert.deepEqual(Object.fromEntries(src.searchParams), { courseId: "course-b", frame: "c1", transcript: "transcript/lecture", revision: "r1" });
+  assert.equal(img!.attributes.get("alt"), "00:12 장면");
+  assert.ok(ok.find("figcaption", "00:12 장면 · 선택 이유: <b>시험 날짜</b> 언급"));
+  assert.doesNotMatch(ok.panel.textContent, /이 전사에 저장된 하이라이트가 없어요/);
+  ok.find("button", "전사 근거 00:10–00:20").click();
+  assert.equal(ok.doc.activeElement, ok.find("p", lecture().segments[0]!.text));
+  img!.dispatchEvent(new Event("error"));
+  assert.equal(img!.hidden, true); assert.equal(ok.find("p", "장면 이미지를 불러오지 못했어요.").hidden, false);
+  ok.view.dispose();
   const invalid = [
     lecture({ highlights: [frame()] as never }),
     lecture({ highlightStatus: "ready" }),
