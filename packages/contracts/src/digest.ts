@@ -187,4 +187,40 @@ export type ReadCalendarEventOutput =
   | { status: "absent" };
 
 export interface ListCalendarEventsInput { tenantId: string; userId: string; cursor?: string }
-export interface ListCalendarEventsOutput { events: readonly CalendarEventData[]; cursor: string | null }
+export interface ListCalendarEventsOutput {
+  events: readonly CalendarEventData[]; cursor: string | null;
+  // DP04.34, aligned with `events`: each event's head revision and the student's decision on it. `decision` is null when
+  // there is none or it was undone; `decisionStale` is true when the latest decision was made on an older revision of
+  // the event (the notice changed), so it no longer applies and the event reads as its own status again.
+  heads?: readonly { event: ArtifactRef; decision: CalendarDecisionData | null; decisionStale: boolean }[];
+}
+
+// Student decisions on proposed events (DP04.34; F4-R2, F4-R9: the agent proposes, the user confirms). A decision is
+// stored on its own chain beside the event (`calendar-decisions/<event artifactId>`), so the source text, the event and
+// calendar-apply's own status are never rewritten. Each decision names the exact event revision it was made on.
+// - "confirmed": the student confirms a proposed event on a date the candidate itself names; a time is kept only when
+//   the event carries one (never invented). `open` records what the source left open (the candidate's flags,
+//   "unresolved", or the conflict's holding event) so the confirmation reads as the student's, not the school's.
+// - "dismissed": the student sets the proposal aside. "none": an undo, back to 제안. History stays on the chain.
+export type CalendarDecisionKind = "confirmed" | "dismissed" | "none";
+export interface CalendarDecisionData {
+  eventKey: string;
+  event: ArtifactRef;
+  decision: CalendarDecisionKind;
+  date: string | null;
+  time: string | null;
+  open: readonly string[];
+  supersedesRevision: string | null;
+}
+export interface DecideCalendarEventInput {
+  tenantId: string; userId: string; runId: string;
+  event: ArtifactRef;
+  decision: "confirm" | "dismiss" | "undo";
+  date?: string;
+}
+export type DecideCalendarEventOutput =
+  | { status: "decided"; decision: ArtifactRef; detail: CalendarDecisionData }
+  // The named event revision is not the head any more (the notice changed) or the event is gone: nothing is recorded,
+  // and the current head comes back so the student decides on what is there now.
+  | { status: "moved"; current: ArtifactRef | null }
+  | { status: "refused"; reason: string };

@@ -13,7 +13,7 @@ const attemptSchema = z.strictObject({
   taskType: z.string().min(1).max(64), day,
   outcome: z.enum(["success", "failure"]), failureCause: z.enum(FAILURE_CAUSES).nullable(), reason: z.string().max(64).nullable(),
   route: z.string().max(64).nullable(), model: z.string().max(128).nullable(),
-  settledUSD: usd.nullable(), durationMs: z.number().int().nonnegative(),
+  settledUSD: usd.nullable(), heldUSD: usd, durationMs: z.number().int().nonnegative(),
 });
 const runSchema = z.strictObject({
   taskType: z.string().min(1).max(64), outcome: z.enum(["success", "failure"]), attempts: z.array(attemptSchema).min(1),
@@ -37,8 +37,10 @@ export function parseRunHistory(value: unknown): RunHistory | null {
   return result.success ? result.data : null;
 }
 
-// Retries of one logical run share the attempt prefix before "#" (e.g. "<run>#unknown/<day>").
-const logicalRun = (attemptId: string): string => attemptId.split("#", 1)[0]!;
+// Retries of one logical run share a recorded logical-run key (TF01.2), or else the attempt prefix before "#"
+// (e.g. "<run>#unknown/<day>"). The key itself is a correlator and never leaves the server.
+const logicalRun = (attempt: TaskRunView): string => attempt.logicalRun !== null ? "run:" + attempt.logicalRun
+  : "attempt:" + attempt.attemptId.split("#", 1)[0]!;
 const micro = (usd: number): number => Math.round(usd * 1e6);
 const money = (usd: number): number => micro(usd) / 1e6;
 
@@ -46,7 +48,7 @@ const money = (usd: number): number => micro(usd) / 1e6;
 function group(attempts: readonly TaskRunView[]): RunHistoryRun[] {
   const runs = new Map<string, { last: number; attempts: TaskRunView[] }>();
   attempts.forEach((attempt, index) => {
-    const key = logicalRun(attempt.attemptId), run = runs.get(key);
+    const key = logicalRun(attempt), run = runs.get(key);
     if (run) { run.attempts.push(attempt); run.last = index; } else runs.set(key, { last: index, attempts: [attempt] });
   });
   return [...runs.values()].sort((a, b) => b.last - a.last).map(run => ({
@@ -54,7 +56,7 @@ function group(attempts: readonly TaskRunView[]): RunHistoryRun[] {
     outcome: run.attempts.some(a => a.outcome === "success") ? "success" as const : "failure" as const,
     // Whitelist: the attempt identifier is a correlator, so it never leaves the server.
     attempts: run.attempts.map(a => ({ taskType: a.taskType, day: a.day, outcome: a.outcome, failureCause: a.failureCause,
-      reason: a.reason, route: a.route, model: a.model, settledUSD: a.settledUSD, durationMs: a.durationMs })),
+      reason: a.reason, route: a.route, model: a.model, settledUSD: a.settledUSD, heldUSD: a.heldUSD, durationMs: a.durationMs })),
   }));
 }
 
@@ -62,7 +64,8 @@ function reconcile(rollup: TaskRollup, counter: DayCounter): RunHistoryToday {
   const settledUSD = money(rollup.settledUSD), heldUSD = counter.metered ? money(counter.heldUSD) : 0;
   const issues: (typeof ISSUES)[number][] = [];
   if (counter.metered && micro(settledUSD) !== micro(counter.spentUSD)) issues.push("settled_mismatch");
-  if (rollup.unknownCost > 0 && heldUSD === 0) issues.push("unknown_cost_not_held");
+  // An unknown cost needs a reserve behind it: its own linked hold, or (for an unlinked attempt) the ledger's.
+  if (rollup.unheldUnknown > 0 && heldUSD === 0) issues.push("unknown_cost_not_held");
   return { day: rollup.day, settledUSD, heldUSD, unknownCostAttempts: rollup.unknownCost,
     totalUSD: issues.length ? null : money(settledUSD + heldUSD),
     reconciliation: issues.length ? "unreconciled" : "reconciled", issues };

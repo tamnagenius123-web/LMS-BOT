@@ -1,3 +1,4 @@
+import { expiredBlock, isSessionExpired, ownKeyRefusedNodes } from "../live/session-expired.js";
 import { z } from "zod";
 import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
 import { studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
@@ -267,7 +268,9 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
         const res = await send({ action: "save-note", sourceSetRevisionId: pin.sourceSetRevisionId,
           citations: [{ artifactId, revisionId, anchor }] });
         if (!current()) return;
-        if ([401, 403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
+        // DP04.27: an expired session keeps the query, the results and this quote; saving again sends the same quote.
+        if (isSessionExpired(res)) { message.replaceChildren(expiredBlock(doc)); return; }
+        if ([403, 404, 409].includes(res.status)) { invalidateSelection(res.status); return; }
         if (!res.ok) throw new Error("note save unavailable");
         const saved = z.object({ noteId: z.string().regex(/^[a-f0-9]{64}$/) }).parse(await res.json());
         if (!current()) return;
@@ -324,10 +327,13 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
       try {
         const outcome = await askNotebookQuestion(pin, question, hits, fetcher, signal);
         if (!current()) return;
+        if (outcome.kind === "denied" && outcome.status === 401) { note.replaceChildren(expiredBlock(doc)); return; }
         if (outcome.kind === "denied") { invalidateSelection(outcome.status); return; }
         if (outcome.kind === "failed") throw new Error("answer unavailable");
         if (outcome.kind === "passages_only") {
-          note.textContent = fallbackMessage(outcome.reason);
+          // DP04.27: a refused own key is the key's problem, named with the key settings one step away.
+          if (outcome.reason === "reauth_required") note.replaceChildren(...ownKeyRefusedNodes(doc), " 확인된 원문 인용만 보여 드려요.");
+          else note.textContent = fallbackMessage(outcome.reason);
           appendCitations(result, outcome.passages, pin);
           return;
         }
@@ -344,7 +350,8 @@ export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = 
             const r = await send({ action: "save-answer", model: answer.answer.model,
               sentences: answer.answer.sentences.map(x => ({ text: x.text, citations: x.citations.map(pinOf) })) });
             if (!current()) return;
-            if ([401, 403, 404, 409].includes(r.status)) { invalidateSelection(r.status); return; }
+            if (isSessionExpired(r)) { saved.replaceChildren(expiredBlock(doc)); return; }
+            if ([403, 404, 409].includes(r.status)) { invalidateSelection(r.status); return; }
             if (!r.ok) throw new Error("answer save unavailable");
             saved.textContent = "답변을 저장했어요. 저장한 인용 목록에서 다시 열 수 있어요.";
           } catch { if (current()) saved.textContent = "답변을 저장하지 못했어요."; }
