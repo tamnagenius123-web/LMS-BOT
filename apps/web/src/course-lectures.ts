@@ -63,8 +63,7 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
   const status = el("p"); status.setAttribute("role", "status");
   const content = el("div");
   panel.append(el("h2", "저장된 강의"), controls,
-    el("p", "영상 재생은 아직 연결되지 않았어요. 시각은 전사 구간의 위치입니다."),
-    el("p", "하이라이트는 아직 연결되지 않았어요."), status, content);
+    el("p", "영상 재생은 아직 연결되지 않았어요. 시각은 전사 구간의 위치입니다."), status, content);
   let pending: AbortController | null = null, epoch = 0, disposed = false, signature = "";
   let courses: readonly { id: string; name: string }[] = [], cursors: string[] = [];
   const events = new AbortController();
@@ -150,13 +149,43 @@ export function mountCourseLectures(doc: Document, fetcher: typeof fetch = fetch
       for (const lecture of found.lectures) {
         const article = el("article"); article.style.marginBlock = "1rem";
         article.append(el("h3", lecture.title || "제목 없는 강의"), el("p", states[lecture.status]));
+        const spoken: { startSeconds: number; endSeconds: number; node: HTMLElement }[] = [];
         for (const segment of lecture.segments) {
           const text = el("p", segment.text); text.style.whiteSpace = "pre-wrap";
+          spoken.push({ startSeconds: segment.startSeconds, endSeconds: segment.endSeconds, node: text });
           article.append(el("p", `${time(segment.startSeconds)}–${time(segment.endSeconds)} · 전사 원문`), text);
         }
         if (lecture.gaps.length) {
           article.append(el("h4", "전사가 없는 구간"));
           for (const gap of lecture.gaps) article.append(el("p", `${time(gap.startSeconds)}–${time(gap.endSeconds)} · 아직 확인할 수 없는 내용`));
+        }
+        article.append(el("h4", "하이라이트"));
+        if (lecture.highlightStatus !== "ready") article.append(el("p", lecture.transcriptRef
+          ? "이 전사에 저장된 하이라이트가 없어요." : "전사가 준비되기 전이라 하이라이트도 없어요."));
+        else {
+          const list = el("ul"); list.setAttribute("aria-label", "하이라이트 장면");
+          list.style.listStyle = "none"; list.style.padding = "0"; list.style.margin = "0";
+          for (const frame of lecture.highlights) {
+            const { startSeconds, endSeconds } = frame.transcriptRef.anchor, at = time(frame.playbackSeconds);
+            const item = el("li"), figure = el("figure"), image = el("img"), missing = el("p", "장면 이미지를 불러오지 못했어요.");
+            item.style.marginBlock = ".75rem"; figure.style.margin = "0";
+            image.setAttribute("src", "/api/student/lectures?" + new URLSearchParams({ courseId, frame: frame.candidateId,
+              transcript: frame.transcriptRef.artifactId, revision: frame.transcriptRef.revisionId }));
+            image.setAttribute("alt", `${at} 장면`); image.setAttribute("loading", "lazy");
+            image.style.display = "block"; image.style.maxWidth = "100%"; image.style.height = "auto";
+            missing.hidden = true;
+            image.addEventListener("error", () => { image.hidden = true; missing.hidden = false; }, { once: true });
+            const caption = el("figcaption", `${at} 장면 · 선택 이유: ${frame.selectionReason}`); caption.style.whiteSpace = "pre-wrap";
+            figure.append(image, missing, caption);
+            const evidence = el("button", `전사 근거 ${time(startSeconds)}–${time(endSeconds)}`); evidence.type = "button";
+            evidence.addEventListener("click", () => {
+              const target = spoken.find(row => row.endSeconds > startSeconds && row.startSeconds < endSeconds)?.node;
+              if (!target) return;
+              target.setAttribute("tabindex", "-1"); target.scrollIntoView?.({ block: "center" }); target.focus();
+            });
+            item.append(figure, evidence); list.append(item);
+          }
+          article.append(list);
         }
         if (lecture.transcriptRef) {
           article.append(el("h4", "서면 공지와 날짜 비교"));
