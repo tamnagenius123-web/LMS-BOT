@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { expiredBlock, isSessionExpired } from "../live/session-expired.js";
 import { browserRefSchema as id } from "../../../../packages/contracts/src/browser.js";
 import { MAX_NOTEBOOK_SELECTION, studentNotebookPinSchema } from "../../../../packages/contracts/src/student-notebooks.js";
 
@@ -141,6 +142,13 @@ export function mountNotebookSources(section: HTMLElement, fetcher: typeof fetch
     try {
       const response = await request({ action: "select", notebookId, expectedRevisionId: revisionId, sources: [...selected.values()] });
       if (response.status === 409) return await selectionChanged(version, notebookId);
+      // DP04.27: an expired session keeps the notebook and the ticks (like DP04.33's 409); saving again after sign-in
+      // sends the same selection against the same revision.
+      if (isSessionExpired(response)) {
+        if (version !== generation) return;
+        status.replaceChildren(expiredBlock(doc)); save.disabled = choices.disabled = false; moreSources.hidden = !sourceCursor;
+        return;
+      }
       if (!response.ok) return fail(version, response.status);
       const { sourceSet } = setReply.parse(await response.json());
       if (version !== generation) return;
