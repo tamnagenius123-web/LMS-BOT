@@ -3,6 +3,9 @@
 // UI gap or an owner block, recorded as `target`s that name their issue. docs/acceptance/E2E-journey.md is the table.
 import assert from "node:assert/strict";
 import { TaskTelemetry, taskRunTenant } from "../packages/vault/src/task-telemetry.ts";
+import { cutMaterialAnchors } from "../packages/contracts/src/material-anchors.ts";
+import { CourseMaterialLedger } from "../packages/vault/src/course-materials.ts";
+import { MaterialAnchorStore } from "../packages/vault/src/material-anchors.ts";
 
 /** The study draft's build run, as the study builder records it, so the student can rate the result (TF02). */
 export function recordStudyRun(fixture, owner, runId) {
@@ -111,11 +114,46 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
   });
 }
 
-/** The recording → textbook mapping waits on the owner decision about student-uploaded materials. */
-export async function textbookTarget({ target, page }) {
-  await target("U48.1", "recording: a lecture transcript maps 1:1 to its textbook pages (F4). Gaps: nothing invokes the study worker's offlineMappingAction when an attributed recording's transcript lands; the live 복습 노트 (live/study-view.ts) has no 교재 위치 · 오프라인 매핑 block, so 매핑 검토 is unreachable", async () => {
-    assert.match(await page.locator("body").innerText(), /교재 (쪽|페이지)/, "no transcript ↔ textbook mapping is shown");
+/** U48.1 / F4: collected course material for the course, as collection stores it (U30 attachment → parse → U46 anchors):
+ *  one anchor on page 4 whose text the journey's recording speaks (the matcher needs most of an anchor's bigrams heard). The mapping itself is the study worker's, run by the
+ *  gateway when the recording is both transcribed and attributed. */
+export const MATERIAL_PAGE = 4;
+export async function seedCourseMaterial(fixture, owner, courseKey, text) {
+  const now = () => "2099-01-05T00:00:00Z";
+  const ledger = new CourseMaterialLedger(fixture.vault, fixture.objects, owner, now);
+  const rawItem = { tenantId: owner.tenantId, artifactId: "raw/synthetic/handout-1", revisionId: "r1" }, sourceLocator = "https://school.synthetic.invalid/files/handout-1";
+  const stored = await ledger.storeBytes(new TextEncoder().encode(text));
+  const ref = (await ledger.publishMaterial({ courseKey, name: "합성 교재.pdf", sourceLocator, ...stored, fileType: "pdf",
+    edition: "sha256:" + stored.sha256.slice(0, 12) }, rawItem)).ref;
+  const parse = { markdown: text, blocks: [{ index: 0, kind: "paragraph", text, level: null, markdownSpan: { start: 0, end: 1 },
+    leaf: { kind: "source", ref: { ...ref, anchor: { kind: "page", page: MATERIAL_PAGE } } } }],
+    receipt: { tenantId: owner.tenantId, source: ref, sourceSha256: "f".repeat(64), fileType: "pdf", parser: { id: "fixture", version: "1" },
+      markdownSha256: "0".repeat(64), blockCount: 1, pageCount: 9, fidelity: { tables: "none-present", ocrUsed: false,
+        unsupportedConstructs: [], partial: false, pageBoundaries: "layout" }, warnings: [], parsedAt: now() } };
+  const anchors = await cutMaterialAnchors({ edition: "collected", parse });
+  await new MaterialAnchorStore(fixture.objects, owner.tenantId).commit(anchors);
+  await ledger.recordState({ courseKey, name: "합성 교재.pdf", sourceLocator, rawItem, state: { status: "anchored", material: ref,
+    parse: { ...ref, artifactId: "parses/" + ref.artifactId }, anchorCount: anchors.length } });
+}
+
+/** The live 복습 노트 shows where the attributed recording sits in the textbook; 매핑 검토 opens the review. */
+export async function textbookStep({ page, must, snap, go, courseName }) {
+  await must(`recording (U48.1, F4): the live 복습 노트 places the attributed recording at 교재 p.${MATERIAL_PAGE} and 매핑 검토 opens the review`, async () => {
+    await page.evaluate(() => { location.hash = "#notes/study"; });
+    await page.reload();
+    const block = page.getByRole("region", { name: "교재 위치 · 오프라인 매핑" });
+    const item = block.getByRole("listitem").filter({ hasText: courseName }).filter({ hasText: `교재 p.${MATERIAL_PAGE}` }).first();
+    await item.waitFor({ timeout: 15_000 });
+    const open = item.getByRole("button", { name: "매핑 검토" });
+    await open.click();
+    const dialog = page.getByRole("dialog", { name: "교재 매핑 검토" });
+    await dialog.getByText(/녹음 \d+개 · 구간 \d+개/).waitFor();
+    await snap(page, "textbook-review");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.ok(await open.evaluate(el => el === document.activeElement), "focus returns to 매핑 검토");
   });
+  await go(page, "settings");
 }
 
 // ---------- recording (slice 2) ----------

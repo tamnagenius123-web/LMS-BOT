@@ -21,6 +21,8 @@ import { join } from "node:path";
 import { CollectionError } from "../packages/core/src/collection.ts";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.ts";
 import { SqliteAudit } from "../packages/vault/src/sql-audit.ts";
+import { ObjectAudit } from "../packages/vault/src/object-audit.ts";
+import { studyService } from "../workers/study/src/index.ts";
 import { authorityName } from "../workers/gateway/src/durable/authority-scope.ts";
 import gateway from "../workers/gateway/src/index.ts";
 import { withStudentWeb } from "../workers/gateway/src/web-serving.ts";
@@ -28,7 +30,7 @@ import { courseKeyOf } from "../packages/contracts/src/timetable.ts";
 import { studentCollectionFixture, COLLECTION_ORIGIN as origin, COLLECTION_TERM } from "./student-collection-fixture.ts";
 import { asRpc } from "./secret-rpc.ts";
 import { armGoogle, armProviders, armSpeech, backStep, draftExpiryStep, LECTURE_VIDEO, lectureComparisonStep, liveRecordingStep, noteExpiryStep, rateStudyDraft, recordStudyRun,
-  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, textbookTarget, armQuiz, boardQuizStep, calendarDecisionStep } from "./web-option-c-e2e-journey.mjs";
+  recordingSteps, secondDeviceStep, settingsSteps, signOutStep, seedCourseMaterial, textbookStep, armQuiz, boardQuizStep, calendarDecisionStep } from "./web-option-c-e2e-journey.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => { const i = args.indexOf("--" + name); return i >= 0 ? args[i + 1] : fallback; };
@@ -79,6 +81,8 @@ async function target(lane, label, fn) {
 async function session(browser, { width, reducedMotion = "no-preference" }) {
   const fixture = studentCollectionFixture(), auditDb = nodeSqlitePort();
   fixture.env.AUDIT = new SqliteAudit(auditDb.sql);
+  // U48.1: the gateway runs the offline mapping through the real study worker over the same object store.
+  fixture.env.STUDY = { fetch: request => studyService.fetch(request, { OBJECTS: fixture.objects, AUDIT: new ObjectAudit(fixture.objects) }) };
   // studentCollectionFixture binds the real digest service (the calendar applies dates from collected bodies) and serves
   // R2-shaped stream bodies (the gateway's bounded lecture reader) since #955: nothing to adapt here.
   const school = fixture.collectorEnv.STUDENT_COLLECTION_SOURCE, state = { expired: false, later: false, video: false, generations: 0 };
@@ -352,12 +356,13 @@ async function flow(browser, width, reducedMotion = "no-preference") {
     await secondDeviceStep({ s, page, browser, must, target, reply, snap, origin, width, heading: LONG_TITLE, courseId: COURSE_101 });
     await boardQuizStep({ page, must, reply, go, courseId: COURSE_101, calls: armQuiz(ownSecret, asRpc) });
     await go(page, "settings"); // the recording steps start on 설정
+    await seedCourseMaterial(s.fixture, owner, COURSE_101, "합성 전사 1");
     const speechCalls = armSpeech(s.fixture, owner, ownSecret, providers);
     await recordingSteps({ page, must, reply, snap, calls: speechCalls, courseId: COURSE_101, courseTitle: "합성 자료구조", meetingDate: "2099-01-05" });
     await liveRecordingStep({ page, must, reply, snap, calls: speechCalls });
     await lectureComparisonStep({ s, page, must, target, reply, snap, go, accountPanel, owner, courseId: COURSE_101, courseTitle: "합성 자료구조" });
     await go(page, "settings");
-    await textbookTarget({ target, page });
+    await textbookStep({ page, must, snap, go, courseName: "합성 자료구조" });
 
     // a later round: the school login expired
     s.state.expired = true;
