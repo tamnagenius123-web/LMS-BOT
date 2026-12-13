@@ -79,7 +79,7 @@ export async function handleStudentAttendanceReminders(request: Request, session
   if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin || url.search) return reply(403);
   const token = sessionCookie(request);
   if (!token) return reply(401);
-  if (!sessions || !deps.bucket || !deps.subjects) return reply(503);
+  if (!sessions || !deps.bucket) return reply(503);
   try {
     const actor = await readAppSession(token, sessions);
     if (!actor) return reply(401);
@@ -112,6 +112,7 @@ export async function handleStudentAttendanceReminders(request: Request, session
           !mayManageOwnStudentMemory(live) || !live.enabledCapabilities.includes("read-source")) throw new AuthorityChanged();
       };
       await authorize();
+      if (!deps.subjects) return reply(503); // no calendar to schedule from; stored receipts are still readable without windows
       const emitted = new Set((await store.receipts(owner)).map(receipt => receipt.reminder.key));
       const due = scheduleReminders({ now, setting, subjects: await deps.subjects(owner, authorize), emitted });
       for (const reminder of due) await store.record(owner, reminder, now);

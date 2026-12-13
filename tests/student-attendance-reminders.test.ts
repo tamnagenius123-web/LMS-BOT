@@ -120,3 +120,16 @@ test("scheduling reads the student's sources, so it needs read authority; stored
   assert.equal((await call({ action: "set-windows", windows: [] })).status, 200);
   assert.deepEqual((await call({ action: "list" })).value?.receipts?.map(r => r.reminder.key), ["deadline:hw-1:1440"]);
 });
+
+test("without a calendar, window edits and stored receipts still work and scheduling says unavailable", async () => {
+  const sessions = { async readSession() {
+    return { ...owner, enabledCapabilities: ["read-source"], studentMemoryVerified: true, expiresAt: "2099-01-01T00:00:00Z", revokedAt: null };
+  } };
+  const bucket = fakeR2Bucket();
+  const call = async (body: unknown) => (await handleStudentAttendanceReminders(new Request("https://fixture.invalid/api/student/attendance-reminders", {
+    method: "POST", body: JSON.stringify(body), headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "q".repeat(43) } }),
+    sessions, { bucket })).status;
+  assert.equal(await call({ action: "list" }), 200);
+  assert.equal(await call(DAY), 200);
+  assert.equal(await call({ action: "list" }), 503);
+});

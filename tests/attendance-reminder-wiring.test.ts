@@ -51,6 +51,6 @@ test("without a calendar or a bucket the route fails closed", async () => {
   const request = () => new Request("https://fixture.invalid/x", { method: "POST", body: JSON.stringify({ action: "list" }),
     headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "q".repeat(43) } });
   const sessions = { async readSession() { return null; } };
-  assert.equal((await handleAttendanceRemindersRoute(request(), sessions, fakeR2Bucket(), undefined)).status, 503);
+  assert.equal((await handleAttendanceRemindersRoute(request(), sessions, undefined, undefined)).status, 503);
   assert.equal((await handleAttendanceRemindersRoute(request(), sessions, undefined, { events: async () => [] })).status, 503);
 });
