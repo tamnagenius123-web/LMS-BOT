@@ -272,3 +272,37 @@ test("a live foreground lease yields the next document request while the in-flig
     assert.deepEqual(paid.receipts().map(r => r.status), ["settled", "settled", "settled", "settled"]);
   } finally { document.release(); foreground.release(); }
 });
+
+test("RAG-05: semantic search fuses the dense lane with the free lexical lane and keeps each matching original's witness", async t => {
+  const f = await scenario(t), paid = await fundedNotebookRuntime(f.runtime.sql, f.owner, f.knowledge);
+  const seeded = [];
+  // Distractors tie the synthetic dense lane (every fixture vector is identical); only one original says 금요일.
+  for (const id of ["a-reading", "b-reading", "c-reading", "d-reading", "e-reading"]) {
+    seeded.push(await seedNotebookOriginal(f.vault, f.access, f.owner, id, true, "읽기 " + id, "notice", "이번 주 읽기 자료 " + id));
+  }
+  const friday = await seedNotebookOriginal(f.vault, f.access, f.owner, "z-homework", true, "과제 제출", "assignment", "과제 마감은 금요일입니다.");
+  const set = (await f.notebooks.publishSourceSet({ tenantId: f.owner.tenantId, notebookId: "semester",
+    sources: [artifactRef(f.item), ...[...seeded, friday].map(ref => ({ tenantId: f.owner.tenantId, ...ref }))] })).sourceSet;
+  const query = { notebookId: set.notebookId, sourceSetRevisionId: set.revisionId, query: "금요일", limit: 1, includeExcerpts: true };
+  const send = (input: object) => f.command(input, paid.ports);
+  // Without a ready dense projection the semantic request is exactly the free lexical route.
+  const lexical = await send(query);
+  assert.deepEqual(await send({ ...query, semantic: true }), lexical);
+  assert.equal(lexical.body.mode, "lexical");
+  for (let i = 0; i < 12; i++) {
+    const prepared = await send({ notebookId: set.notebookId, sourceSetRevisionId: set.revisionId, action: "prepare", requestId: "prepare-" + i });
+    if (prepared.body.state === "ready") break;
+    assert.equal(prepared.body.state, "more");
+  }
+  const calls = paid.calls.length;
+  const fused = await send({ ...query, semantic: true });
+  assert.equal(fused.status, 200);
+  assert.equal(fused.body.mode, "dense");
+  assert.equal(paid.calls.length, calls + 1, "one paid query embedding; the lexical lane is free");
+  assert.equal(fused.body.matches.length, 1);
+  assert.equal(fused.body.matches[0].ref.artifactId, friday.artifactId);
+  assert.ok(fused.body.matches[0].excerpt.includes("금요일"));
+  const journal = JSON.stringify(f.runtime.sql.rows("SELECT * FROM action_audit"));
+  assert.ok(journal.includes('\\"groups\\":[{\\"kind\\":\\"selected-source\\",\\"members\\":1,\\"buffer\\":true,\\"shortlist\\":true}]'), journal);
+  for (const secret of ["금요일", "과제 마감", friday.artifactId]) assert.ok(!journal.includes(secret), secret);
+});

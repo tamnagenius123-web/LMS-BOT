@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import { browserRefSchema } from "../../../packages/contracts/src/browser.js";
 import type { AuditPort } from "../../../packages/contracts/src/gateway.js";
 import { admitRetrieval, assertRetrievalDisclosure, sameEmbeddingProfile, type EmbeddingProfile,
@@ -6,6 +7,7 @@ import { admitRetrieval, assertRetrievalDisclosure, sameEmbeddingProfile, type E
 import { AuthorityChanged, dispatchAction } from "../../../packages/core/src/action-gateway.js";
 import { hashValue } from "../../../packages/core/src/collection.js";
 import { COURSE_SEARCH_SHORTLIST_LIMIT } from "../../../packages/core/src/retrieval/bounded-course-search.js";
+import { MEMO_PLAN_DEFAULTS, planHybridRetrieval, summarizeHybridReceipt } from "../../../packages/core/src/retrieval/hybrid-plan.js";
 import type { TenantProviderFactory } from "../../../packages/providers/src/provider-factory.js";
 import type { CourseLexicalIndex } from "../../../packages/vault/src/retrieval/lexical-index.js";
 import type { NotebookCourseReceipt } from "../../../packages/vault/src/retrieval/notebook-course-catalog.js";
@@ -41,8 +43,9 @@ export interface CourseRetrievalEnv {
   COURSE_RETRIEVAL?: { open(owner: Owner, notebookId: string): Promise<CourseSearchView | null> };
 }
 type Found = { mode: "dense" | "lexical"; receipt: RetrievalReceipt };
+type HybridSummary = ReturnType<typeof summarizeHybridReceipt>;
 type SearchResult = Found | { mode: "notebook"; receipt: NotebookCourseReceipt;
-  method: "lexical" } | { mode: "notebook"; receipt: NotebookCourseReceipt; method: "dense"; indexRevision: string }
+  method: "lexical" } | { mode: "notebook"; receipt: NotebookCourseReceipt; method: "dense"; indexRevision: string; plan: HybridSummary | null }
   | { mode: "prepared"; state: "ready" | "more" | "unavailable" } | { mode: "changed" };
 const reply = (body: unknown, status: number) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 
@@ -51,6 +54,28 @@ function denseFor(view: CourseSearchView) {
   if (!dense || dense.indexRevision !== view.ctx.indexRevision || !sameEmbeddingProfile(dense.profile, view.ctx.profile)) return null;
   const pins = admitRetrieval(view.ctx, "course-evidence", [dense.indexedEvidence], view.current);
   return pins.accepted.length ? { index: dense, pins } : null;
+}
+
+type Hit = NotebookCourseReceipt["hits"][number];
+const hitKey = (hit: Hit) => JSON.stringify([refKey(hit.ref), hit.ref.anchor, hit.contentHash]);
+
+/** RAG-05: fuse the paid dense lane with the free lexical lane of the same selection (RAG memo §2.4).
+ * RAG-05.1's per-original lexical witnesses are protected groups that survive both cutoffs. */
+function fuseNotebookLanes(dense: NotebookCourseReceipt, lexical: NotebookCourseReceipt | null, limit: number) {
+  const denseOnly = { receipt: { ...dense, hits: dense.hits.slice(0, limit) }, plan: null };
+  if (!lexical || lexical.sourceSetRevisionId !== dense.sourceSetRevisionId) return denseOnly;
+  const hits = new Map<string, Hit>();
+  for (const hit of [...dense.hits, ...lexical.hits]) if (!hits.has(hitKey(hit))) hits.set(hitKey(hit), hit);
+  const witnesses = lexical.hits.slice(0, lexical.coverage?.protectedHits ?? 0).map(hitKey);
+  const plan = planHybridRetrieval({
+    lanes: [{ corpus: "course", lexical: lexical.hits.map(hitKey), dense: dense.hits.map(hitKey) }],
+    protectedGroups: witnesses.map(id => ({ id, kind: "selected-source", corpus: "course", members: [id] })),
+  }, { ...MEMO_PLAN_DEFAULTS, bufferQuotas: { course: MEMO_PLAN_DEFAULTS.candidateBuffer } });
+  if (plan.status !== "planned") return denseOnly;
+  // As in RAG-05.1, a legacy limit above the shortlist extends it with the buffer's next records.
+  const visible = (limit > COURSE_SEARCH_SHORTLIST_LIMIT ? plan.buffer : plan.shortlist).slice(0, limit);
+  return { receipt: { sourceSetRevisionId: dense.sourceSetRevisionId, hits: visible.map(unit => hits.get(unit.id)!) },
+    plan: summarizeHybridReceipt(plan.receipt) };
 }
 
 async function search(intent: z.infer<typeof intentSchema>, attemptId: string,
@@ -140,10 +165,13 @@ export async function handleCourseSearch(request: Request, env: CourseRetrievalE
       if (intent.semantic && intent.sourceSetRevisionId && semanticNotebook) {
         const { notebookId, sourceSetRevisionId, query, limit } = intent;
         if (!await notebooks!.notebookRevisionCurrent(owner, notebookId, sourceSetRevisionId)) return { mode: "changed" };
+        const depth = MEMO_PLAN_DEFAULTS.laneDepth.course;
         const result = await semanticNotebook(owner, await sessionDigest(token),
-          { kind: "query", requestId, notebookId, sourceSetRevisionId, query, limit }).catch(() => null);
+          { kind: "query", requestId, notebookId, sourceSetRevisionId, query, limit: depth }).catch(() => null);
         if (result?.kind === "query" && result.indexRevision && result.receipt?.sourceSetRevisionId === sourceSetRevisionId && result.receipt.hits.length) {
-          return { mode: "notebook", method: "dense", receipt: result.receipt, indexRevision: result.indexRevision };
+          const lexical = await notebooks!.searchNotebook(owner, notebookId, query, depth);
+          const fused = fuseNotebookLanes(result.receipt, lexical, limit);
+          return { mode: "notebook", method: "dense", receipt: fused.receipt, indexRevision: result.indexRevision, plan: fused.plan };
         }
       }
       const limit = intent.page === undefined ? intent.limit : COURSE_SEARCH_SHORTLIST_LIMIT;
