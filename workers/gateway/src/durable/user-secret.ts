@@ -6,6 +6,7 @@ import type { SpeechChunk, SpeechProfile } from "../../../../packages/contracts/
 import type { SpeechAudioPort } from "../../../../packages/providers/src/openrouter-speech.js";
 import { DomainPaidFunding, paidReply } from "./domain-paid-funding.js";
 import { lastReceiptRow, paidAttemptSince } from "./settled-call-cost.js";
+import { linkPaidRequests, paidReceiptRow, paidRequestStates, type PaidRequestState } from "../../../../packages/vault/src/paid-request-links.js";
 import type { StudentCollectionResult } from "../../../../packages/contracts/src/student-collection.js";
 import type { CollectionFault } from "../../../../packages/contracts/src/collection.js";
 import {
@@ -160,10 +161,21 @@ export class UserSecretAuthority {
   private async generateStudentModel(use: "proposal" | "assignment" | "notebook", tenantId: string, userId: string, request: ModelRequest) {
     await this.authorize(tenantId, userId);
     const { epoch } = this.connectionEpoch();
-    return generateFundedStudentProposal(this.sql, this.vaultEnv, tenantId, request, () => {
-      const state = this.connectionEpoch();
-      return !state.closed && state.epoch === epoch;
-    }, this.proposalTransport, use);
+    // TF01.2: whatever the outcome, the receipts this call opened are linked to its request id (append-only).
+    const before = paidReceiptRow(this.sql, tenantId);
+    try {
+      return await generateFundedStudentProposal(this.sql, this.vaultEnv, tenantId, request, () => {
+        const state = this.connectionEpoch();
+        return !state.closed && state.epoch === epoch;
+      }, this.proposalTransport, use);
+    } finally { linkPaidRequests(this.sql, tenantId, request.requestId, before); }
+  }
+  /** TF01.2: the ledger state (held or settled, derived figures only) of the student's own linked model requests. */
+  async paidRequestStates(tenantId: string, userId: string, requestIds: readonly string[]): Promise<PaidRequestState[]> {
+    await this.authorize(tenantId, userId);
+    if (!Array.isArray(requestIds) || requestIds.length > 200 || requestIds.some(id => typeof id !== "string"))
+      throw new Error("invalid request ids");
+    return paidRequestStates(this.sql, tenantId, requestIds);
   }
   async providerRegister(tenantId: string, userId: string): Promise<DeploymentRegistrationReport> {
     await this.authorize(tenantId, userId);
@@ -230,7 +242,7 @@ export class UserSecretAuthority {
 export type UserSecretStub = Pick<UserSecretAuthority,
   "studentBeginConnection" | "studentSealCredential" | "studentConnectionStatus" | "studentRecordVerification" | "studentRecordCollection"
   | "studentRevokeCredential" | "studentDisconnect" | "providerPresence" | "providerRegister" | "providerStatus" | "providerValidate"
-  | "usage" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
+  | "usage" | "paidRequestStates" | "generateStudentProposal" | "studentProposalReady" | "domainPaidReady" | "domainGenerate" | "domainTranscribe"
   | "generateAssignmentDraft" | "assignmentDraftReady" | "notebookAnswerReady" | "generateNotebookAnswer"
   | "studentAiKeyView" | "studentAiKeyConnect" | "studentAiKeyDisconnect"
   | "workspaceBegin" | "workspaceComplete" | "workspaceRevoke" | "workspaceRecord" | "workspaceReadThread" | "workspaceCreateDraft"

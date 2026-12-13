@@ -1,4 +1,5 @@
 import { postMemory } from "./request.js";
+import { expiredBlock, isSessionExpired } from "../live/session-expired.js";
 import { mountMemoryProjections } from "./projections.js";
 import { z } from "zod";
 import type { MemoryReviewItem } from "../../../../packages/contracts/src/memory-review.js";
@@ -139,12 +140,15 @@ export function mountMemoryReview(section: HTMLElement, fetcher: typeof fetch = 
     const submit = async (body: object, expected: string, label: string, visible = current, typed?: string) => {
       if (generation !== visible) return;
       const own = ++generation;
-      projections.clear();
-      content.replaceChildren();
-      nav.replaceChildren();
       status.textContent = "요청을 확인 중이에요.";
       try {
         const response = await postMemory(decisionPath, body, fetcher);
+        if (own !== generation) return;
+        // DP04.27: an expired session changes nothing on screen. The cards and the typed statement stay and come back to
+        // life (generation returns to the one they were drawn in), so the same button sends the same decision again.
+        if (isSessionExpired(response)) { generation = visible; status.replaceChildren(expiredBlock(doc)); return; }
+        content.replaceChildren();
+        nav.replaceChildren();
         const value = await response.json();
         if (own !== generation) return;
         projections.clear();

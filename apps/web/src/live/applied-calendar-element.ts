@@ -1,4 +1,5 @@
 import type { AppContext, LiveSource } from "../core/types.js";
+import type { AppliedEvent, CalendarDecisionAction } from "./applied-calendar.js";
 import { readDateExcerpt } from "./course-dates.js";
 import { lectureNoticeLabel, lectureNoticeTime } from "./inbox.js";
 
@@ -25,6 +26,9 @@ export function ensureDefaultStyle(doc: Document, id: string, css: string) {
   doc.head.prepend(style);
 }
 
+// What the source left open when the student decided, in the student's words (DP04.34).
+const openText = (point: string) => point === "time-unresolved" ? "시간이 없어요" : point === "midnight-day-ambiguous" ? "자정이 어느 날인지 정하지 않았어요"
+  : point === "unresolved" ? "날짜가 없어요" : point.startsWith("conflict:") ? "같은 시간에 다른 일정이 있어요" : "";
 const contexts = new WeakMap<Document, { ctx: AppContext; live: LiveSource }>();
 type CalendarModel = AppContext["model"];
 
@@ -87,16 +91,25 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         if (page.state !== "loading") this.append(button("일정 새로고침", () => live.calendarPage?.("refresh")));
         if (page.cursor) this.append(button("일정 더 보기", () => live.calendarPage?.("next")));
       }
+      // DP04.34: a conflict proposal names the event holding the slot, when that event is on the page.
+      const holderText = (reason: string) => {
+        const key = /conflicts with confirmed event (\S+)/.exec(reason)?.[1], held = page.events.find(e => e.eventKey === key);
+        return held ? `같은 시간: ${[model.courses.find(c => c.id === held.courseKey)?.name, held.date, held.time].filter(Boolean).join(" ")} 일정과 겹쳐요`
+          : "같은 시간에 확정된 일정이 있어요";
+      };
       for (const row of page.events) {
         if (day !== null && (!row.date || (Date.parse(row.date + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000 !== Number(day) - model.clock.dayIndex)) continue;
         if (monthDay !== null && row.date !== date.slice(0, 8) + monthDay.padStart(2, "0")) continue;
         const box = doc.createElement("div"), excerpt = doc.createElement("div");
         box.className = "lms-ac-event"; box.dataset.status = row.status; excerpt.className = "lms-ac-excerpt";
-        // DP04.31: "confirmed" is GW05's own resolution (one unambiguous date, no conflict); no student confirmation is stored.
-        const label = { proposed: "제안", confirmed: "자동 확정", cancelled: "취소" }[row.status];
+        // DP04.31: "confirmed" is GW05's own resolution (one unambiguous date, no conflict). DP04.34: a proposal the student
+        // decided reads as the student's; the school original (원문) stays one press away.
+        const mine = row.status === "proposed" ? row.decision?.decision : undefined;
+        const label = mine === "confirmed" ? "내가 확정" : mine === "dismissed" ? "내가 뺌" : { proposed: "제안", confirmed: "자동 확정", cancelled: "취소" }[row.status];
         const course = model.courses.find(c => c.id === row.courseKey)?.name;
         const reason = row.status === "cancelled" ? "원문에서 날짜가 삭제됐어요"
-          : row.status !== "proposed" ? null : row.reason?.startsWith("conflicts with confirmed event") ? "같은 시간에 확정된 일정이 있어요"
+          : row.status !== "proposed" ? null : mine === "confirmed" ? (row.decision?.date ?? null)
+          : row.reason?.startsWith("conflicts with confirmed event") ? holderText(row.reason)
           : row.candidate.flags.includes("midnight-day-ambiguous") ? "자정이 어느 날인지 확인해 주세요"
           : row.candidate.flags.includes("time-unresolved") ? "시간을 확인해 주세요" : "날짜를 확인해 주세요";
         // DP04.17: how far the date is from the student's day (Asia/Seoul, model.clock); a past date is named, never hidden.
@@ -120,7 +133,9 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         });
         open.className = "lms-ac-open";
         excerpt.dataset.excerpt = ""; excerpt.setAttribute("aria-live", "polite");
-        box.append(open, excerpt); this.append(box);
+        box.append(open, excerpt);
+        if (list && row.status === "proposed" && row.ref) box.append(this.controls(row, page, live));
+        this.append(box);
       }
       const comparisons = page.lectureComparisons;
       if (list) {
@@ -146,6 +161,33 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         }
         this.append(box);
       }
+    }
+    /** DP04.34: what a 제안 row offers. Undecided: one 확정 per date the candidate itself names, and 빼기. Decided: what
+     *  the source left open, and 되돌리기. A pending save disables the row; a failed one says so. */
+    private controls(row: AppliedEvent, page: NonNullable<CalendarModel["appliedCalendar"]>, live: LiveSource) {
+      const doc = this.ownerDocument, wrap = doc.createElement("div"), saving = page.deciding?.[row.eventKey];
+      wrap.className = "lms-ac-decide";
+      const act = (label: string, action: CalendarDecisionAction, date?: string) => {
+        const b = doc.createElement("button");
+        b.type = "button"; b.className = "lms-ac-action"; b.textContent = label; b.disabled = saving?.state === "pending";
+        b.dataset.decide = action; b.addEventListener("click", () => live.calendarDecide?.(row.eventKey, action, date));
+        wrap.append(b);
+      };
+      const note = (text: string) => { const p = doc.createElement("p"); p.className = "lms-ac-note"; p.textContent = text; wrap.append(p); };
+      const mine = row.decision?.decision;
+      if (mine === "confirmed" || mine === "dismissed") {
+        const open = row.decision?.open.map(openText).filter(Boolean) ?? [];
+        note(mine === "confirmed" ? `내가 고른 날짜예요${open.length ? ` · 원문은 ${open.join(", ")}` : " · 원문 날짜 그대로"}` : "목록에서 뺐어요 · 원문은 그대로예요");
+        act("되돌리기", "undo");
+      } else {
+        const dates = [...new Set([row.date, row.periodStart, row.candidate.date, row.candidate.endDate].filter((d): d is string => !!d))];
+        for (const d of dates) act(`${Number(d.slice(5, 7))}월 ${Number(d.slice(8, 10))}일로 확정`, "confirm", d);
+        if (!dates.length) note("원문에 날짜가 없어 아직 확정할 수 없어요");
+        act("빼기", "dismiss");
+        if (row.decisionStale) note("원문이 바뀌어 전에 고른 내용은 적용하지 않았어요 · 다시 골라 주세요");
+      }
+      if (saving) { const p = doc.createElement("p"); p.className = "lms-ac-note"; p.setAttribute("role", "status"); p.textContent = saving.note; wrap.append(p); }
+      return wrap;
     }
     private ensurePage(ctx: AppContext, live: LiveSource) {
       queueMicrotask(() => {

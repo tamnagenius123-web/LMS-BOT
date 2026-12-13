@@ -4,6 +4,7 @@ import type { RegisteredTaskType } from "../../../../packages/contracts/src/task
 import { costObservationFromReceipt } from "../../../../packages/providers/src/task-cost-receipts.js";
 import { SqlitePaidCounter } from "../../../../packages/vault/src/paid-counter.js";
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
+import { paidReceiptRow } from "../../../../packages/vault/src/paid-request-links.js";
 
 // MR05 inside the secret DO: the BK04 receipt a paid call settled is matched by its insertion order
 // (the counter admits one open reservation per owner, so a receipt created during the call is that
@@ -14,10 +15,8 @@ const ROUTE_OF: Partial<Record<ProviderId, RoutingRoute>> = {
   "ssu-baze": "ssu-baze", openai: "openai-api-key", anthropic: "anthropic-api-key", openrouter: "openrouter",
 };
 
-export function lastReceiptRow(sql: SqlPort, owner: string): number {
-  if (!sql.rows("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='paid_receipts'").length) return 0;
-  return Number(sql.rows("SELECT MAX(rowid) AS n FROM paid_receipts WHERE tenant=?", owner)[0]?.n ?? 0);
-}
+/** The newest receipt row for this owner (one implementation, shared with the TF01.2 request links). */
+export const lastReceiptRow = paidReceiptRow;
 
 /** True once a paid reservation opened after `before` may have reached the provider: any receipt
  * except an attempt the counter proved unsent (released before its transport was invoked). */
