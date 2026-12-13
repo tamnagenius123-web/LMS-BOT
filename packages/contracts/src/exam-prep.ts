@@ -108,3 +108,23 @@ export function admitResponse(set: ExamPrepSet, input: ResponseInput, log: reado
 export function scorableResponses(responses: readonly ResponseLogEntry[], items: readonly ExamItem[]): ResponseLogEntry[] {
   return responses.filter(r => items.some(i => i.id === r.itemId && i.revision === r.itemRevision && i.validity.status === "validated"));
 }
+
+// ---------- SK05.3: an attempt on a stored quiz item, scored on the server ----------
+/** What the student submits: the chosen option (null = skipped) against the exact revisions shown, never an outcome. */
+export interface QuizAttemptInput {
+  quizId: string; itemId: string; itemRevision: string; sourceRevision: string;
+  choice: number | null; hintShown: boolean; attemptKey: string;
+}
+/** Shown only after the attempt: the outcome, the correct choice, the answer with its alternatives and the source. */
+export interface QuizReveal {
+  outcome: ResponseLogEntry["outcome"]; correctChoice: number | null; answer: string;
+  acceptedAnswers: readonly string[]; anchors: readonly EvidenceRef[];
+}
+/** The outcome of a choice on a quiz item; null when the choice is not one of its options. */
+export function scoreChoice(item: ExamItem, choice: number | null): ResponseLogEntry["outcome"] | null {
+  if (choice === null) return "skipped";
+  if (!item.choices || !Number.isSafeInteger(choice) || choice < 0 || choice >= item.choices.length) return null;
+  return choice === item.correctChoice ? "correct" : "incorrect";
+}
+export const revealOf = (item: ExamItem, outcome: ResponseLogEntry["outcome"]): QuizReveal =>
+  ({ outcome, correctChoice: item.correctChoice, answer: item.answer, acceptedAnswers: item.acceptedAnswers, anchors: item.anchors });
