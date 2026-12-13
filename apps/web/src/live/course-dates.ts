@@ -6,9 +6,11 @@ const detail = z.strictObject({ title: z.string(), body: z.string() });
 const source = z.strictObject({ artifactId: z.string(), revisionId: z.string(), title: z.string(),
   kind: z.enum(["notice", "assignment"]), dates: z.array(dateCandidateSchema),
   // U54: the assignment's stored Canvas due_at in KST, cited by this source's own revision.
-  lmsDeadline: z.strictObject({ label: z.literal("LMS 마감"), dueAt: z.string(), date: z.string(), time: z.string() }).optional() });
+  lmsDeadline: z.strictObject({ label: z.literal("LMS 마감"), dueAt: z.string(), date: z.string(), time: z.string() }).optional(),
+  // U57: the school deleted it; the gateway sends it with no dates and no LMS deadline, and it is never proposed.
+  removed: z.literal(true).optional() });
 const page = z.strictObject({ sources: z.array(source), cursor: z.string().min(1).nullable() });
-export interface CourseDate extends Omit<z.infer<typeof source>, "dates" | "lmsDeadline"> { courseKey: string; candidate: DateCandidate }
+export interface CourseDate extends Omit<z.infer<typeof source>, "dates" | "lmsDeadline" | "removed"> { courseKey: string; candidate: DateCandidate }
 /** U54.1: one assignment's 'LMS 마감' row. differingBodyDates lists the body's resolved days when the body gives days and
  *  none of them is the LMS deadline's day: both are shown, neither is picked. Adding it to the calendar is not supported
  *  yet (U54.2: the confirm path is server-proposed from body spans). */
@@ -46,7 +48,8 @@ async function readCourse(courseKey: string, signal: AbortSignal, send: typeof f
     if (seen.size >= MAX_COURSE_PAGES || budget.remaining === 0) return { rows, deadlines, complete: false };
     budget.remaining--;
     const result = page.parse(await read({ action: "dates", courseKey, cursor }, signal, send));
-    for (const { dates, lmsDeadline, ...original } of result.sources) {
+    for (const { dates, lmsDeadline, removed, ...original } of result.sources) {
+      if (removed) continue;
       for (const candidate of dates) rows.push({ ...original, courseKey, candidate });
       if (!lmsDeadline) continue;
       // A period's deadline is its end day; a body naming the LMS day anywhere agrees with it.
