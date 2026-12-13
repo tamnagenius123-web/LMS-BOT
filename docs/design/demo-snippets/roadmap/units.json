@@ -1,8 +1,8 @@
 {
  "$schema": "./units.schema.json",
  "schema_version": 1,
- "revision": 238,
- "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured. Revision 62 registers the SK08.2 claim (lms-bot-opus-high, claude lane). Revision 64 registers the VX01 claim (cursor grok builder b60b). Revision 65 records VX01 merged (PR #196). Revision 66 registers the FO02 claim (cursor grok builder b60b). Revision 67 records FO02 merged (PR #213). Revision 68 registers the PK03 claim (cursor grok builder b60b). Revision 69 records PK03 merged (PR #220). Revision 71 registers the VX03 claim (cursor grok builder b60b). Revision 72 records VX03 merged (PR #227). Revision 73 registers the PK04.2 claim (cursor grok builder b60b). Revision 74 records PK04.2 merged (PR #231). Revision 75 registers the SK11 claim (cursor grok builder b60b). Revision 76 records SK11 merged (PR #238). Revision 78 registers the VX04 claim (cursor grok builder b60b). Revision 79 records VX04 merged (PR #247). Revision 80 registers the TF01 claim (cursor grok builder b60b). Revision 81 records TF01 merged (PR #255). Revision 82 registers the SK01 claim (cursor grok builder b60b). Revision 83 records SK01 merged (PR #263). Revision 84 records SK08.2 merged (PR #189). Revision 85 registers the SK02 claim (cursor grok builder b60b). Revision 86 records SK02 merged (PR #270). Revision 87 registers the SK10 claim (lms-bot-opus-high, claude lane). Revision 88 registers the VS01 claim (cursor grok builder b60b). Revision 89 records VS01 merged (PR #285). Revision 90 records SK10 merged (PR #298). Revision 91 registers the SK04 claim (lms-bot-opus-high, claude lane). Revision 93 records SK04 merged (PR #313). Revision 95 registers the SK05 claim (lms-bot-opus-high, claude lane). Revision 97 registers the SK12 claim (cursor grok builder b60b). Revision 98 records SK12 merged (PR #325). Revision 100 records SK05 merged (PR #338). Revision 101 registers the SK14 claim (lms-bot-opus-high, claude lane). Revision 102 registers the DP03 claim (cursor grok builder b60b). Revision 103 records SK14 merged (PR #346). Revision 104 registers the SK06 claim (lms-bot-opus-high, claude lane). Revision 105 records DP03 merged (PR #337). Revision 106 registers the SK07 claim (cursor grok builder b60b). Revision 107 records SK06 merged (PR #359). Revision 108 registers the SK09 claim (lms-bot-opus-high, claude lane). Revision 109 (2026-11-30): Astra Round 4 registration — 17 units registered from docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 per the Round 4 audit landing plan: OR01-OR04 (v1.1.0), ER01-ER02 and MR01-MR02 (v1.2.0), AR04 (v1.3.0), IM01, PD01 and CA01 (v1.4.0), BE01-BE05 (v1.5.0). Version placements follow the delta section 7.1 ladder-extension proposal, pending owner confirmation of the extension. AR02 and AR03 are held for the tracker/OM answer (audit section 8); the delta's SK01/SK02 pair is not registered — those labels are merged student-skill units and the pair's naming is an open owner decision (SV01/SV02 proposed in the audit). AR04 is registered with predecessor OR04 only and PD01 with OR04/AR04: the AR02 edge and the bundle-unit edge are deferred and recorded in their implementationScope. Revision 110 records SK07 merged (PR #356). Revision 111 records SK09 merged (PR #366). Revision 112 records VS02 merged (PR #292). Revision 113 registers the ER01 claim (lms-bot-opus-high, claude lane). Revision 114 registers the OR01 claim (cursor grok builder b60b). Revision 115 records OR01 merged (PR #371). Revision 116 records ER01 merged (PR #375). Revision 117 registers the ER02 claim (lms-bot-opus-high, claude lane). Revision 118 (2026-11-30): Astra Round 5 registration — FM07.1-FM07.3 registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.3 per the Round 5 audit landing plan: FM07.1 formal claim certificate and registry conformance, FM07.2 implementation-drift and conformance gate, FM07.3 proof-lag reporting and promotion policy (all v1.0.0, formal lane). TX01, MR03-MR06 and OR05-OR09 are not registered: their version placements presuppose the owner's unconfirmed ladder-extension confirmation. ER01/ER02 are not re-registered — delta section 5.2 is their design fill; they were registered once by PR #336. AR02/AR03 remain held for the owner's tracker D19 answer. Revision 119 records ER02 merged (PR #383). Revision 120 registers the MR01 claim (lms-bot-opus-high, claude lane). Revision 121 registers the IM01 claim (cursor grok builder b60b). Revision 122 records IM01 merged (PR #377). Revision 123 records MR01 merged (PR #387). Revision 124 registers the OR02 claim (cursor grok builder b60b). Revision 125 records OR02 merged (PR #390). Revision 126 corrects observation.pr and the merged_pr evidence ref of SK04 to PR #309 (was #313), SK05 to PR #327 (was #338), SK06 to PR #355 (was #359), ER01 to PR #373 (was #375), MR01 to PR #386 (was #387): the board-sync PR number had been recorded in place of the code PR. Revision 127 registers the HZ02 claim (cursor grok builder b60b). Revision 128 records HZ02 merged (PR #395). Revision 129 registers SK03.1 and SK03.2 and claims SK03.1 (cursor grok builder b60b). Revision 130 records SK03.1 merged (PR #399). Revision 131 registers the MR02 claim (lms-bot-opus-high, claude lane). Revision 132 registers the SK03.2 claim (cursor grok builder b60b). Revision 133 records SK03.2 merged (PR #403). Revision 134 registers the HZ03 claim (cursor grok builder b60b). Revision 135 records HZ03 merged (PR #408). Revision 136 registers the OR03 claim (cursor grok builder b60b). Revision 137 records OR03 merged (PR #411). Revision 138 registers the OR04 claim (cursor grok builder b60b). Revision 139 records OR04 merged (PR #414). Revision 140 registers the AR04 claim (cursor grok builder b60b). Revision 141 records AR04 merged (PR #417). Revision 142 registers PK02.1 and PK02.2 and claims PK02.1 (cursor grok builder b60b). Revision 143 records PK02.1 merged (PR #420). Revision 144 registers the PD01 claim (cursor grok builder b60b). Revision 145 records PD01 merged (PR #423). Revision 146 registers the PK02.2 claim (cursor grok builder b60b). Revision 147 records PK02.2 merged (PR #426). Revision 148 registers BE01.1 and BE01.2 and claims BE01.1 (cursor grok builder b60b). Revision 149 records BE01.1 merged (PR #429). Revision 150 registers VX02.1 and VX02.2 and claims VX02.1 (cursor grok builder b60b). Revision 151 records VX02.1 merged (PR #432). Revision 152 registers GW06.1 and GW06.2 and claims GW06.1 (cursor grok builder b60b). Revision 153 records GW06.1 merged (PR #435). Revision 154 registers the BE01.2 claim (cursor grok builder b60b). Revision 155 records BE01.2 merged (PR #438). Revision 156 retargets dependents of BE01, SK03, and PK02 onto BE01.2, SK03.2, and PK02.2. SK03 has no predecessor dependents. Revision 157 registers the BE02 claim (cursor grok builder b60b). Revision 158 records BE02 merged as PR #442. Revision 159 registers the PK05 claim (cursor grok builder b60b). Revision 160 records PK05 merged as PR #445. Revision 161 records SK08.3 offline evaluation merged as PR #450. Revision 166 (2026-11-30): Astra Round 5 ladder-gated registration - TX01 (v1.1.0), MR03-MR05 (v1.2.0), MR06 (v1.4.0) and OR05 (v1.1.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md sections 5.2, 5.4 and 5.5 after the owner confirmed the v1.1.0-v1.5.0 ladder extension (2026-11-30), discharging the pending-confirmation condition recorded at revision 109 for the Round 4 placements (OR01-OR04, ER01-ER02, MR01-MR02, AR04, IM01, PD01, CA01, BE01-BE05). OR06-OR09 are not registered: OR06 cites AR01, whose disposition is an open owner question (Round 5 audit section C), and OR07-OR09 chain through OR06/OR07. ER01/ER02 and FM07.1-FM07.3 are not re-registered. Revision 167 (2026-11-30): AR01 (v1.3.0) registered under the owner's disposition (Round 5 audit section C item 4 - register, not a predecessor amendment), and OR06-OR09 (v1.3.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.5, discharging the revision-166 hold on the OR06-OR09 chain. Revision 168 (2026-11-30): AR02 and AR03 registered from ROUND4_DELTA.md section 7.2 under owner decision D19 (tracker D1-D19 package approved 2026-11-30 09:04 KST), superseding PR #469 (closed unmerged after its base drifted into a units.json merge conflict). AR02's claim discipline adopts the tracker/OM answer's vocabulary (Astra Pro tracker answer section 4, filed in repo agent-workroom at roadmap/design/tracker-copilot/TRACKER_ANSWER.md): two-level WorkItem/Claim states, monotonic assignment-epoch fencing with pair re-assignment ban and 2-hour cooldown, wake-mode heartbeat freshness classes (Algorithm H) and ACK-TTL lease semantics. AR02 takes the delta's full predecessor set (AR01, OR03) - AR01 was registered at revision 167 (PR #471) under the owner's disposition, so the deferral recorded in PR #469 no longer applies. AR03's ready frontier adopts the computed definition (all predecessors merged and no active primary claim) and its bottleneck priority is Algorithm A's lexicographic tuple, NOT the delta section 3.5 scalar B = D x W x A; the substitution is recorded in decisions/rows/20261130-0926-257-tracker-d19-ar02-ar03-registration.tsv. AR04's deferred AR02 predecessor edge is added in this revision. Revision 169 (2026-11-30): SK03 children registered under the owner's naming ruling (numeric suffixes in memo order, decisions row 274) and section 2.3 rulings (row 275): SK03.3 (memo D1, contract and explicit profile), SK03.4 (D2, profile compiler and alias migration), SK03.5 (H1, one-template HTML deck), SK03.6 (H2, evidence and visual receipts), SK03.7 (E1, Google Slides export) and SK03.8-SK03.13 (C1-C6 template migrations: bold-title, data-focus, photo-cover, academic, card-grid, dark-keynote), all v0.12.0 in the study lane. Memo label E2 (PPTX file generation) is not registered - dropped by owner ruling (row 276). The memo's SK08.2 and SK08.3 slices are not registered here; existing claimants own them. Revision 170 (2026-11-30): SK15 (Skill vendor and provenance pipeline) and SK16 (Assignment artifact skill bundles) registered at v1.4.0 - the Round 4 delta's SK01/SK02 pair under the owner's naming ruling (decisions row 278), renamed because board SK01 (paper search, PR #263) and SK02 (citation formatting, PR #270) are merged student-skill units. SK15's predecessors are TR01 and PK01; SK16's are SK15, PK05 and GW01, all verified on the live board. Revision 174 (2026-11-30): PD01's deferred bundle-unit predecessor edge discharged: SK16 (the Round 4 delta's SK02, registered at revision 170 under the owner's naming ruling, decisions row 278) is added to PD01's predecessors (now OR04, AR04 and SK16), closing the deferral recorded at revision 109 and in PD01's implementationScope. Revision 175 (2026-11-30): BE06 registered — collector R2 objects adapter and gateway student-overview production source, closing the STUDENT_OVERVIEW boundary that DEPLOY_PREP 9.6 named and BE04 left open in 9.7; predecessors BE02, BE04, DP01 and DP03 verified merged on the live board. Revision 176 (2026-11-30): BE06 claimed by muse (student-overview production source lane). Revision 177 (2026-11-30): BE06 merged — collector R2 objects adapter (PR #528), collector overview read surface (PR #530) and gateway STUDENT_OVERVIEW binding (PR #532) landed; collector and gateway redeployed and smoked (DEPLOY_PREP 9.8). Revision 182 reserves RAG-01 for dhkim0066 Revision 183 (2026-11-30): BE07 registered — student account connection flow, closing the no-connection-path gap measured live on 2026-11-30 (E2E 12:41-12:46 KST); predecessors BE06, DP03, BK05.1 and BA17.. Revision 184 (2026-11-30): BE07 claimed by muse — build starts with the UserRuntimeDO student-connection store and RPC surface. Revision 205 (2026-11-30): MY07.2 claimed by dots-direct under the owner's direct assignment (owner decision 2026-11-30), in place of the verification-slot designation dots requested as the alternative. Revision 221 (2026-11-30): DP03.2 registered and claimed by claude (UI lane) under the owner's direction to show the v3 workspace on the normal URL over real student data; predecessors DP03, BE07 and DP03.1 verified merged on the live board. Revision 228 (2026-12-01): DP03.2 merged via PR #844, so its claim record is cleared; DP03.3 registered and claimed by claude (UI lane) for the v3 first-run onboarding, under the owner's 2026-11-30 feedback that the first screen does not say what the site is or does (predecessors DP03.2 and BE07, both merged). Revision 229 (2026-12-02): DP03.3 merged — U1+U2 via PR #849 and U3-U7 with repair rounds 1-10 via PR #848 — so its claim record is cleared.",
+ "revision": 239,
+ "source": "SPEC_DRAFT_v2.md section 6-7; BUILD_DRAFT.md demo path. States synced 2026-11-29 by muse from merged-PR evidence on main: B00 PR #2; B01 PR #3 (product-test wiring landed via PR #4); B02 completed via child cards B02.1-B02.6 (PRs #4, #5, #7, #8, #9, #10, #12 — observation.pr names the last, #12); demo path U18-U61 merged via PRs #11, #13-#23, #26, #29, #32. Evidence form is contract/fixture/synthetic; live-account verification remains open (ORIGINALS_FIELDS blanks; U38 live form awaits an STT provider decision). Revision 2 extension (2026-11-29): browser-agent branch BA01-BA15 (18 executable units incl. children BA03.1/BA03.2/BA04.1/BA04.2/BA12.1/BA12.2) and rescoped ST01 registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file (the addendum's premise that no units.json exists is stale; audit ADDENDA_AUDIT sections 3-2, 5.3). Schema delta applied: implementationScope, evidence[] and followUps[] added as optional unit fields. ST01 is rescoped to remaining conformance evidence only because the mai-transcribe-2 adapter already merged in PR #38 (audit section 3-1). BA11 (live-measurement part), BA12.1 and BA15 are registered blocked_source on ORIGINALS_FIELDS blanks (audit section 4.3). Child-card predecessors from the addendum that name merged child work (B02.3/B02.5/B02.6) are recorded against their merged parent unit B02. Revision 3 extension (2026-11-29): learner-memory branch MY01-MY10 (14 executable units incl. children MY02.1/MY02.2/MY03.1/MY03.2/MY05.1/MY05.2/MY07.1/MY07.2), per-user RSI branch RI01-RI04 (4 units) and voice branch VX01-VX07 (7 units) registered from BROWSER_AGENT_ROADMAP_ADDENDUM.md as an extension of this file, per audit ADDENDA_AUDIT sections 4.1, 4.3 and 5.3 (PR-2 of the split recommended there). Addendum group labels (MY02/MY03/MY05/MY07, BA03) resolve to their final child (.2); ranges (MY04-MY09, VX02-VX05) include every executable child they span; conditional predecessors (VX07's BA15, live-browser demonstration only; MY07.1's existing source index) are recorded as conditions in implementationScope, not as mechanical predecessors. VX03, VX04 and VX07 are registered blocked_source: the pre-creation maximum billable exposure for paid GPT-Live is an unfilled ORIGINALS_FIELDS blank, so paid voice admission stays disabled (RUNTIME_24X7_ADDENDUM section 8.3). Revision 6 extension (2026-11-29, after the RAG revision 5 landed via PR #62): Astra Pro round-2 branches registered from LMS_BOT_DELTA_BYOK_DECIDER_MEMO.md, LMS_BOT_PRIME_FOUNDRY_FEEDBACK_RESEARCH.md and LMS_BOT_LEAN_INORI_SPARSE_MEMORY_RESEARCH.md with ROUND2_SUPPLEMENT.md corrections — BYOK branch BK01-BK08 (10 executable units incl. children BK05.1/BK05.2/BK07.1/BK07.2), the former BA07 replaced by BA07.1/BA07.2 (existing BA07 predecessor references in BA08, MY05.2 and VX05 repointed to BA07.2), deferred options FC01 and VX08, Python-kernel branch PK01-PK05 (6 incl. PK04.1/PK04.2), refinable-artifact branch TR01-TR03, Foundry ontology FO01-FO02, implicit-feedback FB01-FB02, experiments EX01-EX02, automations AU01-AU02, formalization FM01-FM06 (9 incl. FM01.1/FM01.2/FM03.1/FM03.2/FM04.1/FM04.2), INORI grades IG01-IG04 and sparse retrieval SR01-SR05: 49 entries added, 1 replaced, 118 units total. Blocked_source (13): BK06 (BAZE product-use/pricing evidence), BK07.1/BK07.2 (official ChatGPT integration capabilities), BA07.1/BA07.2 (exact Decider-route conformance), FC01 (facets availability), VX08 (no standalone-caption requirement), IG01-IG04 plus FM05 and TR03 (canonical INORI material). Memo group labels resolve to final children (BA03 to BA03.2, MY02 to MY02.2, MY03-MY06 ranges to every executable child they span); unregistered PRODUCTION_PLAN numbers (U22/U22a, U26) and optional seams (SR03's Decider choice) are recorded as implementationScope conditions, not mechanical predecessors. The paid counter canonical location is packages/vault SqlitePaidCounter (ROUND2_SUPPLEMENT section 0). Revision 9 sync (2026-11-29, muse coordinator pass): FM states reconciled from merged-PR evidence — FM01.1 merged (PR #70); FM01.2, FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed with partial-coverage evidence (PRs #71, #75, #77); FM05 left blocked_source (PR #73 treats the grade policy as an external input and does not touch the INORI blank); FM06 unchanged. Revision 21 registers the contributor claims for BA02 (#86) and the B01.2 and U19.2 child units (#87). Revision 34 records the merged contributor evidence for U19.2 and B01.2 (issue #87). Revision 36 registers the PK01 claim (lms-bot-opus-high, claude lane). Revision 37 records PK01 merged (PR #122). Revision 38 reserves the memory proposal broker (MY03.1) and minimized feedback ingestion (FB01) for dhkim0066. Revision 40 registers the PK04.1 claim (lms-bot-opus-high, claude lane). Revision 43 records PK04.1 merged (PR #137). Revision 44 registers the IG01 claim (lms-bot-opus-high, claude lane). Revision 46 records IG01 merged (PR #145). Revision 47 registers the GW02 claim (lms-bot-opus-high, claude lane). Revision 50 records GW02 merged (PR #153). Revision 51 registers the SK08.1 claim (lms-bot-opus-high, claude lane). Revision 52 records SK08.1 merged (PR #161). Revision 54 (2026-11-30): student-skill family registered from the filed survey docs/design/STUDENT_SKILL_LISTUP.md - SK01, SK02, SK03, SK04, SK05, SK06, SK07, SK09, SK10, SK11, SK12 and the telemetry/feedback pair TF01, TF02, all at v0.12.0 around the SK08 cluster of revision 48; SK03's scope basis is the filed design tokens (docs/design/sk03-design/TOKENS.md, tokens.json) with WORKFLOW.md and TEMPLATES.md still to be filed by the design lane (recorded gap, not invented); SK13 (posting recommendation) deliberately not registered - external data source unsecured. Revision 62 registers the SK08.2 claim (lms-bot-opus-high, claude lane). Revision 64 registers the VX01 claim (cursor grok builder b60b). Revision 65 records VX01 merged (PR #196). Revision 66 registers the FO02 claim (cursor grok builder b60b). Revision 67 records FO02 merged (PR #213). Revision 68 registers the PK03 claim (cursor grok builder b60b). Revision 69 records PK03 merged (PR #220). Revision 71 registers the VX03 claim (cursor grok builder b60b). Revision 72 records VX03 merged (PR #227). Revision 73 registers the PK04.2 claim (cursor grok builder b60b). Revision 74 records PK04.2 merged (PR #231). Revision 75 registers the SK11 claim (cursor grok builder b60b). Revision 76 records SK11 merged (PR #238). Revision 78 registers the VX04 claim (cursor grok builder b60b). Revision 79 records VX04 merged (PR #247). Revision 80 registers the TF01 claim (cursor grok builder b60b). Revision 81 records TF01 merged (PR #255). Revision 82 registers the SK01 claim (cursor grok builder b60b). Revision 83 records SK01 merged (PR #263). Revision 84 records SK08.2 merged (PR #189). Revision 85 registers the SK02 claim (cursor grok builder b60b). Revision 86 records SK02 merged (PR #270). Revision 87 registers the SK10 claim (lms-bot-opus-high, claude lane). Revision 88 registers the VS01 claim (cursor grok builder b60b). Revision 89 records VS01 merged (PR #285). Revision 90 records SK10 merged (PR #298). Revision 91 registers the SK04 claim (lms-bot-opus-high, claude lane). Revision 93 records SK04 merged (PR #313). Revision 95 registers the SK05 claim (lms-bot-opus-high, claude lane). Revision 97 registers the SK12 claim (cursor grok builder b60b). Revision 98 records SK12 merged (PR #325). Revision 100 records SK05 merged (PR #338). Revision 101 registers the SK14 claim (lms-bot-opus-high, claude lane). Revision 102 registers the DP03 claim (cursor grok builder b60b). Revision 103 records SK14 merged (PR #346). Revision 104 registers the SK06 claim (lms-bot-opus-high, claude lane). Revision 105 records DP03 merged (PR #337). Revision 106 registers the SK07 claim (cursor grok builder b60b). Revision 107 records SK06 merged (PR #359). Revision 108 registers the SK09 claim (lms-bot-opus-high, claude lane). Revision 109 (2026-11-30): Astra Round 4 registration — 17 units registered from docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 per the Round 4 audit landing plan: OR01-OR04 (v1.1.0), ER01-ER02 and MR01-MR02 (v1.2.0), AR04 (v1.3.0), IM01, PD01 and CA01 (v1.4.0), BE01-BE05 (v1.5.0). Version placements follow the delta section 7.1 ladder-extension proposal, pending owner confirmation of the extension. AR02 and AR03 are held for the tracker/OM answer (audit section 8); the delta's SK01/SK02 pair is not registered — those labels are merged student-skill units and the pair's naming is an open owner decision (SV01/SV02 proposed in the audit). AR04 is registered with predecessor OR04 only and PD01 with OR04/AR04: the AR02 edge and the bundle-unit edge are deferred and recorded in their implementationScope. Revision 110 records SK07 merged (PR #356). Revision 111 records SK09 merged (PR #366). Revision 112 records VS02 merged (PR #292). Revision 113 registers the ER01 claim (lms-bot-opus-high, claude lane). Revision 114 registers the OR01 claim (cursor grok builder b60b). Revision 115 records OR01 merged (PR #371). Revision 116 records ER01 merged (PR #375). Revision 117 registers the ER02 claim (lms-bot-opus-high, claude lane). Revision 118 (2026-11-30): Astra Round 5 registration — FM07.1-FM07.3 registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.3 per the Round 5 audit landing plan: FM07.1 formal claim certificate and registry conformance, FM07.2 implementation-drift and conformance gate, FM07.3 proof-lag reporting and promotion policy (all v1.0.0, formal lane). TX01, MR03-MR06 and OR05-OR09 are not registered: their version placements presuppose the owner's unconfirmed ladder-extension confirmation. ER01/ER02 are not re-registered — delta section 5.2 is their design fill; they were registered once by PR #336. AR02/AR03 remain held for the owner's tracker D19 answer. Revision 119 records ER02 merged (PR #383). Revision 120 registers the MR01 claim (lms-bot-opus-high, claude lane). Revision 121 registers the IM01 claim (cursor grok builder b60b). Revision 122 records IM01 merged (PR #377). Revision 123 records MR01 merged (PR #387). Revision 124 registers the OR02 claim (cursor grok builder b60b). Revision 125 records OR02 merged (PR #390). Revision 126 corrects observation.pr and the merged_pr evidence ref of SK04 to PR #309 (was #313), SK05 to PR #327 (was #338), SK06 to PR #355 (was #359), ER01 to PR #373 (was #375), MR01 to PR #386 (was #387): the board-sync PR number had been recorded in place of the code PR. Revision 127 registers the HZ02 claim (cursor grok builder b60b). Revision 128 records HZ02 merged (PR #395). Revision 129 registers SK03.1 and SK03.2 and claims SK03.1 (cursor grok builder b60b). Revision 130 records SK03.1 merged (PR #399). Revision 131 registers the MR02 claim (lms-bot-opus-high, claude lane). Revision 132 registers the SK03.2 claim (cursor grok builder b60b). Revision 133 records SK03.2 merged (PR #403). Revision 134 registers the HZ03 claim (cursor grok builder b60b). Revision 135 records HZ03 merged (PR #408). Revision 136 registers the OR03 claim (cursor grok builder b60b). Revision 137 records OR03 merged (PR #411). Revision 138 registers the OR04 claim (cursor grok builder b60b). Revision 139 records OR04 merged (PR #414). Revision 140 registers the AR04 claim (cursor grok builder b60b). Revision 141 records AR04 merged (PR #417). Revision 142 registers PK02.1 and PK02.2 and claims PK02.1 (cursor grok builder b60b). Revision 143 records PK02.1 merged (PR #420). Revision 144 registers the PD01 claim (cursor grok builder b60b). Revision 145 records PD01 merged (PR #423). Revision 146 registers the PK02.2 claim (cursor grok builder b60b). Revision 147 records PK02.2 merged (PR #426). Revision 148 registers BE01.1 and BE01.2 and claims BE01.1 (cursor grok builder b60b). Revision 149 records BE01.1 merged (PR #429). Revision 150 registers VX02.1 and VX02.2 and claims VX02.1 (cursor grok builder b60b). Revision 151 records VX02.1 merged (PR #432). Revision 152 registers GW06.1 and GW06.2 and claims GW06.1 (cursor grok builder b60b). Revision 153 records GW06.1 merged (PR #435). Revision 154 registers the BE01.2 claim (cursor grok builder b60b). Revision 155 records BE01.2 merged (PR #438). Revision 156 retargets dependents of BE01, SK03, and PK02 onto BE01.2, SK03.2, and PK02.2. SK03 has no predecessor dependents. Revision 157 registers the BE02 claim (cursor grok builder b60b). Revision 158 records BE02 merged as PR #442. Revision 159 registers the PK05 claim (cursor grok builder b60b). Revision 160 records PK05 merged as PR #445. Revision 161 records SK08.3 offline evaluation merged as PR #450. Revision 166 (2026-11-30): Astra Round 5 ladder-gated registration - TX01 (v1.1.0), MR03-MR05 (v1.2.0), MR06 (v1.4.0) and OR05 (v1.1.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md sections 5.2, 5.4 and 5.5 after the owner confirmed the v1.1.0-v1.5.0 ladder extension (2026-11-30), discharging the pending-confirmation condition recorded at revision 109 for the Round 4 placements (OR01-OR04, ER01-ER02, MR01-MR02, AR04, IM01, PD01, CA01, BE01-BE05). OR06-OR09 are not registered: OR06 cites AR01, whose disposition is an open owner question (Round 5 audit section C), and OR07-OR09 chain through OR06/OR07. ER01/ER02 and FM07.1-FM07.3 are not re-registered. Revision 167 (2026-11-30): AR01 (v1.3.0) registered under the owner's disposition (Round 5 audit section C item 4 - register, not a predecessor amendment), and OR06-OR09 (v1.3.0) registered from docs/design/astra-round5-original/ROUND5_DELTA.md section 5.5, discharging the revision-166 hold on the OR06-OR09 chain. Revision 168 (2026-11-30): AR02 and AR03 registered from ROUND4_DELTA.md section 7.2 under owner decision D19 (tracker D1-D19 package approved 2026-11-30 09:04 KST), superseding PR #469 (closed unmerged after its base drifted into a units.json merge conflict). AR02's claim discipline adopts the tracker/OM answer's vocabulary (Astra Pro tracker answer section 4, filed in repo agent-workroom at roadmap/design/tracker-copilot/TRACKER_ANSWER.md): two-level WorkItem/Claim states, monotonic assignment-epoch fencing with pair re-assignment ban and 2-hour cooldown, wake-mode heartbeat freshness classes (Algorithm H) and ACK-TTL lease semantics. AR02 takes the delta's full predecessor set (AR01, OR03) - AR01 was registered at revision 167 (PR #471) under the owner's disposition, so the deferral recorded in PR #469 no longer applies. AR03's ready frontier adopts the computed definition (all predecessors merged and no active primary claim) and its bottleneck priority is Algorithm A's lexicographic tuple, NOT the delta section 3.5 scalar B = D x W x A; the substitution is recorded in decisions/rows/20261130-0926-257-tracker-d19-ar02-ar03-registration.tsv. AR04's deferred AR02 predecessor edge is added in this revision. Revision 169 (2026-11-30): SK03 children registered under the owner's naming ruling (numeric suffixes in memo order, decisions row 274) and section 2.3 rulings (row 275): SK03.3 (memo D1, contract and explicit profile), SK03.4 (D2, profile compiler and alias migration), SK03.5 (H1, one-template HTML deck), SK03.6 (H2, evidence and visual receipts), SK03.7 (E1, Google Slides export) and SK03.8-SK03.13 (C1-C6 template migrations: bold-title, data-focus, photo-cover, academic, card-grid, dark-keynote), all v0.12.0 in the study lane. Memo label E2 (PPTX file generation) is not registered - dropped by owner ruling (row 276). The memo's SK08.2 and SK08.3 slices are not registered here; existing claimants own them. Revision 170 (2026-11-30): SK15 (Skill vendor and provenance pipeline) and SK16 (Assignment artifact skill bundles) registered at v1.4.0 - the Round 4 delta's SK01/SK02 pair under the owner's naming ruling (decisions row 278), renamed because board SK01 (paper search, PR #263) and SK02 (citation formatting, PR #270) are merged student-skill units. SK15's predecessors are TR01 and PK01; SK16's are SK15, PK05 and GW01, all verified on the live board. Revision 174 (2026-11-30): PD01's deferred bundle-unit predecessor edge discharged: SK16 (the Round 4 delta's SK02, registered at revision 170 under the owner's naming ruling, decisions row 278) is added to PD01's predecessors (now OR04, AR04 and SK16), closing the deferral recorded at revision 109 and in PD01's implementationScope. Revision 175 (2026-11-30): BE06 registered — collector R2 objects adapter and gateway student-overview production source, closing the STUDENT_OVERVIEW boundary that DEPLOY_PREP 9.6 named and BE04 left open in 9.7; predecessors BE02, BE04, DP01 and DP03 verified merged on the live board. Revision 176 (2026-11-30): BE06 claimed by muse (student-overview production source lane). Revision 177 (2026-11-30): BE06 merged — collector R2 objects adapter (PR #528), collector overview read surface (PR #530) and gateway STUDENT_OVERVIEW binding (PR #532) landed; collector and gateway redeployed and smoked (DEPLOY_PREP 9.8). Revision 182 reserves RAG-01 for dhkim0066 Revision 183 (2026-11-30): BE07 registered — student account connection flow, closing the no-connection-path gap measured live on 2026-11-30 (E2E 12:41-12:46 KST); predecessors BE06, DP03, BK05.1 and BA17.. Revision 184 (2026-11-30): BE07 claimed by muse — build starts with the UserRuntimeDO student-connection store and RPC surface. Revision 205 (2026-11-30): MY07.2 claimed by dots-direct under the owner's direct assignment (owner decision 2026-11-30), in place of the verification-slot designation dots requested as the alternative. Revision 221 (2026-11-30): DP03.2 registered and claimed by claude (UI lane) under the owner's direction to show the v3 workspace on the normal URL over real student data; predecessors DP03, BE07 and DP03.1 verified merged on the live board. Revision 228 (2026-12-01): DP03.2 merged via PR #844, so its claim record is cleared; DP03.3 registered and claimed by claude (UI lane) for the v3 first-run onboarding, under the owner's 2026-11-30 feedback that the first screen does not say what the site is or does (predecessors DP03.2 and BE07, both merged). Revision 229 (2026-12-02): DP03.3 merged — U1+U2 via PR #849 and U3-U7 with repair rounds 1-10 via PR #848 — so its claim record is cleared. Revision 239 (2026-12-13): under the owner's directive that claims idle for more than a day are taken back and finished, MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 are recorded merged from their merged PRs (#404, #796, #792, #399+#403, #539+#543, #899); TX01, MR06, BE03, MY07.2, VX02, VX02.2, BA04.1, GW06, GW06.2 and MY04 move to new claude holders with claim-time heartbeats; FM04.1 and FM04.2 are released because their predecessors are not merged; and DP04.1-DP04.6 are registered at v1.5.0 (web lane, predecessors merged) for the option C end-to-end work. U43.2 is not touched here: its registration travels with PR #908.",
  "units": [
   {
    "unit_id": "B00",
@@ -499,7 +499,7 @@
    "lane": "runtime",
    "state": "claimed",
    "claim": {
-    "owner": "dots / Codex W1 (runtime request protocol)"
+    "owner": "claude / BA04.1 landing lane / generation 1 / resources: PR #188 runtime HTTP protocol to merge; excludes browser execution beyond the runtime service; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
@@ -1002,14 +1002,14 @@
    "lane": "UI",
    "state": "claimed",
    "claim": {
-    "owner": "dhkim0066 (codex lane)"
+    "owner": "claude / MY04 memory surface lane / generation 1 / resources: remaining tuning reset control and its acceptance; excludes RI04 per-user tuning internals; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); the surface distinguishes proposed, confirmed and derived records and shows truthful deletion readback.",
+   "implementationScope": "Coordinate actual component paths under the canonical UI authority (docs/design/CONTRACT_CLAUDE_UI.md; PR #6's 「조간」 plan was discarded 2026-11-29 and the PR closed — it is not a coordination target); the surface distinguishes proposed, confirmed and derived records and shows truthful deletion readback. Reclaim survey 2026-12-13: the pending exact text, read/edit/delete and evidence links are on main; the tuning reset control is the remaining item and its effect depends on RI04, whose chain waits on blocked BA07.2/BA11 sources. Whether tuning reset moves to RI04 is an open owner question.",
    "evidence": [
     {
      "stage": "synthetic",
@@ -1150,7 +1150,7 @@
    "lane": "study/UI",
    "state": "claimed",
    "claim": {
-    "owner": "dots-direct (MY07.2 notebook chat)"
+    "owner": "claude / MY07.2 notebook acceptance lane / generation 1 / resources: end-to-end acceptance readback of cited answers and saved notes with any gap fixes; excludes paid answer generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
@@ -1357,7 +1357,7 @@
    "lane": "UI",
    "state": "claimed",
    "claim": {
-    "owner": "dhkim0066 / VX02 integration team / generation 2 / resources: recording lifecycle integration and student app mount; excludes VX02.2 recording page and VX02.1 capture; expires 2026-12-03T12:30:00+09:00; base bddeb313"
+    "owner": "claude / VX02 in-site recording lane / generation 1 / resources: microphone path on the student app after #555 and #902: consent, start/stop, PCM16 upload, rolling transcript; excludes duplex voice and paid realtime admission; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
@@ -1408,7 +1408,9 @@
    ],
    "lane": "UI",
    "state": "claimed",
-   "claim": {"owner":"dots / Codex W3 (VX02.2 recording page)"},
+   "claim": {
+    "owner": "claude / VX02.2 landing lane / generation 1 / resources: PR #555 microphone acquisition controller to merge; excludes the VX02 page integration; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
    "block": null,
    "observation": {
     "sequence": 0,
@@ -1673,17 +1675,23 @@
     "RAG-03"
    ],
    "lane": "vault/gateway",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 / RAG-04 team / generation 1 / resources: Vectorize lifecycle contracts, vault retrieval adapter, UserKnowledge optional projection composition, regression and student search integration tests; excludes first-collection E2E and deployment; expires 2026-12-01T18:00:00+09:00; base 1439bc8"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 796
    },
    "implementationScope": "Lifecycle evidence uses fixed mock vectors (memo section 5.4). Creating a real Vectorize index is a NEW Cloudflare resource class not covered by the 2026-11-29 first deployment (Workers only, health scope) and requires a DEPLOY_PREP update plus separate owner deployment authorization before any live index exists (RAG_SUPPLEMENT section 3; BA13 precedent). Tenant isolation for the dense projection is logical (namespace + server-side derivation + hydration re-check) per RAG_SUPPLEMENT section 4.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Vectorize lifecycle with fixed mock vectors: tenant namespace, coverage, shadow/rollback and deletion/restore reconciliation",
+     "outcome": "passed",
+     "evaluatedSha": "4969d1f4e3513c111455eec4012386eb748acb34",
+     "reference": "PR #796 merged as a6310d66 with ci, policy and validate success; all vectors synthetic. No live Vectorize index exists: creating one still needs a DEPLOY_PREP update and owner deployment authorization (scope unchanged)."
+    }
+   ],
    "followUps": []
   },
   {
@@ -1714,17 +1722,23 @@
     "RAG-02"
    ],
    "lane": "core",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 / student course search / generation 1 / core retrieval planner, notebook lexical search, gateway course search and dedicated tests / excludes RAG-04 projection, paid calls and deployment / expires 2026-12-01T18:00:00+09:00 / base 8bab419"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 792
    },
    "implementationScope": "RAG-05 sparse path permitted after RAG-02. Preserve selected course evidence and its unit locations across cutoffs. Full hybrid RAG-05 acceptance remains on the original card after RAG-04.",
-   "evidence": [],
+   "evidence": [
+    {
+     "stage": "synthetic",
+     "subject": "Selected course-source evidence preserved across bounded lexical retrieval pages",
+     "outcome": "passed",
+     "evaluatedSha": "18df5d31f4f291f45daddd4348040e3da72a3a0e",
+     "reference": "PR #792 merged as 864b8e3e with ci and policy success. Full hybrid RAG-05 acceptance stays on the original RAG-05 card."
+    }
+   ],
    "followUps": []
   },
   {
@@ -2852,16 +2866,14 @@
     "FO01"
    ],
    "lane": "formal",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 via issue #59 (codex lane)"
-   },
+   "state": "unclaimed",
+   "claim": null,
    "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Source reindex cannot overwrite learner state or elevate hypotheses. Memo range MY03-MY06 resolves to MY03.2, MY04, MY05.2, MY06.",
+   "implementationScope": "Source reindex cannot overwrite learner state or elevate hypotheses. Memo range MY03-MY06 resolves to MY03.2, MY04, MY05.2, MY06. Claim released 2026-12-13 under the owner directive on idle claims: predecessors MY04 (claimed) and MY05.2 (unclaimed; waits on BA07.2, blocked_source) are not merged, so no work can start; Algorithm D proposes it again once it is ready.",
    "evidence": [
     {
      "kind": "formal-proof",
@@ -2888,16 +2900,14 @@
     "MY09"
    ],
    "lane": "formal",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 via issue #59 (codex lane)"
-   },
+   "state": "unclaimed",
+   "claim": null,
    "block": null,
    "observation": {
     "sequence": 0,
     "pr": null
    },
-   "implementationScope": "Old projections, provider prefixes and queued jobs cannot reuse deleted material; restore reconciles the monotone deletion registry first.",
+   "implementationScope": "Old projections, provider prefixes and queued jobs cannot reuse deleted material; restore reconciles the monotone deletion registry first. Claim released 2026-12-13 under the owner directive on idle claims: predecessors FM04.1, SR04 and MY09 are not merged, so no work can start; Algorithm D proposes it again once it is ready.",
    "evidence": [
     {
      "kind": "formal-proof",
@@ -3372,7 +3382,7 @@
    "lane": "integration",
    "state": "claimed",
    "claim": {
-    "owner": "dhkim0066 / GW06 integration team / generation 1 / resources: workspace consent, local revocation and late refresh; workspace-connection, workspace-calendar tenant guard and end-to-end tests, excludes GW06.2 page; expires 2026-12-01T12:00:00+09:00; base 297ee61"
+    "owner": "claude / GW06 workspace integration lane / generation 1 / resources: workspace adapters and OAuth routes with synthetic acceptance; excludes live Google use, which needs an owner OAuth app and secrets; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
@@ -3420,7 +3430,9 @@
    ],
    "lane": "UI",
    "state": "claimed",
-   "claim": {"owner": "dots / Codex W3 (GW06.2 workspace proof view)"},
+   "claim": {
+    "owner": "claude / GW06.2 workspace page lane / generation 1 / resources: mounting the workspace proof page in the student app; excludes live Google calls; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
    "block": null,
    "observation": {
     "sequence": 0,
@@ -3762,12 +3774,12 @@
     "SK04"
    ],
    "lane": "study",
-   "state": "claimed",
-   "claim": {"owner": "dots-direct / SK03 parent evidence reconciliation / generation 1 / resources: SK03 parent board record and merged children evidence only; excludes SK03.3–SK03.13, PR #475, renderer or external export execution; expires 2026-12-01T12:00:00+09:00; base a6310d667d87"},
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 403
    },
    "implementationScope": "Owner corrections 2026-11-30 00:26-00:29 KST supersede the survey section 3 draft conclusion (PptxGenJS as primary renderer): the authoring surface is HTML, where the design tokens are CSS variables first (docs/design/sk03-design/TOKENS.md, tokens.json as filed); Google Slides is the collaboration/sharing target; PPTX is produced only as an export adapter when a .pptx file is required. Templates are designed on the common subset of the three targets; motion tokens and Three.js 3D slots are HTML-only progressive enhancement and degrade to a static final/poster frame on Slides/PPTX export - a slide whose meaning depends on motion is forbidden at template level (TOKENS.md degradation rule). Content input is SK04 summary/study material. KNOWN GAP, left blank on purpose: the design lane's WORKFLOW.md (stage gates, Figma MCP stage, natural-language edit-direction loop modeled on Open Design) and TEMPLATES.md (template catalog) were not yet filed at this registration; the tokens are the landed basis and the two documents land by a follow-up filing. Reversal condition: if the filed WORKFLOW.md contradicts the HTML-first / Slides-target / PPTX-export-only strategy, this scope is corrected by a decisions.tsv row, not silently. Split at the 400-line boundary: SK03.1 renders HTML from the filed tokens; SK03.2 is the Slides and PPTX export. This parent stays the planning label until both children are merged.",
    "evidence": [
@@ -3775,6 +3787,13 @@
      "kind": "design",
      "ref": "docs/design/STUDENT_SKILL_LISTUP.md sections 1.3, 3, 7; docs/design/sk03-design/TOKENS.md",
      "note": "Scope basis is the filed SK03 design tokens; the survey's section 3 renderer conclusion is recorded as superseded by the owner's same-night corrections."
+    },
+    {
+     "stage": "synthetic",
+     "subject": "SK03 parent completion by its own rule: both split children merged",
+     "outcome": "passed",
+     "evaluatedSha": "62b87a88b4b461e68cb60a3fd2608c4f07b1ce20",
+     "reference": "The parent scope says it stays the planning label until both children are merged: SK03.1 PR #399 (0637004) and SK03.2 PR #403 (2324853f) merged with ci and policy success. SK03.3-SK03.13 keep their own cards; the WORKFLOW/TEMPLATES documents land through PR #475."
     }
    ],
    "followUps": []
@@ -4707,14 +4726,12 @@
     "BK04"
    ],
    "lane": "providers",
-   "state": "claimed",
-   "claim": {
-    "owner": "lms-bot-opus-high (claude lane)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "pr": null,
-    "sequence": 0
+    "sequence": 1,
+    "pr": 404
    },
    "implementationScope": "Round 4 registration (Astra Round 4 delta section 7.2; audit landing plan, 2026-11-30). Implement cheapest-qualified selection, route availability checks, conservative cost estimates, counter reservation and settlement.",
    "evidence": [
@@ -4722,6 +4739,13 @@
      "kind": "design",
      "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md section 7.2 (filed verbatim, PR #321); AUDIT.md checks 7-8 and landing plan",
      "note": "Registered 2026-11-30 per the audit's safe-now set; version placement follows the delta section 7.1 ladder-extension proposal pending owner confirmation."
+    },
+    {
+     "stage": "synthetic",
+     "subject": "Model assignment and budget admission",
+     "outcome": "passed",
+     "evaluatedSha": "50bd618202a568c3ca3bfae08af9d0e46ea49dc8",
+     "reference": "PR #404 merged as ab20aa34 with ci and policy success. The board record PR #407 never landed; this revision supersedes it."
     }
    ],
    "followUps": []
@@ -5112,7 +5136,9 @@
    ],
    "lane": "deployment",
    "state": "claimed",
-   "claim": {"owner": "dots-direct (BE03 served asset revision)"},
+   "claim": {
+    "owner": "claude / BE03 gateway web serving lane / generation 1 / resources: SPA fallback, authenticated routing evidence, route/method matrix in workers/gateway web serving and its tests; excludes deployment and the gateway entry point beyond one routing line; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
    "block": null,
    "observation": {
     "pr": null,
@@ -5320,7 +5346,7 @@
    "lane": "core",
    "state": "claimed",
    "claim": {
-    "owner": "dots / Codex W2 (TX01 task manifest)"
+    "owner": "claude / TX01 taxonomy completion lane / generation 1 / resources: task-type admission rule and attendance-execute worked example in packages/contracts with tests; excludes the merged T01-T11 descriptors and catalog; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
@@ -5430,7 +5456,7 @@
    "lane": "providers",
    "state": "claimed",
    "claim": {
-    "owner": "agent:claude-build"
+    "owner": "claude / MR06 image billing lane / generation 1 / resources: ImageBillingProfile contract, bounded-exposure admission and unpriced image model exclusion with tests; excludes provider calls and IM01 generation; reclaimed 2026-12-13 under the owner directive on claims idle for more than a day; expires 2026-12-16T13:00:00Z; base c053ada6"
    },
    "block": null,
    "observation": {
@@ -5487,14 +5513,12 @@
     "PK01"
    ],
    "lane": "core",
-   "state": "claimed",
-   "claim": {
-    "owner": "dots-direct (AR01 static executor inventory)"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "pr": null,
-    "sequence": 0
+    "sequence": 1,
+    "pr": 543
    },
    "implementationScope": "Round 4 registration (Astra Round 4 delta, v1.3.0 family — Executors and parallel orchestration; Round 5 audit section C item 4; owner disposition, 2026-11-30). Register the main agent, subagent, browser agent, Python kernel, deterministic plugin and Decider as distinct executors with capability and authority boundaries, so a task stage names an executor class and its authority instead of an ad hoc runner. This registration discharges the predecessor gap that held OR06-OR09: the Round 4 audit's safe set excluded AR01 and its held list never named it, so the disposition stayed open until the owner ruled to register it rather than amend OR06's predecessor list.",
    "evidence": [
@@ -5502,6 +5526,13 @@
      "kind": "design",
      "ref": "docs/design/astra-round4-original/ROUND4_DELTA.md (filed verbatim, PR #321); docs/design/astra-round5-original/AUDIT.md section C item 4",
      "note": "Registered 2026-11-30 under the owner's AR01 disposition (register); predecessors verified on the live board at registration (OR02, BA02 and PK01 merged)."
+    },
+    {
+     "stage": "synthetic",
+     "subject": "Executor registry: main-agent, subagent, browser-agent, python-kernel, deterministic-plugin and decider with capability and authority boundaries",
+     "outcome": "passed",
+     "evaluatedSha": "168f181b35b5f36df0d687655aafd18fd6796bd3",
+     "reference": "PR #539 (8df85cb1) registered the static executor descriptors and PR #543 (a3c6b00c) validates declared stage executor metadata; both merged with ci and policy success (packages/*/src/executor-inventory.ts)."
     }
    ],
    "followUps": []
@@ -6188,14 +6219,12 @@
     "BE06"
    ],
    "lane": "C",
-   "state": "claimed",
-   "claim": {
-    "owner": "dhkim0066 / generation 1 / #828 collection study pack and build dispatch; excludes school source, paid adapter and deployment; expires 2026-12-03T04:39:01Z; base c3079f0d"
-   },
+   "state": "merged",
+   "claim": null,
    "block": null,
    "observation": {
-    "sequence": 0,
-    "pr": null
+    "sequence": 1,
+    "pr": 899
    },
    "implementationScope": "Issue #828. Group personally observed current course originals by week after a committed collection, dispatch a metered study build, and read the resulting draft through the existing student API. Live school evidence depends on #816.",
    "evidence": [
@@ -6203,8 +6232,143 @@
      "kind": "design",
      "ref": "https://github.com/tamnagenius123-web/LMS-BOT/issues/828",
      "note": "A source without a teaching week uses the Korean calendar week of its committed collection receipt."
+    },
+    {
+     "stage": "synthetic",
+     "subject": "Student study drafts built from committed collection revisions and read through the student API",
+     "outcome": "passed",
+     "evaluatedSha": "864638ebd88df96ce79ed1630931ba5dafe17137",
+     "reference": "PR #899 merged as b784b8dd with ci, policy and validate success; synthetic sources and model responses only. The live school source and designated real-account run stay open in issue #828."
     }
    ],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.1",
+   "version": "1.5.0",
+   "title": "Option C live Today and Courses: real deadlines, course data and honest states on the student path",
+   "predecessors": [
+    "DP03.3",
+    "BE08"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / option C lane DP04.1 / generation 1 / resources: apps/web/src/options/c/today-live.ts, courses.ts, css/today.css, css/more.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Replace the hard-coded deadline and connection wording with the view model's real course dates and inbox; empty, partial, unavailable, reauth and first-collection states; 360/390/1440 layouts; Korean readability and a first screen that does not compete with itself (JUDGING). Live data only through the existing view model; synthetic accounts and fixtures only; no deployment or paid call.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.2",
+   "version": "1.5.0",
+   "title": "Option C shell, overlays and settings: agent availability wording, usage meter, focus and keyboard accessibility",
+   "predecessors": [
+    "DP03.3"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / option C lane DP04.2 / generation 1 / resources: apps/web/src/options/c/shell.ts, overlays.ts, settings.ts, kit.ts, app.ts, index.ts, css/app.css, css/overlays.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Agent wording follows availability.agent; settings shows the real usage meter; overlays trap and restore focus (issue #859); Esc and Tab order work keyboard-only; no 1px overflow at 1440. Live data only through the existing view model; synthetic accounts and fixtures only; no deployment or paid call.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.3",
+   "version": "1.5.0",
+   "title": "Option C calendar: month view and live states",
+   "predecessors": [
+    "DP03.3"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / option C lane DP04.3 / generation 1 / resources: apps/web/src/options/c/calendar.ts, css/calendar.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. A real month view instead of the placeholder toast; applied and unconfirmed course dates; empty, loading, unavailable and reauth states; phone layouts. Live data only through the existing view model; synthetic accounts and fixtures only; no deployment or paid call.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.4",
+   "version": "1.5.0",
+   "title": "Option C board, notes and shared live surface styling",
+   "predecessors": [
+    "DP03.3",
+    "BE08"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / option C lane DP04.4 / generation 1 / resources: apps/web/src/options/c/board.ts, notes.ts, css/board.css, css/notes.css, style.css, css/live.css; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. C styling for the shared live inbox, lecture comparison and study draft surfaces; fewer row actions; the 390px board without zoom-out; notes wording follows availability. Live data only through the existing view model; synthetic accounts and fixtures only; no deployment or paid call.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.5",
+   "version": "1.5.0",
+   "title": "Shared live core for option C end to end: connection panel, offline handling, restylable custom elements and the option chooser on phones",
+   "predecessors": [
+    "DP03.3"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / option C lane DP04.5 / generation 1 / resources: apps/web/src/student-connect.ts, live/source.ts, live/boot.ts, live/applied-calendar*.ts, live/course-date-elements.ts, core/live-model.ts, core/switcher.ts; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Issue #861 (course names, Korean validation, focus after rejection), needs_user_action and reauth guidance, online/offline handling without clearing stored data, class hooks instead of inline styles, an unobtrusive chooser at 390px, and live-model honesty. Files touched by #908/#902 wait for those merges. Live data only through the existing view model; synthetic accounts and fixtures only; no deployment or paid call.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.6",
+   "version": "1.5.0",
+   "title": "Option C end-to-end scenarios: live check matrix and a built-app C flow test",
+   "predecessors": [
+    "DP03.3"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / option C lane DP04.6 / generation 1 / resources: apps/web/scripts/check.mjs and new tests/web-option-c-e2e-chromium.mjs; excludes board files, other lanes' files and deployment; expires 2026-12-16T13:00:00Z; base c053ada6"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. Live scenarios full, rejected, needs-user, reauth, offline and first-vs-later at 360/390/1440, plus one keyboard-only, reduced-motion C flow over the real gateway with synthetic accounts; target assertions owned by other DP04 lanes are reported as pending until they land. Live data only through the existing view model; synthetic accounts and fixtures only; no deployment or paid call.",
+   "evidence": [],
    "followUps": []
   }
  ]

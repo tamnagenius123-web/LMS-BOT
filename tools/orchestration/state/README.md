@@ -108,6 +108,18 @@ itself is unchanged: no event is appended or edited, and no complete
 event is backdated; the PM routine's next regeneration derives it from
 the completion-record PR as usual.
 
+Refresh (2026-12-13, board revision 239): owner-directed reclaim of
+claims idle for more than a day. MR02, RAG-04, RAG-05.1, SK03, AR01 and
+U49.1 get `complete` events at the observed merge time of their product
+PRs (#404, #796, #792, #403, #543, #899) and their board claims are
+cleared. TX01, MR06, BE03, MY07.2, VX02, VX02.2, BA04.1, GW06, GW06.2
+and MY04 move to new `claude / <lane> / generation 1 / ...` holders: a
+`transfer` event from the exact old owner string plus a claim-time
+`progress` heartbeat under the exact new owner string. FM04.1 and FM04.2
+get `release` events because their predecessors are not merged.
+DP04.1-DP04.6 are registered with claim-time heartbeats. Appended only;
+`asOf` moves to the claim time.
+
 Known blind spots, stated plainly:
 
 - Activity that never touches a PR titled with the unit id is
