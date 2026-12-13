@@ -32,18 +32,21 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
   const value = read.value;
   for (const course of value.courses) for (const entry of course.items) {
     const id = JSON.stringify([value.roundId, course.courseKey, entry.artifactId, entry.revisionId]);
-    const summary = entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
-    const due = entry.kind === "assignment" ? deadlineWords(entry.dueAt, now) : null;
+    const summary = entry.removed ? REMOVED_NOTE : entry.classification ? "분류를 누르면 원문 근거를 확인할 수 있어요." : "분류 모름";
+    // U57: a deleted assignment's LMS deadline is no longer proposed; the row shows when its original was last stored.
+    const due = entry.kind === "assignment" && !entry.removed ? deadlineWords(entry.dueAt, now) : null;
     const time = due ? due.time : kstStamp(entry.modifiedAt), timeISO = due ? entry.dueAt ?? "" : entry.modifiedAt;
     const source: Source = { id, kind: entry.kind, courseId: course.courseKey, title: entry.title,
-      label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${time}`, chip: "저장된 원문",
+      label: `${entry.kind === "assignment" ? "과제" : "공지"} · ${time}`, chip: entry.removed ? REMOVED : "저장된 원문",
       body: "", highlight: null, timecode: null, note: summary,
       readRef: { courseKey: course.courseKey, artifactId: entry.artifactId, revisionId: entry.revisionId, epoch } };
     sources[id] = source;
     items.push({ id, courseId: course.courseKey, kind: "공지", title: entry.title, summary,
-      time, timeISO, sourceId: id, source, why: null, dday: due?.dday ?? null, action: null, fresh: false, stale: false, classification: entry.classification });
+      time, timeISO, sourceId: id, source, why: null, dday: due?.dday ?? null, action: null, fresh: false, stale: false,
+      classification: entry.removed ? null : entry.classification, ...entry.removed ? { removed: true as const } : {} });
   }
-  const originalCount = items.length;
+  const removedCount = items.filter(item => item.removed).length, originalCount = items.length - removedCount;
+  const removedWords = removedCount ? `${REMOVED} ${removedCount}건` : "";
   const comparisons = value.lectureComparisons;
   if (comparisons?.state === "ready") for (const entry of comparisons.items) {
     const id = "lecture-comparison:" + entry.id;
@@ -57,18 +60,21 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
       dday: null, action: null, fresh: false, stale: false, classification: null, lectureComparison: entry });
   }
   const incomplete = value.cursor !== null || value.courses.some(course => course.state === "unknown");
-  const label = (retained ? "이전 저장 회차 · " : "") + (incomplete ? `${value.baseline ? "첫 수집 · " : ""}${originalCount ? `${originalCount}건 확인 · ` : ""}전체 모름`
-    : value.baseline ? `첫 수집 · ${originalCount}건` : `새 소식 ${originalCount}건`);
+  const label = (retained ? "이전 저장 회차 · " : "") + (incomplete ? `${value.baseline ? "첫 수집 · " : ""}${originalCount ? `${originalCount}건 확인 · ` : ""}${removedWords ? removedWords + " 확인 · " : ""}전체 모름`
+    : value.baseline ? `첫 수집 · ${originalCount}건` : `새 소식 ${originalCount}건${removedWords ? " · " + removedWords : ""}`);
   const unknown = value.courses.filter(course => course.state === "unknown").length;
+  // A first collection has nothing to compare; an older server that sends no removals field claims nothing either.
+  const removalsUnknown = value.baseline ? 0 : value.courses.filter(course => course.state === "known" && course.removals === "unknown").length;
   // DP04.8: a list read to the end with nothing in it says so, and never asks to open bodies that are not there.
-  const none = !originalCount && !incomplete;
+  const none = !originalCount && !removedCount && !incomplete;
   const notes = [retained ? "최근 수집 시도는 완료되지 않았어요. 이전에 저장된 회차의 목록이에요." : "",
     none ? (value.baseline ? "첫 수집에 저장된 공지·과제가 없어요."
       : retained ? "그 저장 회차에서 추가되거나 바뀐 공지·과제가 없어요." : "마지막 수집에서 추가되거나 바뀐 공지·과제가 없어요.")
     : value.baseline ? "첫 수집에 저장된 목록이에요. 이전 수집과의 비교는 아직 없어요."
-      : retained ? "그 저장 회차에서 추가되거나 바뀐 원문이에요." : "마지막 수집에서 추가되거나 바뀐 원문이에요.",
+      : (retained ? "그 저장 회차에서 추가되거나 바뀐" : "마지막 수집에서 추가되거나 바뀐") + (removedCount ? " 원문과 학교 목록에서 사라진 원문이에요." : " 원문이에요."),
     none ? "" : "제목으로 휴강·마감을 판정하지 않아요. 본문을 열어 확인해 주세요.",
     unknown ? `${unknown}개 과목의 새 항목은 아직 모름이에요.` : "",
+    removalsUnknown ? `${removalsUnknown}개 과목은 삭제 여부를 아직 몰라요. 학교 목록을 처음부터 끝까지 읽은 회차끼리만 비교해요.` : "",
     value.cursor ? "아직 읽지 않은 목록이 남아 있어 전체 개수는 모름이에요." : "",
     read.moreError ? "다음 목록을 읽지 못했어요. 다시 더 보기를 눌러 주세요." : "",
     read.capped ? "이번에는 확인한 앞부분만 표시해요. 전체 개수는 아직 모름이에요." : ""].filter(Boolean);
@@ -83,6 +89,7 @@ export function projectStudentInbox(read: StudentInboxRead | null, epoch: number
         more: !!comparisons?.cursor && !read.comparisonCapped, pending: !!read.comparisonPending } } };
 }
 
+const REMOVED = "학교에서 삭제됨", REMOVED_NOTE = "학교 목록에서 사라졌어요. 저장된 마지막 원문은 지우지 않고 남겨 두었어요.";
 const escape = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]!));
 const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 export const lectureNoticeTime = (row: StudentLectureNoticeRow) => row.startSeconds === null || row.endSeconds === null
@@ -132,9 +139,10 @@ function studentInboxContents(vm: ViewModel, filter: InboxFilter): string {
       return row ? `<article class="lms-inbox-entry lms-lecture-candidate"><p class="t-cap">${course} · ${escape(lectureNoticeLabel(row))}</p>`
         + `<h3 class="t-title">${escape(item.title || "제목 없는 강의")}</h3><p>${escape(row.date ?? "날짜 미확정")} · ${escape(lectureNoticeTime(row))}</p>`
         + `<p class="lms-lecture-quote">${escape(row.quote)}</p><p class="t-cap">저장된 전사 근거 · 영상 재생은 연결되지 않았어요.</p></article>`
+        : item.removed ? `<article class="lms-inbox-entry lms-inbox-removed"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"} · <b>${REMOVED}</b></p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${REMOVED_NOTE}</p><p class="t-cap">${item.timeISO ? `마지막 저장 <time datetime="${escape(item.timeISO)}">${escape(item.time)}</time>` : escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`
         : `<article class="lms-inbox-entry"><p class="t-cap">${course} · ${item.source.kind === "assignment" ? "과제" : "공지"}</p><h3 class="t-title">${escape(item.title || "제목 없는 원문")}</h3><p class="t-cap">${evidenceLabels(item)}</p><p class="t-cap">${item.timeISO ? `<time datetime="${escape(item.timeISO)}">${escape(item.time)}</time>` : escape(item.time)}</p><button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-source="${escape(item.sourceId)}">본문 열기</button></article>`;
     }).join("")
     + (filter === "all" && vm.inboxRead?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next${vm.inboxRead.pending ? " disabled" : ""}>${vm.inboxRead.pending ? "확인 중…" : "더 보기"}</button>` : "")
     + (comparisons?.more ? `<button type="button" class="lms-btn lms-btn--ghost" data-student-inbox-next="comparisons"${comparisons.pending ? " disabled" : ""}>${comparisons.pending ? "확인 중…" : "영상 비교 더 보기"}</button>` : "");
 }
-export const studentInboxCss = ".lms-inbox-read{padding:12px;overflow-wrap:anywhere}.lms-inbox-entry{padding:14px 0;border-top:1px solid var(--line,#d5d9df)}.lms-inbox-entry h3{margin:6px 0}.lms-inbox-entry p{margin:4px 0}.lms-inbox-read>button{margin-top:10px}.lms-lecture-candidate{border:1px dashed var(--line,#64748b);padding:12px;margin:10px 0}.lms-lecture-quote{white-space:pre-wrap}.lms-inbox-read [role=tablist]{display:flex;gap:8px}.lms-inbox-read [aria-selected=true]{font-weight:700;text-decoration:underline}";
+export const studentInboxCss = ".lms-inbox-read{padding:12px;overflow-wrap:anywhere}.lms-inbox-entry{padding:14px 0;border-top:1px solid var(--line,#d5d9df)}.lms-inbox-entry h3{margin:6px 0}.lms-inbox-entry p{margin:4px 0}.lms-inbox-read>button{margin-top:10px}.lms-lecture-candidate{border:1px dashed var(--line,#64748b);padding:12px;margin:10px 0}.lms-lecture-quote{white-space:pre-wrap}.lms-inbox-removed h3{text-decoration:line-through;text-decoration-thickness:1px}.lms-inbox-removed b{background:var(--need,#ff5a1f);color:var(--need-ink,#0a0c12);padding:0 6px;font-weight:700;white-space:nowrap}.lms-inbox-read [role=tablist]{display:flex;gap:8px}.lms-inbox-read [aria-selected=true]{font-weight:700;text-decoration:underline}";

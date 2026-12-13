@@ -301,6 +301,8 @@ export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
   classification?: NoticeClassification | null;
   lectureComparison?: StudentLectureNoticeRow;
+  /** U57: the school no longer lists this item; the row opens its last stored revision. */
+  removed?: true;
   /** DP04.5 (#962): the exact stored timestamp behind `time` (which is KST wording), kept as evidence; absent when the
    *  source carried none. */
   timeISO?: string;

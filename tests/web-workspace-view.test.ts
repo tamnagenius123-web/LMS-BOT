@@ -73,8 +73,11 @@ test("DP04.14: a 403 names the account, and a write with no answer is an unknown
   assert.deepEqual(await runProof("calendar-event", {}, answer(403, { status: "forbidden" })),
     { status: "failed", reason: "이 계정으로는 이 작업을 할 수 없어요. 학생 계정으로 다시 로그인해 주세요." });
   const lost = async () => { throw new DOMException("signal timed out", "TimeoutError"); };
-  for (const kind of ["drive-upload", "professor-draft", "calendar-event"] as const)
+  for (const kind of ["drive-upload", "calendar-event"] as const)
     assert.deepEqual(await runProof(kind, {}, lost),
       { status: "failed", reason: "응답을 받지 못해 Google에서 실행됐는지 알 수 없어요. 기록된 상태를 다시 읽었어요.", unknown: true });
+  // U67: a draft retry carries the same request key, so the answer says a retry leaves one draft
+  assert.deepEqual(await runProof("professor-draft", {}, lost), { status: "failed", unknown: true,
+    reason: "응답을 받지 못해 Gmail에 초안이 만들어졌는지 알 수 없어요. 기록된 상태를 다시 읽었어요. 같은 내용으로 다시 시도해도 초안은 하나만 남아요." });
   assert.deepEqual(await runProof("gmail-read", {}, lost), { status: "failed", reason: "네트워크에 연결하지 못했어요. 다시 시도해 주세요." });
 });

@@ -60,6 +60,8 @@ const REFUSALS: Record<string, string> = {
   recording_missing: "그 녹음을 찾지 못했어요.", recording_mismatch: "저장된 녹음이 원본과 달라 올리지 않았어요.",
   upload_unverified: "Drive에 올라간 파일의 확인 값이 맞지 않아요.", folder_not_selected: "Drive 폴더를 입력해 주세요.",
   cross_tenant: "다른 계정의 자료라 처리하지 않았어요.", sync_not_enabled: "캘린더 동기화가 꺼져 있어요.",
+  draft_in_progress: "같은 초안 요청이 아직 끝나지 않았어요. 잠시 뒤 다시 시도해도 초안은 하나만 남아요.",
+  request_key_reused: "이전 요청과 내용이 달라 처리하지 않았어요. 다시 시도해 주세요.",
 };
 
 // 403: the session lacks the student capability or the request did not come from this page; retrying cannot help.
@@ -67,6 +69,8 @@ const FORBIDDEN_RUN = "이 계정으로는 이 작업을 할 수 없어요. 학�
 const OFFLINE = "네트워크에 연결하지 못했어요. 다시 시도해 주세요.";
 // A write that got no answer may still have happened at Google: never report it as simply failed.
 const UNKNOWN = "응답을 받지 못해 Google에서 실행됐는지 알 수 없어요. 기록된 상태를 다시 읽었어요.";
+// U67: a draft retry carries the same request key, so the gateway returns the first draft instead of a second one.
+const UNKNOWN_DRAFT = "응답을 받지 못해 Gmail에 초안이 만들어졌는지 알 수 없어요. 기록된 상태를 다시 읽었어요. 같은 내용으로 다시 시도해도 초안은 하나만 남아요.";
 const WRITES: readonly ProofKind[] = ["drive-upload", "professor-draft", "calendar-event"];
 
 /** Runs one operation. "done" carries the server's answer (with the Google id); "failed" the reason in Korean. */
@@ -81,12 +85,29 @@ export async function runProof(kind: ProofKind, body: unknown, fetcher: typeof f
     if (response.status === 403) return { status: "failed", reason: FORBIDDEN_RUN };
     if (response.status === 400) return { status: "failed", reason: "입력한 값을 확인해 주세요." };
     if (response.status === 404) return { status: "failed", reason: "그 일정을 내 캘린더에서 찾지 못했어요." };
+    // draft_in_progress: the first request with this key may still finish, so the recorded status decides
+    if (response.status === 409 && data.code === "draft_in_progress") return { status: "failed", reason: REFUSALS.draft_in_progress!, unknown: true };
     if (response.status === 409) return { status: "failed", reason: REFUSALS[String(data.code)] ?? "요청을 처리하지 않았어요.", ...reauthCode(data) ? { reauth: true as const } : {} };
     if (response.status === 502) return { status: "failed", reason: `Google이 요청을 거절했어요 (HTTP ${Number(data.googleStatus) || "?"}).` };
     if (response.status === 503) return { status: "failed", reason: data.reason === "oauth_app_not_configured"
       ? "Google 연동 앱이 아직 설정되지 않았어요." : "지금은 처리할 수 없어요. 잠시 뒤 다시 시도해 주세요." };
     return { status: "failed", reason: "지금은 처리할 수 없어요." };
-  } catch { return WRITES.includes(kind) ? { status: "failed", reason: UNKNOWN, unknown: true } : { status: "failed", reason: OFFLINE }; }
+  } catch {
+    if (!WRITES.includes(kind)) return { status: "failed", reason: OFFLINE };
+    return { status: "failed", reason: kind === "professor-draft" ? UNKNOWN_DRAFT : UNKNOWN, unknown: true };
+  }
+}
+
+/** U67: one request key per draft request. The same draft retried after an unknown answer keeps its key; a definite
+ *  answer (done or a refusal) or a changed draft starts a new request with a new key. */
+export class DraftRequestKeys {
+  private pending: { draft: string; key: string } | null = null;
+  keyFor(draft: unknown): string {
+    const text = JSON.stringify(draft);
+    if (this.pending?.draft !== text) this.pending = { draft: text, key: crypto.randomUUID() };
+    return this.pending.key;
+  }
+  settle(result: ProofResult): void { if (!(result.status === "failed" && result.unknown)) this.pending = null; }
 }
 
 export interface CollectedEvent { eventKey: string; label: string }

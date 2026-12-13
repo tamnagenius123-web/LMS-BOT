@@ -141,3 +141,57 @@ test("an unbound media action blocks instead of failing, and a refused dispatch 
   await new LectureMediaPipeline(objects2, refused, async () => second.receipt, { overview }).run(authority, authorize, second.receipt);
   assert.equal((await new LectureMediaPipeline(objects2, refused, async () => null).read(owner, second.video))?.state, "failed");
 });
+
+// U60: a transcribe pass whose unfinished chunks are all terminal moves on to stitch; one that can still retry keeps running.
+for (const exhausted of [true, false]) test(`a partial transcribe pass ${exhausted ? "with every unfinished chunk terminal is stitched as a partial transcript" : "that can still retry keeps the step running"}`, async () => {
+  const objects = new MemoryObjectStore();
+  const { receipt, video } = await collect(objects);
+  const host: MediaHostPort = { async fetch(request) {
+    const { actionId } = await request.json() as Envelope;
+    return Response.json({ ok: true, value: { "media-download.prepare": { status: "prepared", prepare: ref("prepare") },
+      "media-download.complete": { status: "completed", bundle: ref("bundle") },
+      "media-audio.extract": { status: "extracted", bundle: ref("bundle") } }[actionId] });
+  } };
+  const media = mediaBinding(objects, {
+    "media-transcribe.transcribe": () => ({ status: "partial", bundle: ref("bundle"), accountedUSD: 0, ...(exhausted ? { exhausted: true } : {}),
+      chunks: [{ index: 0, status: "completed", result: ref("r0"), accountedUSD: 0, reason: null },
+        { index: 1, status: "failed", result: ref("r1"), accountedUSD: null, reason: "invalid_output: empty transcript retry limit reached" }] }),
+    "media-stitch.stitch": () => ({ status: "partial", transcript: ref("transcript") }),
+  });
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: async () => ({ id: "p" }) as never, overview });
+  await pipeline.run(authority, authorize, receipt);
+  const cursor = await pipeline.read(owner, video);
+  if (exhausted) {
+    assert.deepEqual(media.calls, ["media-resolve.resolve", "media-transcribe.transcribe", "media-stitch.stitch"]);
+    assert.deepEqual([cursor?.step, cursor?.state, cursor?.input.artifactId], ["stitch", "completed", "transcript"]);
+  } else {
+    assert.equal(media.calls.includes("media-stitch.stitch"), false, "nothing is stitched while a chunk can still be retried");
+    assert.deepEqual([cursor?.step, cursor?.state], ["transcribe", "running"]);
+  }
+});
+
+// U76: the drain and the resume walk are two visits in one run. A retryable partial transcribe pass is dispatched once
+// per run (its failed or empty chunks are not re-sent at once), and the next run still reaches the cursor.
+test("a run with a retryable partial transcribe pass dispatches the step once; the next run reaches it again", async () => {
+  const objects = new MemoryObjectStore();
+  const { receipt, video } = await collect(objects);
+  const host: MediaHostPort = { async fetch(request) {
+    const { actionId } = await request.json() as Envelope;
+    return Response.json({ ok: true, value: { "media-download.prepare": { status: "prepared", prepare: ref("prepare") },
+      "media-download.complete": { status: "completed", bundle: ref("bundle") },
+      "media-audio.extract": { status: "extracted", bundle: ref("bundle") } }[actionId] });
+  } };
+  const media = mediaBinding(objects, {
+    "media-transcribe.transcribe": () => ({ status: "partial", bundle: ref("bundle"), accountedUSD: 0,
+      chunks: [{ index: 0, status: "completed", result: ref("r0"), accountedUSD: 0, reason: null },
+        { index: 1, status: "failed", result: ref("r1"), accountedUSD: null, reason: "invalid_output: empty transcript" }] }),
+  });
+  const pipeline = new LectureMediaPipeline(objects, media.binding, async () => receipt, { host, speechProfile: async () => ({ id: "p" }) as never, overview });
+  const transcribes = () => media.calls.filter(c => c === "media-transcribe.transcribe").length;
+  await pipeline.run(authority, authorize, receipt);
+  assert.equal(transcribes(), 1, "one run sends the paid step once");
+  const cursor = await pipeline.read(owner, video);
+  assert.deepEqual([cursor?.step, cursor?.state], ["transcribe", "running"]);
+  await pipeline.run(authority, authorize);
+  assert.equal(transcribes(), 2, "the next run's resume walk still reaches the cursor");
+});

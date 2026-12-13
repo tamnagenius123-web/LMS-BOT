@@ -24,12 +24,13 @@ const draftHash = "a".repeat(64), draft = { artifactId: "assignment-draft/" + dr
 const quote = { sourceRef: pin, start: 3, end: 7, text: body.slice(3, 7) };
 const answer = { draftHash, draft, title: "과제 초안", body: "<img>과제 본문", evidence: [quote] };
 const note = { courseId, noteId: "c".repeat(64), revisionId: "d".repeat(64), title: answer.title, body: answer.body };
-function fixture() {
+function fixture(original = body) {
   const doc = new Doc(), dialog = doc.createElement("dialog");
   const calls: { path: string; data: Record<string, unknown>; resolve: (r: Response) => void }[] = [];
   let opened: SavedAssignmentNote | null = null, current = true;
-  const mount = () => mountAssignmentDraft(dialog as unknown as HTMLElement, { courseKey: courseId, ...pin }, body, () => current,
-    ref => { opened = ref; }, (path, init) => new Promise(resolve => calls.push({ path: String(path), data: JSON.parse(String(init?.body)), resolve })));
+  const mount = () => mountAssignmentDraft(dialog as unknown as HTMLElement, { courseKey: courseId, ...pin }, original, () => current,
+    ref => { opened = ref; }, (path, init) => new Promise(resolve => calls.push({ path: String(path), data: JSON.parse(String(init?.body)), resolve })),
+    () => tick());
   const dispose = mount();
   const click = (text: string) => { const button = dialog.find(text); assert.ok(button && !button.hidden && !button.disabled);
     button.dispatchEvent(new Event("click")); };
@@ -50,6 +51,15 @@ test("paid generation and saving need separate clicks; only an exact confirmed n
   assert.deepEqual(f.calls[2]!.data, confirm.data);
   f.calls[2]!.resolve(Response.json({ note })); await tick(); assert.equal(f.opened(), null);
   f.click(open); assert.deepEqual(f.opened(), { courseId, noteId: note.noteId, revisionId: note.revisionId });
+});
+
+test("U59: a span cited from an HTML assignment body is quoted as the words the student reads", async () => {
+  const html = "<p>📚 이 <b>자료를</b> 비교하세요.</p><script>steal()</script>", raw = "<b>자료를</b>";
+  const span = { sourceRef: pin, start: html.indexOf(raw), end: html.indexOf(raw) + raw.length, text: raw };
+  const f = fixture(html); f.click(generate);
+  f.calls[0]!.resolve(Response.json({ ...answer, evidence: [span] })); await tick();
+  assert.ok(f.dialog.find("자료를"), "the cited words, without markup");
+  assert.equal(f.dialog.find(raw), undefined);
 });
 
 test("foreign source, mismatched content, split surrogate and invalid draft pin never expose a preview or enable saving", async () => {
@@ -228,4 +238,40 @@ test("an assignment with no body text says so on 422 and offers no retry", async
   assert.ok(f.dialog.find("이 과제는 본문이 비어 있어서 초안을 만들 수 없어요. LMS에서 과제 원문과 첨부파일을 확인해 주세요."));
   assert.equal(f.dialog.find(generate)?.disabled, true);
   assert.equal(f.calls.length, 1);
+});
+
+// ---------- U73: a request still being written (202) is picked up with the same request; it is never called failed ----------
+const inProgress = () => new Response(JSON.stringify({ code: "draft_in_progress" }), { status: 202 });
+type TextNode = { textContent: string; children: TextNode[] };
+const statusText = (node: TextNode): string => [node.textContent, ...node.children.map(statusText)].join(" ");
+test("U73: a draft still being written says so, polls the same request, and shows the draft when it is done", async () => {
+  const f = fixture();
+  f.click(generate);
+  const first = f.calls[0]!.data.requestId;
+  f.calls[0]!.resolve(inProgress()); await tick();
+  assert.match(statusText(f.dialog as never), /아직 만드는 중/);
+  assert.doesNotMatch(statusText(f.dialog as never), /실패|새 유료 호출\)/);
+  assert.equal(f.dialog.find(generate)!.disabled, true, "no second paid click is offered while it is being written");
+  await tick(); await tick();
+  assert.equal(f.calls.length, 2);
+  assert.deepEqual([f.calls[1]!.path, f.calls[1]!.data.requestId, f.calls[1]!.data.retryOf], ["/api/student/assignment-drafts", first, undefined]);
+  f.calls[1]!.resolve(Response.json(answer)); await tick();
+  assert.ok(f.dialog.find("과제 초안"), "the finished draft is picked up");
+  assert.ok(f.dialog.find(save) && !f.dialog.find(save)!.hidden);
+});
+
+test("U73: a draft still unfinished after the bounded wait keeps the same request for the next click", async () => {
+  const f = fixture();
+  f.click(generate);
+  const first = f.calls[0]!.data.requestId;
+  for (let i = 0; i < 200 && f.dialog.find(generate)!.disabled; i++) {
+    f.calls.at(-1)!.resolve(inProgress()); await tick(); await tick(); await tick();
+  }
+  assert.equal(f.dialog.find(generate)!.disabled, false);
+  assert.match(statusText(f.dialog as never), /아직 끝나지 않았어요/);
+  assert.ok(f.calls.every(c => c.data.requestId === first), "every poll and the bound itself keep the one request");
+  const polls = f.calls.length;
+  f.click(generate);
+  assert.equal(f.calls.length, polls + 1);
+  assert.deepEqual([f.calls.at(-1)!.data.requestId, f.calls.at(-1)!.data.retryOf], [first, undefined]);
 });

@@ -38,7 +38,9 @@ const VIDEO_BODY = `<iframe src="https://commons.ssu.ac.kr/em/SYNVID001"></ifram
   <img src="https://commons.ssu.ac.kr/contents99/ssu9999999/SYNVID001/contents/media_files/thumbnail.jpg">`;
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
-async function journey(t: { after(fn: () => Promise<void>): void }) {
+// U60: `durationSeconds` sets the lecture length (600 s chunks); `speak` gives a chunk's text (empty = the provider heard nothing).
+async function journey(t: { after(fn: () => Promise<void>): void },
+  { durationSeconds = 30, speak = () => "Synthetic lecture words." }: { durationSeconds?: number; speak?: (index: number) => string } = {}) {
   const f = await fixture();
   const owner = f.owner, authority = { ...owner, sessionDigest: "a".repeat(64), generation: 1 };
   const target: CourseTarget = { tenantId: owner.tenantId, courseKey: f.courseId, sourceId: "source01", service: "canvas" };
@@ -60,10 +62,11 @@ async function journey(t: { after(fn: () => Promise<void>): void }) {
   const speechCalls: number[] = [];
   const inner: SpeechPort = { async transcribe(chunk) {
     speechCalls.push(chunk.index);
-    return { chunk, text: "Synthetic lecture words.", words: [{ text: "Synthetic", start: 0, end: 1 }],
+    const text = speak(chunk.index);
+    return { chunk, text, words: text ? [{ text: "Synthetic", start: 0, end: 1 }] : [],
       accountedUSD: 0.001, providerRequestId: `synthetic-${chunk.index}` };
   } };
-  const meter = new SqlitePaidCounter(sql, owner.tenantId, () => NOW.slice(0, 10), { capUSD: 5 });
+  const meter = new SqlitePaidCounter(sql, owner.tenantId, () => NOW.slice(0, 10), { capUSD: 5 * Math.ceil(durationSeconds / 30) });
   const mediaEnv = { OBJECTS: f.objects, AUDIT: f.audit, SPEECH: guardedSpeechPort(inner, meter, [{ profile: PROFILE, upperUSDPerSecond: 0.01 }]) };
   const mediaCalls: string[] = [];
   const media = { async fetch(request: Request) {
@@ -79,10 +82,10 @@ async function journey(t: { after(fn: () => Promise<void>): void }) {
     commands: {
       download: { download: async (url, dest) => { downloads.push(url); await writeFile(dest, original); } },
       probe: { probeFile: async path => sha(await readFile(path)) === sha(original)
-        ? { status: "ok", durationSeconds: 30, formatName: "mp4" } : { status: "unreadable", reason: "not the original" } },
+        ? { status: "ok", durationSeconds, formatName: "mp4" } : { status: "unreadable", reason: "not the original" } },
       audio: { extract: async (_i, o) => { await writeFile(o, "synthetic mp3"); return { status: "ok" }; },
         extractChunk: async (_i, o, start) => { await writeFile(o, `chunk ${start}`); return { status: "ok" }; } },
-      audioProbe: { probeAudio: async () => ({ status: "ok", durationSeconds: 30, channels: 1, sampleRateHz: 16000, formatName: "mp3" }) },
+      audioProbe: { probeAudio: async () => ({ status: "ok", durationSeconds, channels: 1, sampleRateHz: 16000, formatName: "mp3" }) },
       frames: { capture: async (_i, o) => { await writeFile(o, PNG); return { status: "ok" }; } },
     } });
   const plans = new Map<string, MediaPlan>(), results = new Map<string, GatewayResult<unknown>>();
@@ -114,6 +117,7 @@ const readback = async (j: Awaited<ReturnType<typeof journey>>) => {
   const response = await j.f.send();
   assert.equal(response.status, 200);
   return await response.json() as { status: string; lectures: { status: string; transcriptRef: ArtifactRef | null;
+    gaps: { index: number; startSeconds: number; endSeconds: number }[];
     segments: { text: string; startSeconds: number; endSeconds: number }[]; highlights: { candidateId: string; playbackSeconds: number }[]; highlightStatus: string }[] };
 };
 
@@ -159,4 +163,42 @@ test("frames captured for an explicit selection are read back with their transcr
   const after = (await readback(j)).lectures[0]!;
   assert.equal(after.highlightStatus, "ready");
   assert.deepEqual(after.highlights.map(h => [h.candidateId, h.playbackSeconds]), [["moment-1", 6]]);
+});
+
+test("U60: a chunk that stays empty past its retry limit is stitched as a partial transcript with its gap, not processing forever", async t => {
+  // The transcribe pass paces chunks (3 s) and backs off after a failure (30 s); this test skips that waiting only.
+  const wait = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number, ...rest: unknown[]) =>
+    wait(fn, ms !== undefined && ms >= 3000 ? 0 : ms, ...rest)) as typeof setTimeout);
+  // 1500 s → chunks 0–600, 600–1200, 1200–1500; the middle chunk always comes back empty.
+  const j = await journey(t, { durationSeconds: 1500, speak: index => index === 1 ? "" : "Synthetic lecture words." });
+  await j.pipeline.run(j.authority, async () => {}, j.receipt);
+  for (let run = 0; run < 3 && (await j.pipeline.read(j.owner, j.itemRef))?.state !== "completed"; run++)
+    await j.pipeline.run(j.authority, async () => {});
+  const cursor = await j.pipeline.read(j.owner, j.itemRef);
+  assert.deepEqual([cursor?.step, cursor?.state], ["stitch", "completed"], "the lecture moves on to stitch once chunk 1 is terminal");
+  assert.deepEqual(j.speechCalls.filter(index => index === 1).length, 2, "the empty chunk is tried exactly up to its limit");
+  assert.deepEqual(j.speechCalls.filter(index => index !== 1), [0, 2], "the good chunks are bought once");
+  const lecture = (await readback(j)).lectures[0]!;
+  assert.equal(lecture.status, "partial");
+  assert.deepEqual(lecture.gaps.map(g => [g.index, g.startSeconds, g.endSeconds]), [[1, 600, 1200]]);
+  assert.deepEqual(lecture.segments.map(s => [s.startSeconds, s.endSeconds]), [[0, 600], [1200, 1500]]);
+  const calls = j.mediaCalls.length;
+  await j.pipeline.run(j.authority, async () => {});
+  assert.equal(j.mediaCalls.length, calls, "a finished partial lecture sends nothing more");
+});
+
+test("U76: one run sends a retryable empty chunk once; its retry waits for the next run", async t => {
+  const wait = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", ((fn: () => void, ms?: number, ...rest: unknown[]) =>
+    wait(fn, ms !== undefined && ms >= 3000 ? 0 : ms, ...rest)) as typeof setTimeout);
+  const j = await journey(t, { durationSeconds: 1500, speak: index => index === 1 ? "" : "Synthetic lecture words." });
+  await j.pipeline.run(j.authority, async () => {}, j.receipt);
+  assert.equal(j.mediaCalls.filter(c => c === "media-transcribe.transcribe").length, 1, "the drain and the resume walk are one visit");
+  assert.deepEqual(j.speechCalls, [0, 1, 2], "each chunk is sent once in the first run");
+  const state = async () => { const c = await j.pipeline.read(j.owner, j.itemRef); return [c?.step, c?.state]; };
+  assert.deepEqual(await state(), ["transcribe", "running"]);
+  await j.pipeline.run(j.authority, async () => {});
+  assert.deepEqual(j.speechCalls, [0, 1, 2, 1], "the next run retries only the empty chunk");
+  assert.deepEqual(await state(), ["stitch", "completed"]);
 });

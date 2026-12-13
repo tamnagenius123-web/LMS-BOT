@@ -400,6 +400,28 @@ test("a chunk that keeps coming back empty stops being dispatched after a bounde
   assert.deepEqual(blank.calls, [0, 1, 2, 1]);
 });
 
+test("U60: a partial pass is exhausted only once every unfinished chunk has used up its empty-transcript attempts", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const blank = fixtureSpeech({ empty: new Set([1]) });
+  const flags = [];
+  for (const requestId of ["req-t1", "req-t2", "req-t3"]) {
+    const pass = await h.makeRun(blank.port, VERIFIED).run(input(bundleRef), requestId);
+    expectOk(pass); expectStatus(pass.value, "partial");
+    flags.push(pass.value.exhausted ?? false);
+  }
+  assert.deepEqual(flags, [false, true, true], "one empty attempt can still retry; the second reaches the limit");
+  assert.deepEqual(blank.calls, [0, 1, 2, 1], "an exhausted chunk is not sent again");
+  // A provider failure stores no result and can be retried, so it never exhausts the pass.
+  const g = setup();
+  const failing = fixtureSpeech({ fail: new Set([1]) });
+  for (const requestId of ["req-f1", "req-f2", "req-f3"]) {
+    const pass = await g.makeRun(failing.port, VERIFIED).run(input(await g.chunkedBundle()), requestId);
+    expectOk(pass); expectStatus(pass.value, "partial");
+    assert.equal(pass.value.exhausted, undefined);
+  }
+});
+
 test("an overrun keeps the paid result: it is stored, the day freezes, and the chunk is never sent again", async () => {
   const h = setup();
   const bundleRef = await h.chunkedBundle();
