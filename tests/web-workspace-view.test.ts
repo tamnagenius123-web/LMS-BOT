@@ -50,3 +50,14 @@ test("disconnect posts once; the callback notice and the collected-event list ar
     [{ eventKey: "k1", label: "2026-12-17 10:00 · c · 시험" }]);
   assert.equal(await listCollectedEvents(answer(503, {})), null);
 });
+
+test("pickers return their items or a Korean reason; creating a folder is a POST", async () => {
+  const { pickFolders, pickRecordings, pickThreads } = await import("../apps/web/src/live/workspace.js");
+  const calls: string[] = [];
+  const ok = await pickFolders(true, async (url, init) => { calls.push(`${init?.method} ${url}`); return Response.json({ status: "ok", folders: [{ folderId: "f1", name: "LMS-BOT 녹음" }] }); });
+  assert.deepEqual(ok, { status: "ok", items: [{ folderId: "f1", name: "LMS-BOT 녹음" }] });
+  assert.deepEqual(calls, ["POST /api/student/workspace/pick/folders"]);
+  assert.deepEqual(await pickThreads(answer(409, { status: "refused", code: "scope_not_granted" })),
+    { status: "failed", reason: "이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요." });
+  assert.deepEqual(await pickRecordings(answer(200, { status: "ok" })), { status: "failed", reason: "지금은 목록을 불러올 수 없어요." });
+});

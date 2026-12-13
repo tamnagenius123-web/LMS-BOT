@@ -22,8 +22,8 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 const OPS = ["driveUpload", "gmailRead", "professorDraft", "calendarCreate"];
 
 /** The fake gateway's record: a connection state and the receipts runs produced. */
-function fakeGateway(start) {
-  const s = { mode: start, receipts: {}, calls: [] };
+function fakeGateway(start, { threadsRefused = false } = {}) {
+  const s = { mode: start, receipts: {}, calls: [], folders: [] };
   const status = () => s.mode === 500 ? null : { status: "ok", operations: OPS.map(operation => {
     if (s.mode === "unconfigured") return { operation, status: "unavailable", reason: "oauth_app_not_configured", recordedAt: null, remoteId: null };
     if (s.mode === "disconnected") return { operation, status: "missing", reason: "not_connected", recordedAt: null, remoteId: null };
@@ -36,6 +36,19 @@ function fakeGateway(start) {
     s.calls.push(`${method} ${path}${sameOrigin ? "" : " CROSS"}`);
     if (path === "/api/student/workspace-proof") { const v = status(); return v ? [200, v] : [500, { status: "unavailable" }]; }
     if (path === "/api/student/workspace/disconnect") { s.mode = "revoked"; s.receipts = {}; return [200, { status: "revoked" }]; }
+    if (path === "/api/student/workspace/pick/threads") return threadsRefused ? [409, { status: "refused", code: "scope_not_granted" }]
+      : [200, { status: "ok", threads: [{ threadId: "18c0ffee", subject: "기말 과제 안내", date: "2026-12-12T00:00:00.000Z", sender: "Prof. Kim" }] }];
+    if (path === "/api/student/workspace/pick/folders") {
+      if (method === "POST" && !s.folders.length) s.folders.push({ folderId: "f1", name: "LMS-BOT 녹음" });
+      return [200, { status: "ok", folders: s.folders }];
+    }
+    if (path === "/api/student/workspace/pick/recordings")
+      return [200, { status: "ok", recordings: [{ revisionId: "a".repeat(64), recordedAt: "2026-12-12T01:00:00.000Z", seconds: 95, bytes: 100 }] }];
+    if (path === "/api/student/workspace/proof/drive-upload") {
+      assert.deepEqual(body, { revisionId: "a".repeat(64), folderId: "f1" });
+      s.receipts.driveUpload = "drive-file-1";
+      return [200, { status: "ok", driveFileId: "drive-file-1", folderId: "f1", sha256: "a".repeat(64) }];
+    }
     if (path === "/api/student/calendar") return [200, { events: [{ eventKey: "course-a#exam", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }], cursor: null }];
     if (path === "/api/student/workspace/proof/gmail-read") {
       s.receipts.gmailRead = body.threadId;
@@ -48,7 +61,11 @@ function fakeGateway(start) {
       s.receipts.professorDraft = "r-draft-1";
       return [200, { status: "ok", draftKey: "d1", remoteDraftId: "r-draft-1", status2: "active" }];
     }
-    if (path === "/api/student/workspace/proof/calendar-event") return [409, { status: "refused", code: "cross_tenant" }];
+    if (path === "/api/student/workspace/proof/calendar-event") {
+      assert.deepEqual(body, { eventKey: "course-a#exam" });
+      s.receipts.calendarCreate = "lmsbotexam";
+      return [200, { status: "ok", eventKey: "course-a#exam", remoteEventId: "lmsbotexam", present: true, action: "create" }];
+    }
     return null;
   }
   return { s, handle };
@@ -56,8 +73,8 @@ function fakeGateway(start) {
 
 try {
   const f = await studentLectureNoticesFixture({ notices: 1 });
-  async function open(mode, { width = 1440, height = 900, hash = "#settings" } = {}) {
-    const fake = fakeGateway(mode);
+  async function open(mode, { width = 1440, height = 900, hash = "#settings", threadsRefused = false } = {}) {
+    const fake = fakeGateway(mode, { threadsRefused });
     const context = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", serviceWorkers: "block" });
     await context.addCookies([{ name: "__Host-lms-session", value: "q".repeat(43), url: origin, secure: true, httpOnly: true, sameSite: "Strict" }]);
     const errors = [];
@@ -99,12 +116,15 @@ try {
     await t.noHScroll(); await t.context.close();
   }
 
-  // 3. Connected at 390px, keyboard only: read a thread → draft from it (never sent) → a calendar refusal → disconnect.
+  // 3. Connected at 390px, keyboard first: pick a thread → read → draft (never sent) → create the app folder → pick a
+  //    recording → upload → choose an event, see it, confirm explicitly → write → disconnect → 권한 철회됨.
   let t = await open("connected", { width: 390, height: 844 });
   await t.pane.getByText("연결됨").waitFor();
+  assert.equal(await t.pane.locator('input[name="threadId"], input[name="folderId"], input[name="revisionId"]').count(), 0, "no typed ids");
   const gmail = t.op("Gmail 스레드 읽기");
-  await gmail.getByLabel("Gmail 스레드 ID").focus();
-  await t.page.keyboard.type("18c0ffee");
+  await gmail.getByLabel(/Gmail 스레드/).selectOption("18c0ffee");
+  assert.match(await gmail.getByLabel(/Gmail 스레드/).locator("option").first().textContent(), /2026-12-12 · Prof\. Kim · 기말 과제 안내/);
+  await gmail.getByRole("button", { name: "이 스레드 읽기" }).focus();
   await t.page.keyboard.press("Enter");
   await gmail.getByText("완료").waitFor();
   await gmail.getByText("18c0ffee").waitFor();
@@ -116,11 +136,21 @@ try {
   await draft.getByRole("button", { name: "초안 만들기" }).focus();
   await t.page.keyboard.press("Enter");
   await draft.getByText("r-draft-1").waitFor();
+  const drive = t.op("Drive 업로드");
+  await drive.getByRole("button", { name: "앱 폴더 만들기" }).focus();
+  await t.page.keyboard.press("Enter");
+  await drive.getByLabel(/Drive 폴더/).waitFor();
+  assert.match(await drive.getByLabel("녹음").locator("option").first().textContent(), /2026-12-12 · 95초 · aaaaaaaa/);
+  await drive.getByRole("button", { name: "Drive에 올리기" }).focus();
+  await t.page.keyboard.press("Enter");
+  await drive.getByText("drive-file-1").waitFor();
   const cal = t.op("Calendar 일정");
-  await cal.getByLabel("일정").waitFor();
-  await cal.getByRole("button", { name: "Google 캘린더에 넣기" }).click();
-  await cal.getByText("실패").waitFor();
-  await cal.getByText("다른 계정의 자료라 처리하지 않았어요.").waitFor();
+  await cal.getByText("넣을 일정 · 2026-12-17 10:00 · course-a · 기말고사").waitFor();
+  await cal.getByRole("button", { name: "확인하고 캘린더에 넣기" }).click();
+  assert.equal(t.fake.s.calls.some(c => c.includes("calendar-event")), false, "nothing is written before the explicit confirmation");
+  await cal.getByLabel("이 일정을 내 Google 캘린더에 넣는 것을 확인했어요").check();
+  await cal.getByRole("button", { name: "확인하고 캘린더에 넣기" }).click();
+  await cal.getByText("lmsbotexam").waitFor();
   await t.noHScroll();
   const off = t.pane.getByRole("button", { name: "Google 연결 해제" });
   await off.focus(); await t.page.keyboard.press("Enter");
@@ -129,10 +159,16 @@ try {
   assert.equal(await t.pane.getByRole("button").count(), 0, "no control after revocation");
   assert.deepEqual(t.fake.s.calls.filter(c => c.startsWith("POST")), ["POST /api/student/calendar",
     "POST /api/student/workspace/proof/gmail-read", "POST /api/student/workspace/proof/professor-draft",
+    "POST /api/student/workspace/pick/folders", "POST /api/student/workspace/proof/drive-upload",
     "POST /api/student/workspace/proof/calendar-event", "POST /api/student/workspace/disconnect"]);
   assert.equal(t.fake.s.calls.some(c => c.includes("CROSS")), false, "every POST is same-origin");
   assert.equal(t.fake.s.calls.some(c => /send/.test(c)), false, "no send path is ever called");
   assert.deepEqual(t.errors, []); await t.context.close();
+
+  // 3b. A grant without Gmail read: the thread picker says why instead of listing anything.
+  t = await open("connected", { threadsRefused: true });
+  await t.op("Gmail 스레드 읽기").getByText("이 작업 권한을 허용하지 않았어요. 다시 연결하면서 허용해 주세요.").waitFor();
+  await t.context.close();
 
   // 4. The gateway cannot be read: say so, never guess a status.
   t = await open(500);
@@ -146,7 +182,7 @@ try {
   await t.context.close();
 
   assert.equal(outbound, 0, "nothing left the process");
-  console.log("c-workspace-pane-chromium: passed (unconfigured + not connected at 1440/390, connected flow at 390 keyboard-only, unreadable, callback notice)");
+  console.log("c-workspace-pane-chromium: passed (unconfigured + not connected at 1440/390, picker flow at 390 keyboard-first with calendar confirmation, thread-scope refusal, unreadable, callback notice)");
 } finally {
   await browser.close();
   globalThis.fetch = originalFetch;

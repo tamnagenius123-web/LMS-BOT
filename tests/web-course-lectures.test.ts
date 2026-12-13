@@ -109,6 +109,27 @@ test("malformed pages, mixed tenant references and mismatched segment parents ar
   }
 });
 
+const frame = (overrides: Record<string, unknown> = {}) => ({ candidateId: "c1", playbackSeconds: 12, selectionReason: "합성 선택 이유",
+  transcriptRef: { ...ref("transcript/lecture"), anchor: { kind: "time", startSeconds: 10, endSeconds: 20 } }, ...overrides });
+
+test("ready highlight frames bound to the lecture transcript are accepted; unbound or spanless frames refuse the page", async () => {
+  const ok = fixture(); ok.choose("course-b"); ok.find("button", "강의 조회").click();
+  await ok.respond(0, page({ lectures: [lecture({ highlights: [frame()] as never, highlightStatus: "ready" })] }));
+  assert.ok(ok.panel.textContent.includes(lecture().title)); ok.view.dispose();
+  const invalid = [
+    lecture({ highlights: [frame()] as never }),
+    lecture({ highlightStatus: "ready" }),
+    lecture({ highlights: [frame({ transcriptRef: { ...ref("other-transcript"), anchor: { kind: "time", startSeconds: 10, endSeconds: 20 } } })] as never, highlightStatus: "ready" }),
+    lecture({ highlights: [frame({ transcriptRef: { ...ref("transcript/lecture"), anchor: { kind: "body" } } })] as never, highlightStatus: "ready" }),
+    lecture({ highlights: [frame({ playbackSeconds: 25 })] as never, highlightStatus: "ready" }),
+    lecture({ highlights: [frame({ objectKey: "media-bytes/x" })] as never, highlightStatus: "ready" }),
+  ];
+  for (const value of invalid) {
+    const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click(); await f.respond(0, page({ lectures: [value] }));
+    assert.ok(!f.panel.textContent.includes(lecture().title)); assert.match(f.panel.textContent, /불러오지 못/); f.view.dispose();
+  }
+});
+
 test("course switches abort and erase the old page, and stale responses cannot replace the selected course", async () => {
   const f = fixture(); f.choose("course/a & 1"); f.find("button", "강의 조회").click(); await f.respond();
   f.find("button", "강의 조회").click(); const pending = f.requests[1]!.options.signal!;
