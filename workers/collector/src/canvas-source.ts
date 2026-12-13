@@ -24,7 +24,7 @@ import { CollectionError } from "../../../packages/core/src/collection.js";
 export interface CanvasItemBody {
   itemId: string; modifiedAt: string; kind: ItemHeader["kind"];
   title: string; body: string; sourceLocator: string; weekKey?: string;
-  attachments: readonly { name: string; sourceLocator: string }[];
+  attachments: readonly { name: string; sourceLocator: string }[]; dueAt?: string;
 }
 
 // What the fetch port hands back: the response as it arrived, unjudged. The
@@ -99,7 +99,7 @@ export function createCanvasSource(fetch: CanvasFetchPort, rules: CanvasResponse
         tenantId: target.tenantId, sourceId: target.sourceId, courseKey: target.courseKey,
         body: item.body, title: item.title, sourceLocator: item.sourceLocator, bodyFetched: true,
         ...(item.weekKey ? { weekKey: item.weekKey } : {}),
-        attachments: item.attachments,
+        attachments: item.attachments, ...(item.dueAt !== undefined ? { dueAt: item.dueAt } : {}),
       };
       return raw;
     },

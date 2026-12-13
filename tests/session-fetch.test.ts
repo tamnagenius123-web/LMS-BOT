@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { PortableCookie } from "../packages/contracts/src/browser-auth-state.js";
 import type { CourseTarget, ItemHeader, RawItem } from "../packages/contracts/src/collection.js";
-import { CollectionError } from "../packages/core/src/collection.js";
+import { CollectionError, rawContentHash } from "../packages/core/src/collection.js";
+import { kstStamp } from "../apps/web/src/core/kst.js";
 import { createCanvasSource } from "../workers/collector/src/canvas-source.js";
 import { createSsuCanvasFetch, SSU_CANVAS_RULES, type HttpFetch } from "../workers/collector/src/session-fetch.js";
 
@@ -80,6 +81,37 @@ test("announcements then assignments are listed by following the Link header, wi
     assert.equal(call.headers.cookie, "_normandy_session=fixture-_normandy_session; log_session_id=fixture-log_session_id; sToken=fixture-sToken");
     assert.equal(call.headers.authorization, undefined);
   }
+});
+
+// U54: Canvas due_at (listed in the BA11 register) is the assignment's LMS deadline. It is kept exactly as served, in
+// dueAt; it is still not a modification time. A due_at that is null, missing or not a full timestamp with an offset
+// gives no deadline, and never fails the course.
+test("an assignment keeps its Canvas due_at as its LMS deadline, read in KST", async () => {
+  const assignment = (id: number, due: unknown) => ({ id, name: `Report ${id}`, html_url: `${CANVAS}/courses/1001/assignments/${id}`,
+    submission_types: ["online_upload"], description: "<p>Write it.</p>", ...(due === undefined ? {} : { due_at: due }) });
+  const h = harness({ [first]: json([]), [firstAssignments]: json([assignment(1, "2026-12-14T14:59:59Z"),
+    assignment(2, "2026-12-14T15:00:00Z"), assignment(3, null), assignment(4, undefined), assignment(5, "다음 주 월요일"), assignment(6, 1765724399)]) });
+  const { bodies } = await collectAll(h.source);
+  assert.deepEqual(bodies.map(item => item.dueAt), ["2026-12-14T14:59:59Z", "2026-12-14T15:00:00Z", undefined, undefined, undefined, undefined]);
+  assert.deepEqual(bodies.map(item => "dueAt" in item), [true, true, false, false, false, false]);
+  assert.equal(kstStamp(bodies[0]!.dueAt!), "12/14(월) 23:59");
+  assert.equal(kstStamp(bodies[1]!.dueAt!), "12/15(화) 00:00");
+  for (const item of bodies) assert.equal(item.modifiedAt, "", "due_at is not a modification time");
+});
+
+// U31.1: every field the school serves is part of the revision, so a moved deadline is a new (변경) revision, while an
+// item without a deadline hashes exactly as it did before dueAt existed (no stored revision is re-minted by U54).
+test("a changed due_at is a new revision, and an item without one keeps its revision identity", async () => {
+  const item: RawItem = { itemId: "assignment:1", modifiedAt: "", kind: "assignment", title: "Report", body: "b",
+    sourceLocator: `${CANVAS}/courses/1001/assignments/1`, attachments: [], tenantId: "t1", sourceId: "1001",
+    courseKey: target.courseKey, bodyFetched: true };
+  const before = await rawContentHash({ ...item, dueAt: "2026-12-14T14:59:59Z" });
+  assert.notEqual(await rawContentHash({ ...item, dueAt: "2026-12-15T14:59:59Z" }), before);
+  assert.notEqual(await rawContentHash(item), before);
+  const legacy = ["assignment:1", "", "assignment", "Report", "b", item.sourceLocator, null, []];
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(legacy))))]
+    .map(v => v.toString(16).padStart(2, "0")).join("");
+  assert.equal(await rawContentHash(item), digest);
 });
 
 test("an announcement keeps its attachment as a download locator without the verifier", async () => {

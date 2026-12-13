@@ -64,6 +64,9 @@ export interface AuthenticatedCollectionSources {
 }
 export interface FanoutDeps {
   source?: CollectionPort; store: CollectionStore;
+  // U53: the store that reads the diff baseline round, scoped to that round's own course set, when the course set
+  // has changed since it. Defaults to `store`, whose scope is this round's course set.
+  baselineStore?: Pick<CollectionStore, "loadSnapshot">;
   artifactNamespace?: string;
   authenticated?: { sources: AuthenticatedCollectionSources; originals: ObservedNotebookOriginals };
   now(): string; release: string; policy: FanoutPolicy;
@@ -125,7 +128,7 @@ export function fanoutAction(deps: FanoutDeps): ActionRegistration<FanoutInput, 
         throw new Error("diff baseline must be an earlier round, not the round being collected");
       let prior: CollectionSnapshot | null = null;
       if (baselineId !== undefined) {
-        const stored = await deps.store.loadSnapshot(input.tenantId, baselineId);
+        const stored = await (deps.baselineStore ?? deps.store).loadSnapshot(input.tenantId, baselineId);
         if (!stored || stored.tenantId !== input.tenantId || stored.data.roundId !== baselineId)
           throw new Error("diff baseline round is not stored for this tenant");
         prior = stored.data;

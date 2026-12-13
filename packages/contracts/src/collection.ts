@@ -11,6 +11,9 @@ export interface RawItem extends ItemHeader {
   tenantId: string; sourceId: string; courseKey: string;
   body: string; title: string; sourceLocator: string; bodyFetched: true; weekKey?: string;
   attachments: readonly { name: string; sourceLocator: string }[];
+  // U54: the LMS deadline exactly as the school served it (Canvas due_at, a full timestamp with an offset). Absent when
+  // the school set none or served one that is not a timestamp. A deadline, never a modification time.
+  dueAt?: string;
 }
 export interface SourcePage { items: readonly ItemHeader[]; nextCursor: string | null }
 export interface CourseSnapshot {
@@ -35,9 +38,11 @@ export interface CourseDiff {
   added: readonly string[];
   changed: readonly { itemId: string; fromRevisionId: string; toRevisionId: string }[];
   removed: readonly string[] | null;
-  // Present when either round lacks a readable seen-ID ledger for this course: the lists
-  // above are then empty because nothing can be claimed, not because nothing changed.
-  notDiffable?: "sync-state-unavailable";
+  // Present when nothing can be claimed for this course, so the lists above are empty
+  // because of that, not because nothing changed: either round lacks a readable seen-ID
+  // ledger (sync-state-unavailable), or the baseline round did not collect this course
+  // (no-baseline, U53: a course added to the course set since that round).
+  notDiffable?: "sync-state-unavailable" | "no-baseline";
 }
 export interface RoundDiff {
   roundId: string; previousRoundId?: string;
