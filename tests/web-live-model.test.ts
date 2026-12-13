@@ -536,7 +536,7 @@ test("needsCount: options print it instead of needs.length — 확인 중 while 
   assert.equal(ready.needs.length, 0);
   assert.equal(ready.availability.needs.state, "empty");
   assert.match(ready.availability.needs.reason, /계정/);
-  assert.match(ready.availability.needs.reason, /모름/, "the live queue covers account actions only");
+  assert.match(ready.availability.needs.reason, /이 목록에 모으지 않아요/, "the live queue covers account actions only (DP04.42)");
   assert.deepEqual([ready.needsCount.n, ready.needsCount.complete, ready.needsCount.clear], [0, false, false]);
   assert.notEqual(ready.needsCount.badge, "0");
   assert.doesNotMatch(ready.needsCount.phrase, /필요해요 0|필요해요 없음|^없어요/);
@@ -608,7 +608,7 @@ test("the live 수집 기록 (ctx.ui.renderReadback) prints the stored round, ne
   const none = liveReadback(live(READY, view({ collection: { status: "committed", reason: null } })));
   assert.equal(none.headline, null);
   assert.deepEqual(none.lines, []);
-  assert.match(none.note, /저장된 수집 기록이 없어 과목별 결과는 모름/);
+  assert.match(none.note, /저장된 수집 기록이 없어 수집 시각과 과목별 결과는 모름/);
   assert.doesNotMatch(none.note, /과목별 결과는 아직 연결 전/, "the result channel exists (collection.result); only a stored round is missing");
   assert.equal(liveReadback(live(null, null)).note, "수집 상태를 확인하고 있어요");
   assert.match(liveReadback(live({ status: "sign_in_required" }, UNCONNECTED)).note, /연결하기 전/);
@@ -755,15 +755,15 @@ test("DP03.3: livePhase is the one phase mapping (liveDefaultView and the onboar
 });
 
 test("DP03.3: LIVE_CAPABILITIES says what a verified connection shows right away and agrees with the availability flags", () => {
-  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: true, deadlines: false });
-  const vm = live(READY, view({ collection: { status: "committed", reason: null } }), { inbox: null });
+  assert.deepEqual(LIVE_CAPABILITIES, { timetable: true, notices: true, deadlines: true });
+  const vm = live(READY, view({ collection: { status: "committed", reason: null } }), { inbox: null, courseDates: { state: "loading" } });
   assert.equal(vm.availability.courses.state === "ok", LIVE_CAPABILITIES.timetable, "timetable: the courses of a ready overview");
   assert.equal(vm.availability.inbox.state !== "unavailable", LIVE_CAPABILITIES.notices, "notices: the server reader is available, its response is still pending");
   assert.match(vm.availability.inbox.reason, /확인하고 있어요/);
   assert.equal(vm.inboxRead?.count, null, "an available reader does not invent a completed read");
   assert.equal(vm.availability.deadlines.state !== "unavailable", LIVE_CAPABILITIES.deadlines);
-  // DP04.5: still unavailable (no confirmed-deadline source), but the reason no longer calls the candidate reader 연결 전.
-  assert.match(vm.availability.deadlines.reason, /날짜 후보를 찾아요/);
+  // DP04.42: the candidate read is composed in production (course-notices action "dates"); candidates, not confirmed deadlines.
+  assert.match(vm.availability.deadlines.reason, /날짜를 읽고 있어요/);
   assert.ok(Object.isFrozen(LIVE_CAPABILITIES), "one value to change when a server capability lands");
 });
 
@@ -792,7 +792,7 @@ test("DP04.17: with study drafts unread the live queue never says 할 일은 없
   assert.equal(unread.availability.needs.state, "empty");
   assert.doesNotMatch(unread.availability.needs.reason, /할 일은 없어요/);
   assert.match(unread.availability.needs.reason, /복습 노트 초안을 지금 확인할 수 없어요/);
-  assert.match(unread.availability.needs.reason, /모름/);
+  assert.match(unread.availability.needs.reason, /이 목록에 모으지 않아요/);
   const read = live(READY, v, { studyDrafts: { drafts: [], cursor: null } });
   assert.equal(read.availability.needs.state, "empty");
   assert.match(read.availability.needs.reason, /할 일은 없어요/, "a read, empty drafts page completes the account queue");
