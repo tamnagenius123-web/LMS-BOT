@@ -38,6 +38,10 @@ export interface WorkspaceProofReceipt {
   operation: WorkspaceOperation;
   kind: "real" | "synthetic";
   recordedAt: number; // epoch ms
+  // The Google resource the run produced or read (Drive file id, Gmail
+  // thread id, Gmail draft id, Calendar event id); synthetic runs carry
+  // their fixture id.
+  remoteId: string;
 }
 
 // What the gateway's port returns for one owner: the GW01 connection
@@ -56,6 +60,7 @@ export interface WorkspaceOperationStatus {
   status: WorkspaceStatus;
   reason: WorkspaceStatusReason;
   recordedAt: number | null; // epoch ms of the receipt behind the status
+  remoteId: string | null; // the receipt's remote id
 }
 
 export interface WorkspaceProofStatusResponse {
