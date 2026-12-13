@@ -7,12 +7,17 @@
 // DP03.3: the 오늘 regions carry core's data-lms-region names (the rail's panes inside their template, the course chips
 // data-lms-item), and the new-items section holds core's example slot between its head and #c-rows: built once, never
 // written by this module (core alone fills it, only while signed out), and 0px tall while empty (style.css).
+// DP04.1: every LCD figure comes from the view model (today-words.ts: date candidates are 후보 · 확인 전, a confirmed
+// applied date shows its day, unknown is ??, loading is --). One moment leads: with a need the hero and the LCD step
+// back (.has-need) and the needs band is the first thing to act on. Course chips and the rail's meetings open the
+// course's own page (#courses/<id>); the review-note pane links to the study page when the study source answered.
 import type { Change, NeedView, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { studentInboxHtml, studentInboxLabel } from "../../live/inbox.js";
 import { $, anim, cState, closest, E, esc, frag, h, I, must, receive, statusTag } from "./kit.js";
 import { courseCount, courseWord, headOf, lmsSession, measuredRatio, retainedRound, timetableWord, todayMeetings } from "./shell.js";
 import { matsHTML } from "./today.js";
+import { dateWords, inboxCell, studyWords } from "./today-words.js";
 
 /** Server reasons arrive verbatim and may already end a sentence. */
 const sentence = (s: string) => /[.!?。…]$/.test(s.trim()) ? s.trim() : s.trim() + ".";
@@ -69,17 +74,20 @@ export function initTodayLive(app: AppC): ViewMod {
   }
   function paintIdent(vm: ViewModel) {
     const el = must("#c-live-id"), before = $("#c-hero")?.getAttribute("aria-label") ?? $("#c-hero")?.textContent ?? "";
-    const cc = courseCell(vm), sess = lmsSession(vm), hero = heroText(vm);
+    const cc = courseCell(vm), sess = lmsSession(vm), hero = heroText(vm), dw = dateWords(vm);
+    // a long figure (D-12, 1/12) steps down a size so it never leaves its cell
+    const cell = (num: string, cap: string, attrs = "") => `<div class="cell" ${attrs}><span class="k"></span><span class="lcd-num${num.length > 3 ? " long" : ""}">${esc(num)}</span><span class="cap">${esc(cap)}</span></div>`;
     el.innerHTML = `<div class="id-l">
         <div class="kick t-mono ks"><span class="dot" style="background:${sess.tone === "ok" ? "var(--ok)" : sess.tone === "need" ? "var(--need)" : "var(--muted)"}"></span><span>${esc(vm.demoLabel)}</span><span>·</span><span>LMS 세션 ${esc(sess.word)}</span></div>
         <h1 class="t-hero" id="c-hero">${esc(hero)}</h1>
         <p class="daysum" id="c-daysum">${esc(daySum(vm, hero))}</p>
       </div>
       <div class="lcd lcd-row" role="group" aria-label="숫자 요약">
-        <div class="cell"><span class="k"></span><span class="lcd-num">${vm.inboxRead?.count ?? "??"}</span><span class="cap">${esc(studentInboxLabel(vm))}</span></div>
-        <div class="cell" data-run="${esc(cc.tone)}"><span class="k"></span><span class="lcd-num">${esc(cc.num)}</span><span class="cap">${esc(cc.cap)}</span></div>
-        <div class="cell"><span class="k"></span><span class="lcd-num">—</span><span class="cap">마감 · 연결 전</span></div>
+        ${cell(inboxCell(vm).num, studentInboxLabel(vm))}
+        ${cell(cc.num, cc.cap, `data-run="${esc(cc.tone)}"`)}
+        ${cell(dw.num, dw.cap, `data-dates="${dw.kind}" title="${esc(vm.availability.deadlines.reason)}"`)}
       </div>`;
+    must("#c-today").classList.toggle("has-need", vm.needs.length > 0);
     if (before && before !== hero) receive($("#c-hero"));
   }
 
@@ -141,7 +149,9 @@ export function initTodayLive(app: AppC): ViewMod {
   // ---------- main column: new items are unknown; the student's own materials are real ----------
   function renderRows() {
     const vm = m();
-    must("#c-inbox-count").textContent = studentInboxLabel(vm);
+    const label = studentInboxLabel(vm), count = must("#c-inbox-count");
+    // digits in the pixel numerals; a Korean phrase ('새 항목 모름') in the reading face, never letter-spaced mono
+    count.textContent = label; count.className = /^\d/.test(label) ? "num" : "inbox-word";
     must("#c-rows").innerHTML = studentInboxHtml(vm);
     must("#c-mats").innerHTML = matsHTML(vm.materials);
   }
@@ -149,14 +159,14 @@ export function initTodayLive(app: AppC): ViewMod {
   // ---------- rail: today's meetings (no times), then what is not connected yet ----------
   function renderRail() {
     const vm = m(), meet = todayMeetings(vm), ok = vm.availability.courses.state === "ok";
-    const day = /\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel;
+    const day = /\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel, study = studyWords(vm);
     const list = ok ? (meet.length
-      ? `<div class="meets">${meet.map(x => `<a href="#calendar" class="meet c-${x.course.swatch}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
+      ? `<div class="meets">${meet.map(x => `<a href="#courses/${encodeURIComponent(x.course.id)}" class="meet c-${x.course.swatch}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
       : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
     must("#c-trail").innerHTML = `
       <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>
       <div class="pane" data-lms-region="deadlines"><h3 class="t-ui">날짜 후보</h3><lms-course-dates></lms-course-dates></div>
-      <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(vm.availability.study.reason)}</p></div>`;
+      <div class="pane"><h3 class="t-ui">이어서 · 복습 노트</h3><p class="t-cap muted live-why">${esc(study.text)}</p>${study.href ? `<a class="btn btn-ghost btn-sm rail-go" href="${study.href}">${esc(study.cta)}</a>` : ""}</div>`;
   }
 
   function paint() {
@@ -165,7 +175,7 @@ export function initTodayLive(app: AppC): ViewMod {
     paintIdent(vm); renderNeeds(); renderStrip(); renderRows(); renderRail();
   }
 
-  sec.addEventListener("click", e => { const c = closest(e, "#c-strip .cchip[data-course]"); if (c) ctx.go("courses"); });
+  sec.addEventListener("click", e => { const c = closest(e, "#c-strip .cchip[data-course]"); if (c?.dataset.course) ctx.go("courses", c.dataset.course); });
 
   return {
     show(_sub, first) {

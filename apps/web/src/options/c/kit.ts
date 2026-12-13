@@ -6,14 +6,15 @@ import { animate, DUR, EASE, flip as coreFlip, isReduced, SPRING } from "../../c
 import type { CourseView, Source, StageMark } from "../../core/types.js";
 
 // ---------- DOM ----------
-let ROOT: HTMLElement = document.body;
+// Resolved lazily (document.body until mount), so the pure state helpers stay importable where there is no DOM (tests).
+let ROOT: HTMLElement | null = null;
 export const setRoot = (el: HTMLElement) => { ROOT = el; };
 /** The option root (core's #app); fixed-position ghosts and overlays go here. */
-export const root = () => ROOT;
-export function $<T extends Element = HTMLElement>(sel: string, el: ParentNode = ROOT): T | null { return el.querySelector<T>(sel); }
-export function $$<T extends Element = HTMLElement>(sel: string, el: ParentNode = ROOT): T[] { return [...el.querySelectorAll<T>(sel)]; }
+export const root = (): HTMLElement => ROOT ?? document.body;
+export function $<T extends Element = HTMLElement>(sel: string, el: ParentNode = root()): T | null { return el.querySelector<T>(sel); }
+export function $$<T extends Element = HTMLElement>(sel: string, el: ParentNode = root()): T[] { return [...el.querySelectorAll<T>(sel)]; }
 /** For nodes this option rendered itself; a miss is a bug in option c. */
-export function must<T extends Element = HTMLElement>(sel: string, el: ParentNode = ROOT): T {
+export function must<T extends Element = HTMLElement>(sel: string, el: ParentNode = root()): T {
   const found = el.querySelector<T>(sel);
   if (!found) throw new Error("option c: missing " + sel);
   return found;
@@ -21,6 +22,21 @@ export function must<T extends Element = HTMLElement>(sel: string, el: ParentNod
 export function closest<T extends Element = HTMLElement>(e: Event, sel: string): T | null {
   const t = e.target;
   return t instanceof Element ? t.closest<T>(sel) : null;
+}
+/** Keyboard-reachable controls inside `el`, in tab order (for the focus traps of modal sheets). */
+export function focusable(el: ParentNode): HTMLElement[] {
+  return [...el.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])')]
+    .filter(x => !x.closest("[inert], [hidden]") && x.getClientRects().length > 0);
+}
+/** Re-renders `el` and puts focus back on the control that had it (matched by its data-* hook), so a model change
+ *  never drops keyboard focus to <body>. */
+export function keepFocus(el: HTMLElement, render: () => void): void {
+  const a = document.activeElement;
+  const hook = a instanceof HTMLElement && el.contains(a) ? [...a.attributes].find(x => x.name.startsWith("data-")) : undefined;
+  render();
+  if (!hook || (a as HTMLElement).isConnected) return;
+  const sel = `[${hook.name}${hook.value ? `="${CSS.escape(hook.value)}"` : ""}]`;
+  el.querySelector<HTMLElement>(sel)?.focus({ preventScroll: true });
 }
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));

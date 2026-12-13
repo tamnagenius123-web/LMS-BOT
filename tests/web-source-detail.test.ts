@@ -3,6 +3,7 @@ import test from "node:test";
 import type { StudentSourceDetail } from "../packages/contracts/src/student-source-detail.js";
 import { mountCourseSearch } from "../apps/web/src/memory/course-search.js";
 import { NOTEBOOK_SELECTION_EVENT } from "../apps/web/src/memory/notebooks.js";
+import { mountSourceDetail } from "../apps/web/src/memory/source-detail.js";
 
 class Element extends EventTarget {
   children: Element[] = [];
@@ -22,7 +23,12 @@ class Element extends EventTarget {
   get textContent(): string { return this.text + this.children.map(child => child.textContent).join(""); }
   set textContent(value: string) { this.text = value; this.replaceChildren(); }
   set innerHTML(_value: string) { throw new Error("Originals must render as text"); }
-  append(...children: Element[]) { for (const child of children) { child.parent = this; this.children.push(child); } }
+  append(...items: (Element | string)[]) {
+    for (const item of items) {
+      const child = typeof item === "string" ? Object.assign(new Element(this.ownerDocument, "#text"), { text: item }) : item;
+      child.parent = this; this.children.push(child);
+    }
+  }
   prepend(child: Element) { child.parent = this; this.children.unshift(child); }
   replaceChildren(...children: Element[]) {
     for (const child of this.children) child.parent = null;
@@ -173,4 +179,34 @@ test("closing during fetch and superseding a pending JSON read suppress both sta
   await tick(); f.open(); await f.respond(2, { ...detail(), body: "new complete original", dates: [] });
   resolveJson(detail()); await tick();
   assert.ok(!f.section.textContent.includes(body)); assert.match(f.section.textContent, /new complete original/);
+});
+
+test("a saved citation lands on its exact UTF-16 span of the pinned original, and only there", async () => {
+  const lead = "도입 😀 문장. ", quote = "다음 시간에 발표합니다.", spanBody = lead + quote + " 끝.";
+  const start = lead.length, end = start + quote.length;
+  assert.notEqual(start, [...lead].length, "the fixture crosses a surrogate pair so offsets are UTF-16 units");
+  const view = async (cited: { start: number; end: number; quote: string }) => {
+    const doc = new FixtureDocument(), host = doc.root;
+    const denied: number[] = [];
+    const { open } = mountSourceDetail(host as unknown as HTMLElement, async () =>
+      Response.json({ ...detail(), body: spanBody, dates: [] }), status => denied.push(status));
+    await open({ ...pin, source }, host as unknown as HTMLElement, cited); await tick();
+    assert.deepEqual(denied, []);
+    return { doc, host, marks: host.all(e => e.tagName === "mark") };
+  };
+  const hit = await view({ start, end, quote });
+  assert.equal(hit.marks.length, 1);
+  assert.equal(hit.marks[0]!.textContent, quote);
+  assert.equal(hit.doc.activeElement, hit.marks[0], "focus moves to the cited span");
+  assert.equal(hit.marks[0]!.parent!.textContent, spanBody, "the original is shown whole, the mark adds no text");
+  assert.match(hit.host.textContent, /인용한 부분을 표시했어요\./);
+  for (const cited of [{ start, end, quote: "다른 문장" }, { start: start + 1, end: end + 1, quote },
+    { start, end: spanBody.length + 5, quote }, { start: end, end: start, quote }]) {
+    const miss = await view(cited);
+    assert.equal(miss.marks.length, 0, JSON.stringify(cited));
+    assert.ok(miss.host.textContent.includes(spanBody), "the original stays readable without a mark");
+    assert.match(miss.host.textContent, /원문에서 인용 위치를 확인할 수 없어요\./);
+  }
+  const plain = await view(undefined as never);
+  assert.equal(plain.marks.length, 0); assert.match(plain.host.textContent, /원문을 불러왔어요\./);
 });

@@ -1,0 +1,1 @@
+2026-12-02 13:58 KST	저장된 학생 PCM WAV의 검증된 구간을 별도 전사 동의 후 기존 lecture-stt 계량 경로로 전사하고 같은 원본의 완료 조각을 재사용한다.	파일 저장과 비용 승인을 구분하고 재시도 시 이미 정산한 구간의 중복 호출을 막는다.	dhkim0066	#831, #875, #897, VX02 g2, VX03, VX04, tests/student-recordings-speech.test.ts, tests/student-recording-files-chromium.mjs
