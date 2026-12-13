@@ -263,6 +263,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
   let opened = false, scheduled = false, shown: GateView | null = null, quietUntil = 0;
   let restore: (() => void) | null = null, undescribe: (() => void) | null = null, opener: HTMLElement | null = null, inerted: HTMLElement[] = [], unbind: (() => void)[] = [];
   let root: HTMLElement | null = null, panel: HTMLElement | null = null;
+  // DP04.39: where the sheet's host lives while it is mounted inside a modal <dialog> (put back on close).
+  let home: { parent: Node; next: Node | null } | null = null;
   // The sheet's parts, made by build() on every open (the sheet is emptied on close).
   const part = {} as Record<"chip" | "word" | "title" | "lines" | "why" | "whyBody" | "steps" | "slot" | "acts", HTMLElement>;
 
@@ -420,6 +422,11 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     if (live && !handle) { console.error("openConnect: the connection section is not mounted"); d.go("settings"); return; }
     const active = doc.activeElement;
     opener = returnFocus ?? (active instanceof HTMLElement && active !== doc.body ? active : null);
+    // DP04.39: opened from inside a modal <dialog> (다시 로그인 in 원문 보기 or 강의 노트), the sheet mounts inside that
+    // dialog for as long as it is open: everything outside the topmost modal dialog is inert and under it, so the sheet
+    // there would be neither visible nor reachable. The dialog itself stays open, with the student's kept input.
+    const modal = opener?.closest<HTMLDialogElement>("dialog[open]") ?? null;
+    if (modal && el.parentNode) { home = { parent: el.parentNode, next: el.nextSibling }; modal.append(el); }
     root = el; panel = build(el); opened = true; shown = null; quietUntil = 0;
     // code-2: an answer given before this opening is not replayed as if it were current (the form comes back).
     memory.opened();
@@ -447,6 +454,8 @@ export function createGateSheet(d: GateSheetDeps): GateSheet {
     for (const off of unbind.splice(0)) off();
     for (const x of inerted.splice(0)) x.inert = false;
     if (root) { root.hidden = true; root.replaceChildren(); delete root.dataset.mode; delete root.dataset.step; }
+    if (root && home) { home.parent.insertBefore(root, home.next); }
+    home = null;
     root = null; panel = null;
     const back = opener; opener = null;
     back?.focus({ preventScroll: true });

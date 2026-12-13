@@ -63,6 +63,11 @@ export async function bootLive(doc: Document, input: { options: OptionUI[]; base
   doc.addEventListener(SIGN_IN_EVENT, event => {
     const from = (event as CustomEvent<{ from?: HTMLElement }>).detail?.from;
     ctx.ui.openConnect(from instanceof HTMLElement ? from : undefined);
+    // DP04.39: the 401 said the session ended, so what the gate shows (완료) is stale: read the connection again (the
+    // source and the section, without clearing anything on screen) and offer the password form at once.
+    void source.load();
+    source.connection?.reload();
+    source.connection?.openForm();
   });
   return ctx;
 }
