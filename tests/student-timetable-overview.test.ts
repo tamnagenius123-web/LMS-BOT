@@ -20,7 +20,7 @@ test("student overview reads the committed, normalized timetable for one princip
   });
   assert.deepEqual(await adapter.readOverview(tenantId, userId), {
     tenantId, userId, status: "ready", updatedAt: "2026-11-29T00:00:00Z", term: { id: "2026-2", label: "2026학년도 2학기" },
-    periodTable: { status: "unspecified", version: "ssu-periods/unspecified-1", source: null },
+    periodTable: { status: "published", version: "ssu-periods/usaint-zcmw2102-2026-12-13", source: { url: "https://ecc.ssu.ac.kr:8443/sap/bc/webdynpro/SAP/ZCMW2102", retrievedOn: "2026-12-13" } },
     courses: [{ id: "2026-2/FIX-1/01", name: "테스트 시간표 과목", schedule: "월 2교시", room: null,
       meetings: [{ dayOfWeek: "mon", periodText: "2교시", room: null, start: null, end: null }] }],
   });
