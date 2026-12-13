@@ -156,7 +156,9 @@ export interface StudentLiveMount { connection: ConnectionHandle; refresh(): voi
 export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}): StudentLiveMount {
   const root = options.root ?? doc.querySelector<HTMLElement>("#app");
   if (!root) throw new Error("Missing student workspace");
-  root.innerHTML = '<main class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button></div></main>';
+  // the page's one <main> only when this owns the page (#app); a host inside an option's view is already inside its <main>
+  const tag = options.root ? "div" : "main";
+  root.innerHTML = '<' + tag + ' class="student-live"><p class="live-mark">LMS-BOT · 숭실대</p><h1>내 시간표</h1><p>학생 계정에서 수집한 시간표만 표시합니다.</p><section id="live-connection" aria-label="학생 계정 연결"></section><div id="live-course-list" role="status" aria-live="polite"></div><div class="live-actions"><button type="button" id="live-retry">다시 확인</button></div></' + tag + '>';
   const styles = doc.createElement("style");
   styles.textContent = `
     :root{color-scheme:light dark;font-family:system-ui,sans-serif;background:light-dark(#edf4ff,#101622);color:light-dark(#192842,#eef3fc)}

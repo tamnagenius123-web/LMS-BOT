@@ -46,21 +46,39 @@ async function readCourse(courseKey: string, signal: AbortSignal, send: typeof f
   return { rows, complete: true };
 }
 
+/** DP04.25: courses are independent, so they are read concurrently, at most COURSE_READ_CONCURRENCY at once (pages within
+ *  a course stay sequential: each needs the previous cursor). The result does not depend on answer order: rows keep
+ *  course order, then page order. The shared page budget is taken synchronously before every read, so it is never
+ *  exceeded; when it runs out, which courses are left incomplete can depend on timing, and each is counted as unread.
+ *  A refused (404/409) course is counted without hiding the others; any other failure, or the caller's abort (account
+ *  change, sign-out), aborts every read still in flight. */
+export const COURSE_READ_CONCURRENCY = 3;
 export async function loadCourseDates(courses: readonly string[], signal: AbortSignal, send: typeof fetch = fetch): Promise<CourseDateResult> {
-  const rows: CourseDate[] = [];
   const budget = { remaining: MAX_OVERVIEW_PAGES };
+  const local = new AbortController(), forward = () => local.abort(signal.reason);
+  if (signal.aborted) forward(); else signal.addEventListener("abort", forward, { once: true });
+  // One slot per course, in course order; null marks a course the gateway refused.
+  const results: ({ rows: CourseDate[]; complete: boolean } | null)[] = new Array(courses.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < courses.length) {
+      const index = next++;
+      try { results[index] = await readCourse(courses[index]!, local.signal, send, budget); }
+      catch (error) {
+        // The enrolled timetable can include an unbound section. Discard its whole scan.
+        if (error instanceof CourseReadError && (error.status === 404 || error.status === 409)) { results[index] = null; continue; }
+        local.abort(error);
+        throw error;
+      }
+    }
+  }
+  try { await Promise.all(Array.from({ length: Math.min(COURSE_READ_CONCURRENCY, courses.length) }, worker)); }
+  finally { signal.removeEventListener("abort", forward); }
+  const rows: CourseDate[] = [];
   let unreadCourses = 0;
-  for (const courseKey of courses) {
-    try {
-      const result = await readCourse(courseKey, signal, send, budget);
-      for (const row of result.rows) rows.push(row);
-      if (!result.complete) unreadCourses++;
-    }
-    catch (error) {
-      // The enrolled timetable can include an unbound section. Discard its whole scan.
-      if (!(error instanceof CourseReadError) || (error.status !== 404 && error.status !== 409)) throw error;
-      unreadCourses++;
-    }
+  for (const result of results) {
+    if (!result || !result.complete) unreadCourses++;
+    if (result) for (const row of result.rows) rows.push(row);
   }
   return { rows, unreadCourses };
 }

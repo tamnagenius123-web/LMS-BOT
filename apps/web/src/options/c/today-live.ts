@@ -139,7 +139,7 @@ export function initTodayLive(app: AppC): ViewMod {
     const ratio = measuredRatio(vm);
     // plain buttons in a labelled group: role="listitem" on a <button> would hide that it is a button (and the account
     // panel's own timetable list is the page's one list of these courses)
-    wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" data-lms-item title="${esc(c.caption)}">
+    wrap.innerHTML = `<div class="strip" id="c-strip" role="group" aria-label="과목별 수집 상태">${vm.courses.map(c => `<button class="cchip c-${c.swatch} ${cState(c) === "need" ? "need" : ""}" type="button" data-course="${esc(c.id)}" data-lms-item title="${esc(`${c.name} · ${c.caption}`)}">
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
         <span class="cc-bot">${statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.firstCollection ? "첫 수집" : c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
         <span class="cc-meet t-cap">${esc(c.next ? `다음 ${c.next}` : "시간표에 요일 없음")}</span></button>`).join("")}</div>
@@ -161,7 +161,7 @@ export function initTodayLive(app: AppC): ViewMod {
     const vm = m(), meet = todayMeetings(vm), ok = vm.availability.courses.state === "ok";
     const day = /\d+\/\d+\(.\)/.exec(vm.clock.stamp)?.[0] ?? vm.clock.dateLabel, study = studyWords(vm);
     const list = ok ? (meet.length
-      ? `<div class="meets">${meet.map(x => `<a href="#courses/${encodeURIComponent(x.course.id)}" class="meet c-${x.course.swatch}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
+      ? `<div class="meets">${meet.map(x => `<a href="#courses/${encodeURIComponent(x.course.id)}" class="meet c-${x.course.swatch}" title="${esc(x.course.name)}"><span class="sw"></span><b>${esc(x.course.name)}</b><span class="num">${esc(x.period)}</span>${x.course.room ? `<span class="t-cap muted">${esc(x.course.room)}</span>` : ""}</a>`).join("")}</div>`
       : `<p class="live-empty">${esc(timetableWord(vm))}</p>`) : "";
     must("#c-trail").innerHTML = `
       <div class="pane" data-lms-region="classes"><h3 class="t-ui">오늘 수업 <span class="t-mono">${esc(day)}</span></h3>${list}<p class="t-cap muted live-why">${esc(vm.availability.classes.reason)}</p></div>

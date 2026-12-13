@@ -1,0 +1,55 @@
+// DP04.26 · option C overlays and the browser's Back/Forward. Views are hash entries (core go()); an overlay that
+// covers the page (⌘K palette, the phone agent sheet, the hand-off sheet, the event popover…) takes one history entry
+// of its own: same URL, no hashchange, marked in history.state. So:
+// - Back closes the topmost overlay, keeping the view; the overlay's own close returns focus to its opener.
+// - An overlay closed from its UI (Esc, scrim, a control) pops its entry, so no dead Back step is left behind. Work
+//   that navigates afterwards runs once that pop has landed; otherwise the pending Back would undo the navigation.
+// - Forward onto a dismissed overlay's entry steps straight back: a closed overlay is never reopened with stale content.
+// - After a reload the overlay is gone, so its entry is stepped over the same way.
+const KEY = "cOverlay";
+interface Entry { id: number; close: () => void }
+const stack: Entry[] = [];
+let seq = 0, pops = 0;
+const after: (() => void)[] = [];
+const stateId = (s: unknown): number => {
+  const v = typeof s === "object" && s !== null ? (s as Record<string, unknown>)[KEY] : undefined;
+  return typeof v === "number" ? v : 0;
+};
+
+function onPop(e: PopStateEvent) {
+  if (pops > 0) { pops--; if (!pops) for (const fn of after.splice(0)) fn(); return; }
+  const at = stateId(e.state);
+  // Back: every overlay opened after the entry we landed on closes, topmost first
+  while (stack.length && stack[stack.length - 1]!.id > at) stack.pop()!.close();
+  // Forward (or a reload's leftover) onto an overlay that is no longer open: step back over it
+  if (at && !stack.some(x => x.id === at)) { pops++; history.back(); }
+}
+
+/** Starts listening; returns the remover. Called once when option C mounts. */
+export function installOverlayHistory(target: Window): () => void {
+  target.addEventListener("popstate", onPop);
+  // a reload keeps history.state but not the overlay: leave the leftover entry
+  if (stateId(history.state)) { pops++; history.back(); }
+  return () => { target.removeEventListener("popstate", onPop); stack.length = 0; pops = 0; after.length = 0; };
+}
+
+/** An overlay opened: takes a history entry. `close` closes it without touching history (Back already did). */
+export function overlayOpened(close: () => void): number {
+  const id = ++seq;
+  history.pushState({ ...(typeof history.state === "object" && history.state ? history.state : {}), [KEY]: id }, "");
+  stack.push({ id, close });
+  return id;
+}
+
+/** The overlay `id` was closed from its own UI: its entry is popped, then `then` runs (e.g. a navigation). */
+export function overlayClosed(id: number, then?: () => void): void {
+  const i = stack.findIndex(x => x.id === id);
+  if (i < 0) { then?.(); return; }
+  stack.splice(i, 1);
+  if (stateId(history.state) !== id) { then?.(); return; } // not the current entry (already stepped away): nothing to pop
+  if (then) after.push(then);
+  pops++; history.back();
+}
+
+/** Runs `fn` once every pending pop has landed (at once when none is pending). */
+export function afterOverlayPops(fn: () => void): void { if (pops) after.push(fn); else fn(); }
