@@ -1,0 +1,19 @@
+/* DP04.13 · study slides under the live 복습 노트 (options/c/study-slides.ts). The deck frame is the 1280×720 slide
+   canvas scaled to the column width; --sl-scale is set from the frame's measured width. */
+.c-slides { display: grid; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--line); min-width: 0; }
+.c-slides h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.c-sl-list { display: grid; gap: 14px; min-width: 0; }
+.c-sl-row { display: grid; gap: 8px; min-width: 0; }
+.c-sl-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.c-sl-top .grow { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.c-sl-body, .c-sl-export { display: grid; gap: 6px; min-width: 0; }
+.c-sl-why { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.c-sl-view { display: grid; gap: 6px; min-width: 0; border-radius: 8px; }
+.c-sl-view:focus-visible { outline: 2px solid var(--acc, currentColor); outline-offset: 3px; }
+.c-sl-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; background: var(--canvas, #fff); }
+.c-sl-frame iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; border: 0; transform-origin: 0 0; transform: scale(var(--sl-scale, 0.25)); }
+.c-sl-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.c-sl-nav .t-cap { text-align: center; min-width: 0; overflow-wrap: anywhere; }
+.c-sl-src ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.c-sl-src .t-mono { white-space: normal; }
+.c-sl-src summary { cursor: pointer; }
