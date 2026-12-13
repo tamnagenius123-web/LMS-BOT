@@ -1,21 +1,21 @@
 {
-  "generated_from": "units.json revision 272 + GitHub PR merged_at timeline",
-  "units_revision": 272,
+  "generated_from": "units.json revision 273 + GitHub PR merged_at timeline",
+  "units_revision": 273,
   "total_units": 291,
   "states": {
-    "merged": 224,
-    "blocked_source": 9,
-    "unclaimed": 42,
-    "claimed": 15,
+    "merged": 225,
+    "blocked_source": 7,
+    "unclaimed": 41,
+    "claimed": 17,
     "blocked_authorization": 1
   },
-  "merged_units_on_curve": 224,
+  "merged_units_on_curve": 225,
   "merged_units_excluded_no_timestamp": [],
   "first_unit_merge_kst": "2026-11-29T16:42:20+09:00",
-  "last_unit_merge_kst": "2026-12-14T01:55:50+09:00",
-  "merged_prs_total": 1073,
+  "last_unit_merge_kst": "2026-12-14T02:09:15+09:00",
+  "merged_prs_total": 1087,
   "first_pr_merge_kst": "2026-11-29T15:16:34+09:00",
-  "last_pr_merge_kst": "2026-12-14T02:02:48+09:00",
+  "last_pr_merge_kst": "2026-12-14T02:14:57+09:00",
   "pr_merges_per_hour_kst": {
     "11-29 15:00": 1,
     "11-29 16:00": 5,
@@ -65,7 +65,7 @@
     "12-13 23:00": 98,
     "12-14 00:00": 100,
     "12-14 01:00": 78,
-    "12-14 02:00": 5
+    "12-14 02:00": 19
   },
   "pr_peak_hour_kst": "12-14 00:00",
   "pr_peak_count": 100,
@@ -90,9 +90,9 @@
   },
   "ready_to_start": [],
   "blocked_clusters": {
-    "Live SSU observation blanks": 3,
     "Decider exact-route conformance": 2,
     "'Sign in with ChatGPT' capabilities": 2,
+    "Live SSU observation blanks": 1,
     "Cloudflare facets GA": 1,
     "Live-caption requirement unestablished": 1
   },
@@ -102,8 +102,6 @@
       "BA07.2"
     ],
     "Live SSU observation blanks": [
-      "BA11",
-      "BA12.1",
       "BA15"
     ],
     "'Sign in with ChatGPT' capabilities": [
@@ -145,9 +143,9 @@
     "0.6.0": {
       "total": 18,
       "states": {
-        "merged": 14,
-        "blocked_source": 1,
-        "unclaimed": 3
+        "merged": 15,
+        "claimed": 1,
+        "unclaimed": 2
       }
     },
     "0.7.0": {
@@ -161,7 +159,8 @@
       "total": 7,
       "states": {
         "unclaimed": 4,
-        "blocked_source": 3
+        "claimed": 1,
+        "blocked_source": 2
       }
     },
     "0.9.0": {
