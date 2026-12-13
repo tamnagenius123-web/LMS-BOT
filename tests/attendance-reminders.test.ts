@@ -5,7 +5,7 @@ import type { AttendanceEvidence, AttendanceStatus } from "../packages/contracts
 import { ATTENDANCE_SOURCE_LOCATOR } from "../packages/contracts/src/attendance.js";
 import type { ReminderSubject, ReminderWindowSetting } from "../packages/contracts/src/attendance-reminder.js";
 import type { CalendarEventData } from "../packages/contracts/src/digest.js";
-import { scheduleReminders } from "../packages/core/src/plugins/attendance-reminders.js";
+import { nextReminderOpening, scheduleReminders } from "../packages/core/src/plugins/attendance-reminders.js";
 
 // U33a (F3-R14): one in-service reminder per configured window, never a second on replay.
 const ref = (artifactId: string) => ({ tenantId: "t-1", artifactId, revisionId: "r-1" });
@@ -102,4 +102,34 @@ test("the scheduler is pure: no ports, no network, no attendance action", () => 
   const imports = [...source.matchAll(/^import[^;]*from\s+"([^"]+)"/gm)].map(match => match[1]);
   assert.deepEqual(imports, ["../../../contracts/src/attendance-reminder.js"]);
   for (const forbidden of [/\bfetch\b/, /\bclick\b/, /\.play\(/, /\bDate\.now\b/, /new Date\(\)/]) assert.doesNotMatch(source, forbidden);
+});
+
+test("U83: nextReminderOpening and scheduleReminders agree: nothing opens before the named time, and at it exactly that reminder does", () => {
+  const setting = windows({ kind: "deadline", leadMinutes: 60 }, { kind: "deadline", leadMinutes: 1440 }, { kind: "attendance", leadMinutes: 120 });
+  const subjects = [DEADLINE, ATTEND("unconfirmed"), { kind: "deadline", event: event("hw-2", "2026-12-16", "09:00") } as ReminderSubject];
+  const emitted = new Set<string>();
+  let now = NOW, opened = 0;
+  for (let step = 0; step < 10; step++) {
+    for (const r of scheduleReminders({ now, setting, subjects, emitted })) emitted.add(r.key);
+    const next = nextReminderOpening({ now, setting, subjects, emitted });
+    if (next === null) break;
+    assert.ok(Date.parse(next) > Date.parse(now), "the next opening is in the future");
+    // One millisecond before it, nothing new is due; at it, every reminder that opens then is due, and nothing else.
+    const before = new Date(Date.parse(next) - 1).toISOString();
+    assert.deepEqual(scheduleReminders({ now: before, setting, subjects, emitted }), []);
+    const at = scheduleReminders({ now: next, setting, subjects, emitted });
+    assert.ok(at.length > 0, `a reminder opens at ${next}`);
+    assert.ok(at.every(r => Date.parse(r.opensAt) === Date.parse(next)), "only reminders opening at that time");
+    now = next; opened += at.length;
+  }
+  // 18:00 hw-1 opens at 17:00 (12:00 was already inside its 24 h window); lec-1 at 21:59; hw-2 at 12-15 09:00 and 12-16 08:00.
+  assert.equal(opened, 4);
+  assert.equal(nextReminderOpening({ now, setting, subjects, emitted }), null, "nothing left to open");
+});
+
+test("U83: no window, an attended item or a proposal has no next opening", () => {
+  assert.equal(nextReminderOpening({ now: NOW, setting: windows(), subjects: [DEADLINE], emitted: new Set() }), null);
+  assert.equal(nextReminderOpening({ now: NOW, setting: windows({ kind: "attendance", leadMinutes: 60 }), subjects: [ATTEND("attended")], emitted: new Set() }), null);
+  const proposal: ReminderSubject = { kind: "deadline", event: event("hw-3", "2026-12-15", "18:00", "proposed") };
+  assert.equal(nextReminderOpening({ now: NOW, setting: windows({ kind: "deadline", leadMinutes: 60 }), subjects: [proposal], emitted: new Set() }), null);
 });

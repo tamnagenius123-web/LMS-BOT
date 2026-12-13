@@ -12,6 +12,7 @@ import { GmailDraftRefusal, ProfessorDraftService } from "../../../../packages/p
 import { GoogleApiError, type GoogleFetch } from "../../../../packages/providers/src/google-http.js";
 import { GmailHttp, GoogleCalendarHttp, GoogleDriveHttp } from "../../../../packages/providers/src/google-workspace-http.js";
 import type { CalendarEventData } from "../../../../packages/contracts/src/digest.js";
+import type { CalendarExportEvent } from "../../../../packages/contracts/src/workspace-calendar.js";
 import { hashValue } from "../../../../packages/core/src/collection.js";
 import { CalendarSyncRefusal, WorkspaceCalendarSyncService } from "../../../../packages/providers/src/workspace-calendar.js";
 import { DriveRefusal, WorkspaceDriveService } from "../../../../packages/providers/src/workspace-drive.js";
@@ -44,6 +45,13 @@ export type WorkspaceOperationResult<T> =
   | { status: "refused"; code: string }
   | { status: "failed"; googleStatus: number }
   | { status: "unavailable" };
+
+// U80: one attempt's own idempotency key, as the client sent it: a draft's request key, a recording+folder upload,
+// a calendar event key. The attempt read answers whether the server holds what that attempt asked for.
+export type WorkspaceAttempt =
+  | { operation: "professorDraft"; requestKey: string }
+  | { operation: "driveUpload"; revisionId: string; folderId: string }
+  | { operation: "calendarCreate"; eventKey: string };
 
 export interface WorkspaceDraftRequest {
   to: string[];
@@ -195,6 +203,24 @@ export class WorkspaceAuthority {
     });
   }
 
+  // U80: the Google id this attempt produced, read from the owner's own local records only (no lease, no Google call),
+  // or null when the server holds nothing for it. Readers: the option C Workspace pane, after an unknown answer.
+  async workspaceAttempt(tenantId: string, userId: string, attempt: WorkspaceAttempt): Promise<string | null> {
+    await this.authorize(tenantId, userId);
+    const workspace = this.service(tenantId, userId, offline);
+    if (attempt.operation === "professorDraft")
+      return new ProfessorDraftService(tenantId, userId, this.sql, { workspace, gmail: new GmailHttp(this.fetch) })
+        .requestedDraft(attempt.requestKey)?.remoteDraftId ?? null;
+    if (attempt.operation === "driveUpload") {
+      if (!this.objects) return null;
+      return new WorkspaceDriveService(tenantId, userId, this.sql, { workspace, drive: new GoogleDriveHttp(this.fetch),
+        objects: this.objects, vault: new VaultStore(this.objects) }).links()
+        .find(l => l.sha256 === attempt.revisionId && l.folderId === attempt.folderId)?.driveFileId ?? null;
+    }
+    return new WorkspaceCalendarSyncService(tenantId, userId, this.sql, { workspace, calendar: new GoogleCalendarHttp(this.fetch) })
+      .readback().links.find(l => l.eventKey === attempt.eventKey && l.state === "confirmed")?.remoteEventId ?? null;
+  }
+
   // GW02 upload of one of the owner's own stored recordings. The object key
   // is derived from the owner and the content hash exactly as the recording
   // route stores it, so a request can only name this owner's bytes; the
@@ -219,7 +245,7 @@ export class WorkspaceAuthority {
   // GW05 write of one collected course event the owner chose. Choosing
   // this exact event is the first-sync approval for it; a receipt is
   // recorded only when the remote event reads back present.
-  workspaceCreateEvent(tenantId: string, userId: string, redirectUri: string, event: CalendarEventData) {
+  workspaceCreateEvent(tenantId: string, userId: string, redirectUri: string, event: CalendarExportEvent) {
     return this.operate(tenantId, userId, redirectUri, async workspace => {
       const calendar = new WorkspaceCalendarSyncService(tenantId, userId, this.sql, { workspace, calendar: new GoogleCalendarHttp(this.fetch) });
       if (!calendar.readback().settings.enabled) calendar.setEnabled(true, "primary");

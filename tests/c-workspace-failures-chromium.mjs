@@ -23,7 +23,7 @@ function workspace(mode = "connected", lists = {}) {
   const s = { mode, receipts: {}, threads: lists.threads ?? [{ threadId: "18c0ffee", subject: "기말 과제 안내", date: "2026-12-12T00:00:00.000Z", sender: "Prof. Kim" }],
     folders: lists.folders ?? [{ folderId: "f1", name: "LMS-BOT 녹음" }],
     recordings: lists.recordings ?? [{ revisionId: "a".repeat(64), recordedAt: "2026-12-12T01:00:00.000Z", seconds: 95, bytes: 100 }],
-    events: lists.events ?? [{ eventKey: "course-a#exam", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }] };
+    events: lists.events ?? [{ eventKey: "course-a#exam", status: "confirmed", date: "2026-12-17", time: "10:00", courseKey: "course-a", candidate: { text: "기말고사" } }] };
   const status = () => ({ status: "ok", operations: OPS.map(operation => {
     if (s.mode === "disconnected") return { operation, status: "missing", reason: "not_connected", recordedAt: null, remoteId: null };
     if (s.mode === "revoked") return { operation, status: "revoked", reason: "revoked", recordedAt: null, remoteId: null };
@@ -41,7 +41,7 @@ function workspace(mode = "connected", lists = {}) {
     if (path === "/api/student/calendar" && body?.requestId?.startsWith("workspace-")) return [200, { events: s.events, cursor: null }];
     if (path === "/api/student/workspace/proof/drive-upload") { s.receipts.driveUpload = "drive-file-1"; return [200, { status: "ok", driveFileId: "drive-file-1" }]; }
     if (path === "/api/student/workspace/proof/gmail-read") return (s.receipts.gmailRead = body.threadId, [200, { status: "ok", threadId: body.threadId, messages: [{ messageId: "m1",
-      threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1" }] }]);
+      threadId: body.threadId, senderAddress: "prof.kim@example.edu", senderName: "Prof. Kim", subject: "기말 과제 안내", sentAt: "2026-12-12T00:00:00.000Z", sourceHash: "h1", fromSelf: false }] }]);
     if (path === "/api/student/workspace/proof/professor-draft") { s.receipts.professorDraft = "r-draft-1"; return [200, { status: "ok", remoteDraftId: "r-draft-1" }]; }
     if (path === "/api/student/workspace/proof/calendar-event") { s.receipts.calendarCreate = "lmsbotexam"; return [200, { status: "ok", remoteEventId: "lmsbotexam" }]; }
     if (path.startsWith("/api/student/workspace")) return [404, { status: "not_found" }];

@@ -31,7 +31,7 @@ const CONFLICT = event(3, "proposed", "9월 16일 10:00 보강", "2026-09-16", "
 const NODATE = event(4, "proposed", "다음 시간 퀴즈", null, null, [], "the date expression is unresolved");
 
 function server() {
-  const state = { decisions: new Map(), posts: [], lists: 0, fault: null, hangLists: false };
+  const state = { decisions: new Map(), posts: [], lists: 0, fault: null, hangLists: false, autoRemoved: false };
   const route = async r => {
     const url = new URL(r.request().url());
     if (url.origin !== origin) return r.abort();
@@ -46,7 +46,7 @@ function server() {
       state.lists++;
       if (state.hangLists) return new Promise(() => {});
       return r.fulfill({ json: { pending: false, cursor: null, events: [AUTO, FLAGGED, CONFLICT, NODATE].map(e => ({ ...e,
-        decision: state.decisions.get(e.eventKey) ?? null, decisionStale: false })) } });
+        decision: state.decisions.get(e.eventKey) ?? null, decisionStale: false, ...state.autoRemoved && e === AUTO ? { removed: true } : {} })) } });
     }
     state.posts.push(body);
     await new Promise(done => setTimeout(done, 350)); // long enough to see the pending state and press again
@@ -149,6 +149,17 @@ try {
     assert.equal(await row(a.page, "9월 16일 10:00 실습").count(), 1, `${label}: the calendar already read stays on screen`);
     assert.equal(await a.page.getByText(/적용된 일정을 읽고 있어요/).count(), 0, `${label}: no loading sentence is left`);
     srv.state.hangLists = false;
+    // U57: the school deleted the 자동 확정 row's notice. The entry stays, flagged for the student to review.
+    srv.state.autoRemoved = true;
+    await a.page.reload();
+    const removed = row(a.page, "9월 16일 10:00 실습");
+    await removed.getByText(/학교에서 삭제됨 · 확인해 주세요/).waitFor();
+    assert.match(await removed.locator(".lms-ac-open").textContent(), /^자동 확정 · 학교에서 삭제됨 · 확인해 주세요 · /, `${label}: kept and flagged`);
+    assert.equal(await removed.getAttribute("data-removed"), "", `${label}: the style hook is set`);
+    const box = await removed.locator(".lms-ac-open").boundingBox();
+    assert.ok(box && box.x >= 0 && box.x + box.width <= width + 0.5, `${label}: the flagged row fits`);
+    assert.ok(await a.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${label}: no horizontal page scroll`);
+    if (process.env.SHOT_DIR) await a.page.screenshot({ path: `${process.env.SHOT_DIR}/removed-${width}.png`, fullPage: false });
     if (process.env.SHOT_DIR) await a.page.screenshot({ path: `${process.env.SHOT_DIR}/stall-${width}.png`, fullPage: false });
     assert.deepEqual([...a.errors, ...b.errors], [], `${label}: no page errors`);
     await ctxA.close(); await ctxB.close();

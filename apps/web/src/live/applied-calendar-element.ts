@@ -9,7 +9,8 @@ import { lectureNoticeLabel, lectureNoticeTime } from "./inbox.js";
 //   <lms-applied-calendar [day] [month-day]>  host; data-state = loading | unavailable | ready
 //   .lms-ac-status         list mode only: the page status line (role=status) and the comparison status line
 //   .lms-ac-action         list mode only: 일정 새로고침 · 일정 더 보기 · 영상 비교 더 보기 buttons
-//   .lms-ac-event          one applied event; data-status = proposed | confirmed | cancelled; data-when = past (before today, KST)
+//   .lms-ac-event          one applied event; data-status = proposed | confirmed | cancelled; data-when = past (before today, KST);
+//                          data-removed = the school deleted its item (U57), kept for the student to review
 //   .lms-ac-open           the event's button (summary · 원문); opens the excerpt
 //   .lms-ac-excerpt        where the original excerpt appears (aria-live); its <mark> is the matched text
 //   .lms-lecture-candidate a lecture-video date candidate (◇ 후보 · 확인 전); .lms-lecture-candidate__line per line
@@ -118,7 +119,10 @@ export function registerAppliedCalendar(ctx: AppContext, live: LiveSource) {
         const offset = row.date && row.status !== "cancelled" ? Math.round((Date.parse(row.date + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000) : null;
         const when = offset === null ? null : offset < 0 ? `지난 일정 · D+${-offset}` : offset === 0 ? "D-day" : `D-${offset}`;
         if (offset !== null && offset < 0) box.dataset.when = "past";
-        const summary = [label, when, course, row.periodStart, row.date, row.time, row.candidate.text, reason].filter(Boolean).join(" · ");
+        // U57: kept, never removed automatically; the student decides what to do with it.
+        if (row.removed) box.dataset.removed = "";
+        const summary = [label, row.removed ? "학교에서 삭제됨 · 확인해 주세요" : null, when, course, row.periodStart, row.date, row.time,
+          row.candidate.text, reason].filter(Boolean).join(" · ");
         const show = async () => {
           this.reading?.abort();
           this.querySelectorAll("[data-excerpt]").forEach(el => el.replaceChildren());

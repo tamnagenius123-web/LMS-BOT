@@ -699,3 +699,42 @@ test("cross-tenant dispatch is denied and malformed inputs fail exact-shape vali
   assert.equal(isBuildStudyPageInput(missingWeek), false);
   assert.equal(isBuildStudyPageInput({ ...good, members: "not-an-array" }), false);
 });
+
+// U78: a Transcript source carries its segment times to the unit writer, which is told to cite one segment's time for
+// the professor's words; a unit without a transcript is sent exactly what it was before (same instructions, same payload).
+const sha = async (value: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
+  .map(v => v.toString(16).padStart(2, "0")).join("");
+test("a transcript source carries its segment times; a unit without one is sent byte-identical instructions and payload", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-u78");
+  expectOk(result); expectStatus(result.value, "draft");
+  const [rawUnit, talkUnit] = scripted.requests.filter(r => r.task === "study-unit");
+  const talk = JSON.parse(talkUnit!.input).sources[0];
+  assert.deepEqual(talk.segments, [{ startSeconds: 0, endSeconds: 30, text: SEG0 }, { startSeconds: 30, endSeconds: 60, text: SEG1 }]);
+  assert.match(talkUnit!.instructions, /"kind":"time","startSeconds"/);
+  assert.deepEqual(Object.keys(JSON.parse(rawUnit!.input).sources[0]), ["artifactId", "revisionId", "locator", "text"]);
+  assert.doesNotMatch(rawUnit!.instructions, /"kind":"time"/);
+  // Pinned on main 319c2476 (before U78): the non-transcript unit request is unchanged.
+  assert.equal(await sha(rawUnit!.instructions), "dc54d5dce06de040f0049e2772a73fef1130793493c08ebef5b6a4f2f6ea4d61");
+  assert.equal(await sha(rawUnit!.input), "aa8ad6f709c5e26934375b8e03cf2e7f339c535aad186c810b35cb2cfc07e887");
+  // The page's cache key is unchanged too (HOUSE_FORMAT.revision is not bumped): a stored draft is never rebuilt by U78.
+  assert.equal(result.value.detail.houseFormatRevision, "study-page/F5-v1");
+});
+
+test("red: a time anchor whose text is in another segment fails the draft (F5-R6)", async () => {
+  let refs!: Refs;
+  const scripted = scriptedModel((task, inp) => {
+    const out = defaultResponse(task, inp, refs) as { blocks?: { text: string }[] };
+    // SEG1's words, cited at segment 0's time
+    if (inp.unitId === "unit-2") out.blocks![0]!.text = "exam point fixture gamma appears";
+    return out;
+  });
+  const h = setup(scripted.model);
+  refs = await h.publishPack();
+  const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-u78-red");
+  expectOk(result);
+  assert.equal(result.value.status, "failed");
+});

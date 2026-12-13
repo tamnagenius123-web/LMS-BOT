@@ -63,8 +63,9 @@ export const optionC: OptionUI = {
     });
 
     const off = ctx.subscribe((m, c) => {
-      shell.paint();
-      overlays.onChange();
+      // U74: a minute tick repaints only what follows the clock; dialogs, the sidebar and focus stay as they are
+      const tick = c.scopes.length > 0 && c.scopes.every(s => s === "clock");
+      if (tick) shell.paintClock(); else { shell.paint(); overlays.onChange(); }
       for (const v of Object.values(app.views)) { try { v.onChange(m, c); } catch (err) { console.error(err); } }
     });
     shell.paint();

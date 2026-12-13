@@ -40,7 +40,7 @@ async function open(browser, options = {}) {
     if (url.pathname === base + "/transcribe" && hold) await hold.promise;
     const response = await gateway.fetch(new Request(url, { method: request.method(),
       headers: await request.allHeaders(), body: request.postDataBuffer() }), fixture.env);
-    if (url.pathname === base) uploads.push({ status: response.status, value: await response.clone().json() });
+    if (url.pathname === base) uploads.push({ status: response.status, value: await response.clone().json(), bytes: request.postDataBuffer() });
     if (url.pathname === base + "/transcribe") transcripts.push({ status: response.status });
     return route.fulfill({ status: response.status, headers: Object.fromEntries(response.headers), body: await response.text() })
       .catch(() => {});
@@ -234,14 +234,38 @@ try {
   await none.shot("no-device-390");
   pass("no capture device");
   await none.context.browser().close();
-  await ui.button("새로 녹음").click();
-  await ui.status("녹음 중이에요.");
-  await ui.page.waitForTimeout(2000);
-  fixture.revoke();
-  await ui.button("녹음 마치기").click();
-  await ui.status("로그인을 다시 확인해 주세요.");
-  await ui.shot("reauth-390");
-  pass("reauth_required (401): stopped and unsaved audio discarded");
+  // DP04.27: the app session expires under a segment upload. The microphone stops, the unsaved segment is held in
+  // memory (never discarded, never in web storage), the shared expired state offers 다시 로그인, and after signing in
+  // again '보관한 구간 저장' sends the same bytes through the real gateway and the run finishes with its transcript.
+  for (const width of [1440, 390]) {
+    await ui.page.setViewportSize({ width, height: 900 });
+    await ui.button("새로 녹음").click();
+    await ui.status("녹음 중이에요.");
+    await ui.page.waitForTimeout(2000);
+    const before = uploads.length, heard = transcripts.length;
+    fixture.revoke();
+    await ui.button("녹음 마치기").click();
+    await ui.status("저장하지 못한 구간 1개를 이 화면에만 보관하고 있어요");
+    await ui.panel.getByText("로그인이 만료되었어요").waitFor();
+    assert.ok(await ui.panel.getByRole("button", { name: "다시 로그인" }).isVisible(), width + ": offers sign-in");
+    assert.equal(await ui.liveTracks(), 0, width + ": the microphone is off");
+    assert.deepEqual(uploads.slice(before).map(u => u.status), [401], width + ": one refused upload, not retried");
+    assert.doesNotMatch(await ui.panel.innerText(), /버렸어요/, width + ": nothing said to be discarded");
+    assert.equal(await ui.page.evaluate(() => /RIFF|audio/.test(JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }))),
+      false, width + ": nothing of the audio in web storage");
+    assert.ok(await ui.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal scroll at " + width);
+    await ui.shot("reauth-held-" + width);
+    fixture.restore();
+    await ui.button("보관한 구간 저장").click();
+    await ui.status("녹음을 마쳤어요. 마이크를 껐어요.");
+    const sent = uploads.slice(before);
+    assert.deepEqual(sent.map(u => u.status), [401, 200], width + ": the held part is sent once more and saved");
+    assert.ok(sent[0].bytes.equals(sent[1].bytes), width + ": the same bytes, not a re-recording");
+    assert.equal(transcripts.length, heard + 1, width + ": its transcription runs once");
+    assert.ok((await ui.items()).some(item => /^0:00–0:0\d · .+/.test(item) && !/저장|전사 중/.test(item)), width + ": its transcript is shown");
+    await ui.shot("reauth-resent-" + width);
+  }
+  pass("reauth_required (401) at 1440 and 390: stopped, unsaved audio held, resent as the same bytes after sign-in");
   await ui.context.close();
   console.log("PASS " + results.length + " live recording scenarios");
 } finally { await browser.close(); fixture.close(); }

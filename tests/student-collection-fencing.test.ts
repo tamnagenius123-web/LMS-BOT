@@ -228,3 +228,27 @@ test("a school outage before the course reads is named as a school outage", { ti
   assert.match(view.collection.reason, /학교 LMS 서버가 응답하지 않아요/);
   assert.equal(f.calls.length, 0, "no course was read");
 });
+
+// U55.1: the school session is asked once per school call, not around every storage operation. The one check kept
+// besides those is at the commit: a school session that ended after the last school read still stops the round there.
+test("a school session that ends after the last school read stops the round at its commit", { timeout: 30_000 }, async t => {
+  const f = collectionOnly(); t.after(f.close);
+  // One course at a time, so the school session's answers are ordered: after the last body read is checked, it ends.
+  f.collectorEnv.FANOUT_POLICY = { concurrency: 1, perService: { canvas: 1, learningx: 1 }, maxPages: 50 };
+  const cookie = await f.connect();
+  const open = f.collectorEnv.STUDENT_COLLECTION_SOURCE!.open;
+  let bodies = 0, lastReadChecked = false;
+  f.blockBody(async () => { bodies++; });
+  f.collectorEnv.STUDENT_COLLECTION_SOURCE = { async open(owner) {
+    const source = await open(owner);
+    return source && { ...source, current: async () => {
+      if (bodies < 2) return source.current();
+      if (!lastReadChecked) { lastReadChecked = true; return source.current(); }   // the check after the last read
+      return false;                                                                   // the session has ended since
+    } };
+  } };
+  const view = await (await f.request("/api/student/collect", cookie, {})).json();
+  assert.ok(lastReadChecked, "the last school read was checked while the session was still current");
+  assert.notEqual(view.collection.status, "committed", "a round whose school session ended is not reported as committed");
+  assert.equal(view.collection.fault, "reauth_required", JSON.stringify(view.collection));
+});

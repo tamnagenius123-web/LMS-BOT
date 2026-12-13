@@ -5,6 +5,7 @@ import { transcriptTexts, type CommittedRecording } from "./recording-coordinato
 import { createPcm16Segmenter, LIVE_CAP_SECONDS, type Pcm16Segment } from "./pcm16-segments.js";
 import type { Microphone } from "./microphone.js";
 import { bounded, RECORDING_LIMITS } from "./bounded-request.js";
+import { paidActionFinished } from "../live/usage.js";
 
 const path = "/api/student/recordings";
 const cost = "이미 요청한 전사는 비용이 발생할 수 있어요.";
@@ -279,7 +280,8 @@ export function mountLiveRecording(root: HTMLElement, microphone: Microphone, se
     show("저장됨 · 전사 중");
     try {
       const { response, body } = await request(current, path + "/transcribe", { method: "POST",
-        headers: { "content-type": "application/json" }, body: JSON.stringify(saved) }, RECORDING_LIMITS.transcribeMs);
+        headers: { "content-type": "application/json" }, body: JSON.stringify(saved) }, RECORDING_LIMITS.transcribeMs)
+        .finally(() => paidActionFinished(doc)); // U81: once per segment's transcription answer (lecture-stt)
       if (response.status === 422) { show("이 길이는 전사를 지원하지 않아 비용이 없어요"); return; }
       if (response.status === 503) { show("저장됨 · 지금은 전사할 수 없어요"); return; }
       if (!response.ok) throw Error();

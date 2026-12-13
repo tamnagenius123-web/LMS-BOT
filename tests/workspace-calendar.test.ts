@@ -12,7 +12,7 @@ import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { ProviderCredentialVault } from "../packages/vault/src/provider-credentials.js";
 import { WorkspaceConnectionService } from "../packages/providers/src/workspace-connection.js";
 import {
-  CalendarSyncRefusal, WorkspaceCalendarSyncService, remoteEventIdFor,
+  CalendarSyncRefusal, WorkspaceCalendarSyncService, mapCalendarEventBody, remoteEventIdFor,
 } from "../packages/providers/src/workspace-calendar.js";
 
 // GW05 — Google Calendar synchronization. Synthetic fixtures only: the
@@ -348,5 +348,48 @@ test("an exported event that is really there keeps the idempotent path — read,
     s.calendar.calls.length = 0;
     await s.service.preview([event()]);
     assert.deepEqual(s.calendar.calls, []);
+  } finally { s.close(); }
+});
+
+// U86: the exported event names the course and the item, not the raw course key and the date phrase.
+const NO_DISPLAY_BODY = `{"summary":"course-a: 12월 7일 09:00","description":"LMS-BOT calendar event course-a#item-1#0\\nsource: notices/n1@r1","status":"confirmed","start":{"dateTime":"2026-12-07T09:00:00+09:00","timeZone":"Asia/Seoul"},"end":{"dateTime":"2026-12-07T10:00:00+09:00","timeZone":"Asia/Seoul"},"extendedProperties":{"private":{"lmsBotEventKey":"course-a#item-1#0","lmsBotContentHash":""}}}`;
+
+test("U86: the title is the course's display name and the item's title, with the date phrase and source traced in the description", () => {
+  const body = mapCalendarEventBody({ ...event(), display: { courseName: "자료구조", itemTitle: "과제 3 제출" } })!;
+  assert.equal(body.summary, "자료구조: 과제 3 제출");
+  assert.equal(body.description, "LMS-BOT calendar event course-a#item-1#0\nsource: notices/n1@r1\ndate phrase: 12월 7일 09:00");
+});
+
+test("U86: without a course name the course key stands in and the description says so; without an item title the date phrase does", () => {
+  const keyed = mapCalendarEventBody({ ...event(), display: { courseName: null, itemTitle: "과제 3 제출" } })!;
+  assert.equal(keyed.summary, "course-a: 과제 3 제출");
+  assert.match(keyed.description, /\ncourse name unavailable: shown as its course key$/);
+  assert.match(keyed.description, /\ndate phrase: 12월 7일 09:00\n/);
+  assert.equal(mapCalendarEventBody({ ...event(), display: { courseName: "자료구조", itemTitle: null } })!.summary, "자료구조: 12월 7일 09:00");
+});
+
+test("U86: an event with no display maps byte-identically to before", () => {
+  assert.equal(JSON.stringify(mapCalendarEventBody(event())), NO_DISPLAY_BODY);
+});
+
+test("U86: an event exported under the old title updates in place on the next sync — same remote id, no duplicate", async () => {
+  const s = setup();
+  try {
+    await connectCalendar(s);
+    s.service.setEnabled(true);
+    const first = await s.service.sync([event()], { approveFirstSync: true });
+    assert.equal(first.status, "synced");
+    const remoteId = remoteEventIdFor("course-a#item-1#0");
+    const oldHash = s.service.readback().links[0]!.contentHash;
+    const second = await s.service.sync([{ ...event(), display: { courseName: "자료구조", itemTitle: "과제 3 제출" } }]);
+    assert.equal(second.status, "synced");
+    if (second.status !== "synced") return;
+    assert.deepEqual(second.applied.map(a => a.action), ["update"]);
+    assert.equal(s.calendar.events.size, 1, "one remote event, not a second one");
+    assert.equal(s.calendar.events.get(remoteId)?.summary, "자료구조: 과제 3 제출");
+    assert.deepEqual(s.calendar.writes(), [`insert:${remoteId}`, `patch:${remoteId}`]);
+    const [link] = s.service.readback().links;
+    assert.equal(link!.remoteEventId, remoteId);
+    assert.notEqual(link!.contentHash, oldHash);
   } finally { s.close(); }
 });

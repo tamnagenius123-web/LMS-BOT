@@ -164,3 +164,20 @@ test("U62: a refused speech key stops the lecture under its own reason and is no
   assert.equal(s.calls.length, sent, "no transcribe pass is dispatched again");
   assert.deepEqual(await s.pipeline.read(s.owner, s.video), stopped, "the lecture keeps saying the key was refused");
 });
+
+test("U79: a lecture stopped on a refused key resumes once the student's key is replaced and its funding is re-pinned", async t => {
+  const s = await setup(realDispatch); t.after(s.f.close);
+  s.f.grant(); s.f.reject(true);
+  await s.pipeline.run(s.authority, async () => {}, s.receipt);
+  assert.equal((await s.pipeline.read(s.owner, s.video))?.reason, SPEECH_KEY_REJECTED);
+  assert.equal(s.f.connectionStatus(), "reauth_required", "the refused key is marked on the student's connection");
+  for (let run = 0; run < 2; run++) await s.pipeline.run(s.authority, async () => {});
+  assert.equal(s.f.calls.length, 1, "re-checked, but the refused key is never sent again");
+  assert.equal((await s.pipeline.read(s.owner, s.video))?.reason, SPEECH_KEY_REJECTED, "and the lecture keeps saying why");
+  // The student saves a new key in 설정; the operator re-pins the funding window to it (an owner step outside this code).
+  s.f.reject(false); s.f.grant(s.f.replaceKey());
+  await s.pipeline.run(s.authority, async () => {});
+  const cursor = await s.pipeline.read(s.owner, s.video);
+  assert.deepEqual([cursor?.step, cursor?.state], ["stitch", "completed"]);
+  assert.equal(s.f.calls.length, 2, "the replaced key sends the window once");
+});

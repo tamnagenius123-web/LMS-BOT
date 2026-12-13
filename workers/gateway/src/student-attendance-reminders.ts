@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { Reminder, ReminderReceipt, ReminderSubject, ReminderWindowSetting } from "../../../packages/contracts/src/attendance-reminder.js";
-import { reminderKey, reminderStands, scheduleReminders } from "../../../packages/core/src/plugins/attendance-reminders.js";
+import type { Reminder, ReminderListAnswer, ReminderReceipt, ReminderSubject, ReminderWindowSetting } from "../../../packages/contracts/src/attendance-reminder.js";
+import { nextReminderOpening, reminderKey, reminderStands, scheduleReminders } from "../../../packages/core/src/plugins/attendance-reminders.js";
 import type { R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
@@ -108,6 +108,7 @@ export async function handleStudentAttendanceReminders(request: Request, session
     // Only reminders whose event still stands are listed. Without a window the calendar is not read, so none can be
     // shown as standing. Every receipt stays stored as evidence; shown and acknowledge still reach it by its key.
     let receipts: ReminderReceipt[] = [];
+    let nextOpensAt: string | null = null;
     if (setting.windows.length > 0) {
       // Scheduling reads the student's sources (the calendar), so it needs the same authority as the calendar read.
       const authorize = async () => {
@@ -120,9 +121,13 @@ export async function handleStudentAttendanceReminders(request: Request, session
       const subjects = await deps.subjects(owner, authorize);
       // Identity comes from the stored reminder's fields, so a receipt stored before the due time was in the key still counts.
       const emitted = new Set((await store.receipts(owner)).map(receipt => reminderKey(receipt.reminder)));
-      for (const reminder of scheduleReminders({ now, setting, subjects, emitted })) await store.record(owner, reminder, now);
+      const due = scheduleReminders({ now, setting, subjects, emitted });
+      for (const reminder of due) { await store.record(owner, reminder, now); emitted.add(reminderKey(reminder)); }
       receipts = (await store.receipts(owner)).filter(receipt => reminderStands(receipt.reminder, subjects, now));
+      // U83: when the next one opens, so the page can list again at that moment instead of polling.
+      nextOpensAt = nextReminderOpening({ now, setting, subjects, emitted });
     }
-    return reply(200, { setting, receipts });
+    const answer: ReminderListAnswer = { setting, receipts, nextOpensAt };
+    return reply(200, answer);
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }

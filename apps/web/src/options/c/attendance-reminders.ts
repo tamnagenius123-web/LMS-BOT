@@ -3,6 +3,9 @@
 // it never acts: an attended item has no row, an unconfirmed one names its status as not confirmed. A row is recorded as
 // shown when painted and as acknowledged by 확인했어요. An expired session shows the shared DP04.27 block and keeps the
 // window edits in memory for the same button. Live only, in its own host, built once per Today build.
+// U83: with 오늘 left open, the pane lists again when the route's nextOpensAt comes (one timer, re-armed by every list,
+// at most RELIST_CEILING_MS away) and when the tab is shown again (at most once per VISIBLE_RELIST_MS); never polls.
+// After 확인했어요, focus lands on the row's 확인함, or on the pane heading when the row is gone.
 import type { ReminderReceipt, ReminderWindow } from "../../../../../packages/contracts/src/attendance-reminder.js";
 import { markReminder, readReminders, type ReminderRead } from "../../live/attendance-reminders.js";
 import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
@@ -23,6 +26,9 @@ const STYLE = `
 `;
 
 const KIND = { attendance: "출석", deadline: "마감" } as const;
+/** The latest the next list may wait: new calendar events and windows set elsewhere reach an always-open tab this often. */
+export const RELIST_CEILING_MS = 6 * 60 * 60_000;
+const RELIST_FLOOR_MS = 1_000, RELIST_SLACK_MS = 1_000, VISIBLE_RELIST_MS = 30_000;
 const DAY = ["일", "월", "화", "수", "목", "금", "토"];
 const lead = (minutes: number) => minutes % 1440 === 0 ? `${minutes / 1440}일 전` : minutes % 60 === 0 ? `${minutes / 60}시간 전` : `${minutes}분 전`;
 function due(r: ReminderReceipt["reminder"]): string {
@@ -44,7 +50,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
   }
   const fetcher = o.fetcher ?? fetch;
   let draft: ReminderWindow[] | null = null, read: ReminderRead | "checking" = "checking", expired = false;
-  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="rm-head"><h2 class="t-ui" id="c-rm-h">출석·마감 알림</h2>
+  host.innerHTML = `<section class="pane rm-pane" aria-labelledby="c-rm-h"><div class="rm-head"><h2 class="t-ui" id="c-rm-h" tabindex="-1">출석·마감 알림</h2>
     <span class="t-cap muted">알림만 보여 줘요 · 출석 처리는 하지 않아요</span></div><div data-rm-body></div><div data-rm-expired></div>
     <div data-rm-windows></div></section>`;
   const body = host.querySelector<HTMLElement>("[data-rm-body]")!, windowsHost = host.querySelector<HTMLElement>("[data-rm-windows]")!;
@@ -59,7 +65,7 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
     if (!read.receipts.length) { body.innerHTML = `<p class="t-cap muted" data-rm-empty>지금 알릴 것이 없어요.</p>`; return; }
     body.innerHTML = `<ul aria-label="알림">${read.receipts.map(r => `<li class="rm-row" data-rm-key="${esc(r.reminder.key)}">
       <span class="grow">${esc(reminderWords(r.reminder, o.courseName))}</span>${r.acknowledgedAt
-        ? statusTag("ok", "확인함") : `<button type="button" class="btn btn-sm" data-rm-ack="${esc(r.reminder.key)}">확인했어요</button>`}</li>`).join("")}</ul>`;
+        ? statusTag("ok", "확인함").replace("<span ", `<span tabindex="-1" role="status" data-rm-acked `) : `<button type="button" class="btn btn-sm" data-rm-ack="${esc(r.reminder.key)}">확인했어요</button>`}</li>`).join("")}</ul>`;
   }
   // DP04.38: an attendance window is stored, but the service has no attendance-mark read yet (U33's live read), so no
   // attendance reminder can be scheduled. Say so instead of leaving the window looking like it works; never infer
@@ -86,8 +92,33 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
   const paint = () => { paintBody(); paintAttendanceNote(); paintExpired(); paintWindows(); };
   const note = (text: string) => { const n = windowsHost.querySelector<HTMLElement>("[data-rm-note]"); if (n) n.textContent = text; };
 
+  // U83: one timer for the next opening; every list re-arms it, page hide and a detached host stop it.
+  let timer: ReturnType<typeof setTimeout> | undefined, listedAt = -Infinity;
+  const stop = () => { if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+  let disposed = false;
+  const dispose = () => {
+    disposed = true; stop(); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pagehide", stop);
+  };
+  // The owner disposes on unmount; a host detached any other way stops at its next wake, with no read.
+  const detached = () => { if (!disposed && !host.isConnected) dispose(); return disposed; };
+  function arm(nextOpensAt: string | null) {
+    stop();
+    const wait = nextOpensAt === null ? RELIST_CEILING_MS : Date.parse(nextOpensAt) - Date.now() + RELIST_SLACK_MS;
+    timer = setTimeout(() => { timer = undefined; if (!detached()) void load({ action: "list" }); },
+      Math.min(RELIST_CEILING_MS, Math.max(RELIST_FLOOR_MS, wait)));
+  }
+  function onVisible() {
+    if (detached() || document.visibilityState !== "visible" || Date.now() - listedAt < VISIBLE_RELIST_MS) return;
+    void load({ action: "list" });
+  }
+  document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("pagehide", stop);
+
   async function load(command: Parameters<typeof readReminders>[0]) {
+    listedAt = Date.now();
     const next = await readReminders(command, fetcher);
+    if (detached()) return next.status;
+    if (next.status === "ready") arm(next.nextOpensAt);
     expired = next.status === "expired";
     if (next.status === "ready") { read = next; if (command.action === "set-windows") draft = null; }
     else if (read === "checking" || command.action === "list") read = next;
@@ -110,7 +141,10 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
         }
         paintBody(); paintAttendanceNote(); paintExpired();
         if (result === "unavailable") body.insertAdjacentHTML("beforeend", `<p class="t-cap muted" role="status">확인을 저장하지 못했어요. 다시 눌러 주세요.</p>`);
-        host.querySelector<HTMLElement>(`[data-rm-key="${CSS.escape(key)}"] [data-rm-ack], [data-rm-key="${CSS.escape(key)}"] .tag`)?.focus?.();
+        // U83: the same row keeps focus (its 확인했어요 again after a failure, else its 확인함); a row a re-list removed
+        // hands focus to the pane heading, never to <body>.
+        const row = host.querySelector<HTMLElement>(`[data-rm-key="${CSS.escape(key)}"]`);
+        (row?.querySelector<HTMLElement>("[data-rm-ack], [data-rm-acked]") ?? host.querySelector<HTMLElement>("#c-rm-h"))?.focus();
       });
       return;
     }
@@ -136,5 +170,5 @@ export function mountAttendanceReminders(host: HTMLElement, o: { courseName: (ke
 
   paint();
   void load({ action: "list" });
-  return { refresh: () => void load({ action: "list" }) };
+  return { refresh: () => void load({ action: "list" }), dispose };
 }

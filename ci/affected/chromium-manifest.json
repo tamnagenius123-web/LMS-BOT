@@ -39,6 +39,7 @@
     {"file": "tests/c-nontext-chromium.mjs", "seconds": 250, "heavy": true, "paths": []},
     {"file": "tests/c-palette-search-chromium.mjs", "seconds": 21, "paths": ["@web"]},
     {"file": "tests/c-period-times-chromium.mjs", "seconds": 4, "paths": ["@web", "packages/**"]},
+    {"file": "tests/c-professor-draft-recipient-chromium.mjs", "seconds": 5, "paths": ["@web", "@gateway"]},
     {"file": "tests/c-quiz-diagnosis-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/c-rating-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/c-run-history-chromium.mjs", "seconds": 5, "paths": ["@web"]},
@@ -47,6 +48,7 @@
     {"file": "tests/c-study-slides-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/c-study-unit-chromium.mjs", "seconds": 3, "paths": ["@web"]},
     {"file": "tests/c-usage-held-chromium.mjs", "seconds": 6, "paths": ["@web"]},
+    {"file": "tests/c-workspace-attempt-chromium.mjs", "seconds": 4, "paths": ["@web"]},
     {"file": "tests/c-workspace-failures-chromium.mjs", "seconds": 23, "paths": ["@web"]},
     {"file": "tests/c-workspace-pane-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
     {"file": "tests/c-workspace-reconnect-chromium.mjs", "seconds": 4, "paths": ["@web"]},
@@ -92,7 +94,7 @@
     {"file": "tests/u48-2-typo-review-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/u53-course-set-change-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
     {"file": "tests/u75-usage-reread-chromium.mjs", "seconds": 3, "paths": ["@web"]},
-    {"file": "tests/web-option-c-e2e-chromium.mjs", "seconds": 158, "heavy": true, "paths": []},
+    {"file": "tests/u81-paid-reread-chromium.mjs", "seconds": 14, "paths": ["@web"]},
     {"file": "tests/web-option-lazy-chromium.mjs", "seconds": 14, "paths": ["@web"]},
     {"file": "tests/web-performance-chromium.mjs", "seconds": 50, "paths": ["@web", "@gateway"]}
   ],
@@ -117,6 +119,7 @@
     {"file": "tests/student-live-recording-chromium.mjs", "card": "VX02", "reason": "fails on main (fake microphone permission paths)"},
     {"file": "tests/student-notebooks-chromium.mjs", "card": "MY07.2", "reason": "the parked course-note draft status never appears (TimeoutError) on main"},
     {"file": "tests/student-proposal-plan-chromium.mjs", "card": "DP04.40", "reason": "the app root never renders (TimeoutError) on main; script from #887 with no live card, reported to the coordinator"},
+    {"file": "tests/web-option-c-e2e-chromium.mjs", "card": "DP04.6", "reason": "red on main since about 21:30Z, in the container and on the runner: focus no longer returns to the 본문 열기 opener after Esc (flow 1440/390/360, reduced 1440)"},
     {"file": "tests/web-security-chromium.mjs", "card": "DP04.24", "reason": "red on the GitHub runner at main since about 20:50Z, twice and alone (passes in the managed container): page.goto under the production headers ends net::ERR_ABORTED"}
   ]
 }

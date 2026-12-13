@@ -15,9 +15,10 @@ import { r2ObjectStore, type R2BucketLike } from "../../collector/src/r2-object-
 import type { BrowserAuthEnv } from "./browser-auth.js";
 import { readAppSession, sessionCookie } from "./browser-auth.js";
 import type { CollectorBindingLike } from "./collector-overview.js";
-import { readBoundCourseSources } from "./course-notices.js";
+import { removedItemIds, readBoundCourseSources } from "./course-notices.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
-import type { GatewayEnv as OverviewEnv } from "./student-overview.js";
+import { readbackSchema, type GatewayEnv as OverviewEnv } from "./student-overview.js";
+import type { CalendarEventDisplay } from "../../../packages/contracts/src/workspace-calendar.js";
 import { readStudentLectureNotices } from "./student-lecture-notices.js";
 
 type Owner = { tenantId: string; userId: string };
@@ -80,6 +81,22 @@ export class StudentCalendar {
       (previous.data.kind === "notice" || previous.data.kind === "assignment");
   }
 
+  /** U86: what the student's own calendar shows for an exported event: the course's display name from the overview and the
+   *  item's title from the stored original the event was read from. Either is null when it cannot be shown truthfully. */
+  async describe(owner: Owner, event: CalendarEventData, authorize: () => Promise<void>): Promise<CalendarEventDisplay> {
+    const [original, overview] = await Promise.all([
+      sameTenantRef(event.source, owner.tenantId) ? this.originals.readObserved(owner, event.source).catch(() => null) : null,
+      this.overview.readOverview(owner.tenantId, owner.userId).catch(() => null),
+    ]);
+    await authorize();
+    const item = original?.data;
+    const itemTitle = item?.courseKey === event.courseKey && item.itemId === event.itemId ? item.title.trim() || null : null;
+    const parsed = readbackSchema.safeParse(overview);
+    const course = parsed.success && parsed.data.tenantId === owner.tenantId && parsed.data.userId === owner.userId
+      ? parsed.data.courses.find(c => c.id === event.courseKey) : undefined;
+    return { courseName: course?.name.trim() || null, itemTitle };
+  }
+
   enqueue(owner: Owner, receipt: StudentCollectionResult, authorize: () => Promise<void>) {
     return this.queue.enqueue(owner, receipt, authorize);
   }
@@ -107,25 +124,45 @@ export class StudentCalendar {
     const comparisons = await readStudentLectureNotices({ bucket: this.bucket, owner, overview: this.overview,
       authorize, receipt: () => this.latestReceipt(owner), cursor: comparisonCursor });
     const lectureComparisons = await comparisons.fence() ? comparisons.page : { items: [], cursor: null, state: "unavailable" as const };
+    const removed = this.removals(owner);
     const visible = await Promise.all(page.events.map(async (event, i) => {
       if (!await this.visibleEvent(owner, event, authorize)) return null;
       // DP04.34: the head revision the student is shown, and their decision on it (tenant stays server-side).
       const head = page.heads?.[i];
+      // U57: an event of a deleted item is no longer proposed. A confirmed one stays, flagged for the student to review.
+      const gone = await removed(event);
+      if (gone && event.status !== "confirmed" && (head?.decision?.decision !== "confirmed" || head.decisionStale)) return null;
       return { ...event, ref: head ? { artifactId: head.event.artifactId, revisionId: head.event.revisionId } : null,
-        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false };
+        decision: head?.decision ?? null, decisionStale: head?.decisionStale ?? false, ...gone ? { removed: true as const } : {} };
     }));
     await authorize();
     return { events: visible.filter(event => event !== null), cursor: page.cursor, pending: recovering || pending.keys.length > 0, lectureComparisons };
   }
 
+  /** U57: whether an event's item is one the school no longer lists, from the latest complete scan of its course.
+   *  A withdrawal (cancelled) already says why its date went away. */
+  private removals(owner: Owner) {
+    let receipt: Promise<StudentCollectionResult | null> | undefined;
+    const courses = new Map<string, Promise<(itemId: string) => boolean>>();
+    return async (event: CalendarEventData) => {
+      if (event.status === "cancelled") return false;
+      receipt ??= this.latestReceipt(owner);
+      let scan = courses.get(event.courseKey);
+      if (!scan) courses.set(event.courseKey, scan = receipt.then(value => removedItemIds(this.vault, owner, value, { courseKey: event.courseKey })));
+      return (await scan)(event.itemId);
+    };
+  }
+
   /** U33a: the student's visible calendar events, read only (no drain, no extraction), for reminder deadlines. */
   async events(owner: Owner, authorize: () => Promise<void>): Promise<CalendarEventData[]> {
-    const events: CalendarEventData[] = [];
+    const events: CalendarEventData[] = [], removed = this.removals(owner);
     let cursor: string | undefined;
     for (let pages = 0; pages < 20; pages += 1) {
       await authorize();
       const page = await this.action<ListCalendarEventsOutput>(owner, "calendar-apply.list", { cursor });
-      for (const event of page.events) if (await this.visibleEvent(owner, event, authorize)) events.push(event);
+      // U57: a proposal from a deleted item gives no reminder; a confirmed event keeps its reminder until the student acts.
+      for (const event of page.events) if (await this.visibleEvent(owner, event, authorize) &&
+        !(event.status === "proposed" && await removed(event))) events.push(event);
       if (page.cursor === null) return events;
       cursor = page.cursor;
     }

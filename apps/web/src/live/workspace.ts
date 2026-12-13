@@ -110,7 +110,32 @@ export class DraftRequestKeys {
   settle(result: ProofResult): void { if (!(result.status === "failed" && result.unknown)) this.pending = null; }
 }
 
+// U80: POST /api/student/workspace/attempt. After an unknown answer, whether the server holds what THIS attempt asked
+// for (its own idempotency key), so an older receipt is never shown as this attempt's result.
+export type AttemptIdentity =
+  | { operation: "professorDraft"; requestKey: string }
+  | { operation: "driveUpload"; revisionId: string; folderId: string }
+  | { operation: "calendarCreate"; eventKey: string };
+export type AttemptRead = { status: "found"; remoteId: string } | { status: "absent" | "unreadable" };
+export async function readAttempt(identity: AttemptIdentity, fetcher: typeof fetch = fetch): Promise<AttemptRead> {
+  try {
+    const response = await fetcher("/api/student/workspace/attempt", { ...base, method: "POST",
+      headers: { accept: "application/json", "content-type": "application/json" }, body: JSON.stringify(identity),
+      signal: AbortSignal.timeout(10_000) });
+    const data = response.ok ? await response.json() as { status?: unknown; remoteId?: unknown } : null;
+    if (data?.status !== "ok") return { status: "unreadable" };
+    if (data.remoteId === null) return { status: "absent" };
+    return typeof data.remoteId === "string" && data.remoteId ? { status: "found", remoteId: data.remoteId } : { status: "unreadable" };
+  } catch { return { status: "unreadable" }; }
+}
+
 export interface CollectedEvent { eventKey: string; label: string }
+/** U86: an event the Google Calendar export writes — the one rule the picker offers by. A dated, confirmed event the student
+ *  has not set aside (내가 뺌). A 취소 date, a 제안 and an undated event are never written, so they are not offered. */
+export function exportableCalendarEvent(e: Record<string, unknown>): boolean {
+  const decision = (e.decision as { decision?: unknown } | null | undefined)?.decision;
+  return !!e.date && e.status === "confirmed" && decision !== "dismissed";
+}
 /** The first page of the student's collected calendar (the same read the calendar view uses). */
 export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promise<CollectedEvent[] | null> {
   try {
@@ -120,7 +145,7 @@ export async function listCollectedEvents(fetcher: typeof fetch = fetch): Promis
     if (!response.ok) return null;
     const data = await response.json() as { events?: unknown };
     if (!Array.isArray(data.events)) return null;
-    return data.events.flatMap((e: Record<string, unknown>) => typeof e?.eventKey === "string" && e.date
+    return data.events.flatMap((e: Record<string, unknown>) => typeof e?.eventKey === "string" && exportableCalendarEvent(e)
       ? [{ eventKey: e.eventKey, label: `${String(e.date)}${e.time ? " " + String(e.time) : ""} · ${String(e.courseKey ?? "")} · ${String((e.candidate as { text?: unknown } | undefined)?.text ?? "")}` }]
       : []);
   } catch { return null; }

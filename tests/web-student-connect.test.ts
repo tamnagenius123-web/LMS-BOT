@@ -740,7 +740,7 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   ui.form().dispatchEvent(new Event("submit"));
   assert.deepEqual(ui.handle.submission(), { pending: true, answer: null });
   finish(); await flushUi();
-  const settled = { pending: false, answer: { state: "connected", verification: { status: "unavailable", reason: BLOCKED_REASON } } };
+  const settled = { pending: false, answer: { state: "connected", verification: { status: "unavailable", reason: BLOCKED_REASON }, sameAccount: false } };
   assert.deepEqual(ui.handle.submission(), settled);
   assert.deepEqual(seen, [["changing", { pending: true, answer: null }], ["changed", settled]],
     "the gate reads the pending attempt at 'changing' and its answer at 'changed'");
@@ -750,6 +750,52 @@ test("the handle never exposes what was typed: submission() is the attempt's sta
   const copy = ui.handle.submission()!;
   (copy.answer as { state: string }).state = "failed";
   assert.equal(ui.handle.submission()!.answer!.state, "connected", "a caller cannot change what the handle reports");
+});
+
+// U72: whether a verified sign-in is the account this page last read connected, so a course note held across an
+// expired session comes back only to its own student. The login id itself never crosses the handle.
+test("red: sameAccount is true only for a verified answer by the account this page last read connected", async t => {
+  let session: "live" | "expired" = "live", answerId = "test-student", answerStatus: "verified" | "unavailable" = "verified";
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    if (path === "/api/student/connect") {
+      session = "live";
+      return Response.json(view({ state: "connected", loginId: answerId, credential: "sealed", verification: { status: answerStatus, reason: answerStatus === "verified" ? null : BLOCKED_REASON } }));
+    }
+    if (session === "expired") return Response.json({ status: "sign_in_required" }, { status: 401 });
+    return Response.json(view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } }));
+  });
+  const ui = mountUi([]);
+  await flushUi();
+  const signIn = async (loginId: string) => {
+    session = "expired";
+    ui.handle.reload(); await flushUi(); // the expired session's read forgets the connected view
+    ui.handle.openForm();
+    answerId = loginId;
+    ui.input("loginId").value = loginId; ui.input("password").value = "typed-secret";
+    ui.form().dispatchEvent(new Event("submit"));
+    await flushUi();
+    return ui.handle.submission()?.answer?.sameAccount;
+  };
+  assert.equal(await signIn("test-student"), true, "the same student signing in again");
+  assert.equal(await signIn("test-other-student"), false, "another account");
+  assert.equal(await signIn("test-other-student"), true, "the account read last is now the other one");
+  answerStatus = "unavailable";
+  assert.equal(await signIn("test-other-student"), false, "an unverified answer is never the same account");
+  const exposed = JSON.stringify(ui.handle.submission());
+  assert.doesNotMatch(exposed, /test-student|test-other-student|loginId|typed-secret/);
+});
+
+test("red: with no connected account read on this page, a verified sign-in is not the same account", async t => {
+  t.mock.method(globalThis, "fetch", async (path: string) => path === "/api/student/connect"
+    ? Response.json(view({ state: "connected", loginId: "test-student", credential: "sealed", verification: { status: "verified", reason: null } }))
+    : Response.json({ status: "sign_in_required" }, { status: 401 }));
+  const ui = mountUi([]);
+  await flushUi();
+  ui.handle.openForm();
+  ui.input("loginId").value = "test-student"; ui.input("password").value = "typed-secret";
+  ui.form().dispatchEvent(new Event("submit"));
+  await flushUi();
+  assert.equal(ui.handle.submission()?.answer?.sameAccount, false);
 });
 
 test("연결 해제 drops the last submit's answer before it tells core: submission() is null from 'changing' on", async t => {
