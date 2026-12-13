@@ -11,7 +11,7 @@ import { studyPageLink } from "../../live/study-view.js";
 import type { Block, BlockView, BlockType, Change, MaterialView, NoteOp, NotePageView, ProposalKind, Source, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
 import { HOLD_HINT, noteAgentHtml } from "./live-state.js";
-import { $, $$, anim, closest, done, E, esc, flip, h, I, keepFocus, must, reduced, reel, srcLine, viewTransition, wait } from "./kit.js";
+import { $, $$, anim, closest, done, E, esc, flip, h, I, keepFocus, must, reduced, reel, replaceAddress, srcLine, viewTransition, wait } from "./kit.js";
 
 const SLASH: [BlockType, string, string][] = [["p", "텍스트", "T"], ["h2", "제목 2", "H2"], ["h3", "제목 3", "H3"], ["todo", "할 일", "☐"], ["toggle", "토글", "▸"], ["callout", "콜아웃", "!"], ["quote", "인용", "❝"], ["divider", "구분선", "—"], ["ai", "AI 블록 · 에이전트에게", "AI"]];
 const EDITABLE: BlockType[] = ["p", "h1", "h2", "h3", "todo", "toggle", "callout", "quote"];
@@ -24,6 +24,10 @@ export function initNotes(app: AppC): ViewMod {
   let cur = "", self = false, dirty = true, holdDone = false, wantFocus: { id: string; end: boolean } | null = null;
   /** The route asked for #notes/study (live has no study page, so the empty page names the draft). */
   let askedStudy = false;
+  // U117: a note the settled data does not have. `wanted` is an id asked for while the data is still loading (it waits);
+  // `gone` is the line shown with the default page until the student navigates again; keepGone carries it across the
+  // hashchange that our own location.replace fires; focusGone moves focus to the line on the next render.
+  let wanted: string | null = null, gone = "", keepGone = false, focusGone = false;
   let slash: { blockId: string; menu: HTMLElement; i: number; list: typeof SLASH } | null = null;
   let ask: { afterId: string | null; replaceId: string | null } | null = null;
   const seenAI = new Set<string>(), streaming = new Set<string>();
@@ -35,6 +39,18 @@ export function initNotes(app: AppC): ViewMod {
    *  (V-13: only while a draft exists; with none it opens the default note). */
   const defaultPage = () => m().study.state === "draft" && m().notes.pages[m().study.noteId] ? m().study.noteId : m().notes.defaultId;
   const pageId = () => cur || defaultPage();
+  const known = (id: string) => !!(m().notes.pages[id] || (id.startsWith("mat-") && m().materials.some(x => "mat-" + x.id === id)));
+  /** Live note pages exist only for courses in a ready timetable, and the study page waits for the drafts read. */
+  const settled = () => !app.live() || (m().availability.courses.state === "ok" && m().availability.study.state !== "loading");
+  /** Says the note is not there and replaces the stale address (no new history entry; Back goes to where the student
+   *  was). Focus moves to the line only when it was in this view or nowhere, never out of the palette or a dialog. */
+  function declareGone() {
+    const active = document.activeElement;
+    focusGone = !active || active === document.body || !!active.closest("#v-notes");
+    gone = "이 노트는 없어요 · 기본 노트를 보여 드려요";
+    ctx.ui.announce(gone);
+    replaceAddress("#notes", () => app.view === "notes" && !!gone && (keepGone = true));
+  }
   const page = (): NotePageView | undefined => m().notes.pages[pageId()];
   /** Live has no study note (noteId ''), so an empty page id is never the study page. */
   const isStudy = () => !!m().study.noteId && pageId() === m().study.noteId;
@@ -157,7 +173,7 @@ export function initNotes(app: AppC): ViewMod {
   function render() {
     closeSlash();
     const vm = m(), x = mat(), study = isStudy(), pg = page();
-    if (!x && !pg) { cur = vm.notes.defaultId; }
+    if (!x && !pg) { if (cur && cur !== vm.notes.defaultId && !askedStudy && settled()) declareGone(); cur = vm.notes.defaultId; }
     const p = mat() ? null : page();
     const course = p?.course;
     const sw = x ? "lilac" : course?.swatch ?? "mint";
@@ -200,7 +216,7 @@ export function initNotes(app: AppC): ViewMod {
     must("#v-notes").innerHTML = `<div class="nt">
       <nav class="ntree" aria-label="노트 목록">${treeHTML(vm)}</nav>
       <div class="npage-wrap"><div class="cover c-${sw}"><span class="big" aria-hidden="true">${esc(big)}</span></div>
-        <div class="c-next-study" id="c-next-study"></div>
+        ${gone ? `<p class="t-cap live-gone" tabindex="-1">${esc(gone)}</p>` : ""}<div class="c-next-study" id="c-next-study"></div>
         <article class="npage" id="c-npage">
           <div class="pico c-${sw}">${esc(icon)}</div>
           <h1 class="t-page ptitle" ${p && !study ? 'contenteditable="true"' : ""} spellcheck="false" id="c-n-title">${esc(title)}</h1>
@@ -208,6 +224,7 @@ export function initNotes(app: AppC): ViewMod {
           <div class="blocks" id="c-blocks">${body}</div>${confirm}
         </article></div>
       <aside class="nmargin" aria-label="여백">${marginHTML(vm)}</aside></div>`;
+    if (focusGone) { focusGone = false; $<HTMLElement>("#v-notes .live-gone")?.focus(); }
     // SK06.1: what to study next (live only); re-mounted with every render of the notes view.
     nextStudyOff?.(); const nextStudy = ctx.ui.renderNextStudy?.(must("#c-next-study")); nextStudyOff = nextStudy || undefined;
     if (ctx.ui.renderStudyDrafts?.(must("#c-npage"))) { holdKeys(must("#c-npage")); mountRatings(must("#c-npage")); mountStudySlides(must("#c-npage")); dirty = false; return; }
@@ -525,6 +542,9 @@ export function initNotes(app: AppC): ViewMod {
   function pop(el: HTMLElement) { anim($(".cbox", el), [{ transform: "scale(.82)" }, { transform: "scale(1)" }], { dur: 510, ease: E.success }); }
 
   function show(sub: string | null) {
+    if (keepGone && !sub) keepGone = false; else gone = "";
+    wanted = null;
+    if (sub && sub !== "study" && !known(sub)) { if (settled()) { declareGone(); sub = null; } else wanted = sub; }
     const next = sub && (m().notes.pages[sub] || (sub.startsWith("mat-") && m().materials.some(x => "mat-" + x.id === sub))) ? sub : sub === "study" ? m().study.noteId : defaultPage(); // pinned at open, so confirming the draft does not swap the page underneath
     const changed = next !== cur || (app.live() && askedStudy !== (sub === "study"));
     cur = next; ask = changed ? null : ask; askedStudy = sub === "study";
@@ -537,6 +557,12 @@ export function initNotes(app: AppC): ViewMod {
       if (!c.scopes.some(s => ["notes", "agent", "study", "materials", "board", "review", "run"].includes(s))) return;
       if (self) return; // the student's own typing: the DOM already shows it
       if (app.view !== "notes") { dirty = true; return; }
+      // U117: an id asked for while loading opens once it is there, or is declared gone once the data settles without it
+      if (wanted) {
+        const w: string = wanted;
+        if (known(w)) { show(w); return; }
+        if (settled()) { wanted = null; declareGone(); keepFocus(sec, render); return; }
+      }
       if (c.scopes.includes("study") && isStudy()) {
         const prog = $("#c-n-prog"); const before = prog?.textContent;
         keepFocus(sec, render); const p2 = $("#c-n-prog"); if (p2 && before && before !== vm.study.label) { p2.textContent = before; reel(p2, vm.study.label); }
@@ -547,7 +573,7 @@ export function initNotes(app: AppC): ViewMod {
         keepFocus(sec, render); const p2 = $("#c-n-prog"); if (p2 && before && x) { const to = `${x.read.length}/${x.analysis.units.length}`; if (to !== before) { p2.textContent = before; reel(p2, to); } }
         return;
       }
-      if (pageId().startsWith("mat-") && !mat()) { cur = ""; }
+      if (pageId().startsWith("mat-") && !mat()) { cur = ""; declareGone(); }
       const focused = document.activeElement?.closest<HTMLElement>(".blk[data-b]")?.dataset.b;
       const before = new Map($$("#c-blocks .blk[data-b]").map(b => [b.dataset.b ?? "", b.getBoundingClientRect()]));
       keepFocus(sec, render);
