@@ -177,7 +177,7 @@ export function boot(input: BootInput): AppContext {
     };
     routeListeners.add(onSettings);
     go("settings");
-  });
+  }, live?.continuity ? epoch => live.continuity!(epoch) : undefined); // U110: 원문 보기 held across a hide
   dialogsRef = dialogs;
   if (live) document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("[data-student-inbox-source], [data-student-inbox-next], [data-student-inbox-filter]") : null;

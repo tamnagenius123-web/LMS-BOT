@@ -49,11 +49,12 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   const requests = ids, lifetime = new AbortController();
   let refined: AssignmentDraft | null = null, refineId = "", saveRefinedId = "";
   let draft: AssignmentDraft | null = null, saved: SavedAssignmentNote | null = null, saveId = "";
-  const current = () => !lifetime.signal.aborted && !doc.hidden && isCurrent();
+  // U110: a hidden tab keeps the draft (the student checks the LMS original in another tab); 원문 보기 masks it until the
+  // same account is confirmed, and an account change, pagehide or closing the dialog still disposes it
+  const current = () => !lifetime.signal.aborted && isCurrent();
   const dialog = parent.closest("dialog");
   function dispose() {
     lifetime.abort(); draft = refined = saved = null; section.replaceChildren(); section.remove();
-    doc.removeEventListener("visibilitychange", visibility);
     doc.removeEventListener(ACCOUNT_CHANGED_EVENT, dispose);
     doc.defaultView?.removeEventListener("pagehide", dispose);
     dialog?.removeEventListener("close", dispose);
@@ -82,8 +83,6 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     status.textContent = "이 초안은 이미 내 강의 노트로 저장됐고, 그 노트가 다른 곳에서 바뀌었어요. 바뀐 노트를 덮어쓰지 않았어요 · 설정의 강의 노트에서 확인해 주세요.";
     return true;
   }
-  function visibility() { if (doc.hidden) dispose(); }
-  doc.addEventListener("visibilitychange", visibility);
   doc.defaultView?.addEventListener("pagehide", dispose);
   dialog?.addEventListener("close", dispose);
   // DP04.27: drafts are held for this account only; another account takes them away with the dialog.
