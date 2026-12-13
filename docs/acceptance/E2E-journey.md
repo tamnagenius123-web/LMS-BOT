@@ -8,7 +8,7 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 - **works:** a `must` passes through the real routes.
 - **target:** a pending assertion naming its blocker.
 
-**Measured at:** base `42afd012` plus this PR, all modes (flow at 1440/390/360, reduced motion, keyboard, offline): **157/181 ok, 0 failed, 24 pending.** The pending count is 6 targets × 4 flow runs.
+**Measured at:** base `9d7ab112` plus this PR, all modes (flow at 1440/390/360, reduced motion, keyboard, offline): **162/186 ok, 0 failed, 24 pending.** The pending count is 6 targets × 4 flow runs: DP04.5, #1037, #1035, #1060, #832, and the Google OAuth owner block.
 
 | # | Step | Route(s) | Status | Blocker |
 |---|---|---|---|---|
@@ -30,7 +30,7 @@ The owner's main goal is one real-service journey. **Test:** `tests/web-option-c
 | 16 | Recording → textbook pages (F4) | — | target | Owner decision on student-uploaded materials: #832 |
 | 17 | 설정: today's usage, never an invented figure | `/api/student/usage` | works (tightened) | — |
 | 18 | 설정: AI key register/check | `/api/student/ai-key` | target | No live UI (preview-only BK05.2): #1035 |
-| 19 | 설정: Google Workspace connect and proof | `/api/student/workspace*` | target | No live UI, GW06.2 unclaimed: #1036 |
+| 19 | 설정: Google Workspace panel (status), then connect and proof | `/api/student/workspace-proof`, `/workspace/connect`, `/workspace/proof/*` | works (status, honest 사용 불가/연결 안 됨), target for the connect | UI mounted by GW06.2 (#1007, so #1036 is resolved); a real connect needs the registered Google OAuth app (owner block, ROUND4_DELTA §6) |
 | 20 | Later round: school login expired → reauth_required, then re-auth | `/api/student/collect`, `/connect` | works | — |
 
 **Harness change:** the context route now forwards `request.postDataBuffer()` instead of `postData()`, so binary bodies such as WAV uploads reach the gateway intact. JSON bodies are unchanged. Chromium launches with its fake media device for the live-recording step. `tests/student-lectures-fixture.ts` exports `lecturePublisher` and `seedLectureChain` (the same media chain its own `seed()` now delegates to), so the journey reuses it instead of a copy.

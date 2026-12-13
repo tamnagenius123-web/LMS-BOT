@@ -71,8 +71,16 @@ export async function settingsSteps({ s, page, must, target, reply, snap, course
   await target("#1035", "settings: the student can register and check their own AI key (/api/student/ai-key)", async () => {
     assert.ok(s.count("GET /api/student/ai-key") + s.count("POST /api/student/ai-key") > 0, "no live UI calls /api/student/ai-key");
   });
-  await target("#1036 GW06.2", "settings: Google Workspace (Drive/Gmail/Calendar) can be connected and its proof read back", async () => {
-    assert.ok([...s.counts.keys()].some(k => k.includes("/api/student/workspace")), "no live UI calls /api/student/workspace");
+  // GW06.2 (#1007) mounted the Google Workspace panel in option C; a real Google connect needs the registered OAuth app.
+  const ws = page.locator("section.set-ws");
+  await must("settings: the Google Workspace panel reads its status through the gateway and claims no connection here", async () => {
+    await ws.waitFor();
+    assert.ok(s.count("GET /api/student/workspace-proof") >= 1, "the panel read /api/student/workspace-proof");
+    assert.match(await ws.innerText(), /사용 불가|연결 안 됨/);
+    assert.doesNotMatch(await ws.innerText(), /연결됨|Google에서 받은 실행 기록/);
+  });
+  await target("owner: Google OAuth app (ROUND4 §6)", "settings: Google connect completes and a Drive/Gmail/Calendar proof records a Google receipt", async () => {
+    assert.match(await ws.innerText(), /연결됨/, "no registered Google OAuth client in this environment");
   });
 }
 
