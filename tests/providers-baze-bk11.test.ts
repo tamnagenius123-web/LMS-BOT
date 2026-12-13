@@ -13,6 +13,8 @@ import { masterKeyFromBase64 } from "../packages/vault/src/credentials.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
 import { ProviderCredentialVault } from "../packages/vault/src/provider-credentials.js";
+import { unwrapDomainReply } from "../packages/contracts/src/domain-paid.js";
+import { paidReply } from "../workers/gateway/src/durable/domain-paid-funding.js";
 
 // BK11 — the real chat-completions shape of the owner's SSU account.
 // Fixtures are sanitized from live responses taken 2026-12-13
@@ -154,6 +156,21 @@ test("credits exhausted, rate limited and revoked key refuse honestly at zero ch
       const [receipt] = h.meter.receipts(DAY);
       assert.equal(receipt!.status, "settled");
       assert.equal(receipt!.accountedUSD, 0);
+    } finally { h.close(); }
+  }
+});
+
+// BK11.1: the student is told which of the two happened, so the gateway's 402 and 429 cross the Durable Object reply as
+// typed reasons (never the provider's message), still refusals before any charge.
+test("credits exhausted and rate limited cross the typed reply as their own reasons, the provider message never", async () => {
+  for (const [status, code] of [[402, "credits_exhausted"], [429, "rate_limited"]] as const) {
+    const h = harness(() => ({ status, body: { error: { message: "fixture provider text" } } }));
+    try {
+      const reply = await paidReply(() => h.port.generate(request()));
+      assert.deepEqual(reply, { ok: false, code });
+      await assert.rejects(async () => unwrapDomainReply(reply), (e: unknown) =>
+        e instanceof ModelFault && e.code === "budget_wait" && !e.message.includes("fixture provider text")
+        && (e as { limit?: unknown }).limit === code);
     } finally { h.close(); }
   }
 });

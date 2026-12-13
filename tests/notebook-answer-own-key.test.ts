@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { type ModelRequest } from "../packages/contracts/src/model.js";
+import { ModelFault, type ModelRequest } from "../packages/contracts/src/model.js";
+import { unwrapDomainReply } from "../packages/contracts/src/domain-paid.js";
 import { BAZE_CREDITS_URL } from "../packages/providers/src/baze-credits.js";
 import { BAZE_CHAT_URL } from "../packages/providers/src/baze.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
@@ -54,9 +55,14 @@ test("the Secret DO generates notebook answers only on the student's own key and
   // Another task cannot ride the notebook route.
   assert.deepEqual(await f.secret.generateNotebookAnswer(owner, owner, request({ requestId: "nb-2", task: "summary-notes" })),
     { ok: false, code: "invalid_input" });
-  for (const [status, code] of [[402, "budget_wait"], [429, "budget_wait"], [401, "reauth_required"]] as const) {
+  // BK11.1: 402 / 429 cross the reply as their typed reasons; unwrapped they are still budget_wait, so the notebook's
+  // verified-passages fallback is unchanged.
+  for (const [status, code, fault] of [[402, "credits_exhausted", "budget_wait"], [429, "rate_limited", "budget_wait"],
+    [401, "reauth_required", "reauth_required"]] as const) {
     f.setStatus(status);
-    assert.deepEqual(await f.secret.generateNotebookAnswer(owner, owner, request({ requestId: "nb-" + status })), { ok: false, code });
+    const refused = await f.secret.generateNotebookAnswer(owner, owner, request({ requestId: "nb-" + status }));
+    assert.deepEqual(refused, { ok: false, code });
+    assert.throws(() => unwrapDomainReply(refused), (e: unknown) => e instanceof ModelFault && e.code === fault);
   }
 });
 
