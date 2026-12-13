@@ -57,7 +57,7 @@ export function shellHTML(live = false): string {
           <button class="icon-btn" id="c-top-search" type="button" aria-label="찾기 (⌘K)">${I.search}</button>
         </div>
       </header>
-      <div class="views" id="c-views">
+      <div class="views" id="c-views" tabindex="-1">
         ${VIEWS.map(v => `<section class="view" data-view="${v}" id="v-${v}" aria-label="${TITLES[v]}"></section>`).join("")}
       </div>
     </main>
@@ -71,10 +71,22 @@ export function shellHTML(live = false): string {
   <div class="toasts" id="c-toasts" aria-live="polite"></div>`;
 }
 
+/** The agent as core's availability.agent states it (live-model: ok once the student's generation route is ready).
+ *  One reader for the top-bar pill, the ⌘J panel, ⌘K and 설정, so no surface says 연결 전 while core says ready.
+ *  Preview: the story's scripted agent is always available. */
+export interface AgentState { tone: "ok" | "unavailable" | "checking"; word: string; reason: string }
+export function agentState(m: ViewModel): AgentState {
+  const a = m.availability.agent;
+  if (m.source !== "live") return { tone: "ok", word: "제안 가능", reason: a.reason };
+  if (m.loading || a.state === "loading") return { tone: "checking", word: "확인 중", reason: a.reason || "에이전트 상태를 확인하고 있어요" };
+  if (a.state === "ok") return { tone: "ok", word: "제안 요청 가능", reason: a.reason };
+  return { tone: "unavailable", word: "연결 전", reason: a.reason };
+}
+
 /** What the agent is doing right now, from the model (never a made-up transcription); the ⌘J panel's 지금 line. */
 export function agentNow(m: ViewModel): { label: string; t: string; working: boolean } {
-  // live: no agent runs yet, so it never claims to be working or resting until a scheduled run
-  if (m.source === "live") return { label: m.loading ? "학생 계정 확인 중" : "에이전트 연결 전", t: "", working: m.loading };
+  // live: no agent run is reported, so it never claims to be working or resting until a scheduled run
+  if (m.source === "live") return { label: m.loading ? "학생 계정 확인 중" : `에이전트 ${agentState(m).word}`, t: "", working: m.loading };
   const hand = m.run.handoff.phase, busy = m.courses.find(c => c.status === "collecting" || c.status === "verifying");
   if (m.loading) return { label: "수집 중 · 끝난 과목부터", t: m.run.ratio, working: true };
   if (hand === "verifying") return { label: "확인 중 · 로그인 세션", t: m.run.ratio, working: true };
@@ -115,6 +127,52 @@ export function lmsSession(m: ViewModel): { tone: "ok" | "need" | "run" | "unkno
     case "unknown": return { tone: "unknown", word: "확인 못 함" };
   }
 }
+/** The student account as one state for 설정, the sidebar account row and ⌘J. Live: read from core's account need
+ *  (live-model needsFor names each connection outcome with a stable id); `action` is set only where a control works:
+ *  'connect' opens core's connection gate, 'settings' the account panel's own 다시 확인. needs_user_action has no app
+ *  hand-off yet (issue #833), so it gets precise guidance and no button. */
+export interface AccountState { tone: "ok" | "need" | "checking" | "unknown"; word: string; guide: string; action: "connect" | "settings" | null; label: string }
+export function accountState(m: ViewModel): AccountState {
+  if (m.source !== "live") {
+    const s = lmsSession(m);
+    return { tone: s.tone === "run" ? "checking" : s.tone, word: `미리보기 · LMS 세션 ${s.word}`, guide: "데모는 실제 계정과 연결되지 않아요.", action: null, label: "" };
+  }
+  const n = m.needs.find(x => x.id.startsWith("need-account-"));
+  if (!n) return m.loading || m.availability.needs.state === "loading"
+    ? { tone: "checking", word: "확인 중", guide: "학생 계정 상태를 확인하고 있어요.", action: null, label: "" }
+    : { tone: "ok", word: "연결됨", guide: "학교 로그인이 확인된 학생 계정이에요.", action: null, label: "" };
+  const label = n.primary; // core's own button wording ('다시 연결하러 가기', '로그인 다시 확인하러 가기' …)
+  switch (n.id) {
+    case "need-account-connect": return { tone: "need", word: "연결 전", guide: `${n.why} · ${n.consequence}`, action: "connect", label };
+    case "need-account-rejected": return { tone: "need", word: "로그인 거부됨", guide: `서버가 알려 준 사유 · ${n.why}`, action: "connect", label };
+    case "need-account-action": return { tone: "need", word: "직접 확인 필요",
+      guide: `${n.why} · 학교 로그인 페이지에서 남은 확인을 직접 마친 뒤, 학생 계정 칸의 다시 확인을 눌러 주세요 · 이 단계를 앱이 이어받는 기능은 아직 없어요`, action: null, label };
+    case "need-account-reauth": case "need-account-relogin": return { tone: "need", word: "다시 인증 필요", guide: `${n.why} · ${n.consequence}`, action: "connect", label };
+    case "need-account-verify": return { tone: "unknown", word: "로그인 확인 못 함", guide: `${n.why} · ${n.consequence}`, action: "connect", label };
+    case "need-account-unreadable": return { tone: "unknown", word: "상태 모름", guide: `${n.why} · ${n.consequence}`, action: "settings", label };
+    default: return { tone: n.key === "account" ? "need" : "unknown", word: n.chip, guide: `${n.why} · ${n.consequence}`, action: n.target.kind === "connect" ? "connect" : "settings", label };
+  }
+}
+
+const usd = (s: string) => s.startsWith("US$") ? s : `US$${s}`;
+const amount = (s: string) => Number(s.replace(/[^0-9.]/g, ""));
+/** The daily usage as core states it, for ⌘J and 설정: settled spend against the configured daily cap on the LCD
+ *  (role=meter, pixel numerals, lime fill only on the dark panel), one segment per route. Only figures core has are
+ *  drawn: no cap → no fill and no 남음; no reading → 모름 with core's reason, never US$0. Core's reason line (day,
+ *  reserved amount) stays below the meter, since the reserved amount is only in that sentence. */
+export function usageHTML(m: ViewModel): string {
+  const u = m.usage, a = m.availability.usage, why = (t: string) => t ? `<p class="t-cap muted use-why">${esc(t)}</p>` : "";
+  if (a.state === "loading") return `<div class="use use-none"><span class="tag line">확인 중</span></div>${why(a.reason)}`;
+  if (a.state !== "ok") return `<div class="use use-none"><span class="tag line">모름</span></div>${why(a.reason)}`;
+  if (!/\d/.test(u.spent)) return `<div class="use use-none"><span class="tag line">${esc(u.spent)}</span></div>${why(a.reason)}`;
+  const capped = /\d/.test(u.limit), pct = Math.round(Math.min(1, Math.max(0, u.fraction)) * 100);
+  const head = `<div class="use-fig"><span class="lcd-num use-spent">${esc(u.spent)}</span><span class="use-cap">${capped ? `/ <span class="num">${esc(u.limit)}</span>` : "한도 정보 없음"}</span></div>`;
+  const bar = capped ? `<div class="use-meter" role="meter" aria-label="오늘 사용량" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-valuetext="정산 ${esc(u.spent)} · 일일 한도 ${esc(u.limit)}">${u.parts.map(p => `<span style="width:${Math.round(Math.min(1, p.fraction) * 1000) / 10}%"></span>`).join("")}</div>` : "";
+  const left = capped ? Math.max(0, amount(u.limit) - amount(u.spent)) : null;
+  const legend = `<div class="use-l">${u.parts.map(p => `<span>${esc(p.label)} <span class="num">${esc(usd(p.amount))}</span></span>`).join("")}${left !== null ? `<span>남음 <span class="num">US$${left.toFixed(2)}</span></span>` : ""}</div>`;
+  return `<div class="use lcd">${head}${bar}</div>${legend}${m.source === "live" ? why(a.reason) : '<p class="t-cap muted use-why">미리보기 · 합성 사용량</p>'}`;
+}
+
 /** The school server did not answer this run at all: no school session can be claimed valid. */
 export const schoolSilent = (m: ViewModel) => m.run.collected === 0 && m.run.counts.failed > 0 && m.run.handoff.phase === "none";
 
@@ -204,11 +262,14 @@ export function initShell(app: AppC) {
     tab.hidden = nc.clear || nc.n === 0;
     const navc = must("#c-nav-count"); navc.textContent = m.source === "live" ? studentInboxBadge(m) : m.inbox.length ? String(m.inbox.length) : ""; navc.hidden = !navc.textContent;
     if (m.source === "live") navc.title = studentInboxLabel(m);
-    const sess = lmsSession(m);
-    const sessText = sess.tone === "need" ? sess.word : `LMS 세션 ${sess.word}`;
+    const sess = lmsSession(m), acct = m.source === "live" ? accountState(m) : null;
+    // live: the account outcome 설정 shows (연결 전 · 로그인 거부됨 · 직접 확인 필요 · 다시 인증 필요 …) until it is
+    // connected, then the LMS session; the dot takes the same tone
+    const sessText = acct && acct.tone !== "ok" ? acct.word : sess.tone === "need" ? sess.word : `LMS 세션 ${sess.word}`;
+    const tone = acct && acct.tone !== "ok" ? acct.tone : sess.tone;
     must("#c-acct-sub").textContent = `연결 · ${sessText}`;
     must("#c-acct").setAttribute("aria-label", m.source === "live" ? `설정 열기 · 내 학생 계정 · ${sessText}` : `연결 열기 · 하린 · ${sessText}`);
-    must("#c-sess").style.background = sess.tone === "ok" ? "" : sess.tone === "need" ? "var(--need)" : "var(--muted)";
+    must("#c-sess").style.background = tone === "ok" ? "" : tone === "need" ? "var(--need)" : "var(--muted)";
     const nx = must<HTMLAnchorElement>("#c-next");
     if (m.source === "live") {
       // live: the timetable knows weekdays and period wording only, so the chip names today's meeting, never a time
@@ -236,7 +297,8 @@ export function initShell(app: AppC) {
     const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
     html.classList.add("c-vt-theme");
     const vt = viewTransition(applyTheme);
-    if (!vt) { html.classList.remove("c-vt-theme"); }
+    // no view transition (reduced motion, or none in this browser): the new theme arrives as the 120ms fade, never a cut
+    if (!vt) { html.classList.remove("c-vt-theme"); anim(must("#c-app"), [{ opacity: 0.55 }, { opacity: 1 }], { dur: 120, ease: E.linear }); }
     else vt.ready.then(() => {
       html.animate({ clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] }, { duration: 520, easing: E.out, pseudoElement: "::view-transition-new(root)" })
         .finished.catch(() => undefined).finally(() => html.classList.remove("c-vt-theme"));
