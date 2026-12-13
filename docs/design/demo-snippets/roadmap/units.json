@@ -7410,7 +7410,7 @@
    "lane": "web",
    "state": "claimed",
    "claim": {
-    "owner": "claude / OR05 lane (now DP04.16) / generation 1 / resources: the option C palette's live free-query path to course search, cited notebook answers and source detail reusing apps/web/src/memory, its Chromium tests at 1440 and 390 with the DP04.8 helper, and root fixes in option C's palette and the memory modules; route and contract changes only as agreed with the orchestrator; excludes board files, workers/gateway/src/index.ts, paid model calls and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
+    "owner": "claude / RAG-08 lane (now DP04.16, then RAG-09) / generation 1 / resources: the option C palette's live free-query path to course search, cited notebook answers and source detail reusing apps/web/src/memory, its Chromium tests at 1440 and 390 with the DP04.8 helper, and root fixes in option C's palette and the memory modules; route and contract changes only as agreed with the orchestrator; excludes board files, workers/gateway/src/index.ts, paid model calls and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
    },
    "block": null,
    "observation": {
@@ -7462,6 +7462,28 @@
     "pr": null
    },
    "implementationScope": "Follow-up to the RAG-07 synthetic evaluation (evals/rag07/REPORT.md, rag07-synthetic-1, unadjudicated): support at the final stage falls from 0.953 after rerank to 0.677 after packing (0.937 to 0.659 on the protected split) while recall@10 and nDCG@10 are unchanged, so the pack stage drops members of multi-source support sets; 34 affected queries are listed in the report. Develop a pack-admission rule on the development split only with the RAG-08 matched-input runner; candidates are admitting the remaining members of a multi-source group together and a relative score cut in place of the fixed 0.2. Activate it only through the RAG-08 append-only preset log, and only with zero regressions on the development split across support, correct abstention, unnecessary abstention and forbidden citations; the immutable dimensions RAG-08 guards (model, profile, payer, price, cap, eligibility, deletion, grounding, protected groups) stay fixed. Confirm once on the protected split, reported separately and never used for tuning. Sample sufficiency stays SPEC-UNDECIDED as on RAG-08; the result is synthetic and unadjudicated. No paid call; the dense arms stay optional pending the owner's OpenRouter evaluation-spend decision.",
+   "evidence": [],
+   "followUps": []
+  },
+  {
+   "unit_id": "DP04.19",
+   "version": "1.5.0",
+   "title": "Option C session and account lifecycle across tabs and time: an app session that expires mid-action, sign-out or account switch in another tab, a revoked AI key and a device waking after hours",
+   "predecessors": [
+    "DP04.5",
+    "DP04.8"
+   ],
+   "lane": "web",
+   "state": "claimed",
+   "claim": {
+    "owner": "claude / OR05 lane (now DP04.19) / generation 1 / resources: Chromium tests of the built option C app across two tabs and over time for app-session expiry mid-action, sign-out, disconnect or account switch in another tab, a removed or rejected AI key mid-generation and a long-hidden page, and root fixes in option C and the lane's own gateway session modules as agreed with the orchestrator; shared live core fixes go through the DP04.17 lane; excludes board files, workers/gateway/src/index.ts unless the token is granted, and deployment; expires 2026-12-16T16:00:00Z; base 861ae90f"
+   },
+   "block": null,
+   "observation": {
+    "sequence": 0,
+    "pr": null
+   },
+   "implementationScope": "Owner direction 2026-12-13: drive option C (the default v3 design) to a real-service end-to-end flow and build the UI/UX each step needs across many situations. DP04.8-DP04.14 inject one failure into one request in one tab; DP03.1 binds the timetable to the current student across account changes. No unit drives what a real student's session does over time and across tabs. Drive the built option C app in Chromium, with two tabs of one browser context where the scenario needs them, through: the app session expiring between loading a view and acting on it (a draft save, a rating, a collection run, an export); signing out, disconnecting or switching to another student in one tab while another tab is open; the student's own AI key being removed or rejected while a generation is in flight; and the page returning from hours hidden (sleep or a background tab) with stale data on screen. Assert that no tab keeps showing or acting on another student's data after a switch; that an action refused for an expired session says so in Korean, keeps the student's unsent input and offers sign-in, not a generic error; that stale data is marked or refreshed on return rather than presented as current; and that no token, key or tenant identifier reaches the page or console. Fix at the root: option C and the shared live core through the DP04.17 lane (the DP04.8 core writer), and gateway session handling in the lane's own modules as agreed with the orchestrator. Synthetic fixtures only; no deployment.",
    "evidence": [],
    "followUps": []
   }
