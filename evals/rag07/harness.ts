@@ -78,6 +78,10 @@ function metrics(rows: QueryResult[]): Metrics {
 function macro(slices: Metrics[]): Metrics {
   return Object.fromEntries(METRICS.map(m => [m, round(mean(slices.map(s => s[m])))])) as Metrics;
 }
+/** The overall macro over families for any subset of an arm's rows (same code as `overall`). */
+export function summarizeRows(rows: readonly QueryResult[]): Metrics {
+  return macro(CORPUS_FAMILIES.map(f => metrics(rows.filter(r => r.family === f))));
+}
 
 type RunKind = "surface" | "sidecar" | "plan" | "rerank" | "pack" | "dense" | "hybrid-dense";
 /** RAG-08 stage limits as the harness applies them; the defaults reproduce the shipped RAG-05/06 constants. */

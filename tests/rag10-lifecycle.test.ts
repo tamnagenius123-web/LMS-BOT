@@ -60,3 +60,15 @@ test("the evaluation never ranks a learner entry production would not admit", as
     for (const q of arm.queries) assert.ok(!q.ranking.some(id => ineligible.has(id)), `${arm.id} ${q.id}`);
   }
 });
+
+test("design-excluded cases are adjudicated in the report, not relabelled in the corpus", async () => {
+  const { DESIGN_EXCLUDED } = await import("../evals/rag07/report.js");
+  assert.deepEqual(DESIGN_EXCLUDED.map(d => d.id), ["W16", "W17", "W24"]);
+  const corpus = loadEvalCorpus();
+  // The labels stay as written (rag07-synthetic-1): each still expects its non-confirmed support.
+  for (const id of ["W16", "W17", "W24"]) {
+    const q = corpus.queries.find(x => x.id === id)!;
+    assert.ok(q.supports.flat().some(([source]) => corpus.sources.find(s => s.id === source)!.status !== "confirmed"), id);
+  }
+  assert.equal(corpus.revision, "rag07-synthetic-1");
+});

@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadEvalCorpus } from "./corpus.js";
 import type { DenseRun } from "./dense.js";
-import { runEvaluation, type EvalReport, type Metrics, type QueryResult } from "./harness.js";
+import { runEvaluation, summarizeRows, type EvalReport, type Metrics, type QueryResult } from "./harness.js";
 import { loadDenseRun } from "./run-paid.js";
 
 // RAG-07 report: the committed, deterministic summary of one harness run (memo §5.3). It names failing queries by id,
@@ -18,6 +18,15 @@ const NOT_MEASURED = [
   "acceptance quality: the corpus is synthetic and not adjudicated by two Korean-speaking annotators over authorized sources",
 ];
 
+/** Adjudication (RAG-10): queries whose labelled support the design rules out of retrieval. Labels are not edited here;
+ *  a relabelled evaluation-set revision (rag07-synthetic-2) is proposed for a later unit. */
+export const DESIGN_EXCLUDED = Object.freeze([
+  { id: "W16", why: "asks for a past preference: history is answered from retained episodes, not superseded learner entries (LEARNER_MEMORY_ADDENDUM §History, line 205)" },
+  { id: "W17", why: "asks for a proposed entry: unconfirmed hypotheses are excluded from personalization and reviewed on the pending-memories surface, not retrieved (retrievableLifecycle; LEARNER_MEMORY_ADDENDUM lines 136 and 207)" },
+  { id: "W24", why: "asks for proposed and contested entries: unconfirmed hypotheses are excluded from personalization and reviewed on the pending-memories surface, not retrieved (retrievableLifecycle; LEARNER_MEMORY_ADDENDUM lines 136 and 207)" },
+]);
+const EXCLUDED = new Set(DESIGN_EXCLUDED.map(d => d.id));
+
 export function buildReport(run: EvalReport, dense?: DenseRun) {
   const failed = (rows: QueryResult[], f: (r: QueryResult) => boolean) => rows.filter(f).map(r => r.id);
   return {
@@ -25,6 +34,7 @@ export function buildReport(run: EvalReport, dense?: DenseRun) {
     corpusRevision: run.corpusRevision,
     arms: run.arms.map(arm => arm.status === "not-run" ? { id: arm.id, status: arm.status, reason: arm.reason } : {
       id: arm.id, status: arm.status, overall: arm.overall, bySplit: arm.bySplit, byFamily: arm.byFamily,
+      overallDesignExcluded: summarizeRows(arm.queries.filter(r => !EXCLUDED.has(r.id))),
       tokens: arm.tokens, invariants: arm.invariants, abstainThreshold: arm.abstainThreshold,
       failures: {
         supportLost: failed(arm.queries, r => r.expect === "answer" &&
@@ -56,7 +66,11 @@ export function renderReport(report: Rag07Report): string {
     "Metrics are macro-averaged over the eight query families. Abstention uses the shipped 0.2 threshold, not a fitted one.",
     "A forbidden source in the top 10 is a retrieval-stage signal (for abstain queries the distractor is expected to look relevant); it is an error only when an answer cites it.", "",
     "## Arms, overall", "", table(run.map(a => [a.id, a.overall])), "",
-    "## Arms, protected split only", "", table(run.map(a => [a.id, a.bySplit.protected!])), ""];
+    "## Arms, protected split only", "", table(run.map(a => [a.id, a.bySplit.protected!])), "",
+    "## Adjudication: design-excluded cases (labels unchanged)", "",
+    "These queries expect support that the design rules out of retrieval. Their labels are kept as written; a relabelled evaluation-set revision (rag07-synthetic-2) is proposed for a later unit. The table above is primary (as labelled); this one leaves them out.", "",
+    ...DESIGN_EXCLUDED.map(d => `- **${d.id}**: ${d.why}.`), "",
+    table(run.map(a => [a.id, a.overallDesignExcluded])), ""];
   for (const a of run) {
     out.push(`## ${a.id}: by family`, "", table(Object.entries(a.byFamily)), "",
       `Failures: support lost ${a.failures.supportLost.join(", ") || "none"}; forbidden in top-10 ${a.failures.forbiddenInTop10.join(", ") || "none"}; ` +

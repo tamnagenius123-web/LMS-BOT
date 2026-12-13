@@ -24,6 +24,22 @@ A forbidden source in the top 10 is a retrieval-stage signal (for abstain querie
 | sidecar-plan-rerank | 0.897 | 0.794 | 0.875 | 0.904 | 0.194 | 0.697 | 0.213 |
 | sidecar-plan-rerank-pack | 0.897 | 0.794 | 0.875 | 0.648 | 0.194 | 0.697 | 0.213 |
 
+## Adjudication: design-excluded cases (labels unchanged)
+
+These queries expect support that the design rules out of retrieval. Their labels are kept as written; a relabelled evaluation-set revision (rag07-synthetic-2) is proposed for a later unit. The table above is primary (as labelled); this one leaves them out.
+
+- **W16**: asks for a past preference: history is answered from retained episodes, not superseded learner entries (LEARNER_MEMORY_ADDENDUM §History, line 205).
+- **W17**: asks for a proposed entry: unconfirmed hypotheses are excluded from personalization and reviewed on the pending-memories surface, not retrieved (retrievableLifecycle; LEARNER_MEMORY_ADDENDUM lines 136 and 207).
+- **W24**: asks for proposed and contested entries: unconfirmed hypotheses are excluded from personalization and reviewed on the pending-memories surface, not retrieved (retrievableLifecycle; LEARNER_MEMORY_ADDENDUM lines 136 and 207).
+
+| | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| surface-fts | 0.832 | 0.748 | 0.799 | 0.799 | 0.182 | 0.667 | 0.223 |
+| korean-sidecar | 0.946 | 0.852 | 0.928 | 0.928 | 0.220 | 0.694 | 0.183 |
+| sidecar-plan | 0.946 | 0.703 | 0.928 | 0.952 | 0.220 | 0.694 | 0.183 |
+| sidecar-plan-rerank | 0.946 | 0.852 | 0.928 | 0.952 | 0.220 | 0.694 | 0.218 |
+| sidecar-plan-rerank-pack | 0.946 | 0.852 | 0.928 | 0.677 | 0.220 | 0.694 | 0.218 |
+
 ## surface-fts: by family
 
 | | recall@10 | nDCG@10 | support top-10 | support final stage | forbidden in top-10 | correct abstain | unnecessary abstain |
