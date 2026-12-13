@@ -33,6 +33,8 @@ export interface MediaPorts extends DomainWorkerPorts {
   VIDEO_RESOLVER?: VideoResolverPort;
   WORKDIR?: string;
   RELEASE?: string;
+  MEDIA_PART_BYTES?: string;               // LV03 part route (part-route.ts)
+  MEDIA_REQUEST_BODY_LIMIT_BYTES?: string;
 }
 
 export function composeMediaActions(

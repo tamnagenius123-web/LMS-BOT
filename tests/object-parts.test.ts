@@ -4,52 +4,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import {
-  mediaBytesKey, partBroker, PartRefused, R2_MIN_PART_BYTES,
-  type R2MultipartBucketLike, type R2MultipartUploadLike, type R2UploadedPart,
-} from "../packages/vault/src/object-parts.js";
+import { mediaBytesKey, partBroker, PartRefused, R2_MIN_PART_BYTES } from "../packages/vault/src/object-parts.js";
+import { FakeMultipartBucket } from "./fake-multipart-bucket.js";
 import { uploadFileInParts } from "../packages/runtime/src/part-upload.js";
 
-// LV03 — bounded-part media writes. The fake follows R2's multipart rules that matter here:
-// parts other than the last share one size, and complete() assembles parts 1..n in order.
-class FakeMultipartBucket implements R2MultipartBucketLike {
-  objects = new Map<string, Uint8Array>();
-  uploads = new Map<string, { key: string; parts: Map<number, Uint8Array>; aborted: boolean }>();
-  largestPart = 0;
-  async head(key: string) { const o = this.objects.get(key); return o ? { size: o.length } : null; }
-  async delete(key: string) { this.objects.delete(key); }
-  async createMultipartUpload(key: string) {
-    const uploadId = `upload-${this.uploads.size + 1}`;
-    this.uploads.set(uploadId, { key, parts: new Map(), aborted: false });
-    return this.resumeMultipartUpload(key, uploadId);
-  }
-  resumeMultipartUpload(key: string, uploadId: string): R2MultipartUploadLike {
-    const upload = () => {
-      const u = this.uploads.get(uploadId);
-      if (!u || u.key !== key || u.aborted) throw new Error("no such upload");
-      return u;
-    };
-    return {
-      key, uploadId,
-      uploadPart: async (partNumber, value) => {
-        upload().parts.set(partNumber, value.slice());
-        this.largestPart = Math.max(this.largestPart, value.length);
-        return { partNumber, etag: createHash("md5").update(value).digest("hex") };
-      },
-      complete: async (parts: readonly R2UploadedPart[]) => {
-        const chunks = parts.map(p => upload().parts.get(p.partNumber)!);
-        if (chunks.slice(0, -1).some(c => c.length !== chunks[0]!.length)) throw new Error("parts must share one size");
-        const body = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
-        let at = 0;
-        for (const c of chunks) { body.set(c, at); at += c.length; }
-        this.objects.set(key, body);
-        return { size: body.length };
-      },
-      abort: async () => { upload().aborted = true; },
-    };
-  }
-}
-
+// LV03 — bounded-part media writes.
 const config = { partBytes: R2_MIN_PART_BYTES, requestBodyLimitBytes: 8 * 1024 * 1024 };
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
