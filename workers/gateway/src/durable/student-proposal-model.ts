@@ -8,6 +8,11 @@ import { SqlitePaidCounter } from "../../../../packages/vault/src/paid-counter.j
 import type { SqlPort } from "../../../../packages/vault/src/sql.js";
 import { isAppTenant } from "./authority-scope.js";
 import { studentBazeGeneration } from "./student-baze-generation.js";
+import { BAZE_CATALOG_REVISION } from "../../../../packages/contracts/src/model-routing.js";
+import { lastReceiptRow, withSettledCost } from "./settled-call-cost.js";
+
+// MR05 task classes of the student proposal and assignment draft model tasks.
+const TASK_TYPE = { "summary-notes": "study-page", "exam-prep": "problem-set", "form-draft": "essay-draft" } as const;
 
 const usd = z.number().positive().max(5);
 const policySchema = z.strictObject({
@@ -63,11 +68,12 @@ export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<
   if (request.tenantId !== owner || !allowed)
     throw new ModelFault("invalid_input", "invalid student proposal scope");
   // BK11: the student's own gateway key pays first; no operator policy is needed for it.
+  const taskType = TASK_TYPE[request.task as keyof typeof TASK_TYPE], before = lastReceiptRow(sql, owner);
   const own = studentBazeGeneration(sql, env, owner, currentStudent, http);
   if (own) {
     const result = await own.generate(request, async () => currentStudent());
     if (!currentStudent()) throw unavailable();
-    return result;
+    return withSettledCost(sql, owner, before, result, taskType, BAZE_CATALOG_REVISION, request.requestId);
   }
   if (use === "notebook") throw unavailable();
   const { credentials, connection, policy, current } = resolveFunding(sql, env, owner, currentStudent, use);
@@ -82,5 +88,5 @@ export async function generateFundedStudentProposal(sql: SqlPort, env: Readonly<
     maySendOpenAiGeneration: current, audio: { async readChunkAudio() { throw unavailable(); } } }).modelPort(connection);
   const result = await model.generate(request);
   if (!current()) throw unavailable();
-  return result;
+  return withSettledCost(sql, owner, before, result, taskType, policy.priceRevision, request.requestId);
 }

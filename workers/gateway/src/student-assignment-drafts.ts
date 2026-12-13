@@ -12,6 +12,8 @@ import { readAppSession, sessionCookie } from "./browser-auth.js";
 import { readBoundCourseSources } from "./course-notices.js";
 import { authorityName, isAppTenant } from "./durable/authority-scope.js";
 import type { GatewayEnv } from "./index.js";
+import { assignmentDraftRunId } from "../../../packages/contracts/src/task-run.js";
+import { capturing, recordGeneration } from "./task-run-recorder.js";
 import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 const create = z.strictObject({ requestId: browserRefSchema, courseId: timetableCourseKeySchema, assignment: studentNotebookPinSchema });
@@ -100,22 +102,33 @@ export async function handleAssignmentDraft(request: Request, operation: "genera
           const drafts = new StudentAssignmentDrafts(r2ObjectStore(bucket), owner);
           const stub = secrets && isAppTenant(owner.tenantId)
             ? secrets.get(secrets.idFromName(await authorityName("secret", owner.tenantId))) : undefined;
-          const generate = (first?: Awaited<ReturnType<typeof drafts.read>>) =>
-            drafts.generate(intent.courseId, source, intent.requestId, { generate: async modelRequest => {
+          // TF02: each generation that called the model is one TF01 run, rated by its runId.
+          const generate = async (first?: Awaited<ReturnType<typeof drafts.read>>) => {
+            const run = capturing({ generate: async modelRequest => {
               await authorize();
               if (!stub) throw new Refused(503);
               return stub.generateAssignmentDraft(owner.tenantId, owner.userId, modelRequest);
-            } }, authorize, async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
+            } });
+            const draft = await drafts.generate(intent.courseId, source, intent.requestId, run.port, authorize,
+              async () => !!stub && await stub.assignmentDraftReady(owner.tenantId, owner.userId), first);
+            const runId = assignmentDraftRunId(draft.draftHash);
+            await recordGeneration(env, owner, runId, "assignment-draft", run.calls, run.started);
+            return { ...draft, runId };
+          };
           if (operation === "refine") {
             // The first usable draft stays the delivered baseline; the refinement is a later revision (PD01).
-            const first = await drafts.read(intent.courseId, source, intent.draftHash!, authorize);
-            const refined = await generate(first);
+            const stored = await drafts.read(intent.courseId, source, intent.draftHash!, authorize);
+            const first = { ...stored, runId: assignmentDraftRunId(stored.draftHash) };
+            const refined = await generate(stored);
             let delivery = openDelivery({ revisionId: first.draftHash, kind: "first-usable-draft", bodyHash: first.draftHash });
             delivery = applyGates(addRefinement(delivery, { revisionId: refined.draftHash, kind: "refinement", bodyHash: refined.draftHash }),
               checkedGates(refined));
             body = { first, refined, delivery: deliveryStatus(delivery) };
           } else if (intent.draftHash !== undefined) {
-            if (operation === "read") body = await drafts.read(intent.courseId, source, intent.draftHash, authorize, intent.draft, intent.refines);
+            if (operation === "read") {
+              const read = await drafts.read(intent.courseId, source, intent.draftHash, authorize, intent.draft, intent.refines);
+              body = { ...read, runId: assignmentDraftRunId(read.draftHash) };
+            }
             else body = { note: await drafts.save(intent.courseId, source, intent.draftHash, authorize, intent.draft, intent.refines) };
           } else body = await generate();
           return 200;
