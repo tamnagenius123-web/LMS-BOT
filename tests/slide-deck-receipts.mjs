@@ -15,7 +15,7 @@ import { deckFontFaceCss, DECK_FONTS } from "../packages/core/src/slide-fonts.ts
 import { SK03_PROFILE } from "../packages/core/src/slide-profile.ts";
 import { lintTemplate } from "../packages/core/src/slide-template.ts";
 import { SLIDE_TEMPLATES } from "../packages/core/src/slide-templates/index.ts";
-import { courseDeck, dataDeck, photoDeck } from "./slide-deck-fixture.ts";
+import { academicDeck, courseDeck, dataDeck, photoDeck } from "./slide-deck-fixture.ts";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const outDir = process.argv[2];
@@ -24,7 +24,7 @@ mkdirSync(outDir, { recursive: true });
 const origin = "https://deck.invalid";
 // data-focus is shown with its data slide (dataDeck); the other templates render the course deck as is.
 // photo-cover is shown with its source-derived fixture images (photoDeck).
-const deck = process.argv[3] === "data-focus" ? await dataDeck() : process.argv[3] === "photo-cover" ? await photoDeck() : await courseDeck(process.argv[3]);
+const deck = process.argv[3] === "data-focus" ? await dataDeck() : process.argv[3] === "photo-cover" ? await photoDeck() : process.argv[3] === "academic" ? await academicDeck() : await courseDeck(process.argv[3]);
 const template = SLIDE_TEMPLATES[deck.template];
 const tokens = compileDesign(readFileSync("docs/design/sk03-design/DESIGN.md", "utf8"), SK03_PROFILE);
 const fonts = deckFontFaceCss((pkg, file) => readFileSync(`node_modules/${pkg}/${file}`, "utf8"), (pkg, file) => `/fonts/${pkg}/${file}`);
@@ -75,7 +75,7 @@ try {
     const shown = new Set(template.slides[slide.type].map(s => s.slot));
     for (const key of ["kicker", "title", "subtitle", "meta", "index", "desc"]) if (key in slide && shown.has(key) && got.text[key] !== slide[key])
       readbackProblems.push(`${slide.id}.${key} reads back differently`);
-    if (slide.type === "content") slide.bullets.forEach((b, j) => {
+    if (slide.type === "content" || slide.type === "figure") slide.bullets.forEach((b, j) => {
       const g = got.bullets[j];
       if (!g || g.text !== b.text || g.sources.join() !== b.sources.join() || g.cites.join() !== b.sources.join())
         readbackProblems.push(`${slide.id} bullet ${j + 1} or its citations read back differently`);

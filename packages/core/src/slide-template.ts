@@ -8,7 +8,7 @@ export type Box = readonly [x: number, y: number, w: number, h: number];
 export type TextStyle = "display" | "title" | "heading" | "subheading" | "body" | "small" | "caption" | "kicker" | "stat";
 /** Which DeckSpec field a text slot shows. `index` on a content slide is its ordinal ("01"). */
 export type SlotContent = "kicker" | "index" | "title" | "subtitle" | "meta" | "desc" | "bullets" | "footer" | "sources"
-  | "stats" | "chart" | "takeaway";
+  | "stats" | "chart" | "takeaway" | "caption";
 /** A second text pair inside the slot (a stat's label, a chart's category and value labels). */
 export interface SlotLabel { style: TextStyle; color: string }
 /** Each item of the slot sits on its own card: a surface fill with a role radius and no shadow (memo §1.2 Elevation). */
@@ -24,8 +24,9 @@ export interface FillSlot { slot: string; box: Box; fill: string }
 export interface ImageSlot { slot: "image"; box: Box; fit: "cover" | "contain" }
 export type SlotDef = TextSlot | FillSlot | ImageSlot;
 export type CoreSlideType = "cover" | "section" | "content" | "closing";
-/** `data` slides (source-bound stats and a chart) are admitted only by templates that define them. */
-export type SlideType = CoreSlideType | "data";
+/** `data` slides (source-bound stats and a chart) and `figure` slides (SK03.11: a contained, source-bound figure beside
+ *  cited bullets) are admitted only by templates that define them. */
+export type SlideType = CoreSlideType | "data" | "figure";
 export interface ExportClaim { target: "slides" | "pptx"; status: "NOT_RUN"; condition: string }
 
 export interface SlideTemplate {
@@ -36,8 +37,8 @@ export interface SlideTemplate {
   grid: "columns" | "draft";
   maxBullets: number;
   maxClosingSources: number;
-  background: Readonly<Record<CoreSlideType, string>> & { readonly data?: string };
-  slides: Readonly<Record<CoreSlideType, readonly SlotDef[]>> & { readonly data?: readonly SlotDef[] };
+  background: Readonly<Record<CoreSlideType, string>> & { readonly data?: string; readonly figure?: string };
+  slides: Readonly<Record<CoreSlideType, readonly SlotDef[]>> & { readonly data?: readonly SlotDef[]; readonly figure?: readonly SlotDef[] };
   /** Claims are conditional on their target's own readback (SK03.7); nothing is claimed lossless in advance. */
   exportClaims: readonly ExportClaim[];
   /** Recorded deviations from the TEMPLATES.md draft, each with its reason. */
@@ -52,6 +53,7 @@ const contains = (outer: Box, inner: Box) => inner[0] >= outer[0] && inner[1] >=
 const REQUIRED: Readonly<Record<SlideType, readonly SlotContent[]>> = {
   cover: ["kicker", "title", "subtitle", "meta"], section: ["index", "title", "desc"],
   content: ["title", "bullets", "footer"], closing: ["title", "sources"], data: ["title", "stats", "chart", "takeaway", "footer"],
+  figure: ["title", "bullets", "caption", "footer"],
 };
 const LARGE: readonly TextStyle[] = ["display", "title", "heading", "subheading", "stat"]; // ≥24px in DESIGN.md
 const COLUMN_STARTS = Array.from({ length: 12 }, (_, i) => 64 + i * 98);
@@ -84,10 +86,11 @@ export function lintTemplate(t: SlideTemplate, tokens: CompiledTokens): string[]
   };
   for (const type of Object.keys(REQUIRED) as SlideType[]) {
     const slots = t.slides[type], bg = t.background[type];
-    if (type === "data" && slots === undefined && bg === undefined) continue; // the template does not admit data slides
+    if ((type === "data" || type === "figure") && slots === undefined && bg === undefined) continue; // not admitted by this template
     if (slots === undefined || bg === undefined) { problems.push(`${type}: slots and background must be declared together`); continue; }
     role(`${type} background`, bg);
     for (const need of REQUIRED[type]) if (!slots.some(s => isText(s) && s.slot === need)) problems.push(`${type}: missing ${need} slot`);
+    if (type === "figure" && !slots.some(s => isImage(s) && s.fit === "contain")) problems.push(`${t.id}.figure: the figure image must be contain-fit (figures are never cropped)`);
     for (const s of slots) {
       const [x, y, w, h] = s.box, where = `${t.id}.${type}.${s.slot}`;
       if (x < 0 || y < 0 || w <= 0 || h <= 0 || x + w > 1280 || y + h > 720) problems.push(`${where}: leaves the 1280×720 canvas`);

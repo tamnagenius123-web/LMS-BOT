@@ -1,4 +1,5 @@
 import type { SlideTemplate } from "../slide-template.js";
+import { academic } from "./academic.js";
 import { boldTitle } from "./bold-title.js";
 import { dataFocus } from "./data-focus.js";
 import { minimalReport } from "./minimal-report.js";
@@ -10,4 +11,5 @@ export const SLIDE_TEMPLATES: Readonly<Record<string, SlideTemplate>> = {
   [boldTitle.id]: boldTitle,
   [dataFocus.id]: dataFocus,
   [photoCover.id]: photoCover,
+  [academic.id]: academic,
 };
