@@ -120,10 +120,15 @@ export class WorkspaceCalendarSyncService {
     const lease = await this.deps.workspace.leaseAccessToken("calendar");
     const token = lease.accessToken;
     const adopted = new Map<string, string>(); // eventKey -> remote id found by key
+    const purged = new Set<string>(); // linked events Google no longer returns at all: written again by insert
     const plan = await this.plan(events, adopted, async (data, body, hash) => {
       const found = await this.deps.calendar.findByKey(token, settings.calendarId, data.eventKey);
       if (found) adopted.set(data.eventKey, found.id);
       return found;
+    }, async link => {
+      const remote = await this.deps.calendar.get(token, settings.calendarId, link.remoteEventId);
+      if (!remote) purged.add(link.eventKey);
+      return remote !== null && remote.status !== "cancelled";
     });
     const applied: CalendarSyncPlanEntry[] = [];
     const links = new Map(this.loadLinks().map(l => [l.eventKey, l]));
@@ -132,7 +137,7 @@ export class WorkspaceCalendarSyncService {
       const data = events.find(e => e.eventKey === entry.eventKey)!;
       const body = entry.body!;
       const remoteId = links.get(entry.eventKey)?.remoteEventId ?? adopted.get(entry.eventKey) ?? remoteEventIdFor(entry.eventKey);
-      if (entry.action === "create" && !links.has(entry.eventKey) && !adopted.has(entry.eventKey))
+      if ((entry.action === "create" && !links.has(entry.eventKey) && !adopted.has(entry.eventKey)) || purged.has(entry.eventKey))
         await this.deps.calendar.insert(token, settings.calendarId, remoteId, body);
       else
         await this.deps.calendar.patch(token, settings.calendarId, remoteId, body);
@@ -155,7 +160,8 @@ export class WorkspaceCalendarSyncService {
     const lease = await this.deps.workspace.leaseAccessToken("calendar");
     const remote = await this.deps.calendar.get(lease.accessToken, this.loadSettings().calendarId, link.remoteEventId);
     if (!remote) return { eventKey, remoteEventId: link.remoteEventId, present: false, status: null, contentHash: null };
-    return { eventKey, remoteEventId: link.remoteEventId, present: true,
+    // Google keeps an event the user deleted as status "cancelled": it is not on their calendar, so it is not present
+    return { eventKey, remoteEventId: link.remoteEventId, present: remote.status !== "cancelled",
       status: remote.status, contentHash: remote.extendedProperties.private.lmsBotContentHash };
   }
 
@@ -166,7 +172,8 @@ export class WorkspaceCalendarSyncService {
 
   private async plan(events: readonly CalendarEventData[], adopted: Map<string, string>,
     probe?: (data: CalendarEventData, body: GoogleCalendarEventBody, hash: string) =>
-      Promise<{ id: string } | null>): Promise<CalendarSyncPlan> {
+      Promise<{ id: string } | null>,
+    stillThere?: (link: CalendarEventLink) => Promise<boolean>): Promise<CalendarSyncPlan> {
     const links = new Map(this.loadLinks().map(l => [l.eventKey, l]));
     const entries: CalendarSyncPlanEntry[] = [];
     for (const data of events) {
@@ -193,7 +200,14 @@ export class WorkspaceCalendarSyncService {
         continue;
       }
       if (link && link.contentHash === hash && link.state === "confirmed") {
-        entries.push({ eventKey: data.eventKey, action: "unchanged", reason: null, body });
+        // the same content was written before; a write is skipped only while the event is really still in Google
+        // (sync reads it; preview stays offline and trusts the link)
+        if (!stillThere || await stillThere(link)) {
+          entries.push({ eventKey: data.eventKey, action: "unchanged", reason: null, body });
+          continue;
+        }
+        entries.push({ eventKey: data.eventKey, action: "update",
+          reason: "the exported event was deleted or cancelled in Google — written again", body });
         continue;
       }
       if (!link && probe) {

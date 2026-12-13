@@ -13,6 +13,7 @@ import { courseKeyOf, TimetableStore } from "../workers/collector/src/timetable.
 import { timetableOverviewPort } from "../workers/collector/src/student-timetable-overview.js";
 import { NoticeClassificationStore } from "../workers/digest/src/notice-classification.js";
 import gateway from "../workers/gateway/src/index.js";
+import type { StudentConnectionPorts } from "../workers/gateway/src/durable/user-runtime-do.js";
 import { fakeR2Bucket } from "./fake-r2-bucket.js";
 
 async function fixture(t: TestContext) {
@@ -31,12 +32,15 @@ async function fixture(t: TestContext) {
   const state = { actor: owner, verified: true, canRead: true };
   const env = { AUDIT: audit as AuditPort, VAULT: bucket, STUDENT_OVERVIEW: timetableOverviewPort(timetable, term),
     APP_SESSIONS: { async readSession() { return { ...state.actor, ...(state.verified ? { studentMemoryVerified: true as const } : {}),
-      enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } } };
-  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string; dueAt?: string } = {}) {
+      enabledCapabilities: state.canRead ? ["read-source"] : [], expiresAt: "2099-01-01T00:00:00Z", revokedAt: null }; } },
+    // U57: no collection receipt yet, so no stored item is known to be deleted.
+    STUDENT_CONNECTION: { async connectionStatus() { return { record: null, generation: 1 }; } } as unknown as StudentConnectionPorts };
+  async function seed(id: string, opts: { section?: string; sourceId?: string; kind?: RawItem["kind"]; peer?: boolean; revision?: string; body?: string;
+    dueAt?: string; sourceLocator?: string; attachments?: RawItem["attachments"] } = {}) {
     const section = opts.section ?? "01", sourceId = opts.sourceId ?? "source" + section;
     const data: RawItem = { tenantId: owner.tenantId, courseKey: courseKeyOf(term, code, section), kind: opts.kind ?? "notice",
-      sourceId, itemId: id, title: "공지 " + id, body: opts.body ?? "원문 " + id, sourceLocator: "fixture:original", attachments: [],
-      modifiedAt: stamp, bodyFetched: true, ...(opts.dueAt ? { dueAt: opts.dueAt } : {}) };
+      sourceId, itemId: id, title: "공지 " + id, body: opts.body ?? "원문 " + id, sourceLocator: opts.sourceLocator ?? "fixture:original",
+      attachments: opts.attachments ?? [], modifiedAt: stamp, bodyFetched: true, ...(opts.dueAt ? { dueAt: opts.dueAt } : {}) };
     const artifact: Artifact<RawItem> = { schemaVersion: "1", tenantId: owner.tenantId, artifactId: "raw/" + sourceId + "/" + id,
       revisionId: opts.revision ?? "r1", contentHash: id + (opts.revision ?? "r1"), kind: "RawItem", state: "complete",
       courseKey: data.courseKey, data, producer: { pluginId: "lms-watch", version: "1", runId: "test", release: "fixture" },
@@ -72,7 +76,7 @@ test("date pages bind course, cursor and original revision and preserve unconfir
   assert.equal((await f.send({ action: "list", cursor })).status, 409);
   assert.deepEqual(sources.map((source: { kind: string }) => source.kind), ["assignment", "notice"]);
   const [first, second] = sources;
-  assert.deepEqual(Object.keys(first).sort(), ["artifactId", "dates", "kind", "revisionId", "title"]);
+  assert.deepEqual(Object.keys(first).sort(), ["artifactId", "cancellation", "dates", "kind", "revisionId", "title"]);
   assert.equal(first.artifactId, assignment.artifactId);
   assert.equal(first.revisionId, assignment.revisionId);
   assert.equal(first.dates.length, 1);
@@ -106,7 +110,7 @@ test("the dates route offers an assignment's LMS deadline in KST as an 'LMS 마�
   const { sources } = await (await f.send({ action: "dates" })).json();
   const byId = new Map(sources.map((source: { artifactId: string }) => [source.artifactId, source]));
   assert.deepEqual(byId.get(late.artifactId), { ...late, kind: "assignment", title: "공지 a", dates: [],
-    lmsDeadline: { label: "LMS 마감", dueAt: "2026-12-14T14:59:59Z", date: "2026-12-14", time: "23:59" } });
+    lmsDeadline: { label: "LMS 마감", dueAt: "2026-12-14T14:59:59Z", date: "2026-12-14", time: "23:59" }, cancellation: null });
   assert.deepEqual((byId.get(midnight.artifactId) as { lmsDeadline: object }).lmsDeadline,
     { label: "LMS 마감", dueAt: "2026-12-14T15:00:00Z", date: "2026-12-15", time: "00:00" });
   for (const source of sources) if (source.title !== "공지 a" && source.title !== "공지 b") assert.equal("lmsDeadline" in source, false);
@@ -123,7 +127,8 @@ test("the student's timetable opens only current, personally observed notices fo
     const page = await response.json(); notices.push(...page.notices); cursor = page.cursor;
   } while (cursor);
   assert.deepEqual(notices, [{ ...wanted, title: "공지 wanted" }]);
-  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted", classification: null });
+  assert.deepEqual(await (await f.send({ action: "read", ...wanted })).json(), { title: "공지 wanted", body: "원문 wanted",
+    classification: null, sourceUrl: null, attachmentCount: 0 });
   for (const ref of [other, peer, wrongSource]) assert.equal((await f.send({ action: "read", ...ref })).status, 404);
   assert.equal((await f.send({ action: "read", ...assignment })).status, 200);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /공지 wanted|원문 wanted|raw\/source01/);
@@ -146,7 +151,7 @@ test("only ordinary notice detail discloses stored evidence, after rechecking th
   assert.deepEqual(await detail.json(), { title: "공지 exam", body, classification: {
     categories: [{ kind: "exam", evidence: { start: 0, end: 2, text: "시험" } }],
     urgency: { level: "unspecified", evidence: [] },
-  } });
+  }, sourceUrl: null, attachmentCount: 0 });
   assert.deepEqual(await (await f.send({ action: "date-source", ...pin })).json(), { title: "공지 exam", body });
   assert.equal(generations, 1);
   assert.doesNotMatch(JSON.stringify(f.db.sql.rows("SELECT * FROM action_audit")), /시험 범위|fixture-generation/);
@@ -242,4 +247,60 @@ test("replaying the same read after audit completion cannot retain access across
   f.audit.complete = async (...args) => { await complete(...args); f.state.actor = f.peer; };
   const result = await f.send(intent);
   assert.equal(result.status, 403); assert.deepEqual(await result.json(), {});
+});
+
+// U52.1: the date read carries each stored notice's class-cancellation span (from its stored classification, read
+// without a model call), whichever round stored it; a later revision that withdraws the cancellation drops it.
+test("date pages carry a stored notice's class-cancellation span, and a withdrawing revision drops it", async t => {
+  const f = await fixture(t);
+  const cancel = "1월 2일 수업은 휴강합니다.", span = "수업은 휴강합니다";
+  const classifier = (store: { kind: string; text: string }) => new NoticeClassificationStore({ vault: f.vault, release: "fixture",
+    modelProfileRevision: "fixture-profile", now: () => "2026-01-01T00:00:00Z", model: { async generate(req) {
+      const { body } = JSON.parse(req.input) as { body: string }, at = body.indexOf(store.text);
+      return { provider: "openai", model: "fixture-model", effort: "medium", text: JSON.stringify({
+        categories: [{ kind: store.kind, start: Math.max(at, 0), end: at >= 0 ? at + store.text.length : 2 }], urgency: { level: "unspecified", spans: [] } }),
+        receipt: { providerRequestId: "fixture", inputTokens: 1, outputTokens: 1, accountedUSD: 0, accounting: "conservative-upper-bound" } };
+    } } });
+  // round 1: a cancellation notice (classified) and an ordinary one (unclassified)
+  const pin = await f.seed("cancel", { body: cancel });
+  await f.seed("plain", { body: "1월 3일 실습은 합니다." });
+  assert.equal((await classifier({ kind: "class-cancellation", text: span }).classify({ ...f.owner, source: { ...pin, tenantId: f.owner.tenantId }, runId: "r1" })).status, "classified");
+  // round 2 stores nothing new: the date read still serves the stored span
+  const read = async () => (await (await f.send({ action: "dates" })).json()).sources as Array<{ artifactId: string; cancellation: unknown }>;
+  const first = await read();
+  assert.deepEqual(first.find(x => x.artifactId === pin.artifactId)?.cancellation, { start: cancel.indexOf(span), end: cancel.indexOf(span) + span.length, text: span });
+  assert.equal(first.find(x => x.artifactId !== pin.artifactId)?.cancellation, null, "an unclassified notice carries no span");
+  // a later revision says class runs as usual and is classified general: the span is gone
+  const revised = "1월 2일 수업은 정상 진행합니다.";
+  const pin2 = await f.seed("cancel", { body: revised, revision: "r2" });
+  await classifier({ kind: "general", text: "수업은" }).classify({ ...f.owner, source: { ...pin2, tenantId: f.owner.tenantId }, runId: "r2" });
+  assert.equal((await read()).find(x => x.artifactId === pin2.artifactId)?.cancellation, null);
+});
+
+test("an attachment-only notice reads with its attachment count and the LMS link, never the file locators", async t => {
+  const f = await fixture(t), lms = "https://canvas.ssu.ac.kr/courses/1/discussion_topics/9";
+  const files = [{ name: "", sourceLocator: "https://canvas.ssu.ac.kr/files/555/download" },
+    { name: "", sourceLocator: "https://canvas.ssu.ac.kr/files/556/download" }];
+  const pin = await f.seed("files", { body: "", sourceLocator: lms, attachments: files });
+  const read = await f.send({ action: "read", ...pin });
+  assert.equal(read.status, 200);
+  const detail = await read.json();
+  assert.deepEqual(detail, { title: "공지 files", body: "", classification: null, sourceUrl: lms, attachmentCount: 2 });
+  assert.doesNotMatch(JSON.stringify(detail), /\/files\//);
+  // The date projection is unchanged: it never carries the link or the attachments.
+  assert.deepEqual(await (await f.send({ action: "date-source", ...pin })).json(), { title: "공지 files", body: "" });
+  // A locator that carries a capability never becomes a browser link.
+  const signed = await f.seed("signed", { sourceLocator: lms + "?verifier=abc", attachments: files.slice(0, 1) });
+  assert.deepEqual(await (await f.send({ action: "read", ...signed })).json(),
+    { title: "공지 signed", body: "원문 signed", classification: null, sourceUrl: null, attachmentCount: 1 });
+});
+
+test("U57: without the student connection the dates route cannot know deletions, so it withholds dates", async t => {
+  const f = await fixture(t);
+  await f.seed("a", { body: "2026년 12월 10일 시험" });
+  const response = await gateway.fetch(new Request("https://fixture.invalid/api/student/course-notices", {
+    method: "POST", headers: { origin: "https://fixture.invalid", cookie: "__Host-lms-session=" + "q".repeat(43) },
+    body: JSON.stringify({ action: "dates", requestId: crypto.randomUUID(), courseKey: f.courseKey }) }), { ...f.env, STUDENT_CONNECTION: undefined });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {});
 });

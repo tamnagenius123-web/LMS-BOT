@@ -280,3 +280,73 @@ test("an all-day candidate maps to date-only start/end with the next-day end", a
     assert.equal(remote.end.date, "2026-12-08");
   } finally { s.close(); }
 });
+
+// U66 — a student who deletes the exported event in Google and presses the button again gets it back.
+// Google keeps a deleted event as status "cancelled" (or, once purged, answers 404); either one is not present.
+test("an exported event the student deleted in Google reads back not present", async () => {
+  const s = setup();
+  try {
+    await connectCalendar(s);
+    s.service.setEnabled(true);
+    await s.service.sync([event()], { approveFirstSync: true });
+    const id = remoteEventIdFor("course-a#item-1#0");
+    s.calendar.events.set(id, { ...s.calendar.events.get(id)!, status: "cancelled" });
+    const cancelled = await s.service.verifyRemote("course-a#item-1#0");
+    assert.equal(cancelled.present, false);
+    assert.equal(cancelled.status, "cancelled");
+    s.calendar.events.delete(id);
+    assert.equal((await s.service.verifyRemote("course-a#item-1#0")).present, false);
+  } finally { s.close(); }
+});
+
+test("re-exporting an event cancelled in Google writes it back as confirmed", async () => {
+  const s = setup();
+  try {
+    await connectCalendar(s);
+    s.service.setEnabled(true);
+    await s.service.sync([event()], { approveFirstSync: true });
+    const id = remoteEventIdFor("course-a#item-1#0");
+    s.calendar.events.set(id, { ...s.calendar.events.get(id)!, status: "cancelled" });
+    s.calendar.calls.length = 0;
+    const out = await s.service.sync([event()]);
+    assert.equal(out.status, "synced");
+    if (out.status !== "synced") return;
+    assert.equal(out.plan.entries[0]!.action, "update");
+    assert.deepEqual(s.calendar.writes(), [`patch:${id}`]);
+    assert.equal(s.calendar.events.get(id)!.status, "confirmed");
+    assert.equal((await s.service.verifyRemote("course-a#item-1#0")).present, true);
+  } finally { s.close(); }
+});
+
+test("re-exporting an event purged from Google inserts it again under the same id", async () => {
+  const s = setup();
+  try {
+    await connectCalendar(s);
+    s.service.setEnabled(true);
+    await s.service.sync([event()], { approveFirstSync: true });
+    const id = remoteEventIdFor("course-a#item-1#0");
+    s.calendar.events.delete(id);
+    s.calendar.calls.length = 0;
+    const out = await s.service.sync([event()]);
+    assert.equal(out.status === "synced" && out.plan.entries[0]!.action, "update");
+    assert.deepEqual(s.calendar.writes(), [`insert:${id}`]);
+    assert.equal((await s.service.verifyRemote("course-a#item-1#0")).present, true);
+  } finally { s.close(); }
+});
+
+test("an exported event that is really there keeps the idempotent path — read, no write", async () => {
+  const s = setup();
+  try {
+    await connectCalendar(s);
+    s.service.setEnabled(true);
+    await s.service.sync([event()], { approveFirstSync: true });
+    s.calendar.calls.length = 0;
+    const out = await s.service.sync([event()]);
+    assert.equal(out.status === "synced" && out.plan.entries[0]!.action, "unchanged");
+    assert.deepEqual(s.calendar.writes(), []);
+    // preview stays offline: it never reads Google
+    s.calendar.calls.length = 0;
+    await s.service.preview([event()]);
+    assert.deepEqual(s.calendar.calls, []);
+  } finally { s.close(); }
+});

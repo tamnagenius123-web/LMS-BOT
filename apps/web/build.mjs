@@ -100,7 +100,11 @@ const demoSlot = '<script type="application/json" id="demo-readback">';
 const publicTrace = JSON.stringify(JSON.parse(demo.stdout)).replace(/</g, "\\u003c");
 let result = inline(html, demoSlot + "null</script>", demoSlot + publicTrace + "</script>");
 const scriptText = text => text.replace(/<\/script/gi, "<\\/script");
-result = inline(result, '<script type="module" src="./src/main.ts"></script>', '<script>' + scriptText(bundle.outputFiles[0].text) + '</script>'
-  + lazyBundles.map(([id, text]) => `<script type="text/x-lms-option" data-lms-option="${id}">${scriptText(text)}</script>`).join(""));
+// DP04.51: the inert option payloads come before the executable script. That script can mount a chosen option before the
+// parser reaches anything after it (the preview boot does, on a resolved microtask); a payload written after it was not
+// yet in the document, so options A, B and D failed with "not carried in this document". Inert text runs nothing.
+result = inline(result, '<script type="module" src="./src/main.ts"></script>',
+  lazyBundles.map(([id, text]) => `<script type="text/x-lms-option" data-lms-option="${id}">${scriptText(text)}</script>`).join("")
+  + '<script>' + scriptText(bundle.outputFiles[0].text) + '</script>');
 await mkdir(new URL("dist/", root), { recursive: true });
 await writeFile(new URL("dist/index.html", root), result);

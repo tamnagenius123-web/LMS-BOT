@@ -41,7 +41,7 @@ const OUTCOME: Readonly<Record<string, ProductTaskState>> = {
   partial: "running", skipped: "completed", refused: "completed",
   unresolved: "blocked_source", conflict: "blocked_source", timed_out: "blocked_source",
   capability_absent: "blocked_source", speech_provider_required: "blocked_source",
-  waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed",
+  waiting_budget: "waiting_budget", waiting_paid_call: "waiting_budget", failed: "failed", reauth_required: "blocked_source",
 };
 const RESUMABLE: readonly ProductTaskState[] = ["running", "waiting_budget"];
 /** LV10 (F2-R1): a cursor whose course the timetable no longer lists. Parked, never deleted; it runs again if the course returns. */
@@ -49,6 +49,9 @@ export const OFF_TIMETABLE = "course not on the timetable";
 /** LV02.1: the transcribe step waits for the student's own speech route (their OpenRouter key on 강의 전사). Parked, and
  *  re-checked on every run, so adding the key resumes the lecture without another collection. */
 export const SPEECH_ROUTE_REQUIRED = "student speech route not ready";
+/** U62: the provider refused the student's speech key. The lecture stops here with this reason and sends nothing more;
+ *  it is not re-checked, because nothing yet tells the pipeline the key was replaced (resuming is U79's). */
+export const SPEECH_KEY_REJECTED = "student speech key refused";
 /** LV02.2: a host step with no runtime host bound. Parked too, so binding a host later resumes the lecture. */
 export const HOST_NOT_BOUND = "runtime host not bound";
 const PARKED = new Set([OFF_TIMETABLE, SPEECH_ROUTE_REQUIRED, HOST_NOT_BOUND]);
@@ -88,12 +91,15 @@ export class LectureMediaPipeline {
     const owner = { tenantId: authority.tenantId, userId: authority.userId };
     if (receipt) await this.queue.enqueue(owner, receipt, authorize);
     else await this.queue.recover(owner, authorize);
+    // U76: the cursors the drain visited; the resume walk skips them, so no step is sent twice in one run.
+    const drained = new Set<string>();
     await this.queue.drain(owner, authorize, async (_courseKey, source) => {
       const item = await this.vault.readRevision(source);
       if (item?.kind !== "RawItem" || (item.data as RawItem).kind !== "video") return;
+      drained.add(await lectureCursorKey(owner, source));
       await this.visit(authority, authorize, await this.read(owner, source) ?? await this.start(owner, source));
     });
-    await this.resume(authority, authorize);
+    await this.resume(authority, authorize, drained);
   }
 
   /** Advance one cursor as far as it can go in this visit (a parked one is re-checked first). */
@@ -110,8 +116,10 @@ export class LectureMediaPipeline {
 
   /** LV02.2: revisit the cursors left running, waiting for budget or parked, a few pages per run. A persisted
    *  continuation carries the walk across runs and wraps at the end, so every cursor is reached however many the
-   *  student has, while finished ones only cost a read. A run stops at RESUME_BUDGET; a page cut short is re-read. */
-  private async resume(authority: StudentCollectionAuthority, authorize: Authorize): Promise<void> {
+   *  student has, while finished ones only cost a read. A run stops at RESUME_BUDGET; a page cut short is re-read.
+   *  U76: a cursor this run's drain already visited is skipped without counting against the budget; the walk still
+   *  moves past it, and a later run reaches it again. */
+  private async resume(authority: StudentCollectionAuthority, authorize: Authorize, drained: ReadonlySet<string>): Promise<void> {
     const owner = { tenantId: authority.tenantId, userId: authority.userId }, namespace = await collectionNamespace(owner);
     const prefix = `student-lecture-media/cursor/${namespace}/`, markKey = `student-lecture-media/resume/${namespace}`;
     const mark = await this.objects.get(markKey);
@@ -121,6 +129,7 @@ export class LectureMediaPipeline {
       const page = await this.objects.listPage!(prefix, at ?? undefined, RESUME_PAGE);
       let cut = false;
       for (const key of page.keys) {
+        if (drained.has(key)) continue;
         const row = await this.objects.get(key);
         const cursor = row ? JSON.parse(new TextDecoder().decode(row.body)) as LecturePipelineCursor : null;
         if (!cursor || cursor.tenantId !== owner.tenantId || !(RESUMABLE.includes(cursor.state) || parked(cursor))) continue;
@@ -208,7 +217,10 @@ export class LectureMediaPipeline {
       return { ...cursor, state: unbound ? "blocked_source" : "failed", reason: `${LECTURE_STEP_ACTION[cursor.step]}: ${code}` };
     }
     const value = result.body.value, status = String(value.status);
-    if (ADVANCE.has(status)) {
+    // U60: a transcribe pass with every unfinished chunk terminal goes on to stitch, and a partial stitch (its gaps
+    // named) is the lecture's final transcript; a pass that can still retry stays running.
+    const settled = status === "partial" && (cursor.step === "stitch" || (cursor.step === "transcribe" && value.exhausted === true));
+    if (ADVANCE.has(status) || settled) {
       const output = value[LECTURE_STEP_IO[cursor.step].output] as ArtifactRef | undefined;
       if (!output || !sameTenantRef(output, cursor.tenantId)) return { ...cursor, state: "failed", reason: "step output reference missing" };
       const index = LECTURE_STEPS.indexOf(cursor.step);
@@ -217,6 +229,7 @@ export class LectureMediaPipeline {
         : { ...cursor, input: output, state: "completed", reason: null };
     }
     const state = OUTCOME[status] ?? "failed";
+    if (status === "reauth_required") return { ...cursor, state, reason: SPEECH_KEY_REJECTED };
     const detail = typeof value.reason === "string" ? `: ${value.reason}` : "";
     return { ...cursor, state, reason: state === "running" ? `retry after ${status}` : `${status}${detail}` };
   }

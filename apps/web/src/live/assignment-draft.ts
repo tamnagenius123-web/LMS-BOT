@@ -1,11 +1,15 @@
 import { ACCOUNT_CHANGED_EVENT } from "./account-signal.js";
-import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./session-expired.js";
+import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type OwnKeyStop } from "./session-expired.js";
 import { assignmentDraftSchema, matchesAssignmentBody, type AssignmentDraft } from "../../../../packages/contracts/src/student-assignment-draft.js";
 import { courseNoteSchema } from "../../../../packages/contracts/src/student-course-notes.js";
 import { sendRating, type RatingReason, type SendResult } from "./feedback.js";
+import { paidActionFinished } from "./usage.js";
+import { displayQuote, htmlText } from "../core/html-text.js";
 
 /** A non-OK draft response; the status decides whether the dialog is withdrawn or only one step stops. */
-class DraftRequestError extends Error { constructor(readonly status: number) { super("draft unavailable"); } }
+class DraftRequestError extends Error {
+  constructor(readonly status: number, readonly stop: OwnKeyStop | null = null) { super("draft unavailable"); }
+}
 
 interface AssignmentPin { courseKey: string; artifactId: string; revisionId: string }
 export interface SavedAssignmentNote { courseId: string; noteId: string; revisionId: string }
@@ -13,8 +17,14 @@ export interface SavedAssignmentNote { courseId: string; noteId: string; revisio
 // Reopening an exact original in this document reuses its generation admission after a lost reply.
 const admissions = new WeakMap<Document, Map<string, string>>();
 
+// U73: while a request is still being written (202), the same request is re-sent to read the stored record (never a new
+// model call: the server admitted it once), every POLL_MS up to POLL_LIMIT times; then the button returns with that request.
+const POLL_MS = 5_000, POLL_LIMIT = 24;
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+
 export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, originalBody: string,
-  isCurrent: () => boolean, openSavedNote: (ref: SavedAssignmentNote) => void, fetcher: typeof fetch = fetch): () => void {
+  isCurrent: () => boolean, openSavedNote: (ref: SavedAssignmentNote) => void, fetcher: typeof fetch = fetch,
+  wait: (ms: number) => Promise<void> = pause): () => void {
   const doc = parent.ownerDocument, section = doc.createElement("section"), preview = doc.createElement("div");
   const generate = doc.createElement("button"), save = doc.createElement("button"), open = doc.createElement("button");
   const status = doc.createElement("p");
@@ -55,11 +65,12 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     status.textContent = message; section.replaceChildren(status);
   }
   /** The step stopped for the session or the key (DP04.27); true when handled. The control comes back for the retry,
-   *  which reuses the same request id; a refused key does not (nothing changes until the key does). */
+   *  which reuses the same request id; a refused key does not (nothing changes until the key does). BK11.1: used-up
+   *  credits do not either; a wait gives the control back once it has passed, for a new request (callers reset it). */
   function stopped(error: unknown, control: HTMLButtonElement): boolean {
     if (!(error instanceof DraftRequestError)) return false;
     if (isSessionExpired(error)) { status.replaceChildren(expiredBlock(doc)); control.disabled = false; return true; }
-    if (error.status === 424) { status.replaceChildren(...ownKeyRefusedNodes(doc)); return true; }
+    if (error.stop) { status.replaceChildren(...ownKeyRefusedNodes(doc, error.stop, control)); return true; }
     return false;
   }
   /** DP04.33: a save answered 409. The note this draft makes already exists and was edited elsewhere (another tab or
@@ -80,7 +91,9 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
   async function post(suffix: string, input: object) {
     const response = await fetcher("/api/student/assignment-drafts" + suffix, { method: "POST", credentials: "same-origin",
       cache: "no-store", redirect: "error", headers: { "content-type": "application/json" },
-      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) });
+      signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(120_000)]), body: JSON.stringify({ courseId, assignment, ...input }) })
+      .finally(() => paidActionFinished(doc)); // U75: today's usage is read again, whatever the answer
+    if (response.status === 202) throw new DraftRequestError(202); // U73: still being written
     if (!response.ok) {
       // A refine conflict (409: this refine request was already answered differently) changes nothing about the first
       // draft, so only the refinement stops (DP04.9). A save conflict (DP04.33) keeps the draft too: the note it makes
@@ -88,7 +101,8 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       // A gone draft still withdraws the dialog. TF01.3: a spent first request (409) does not; the generate step offers a
       // new request in the same logical run instead.
       // DP04.27: an expired session (401) withdraws nothing: the drafts stay, the step says so (see stopped()).
-      if (await isOwnKeyRefused(response)) throw new DraftRequestError(424);
+      const stop = await ownKeyStop(response);
+      if (stop) throw new DraftRequestError(response.status, stop);
       if (response.status === 403) withdraw("이 과제로 초안을 만들 권한이 없어요. 학생 계정 연결을 확인해 주세요.");
       else if (response.status === 404) dispose();
       throw new DraftRequestError(response.status);
@@ -107,7 +121,9 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     const title = doc.createElement("h3"), body = doc.createElement("p"), label = doc.createElement("h4"), evidence = doc.createElement("ul");
     title.textContent = value.title; body.textContent = value.body; body.style.whiteSpace = "pre-wrap";
     label.textContent = "과제 원문의 근거";
-    for (const span of value.evidence) { const li = doc.createElement("li"); li.textContent = span.text; evidence.append(li); }
+    // U59: a span judged on the stored (HTML) body is quoted as the words the student reads.
+    const original = htmlText(originalBody);
+    for (const span of value.evidence) { const li = doc.createElement("li"); li.textContent = displayQuote(original, span); evidence.append(li); }
     return [title, body, label, evidence];
   }
   const RATED: Partial<Record<SendResult, string>> = { stored: "보냈어요. 고마워요!", duplicate: "이미 보낸 평가예요." };
@@ -160,7 +176,23 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
     const requestId = requests.get(key) ?? crypto.randomUUID(), retryOf = requests.get("retry-of:" + key);
     requests.set(key, requestId);
     try {
-      const data = await post("", { requestId, ...retryOf ? { retryOf } : {} });
+      let data: unknown;
+      for (let poll = 0; ; poll++) {
+        try { data = await post("", { requestId, ...retryOf ? { retryOf } : {} }); break; }
+        catch (error) {
+          if (!(error instanceof DraftRequestError && error.status === 202) || !current()) throw error;
+          // U73: the first call is still running on the server. Say so, and read the stored record again with the same
+          // request until it is done; a second paid call is never offered while it is being written.
+          if (poll >= POLL_LIMIT) {
+            status.textContent = "아직 끝나지 않았어요. 잠시 뒤 다시 누르면 같은 요청으로 확인해요 (새 유료 호출 아님).";
+            generate.disabled = false;
+            return;
+          }
+          status.textContent = "아직 만드는 중이에요. 끝나면 여기에 보여 드려요 (같은 요청이라 새 유료 호출은 없어요).";
+          await wait(POLL_MS);
+          if (!current()) return;
+        }
+      }
       if (!current()) return;
       const parsed = checkedDraft(data);
       draft = parsed;
@@ -169,9 +201,15 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       mountRating(firstRating, parsed.runId);
       status.textContent = "초안과 원문 근거를 검토한 뒤 노트로 저장할 수 있어요.";
     } catch (error) {
+      if (error instanceof DraftRequestError && error.stop) requests.set(key, crypto.randomUUID()); // nothing was charged
       if (!current() || stopped(error, generate)) return;
       // TF01.3: 409 means this request already failed after admission and is closed; it is never sent again. The next
       // click is a new paid request in the same logical run (retryOf names the first), and only the student starts it.
+      // U56: 422 is an assignment with no body text. A model call cannot fix it, so the request is not offered again.
+      if (error instanceof DraftRequestError && error.status === 422) {
+        status.textContent = "이 과제는 본문이 비어 있어서 초안을 만들 수 없어요. LMS에서 과제 원문과 첨부파일을 확인해 주세요.";
+        return;
+      }
       if (error instanceof DraftRequestError && error.status === 409) {
         requests.set("retry-of:" + key, retryOf ?? requestId); requests.set(key, crypto.randomUUID());
         status.textContent = "이전 요청은 실패한 채로 닫혔어요. 다시 누르면 새 요청으로 초안을 만들어요 (새 유료 호출).";
@@ -213,6 +251,7 @@ export function mountAssignmentDraft(parent: HTMLElement, ref: AssignmentPin, or
       mountRating(refinedRating, next.runId);
       status.textContent = "두 초안과 원문 근거를 비교한 뒤 원하는 초안을 노트로 저장할 수 있어요.";
     } catch (error) {
+      if (error instanceof DraftRequestError && error.stop) refineId = "";
       if (!current() || stopped(error, refine)) return;
       if (error instanceof DraftRequestError && error.status === 409) {
         // The same request would conflict again: no retry, and the first draft stays savable.

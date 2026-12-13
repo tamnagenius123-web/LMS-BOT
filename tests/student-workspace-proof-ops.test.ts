@@ -35,7 +35,7 @@ test("reading the selected thread and drafting from it records real receipts tha
     assert.equal(sources.messages[0].body, undefined); // source records only; the body is not echoed
     const { messageId, sourceHash } = sources.messages[0];
     const draft = await s.call("/api/student/workspace/proof/professor-draft", tokenA, post("", {
-      to: ["kim@example.edu"], subject: "기말 과제 문의", body: "교수님, 질문이 있습니다.", threadId: "t1", citedSources: [{ messageId, sourceHash }] }));
+      to: ["kim@example.edu"], subject: "기말 과제 문의", body: "교수님, 질문이 있습니다.", threadId: "t1", citedSources: [{ messageId, sourceHash }], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" }));
     assert.equal(draft.status, 200);
     assert.equal((await draft.json()).remoteDraftId, "r-draft-1");
     const status = await (await s.call("/api/student/workspace-proof")).json();
@@ -59,7 +59,7 @@ test("a draft may cite only messages its owner read; failures and refusals recor
     await s.connected(); await s.connected(tokenB);
     const read = await (await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }))).json();
     const cite = { messageId: read.messages[0].messageId, sourceHash: read.messages[0].sourceHash };
-    const draft = { to: ["kim@example.edu"], subject: "문의", body: "본문", threadId: "t1", citedSources: [cite] };
+    const draft = { to: ["kim@example.edu"], subject: "문의", body: "본문", threadId: "t1", citedSources: [cite], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" };
     const foreign = await s.call("/api/student/workspace/proof/professor-draft", tokenB, post("", draft));
     assert.equal(foreign.status, 409);
     assert.deepEqual(await foreign.json(), { status: "refused", code: "citation_not_read" });
@@ -88,7 +88,7 @@ test("operations refuse without a client, a session, a grant, the same origin or
     const ungranted = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }));
     assert.deepEqual([ungranted.status, await ungranted.json()], [409, { status: "refused", code: "scope_not_granted" }]);
     const path = "/api/student/workspace/proof/professor-draft";
-    const good = { to: ["kim@example.edu"], subject: "s", body: "b", threadId: "t1", citedSources: [{ messageId: "m1", sourceHash: "h" }] };
+    const good = { to: ["kim@example.edu"], subject: "s", body: "b", threadId: "t1", citedSources: [{ messageId: "m1", sourceHash: "h" }], requestKey: "0f1e2d3c-4b5a-4987-8a7b-6c5d4e3f2a1b" };
     for (const bad of [{ ...good, subject: "a\r\nBcc: x@evil.test" }, { ...good, citedSources: [] }, { ...good, send: true },
       { ...good, to: [] }, { ...good, threadId: "../x" }])
       assert.equal((await s.call(path, tokenA, post("", bad))).status, 400);
@@ -97,5 +97,37 @@ test("operations refuse without a client, a session, a grant, the same origin or
     assert.equal((await s.call(path, tokenA, { method: "GET" })).status, 405);
     assert.equal((await s.call(path, "", post("", good, { cookie: "" }))).status, 401);
     assert.equal(calls.length, 0);
+  } finally { s.close(); }
+});
+
+// U65: a grant the student revoked in Google answers 401 on a call. That marks the connection reauth_required and the
+// action says reconnect (409 reauth_required), instead of a bare Google HTTP status; later actions refuse without a call.
+// Any other Google failure keeps its worded failure (502 with the status) and leaves the connection active.
+test("a Google 401 on a call marks the connection reauth_required; other Google failures do not", async () => {
+  const calls: { method: string; path: string }[] = [];
+  let revoked = false;
+  const s = await setup({ api: (url: URL, init: RequestInit) => {
+    if (revoked) { calls.push({ method: init.method ?? "GET", path: url.pathname }); return Response.json({ error: { status: "UNAUTHENTICATED" } }, { status: 401 }); }
+    if (url.pathname === "/gmail/v1/users/me/threads/t-busy") { calls.push({ method: "GET", path: url.pathname }); return Response.json({ error: { status: "UNAVAILABLE" } }, { status: 503 }); }
+    return gmailApi(calls)(url, init);
+  } });
+  try {
+    await s.connected(); await s.connected(tokenB);
+    const busy = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t-busy" }));
+    assert.equal(busy.status, 502, "another Google failure stays a worded failure");
+    assert.equal((await busy.json()).googleStatus, 503);
+    assert.equal((await s.statuses()).gmailRead, "missing/no_receipt", "and the connection stays active");
+
+    revoked = true;
+    const read = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }));
+    assert.equal(read.status, 409);
+    assert.deepEqual(await read.json(), { status: "refused", code: "reauth_required" });
+    assert.equal((await s.statuses()).gmailRead, "missing/reauth_required", "the connection now says reconnect");
+    const before = calls.length;
+    const again = await s.call("/api/student/workspace/proof/gmail-read", tokenA, post("", { threadId: "t1" }));
+    assert.equal(again.status, 409);
+    assert.equal((await again.json()).code, "reauth_required");
+    assert.equal(calls.length, before, "no Google call after the connection is marked");
+    assert.equal((await s.statuses(tokenB)).gmailRead, "missing/no_receipt", "another owner's connection is untouched");
   } finally { s.close(); }
 });

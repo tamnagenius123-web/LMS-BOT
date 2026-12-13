@@ -51,6 +51,7 @@ export interface WorkspaceDraftRequest {
   body: string;
   threadId: string;
   citedSources: DraftSourceCitation[];
+  requestKey: string;
 }
 
 // Google's `state` carries the consent id and its nonce; the consent is
@@ -147,8 +148,9 @@ export class WorkspaceAuthority {
     await this.authorize(tenantId, userId);
     const client = this.client(redirectUri);
     if (!client) return { status: "unavailable" };
+    const service = this.service(tenantId, userId, new GoogleOAuthHttp(client, this.fetch));
     try {
-      const { value, receipt } = await run(this.service(tenantId, userId, new GoogleOAuthHttp(client, this.fetch)));
+      const { value, receipt } = await run(service);
       if (receipt?.remoteId) this.sql.run(`INSERT INTO workspace_proof_receipts
         (tenant_id, user_id, operation, kind, recorded_at, remote_id) VALUES (?, ?, ?, 'real', ?, ?)`,
         tenantId, userId, receipt.operation, Date.now(), receipt.remoteId);
@@ -157,6 +159,9 @@ export class WorkspaceAuthority {
       if (fault instanceof WorkspaceConnectionRefusal || fault instanceof GmailDraftRefusal || fault instanceof DriveRefusal
         || fault instanceof CalendarSyncRefusal) return { status: "refused", code: fault.code };
       if (fault instanceof CitationRefusal) return { status: "refused", code: "citation_not_read" };
+      // U65: 401 means Google no longer honours this grant (the student revoked it in Google): reconnecting is the
+      // way back, so the connection says so. Any other Google status stays a worded failure.
+      if (fault instanceof GoogleApiError && fault.status === 401) { service.grantRejected(); return { status: "refused", code: "reauth_required" }; }
       if (fault instanceof GoogleApiError) return { status: "failed", googleStatus: fault.status };
       throw fault;
     }
@@ -184,7 +189,8 @@ export class WorkspaceAuthority {
         throw new CitationRefusal();
       const draft = await new ProfessorDraftService(tenantId, userId, this.sql, { workspace, gmail: new GmailHttp(this.fetch) })
         .createDraft(request);
-      return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, status: draft.status },
+      // the route answers { status: "ok", ...value }: the draft's own status must not take that key (U67)
+      return { value: { draftKey: draft.draftKey, remoteDraftId: draft.remoteDraftId, draftStatus: draft.status },
         receipt: { operation: "professorDraft", remoteId: draft.remoteDraftId } };
     });
   }

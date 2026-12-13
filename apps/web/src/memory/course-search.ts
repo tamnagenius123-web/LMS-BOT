@@ -5,6 +5,7 @@ import { studentNotebookPinSchema } from "../../../../packages/contracts/src/stu
 import { NOTEBOOK_SELECTION_EVENT } from "./notebooks.js";
 import { mountSourceDetail } from "./source-detail.js";
 import { askResponseSchema, fallbackMessage, renderGeneratedAnswer, savedAnswerSchema, type AnswerCitation } from "./notebook-answer-view.js";
+import { paidActionFinished } from "../live/usage.js";
 
 const selection = z.object({ notebookId: id, sourceSetRevisionId: id });
 const ref = studentNotebookPinSchema.extend({ tenantId: id,
@@ -66,7 +67,7 @@ export function askNotebookQuestion(pin: SearchPin, question: string, hits: read
     const answer = askResponseSchema.parse(body);
     return answer.status === "generated" ? { kind: "generated" as const, answer }
       : { kind: "passages_only" as const, reason: answer.reason, passages: answer.passages };
-  });
+  }).finally(() => paidActionFinished()); // U75: today's usage is read again, whatever the answer
 }
 
 export function mountCourseSearch(section: HTMLElement, fetcher: typeof fetch = fetch): () => void {

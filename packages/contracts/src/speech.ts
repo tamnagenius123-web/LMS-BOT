@@ -74,9 +74,13 @@ export interface ChunkDispatchState {
 // (or a crashed one has not gone stale yet): nothing is spent or exhausted.
 export type TranscribeChunksOutput =
   | { status: "completed"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number }
-  | { status: "partial"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number }
+  // U60: `exhausted` = every chunk not completed has used up its retries (an empty transcript past its attempt
+  // limit), so no later pass can change the outcome and the bundle is ready to stitch as a partial transcript.
+  | { status: "partial"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number; exhausted?: true }
   | { status: "waiting_budget"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number; reason: string }
   | { status: "waiting_paid_call"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number; reason: string }
+  // U62: the provider refused the speech key; nothing further was sent. The undispatched chunks stay `pending`.
+  | { status: "reauth_required"; bundle: ArtifactRef; chunks: readonly ChunkDispatchState[]; accountedUSD: number; reason: string }
   | { status: "speech_provider_required"; reason: string }
   | { status: "refused"; reason: string };
 

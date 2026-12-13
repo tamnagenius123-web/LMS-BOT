@@ -49,13 +49,15 @@ function legacyOr(run, typoReview) { if (typoReview === undefined) delete run.ty
 
 const squash = text => text.replace(/\s+/g, " ").trim();
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
-const CHECKED = "2026-2/TYP101/01", NO_KEY = "2026-2/TYP202/01", LEGACY = "2026-2/TYP303/01";
+const CHECKED = "2026-2/TYP101/01", NO_KEY = "2026-2/TYP202/01", LEGACY = "2026-2/TYP303/01", CAP = "2026-2/TYP404/01";
 const NO_KEY_LINE = "교재 오타 의심은 내 키로만 찾아요. 설정의 AI 모델 연결에서 내 게이트웨이 키를 연결하면 다음 매핑부터 보여 드려요.";
 const NOT_ENABLED_LINE = "교재 오타 검사는 아직 켜지지 않았어요. 지금은 전사 교정 제안만 보여 드려요.";
+const CAP_LINE = "오늘 쓸 수 있는 사용량이 다 차서 교재 오타 검사를 미뤘어요. 보낸 요청은 없고, 다음 매핑에서 다시 찾아요.";
 try {
   await seed("1", CHECKED, "mapped", "checked");
   await seed("2", NO_KEY, "mapped", "no-student-key");
   await seed("3", LEGACY, "mapped", undefined);
+  await seed("4", CAP, "mapped", "budget-wait"); // U48.4: the daily cap refused before anything was sent
   for (const [width, height] of [[1440, 900], [390, 844]]) {
     const external = [];
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, serviceWorkers: "block" });
@@ -93,6 +95,9 @@ try {
     assert.equal(squash(await run(LEGACY).locator(".ar-typo-note").innerText()), NOT_ENABLED_LINE);
     assert.equal(await run(LEGACY).locator(".ar-typo").count(), 0);
     assert.ok(!(await run(LEGACY).innerText()).includes("게이트웨이 키"));
+    // U48.4: a cap refusal is shown as its own line, with no typo and no request to connect a key.
+    assert.equal(squash(await run(CAP).locator(".ar-typo-note").innerText()), CAP_LINE);
+    assert.equal(await run(CAP).locator(".ar-typo").count(), 0);
     const overflow = await dialog.evaluate(el => el.scrollWidth - el.clientWidth);
     assert.ok(overflow <= 0, `the review fits at ${width}px: ${overflow}`);
     if (shots) await dialog.screenshot({ path: `${shots}/u48-2-review-${width}.png` });
@@ -101,5 +106,5 @@ try {
     assert.deepEqual(external.filter(o => !/fonts|jsdelivr/.test(o)), [], "no request left the fixture origin");
     await ctx.close();
   }
-  console.log("PASS U48.2: 매핑 검토 shows a verbatim-quoted suspected typo with its block and page apart from speech and material, the no-key line, and the not-enabled line for a run without the stage; real gateway route; 1440 and 390.");
+  console.log("PASS U48.2: 매핑 검토 shows a verbatim-quoted suspected typo with its block and page apart from speech and material, the no-key line, and the not-enabled line for a run without the stage, and the cap-refusal line (U48.4); real gateway route; 1440 and 390.");
 } finally { await browser.close(); db.close(); }

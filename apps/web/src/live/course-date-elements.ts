@@ -1,5 +1,6 @@
 import type { AppContext } from "../core/types.js";
-import { readDateExcerpt, type CourseDate } from "./course-dates.js";
+import { kstStamp } from "../core/kst.js";
+import { readDateExcerpt, type CourseDate, type LmsDeadline } from "./course-dates.js";
 import { openedExcerpt, rememberExcerpt } from "./open-excerpt.js";
 
 // Style hooks (DP04.5). Light DOM, no inline styles; options restyle these classes. This element has no default look of
@@ -9,6 +10,8 @@ import { openedExcerpt, rememberExcerpt } from "./open-excerpt.js";
 //   .lms-cd-item      one date candidate (◇ 후보 · 확인 전)
 //   .lms-cd-open      the candidate's button; opens the excerpt
 //   .lms-cd-excerpt   where the original excerpt appears (aria-live); its <mark> is the matched text
+//   .lms-cd-lms       (with .lms-cd-item) an assignment's LMS 마감 (U54.1); its .lms-cd-excerpt cites the assignment and
+//                     says when the body's dates differ. It cannot be added to the calendar yet (U54.2).
 
 
 const contexts = new WeakMap<Document, AppContext>();
@@ -37,12 +40,13 @@ export function registerCourseDates(ctx: AppContext) {
       this.replaceChildren();
       const day = this.getAttribute("day");
       const monthDay = this.getAttribute("month-day");
-      this.dataset.state = dates?.state === "ready" ? (dates.rows.length ? "ready" : "empty") : dates?.state ?? "unavailable";
+      this.dataset.state = dates?.state === "ready" ? (dates.rows.length || dates.deadlines?.length ? "ready" : "empty") : dates?.state ?? "unavailable";
       const note = (text: string) => {
         const span = this.ownerDocument.createElement("span");
         span.className = "lms-cd-note"; span.textContent = text; this.append(span);
       };
-      if (dates?.state !== "ready" || !dates.rows.length) {
+      const deadlines = dates?.state === "ready" ? dates.deadlines ?? [] : [];
+      if (dates?.state !== "ready" || (!dates.rows.length && !deadlines.length)) {
         if (day === null && monthDay === null) note(model.availability.deadlines.reason);
         return;
       }
@@ -73,8 +77,38 @@ export function registerCourseDates(ctx: AppContext) {
         button.addEventListener("click", () => { rememberExcerpt(this, key); void this.open(row, excerpt); });
         box.append(button, excerpt); this.append(box);
       }
+      for (const row of deadlines) {
+        const offset = (Date.parse(row.date + "T00:00:00Z") - today) / 86400000;
+        if (day !== null && offset !== Number(day) - model.clock.dayIndex) continue;
+        if (monthDay !== null && row.date !== model.clock.iso.slice(0, 8) + monthDay.padStart(2, "0")) continue;
+        this.append(this.deadline(row, Date.parse(row.dueAt) <= Date.parse(model.clock.iso) ? "지난 마감"
+          : offset === 0 ? "D-day" : "D-" + offset, model.courses.find(x => x.id === row.courseKey)?.name, day === null && monthDay === null));
+      }
       // A re-render (or this view being rebuilt) keeps the excerpt the student opened, while its candidate is still listed.
       reopen.get(openedExcerpt(this) ?? "")?.();
+    }
+    /** U54.1: the LMS deadline as its own row, never merged into a body candidate. Its detail cites the assignment
+     *  revision, shows a differing body day beside it, and says it cannot be added to the calendar yet. */
+    private deadline(row: LmsDeadline, count: string, course: string | undefined, expanded: boolean) {
+      const doc = this.ownerDocument, box = doc.createElement("div");
+      box.className = "lms-cd-item lms-cd-lms";
+      box.dataset.artifactId = row.artifactId; box.dataset.revisionId = row.revisionId;
+      const button = doc.createElement("button");
+      button.type = "button"; button.className = "lms-cd-open";
+      const differs = row.differingBodyDates.length > 0;
+      button.textContent = ["◆ LMS 마감", count, course, row.title, kstStamp(row.dueAt), differs ? "본문 날짜와 달라요" : ""]
+        .filter(Boolean).join(" · ");
+      const detail = doc.createElement("div");
+      detail.className = "lms-cd-excerpt";
+      detail.setAttribute("aria-live", "polite");
+      const lines = [`학교 LMS에 등록된 과제 마감이에요 · 과제 원문 「${row.title}」 저장본 기준`,
+        ...(differs ? [`두 날짜가 달라요 · 본문 날짜 ${row.differingBodyDates.map(dayWords).join(", ")} · LMS 마감 ${dayWords(row.date)} · 어느 쪽도 고르지 않았어요. 두 날짜를 모두 확인해 주세요.`] : []),
+        "캘린더 추가는 아직 지원되지 않아요"];
+      const fill = () => detail.replaceChildren(...lines.flatMap((line, i) => i ? [doc.createElement("br"), line] : [line]));
+      if (expanded) fill();
+      button.addEventListener("click", () => detail.childNodes.length && !expanded ? detail.replaceChildren() : fill());
+      box.append(button, detail);
+      return box;
     }
     private async open(row: CourseDate, host: HTMLElement) {
       this.reading?.abort();
@@ -94,3 +128,7 @@ export function registerCourseDates(ctx: AppContext) {
   }
   customElements.define("lms-course-dates", CourseDateList);
 }
+const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
+/** A KST calendar day (YYYY-MM-DD) as 12/14(월). */
+const dayWords = (date: string) => { const d = new Date(date + "T00:00:00Z");
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}(${WEEKDAY[d.getUTCDay()]})`; };

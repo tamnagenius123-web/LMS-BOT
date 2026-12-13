@@ -19,10 +19,13 @@ const collected = view({ state: "connected", loginId, credential: "sealed", veri
   collection: { status: "blocked", reason: null, result: round } });
 
 const browser = await chromium.launch({ headless: true, executablePath: process.env.LMS_CHROMIUM_BIN });
-try {
+// DP04.50: at 1440 and 390. The connection actions are compared apart from the account area's sign-out pair (DP04.32),
+// which shows only while this browser holds a session: a session read says so; a submission's answer issues none unless
+// it is verified (#753).
+async function run(width) {
   let connection = view(), answer = null, overview = { status: 404 };
   const submissions = [], errors = [];
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block", locale: "ko-KR" });
+  const context = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 }, serviceWorkers: "block", locale: "ko-KR" });
   await context.route("**/*", async route => {
     const request = route.request(), url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
@@ -42,6 +45,8 @@ try {
     const el = document.activeElement;
     return el ? { name: el.getAttribute("name"), text: el.textContent, describedBy: el.getAttribute("aria-describedby") } : null;
   });
+  const actions = () => panel.getByRole("button").evaluateAll(buttons => buttons.filter(b => !b.dataset.signOut).map(b => b.textContent));
+  const signOutShown = () => panel.getByRole("group", { name: "로그아웃", exact: true }).isVisible();
   const description = locator => locator.evaluate(el => (el.getAttribute("aria-describedby") ?? "").split(" ")
     .map(id => document.getElementById(id)?.textContent ?? "").join(" ").trim());
 
@@ -63,7 +68,7 @@ try {
   await page.keyboard.press("Enter");
   assert.equal((await focused()).name, "password");
   assert.deepEqual(submissions, []);
-  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/panel-390-validation.png` : "/dev/null" }).catch(() => {});
+  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/panel-${width}-validation.png` : "/dev/null" }).catch(() => {});
 
   // 2. A refusal with the school's reason: the form stays open, focus is on the emptied password field, the alert says so.
   answer = view({ state: "failed", loginId, verification: { status: "rejected", reason: "아이디 또는 비밀번호가 올바르지 않습니다." } });
@@ -76,7 +81,7 @@ try {
   assert.match(await panel.getByRole("alert").filter({ hasText: "거부" }).textContent(), /학교 로그인이 거부됐어요/);
   assert.match(await description(passwordInput), /거부/);
   assert.deepEqual(submissions, [loginId]);
-  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/panel-390-rejected.png` : "/dev/null" }).catch(() => {});
+  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/panel-${width}-rejected.png` : "/dev/null" }).catch(() => {});
 
   // 3. needs_user_action: guidance for the school site, no handoff button, focus on the guidance.
   answer = view({ state: "needs_user_action", loginId, verification: { status: "needs_user_action", reason: null } });
@@ -85,7 +90,8 @@ try {
   await panel.getByText("학교 로그인을 직접 마쳐 주세요.", { exact: true }).waitFor();
   assert.equal((await focused()).text, "학교 로그인을 직접 마쳐 주세요.");
   await panel.getByText(/학교 LMS 사이트에 직접 로그인/).waitFor();
-  assert.deepEqual(await panel.getByRole("button").allTextContents(), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
+  assert.deepEqual(await actions(), ["다시 연결하기", "학교 사이트에서 로그인 마치기"]);
+  assert.equal(await signOutShown(), false, `${width}: an unverified answer issued no session, so no 로그아웃`);
 
   // 4. A stored round names its courses by the timetable; the unnamed one is numbered; no key is printed.
   connection = collected;
@@ -94,12 +100,13 @@ try {
   await panel.getByText("자료구조: 수집 완료", { exact: true }).waitFor();
   await panel.getByText(/이름을 확인하지 못한 과목 1: 수집 실패/).waitFor();
   assert.doesNotMatch(await panel.textContent(), /lms-course-/);
+  assert.equal(await signOutShown(), true, `${width}: a session read of a connected account offers 로그아웃`);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(overflow <= 0, `no horizontal overflow at 390 (${overflow}px)`);
-  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/panel-390-round.png` : "/dev/null" }).catch(() => {});
+  assert.ok(overflow <= 0, `no horizontal overflow at ${width} (${overflow}px)`);
+  await page.screenshot({ path: process.env.SHOT_DIR ? `${process.env.SHOT_DIR}/panel-${width}-round.png` : "/dev/null" }).catch(() => {});
 
   assert.deepEqual(errors, []);
-  console.log("PASS connection panel at 390: Korean inline validation, focus after refusal, school-site guidance, course names");
-} finally {
-  await browser.close();
+  await context.close();
+  console.log(`PASS connection panel at ${width}: Korean inline validation, focus after refusal, school-site guidance, course names, 로그아웃 follows the session`);
 }
+try { for (const width of [1440, 390]) await run(width); } finally { await browser.close(); }

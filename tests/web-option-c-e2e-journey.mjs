@@ -6,6 +6,7 @@ import { TaskTelemetry, taskRunTenant } from "../packages/vault/src/task-telemet
 import { cutMaterialAnchors } from "../packages/contracts/src/material-anchors.ts";
 import { CourseMaterialLedger } from "../packages/vault/src/course-materials.ts";
 import { MaterialAnchorStore } from "../packages/vault/src/material-anchors.ts";
+import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.ts";
 
 /** The study draft's build run, as the study builder records it, so the student can rate the result (TF02). */
 export function recordStudyRun(fixture, owner, runId, day = "2099-01-04") {
@@ -625,6 +626,44 @@ export async function backStep({ page, must, origin, go }) {
 }
 
 /** DP04.32: 로그아웃 forgets this browser. Signing in again works; that it brings the same data back is the identity target. */
+/** BK04.1: 설정 shows the daily cap the counter enforces with its source, and a paid call refused at that cap (the real
+ *  counter on the student's secret store, a fake call that must never run) says it stopped and when the cap refills. */
+export async function capReachedStep({ page, must, reply, go, secret, owner }) {
+  await closeGate(page);
+  const usage = async () => {
+    await go(page, "settings");
+    const [r] = await Promise.all([reply(page, "/api/student/usage"), page.reload()]);
+    await go(page, "settings");
+    return r.json();
+  };
+  await must("usage (BK04.1): 설정 shows the enforced daily cap with 기본 한도 or 설정된 한도, never 한도 정보 없음", async () => {
+    const read = await usage();
+    assert.equal(typeof read.capUSD, "number");
+    const block = page.locator("#v-settings .use").filter({ visible: true }).first();
+    await block.waitFor();
+    const text = (await block.innerText()).replace(/\s+/g, " ");
+    assert.match(text, /US\$\d+\.\d{2} (기본 한도|설정된 한도)/, text);
+    assert.doesNotMatch(await page.locator("#v-settings").innerText(), /한도 정보 없음/);
+  });
+  await must("usage (BK04.1): a paid call refused at the daily cap shows that it stopped and the Seoul day the cap refills", async () => {
+    const before = await page.evaluate(() => fetch("/api/student/usage", { credentials: "same-origin" }).then(r => r.json()));
+    // the cap the report states (a writer's explicit cap or the default), so the fake call is over that same cap
+    const meter = new SqlitePaidCounter(secret.sql, owner.tenantId, () => before.day,
+      before.capSource === "explicit" ? { capUSD: before.capUSD } : {});
+    let dispatched = false;
+    const over = Math.round((before.capUSD - before.spentUSD - before.heldUSD + 0.5) * 100) / 100;
+    await assert.rejects(meter.run(over, async () => { dispatched = true; return { value: null, accountedUSD: 0 }; }), /cap/);
+    assert.equal(dispatched, false, "the refused call never ran");
+    const read = await usage();
+    assert.equal(read.capReached, true);
+    const next = new Date(read.day + "T00:00:00Z"); next.setUTCDate(next.getUTCDate() + 1);
+    const stop = page.locator("#v-settings .use-stop[role=status]");
+    await stop.waitFor();
+    assert.equal((await stop.innerText()).trim(),
+      `일일 한도에 닿아 유료 호출이 멈췄어요 · 한도는 ${next.toISOString().slice(0, 10)} 0시(한국 시간)에 다시 채워져요`);
+  });
+}
+
 export async function signOutStep({ s, page, must, target, reply, snap, origin, go, accountPanel, heading }) {
   await closeGate(page);
   await must("sign-out (DP04.32): 로그아웃 ends the session and leaves nothing of the student in this browser's storage", async () => {
@@ -942,5 +981,17 @@ export async function classCancelStep({ page, must, go }) {
     await event.click();
     assert.equal(await page.locator(".ev-pop mark").innerText(), CANCEL_SPAN);
     await page.keyboard.press("Escape");
+  });
+}
+/** U52.1: a later collection round brings nothing new; the cancellation stored in the earlier round still marks the class. */
+export async function classCancelLaterRoundStep({ page, must, go, collectAgain }) {
+  const name = TIMED_COURSE.title;
+  await must("today (U52.1): after a later round with no new items, the class is still 휴강 from the stored notice body", async () => {
+    assert.equal((await collectAgain()).status, 200, "the second collection round ran");
+    await page.reload();
+    await go(page, "today");
+    const why = page.locator('#c-trail [data-lms-region="classes"] [data-cancel-why]', { hasText: name });
+    await why.waitFor({ timeout: 20_000 });
+    assert.match((await why.innerText()).replace(/\s+/g, " "), new RegExp(`휴강 ${name} · 본문 “${CANCEL_SPAN}”`));
   });
 }

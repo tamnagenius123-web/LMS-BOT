@@ -11,8 +11,13 @@
 //   source    ↵ on a result opens its original (heading = the source title) inside the palette
 //   ask       the ask row returns a cited answer with its citations; a passages-only fallback says it is a fallback
 //   narrow    a page that needs the selection narrowed says so
+//   once      (U69) while an answer is pending the ask row reads 답변 만드는 중 and is disabled; repeated ↵ sends one ask
+//   long      (U69) the query is capped at the gateway's 512 characters and the palette says so; a search goes through
 //   failures  401 / 403 / 409 / 503 / timeout / offline each end in an honest Korean sentence, with no loading
 //             sentence left, no raw body, key or tenant id on the page
+//   refused   (U70) a refused original clears its pane: 404 names that one source and keeps the other hits (which
+//             still open), 401 shows the shared expired block with the hits kept, 403 says 권한, and only 409 says
+//             the notebook selection changed; focus stays in the palette so Esc still closes it
 // Synthetic data only (test-* ids); nothing leaves the page's origin; no paid call.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -35,6 +40,7 @@ const fallbackReply = () => [200, { status: "passages_only", reason: "no_route",
 const generatedReply = () => [200, { status: "generated", passages: [cited("n1"), cited("a2")], answer: { dropped: 0, model: "test-model",
   sentences: [{ text: "중간고사는 3주차부터 7주차까지예요.", citations: [cited("n1")] }, { text: "과제 2는 10주차 일요일까지예요.", citations: [cited("a2")] }] } }];
 let askReply = fallbackReply;
+let detailRefusal = null; // { id, status }: the source-detail route refuses that one original
 
 function answer(method, path, body) {
   if (path === "/api/student/notebooks") {
@@ -46,6 +52,7 @@ function answer(method, path, body) {
   }
   if (path === "/api/student/course-search") return searchReply(body);
   if (path === "/api/student/source-detail") {
+    if (detailRefusal && body?.source?.artifactId === source(detailRefusal.id).artifactId) return [detailRefusal.status, { detail: "LEAK-app:tenant-9f2" }];
     const id = Object.keys(TITLES).find(k => source(k).artifactId === body?.source?.artifactId) ?? "n1";
     return [200, { notebookId: NOTEBOOK, sourceSetRevisionId: REVISION, source: source(id), title: TITLES[id], body: BODIES[id],
       kind: id.startsWith("n") ? "notice" : "assignment", sourceUrl: null, observedAt: "2026-09-14T09:00:00Z", dates: [] }];
@@ -131,7 +138,34 @@ for (const width of [1440, 390]) {
       check(`ask-${kind}-source-${width}`, (await p.locator("#c-cmdk-detail").innerText()).includes(want));
       await p.keyboard.press("Escape"); await p.waitForTimeout(300);
     }
+    // U69: one ask per question. The answer hangs; ↵ three more times on the ask row sends nothing more.
     askReply = fallbackReply;
+    await p.keyboard.press("Escape"); await palette(p, "범위");
+    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+    const asks = () => net.calls.filter(c => c === "POST /api/student/notebooks").length, before = asks();
+    net.fail(["/api/student/notebooks"], "hang");
+    await p.getByRole("option", { name: /이 결과로 묻기/ }).click(); await p.waitForTimeout(200);
+    const pending = p.getByRole("option", { name: /답변 만드는 중/ });
+    check(`once-pending-row-${width}`, await pending.count() === 1 && await pending.getAttribute("aria-disabled") === "true", await listText(p));
+    for (let i = 0; i < 3; i++) { await p.keyboard.press("Enter"); await p.waitForTimeout(150); }
+    await pending.click().catch(() => {}); await p.waitForTimeout(150);
+    check(`once-one-request-${width}`, asks() - before === 1, `${asks() - before} asks`);
+    check(`once-one-answer-host-${width}`, await p.locator("#c-cmdk-out .cmdk-status").count() === 1);
+    net.heal();
+    await p.keyboard.press("Escape");
+
+    // U69: a pasted 600-character query is cut to 512 at the input, the palette names the cap, and the search succeeds.
+    let longQuery = -1;
+    searchReply = body => { longQuery = body?.query?.length ?? -1; return body?.query?.length > 512 ? [400, { status: "bad_request" }] : lexicalReply(); };
+    await p.keyboard.press("Control+k");
+    await p.locator("#c-cmdk-q").fill("범".repeat(600)); await p.waitForTimeout(150);
+    check(`long-capped-${width}`, (await p.locator("#c-cmdk-q").inputValue()).length === 512);
+    check(`long-named-${width}`, /검색어는 512자까지/.test(await listText(p)), await listText(p));
+    await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+    check(`long-search-${width}`, longQuery === 512 && /단어 검색 결과 2건/.test(await listText(p)), `${longQuery} ${await listText(p)}`);
+    await p.keyboard.press("Escape");
+    searchReply = lexicalReply;
+
     searchReply = () => [200, { mode: "lexical", matches: [{ ref: ref("n1"), title: TITLES.n1, excerpt: BODIES.n1 }],
       pagination: { page: 0, pageCount: 3, requiresSelectionNarrowing: true } }];
     await p.keyboard.press("Escape"); await palette(p, "범위");
@@ -153,6 +187,44 @@ for (const width of [1440, 390]) {
       if (mode === "409") check(`repick-409-${width}`, await p.getByRole("option", { name: /노트북 다시 고르기/ }).count() === 1, list);
       net.heal();
     }
+
+    searchReply = lexicalReply;
+    const titled = t => new RegExp(t.replace(/[[\]]/g, "\\$&"));
+    for (const code of [404, 401, 403, 409]) {
+      detailRefusal = { id: "n1", status: code };
+      await p.keyboard.press("Escape"); await palette(p, "범위");
+      await p.getByRole("option", { name: /공지·과제에서 찾기/ }).click(); await settle(p);
+      await p.getByRole("option", { name: titled(TITLES.n1) }).click(); await p.waitForTimeout(500);
+      const whole = await p.locator("#c-cmdk").innerText(), pane = await p.locator("#c-cmdk-detail").innerText(), list = await listText(p);
+      check(`refused-${code}-pane-clear-${width}`, !/불러오고 있어요/.test(whole) && pane.trim() === "" && !leaked(whole), whole);
+      check(`refused-${code}-only-409-says-changed-${width}`, /노트북 선택이 바뀌었어요/.test(whole) === (code === 409), list);
+      const otherHit = p.getByRole("option", { name: titled(TITLES.a2) });
+      if (code === 404) {
+        check(`refused-404-named-${width}`, list.includes(`‘${TITLES.n1}’ 원문을 지금 열 수 없어요`), list);
+        const refusedRow = p.getByRole("option", { name: titled(TITLES.n1) });
+        check(`refused-404-row-off-${width}`, await refusedRow.count() === 1 && await refusedRow.getAttribute("aria-disabled") === "true");
+        check(`refused-404-keeps-hits-${width}`, await otherHit.count() === 1, list);
+        if (await otherHit.count() === 1) {
+          await otherHit.click(); await p.waitForTimeout(400);
+          check(`refused-404-other-opens-${width}`, (await p.locator("#c-cmdk-detail").innerText()).includes(BODIES.a2));
+          check(`refused-404-other-clears-line-${width}`, !(await listText(p)).includes("원문을 지금 열 수 없어요"), await listText(p));
+        }
+      }
+      if (code === 401) {
+        const expired = p.locator("#c-cmdk .lms-expired");
+        check(`refused-401-expired-block-${width}`, await expired.count() === 1 && /로그인이 만료되었어요/.test(await expired.innerText())
+          && await expired.getByRole("button", { name: "다시 로그인" }).count() === 1, whole);
+        check(`refused-401-keeps-hits-${width}`, await otherHit.count() === 1, list);
+      }
+      if (code === 403) check(`refused-403-permission-${width}`, /권한/.test(list), list);
+      if (code === 409) check(`refused-409-repick-${width}`, await p.getByRole("option", { name: /노트북 다시 고르기/ }).count() === 1, list);
+      // The fixed clock holds the last close fade on the scrim, so drop running animations for the picture only.
+      if (process.env.PALETTE_SHOTS) await p.evaluate(() => document.getAnimations().forEach(a => a.cancel())), await p.screenshot({ path: `${process.env.PALETTE_SHOTS}/refused-${code}-${width}.png` });
+      check(`refused-${code}-focus-in-palette-${width}`, await p.evaluate(() => !!document.activeElement?.closest(".cmdk")));
+      await p.keyboard.press("Escape"); await p.waitForTimeout(300);
+      check(`refused-${code}-esc-closes-${width}`, await p.locator("#c-cmdk").isHidden());
+    }
+    detailRefusal = null;
   } finally { await context.close(); }
 }
 await browser.close();

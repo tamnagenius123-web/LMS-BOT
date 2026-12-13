@@ -1,5 +1,5 @@
 import { ACCOUNT_CHANGED_EVENT } from "./live/account-signal.js";
-import { expiredBlock, isOwnKeyRefused, isSessionExpired, ownKeyRefusedNodes } from "./live/session-expired.js";
+import { expiredBlock, isSessionExpired, ownKeyRefusedNodes, ownKeyStop, type OwnKeyStop } from "./live/session-expired.js";
 import { z } from "zod";
 import { courseNotePageSchema } from "../../../packages/contracts/src/student-course-notes.js";
 import { encodeStudentProposalSource } from "../../../packages/contracts/src/student-proposal-source.js";
@@ -68,7 +68,8 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
       if (!response.ok) {
         // DP04.27: the shared expired state and the own-key refusal, not a closed dialog.
         if (isSessionExpired(response)) throw new Error("expired");
-        if (path === "agent/proposals" && await isOwnKeyRefused(response)) throw new Error("own-key");
+        const stop = path === "agent/proposals" ? await ownKeyStop(response) : null;
+        if (stop) throw Object.assign(new Error("own-key"), { stop });
         const failure = response.status === 503 && path === "agent/proposals" ? await response.json().catch(() => null) : null;
         if (failure?.code === "agent_unavailable" && failure.retryable === true) throw new Error("unfunded");
         throw new Error(String(response.status));
@@ -79,7 +80,10 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
       cards.replaceChildren();
       // The course and note stay selected; the retry after sign-in reuses the same request id (attempts).
       if (error instanceof Error && error.message === "expired") { status.replaceChildren(expiredBlock(doc)); return; }
-      if (error instanceof Error && error.message === "own-key") { status.replaceChildren(...ownKeyRefusedNodes(doc)); return; }
+      // BK11.1: a wait gives 퀴즈 만들기 back once it has passed; a refused key or used-up credits keep it off.
+      if (error instanceof Error && error.message === "own-key") {
+        status.replaceChildren(...ownKeyRefusedNodes(doc, (error as Error & { stop: OwnKeyStop }).stop, generate)); return;
+      }
       if (error instanceof Error && ["401", "403", "404", "409"].includes(error.message)) {
         close(); ctx.ui.announce("계정이나 노트 상태가 바뀌었거나 이미 처리한 요청이에요. 퀴즈를 닫았어요."); return;
       }
@@ -143,7 +147,8 @@ export function bindBoardQuiz(host: HTMLElement, ctx: AppContext, fetcher: typeo
         }
         status.textContent = proposal.title + " · 이 화면에서만 검토해요.";
       } catch (error) {
-        if (error instanceof Error && error.message === "unfunded") attempts.delete(key);
+        // Nothing was charged: the next try is a new request (the gateway answers a reused one as already handled).
+        if (error instanceof Error && (error.message === "unfunded" || error.message === "own-key")) attempts.delete(key);
         if (pending === ctl) {
           failed(error);
           if (error instanceof Error && (error.message === "unfunded" || error.message === "expired")) generate.disabled = false;

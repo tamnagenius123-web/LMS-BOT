@@ -316,7 +316,7 @@ test("provider faults expose static reasons while keeping dispatch and paid-stat
   const cases: Array<{ fault: unknown; status: string; code: string; calls: number }> = [
     { fault: new ModelFault("speech_provider_required", canary), status: "speech_provider_required", code: "speech_provider_required", calls: 1 },
     { fault: new ModelFault("budget_wait", canary), status: "waiting_budget", code: "budget_wait", calls: 1 },
-    { fault: new SpeechNotCharged("reauth_required", canary), status: "partial", code: "reauth_required", calls: 1 },
+    { fault: new SpeechNotCharged("reauth_required", canary), status: "reauth_required", code: "reauth_required", calls: 1 },
     { fault: new ModelFault("invalid_output", canary), status: "partial", code: "invalid_output", calls: 2 },
     { fault: new ModelFault("provider_failed", canary), status: "partial", code: "provider_failed", calls: 2 },
     { fault: new Error(canary), status: "partial", code: "execution_failed", calls: 2 },
@@ -400,6 +400,28 @@ test("a chunk that keeps coming back empty stops being dispatched after a bounde
   assert.deepEqual(blank.calls, [0, 1, 2, 1]);
 });
 
+test("U60: a partial pass is exhausted only once every unfinished chunk has used up its empty-transcript attempts", async () => {
+  const h = setup();
+  const bundleRef = await h.chunkedBundle();
+  const blank = fixtureSpeech({ empty: new Set([1]) });
+  const flags = [];
+  for (const requestId of ["req-t1", "req-t2", "req-t3"]) {
+    const pass = await h.makeRun(blank.port, VERIFIED).run(input(bundleRef), requestId);
+    expectOk(pass); expectStatus(pass.value, "partial");
+    flags.push(pass.value.exhausted ?? false);
+  }
+  assert.deepEqual(flags, [false, true, true], "one empty attempt can still retry; the second reaches the limit");
+  assert.deepEqual(blank.calls, [0, 1, 2, 1], "an exhausted chunk is not sent again");
+  // A provider failure stores no result and can be retried, so it never exhausts the pass.
+  const g = setup();
+  const failing = fixtureSpeech({ fail: new Set([1]) });
+  for (const requestId of ["req-f1", "req-f2", "req-f3"]) {
+    const pass = await g.makeRun(failing.port, VERIFIED).run(input(await g.chunkedBundle()), requestId);
+    expectOk(pass); expectStatus(pass.value, "partial");
+    assert.equal(pass.value.exhausted, undefined);
+  }
+});
+
 test("an overrun keeps the paid result: it is stored, the day freezes, and the chunk is never sent again", async () => {
   const h = setup();
   const bundleRef = await h.chunkedBundle();
@@ -462,7 +484,8 @@ test("refused credentials stop the pass at once: no further chunk is dispatched 
   const bundleRef = await h.chunkedBundle();
   const denied = fixtureSpeech({ reauth: new Set([0, 1, 2]) });
   const stopped = await h.makeRun(denied.port, VERIFIED).run(input(bundleRef), "req-t1");
-  expectOk(stopped); expectStatus(stopped.value, "partial");
+  // U62: a refused key is its own outcome, so the driver parks the lecture instead of retrying the pass forever.
+  expectOk(stopped); expectStatus(stopped.value, "reauth_required");
   assert.deepEqual(stopped.value.chunks.map(c => c.status), ["failed", "pending", "pending"]);
   assert.match(stopped.value.chunks[1]!.reason ?? "", /credentials/);
   assert.deepEqual(denied.calls, [0]);

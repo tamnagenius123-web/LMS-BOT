@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { appliedCalendar } from "../apps/web/src/live/applied-calendar.js";
-import { loadCourseDates, readDateExcerpt } from "../apps/web/src/live/course-dates.js";
+import { courseDateDays, loadCourseDates, readDateExcerpt } from "../apps/web/src/live/course-dates.js";
 import { extractDateCandidates } from "../workers/digest/src/notice-digest.js";
 
 test("live date evidence follows empty pages and reopens only the exact source span", async () => {
@@ -40,6 +40,34 @@ test("live date evidence follows empty pages and reopens only the exact source s
     async () => Response.json({ sources: [], cursor: String(++pages) }));
   assert.equal(pages, 200);
   assert.equal(limited.unreadCourses, 200);
+});
+
+// U54.1: an assignment's 'LMS 마감' (its stored Canvas due_at) is a date-list row of its own, citing the assignment
+// revision. When the body gives dates and none of them is the LMS deadline's day, both are kept and the row says they
+// differ; nothing picks one. The row's day is marked like a body candidate's day.
+test("LMS deadlines are listed per assignment and say when the body's dates differ", async () => {
+  const lms = (date: string, time: string, dueAt: string) => ({ label: "LMS 마감", dueAt, date, time });
+  const differs = "제출: 2026년 12월 20일 23:59까지", agrees = "마감 2026년 12월 14일 23:59";
+  const send: typeof fetch = async () => Response.json({ cursor: null, sources: [
+    { kind: "assignment", title: "다른 날짜", artifactId: "a", revisionId: "ra", dates: extractDateCandidates(differs, null),
+      lmsDeadline: lms("2026-12-14", "23:59", "2026-12-14T14:59:59Z") },
+    { kind: "assignment", title: "같은 날짜", artifactId: "b", revisionId: "rb", dates: extractDateCandidates(agrees, null),
+      lmsDeadline: lms("2026-12-14", "23:59", "2026-12-14T14:59:59Z") },
+    { kind: "assignment", title: "본문 날짜 없음", artifactId: "c", revisionId: "rc", dates: [],
+      lmsDeadline: lms("2026-12-15", "00:00", "2026-12-14T15:00:00Z") },
+    { kind: "notice", title: "공지", artifactId: "d", revisionId: "rd", dates: [] },
+  ] });
+  const result = await loadCourseDates(["course-a"], new AbortController().signal, send);
+  assert.equal(result.rows.length, 2, "body candidates are unchanged");
+  assert.deepEqual(result.deadlines, [
+    { courseKey: "course-a", artifactId: "a", revisionId: "ra", title: "다른 날짜", dueAt: "2026-12-14T14:59:59Z",
+      date: "2026-12-14", time: "23:59", differingBodyDates: ["2026-12-20"] },
+    { courseKey: "course-a", artifactId: "b", revisionId: "rb", title: "같은 날짜", dueAt: "2026-12-14T14:59:59Z",
+      date: "2026-12-14", time: "23:59", differingBodyDates: [] },
+    { courseKey: "course-a", artifactId: "c", revisionId: "rc", title: "본문 날짜 없음", dueAt: "2026-12-14T15:00:00Z",
+      date: "2026-12-15", time: "00:00", differingBodyDates: [] },
+  ]);
+  assert.deepEqual([...courseDateDays({ state: "ready", ...result }, "2026-12-13T12:00:00+09:00")].sort(), [14, 15, 20]);
 });
 
 test("applied calendar drops an old account response and never follows a pending page automatically", async () => {
@@ -133,4 +161,16 @@ test("DP04.25: a fatal answer aborts every other in-flight read; an outside abor
   await assert.rejects(second);
   assert.ok(h.pending.every(p => p.signal.aborted));
   assert.equal(h.stats().inFlight, 0);
+});
+
+test("U57: a source the school deleted is read as cited but proposes no date and no LMS 마감 row", async () => {
+  const body = "중간고사는 2026년 12월 10일입니다.";
+  const send: typeof fetch = async () => Response.json({ sources: [
+    { kind: "notice", title: "남은 공지", artifactId: "kept", revisionId: "r1", dates: extractDateCandidates(body, null) },
+    { kind: "assignment", title: "삭제된 과제", artifactId: "gone", revisionId: "r2", dates: [], removed: true },
+  ], cursor: null });
+  const result = await loadCourseDates(["course-a"], new AbortController().signal, send);
+  assert.equal(result.unreadCourses, 0, "a removed source never makes the whole course unreadable");
+  assert.deepEqual(result.rows.map(row => row.artifactId), ["kept"]);
+  assert.deepEqual(result.deadlines ?? [], []);
 });

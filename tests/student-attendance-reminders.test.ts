@@ -11,15 +11,17 @@ import { fakeR2Bucket } from "./fake-r2-bucket.js";
 const owner = { tenantId: "ssu", userId: "fixture-student" };
 const peer = { ...owner, userId: "fixture-peer" };
 const ref = (artifactId: string) => ({ tenantId: owner.tenantId, artifactId, revisionId: "r-1" });
-const event = (eventKey: string): CalendarEventData => ({ eventKey, status: "confirmed", reason: null, courseKey: "course-a",
+const event = (eventKey: string, date = "2026-12-14", time = "18:00", status: CalendarEventData["status"] = "confirmed"): CalendarEventData => ({
+  eventKey, status, reason: status === "confirmed" ? null : "fixture", courseKey: "course-a",
   itemId: `item-${eventKey}`, candidateIndex: 0, candidate: { text: "마감", span: { start: 0, end: 2 }, status: "resolved", basis: "absolute",
-    date: "2026-12-14", endDate: null, time: "18:00", weekday: null, reason: null, flags: [], segmentIndex: null },
-  date: "2026-12-14", time: "18:00", periodStart: null, digest: ref("digest-1"), source: ref(`notice-${eventKey}`), occurrence: null, supersedesRevision: null });
+    date, endDate: null, time, weekday: null, reason: null, flags: [], segmentIndex: null },
+  date, time, periodStart: null, digest: ref("digest-1"), source: ref(`notice-${eventKey}`), occurrence: null, supersedesRevision: null });
 const attended: AttendanceStatus = { state: "attended", marker: "출석", observedAt: "2026-12-14T08:00:00+09:00",
   evidence: { sourceLocator: ATTENDANCE_SOURCE_LOCATOR, selector: "td.xnlaltas-table-column-attendance_status", week: "1", lesson: "1" } };
 
-function harness(subjects: readonly ReminderSubject[] = [{ kind: "deadline", event: event("hw-1") }]) {
+function harness(initial: readonly ReminderSubject[] = [{ kind: "deadline", event: event("hw-1") }]) {
   const bucket = fakeR2Bucket();
+  let subjects = initial;
   let actor = owner, capabilities = ["read-source"];
   let now = "2026-12-14T12:00:00+09:00";
   const sessions = { async readSession() {
@@ -32,10 +34,13 @@ function harness(subjects: readonly ReminderSubject[] = [{ kind: "deadline", eve
       method: "POST", body: JSON.stringify(body), headers }), sessions, { bucket, subjects: async () => subjects, now: () => now });
     return { status: response.status, value: await response.json() as { setting?: { windows: unknown[] }; receipts?: ReminderReceipt[] } & Record<string, unknown> | null };
   };
-  return { call, as: (who: typeof owner) => { actor = who; }, at: (iso: string) => { now = iso; },
-    revoke: () => { capabilities = []; } };
+  return { call, bucket, as: (who: typeof owner) => { actor = who; }, at: (iso: string) => { now = iso; },
+    revoke: () => { capabilities = []; }, calendar: (next: readonly ReminderSubject[]) => { subjects = next; } };
 }
 const DAY = { action: "set-windows", windows: [{ kind: "deadline", leadMinutes: 1440 }] };
+const K18 = "deadline:hw-1:1440@2026-12-14T18:00:00+09:00";
+const K09 = "deadline:hw-1:1440@2026-12-15T09:00:00+09:00";
+const keys = (value: { receipts?: ReminderReceipt[] } | null) => value?.receipts?.map(r => [r.reminder.key, r.reminder.dueAt]);
 
 test("red: a replayed schedule stores exactly one receipt, and its acknowledgment reads back", async () => {
   const { call, at } = harness();
@@ -44,7 +49,7 @@ test("red: a replayed schedule stores exactly one receipt, and its acknowledgmen
   assert.equal(first.status, 200);
   assert.equal(first.value?.receipts?.length, 1);
   const receipt = first.value!.receipts![0]!;
-  assert.equal(receipt.reminder.key, "deadline:hw-1:1440");
+  assert.equal(receipt.reminder.key, K18);
   assert.deepEqual([receipt.emittedAt, receipt.shownAt, receipt.acknowledgedAt], ["2026-12-14T12:00:00+09:00", null, null]);
   at("2026-12-14T13:00:00+09:00");
   const [replayA, replayB] = await Promise.all([call({ action: "list" }), call({ action: "list" })]);
@@ -54,7 +59,7 @@ test("red: a replayed schedule stores exactly one receipt, and its acknowledgmen
   assert.equal((await call({ action: "acknowledge", key: receipt.reminder.key })).status, 200);
   const readback = (await call({ action: "list" })).value!.receipts!;
   assert.deepEqual(readback.map(r => [r.reminder.key, r.emittedAt, r.shownAt, r.acknowledgedAt]),
-    [["deadline:hw-1:1440", "2026-12-14T12:00:00+09:00", "2026-12-14T13:00:00+09:00", "2026-12-14T13:05:00+09:00"]]);
+    [[K18, "2026-12-14T12:00:00+09:00", "2026-12-14T13:00:00+09:00", "2026-12-14T13:05:00+09:00"]]);
 });
 
 test("shown and acknowledged are set once; acknowledging an unshown reminder also records it as shown", async () => {
@@ -111,14 +116,68 @@ test("the route refuses bad input and unauthenticated or cross-origin requests",
   assert.equal(unwired.status, 503);
 });
 
-test("scheduling reads the student's sources, so it needs read authority; stored receipts need none", async () => {
+test("scheduling reads the student's sources, so it needs read authority; a stored receipt stays without it", async () => {
   const { call, revoke } = harness();
   await call(DAY);
   assert.equal((await call({ action: "list" })).value?.receipts?.length, 1);
   revoke();
   assert.equal((await call({ action: "list" })).status, 403);
   assert.equal((await call({ action: "set-windows", windows: [] })).status, 200);
-  assert.deepEqual((await call({ action: "list" })).value?.receipts?.map(r => r.reminder.key), ["deadline:hw-1:1440"]);
+  // With no window the calendar is not read, so no reminder can be shown as standing; the receipt itself is kept.
+  assert.deepEqual((await call({ action: "list" })).value?.receipts, []);
+  assert.equal((await call({ action: "acknowledge", key: K18 })).value?.acknowledgedAt, "2026-12-14T12:00:00+09:00");
+});
+
+test("red: a moved deadline lists only its new reminder; the old receipt is kept as evidence, and replays add nothing", async () => {
+  const { call, at, calendar } = harness();
+  await call(DAY);
+  assert.deepEqual(keys((await call({ action: "list" })).value), [[K18, "2026-12-14T18:00:00+09:00"]]);
+  assert.equal((await call({ action: "acknowledge", key: K18 })).status, 200);
+  // The professor extends the deadline; the calendar keeps the same eventKey.
+  calendar([{ kind: "deadline", event: event("hw-1", "2026-12-15", "09:00") }]);
+  at("2026-12-14T12:30:00+09:00");
+  const moved = await call({ action: "list" });
+  assert.deepEqual(keys(moved.value), [[K09, "2026-12-15T09:00:00+09:00"]]);
+  assert.deepEqual([moved.value!.receipts![0]!.emittedAt, moved.value!.receipts![0]!.acknowledgedAt], ["2026-12-14T12:30:00+09:00", null]);
+  at("2026-12-14T13:00:00+09:00");
+  const [replayA, replayB] = await Promise.all([call({ action: "list" }), call({ action: "list" })]);
+  for (const replay of [replayA, replayB]) assert.deepEqual(replay.value?.receipts, moved.value?.receipts);
+  // The superseded receipt is still stored with its acknowledgment.
+  const old = await call({ action: "shown", key: K18 });
+  assert.deepEqual([old.status, old.value?.acknowledgedAt], [200, "2026-12-14T12:00:00+09:00"]);
+  // Moved back: the first reminder stands again, once, with its acknowledgment.
+  calendar([{ kind: "deadline", event: event("hw-1") }]);
+  const back = (await call({ action: "list" })).value!.receipts!;
+  assert.deepEqual(back.map(r => [r.reminder.key, r.acknowledgedAt]), [[K18, "2026-12-14T12:00:00+09:00"]]);
+});
+
+test("red: a cancelled, dropped or past event's reminder is no longer listed", async () => {
+  const { call, at, calendar } = harness();
+  await call(DAY);
+  assert.deepEqual(keys((await call({ action: "list" })).value), [[K18, "2026-12-14T18:00:00+09:00"]]);
+  for (const status of ["cancelled", "proposed"] as const) {
+    calendar([{ kind: "deadline", event: event("hw-1", "2026-12-14", "18:00", status) }]);
+    assert.deepEqual((await call({ action: "list" })).value?.receipts, [], status);
+  }
+  calendar([]);
+  assert.deepEqual((await call({ action: "list" })).value?.receipts, [], "dropped from the calendar");
+  calendar([{ kind: "deadline", event: event("hw-1") }]);
+  assert.deepEqual(keys((await call({ action: "list" })).value), [[K18, "2026-12-14T18:00:00+09:00"]], "confirmed again");
+  at("2026-12-14T18:00:00+09:00");
+  assert.deepEqual((await call({ action: "list" })).value?.receipts, [], "the deadline has passed");
+});
+
+test("a receipt stored before the due time was in the key counts for its own deadline and is not emitted twice", async () => {
+  const { call, bucket, calendar } = harness();
+  await call(DAY);
+  const legacyKey = "deadline:hw-1:1440";
+  const legacy: ReminderReceipt = { reminder: { key: legacyKey, kind: "deadline", eventKey: "hw-1", courseKey: "course-a", itemId: "item-hw-1",
+    leadMinutes: 1440, dueAt: "2026-12-14T18:00:00+09:00", dueTimeStated: true, opensAt: "2026-12-13T18:00:00+09:00", attendanceState: null,
+    source: ref("notice-hw-1"), attendanceEvidence: null }, emittedAt: "2026-12-13T19:00:00+09:00", shownAt: "2026-12-13T19:00:00+09:00", acknowledgedAt: null };
+  await bucket.put(`attendance-reminders/ssu/fixture-student/receipts/${encodeURIComponent(legacyKey)}.json`, new TextEncoder().encode(JSON.stringify(legacy)));
+  assert.deepEqual((await call({ action: "list" })).value?.receipts, [legacy]);
+  calendar([{ kind: "deadline", event: event("hw-1", "2026-12-15", "09:00") }]);
+  assert.deepEqual(keys((await call({ action: "list" })).value), [[K09, "2026-12-15T09:00:00+09:00"]]);
 });
 
 test("without a calendar, window edits and stored receipts still work and scheduling says unavailable", async () => {

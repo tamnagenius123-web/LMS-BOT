@@ -26,6 +26,9 @@ export interface LiveController extends LiveSource {
   /** Reads the connection; a result that arrives after a newer change is dropped. */
   load(): Promise<void>;
   loadProposalProgress(): Promise<void>;
+  /** U75: reads usage again in place after a paid action finished or the KST day changed. The card is not blanked while
+   *  it reads; a failed read keeps the last reading, marked stale; a sign-out or refusal replaces it. */
+  refreshUsage(): Promise<void>;
   /** pagehide: clear and fence until resume. */
   suspend(): void;
   /** pageshow from the back-forward cache: read the connection again. */
@@ -116,7 +119,22 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
           pending: false, moreError: false, capped: pages >= 8 && !!next.cursor };
       }
     } else { pages = 1; comparisonPages = 1; inbox = read; }
+    refreshDatesFor(inbox);
     emit();
+  }
+  /** U52.1: an inbox read resumes admitted classification before it lists, so it can label a class-cancellation that a
+   *  date read started earlier has not carried. Then the dates are read once more (once per account), so 휴강 shows
+   *  without a reload; a cancellation the dates already carry asks for nothing. */
+  let datesRefreshed = false;
+  function refreshDatesFor(read: StudentInboxRead | null) {
+    if (datesRefreshed || read?.kind !== "ready" || !dateRead) return;
+    const key = (courseKey: string, artifactId: string, revisionId: string) => JSON.stringify([courseKey, artifactId, revisionId]);
+    const carried = new Set(courseDates?.state === "ready" ? (courseDates.cancellations ?? []).map(c => key(c.courseKey, c.artifactId, c.revisionId)) : []);
+    const missing = read.value.courses.some(c => c.items.some(item => !carried.has(key(c.courseKey, item.artifactId, item.revisionId))
+      && !!item.classification?.categories.some(x => x.kind === "class-cancellation")));
+    if (!missing) return;
+    datesRefreshed = true;
+    dateRead.abort(); dateRead = undefined; courseDates = undefined; syncDates();
   }
   const calendar = appliedCalendar(emit, fetcher);
   const clearDates = () => { calendar.clear(); dateRead?.abort(); dateRead = undefined; courseDates = undefined; };
@@ -124,7 +142,7 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
     epoch++; connectionRequest++; usageGeneration++; usage = undefined;
     proposalRead++; proposalProgress = undefined;
     draftGeneration++; drafts = null; pageCursor = undefined;
-    overview = null; connection = null; resetInbox(); clearDates(); emit();
+    overview = null; connection = null; resetInbox(); clearDates(); datesRefreshed = false; emit();
   };
   function syncDates() {
     if (overview?.status !== "ready" || livePhase({ overview, connection }) !== "verified") { clearDates(); return; }
@@ -260,6 +278,14 @@ export function createLiveSource(accountHost: HTMLElement, loadConnection: () =>
       resetInbox(); calendar.clear(); emit();
       await Promise.all([readInboxPage(), hadCalendar ? calendar.load() : undefined]);
     },
+    async refreshUsage() {
+      if (changing || suspended || offline || !usage || usage.status === "signed-out" || usage.status === "forbidden") return;
+      const mine = epoch, current = ++usageGeneration;
+      const result = await readUsage().catch((): UsageRead => ({ status: "unavailable" }));
+      if (mine !== epoch || current !== usageGeneration || changing || suspended) return;
+      usage = result.status === "unavailable" && usage?.status === "ready" ? { ...usage, stale: true } : result;
+      emit();
+    },
     async loadProposalProgress() {
       const mine = ++proposalRead;
       if (offline) return;
@@ -311,6 +337,20 @@ export function bindLiveConnectivity(win: Window, source: Pick<LiveController, "
     settle = setTimeout(() => { settle = undefined; void source.online(); }, RECONNECT_SETTLE_MS);
   });
   if (win.navigator.onLine === false) source.offline();
+}
+
+const KST_OFFSET_MS = 9 * 3_600_000, DAY_MS = 86_400_000;
+/** U75: the usage counter's day is the Seoul day, so the card reads usage again just after each 00:00 KST. A hidden page
+ *  skips it (refreshUsage does nothing while suspended) and reads everything again when shown (resume). */
+export function bindUsageDay(win: Pick<Window, "setTimeout" | "clearTimeout">, source: Pick<LiveController, "refreshUsage">,
+  now: () => number = () => Date.now()): () => void {
+  let timer: number | undefined;
+  const schedule = () => {
+    const wait = DAY_MS - ((now() + KST_OFFSET_MS) % DAY_MS) + 1_000;
+    timer = win.setTimeout(() => { void source.refreshUsage(); schedule(); }, wait);
+  };
+  schedule();
+  return () => win.clearTimeout(timer);
 }
 
 /** A tab may return to a cookie changed by a different tab, including without a page navigation. */

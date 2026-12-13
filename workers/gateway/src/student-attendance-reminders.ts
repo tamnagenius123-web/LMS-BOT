@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Reminder, ReminderReceipt, ReminderSubject, ReminderWindowSetting } from "../../../packages/contracts/src/attendance-reminder.js";
-import { scheduleReminders } from "../../../packages/core/src/plugins/attendance-reminders.js";
+import { reminderKey, reminderStands, scheduleReminders } from "../../../packages/core/src/plugins/attendance-reminders.js";
 import type { R2BucketLike } from "../../../packages/vault/src/r2-object-store.js";
 import { AuthorityChanged } from "../../../packages/core/src/action-gateway.js";
 import { readAppSession, sessionCookie, type BrowserAuthEnv } from "./browser-auth.js";
@@ -8,7 +8,8 @@ import { mayManageOwnStudentMemory } from "./student-connection.js";
 
 // U33a (F3-R14): the student reminder route and its per-user receipt store.
 // list runs the pure scheduler and stores each newly due reminder put-if-absent, so a
-// replayed or concurrent round stores one receipt per key. shown and acknowledge set
+// replayed or concurrent round stores one receipt per key, and returns only the receipts
+// whose event still stands (U64). shown and acknowledge set
 // their time once. There is no attendance action and no external delivery here.
 
 type Owner = { tenantId: string; userId: string };
@@ -104,6 +105,9 @@ export async function handleStudentAttendanceReminders(request: Request, session
       return receipt ? reply(200, receipt) : reply(404);
     }
     const setting = await store.setting(owner);
+    // Only reminders whose event still stands are listed. Without a window the calendar is not read, so none can be
+    // shown as standing. Every receipt stays stored as evidence; shown and acknowledge still reach it by its key.
+    let receipts: ReminderReceipt[] = [];
     if (setting.windows.length > 0) {
       // Scheduling reads the student's sources (the calendar), so it needs the same authority as the calendar read.
       const authorize = async () => {
@@ -113,10 +117,12 @@ export async function handleStudentAttendanceReminders(request: Request, session
       };
       await authorize();
       if (!deps.subjects) return reply(503); // no calendar to schedule from; stored receipts are still readable without windows
-      const emitted = new Set((await store.receipts(owner)).map(receipt => receipt.reminder.key));
-      const due = scheduleReminders({ now, setting, subjects: await deps.subjects(owner, authorize), emitted });
-      for (const reminder of due) await store.record(owner, reminder, now);
+      const subjects = await deps.subjects(owner, authorize);
+      // Identity comes from the stored reminder's fields, so a receipt stored before the due time was in the key still counts.
+      const emitted = new Set((await store.receipts(owner)).map(receipt => reminderKey(receipt.reminder)));
+      for (const reminder of scheduleReminders({ now, setting, subjects, emitted })) await store.record(owner, reminder, now);
+      receipts = (await store.receipts(owner)).filter(receipt => reminderStands(receipt.reminder, subjects, now));
     }
-    return reply(200, { setting, receipts: await store.receipts(owner) });
+    return reply(200, { setting, receipts });
   } catch (error) { return reply(error instanceof AuthorityChanged ? 403 : 503); }
 }
