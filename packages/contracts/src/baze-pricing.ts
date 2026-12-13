@@ -127,3 +127,30 @@ export interface BazeReceiptValidation {
   consistent: boolean;
   findings: BazeReceiptFinding[];
 }
+
+// The settlement rule for an account whose chat-completions responses
+// carry NO billing block. The gateway's pricing page states that only
+// accounts with a registered credit unit price receive one; the owner's
+// SSU account has none. Measured live on 2026-12-13 (BK11,
+// docs/design/BAZE_BK11_LIVE_EVIDENCE.md): every call's /credits/ delta
+// equalled round4(creditsPerUsd x card USD) + maskingCreditsPerCall,
+// with usage.completion_tokens (reasoning tokens included) billed at
+// the card output price and prompt_tokens at the card input price. The
+// masking charge is a per-call account-level fee (usage row
+// "mindlogic-masking"), independent of tokens. This rule is a measured
+// account fact, not the rejected workshop formula applied universally:
+// it binds only where a deployment pins it, and a billing block, when
+// present, still wins.
+export interface BazeUnbilledSettlementRule {
+  creditsPerUsd: number;
+  maskingCreditsPerCall: number;
+  measuredAt: string;
+  evidence: string;
+}
+
+export const BAZE_SSU_UNBILLED_RULE: BazeUnbilledSettlementRule = {
+  creditsPerUsd: 1000,
+  maskingCreditsPerCall: 5,
+  measuredAt: "2026-12-13",
+  evidence: "docs/design/BAZE_BK11_LIVE_EVIDENCE.md",
+};
