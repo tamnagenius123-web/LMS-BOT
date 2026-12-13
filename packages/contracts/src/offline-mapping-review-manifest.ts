@@ -1,0 +1,78 @@
+import type { AdmissionReview, FutureTaskTypeManifest } from "./task-type-admission.js";
+
+// U48.3: the future task type for the offline-mapping review's suspected-typo stage (ROUND5_DELTA section 1.3, TX01).
+// Neither registered type fits: T-02 transcription permits only registered deterministic and speech stages at Low
+// effort, and T-04 study-page is a different task whose MR05 receipts it would misfile. This manifest is a candidate
+// for admitTaskType only. Admission is a separate read-only record: it does not extend REGISTERED_TASK_TYPES or the
+// catalog and grants no execution, payment or gateway authority by itself. The binding is U48.4.
+//
+// Names follow U48.2 (packages/contracts/src/offline-mapping.ts): TextbookTypoPort.propose, TextbookTypoRequest/Reply,
+// acceptTextbookTypos, MappingResult.textbookTypos (TextbookTypo) and MappingRunData.typoReview.
+export const OFFLINE_MAPPING_REVIEW_MANIFEST: FutureTaskTypeManifest = {
+  schemaVersion: 1,
+  manifestVersion: "1.0.0",
+  taskType: "offline-mapping-review",
+  inputs: [
+    "accepted anchors: each mapped span's primary MaterialAnchor (anchorId, material revision, blockIndex, page)",
+    "the material block text of each accepted anchor, verbatim",
+    "the lecturer's verbatim span (MappingResult.lecturerSpeech) of each mapped span",
+  ],
+  evidencePrerequisites: [
+    "a committed transcript of an attributed recording (course and meeting, U40)",
+    "the course's committed material revisions with U46 anchors",
+    "a committed offline-mapping run (U47/U48.1) whose spans are mapped to a primary anchor; unresolved spans are not sent",
+    "the student's own active SSU gateway key (BK11) for the reasoning stage",
+  ],
+  stages: [
+    { stageId: "align", description: "Map transcript spans to material anchors (offline-mapping.map, bigram-containment/v1); never force-matches",
+      execution: "deterministic", dependsOn: [] },
+    { stageId: "stt-corrections", description: "Propose one-edit STT corrections from the accepted anchor's text (MappingResult.sttCorrections)",
+      execution: "deterministic", dependsOn: ["align"] },
+    { stageId: "textbook-typo", description: "Ask the reasoning executor for suspected textbook typos in each mapped span's block (TextbookTypoPort.propose)",
+      execution: "reasoning", dependsOn: ["align"] },
+    { stageId: "typo-accept", description: "Keep only proposals whose quote occurs verbatim in the span's own primary-anchor block (acceptTextbookTypos)",
+      execution: "deterministic", dependsOn: ["textbook-typo"] },
+    { stageId: "readback", description: "Publish the mapping run with typoReview set and read it back",
+      execution: "deterministic", dependsOn: ["stt-corrections", "typo-accept"] },
+  ],
+  pluginConnections: [
+    "offline-mapping plugin on the study worker (read-source, write-internal)",
+    "TextbookTypoPort (U48.2), bound to the student's own key in U48.4",
+    "the Secret DO's student payer binding and paid counter (BK04, BK11)",
+  ],
+  effortProfile: "Medium",
+  permittedExecutors: [
+    "offline-mapping plugin (deterministic stages)",
+    "textbook-typo reasoning executor on the student's own SSU gateway key",
+  ],
+  humanGates: [
+    "the student confirms every proposal (suspected typo or STT correction) in 매핑 검토 before it means anything",
+    "a proposal is never applied: the material and the transcript are never rewritten",
+    "the reasoning stage runs only when the student has connected their own gateway key",
+  ],
+  retrySemantics: {
+    retry: "The reasoning stage is sent at most once per mapping run revision. A failed or unknown outcome is recorded as typoReview 'failed' and is not re-sent; a new transcript or material revision is a new run",
+    idempotency: "Keyed by the mapping artifact (transcript revision and material set); a rerun over the same inputs commits nothing new and makes no new paid call",
+  },
+  outputContracts: [
+    "MappingResult.textbookTypos: TextbookTypo { quote, suggested, anchorId, blockIndex, page } whose quote occurs verbatim in the cited material block and page",
+    "MappingRunData.typoReview: 'checked' | 'no-student-key' | 'not-enabled' | 'failed'",
+    "MappingResult.sttCorrections: CorrectionProposal { heard, suggested, anchorId }, kept separate from typos",
+  ],
+  observableCompletion: [
+    "the published mapping run reads back with typoReview set",
+    "every published typo's quote is found verbatim in its cited block",
+    "each dispatched typo request has a settled or unknown receipt on the paid counter, never a silent zero",
+  ],
+  actionGatewayInteraction: "No external action: nothing is sent to the school, the LMS or any third party, and nothing is written to material or transcript; the run is an internal artifact (write-internal) and proposals wait for the student in 매핑 검토",
+  bk04Interaction: "The textbook-typo stage is metered through the paid counter on the student's own key (BYOK only, BK11); the BK04 daily cap applies unchanged, a budget wait sends nothing, and deterministic stages make no paid call",
+  executionAuthority: { kind: "no-external-action" },
+};
+
+// The independent review recorded in the U48.3 PR. reviewedAt is filled from the reviewer's written review; until then
+// admission is refused.
+export const OFFLINE_MAPPING_REVIEW_REVIEW: AdmissionReview = {
+  submittedBy: "claude/DP04.7-lane-session",
+  reviewerId: "claude/BA12-lane-session",
+  reviewedAt: "",
+};
