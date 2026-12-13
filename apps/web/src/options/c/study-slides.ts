@@ -4,6 +4,7 @@
 // and SK03.7's control exports it to Google Slides with its recorded losses and readback. Nothing here invents a deck:
 // with no usable draft, or a refusal, it says so. The box is appended to the notes host like the rating box and kept
 // across re-renders, so a preview or an export result survives a notes repaint.
+import { bindSignIn, EXPIRED_HTML } from "../../live/session-expired.js";
 import type { ReportDeckSpec } from "../../../../../packages/core/src/slide-deck.js";
 import { readStudyDeck, type StudyDeckResult } from "../../live/study-deck.js";
 import { readDraftPage, type DraftPage, type DraftPin } from "../../live/study-drafts.js";
@@ -42,6 +43,7 @@ function paintItem(it: Item) {
   make.textContent = typeof s === "object" && s.status === "ok" ? "다시 만들기" : "슬라이드 만들기";
   if (s === "idle") { it.body.innerHTML = ""; return; }
   if (s === "running") { it.body.innerHTML = `<p class="t-cap set-why" role="status">${statusTag("run", "만드는 중")} 복습 노트의 근거 있는 내용으로 슬라이드를 만들고 있어요.</p>`; return; }
+  if (s.status === "session_expired") { it.body.innerHTML = EXPIRED_HTML; return; }
   if (s.status === "failed") { it.body.innerHTML = `<p class="t-cap set-why c-sl-why" role="alert">${statusTag("fail", "실패")} ${esc(s.reason)}</p>`; return; }
   const total = s.deck.slides.length, n = Math.min(Math.max(it.slide, 0), total - 1), label = `슬라이드 ${n + 1} / ${total}`;
   const title = slideTitle(s.deck, n);
@@ -116,6 +118,7 @@ export function mountStudySlides(host: HTMLElement, options: StudySlidesDeps = d
     box.innerHTML = `<h2 class="t-ui" id="c-sl-h">슬라이드로 만들기</h2>`
       + `<p class="t-cap muted set-why">복습 노트에서 근거가 있는 내용만 골라 발표 초안을 만들어요. AI가 새로 쓰지 않고, 출처가 함께 들어가요.</p>`;
     list = document.createElement("div"); list.className = "c-sl-list"; box.append(list);
+    bindSignIn(box);
     box.addEventListener("click", e => {
       const it = owner(e), t = (e.target as Element).closest<HTMLButtonElement>("button");
       if (!it || !t) return;

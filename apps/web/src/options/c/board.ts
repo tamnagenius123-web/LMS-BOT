@@ -7,6 +7,7 @@ import { bindBoardQuiz } from "../../board-quiz.js";
 // Every change is a ctx.actions.board / ctx.actions.agent call; the student's own ops keep an undo stack of inverses.
 import type { BoardArrowView, BoardFrameView, BoardItem, BoardItemView, BoardOp, Change, ProposalView, Swatch, ViewModel } from "../../core/types.js";
 import type { AppC, ViewMod } from "./app.js";
+import { overlayClosed, overlayOpened } from "../../core/back.js";
 import { boardAgent, trayCaption, trayHtml, traySubtitle } from "./live-state.js";
 import { $, $$, anim, clamp, closest, done, E, esc, exitAnim, flip, h, I, must, reduced, root, srcParts } from "./kit.js";
 
@@ -820,15 +821,18 @@ export function initBoard(app: AppC): ViewMod {
 
   // ---------- phone: the 수집함 opens as a sheet over the canvas from its tab (the side tray has no room) ----------
   const phone = () => innerWidth <= 760;
-  function phoneTray(open: boolean) {
+  let trayEntry = 0; // the phone sheet's history entry (back.ts): Back closes it
+  function phoneTray(open: boolean, fromHistory = false) {
     const t = must("#c-wb-tray"), tab = must("#c-tray-open");
+    if (open && !trayEntry) trayEntry = overlayOpened(() => phoneTray(false, true));
+    if (!open && trayEntry) { const id = trayEntry; trayEntry = 0; if (!fromHistory) overlayClosed(id); }
     t.classList.toggle("sheet", open); tab.setAttribute("aria-expanded", String(open));
     if (open) $<HTMLElement>("#c-tray-x", t)?.focus(); else if (t.contains(document.activeElement)) tab.focus();
   }
   function syncTrayTab() {
     const tab = $("#c-tray-open"); if (!tab) return;
     tab.hidden = phone() ? false : !trayClosed;
-    if (!phone()) { must("#c-wb-tray").classList.remove("sheet"); tab.setAttribute("aria-expanded", String(!trayClosed)); }
+    if (!phone()) { if (trayEntry) phoneTray(false); must("#c-wb-tray").classList.remove("sheet"); tab.setAttribute("aria-expanded", String(!trayClosed)); }
   }
 
   // ---------- chrome + keys ----------

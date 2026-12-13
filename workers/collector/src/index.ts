@@ -1,7 +1,7 @@
 // Public HTTP exposes liveness only. Collection, actions and overview reads
 // are reachable through the platform's named service-binding entrypoint.
 import { createWorkerFetch, healthOnlyHttp } from "../../../packages/core/src/worker-entrypoint.js";
-import { composeCollectorActions, type CollectorPorts } from "./composition.js";
+import { composeCollectorActions, withSchoolCollectionSource, type CollectorPorts } from "./composition.js";
 import { r2ObjectStore, type R2BucketLike } from "./r2-object-store.js";
 import { handleStudentOverviewRead } from "./student-overview-endpoint.js";
 import { handleStudentCollection, type StudentCollectionEnv } from "./student-collection.js";
@@ -17,9 +17,10 @@ export interface CollectorEnv extends StudentCollectionEnv {
 // Injected ports win; otherwise OBJECTS resolves from the VAULT bucket
 // binding through the R2 adapter (BE06); with neither, the env passes
 // through untouched and the composition stays unbound.
+// A bound school auth-state port composes the session source (BA12.1).
 export function resolveCollectorEnv(env: CollectorEnv): CollectorEnv {
-  if (env.OBJECTS || !env.VAULT) return env;
-  return { ...env, OBJECTS: r2ObjectStore(env.VAULT) };
+  if (env.OBJECTS || !env.VAULT) return withSchoolCollectionSource(env);
+  return withSchoolCollectionSource({ ...env, OBJECTS: r2ObjectStore(env.VAULT) });
 }
 
 const actionsFetch = createWorkerFetch<CollectorPorts>({

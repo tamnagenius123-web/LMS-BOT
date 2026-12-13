@@ -2,8 +2,14 @@ import { timetableReference } from "./core/kst.js";
 
 export interface StudentCourse { id: string; name: string; schedule: string | null; room: string | null }
 export type StudentOverview =
-  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null }
+  | { status: "ready"; courses: StudentCourse[]; updatedAt: string | null; term?: AcademicTerm }
   | { status: "sign_in_required" | "disconnected" | "awaiting_collection" | "reauth_required" | "forbidden" | "unavailable" };
+
+/** DP04.29: the term the server says this timetable is for; the browser never derives one from dates. */
+export interface AcademicTerm { id: string; label: string }
+const isTerm = (value: unknown): value is AcademicTerm => typeof value === "object" && value !== null
+  && typeof (value as AcademicTerm).id === "string" && !!(value as AcademicTerm).id.trim() && (value as AcademicTerm).id.length <= 32
+  && typeof (value as AcademicTerm).label === "string" && !!(value as AcademicTerm).label.trim() && (value as AcademicTerm).label.length <= 40;
 
 export const isPreview = (url: URL) =>
   url.protocol === "file:" || url.searchParams.get("mode") === "preview";
@@ -31,7 +37,8 @@ export async function loadStudentOverview(fetcher: typeof fetch = fetch): Promis
     if (x.status !== "ready" || !Array.isArray(x.courses) || !x.courses.every(isCourse)
       || (x.updatedAt !== null && (typeof x.updatedAt !== "string" || !Number.isFinite(Date.parse(x.updatedAt)))))
       return { status: "unavailable" };
-    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt };
+    const term = isTerm(x.term) ? { term: { id: x.term.id, label: x.term.label } } : {};
+    return { status: "ready", courses: x.courses, updatedAt: x.updatedAt, ...term };
   } catch { return { status: "unavailable" }; }
 }
 
@@ -41,7 +48,7 @@ const messages = {
   awaiting_collection: "아직 저장된 시간표가 없어요. 계정 연결 영역에서 수집 시작 또는 재시도를 선택해 주세요.",
   reauth_required: "LMS 연결이 만료됐어요. 학교 계정에서 다시 인증한 뒤 확인해 주세요.",
   forbidden: "이 계정은 시간표를 조회할 수 없어요.",
-  unavailable: "시간표 서비스가 연결되지 않았거나 응답하지 않아요. 미리보기 데이터로 대신 표시하지 않습니다.",
+  unavailable: "시간표를 읽지 못했어요. 서비스가 연결되지 않았거나 응답을 읽을 수 없었어요. 미리보기 데이터로 대신 표시하지 않습니다.",
 } as const;
 
 import { mountStudentConnection, type ConnectionHandle } from "./student-connect.js";
@@ -147,6 +154,8 @@ export interface StudentLiveOptions {
   onOverview?: (overview: StudentOverview) => void;
   /** DP03.2: the connection surface's account-change callbacks. */
   onAccount?: (phase: "changing" | "changed") => void;
+  /** DP04.17: [다시 확인] also re-reads what the host reads beside the timetable (inbox, tasks, usage, drafts, dates). */
+  onRetry?: () => void;
 }
 
 /** What a mount hands back (DP03.3): the connection section's handle, for the onboarding gate (live/boot.ts), and the
@@ -215,7 +224,7 @@ export function mountStudentLive(doc: Document, options: StudentLiveOptions = {}
   memory.after(recordingSection);
   files = options.recording ? undefined : mountRecordingFiles(recordingSection);
   const recording = files ?? mountStudentRecording(recordingSection, options.recording);
-  retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); });
+  retry.addEventListener("click", () => { feedback.manualRefresh(); void timetable.refresh(); options.onRetry?.(); });
   const connection = mountStudentConnection(doc, root.querySelector<HTMLElement>("#live-connection")!, () => {
     files?.changed();
     memoryReview.changed();

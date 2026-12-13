@@ -1,8 +1,8 @@
 {
     "schema": "tracker-coordination-events/v1",
-    "asOf": "2026-12-13T17:00:30Z",
-    "boardRevision": 272,
-    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added. Refresh (2026-12-13, board revision 239): owner-directed reclaim of claims idle for more than a day. Complete events for MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 at the observed merge time of their product PRs; transfer events plus claim-time exact-owner heartbeats for the ten reclaimed units; release events for FM04.1 and FM04.2; claim-time heartbeats for DP04.1-DP04.6. Appended only: no existing event is edited or backdated. Claim-time heartbeats for SK03.3, RAG-05 and AR02, which revision 239 makes ready, are appended in the same refresh. A claim-time heartbeat for MY07.3, registered in the same revision, is appended. MY04 then completes at the record time after the owner moved its tuning reset control to RI04. A claim-time heartbeat for DP04.7 is appended. Revision 240 merges main after PR #908: U43.2's registration and its claim-time heartbeat evt-20261202-u432-g1 arrive from main unchanged, and U43.2 completes at #908's merge time (2026-12-13T13:41:56Z). Revision 241 completes TX01 at #913's merge time (2026-12-13T13:49:55Z) and BE03 at #914's merge time (2026-12-13T13:46:47Z), each attributed to its claim identity. Revision 242 completes BA04.1, MY07.2, DP04.4, DP04.6, MR06, VX02.2 and SK03.3 at their merge times, each attributed to its claim identity, and appends claim-time heartbeats for BE05, MR03, OR05 and U40. Revision 243: complete events for the twelve units merged in #916-#977, claim heartbeats at PR creation for U47, SK03.4, MR04 and BA04.2, and heartbeats for the MR05, TF02, AR03 and SK03.5 claims. Revision 244: complete events for BE05 and MR05 and a heartbeat for the BA05 claim. Revision 245: complete events for U40, AR03 and RAG-05 and heartbeats for the U48 and RAG-06 claims. Revision 246: complete events for BK11 and BA05. Revision 247: a complete event for VX02 and a heartbeat for the BA06 claim. Revision 248 (2026-12-13T14:53:57Z): LV01-LV09 registered; heartbeats for the LV01, LV03, LV06 and LV07 claims. TF02 complete event (#1024). Revision 249 (2026-12-13T14:58:13Z): complete events for LV01 and GW06.2 and a heartbeat for the LV02 claim. Revision 250 (2026-12-13T15:02:23Z): complete events for U48 and BA06 and a heartbeat for the BA09 claim. Revision 251 (2026-12-13T15:06:06Z): complete events for LV06, LV07 and RAG-06 and heartbeats for the LV06.1 and RAG-07 claims. Revision 252 (2026-12-13T15:10:41Z): a complete event for SK03.5 and a heartbeat for the SK03.6 claim. Revision 253: LV02 and LV06.1 complete; LV09 claimed. Revision 254: BA09 complete; BA10 claimed. Revision 255: SK03.6, DP04.2 and LV03 complete; SK03.7-SK03.13 and LV04 claimed. Revision 256: DP04.5 and LV09 complete; DP04.8 registered and claimed.",
+    "asOf": "2026-12-13T17:27:55Z",
+    "boardRevision": 275,
+    "source": "Bootstrap export (2026-11-30): heartbeats derived from observed LMS-BOT GitHub PR activity — for each claim-bearing unit, the updated_at of the most recently updated PR carrying that unit in its title, attributed to the claim identity the board itself records (the exact owner string); canonical lane heartbeats from the lanes' own latest PR activity; complete events at the merged_at of the completion-record PRs for BE06 (#534) and BE07 (#566). Derivation rules, blind spots and the refresh path: README.md in this directory. Refresh (2026-11-30, board revision 226): SK03's claim landed via PR #798 — heartbeat evt-20261130-025 at that PR's updated_at, attributed to the exact claim owner string the board records; the MY07.2 (PR #696), DP03.2 (PR #802) and canonical agent:dots / agent:claude-build heartbeats were re-derived from the same lanes' latest PR activity (PR #696, PR #802, PR #812). Refresh (2026-12-01, board revision 228): DP03.3's claim lands on the board together with its claim-time heartbeat evt-20261130-026, attributed to the exact claim owner string the board records (the UI lane claims and starts work at that moment; the PR that carries the claim is its first DP03.3-titled PR). Appended only: no existing event was edited or backdated, and asOf moves to that heartbeat. DP03.2 is merged (PR #844) and its board claim record is cleared, so evt-20261130-021 no longer backs a claim. Refresh (2026-12-02, board revision 231): VX02 generation 2 same-holder renewal merged in PR #864 at 2026-12-02T03:27:00Z; append its exact-owner heartbeat evt-20261202-vx02-g2. Earlier events and all other owners remain unchanged. The coordination owner also authorized U43.1 generation 1 evidence in this repair: PR #867 merged at 2026-12-02T03:29:48Z, recorded as evt-20261202-u431-g1. Neither claim nor prior events change. Refresh (2026-12-02, board revision 232): owner-assigned issue #829 registers U42 and the independent U39.1 readback scope with claim-time exact-owner heartbeat evidence. Other claims and prior events remain unchanged. U43.1 generation 1 completion uses the merged_at of product PR #877 after the server slice #869. Refresh (2026-12-02, board revision 234): U42 and U39.1 completed at the observed merge time of #888; the assigned U45.1 runtime scope is registered with its exact-owner claim-time heartbeat. Other owners and prior events are unchanged. Revision 235 registers BE08 generation 1 and its claim-time heartbeat; all other units and events are preserved. Revision 237 records BE08 completion at the observed merge time of product PR #898, releases only its generation 1 claim and preserves the real-account conditions on issue #821. Refresh (2026-12-02): U45.1 completed at the observed #910 merge time; other owners and prior events are unchanged. No offline-mapping cards or claims are added. Refresh (2026-12-13, board revision 239): owner-directed reclaim of claims idle for more than a day. Complete events for MR02, RAG-04, RAG-05.1, SK03, AR01 and U49.1 at the observed merge time of their product PRs; transfer events plus claim-time exact-owner heartbeats for the ten reclaimed units; release events for FM04.1 and FM04.2; claim-time heartbeats for DP04.1-DP04.6. Appended only: no existing event is edited or backdated. Claim-time heartbeats for SK03.3, RAG-05 and AR02, which revision 239 makes ready, are appended in the same refresh. A claim-time heartbeat for MY07.3, registered in the same revision, is appended. MY04 then completes at the record time after the owner moved its tuning reset control to RI04. A claim-time heartbeat for DP04.7 is appended. Revision 240 merges main after PR #908: U43.2's registration and its claim-time heartbeat evt-20261202-u432-g1 arrive from main unchanged, and U43.2 completes at #908's merge time (2026-12-13T13:41:56Z). Revision 241 completes TX01 at #913's merge time (2026-12-13T13:49:55Z) and BE03 at #914's merge time (2026-12-13T13:46:47Z), each attributed to its claim identity. Revision 242 completes BA04.1, MY07.2, DP04.4, DP04.6, MR06, VX02.2 and SK03.3 at their merge times, each attributed to its claim identity, and appends claim-time heartbeats for BE05, MR03, OR05 and U40. Revision 243: complete events for the twelve units merged in #916-#977, claim heartbeats at PR creation for U47, SK03.4, MR04 and BA04.2, and heartbeats for the MR05, TF02, AR03 and SK03.5 claims. Revision 244: complete events for BE05 and MR05 and a heartbeat for the BA05 claim. Revision 245: complete events for U40, AR03 and RAG-05 and heartbeats for the U48 and RAG-06 claims. Revision 246: complete events for BK11 and BA05. Revision 247: a complete event for VX02 and a heartbeat for the BA06 claim. Revision 248 (2026-12-13T14:53:57Z): LV01-LV09 registered; heartbeats for the LV01, LV03, LV06 and LV07 claims. TF02 complete event (#1024). Revision 249 (2026-12-13T14:58:13Z): complete events for LV01 and GW06.2 and a heartbeat for the LV02 claim. Revision 250 (2026-12-13T15:02:23Z): complete events for U48 and BA06 and a heartbeat for the BA09 claim. Revision 251 (2026-12-13T15:06:06Z): complete events for LV06, LV07 and RAG-06 and heartbeats for the LV06.1 and RAG-07 claims. Revision 252 (2026-12-13T15:10:41Z): a complete event for SK03.5 and a heartbeat for the SK03.6 claim. Revision 253: LV02 and LV06.1 complete; LV09 claimed. Revision 254: BA09 complete; BA10 claimed. Revision 255: SK03.6, DP04.2 and LV03 complete; SK03.7-SK03.13 and LV04 claimed. Revision 256: DP04.5 and LV09 complete; DP04.8 registered and claimed. Revision 273 records BA11 complete (#1272) after a claim heartbeat dated to the owner-PC filing at 14:04Z. Revision 273 claims U33 and BA12.1 for new helper lanes. Revision 274: DP04.31, DP04.28, TF01.1, SK05.2 and SK06.1 complete; SK05.3, DP04.34, TF01.2, DP04.35 and DP04.36 registered and claimed. Revision 275: U33, DP04.32 and DP04.33 complete; U34.1 and DP04.37 registered; U33a, U34.1 and DP04.37 claimed.",
     "events": [
         {
             "kind": "heartbeat",
@@ -1813,6 +1813,157 @@
             "agentId": "claude / VX02 lane (now SK06.1) / generation 1 / resources: packages/core/src/study-plan.ts and packages/contracts/src/study-plan.ts extended in place, a new option C next-study surface and its live adapter over the existing overview, calendar and study-draft reads, and their unit tests and Chromium checks; shared live core changes go through the DP04.17 lane; excludes board files, workers/gateway, model calls, learner-memory writes and deployment; expires 2026-12-16T18:30:00Z; base 352f9dc6",
             "signal": "progress",
             "unitId": "SK06.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ba11-g1",
+            "at": "2026-12-13T14:04:00Z",
+            "agentId": "claude / BA11 owner-PC lane / generation 1 / resources: docs/design/ORIGINALS_FIELDS.md sections 1, 2, 3, 6 and 9, tests/fixtures/ssu-observed/ and tests/ssu-source-observation.test.ts from the owner takeover session of 2026-12-13 22:35-23:00 KST; excludes board files and all app, worker and package code; landed on main as #1272",
+            "signal": "progress",
+            "unitId": "BA11"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-ba11-complete",
+            "at": "2026-12-13T17:09:15Z",
+            "agentId": "claude / BA11 owner-PC lane / generation 1 / resources: docs/design/ORIGINALS_FIELDS.md sections 1, 2, 3, 6 and 9, tests/fixtures/ssu-observed/ and tests/ssu-source-observation.test.ts from the owner takeover session of 2026-12-13 22:35-23:00 KST; excludes board files and all app, worker and package code; landed on main as #1272",
+            "unitId": "BA11"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u33-g1",
+            "at": "2026-12-13T17:10:06Z",
+            "agentId": "claude / U33 lane / generation 1 / resources: one AttendanceStatus type in packages/contracts, a pure read-only attendance marker reader at the path the U33 task card names or its current-tree equivalent, and their unit tests over synthetic and BA11 placeholder fixtures; excludes live school access, cookies and sessions, U33a, U34, workers/gateway, apps/web, board files and deployment; expires 2026-12-16T18:30:00Z; base 52c07068",
+            "signal": "progress",
+            "unitId": "U33"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-ba121-g1",
+            "at": "2026-12-13T17:10:06Z",
+            "agentId": "claude / BA12 lane / generation 1 / resources: workers/collector/src/session-fetch.ts (new) with a production CanvasFetchPort and CanvasResponseRules from the BA11 route register, the collector timetable-flow composition seam, and captured-response tests over synthetic fixtures; excludes live SSU calls with real credentials, workers/gateway/src/index.ts, wrangler files, migrations, apps/web, board files and deployment; expires 2026-12-16T18:30:00Z; base 52c07068",
+            "signal": "progress",
+            "unitId": "BA12.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp0431-complete",
+            "at": "2026-12-13T17:01:33Z",
+            "agentId": "claude / LV07 lane (now DP04.31) / generation 1 / resources: option C calendar 확정 and 되돌리기 (apps/web/src/core/actions.ts calendar actions, apps/web/src/options/c/calendar*.ts, apps/web/src/live/applied-calendar*.ts), the existing student calendar route module workers/gateway/src/student-calendar.ts if it can persist a confirmation, and their Chromium checks; excludes board files, workers/gateway/src/index.ts, Google calls and deployment; expires 2026-12-16T18:30:00Z; base c5163f85",
+            "unitId": "DP04.31"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp0428-complete",
+            "at": "2026-12-13T17:02:51Z",
+            "agentId": "claude / DP04.7 lane (now DP04.28) / generation 1 / resources: the remaining non-blocking first-run items of issue #858 in apps/web/src/onboarding/** and option C's first-run stage, their Chromium checks and LV06.1 check-plan group registration; excludes board files, workers/gateway/src/index.ts and deployment; expires 2026-12-16T18:30:00Z; base c5163f85",
+            "unitId": "DP04.28"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-tf011-complete",
+            "at": "2026-12-13T17:07:02Z",
+            "agentId": "claude / RAG-08 lane (now TF01.1) / generation 1 / resources: one authenticated run-history read route over packages/vault/src/task-telemetry.ts history and rollups, holding the workers/gateway/src/index.ts token for that one route branch until it merges, its handler module and tests, and an option C account-area surface with its Chromium check; excludes board files, other index.ts branches, operator views, export and deployment; expires 2026-12-16T18:30:00Z; base c5163f85",
+            "unitId": "TF01.1"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-sk052-complete",
+            "at": "2026-12-13T17:06:35Z",
+            "agentId": "claude / TF lane (now SK05.2) / generation 1 / resources: an ItemValidityGate module in packages/core or packages/providers, packages/providers/src/exam-prep.ts and packages/providers/src/student-source-proposal.ts, packages/contracts/src/exam-prep.ts only for gate reason types, and their unit tests with fake model ports; excludes board files, workers/gateway, apps/web, live model calls and deployment; expires 2026-12-16T18:30:00Z; base 352f9dc6",
+            "unitId": "SK05.2"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-sk061-complete",
+            "at": "2026-12-13T17:14:31Z",
+            "agentId": "claude / VX02 lane (now SK06.1) / generation 1 / resources: packages/core/src/study-plan.ts and packages/contracts/src/study-plan.ts extended in place, a new option C next-study surface and its live adapter over the existing overview, calendar and study-draft reads, and their unit tests and Chromium checks; shared live core changes go through the DP04.17 lane; excludes board files, workers/gateway, model calls, learner-memory writes and deployment; expires 2026-12-16T18:30:00Z; base 352f9dc6",
+            "unitId": "SK06.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-sk053-g1",
+            "at": "2026-12-13T17:19:26Z",
+            "agentId": "claude / TF lane (now SK05.3) / generation 1 / resources: the board-quiz presentation in packages/providers/src/student-source-proposal.ts, response types in packages/contracts/src/exam-prep.ts extended in place, a student quiz-attempt route and its per-user store, the option C board quiz attempt and reveal surface, and their unit tests and Chromium checks; workers/gateway/src/index.ts only while holding the hot-file token; excludes learner-memory writes, model calls in the attempt path, board files and deployment; expires 2026-12-16T18:30:00Z; base 9d16bd55",
+            "signal": "progress",
+            "unitId": "SK05.3"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp0434-g1",
+            "at": "2026-12-13T17:19:26Z",
+            "agentId": "claude / LV07 lane (now DP04.34) / generation 1 / resources: calendar intents on the student calendar route, a digest decision action beside GW05 events, the option C live calendar controls for 제안 rows, and their unit tests and two-context Chromium checks; workers/gateway/src/index.ts only while holding the hot-file token; migrations only with a registry number; excludes Google Calendar consent changes, board files and deployment; expires 2026-12-16T18:30:00Z; base 9d16bd55",
+            "signal": "progress",
+            "unitId": "DP04.34"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-tf012-g1",
+            "at": "2026-12-13T17:19:26Z",
+            "agentId": "claude / RAG-08 lane (now TF01.2) / generation 1 / resources: append-only settlement and reconciliation events in the run recorder, rollups, a shared logical-run id for assignment-draft attempts, the run-history route and pane readback, and their regression tests with fakes; excludes new paid calls, board files and deployment; expires 2026-12-16T18:30:00Z; base 9d16bd55",
+            "signal": "progress",
+            "unitId": "TF01.2"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp0435-g1",
+            "at": "2026-12-13T17:19:26Z",
+            "agentId": "claude / DP04.7 lane (now DP04.35) / generation 1 / resources: a live-mode dead-control Chromium inventory for Today, Courses, Calendar, Board and the palette in its own test file, and small in-place fixes in files no active claim owns; excludes preview mode, board files and deployment; expires 2026-12-16T18:30:00Z; base 9d16bd55",
+            "signal": "progress",
+            "unitId": "DP04.35"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp0436-g1",
+            "at": "2026-12-13T17:19:26Z",
+            "agentId": "claude / VX02 lane (now DP04.36) / generation 1 / resources: a live-mode dead-control Chromium inventory for Notes, lectures, recordings, settings and account panes and the workspace pane in its own test file, and small in-place fixes in files no active claim owns; excludes preview mode, board files and deployment; expires 2026-12-16T18:30:00Z; base 9d16bd55",
+            "signal": "progress",
+            "unitId": "DP04.36"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-u33-complete",
+            "at": "2026-12-13T17:22:42Z",
+            "agentId": "claude / U33 lane / generation 1 / resources: one AttendanceStatus type in packages/contracts, a pure read-only attendance marker reader at the path the U33 task card names or its current-tree equivalent, and their unit tests over synthetic and BA11 placeholder fixtures; excludes live school access, cookies and sessions, U33a, U34, workers/gateway, apps/web, board files and deployment; expires 2026-12-16T18:30:00Z; base 52c07068",
+            "unitId": "U33"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp0432-complete",
+            "at": "2026-12-13T17:19:14Z",
+            "agentId": "claude / issue 860 lane (now DP04.32) / generation 1 / resources: a single-session revoke in workers/gateway/src/durable/user-identity.ts, user-identity-object.ts, session-fences.ts, authority-env.ts and an additive runtime call in user-runtime-do.ts, a new sign-out route module with its workers/gateway/src/index.ts branch added after TF01.1 releases that token, option C's account-area sign-out with client storage clearing, and their tests and Chromium checks; excludes board files, the school credential path and deployment; expires 2026-12-16T18:30:00Z; base c5163f85",
+            "unitId": "DP04.32"
+        },
+        {
+            "kind": "complete",
+            "eventId": "evt-20261213-dp0433-complete",
+            "at": "2026-12-13T17:25:30Z",
+            "agentId": "claude / DP04.10 lane (now DP04.33) / generation 1 / resources: base-revision checks in the option C write routes' modules and stores (not workers/gateway/src/index.ts), the web conflict state for each write, and two-context Chromium checks at 1440 and 390; calendar writes go through the DP04.31 lane, expiry handling through the DP04.27 lane and shared live core through the DP04.17 lane; excludes board files and deployment; expires 2026-12-16T18:30:00Z; base c5163f85",
+            "unitId": "DP04.33"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u33a-g1",
+            "at": "2026-12-13T17:27:55Z",
+            "agentId": "claude / U33 lane (now U33a) / generation 1 / resources: reminder and receipt types in a new packages/contracts/src/attendance-reminder.ts, a pure reminder scheduler beside packages/core/src/plugins/attendance-status.ts, a per-user receipt store and a student reminder route module for shown and acknowledged, the option C reminder row and the reminder-window setting, and their unit tests and Chromium checks; workers/gateway/src/index.ts only while holding the hot-file token; excludes attendance execution, playback or clicks, external delivery channels, packages/contracts/src/attendance.ts (U34.1 extends it), board files and deployment; expires 2026-12-16T18:30:00Z; base 98789c57",
+            "signal": "progress",
+            "unitId": "U33a"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-u341-g1",
+            "at": "2026-12-13T17:27:55Z",
+            "agentId": "claude / issue 860 lane (now U34.1) / generation 1 / resources: AttendanceOptIn and AttendanceAttempt extending packages/contracts/src/attendance.ts in place, a pure pre-dispatch gate beside packages/core/src/plugins/attendance-status.ts, a per-user opt-in and attempt store and a student attendance-automation route module, the option C course-automation setting and course-status history, and their unit tests and Chromium checks; workers/gateway/src/index.ts only while holding the hot-file token; excludes any dispatch, playback, click or LMS write, collector changes, board files and deployment; expires 2026-12-16T18:30:00Z; base 98789c57",
+            "signal": "progress",
+            "unitId": "U34.1"
+        },
+        {
+            "kind": "heartbeat",
+            "eventId": "evt-20261213-dp0437-g1",
+            "at": "2026-12-13T17:27:55Z",
+            "agentId": "claude / DP04.10 lane (now DP04.37) / generation 1 / resources: a two-student route sweep over every /api/student route in its own test files, docs/design/audit/DP04_37_TENANT_SWEEP.md, and root fixes in the failing route modules and stores; workers/gateway/src/index.ts only while holding the hot-file token; excludes live school, Google or model calls, board files and deployment; expires 2026-12-16T18:30:00Z; base 98789c57",
+            "signal": "progress",
+            "unitId": "DP04.37"
         }
     ]
 }

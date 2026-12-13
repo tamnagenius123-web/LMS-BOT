@@ -92,7 +92,7 @@ test("an agent proposal is one ratable run with its runId; a replay is refused a
   t.mock.method(secret, "generateStudentProposal", asRpc(async (_s: string, _u: string, req: ModelRequest): Promise<ModelResult> => ({
     provider: "openai", model: "fixture-model", effort: req.effort,
     text: req.task === "summary-notes" ? JSON.stringify([{ text: "grounded point", sources: [0] }])
-      : JSON.stringify([{ kind: "quiz", prompt: "q?", answer: "b", topic: "t", choices: ["a", "b"], correctChoice: 1, sources: [0] }]),
+      : JSON.stringify([{ kind: "quiz", prompt: "q?", answer: "exclusive", topic: "t", choices: ["inclusive", "exclusive"], correctChoice: 1, sources: [0] }]),
     receipt: { accountedUSD: 0.5, accounting: "conservative-upper-bound", providerRequestId: "fixture", inputTokens: 10, outputTokens: 3 },
     settled: settled(0.002) })));
   const send = () => gateway.fetch(new Request(origin + "/api/student/agent/proposals", { method: "POST", headers: { origin, cookie },
