@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { askNotebookQuestion, searchCourseMaterials, type SearchOutcome } from "../apps/web/src/memory/course-search.js";
-import { paletteSearchView } from "../apps/web/src/options/c/palette-search.js";
+import { originalRefusedLine, paletteSearchView } from "../apps/web/src/options/c/palette-search.js";
 
 // DP04.16: option C's palette searches the student's own notices and assignments through the existing
 // /api/student/course-search route and asks cited questions through the existing notebook path. These tests pin the
@@ -82,4 +82,17 @@ test("the palette states are honest Korean, name the mode actually used and neve
   for (const status of [404, 409] as const)
     assert.deepEqual(paletteSearchView({ phase: "done", query: "범위", outcome: { kind: "denied", status } }).rows.map(r => [r.kind, r.lb]),
       [["pick-notebook", "노트북 다시 고르기"]]);
+});
+
+test("U70: only a 409 says the notebook selection changed; one unreadable original is named, not blamed on the notebook", () => {
+  const status = (code: 401 | 403 | 404 | 409) => paletteSearchView({ phase: "done", query: "범위", outcome: { kind: "denied", status: code } }).status;
+  assert.match(status(409), /노트북 선택이 바뀌었어요/);
+  for (const code of [401, 403, 404] as const) assert.doesNotMatch(status(code), /선택이 바뀌었어요/);
+  assert.match(status(404), /노트북을 찾을 수 없어요/);
+  const named = originalRefusedLine("[공지] 중간고사 범위 안내");
+  assert.match(named, /‘\[공지\] 중간고사 범위 안내’ 원문을 지금 열 수 없어요/);
+  assert.match(named, /다른 결과는 그대로/);
+  assert.doesNotMatch(named, /노트북 선택이 바뀌었어요/);
+  assert.match(originalRefusedLine(null), /^이 자료의 원문을 지금 열 수 없어요/);
+  assert.match(originalRefusedLine("가".repeat(60)), /…’ 원문/);
 });
