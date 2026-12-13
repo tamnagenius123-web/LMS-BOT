@@ -1,4 +1,4 @@
-import type { ArtifactRef } from "./artifacts.js";
+import type { ArtifactRef, EvidenceRef } from "./artifacts.js";
 
 /** Projection of stored comparisons bound to the enclosing lecture's exact transcript revision. */
 export interface StudentLectureNoticeComparison {
@@ -14,6 +14,15 @@ export interface StudentLectureNoticeComparison {
   }[];
 }
 
+/** One committed U42 frame for the enclosing lecture's exact transcript revision.
+ * Storage keys and image hashes do not cross this boundary; the time span is the evidence. */
+export interface StudentLectureHighlight {
+  candidateId: string;
+  playbackSeconds: number;
+  selectionReason: string;
+  transcriptRef: ArtifactRef & { anchor: Extract<EvidenceRef["anchor"], { kind: "time" }> };
+}
+
 // Student readback only: storage paths, source URLs, provider diagnostics and
 // billing records do not cross this boundary. A segment is verbatim evidence,
 // not an inferred highlight or a promise that the video player is connected.
@@ -25,8 +34,8 @@ export interface StudentLecture {
   status: "complete" | "partial" | "processing" | "failed";
   segments: readonly { index: number; startSeconds: number; endSeconds: number; text: string; transcriptRef: ArtifactRef }[];
   gaps: readonly { index: number; startSeconds: number; endSeconds: number }[];
-  highlights: readonly [];
-  highlightStatus: "unavailable";
+  highlights: readonly StudentLectureHighlight[];
+  highlightStatus: "unavailable" | "ready";
   noticeComparison?: StudentLectureNoticeComparison;
 }
 export interface StudentLecturesPage {
