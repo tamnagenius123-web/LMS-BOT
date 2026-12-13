@@ -102,6 +102,23 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   // The control the student last used, so a repaint (or a control disabled while it runs) does not drop focus to <body>.
   // `parked`: focus sits on the heading only because that control was disabled or gone, so it is not a new choice.
   let focusKey: string | null = null, parked = false;
+  // U104 (WCAG 4.1.3, ARIA22): the pane's section and its one live region are made once, before any text; render()
+  // repaints only the view inside it, so a result is announced by a status node that already existed.
+  host.innerHTML = '<section class="pane set-pane set-ws" aria-labelledby="c-set-ws-h"><div class="ws-view"></div>'
+    + '<p class="lms-sr" role="status" aria-live="polite" aria-atomic="true"></p></section>';
+  const view = host.querySelector<HTMLElement>(".ws-view")!, live = host.querySelector<HTMLElement>('[role="status"]')!;
+  let lastRun: WorkspaceOperation | null = null, primed = false;
+  const said = { op: "", notice: "", why: "" };
+  /** Sets the live region only when the latest run's result, the callback notice or the connection sentence changed. */
+  function announce(why: string) {
+    const op = lastRun ? `${LABEL[lastRun]} · ${ops[lastRun].text}` : "";
+    const next = op !== said.op ? op : notice !== said.notice ? notice : why !== said.why ? why : "";
+    Object.assign(said, { op, notice, why });
+    // until the first status read settles, only the callback notice (the answer the student came back for) is said;
+    // the pane's starting sentence is shown, not announced over it
+    if (next && (primed || next === notice)) live.textContent = next;
+    if (typeof read === "object") primed = true;
+  }
   const keyOf = (el: Element | null): string | null => {
     if (!el || !host.contains(el)) return null;
     if (el instanceof HTMLElement && el.dataset.wsAct) return `[data-ws-act="${el.dataset.wsAct}"]`;
@@ -190,7 +207,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     const rows = show ? OPERATIONS.map(op => {
       const s = read === "preview" ? { phase: "done" as Phase, text: "합성 데모예요.", remoteId: null } : ops[op];
       return `<fieldset class="ws-op" data-op="${op}"><legend class="t-ui">${esc(LABEL[op])}</legend>`
-        + `<div class="sess-row"><span class="grow ws-why" role="status">${esc(s.text)}</span>${tag(s.phase)}</div>`
+        + `<div class="sess-row"><span class="grow ws-why">${esc(s.text)}</span>${tag(s.phase)}</div>`
         + (s.remoteId ? `<p class="t-cap muted set-why">Google ID · <span class="t-mono">${esc(s.remoteId)}</span></p>` : "")
         + (read !== "preview" && connected() && s.phase !== "blocked" ? inputs(op) : "") + "</fieldset>";
     }).join("") : "";
@@ -198,11 +215,11 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     if (host.contains(active) && !(parked && active?.id === "c-set-ws-h")) focusKey = keyOf(active) ?? focusKey;
     // restore only focus this repaint took away; never steal it from somewhere the student moved to
     const restore = focusKey !== null && (host.contains(active) || !active || active === document.body);
-    host.innerHTML = `<section class="pane set-pane set-ws" aria-labelledby="c-set-ws-h">`
-      + `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h" tabindex="-1">Google Workspace 연결</h3>${conn}</div>`
-      + (notice ? `<p class="t-cap set-why ws-notice" role="status">${esc(notice)}</p>` : "")
+    view.innerHTML = `<div class="ws-h"><h3 class="t-ui" id="c-set-ws-h" tabindex="-1">Google Workspace 연결</h3>${conn}</div>`
+      + (notice ? `<p class="t-cap set-why ws-notice">${esc(notice)}</p>` : "")
       + `<p class="t-cap muted set-why">${esc(why)}</p>${act}${rows}`
-      + `<p class="t-cap muted set-why">Gmail은 초안까지만 만들어요 · 이 앱은 메일을 보내지 않아요.</p></section>`;
+      + `<p class="t-cap muted set-why">Gmail은 초안까지만 만들어요 · 이 앱은 메일을 보내지 않아요.</p>`;
+    announce(read === "preview" ? "" : why);
     if (!restore) return;
     const target = host.querySelector<HTMLElement>(focusKey!);
     parked = !target || (target as HTMLButtonElement).disabled;
@@ -241,6 +258,7 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
       : op === "driveUpload" ? { operation: op, revisionId: data.revisionId!, folderId: data.folderId! }
       : op === "calendarCreate" ? { operation: op, eventKey: data.eventKey! } : null;
     ops[op] = { phase: "running", text: "Google에서 실행하고 있어요.", remoteId: null };
+    lastRun = op;
     render();
     void runProof(KIND[op], body, o.fetcher).then(result => {
       if (draft) draftKeys.settle(result);
