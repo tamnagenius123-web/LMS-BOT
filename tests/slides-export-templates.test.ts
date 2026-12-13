@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { compileDesign } from "../packages/core/src/slide-design.js";
+import { reportSlots } from "../packages/core/src/slide-deck.js";
+import { SK03_PROFILE } from "../packages/core/src/slide-profile.js";
+import { SLIDE_TEMPLATES } from "../packages/core/src/slide-templates/index.js";
+import { assertNoSilentDrop, deckElements, planSlidesExport, type SlidesRequest } from "../packages/core/src/slides-export-plan.js";
+import { GoogleSlidesHttp } from "../packages/providers/src/google-slides-http.js";
+import type { WorkspaceConnectionService } from "../packages/providers/src/workspace-connection.js";
+import { exportDeckToSlides } from "../packages/providers/src/workspace-slides-export.js";
+import { academicDeck, courseDeck, dataDeck, photoDeck } from "./slide-deck-fixture.js";
+import { fakeSlides } from "./slides-fake.js";
+
+// SK03.15 (memo E1 extended): the Slides plan covers the migrated text templates. Each page takes its template's
+// background role in the deck's mode, and citation marks take the template's citation role (dark-keynote: ink-strong
+// on the ink canvas). Slot kinds the plan cannot map yet are refused by name, never dropped.
+const tokens = compileDesign(readFileSync("docs/design/sk03-design/DESIGN.md", "utf8"), SK03_PROFILE);
+const op = (r: SlidesRequest) => Object.keys(r)[0]!;
+const body = (r: SlidesRequest) => Object.values(r)[0] as Record<string, any>;
+const hex = (c: { rgbColor: { red: number; green: number; blue: number } }) => "#" + [c.rgbColor.red, c.rgbColor.green, c.rgbColor.blue]
+  .map(v => Math.round(v * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+const pageColor = (requests: SlidesRequest[], slideId: string) => hex(body(requests.find(r => op(r) === "updatePageProperties"
+  && body(r).objectId === `p_${slideId}`)!).pageProperties.pageBackgroundFill.solidFill.color);
+
+for (const id of ["bold-title", "dark-keynote"]) test(`${id}: every element maps to requests or a named loss, on its template's page backgrounds`, async () => {
+  const deck = await courseDeck(id), template = SLIDE_TEMPLATES[id]!, colors = tokens.modes[template.mode].slides.colors;
+  const plan = planSlidesExport(deck, tokens);
+  assertNoSilentDrop(deck, plan);
+  assert.deepEqual(plan.ledger.map(e => e.element).sort(), deckElements(deck).sort());
+  for (const slide of deck.slides) assert.equal(pageColor(plan.requests, slide.id), colors[template.background[slide.type as "cover"]],
+    `${slide.id} page uses the ${template.background[slide.type as "cover"]} role in ${template.mode} mode`);
+  // Every text slot's color is its template role, compiled for the deck's mode.
+  for (const slide of deck.slides) for (const slot of reportSlots(slide, deck)) {
+    if (slot.kind === "rule" || slot.kind === "image") continue;
+    const style = plan.requests.find(r => op(r) === "updateTextStyle" && body(r).objectId === `e_${slide.id}_${slot.name}` && body(r).textRange.type === "ALL");
+    assert.equal(hex(body(style!).style.foregroundColor.opaqueColor), colors[slot.color], `${slide.id}.${slot.name}`);
+  }
+  const cites = plan.requests.filter(r => op(r) === "updateTextStyle" && body(r).style.baselineOffset === "SUPERSCRIPT");
+  assert.ok(cites.length > 0);
+  for (const c of cites) assert.equal(hex(body(c).style.foregroundColor.opaqueColor), colors[template.citation ?? "primary"]);
+});
+
+test("dark-keynote pages are the ink canvas and its citations are ink-strong, not primary", async () => {
+  const deck = await courseDeck("dark-keynote"), plan = planSlidesExport(deck, tokens);
+  assert.equal(pageColor(plan.requests, "cover"), "#0B0D10");
+  const cite = plan.requests.find(r => op(r) === "updateTextStyle" && body(r).style.baselineOffset === "SUPERSCRIPT")!;
+  assert.equal(hex(body(cite).style.foregroundColor.opaqueColor), "#D9DDE3");
+});
+
+test("slot kinds without a Slides mapping are refused by name, never dropped", async () => {
+  assert.throws(() => planSlidesExport(deckOf(photoDeck), tokens), /no mapping for image slots/);
+  assert.throws(() => planSlidesExport(deckOf(academicDeck), tokens), /no mapping for image slots/);
+});
+// Resolved before the tests run (top-level await is not available in this test's module format).
+const decks = new Map<unknown, Awaited<ReturnType<typeof photoDeck>>>();
+const deckOf = (f: typeof photoDeck) => decks.get(f)!;
+test.before(async () => { for (const f of [photoDeck, academicDeck, dataDeck]) decks.set(f, await f()); });
+
+test("the Slides claim records the synthetic plan result apart from the live readback, which stays NOT_RUN", () => {
+  for (const id of ["bold-title", "dark-keynote"]) {
+    const claim = SLIDE_TEMPLATES[id]!.exportClaims.find(c => c.target === "slides")!;
+    assert.equal(claim.status, "NOT_RUN", "no live Slides readback has run");
+    assert.deepEqual(claim.synthetic, { result: "PASSED", ref: "tests/slides-export-templates.test.ts" });
+  }
+  for (const id of ["photo-cover", "academic"]) assert.equal(SLIDE_TEMPLATES[id]!.exportClaims.find(c => c.target === "slides")!.synthetic, undefined);
+});
+
+for (const id of ["bold-title", "dark-keynote"]) test(`${id}: the plan applied to the synthetic Slides port reads back page for page and text for text`, async () => {
+  const deck = await courseDeck(id), plan = planSlidesExport(deck, tokens), google = fakeSlides();
+  const workspace = { leaseAccessToken: async () => ({ accessToken: "synthetic-access" }) } as unknown as WorkspaceConnectionService;
+  const receipt = await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(google.fetch) }, plan);
+  assert.deepEqual(receipt.readback, { result: "PASSED", mismatches: [] });
+  assert.deepEqual(google.slides.map(s => s.objectId), deck.slides.map(s => `p_${s.id}`));
+  // Negative control: a target that loses one text element fails the readback by name.
+  const lossy = fakeSlides({ dropTextFor: "e_cover_title" });
+  const failed = await exportDeckToSlides({ workspace, slides: new GoogleSlidesHttp(lossy.fetch) }, plan);
+  assert.deepEqual(failed.readback, { result: "FAILED", mismatches: ["e_cover_title text differs"] });
+});

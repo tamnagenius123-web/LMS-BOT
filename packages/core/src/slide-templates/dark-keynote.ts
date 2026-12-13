@@ -32,7 +32,8 @@ export const darkKeynote: SlideTemplate = {
     ],
   },
   exportClaims: [
-    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback of the ink page background and every ink text role; the Slides plan does not yet cover this template" },
+    { target: "slides", status: "NOT_RUN", condition: "SK03.7 Slides readback of the ink page background and every ink text role (the SK03.15 plan maps them; no live readback has run)",
+      synthetic: { result: "PASSED", ref: "tests/slides-export-templates.test.ts" } },
     { target: "pptx", status: "NOT_RUN", condition: "SK03.2 export-only adapter; the draft's claim that dark surfaces export without loss is not assumed — font and tracking losses still apply and must be read back" },
   ],
   deviations: [
