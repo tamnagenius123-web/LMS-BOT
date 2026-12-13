@@ -5,7 +5,8 @@ import type { ModelResult } from "./model.js";
 
 // Semantic suggestions derived from a notice body. They never authorize a calendar edit.
 // An urgency label records explicit wording, not a deadline-relative clock heuristic.
-const category = z.enum(["deadline", "exam", "submission", "class-cancellation", "general", "unknown"]);
+// U125: assignment-cancellation — the assignment's own body says it is cancelled; its LMS deadline stays a marked candidate.
+const category = z.enum(["deadline", "exam", "submission", "class-cancellation", "assignment-cancellation", "general", "unknown"]);
 export type NoticeCategory = z.infer<typeof category>;
 // Offsets use JavaScript UTF-16 body indices and never split a surrogate pair.
 export interface NoticeBodyEvidence { start: number; end: number; text: string }
