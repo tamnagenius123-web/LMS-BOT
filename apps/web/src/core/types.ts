@@ -299,6 +299,9 @@ export interface InboxItemView extends Omit<InboxFixture, "afterResume"> {
   source: Source; fresh: boolean; stale: boolean;
   classification?: NoticeClassification | null;
   lectureComparison?: StudentLectureNoticeRow;
+  /** DP04.5 (#962): the exact stored timestamp behind `time` (which is KST wording), kept as evidence; absent when the
+   *  source carried none. */
+  timeISO?: string;
 }
 export interface NeedView extends NeedFixture { rank: number; wait: string | null }
 /** How many things wait for the student, ready to print (DP03.2 r2). Options print this, never `needs.length`:
