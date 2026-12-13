@@ -147,7 +147,7 @@ export function initTodayLive(app: AppC): ViewMod {
         <span class="cc-top"><span class="sw"></span><b>${esc(c.name)}</b></span>
         <span class="cc-bot">${statusTag(cState(c), courseWord(vm, c))}<span class="cc-n t-cap">${c.firstCollection ? "첫 수집" : c.newCount == null ? "새 항목 모름" : c.newCount ? "+" + c.newCount : "0건"}</span></span>
         <span class="cc-meet t-cap">${esc(c.next ? `다음 ${c.next}` : "시간표에 요일 없음")}</span></button>`).join("")}</div>
-      <div class="strip-sum"><span class="v">${esc(vm.run.verdict)}</span>${vm.run.duration !== "—" ? `<span class="t-cap">${retainedRound(vm) ? "이전 수집" : "수집"} ${esc(vm.run.window)} · ${esc(vm.run.duration)}</span>` : ""}${ratio ? `<span class="num">${esc(ratio)}</span>` : ""}<span class="sum-room">${esc(courseCount(vm))}</span></div>`;
+      <div class="strip-sum"><span class="v">${esc(vm.run.verdict)}</span>${vm.term ? `<span class="t-cap">${esc(vm.term.label)}</span>` : ""}${vm.run.duration !== "—" ? `<span class="t-cap">${retainedRound(vm) ? "이전 수집" : "수집"} ${esc(vm.run.window)} · ${esc(vm.run.duration)}</span>` : ""}${ratio ? `<span class="num">${esc(ratio)}</span>` : ""}<span class="sum-room">${esc(courseCount(vm))}</span></div>`;
   }
 
   // ---------- main column: new items are unknown; the student's own materials are real ----------

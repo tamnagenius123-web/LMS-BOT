@@ -94,3 +94,16 @@ export type AttendanceGateRefusal =
 export type AttendanceGateDecision =
   | { allow: true; optInVersion: number }
   | { allow: false; reason: AttendanceGateRefusal; ask: boolean };
+
+// U34.1: the student route's readback. One row per course in the current overview; a course whose id is not a
+// timetable key with a known term end is listed as not eligible and can never be opted in. A stored opt-in whose
+// course left the overview is still listed, so it can always be seen and revoked.
+export interface AttendanceAutomationCourse {
+  courseId: string;
+  name: string | null; // null for a stored opt-in whose course is not in the current overview
+  eligible: boolean;
+  optIn: AttendanceOptIn | null;
+  attempts: AttendanceAttempt[];
+}
+export interface AttendanceAutomationList { courses: AttendanceAutomationCourse[] }
+export interface AttendanceOptInChange { optIn: AttendanceOptIn | null; changed: boolean }

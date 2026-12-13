@@ -201,3 +201,21 @@ test("아쉬워요 asks which reasons, then rates the refined draft's own run", 
   call!.resolve(Response.json({ result: "refused" }, { status: 403 })); await tick();
   assert.ok(f.dialog.find("이 결과는 평가할 수 없어요."));
 });
+
+// ---------- TF01.3: a spent request (409) is never re-sent; the student's next click is a new request in the same run ----------
+test("after a 409 the draft request is not re-sent; the next click opens a new request naming the first with retryOf", async () => {
+  const f = fixture(); f.click(generate);
+  f.calls[0]!.resolve(new Response(null, { status: 503 })); await tick();
+  f.click(generate);
+  assert.equal(f.calls[1]!.data.requestId, f.calls[0]!.data.requestId, "an ambiguous failure first retries the same request");
+  f.calls[1]!.resolve(new Response(null, { status: 409 })); await tick();
+  assert.equal(f.calls.length, 2, "nothing is sent until the student clicks again");
+  f.click(generate);
+  const first = f.calls[0]!.data.requestId;
+  assert.notEqual(f.calls[2]!.data.requestId, first);
+  assert.equal(f.calls[2]!.data.retryOf, first);
+  f.calls[2]!.resolve(new Response(null, { status: 409 })); await tick();
+  f.click(generate);
+  assert.equal(f.calls[3]!.data.retryOf, first, "every retry names the run's first request");
+  assert.notEqual(f.calls[3]!.data.requestId, f.calls[2]!.data.requestId);
+});

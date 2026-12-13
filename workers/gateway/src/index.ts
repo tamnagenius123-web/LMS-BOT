@@ -10,6 +10,7 @@ import { collectorOverviewPort, requestCollectorAuthority, type CollectorBinding
 import { handleBrowserTask, readAppSession, sessionCookie } from "./browser-auth.js";
 import { handleStudentFeedback } from "./student-feedback.js";
 import { handleStudentQuizAttempt } from "./student-quiz-attempts.js";
+import { handleStudentQuizDiagnosis } from "./student-quiz-diagnosis.js";
 import { handleStudentStudyDrafts } from "./student-study-drafts.js";
 import { handleStudentStudyDeck } from "./student-study-deck.js";
 import { runStudyDraftsAfterCollection } from "./collection-study-drafts.js";
@@ -31,6 +32,7 @@ import { handleCourseSearch, type CourseRetrievalEnv } from "./retrieval-broker.
 import { handleResearchSources, type ResearchSourcesEnv } from "./research-sources.js";
 import { handleStudentOverview, type GatewayEnv as StudentOverviewEnv } from "./student-overview.js";
 import { handleCourseNotes } from "./student-course-notes.js";
+import { handleAttendanceAutomation } from "./student-attendance-automation.js";
 import { handleStudentAiKey } from "./student-ai-key.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentRunHistory } from "./student-run-history.js";
@@ -307,6 +309,8 @@ export default {
         USER_RUNTIME: env.USER_RUNTIME, USER_SECRET: env.USER_SECRET });
     if (request.method === "POST" && url.pathname === "/api/student/course-notes")
       return handleCourseNotes(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if (request.method === "POST" && url.pathname === "/api/student/attendance-automation") // U34.1: opt-ins only, no dispatch
+      return handleAttendanceAutomation(request, resolveOverviewEnv(env, request), env.VAULT, env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
     if (request.method === "POST" && url.pathname === "/api/student/research-sources") {
       const ports = resolveBrowserEnv(env);
       return handleResearchSources(request, env, env.APP_SESSIONS ?? ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT);
@@ -338,6 +342,11 @@ export default {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
       return handleStudentQuizAttempt(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
         runtime?.quizAnswer && ((owner, input) => runtime.quizAnswer!(owner, input)));
+    }
+    if (url.pathname === "/api/student/quiz-diagnosis") {
+      const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
+      return handleStudentQuizDiagnosis(request, env.APP_SESSIONS ?? resolveBrowserEnv(env).APP_SESSIONS,
+        runtime?.quizDiagnosis && (owner => runtime.quizDiagnosis!(owner)));
     }
     if (request.method === "POST" && url.pathname === "/api/student/feedback") {
       const runtime = env.USER_RUNTIME?.get(env.USER_RUNTIME.idFromName("gateway"));
@@ -481,6 +490,6 @@ export default {
       }, action, audit, now);
       return json(result, result.ok ? 200 : 403);
     }
-    return json({ worker: "gateway", status: "not_found" }, 404);
+    return url.pathname.startsWith("/api/") ? Response.json({ worker: "gateway", status: "not_found" }, { status: 404, headers: { "cache-control": "no-store" } }) : json({ worker: "gateway", status: "not_found" }, 404);
   },
 };

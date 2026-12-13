@@ -137,7 +137,7 @@ export async function verifyCourseNotes({ page, courseId, reopen, holdRead, asOw
   const revoked = await command({ action: "read", context: restored.context, noteId: saved.noteId });
   assert.equal(revoked.status, 404);
   await page.reload();
-  await page.getByText("아직 수집된 시간표가 없어요.", { exact: true }).waitFor();
+  await page.getByText(/시간표에 과목이 없어요\. 방학이거나/).first().waitFor();
   assert.equal(await region.getByRole("button", { name: "새 노트" }).isVisible(), false);
   restoreOwnerCourse();
   await page.reload();
