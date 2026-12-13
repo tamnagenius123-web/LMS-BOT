@@ -65,7 +65,7 @@ test("a video cursor waiting for budget is not resumed once its course is droppe
   const m = media();
   // a host and a speech profile are bound, so the parked transcription would really be sent
   const pipeline = new LectureMediaPipeline(objects, m.port, async () => null,
-    { overview, host: m.port, speechProfile: { provider: "synthetic" } as never });
+    { overview, host: m.port, speechProfile: async () => ({ provider: "synthetic" }) as never });
   // a cursor parked at waiting_budget from before the drop
   const cursor = { ...owner, runId: "synthetic-run", item: video, step: "transcribe", input: video, state: "waiting_budget", reason: null };
   const key = `student-lecture-media/cursor/${await collectionNamespace(owner)}/${await hashValue(refKey(video))}`;
@@ -100,7 +100,7 @@ test("a dropped course's cursor is parked with its reason, kept, and runs again 
   const timetable = { async readOverview() { return { ...owner, status: "ready", updatedAt: now(),
     courses: listed.map(id => ({ id, name: "과목", schedule: null, room: null })) }; } };
   const pipeline = new LectureMediaPipeline(objects, m.port, async () => null,
-    { overview: timetable, host: m.port, speechProfile: { provider: "synthetic" } as never });
+    { overview: timetable, host: m.port, speechProfile: async () => ({ provider: "synthetic" }) as never });
   await pipeline.run(authority, authorize);
   assert.deepEqual([(await read()).state, (await read()).reason], ["blocked_source", OFF_TIMETABLE]);
   assert.deepEqual(m.calls, []);
@@ -115,7 +115,7 @@ test("an unreadable timetable, or none at all, sends nothing and leaves the curs
     const { read } = await parkedTranscription(objects, KEPT, "waiting_budget", null);
     const m = media();
     const pipeline = new LectureMediaPipeline(objects, m.port, async () => null,
-      { ...(port ? { overview: port } : {}), host: m.port, speechProfile: { provider: "synthetic" } as never });
+      { ...(port ? { overview: port } : {}), host: m.port, speechProfile: async () => ({ provider: "synthetic" }) as never });
     await pipeline.run(authority, authorize);
     assert.deepEqual(m.calls, []);
     assert.deepEqual([(await read()).state, (await read()).reason], ["waiting_budget", null]);
