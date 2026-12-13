@@ -63,9 +63,10 @@ test("a stage goes only to a free lane of its declared executor class", () => {
     ],
   };
   const out = dispatchAll(env, [lane("k1", "subagent")], at(0));
-  assert.deepEqual(out.dispatched.map(d => [d.stageId, d.laneId]), [["review", "k1"]]);
+  // Independent stages tie on the AR03 bottleneck tuple, so they are offered in stage ID order.
+  assert.deepEqual(out.dispatched.map(d => [d.stageId, d.laneId]), [["notes", "k1"]]);
   assert.deepEqual(out.deferred, [
-    { stageId: "calc", reason: "no-free-lane" }, { stageId: "plan", reason: "no-executor" }, { stageId: "notes", reason: "no-free-lane" },
+    { stageId: "calc", reason: "no-free-lane" }, { stageId: "plan", reason: "no-executor" }, { stageId: "review", reason: "no-free-lane" },
   ]);
 });
 
