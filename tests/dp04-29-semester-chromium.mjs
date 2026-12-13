@@ -65,7 +65,12 @@ for (const width of [1440, 390]) {
     await go(p, "#courses");
     check(`named-courses-${width}`, (await text(p, "#v-courses")).includes(TERM.label), await text(p, "#v-courses"));
     await go(p, "#calendar");
-    check(`named-calendar-${width}`, (await text(p, "#v-calendar")).includes(TERM.label), await text(p, "#v-calendar"));
+    // the applied calendar is read when 캘린더 opens: wait for its answer, not a fixed time
+    for (let i = 0; i < 25 && !/D-\d+ · 2026-/.test(await text(p, "#v-calendar")); i++) await p.waitForTimeout(200);
+    const cal = await text(p, "#v-calendar");
+    check(`named-calendar-${width}`, cal.includes(TERM.label), cal);
+    // the filter keeps a current course's applied event: the calendar's course keys and the overview's ids match
+    check(`current-event-kept-${width}`, /D-2 · 테스트 과목 A · 2026-09-17/.test(cal), cal.slice(cal.indexOf("적용된 일정"), cal.indexOf("적용된 일정") + 300));
   } finally { await s.context.close(); }
 
   // ---- empty: collected, no course listed for the term ----

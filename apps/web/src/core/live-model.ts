@@ -290,6 +290,17 @@ function runReason(o: Timetable, stored: RoundRead | null, measured: boolean): s
   }
 }
 
+/** DP04.29: one scoped copy per (read, timetable) pair, so an unchanged read keeps its identity across model builds (the
+ *  calendar element re-renders, and moves focus, only when the object it is handed changes). */
+const scopedCache = new WeakMap<object, { scope: string; value: unknown }>();
+function scoped<T extends object>(read: T, scope: string, make: (read: T) => T): T {
+  const hit = scopedCache.get(read);
+  if (hit && hit.scope === scope) return hit.value as T;
+  const value = make(read);
+  scopedCache.set(read, { scope, value });
+  return value;
+}
+
 function coursesAvailability(o: StudentOverview | null, phase: LivePhase): Availability {
   if (o === null) return phase === "signed-out" ? A("unavailable", "학생 계정을 연결하기 전이에요 · 연결 전에는 시간표를 표시하지 않아요") : A("loading", "시간표를 확인하고 있어요");
   switch (o.status) {
@@ -488,6 +499,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   // as current: its stored drafts and applied events stay where they are, they just do not count here.
   const current = o?.status === "ready" ? new Set(o.courses.map(c => c.id)) : null;
   const ofCurrent = <T extends { courseKey: string }>(rows: readonly T[]): T[] => rows.filter(r => !current || current.has(r.courseKey));
+  const scope = current ? [...current].sort().join("\n") : "";
   const total = courses.length, stored = roundOf(collection);
   const counts = Object.fromEntries(["collected", "awaiting-auth", "verifying", "collecting", "failed", "queued", "awaiting-budget"].map(k => [k, 0])) as Record<CourseStatus, number>;
   for (const course of courses) counts[course.status]++;
@@ -555,7 +567,7 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   const study: StudyView = { noteId: "", draftHash: "", drafted: "", units: [], questions: [], integrity: "", initialRead: [],
     read: [], checked: [], confirmed: false, percent: 0, label: "—", state: "none" };
 
-  const studyPage = phase === "verified" && input.studyDrafts ? { ...input.studyDrafts, drafts: ofCurrent(input.studyDrafts.drafts) } : undefined;
+  const studyPage = phase === "verified" && input.studyDrafts ? scoped(input.studyDrafts, scope, d => ({ ...d, drafts: ofCurrent(d.drafts) })) : undefined;
   const latest = studyPage?.drafts.find(row => row.state === "draft" && !row.violations.length && !row.publication)
     ?? studyPage?.drafts.find(row => row.publication);
   if (latest) {
@@ -619,9 +631,9 @@ function buildOnlineViewModel(input: LiveModelInput): ViewModel {
   return {
     source: "live",
     appliedCalendar: phase === "verified" && o?.status === "ready" && input.appliedCalendar
-      ? { ...input.appliedCalendar, events: ofCurrent(input.appliedCalendar.events),
-        ...(input.appliedCalendar.lectureComparisons && { lectureComparisons: { ...input.appliedCalendar.lectureComparisons,
-          items: ofCurrent(input.appliedCalendar.lectureComparisons.items) } }) } : undefined,
+      ? scoped(input.appliedCalendar, scope, cal => ({ ...cal, events: ofCurrent(cal.events),
+        ...(cal.lectureComparisons && { lectureComparisons: { ...cal.lectureComparisons, items: ofCurrent(cal.lectureComparisons.items) } }) }))
+      : undefined,
     courseDates,
     ...(o?.status === "ready" && o.term ? { term: o.term } : {}),
     availability,
