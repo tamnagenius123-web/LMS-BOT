@@ -7,6 +7,7 @@ import { domainD1Progress } from "../../../packages/vault/src/domain-d1.js";
 import { PageProgressStore } from "../../../packages/vault/src/progress.js";
 import { VaultStore } from "../../../packages/vault/src/vault-store.js";
 import { StudyPageBuildStore, buildStudyPageAction } from "./build-page.js";
+import { OfflineMappingStore, offlineMappingAction } from "./offline-mapping.js";
 import { refKey } from "../../../packages/contracts/src/artifacts.js";
 import { currentStudyIntent, roundStudyPacks, studyIntentKey } from "./round-evidence.js";
 import {
@@ -34,6 +35,7 @@ export function composeStudyActions(
   const release = env.RELEASE ?? "local";
   const vault = new VaultStore(env.OBJECTS);
   const registrations: ActionRegistration<unknown, unknown>[] = [];
+  registrations.push(offlineMappingAction(new OfflineMappingStore({ objects: env.OBJECTS, vault, now, release })));
   const progress = env.SQL ? new PageProgressStore(env.SQL) : env.DOMAIN_DB && domainD1Progress(env.DOMAIN_DB);
   if (progress) {
     const publish = new StudyPublishStore({ vault, progress, now, release });
