@@ -258,6 +258,13 @@ type ConnectionViewSource = "session" | "submission";
 
 // An unverified submission has no new session. An existing session can
 // still return its own pending connection and allow the owner to disconnect.
+// U53: the collector writes its refusals for the student (for example unresolved course links or a round already
+// running), and the panel prints them. Internal codes (worker_unavailable, source_unavailable) are not sentences and
+// stay hidden behind the generic line.
+function collectorSentence(reason: string | null): string | null {
+  return reason && /[가-힣]/.test(reason) ? reason : null;
+}
+
 export function describeConnection(
   view: StudentConnectionView, source: ConnectionViewSource = "session", courseName: CourseNameLookup = noCourseNames,
 ): ConnectionPresentation {
@@ -337,7 +344,7 @@ export function describeConnection(
       headline: "수집을 마치지 못했어요.",
       lines: [view.collection.reason === "source_unavailable"
         ? "학교 자료에 접근하지 못했어요. 잠시 후 다시 시도해 주세요."
-        : "새 수집 결과를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
+        : collectorSentence(view.collection.reason) ?? "새 수집 결과를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.",
       "아래는 이전에 저장된 수집 결과예요.", ...previous.lines],
       actions: previous.actions.map(action => action.id === "collect" && view.collection.result!.status === "collected"
         ? { id: "collect", label: "수집 다시 시도" } : action),
@@ -345,7 +352,9 @@ export function describeConnection(
   }
   const lines = ["학교 로그인이 확인됐어요."];
   if (view.collection.status === "blocked") {
-    lines.push("수집을 마치지 못했어요. 잠시 후 다시 시도해 주세요.", "학교 로그인이 풀렸다면 로그인 확인을 다시 진행해 주세요.");
+    const told = collectorSentence(view.collection.reason);
+    lines.push(...(told ? ["수집을 마치지 못했어요.", told] : ["수집을 마치지 못했어요. 잠시 후 다시 시도해 주세요."]),
+      "학교 로그인이 풀렸다면 로그인 확인을 다시 진행해 주세요.");
   } else if (view.collection.status === "committed") {
     lines.push("이전 수집 결과를 확인할 수 없어요. 다시 수집해 주세요.");
   } else {

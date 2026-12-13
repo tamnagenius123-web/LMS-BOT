@@ -12,6 +12,7 @@
   "always": ["ci/affected/chromium*", ".github/workflows/ci.yml", "package.json", "pnpm-lock.yaml"],
   "enforced": [
     {"file": "tests/attendance-reminders-chromium.mjs", "seconds": 5, "paths": ["@web"]},
+    {"file": "tests/bk04-1-cap-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/board-quiz-chromium.mjs", "seconds": 5, "paths": ["@web"]},
     {"file": "tests/browser-status-agreement-chromium.mjs", "seconds": 2, "paths": ["@web"]},
     {"file": "tests/browser-status-chromium.mjs", "seconds": 2, "paths": ["@web"]},
@@ -45,6 +46,7 @@
     {"file": "tests/c-usage-held-chromium.mjs", "seconds": 6, "paths": ["@web"]},
     {"file": "tests/c-workspace-failures-chromium.mjs", "seconds": 23, "paths": ["@web"]},
     {"file": "tests/c-workspace-pane-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
+    {"file": "tests/c-workspace-reconnect-chromium.mjs", "seconds": 4, "paths": ["@web"]},
     {"file": "tests/course-notes-editor-chromium.mjs", "seconds": 7, "paths": ["@web"]},
     {"file": "tests/course-notices-chromium.mjs", "seconds": 61, "heavy": true, "paths": []},
     {"file": "tests/dp04-20-containment-chromium.mjs", "seconds": 106, "heavy": true, "paths": []},
@@ -56,6 +58,7 @@
     {"file": "tests/dp04-9-drafts-lectures-chromium.mjs", "seconds": 14, "paths": ["@web"]},
     {"file": "tests/dp04-9-ratings-chromium.mjs", "seconds": 13, "paths": ["@web"]},
     {"file": "tests/gateway-web-serving-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway"]},
+    {"file": "tests/inbox-deadline-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
     {"file": "tests/lecture-highlights-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/lecture-notice-chromium.mjs", "seconds": 14, "paths": ["@web", "@gateway"]},
     {"file": "tests/live-boot-theme-chromium.mjs", "seconds": 4, "paths": ["@web"]},
@@ -71,9 +74,9 @@
     {"file": "tests/sign-out-chromium.mjs", "seconds": 18, "paths": ["@web", "@gateway"]},
     {"file": "tests/slide-deck-chromium.mjs", "seconds": 1, "paths": ["packages/**"]},
     {"file": "tests/slides-export-chromium.mjs", "seconds": 2, "paths": ["@web", "packages/**"]},
+    {"file": "tests/student-attachment-notice-chromium.mjs", "seconds": 4, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/student-browser-acceptance-chromium.mjs", "seconds": 2, "paths": []},
     {"file": "tests/student-collection-reauth-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway", "packages/**"]},
-    {"file": "tests/student-inbox-chromium.mjs", "seconds": 13, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/student-inbox-classification-chromium.mjs", "seconds": 4, "paths": ["@web"]},
     {"file": "tests/student-live-attribution-chromium.mjs", "seconds": 35, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/student-recording-attribution-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
@@ -84,10 +87,10 @@
     {"file": "tests/u46-2-mapping-section-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/u48-1-study-mapping-chromium.mjs", "seconds": 3, "paths": ["@web", "@gateway", "packages/**"]},
     {"file": "tests/u48-2-typo-review-chromium.mjs", "seconds": 2, "paths": ["@web", "@gateway", "packages/**"]},
+    {"file": "tests/u53-course-set-change-chromium.mjs", "seconds": 7, "paths": ["@web", "@gateway"]},
     {"file": "tests/web-option-c-e2e-chromium.mjs", "seconds": 158, "heavy": true, "paths": []},
     {"file": "tests/web-option-lazy-chromium.mjs", "seconds": 14, "paths": ["@web"]},
-    {"file": "tests/web-performance-chromium.mjs", "seconds": 50, "paths": ["@web", "@gateway"]},
-    {"file": "tests/web-security-chromium.mjs", "seconds": 23, "paths": ["@web", "@gateway"]}
+    {"file": "tests/web-performance-chromium.mjs", "seconds": 50, "paths": ["@web", "@gateway"]}
   ],
   "excluded": [
     {"file": "tests/browser-auth-state-chromium.mjs", "card": "BA06", "reason": "red on the GitHub runner at main in two runs (passes in the managed container): agent-browser cannot open the page with the pinned Chromium (backend_failed)"},
@@ -105,8 +108,10 @@
     {"file": "tests/student-assignment-draft-chromium.mjs", "card": "DP04.40", "reason": "/api/student/assignment-drafts answers non-200 on main; script from #905 with no live card, reported to the coordinator"},
     {"file": "tests/student-connection-chromium.mjs", "card": "DP04.5", "reason": "expects two connection actions; main shows the sign-out pair too (DP04.32)"},
     {"file": "tests/student-connection-panel-chromium.mjs", "card": "DP04.5", "reason": "expects two connection actions; main shows the sign-out pair too (DP04.32)"},
+    {"file": "tests/student-inbox-chromium.mjs", "card": "DP04.40", "reason": "red on the GitHub runner at main since about 20:50Z, twice and alone (passes in the managed container): page.reload ends net::ERR_ABORTED after the first collection; script from #898 with no live card, reported to the coordinator"},
     {"file": "tests/student-live-recording-chromium.mjs", "card": "VX02", "reason": "fails on main (fake microphone permission paths)"},
     {"file": "tests/student-notebooks-chromium.mjs", "card": "MY07.2", "reason": "the parked course-note draft status never appears (TimeoutError) on main"},
-    {"file": "tests/student-proposal-plan-chromium.mjs", "card": "DP04.40", "reason": "the app root never renders (TimeoutError) on main; script from #887 with no live card, reported to the coordinator"}
+    {"file": "tests/student-proposal-plan-chromium.mjs", "card": "DP04.40", "reason": "the app root never renders (TimeoutError) on main; script from #887 with no live card, reported to the coordinator"},
+    {"file": "tests/web-security-chromium.mjs", "card": "DP04.24", "reason": "red on the GitHub runner at main since about 20:50Z, twice and alone (passes in the managed container): page.goto under the production headers ends net::ERR_ABORTED"}
   ]
 }

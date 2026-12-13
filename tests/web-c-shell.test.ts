@@ -22,7 +22,8 @@ const live = (overview: StudentOverview | null, connection: LiveConnection, patc
 const ready = (patch: Partial<LiveModelInput> = {}) => live(READY, view(), patch);
 const generating = { proposalProgress: { generationReady: true, count: 0, completed: 0, total: 0 } };
 const usage = (value: Partial<StudentUsage>): Partial<LiveModelInput> => ({ usage: { status: "ready", value: {
-  day: "2026-09-15", metered: true, spentUSD: 0.01025, heldUSD: 0.2, capUSD: 3, byRoute: { generation: 0.01025 }, ...value } } });
+  day: "2026-09-15", metered: true, spentUSD: 0.01025, heldUSD: 0.2, capUSD: 3, capSource: "explicit", capReached: false,
+  byRoute: { generation: 0.01025 }, ...value } } });
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 test("the agent state follows core: ready generation is never called 연결 전", () => {
@@ -70,7 +71,7 @@ test("the usage meter draws only figures core has: spent against a configured ca
   const html = usageHTML(ready(usage({})));
   assert.match(html, /role="meter"/);
   assert.match(html, /aria-valuenow="0"/); // 0.01025 of 3.00 rounds to 0 %
-  assert.match(html, /aria-valuetext="정산 US\$0\.01025 · 예약 US\$0\.20 · 일일 한도 US\$3\.00"/);
+  assert.match(html, /aria-valuetext="정산 US\$0\.01025 · 예약 US\$0\.20 · 일일 한도 US\$3\.00 \(설정된 한도\)"/);
   assert.match(text(html), /남음 US\$2\.79/); // the cap minus settled and reserved
   assert.match(text(html), /텍스트 생성 US\$0\.01025/);
   assert.match(text(html), /예약 US\$0\.20/); // core's reason line keeps the reserved amount beside the meter
@@ -78,16 +79,18 @@ test("the usage meter draws only figures core has: spent against a configured ca
   const half = usageHTML(ready(usage({ spentUSD: 1.5, byRoute: { generation: 1, transcription: 0.5 } })));
   assert.match(half, /aria-valuenow="50"/);
 
-  const noCap = usageHTML(ready(usage({ capUSD: null })));
-  assert.doesNotMatch(noCap, /role="meter"/);
-  assert.match(text(noCap), /한도 정보 없음/);
-  assert.doesNotMatch(text(noCap), /남음/);
+  // BK04.1: the enforced cap always shows with its source, and a refusal at the cap says so with the refill day
+  const capped = usageHTML(ready(usage({ capUSD: 5, capSource: "default", capReached: true, spentUSD: 4.6 })));
+  assert.match(text(capped), /\/ US\$5\.00 기본 한도/);
+  assert.match(capped, /<p class="use-stop" role="status">일일 한도에 닿아 유료 호출이 멈췄어요 · 한도는 2026-09-16 0시\(한국 시간\)에 다시 채워져요<\/p>/);
+  assert.doesNotMatch(usageHTML(ready(usage({}))), /use-stop/);
 });
 
 test("usage without a reading says so and never shows a dollar figure or a zero", () => {
-  const free = usageHTML(ready({ usage: { status: "ready", value: { day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: null, byRoute: {} } } }));
-  assert.match(text(free), /유료 호출 없음/);
-  assert.doesNotMatch(free, /role="meter"|US\$/);
+  const free = usageHTML(ready({ usage: { status: "ready", value: { day: "2026-09-15", metered: false, spentUSD: 0, heldUSD: 0, capUSD: 5,
+    capSource: "default", capReached: false, byRoute: {} } } }));
+  assert.match(text(free), /유료 호출 없음 일일 한도 US\$5\.00 기본 한도/);
+  assert.doesNotMatch(free, /role="meter"|남음|US\$0/);
   for (const status of ["unavailable", "forbidden", "signed-out"] as const) {
     const out = usageHTML(ready({ usage: { status } }));
     assert.doesNotMatch(out, /role="meter"|US\$|\b0\b/);
@@ -134,11 +137,7 @@ test("the reserved (not yet settled) amount is its own meter segment and label, 
   assert.match(html, /<span class="held" style="width:10%"><\/span>/);
   assert.match(text(html), /예약 US\$0\.30/);
   assert.match(text(html), /남음 US\$1\.20/);
-  assert.match(html, /aria-valuetext="정산 US\$1\.50 · 예약 US\$0\.30 · 일일 한도 US\$3\.00"/);
-  // no cap: the reserved amount is still a label, but no segment (its share of an unknown cap is not drawn)
-  const noCap = usageHTML(ready(usage({ capUSD: null, heldUSD: 0.3 })));
-  assert.doesNotMatch(noCap, /class="held"/);
-  assert.match(text(noCap), /예약 US\$0\.30/);
+  assert.match(html, /aria-valuetext="정산 US\$1\.50 · 예약 US\$0\.30 · 일일 한도 US\$3\.00 \(설정된 한도\)"/);
   // absent fields (the preview story, or a model without them): nothing for it — no zero, no guess
   const vm = { source: "preview", usage: demoFixtures.usage, availability: { usage: { state: "ok", reason: "" } } } as unknown as ViewModel;
   assert.doesNotMatch(usageHTML(vm), /class="held"|예약/);

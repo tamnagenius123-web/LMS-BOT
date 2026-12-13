@@ -16,13 +16,16 @@ class Element extends EventTarget {
   focus() { this.ownerDocument.activeElement = this; }
   find(text: string): Element | undefined {
     if (this.text === text) return this;
-    return this.children.map(child => child.find(text)).find(Boolean);
+    // The deepest match wins; an element built from text nodes (U59) matches by its whole text.
+    return this.children.map(child => child.find(text)).find(Boolean)
+      ?? (this.children.length > 0 && this.textContent === text ? this : undefined);
   }
 }
 class FixtureDocument {
   hidden = false;
   activeElement: Element | null = null;
   createElement() { return new Element(this); }
+  createTextNode(text: string) { const node = new Element(this); node.text = text; return node; }
 }
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 const notice = { artifactId: "raw/course/notice", revisionId: "current", title: "합성 공지" };
@@ -45,7 +48,9 @@ test("filtered continuation is explicit and never fetches automatically; list hi
   click("계속 찾기"); await reply(1, { notices: [notice], cursor: "page-next" });
   click("다음 페이지"); await reply(2, { notices: [notice], cursor: null });
   click(notice.title); await reply(3, { title: notice.title, body: "<b>전체 원문</b>\n마지막 문장" });
-  assert.ok(panel.find("<b>전체 원문</b>\n마지막 문장"));
+  // U59: the stored HTML body reads as its text projection.
+  assert.ok(panel.find("전체 원문 마지막 문장"));
+  assert.doesNotMatch(panel.textContent, /<b>/);
   click("목록으로"); await reply(4, { notices: [notice], cursor: null });
   click("이전 페이지"); await reply(5, { notices: [notice], cursor: "page-next" });
   click("이전 페이지"); await reply(6, { notices: [], cursor: "scan-next" });
@@ -81,7 +86,7 @@ test("a 409 after choosing a title explains changed course or notice state and w
   assert.equal(panel.find(notice.title), undefined);
 });
 
-const body = "📣 시험 안내\n긴급 <b>내일까지</b>";
+const body = "📣 시험 안내\n긴급 <b>내일까지</b>", shown = "📣 시험 안내 긴급 내일까지";
 const quote = (text: string) => ({ start: body.indexOf(text), end: body.indexOf(text) + text.length, text });
 const classification = { categories: [{ kind: "exam", evidence: quote("시험") }, { kind: "deadline", evidence: quote("<b>내일까지</b>") }],
   urgency: { level: "explicit_urgent", evidence: [quote("긴급")] } };
@@ -97,8 +102,9 @@ async function openDetail(extra: Record<string, unknown>) {
 
 test("notice detail shows the stored categories and urgency next to their exact original evidence", async () => {
   const panel = await openDetail({ classification });
-  assert.ok(panel.find(body), "the complete body remains available");
-  for (const label of ["분류 · 시험", "분류 · 마감", "긴급도 · 긴급 명시", "원문 근거 “시험”", "원문 근거 “<b>내일까지</b>”", "원문 근거 “긴급”"])
+  assert.ok(panel.find(shown), "the complete body remains available as text");
+  // U59: evidence judged on the stored body is quoted as the words the student reads, not its markup.
+  for (const label of ["분류 · 시험", "분류 · 마감", "긴급도 · 긴급 명시", "원문 근거 “시험”", "원문 근거 “내일까지”", "원문 근거 “긴급”"])
     assert.ok(panel.find(label), label);
   const normal = await openDetail({ classification: { ...classification, urgency: { level: "unspecified", evidence: [] } } });
   assert.ok(normal.find("긴급도 · 명시되지 않음"));
@@ -109,7 +115,7 @@ test("absent, malformed and stale classification all preserve the authorized ori
     { classification: { ...classification, categories: [{ kind: "exam", evidence: { ...quote("시험"), text: "다른 원문" } }] } },
     { classification: { ...classification, categories: [{ kind: "exam", evidence: { start: 0, end: 1, text: body.slice(0, 1) } }] } }]) {
     const panel = await openDetail(extra);
-    assert.ok(panel.find(body)); assert.ok(panel.find("분류 모름"));
+    assert.ok(panel.find(shown)); assert.ok(panel.find("분류 모름"));
     assert.doesNotMatch(panel.textContent, /긴급도 ·|원문 근거|다른 원문/);
   }
 });

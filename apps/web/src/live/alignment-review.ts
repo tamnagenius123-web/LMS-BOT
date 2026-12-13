@@ -45,6 +45,8 @@ export interface AlignmentReview {
 export const TYPO_REVIEW_NOTES: Record<Exclude<TypoReviewState, "checked">, string> = {
   "no-student-key": "교재 오타 의심은 내 키로만 찾아요. 설정의 AI 모델 연결에서 내 게이트웨이 키를 연결하면 다음 매핑부터 보여 드려요.",
   "not-enabled": "교재 오타 검사는 아직 켜지지 않았어요. 지금은 전사 교정 제안만 보여 드려요.",
+  // U48.4: the daily cap (or another paid call in flight) refused before anything was sent.
+  "budget-wait": "오늘 쓸 수 있는 사용량이 다 차서 교재 오타 검사를 미뤘어요. 보낸 요청은 없고, 다음 매핑에서 다시 찾아요.",
   failed: "이번 매핑에서는 교재 오타 검사를 하지 못했어요. 다음 매핑에서 다시 찾아요.",
 };
 

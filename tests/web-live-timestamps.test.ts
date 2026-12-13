@@ -34,6 +34,27 @@ test("inbox rows show the KST time and keep the exact stored value as evidence",
   assert.doesNotMatch(html.replace(/datetime="[^"]*"/g, ""), ISO);
 });
 
+// U54: an assignment row reads its LMS deadline in KST, with D-n, or 지난 마감 once it has passed; the exact served
+// due_at stays as the <time datetime> evidence. Without one it says so instead of a blank time.
+test("assignment rows read their LMS deadline in KST with D-n, or 지난 마감", () => {
+  const row = (id: string, dueAt?: string) => ({ kind: "assignment" as const, title: "합성 과제 " + id, modifiedAt: "",
+    artifactId: "student/synthetic/raw/" + id, revisionId: "rev-" + id, classification: null, ...(dueAt ? { dueAt } : {}) });
+  const value: StudentInbox = { roundId: "r1", sequence: 1, baseline: true, cursor: null, courses: [{ courseKey: COURSE, state: "known",
+    items: [row("a", "2026-12-14T14:59:59Z"), row("b", "2026-12-14T15:00:00Z"), row("c"), row("d", "2026-12-12T14:59:59Z")] }] };
+  const now = new Date("2026-12-13T03:00:00Z"); // 12/13(일) 12:00 KST
+  const projected = projectStudentInbox({ kind: "ready", value }, 0, false, now);
+  assert.deepEqual(projected.items.map(item => item.time),
+    ["마감 12/14(월) 23:59 · D-1", "마감 12/15(화) 00:00 · D-2", "LMS 마감 정보 없음", "지난 마감 · 12/12(토) 23:59"]);
+  assert.deepEqual(projected.items.map(item => item.dday), ["D-1", "D-2", null, null]);
+  assert.equal(projectStudentInbox({ kind: "ready", value }, 0, false, new Date("2026-12-14T14:00:00Z")).items[0]!.time, "마감 12/14(월) 23:59 · D-day");
+  assert.equal(projectStudentInbox({ kind: "ready", value }, 0, false, new Date("2026-12-14T15:00:00Z")).items[0]!.time, "지난 마감 · 12/14(월) 23:59");
+  const html = studentInboxHtml({ inbox: projected.items, inboxRead: projected.read, availability: { inbox: projected.availability },
+    courses: [{ id: COURSE, name: "합성 과목" }] } as unknown as ViewModel);
+  assert.match(html, /<time datetime="2026-12-14T14:59:59Z">마감 12\/14\(월\) 23:59 · D-1<\/time>/);
+  assert.doesNotMatch(html, /과제 · <\/p>|과제 · $/m);
+  assert.doesNotMatch(html.replace(/datetime="[^"]*"/g, ""), ISO);
+});
+
 test("lecture-comparison labels say their 기준 time in KST", () => {
   const row = { id: "x", courseKey: COURSE, title: "합성 강의", status: "video_only_as_of", asOf: "2026-09-15T00:40:00.000Z",
     date: null, quote: "", startSeconds: null, endSeconds: null } as unknown as StudentLectureNoticeRow;

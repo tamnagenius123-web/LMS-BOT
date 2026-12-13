@@ -43,11 +43,14 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
   // Picker lists, read once per connection (and again on 새로고침); never cached beyond this pane.
   let threads: Picked<GmailThreadSummary> | undefined, folders: Picked<DriveFolderChoice> | undefined;
   let recordings: Picked<RecordingChoice> | undefined, confirmed = false;
+  // U65: a list Google refused for a revoked grant marked the connection reauth_required; re-read it once so the pane
+  // offers Google 다시 연결 (the read then says reauth_required, so this does not repeat).
+  const seen = <T,>(r: Picked<T>): Picked<T> => { if (r.status === "failed" && r.reauth && !reauth()) void refresh(); return r; };
   const loadPickers = () => {
     threads = folders = recordings = undefined;
-    void pickThreads(o.fetcher).then(r => { threads = r; render(); });
-    void pickFolders(false, o.fetcher).then(r => { folders = r; render(); });
-    void pickRecordings(o.fetcher).then(r => { recordings = r; render(); });
+    void pickThreads(o.fetcher).then(r => { threads = seen(r); render(); });
+    void pickFolders(false, o.fetcher).then(r => { folders = seen(r); render(); });
+    void pickRecordings(o.fetcher).then(r => { recordings = seen(r); render(); });
   };
   const connected = () => typeof read === "object" && read.status === "ready"
     && read.value.operations.some(s => ["receipt", "no_receipt", "scope_not_granted", "reauth_required"].includes(s.reason));
@@ -197,7 +200,8 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     void runProof(KIND[op], body, o.fetcher).then(result => {
       if (result.status === "failed") {
         ops[op] = { phase: "failed", text: result.reason, remoteId: null }; render();
-        if (result.unknown) void refresh(); // the server's record decides whether it happened after all
+        // the server's record decides whether it happened after all; U65: a revoked grant marked the connection, re-read it
+        if (result.unknown || result.reauth) void refresh();
         return;
       }
       if (op === "gmailRead") {
@@ -220,12 +224,12 @@ export function mountWorkspace(host: HTMLElement, o: { live: boolean; fetcher?: 
     focusKey = keyOf(b);
     b.disabled = true;
     const act = b.dataset.wsAct;
-    if (act === "reload-threads") { threads = undefined; render(); void pickThreads(o.fetcher).then(r => { threads = r; render(); }); return; }
-    if (act === "create-folder") { void pickFolders(true, o.fetcher).then(r => { folders = r; render(); }); return; }
+    if (act === "reload-threads") { threads = undefined; render(); void pickThreads(o.fetcher).then(r => { threads = seen(r); render(); }); return; }
+    if (act === "create-folder") { void pickFolders(true, o.fetcher).then(r => { folders = seen(r); render(); }); return; }
     if (act === "reload-drive") {
       folders = recordings = undefined; render();
-      void pickFolders(false, o.fetcher).then(r => { folders = r; render(); });
-      void pickRecordings(o.fetcher).then(r => { recordings = r; render(); });
+      void pickFolders(false, o.fetcher).then(r => { folders = seen(r); render(); });
+      void pickRecordings(o.fetcher).then(r => { recordings = seen(r); render(); });
       return;
     }
     if (act === "reload-events") { events = undefined; render(); void listCollectedEvents(o.fetcher).then(list => { events = list; render(); }); return; }

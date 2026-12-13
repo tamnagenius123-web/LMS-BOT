@@ -25,7 +25,7 @@ export const mappingRunSchema: z.ZodType<MappingRunData> = z.strictObject({
   algorithm: z.literal(MAPPING_ALGORITHM), transcript: ref,
   recording: z.strictObject({ recording: ref, courseKey: z.string().min(1), meetingId: z.string().min(1) }),
   materials: z.array(ref), results: z.array(result),
-  typoReview: z.enum(["checked", "no-student-key", "not-enabled", "failed"]).optional(),
+  typoReview: z.enum(["checked", "no-student-key", "not-enabled", "budget-wait", "failed"]).optional(),
 });
 
 // U48.1: the live 복습 노트 block's per-recording summary, served beside the

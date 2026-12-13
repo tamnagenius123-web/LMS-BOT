@@ -14,6 +14,9 @@
 import { SCENARIOS } from "../apps/web/scripts/check-scenarios.mjs";
 
 export const FAILURE_MODES = ["401", "403", "409", "503", "timeout", "offline", "empty"];
+/** DP04.46: modes a check runs only for the groups that opt in. "hang" holds a request until the surface's own client
+ *  timeout gives up, so it is slow, and a surface without one would wait forever: each group opts in once it has one. */
+export const OPT_IN_MODES = ["hang"];
 /** Text that stands for a raw error body, a key and a tenant id: it must never be on the page. */
 export const LEAK_SENTINEL = "LEAK-app:tenant-9f2 sk_test_DO_NOT_SHOW";
 export const leaked = text => text.includes("LEAK-") || text.includes("sk_test");
