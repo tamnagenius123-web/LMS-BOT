@@ -5,9 +5,9 @@
 // `node --import tsx <script>` with its own timeout. A failure gets one re-run alone: failing twice fails the step,
 // passing on the re-run is printed as FLAKY with the first failure's output.
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { changedFiles } from './scope.mjs';
-import { importsFromDisk, selectChromium } from './chromium.mjs';
+import { importsFromDisk, selectChromium, unlisted } from './chromium.mjs';
 
 const args = process.argv.slice(2);
 const jobsAt = args.indexOf('--jobs'), jobs = jobsAt >= 0 ? Number(args[jobsAt + 1]) : 3;
@@ -18,6 +18,16 @@ if (!(jobs >= 1) || (args.includes('--all') === (baseAt >= 0)) || (baseAt >= 0 &
 const manifest = JSON.parse(readFileSync(new URL('./chromium-manifest.json', import.meta.url), 'utf8'));
 // an unreadable diff runs everything rather than nothing
 const files = baseAt >= 0 ? changedFiles(args[baseAt + 1]) : null;
+// A pull request that adds or edits a script the manifest does not name fails here, saying what to add. One already on
+// main (merged while this check was not yet there to ask) is announced on every run instead of failing everyone's ci.
+const missing = unlisted(manifest, readdirSync('tests').filter(name => name.endsWith('-chromium.mjs')).map(name => 'tests/' + name));
+const ours = missing.filter(file => files?.includes(file));
+if (ours.length) {
+  console.error(`Chromium: ${ours.join(', ')} ${ours.length > 1 ? 'are' : 'is'} not in ci/affected/chromium-manifest.json. Add it under "enforced"`
+    + ' with its seconds and selecting paths once it is green on main, else under "excluded" with its owning card.');
+  process.exit(1);
+}
+for (const file of missing) console.log(`UNLISTED ${file}: on main but not in ci/affected/chromium-manifest.json, so ci does not run it yet`);
 const { label, scripts } = selectChromium(manifest, files, importsFromDisk());
 const seconds = new Map(manifest.enforced.map(entry => [entry.file, entry.seconds]));
 console.log(`Chromium: running ${label} ${scripts.length}/${manifest.enforced.length} enforced scripts with ${jobs} at a time`);

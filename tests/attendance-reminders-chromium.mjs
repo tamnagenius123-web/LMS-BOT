@@ -6,6 +6,9 @@
 // U83: with 오늘 left open (page clock installed), a reminder that comes due appears without a reload, read by exactly one
 // list at its opening time (the route's nextOpensAt) and never by polling; showing the tab again re-lists once; after
 // 확인했어요 by keyboard, focus stays in the same row, or goes to the pane heading when that row is gone.
+// U116: two devices on one stateful route that checks each save's base. Device 2's save from the old setting is refused
+// (409 changed): its pane shows the stored windows with a sentence and keeps its unsent draft; 저장된 시간으로 바꾸기
+// adopts them, and a save on the new base applies. Device 1, untouched since its own save, follows the next read.
 //   node apps/web/build.mjs && node --import tsx tests/attendance-reminders-chromium.mjs
 // Synthetic data only; nothing leaves the page's origin.
 import assert from "node:assert/strict";
@@ -32,12 +35,16 @@ async function open(browser, width) {
     const command = JSON.parse(route.request().postData() ?? "{}");
     state.commands.push(command);
     if (state.expire.has(command.action)) return route.fulfill({ status: 401, json: null });
-    if (command.action === "set-windows") { state.windows = command.windows; return route.fulfill({ json: { setting: { windows: state.windows, updatedAt: "x" } } }); }
+    if (command.action === "set-windows") {
+      if (!("base" in command)) return route.fulfill({ status: 400, json: null });
+      state.windows = command.windows; state.version = (state.version ?? 0) + 1;
+      return route.fulfill({ json: { setting: { windows: state.windows, updatedAt: `v${state.version}` } } });
+    }
     if (command.action === "list") {
       if (state.windows.length && !state.receipts.length) state.receipts = [
         { reminder: reminder("deadline:hw:1440", "deadline", null), emittedAt: "x", shownAt: null, acknowledgedAt: null },
         { reminder: reminder("attendance:lec:1440", "attendance", "unconfirmed"), emittedAt: "x", shownAt: null, acknowledgedAt: null }];
-      return route.fulfill({ json: { setting: { windows: state.windows, updatedAt: null }, receipts: state.receipts } });
+      return route.fulfill({ json: { setting: { windows: state.windows, updatedAt: state.version ? `v${state.version}` : null }, receipts: state.receipts } });
     }
     const receipt = state.receipts.find(r => r.reminder.key === command.key);
     if (!receipt) return route.fulfill({ status: 404, json: null });
@@ -141,6 +148,67 @@ async function stayOpen(browser, width) {
   console.log(`ok ${width} stay-open`);
 }
 
+/** U116: two devices, one route that refuses a save whose base is not the stored setting's updatedAt. */
+async function twoDevices(browser, width) {
+  const store = { setting: { windows: [], updatedAt: null }, version: 0, saves: [] };
+  const devices = [];
+  for (const name of ["device 1", "device 2"]) {
+    const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 900 }, serviceWorkers: "block" });
+    await mountLiveApp(context, { html, origin });
+    await context.route("**/api/student/attendance-reminders", async route => {
+      const command = JSON.parse(route.request().postData() ?? "{}");
+      if (command.action === "list") return route.fulfill({ json: { setting: store.setting, receipts: [], nextOpensAt: null } });
+      if (command.action !== "set-windows") return route.fulfill({ status: 404, json: null });
+      store.saves.push({ device: name, base: command.base });
+      if (!("base" in command)) return route.fulfill({ status: 400, json: null });
+      if (command.base !== store.setting.updatedAt) return route.fulfill({ status: 409, json: { status: "changed", setting: store.setting } });
+      store.setting = { windows: command.windows, updatedAt: `v${++store.version}` };
+      return route.fulfill({ json: { setting: store.setting } });
+    });
+    const page = await context.newPage(), errors = [];
+    page.on("pageerror", e => errors.push(e.message));
+    await page.clock.install({ time: NOW });
+    await page.goto(origin + "/?onboarding=0#today");
+    const pane = page.getByRole("region", { name: "출석·마감 알림" });
+    await pane.getByText("알림 시간을 정하지 않아", { exact: false }).waitFor();
+    devices.push({ context, page, pane, errors });
+  }
+  const [one, two] = devices;
+  const add = async (d, kind, hours) => {
+    await d.pane.getByLabel("종류").selectOption(kind);
+    await d.pane.getByLabel("몇 시간 전").fill(String(hours));
+    await d.pane.getByRole("button", { name: "추가" }).click();
+  };
+  const windowsList = d => d.pane.getByRole("list", { name: "알림 시간" });
+  // Device 1 adds 출석 2시간 전 and saves.
+  await add(one, "attendance", 2);
+  await one.pane.getByRole("button", { name: "저장" }).click();
+  await one.pane.getByText("알림 시간을 저장했어요.").waitFor();
+  assert.deepEqual(store.setting.windows, [{ kind: "attendance", leadMinutes: 120 }]);
+  // Device 2, holding the old (empty) setting, adds 마감 24시간 전 and saves: refused, nothing is lost.
+  await add(two, "deadline", 24);
+  await two.pane.getByRole("button", { name: "저장" }).click();
+  await two.pane.getByText("다른 기기에서 알림 시간이 바뀌었어요", { exact: false }).waitFor();
+  assert.deepEqual(store.setting.windows, [{ kind: "attendance", leadMinutes: 120 }], `${width}: device 1's window was not overwritten`);
+  assert.match(await two.pane.locator("[data-rm-stored]").innerText(), /출석 2시간 전/, `${width}: device 2 sees the stored windows`);
+  assert.match(await windowsList(two).innerText(), /마감 1일 전/, `${width}: device 2 keeps its unsent draft`);
+  if (process.env.REMINDER_SHOTS) await two.pane.screenshot({ path: `${process.env.REMINDER_SHOTS}/reminders-changed-${width}.png` });
+  // 저장된 시간으로 바꾸기 adopts them; device 2 adds its window again and saves on the new base.
+  await two.pane.getByRole("button", { name: "저장된 시간으로 바꾸기" }).click();
+  assert.doesNotMatch(await two.pane.innerText(), /다른 기기에서 알림 시간이 바뀌었어요/);
+  assert.match(await windowsList(two).innerText(), /출석 2시간 전/);
+  await add(two, "deadline", 24);
+  await two.pane.getByRole("button", { name: "저장" }).click();
+  await two.pane.getByText("알림 시간을 저장했어요.").waitFor();
+  assert.deepEqual(store.setting.windows, [{ kind: "attendance", leadMinutes: 120 }, { kind: "deadline", leadMinutes: 1440 }]);
+  // Device 1, untouched since its save, follows its next read (the tab shown again) instead of keeping its old list.
+  await one.page.clock.runFor(31_000);
+  await one.page.evaluate(() => { Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true }); document.dispatchEvent(new Event("visibilitychange")); });
+  await windowsList(one).getByText("마감 1일 전").waitFor({ timeout: 5000 });
+  for (const d of devices) { assert.deepEqual(d.errors, []); await d.context.close(); }
+  console.log(`ok ${width} two-devices`);
+}
+
 const browser = await chromium.launch({ headless: true });
 try {
   for (const width of [1440, 390]) {
@@ -215,6 +283,7 @@ try {
     await s.context.close();
     console.log(`ok ${width}`);
     await stayOpen(browser, width);
+    await twoDevices(browser, width);
   }
-  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, a reminder due while 오늘 stays open, focus after 확인했어요, at 1440 and 390.");
+  console.log("PASS attendance reminders: none set, keyboard window, rows, unconfirmed wording, shown, acknowledge, expired keeps edits, moved deadline shows only its new date, a reminder due while 오늘 stays open, focus after 확인했어요, two devices editing 알림 시간, at 1440 and 390.");
 } finally { await browser.close(); }

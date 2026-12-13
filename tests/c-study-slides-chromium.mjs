@@ -91,10 +91,23 @@ try {
     const rows = await box.locator(".c-sl-row .c-sl-top b").allTextContents();
     assert.deepEqual(rows.sort(), ["그래프 탐색 복습", "근거 없는 복습"], "only drafts that passed review are offered");
 
+    // U104 (WCAG 4.1.3, ARIA22): the box's one live region exists before any result; the same element announces each one.
+    const region = box.locator('[role="status"]');
+    assert.equal(await region.count(), 1, "one live region in the slides box");
+    const live = await region.elementHandle();
+    const said = async (pattern, label) => {
+      for (let i = 0; i < 40 && !pattern.test(await live.evaluate(n => n.textContent ?? "")); i++) await page.waitForTimeout(100);
+      assert.equal(await live.evaluate(n => n.isConnected), true, `${label}: the live region that existed before is still there`);
+      assert.match(await live.evaluate(n => n.textContent ?? ""), pattern, `${label}: it announces the change`);
+      // the Google Slides export block keeps its own region until U102 settles slides-export.ts
+      assert.equal(await box.locator(':is([role="status"], [role="alert"], [aria-live]):not(.c-sl-export *)').count(), 1, `${label}: no status node was created with its text`);
+    };
+
     // A page with no evidence-backed text is refused plainly.
     const bad = box.locator(".c-sl-row", { hasText: "근거 없는 복습" });
     await bad.getByRole("button", { name: "슬라이드 만들기" }).click();
-    await bad.getByRole("alert").getByText("근거가 있는 내용이 없어 슬라이드를 만들 수 없어요.").waitFor();
+    await bad.getByText("근거가 있는 내용이 없어 슬라이드를 만들 수 없어요.").waitFor();
+    await said(/근거 없는 복습 · 근거가 있는 내용이 없어 슬라이드를 만들 수 없어요\./, "refusal");
     assert.equal(await bad.locator("iframe, [data-sx-go]").count(), 0, "no preview and no export for a refused page");
 
     // Keyboard: focus "슬라이드 만들기", press Enter, then move through the preview with the arrow keys.
@@ -109,8 +122,14 @@ try {
     assert.match(await frame.getAttribute("srcdoc"), /Content-Security-Policy" content="default-src 'none'/);
     const total = Number(/^슬라이드 1 \/ (\d+)/.exec(await frame.getAttribute("title"))?.[1]);
     assert.ok(total >= 4, `cover, section, content and closing slides (got ${total})`);
+    await said(new RegExp(`그래프 탐색 복습 · 슬라이드 ${total}장을 만들었어요`), "deck made");
+    // the live regions (the box's and the export block's) are announced, never shown: 1×1 and clipped in the built app
+    for (const size of await box.locator('[role="status"]').evaluateAll(ns => ns.map(n => [n.getBoundingClientRect().width, n.getBoundingClientRect().height])))
+      assert.ok(size[0] <= 1 && size[1] <= 1, `the live region is visually hidden (got ${size})`);
+    assert.equal(await box.locator('[role="status"]').count(), 2, "the box's region and the export block's region");
     await page.keyboard.press("ArrowRight");
     await good.locator(".c-sl-nav").getByText(new RegExp(`^2 / ${total}`)).waitFor();
+    await said(new RegExp(`^슬라이드 2 / ${total}`), "slide step");
     await page.keyboard.press("ArrowLeft");
     await good.locator(".c-sl-nav").getByText(new RegExp(`^1 / ${total}`)).waitFor();
     assert.equal(await good.getByRole("button", { name: "이전 슬라이드" }).isDisabled(), true);

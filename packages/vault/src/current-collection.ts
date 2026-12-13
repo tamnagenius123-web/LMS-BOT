@@ -29,6 +29,7 @@ const snapshotSchema = z.strictObject({
       dailyBudget: z.strictObject({ day: text, requestLimit: z.number().int().nonnegative(), requestsUsed: z.number().int().nonnegative() }).nullable(),
       discoveredIds: idsSchema, bodyFetchedIds: idsSchema, paginationComplete: z.boolean(),
       artifactRefs: refsSchema, newRevisionRefs: refsSchema, completeScanIds: idsSchema.nullable(), seenIdsUnknown: z.literal(true).optional(),
+      carriedOver: z.literal(true).optional(),   // U94: carried over unread by a retry
     }),
   })).max(64),
 });

@@ -6,7 +6,7 @@
 // are the key's problem like a revoked key: 424, no retry. The gateway's rate limit (OwnKeyLimited "rate_limited")
 // and another generation holding the paid reservation (PaidCallActive, e.g. another tab) are a bounded wait: 429
 // with the seconds to wait. Only the typed reason leaves the gateway, never a provider message.
-import { ModelFault, OwnKeyLimited, PaidCallActive } from "../../../packages/contracts/src/model.js";
+import { ModelFault, OwnKeyLimited, PAID_CALL_RECHECK_SECONDS, PaidCallActive } from "../../../packages/contracts/src/model.js";
 import { BAZE_MEASURED_RULE } from "../../../packages/contracts/src/baze-pricing.js";
 
 export const OWN_KEY_REFUSED_STATUS = 424;
@@ -15,9 +15,9 @@ export type OwnKeyRefusal = "reauth_required" | "credits_exhausted";
 export type OwnKeyWait = "rate_limited" | "busy_elsewhere";
 export type OwnKeyOutcome = OwnKeyRefusal | OwnKeyWait;
 // The rate limit's own window (BAZE_MEASURED_RULE: 120 requests / 60 s per member) is the longest the limit can last.
-// Another generation is bounded by the client's own wait for it; 20 s is a re-check, not a promise it has finished.
+// Another generation is bounded by PAID_CALL_RECHECK_SECONDS, a re-check, not a promise it has finished.
 const WAIT_SECONDS: Readonly<Record<OwnKeyWait, number>> = {
-  rate_limited: BAZE_MEASURED_RULE.rateLimitWindowSeconds, busy_elsewhere: 20 };
+  rate_limited: BAZE_MEASURED_RULE.rateLimitWindowSeconds, busy_elsewhere: PAID_CALL_RECHECK_SECONDS };
 
 export function ownKeyRefusal(error: unknown): OwnKeyOutcome | null {
   if (error instanceof PaidCallActive) return "busy_elsewhere";

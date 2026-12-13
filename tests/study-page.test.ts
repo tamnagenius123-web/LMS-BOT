@@ -10,7 +10,7 @@ import type { TranscriptData } from "../packages/contracts/src/speech.js";
 import type { BuildStudyPageInput, ProfessorListData } from "../packages/contracts/src/study.js";
 import { dispatchAction } from "../packages/core/src/action-gateway.js";
 import { hashValue } from "../packages/core/src/collection.js";
-import { TERRA_MODEL, TerraTestAdapter } from "../packages/providers/src/terra.js";
+import { TERRA_MODEL, TERRA_PRICING, TerraTestAdapter } from "../packages/providers/src/terra.js";
 import { MemoryObjectStore } from "../packages/vault/src/memory-object-store.js";
 import { nodeSqlitePort } from "../packages/vault/src/node-sqlite.js";
 import { SqlitePaidCounter } from "../packages/vault/src/paid-counter.js";
@@ -325,7 +325,7 @@ test("a cached draft cannot outlive readable evidence", async () => {
   assert.equal(scripted.requests.length, calls);
 });
 
-test("a professor list revision reuses the verified outline and charges only the new unit and final calls", async () => {
+test("a professor list revision reuses the verified outline and charges only the unit calls it changes", async () => {
   let refs!: Refs;
   const scripted = scriptedModel((task, inp) => defaultResponse(task, inp, refs));
   const h = setup(scripted.model, "declared-profile");
@@ -340,17 +340,18 @@ test("a professor list revision reuses the verified outline and charges only the
   const revised = await h.run({ ...input([refs.raw, refs.transcript, next]), runId: "updated-list" }, "second");
   expectOk(revised); expectStatus(revised.value, "failed");
   const charged = scripted.requests.slice(4);
-  assert.deepEqual(charged.map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+  // U121: the final's input (unit headers and summaries) is unchanged, so its saved output is reused, not paid again
+  assert.deepEqual(charged.map(r => r.task), ["study-unit", "study-unit"]);
   const writers = charged.filter(r => r.task === "study-unit").map(r => JSON.parse(r.input));
   assert.deepEqual(writers.map(w => [w.expectedSelfTest, w.expectedCheckpoints]), [[1, 1], [1, 0]]);
   assert.deepEqual(writers[0].professorList, data);
   assert.match(revised.value.detail.integrity.violations.join(" "), /professor's core-sentence list/);
-  assert.deepEqual(revised.value.detail.generation.calls.map(c => c.task), charged.map(r => r.task));
+  assert.deepEqual(revised.value.detail.generation.calls.map(c => c.task), ["study-unit", "study-unit", "study-final"]);
   assert.equal(revised.value.detail.generation.accountedUSD, 0.003);
 });
 
 for (const stage of ["study-unit", "study-final"]) {
-  test(`a saved outline survives a new store after budget_wait at ${stage}`, async () => {
+  test(`a saved outline and finished units survive a new store after budget_wait at ${stage}`, async () => {
     let refs!: Refs;
     let pause = true;
     const scripted = scriptedModel((task, inp) => {
@@ -369,7 +370,9 @@ for (const stage of ["study-unit", "study-final"]) {
     const calls = scripted.requests.length;
     const resumed = await new StudyPageBuildStore(deps).build({ ...pack, runId: "next-run" });
     expectStatus(resumed, "draft");
-    assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+    // U121: a unit that finished before the pause is read back, never paid again
+    assert.deepEqual(scripted.requests.slice(calls).map(r => r.task),
+      stage === "study-final" ? ["study-final"] : ["study-unit", "study-unit", "study-final"]);
     assert.deepEqual(resumed.detail.generation.calls.map(c => c.task), ["study-unit", "study-unit", "study-final"]);
     assert.equal(resumed.detail.generation.accountedUSD, 0.003);
     assert.equal(resumed.detail.generation.model, "fixture-model");
@@ -397,7 +400,8 @@ test("a failed draft cannot replace the saved outline's original counts and sour
     modelProfileRevision: "profile-a", now: () => NOW, release: "test" })
     .build({ ...input([refs.raw, refs.transcript, next]), runId: "next-run" });
   expectStatus(resumed, "failed");
-  assert.deepEqual(scripted.requests.slice(4).map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+  // U121: unchanged unit headers and summaries reuse the saved final
+  assert.deepEqual(scripted.requests.slice(4).map(r => r.task), ["study-unit", "study-unit"]);
   const writers = scripted.requests.slice(4).filter(r => r.task === "study-unit").map(r => JSON.parse(r.input));
   assert.deepEqual(writers.map(w => [w.unitId, w.header, w.expectedSelfTest, w.expectedCheckpoints,
     w.sources.map((s: ArtifactRef) => [s.artifactId, s.revisionId])]), [
@@ -540,12 +544,14 @@ test("a previous house format is rebuilt once from the same evidence", async () 
   const calls = scripted.requests.length;
   const second = await h.run(pack, "req-2");
   expectOk(second); expectStatus(second.value, "draft");
-  assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), ["study-unit", "study-unit", "study-final"]);
+  // U121: only the stored draft's label is old here; the stages were built under the current template, so the rebuild
+  // reuses their saved outputs (a real template change alters HOUSE_FORMAT.revision, which every stage key includes)
+  assert.deepEqual(scripted.requests.slice(calls).map(r => r.task), []);
   assert.notEqual(second.value.draft.revisionId, old.revisionId);
   const third = await h.run(pack, "req-3");
   expectOk(third); expectStatus(third.value, "draft");
   assert.deepEqual(third.value.draft, second.value.draft);
-  assert.equal(scripted.requests.length, calls + 3);
+  assert.equal(scripted.requests.length, calls);
 });
 
 test("profile changes and reordered source revisions invalidate a generated draft", async () => {
@@ -564,7 +570,8 @@ test("profile changes and reordered source revisions invalidate a generated draf
   expectStatus(await second.build({ ...pack, runId: "next-run" }), "draft");
   assert.equal(scripted.requests.length, 2 * calls);
   expectStatus(await second.build(input([refs.transcript, refs.raw, refs.list])), "draft");
-  assert.equal(scripted.requests.length, 3 * calls);
+  // U121: the reordered pack rebuilds the draft and its outline; units and the final with unchanged inputs are reused
+  assert.equal(scripted.requests.length, 2 * calls + 1);
 });
 
 test("unconfigured model profiles resume within a run and rebuild on the next run", async () => {
@@ -737,4 +744,63 @@ test("red: a time anchor whose text is in another segment fails the draft (F5-R6
   const result = await h.run(input([refs.raw, refs.transcript, refs.list]), "req-u78-red");
   expectOk(result);
   assert.equal(result.value.status, "failed");
+});
+
+// U121: a build the daily cap stops partway is finished by a later build, which pays only for the stages that never
+// finished. Real TerraTestAdapter and SqlitePaidCounter (the paid-attempt replay rule), fake OpenAI transport, stable runId
+// as the collection round uses: the outline and unit 1 settle on day 1, unit 2 hits the cap; on day 2 the same pack is built.
+test("a cap mid-build is finished later with no stage paid twice (keyed adapter, stable runId)", async () => {
+  const vault = new VaultStore(new MemoryObjectStore());
+  const course = "2099-1/SYN-121/01", week = "week-07", now = "2026-12-13T00:00:00Z";
+  const pub = async (itemId: string, body: string): Promise<ArtifactRef> => {
+    const data: RawItem = { itemId, modifiedAt: now, kind: "material", tenantId: "tenant-a", sourceId: "canvas", courseKey: course,
+      title: "Fixture " + itemId, body, sourceLocator: "canvas:" + itemId, bodyFetched: true, weekKey: week, attachments: [] };
+    const revisionId = await hashValue(data);
+    const ref: ArtifactRef = { tenantId: "tenant-a", artifactId: `raw-item/${course}/${itemId}`, revisionId };
+    await vault.commitHead(await vault.putArtifact({ schemaVersion: "1", ...ref, kind: "RawItem", courseKey: course, weekKey: week,
+      observedAt: now, contentHash: revisionId, provenance: { state: "original", sourceLocator: "canvas:" + itemId }, state: "complete",
+      producer: { pluginId: "lms-watch", version: "0.1.0", runId: "fixture", release: "test" }, inputRefs: [], evidenceRefs: [], data }), null);
+    return ref;
+  };
+  const A = await pub("a", "과제는 매주 금요일 자정까지 제출합니다."), B = await pub("b", "실습 보고서는 조별로 작성합니다.");
+  const ev = (r: ArtifactRef) => ({ artifactId: r.artifactId, revisionId: r.revisionId, anchor: { kind: "body" } });
+  const unit = (r: ArtifactRef, text: string) => ({ cue: "c", summary: "s", readCheck: "r", selfTest: [], checkpoints: [], markers: [],
+    blocks: [{ kind: "quote", text, locator: "canvas:x", evidence: ev(r) }] });
+  const dispatched: string[] = [];
+  const http: typeof fetch = async (url, init) => {
+    if (String(url).endsWith("responses/input_tokens")) return new Response(JSON.stringify({ input_tokens: 10 }), { status: 200 });
+    const p = JSON.parse((JSON.parse(String(init?.body)) as { input: string }).input) as { stage: string; unitId?: string };
+    dispatched.push(p.stage + (p.unitId ? ":" + p.unitId : ""));
+    const out = p.stage === "outline" ? { units: [
+        { unitId: "u1", header: "h1", memberArtifactIds: [A.artifactId], expectedSelfTest: 0, expectedCheckpoints: 0 },
+        { unitId: "u2", header: "h2", memberArtifactIds: [B.artifactId], expectedSelfTest: 0, expectedCheckpoints: 0 }] }
+      : p.stage === "final" ? { title: "t", overview: "o" }
+      : p.unitId === "u1" ? unit(A, "과제는 매주 금요일 자정까지 제출합니다.") : unit(B, "실습 보고서는 조별로 작성합니다.");
+    return new Response(JSON.stringify({ id: "resp-" + dispatched.length, status: "completed", model: TERRA_MODEL,
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(out) }] }],
+      usage: { input_tokens: 10, output_tokens: 1000 } }), { status: 200 });
+  };
+  const { sql } = nodeSqlitePort();
+  let day = "2026-12-13";
+  const keys: KeyVaultPort = { async resolve() { return "synthetic-test-key"; } };
+  const charge = (i: number, o: number) => Math.ceil(i * TERRA_PRICING.inputUpperPerMillion + o * TERRA_PRICING.outputPerMillion) / 1_000_000;
+  const build = (capUSD: number) => {
+    const meter = new SqlitePaidCounter(sql, "tenant-a", () => day, { capUSD });
+    const model = new TerraTestAdapter("tenant-a", "owner-openai", keys, meter, http, async () => {});
+    return { meter, run: () => new StudyPageBuildStore({ vault, model, now: () => now, release: "test" }).build({
+      tenantId: "tenant-a", userId: "user-a", runId: "study-round:stable", courseKey: course, weekKey: week, members: [A, B] }) };
+  };
+  // the outline and unit 1 settle; unit 2's reservation is over the cap
+  const first = build(charge(10, 1000) + charge(10, 4096) + charge(10, 1000) / 2);
+  expectStatus(await first.run(), "waiting_budget");
+  assert.deepEqual(dispatched, ["outline", "unit:u1"]);
+  day = "2026-12-14";
+  const second = build(100);
+  const done = await second.run();
+  expectStatus(done, "draft");
+  assert.deepEqual(dispatched, ["outline", "unit:u1", "unit:u2", "final"], "only the stages that never finished are dispatched");
+  assert.deepEqual(second.meter.receipts(day).map(r => r.status), ["settled", "settled"], "day 2 pays for unit 2 and the final only");
+  // the saved outline is not re-listed (as before U121); unit 1 comes from its saved record, never paid again
+  assert.deepEqual(done.detail.generation.calls.map(c => c.task), ["study-unit", "study-unit", "study-final"],
+    "each unit and the final are listed once");
 });

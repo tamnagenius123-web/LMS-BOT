@@ -107,6 +107,18 @@ test("a lecture parked for the student's own speech route says which key to conn
   f.view.dispose();
 });
 
+test("U99: a lecture being retried and one that gave up say so", async () => {
+  const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
+  await f.respond(0, page({ status: "in_progress", lectures: [lecture({ status: "processing", transcriptRef: null, segments: [], gaps: [],
+    waiting: "media_retrying" })] }));
+  assert.match(f.panel.textContent, /영상을 가져오는 중 일시적인 문제가 있어 다음 수집 때 다시 시도해요\./);
+  f.find("button", "강의 조회").click();
+  await f.respond(1, page({ lectures: [lecture({ status: "failed", transcriptRef: null, segments: [], gaps: [], stoppedAt: "download.prepare", gaveUp: true })] }));
+  assert.match(f.panel.textContent, /다운로드 준비 단계에서 여러 번 시도했지만 멈췄어요\./);
+  assert.doesNotMatch(f.panel.textContent, /준비 단계에서 멈췄어요\./, "the gave-up line replaces the plain one");
+  f.view.dispose();
+});
+
 test("U62: a stopped lecture says why: the failed step, or a refused key with the way to 설정", async () => {
   const f = fixture(); f.choose("course-b"); f.find("button", "강의 조회").click();
   await f.respond(0, page({ lectures: [lecture({ status: "failed", transcriptRef: null, segments: [], gaps: [], stoppedAt: "audio.extract" })] }));

@@ -231,6 +231,22 @@ try {
     assert.deepEqual(k.net.calls.slice(sent), [], `${width}: an empty key sends nothing`);
     await k.context.close();
 
+    // U106: 노트 저장 with a title of only spaces passes the browser's required check, so the pane itself names the empty
+    // title and puts focus on it; nothing is sent.
+    const n = await load(width, "settings", "set");
+    const notes = n.page.getByRole("region", { name: "강의 노트", exact: true });
+    await notes.getByRole("combobox", { name: "과목" }).selectOption({ index: 1 }); await settle(n.page);
+    await notes.getByRole("button", { name: "새 노트" }).click();
+    const title = notes.getByLabel("노트 제목");
+    await title.fill("   "); await notes.getByLabel("노트 본문").fill("합성 본문: 실습은 102호");
+    const noteCalls = n.net.calls.length;
+    await notes.getByRole("button", { name: "노트 저장" }).click();
+    await notes.getByText("노트 제목을 입력해 주세요.").waitFor({ timeout: 3000 });
+    assert.equal(await title.evaluate(t => t === document.activeElement), true, `${width}: focus goes to the empty note title`);
+    assert.deepEqual(n.net.calls.slice(noteCalls), [], `${width}: a spaces-only title sends nothing`);
+    assert.equal(await notes.getByLabel("노트 본문").inputValue(), "합성 본문: 실습은 102호", `${width}: the body is kept`);
+    await n.context.close();
+
     for (const [view, variant] of VIEWS.filter(([v, x]) => !process.env.DEAD_CONTROLS_ONLY || process.env.DEAD_CONTROLS_ONLY === `${v}/${x}`)) {
       const first = await load(width, view, variant);
       const keys = await first.page.evaluate(ENUMERATE, view);

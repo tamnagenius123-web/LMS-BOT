@@ -3,11 +3,14 @@ import test from "node:test";
 import { WORKSPACE_SCOPE_URIS } from "../packages/contracts/src/workspace-connection.js";
 import { courseDeck } from "./slide-deck-fixture.js";
 import { fakeSlides } from "./slides-fake.js";
-import { origin, setup, tokenA } from "./workspace-gateway-fixture.js";
+import { origin, setup, tokenA, tokenB } from "./workspace-gateway-fixture.js";
 
 const PATH = "/api/student/workspace/slides-export";
-const post = (body: unknown, headers: Record<string, string> = { origin, "content-type": "application/json" }) =>
-  ({ method: "POST", headers, body: JSON.stringify(body) });
+// U102: every export names its attempt; a test that means to repeat one passes the same attemptKey.
+const post = (body: Record<string, unknown> | string, headers: Record<string, string> = { origin, "content-type": "application/json" }) =>
+  ({ method: "POST", headers, body: JSON.stringify(typeof body === "object" && body !== null && !("attemptKey" in body) && !("noKey" in body)
+    ? { ...body, attemptKey: "attempt-" + crypto.randomUUID() } : body) });
+const creates = (google: { url: string }[]) => google.filter(c => c.url === "https://slides.googleapis.com/v1/presentations").length;
 const slidesCalls = (google: { url: string }[]) => google.filter(c => c.url.startsWith("https://slides.googleapis.com/"));
 
 test("SK03.7 route: a signed-in owner's deck becomes a new Slides presentation with its losses and a passing readback", async () => {
@@ -69,6 +72,9 @@ test("SK03.7 route: bad input, cross-origin, signed-out and unconfigured request
     assert.equal(await refused(post({ deck: { ...deck, template: "dark-keynote" } })), 400, "an unknown template");
     assert.equal(await refused(post({ deck: { ...deck, slides: [] } })), 400, "an empty deck");
     assert.equal(await refused(post({ deck: "not a deck" })), 400);
+    assert.equal(await refused(post({ deck, noKey: true })), 400, "no attempt key (and an unknown key)");
+    assert.equal(await refused({ method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ deck }) }), 400, "an export must name its attempt");
+    assert.equal(await refused(post({ deck, attemptKey: "bad key with spaces" })), 400);
     assert.equal(await refused(post({ deck, extra: 1 })), 400, "unknown keys");
     assert.equal(await refused(post({ deck }, { origin: "https://evil.example", "content-type": "application/json" })), 403);
     assert.equal(await refused(post({ deck }, { origin, "content-type": "text/plain" })), 415);
@@ -101,7 +107,7 @@ test("SK03.7 route: a realistic large study deck (>155 KB) exports whole; a body
   const s = await setup({ api: (url, init) => slides.fetch(url.toString(), init) });
   try {
     await s.connected();
-    const large = await bigDeck(80), body = JSON.stringify({ deck: large });
+    const large = await bigDeck(80), body = JSON.stringify({ deck: large, attemptKey: "attempt-large" });
     assert.ok(Buffer.byteLength(body) > 155_000, `the fixture is a large deck (${Buffer.byteLength(body)} bytes)`);
     const response = await s.call(PATH, tokenA, { method: "POST", headers: { origin, "content-type": "application/json" }, body });
     assert.equal(response.status, 200);
@@ -109,11 +115,85 @@ test("SK03.7 route: a realistic large study deck (>155 KB) exports whole; a body
     assert.deepEqual(answer.readback, { result: "PASSED", mismatches: [] });
     assert.equal(slides.slides.length, large.slides.length, "every slide of the large deck was created");
     const before = slidesCalls(s.google).length;
-    const huge = JSON.stringify({ deck: await bigDeck(1300) });
+    const huge = JSON.stringify({ deck: await bigDeck(1300), attemptKey: "attempt-huge" });
     assert.ok(huge.length > 1024 * 1024);
     const refused = await s.call(PATH, tokenA, { method: "POST", headers: { origin, "content-type": "application/json" }, body: huge });
     assert.equal(refused.status, 413);
     assert.deepEqual(await refused.json(), { status: "bad_request", reason: "deck_too_large" });
     assert.equal(slidesCalls(s.google).length, before, "a refused deck reaches no Google API");
   } finally { s.close(); }
+});
+
+// ---------- U102: an export whose answer was lost is not made twice ----------
+test("U102: repeating an attempt returns its stored answer and makes no second presentation", async () => {
+  const slides = fakeSlides();
+  const s = await setup({ api: (url, init) => slides.fetch(url.toString(), init) });
+  try {
+    await s.connected();
+    const deck = await courseDeck(), attemptKey = "attempt-lost-answer";
+    const first = await (await s.call(PATH, tokenA, post({ deck, attemptKey }))).json();
+    assert.equal(first.status, "ok");
+    const before = s.google.length;
+    // the first answer never reached the student; the same attempt is sent again
+    const again = await s.call(PATH, tokenA, post({ deck, attemptKey }));
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), first, "the stored answer, verbatim");
+    assert.equal(s.google.length, before, "no Google call at all on a repeat");
+    assert.equal(creates(s.google), 1);
+    // the same key with a different deck is a client fault, never a silent reuse
+    const edit = deck.slides.findIndex(x => "bullets" in x && Array.isArray(x.bullets) && x.bullets.length > 0);
+    const other = { ...deck, slides: deck.slides.map((x, i) => i !== edit ? x
+      : { ...x, bullets: (x as unknown as { bullets: readonly { text: string }[] }).bullets.map((b, j) => j ? b : { ...b, text: b.text + " (수정)" }) }) };
+    const conflict = await s.call(PATH, tokenA, post({ deck: other, attemptKey }));
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(await conflict.json(), { status: "refused", code: "attempt_conflict" });
+    // another owner's identical key is their own attempt
+    await s.connected(tokenB);
+    assert.equal((await (await s.call(PATH, tokenB, post({ deck, attemptKey }))).json()).status, "ok");
+    assert.equal(creates(s.google), 2);
+  } finally { s.close(); }
+});
+
+test("U102: a failure after the presentation exists answers attempt_unknown with that presentation's link, never a second copy", async () => {
+  const slides = fakeSlides({ fail: { at: "update", status: 500 } });
+  const s = await setup({ api: (url, init) => slides.fetch(url.toString(), init) });
+  try {
+    await s.connected();
+    const deck = await courseDeck(), attemptKey = "attempt-stalled";
+    // the first answer already names the stalled presentation: a plain failure here would invite a second export
+    const first = await s.call(PATH, tokenA, post({ deck, attemptKey }));
+    assert.equal(first.status, 409);
+    assert.deepEqual(await first.json(), { status: "refused", code: "attempt_unknown", url: "https://docs.google.com/presentation/d/pres-1/edit" });
+    const again = await s.call(PATH, tokenA, post({ deck, attemptKey }));
+    assert.equal(again.status, 409);
+    assert.deepEqual(await again.json(), { status: "refused", code: "attempt_unknown",
+      url: "https://docs.google.com/presentation/d/pres-1/edit" });
+    assert.equal(creates(s.google), 1, "the retry made nothing");
+  } finally { s.close(); }
+});
+
+test("U102: a create whose answer is unknown stays unknown; a create Google refused (4xx) leaves a clean retry", async () => {
+  const dropped = fakeSlides({ fail: { at: "create" } });
+  const s = await setup({ api: (url, init) => dropped.fetch(url.toString(), init) });
+  try {
+    await s.connected();
+    const deck = await courseDeck();
+    const first = await s.call(PATH, tokenA, post({ deck, attemptKey: "attempt-dropped" }));
+    assert.equal(first.status, 409, "the create was sent and its answer lost: unknown, not a failure that invites a retry");
+    assert.deepEqual(await first.json(), { status: "refused", code: "attempt_unknown" });
+    const again = await s.call(PATH, tokenA, post({ deck, attemptKey: "attempt-dropped" }));
+    assert.equal(again.status, 409);
+    assert.deepEqual(await again.json(), { status: "refused", code: "attempt_unknown" }, "no link: the create never answered");
+    assert.equal(creates(s.google), 1);
+  } finally { s.close(); }
+  const refused = fakeSlides({ fail: { at: "create", status: 400, once: true } });
+  const t = await setup({ api: (url, init) => refused.fetch(url.toString(), init) });
+  try {
+    await t.connected();
+    const deck = await courseDeck();
+    assert.equal((await t.call(PATH, tokenA, post({ deck, attemptKey: "attempt-refused" }))).status, 502);
+    const retry = await t.call(PATH, tokenA, post({ deck, attemptKey: "attempt-refused" }));
+    assert.equal(retry.status, 200, "Google made nothing, so the same attempt may run");
+    assert.equal(creates(t.google), 2);
+  } finally { t.close(); }
 });
