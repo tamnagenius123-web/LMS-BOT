@@ -24,7 +24,7 @@ node apps/web/build.mjs
 Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포됐다. 배포 2단계(PR #120)로 현행 main 코드가 재배포돼 gateway는 `/`에서 학생 웹 앱을 서빙하고 `POST /actions`·`POST /browser/tasks`를 받지만, 나머지 4종은 아직 health 진입점만 연다. 바인딩·비밀은 아직 붙지 않았다.
 
 - gateway — https://lms-bot-gateway.tamnagenius123.workers.dev/health
-- collector — https://lms-bot-collector.tamnagenius123.workers.dev/health
+- collector — no public address: its workers.dev URL was disabled on 2026-11-30 by owner decision (the collector must not be publicly reachable), so `/health` there returns 404. The gateway reaches it only through the `COLLECTOR` service binding.
 - media — https://lms-bot-media.tamnagenius123.workers.dev/health
 - digest — https://lms-bot-digest.tamnagenius123.workers.dev/health
 - study — https://lms-bot-study.tamnagenius123.workers.dev/health
@@ -95,14 +95,14 @@ Worker 5종이 2026-11-29 소유자 Cloudflare 계정의 workers.dev에 배포�
 <!-- roadmap-telemetry:start -->
 ![로드맵 번업 — 누적 머지 단위](docs/design/roadmap-progress/burn-up.svg)
 
-현재(units.json revision 238 기준, 자동 생성): **233단위 중 merged 136 · claimed 18 · unclaimed 69 · blocked_source 9.** 지금까지 PR 771건이 머지됐고(시간대별 최대 91건, 11-30 03:00), 단위 완료 구간은 16:42–17:23 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
+현재(units.json revision 242 기준, 자동 생성): **247단위 중 merged 153 · claimed 19 · unclaimed 65 · blocked_source 9.** 지금까지 PR 824건이 머지됐고(시간대별 최대 91건, 11-30 03:00), 단위 완료 구간은 16:42–22:59 KST다. 차트와 통계는 `scripts/roadmap-progress.py`가 units.json 관측 기록과 GitHub PR 머지 시각만으로 생성한다 — units.json이 바뀔 때마다 `roadmap-telemetry` 워크플로가 재생성 PR을 자동으로 연다.
 
 병목도 같은 데이터에서 읽은 값이다.
 
-- **가장 긴 정체 구간 1128.1분** (05:26→00:14 KST, DP03.2 완료 후 DP03.3 완료까지) — 설계·감사 국면에서는 단위 완료가 멈춘다.
-- **BA02 간선**: 머지 완료 — 후손 146개 중 72개가 머지됐고 74개가 남았다.
-- **MY01 간선**: 머지 완료 — 후손 118개 중 57개가 머지됐고 61개가 남았다.
-- 지금 바로 시작 가능한 단위 0개: 없음 (선행 단위가 전부 머지된 미선점 단위).
+- **가장 긴 정체 구간 16158.9분** (17:23→22:41 KST, U45.1 완료 후 U43.2 완료까지) — 설계·감사 국면에서는 단위 완료가 멈춘다.
+- **BA02 간선**: 머지 완료 — 후손 160개 중 85개가 머지됐고 75개가 남았다.
+- **MY01 간선**: 머지 완료 — 후손 132개 중 69개가 머지됐고 63개가 남았다.
+- 지금 바로 시작 가능한 단위 2개: BA04.2 · SK03.4 (선행 단위가 전부 머지된 미선점 단위).
 - **blocked_source 9개**는 빈칸별로 묶인다: Live SSU observation blanks 3 · Decider exact-route conformance 2 · 'Sign in with ChatGPT' capabilities 2 · Cloudflare facets GA 1 · Live-caption requirement unestablished 1.
 
 자세한 버전별 노트와 병목 근거는 [ROADMAP_VERSIONS.md](docs/design/ROADMAP_VERSIONS.md)의 텔레메트리 절에 있다.

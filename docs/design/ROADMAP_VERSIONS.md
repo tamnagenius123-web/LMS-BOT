@@ -26,52 +26,52 @@ greater than or equal to the version of each of its predecessors. The ladder tab
 | v0.1.0 | Foundation | 4 | merged 4 — complete |
 | v0.2.0 | Collection core | 7 | merged 7 — complete |
 | v0.3.0 | Media pipeline | 8 | merged 8 — complete |
-| v0.4.0 | Digest & study | 10 | merged 9 · claimed 1 |
+| v0.4.0 | Digest & study | 15 | merged 11 · claimed 2 · unclaimed 2 |
 | **v0.5.0** | **MVP — the demo runs live** | 0 units · 4 work items | **open — the current frontier** |
-| v0.6.0 | Browser runtime core | 18 | merged 8 · claimed 1 · unclaimed 8 · blocked 1 |
+| v0.6.0 | Browser runtime core | 18 | merged 9 · unclaimed 8 · blocked 1 |
 | v0.7.0 | BYOK & Decider routes | 14 | merged 10 · blocked 4 |
 | v0.8.0 | Browser agent completion | 7 | unclaimed 4 · blocked 3 |
-| v0.9.0 | Learner memory & RSI | 18 | merged 8 · claimed 2 · unclaimed 8 |
-| v0.10.0 | Retrieval (hybrid + sparse) | 14 | merged 5 · claimed 2 · unclaimed 7 |
+| v0.9.0 | Learner memory & RSI | 19 | merged 10 · claimed 1 · unclaimed 8 |
+| v0.10.0 | Retrieval (hybrid + sparse) | 14 | merged 7 · claimed 1 · unclaimed 6 |
 | v0.11.0 | Python kernel & refinable tools | 11 | merged 9 · unclaimed 2 |
-| v0.12.0 | Ontology, feedback, experiments, automation | 48 | merged 28 · claimed 3 · unclaimed 17 |
-| v0.13.0 | Voice & INORI grades | 21 | merged 11 · claimed 2 · unclaimed 7 · blocked 1 |
-| v1.0.0 | Completion — formal verification & release | 12 | merged 7 · claimed 2 · unclaimed 3 |
-| v1.1.0 | Task orchestration and durable execution | 6 | merged 4 · claimed 1 · unclaimed 1 |
-| v1.2.0 | Thinking policy and effort-aware model routing | 7 | merged 3 · claimed 1 · unclaimed 3 |
-| v1.3.0 | Executor routing and parallel orchestration | 8 | merged 1 · claimed 1 · unclaimed 6 |
-| v1.4.0 | Artifact productivity, skills, progressive delivery and caching | 6 | merged 3 · claimed 1 · unclaimed 2 |
-| v1.5.0 | Backend binding and scenario integration | 14 | merged 11 · claimed 1 · unclaimed 1 |
-| **Total** | | **233** | merged 136 · claimed 18 · unclaimed 69 · blocked 9 |
+| v0.12.0 | Ontology, feedback, experiments, automation | 48 | merged 30 · claimed 4 · unclaimed 14 |
+| v0.13.0 | Voice & INORI grades | 21 | merged 12 · claimed 1 · unclaimed 7 · blocked 1 |
+| v1.0.0 | Completion — formal verification & release | 12 | merged 7 · unclaimed 5 |
+| v1.1.0 | Task orchestration and durable execution | 6 | merged 5 · claimed 1 |
+| v1.2.0 | Thinking policy and effort-aware model routing | 7 | merged 4 · claimed 1 · unclaimed 2 |
+| v1.3.0 | Executor routing and parallel orchestration | 8 | merged 2 · claimed 1 · unclaimed 5 |
+| v1.4.0 | Artifact productivity, skills, progressive delivery and caching | 6 | merged 4 · unclaimed 2 |
+| v1.5.0 | Backend binding and scenario integration | 22 | merged 14 · claimed 7 |
+| **Total** | | **247** | merged 153 · claimed 19 · unclaimed 65 · blocked 9 |
 <!-- roadmap-ladder:end -->
 
 
 ## The ladder as a graph
 
 <!-- roadmap-graph:start -->
-Generated from the same units.json assignments (version fields, revision 238) — units.json is the source of truth and this graph is a generated view, per the repo's standing roadmap rule. Solid arrows are the ladder order; dotted arrows are the main cross-version dependency flows, derived mechanically from unit predecessors (flows of 3+ unit edges; smaller flows exist and are counted in the full graph check — 501 edges, 9 ordering violations).
+Generated from the same units.json assignments (version fields, revision 242) — units.json is the source of truth and this graph is a generated view, per the repo's standing roadmap rule. Solid arrows are the ladder order; dotted arrows are the main cross-version dependency flows, derived mechanically from unit predecessors (flows of 3+ unit edges; smaller flows exist and are counted in the full graph check — 532 edges, 15 ordering violations).
 
 ```mermaid
 flowchart TB
     V0_1_0["v0.1.0 · Foundation<br/>4 units · merged 4/4"]
     V0_2_0["v0.2.0 · Collection core<br/>7 units · merged 7/7"]
     V0_3_0["v0.3.0 · Media pipeline<br/>8 units · merged 8/8"]
-    V0_4_0["v0.4.0 · Digest & study<br/>10 units · merged 9/10"]
+    V0_4_0["v0.4.0 · Digest & study<br/>15 units · merged 11/15"]
     V0_5_0["v0.5.0 · MVP — the demo runs live<br/>4 work items · 0 roadmap units · GATE"]
-    V0_6_0["v0.6.0 · Browser runtime core<br/>18 units · merged 8/18"]
+    V0_6_0["v0.6.0 · Browser runtime core<br/>18 units · merged 9/18"]
     V0_7_0["v0.7.0 · BYOK & Decider routes<br/>14 units · merged 10/14"]
     V0_8_0["v0.8.0 · Browser agent completion<br/>7 units · merged 0/7"]
-    V0_9_0["v0.9.0 · Learner memory & RSI<br/>18 units · merged 8/18"]
-    V0_10_0["v0.10.0 · Retrieval<br/>14 units · merged 5/14"]
+    V0_9_0["v0.9.0 · Learner memory & RSI<br/>19 units · merged 10/19"]
+    V0_10_0["v0.10.0 · Retrieval<br/>14 units · merged 7/14"]
     V0_11_0["v0.11.0 · Python kernel & refinable tools<br/>11 units · merged 9/11"]
-    V0_12_0["v0.12.0 · Ontology, feedback, experiments, automation<br/>48 units · merged 28/48"]
-    V0_13_0["v0.13.0 · Voice & INORI grades<br/>21 units · merged 11/21"]
+    V0_12_0["v0.12.0 · Ontology, feedback, experiments, automation<br/>48 units · merged 30/48"]
+    V0_13_0["v0.13.0 · Voice & INORI grades<br/>21 units · merged 12/21"]
     V1_0_0["v1.0.0 · Completion — formal verification<br/>12 units · merged 7/12"]
-    V1_1_0["v1.1.0 · Orchestration<br/>6 units · merged 4/6"]
-    V1_2_0["v1.2.0 · Effort and model routing<br/>7 units · merged 3/7"]
-    V1_3_0["v1.3.0 · Executors and parallel orchestration<br/>8 units · merged 1/8"]
-    V1_4_0["v1.4.0 · Productivity and quality<br/>6 units · merged 3/6"]
-    V1_5_0["v1.5.0 · Backend and scenarios<br/>14 units · merged 11/14"]
+    V1_1_0["v1.1.0 · Orchestration<br/>6 units · merged 5/6"]
+    V1_2_0["v1.2.0 · Effort and model routing<br/>7 units · merged 4/7"]
+    V1_3_0["v1.3.0 · Executors and parallel orchestration<br/>8 units · merged 2/8"]
+    V1_4_0["v1.4.0 · Productivity and quality<br/>6 units · merged 4/6"]
+    V1_5_0["v1.5.0 · Backend and scenarios<br/>22 units · merged 14/22"]
     V0_1_0 --> V0_2_0
     V0_2_0 --> V0_3_0
     V0_3_0 --> V0_4_0
@@ -91,8 +91,10 @@ flowchart TB
     V1_3_0 --> V1_4_0
     V1_4_0 --> V1_5_0
     V0_1_0 -.->|"3 deps"| V0_6_0
+    V0_2_0 -.->|"3 deps"| V0_4_0
     V0_2_0 -.->|"6 deps"| V0_6_0
     V0_2_0 -.->|"3 deps"| V0_7_0
+    V0_3_0 -.->|"4 deps"| V0_4_0
     V0_4_0 -.->|"3 deps"| V0_7_0
     V0_4_0 -.->|"6 deps"| V0_12_0
     V0_4_0 -.->|"3 deps"| V1_0_0
@@ -103,6 +105,7 @@ flowchart TB
     V0_6_0 -.->|"8 deps"| V1_5_0
     V0_7_0 -.->|"8 deps"| V1_2_0
     V0_7_0 -.->|"5 deps"| V1_4_0
+    V0_7_0 -.->|"6 deps"| V1_5_0
     V0_8_0 -.->|"3 deps"| V0_9_0
     V0_9_0 -.->|"6 deps"| V0_10_0
     V0_9_0 -.->|"4 deps"| V0_11_0
@@ -116,6 +119,7 @@ flowchart TB
     V1_1_0 -.->|"3 deps"| V1_5_0
     V1_2_0 -.->|"4 deps"| V1_1_0
     V1_4_0 -.->|"3 deps"| V1_5_0
+    V1_5_0 -.->|"4 deps"| V0_4_0
     classDef done fill:#dafbe1,stroke:#2da44e,color:#24292f;
     classDef mvp fill:#fff4d6,stroke:#d4a72c,stroke-width:3px,color:#24292f;
     classDef todo fill:#f6f8fa,stroke:#57606a,color:#24292f;
@@ -134,13 +138,13 @@ Generated by `scripts/roadmap-progress.py` from real records only — units.json
 
 ![PR merges per hour](roadmap-progress/activity.svg)
 
-**The numbers.** 233 units: merged 136 · claimed 18 · unclaimed 69 · blocked_source 9. 136 merged units carry a PR timestamp, so 136 are on the curve (0 excluded). Unit completions run 16:42 → 17:23 KST; across all work, 771 PRs merged between 15:16 and 17:30 KST, peaking at 91 merges in the 11-30 03:00 hour.
+**The numbers.** 247 units: merged 153 · claimed 19 · unclaimed 65 · blocked_source 9. 153 merged units carry a PR timestamp, so 153 are on the curve (0 excluded). Unit completions run 16:42 → 22:59 KST; across all work, 824 PRs merged between 15:16 and 23:22 KST, peaking at 91 merges in the 11-30 03:00 hour.
 
 **Bottlenecks, measured — not vibes.**
-- **Longest flat stretch: 1128.1 minutes (05:26 → 00:14 KST)**, between DP03.2 and DP03.3. The burn-up flattens whenever the work shifts from building units to deciding what the units are.
-- **The BA02 trunk.** BA02 (browser-task identity) has merged; **72 of its 146 descendants have merged**, 74 remain.
-- **The MY01 trunk.** MY01 (learner-memory contracts) has merged; **57 of its 118 descendants have merged**, 61 remain.
-- **Ready now, mechanically:** none — the 0 unclaimed units whose predecessors are all merged.
+- **Longest flat stretch: 16158.9 minutes (17:23 → 22:41 KST)**, between U45.1 and U43.2. The burn-up flattens whenever the work shifts from building units to deciding what the units are.
+- **The BA02 trunk.** BA02 (browser-task identity) has merged; **85 of its 160 descendants have merged**, 75 remain.
+- **The MY01 trunk.** MY01 (learner-memory contracts) has merged; **69 of its 132 descendants have merged**, 63 remain.
+- **Ready now, mechanically:** BA04.2, SK03.4 — the 2 unclaimed units whose predecessors are all merged.
 - **Blocked clusters (9), grouped by the blank each unit's record names:** Live SSU observation blanks **3** (BA11, BA12.1, BA15) · Decider exact-route conformance **2** (BA07.1, BA07.2) · 'Sign in with ChatGPT' capabilities **2** (BK07.1, BK07.2) · Cloudflare facets GA **1** (FC01) · Live-caption requirement unestablished **1** (VX08).
 <!-- roadmap-telemetry:end -->
 ---
@@ -199,8 +203,8 @@ one real 600-second, two-speaker Korean lecture chunk through the merged OpenRou
 
 **Goal.** Close the demo loop: notices become calendar entries, transcripts become study pages.
 
-**Units.** U43 · U44 · U49 · U51 · U61 · BK01 · FM01.1 · U45.1 · U43.1 · U49.1 — merged 9 ·
-claimed 1.
+**Units.** U43 · U44 · U49 · U51 · U61 · BK01 · FM01.1 · U45.1 · U43.1 · U49.1 · U40 · U46 · U47 ·
+U48 · U43.2 — merged 11 · claimed 2 · unclaimed 2.
 
 **Completion criteria.** Met: notice and date-candidate extraction, calendar update/cancellation,
 study-page draft generation, approved publication with read progress, and the bounded demo-path
@@ -260,7 +264,7 @@ Competition-submittable at this line; everything above it is depth, not demo.
 **Goal.** Give the browser agent an identity, an admission gate, and a computer it may use.
 
 **Units.** BA02 · BA03.1 · BA03.2 · BA04.1 · BA04.2 · BA05 · BA06 · BA09 · BA10 · BA11 ⚠ · BA16 ·
-BA17 · DP01 · DP02 · DP03 · U33 · U33a · U34 — merged 8 · claimed 1 · unclaimed 8 · blocked 1.
+BA17 · DP01 · DP02 · DP03 · U33 · U33a · U34 — merged 9 · unclaimed 8 · blocked 1.
 
 **Entry criteria.** v0.5.0 gate passed; BA02 is already issued to the Codex lane (2026-11-29).
 
@@ -329,7 +333,8 @@ browser, the runtime registers as an MCP broker, and scheduling coalesces wakeup
 and tunes itself only from verified examples.
 
 **Units.** MY01 · MY02.1 · MY02.2 · MY03.1 · MY03.2 · MY04 · MY05.1 · MY05.2 · MY06 · MY07.1 ·
-MY07.2 · MY08 · MY09 · MY10 · RI01 · RI02 · RI03 · RI04 — merged 8 · claimed 2 · unclaimed 8.
+MY07.2 · MY08 · MY09 · MY10 · RI01 · RI02 · RI03 · RI04 · MY07.3 — merged 10 · claimed 1 ·
+unclaimed 8.
 
 **Entry criteria.** MY01's predecessors are all merged, and MY01 itself has merged (PR #89) — as have the other three units the mechanical predecessor check named at the time (BA02, BK02, PK01). The board's current ready set is the one listed in the generated telemetry above.
 
@@ -351,7 +356,7 @@ Keep / Edit-and-keep / Not now / Don't remember → publish → projections), no
 **Goal.** Answers grounded in the student's own materials, with receipts showing what was read.
 
 **Units.** RAG-01 · RAG-02 · RAG-03 · RAG-04 · RAG-05 · RAG-05.1 · RAG-06 · RAG-07 · RAG-08 · SR01 ·
-SR02 · SR03 · SR04 · SR05 — merged 5 · claimed 2 · unclaimed 7.
+SR02 · SR03 · SR04 · SR05 — merged 7 · claimed 1 · unclaimed 6.
 
 **Completion criteria.** Typed hybrid retrieval over the three authority-typed corpora (course
 evidence / Neural Wiki / episodic), dense index in Vectorize with eligibility and lifecycle in
@@ -396,7 +401,7 @@ offers to automate the repeated parts.
 GW05 · GW06 · GW06.1 · GW06.2 · SK08.1 · SK08.2 · SK08.3 · SK14 · SK01 · SK02 · SK03 · SK03.1 ·
 SK03.2 · SK04 · SK05 · SK06 · SK07 · SK09 · SK10 · SK11 · SK12 · TF01 · TF02 · U41 · U45 · SK03.3 ·
 SK03.4 · SK03.5 · SK03.6 · SK03.7 · SK03.8 · SK03.9 · SK03.10 · SK03.11 · SK03.12 ·
-SK03.13 — merged 28 · claimed 3 · unclaimed 17.
+SK03.13 — merged 30 · claimed 4 · unclaimed 14.
 
 **Completion criteria.** Source-scoped ontology drafts with provenance and frozen context views;
 implicit-feedback ingestion that is consented, minimized, and initially off; an experiment
@@ -415,7 +420,7 @@ scheduler bindings only on approval, revocable at any time.
 **Goal.** Talk to the service, and let proven skill grades narrow — never widen — what it may do.
 
 **Units.** VX01 · VX02 · VX02.1 · VX02.2 · VX03 · VX04 · VX05 · VX06 · VX07 · VX08 ⚠ · TR03 · IG00 ·
-IG01 · IG02 · IG03 · IG04 · HZ01 · HZ02 · HZ03 · VS01 · VS02 — merged 11 · claimed 2 · unclaimed 7 ·
+IG01 · IG02 · IG03 · IG04 · HZ01 · HZ02 · HZ03 · VS01 · VS02 — merged 12 · claimed 1 · unclaimed 7 ·
 blocked 1.
 
 **Completion criteria.** Voice contracts and the web surface (mic consent, duplex playback)
@@ -432,7 +437,7 @@ assessment, and execution grant kept as separate axes.
 **Goal.** Prove the governed core keeps its promises, and call the roadmap done.
 
 **Units.** FM01.2 · FM02 · FM03.1 · FM03.2 · FM04.1 · FM04.2 · FM05 · FM06 · FM07 · FM07.1 ·
-FM07.2 · FM07.3 — merged 7 · claimed 2 · unclaimed 3.
+FM07.2 · FM07.3 — merged 7 · unclaimed 5.
 
 **State note.** Proof work is already underway ahead of its ladder position: the contributor's Lean lane (issue #59) has FM02, FM03.1, FM03.2, FM04.1 and FM04.2 claimed (FM01.2 merged in PR #105), with the memory-consumption and deletion bundles
 model-checked and the budget model replayed against the real SQLite counter — readback 8/10,
@@ -467,7 +472,7 @@ contracts, a DAG scheduler that survives restarts inside UserRuntimeDO, retry
 semantics that separate transport failure from external-effect uncertainty, and a
 receipt for every stage.
 
-**Units.** OR01 · OR02 · OR03 · OR04 · TX01 · OR05 — merged 4 · claimed 1 · unclaimed 1.
+**Units.** OR01 · OR02 · OR03 · OR04 · TX01 · OR05 — merged 5 · claimed 1.
 
 **State note.** Extension stage (Round 4 design §7.1; ladder extension confirmed by
 the owner 2026-11-30, decision row 20261130-0904-254). Round 5 added TX01 to this
@@ -486,7 +491,7 @@ contract, a deterministic effort policy (base task budgets, escalation signals,
 the flash-tier Max rule), and cheapest-qualified model assignment admitted against
 the paid counter.
 
-**Units.** ER01 · ER02 · MR01 · MR02 · MR03 · MR04 · MR05 — merged 3 · claimed 1 · unclaimed 3.
+**Units.** ER01 · ER02 · MR01 · MR02 · MR03 · MR04 · MR05 — merged 4 · claimed 1 · unclaimed 2.
 
 **Upgrade notes.**
 - *What's new:* model choice and effort stop being defaults and become policy
@@ -502,8 +507,8 @@ kernel, deterministic plugin, Decider) with capability and authority boundaries,
 run parallel lanes under claim leases with fencing, compute the ready frontier so
 no lane idles silently, and verify artifacts independently.
 
-**Units.** AR02 · AR03 · AR04 · AR01 · OR06 · OR07 · OR08 · OR09 — merged 1 · claimed 1 ·
-unclaimed 6.
+**Units.** AR02 · AR03 · AR04 · AR01 · OR06 · OR07 · OR08 · OR09 — merged 2 · claimed 1 ·
+unclaimed 5.
 
 **Upgrade notes.**
 - *What's new:* parallelism becomes governed — claims carry generations and
@@ -519,7 +524,7 @@ skills with provenance, assignment artifact bundles behind common contracts, an
 image broker with its own accounting, first-usable-draft delivery behind
 mandatory quality gates, and semester precomputation with a cache lifecycle.
 
-**Units.** IM01 · PD01 · CA01 · MR06 · SK15 · SK16 — merged 3 · claimed 1 · unclaimed 2.
+**Units.** IM01 · PD01 · CA01 · MR06 · SK15 · SK16 — merged 4 · unclaimed 2.
 
 **Upgrade notes.**
 - *What's new:* drafts arrive progressively instead of at the end, and repeated
@@ -536,7 +541,8 @@ with per-user connection registration — then prove the canonical scenarios end
 to end.
 
 **Units.** BE01 · BE01.1 · BE01.2 · BE02 · BE03 · BE03.1 · BE04 · BE05 · BE06 · BE07 · DP03.1 ·
-DP03.2 · DP03.3 · BE08 — merged 11 · claimed 1 · unclaimed 1.
+DP03.2 · DP03.3 · BE08 · DP04.1 · DP04.2 · DP04.3 · DP04.4 · DP04.5 · DP04.6 · DP04.7 ·
+BK11 — merged 14 · claimed 7.
 
 **Upgrade notes.**
 - *What's new:* the gap between the fixture demo and the deployed service closes;

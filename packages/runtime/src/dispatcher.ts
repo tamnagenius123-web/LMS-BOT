@@ -68,6 +68,8 @@ export const MAX_TIMEOUT_MS = 2 * 60 * 60_000;
 export type DispatchResult =
   | { ok: true; exitCode: number; stdout: string; stderr: string }
   | { ok: false; code: "timed_out"; reason: string; tool: string; timeoutMs: number }
+  // The runtime is shutting down (BA04.2): the child was killed, or never started.
+  | { ok: false; code: "cancelled"; reason: string; tool: string }
   | { ok: false; code: "unknown_command" | "invalid_arguments" | "capability_absent"; reason: string; tool?: string };
 
 // The checked form of one value, or null when it is outside the sandbox. A path
@@ -111,8 +113,14 @@ function shapedArguments(shape: CommandShape, args: readonly string[], root: str
   return shape.endOfOptions && positional !== null ? [...head, "--", positional] : head;
 }
 
+export function cancelledResult(tool: string): DispatchResult {
+  return { ok: false, code: "cancelled", tool, reason: `${tool} was stopped because the runtime is shutting down` };
+}
+
 export async function dispatchCommand(request: {
   command: string; args: unknown; sandbox: CommandSandbox; timeoutMs?: number;
+  /** Aborted by the runtime lifecycle on shutdown: a running child is killed (SIGKILL). */
+  signal?: AbortSignal;
 }): Promise<DispatchResult> {
   const shape = Object.hasOwn(COMMANDS, request.command) ? COMMANDS[request.command]! : null;
   if (!shape) return { ok: false, code: "unknown_command", reason: `command not in the fixed runtime bundle: ${request.command}` };
@@ -128,6 +136,7 @@ export async function dispatchCommand(request: {
   // The reason never echoes an argument: a refused URL or path may itself be sensitive.
   if (scratch === null || !args) return { ok: false, code: "invalid_arguments",
     reason: `arguments are outside the fixed ${request.command} shape (listed options, allow-listed https URL, scratch-directory paths)` };
+  if (request.signal?.aborted) return cancelledResult(shape.tool);
   const status = probeTools().find(t => t.tool === shape.tool)!;
   if (!status.present || !status.binary) {
     return { ok: false, code: "capability_absent", tool: shape.tool, reason: `bundled tool is not installed in this runtime: ${shape.tool}` };
@@ -135,14 +144,19 @@ export async function dispatchCommand(request: {
   return new Promise(resolvePromise => {
     // Minimal environment: the child sees no deployment secret, only what the tool needs to start.
     // SIGKILL at the limit: ffmpeg traps SIGTERM and would exit 255 on its own schedule.
-    execFile(status.binary!, args, { shell: false, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, cwd: scratch,
+    // Shutdown kills with SIGKILL itself: execFile's own `signal` option sends SIGTERM, which ffmpeg traps.
+    const onAbort = () => { child.kill("SIGKILL"); };
+    const child = execFile(status.binary!, args, { shell: false, timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 8 * 1024 * 1024, cwd: scratch,
       env: { PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin", HOME: scratch, LANG: "C" } },
       (error, stdout, stderr) => {
+        request.signal?.removeEventListener("abort", onAbort);
+        if (request.signal?.aborted) return resolvePromise(cancelledResult(shape.tool));
         // `killed` is set by the timeout kill (and by the output-buffer kill, which carries its own code).
         if (error?.killed && error.code !== "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolvePromise({ ok: false,
           code: "timed_out", tool: shape.tool, timeoutMs, reason: `${shape.tool} was killed at its ${timeoutMs} ms time limit` });
         const exitCode = error ? (typeof error.code === "number" ? error.code : 1) : 0;
         resolvePromise({ ok: true, exitCode, stdout: String(stdout), stderr: String(stderr) });
       });
+    request.signal?.addEventListener("abort", onAbort, { once: true });
   });
 }

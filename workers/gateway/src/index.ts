@@ -1,4 +1,6 @@
 import { handleStudentCalendar, StudentCalendar } from "./student-calendar.js";
+import { CollectionNoticeClassification } from "./collection-notice-classification.js";
+
 import type { ActionRegistration, AuditPort, AuthContext } from "../../../packages/contracts/src/gateway.js";
 import type { PluginManifest } from "../../../packages/contracts/src/plugin.js";
 import type { ConnectionStatusReadback, ValidationReport } from "../../../packages/providers/src/connection-service.js";
@@ -29,6 +31,8 @@ import { handleCourseNotes } from "./student-course-notes.js";
 import { handleStudentUsage } from "./student-usage.js";
 import { handleStudentWorkspace } from "./student-workspace.js";
 import { handleStudentRecordingUpload } from "./student-recordings.js";
+import { handleStudentRecordingAttribution } from "./student-recording-attribution.js";
+import { handleStudentRecordingSpeech } from "./student-recording-speech.js";
 import { handleStudentLectures } from "./student-lectures.js";
 import { handleStudentLectureComparison } from "./student-lecture-comparison.js";
 import { handleStudentProposal } from "./student-agent-proposals.js";
@@ -104,11 +108,15 @@ function resolveProviderEnv(env: GatewayEnv): ProviderEnvPorts {
 // collector's own read surface. With neither an injected port nor the
 // binding, the env passes through untouched and the handler answers a
 // verified session with an honest 503 instead of fixture data.
+function collectorAuthorityFor(env: GatewayEnv, request: Request) {
+  return requestCollectorAuthority(request, {
+    ...resolveBrowserEnv(env), STUDENT_CONNECTION: env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env),
+  });
+}
+
 function studentOverviewPort(env: GatewayEnv, request: Request) {
   return env.STUDENT_OVERVIEW
-    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR, requestCollectorAuthority(request, {
-      ...resolveBrowserEnv(env), STUDENT_CONNECTION: env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env),
-    })) : undefined);
+    ?? (env.COLLECTOR ? collectorOverviewPort(env.COLLECTOR, collectorAuthorityFor(env, request)) : undefined);
 }
 
 function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
@@ -127,14 +135,19 @@ function resolveOverviewEnv(env: GatewayEnv, request: Request): GatewayEnv {
 // and the app-session port, and the COLLECTOR service binding supplies
 // the collect dispatch (BE06's channel). With none of them the env
 // passes through untouched and the handlers fail closed.
-function calendarFor(env: GatewayEnv, request: Request) {
+function collectionConsumersFor(env: GatewayEnv, request: Request) {
   const overview = studentOverviewPort(env, request);
   const connection = env.STUDENT_CONNECTION ?? authorityStudentConnectionEnv(env);
   if (!env.DIGEST || !env.VAULT || !overview || !connection) return undefined;
-  return new StudentCalendar(env.VAULT, env.DIGEST, overview, async owner => {
+  const latestReceipt = async (owner: { tenantId: string; userId: string }) => {
     const state = await connection.connectionStatus(owner.tenantId, owner.userId);
     return state.sealed && state.record?.verificationStatus === "verified" ? state.record.collectionResult ?? null : null;
-  });
+  };
+  return {
+    calendar: new StudentCalendar(env.VAULT, env.DIGEST, overview, latestReceipt),
+    notices: new CollectionNoticeClassification(env.VAULT, env.DIGEST, overview,
+      authority => domainPaidReady(env, authority, "notice-digest.classify"), latestReceipt),
+  };
 }
 
 function resolveConnectionEnv(env: GatewayEnv): GatewayEnv {
@@ -240,7 +253,7 @@ function gatewayActions(env: GatewayEnv): ReadonlyMap<string, ActionRegistration
 }
 
 export default {
-  async fetch(request: Request, env: GatewayEnv = {}): Promise<Response> {
+  async fetch(request: Request, env: GatewayEnv = {}, context?: { waitUntil(work: Promise<unknown>): void }): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/student/workspace")) return handleStudentWorkspace(request, env, () => calendarFor(env, request));
     if (request.method === "POST" && url.pathname === "/api/student/lecture-notice-comparison") {
@@ -254,6 +267,15 @@ export default {
     if (request.method === "GET" && url.pathname === "/api/student/lectures")
       return handleStudentLectures(request, { ...resolveOverviewEnv(env, request), VAULT: env.VAULT },
         env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT);
+    if ((request.method === "GET" && url.pathname === "/api/student/recordings/status") ||
+      (request.method === "POST" && url.pathname === "/api/student/recordings/transcribe")) {
+      const ports = resolveConnectionEnv(env);
+      return handleStudentRecordingSpeech(request, { ...ports, AUDIT: env.AUDIT ?? resolveBrowserEnv(env).BROWSER_AUDIT });
+    }
+    if (request.method === "POST" && url.pathname === "/api/student/recordings/attribute") {
+      const ports = resolveBrowserEnv(env);
+      return handleStudentRecordingAttribution(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
+    }
     if (request.method === "POST" && url.pathname === "/api/student/recordings") {
       const ports = resolveBrowserEnv(env);
       return handleStudentRecordingUpload(request, ports.APP_SESSIONS, env.VAULT, env.AUDIT ?? ports.BROWSER_AUDIT);
@@ -305,8 +327,14 @@ export default {
     }
     if (request.method === "POST" && url.pathname === "/api/student/inbox") {
       const ports = resolveBrowserEnv(env);
+      const notices = collectionConsumersFor(env, request)?.notices;
       return handleStudentInbox(request, env.VAULT, ports.APP_SESSIONS, env.AUDIT ?? ports.BROWSER_AUDIT,
-        studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION);
+        studentOverviewPort(env, request), resolveConnectionEnv(env).STUDENT_CONNECTION, notices && (async (owner, authorize) => {
+          const authority = await collectorAuthorityFor(env, request)(owner.tenantId, owner.userId);
+          const work = notices.run(authority, authorize);
+          if (context) context.waitUntil(work.catch(() => {}));
+          else await work;
+        }));
     }
     if (request.method === "POST" && url.pathname === "/api/student/connect")
       return handleStudentConnect(request, resolveConnectionEnv(env));
@@ -316,18 +344,23 @@ export default {
       return handleStudentConnectionStatus(request, resolveConnectionEnv(env));
     if (request.method === "POST" && url.pathname === "/api/student/calendar") {
       const ports = resolveBrowserEnv(env);
-      return handleStudentCalendar(request, ports.APP_SESSIONS, calendarFor(env, request), env.AUDIT ?? ports.BROWSER_AUDIT);
+      return handleStudentCalendar(request, ports.APP_SESSIONS, collectionConsumersFor(env, request)?.calendar, env.AUDIT ?? ports.BROWSER_AUDIT);
     }
     if (request.method === "POST" && url.pathname === "/api/student/collect") {
       const ports = resolveConnectionEnv(env);
-      const calendar = calendarFor(env, request);
+      const consumers = collectionConsumersFor(env, request);
       const overview = studentOverviewPort(env, request);
       const { STUDY: study, VAULT: bucket } = env;
-      if (!calendar && !(study && bucket && overview)) return handleStudentCollect(request, ports);
+      if (!consumers && !(study && bucket && overview)) return handleStudentCollect(request, ports);
       return handleStudentCollect(request, { ...ports, AFTER_COLLECTION: async (owner, receipt, authorize, authority) => {
-        if (calendar) try {
-          await calendar.enqueue(owner, receipt, authorize);
-          await calendar.drain(owner, authorize);
+        if (consumers) {
+          const analysis = consumers.notices.run(authority, authorize, receipt).catch(() => {});
+          if (context) context.waitUntil(analysis);
+          else await analysis;
+        }
+        if (consumers) try {
+          await consumers.calendar.enqueue(owner, receipt, authorize);
+          await consumers.calendar.drain(owner, authorize);
         } catch {
           // The collection receipt is already committed. A calendar read resumes it.
           await authorize();

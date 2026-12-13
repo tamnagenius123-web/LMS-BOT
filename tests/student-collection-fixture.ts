@@ -11,6 +11,8 @@ import { authorityBrowserEnv } from "../workers/gateway/src/durable/authority-en
 import { r2ObjectStore } from "../workers/collector/src/r2-object-store.js";
 import { TimetableStore } from "../workers/collector/src/timetable.js";
 import { createCanvasSource } from "../workers/collector/src/canvas-source.js";
+import { digestService } from "../workers/digest/src/index.js";
+import { ObjectAudit } from "../packages/vault/src/object-audit.js";
 import { RULES, rawOf } from "./canvas-raw.js";
 import { authorityFixture } from "./gateway-authority-fixture.js";
 import { persistentFixtureBucket } from "./student-overview-fixture.js";
@@ -20,7 +22,15 @@ export const COLLECTION_TERM = "2099-1";
 export const COLLECTION_NOTICE = "합성 학교 공지: 다음 수업은 실습실에서 진행합니다.";
 
 /** Only school verification/capture/upstream responses are synthetic. No collected artifacts are preseeded. */
-export function studentCollectionFixture() {
+// Optional course count (default two, as before). Scenario acceptance (BE05 Scenario B) needs a seven-course week.
+// Optional per-course notice bodies keyed by course code number ("101"); unspecified courses keep the defaults.
+export function studentCollectionFixture(options: { courses?: number; bodies?: Record<string, string> } = {}) {
+  const count = options.courses ?? 2;
+  if (!Number.isSafeInteger(count) || count < 1 || count > 9) throw new Error("fixture course count must be 1-9");
+  const codes = Array.from({ length: count }, (_, i) => String(101 + i));
+  const titles = ["합성 자료구조", "합성 운영체제", "합성 알고리즘", "합성 데이터베이스", "합성 네트워크",
+    "합성 컴파일러", "합성 보안", "합성 그래픽스", "합성 인공지능"];
+  const days = ["mon", "tue", "wed", "thu", "fri"] as const;
   const authorities = authorityFixture(), storage = persistentFixtureBucket();
   const objects = r2ObjectStore(storage.bucket), vault = new VaultStore(objects);
   const timetables = new TimetableStore(vault, { now: () => new Date().toISOString(), release: "synthetic-school-capture" });
@@ -30,14 +40,14 @@ export function studentCollectionFixture() {
   const scope = (tenant: string, user: string) => JSON.stringify([tenant, user]);
   const capture = (tenantId: string, userId: string): TimetableSyncInput => ({ tenantId, userId,
     syncId: crypto.randomUUID(), term: COLLECTION_TERM,
-    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: [
-      { courseCode: "SYN-101", title: "합성 자료구조", section: "01", meetings: [{ dayOfWeek: "mon", periodText: "1교시", room: "합성 실습실" }] },
-      { courseCode: "SYN-102", title: "합성 운영체제", section: "01", meetings: [{ dayOfWeek: "tue", periodText: "2교시", room: "합성 강의실" }] },
-    ] }, mappings: [
-      { term: COLLECTION_TERM, courseCode: "SYN-101", section: "01", service: "canvas", sourceId: "synthetic-source-101" },
-      { term: COLLECTION_TERM, courseCode: "SYN-102", section: "01", service: "canvas", sourceId: "synthetic-source-102" },
-    ] });
-  const env: GatewayEnv = { ...authorities.env, VAULT: storage.bucket, LMS_VERIFY: { async verify(tenantId, userId) {
+    capture: { sourceLocator: "https://school.synthetic.invalid/timetable", records: codes.map((code, i) => (
+      { courseCode: "SYN-" + code, title: titles[i]!, section: "01",
+        meetings: [{ dayOfWeek: days[i % days.length]!, periodText: (i % 2) + 1 + "교시", room: i === 0 ? "합성 실습실" : "합성 강의실" }] })) },
+    mappings: codes.map(code => (
+      { term: COLLECTION_TERM, courseCode: "SYN-" + code, section: "01", service: "canvas" as const, sourceId: "synthetic-source-" + code })) });
+  // The calendar reads through the digest service binding, as in production; tests may still replace DIGEST.
+  const env: GatewayEnv = { ...authorities.env, VAULT: storage.bucket,
+    DIGEST: { fetch: request => digestService.fetch(request, { OBJECTS: objects, AUDIT: new ObjectAudit(objects) }) }, LMS_VERIFY: { async verify(tenantId, userId) {
     // Authentication does not pre-populate the product's timetable or collected originals.
     const key = scope(tenantId, userId); fingerprints.set(key, (fingerprints.get(key) ?? 0) + 1);
     return { status: "verified" as const };
@@ -66,7 +76,8 @@ export function studentCollectionFixture() {
             if (fault) return rawOf({ status: fault });
             return rawOf({ status: "ok", item: { ...header,
               title: target.sourceId === "synthetic-source-101" ? "실습실 변경 안내" : "운영체제 준비 자료",
-              body: target.sourceId === "synthetic-source-101" ? COLLECTION_NOTICE : "합성 운영체제 공지: 다음 수업 전 프로세스 자료를 읽어 주세요.",
+              body: options.bodies?.[target.sourceId.slice("synthetic-source-".length)]
+                ?? (target.sourceId === "synthetic-source-101" ? COLLECTION_NOTICE : "합성 운영체제 공지: 다음 수업 전 프로세스 자료를 읽어 주세요."),
               sourceLocator: "https://lms.synthetic.test/notices/" + target.sourceId, attachments: [] } });
           },
         }, RULES) };

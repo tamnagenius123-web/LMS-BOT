@@ -6,6 +6,7 @@ import type { MediaBundleData } from "../packages/contracts/src/media.js";
 import { courseKeyOf } from "../workers/collector/src/timetable.js";
 import { handleStudentLectures } from "../workers/gateway/src/student-lectures.js";
 import { fixture, NOW, CANARY } from "./student-lectures-fixture.js";
+const UNSPECIFIED_PERIODS = { status: "unspecified", version: "ssu-periods/unspecified-1", source: null } as const;
 
 test("authenticated lecture readback follows committed history and returns only safe transcript offsets", async () => {
   const f = await fixture(), seeded = await f.seed("one"), response = await f.send();
@@ -199,7 +200,7 @@ test("complete transcripts cannot silently omit the beginning of a lecture", asy
 
 test("oversized R2 metadata rejects before GET or whole-body allocation", async () => {
   const f = await fixture(); let gets = 0, buffers = 0;
-  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW,
+  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW, periodTable: UNSPECIFIED_PERIODS,
     courses: [{ id: f.courseId, name: "Synthetic", schedule: null, room: null, meetings: [] }] });
   f.bucket.head = async () => ({ etag: "oversize", size: 2_000_001 });
   f.bucket.get = async () => { gets++; return { etag: "oversize", arrayBuffer: async () => {
@@ -212,7 +213,7 @@ test("oversized R2 metadata rejects before GET or whole-body allocation", async 
 
 test("remote R2 streams stop at the byte cap without invoking arrayBuffer", async () => {
   const f = await fixture(); let buffers = 0, pulls = 0, cancelled = false;
-  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW,
+  f.env.STUDENT_OVERVIEW.readOverview = async () => ({ ...f.owner, status: "ready", updatedAt: NOW, periodTable: UNSPECIFIED_PERIODS,
     courses: [{ id: f.courseId, name: "Synthetic", schedule: null, room: null, meetings: [] }] });
   f.bucket.head = async () => ({ etag: "stream" });
   f.bucket.get = async () => ({ etag: "stream", arrayBuffer: async () => { buffers++; throw Error(CANARY); },
