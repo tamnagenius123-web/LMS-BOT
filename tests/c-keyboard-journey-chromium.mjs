@@ -32,9 +32,11 @@ const CONFIGS = [
 ];
 /** Findings another lane owns: [lane, test]. */
 const PENDING = [
-  ["shell (DP04.2/DP04.8)", f => /UNNAMED main/.test(f)],
-  ["DP04.8 board", f => /^board .*UNNAMED (link|button)/.test(f) || /^board refresh/.test(f)],
-  ["GW06 workspace", f => /NON-KO region "Google Workspace"/.test(f)],
+  // options/c/shell.ts (single writer: DP04.17): the <main> name and the collapsed #board sidebar's brand and nav links
+  ["shell.ts owner (DP04.17)", f => /UNNAMED main/.test(f) || /^board .*UNNAMED (link|button)/.test(f)],
+  ["DP04.17 board", f => /^board refresh/.test(f)],
+  // the Google Workspace pane's region name (workspace.ts; failure modes and fixes: DP04.14)
+  ["DP04.14 workspace", f => /NON-KO region "Google Workspace"/.test(f)],
 ];
 const owner = f => PENDING.find(([, t]) => t(f))?.[0];
 

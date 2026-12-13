@@ -46,7 +46,10 @@ export function keepFocus(el: HTMLElement, render: () => void): void {
   const byAttrs = attrs.length ? [...el.querySelectorAll<HTMLElement>(tag)].filter(x => attrs.every(([k, v]) => x.getAttribute(k) === v)) : [];
   const same = sameText(el);
   const target = byId && el.contains(byId) ? byId : byAttrs.length === 1 ? byAttrs[0] : same[nth] ?? byAttrs[0] ?? same[0];
-  target?.focus({ preventScroll: true });
+  if (target) { target.focus({ preventScroll: true }); return; }
+  // the control is gone: the view's own heading takes focus, so the reader stays in the view instead of on <body>
+  const heading = el.querySelector<HTMLElement>("h1, h2, h3, [role=heading]");
+  if (heading) { if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
 }
 export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] ?? c));
 export const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
