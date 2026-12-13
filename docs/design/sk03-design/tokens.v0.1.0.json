@@ -1,0 +1,187 @@
+{
+  "$meta": {
+    "name": "SK03 slide design tokens",
+    "version": "0.1.0",
+    "date": "2026-11-30",
+    "primarySurface": "html",
+    "naming": "CSS variable first (--slide-*), semantic pairs after the shadcn/ui theming convention; pptx values are derived mappings, never the source of truth",
+    "units": {
+      "canvas": "1280x720 CSS px (16:9) == 13.333in x 7.5in",
+      "pxToPt": "pt = px * 0.75",
+      "pxToIn": "in = px / 96"
+    }
+  },
+  "themes": {
+    "paper": {
+      "$description": "기본 라이트 테마. 전 템플릿의 기본값이며 템플릿은 accent 계열만 교체할 수 있다.",
+      "color": {
+        "bg":               { "cssVar": "--slide-bg",                "value": "#FBFBF9", "pptx": { "hex": "FBFBF9", "rgb": [251, 251, 249] } },
+        "surface":          { "cssVar": "--slide-surface",           "value": "#FFFFFF", "pptx": { "hex": "FFFFFF", "rgb": [255, 255, 255] } },
+        "surfaceRaised":    { "cssVar": "--slide-surface-raised",    "value": "#F2F3F5", "pptx": { "hex": "F2F3F5", "rgb": [242, 243, 245] } },
+        "surfaceInverse":   { "cssVar": "--slide-surface-inverse",   "value": "#11151C", "pptx": { "hex": "11151C", "rgb": [17, 21, 28] } },
+        "text":             { "cssVar": "--slide-text",              "value": "#171A21", "pptx": { "hex": "171A21", "rgb": [23, 26, 33] } },
+        "textMuted":        { "cssVar": "--slide-text-muted",        "value": "#5A6372", "pptx": { "hex": "5A6372", "rgb": [90, 99, 114] } },
+        "textFaint":        { "cssVar": "--slide-text-faint",        "value": "#9AA3B2", "pptx": { "hex": "9AA3B2", "rgb": [154, 163, 178] } },
+        "textInverse":      { "cssVar": "--slide-text-inverse",      "value": "#F7F8FA", "pptx": { "hex": "F7F8FA", "rgb": [247, 248, 250] } },
+        "accent":           { "cssVar": "--slide-accent",            "value": "#2456D6", "pptx": { "hex": "2456D6", "rgb": [36, 86, 214] } },
+        "accentStrong":     { "cssVar": "--slide-accent-strong",     "value": "#1B41A8", "pptx": { "hex": "1B41A8", "rgb": [27, 65, 168] } },
+        "accentSoft":       { "cssVar": "--slide-accent-soft",       "value": "#E3EAFC", "pptx": { "hex": "E3EAFC", "rgb": [227, 234, 252] } },
+        "accentForeground": { "cssVar": "--slide-accent-foreground", "value": "#FFFFFF", "pptx": { "hex": "FFFFFF", "rgb": [255, 255, 255] } },
+        "accent2":          { "cssVar": "--slide-accent-2",          "value": "#0E7C86", "pptx": { "hex": "0E7C86", "rgb": [14, 124, 134] } },
+        "border":           { "cssVar": "--slide-border",            "value": "#E2E5EA", "pptx": { "hex": "E2E5EA", "rgb": [226, 229, 234] } },
+        "borderStrong":     { "cssVar": "--slide-border-strong",     "value": "#C9CFDA", "pptx": { "hex": "C9CFDA", "rgb": [201, 207, 218] } },
+        "success":          { "cssVar": "--slide-success",           "value": "#1F8A4C", "pptx": { "hex": "1F8A4C", "rgb": [31, 138, 76] } },
+        "warning":          { "cssVar": "--slide-warning",           "value": "#B45309", "pptx": { "hex": "B45309", "rgb": [180, 83, 9] } },
+        "danger":           { "cssVar": "--slide-danger",            "value": "#C0362C", "pptx": { "hex": "C0362C", "rgb": [192, 54, 44] } }
+      },
+      "chart": {
+        "1": { "cssVar": "--slide-chart-1", "value": "#2456D6", "pptx": { "hex": "2456D6", "rgb": [36, 86, 214] } },
+        "2": { "cssVar": "--slide-chart-2", "value": "#0E7C86", "pptx": { "hex": "0E7C86", "rgb": [14, 124, 134] } },
+        "3": { "cssVar": "--slide-chart-3", "value": "#E8A33D", "pptx": { "hex": "E8A33D", "rgb": [232, 163, 61] } },
+        "4": { "cssVar": "--slide-chart-4", "value": "#7C5CD6", "pptx": { "hex": "7C5CD6", "rgb": [124, 92, 214] } },
+        "5": { "cssVar": "--slide-chart-5", "value": "#D6577B", "pptx": { "hex": "D6577B", "rgb": [214, 87, 123] } }
+      }
+    },
+    "ink": {
+      "$description": "다크 테마 (dark-keynote 템플릿 전용). 구조는 paper와 동일하고 값만 교체한다.",
+      "color": {
+        "bg":               { "cssVar": "--slide-bg",                "value": "#0D1017", "pptx": { "hex": "0D1017", "rgb": [13, 16, 23] } },
+        "surface":          { "cssVar": "--slide-surface",           "value": "#161B26", "pptx": { "hex": "161B26", "rgb": [22, 27, 38] } },
+        "surfaceRaised":    { "cssVar": "--slide-surface-raised",    "value": "#1E2534", "pptx": { "hex": "1E2534", "rgb": [30, 37, 52] } },
+        "surfaceInverse":   { "cssVar": "--slide-surface-inverse",   "value": "#F2F4F8", "pptx": { "hex": "F2F4F8", "rgb": [242, 244, 248] } },
+        "text":             { "cssVar": "--slide-text",              "value": "#F2F4F8", "pptx": { "hex": "F2F4F8", "rgb": [242, 244, 248] } },
+        "textMuted":        { "cssVar": "--slide-text-muted",        "value": "#A6AEC0", "pptx": { "hex": "A6AEC0", "rgb": [166, 174, 192] } },
+        "textFaint":        { "cssVar": "--slide-text-faint",        "value": "#6B7390", "pptx": { "hex": "6B7390", "rgb": [107, 115, 144] } },
+        "textInverse":      { "cssVar": "--slide-text-inverse",      "value": "#11151C", "pptx": { "hex": "11151C", "rgb": [17, 21, 28] } },
+        "accent":           { "cssVar": "--slide-accent",            "value": "#6E9BFF", "pptx": { "hex": "6E9BFF", "rgb": [110, 155, 255] } },
+        "accentStrong":     { "cssVar": "--slide-accent-strong",     "value": "#9DBBFF", "pptx": { "hex": "9DBBFF", "rgb": [157, 187, 255] } },
+        "accentSoft":       { "cssVar": "--slide-accent-soft",       "value": "#1D2A4A", "pptx": { "hex": "1D2A4A", "rgb": [29, 42, 74] } },
+        "accentForeground": { "cssVar": "--slide-accent-foreground", "value": "#0D1017", "pptx": { "hex": "0D1017", "rgb": [13, 16, 23] } },
+        "accent2":          { "cssVar": "--slide-accent-2",          "value": "#3EC6D3", "pptx": { "hex": "3EC6D3", "rgb": [62, 198, 211] } },
+        "border":           { "cssVar": "--slide-border",            "value": "#262E40", "pptx": { "hex": "262E40", "rgb": [38, 46, 64] } },
+        "borderStrong":     { "cssVar": "--slide-border-strong",     "value": "#3A445C", "pptx": { "hex": "3A445C", "rgb": [58, 68, 92] } },
+        "success":          { "cssVar": "--slide-success",           "value": "#3FB96F", "pptx": { "hex": "3FB96F", "rgb": [63, 185, 111] } },
+        "warning":          { "cssVar": "--slide-warning",           "value": "#E8A33D", "pptx": { "hex": "E8A33D", "rgb": [232, 163, 61] } },
+        "danger":           { "cssVar": "--slide-danger",            "value": "#E56A5E", "pptx": { "hex": "E56A5E", "rgb": [229, 106, 94] } }
+      },
+      "chart": {
+        "1": { "cssVar": "--slide-chart-1", "value": "#6E9BFF", "pptx": { "hex": "6E9BFF", "rgb": [110, 155, 255] } },
+        "2": { "cssVar": "--slide-chart-2", "value": "#3EC6D3", "pptx": { "hex": "3EC6D3", "rgb": [62, 198, 211] } },
+        "3": { "cssVar": "--slide-chart-3", "value": "#E8A33D", "pptx": { "hex": "E8A33D", "rgb": [232, 163, 61] } },
+        "4": { "cssVar": "--slide-chart-4", "value": "#A98BEB", "pptx": { "hex": "A98BEB", "rgb": [169, 139, 235] } },
+        "5": { "cssVar": "--slide-chart-5", "value": "#ED84A6", "pptx": { "hex": "ED84A6", "rgb": [237, 132, 166] } }
+      }
+    }
+  },
+  "font": {
+    "sans": {
+      "cssVar": "--slide-font-sans",
+      "stack": ["Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", "sans-serif"],
+      "pptx": { "face": "Pretendard", "fallbackNote": "Pretendard 미설치 환경에서는 PowerPoint가 대체 폰트로 렌더한다. 제출용 안전값은 Malgun Gothic(Windows 기본 탑재)이며, 렌더러는 face를 Pretendard로 기록하고 폴백 체인을 문서에 명시한다." }
+    },
+    "serif": {
+      "cssVar": "--slide-font-serif",
+      "stack": ["Noto Serif KR", "Nanum Myeongjo", "AppleMyungjo", "Batang", "serif"],
+      "pptx": { "face": "Noto Serif KR", "fallbackNote": "학술 템플릿 제목 전용. 폴백 Batang(바탕)은 Windows 기본 탑재." }
+    },
+    "mono": {
+      "cssVar": "--slide-font-mono",
+      "stack": ["JetBrains Mono", "D2Coding", "Consolas", "Courier New", "monospace"],
+      "pptx": { "face": "Consolas", "fallbackNote": "코드/수치 정렬 전용. Consolas는 Windows+Office 기본 탑재라 export 안전값으로 쓴다." }
+    }
+  },
+  "type": {
+    "$note": "px는 1280px 캔버스 기준, pt는 파생값(px*0.75). Slides API는 pt를 직접 받으므로 같은 pt 열을 쓴다.",
+    "display": { "cssVar": "--slide-text-display", "px": 68, "pt": 51,   "lineHeight": 1.08, "weight": 800, "tracking": -0.02 },
+    "title":   { "cssVar": "--slide-text-title",   "px": 44, "pt": 33,   "lineHeight": 1.15, "weight": 700, "tracking": -0.015 },
+    "h2":      { "cssVar": "--slide-text-h2",      "px": 32, "pt": 24,   "lineHeight": 1.25, "weight": 700, "tracking": -0.01 },
+    "h3":      { "cssVar": "--slide-text-h3",      "px": 24, "pt": 18,   "lineHeight": 1.35, "weight": 600, "tracking": 0 },
+    "body":    { "cssVar": "--slide-text-body",    "px": 20, "pt": 15,   "lineHeight": 1.55, "weight": 400, "tracking": 0 },
+    "bodySm":  { "cssVar": "--slide-text-body-sm", "px": 17, "pt": 12.75,"lineHeight": 1.55, "weight": 400, "tracking": 0 },
+    "caption": { "cssVar": "--slide-text-caption", "px": 14, "pt": 10.5, "lineHeight": 1.45, "weight": 400, "tracking": 0 },
+    "kicker":  { "cssVar": "--slide-text-kicker",  "px": 13, "pt": 9.75, "lineHeight": 1.3,  "weight": 700, "tracking": 0.14 },
+    "stat":    { "cssVar": "--slide-text-stat",    "px": 56, "pt": 42,   "lineHeight": 1.05, "weight": 800, "tracking": -0.02 }
+  },
+  "space": {
+    "$note": "8px 베이스 스케일. pptx 파생값은 in = px/96.",
+    "1":  { "cssVar": "--slide-space-1",  "px": 4,  "in": 0.042 },
+    "2":  { "cssVar": "--slide-space-2",  "px": 8,  "in": 0.083 },
+    "3":  { "cssVar": "--slide-space-3",  "px": 12, "in": 0.125 },
+    "4":  { "cssVar": "--slide-space-4",  "px": 16, "in": 0.167 },
+    "6":  { "cssVar": "--slide-space-6",  "px": 24, "in": 0.25 },
+    "8":  { "cssVar": "--slide-space-8",  "px": 32, "in": 0.333 },
+    "12": { "cssVar": "--slide-space-12", "px": 48, "in": 0.5 },
+    "16": { "cssVar": "--slide-space-16", "px": 64, "in": 0.667 },
+    "24": { "cssVar": "--slide-space-24", "px": 96, "in": 1.0 }
+  },
+  "layout": {
+    "canvas": { "wPx": 1280, "hPx": 720, "wIn": 13.333, "hIn": 7.5, "ratio": "16:9" },
+    "marginX": { "px": 64, "in": 0.667 },
+    "marginTop": { "px": 56, "in": 0.583 },
+    "marginBottom": { "px": 48, "in": 0.5 },
+    "columns": 12,
+    "gutter": { "px": 24, "in": 0.25 },
+    "columnWidth": { "px": 74.67, "in": 0.778 },
+    "contentWidth": { "px": 1152, "in": 12.0 },
+    "footerY": { "px": 672, "in": 7.0 },
+    "$note": "콘텐츠 폭 1152px = 12in. 열 너비는 (1152 - 11*24)/12 = 74.67px. 모든 템플릿 좌표는 이 그리드의 px로 기술한다."
+  },
+  "radius": {
+    "$note": "shadcn식 단일 기준값 파생 스케일. pptx roundRect의 조정값(adj)은 근사이며 모서리 곡률 체감이 HTML과 다를 수 있다(공통 부분집합 제약 참조).",
+    "none": { "cssVar": "--slide-radius-none", "px": 0 },
+    "sm":   { "cssVar": "--slide-radius-sm",   "px": 6 },
+    "md":   { "cssVar": "--slide-radius-md",   "px": 10 },
+    "lg":   { "cssVar": "--slide-radius-lg",   "px": 16 },
+    "xl":   { "cssVar": "--slide-radius-xl",   "px": 24 },
+    "pill": { "cssVar": "--slide-radius-pill", "px": 999 }
+  },
+  "shadow": {
+    "$note": "공통 부분집합 원칙: shadow-md까지만 템플릿이 쓸 수 있다. PPTX는 외곽 그림자 프리셋 근사, Slides는 그림자를 버리고 border로 대체한다. shadow-lg는 HTML 전용 확장으로 표시해 템플릿 기본값에서 금지한다.",
+    "none": { "cssVar": "--slide-shadow-none", "value": "none", "export": "exact" },
+    "sm":   { "cssVar": "--slide-shadow-sm",   "value": "0 1px 2px rgba(23,26,33,0.06), 0 1px 3px rgba(23,26,33,0.05)", "export": "pptx: outerShdw preset 근사 / slides: 제거 후 border 대체" },
+    "md":   { "cssVar": "--slide-shadow-md",   "value": "0 4px 12px rgba(23,26,33,0.08), 0 2px 4px rgba(23,26,33,0.05)", "export": "pptx: outerShdw preset 근사(블러 축소) / slides: 제거 후 border 대체" },
+    "lg":   { "cssVar": "--slide-shadow-lg",   "value": "0 12px 32px rgba(23,26,33,0.14)", "export": "htmlOnly — 템플릿 기본값 금지, export 시 md로 강등" }
+  },
+  "motion": {
+    "$note": "HTML 타깃 전용 확장(Progressive Enhancement). Slides/PPTX export에서는 전 패턴이 최종 정지 프레임으로 강등된다. 이름 체계는 패턴 이름 + duration/easing 토큰 바인딩.",
+    "duration": {
+      "instant": { "cssVar": "--slide-motion-duration-instant", "ms": 90 },
+      "fast":    { "cssVar": "--slide-motion-duration-fast",    "ms": 160 },
+      "base":    { "cssVar": "--slide-motion-duration-base",    "ms": 240 },
+      "slow":    { "cssVar": "--slide-motion-duration-slow",    "ms": 400 },
+      "slower":  { "cssVar": "--slide-motion-duration-slower",  "ms": 640 }
+    },
+    "easing": {
+      "standard":   { "cssVar": "--slide-motion-ease-standard",   "value": "cubic-bezier(0.2, 0, 0, 1)" },
+      "emphasized": { "cssVar": "--slide-motion-ease-emphasized", "value": "cubic-bezier(0.05, 0.7, 0.1, 1)" },
+      "enter":      { "cssVar": "--slide-motion-ease-enter",      "value": "cubic-bezier(0, 0, 0.2, 1)" },
+      "exit":       { "cssVar": "--slide-motion-ease-exit",       "value": "cubic-bezier(0.4, 0, 1, 1)" },
+      "linear":     { "cssVar": "--slide-motion-ease-linear",     "value": "linear" }
+    },
+    "patterns": {
+      "fade":         { "description": "불투명도 0→1", "duration": "base", "easing": "standard" },
+      "fade-up":      { "description": "불투명도 + translateY(12px→0). 요소 등장의 기본값", "duration": "base", "easing": "emphasized" },
+      "stagger-list": { "description": "목록 항목 순차 등장, 항목 간 60ms 간격", "duration": "base", "easing": "emphasized", "staggerMs": 60 },
+      "count-up":     { "description": "수치 0→목표값 (stat 슬롯 전용)", "duration": "slower", "easing": "enter" },
+      "chart-grow":   { "description": "막대/선 차트 성장 (SVG stroke·scale 기반)", "duration": "slow", "easing": "emphasized" },
+      "ken-burns":    { "description": "이미지 scale 1→1.06 느린 줌 (사진 슬롯)", "duration": "slower", "easing": "linear" },
+      "parallax-lite":{ "description": "배경 레이어 미세 이동 (표지 전용, 진폭 12px 이내)", "duration": "base", "easing": "standard" },
+      "scene-orbit":  { "description": "3D 씬 카메라 미세 궤도 이동 (3D 슬롯 전용)", "duration": "slower", "easing": "linear" }
+    },
+    "transitions": {
+      "fade": { "description": "슬라이드 간 크로스페이드 (기본값)", "duration": "base", "easing": "standard" },
+      "push": { "description": "슬라이드 간 수평 밀기", "duration": "base", "easing": "emphasized" },
+      "none": { "description": "전환 없음 (학술 템플릿 기본값)", "duration": "instant", "easing": "linear" }
+    }
+  },
+  "image": {
+    "fit": { "cover": "슬롯을 채우고 넘침은 크롭 (사진 기본값)", "contain": "전체 표시, 여백은 bg로", "fill": "비율 무시 — 공통 부분집합에서 금지" },
+    "scrim": { "cssVar": "--slide-image-scrim", "value": "rgba(13,16,23,0.44)", "$note": "사진 위 텍스트용 단색 스크림만 허용. 그라데이션 스크림은 HTML 전용 확장이며 export 시 단색 0.44로 강등된다." },
+    "minResolution": "슬롯 표시 너비의 1.5배 px 이상을 요구 (예: 전폭 1280px 슬롯이면 원본 1920px 이상 권장)"
+  },
+  "targets": {
+    "html": { "role": "주 제작 캔버스이자 품질 게이트의 기준 표면", "tokenUse": "CSS 변수 그대로" },
+    "slides": { "role": "협업/공유 타깃 (Slides API, GW01 연결)", "tokenUse": "pt/hex 파생값으로 절대 배치 변환. 모션·3D는 포스터 프레임으로 강등" },
+    "pptx": { "role": "export 어댑터 (PptxGenJS defineSlideMaster)", "tokenUse": "hex(# 제거)·pt·in 파생값. 그라데이션·블러 그림자·웹폰트 자간 미세 조정은 손실 항목으로 명시" }
+  }
+}
